@@ -492,6 +492,24 @@ describe("extrude(…).surface()", () => {
       expect(zOf(bucket<Edge>(surface, "end-edges"))).toEqual(zOf(bucket<Face>(solid, "end-faces")));
     });
 
+    it("covers from the plane to the further reach when both distances go the same way, as the two solids fused do", () => {
+      for (const [d1, d2, span] of [[10, -4, [0, 10]], [4, -10, [0, 10]], [-10, 4, [-10, 0]]] as [number, number, number[]][]) {
+        sketch("xy", () => {
+          testRect(40, 20);
+        });
+        const solid = extrude(d1, d2).new();
+        sketch("xy", () => {
+          testRect(40, 20);
+        });
+        const surface = extrude(d1, d2).surface();
+        render();
+
+        expect(zOf(sheetsOf(surface))).toEqual(span);
+        expect(boxOf(sheetsOf(surface))).toEqual(boxOf(asObject(solid).getShapes()));
+        getSceneManager().startScene();
+      }
+    });
+
     const planes: [string, () => PlaneLike | SceneObject][] = [
       ["the flipped xy plane", () => "-xy"],
       ["an offset plane", () => plane("xy", { offset: 30 }) as unknown as SceneObject],
@@ -564,6 +582,9 @@ describe("extrude(…).surface()", () => {
       expect(ExtrudeExtent.twoWay(10, 5).ends()).toEqual({ start: 10, end: -5 });
       expect(ExtrudeExtent.twoWay(10, 5, 2).ends()).toEqual({ start: 8, end: -3 });
       expect(ExtrudeExtent.oneWay(-20, 5).ends()).toEqual({ start: 0, end: -15 });
+      // Two sweeps to one side cover from the plane to the further reach.
+      expect(ExtrudeExtent.twoWay(10, -4).ends()).toEqual({ start: 10, end: 0 });
+      expect(ExtrudeExtent.twoWay(-10, 4).ends()).toEqual({ start: -10, end: 0 });
     });
 
     it("gives a preview the stretch it covers, or none", () => {
@@ -571,6 +592,7 @@ describe("extrude(…).surface()", () => {
       expect(ExtrudeExtent.oneWay(20).reversed().span()).toEqual({ from: 0, to: -20 });
       expect(ExtrudeExtent.symmetric(20).reversed().span()).toEqual({ from: -10, to: 10 });
       expect(ExtrudeExtent.twoWay(10, 5, 2).span()).toEqual({ from: -3, to: 8 });
+      expect(ExtrudeExtent.twoWay(10, -4).span()).toEqual({ from: 0, to: 10 });
       expect(ExtrudeExtent.oneWay(0).span()).toBeNull();
       expect(ExtrudeExtent.twoWay(10, 0).span()).toBeNull();
       expect(ExtrudeExtent.oneWay(20, 20).span()).toBeNull();

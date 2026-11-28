@@ -66,28 +66,39 @@ export class ExtrudeExtent {
    * Where the result's start and end stand along the normal, as the
    * accessors name them (`startFaces()`, `endEdges()`): one sweep starts on
    * the plane and ends at its reach; of two, the first's end is the start
-   * and the second's the end. A sweep of no length is refused, as
-   * {@link sweepReach} refuses it.
+   * and the second's the end. Two sweeps to the same side of the plane
+   * cover from the plane to the further reach, as their solids fused do:
+   * the start is that reach and the end is on the plane. A sweep of no
+   * length is refused, as {@link sweepReach} refuses it.
    */
   ends(): { start: number; end: number } {
     const reaches = this.legs.map(leg => ExtrudeExtent.sweepReach(leg, this.endOffset));
-    return reaches.length === 1 ? { start: 0, end: reaches[0] } : { start: reaches[0], end: reaches[1] };
+    if (reaches.length === 1) {
+      return { start: 0, end: reaches[0] };
+    }
+    const { low, high } = ExtrudeExtent.cover(reaches);
+    return reaches[0] > 0 ? { start: high, end: low } : { start: low, end: high };
   }
 
   /**
    * The stretch of the normal the result covers, for a preview that draws
    * it as one body: one sweep from the plane to its reach, two from the
-   * lower reach to the higher. Null when there is nothing to show: a leg of
-   * no distance, or an end offset that takes the whole stretch.
+   * lowest point they cover to the highest. Null when there is nothing to
+   * show: a leg of no distance, or an end offset that takes the whole
+   * stretch.
    */
   span(): { from: number; to: number } | null {
     if (this.legs.some(leg => leg === 0)) {
       return null;
     }
     const reaches = this.legs.map(leg => ExtrudeExtent.reach(leg, this.endOffset));
-    const span = reaches.length === 1
-      ? { from: 0, to: reaches[0] }
-      : { from: Math.min(...reaches), to: Math.max(...reaches) };
+    const { low, high } = ExtrudeExtent.cover(reaches);
+    const span = reaches.length === 1 ? { from: 0, to: reaches[0] } : { from: low, to: high };
     return span.from === span.to ? null : span;
+  }
+
+  /** What sweeps from the plane to `reaches` cover between them: every sweep starts on the plane. */
+  private static cover(reaches: readonly number[]): { low: number; high: number } {
+    return { low: Math.min(0, ...reaches), high: Math.max(0, ...reaches) };
   }
 }

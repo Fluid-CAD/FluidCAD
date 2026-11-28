@@ -351,10 +351,10 @@ export class WireOps {
       fixer.Load(data);
       // Joint `i` is where edge `i` starts: at the end of the edge before
       // it, and for the first edge of a closed walk at the end of the last.
-      for (let i = closed ? 1 : 2; i <= steps.length; i++) {
-        if (steps.length > 1) {
-          fixer.FixConnected(i, tolerance, true);
-        }
+      // One edge has no joint to make: closed, its two ends are one vertex.
+      const firstJoint = closed ? 1 : 2;
+      for (let i = firstJoint; steps.length > 1 && i <= steps.length; i++) {
+        fixer.FixConnected(i, tolerance, true);
       }
       const raw = fixer.Wire();
       if (closed) {

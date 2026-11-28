@@ -73,8 +73,9 @@ export class CurveOperand {
    *   the wire lists them in that order — a closed one from where its first
    *   piece starts.
    * - **A fork is refused,** naming the point: three or more ends at one
-   *   point, as {@link chain} refuses it, and an end on the middle of
-   *   another edge as well, which `chain` leaves as two wires.
+   *   point, as {@link chain} refuses it, and an end on another edge as
+   *   well — on its middle, or on a closed edge's seam — which `chain`
+   *   leaves as two wires.
    *
    * An edge named twice counts once, at its first mention. Ends that only
    * nearly meet are joined within `WireOps.connectTolerance`. Each piece is
@@ -169,17 +170,24 @@ export class CurveOperand {
 
   /**
    * Edges chained into wires, one per connected chain, chains in the order
-   * of their earliest edge: {@link WireOps.chainEdges}, for readers that
-   * hold edges already (a preview built from picks). `label` names the
-   * argument in a refusal, as it does for {@link edges}.
+   * of their earliest edge, for readers that hold edges already (a preview
+   * built from picks). Chained as {@link WireOps.chainEdges} chains loose
+   * edges — exact first, then within `WireOps.connectTolerance` — with one
+   * rule of its own. `label` names the argument in a refusal, as it does
+   * for {@link edges}.
+   *
+   * **A closed edge is a wire of its own.** A circle, an ellipse or a
+   * closed spline has no end for another curve to join: its two ends are
+   * one point, its seam, which nobody sees. So a line that ends on a circle
+   * is a second wire wherever it touches, on the seam as anywhere else,
+   * and two lines that meet each other there chain with each other.
    *
    * **A fork is refused,** naming the point: a chain in which three or more
-   * ends meet at one point — a T, a loop with a tail on one of its corners,
-   * a line that ends on a circle's seam, where both ends of the circle are.
-   * The kernel makes one wire of such a chain, and the wire's walk takes
-   * one way through the point: the wire handed on would be short of a
-   * curve, and which curve depends on what was drawn first. So what is
-   * returned holds every edge given, each in exactly one wire.
+   * ends meet at one point — a T, a loop of several edges with a tail on
+   * one of its corners. The kernel makes one wire of such a chain, and the
+   * wire's walk takes one way through the point: the wire handed on would
+   * be short of a curve, and which curve depends on what was drawn first.
+   * So what is returned holds every edge given, each in exactly one wire.
    *
    * Curves that meet without sharing an end are no fork and stay separate
    * wires: a line that ends on the middle of another, two curves that
@@ -187,16 +195,41 @@ export class CurveOperand {
    * of them and leaves the third a wire of its own.
    */
   static chain(edges: readonly Edge[], label: string): Wire[] {
-    const wires = WireOps.chainEdges(edges);
+    const tolerance = WireOps.connectTolerance([...edges]);
+    const place = new Map(edges.map((edge, i) => [edge, i]));
+    const loops = new Set(edges.filter(edge => edge.isClosed()));
+    const open = edges.filter(edge => !loops.has(edge));
+    // Each group leads with its earliest edge, so the groups sort by it.
+    const groups = [...[...loops].map(edge => [edge]), ...WireOps.groupConnectedEdges(open, tolerance)]
+      .sort((a, b) => place.get(a[0])! - place.get(b[0])!);
+    const wires = groups.flatMap(group => WireOps.makeChainWires(group, tolerance));
     const fork = CurveOperand.branchOf(wires);
     if (fork) {
       wires.forEach(wire => wire.dispose());
-      throw new BuildError(
-        `${label} branches at ${CurveOperand.formatPoint(fork)}; a curve cannot fork.`,
-        `Remove one of the curves that meet there, or use each branch on its own.`,
-      );
+      throw CurveOperand.forkRefusal(label, fork);
     }
     return wires;
+  }
+
+  /**
+   * Refuses edges that fork — three or more ends at one point — for a
+   * reader that makes its own single wire of them (a rib's spine), in the
+   * words {@link chain} refuses a fork in. Every edge counts as it is: a
+   * closed one has both its ends at its seam.
+   */
+  static refuseFork(edges: readonly Edge[], label: string): void {
+    const fork = CurveWalk.branchPoint(edges);
+    if (fork) {
+      throw CurveOperand.forkRefusal(label, fork);
+    }
+  }
+
+  /** The refusal of curves that fork at `point`, naming the argument by `label`. */
+  static forkRefusal(label: string, point: Point): BuildError {
+    return new BuildError(
+      `${label} branches at ${CurveOperand.formatPoint(point)}; a curve cannot fork.`,
+      `Remove one of the curves that meet there, or use each branch on its own.`,
+    );
   }
 
   /**

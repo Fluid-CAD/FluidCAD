@@ -310,8 +310,10 @@ export class WireOps {
    * Edges chained into wires — exact first, then within the size-relative
    * {@link connectTolerance} hand-drawn profiles need — one wire per
    * connected chain, chains in the order of their earliest edge. The one
-   * chaining of loose edges: a curve argument's edges (`CurveOperand`), a
-   * preview's picks and a section's edges all go through it.
+   * chaining of loose edges: a section's and a projection's edges go
+   * through it, and a curve argument's edges and a preview's picks are
+   * chained the same way by `CurveOperand.chain`, which sets closed edges
+   * apart first.
    */
   static chainEdges(edges: readonly Edge[]): Wire[] {
     const tolerance = WireOps.connectTolerance([...edges]);

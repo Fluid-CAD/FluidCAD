@@ -7,7 +7,6 @@ import { FaceBoundedSweep } from "./face-bounded-sweep.js";
 import { fuseWithSceneObjects, cutWithSceneObjects } from "../helpers/scene-helpers.js";
 import { Explorer } from "../oc/explorer.js";
 import { Extrudable } from "../helpers/types.js";
-import { FaceMaker2 } from "../oc/face-maker2.js";
 import { ThinFaceMaker } from "../oc/thin-face-maker.js";
 import { FaceFilterBuilder } from "../filters/face/face-filter.js";
 import { ShapeFilter } from "../filters/filter.js";
@@ -62,7 +61,7 @@ export class ExtrudeToFace extends ExtrudeBase {
       inwardEdges = thinResult.inwardEdges;
       outwardEdges = thinResult.outwardEdges;
     } else {
-      faces = pickedFaces ?? FaceMaker2.getRegions(this.extrudable.getGeometries(), plane, this.getDrill());
+      faces = pickedFaces ?? this.sourceRegions(plane);
       builtFaces = pickedFaces ? [] : faces;
     }
 

@@ -9,7 +9,6 @@ import { Edge } from "../common/edge.js";
 import { Face } from "../common/face.js";
 import { Shape } from "../common/shape.js";
 import { Extrudable } from "../helpers/types.js";
-import { FaceMaker2 } from "../oc/face-maker2.js";
 import { EdgeOps } from "../oc/edge-ops.js";
 import { Extruder } from "./simple-extruder.js";
 import { ExtrudeExtent } from "./extrude-extent.js";
@@ -62,7 +61,7 @@ export class ExtrudeTwoDistances extends ExtrudeBase {
         outwardEdges = thinResult.outwardEdges;
         return thinResult.faces;
       } else {
-        return pickedFaces ?? FaceMaker2.getRegions(this.extrudable.getGeometries(), plane, this.getDrill());
+        return pickedFaces ?? this.sourceRegions(plane);
       }
     });
 

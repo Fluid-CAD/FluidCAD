@@ -9,7 +9,6 @@ import { ClassifiedFaces, ExtrudeBase } from "./extrude-base.js";
 import { Edge } from "../common/edge.js";
 import { Face } from "../common/face.js";
 import { Shape } from "../common/shape.js";
-import { FaceMaker2 } from "../oc/face-maker2.js";
 import { BooleanOps } from "../oc/boolean-ops.js";
 import { EdgeOps } from "../oc/edge-ops.js";
 import { ShapeOps } from "../oc/shape-ops.js";
@@ -115,11 +114,7 @@ export class Extrude extends ExtrudeBase {
     if (this.isFaceSourced()) {
       return pickedFaces ?? this.getSourceFaces();
     }
-    return pickedFaces ?? FaceMaker2.getRegions(
-      this.extrudable.getGeometries(),
-      plane,
-      this.getDrill(),
-    );
+    return pickedFaces ?? this.sourceRegions(plane);
   }
 
   /** Plain extrude: one direction, regular face classification. */

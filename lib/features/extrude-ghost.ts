@@ -10,6 +10,7 @@ import { ThinFaceMaker } from "../oc/thin-face-maker.js";
 import { FaceBoundedSweep } from "./face-bounded-sweep.js";
 import { Extruder } from "./simple-extruder.js";
 import { ExtrudeExtent } from "./extrude-extent.js";
+import { UnfillableProfile } from "./unfillable-profile.js";
 
 /**
  * Where an up-to-face ghost ends: the face the dialog picked, or the
@@ -57,14 +58,15 @@ export type ExtrudeGhostOptions = {
 };
 
 export type ExtrudeGhostSolids = {
-  /** The bodies to mesh — empty when the profile yields no region. */
+  /** The bodies to mesh — empty when the values describe none yet. */
   solids: Shape[];
   /** Everything built on the way there; dispose it alongside `solids`. */
   scratch: Shape[];
   /**
-   * Why an up-to-face target left nothing to sweep: a first/last-face
-   * extrusion that runs into no face at all. Unlike an empty profile, this
-   * is worth saying in the dialog — the apply would fail the same way.
+   * Why there is nothing to sweep, where the apply would fail the same way
+   * and the dialog should say so: a profile that is open, or a first/last-face
+   * extrusion that runs into no face at all. A profile with no curve yet, or
+   * a distance still at zero, is not one: it is only not drawn.
    */
   refusal?: string;
 };
@@ -127,7 +129,13 @@ function buildSolids(
 
   const faces = profileFaces(geometries, plane, options, scratch);
   if (faces.length === 0) {
-    return [];
+    // Picked regions that resolved to none, or thin offsets that leave no
+    // wall, have nothing to show. A profile read whole that encloses no
+    // region is open: the build refuses it, and the dialog is told in the
+    // build's words.
+    return options.faces || options.thin
+      ? []
+      : { refusal: UnfillableProfile.open(options.op === 'remove' ? 'cut' : 'extrude').diagnostic };
   }
 
   const draft = options.draft ? [options.draft, options.draft] as [number, number] : null;

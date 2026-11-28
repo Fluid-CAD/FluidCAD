@@ -1,7 +1,6 @@
 import { Face } from "../common/face.js";
 import { Edge } from "../common/edge.js";
 import { Shape } from "../common/shape.js";
-import { BuildError } from "../common/build-error.js";
 import type { BucketDef, SubShapeKind } from "../common/bucket-defs.js";
 import { BuildSceneObjectContext, SceneObject } from "../common/scene-object.js";
 import { LazySelectionSceneObject } from "./lazy-scene-object.js";
@@ -26,6 +25,8 @@ import { ClassifiedBucketRemapper, ClassifiedBuckets, FusedEdgeBuckets } from ".
 import { disposeBuildTemporaries } from "./build-temporaries.js";
 import { fuseWithSceneObjects } from "../helpers/scene-helpers.js";
 import { mmTol } from "../units/tolerance.js";
+import { FaceMaker2 } from "../oc/face-maker2.js";
+import { UnfillableProfile } from "./unfillable-profile.js";
 
 /** A 3D op's classified face buckets. Each is empty if the op doesn't produce that category. */
 export type ClassifiedFaces = {
@@ -118,22 +119,27 @@ export abstract class ExtrudeBase extends SceneObject implements IExtrude {
   }
 
   /**
+   * The source sketch's regions: the faces a solid is filled from when no
+   * region was picked. A profile that has curves and encloses none is
+   * refused in the statement's own words (see `UnfillableProfile`).
+   */
+  protected sourceRegions(plane: Plane): Face[] {
+    const edges = this.extrudable.getGeometries();
+    const regions = FaceMaker2.getRegions(edges, plane, this.getDrill());
+    UnfillableProfile.refuseOpen(regions, edges, this.getType());
+    return regions;
+  }
+
+  /**
    * A solid is filled from a sketch's regions or swept from faces. A source
    * given in place of a sketch that holds no face (a curve, an edge
    * selection) has nothing to fill or sweep: refused, where it used to fail
    * on its missing plane.
    */
   protected requireFillableSource(): void {
-    if (!this._faceSource || this.getSourceFaces().length > 0) {
-      return;
+    if (this._faceSource && this.getSourceFaces().length === 0) {
+      throw UnfillableProfile.noFace(this.getType());
     }
-    if (this.getType() === 'cut') {
-      throw new BuildError(`cut: the source has no face to cut with.`, `Give a sketch or planar faces.`);
-    }
-    throw new BuildError(
-      `extrude: the source has no face to extrude.`,
-      `Give a sketch or planar faces, or add .surface() to extrude its curves as a surface.`,
-    );
   }
 
   getSourceFaces(): Face[] {

@@ -449,6 +449,32 @@ describe("offset(distance, edges, { on }) outside a sketch", () => {
       expect(oc.getError()).toMatch(/^offset: the distance is zero\./);
     });
 
+    it("refuses a source that forks, naming the point where its three lines meet", () => {
+      const box = block(40, 20);
+      const tee = above(5, () => {
+        line([5, 10], [20, 10]);
+        line([20, 10], [35, 10]);
+        line([20, 10], [20, 18]);
+      });
+      const oc = offset(2, tee, { on: box.endFaces() }) as unknown as OffsetCurve;
+      render();
+
+      expect(oc.getError()).toBe(
+        "offset: the source branches at (20, 10, 5); a curve cannot fork.\nHint: Remove one of the curves that meet there, or use each branch on its own.",
+      );
+      expect(oc.getShapes()).toEqual([]);
+    });
+
+    it("refuses edges of the body that fork: its top rim with an edge down from one corner", () => {
+      const box = block(40, 20);
+      const rim = select(edge().onPlane("xy", 5));
+      const down = select(edge().onPlane("xz", 0).onPlane("yz", 0));
+      const oc = offset(2, [asObject(rim), asObject(down)], { on: asObject(box) }) as unknown as OffsetCurve;
+      render();
+
+      expect(oc.getError()).toMatch(/^offset: the source branches at \(0, 0, 5\); a curve cannot fork\./);
+    });
+
     it("says the curve leaves the faces at a distance past their edge", () => {
       const box = block(40, 20);
       const sk = above(5, () => {
@@ -579,6 +605,31 @@ describe("offset(distance, edges, { on }) outside a sketch", () => {
       // Along +X then +Y, the left is inside the turn: the corner is cut square.
       expect(ends(wires[1])).toEqual([[10, 12, 0], [28, 20, 0]]);
       expect(wires[1].getEdges().map(mid)).toEqual([[19, 12, 0], [28, 16, 0]]);
+    });
+
+    it("sets a line that ends on the middle of another, and a circle with a line touching it, beside themselves curve by curve", () => {
+      const box = block(60, 40);
+      const tee = above(5, () => {
+        line([5, 5], [25, 5]);
+        line([15, 5], [15, 15]);
+      });
+      const touching = above(5, () => {
+        circle([40, 25], 12);
+        line([40, 31], [40, 37]);
+      });
+      const besideTee = offset(1, tee, { on: box.endFaces() }) as unknown as OffsetCurve;
+      const besideCircle = offset(1, touching, { on: box.endFaces() }) as unknown as OffsetCurve;
+      render();
+
+      expect(besideTee.getError()).toBeNull();
+      expect(wiresOf(besideTee).map(ends)).toEqual([
+        [[5, 6, 5], [25, 6, 5]],
+        [[14, 5, 5], [14, 15, 5]],
+      ]);
+      expect(besideCircle.getError()).toBeNull();
+      expect(wiresOf(besideCircle).map(closed)).toEqual([true, false]);
+      expect(wiresOf(besideCircle).map(wire => wire.getEdges().length)).toEqual([1, 1]);
+      expect(ends(wiresOf(besideCircle)[1])).toEqual([[39, 31, 5], [39, 37, 5]]);
     });
 
     it("rounds a corner on its outside with an arc about the corner", () => {
@@ -855,6 +906,37 @@ describe("offset(distance, edges, { on }) outside a sketch", () => {
         feature: "offset-curve", distance: 15, edges: [ref(3)], on: [ref(2)],
       }, DEFAULT_MESH_CONFIG);
       expect(leaves).toMatchObject({ ok: false, surface: true, reason: "offset: at this distance the curve leaves the faces." });
+    });
+
+    it("says a source that forks is refused, from a statement and from picked edges", () => {
+      const box = located(block(40, 20), 2);
+      located(above(5, () => {
+        line([5, 10], [20, 10]);
+        line([20, 10], [35, 10]);
+        line([20, 10], [20, 18]);
+      }), 3);
+      const scene = render() as Scene;
+
+      const drawn = buildFeatureGhost(scene, {
+        feature: "offset-curve", distance: 2, edges: [ref(3)], on: [ref(2)],
+      }, DEFAULT_MESH_CONFIG);
+      expect(drawn).toEqual({ ok: false, surface: true, reason: "offset: the source branches at (20, 10, 5); a curve cannot fork." });
+
+      // The three edges of the body that meet at its corner (0, 0, 5).
+      const solid = asObject(box).getShapes()[0];
+      const edges = Explorer.findEdgesWrapped(solid);
+      const corner = new Point(0, 0, 5);
+      const meeting = edges.map((e, i) => [e, i] as const)
+        .filter(([e]) => [e.getFirstPoint(), e.getLastPoint()].some(end => end.distanceTo(corner) < 1e-6)).map(([, i]) => i);
+      edges.forEach(e => e.dispose());
+      expect(meeting).toHaveLength(3);
+      const picked = buildFeatureGhost(scene, {
+        feature: "offset-curve",
+        distance: 2,
+        edges: meeting.map(index => ({ kind: "edge" as const, shapeId: solid.id, index })),
+        on: [ref(2)],
+      }, DEFAULT_MESH_CONFIG);
+      expect(picked).toEqual({ ok: false, surface: true, reason: "offset: the source branches at (0, 0, 5); a curve cannot fork." });
     });
   });
 

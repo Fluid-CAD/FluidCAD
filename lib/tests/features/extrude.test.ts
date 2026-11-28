@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { setupOC, render, addToScene } from "../setup.js";
 import sketch from "../../core/sketch.js";
 import extrude from "../../core/extrude.js";
-import { circle, region } from "../../core/2d/index.js";
+import { circle, line, region } from "../../core/2d/index.js";
 import { rect } from "../../core/shapes/index.js";
 import { Solid } from "../../common/solid.js";
 import { Extruder } from "../../features/simple-extruder.js";
@@ -14,6 +14,8 @@ import cylinder from "../../core/cylinder.js";
 import { Cylinder } from "../../features/cylinder.js";
 import { countShapes } from "../utils.js";
 import { ShapeOps } from "../../oc/shape-ops.js";
+import { ShapeProps } from "../../oc/props.js";
+import { Explorer } from "../../oc/explorer.js";
 import select from "../../core/select.js";
 import { edge } from "../../filters/index.js";
 import { testRect } from "../helpers/profiles.js";
@@ -981,6 +983,46 @@ describe("extrude", () => {
       // edge selection has shapeType 'edge', so it won't be taken as a face source
       // and the core builder will reject the param shape.
       expect(() => extrude(20, edgeSelection as any)).toThrow();
+    });
+  });
+
+  // A profile is read as regions, not as a curve: lines that branch are
+  // ordinary there, and the fork a curve argument is refused for is none.
+  describe("a profile whose lines branch", () => {
+    const built = (e: Extrude) => e.getShapes().map(shape => {
+      const faces = Explorer.findFacesWrapped(shape);
+      try {
+        return { type: shape.getType(), volume: +ShapeProps.getProperties(shape.getShape()).volumeMm3.toFixed(6), faces: faces.length };
+      } finally {
+        faces.forEach(f => f.dispose());
+      }
+    });
+
+    it("extrudes a rectangle with a dividing line as the whole rectangle", () => {
+      sketch("xy", () => {
+          testRect(20, 10);
+          line([10, 0], [10, 10]);
+        });
+
+      const e = extrude(5) as Extrude;
+      render();
+
+      expect(e.getError()).toBeNull();
+      expect(built(e)).toEqual([{ type: "solid", volume: 1000, faces: 6 }]);
+    });
+
+    it("extrudes a rectangle with a tail on its corner and a stub inside it, the loose lines left out", () => {
+      sketch("xy", () => {
+          testRect(20, 10);
+          line([20, 10], [30, 20]);
+          line([10, 0], [10, 5]);
+        });
+
+      const e = extrude(5) as Extrude;
+      render();
+
+      expect(e.getError()).toBeNull();
+      expect(built(e)).toEqual([{ type: "solid", volume: 1000, faces: 6 }]);
     });
   });
 

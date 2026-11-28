@@ -371,6 +371,28 @@ describe("loft guides", () => {
       expect(l.getError()).toContain("at most two guide curves");
     });
 
+    it("refuses a guide that forks, naming the guide and the point", () => {
+      const [s1, s2] = circleProfiles();
+      const straight = sketch("xz", () => {
+          line([-40, 0], [-40, 60]);
+        });
+      // A rail up the side with a spur off its middle joint.
+      const forked = sketch("xz", () => {
+          line([40, 0], [40, 30]);
+          line([40, 30], [40, 60]);
+          line([40, 30], [55, 30]);
+        });
+
+      const l = loft(s1, s2).guides(straight, forked) as Loft;
+
+      render();
+
+      expect(l.getError()).toBe(
+        "loft guide 2 branches at (40, 0, 30); a curve cannot fork.\nHint: Remove one of the curves that meet there, or use each branch on its own.",
+      );
+      expect(l.getShapes()).toHaveLength(0);
+    });
+
     it("rejects combining guides with thin mode", () => {
       const [s1, s2] = circleProfiles();
       const guide = sketch("xz", () => {

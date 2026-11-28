@@ -1166,14 +1166,25 @@ describe("curve(...parts)", () => {
       [...inStatementOrder, ...asGiven].forEach(wire => wire.dispose());
     });
 
-    it("drops a branch of a fork without a word, where the pieces given in order are refused", () => {
+    it("refuses three ends at one point as the pieces given in order are refused, each in its own words", () => {
       const tee = asObject(segs([[[0, 0], [10, 0]], [[10, 0], [20, 0]], [[10, 0], [10, 10]]]));
       render();
 
-      const wires = CurveOperand.wires(tee, "path");
-      expect(wires).toHaveLength(1);
-      expect(wires[0].getEdges()).toHaveLength(2);
+      expect(() => CurveOperand.wires(tee, "path")).toThrow("path branches at (10, 0, 0); a curve cannot fork.");
+      expect(() => CurveOperand.wire(tee, "sweep path")).toThrow("sweep path branches at (10, 0, 0); a curve cannot fork.");
       expect(() => CurveOperand.wiresAsGiven([tee], "curve")).toThrow("curve: the pieces branch at (10, 0, 0); a curve cannot fork.");
+    });
+
+    it("leaves an end on the middle of another edge two wires, where the pieces given in order are refused", () => {
+      const touching = asObject(segs([[[0, 0], [20, 0]], [[10, 0], [10, 10]]]));
+      render();
+
+      const wires = CurveOperand.wires(touching, "path");
+      expect(wires.map(wire => wire.getEdges().map(run))).toEqual([
+        through([[0, 0], [20, 0]]),
+        through([[10, 0], [10, 10]]),
+      ]);
+      expect(() => CurveOperand.wiresAsGiven([touching], "curve")).toThrow("curve: the pieces branch at (10, 0, 0); a curve cannot fork.");
       wires.forEach(wire => wire.dispose());
     });
   });

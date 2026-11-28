@@ -462,6 +462,56 @@ describe("project(source, target) outside a sketch", () => {
       ]);
     });
 
+    it("projects a line that ends on the middle of another, and a circle with a line touching it, curve by curve", () => {
+      const box = block();
+      const tee = above(20, () => {
+        line([5, 2], [25, 2]);
+        line([15, 2], [15, 8]);
+      });
+      const touching = above(20, () => {
+        circle([32, 5], 4);
+        line([32, 7], [32, 9]);
+      });
+      const droppedTee = project(tee, box.endFaces()) as unknown as ProjectedCurve;
+      const droppedCircle = project(touching, box.endFaces()) as unknown as ProjectedCurve;
+      render();
+
+      expect(droppedTee.getError()).toBeNull();
+      expect(wiresOf(droppedTee).map(ends)).toEqual([
+        [[5, 2, 5], [25, 2, 5]],
+        [[15, 2, 5], [15, 8, 5]],
+      ]);
+      expect(droppedCircle.getError()).toBeNull();
+      expect(wiresOf(droppedCircle).map(wire => wire.isClosed())).toEqual([true, false]);
+      expect(ends(wiresOf(droppedCircle)[1])).toEqual([[32, 7, 5], [32, 9, 5]]);
+    });
+
+    it("refuses a source that forks, naming the point, whichever line was drawn first", () => {
+      const box = block();
+      const lines: [[number, number], [number, number]][] = [[[5, 5], [20, 5]], [[20, 5], [35, 5]], [[20, 5], [20, 9]]];
+      const dropped = [[0, 1, 2], [2, 0, 1]].map(order => {
+        const tee = above(20, () => {
+          order.forEach(i => line(...lines[i]));
+        });
+        return project(tee, box.endFaces()) as unknown as ProjectedCurve;
+      });
+      // A circle's two ends are at its seam: a line that ends there is a third.
+      const onSeam = above(20, () => {
+        circle([20, 5], 6);
+        line([23, 5], [35, 5]);
+      });
+      const seam = project(onSeam, box.endFaces()) as unknown as ProjectedCurve;
+      render();
+
+      for (const pc of dropped) {
+        expect(pc.getError()).toBe(
+          "project: the source branches at (20, 5, 20); a curve cannot fork.\nHint: Remove one of the curves that meet there, or use each branch on its own.",
+        );
+        expect(pc.getShapes()).toEqual([]);
+      }
+      expect(seam.getError()).toMatch(/^project: the source branches at \(23, 5, 20\); a curve cannot fork\./);
+    });
+
     it("needs a direction for a source in no one plane, and works with one", () => {
       const h = helix("z").radius(5).pitch(5).height(12);
       const wall = sheetOn(new Plane(new Point(-20, 0, 0), Plane.YZ().xDirection, Plane.YZ().normal), [-10, 10], [-5, 20]);
@@ -893,6 +943,21 @@ describe("project(source, target) outside a sketch", () => {
         feature: "projected-curve", source: [ref(3)], target: [ref(2)], mode: "direction", direction: null, keep: "nearest",
       }, DEFAULT_MESH_CONFIG);
       expect(misses).toMatchObject({ ok: false, surface: true, reason: "project: the projection misses the target." });
+    });
+
+    it("says a source that forks is refused", () => {
+      located(block(), 2);
+      located(above(20, () => {
+        line([5, 5], [20, 5]);
+        line([20, 5], [35, 5]);
+        line([20, 5], [20, 9]);
+      }), 3);
+      const scene = render();
+
+      const result = buildFeatureGhost(scene, {
+        feature: "projected-curve", source: [ref(3)], target: [ref(2)], mode: "direction", direction: null, keep: "nearest",
+      }, DEFAULT_MESH_CONFIG);
+      expect(result).toEqual({ ok: false, surface: true, reason: "project: the source branches at (20, 5, 20); a curve cannot fork." });
     });
 
     it("reads the direction as the build does: a picked edge, a plane() and an origin plane", () => {

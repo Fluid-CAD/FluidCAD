@@ -872,6 +872,24 @@ describe("feature ghost — loft", () => {
 
     expect(result.ok).toBe(false);
   });
+
+  /** The loft refuses a rail that forks, so the dialog says it instead of riding part of the rail. */
+  it("says a rail that forks is refused, naming the rail and the point", () => {
+    circleStack();
+    locatedSketch(6, () => { line([-40, 0], [-40, 60]); }, 'xz');
+    locatedSketch(7, () => {
+      line([40, 0], [40, 30]);
+      line([40, 30], [40, 60]);
+      line([40, 30], [55, 30]);
+    }, 'xz');
+    const scene = render();
+
+    const result = loftGhost(scene, [sketchRef(5), sketchRef(9)], {
+      guides: [{ filePath: FILE, line: 6 }, { filePath: FILE, line: 7 }],
+    });
+
+    expect(result).toEqual({ ok: false, surface: true, reason: 'loft guide 2 branches at (40, 0, 30); a curve cannot fork.' });
+  });
 });
 
 /**
@@ -1031,6 +1049,41 @@ describe("feature ghost — sweep", () => {
     const scene = render();
 
     expect(sweepGhost(scene, 5, wireRef(99)).ok).toBe(false);
+  });
+
+  /** The sweep refuses a path that forks, so the dialog says it instead of sweeping along part of the path. */
+  it("says a path that forks is refused, naming the point, drawn or picked", () => {
+    locatedSketch(2, () => { testRect(20, 20, { at: [-30, -30] }); });
+    extrude(20);
+    locatedSketch(5, () => { circle([0, 0], 10); });
+    locatedSketch(3, () => {
+      line([0, 0], [0, 25]);
+      line([0, 25], [0, 50]);
+      line([0, 25], [20, 25]);
+    }, 'xz');
+    const scene = render();
+
+    expect(sweepGhost(scene, 5, wireRef(3))).toEqual({
+      ok: false, surface: true, reason: 'sweep path branches at (0, 0, 25); a curve cannot fork.',
+    });
+
+    // The three edges of the box that meet at its corner (-30, -30, 20), and one that reaches none of them.
+    const solid = scene.getAllSceneObjects().flatMap(obj => obj.getAddedShapes()).find(shape => shape.isSolid())!;
+    const edges = Explorer.findEdgesWrapped(solid);
+    const reach = edges.map(e => [e.getFirstPoint(), e.getLastPoint()].map(end => Math.hypot(end.x + 30, end.y + 30, end.z - 20)));
+    edges.forEach(e => e.dispose());
+    const pick = (index: number) => ({ shapeId: solid.id, index });
+    const meeting = reach.flatMap((ends, index) => (Math.min(...ends) < 1e-6 ? [pick(index)] : []));
+    const apart = pick(reach.findIndex(ends => Math.min(...ends) > 25));
+    expect(meeting).toHaveLength(3);
+
+    expect(sweepGhost(scene, 5, { kind: 'edges', entities: meeting })).toEqual({
+      ok: false, surface: true, reason: 'sweep path branches at (-30, -30, 20); a curve cannot fork.',
+    });
+    // Two chains stay the quiet refusal they were: the picks are not a path yet.
+    expect(sweepGhost(scene, 5, { kind: 'edges', entities: [meeting[0], apart] })).toEqual({
+      ok: false, reason: 'That path is not in the rendered scene.',
+    });
   });
 
   it("sweeps a thin profile as its offset shell", () => {

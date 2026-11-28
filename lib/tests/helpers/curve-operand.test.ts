@@ -1,17 +1,20 @@
 import { describe, it, expect } from "vitest";
+import type { TopoDS_Edge } from "ocjs-fluidcad";
 import { setupOC, render } from "../setup.js";
 import sketch from "../../core/sketch.js";
 import extrude from "../../core/extrude.js";
 import select from "../../core/select.js";
 import helix from "../../core/helix.js";
-import { line } from "../../core/2d/index.js";
+import { circle, line } from "../../core/2d/index.js";
 import { edge, face } from "../../filters/index.js";
 import { SceneObject } from "../../common/scene-object.js";
 import { BuildError } from "../../common/build-error.js";
 import { Edge } from "../../common/edge.js";
 import { Wire } from "../../common/wire.js";
 import { CurveOperand } from "../../helpers/curve-operand.js";
+import { CurveWalk } from "../../helpers/curve-walk.js";
 import { EdgeOps } from "../../oc/edge-ops.js";
+import { getOC } from "../../oc/init.js";
 import { Point } from "../../math/point.js";
 import { TestSheets } from "./sheets.js";
 import { TestCurves } from "./curves.js";
@@ -31,6 +34,69 @@ function refusal(run: () => unknown): BuildError {
 }
 
 const ends = (edge: Edge) => [edge.getFirstPoint(), edge.getLastPoint()].map(p => [p.x, p.y, p.z].map(v => +v.toFixed(6) + 0));
+
+type Xy = [number, number];
+
+/** A sketch on XY of the lines given, drawn in that order. */
+const segs = (lines: [Xy, Xy][]) => asObject(sketch("xy", () => {
+  lines.forEach(([from, to]) => line(from, to));
+}));
+
+const FORK_HINT = "Remove one of the curves that meet there, or use each branch on its own.";
+
+/**
+ * A curve whatever way it runs, and wherever chaining put its end
+ * vertices (two ends that nearly meet share one between them): the points a
+ * quarter and three quarters of the way along it, sorted, and its middle.
+ */
+function mark(edge: Edge): string {
+  const adaptor = new (getOC().BRepAdaptor_Curve)(edge.getShape() as TopoDS_Edge);
+  try {
+    const first = adaptor.FirstParameter();
+    const last = adaptor.LastParameter();
+    const [quarter, middle, threeQuarters] = [0.25, 0.5, 0.75].map(share => {
+      const value = adaptor.Value(first + (last - first) * share);
+      const text = [value.X(), value.Y(), value.Z()].map(v => +v.toFixed(6) + 0).join(",");
+      value.delete();
+      return text;
+    });
+    return [...[quarter, threeQuarters].sort(), middle].join(" | ");
+  } finally {
+    adaptor.delete();
+  }
+}
+
+/** How many edges each wire holds, read from its walk, with the wires freed. */
+function walked(wires: Wire[]): number[] {
+  try {
+    return wires.map(wire => wire.getEdges().length);
+  } finally {
+    wires.forEach(wire => wire.dispose());
+  }
+}
+
+/**
+ * The rule of `CurveOperand.wires`: the argument is refused as a fork, or
+ * every edge given is in exactly one of the wires handed back — the wires'
+ * walks hold the same curves as the argument, each as often.
+ */
+function refusedOrWhole(source: SceneObject): "refused" | number[] {
+  const given = CurveOperand.edges(source, "path").map(mark).sort();
+  let wires: Wire[];
+  try {
+    wires = CurveOperand.wires(source, "path");
+  } catch (error) {
+    expect(error).toBeInstanceOf(BuildError);
+    expect((error as BuildError).diagnostic).toMatch(/^path branches at \(.+\); a curve cannot fork\.$/);
+    return "refused";
+  }
+  try {
+    expect(wires.flatMap(wire => wire.getEdges().map(mark)).sort()).toEqual(given);
+    return wires.map(wire => wire.getEdges().length);
+  } finally {
+    wires.forEach(wire => wire.dispose());
+  }
+}
 
 describe("CurveOperand", () => {
   setupOC();
@@ -200,6 +266,193 @@ describe("CurveOperand", () => {
       } finally {
         wire.dispose();
       }
+    });
+  });
+
+  describe("a fork", () => {
+    const tee: [Xy, Xy][] = [[[0, 0], [10, 0]], [[10, 0], [20, 0]], [[10, 0], [10, 10]]];
+    const square: [Xy, Xy][] = [[[0, 0], [10, 0]], [[10, 0], [10, 10]], [[10, 10], [0, 10]], [[0, 10], [0, 0]]];
+    const tail: [Xy, Xy] = [[10, 10], [20, 20]];
+
+    it("refuses three ends at one point through every reader, naming the point, whatever was drawn first", () => {
+      for (const order of [[0, 1, 2], [2, 0, 1], [0, 2, 1]]) {
+        const s = segs(order.map(i => tee[i]));
+        render();
+
+        for (const read of [
+          () => CurveOperand.wires(s, "loft guide 1"),
+          () => CurveOperand.wire(s, "loft guide 1"),
+          () => CurveOperand.closedLoop(s, "loft guide 1"),
+          () => CurveOperand.chain(CurveOperand.edges(s, "loft guide 1"), "loft guide 1"),
+        ]) {
+          const error = refusal(read);
+          expect(error.diagnostic).toBe("loft guide 1 branches at (10, 0, 0); a curve cannot fork.");
+          expect(error.hint).toBe(FORK_HINT);
+        }
+      }
+    });
+
+    it("refuses four and five ends at one point, and a chord across a loop", () => {
+      const cross = segs([...tee, [[10, 0], [10, -10]]]);
+      const star = segs([...tee, [[10, 0], [10, -10]], [[10, 0], [20, 10]]]);
+      const theta = segs([...square, [[0, 0], [10, 10]]]);
+      render();
+
+      expect(refusal(() => CurveOperand.wires(cross, "path")).diagnostic).toBe("path branches at (10, 0, 0); a curve cannot fork.");
+      expect(refusal(() => CurveOperand.wires(star, "path")).diagnostic).toBe("path branches at (10, 0, 0); a curve cannot fork.");
+      expect(refusal(() => CurveOperand.wires(theta, "path")).diagnostic).toBe("path branches at (0, 0, 0); a curve cannot fork.");
+    });
+
+    it("refuses a loop with a tail on its corner and two loops that share a corner, drawn in any order", () => {
+      const tailLast = segs([...square, tail]);
+      const tailFirst = segs([tail, ...square]);
+      const eight: [Xy, Xy][] = [
+        [[0, 0], [10, 0]], [[10, 0], [10, 10]], [[10, 10], [0, 0]],
+        [[0, 0], [-10, 0]], [[-10, 0], [-10, -10]], [[-10, -10], [0, 0]],
+      ];
+      const loopAfterLoop = segs(eight);
+      const interleaved = segs([0, 3, 1, 4, 2, 5].map(i => eight[i]));
+      render();
+
+      for (const s of [tailLast, tailFirst]) {
+        expect(refusal(() => CurveOperand.wires(s, "path")).diagnostic).toBe("path branches at (10, 10, 0); a curve cannot fork.");
+        expect(refusal(() => CurveOperand.closedLoop(s, "boundary")).diagnostic).toBe("boundary branches at (10, 10, 0); a curve cannot fork.");
+      }
+      for (const s of [loopAfterLoop, interleaved]) {
+        expect(refusal(() => CurveOperand.closedLoop(s, "boundary")).diagnostic).toBe("boundary branches at (0, 0, 0); a curve cannot fork.");
+      }
+    });
+
+    it("refuses a line that ends on a circle's seam, where both ends of the circle are, and a line drawn twice in a chain", () => {
+      const circleFirst = asObject(sketch("xy", () => {
+        circle([0, 0], 20);
+        line([10, 0], [30, 0]);
+      }));
+      const lineFirst = asObject(sketch("xy", () => {
+        line([10, 0], [30, 0]);
+        circle([0, 0], 20);
+      }));
+      const twice = segs([[[0, 0], [10, 0]], [[10, 0], [10, 10]], [[0, 0], [10, 0]]]);
+      render();
+
+      for (const s of [circleFirst, lineFirst, twice]) {
+        expect(refusal(() => CurveOperand.wires(s, "path")).diagnostic).toBe("path branches at (10, 0, 0); a curve cannot fork.");
+      }
+    });
+
+    it("refuses edges of a solid that fork: three at a corner, a rim with an edge down from it", () => {
+      sketch("xy", () => {
+        testRect(40, 20);
+      });
+      extrude(5);
+      const front = asObject(select(edge().onPlane("xy", 5).onPlane("xz", 0)));
+      const left = asObject(select(edge().onPlane("xy", 5).onPlane("yz", 0)));
+      const down = asObject(select(edge().onPlane("xz", 0).onPlane("yz", 0)));
+      const rim = asObject(select(edge().onPlane("xy", 5)));
+      render();
+
+      expect(refusal(() => CurveOperand.wires([front, left, down], "path")).diagnostic).toBe("path branches at (0, 0, 5); a curve cannot fork.");
+      expect(refusal(() => CurveOperand.wires([down, front, left], "path")).diagnostic).toBe("path branches at (0, 0, 5); a curve cannot fork.");
+      expect(refusal(() => CurveOperand.wires([rim, down], "path")).diagnostic).toBe("path branches at (0, 0, 5); a curve cannot fork.");
+      // The same edge selected twice is one edge, and a rim on its own is a loop.
+      expect(walked(CurveOperand.wires([front, front, left], "path"))).toEqual([2]);
+      expect(walked(CurveOperand.wires([rim, front], "path"))).toEqual([4]);
+    });
+
+    it("leaves curves that meet without sharing an end as separate wires, every edge kept", () => {
+      const endOnMiddle = segs([[[0, 0], [20, 0]], [[10, 0], [10, 10]]]);
+      const crossing = segs([[[0, 0], [10, 10]], [[0, 10], [10, 0]]]);
+      const onCircle = asObject(sketch("xy", () => {
+        circle([0, 0], 20);
+        line([0, 10], [0, 30]);
+      }));
+      const throughCircle = asObject(sketch("xy", () => {
+        circle([0, 0], 20);
+        line([-30, 5], [30, 5]);
+      }));
+      const divided = asObject(sketch("xy", () => {
+        testRect(20, 10);
+        line([10, 0], [10, 10]);
+      }));
+      const overlapping = segs([[[0, 0], [10, 0]], [[5, 0], [15, 0]]]);
+      render();
+
+      expect(refusedOrWhole(endOnMiddle)).toEqual([1, 1]);
+      expect(refusedOrWhole(crossing)).toEqual([1, 1]);
+      expect(refusedOrWhole(onCircle)).toEqual([1, 1]);
+      expect(refusedOrWhole(throughCircle)).toEqual([1, 1]);
+      expect(refusedOrWhole(divided)).toEqual([4, 1]);
+      expect(refusedOrWhole(overlapping)).toEqual([1, 1]);
+      expect(refusal(() => CurveOperand.wire(endOnMiddle, "sweep path")).diagnostic).toBe(
+        "sweep path is 2 separate curves, not one connected curve; the nearest ends, (0, 0, 0) and (10, 0, 0), are 10 apart.",
+      );
+    });
+
+    it("leaves three ends that only nearly meet to the kernel's chaining: two joined, the third a wire of its own", () => {
+      const nearly = segs([[[0, 0], [10, 0]], [[10.005, 0], [20, 0]], [[10, 0.005], [10, 10]]]);
+      const teeAndGap = segs([...tee, [[20.005, 0], [30, 0]]]);
+      const nearlyTouchingItself = segs([[[-10, 0], [0, 0]], ...square.slice(0, 3), [[0, 10], [0, 0.005]]]);
+      render();
+
+      expect(refusedOrWhole(nearly)).toEqual([2, 1]);
+      expect(refusedOrWhole(teeAndGap)).toEqual([3, 1]);
+      expect(refusedOrWhole(nearlyTouchingItself)).toEqual([5]);
+    });
+
+    it("leaves a line drawn twice, alone, as the two-edge loop it chained into", () => {
+      const twice = segs([[[0, 0], [10, 0]], [[0, 0], [10, 0]]]);
+      render();
+
+      expect(refusedOrWhole(twice)).toEqual([2]);
+    });
+
+    it("hands back every edge given, each in exactly one wire, or refuses the argument", () => {
+      const drawings: [Xy, Xy][][] = [
+        tee,
+        [...tee, [[10, 0], [10, -10]]],
+        [...square, tail],
+        [tail, ...square],
+        [...square, [[0, 0], [10, 10]]],
+        square,
+        [[[0, 0], [20, 0]], [[10, 0], [10, 10]]],
+        [[[0, 0], [10, 10]], [[0, 10], [10, 0]]],
+        [[[0, 0], [10, 0]], [[10.005, 0], [20, 0]], [[10, 0.005], [10, 10]]],
+        [[[0, 0], [10, 0]], [[10, 0], [10, 10]], [[0, 0], [10, 0]]],
+        [[[0, 0], [10, 0]], [[0, 0], [10, 0]], [[10, 0], [10, 10]]],
+        [[[0, 0], [10, 0]], [[20, 0], [30, 0]], [[10, 0], [10, 10]]],
+      ];
+      const outcomes = drawings.map(lines => {
+        const s = segs(lines);
+        render();
+        return refusedOrWhole(s);
+      });
+
+      expect(outcomes).toEqual([
+        "refused", "refused", "refused", "refused", "refused",
+        [4], [1, 1], [1, 1], [2, 1], "refused", "refused", [2, 1],
+      ]);
+    });
+
+    it("reads a branch by the reading the composite curve's walk refuses its pieces by", () => {
+      const s = segs(tee);
+      const open = segs(tee.slice(0, 2));
+      const endOnMiddle = segs([[[0, 0], [20, 0]], [[10, 0], [10, 10]]]);
+      const nearly = segs([[[0, 0], [10, 0]], [[10.005, 0], [20, 0]], [[10, 0.005], [10, 10]]]);
+      render();
+
+      const at = (source: SceneObject, tolerance?: number) => {
+        const point = CurveWalk.branchPoint(CurveOperand.edges(source, "path"), tolerance);
+        return point ? [point.x, point.y, point.z] : null;
+      };
+      expect(at(s)).toEqual([10, 0, 0]);
+      expect(CurveWalk.join([CurveOperand.edges(s, "path")])).toMatchObject({ fork: { x: 10, y: 0, z: 0 } });
+      expect(at(open)).toBeNull();
+      // An end on the middle of another edge is the walk's fork, not a branch of ends.
+      expect(at(endOnMiddle)).toBeNull();
+      expect(CurveWalk.join([CurveOperand.edges(endOnMiddle, "path")])).toMatchObject({ fork: { x: 10, y: 0, z: 0 } });
+      // Ends that nearly meet are at one point only within a tolerance given.
+      expect(at(nearly)).toBeNull();
+      expect(at(nearly, 0.02)).toEqual([10, 0, 0]);
     });
   });
 

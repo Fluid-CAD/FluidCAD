@@ -20,6 +20,7 @@ All of them are in the **Curves** menu of the toolbar.
 | [Project](/docs/curves/project) | **Curves** › **Project** | Curves thrown onto faces, along a line or to the closest point: a flat sketch laid onto a curved body |
 | [Offset](/docs/curves/offset) | **Curves** › **Offset** | A curve beside edges at a constant distance, lying on their faces: a line set back from a rim, or beside a projected curve |
 | [Bridge](/docs/curves/bridge) | **Curves** › **Bridge** | A smooth curve joining two curve ends, meeting each at its position, its direction or its bend: a gap closed between two rails |
+| [Composite](/docs/curves/composite) | **Curves** › **Composite** | Several curves and edges joined into one curve: an edge of the model, a bridge and a sketch as one sweep path |
 
 <ModeTable columns={[
   {title: 'Helix', code: 'helix("z")', image: '/img/docs/3d-operations/helix-basic.png', description: 'A coil around the Z axis.'},
@@ -27,6 +28,7 @@ All of them are in the **Curves** menu of the toolbar.
   {title: 'Project', code: 'project(logo, dome)', image: '/img/docs/curves/project-basic.png', description: 'A flat sketch laid onto a dome.'},
   {title: 'Offset', code: 'offset(3, box.endEdges(), { on: box.sideFaces() })', image: '/img/docs/curves/offset-rim.png', description: 'A loop 3 below the top rim of a block.'},
   {title: 'Bridge', code: 'bridge(l1.end(), l2.start())', image: '/img/docs/curves/bridge-basic.png', description: 'An S joining the end of one line to the start of another.'},
+  {title: 'Composite', code: 'curve(rim, br, tail)', image: '/img/docs/curves/composite-basic.png', description: 'An edge of a block, a bridge and a line as one curve.'},
 ]} />
 
 ## Curves are construction geometry
@@ -37,7 +39,17 @@ The tools that read a curve never use it up the way an extrude uses up its sketc
 
 ## Picking a curve
 
-In a dialog that takes curves, such as the **Path** slot of the Sweep dialog, a click on any edge of a curve takes the whole curve, and its row in the timeline does the same. An edge of a solid is taken as that edge only.
+In a dialog that takes curves, such as the **Path** slot of the Sweep dialog, a click on any edge of a curve takes the whole curve, and its row in the timeline does the same. An edge of a solid is taken as that edge only. Where a curve lies on an edge of a solid, as a [composite](/docs/curves/composite) made of that edge does, the click takes the curve.
+
+## A curve cannot fork
+
+The tools that read a curve refuse one that forks: a sweep path, a loft guide, a rib spine, the source of an offset or a projected curve. A fork is three or more curve ends meeting at one point, as in a T. The message names the point:
+
+```
+sweep path branches at (x, y, z); a curve cannot fork.
+```
+
+Curves that meet without sharing an end are not a fork: a line that ends on the middle of another, a line touching a circle, two curves that cross. Those are separate curves.
 
 ## Reading a curve in code
 

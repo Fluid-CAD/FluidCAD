@@ -22,7 +22,8 @@ website/docs/
   sketching/         introduction; primitives/, compound/, tools/, constraints/{positional,dimensional}
   3d-operations/     introduction, selection-and-filters, extrude, revolve, sweep, loft,
                      shell, fillet, chamfer, wrap, rib, helix, split
-  curves/            introduction (what a curve is, the curve tools), intersect, project, offset, bridge
+  curves/            introduction (what a curve is, the curve tools), intersect, project, offset, bridge,
+                     composite
   booleans/          introduction, fuse, common, subtract
   transforms/        introduction, translate, rotate, mirror
   patterns/          copy, repeat
@@ -285,7 +286,7 @@ document unit / mm / in / *Same as project*.
 create tools **Extrude**, **Revolve**, **Sweep**, **Loft**, **Wrap**,
 **Rib**, the pick tools **Fillet**, **Chamfer**, **Shell**,
 **Offset** (face outline), then **Plane**, **Repeat**, **Copy**, the
-**Curves** menu (**Helix**, **Intersect**, **Project**, **Offset**, **Bridge**) and the **Surfaces** menu (no tools yet), **Mirror**,
+**Curves** menu (**Helix**, **Intersect**, **Project**, **Offset**, **Bridge**, **Composite**) and the **Surfaces** menu (no tools yet), **Mirror**,
 **Rotate**, **Boolean** (Fuse / Subtract / Common), and the structure tools
 **Part** (appends `part('Part N', () => {})`) and **Connector**. The pick
 tools show a small panel with one value (**Radius** / **Distance** /
@@ -312,7 +313,9 @@ Dialog fields:
   toggle; **Thin** toggle with thickness.
 - **Revolve**: tabs Add / Remove / New; **Profile**; **Axis** slot (an axis
   or edge picked in 3D, or the X / Y / Z quick buttons); **Angle**; **Thin**.
-- **Sweep**: tabs; **Profile**; **Path** (a sketch, a helix, or picked edges).
+- **Sweep**: tabs; **Profile**; **Path** (a sketch, a helix or any other
+  curve, or picked edges). A path that forks shows the refusal with its
+  point in the dialog; so does a Rib spine that forks.
 - **Loft**: tabs; **Sketches — in loft order** (reorderable); **Guides —
   optional, up to 2**; start / end condition (none / normal / tangent) with a
   magnitude; **Thin**.
@@ -348,6 +351,16 @@ Dialog fields:
   that point, and a corner of a solid or surface or a sketch point locks
   its end's continuity at Position with a hint. From opens armed; its
   first pick arms To.
+- **Composite** (Curves menu, last; tip *Join curves and edges into one
+  curve*; dialog title **Composite Curve**; timeline row *Composite Curve
+  n*): one row, **Pieces**, taking any number of picks in the order the
+  curve is walked — an edge of a solid or a surface as that edge, a sketch
+  or a curve whole — with the hint *The curve starts at the first piece.*
+  under it. No options. Pieces that do not touch are noted (*The pieces
+  form N separate curves.*), not refused; pieces that fork are refused
+  with the point. An edit opens on one chip per piece as written, each
+  with its ✕; a piece taken out and picked again goes back at the end as
+  it was written.
 - **Plane**: type **Offset / Mid plane / From edge**, **Base** slot (a face,
   an origin plane quad in the viewport, or a plane row in the timeline),
   **Distance**, edge position 0–1, per-axis rotation.

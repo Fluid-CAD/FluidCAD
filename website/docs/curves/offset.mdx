@@ -138,6 +138,9 @@ Like any curve, an offset curve can be a sweep path: set a plane square to it at
 | The distance is zero | `offset: the distance is zero.` |
 | `{ on }` is empty, or holds something that is not a scene object | `offset: { on } needs the faces the curve lies on.` |
 | The options object has another key, or no `on` | `offset: the only option is { on: faces }.` |
+| The edges fork | `offset: the source branches at (x, y, z); a curve cannot fork.` |
+
+A fork is three or more curve ends meeting at one point, as in a T: remove one of the curves that meet there, or give each branch a statement of its own. Curves that meet without sharing an end are not a fork but separate curves: a line that ends on the middle of another, a line touching a circle, two curves that cross.
 
 ## Limitations
 

@@ -56,6 +56,14 @@ The rib is the only feature that takes an open sketch and works out its own exte
 
 The first argument is the wall thickness. The rib is centred on the spine, extruded perpendicular to the sketch plane, and trimmed to the surrounding cavity.
 
+The spine is one open chain. A spine that forks — three or more ends meeting at one point, as in a T or a Y — is refused, naming the point, and the Rib dialog shows the message as soon as the sketch is picked:
+
+```
+rib spine branches at (x, y, z); a curve cannot fork.
+```
+
+Draw each arm in a sketch of its own and make a rib from each.
+
 ## Thickness direction
 
 | Sign | Result |

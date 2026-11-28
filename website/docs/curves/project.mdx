@@ -161,6 +161,9 @@ pc.end()          // where it ends
 | The direction is a curved edge or face | `project: the direction is a curved edge; only a straight edge gives a direction.` |
 | The source is a solid or faces | `project: the source is a solid; pick the edges to use.` |
 | Fewer than two arguments outside a sketch | `project: outside a sketch, give the curves to project and the faces to project them onto: project(source, target).` |
+| The source forks | `project: the source branches at (x, y, z); a curve cannot fork.` |
+
+A fork is three or more curve ends meeting at one point, as in a T: remove one of the curves that meet there, or give each branch a statement of its own. Curves that meet without sharing an end are not a fork but separate curves: a line that ends on the middle of another, a line touching a circle, two curves that cross.
 
 ## Limitations
 

@@ -98,6 +98,8 @@ Here the bezier and its mirror form two rails; the square's corners ride them al
 loft(p1, p2).guides(rightRail, leftRail)
 ```
 
+A guide that forks is refused, naming the point: `loft guide 1 branches at (x, y, z); a curve cannot fork.` A fork is three or more curve ends meeting at one point, as in a T. Curves in a guide sketch that meet without sharing an end are not a fork: a line that ends on the middle of another, a line touching a circle and two curves that cross each count as separate guides. A rail made of different pieces, such as an edge of the model and a bridge, is joined into one guide with [Composite](/docs/curves/composite).
+
 Guides compose with start/end conditions: the condition fades out around each guide's contact point, so the rails keep their sides of the surface while the condition shapes the rest. Guides cannot be combined with thin walls.
 
 ```js

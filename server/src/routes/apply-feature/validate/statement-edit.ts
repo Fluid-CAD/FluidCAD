@@ -1,6 +1,7 @@
 // In-place statement edit request validation: the per-feature option slots an edit dialog commits.
 
 import {
+  COMPOSITE_CURVE_FEATURE,
   faceProfileRefusal,
   shapedConnectorRotate,
   validConnectorAnchor,
@@ -31,6 +32,7 @@ import { validateIntersectionCurveEdit, type IntersectionCurveEditRequest } from
 import { validateProjectedCurveEdit, type ProjectedCurveEditRequest } from './projected-curve.ts';
 import { validateOffsetCurveEdit, type OffsetCurveEditRequest } from './offset-curve.ts';
 import { validateBridgeEdit } from './bridge.ts';
+import { validateCompositeCurveEdit, type CompositeCurveEditRequest } from './composite-curve.ts';
 import { EndInputs, type EndInput } from '../end-inputs.ts';
 import { DirectionInputs } from '../direction-inputs.ts';
 import { OperandInputs } from '../operand-inputs.ts';
@@ -62,7 +64,7 @@ import { validateSplitEdit, type SplitPlaneInput } from './split.ts';
 import { validateSweepExtend } from './sweep.ts';
 
 /** Features whose statements the dialogs can rewrite in place. */
-const EDITABLE_FEATURES = new Set(['extrude', 'sweep', 'loft', 'shell', 'fillet', 'chamfer', 'revolve', 'text', 'wrap', 'sketch', 'repeat', 'copy', 'mirror', 'rotate', 'translate', 'boolean', 'helix', 'plane', 'offset', 'project', 'rib', 'connector', 'hole', 'split', 'color', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge']);
+const EDITABLE_FEATURES = new Set(['extrude', 'sweep', 'loft', 'shell', 'fillet', 'chamfer', 'revolve', 'text', 'wrap', 'sketch', 'repeat', 'copy', 'mirror', 'rotate', 'translate', 'boolean', 'helix', 'plane', 'offset', 'project', 'rib', 'connector', 'hole', 'split', 'color', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve']);
 
 export type StatementEditRequest = {
   feature: ApplyFeatureEditSpec['feature'];
@@ -125,6 +127,8 @@ export type StatementEditRequest = {
   offsetCurve?: Omit<OffsetCurveEditRequest, 'distance'>;
   /** The bridge's new ends; an absent end keeps the statement's own. The continuities and magnitudes ride the edit target itself. */
   bridge?: { from?: EndInput; to?: EndInput };
+  /** The composite curve's new list of pieces, kept ones by their place; absent keeps the statement's argument list. */
+  compositeCurve?: CompositeCurveEditRequest;
   /** Full replacement loft profile list; absent keeps the statement's. */
   loftProfiles?: EditLoftProfileInput[];
   /** Full replacement loft guide list; absent keeps the statement's. */
@@ -229,7 +233,7 @@ export type StatementEditRequest = {
 export function validateStatementEdit(body: any): StatementEditRequest | { error: string } {
   const { feature, selectorOverride } = body ?? {};
   if (typeof feature !== 'string' || !EDITABLE_FEATURES.has(feature)) {
-    return { error: 'feature must be "extrude", "rib", "sweep", "wrap", "loft", "revolve", "helix", "plane", "shell", "fillet", "chamfer", "text", "sketch", "repeat", "copy", "mirror", "rotate", "translate", "boolean", "offset", "project", "hole", "split", "intersection-curve", "projected-curve", "offset-curve" or "bridge" for an edit' };
+    return { error: 'feature must be "extrude", "rib", "sweep", "wrap", "loft", "revolve", "helix", "plane", "shell", "fillet", "chamfer", "text", "sketch", "repeat", "copy", "mirror", "rotate", "translate", "boolean", "offset", "project", "hole", "split", "intersection-curve", "projected-curve", "offset-curve", "bridge" or "curve" for an edit' };
   }
   const target = validateSketchLoc(body?.edit);
   if (!target) {
@@ -597,6 +601,17 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
       bridge: { ...(from ? { from } : {}), ...(to ? { to } : {}) },
       needsPicks: EndInputs.picksGeometry(from) || EndInputs.picksGeometry(to),
     };
+  }
+
+  if (feature === COMPOSITE_CURVE_FEATURE) {
+    // No options: an edit gives the pieces anew, in their new order, or
+    // keeps them.
+    const request = validateCompositeCurveEdit(body);
+    if ('error' in request) {
+      return request;
+    }
+    edit.compositeCurve = {};
+    return { ...base, compositeCurve: request, needsPicks: OperandInputs.rowsPickGeometry(request.rows) };
   }
 
   if (feature === 'sweep' || feature === 'loft') {

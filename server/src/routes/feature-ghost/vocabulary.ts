@@ -56,6 +56,8 @@ export type GhostBody = {
   target?: unknown;
   /** The offset curve: the `{ on }` row's picks (`edges` is its edges row, `distance` its distance). */
   on?: unknown;
+  /** The composite curve: the picks of its pieces, in the order the curve is walked. */
+  parts?: unknown;
   /** The bridge: its two ends, how it meets each, and the magnitude at each. */
   from?: unknown;
   to?: unknown;
@@ -103,7 +105,7 @@ export type GhostBody = {
 export const FEATURES = [
   'extrude', 'revolve', 'sweep', 'loft', 'fillet', 'chamfer', 'helix', 'repeat', 'copy', 'mirror',
   'rotate', 'translate', 'plane', 'rib', 'hole', 'offset', 'fillet2d', 'copy2d', 'mirror2d', 'split',
-  'shell', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge',
+  'shell', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve',
 ];
 
 /** How a bridge meets an end — its `.continuity()` words; 'g1' is the default. */

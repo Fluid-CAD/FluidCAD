@@ -14,14 +14,19 @@ import type { Pick as EntityPick } from './picks.ts';
 import { allocateProducerVars, makeProducerMerger } from './synthesis.ts';
 import type { ApplyFeatureRequestContext } from './context.ts';
 
-/** The tools written from rows of operand picks: each the spec's feature and its synthesis kind. */
-export type OperandRowFeature = 'intersection-curve' | 'projected-curve' | 'offset-curve';
+/**
+ * The tools written from rows of operand picks: each the spec's feature and
+ * its synthesis kind. `'curve'` is the composite curve, the feature — not
+ * the kind of a row of curve picks.
+ */
+export type OperandRowFeature = 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'curve';
 
 /** A tool's payload under its own key on the spec. */
 export type OperandRowSpecPayload =
   | Pick<ApplyFeatureEditSpec, 'intersectionCurve'>
   | Pick<ApplyFeatureEditSpec, 'projectedCurve'>
-  | Pick<ApplyFeatureEditSpec, 'offsetCurve'>;
+  | Pick<ApplyFeatureEditSpec, 'offsetCurve'>
+  | Pick<ApplyFeatureEditSpec, 'compositeCurve'>;
 
 /**
  * What a request picks besides its rows (a direction) is resolved through:
@@ -46,6 +51,8 @@ export type OperandRowCreation<R extends string, P> = {
   feature: OperandRowFeature;
   /** What each row takes, in argument order (`OperandRows.kinds`). */
   kinds: RowKinds<R>;
+  /** The rows whose picks are each an argument of their own (`OperandRows.ordered`): resolved pick by pick. None when absent. */
+  ordered?: readonly R[];
   /** Each row's picks, as the request sent them. */
   rows: RowInputs<R>;
   /** The call sites the request names besides its rows (a direction's statement), for the same-file check. */
@@ -73,7 +80,8 @@ type Synthesis =
 /**
  * Runs an operand-row tool's create request: each row resolved in argument
  * order — a whole object bound as a producer, a row's edges or faces
- * synthesized together into selectors — then the tool's payload; the
+ * synthesized together into selectors, an ordered row's each on its own —
+ * then the tool's payload; the
  * picks, the statements and `sites` checked to come from one file; the
  * statement rendered under the variables the transform will allocate; then
  * the preview answered, or the spec dispatched to the transform. The
@@ -128,7 +136,7 @@ export async function createFromOperandRows<R extends string, P>(
       return added;
     };
 
-    const rows = await OperandInputs.resolveRows(creation.rows, creation.kinds, merger, synthesize);
+    const rows = await OperandInputs.resolveRows(creation.rows, creation.kinds, merger, synthesize, creation.ordered);
     if (!rows) {
       return;
     }

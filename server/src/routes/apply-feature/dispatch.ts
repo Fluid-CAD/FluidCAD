@@ -16,6 +16,7 @@ import { handleIntersectionCurve } from './handlers/intersection-curve.ts';
 import { handleProjectedCurve } from './handlers/projected-curve.ts';
 import { handleOffsetCurve } from './handlers/offset-curve.ts';
 import { handleBridge } from './handlers/bridge.ts';
+import { handleCompositeCurve } from './handlers/composite-curve.ts';
 import { handleLoft } from './handlers/loft.ts';
 import { handlePlane } from './handlers/plane.ts';
 import { handleRepeat } from './handlers/repeat.ts';
@@ -35,7 +36,7 @@ import { handleSketchEntities } from './handlers/sketch-entities.ts';
 import { handleSelectorFeature } from './handlers/selector-feature.ts';
 import { handleCustomFeature } from './handlers/custom-feature.ts';
 import type { ApplyFeatureRequestContext, ApplyFeatureServices } from './context.ts';
-import { FeatureCallees } from '../../apply-feature-edit/index.ts';
+import { COMPOSITE_CURVE_FEATURE, FeatureCallees } from '../../apply-feature-edit/index.ts';
 
 export function registerApplyFeatureEndpoint(router: Router, services: ApplyFeatureServices): void {
   // Synthesize the selector expressions for the picked edges and relay the
@@ -196,6 +197,15 @@ export function registerApplyFeatureEndpoint(router: Router, services: ApplyFeat
     // then the continuity at each end and the two magnitudes.
     if (feature === 'bridge') {
       await handleBridge(ctx, req, res);
+      return;
+    }
+
+    // The composite curve — `curve(...parts)` — takes one ordered row of
+    // curve picks, each a whole object by its statement or an edge
+    // synthesized on its own: every pick is an argument of its own, in the
+    // order the curve is walked.
+    if (feature === COMPOSITE_CURVE_FEATURE) {
+      await handleCompositeCurve(ctx, req, res);
       return;
     }
 

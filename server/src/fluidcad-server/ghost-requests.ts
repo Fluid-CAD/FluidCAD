@@ -22,6 +22,7 @@ export type FeatureGhostRequest =
   | ProjectedCurveGhostRequest
   | OffsetCurveGhostRequest
   | BridgeGhostRequest
+  | CompositeCurveGhostRequest
   | RepeatGhostRequest
   | CopyGhostRequest
   | MirrorGhostRequest
@@ -351,6 +352,18 @@ export type BridgeGhostRequest = {
   endContinuity: 'g0' | 'g1' | 'g2';
   startMagnitude: number;
   endMagnitude: number;
+};
+
+/**
+ * The composite curve — `curve(...parts)`. A curve: no `op`; the picks of
+ * its one row (a sketch or a curve by its statement, an edge by its
+ * viewport address) in pick order, which is the order the statement writes
+ * them in and the curve is walked in. The engine refuses pieces that fork,
+ * and says where.
+ */
+export type CompositeCurveGhostRequest = {
+  feature: 'curve';
+  parts: GhostOperandRef[];
 };
 
 /**

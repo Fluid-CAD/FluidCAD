@@ -2,10 +2,13 @@
 
 import { Router } from 'express';
 import {
+  COMPOSITE_CURVE_FEATURE,
+  COMPOSITE_CURVE_ROWS,
   INTERSECTION_CURVE_ROWS,
   OFFSET_CURVE_ROWS,
   PROJECTED_CURVE_ROWS,
   type ChoiceSlot,
+  type CompositeCurveRow,
   type IntersectionCurveRow,
   type OffsetCurveRow,
   type PlaneRotationAxes,
@@ -124,6 +127,8 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
     const isOffsetCurve = body.feature === 'offset-curve';
     // So is the bridge: it joins two ends.
     const isBridge = body.feature === 'bridge';
+    // So is the composite curve: it joins its pieces as they are.
+    const isCompositeCurve = body.feature === COMPOSITE_CURVE_FEATURE;
     const isRepeat = body.feature === 'repeat';
     const isCopy = body.feature === 'copy';
     // The mirror is NOT exempt: its reflected bodies land the way its own op
@@ -143,7 +148,7 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
     const isMirror2D = body.feature === 'mirror2d';
     // A hole is always a removal — no op to declare.
     const isHole = body.feature === 'hole';
-    if (!isHole && !isBand && !isShell && !isHelix && !isIntersectionCurve && !isProjectedCurve && !isOffsetCurve && !isBridge && !isRepeat && !isCopy && !isRotate && !isTranslate && !isSplit && !isPlane
+    if (!isHole && !isBand && !isShell && !isHelix && !isIntersectionCurve && !isProjectedCurve && !isOffsetCurve && !isBridge && !isCompositeCurve && !isRepeat && !isCopy && !isRotate && !isTranslate && !isSplit && !isPlane
       && !isOffset && !isFillet2D && !isCopy2D && !isMirror2D && (typeof body.op !== 'string' || !OPS.includes(body.op))) {
       res.status(400).json({ success: false, reason: 'Invalid op' });
       return;
@@ -359,6 +364,17 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
       offsetRows = parseOperandRows(body, OFFSET_CURVE_ROWS.kinds);
       if (!offsetRows) {
         res.status(400).json({ success: false, reason: 'Invalid offset selections' });
+        return;
+      }
+    }
+    // The pieces in pick order, the order the curve is walked in — sketches
+    // and curves whole by call site, edges by viewport address. The engine
+    // refuses pieces that fork, and says where (422).
+    let compositeRows: Record<CompositeCurveRow, GhostOperandRef[]> | null = null;
+    if (isCompositeCurve) {
+      compositeRows = parseOperandRows(body, COMPOSITE_CURVE_ROWS.kinds);
+      if (!compositeRows) {
+        res.status(400).json({ success: false, reason: 'Invalid curve pieces' });
         return;
       }
     }
@@ -680,6 +696,8 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         return;
       }
       request = { feature: 'offset-curve', distance, ...offsetRows! };
+    } else if (isCompositeCurve) {
+      request = { feature: COMPOSITE_CURVE_FEATURE, ...compositeRows! };
     } else if (isBridge) {
       // Every magnitude resolved above, or the request never reached here.
       request = { feature: 'bridge', ...bridge!, startMagnitude: bridgeStartMagnitude!, endMagnitude: bridgeEndMagnitude! };

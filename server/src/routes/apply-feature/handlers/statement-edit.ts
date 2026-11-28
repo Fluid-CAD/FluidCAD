@@ -3,6 +3,8 @@
 import type { Request, Response } from 'express';
 import {
   BridgeEnds,
+  COMPOSITE_CURVE_FEATURE,
+  COMPOSITE_CURVE_ROWS,
   enclosingSketchLine,
   extractNumericParams,
   HolePlacements,
@@ -113,6 +115,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       ...OperandInputs.rowStatements(request.intersectionCurve?.rows),
       ...OperandInputs.rowStatements(request.projectedCurve?.rows),
       ...OperandInputs.rowStatements(request.offsetCurve?.rows),
+      ...OperandInputs.rowStatements(request.compositeCurve?.rows),
       ...(request.projectedCurve?.direction && request.projectedCurve.direction.kind !== 'cleared'
         ? [DirectionInputs.statement(request.projectedCurve.direction)].filter((loc): loc is SketchLoc => loc !== null)
         : []),
@@ -195,8 +198,9 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       return parts.length - synthesis.spec.parts.length;
     };
     /**
-     * The synthesis of a re-picked operand row: its edges or faces together,
-     * against the pre-statement scene, folded into the spec; the indices of
+     * The synthesis of a re-picked operand row: its edges or faces together
+     * (an ordered row's, one at a time), against the pre-statement scene,
+     * folded into the spec; the indices of
      * the parts it added. A pick in another file than the edited statement
      * is refused with `crossFile`.
      */
@@ -1099,6 +1103,20 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
         return;
       }
       Object.assign(edit.offsetCurve!, rows);
+    }
+    if (request.feature === COMPOSITE_CURVE_FEATURE && request.compositeCurve) {
+      // The new list of pieces, in its order: a piece the statement keeps
+      // by its place, a whole sketch or curve bound by call site, an edge
+      // synthesized on its own against the pre-statement scene.
+      const rows = await OperandInputs.resolveRowEdits(
+        request.compositeCurve.rows, COMPOSITE_CURVE_ROWS.kinds, { producers, merge: mergeProducer },
+        synthesizeRepickedRow(COMPOSITE_CURVE_FEATURE, 'a re-picked edge lives in a different file than the edited statement'),
+        COMPOSITE_CURVE_ROWS.ordered,
+      );
+      if (!rows) {
+        return;
+      }
+      edit.compositeCurve = rows;
     }
     if (request.feature === 'bridge' && request.bridge) {
       // Each new end: a curve's start or end bound by call site, an edge's

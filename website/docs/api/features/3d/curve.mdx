@@ -1,0 +1,82 @@
+---
+sidebar_position: 18.9
+title: "curve"
+description: "Joins several curves and edges into one curve object — a composite curve — so a run made of different pieces can be used wherever one curve is expected (a sweep path, a loft guide, the source of an offset or a projected curve) and reused under one name."
+---
+
+import curve_basicExample from '!!raw-loader!../../_examples/curve-basic.js';
+import CodeBlock from '@theme/CodeBlock';
+
+# curve()
+
+Joins several curves and edges into one curve object — a composite
+curve — so a run made of different pieces can be used wherever one
+curve is expected (a sweep path, a loft guide, the source of an offset
+or a projected curve) and reused under one name.
+
+It makes no new geometry: the result is a copy of the pieces, joined
+end to end. It does not smooth anything — pieces that meet at a corner
+still meet at a corner; `bridge()` makes smooth joins. It does not merge
+the pieces into one spline. It does not use up solids: a sketch or a
+curve given as a part is hidden and stays readable, an edge of a body
+leaves the body as it is.
+
+Pieces that connect form one wire; pieces that do not touch form one
+wire per connected run, and the tool that reads the curve says whether
+several are acceptable. Ends that nearly meet are joined. An edge given
+twice counts once. Pieces that branch — three ends at one point, or an
+end on the middle of another piece — are refused, naming the point.
+
+The order of the parts sets the walk: the curve starts at the free end
+of the first part, so `curve(b, a)` starts with `b`. Where the first
+part has no free end of its own — it is alone, in the middle of the
+run, or the run closes into a loop — its own direction decides.
+`edges()` lists the edges in that order, `start()` and `end()` read
+the ends of the run.
+
+**Returns**: [**`CompositeCurve`**](/docs/api/types/composite-curve)
+
+:::tip
+See the [guide](/docs/curves/composite) for detailed usage examples.
+:::
+
+## Signatures
+
+```ts
+curve(...parts: (SceneObject | SceneObject[])[]): CompositeCurve
+```
+
+Joins several curves and edges into one curve object — a composite
+curve — so a run made of different pieces can be used wherever one
+curve is expected (a sweep path, a loft guide, the source of an offset
+or a projected curve) and reused under one name.
+
+It makes no new geometry: the result is a copy of the pieces, joined
+end to end. It does not smooth anything — pieces that meet at a corner
+still meet at a corner; `bridge()` makes smooth joins. It does not merge
+the pieces into one spline. It does not use up solids: a sketch or a
+curve given as a part is hidden and stays readable, an edge of a body
+leaves the body as it is.
+
+Pieces that connect form one wire; pieces that do not touch form one
+wire per connected run, and the tool that reads the curve says whether
+several are acceptable. Ends that nearly meet are joined. An edge given
+twice counts once. Pieces that branch — three ends at one point, or an
+end on the middle of another piece — are refused, naming the point.
+
+The order of the parts sets the walk: the curve starts at the free end
+of the first part, so `curve(b, a)` starts with `b`. Where the first
+part has no free end of its own — it is alone, in the middle of the
+run, or the run closes into a loop — its own direction decides.
+`edges()` lists the edges in that order, `start()` and `end()` read
+the ends of the run.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...parts` | ([SceneObject](/docs/api/types/scene-object) \| SceneObject[])[] | Curves: sketches, sketch statements, curve objects, selections of edges, or lists of those. At least one. *(optional)* |
+
+## Examples
+
+<CodeBlock language="js">{curve_basicExample}</CodeBlock>
+
+![curve example](/img/docs/api/curve-basic.png)

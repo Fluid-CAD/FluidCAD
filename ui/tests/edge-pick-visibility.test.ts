@@ -4,6 +4,7 @@ import {
   DoubleSide,
   Mesh,
   MeshBasicMaterial,
+  type Intersection,
   Object3D,
   PerspectiveCamera,
   PlaneGeometry,
@@ -11,6 +12,7 @@ import {
   Vector2,
   Vector3,
 } from 'three';
+import { chooseEdgeHit, type VisibleEdgeHit } from '../src/interactive/pick-visibility';
 import { Viewer } from '../src/viewer';
 
 /**
@@ -86,5 +88,45 @@ describe('Viewer.isPointVisible', () => {
     const camera = cameraIntoCorner();
 
     expect(isPointVisible(camera).call(new Vector3(3, 3, 3), [], 0.05)).toBe(true);
+  });
+});
+
+describe('chooseEdgeHit', () => {
+  /** A visible edge hit at `point`: a body's edge, or a line of a curve of its own. */
+  function hit(name: string, point: [number, number, number], curve = false): VisibleEdgeHit {
+    const object = new Object3D();
+    object.name = name;
+    object.userData.edgeIndex = 0;
+    if (curve) {
+      object.userData.curveEdge = true;
+    }
+    return { hit: { object, distance: 0, point: new Vector3(...point) } as Intersection, point: new Vector3(...point) };
+  }
+  const chosen = (visible: VisibleEdgeHit[], curvesWhole: boolean) => chooseEdgeHit(visible, curvesWhole, 0.05)?.hit.object.name;
+
+  it('takes the nearest visible edge for any pick that is not taking curves whole', () => {
+    const rim = hit('rim', [10, 5, 0]);
+    const composite = hit('composite', [10, 5, 0], true);
+    // A fillet's click on a rim a composite curve lies on is the body's edge.
+    expect(chosen([rim, composite], false)).toBe('rim');
+    expect(chosen([composite, rim], false)).toBe('composite');
+    expect(chosen([], false)).toBeUndefined();
+  });
+
+  it('takes a curve lying on the nearest edge ahead of it while curves are taken whole', () => {
+    const rim = hit('rim', [10, 5, 0]);
+    const composite = hit('composite', [10, 5, 0.01], true);
+    expect(chosen([rim, composite], true)).toBe('composite');
+    expect(chosen([composite, rim], true)).toBe('composite');
+    // Another body edge between them changes nothing: the curve is on the rim.
+    expect(chosen([rim, hit('wall', [10, 5, 0]), composite], true)).toBe('composite');
+  });
+
+  it('leaves the nearest edge its pick when the curve under the cursor is somewhere else, or none is', () => {
+    const rim = hit('rim', [10, 5, 0]);
+    // Within the cursor's reach, but not on the rim: the rim is nearer and stays the pick.
+    expect(chosen([rim, hit('helix', [10, 5, 0.4], true)], true)).toBe('rim');
+    expect(chosen([rim, hit('wall', [10, 5, 0])], true)).toBe('rim');
+    expect(chosen([], true)).toBeUndefined();
   });
 });

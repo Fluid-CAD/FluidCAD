@@ -70,6 +70,11 @@ export class EdgeMesh extends Group {
       if (meshData.boundary) {
         ls.userData.boundaryEdge = true;
       }
+      if (opts.curve) {
+        // A line of a curve of its own: where it lies on a body's edge, a
+        // dialog taking curves whole picks it ahead of that edge.
+        ls.userData.curveEdge = true;
+      }
       this.add(ls);
     }
   }

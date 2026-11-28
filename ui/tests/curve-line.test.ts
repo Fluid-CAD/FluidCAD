@@ -167,6 +167,21 @@ describe('where the curve material is used', () => {
     expect(firstLine(plain).material).not.toBeInstanceOf(CurveLineMaterial);
   });
 
+  it('marks the lines of a curve of its own, which a pick taking curves whole puts ahead of a body\'s edge under them', () => {
+    const row = (sceneShapes: SceneObjectRender['sceneShapes']): SceneObjectRender => (
+      { id: 'r', name: 'Row', type: 'curve', visible: true, sceneShapes } as unknown as SceneObjectRender
+    );
+    const curve = new ShapeGroup(row([{ shapeId: 's1', shapeType: 'wire', meshes: [{ ...circleMesh(5, 8), edgeIndex: 0 }] }]), false);
+    expect(firstLine(curve).userData).toMatchObject({ isEdgeLine: true, edgeIndex: 0, curveEdge: true });
+
+    const edge = { label: 'solid-edges', vertices: [0, 0, 0, 1, 0, 0], normals: [], indices: [0, 1], edgeIndex: 0, faceSides: [0, 1, 0, 0, 0, 1] };
+    const tri = { vertices: [0, 0, 0, 1, 0, 0, 1, 1, 0], normals: [0, 0, 1, 0, 0, 1, 0, 0, 1], indices: [0, 1, 2] };
+    const solid = new ShapeGroup(row([
+      { shapeId: 's2', shapeType: 'solid', meshes: [{ ...tri, label: 'solid-faces', faceMapping: [0] }, edge] },
+    ]), false);
+    expect(firstLine(solid).userData.curveEdge).toBeUndefined();
+  });
+
   it('gives a scene object of only wires or edges the curve line, and a solid\'s edges their face-edge lines', () => {
     const row = (sceneShapes: SceneObjectRender['sceneShapes']): SceneObjectRender => (
       { id: 'r', name: 'Row', type: 'helix', visible: true, sceneShapes } as unknown as SceneObjectRender

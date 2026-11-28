@@ -32,7 +32,9 @@ import { StandardAxes, StandardAxisId } from './scene/standard-axes';
 import { SectionClipper } from './scene/section-clipper';
 import { collectPickCandidates, pickInstanceId } from './interactive/pick-candidates';
 import { VertexPicking, type VertexPickScope } from './interactive/vertex-picking';
-import { hitIsClipped, hitIsOnSurface, hitIsSectioned, pointIsVisible } from './interactive/pick-visibility';
+import {
+  chooseEdgeHit, hitIsClipped, hitIsOnSurface, hitIsSectioned, pointIsVisible, type VisibleEdgeHit,
+} from './interactive/pick-visibility';
 import { EntityGeometry } from './meshes/entity-geometry';
 import { SceneIndex } from './helpers/scene-index';
 import { carryShownKeys, findActiveSketch, isSceneEmpty, isShowableConsumedRow, sourceLocKey } from './helpers/scene-utils';
@@ -1218,6 +1220,12 @@ export class Viewer {
     // occluder (a wall between camera and edge) still rejects the edge.
     const tolerance = this.computeEdgePickThreshold() / 4;
     if (this.pickFilter === 'all' || this.pickFilter === 'edge') {
+      // While a dialog takes curves whole (its sketch wires are armed), a
+      // curve of its own lying on the nearest edge wins over it, so the
+      // visible hits behind the nearest are read too; any other pick is the
+      // nearest visible edge.
+      const curvesWhole = this.pickSketchWires;
+      const visible: VisibleEdgeHit[] = [];
       for (const edgeHit of edgeHits) {
         // LineSegments2 hits expose `pointOnLine` (closest point on the
         // segment in world space); legacy Line hits carry it as `point`.
@@ -1226,17 +1234,20 @@ export class Viewer {
         if (hitIsClipped(edgeHit, pointOnLine)) {
           continue;
         }
-        if (this.isPointVisible(pointOnLine, occluders, tolerance)) {
-          const edgeIndex = edgeHit.object.userData.edgeIndex as number;
-          const shapeId = this.findShapeIdForObject(edgeHit.object);
-          if (shapeId) {
-            return {
-              shapeId,
-              sub: { type: 'edge', index: edgeIndex },
-              instanceId: this.findInstanceIdForObject(edgeHit.object),
-            };
+        if (this.isPointVisible(pointOnLine, occluders, tolerance) && this.findShapeIdForObject(edgeHit.object)) {
+          visible.push({ hit: edgeHit, point: pointOnLine });
+          if (!curvesWhole) {
+            break;
           }
         }
+      }
+      const edge = chooseEdgeHit(visible, curvesWhole, tolerance)?.hit;
+      if (edge) {
+        return {
+          shapeId: this.findShapeIdForObject(edge.object),
+          sub: { type: 'edge', index: edge.object.userData.edgeIndex as number },
+          instanceId: this.findInstanceIdForObject(edge.object),
+        };
       }
     }
 

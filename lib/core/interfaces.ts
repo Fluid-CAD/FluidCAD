@@ -1031,8 +1031,8 @@ export interface IExtrude extends IBooleanOperation {
    * Makes a surface instead of a solid: the profile's curves are extruded
    * without being filled, so an open profile works and a closed one has no
    * caps. One surface per connected chain of curves, always a body of its
-   * own. The profile is the sketch's curves, or a flat curve or edge
-   * selection given as the target. Works with `.symmetric()`, two distances,
+   * own. The profile is the sketch's curves, or a flat curve or a
+   * feature's edges given as the target. Works with `.symmetric()`, two distances,
    * `.endOffset()` and a negative distance; `.thin()`, `.draft()`,
    * `.drill()`, `.region()`, `.add()`, `.remove()` and `.scope()` are
    * refused with it, as are an extrude up to a face and a face target.

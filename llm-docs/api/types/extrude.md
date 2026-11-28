@@ -1,7 +1,7 @@
 ---
 id: api/types/extrude
 title: Extrude
-summary: "The Extrude type. Extends BooleanOperation; adds 16 methods."
+summary: "The Extrude type. Extends BooleanOperation; adds 17 methods."
 tags: [api, type, interface]
 symbols: [Extrude, IExtrude]
 seeAlso: [api/extrude, api/types/boolean-operation]
@@ -27,6 +27,7 @@ interface Extrude extends BooleanOperation {
   region(...names: string[]): this;
   thin(offset: NumberParam): this;
   thin(offset1: NumberParam, offset2: NumberParam): this;
+  surface(): SweptSurface;
 }
 ```
 
@@ -192,6 +193,19 @@ instead of extruding filled faces. Positive values offset outward, negative valu
 | --- | --- | --- |
 | `offset1` | `NumberParam` | The first wall offset distance. Positive = outward, negative = inward. |
 | `offset2` | `NumberParam` | The second wall offset distance, in the opposite direction of offset1. |
+
+### `surface()`
+
+Makes a surface instead of a solid: the profile's curves are extruded
+without being filled, so an open profile works and a closed one has no
+caps. One surface per connected chain of curves, always a body of its
+own. The profile is the sketch's curves, or a flat curve or a
+feature's edges given as the target. Works with `.symmetric()`, two distances,
+`.endOffset()` and a negative distance; `.thin()`, `.draft()`,
+`.drill()`, `.region()`, `.add()`, `.remove()` and `.scope()` are
+refused with it, as are an extrude up to a face and a face target.
+
+**Returns**: [[api/types/swept-surface]].
 
 ## Inherited
 

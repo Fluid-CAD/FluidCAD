@@ -16,7 +16,9 @@ import { RepeatBase } from "../features/repeat-base.js";
 import {
   buildCircularCopyGhostMatrices, buildLinearCopyGhostMatrices,
 } from "../features/copy-ghost.js";
-import { buildExtrudeGhostSolids, type ExtrudeGhostTarget } from "../features/extrude-ghost.js";
+import { buildExtrudeGhostSolids, ghostExtent, type ExtrudeGhostTarget } from "../features/extrude-ghost.js";
+import { ExtrudeSurface } from "../features/extrude-surface.js";
+import { UnfillableProfile } from "../features/unfillable-profile.js";
 import { buildRibGhostSolids } from "../features/rib-ghost.js";
 import { buildHoleTool, fastenedAxis, resolveHoleDimensions, type HoleDimensions } from "../features/hole/hole-profile.js";
 import { liveBodiesIn, liveSolidsIn } from "../helpers/live-solids.js";
@@ -140,9 +142,24 @@ export type ExtrudeGhostRequest = {
   /**
    * The profile to extrude: a sketch by its producing statement, or a face
    * picked on a scene solid — `extrude(d, <face>)`, which sweeps the face
-   * itself and so takes no regions and no thin offsets.
+   * itself and so takes no regions and no thin offsets. In surface mode, a
+   * sketch or a curve by its statement, or picked edges.
    */
   profile: GhostExtrudeProfileRef;
+  /**
+   * Surface mode — `extrude(…).surface()`: the answer is the surfaces the
+   * profile's curves sweep, as bodies of kind `surface`, built by the call
+   * the feature's build makes. `distance`, `distance2`, `symmetric` and
+   * `endOffset` are read as for a solid. `op` and `drill` are not read: a
+   * surface is always a body of its own, and the dialog has no way to say
+   * the statement wrote either. What the build refuses is refused here in
+   * its words: thin offsets, a draft, region picks, an up-to-face target, a
+   * face as the profile.
+   *
+   * (This flag asks for a surface. The `surface` field of a refused answer
+   * is another thing: it marks a reason worth showing to the user.)
+   */
+  surface?: boolean;
   /**
    * The dialog's region picks: the declared names and/or boundaries of the
    * regions to build. Absent builds every region; an empty list is the
@@ -156,10 +173,15 @@ export type ExtrudeGhostRequest = {
   toFace?: GhostExtrudeTargetRef;
 };
 
-/** An extrude's profile: a sketch statement, or a picked face of a scene solid. */
+/**
+ * An extrude's profile: a statement by its call site — a sketch, or in
+ * surface mode a curve as well — a picked face of a scene solid, or, for
+ * surface mode, picked edges of the scene's bodies and curves.
+ */
 export type GhostExtrudeProfileRef =
   | { filePath: string; line: number }
-  | { kind: 'face'; shapeId: string; index: number };
+  | { kind: 'face'; shapeId: string; index: number }
+  | { kind: 'edges'; edges: { shapeId: string; index: number }[] };
 
 /**
  * Where an up-to-face extrude ends, as the dialog addresses it: a picked face
@@ -984,6 +1006,9 @@ function buildFeatureGhostInUnit(
 ): FeatureGhostResult {
   // Each arm tests its own feature so the union narrows — `FilletGhostRequest`
   // is keyed on TWO literals, which a negative test can't rule out.
+  if (request.feature === 'extrude' && request.surface) {
+    return buildExtrudeSurfaceGhost(scene, request, meshConfig);
+  }
   if (request.feature === 'extrude' || request.feature === 'revolve') {
     return meshGhostBodies(buildProfileGhost(scene, request), meshConfig);
   }
@@ -1078,21 +1103,35 @@ export function ghostOfCurves(curves: Shape[], meshConfig: MeshSettings, scratch
  * outcome.
  */
 export function ghostOfPickedCurves(meshConfig: MeshSettings, build: (scratch: Shape[]) => Shape[] | null): FeatureGhostResult {
+  return ghostOfPicked(meshConfig, build, ghostOfCurves);
+}
+
+/** {@link ghostOfPickedCurves} for a tool that leaves surfaces: `build` answers the sheets. */
+export function ghostOfPickedSheets(meshConfig: MeshSettings, build: (scratch: Shape[]) => Sheet[] | null): FeatureGhostResult {
+  return ghostOfPicked(meshConfig, build, ghostOfSheets);
+}
+
+/** What `build` made of the dialog's picks, drawn by `draw`, or why it made nothing: see {@link ghostOfPickedCurves}. */
+function ghostOfPicked<S extends Shape>(
+  meshConfig: MeshSettings,
+  build: (scratch: Shape[]) => S[] | null,
+  draw: (shapes: S[], meshConfig: MeshSettings, scratch: Shape[]) => FeatureGhostResult,
+): FeatureGhostResult {
   const scratch: Shape[] = [];
-  let curves: Shape[] | null;
+  let shapes: S[] | null;
   try {
-    curves = build(scratch);
+    shapes = build(scratch);
   } catch (error) {
     scratch.forEach(shape => shape.dispose());
     return error instanceof BuildError
       ? { ok: false, reason: error.diagnostic, surface: true }
       : { ok: false, reason: describeError(error) };
   }
-  if (!curves) {
+  if (!shapes) {
     scratch.forEach(shape => shape.dispose());
     return { ok: false, reason: 'Those picks are not in the rendered scene.' };
   }
-  return ghostOfCurves(curves, meshConfig, scratch);
+  return draw(shapes, meshConfig, scratch);
 }
 
 /**
@@ -2974,7 +3013,10 @@ function buildProfileGhost(
   request: ExtrudeGhostRequest | RevolveGhostRequest,
 ): GhostBuild {
   if (request.feature === 'extrude' && 'kind' in request.profile) {
-    return buildFaceExtrudeGhost(scene, request, request.profile);
+    return request.profile.kind === 'face'
+      ? buildFaceExtrudeGhost(scene, request, request.profile)
+      // Edges are a surface's profile: a solid has no face to sweep from them.
+      : { reason: UnfillableProfile.noFace(request.op === 'remove' ? 'cut' : 'extrude').diagnostic, surface: true };
   }
   const profile = findProfile(scene, request.profile as { filePath: string; line: number });
   if (!profile) {
@@ -3040,6 +3082,50 @@ function buildProfileGhost(
       shape.dispose();
     }
   }
+}
+
+/**
+ * The extrude's preview in surface mode: the profile read as the build
+ * reads it — a statement's curves, or the picked edges — and swept across
+ * the statement's extent by the call the build makes (`ExtrudeSurface`). A
+ * profile naming what the scene no longer holds shows nothing, and so do
+ * distances that describe no extent yet; what the build refuses — an option
+ * a surface cannot carry, a face as the profile, a profile with no curve,
+ * one that forks or lies in no plane — is said, since changing a pick or an
+ * option is what the user can do about it.
+ */
+function buildExtrudeSurfaceGhost(
+  scene: Scene,
+  request: ExtrudeGhostRequest,
+  meshConfig: MeshSettings,
+): FeatureGhostResult {
+  return ghostOfPickedSheets(meshConfig, scratch => {
+    const profile = request.profile;
+    ExtrudeSurface.refuseSolidValues({
+      thin: request.thin !== null,
+      draft: !!request.draft,
+      region: request.regions !== undefined,
+      upToFace: request.toFace !== undefined,
+      faceProfile: 'kind' in profile && profile.kind === 'face',
+    });
+    const extent = ghostExtent({ ...request, op: 'new', throughAllLength: 0 });
+    if (!extent?.span()) {
+      return [];
+    }
+    if (!('kind' in profile)) {
+      const source = curveRowHolder(scene, profile);
+      return source ? ExtrudeSurface.ofSource(source, extent).sheets : null;
+    }
+    const edges: Edge[] = [];
+    for (const ref of profile.kind === 'edges' ? profile.edges : []) {
+      const edge = resolvePickedEdge(scene, ref, scratch);
+      if (!edge) {
+        return null;
+      }
+      edges.push(edge);
+    }
+    return ExtrudeSurface.ofEdges(edges, extent).sheets;
+  });
 }
 
 /**

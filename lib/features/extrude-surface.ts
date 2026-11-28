@@ -61,7 +61,28 @@ export class ExtrudeSurface {
   /** An extrude up to a face has no surface mode: it only refuses. */
   static refuseUpToFace(feature: ExtrudeBase): never {
     ExtrudeSurface.refuseCut(feature);
-    throw new BuildError(
+    throw ExtrudeSurface.upToFaceRefusal();
+  }
+
+  /**
+   * The build's refusals for a preview, which has the dialog's values and
+   * no statement: each flag says the dialog holds what a chained call or an
+   * argument would write. Refused in the order, and the words, the build
+   * refuses them in.
+   */
+  static refuseSolidValues(held: { thin: boolean; draft: boolean; region: boolean; upToFace: boolean; faceProfile: boolean }): void {
+    if (held.upToFace) {
+      throw ExtrudeSurface.upToFaceRefusal();
+    }
+    const calls = (['thin', 'draft', 'region'] as const).filter(call => held[call]);
+    SurfaceMode.refuseSolidCalls(new Set(calls), ExtrudeSurface.NAME);
+    if (held.faceProfile) {
+      throw SurfaceMode.faceProfileRefusal(ExtrudeSurface.NAME);
+    }
+  }
+
+  private static upToFaceRefusal(): BuildError {
+    return new BuildError(
       `${ExtrudeSurface.NAME}: extruding a surface up to a face is not supported.`,
       `Give a distance instead: extrude(d).surface().`,
     );

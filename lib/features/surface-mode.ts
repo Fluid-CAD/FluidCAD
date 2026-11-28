@@ -37,7 +37,11 @@ export class SurfaceMode {
    * takes (a sweep's `.endOffset()`).
    */
   static refuseSolidOptions(feature: ExtrudeBase, name: string, alsoRefused: readonly SolidOnlyCall[] = []): void {
-    const written = feature.solidCalls();
+    SurfaceMode.refuseSolidCalls(feature.solidCalls(), name, alsoRefused);
+  }
+
+  /** {@link refuseSolidOptions} for calls read off something other than a feature: the values of a dialog, for its preview. */
+  static refuseSolidCalls(written: ReadonlySet<SolidOnlyCall>, name: string, alsoRefused: readonly SolidOnlyCall[] = []): void {
     const shaping = [...SurfaceMode.SHAPING, ...alsoRefused].find(call => written.has(call));
     if (shaping) {
       throw new BuildError(
@@ -66,10 +70,7 @@ export class SurfaceMode {
       throw SurfaceMode.noCurves(name);
     }
     if (!source.isContainer() && source.getShapes().some(shape => shape.isFace())) {
-      throw new BuildError(
-        `${name}: .surface() ${name}s curves; the profile is a face selection.`,
-        `Pick its edges, for example edge().boundaryOf(…).`,
-      );
+      throw SurfaceMode.faceProfileRefusal(name);
     }
     return SurfaceMode.chainProfile(CurveOperand.held(source, SurfaceMode.profileLabel(name)), name);
   }
@@ -150,6 +151,14 @@ export class SurfaceMode {
     for (const source of sources) {
       source?.removeShapes(feature);
     }
+  }
+
+  /** The refusal of faces given as the profile: a surface is swept from curves. */
+  static faceProfileRefusal(name: string): BuildError {
+    return new BuildError(
+      `${name}: .surface() ${name}s curves; the profile is a face selection.`,
+      `Pick its edges, for example edge().boundaryOf(…).`,
+    );
   }
 
   /** How a refusal names the profile: `extrude: the profile`. */

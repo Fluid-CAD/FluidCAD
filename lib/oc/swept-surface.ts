@@ -66,8 +66,9 @@ export class SweptSurface {
 
   /**
    * A swept shell wrapped as one surface, with `edges` — raw edges of the
-   * shell, by where they came from — answered as the surface's own edges.
-   * `shell` is taken over and freed; the raw edges stay the caller's.
+   * shell, by where they came from, each once — answered as the surface's
+   * own edges, in the order given. `shell` is taken over and freed; the raw
+   * edges stay the caller's.
    *
    * An edge the surface hides is left out: the seam a closed edge of the
    * profile sweeps (a circle's cylinder has no side edge), a pole.
@@ -81,7 +82,10 @@ export class SweptSurface {
     }
     const sheet = bodies[0];
     const own = sheet.getEdges();
-    const ownOf = (raws: TopoDS_Shape[]) => own.filter(edge => raws.some(raw => raw.IsSame(edge.getShape())));
+    // In the order given, which is the profile's: start edge i and end edge i are the same curve of it.
+    const ownOf = (raws: TopoDS_Shape[]) => raws
+      .map(raw => own.find(edge => raw.IsSame(edge.getShape())))
+      .filter((edge): edge is Edge => edge !== undefined);
     return {
       sheets: [sheet],
       startEdges: ownOf(edges.start),

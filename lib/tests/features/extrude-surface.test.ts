@@ -668,6 +668,20 @@ describe("extrude(…).surface()", () => {
       expect(sheet.getEdges().every(own => listed.includes(own))).toBe(true);
     });
 
+    it("lists the faces and the start and end edges in the profile's order, and the side edges in the order of its vertices", () => {
+      step();
+      const e = extrude(20).surface();
+      render();
+
+      const along = (key: string) => bucket<Edge>(e, key).map(member => [boxOf([member]).x, boxOf([member]).y]);
+      const profile = [[[0, 10], [0, 0]], [[10, 10], [0, 10]], [[10, 20], [10, 10]]];
+      expect(along("start-edges")).toEqual(profile);
+      expect(along("end-edges")).toEqual(profile);
+      // Face i is the one curve i of the profile swept.
+      expect(along("side-faces")).toEqual(profile);
+      expect(along("side-edges")).toEqual([[[0, 0], [0, 0]], [[10, 10], [0, 0]], [[10, 10], [10, 10]], [[20, 20], [10, 10]]]);
+    });
+
     it("counts the side edges of a closed profile by its vertices, none of them on the rim", () => {
       sketch("xy", () => {
         testRect(40, 20);

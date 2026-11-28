@@ -146,7 +146,7 @@ const wall = extrude(20).surface();   // one surface of three flat faces
 | Aspect | In surface mode |
 |---|---|
 | Profile | Every curve of the sketch, construction geometry left out. Open and closed chains both work. Nothing is filled: a closed rectangle gives a four-sided tube with no caps, a circle a cylinder wall. |
-| Other profiles | `target` may also be one statement of a sketch (`extrude(20, s.geometries.arc)`), a flat curve object (a `curve(…)`, a `bridge(…)`, an offset or projected curve), or the edge accessor of a feature (`extrude(5, box.endEdges())`). A body's edges stay the body's: it is not changed or hidden. |
+| Other profiles | After the distance, `target` may also be one statement of a sketch (`extrude(20, s.geometries.arc)`), a flat curve object (a `curve(…)`, a `bridge(…)`, an offset or projected curve), or the edge accessor of a feature (`extrude(5, box.endEdges())`). A body's edges stay the body's: it is not changed or hidden. |
 | Direction | The normal of the sketch plane, the same way the solid of that sketch goes. For a curve or edges that are not sketch geometry: the normal of the plane they lie in, the one that points up (+z; for a vertical plane toward +y, else +x). Use a negative distance to go the other way. |
 | Result | One surface per connected chain of curves, each with one face per curve (curves that meet tangentially keep a face each). Always a body of its own: a solid in its way is neither fused with nor cut. |
 | Works with | `.symmetric()`, two distances, `.endOffset()`, a negative distance, `.new()`. The surface covers what the solid of the same statement covers. |
@@ -177,7 +177,10 @@ the normal (`+d/2`, or the first distance) and the end the one against it,
 the same sides a solid's `startFaces()` and `endFaces()` are on.
 
 Each takes indices or filters, as on a solid: `s.sideFaces(0)`,
-`s.boundaryEdges(edge().line())`. A solid extrude answers nothing for
+`s.boundaryEdges(edge().line())`. The faces, the start edges and the end
+edges come in the profile's order, the order its curves were drawn in, so
+`sideFaces(i)`, `startEdges(i)` and `endEdges(i)` belong to the same curve;
+the side edges follow its vertices. A solid extrude answers nothing for
 `faces()` and `boundaryEdges()`.
 
 ### Errors

@@ -18,6 +18,13 @@ export type OperandRowSpec<R extends string> = {
   prompt: string;
   /** What an Apply with the row empty is told. */
   empty: string;
+  /**
+   * The row's picks are each a piece of their own, in an order that matters
+   * (a composite curve's pieces): an edit opens on one chip per element of
+   * the statement's argument, each kept as written by its place until it is
+   * taken out, with the new picks after them ({@link OperandSlotControl}).
+   */
+  ordered?: boolean;
 };
 
 /**
@@ -111,6 +118,7 @@ export abstract class OperandRowPanel<R extends string, X extends string = never
         label: spec.label,
         prompt: spec.prompt,
         multiple: true,
+        ordered: spec.ordered,
       });
       control.onArm = () => this.armRow(spec.row);
       control.onChange = () => this.onChange?.();

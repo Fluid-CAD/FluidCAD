@@ -3458,6 +3458,18 @@ export type OperandInputRef =
   | { kind: 'statement'; filePath: string; line: number; column: number }
   | { kind: 'edge' | 'face'; shapeId: string; index: number };
 
+/**
+ * One element of an operand row an edit replaces, in the order the statement
+ * is to hold them: a new pick, or one of the statement's own operands kept
+ * as written, by its place in the row (the index into the parsed
+ * `<row>Texts`). Every row takes it; the dialogs send it for a row whose
+ * elements are kept one by one (a composite curve's pieces), and a list of
+ * kept elements alone in the statement's order rewrites nothing.
+ */
+export type OperandEditRef =
+  | { kind: 'verbatim'; sourceIndex: number }
+  | OperandInputRef;
+
 export type IntersectionCurveApplyOptions = {
   /** The first row's picks, in pick order: surfaces by statement, faces by viewport address. */
   first: OperandInputRef[];
@@ -5263,9 +5275,9 @@ export async function applyHelixEdit(
 
 export type IntersectionCurveEditOptions = EditSessionFields & {
   /** The first row's new picks; omitted keeps the statement's own argument. A face needs `before`. */
-  first?: OperandInputRef[];
+  first?: OperandEditRef[];
   /** The second row's new picks; omitted keeps the statement's own argument. */
-  second?: OperandInputRef[];
+  second?: OperandEditRef[];
   preview?: boolean;
   signal?: AbortSignal;
 };
@@ -5288,9 +5300,9 @@ export async function applyIntersectionCurveEdit(
 
 export type ProjectedCurveEditOptions = EditSessionFields & {
   /** The curve row's new picks; omitted keeps the statement's own argument. An edge needs `before`. */
-  source?: OperandInputRef[];
+  source?: OperandEditRef[];
   /** The surface row's new picks; omitted keeps the statement's own argument. A face needs `before`. */
-  target?: OperandInputRef[];
+  target?: OperandEditRef[];
   /** The new mode; omitted keeps the statement's. */
   mode?: ProjectionMode;
   /**
@@ -5330,9 +5342,9 @@ export type OffsetCurveEditOptions = EditSessionFields & {
   /** The new distance; omitted keeps the statement's own as written. A literal zero is refused (400) in the engine's words. */
   distance?: ValueExpr;
   /** The curve row's new picks; omitted keeps the statement's own argument. An edge needs `before`. */
-  edges?: OperandInputRef[];
+  edges?: OperandEditRef[];
   /** The surface row's new picks; omitted keeps the statement's own `{ on }` value. A face needs `before`. */
-  on?: OperandInputRef[];
+  on?: OperandEditRef[];
   /** Declarations the distance's expression field committed (`myVar = 50`). */
   newVariables?: NewVariable[];
   preview?: boolean;
@@ -5413,9 +5425,7 @@ export async function applyBridgeEdit(
  * hold them: a piece the statement has, by its place among its arguments
  * (the index into the parsed `partsTexts`), kept as written — or a new pick.
  */
-export type CompositeCurveEditPartRef =
-  | { kind: 'verbatim'; sourceIndex: number }
-  | OperandInputRef;
+export type CompositeCurveEditPartRef = OperandEditRef;
 
 export type CompositeCurveEditOptions = EditSessionFields & {
   /**

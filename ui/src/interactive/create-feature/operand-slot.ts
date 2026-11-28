@@ -1,4 +1,4 @@
-import { fetchSketchNames, type SelectionBoundaryRef, type SourceSlotRef } from '../../api';
+import { fetchSketchNames, gotoSource, type SelectionBoundaryRef, type SourceSlotRef } from '../../api';
 import { sameEntity } from '../../helpers/entities';
 import { holdsSurface, modelShapeIdsOf } from '../../helpers/scene-utils';
 import type { SceneObjectRender, SubSelection } from '../../types';
@@ -18,16 +18,22 @@ export type OperandKind = 'curve' | 'surface';
 
 /**
  * One pick of an operand slot, as Apply sends it: a whole object, written
- * as its variable, or an edge or a face of a body, written as a selector.
+ * as its variable, or an edge or a face of a body, written as a selector —
+ * or, in an edit of an ordered list, one element of the statement's own
+ * argument kept as written, by its place there (`sourceIndex`), with what
+ * the engine resolved it to (`ref`, null until it answers) for the preview.
  */
 export type OperandSlotPick =
   | { kind: 'object'; row: SceneObjectRender }
-  | { kind: 'entity'; entity: SelectedEntity };
+  | { kind: 'entity'; entity: SelectedEntity }
+  | { kind: 'kept'; sourceIndex: number; ref: SourceSlotRef | null };
 
 /**
  * What an operand slot holds for Apply: the edited statement's own argument,
  * kept as written, or the picks in pick order — with the whole objects and
- * the entities (for selector synthesis) each listed on their own.
+ * the entities (for selector synthesis) each listed on their own. An ordered
+ * list answers `keep` while it holds every element of the statement's
+ * argument, kept, in the statement's order.
  */
 export type OperandSlotPicks =
   | { keep: true }
@@ -57,9 +63,13 @@ type OperandOption = {
   row: SceneObjectRender;
 };
 
-type OperandPick =
+/** A pick the user made, or what a kept element stands for in the scene. */
+type ScenePick =
   | { kind: 'object'; option: OperandOption }
   | { kind: 'entity'; entity: SelectedEntity };
+
+/** What the slot holds, in order: a pick, or — an ordered list's edit — element `sourceIndex` of the statement's own argument, kept as written. */
+type OperandPick = ScenePick | { kind: 'kept'; sourceIndex: number };
 
 /** One element of the edited statement's own argument: its text, and what the engine resolved it to. */
 type OperandKeep = { text: string; ref: SourceSlotRef | null };
@@ -92,8 +102,23 @@ type OperandKeep = { text: string; ref: SourceSlotRef | null };
  * chips ({@link seedKeep}), kept as written until a pick replaces them — a
  * list slot whose elements all resolved starts from them, so a pick adds to
  * what the statement has. Removing every pick goes back to the statement's
- * own. The panel owns arming and the service routes clicks in and repaints
- * from {@link highlight}; this control calls no viewer.
+ * own.
+ *
+ * An **ordered** list is one whose picks are each a piece of their own, in
+ * an order that matters (a composite curve's pieces: the order it is walked
+ * in). Its edit opens on one chip per element of the statement's argument,
+ * in the order written, each showing the element as written and kept that
+ * way by its place ({@link OperandSlotPick} `kept`) until its ✕ — or a
+ * click on what it resolved to — takes it out: a kept element is never
+ * turned into a pick, so what the user wrote is written back as it was, and
+ * an element that resolved to several edges stays one chip. New picks join
+ * after the chips the list holds, and picking the one thing an element that
+ * was taken out stands for puts that element back, as written, at the end —
+ * which is how the pieces are reordered, or a new one put between two of
+ * them. Emptied, it stays empty.
+ *
+ * The panel owns arming and the service routes clicks in and repaints from
+ * {@link highlight}; this control calls no viewer.
  */
 export class OperandSlotControl {
   /** The slot was clicked — the panel arms it as the pick target. */
@@ -107,6 +132,8 @@ export class OperandSlotControl {
   private readonly label: string;
   private readonly prompt: string;
   private readonly multiple: boolean;
+  /** An ordered list: an edit keeps the statement's elements one by one, by their place. */
+  private readonly ordered: boolean;
   private scene: SceneObjectRender[] = [];
   private options: OperandOption[] = [];
   /** A curve row's options as the wire-source collector gave them, for the name lookup. */
@@ -121,13 +148,18 @@ export class OperandSlotControl {
 
   constructor(
     private readonly host: HTMLElement,
-    opts: { kind: OperandKind; label: string; prompt: string; multiple: boolean },
+    opts: {
+      kind: OperandKind; label: string; prompt: string; multiple: boolean;
+      /** A list whose picks are each a piece of their own, in an order that matters; a list either way. */
+      ordered?: boolean;
+    },
   ) {
     this.kind = opts.kind;
     this.label = opts.label;
     this.prompt = opts.prompt;
-    this.multiple = opts.multiple;
-    this.slot = new PickSlot(host, { label: opts.label, multiple: opts.multiple });
+    this.ordered = opts.ordered === true;
+    this.multiple = opts.multiple || this.ordered;
+    this.slot = new PickSlot(host, { label: opts.label, multiple: this.multiple });
     this.slot.onArm = () => this.onArm?.();
     this.slot.onRemove = (index) => {
       this.removeAt(index);
@@ -160,12 +192,13 @@ export class OperandSlotControl {
    * Edit mode: the statement's own argument as "Current: …" chips, one per
    * element text, with what the engine resolved each to (`refs`, in the same
    * order) — what the kept chips light up, and what a list slot's first pick
-   * starts from.
+   * starts from. An ordered list holds each element as a kept chip of its
+   * own from the start.
    */
   seedKeep(texts: string[], refs: (SourceSlotRef | null | undefined)[] = []): void {
     this.keeps = texts.map((text, index) => ({ text, ref: refs[index] ?? null }));
-    this.keeping = true;
-    this.picked = [];
+    this.keeping = !this.ordered;
+    this.picked = this.ordered ? texts.map((_, sourceIndex): OperandPick => ({ kind: 'kept', sourceIndex })) : [];
     this.render();
   }
 
@@ -194,6 +227,10 @@ export class OperandSlotControl {
     this.options = this.collectOptions();
     const before = this.picked.length;
     this.picked = this.picked.flatMap((pick): OperandPick[] => {
+      if (pick.kind === 'kept') {
+        // The statement's own element: it stays whatever the scene shows of it.
+        return [pick];
+      }
       if (pick.kind === 'entity') {
         return opts.dropEntities ? [] : [pick];
       }
@@ -286,8 +323,10 @@ export class OperandSlotControl {
       return 'ignored';
     }
     this.startPicking();
-    const fresh = taken.filter(member => !this.picked.some(pick => pick.kind === 'entity' && sameEntity(pick.entity, member)));
-    this.picked.push(...fresh.map((entity): OperandPick => ({ kind: 'entity', entity })));
+    const fresh = taken.filter(member => !this.picked.some(pick => this.holds(pick, { kind: 'entity', entity: member })));
+    for (const entity of fresh) {
+      this.picked.push(this.asHeld({ kind: 'entity', entity }));
+    }
     this.settle();
     this.render();
     return fresh.length > 0 ? 'taken' : 'ignored';
@@ -307,13 +346,16 @@ export class OperandSlotControl {
 
   /** What Apply sends: the statement's own argument kept, or the picks. */
   picks(): OperandSlotPicks {
-    if (this.keeping) {
+    if (this.keeping || this.untouched()) {
       return { keep: true };
     }
     return {
-      picks: this.picked.map(pick => pick.kind === 'object'
-        ? { kind: 'object', row: pick.option.row }
-        : { kind: 'entity', entity: pick.entity }),
+      picks: this.picked.map((pick): OperandSlotPick => {
+        if (pick.kind === 'kept') {
+          return { kind: 'kept', sourceIndex: pick.sourceIndex, ref: this.keepAt(pick).ref };
+        }
+        return pick.kind === 'object' ? { kind: 'object', row: pick.option.row } : { kind: 'entity', entity: pick.entity };
+      }),
       objects: this.picked.flatMap(pick => pick.kind === 'object' ? [pick.option.row] : []),
       entities: this.picked.flatMap(pick => pick.kind === 'entity' ? [pick.entity] : []),
     };
@@ -326,7 +368,9 @@ export class OperandSlotControl {
    */
   highlight(): OperandSlotHighlight {
     const lit: OperandSlotHighlight = { entities: [], wireIds: [], shapeIds: [] };
-    const held = this.keeping ? (this.keeps ?? []).flatMap(keep => this.resolved(keep) ?? []) : this.picked;
+    const held = this.keeping
+      ? (this.keeps ?? []).flatMap(keep => this.resolved(keep) ?? [])
+      : this.picked.flatMap(pick => pick.kind === 'kept' ? this.resolved(this.keepAt(pick)) ?? [] : [pick]);
     for (const pick of held) {
       if (pick.kind === 'entity') {
         lit.entities.push(pick.entity);
@@ -359,13 +403,13 @@ export class OperandSlotControl {
    * Take one pick. A list toggles it; a single slot swaps it in, and
    * picking the same thing again undoes the pick.
    */
-  private take(pick: OperandPick): PickOutcome {
+  private take(pick: ScenePick): PickOutcome {
     this.startPicking();
-    const existing = this.picked.findIndex(other => OperandSlotControl.same(other, pick));
+    const existing = this.picked.findIndex(other => this.holds(other, pick));
     if (existing >= 0) {
       this.picked.splice(existing, 1);
     } else if (this.multiple) {
-      this.picked.push(pick);
+      this.picked.push(this.asHeld(pick));
     } else {
       this.picked = [pick];
     }
@@ -390,11 +434,53 @@ export class OperandSlotControl {
       : [];
   }
 
-  /** An edit emptied of its picks goes back to the statement's own argument. */
+  /** An edit emptied of its picks goes back to the statement's own argument; an ordered list stays empty. */
   private settle(): void {
-    if (this.keeps !== null && this.picked.length === 0) {
+    if (this.keeps !== null && this.picked.length === 0 && !this.ordered) {
       this.keeping = true;
     }
+  }
+
+  /** An ordered list's edit holds every element of the statement's argument, kept, in the statement's order: nothing to rewrite. */
+  private untouched(): boolean {
+    return this.ordered && this.keeps !== null && this.picked.length === this.keeps.length
+      && this.picked.every((pick, index) => pick.kind === 'kept' && pick.sourceIndex === index);
+  }
+
+  /** The element of the statement's argument a kept chip stands for. */
+  private keepAt(pick: { sourceIndex: number }): OperandKeep {
+    return (this.keeps ?? [])[pick.sourceIndex];
+  }
+
+  /**
+   * A new pick as the slot holds it: itself — or, in an ordered list's edit,
+   * the element of the statement's argument that was taken out and stands
+   * for exactly this one thing, put back as written.
+   */
+  private asHeld(pick: ScenePick): OperandPick {
+    if (!this.ordered || this.keeps === null) {
+      return pick;
+    }
+    const sourceIndex = this.keeps.findIndex((keep, index) => {
+      if (this.picked.some(held => held.kind === 'kept' && held.sourceIndex === index)) {
+        return false;
+      }
+      const own = this.resolved(keep);
+      return own?.length === 1 && OperandSlotControl.same(own[0], pick);
+    });
+    return sourceIndex >= 0 ? { kind: 'kept', sourceIndex } : pick;
+  }
+
+  /**
+   * Whether what the slot holds at `held` is the thing just picked: the same
+   * object or entity, or a kept element that resolved to it — a click on
+   * what the statement has takes that element off.
+   */
+  private holds(held: OperandPick, pick: ScenePick): boolean {
+    if (held.kind === 'kept') {
+      return (this.resolved(this.keepAt(held)) ?? []).some(own => OperandSlotControl.same(own, pick));
+    }
+    return OperandSlotControl.same(held, pick);
   }
 
   private removeAt(index: number): void {
@@ -412,7 +498,7 @@ export class OperandSlotControl {
    * nothing here can stand in for it (an expression, a statement the scene
    * does not offer).
    */
-  private resolved(keep: OperandKeep): OperandPick[] | null {
+  private resolved(keep: OperandKeep): ScenePick[] | null {
     const ref = keep.ref;
     if (ref?.kind === 'sketch') {
       const option = this.optionAt(ref);
@@ -420,7 +506,7 @@ export class OperandSlotControl {
     }
     if (ref?.kind === 'entities' && ref.entities.length > 0) {
       const wanted = this.kind === 'curve' ? 'edge' : 'face';
-      const picks: OperandPick[] = [];
+      const picks: ScenePick[] = [];
       for (const entity of ref.entities) {
         if (entity.sub.type !== wanted) {
           return null;
@@ -547,6 +633,13 @@ export class OperandSlotControl {
 
   private chipFor(pick: OperandPick): PickSlotChip {
     const badge = this.multiple ? undefined : '●';
+    if (pick.kind === 'kept') {
+      // The element as written; one that names a statement jumps to it.
+      const { text, ref } = this.keepAt(pick);
+      return ref?.kind === 'sketch'
+        ? { label: text, removable: true, line: ref.line, onGoto: () => gotoSource({ filePath: ref.filePath, line: ref.line, column: ref.column }) }
+        : { label: text, removable: true };
+    }
     if (pick.kind === 'object') {
       return sourceChip(pick.option, { badge, removable: true });
     }
@@ -571,15 +664,21 @@ export class OperandSlotControl {
     const count = Math.max(held.length, this.revealOwners.length);
     for (let i = 0; i < count; i++) {
       const owner = this.revealOwners[i] ?? (this.revealOwners[i] = {});
-      const pick = held[i];
-      const option = pick?.kind === 'object' && pick.option.consumer ? pick.option : null;
+      const option = this.consumedOption(held[i]);
       consumedReveal.set(owner, this.host, option
         ? { filePath: option.filePath, line: option.line, column: option.column }
         : null);
     }
   }
 
-  private static same(a: OperandPick, b: OperandPick): boolean {
+  /** The whole object a chip holds — a pick, or what a kept element names — when a feature hid it in this world. */
+  private consumedOption(pick: OperandPick | undefined): OperandOption | null {
+    const ref = pick?.kind === 'kept' ? this.keepAt(pick).ref : null;
+    const option = pick?.kind === 'object' ? pick.option : ref?.kind === 'sketch' ? this.optionAt(ref) : undefined;
+    return option?.consumer ? option : null;
+  }
+
+  private static same(a: ScenePick, b: ScenePick): boolean {
     if (a.kind === 'entity' && b.kind === 'entity') {
       return sameEntity(a.entity, b.entity);
     }

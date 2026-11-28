@@ -12,6 +12,13 @@ import { ShapeOps } from "./shape-ops.js";
 import { mmTol } from "../units/tolerance.js";
 import { inheritHelixGeometry } from "./helix-metadata.js";
 
+/**
+ * One step of a walk along edges: an edge, and whether the walk runs it the
+ * way its curve does (`forward`) or against it — whatever the orientation
+ * the edge itself carries.
+ */
+export type WalkStep = { edge: Edge; forward: boolean };
+
 export class WireOps {
   static isCW(wire: Wire, normal: Vector3d): boolean {
     return WireOps.isCWRaw(wire.getShape() as TopoDS_Wire, normal);
@@ -310,6 +317,62 @@ export class WireOps {
     const tolerance = WireOps.connectTolerance([...edges]);
     return WireOps.groupConnectedEdges([...edges], tolerance)
       .flatMap(group => WireOps.makeChainWires(group, tolerance));
+  }
+
+  /**
+   * A wire of its own along a walk: a copy of each edge — topology of its
+   * own, the curve shared — turned to run the way the walk does, the copies
+   * joined in the order given. Two consecutive ends share one vertex,
+   * whether they met exactly or only within `tolerance`, and so do the last
+   * end and the first of a `closed` walk. The wire lists its edges in the
+   * walk's order (`Wire.alongWalk`), a closed one from the walk's first
+   * edge.
+   *
+   * Edges that share a vertex among themselves keep sharing it: they are
+   * copied together. Nothing of the result is a shape of its sources, so a
+   * source that is removed or changed later leaves the wire as it is.
+   */
+  static wireAlong(steps: readonly WalkStep[], tolerance: number, closed: boolean): Wire {
+    const oc = getOC();
+    const compound = ShapeOps.makeCompoundRaw(steps.map(step => step.edge.getShape()));
+    const copier = new oc.BRepBuilderAPI_Copy(compound, false, false);
+    const data = new oc.ShapeExtend_WireData();
+    const fixer = new oc.ShapeFix_Wire();
+    try {
+      for (const step of steps) {
+        const image = copier.ModifiedShape(step.edge.getShape());
+        const turned = image.Oriented(step.forward ? oc.TopAbs_Orientation.TopAbs_FORWARD : oc.TopAbs_Orientation.TopAbs_REVERSED);
+        const edge = oc.TopoDS.Edge(turned);
+        data.Add(edge, 0);
+        edge.delete();
+        turned.delete();
+        image.delete();
+      }
+      fixer.Load(data);
+      // Joint `i` is where edge `i` starts: at the end of the edge before
+      // it, and for the first edge of a closed walk at the end of the last.
+      for (let i = closed ? 1 : 2; i <= steps.length; i++) {
+        if (steps.length > 1) {
+          fixer.FixConnected(i, tolerance, true);
+        }
+      }
+      const raw = fixer.Wire();
+      if (closed) {
+        raw.Closed(true);
+      }
+      const walked: Edge[] = [];
+      for (let i = 1; i <= data.NbEdges(); i++) {
+        walked.push(Edge.fromTopoDSEdge(data.Edge(i)));
+      }
+      const sources = steps.map(step => step.edge);
+      walked.forEach(edge => inheritHelixGeometry(edge, sources));
+      return inheritHelixGeometry(Wire.alongWalk(raw, walked), sources);
+    } finally {
+      fixer.delete();
+      data.delete();
+      copier.delete();
+      compound.delete();
+    }
   }
 
   /**

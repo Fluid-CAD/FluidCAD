@@ -4,6 +4,7 @@ import { Edge } from "../common/edge.js";
 import { Wire } from "../common/wire.js";
 import { BuildError } from "../common/build-error.js";
 import { WireOps } from "../oc/wire-ops.js";
+import { CurveWalk } from "./curve-walk.js";
 import { Plane } from "../math/plane.js";
 import { Point } from "../math/point.js";
 import { getActiveUnit } from "../units/registry.js";
@@ -24,7 +25,10 @@ export type CurveSource = SceneObject | readonly SceneObject[];
  *
  * Edges come in statement order — the owning objects' order, then each
  * edge's place among its owner's edges — so indices and chain directions
- * follow what was drawn first, not the kernel's walk.
+ * follow what was drawn first, not the kernel's walk. That is right for an
+ * argument that stands for one thing (a sketch's own edges). A list the
+ * user wrote on purpose — the pieces of a composite curve — is read in the
+ * order given instead, by {@link wiresAsGiven}.
  */
 export class CurveOperand {
   /** The model edges the argument stands for, in statement order. */
@@ -45,6 +49,51 @@ export class CurveOperand {
   /** The argument's edges chained into wires: one wire per connected chain, chains in statement order. */
   static wires(source: CurveSource, label: string): Wire[] {
     return CurveOperand.chain(CurveOperand.edges(source, label));
+  }
+
+  /**
+   * Pieces listed on purpose, joined into wires in the order given: one
+   * wire per connected run, the runs in the order of the first piece of
+   * each. Unlike {@link wires}, which reads its argument in statement
+   * order and hands back the sources' own edges:
+   *
+   * - **The edges are copies.** Nothing of a wire is a shape of its
+   *   sources, so a source removed or changed later leaves the wire as it
+   *   is, and its edges are no body's edges.
+   * - **The order given leads.** Each run is walked from its first piece
+   *   (see `CurveWalk` for the rule), its edges turned to run that way, and
+   *   the wire lists them in that order — a closed one from where its first
+   *   piece starts.
+   * - **A fork is refused,** naming the point: three or more ends at one
+   *   point, or an end on the middle of another edge.
+   *
+   * An edge named twice counts once, at its first mention. Ends that only
+   * nearly meet are joined within `WireOps.connectTolerance`. Each piece is
+   * read as {@link edges} reads an argument, so a face, a solid or a surface
+   * is refused in the same words, as `tool: piece 2`.
+   */
+  static wiresAsGiven(pieces: readonly SceneObject[], tool: string): Wire[] {
+    return CurveOperand.chainAsGiven(pieces.map((piece, i) => CurveOperand.edges(piece, CurveOperand.pieceLabel(tool, i))), tool);
+  }
+
+  /**
+   * {@link wiresAsGiven} for pieces already read as edges — a preview built
+   * from picks: `pieces[i]` holds piece `i`'s edges in its own order.
+   */
+  static chainAsGiven(pieces: readonly (readonly Edge[])[], tool: string): Wire[] {
+    const joined = CurveWalk.join(pieces);
+    if ('fork' in joined) {
+      throw new BuildError(
+        `${tool}: the pieces branch at ${CurveOperand.formatPoint(joined.fork)}; a curve cannot fork.`,
+        `Leave out one of the pieces that meet there, or give each branch a curve of its own.`,
+      );
+    }
+    return joined.runs.map(run => WireOps.wireAlong(run.steps, joined.tolerance, run.closed));
+  }
+
+  /** How a refusal names piece `index` of the pieces a tool was given: `curve: piece 2`. */
+  static pieceLabel(tool: string, index: number): string {
+    return `${tool}: piece ${index + 1}`;
   }
 
   /** Exactly one chain, or a BuildError that says how many there were and where they part. */
@@ -181,10 +230,7 @@ export class CurveOperand {
         );
       }
       if (shape.isFace()) {
-        throw new BuildError(
-          `${label} is a face selection; pick its edges.`,
-          `Select the edges of those faces, for example select(edge().belongsToFace(face()…)).`,
-        );
+        throw CurveOperand.faceRefusal(label);
       }
       for (const edge of CurveOperand.edgesIn(shape)) {
         if (!into.has(edge)) {
@@ -192,6 +238,14 @@ export class CurveOperand {
         }
       }
     }
+  }
+
+  /** The refusal of faces given where curves are read: a face selection, or a face picked in a row of curves. */
+  static faceRefusal(label: string): BuildError {
+    return new BuildError(
+      `${label} is a face selection; pick its edges.`,
+      `Select the edges of those faces, for example select(edge().belongsToFace(face()…)).`,
+    );
   }
 
   /** The closest pair of open ends that belong to different chains, if two chains have ends. */

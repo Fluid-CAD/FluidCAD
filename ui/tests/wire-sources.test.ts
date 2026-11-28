@@ -156,3 +156,41 @@ describe('labelWithSketchNames', () => {
     expect(labeled.map(o => o.label)).toEqual(['Sketch', 'spring', 'rails', 'Helix 2 · used by Sweep 1', 'Offset 1']);
   });
 });
+
+describe('a composite curve among the wire sources', () => {
+  // Its row type is `curve`: the word a wire source's `feature` already uses
+  // for "a curve of its own, whatever made it". The two never meet — the
+  // row's type rides as the option's `callee`, and the name lookup, which
+  // knows no `curve` callee, is asked for the statement by its line alone.
+  const TAIL = row({ id: 'tl', type: 'sketch', name: 'Sketch 2', isContainer: true, consumedBy: 'cc' }, 20);
+  const TAIL_LINE = row({ id: 'tll', type: 'line', parentId: 'tl', consumedBy: 'cc', hiddenShapes: [shape('tail-line', 'edge')] }, 21);
+  const BRIDGE = row({ id: 'br', type: 'bridge', name: 'Bridge 1', consumedBy: 'cc', hiddenShapes: [shape('bridge-wire', 'wire')] }, 22);
+  const COMPOSITE = row({ id: 'cc', type: 'curve', name: 'Composite Curve 1', sceneShapes: [shape('run', 'wire')] }, 23);
+  const JOINED = [BLOCK, TAIL, TAIL_LINE, BRIDGE, COMPOSITE];
+
+  it('is a curve object: a sweep path and a loft guide take it whole from any of its edges, or from its row', () => {
+    expect(isCurveObject(COMPOSITE, JOINED)).toBe(true);
+    expect(resolveCurveObjectByShapeId('run', JOINED)).toBe(COMPOSITE);
+    expect(resolveWireByShapeId('run', JOINED)).toBe(COMPOSITE);
+    expect(resolveWireRow(COMPOSITE, JOINED)).toBe(COMPOSITE);
+    expect(sketchWireShapeIds({ filePath: FILE, line: 23 }, JOINED)).toEqual(['run']);
+    // An edge of the body it was joined from is still the body's.
+    expect(resolveCurveObjectByShapeId('block', JOINED)).toBeUndefined();
+  });
+
+  it('is offered once, after the sketch and the bridge it hid, which stay on offer named after it', () => {
+    expect(collectWireSources(JOINED).map(o => [o.feature, o.callee, o.label, o.line])).toEqual([
+      ['sketch', undefined, 'Sketch · used by Composite Curve 1', 20],
+      ['curve', 'bridge', 'Bridge 1 · used by Composite Curve 1', 22],
+      ['curve', 'curve', 'Composite Curve 1', 23],
+    ]);
+  });
+
+  it('is named by the variable at its line, asked of the lookup as any statement', async () => {
+    const lookup = vi.fn(async (lines: number[], callee?: string): Promise<(string | null)[]> =>
+      lines.map(line => (callee === 'any' && line === 23 ? 'path' : null)));
+    const labeled = await labelWithSketchNames(collectWireSources(JOINED), lookup);
+    expect(lookup.mock.calls.map(call => [call[1], call[0]])).toEqual([['sketch', [20]], ['any', [22, 23]]]);
+    expect(labeled.at(-1)?.label).toBe('path');
+  });
+});

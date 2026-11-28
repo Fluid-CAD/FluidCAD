@@ -156,8 +156,8 @@ class FakeService {
 
 const PART_ORDER = [
   'extrude', 'rib', 'hole', 'revolve', 'sweep', 'wrap', 'loft', 'helix', 'intersection-curve', 'projected-curve',
-  'offset-curve', 'bridge', 'repeat', 'copy', 'mirror', 'translate', 'rotate', 'split', 'connector', 'boolean', 'color', 'plane',
-  'text',
+  'offset-curve', 'bridge', 'curve', 'repeat', 'copy', 'mirror', 'translate', 'rotate', 'split', 'connector', 'boolean', 'color',
+  'plane', 'text',
 ] as const;
 type PartId = typeof PART_ORDER[number];
 
@@ -296,6 +296,7 @@ describe('PartFeatureDialogs', () => {
       intersectionCurve: fakes['intersection-curve'],
       projectedCurve: fakes['projected-curve'],
       offsetCurve: fakes['offset-curve'],
+      compositeCurve: fakes.curve,
     };
     PartFeatureDialogs.register(registry, services as unknown as PartDialogServices);
   });
@@ -414,7 +415,7 @@ describe('PartFeatureDialogs', () => {
     }
 
     const sketchTakers: PartId[] = [
-      'extrude', 'rib', 'revolve', 'sweep', 'wrap', 'loft', 'projected-curve', 'offset-curve', 'bridge', 'split', 'plane',
+      'extrude', 'rib', 'revolve', 'sweep', 'wrap', 'loft', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'split', 'plane',
     ];
     for (const id of PART_ORDER) {
       arm(id);
@@ -532,7 +533,7 @@ describe('PartFeatureDialogs', () => {
   it('edits the rows each dialog owns, and opens the dialog for its parsed kind', () => {
     const rowTypes = [
       'extrude', 'cut', 'rib', 'hole', 'revolve', 'sweep', 'wrap', 'loft', 'helix', 'intersection-curve', 'projected-curve',
-      'offset-curve', 'bridge', 'repeat-linear', 'repeat-circular', 'repeat-matrix', 'copy-linear', 'copy-circular', 'copy-pattern',
+      'offset-curve', 'bridge', 'curve', 'repeat-linear', 'repeat-circular', 'repeat-matrix', 'copy-linear', 'copy-circular', 'copy-pattern',
       'mirror', 'translate', 'rotate', 'split', 'connector', 'fuse', 'subtract', 'common', 'color', 'plane', 'text',
     ];
     for (const type of rowTypes) {
@@ -544,7 +545,8 @@ describe('PartFeatureDialogs', () => {
     const kinds: [ParsedFeatureStatement['feature'], PartId][] = [
       ['extrude', 'extrude'], ['rib', 'rib'], ['hole', 'hole'], ['revolve', 'revolve'], ['sweep', 'sweep'],
       ['wrap', 'wrap'], ['loft', 'loft'], ['helix', 'helix'], ['intersection-curve', 'intersection-curve'],
-      ['projected-curve', 'projected-curve'], ['offset-curve', 'offset-curve'], ['bridge', 'bridge'], ['repeat', 'repeat'],
+      ['projected-curve', 'projected-curve'], ['offset-curve', 'offset-curve'], ['bridge', 'bridge'], ['curve', 'curve'],
+      ['repeat', 'repeat'],
       ['copy', 'copy'],
       ['mirror', 'mirror'], ['translate', 'translate'], ['rotate', 'rotate'], ['split', 'split'], ['connector', 'connector'], ['boolean', 'boolean'],
       ['color', 'color'], ['plane', 'plane'], ['text', 'text'],
@@ -711,6 +713,44 @@ describe('PartFeatureDialogs', () => {
     expect(registry.routePlanePick('q1')).toBe(false);
     expect(registry.routeConnectorPick('c1', {})).toBe(false);
     expect(takers('click')).toEqual(['bridge']);
+    // Nor does it pin the sketch toolbar: it finishes no sketch.
+    service.suspended = true;
+    expect(registry.pinsSketchToolbar).toBe(false);
+  });
+
+  it('registers Composite for curve rows, opened last from the Curves menu with its icon, with the claims of one curve row', () => {
+    const dialog = registry.get('curve')!;
+    expect(dialog.editRowTypes).toEqual(['curve']);
+    expect(registry.forParsedFeature('curve')).toBe(dialog);
+    // A curve tool has no create-group button: its cell in the Curves menu opens it.
+    expect(dialog.toolbarButton).toBeNull();
+    const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
+    expect(main).toMatch(/new CompositeCurveFeatureService\(container, viewer, navbar,\s*curvesMenu\.add\(\{\s*id: 'curve',\s*label: 'Composite',\s*iconSrc: iconUrl\('curve'\),\s*tip: 'Join curves and edges into one curve',\s*order: 50,/);
+    expect(existsSync(fileURLToPath(new URL('../public/icons/curve.png', import.meta.url)))).toBe(true);
+    // Its cell is the menu's last: no other cell is ordered at or after it.
+    const orders = [...main.matchAll(/curvesMenu\.add\(\{[^}]*?order: (\d+),/g)].map(match => Number(match[1]));
+    expect(orders).toEqual([0, 10, 20, 30, 40, 50]);
+
+    // Armed, a click lands in the row, an edge of a body grows it by the
+    // right-click menu or a double-click, a timeline row lands there too,
+    // and the row takes a sketch's wire.
+    expect(dialog.isPicking).toBe(false);
+    expect(registry.routeClick('s1', FACE)).toBe(false);
+    const service = arm('curve');
+    expect(dialog.isPicking).toBe(true);
+    expect(registry.routeClick('s1', FACE)).toBe(true);
+    expect(registry.routeContextMenu('s1', FACE, 1, 2)).toBe(true);
+    expect(registry.routeDoubleClick('s1', FACE)).toBe(true);
+    expect(registry.routeTimelinePick(ROW)).toBe(true);
+    expect(registry.routeSketchPick('w1')).toBe(true);
+    expect(service.calls).toEqual(['click', 'context', 'dblclick', 'timeline', 'sketch']);
+    // No axis, plane, connector or hover: a curve row takes none of them.
+    Object.assign(service, { axisPicking: true, planePicking: true, connectorPicking: true, directionPicking: true, hoverPicking: true });
+    expect(registry.routeAxisPick('a1', AXIS)).toBe(false);
+    expect(registry.routePlanePick('q1')).toBe(false);
+    expect(registry.routeConnectorPick('c1', {})).toBe(false);
+    expect(registry.routeHover('s1', FACE, 1, 2)).toBe(false);
+    expect(takers('click')).toEqual(['curve']);
     // Nor does it pin the sketch toolbar: it finishes no sketch.
     service.suspended = true;
     expect(registry.pinsSketchToolbar).toBe(false);

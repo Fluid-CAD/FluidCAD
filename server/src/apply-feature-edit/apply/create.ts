@@ -25,6 +25,7 @@ import { intersectionCurveCreateError } from '../features/intersection-curve.ts'
 import { projectedCurveCreateError } from '../features/projected-curve.ts';
 import { offsetCurveCreateError } from '../features/offset-curve.ts';
 import { bridgeCreateError } from '../features/bridge.ts';
+import { COMPOSITE_CURVE_FEATURE, compositeCurveCreateError } from '../features/composite-curve.ts';
 import { renderLoftConnections, validEditCondition } from '../features/loft.ts';
 import type { MirrorAxisSpec } from '../features/mirror.ts';
 import { isLocalAxes, renderPlaneBaseExprs, renderPlaneStatement, validPlaneRotationAxes } from '../features/plane.ts';
@@ -249,6 +250,13 @@ export async function applyCreateEdit(
     // end, or a staged sketch point; a literal zero or negative magnitude
     // at an end that writes one is refused as the engine refuses it.
     const refusal = bridgeCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
+    }
+  } else if (spec.feature === COMPOSITE_CURVE_FEATURE) {
+    // The pieces hold curve picks, each a bound producer or an edge
+    // selector part of its own; none, or a face among them, is refused.
+    const refusal = compositeCurveCreateError(spec);
     if (refusal) {
       return { newCode: code, error: refusal };
     }

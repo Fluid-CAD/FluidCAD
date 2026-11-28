@@ -151,6 +151,15 @@ export {
 } from './features/bridge.ts';
 export { EndSpecs, type EndEdit, type EndRole, type EndSpec } from './features/end.ts';
 export {
+  COMPOSITE_CURVE_CALLEE,
+  COMPOSITE_CURVE_FEATURE,
+  COMPOSITE_CURVE_ROWS,
+  renderCompositeCurveStatement,
+  type CompositeCurveEdit,
+  type CompositeCurveEditOptions,
+  type CompositeCurveRow,
+} from './features/composite-curve.ts';
+export {
   renderRepeatAxisExpr,
   renderRepeatPlaneExpr,
   renderRepeatStatement,

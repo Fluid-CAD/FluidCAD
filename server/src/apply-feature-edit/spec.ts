@@ -41,6 +41,7 @@ import type { IntersectionCurveEdit, IntersectionCurveEditOptions } from './feat
 import type { ProjectedCurveEdit, ProjectedCurveEditOptions } from './features/projected-curve.ts';
 import type { OffsetCurveEdit, OffsetCurveEditOptions } from './features/offset-curve.ts';
 import type { BridgeEdit, BridgeEditOptions } from './features/bridge.ts';
+import type { CompositeCurveEdit, CompositeCurveEditOptions } from './features/composite-curve.ts';
 import type {
   EditLoftGuide,
   EditLoftProfile,
@@ -80,7 +81,7 @@ import type { BooleanSlot, TextSlot } from './value-slots.ts';
  * here so the transform stays a dependency-free string function.
  */
 export type ApplyFeatureEditSpec = {
-  feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'text' | 'wrap' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'project' | 'offset' | 'rib' | 'connector' | 'expose' | 'part' | 'section' | 'hole' | 'split' | 'color' | 'custom' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge';
+  feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'text' | 'wrap' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'project' | 'offset' | 'rib' | 'connector' | 'expose' | 'part' | 'section' | 'hole' | 'split' | 'color' | 'custom' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve';
   /** Numeric parameter (radius/distance/thickness); absent for sketch. */
   value?: ValueExpr;
   /**
@@ -164,6 +165,12 @@ export type ApplyFeatureEditSpec = {
    * export first), the continuity at each end and the two magnitudes.
    */
   bridge?: BridgeEditOptions;
+  /**
+   * Composite-curve-only payload (the feature `'curve'`): the picks of its
+   * pieces, in the order the curve is walked — bound curve producers or
+   * edge selector parts, each written as an argument of its own.
+   */
+  compositeCurve?: CompositeCurveEditOptions;
   /** Repeat-only payload; `parts` (if any) render the axis/plane selector. */
   repeat?: RepeatEditOptions;
   /** Copy-only payload; `parts` (if any) render the axis selector. */
@@ -800,6 +807,13 @@ export type FeatureStatementEditTarget = {
    * written.
    */
   bridge?: BridgeEdit;
+  /**
+   * Composite curve: the pieces `keep` (or absent) re-emit the statement's
+   * own argument list verbatim; else the whole new list in its new order,
+   * each entry one of the statement's own pieces by its place or a new
+   * pick.
+   */
+  compositeCurve?: CompositeCurveEdit;
   /**
    * Sketch retarget (the sketch dialog's re-pick): rewrite the statement's
    * target argument — an origin-plane literal, a bound `plane(…)` producer,

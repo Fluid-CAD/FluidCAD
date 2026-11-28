@@ -12,6 +12,7 @@ import { decomposeChain, type ChainSegment } from '../ast/chain.ts';
 import { parseBooleanChain, type BooleanKind } from '../features/boolean.ts';
 import { parseBridgeChain } from '../features/bridge.ts';
 import { parseColorChain } from '../features/color.ts';
+import { COMPOSITE_CURVE_FEATURE, parseCompositeCurveChain } from '../features/composite-curve.ts';
 import { parseConnectorChain } from '../features/connector.ts';
 import { parseCopyChain } from '../features/copy.ts';
 import type { ExtrudeTargetKind } from '../features/extrude.ts';
@@ -320,6 +321,10 @@ export function parseFeatureChain(
 
   if (feature === 'bridge') {
     return parseBridgeChain(args, recognized, start, end);
+  }
+
+  if (feature === COMPOSITE_CURVE_FEATURE) {
+    return parseCompositeCurveChain(args, start, end);
   }
 
   const isCut = chain.root.name === 'cut';

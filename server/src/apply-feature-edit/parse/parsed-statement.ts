@@ -20,7 +20,7 @@ import type { RegionName, ValueExpr } from '../value-expr.ts';
 import type { BooleanSlot, ChoiceSlot, TextSlot } from '../value-slots.ts';
 
 /** Feature kinds whose statements the edit dialogs can rewrite in place. */
-export type EditableFeatureKind = 'extrude' | 'sweep' | 'loft' | 'shell' | 'fillet' | 'chamfer' | 'revolve' | 'text' | 'wrap' | 'sketch' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'plane' | 'offset' | 'project' | 'rib' | 'connector' | 'hole' | 'split' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge';
+export type EditableFeatureKind = 'extrude' | 'sweep' | 'loft' | 'shell' | 'fillet' | 'chamfer' | 'revolve' | 'text' | 'wrap' | 'sketch' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'plane' | 'offset' | 'project' | 'rib' | 'connector' | 'hole' | 'split' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve';
 
 /**
  * A statement's parsed `.scope(…)` chain, shared by every feature that
@@ -192,6 +192,16 @@ export type ParsedFeatureStatement =
     edgesArg: string;
     /** The `on` option's value as written (`on` for the shorthand). */
     onArg: string;
+  }
+  | {
+    /** The composite curve, `curve(...parts)` — not an operand row's kind. */
+    feature: 'curve';
+    /** The pieces, verbatim, one per argument, in the order written: the order the curve is walked in. */
+    partsTexts: string[];
+    /** The statement each piece names, by call site, or null (same length as `partsTexts`). */
+    partsRefs: ({ line: number; column: number } | null)[];
+    /** The argument list as written, from the first piece to the last — what an edit that keeps the pieces writes back. */
+    partsArg: string;
   }
   | {
     feature: 'bridge';
@@ -583,6 +593,7 @@ const EDITABLE_CALLEES: Record<string, EditableFeatureKind> = {
   intersect: 'project',
   connector: 'connector',
   bridge: 'bridge',
+  curve: 'curve',
 };
 
 /** A call chain as {@link editableKindOf} reads it: the root call and its chained members. */
@@ -680,13 +691,14 @@ export function editableKindOf(chain: KindChain, call: TSNode): EditableFeatureK
  * alone. Everything else that leaves a curve — an imported one, a repeat of
  * one, a custom feature's — is the scene's to answer (`FeatureCallees`).
  */
-const CURVE_KINDS: ReadonlySet<EditableFeatureKind> = new Set<EditableFeatureKind>(['sketch', 'helix', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge']);
+const CURVE_KINDS: ReadonlySet<EditableFeatureKind> = new Set<EditableFeatureKind>(['sketch', 'helix', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve']);
 
 /**
  * The curve kinds a refusal names the callees of: those that draw a curve
  * of their own. The tools that make one out of other geometry — the
- * intersection, projected and offset curves, the bridge — read as curves
- * too ({@link readsAsCurve}), but a refusal does not offer them.
+ * intersection, projected and offset curves, the bridge, the composite
+ * curve — read as curves too ({@link readsAsCurve}), but a refusal does not
+ * offer them.
  */
 const DRAWN_CURVE_KINDS: ReadonlySet<EditableFeatureKind> = new Set<EditableFeatureKind>(['sketch', 'helix']);
 
@@ -701,9 +713,9 @@ export function readsAsCurve(call: TSNode): boolean {
  * The callees a statement is read as leaving a curve by, as a refusal names
  * them: those whose callee alone says so and that draw a curve of their own
  * ({@link DRAWN_CURVE_KINDS}). `intersect` and `project` leave one only
- * outside a sketch, and `offset` only there with `{ on }`; they and
- * `bridge` derive a curve from other geometry, so a refusal does not offer
- * them.
+ * outside a sketch, and `offset` only there with `{ on }`; they, `bridge`
+ * and `curve` derive a curve from other geometry, so a refusal does not
+ * offer them.
  */
 export function curveCallees(): string[] {
   return Object.keys(EDITABLE_CALLEES).filter(callee => DRAWN_CURVE_KINDS.has(EDITABLE_CALLEES[callee]));
@@ -761,6 +773,7 @@ export const DISPLAY_TYPE_BY_CALLEE: Record<string, string> = {
   project: 'Projected Curve',
   offset: 'Offset Curve',
   bridge: 'Bridge',
+  curve: 'Composite Curve',
   plane: 'Plane',
   axis: 'Axis',
 };
@@ -852,6 +865,10 @@ export const OPTION_MEMBERS: Record<EditableFeatureKind, Set<string>> = {
   // one. `.name()` and friends are unrecognized members and survive
   // verbatim.
   bridge: new Set(['continuity', 'startMagnitude', 'endMagnitude']),
+  // The composite curve: its pieces are the root call's arguments and the
+  // tool has no chained options; `.name()` and friends are unrecognized
+  // members and survive verbatim.
+  curve: new Set(),
   // The bases and the transform options are all root-call arguments; `.name()`
   // and friends are unrecognized members and survive verbatim.
   plane: new Set(),

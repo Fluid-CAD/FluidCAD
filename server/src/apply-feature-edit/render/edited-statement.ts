@@ -24,6 +24,7 @@ import { renderEditedPlane } from '../features/plane.ts';
 import { renderEditedProjectedCurve } from '../features/projected-curve.ts';
 import { renderEditedOffsetCurve } from '../features/offset-curve.ts';
 import { renderEditedBridge } from '../features/bridge.ts';
+import { COMPOSITE_CURVE_FEATURE, renderEditedCompositeCurve } from '../features/composite-curve.ts';
 import { renderEditedRepeat, type RepeatEditTargetSource } from '../features/repeat.ts';
 import { renderRevolveAxisExpr, renderRevolveStatement } from '../features/revolve.ts';
 import { renderRibStatement } from '../features/rib.ts';
@@ -564,6 +565,9 @@ export function renderEditedStatement(
   }
   if (parsed.feature === 'bridge') {
     return renderEditedBridge(parsed, spec, varFor);
+  }
+  if (parsed.feature === COMPOSITE_CURVE_FEATURE) {
+    return renderEditedCompositeCurve(parsed, spec, varFor);
   }
   if (parsed.feature === 'text') {
     const opts = spec.edit?.text;

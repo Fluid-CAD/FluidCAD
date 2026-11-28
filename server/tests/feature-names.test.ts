@@ -48,6 +48,7 @@ import { IntersectionCurve } from '../../lib/features/intersection-curve.js';
 import { ProjectedCurve } from '../../lib/features/projected-curve.js';
 import { OffsetCurve } from '../../lib/features/offset-curve.js';
 import { Bridge } from '../../lib/features/bridge.js';
+import { CompositeCurve } from '../../lib/features/composite-curve.js';
 import { PlaneObject } from '../../lib/features/plane.js';
 import { AxisObject } from '../../lib/features/axis.js';
 
@@ -122,6 +123,7 @@ describe('DISPLAY_TYPE_BY_CALLEE', () => {
       // reads the kind) and keep their own "Offset".
       offset: [{ cls: OffsetCurve }],
       bridge: [{ cls: Bridge }],
+      curve: [{ cls: CompositeCurve }],
       plane: [{ cls: PlaneObject }],
       axis: [{ cls: AxisObject }],
     };

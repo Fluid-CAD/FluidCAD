@@ -696,6 +696,7 @@ export type FeatureGhostRequest =
   | ProjectedCurveGhostRequest
   | OffsetCurveGhostRequest
   | BridgeGhostRequest
+  | CompositeCurveGhostRequest
   | RepeatGhostRequest
   | CopyGhostRequest
   | MirrorGhostRequest
@@ -1067,6 +1068,23 @@ export type BridgeGhostRequest = {
   endContinuity: BridgeContinuity;
   startMagnitude: ValueExpr;
   endMagnitude: ValueExpr;
+};
+
+/**
+ * The composite curve dialog on the ghost wire — `curve(...parts)`. A curve:
+ * no op; the picks of its one row (sketches and curves by statement, edges
+ * by viewport address) in pick order, which is the order the statement
+ * writes them in and the curve is walked in — the run starts at the first
+ * piece's free end. The answer holds one wire per run: pieces that do not
+ * touch are several. The server refuses a row with no pick, or a face in it
+ * ("Invalid curve pieces"); the engine refuses pieces that fork ("curve:
+ * the pieces branch at (x, y, z); a curve cannot fork.") and a statement
+ * that holds no curve ("curve: piece N is a solid; pick the edges to use.")
+ * as `surface` refusals.
+ */
+export type CompositeCurveGhostRequest = {
+  feature: 'curve';
+  parts: GhostOperandRef[];
 };
 
 /**
@@ -3600,6 +3618,36 @@ export async function applyBridge(options: BridgeApplyOptions): Promise<ApplyFea
   }, options.signal);
 }
 
+export type CompositeCurveApplyOptions = {
+  /**
+   * The pieces, in pick order — the order the curve is walked in: sketches
+   * and curves by statement, edges by viewport address. Each is written as
+   * an argument of its own; the same pick twice is written once, where it
+   * is first given.
+   */
+  parts: OperandInputRef[];
+  /** Render the statement preview without applying. */
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Ask the server to write (or, with `preview`, just render) a composite
+ * curve — `curve(<part>, <part>, …)`, named `Composite Curve n`: a sketch or
+ * a curve whole by its statement's variable (a statement no variable names
+ * gains a `const`), an edge of a body by a selector of its own. Same
+ * endpoint and response shape as {@link applyFeature}; no piece or a face
+ * among them is refused (400), an edge the synthesis cannot name (422) in
+ * its words.
+ */
+export async function applyCompositeCurve(options: CompositeCurveApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'curve',
+    parts: options.parts,
+    preview: options.preview,
+  }, options.signal);
+}
+
 export type SweepApplyOptions = {
   op: 'add' | 'remove' | 'new';
   /** `.thin()` offsets, or null for a plain sweep. */
@@ -4247,6 +4295,13 @@ export type FeatureSourcesResult =
    * magnitudes are read off the parsed statement.
    */
   | { ok: true; feature: 'bridge'; from: EndSourceSlotRef; to: EndSourceSlotRef }
+  /**
+   * A composite curve: one slot per piece, in the order written — the order
+   * the curve is walked in, and the order of the parsed `partsTexts`. A
+   * sketch or a curve by the statement that built it, an edge selection as
+   * entities on the pre-statement solids and surfaces.
+   */
+  | { ok: true; feature: 'curve'; parts: SourceSlotRef[] }
   | { ok: true; feature: 'shell' | 'fillet' | 'chamfer' | 'offset'; selection: SourceSlotRef }
   /**
    * A colour: the faces it paints, as entities on the pre-statement solids
@@ -4546,6 +4601,16 @@ export type ParsedFeatureStatement =
       edgesArg: string;
       /** The `on` option's value as written (`on` for the shorthand). */
       onArg: string;
+    }
+  | {
+      /** The composite curve, `curve(...parts)`. */
+      feature: 'curve';
+      /** The pieces, verbatim, one per argument, in the order written: the order the curve is walked in. */
+      partsTexts: string[];
+      /** The statement each piece names, by call site, or null (same length). */
+      partsRefs: ({ line: number; column: number } | null)[];
+      /** The argument list as written, from the first piece to the last — what an edit that keeps the pieces writes back. */
+      partsArg: string;
     }
   | {
       feature: 'bridge';
@@ -5339,6 +5404,48 @@ export async function applyBridgeEdit(
     startMagnitude: options.startMagnitude,
     endMagnitude: options.endMagnitude,
     newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
+/**
+ * One piece of an edited composite curve, in the order the statement is to
+ * hold them: a piece the statement has, by its place among its arguments
+ * (the index into the parsed `partsTexts`), kept as written — or a new pick.
+ */
+export type CompositeCurveEditPartRef =
+  | { kind: 'verbatim'; sourceIndex: number }
+  | OperandInputRef;
+
+export type CompositeCurveEditOptions = EditSessionFields & {
+  /**
+   * The whole new list of pieces, in its new order; omitted keeps the
+   * statement's own argument list. A kept piece keeps its text, so adding,
+   * removing or moving a piece rewrites only the argument list, and a list
+   * sent back as the statement has it writes nothing. A piece given twice
+   * is written once. An empty list is refused (400); a new edge needs
+   * `before`.
+   */
+  parts?: CompositeCurveEditPartRef[];
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Rewrite the composite curve statement at `edit` in place: only its
+ * argument list — the `const` it is bound to and a trailing `.name(…)` stay
+ * as written.
+ */
+export async function applyCompositeCurveEdit(
+  edit: FeatureEditTarget,
+  options: CompositeCurveEditOptions,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'curve',
+    edit,
+    expectedStatement: options.expectedStatement,
+    before: options.before,
+    parts: options.parts,
     preview: options.preview,
   }, options.signal);
 }

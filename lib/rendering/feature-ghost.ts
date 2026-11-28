@@ -31,6 +31,7 @@ import {
 import { buildProjectedWires, naturalDirection } from "../features/projected-curve-geometry.js";
 import { buildOffsetCurveWires } from "../features/offset-curve-geometry.js";
 import { Bridge } from "../features/bridge.js";
+import { CompositeCurve } from "../features/composite-curve.js";
 import { CurveObject } from "../features/curve-object.js";
 import { CurveEndVertex, type CurveEnds as RecordedCurveEnds } from "../features/curve-end-vertex.js";
 import { CurveEnds, type CurveEnd } from "../helpers/curve-end.js";
@@ -109,6 +110,7 @@ export type FeatureGhostRequest =
   | ProjectedCurveGhostRequest
   | OffsetCurveGhostRequest
   | BridgeGhostRequest
+  | CompositeCurveGhostRequest
   | RepeatGhostRequest
   | CopyGhostRequest
   | MirrorGhostRequest
@@ -448,6 +450,18 @@ export type BridgeGhostRequest = {
   endContinuity: 'g0' | 'g1' | 'g2';
   startMagnitude: number;
   endMagnitude: number;
+};
+
+/**
+ * The composite curve — `curve(...parts)`: the picks of its one row joined
+ * into one curve, built by the call the feature's build makes. The picks
+ * come in pick order, the order the statement writes them in — it is the
+ * order the curve is walked in. A fork, or a pick that is not a curve (a
+ * face, a solid), is refused as the build refuses it.
+ */
+export type CompositeCurveGhostRequest = {
+  feature: 'curve';
+  parts: GhostOperandRef[];
 };
 
 /**
@@ -999,6 +1013,9 @@ function buildFeatureGhostInUnit(
   }
   if (request.feature === 'bridge') {
     return buildBridgeGhost(scene, request, meshConfig);
+  }
+  if (request.feature === 'curve') {
+    return buildCompositeCurveGhost(scene, request, meshConfig);
   }
   if (request.feature === 'repeat') {
     return buildRepeatGhost(scene, request, meshConfig);
@@ -3822,6 +3839,76 @@ function buildBridgeGhost(
 }
 
 /**
+ * The composite curve's preview: each pick read as the build reads a part,
+ * in pick order, then the joined curve the feature would build, as lines.
+ * A pick naming what the scene no longer holds shows nothing; a refusal of
+ * the build — the pieces fork, a pick is a face or a solid — is said, since
+ * changing a pick is what the user can do about it.
+ */
+function buildCompositeCurveGhost(
+  scene: Scene,
+  request: CompositeCurveGhostRequest,
+  meshConfig: MeshSettings,
+): FeatureGhostResult {
+  return ghostOfPickedCurves(meshConfig, scratch => {
+    const pieces = resolveCurvePieces(scene, request.parts, CompositeCurve.TOOL, scratch);
+    return pieces ? CurveOperand.chainAsGiven(pieces, CompositeCurve.TOOL) : null;
+  });
+}
+
+/**
+ * The picks of a row whose order matters (the composite curve's parts),
+ * each as the build reads that part: a statement's edges as `CurveOperand`
+ * reads them, a picked edge as that edge — one list per pick, in pick
+ * order, where {@link resolveCurveRow} reads a row as one argument. A
+ * statement that holds faces or a body, and a picked face, are the build's
+ * own refusals, naming the pick's place. Null when a pick names nothing the
+ * scene holds, or the row is empty.
+ */
+function resolveCurvePieces(
+  scene: Scene,
+  refs: GhostOperandRef[],
+  tool: string,
+  scratch: Shape[],
+): Edge[][] | null {
+  if (refs.length === 0) {
+    return null;
+  }
+  const pieces: Edge[][] = [];
+  for (const [i, ref] of refs.entries()) {
+    const label = CurveOperand.pieceLabel(tool, i);
+    if (ref.kind === 'statement') {
+      const holder = curveRowHolder(scene, ref)
+        ?? findByLocation(scene, ref, obj => !obj.isContainer() && obj.getShapes().length > 0);
+      if (!holder) {
+        return null;
+      }
+      pieces.push(CurveOperand.edges(holder, label));
+    } else if (ref.kind === 'edge') {
+      const edge = resolvePickedEdge(scene, ref, scratch);
+      if (!edge) {
+        return null;
+      }
+      pieces.push([edge]);
+    } else {
+      throw CurveOperand.faceRefusal(label);
+    }
+  }
+  return pieces;
+}
+
+/**
+ * The object a statement pick of a row of curves names: a sketch or a
+ * curve producer whole, else whatever at that call site holds edges (a
+ * sketch statement, an edge selection).
+ */
+function curveRowHolder(scene: Scene, ref: { filePath: string; line: number }): SceneObject | null {
+  return findWireSource(scene, ref)
+    ?? findByLocation(scene, ref, obj => !obj.isContainer()
+      && obj.getShapes().some(shape => shape.isEdge() || shape.isWire()));
+}
+
+/**
  * One end of the bridge dialog as the build reads its argument (see
  * {@link GhostEndRef}). Null when the scene no longer holds what it names.
  */
@@ -3869,9 +3956,7 @@ function resolveCurveRow(
   const planes: (Plane | null)[] = [];
   for (const ref of refs) {
     if (ref.kind === 'statement') {
-      const holder = findWireSource(scene, ref)
-        ?? findByLocation(scene, ref, obj => !obj.isContainer()
-          && obj.getShapes().some(shape => shape.isEdge() || shape.isWire()));
+      const holder = curveRowHolder(scene, ref);
       if (!holder) {
         return null;
       }

@@ -49,6 +49,7 @@ import { IntersectionCurve } from "../features/intersection-curve.js";
 import { ProjectedCurve } from "../features/projected-curve.js";
 import { OffsetCurve } from "../features/offset-curve.js";
 import { Bridge } from "../features/bridge.js";
+import { CompositeCurve } from "../features/composite-curve.js";
 import { CurveEndVertex } from "../features/curve-end-vertex.js";
 import { CurveEnds } from "../helpers/curve-end.js";
 import { Feature } from "../sdk/feature.js";
@@ -166,6 +167,14 @@ export type FeatureSources =
    * continuity and the magnitudes are read off the statement.
    */
   | { feature: 'bridge'; from: EndSourceSlot; to: EndSourceSlot }
+  /**
+   * A composite curve — `curve(...parts)`: one slot per part, in the order
+   * written, which is the order the curve is walked in. A part resolves as
+   * a projected curve's source does: a sketch or a curve by the statement
+   * that built it, an edge selection as viewport entities on the
+   * pre-statement solids and surfaces.
+   */
+  | { feature: 'curve'; parts: SourceSlot[] }
   /**
    * A repeat: the features it replays, by call site, plus what it replays them
    * along — an axis per linear direction (one for circular and rotate), or the
@@ -314,6 +323,13 @@ export function resolveFeatureSources(
         feature: 'bridge',
         from: resolver.endSlot(feature.fromOperand),
         to: resolver.endSlot(feature.toOperand),
+      };
+    }
+    if (feature instanceof CompositeCurve) {
+      return {
+        ok: true,
+        feature: 'curve',
+        parts: feature.partOperands.map(operand => resolver.curveOperandSlot(operand)),
       };
     }
     // A top-level (face-target) offset: its targets are face selections, the

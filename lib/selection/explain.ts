@@ -187,6 +187,15 @@ export function synthesizeApplyFeature(
       };
     }
   }
+  if (feature === 'curve') {
+    // The picks are pieces of the composite curve: edges of a solid or a
+    // surface. A sketch or a curve object is a whole-object pick, written
+    // as its variable, and never comes through here.
+    const face = pickOutsideRow([...refs, ...chains.flatMap(c => c.members)], ['edge']);
+    if (face) {
+      return { ok: false, reason: 'curve takes edges — pick edges only', pick: face };
+    }
+  }
   if (feature === 'bridge') {
     // The pick is one end of the bridge: the start or the end of a single
     // edge, its accessor the anchor the dialog took. A vertex is written by
@@ -465,7 +474,7 @@ export function synthesizeApplyFeature(
         || feature === 'plane' || feature === 'revolve' || feature === 'wrap' || feature === 'helix'
         || feature === 'project' || feature === 'connector' || feature === 'expose' || feature === 'hole'
         || feature === 'color' || feature === 'intersection-curve' || feature === 'projected-curve'
-        || feature === 'offset-curve' || feature === 'bridge'
+        || feature === 'offset-curve' || feature === 'bridge' || feature === 'curve'
         ? {} : { value }),
       ...(connectorPayload ? { connector: connectorPayload } : {}),
       ...(exposePayload ? { expose: exposePayload } : {}),
@@ -793,6 +802,11 @@ function renderPreview(
     // .end() when the anchor is given; the route composes the statement
     // from both ends and the options.
     return `bridge(${args})`;
+  }
+  if (feature === 'curve') {
+    // The args are the selectors of the picks synthesized together; the
+    // route composes the statement from every piece, in pick order.
+    return `curve(${args})`;
   }
   return `${feature}(${value}, ${args})`;
 }

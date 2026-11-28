@@ -16,17 +16,21 @@ export type CurveRun = { steps: WalkStep[]; closed: boolean };
  */
 export type CurveWalkResult = { runs: CurveRun[]; tolerance: number } | { fork: Point };
 
-/** An edge of the pieces, once: its first mention. */
-type Member = {
+/** A curve by its two ends, and the joint each belongs to once the ends are joined. */
+type Span = {
+  /** Where the curve starts and where it ends. */
+  ends: [Point, Point];
+  /** The joint each end belongs to. */
+  joints: [number, number];
+};
+
+/** An edge of the pieces, once: its first mention. Its ends are those of its curve, whatever the orientation the edge carries. */
+type Member = Span & {
   edge: Edge;
   /** The piece that named it first. */
   piece: number;
-  /** Where its curve starts and where it ends, whatever the orientation the edge carries. */
-  ends: [Point, Point];
   /** Whether the edge's own direction runs against its curve. */
   reversed: boolean;
-  /** The joint each end belongs to. */
-  joints: [number, number];
   box: BoundingBox;
 };
 
@@ -74,7 +78,7 @@ export class CurveWalk {
 
     for (const [joint, ends] of joints) {
       const at = members[ends[0].member].ends[ends[0].side];
-      if (ends.length > 2 || CurveWalk.touchesAnother(at, joint, members, tolerance)) {
+      if (CurveWalk.branches(ends) || CurveWalk.touchesAnother(at, joint, members, tolerance)) {
         return { fork: at };
       }
     }
@@ -95,6 +99,33 @@ export class CurveWalk {
       });
     });
     return { runs, tolerance };
+  }
+
+  /**
+   * Where three or more ends of the edges meet at one point, or null: a
+   * branch, which no curve has. The one reading of it — {@link join} refuses
+   * its pieces by the same joints. Every edge counts, a closed one with both
+   * its ends at its seam and an edge given twice twice; an end on the middle
+   * of another edge is no branch here.
+   *
+   * Ends meet as `join` joins them: exactly, or within `tolerance`. Left
+   * out, only ends that meet exactly do, which is right for the edges of
+   * one wire: its chaining has made the joints already, and two ends it
+   * joined share a vertex.
+   */
+  static branchPoint(edges: readonly Edge[], tolerance = 0): Point | null {
+    const spans: Span[] = edges.map(edge => ({ ends: [edge.getFirstPoint(), edge.getLastPoint()], joints: [-1, -1] }));
+    for (const ends of CurveWalk.joinEnds(spans, tolerance).values()) {
+      if (CurveWalk.branches(ends)) {
+        return spans[ends[0].member].ends[ends[0].side];
+      }
+    }
+    return null;
+  }
+
+  /** Whether a joint is a branch: three or more ends at its point. */
+  private static branches(ends: readonly MemberEnd[]): boolean {
+    return ends.length > 2;
   }
 
   /** Every edge of the pieces once, in the order given, with its ends read. */
@@ -140,7 +171,7 @@ export class CurveWalk {
    * the other: the two ends of an edge shorter than the tolerance stay two
    * points.
    */
-  private static joinEnds(members: Member[], tolerance: number): Map<number, MemberEnd[]> {
+  private static joinEnds(members: Span[], tolerance: number): Map<number, MemberEnd[]> {
     const ends: MemberEnd[] = members.flatMap((_, member) => [{ member, side: 0 as const }, { member, side: 1 as const }]);
     const pointOf = (end: MemberEnd) => members[end.member].ends[end.side];
     const group = ends.map((_, i) => i);

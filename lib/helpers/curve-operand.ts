@@ -3,6 +3,7 @@ import type { Shape } from "../common/shape.js";
 import { Edge } from "../common/edge.js";
 import { Wire } from "../common/wire.js";
 import { BuildError } from "../common/build-error.js";
+import { Explorer } from "../oc/explorer.js";
 import { WireOps } from "../oc/wire-ops.js";
 import { CurveWalk } from "./curve-walk.js";
 import { Plane } from "../math/plane.js";
@@ -29,6 +30,9 @@ export type CurveSource = SceneObject | readonly SceneObject[];
  * argument that stands for one thing (a sketch's own edges). A list the
  * user wrote on purpose — the pieces of a composite curve — is read in the
  * order given instead, by {@link wiresAsGiven}.
+ *
+ * Read either way, a curve does not fork: edges that branch at a point are
+ * refused, naming it, never chained with a branch left out ({@link chain}).
  */
 export class CurveOperand {
   /** The model edges the argument stands for, in statement order. */
@@ -46,9 +50,13 @@ export class CurveOperand {
     return CurveOperand.statementOrder(owners);
   }
 
-  /** The argument's edges chained into wires: one wire per connected chain, chains in statement order. */
+  /**
+   * The argument's edges chained into wires: one wire per connected chain,
+   * chains in statement order. Every edge is in exactly one of the wires, or
+   * the argument is refused: see {@link chain}.
+   */
   static wires(source: CurveSource, label: string): Wire[] {
-    return CurveOperand.chain(CurveOperand.edges(source, label));
+    return CurveOperand.chain(CurveOperand.edges(source, label), label);
   }
 
   /**
@@ -65,7 +73,8 @@ export class CurveOperand {
    *   the wire lists them in that order — a closed one from where its first
    *   piece starts.
    * - **A fork is refused,** naming the point: three or more ends at one
-   *   point, or an end on the middle of another edge.
+   *   point, as {@link chain} refuses it, and an end on the middle of
+   *   another edge as well, which `chain` leaves as two wires.
    *
    * An edge named twice counts once, at its first mention. Ends that only
    * nearly meet are joined within `WireOps.connectTolerance`. Each piece is
@@ -161,10 +170,53 @@ export class CurveOperand {
   /**
    * Edges chained into wires, one per connected chain, chains in the order
    * of their earliest edge: {@link WireOps.chainEdges}, for readers that
-   * hold edges already (a preview built from picks).
+   * hold edges already (a preview built from picks). `label` names the
+   * argument in a refusal, as it does for {@link edges}.
+   *
+   * **A fork is refused,** naming the point: a chain in which three or more
+   * ends meet at one point — a T, a loop with a tail on one of its corners,
+   * a line that ends on a circle's seam, where both ends of the circle are.
+   * The kernel makes one wire of such a chain, and the wire's walk takes
+   * one way through the point: the wire handed on would be short of a
+   * curve, and which curve depends on what was drawn first. So what is
+   * returned holds every edge given, each in exactly one wire.
+   *
+   * Curves that meet without sharing an end are no fork and stay separate
+   * wires: a line that ends on the middle of another, two curves that
+   * cross. So do three ends that only nearly meet: the chaining joins two
+   * of them and leaves the third a wire of its own.
    */
-  static chain(edges: readonly Edge[]): Wire[] {
-    return WireOps.chainEdges(edges);
+  static chain(edges: readonly Edge[], label: string): Wire[] {
+    const wires = WireOps.chainEdges(edges);
+    const fork = CurveOperand.branchOf(wires);
+    if (fork) {
+      wires.forEach(wire => wire.dispose());
+      throw new BuildError(
+        `${label} branches at ${CurveOperand.formatPoint(fork)}; a curve cannot fork.`,
+        `Remove one of the curves that meet there, or use each branch on its own.`,
+      );
+    }
+    return wires;
+  }
+
+  /**
+   * Where one of the wires branches, or null. Read from all the edges a
+   * wire holds, not from its walk (`Wire.getEdges`), which is what stops at
+   * a branch.
+   */
+  private static branchOf(wires: readonly Wire[]): Point | null {
+    for (const wire of wires) {
+      const held = Explorer.findEdgesWrapped(wire);
+      try {
+        const fork = CurveWalk.branchPoint(held);
+        if (fork) {
+          return fork;
+        }
+      } finally {
+        held.forEach(edge => edge.dispose());
+      }
+    }
+    return null;
   }
 
   /**

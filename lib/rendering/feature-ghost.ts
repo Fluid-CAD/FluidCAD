@@ -3395,7 +3395,11 @@ function buildSweepGhost(scene: Scene, request: SweepGhostRequest): GhostBuild {
   const scratch: Shape[] = [];
   let solids: Shape[] | null = null;
   try {
-    const path = resolveGhostPath(scene, request.path, scratch);
+    const resolved = sayingRefusal(() => resolveGhostPath(scene, request.path, scratch));
+    if ('reason' in resolved) {
+      return resolved;
+    }
+    const path = resolved.answer;
     if (!path) {
       return { reason: 'That path is not in the rendered scene.' };
     }
@@ -3436,7 +3440,8 @@ function buildSweepGhost(scene: Scene, request: SweepGhostRequest): GhostBuild {
  * edges are wrapped fresh off the shapes they were picked on. Null means the
  * scene no longer holds what the slot names, or that the picks don't join
  * into one chain, which mid-composition is ordinary: the apply would refuse
- * it too, so the dialog just shows no ghost.
+ * it too, so the dialog just shows no ghost. Picks that fork are thrown as
+ * the build's own refusal (`CurveOperand.chain`), for the dialog to say.
  */
 function resolveGhostPath(scene: Scene, ref: GhostPathRef, scratch: Shape[]): Wire | null {
   const edges: Edge[] = [];
@@ -3458,9 +3463,25 @@ function resolveGhostPath(scene: Scene, ref: GhostPathRef, scratch: Shape[]): Wi
   if (edges.length === 0) {
     return null;
   }
-  const wires = CurveOperand.chain(edges);
+  const wires = CurveOperand.chain(edges, 'sweep path');
   scratch.push(...wires);
   return wires.length === 1 ? wires[0] : null;
+}
+
+/**
+ * What `resolve` answers, or — when it refuses as the build would (a
+ * `BuildError`: a path or a guide that forks) — the refusal for the dialog
+ * to say, since changing the pick is what the user can do about it.
+ */
+function sayingRefusal<T>(resolve: () => T): { answer: T } | { reason: string; surface: true } {
+  try {
+    return { answer: resolve() };
+  } catch (error) {
+    if (error instanceof BuildError) {
+      return { reason: error.diagnostic, surface: true };
+    }
+    throw error;
+  }
 }
 
 /**
@@ -3478,7 +3499,11 @@ function buildLoftGhost(scene: Scene, request: LoftGhostRequest): GhostBuild {
     if (!profiles) {
       return { reason: 'That profile is not in the rendered scene.', surface: !!request.connections?.length };
     }
-    const guides = resolveGuideWires(scene, request.guides, scratch);
+    const resolved = sayingRefusal(() => resolveGuideWires(scene, request.guides, scratch));
+    if ('reason' in resolved) {
+      return resolved;
+    }
+    const guides = resolved.answer;
     if (!guides) {
       return { reason: 'That guide is not in the rendered scene.' };
     }
@@ -3562,6 +3587,7 @@ function resolvePickedFace(
  * edges (`CurveOperand.wires`). One guide argument can
  * carry several separate curves, and each connected chain counts as its own
  * rail — the kernel refuses more than two, and so does the ghost builder.
+ * A rail that forks is thrown as the build's own refusal, naming the guide.
  */
 function resolveGuideWires(
   scene: Scene,
@@ -3569,7 +3595,7 @@ function resolveGuideWires(
   scratch: Shape[],
 ): Wire[] | null {
   const wires: Wire[] = [];
-  for (const ref of refs) {
+  for (const [i, ref] of refs.entries()) {
     const source = findWireSource(scene, ref);
     if (!source) {
       return null;
@@ -3578,7 +3604,7 @@ function resolveGuideWires(
     if (edges.length === 0) {
       return null;
     }
-    const connected = CurveOperand.chain(edges);
+    const connected = CurveOperand.chain(edges, `loft guide ${i + 1}`);
     scratch.push(...connected);
     wires.push(...connected);
   }
@@ -3784,7 +3810,7 @@ function buildProjectedCurveGhost(
       return null;
     }
     const along = request.mode === 'normal' ? null : direction ?? naturalDirection(source.planes, source.edges);
-    const sources = CurveOperand.chain(source.edges);
+    const sources = CurveOperand.chain(source.edges, 'project: the source');
     scratch.push(...sources);
     return buildProjectedWires(sources, target, { mode: request.mode, direction: along, keep: request.keep });
   });
@@ -3809,7 +3835,7 @@ function buildOffsetCurveGhost(
     if (!source || !support) {
       return null;
     }
-    const sources = CurveOperand.chain(source.edges);
+    const sources = CurveOperand.chain(source.edges, 'offset: the source');
     scratch.push(...sources);
     return buildOffsetCurveWires(sources, support, request.distance);
   });

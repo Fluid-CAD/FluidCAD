@@ -114,8 +114,9 @@ export class ProjectedCurve extends CurveObject implements IProjectedCurve {
   }
 
   protected buildCurves(context: BuildSceneObjectContext): Shape[] {
-    const edges = CurveOperand.edges(this.source, 'project: the source');
-    const sources = CurveOperand.chain(edges);
+    const sourceLabel = 'project: the source';
+    const edges = CurveOperand.edges(this.source, sourceLabel);
+    const sources = CurveOperand.chain(edges, sourceLabel);
     try {
       const label = 'project: the target';
       const target = intersectionFaces(FaceOperand.faces(this.target, this.operandScope(context), label), label);

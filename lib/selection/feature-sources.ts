@@ -91,6 +91,12 @@ export type EndSourceSlot =
 export type FeatureSources =
   | {
     feature: 'extrude' | 'cut';
+    /**
+     * The profile: a sketch by its call site; faces as entities for a
+     * face-sourced extrude. Of an extrude in surface mode, a sketch or a
+     * curve by its call site (`kind: 'sketch'`), or the edges of an edge
+     * selection as entities.
+     */
     profile: SourceSlot;
     /** Up-to-face target; absent for a distance extrude. */
     toFace?: SourceSlot;
@@ -882,9 +888,16 @@ class SourceResolver {
 
   /**
    * An extrude's or a cut's profile: a sketch, or — face-sourced,
-   * `extrude(d, <face>)` — the faces it sweeps as viewport entities.
+   * `extrude(d, <face>)` — the faces it sweeps as viewport entities. In
+   * surface mode the profile is read as curves, whatever it is: a sketch or
+   * a curve object by its statement, an edge selection as entities on the
+   * pre-statement solids and surfaces (see {@link curveOperandSlot}).
    */
   extrudeProfileSlot(feature: ExtrudeBase): SourceSlot {
+    if (feature.isSurface()) {
+      const source = feature.getSource();
+      return source ? this.curveOperandSlot(source) : OPAQUE;
+    }
     return feature.faceSource ? this.entitiesSlot([feature.faceSource]) : this.profileSlot(feature);
   }
 

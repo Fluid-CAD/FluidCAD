@@ -379,6 +379,14 @@ export interface IBridge extends ICurveResult {
 }
 
 /**
+ * Several curves and edges joined into one curve object: `curve(...parts)`.
+ * One wire per connected run of the parts, each walked from its first part,
+ * the runs in the order of the first part of each; `edges()` lists the
+ * edges in that order. It has no options beyond its arguments.
+ */
+export interface ICompositeCurve extends ICurveResult {}
+
+/**
  * What every tool that leaves a surface answers: its faces, and the edges
  * of its open rim.
  */

@@ -3112,19 +3112,13 @@ function buildExtrudeSurfaceGhost(
     if (!extent?.span()) {
       return [];
     }
-    if (!('kind' in profile)) {
-      const source = curveRowHolder(scene, profile);
-      return source ? ExtrudeSurface.ofSource(source, extent).sheets : null;
+    if ('kind' in profile) {
+      // A face was refused above: the profile is picked edges.
+      const edges = profile.kind === 'edges' ? resolvePickedEdges(scene, profile.edges, scratch) : null;
+      return edges ? ExtrudeSurface.ofEdges(edges, extent).sheets : null;
     }
-    const edges: Edge[] = [];
-    for (const ref of profile.kind === 'edges' ? profile.edges : []) {
-      const edge = resolvePickedEdge(scene, ref, scratch);
-      if (!edge) {
-        return null;
-      }
-      edges.push(edge);
-    }
-    return ExtrudeSurface.ofEdges(edges, extent).sheets;
+    const source = curveRowHolder(scene, profile);
+    return source ? ExtrudeSurface.ofSource(source, extent).sheets : null;
   });
 }
 
@@ -3540,13 +3534,11 @@ function resolveGhostPath(scene: Scene, ref: GhostPathRef, scratch: Shape[]): Wi
     }
     edges.push(...wireSourceEdges(source));
   } else {
-    for (const entity of ref.entities) {
-      const edge = resolvePickedEdge(scene, entity, scratch);
-      if (!edge) {
-        return null;
-      }
-      edges.push(edge);
+    const picked = resolvePickedEdges(scene, ref.entities, scratch);
+    if (!picked) {
+      return null;
     }
+    edges.push(...picked);
   }
   if (edges.length === 0) {
     return null;
@@ -4132,6 +4124,23 @@ function resolvePickedEdge(
   scratch: Shape[],
 ): Edge | null {
   return GhostScene.pickedEdge(scene, ref, scratch);
+}
+
+/** The edges a list of viewport picks names, in pick order ({@link resolvePickedEdge}), or null when the scene no longer holds one of them. */
+function resolvePickedEdges(
+  scene: Scene,
+  refs: readonly { shapeId: string; index: number }[],
+  scratch: Shape[],
+): Edge[] | null {
+  const edges: Edge[] = [];
+  for (const ref of refs) {
+    const edge = resolvePickedEdge(scene, ref, scratch);
+    if (!edge) {
+      return null;
+    }
+    edges.push(edge);
+  }
+  return edges;
 }
 
 /** An omitted dialog field, in the kernel's wording — null in, default out. */

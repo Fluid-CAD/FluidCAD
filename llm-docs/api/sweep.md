@@ -30,7 +30,7 @@ The path is **one connected curve**, and two refusals say when it is not:
 
 | Situation | Message |
 |---|---|
-| The path's edges do not join into one chain (a gap, or one line that only ends on the middle of another) | `sweep path is 2 separate curves, not one connected curve; the nearest ends, (x, y, z) and (x, y, z), are 3 apart.` Hint: `Make each piece start where the previous one ends, or pass a single connected curve.` |
+| The path's edges do not join into one chain (a gap, one line that only ends on the middle of another, a line that ends on a circle) | `sweep path is 2 separate curves, not one connected curve; the nearest ends, (x, y, z) and (x, y, z), are 3 apart.` Hint: `Make each piece start where the previous one ends, or pass a single connected curve.` |
 | The path forks: three or more ends meet at one point — a T, a loop with a tail on one of its corners | `sweep path branches at (x, y, z); a curve cannot fork.` Hint: `Remove one of the curves that meet there, or use each branch on its own.` |
 
 A path made of pieces of different kinds (an edge of a body, a bridge, a

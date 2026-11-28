@@ -114,12 +114,22 @@ never all of them, so pick them.
   of another piece (a tail touching a circle anywhere along it). Pieces
   that merely cross, away from their ends, are separate runs.
 
-The tools that read a curve refuse a fork as well, each in its own words
-(`sweep path branches at (x, y, z); a curve cannot fork.`, and so for a
-loft guide, an offset source and a projected source): three or more ends
-at one point. They are less strict about one case: given a sketch whole,
-they read a curve that ends on the middle of another as two separate
-curves, where `curve` refuses the pieces.
+The tools that read a curve — a sweep path, a loft guide, an offset source,
+a projected source — refuse a fork as well, each in its own words (`sweep
+path branches at (x, y, z); a curve cannot fork.`). The two rules side by
+side:
+
+| Curves given | `curve(…)` | A tool reading a sketch or a selection whole |
+|---|---|---|
+| Three or more ends at one point: a T, a tail on a corner of a loop of several edges | refused | refused |
+| An end on the middle of another curve | refused | two separate curves |
+| An end on a closed curve (a circle, an ellipse), anywhere on it | refused | two separate curves: a closed curve is always a curve of its own |
+| Two curves that cross away from their ends | two runs | two separate curves |
+
+`curve` is the stricter one because its pieces are listed on purpose to be
+one curve; a sketch given whole may hold several curves, and whether that
+is acceptable is for the tool to say (a sweep path is not: `sweep path is
+2 separate curves, not one connected curve`).
 
 ## Where the curve starts
 

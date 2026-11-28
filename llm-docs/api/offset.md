@@ -146,11 +146,12 @@ that uses the curve (a `sweep` along it) hides it, and it stays readable.
 | Nothing on that side of the edges lies on the faces at that distance | `offset: at this distance the curve leaves the faces.` |
 | The distance is larger than a bend of the edges allows on that side (the curve would fold over itself), or the curve comes back in more than one piece | `offset: the distance is larger than the curve's tightest bend allows on this side.` Hint: `Use a smaller distance, or the other side.` |
 | `{ on }` holds a sketch or edges; the edges are a solid or faces | `offset: { on } is a sketch; it needs faces.`, `offset: the source is a solid; pick the edges to use.` (and similar) |
-| The edges fork: three or more of their ends meet at one point — a T, a loop with a tail on one of its corners, a line that ends on a circle's seam | `offset: the source branches at (x, y, z); a curve cannot fork.` Hint: `Remove one of the curves that meet there, or use each branch on its own.` |
+| The edges fork: three or more of their ends meet at one point — a T, a loop of several edges with a tail on one of its corners | `offset: the source branches at (x, y, z); a curve cannot fork.` Hint: `Remove one of the curves that meet there, or use each branch on its own.` |
 
 Curves that meet without sharing an end are no fork: a line that ends on
 the middle of another, or two that cross, are separate chains, each offset
-on its own.
+on its own. A closed curve (a circle, an ellipse) is always a chain of its
+own: a line that ends on a circle is a second chain wherever it touches.
 
 ### Example: a band below a rim
 

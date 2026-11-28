@@ -9,6 +9,7 @@ import { ShapeOps } from "../oc/shape-ops.js";
 import { ThinFaceMaker } from "../oc/thin-face-maker.js";
 import { FaceBoundedSweep } from "./face-bounded-sweep.js";
 import { Extruder } from "./simple-extruder.js";
+import { ExtrudeExtent } from "./extrude-extent.js";
 
 /**
  * Where an up-to-face ghost ends: the face the dialog picked, or the
@@ -70,6 +71,9 @@ export type ExtrudeGhostSolids = {
 
 /** The stretch of the sketch-plane normal the ghost body occupies. */
 type GhostSpan = { from: number; to: number };
+
+/** The dialog values that say where an extrude runs: what {@link ghostExtent} reads. */
+export type ExtrudeGhostExtentOptions = Pick<ExtrudeGhostOptions, 'op' | 'distance' | 'distance2' | 'symmetric' | 'endOffset' | 'throughAllLength'>;
 
 /**
  * Build the standalone ghost bodies for an extrude: the prism(s) the
@@ -235,55 +239,34 @@ function profileFaces(
 /**
  * Where the ghost body sits along the sketch-plane normal, or null when the
  * options describe nothing to show (a through-all that isn't a cut, a
- * distance that resolved to zero). Mirrors the distance semantics of
- * `Extrude.buildAdd` / `buildSymmetricHalves` / `buildRemove` and
- * `ExtrudeTwoDistances.build`.
+ * distance that resolved to zero, an end offset that takes the whole
+ * stretch). The extent is the one `Extrude` and `ExtrudeTwoDistances` build
+ * from ({@link ExtrudeExtent}), end offset included.
  */
 function ghostSpan(options: ExtrudeGhostOptions): GhostSpan | null {
-  return trimSpan(rawSpan(options), options.endOffset);
+  return ghostExtent(options)?.span() ?? null;
 }
 
-function rawSpan(options: ExtrudeGhostOptions): GhostSpan | null {
+/** The statement's extent as the dialog's values describe it, or null when they describe none. */
+export function ghostExtent(options: ExtrudeGhostExtentOptions): ExtrudeExtent | null {
   const throughAll = options.distance === null;
   if (throughAll && options.op !== 'remove') {
     return null;
   }
+  const endOffset = options.endOffset ?? undefined;
   if (options.distance2 !== null) {
-    // extrude(d1, d2): d1 along the normal, d2 against it — a cut sweeps the
-    // same both-sided tool (extrude-two-distances.ts:58–63).
-    if (options.distance === null || options.distance2 === 0 || options.distance === 0) {
-      return null;
-    }
-    return { from: -options.distance2, to: options.distance };
+    // extrude(d1, d2): d1 along the normal, d2 against it; a cut sweeps the
+    // same both-sided tool.
+    return throughAll ? null : ExtrudeExtent.twoWay(options.distance!, options.distance2, endOffset);
   }
+  const reach = throughAll ? options.throughAllLength : options.distance!;
   if (options.symmetric) {
     // A through-all symmetric cut runs the full ghost length each way.
-    const half = throughAll ? options.throughAllLength : options.distance! / 2;
-    return half === 0 ? null : { from: -half, to: half };
+    return throughAll ? ExtrudeExtent.twoWay(reach, reach, endOffset) : ExtrudeExtent.symmetric(reach, endOffset);
   }
-  if (options.op === 'remove') {
-    // The tool sweeps INTO the material — anti-normal (extrude.ts:354).
-    const depth = throughAll ? options.throughAllLength : options.distance!;
-    return depth === 0 ? null : { from: 0, to: -depth };
-  }
-  return options.distance ? { from: 0, to: options.distance } : null;
-}
-
-/**
- * `.endOffset()` shortens every sweep the statement makes, each toward the
- * sketch plane it left from — `Extruder` subtracts it from the signed distance
- * (simple-extruder.ts:47), and the kernel hands the same offset to both halves
- * of a symmetric or two-distance extrude, so both ends pull in. An end sitting
- * *on* the plane stays there, and an offset that eats the whole span leaves
- * nothing to show.
- */
-function trimSpan(span: GhostSpan | null, endOffset: number | null): GhostSpan | null {
-  if (!span || !endOffset) {
-    return span;
-  }
-  const pull = (end: number) => end - Math.sign(end) * endOffset;
-  const trimmed = { from: pull(span.from), to: pull(span.to) };
-  return trimmed.from === trimmed.to ? null : trimmed;
+  // A cut's tool sweeps into the material, against the normal.
+  const extent = ExtrudeExtent.oneWay(reach, endOffset);
+  return options.op === 'remove' ? extent.reversed() : extent;
 }
 
 /** One sweep covering the whole span, from a copy of the profile at its near end. */

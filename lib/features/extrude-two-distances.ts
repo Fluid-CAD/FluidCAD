@@ -12,6 +12,7 @@ import { Extrudable } from "../helpers/types.js";
 import { FaceMaker2 } from "../oc/face-maker2.js";
 import { EdgeOps } from "../oc/edge-ops.js";
 import { Extruder } from "./simple-extruder.js";
+import { ExtrudeExtent } from "./extrude-extent.js";
 import { ThinFaceMaker, ThinFaceResult } from "../oc/thin-face-maker.js";
 import { Plane } from "../math/plane.js";
 import { mmTol } from "../units/tolerance.js";
@@ -71,6 +72,11 @@ export class ExtrudeTwoDistances extends ExtrudeBase {
     }
   }
 
+  /** Where the extrude runs: the first distance along the normal, the second against it. A cut sweeps the same two-sided tool. */
+  private extent(): ExtrudeExtent {
+    return ExtrudeExtent.twoWay(this.distance1, this.distance2, this.getEndOffset());
+  }
+
   private buildFromFaces(
     faces: Face[],
     plane: Plane,
@@ -83,11 +89,13 @@ export class ExtrudeTwoDistances extends ExtrudeBase {
     const draft1 = draft ? [draft[0], draft[0]] as [number, number] : undefined;
     const draft2 = draft ? [draft[1], draft[1]] as [number, number] : undefined;
 
-    const extruder1 = new Extruder(faces, plane, this.distance1, draft1, this.getEndOffset(), p);
+    const extent = this.extent();
+    const [along, against] = extent.legs;
+    const extruder1 = new Extruder(faces, plane, along, draft1, extent.endOffset, p);
     const extrusions1 = p.record('Extrude direction 1', () => extruder1.extrude());
     const startFaces = extruder1.getEndFaces();
 
-    const extruder2 = new Extruder(faces, plane, -this.distance2, draft2, this.getEndOffset(), p);
+    const extruder2 = new Extruder(faces, plane, against, draft2, extent.endOffset, p);
     const extrusions2 = p.record('Extrude direction 2', () => extruder2.extrude());
     const endFaces = extruder2.getEndFaces();
 

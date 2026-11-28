@@ -3,8 +3,7 @@ import {
   type BridgeApplyOptions, type BridgeEditOptions, type BridgeGhostRequest, type FeatureSourcesResult, type NewVariable,
   type ValueExpr,
 } from '../../api';
-import { SceneIndex } from '../../helpers/scene-index';
-import { hasCurve, hasSolid, hasSurface } from '../../helpers/scene-utils';
+import { hasCurve, hasSketchEdge, hasSolid, hasSurface } from '../../helpers/scene-utils';
 import type { SceneObjectRender } from '../../types';
 import type { Navbar } from '../../ui/navbar';
 import type { Viewer } from '../../viewer';
@@ -200,12 +199,4 @@ export class BridgeFeatureService extends OperandRowService<never, BridgeEnd, Br
   private magnitude(end: BridgeEnd): EndMagnitude | Blocked {
     return this.panel.magnitudeShown(end) ? this.panel.readMagnitude(end) : { magnitude: 1 };
   }
-}
-
-/** The scene holds a sketch with an edge drawn — a line's end is an end too. */
-function hasSketchEdge(sceneObjects: SceneObjectRender[]): boolean {
-  const index = SceneIndex.of(sceneObjects);
-  return sceneObjects.some(row => index.enclosing(row, 'sketch') !== undefined
-    && (row.sceneShapes ?? []).some(shape => !shape.isMetaShape && !shape.isGuide
-      && (shape.shapeType === 'edge' || shape.shapeType === 'wire')));
 }

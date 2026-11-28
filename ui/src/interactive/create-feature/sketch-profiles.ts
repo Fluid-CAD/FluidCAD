@@ -16,9 +16,17 @@ export type SketchProfileOption = {
    * offered only where a wire is valid (a sweep path, a loft guide), never
    * as a planar profile. An `offset` is a planar profile, offered where one
    * is extruded.
+   *
+   * `curve` here is the kind of source, not a statement's kind: a composite
+   * curve — whose row type and statement kind are also spelled `curve` — is
+   * one such source among the others, told apart by {@link callee}.
    */
   feature: 'sketch' | 'curve' | 'offset';
-  /** A curve: its row's type, which is its statement's callee where the name lookup knows one. */
+  /**
+   * A curve: its row's type, which is its statement's callee where the name
+   * lookup knows one (`helix`); any other — a composite's `curve` among
+   * them — is looked up by its line alone.
+   */
   callee?: string;
   label: string;
   filePath: string;

@@ -391,6 +391,14 @@ export function hasCurve(sceneObjects: SceneObjectRender[]): boolean {
   return sceneHolds(sceneObjects, 'curve');
 }
 
+/** The scene holds a sketch with an edge drawn: a curve to build from, where {@link hasCurve} counts only curves of their own. */
+export function hasSketchEdge(sceneObjects: SceneObjectRender[]): boolean {
+  const index = SceneIndex.of(sceneObjects);
+  return sceneObjects.some(row => index.enclosing(row, 'sketch') !== undefined
+    && (row.sceneShapes ?? []).some(shape => !shape.isMetaShape && !shape.isGuide
+      && (shape.shapeType === 'edge' || shape.shapeType === 'wire')));
+}
+
 /** The object carries real material: a body (a solid or a surface), not a meta or guide shape. */
 function hasBodyShape(obj: SceneObjectRender): boolean {
   return obj.sceneShapes?.some(s => {

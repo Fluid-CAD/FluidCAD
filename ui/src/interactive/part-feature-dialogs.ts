@@ -3,6 +3,7 @@ import type { ConnectorData, SceneObjectRender } from '../types';
 import type { BooleanFeatureService } from './create-feature/boolean-service';
 import type { BridgeFeatureService } from './create-feature/bridge-service';
 import type { ColorFeatureService } from './create-feature/color-service';
+import type { CompositeCurveFeatureService } from './create-feature/composite-curve-service';
 import type { ConnectorFeatureService } from './create-feature/connector-service';
 import type { CopyFeatureService } from './create-feature/copy-service';
 import type { ExtrudeFeatureService } from './create-feature/extrude-service';
@@ -42,6 +43,7 @@ export type PartDialogServices = {
   projectedCurve: ProjectedCurveFeatureService;
   offsetCurve: OffsetCurveFeatureService;
   bridge: BridgeFeatureService;
+  compositeCurve: CompositeCurveFeatureService;
   repeat: RepeatFeatureService;
   copy: CopyFeatureService;
   mirror: MirrorFeatureService;
@@ -273,6 +275,23 @@ export class PartFeatureDialogs {
       claims: {
         click: (d) => d.isPicking,
         hover: (d) => d.isHoverPicking,
+        contextMenu: (d) => d.isPicking,
+        doubleClick: (d) => d.isPicking,
+      },
+      timelinePicks: true,
+      sketchPicks: true,
+    }));
+    registry.register(new ServiceDialog('curve', s.compositeCurve, {
+      // The composite curve, `curve(...parts)`: its row type and its
+      // statement kind are both `curve`.
+      edit: { rowTypes: ['curve'], kind: 'curve', open: (t, p, i) => s.compositeCurve.enterEdit(t, p, i) },
+      picking: (d) => d.isPicking,
+      // One curve row, its pieces. A click lands in it: an edge of a body as
+      // that edge, a curve or a sketch — by its wire — whole; an edge of a
+      // body grows it by the right-click menu's groups or a double-click's
+      // chain or rim loop, and a row of the timeline lands there too.
+      claims: {
+        click: (d) => d.isPicking,
         contextMenu: (d) => d.isPicking,
         doubleClick: (d) => d.isPicking,
       },

@@ -64,6 +64,7 @@ import { SplitFeatureService } from './interactive/create-feature/split-service'
 import { ConnectorFeatureService } from './interactive/create-feature/connector-service';
 import { BooleanFeatureService } from './interactive/create-feature/boolean-service';
 import { ColorFeatureService } from './interactive/create-feature/color-service';
+import { CompositeCurveFeatureService } from './interactive/create-feature/composite-curve-service';
 import { PlaneFeatureService } from './interactive/create-feature/plane-service';
 import { isPlaneStatementRow } from './interactive/create-feature/plane-bases';
 import { FinishSketchButton } from './interactive/create-feature/finish-sketch-button';
@@ -2890,6 +2891,22 @@ const bridgeService = new BridgeFeatureService(container, viewer, navbar,
     onSuspendSketchUI: suspendSketchForFeature,
     onResumeSketchUI: resumeSketchForFeature,
   });
+const compositeCurveService = new CompositeCurveFeatureService(container, viewer, navbar,
+  curvesMenu.add({
+    id: 'curve',
+    label: 'Composite',
+    iconSrc: iconUrl('curve'),
+    tip: 'Join curves and edges into one curve',
+    order: 50,
+  }),
+  {
+    onEnter: () => {
+      enterPartDialog('curve');
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+  });
 // Constructed after the transform services so its own navbar group registers
 // after theirs (…, | Mirror, Translate, Rotate, Split, | separator |, Boolean).
 const booleanService = new BooleanFeatureService(container, viewer, navbar, {
@@ -2951,6 +2968,7 @@ PartFeatureDialogs.register(featureDialogs, {
   projectedCurve: projectedCurveService,
   offsetCurve: offsetCurveService,
   bridge: bridgeService,
+  compositeCurve: compositeCurveService,
   repeat: repeatService,
   copy: copyService,
   mirror: mirrorService,

@@ -3364,7 +3364,8 @@ function buildRibGhost(scene: Scene, request: RibGhostRequest): GhostBuild {
   }
 
   const geometries = profileEdges(spine);
-  return buildRibGhostSolids(
+  // A spine that forks is the build's refusal, said in the dialog.
+  const built = sayingRefusal(() => buildRibGhostSolids(
     { getGeometries: () => geometries, getPlane: () => plane },
     scopeShapes,
     {
@@ -3373,7 +3374,8 @@ function buildRibGhost(scene: Scene, request: RibGhostRequest): GhostBuild {
       extend: request.extend,
       draft: request.draft,
     },
-  );
+  ));
+  return 'reason' in built ? built : built.answer;
 }
 
 /**
@@ -3470,8 +3472,9 @@ function resolveGhostPath(scene: Scene, ref: GhostPathRef, scratch: Shape[]): Wi
 
 /**
  * What `resolve` answers, or — when it refuses as the build would (a
- * `BuildError`: a path or a guide that forks) — the refusal for the dialog
- * to say, since changing the pick is what the user can do about it.
+ * `BuildError`: a path, a guide or a spine that forks) — the refusal for
+ * the dialog to say, since changing the pick is what the user can do about
+ * it.
  */
 function sayingRefusal<T>(resolve: () => T): { answer: T } | { reason: string; surface: true } {
   try {

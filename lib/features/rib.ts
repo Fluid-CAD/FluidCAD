@@ -272,8 +272,15 @@ export class Rib extends ExtrudeBase implements IRib {
     }
   }
 
+  /**
+   * The spine as the one wire the rib is built on. A spine that forks is
+   * refused, naming the point: the wall is built along one walk of the
+   * wire, which leaves an arm of a T or a Y out.
+   */
   private getSpineWire(pathObj: SceneObject): Wire {
-    return WireOps.makeWireFromEdges(CurveOperand.edges(pathObj, "rib path"));
+    const edges = CurveOperand.edges(pathObj, "rib path");
+    CurveOperand.refuseFork(edges, "rib spine");
+    return WireOps.makeWireFromEdges(edges);
   }
 
 

@@ -5,6 +5,7 @@ import { Vector3d } from "../math/vector3d.js";
 import { ExtrudeOps } from "../oc/extrude-ops.js";
 import { RibOps } from "../oc/rib-ops.js";
 import { WireOps } from "../oc/wire-ops.js";
+import { CurveOperand } from "../helpers/curve-operand.js";
 
 /** The dialog values a ghost rib is built from, all resolved to numbers. */
 export type RibGhostOptions = {
@@ -74,6 +75,8 @@ function buildSolids(
     return [];
   }
 
+  // The build's own refusal of a spine that forks (`Rib.getSpineWire`).
+  CurveOperand.refuseFork(geometries, "rib spine");
   const originalSpineWire = WireOps.makeWireFromEdges(geometries);
   scratch.push(originalSpineWire);
   let spineWire = originalSpineWire;

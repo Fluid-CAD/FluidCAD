@@ -6,7 +6,7 @@ import {
   type OffsetCurveRow,
   type ValueExpr,
 } from '../../../apply-feature-edit/index.ts';
-import { OperandInputs, type RowInputs } from '../operand-inputs.ts';
+import { OperandInputs, type RowEditInputs, type RowInputs } from '../operand-inputs.ts';
 
 /**
  * The offset curve request: its distance — a number or an expression, its
@@ -21,7 +21,7 @@ export type OffsetCurveRequest = {
 
 /** An edit of an offset curve: the rows re-picked, and the distance; each absent keeps the statement's own. */
 export type OffsetCurveEditRequest = {
-  rows: Partial<RowInputs<OffsetCurveRow>>;
+  rows: RowEditInputs<OffsetCurveRow>;
   distance?: ValueExpr;
 };
 

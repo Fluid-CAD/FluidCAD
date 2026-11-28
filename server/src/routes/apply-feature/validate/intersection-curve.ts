@@ -1,7 +1,7 @@
 // intersection curve request validation.
 
 import { INTERSECTION_CURVE_ROWS, type IntersectionCurveRow } from '../../../apply-feature-edit/index.ts';
-import { OperandInputs, type RowInputs } from '../operand-inputs.ts';
+import { OperandInputs, type RowEditInputs, type RowInputs } from '../operand-inputs.ts';
 
 /**
  * The intersection curve request: the picks of its two rows, each a
@@ -14,7 +14,7 @@ export type IntersectionCurveRequest = {
 
 /** An edit of an intersection curve: the rows re-picked; an absent row keeps the statement's own. */
 export type IntersectionCurveEditRequest = {
-  rows: Partial<RowInputs<IntersectionCurveRow>>;
+  rows: RowEditInputs<IntersectionCurveRow>;
 };
 
 export function validateIntersectionCurve(body: unknown): IntersectionCurveRequest | { error: string } {

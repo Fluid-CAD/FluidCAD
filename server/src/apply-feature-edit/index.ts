@@ -245,12 +245,13 @@ export {
   type CustomValueSource,
   type ParsedCustomFeature,
 } from './features/custom.ts';
-export { OperandPicks, type OperandEdit, type OperandPick } from './features/operand-picks.ts';
+export { OperandPicks, type KeptOperand, type OperandEdit, type OperandEditPick, type OperandPick } from './features/operand-picks.ts';
 export {
   OperandRows,
   type OperandRow,
   type OperandRowKind,
   type OperandRowStatement,
+  type OrderedRowRefusals,
   type ParsedOperandRows,
   type RowEdits,
   type RowPicks,

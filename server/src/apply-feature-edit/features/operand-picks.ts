@@ -19,11 +19,28 @@ export type OperandPick =
   | { kind: 'selector'; part: number };
 
 /**
- * An operand slot in an edit: keep the statement's own argument text, or
- * replace it with these picks. An absent slot reads as `keep`, so an edit
- * that touches only values leaves the operand byte-identical.
+ * One of the statement's own operands kept by an edit, as written: the
+ * element at `sourceIndex` of the slot the statement holds (re-read at apply
+ * time, never text captured when the dialog opened).
  */
-export type OperandEdit = { kind: 'keep' } | { kind: 'picks'; picks: OperandPick[] };
+export type KeptOperand = { kind: 'verbatim'; sourceIndex: number };
+
+/**
+ * One element of a slot an edit replaces: a new pick, or one of the
+ * statement's own operands kept as written — so an edit says "kept, new,
+ * kept" in the order it writes them, and adding, removing or moving an
+ * operand rewrites nothing of the ones that stay.
+ */
+export type OperandEditPick = OperandPick | KeptOperand;
+
+/**
+ * An operand slot in an edit: keep the statement's own argument text, or
+ * replace it with these elements, in this order — new picks, and operands of
+ * the statement kept as written ({@link KeptOperand}). An absent slot reads
+ * as `keep`, so an edit that touches only values leaves the operand
+ * byte-identical.
+ */
+export type OperandEdit = { kind: 'keep' } | { kind: 'picks'; picks: OperandEditPick[] };
 
 /** The producers and selector parts an operand's picks index into. */
 type OperandSpec = Pick<ApplyFeatureEditSpec, 'producers' | 'parts'>;
@@ -81,7 +98,10 @@ export class OperandPicks {
 
   /**
    * The expressions an edited slot writes: the statement's own texts while
-   * the slot is kept, the rendered picks once it is re-picked.
+   * the slot is kept; once it is replaced, each element in the order given —
+   * a new pick rendered, a kept operand the text `kept` has at its index
+   * (one the statement does not have writes nothing: {@link keeps} is the
+   * check).
    */
   static edited(
     edit: OperandEdit | undefined,
@@ -89,7 +109,45 @@ export class OperandPicks {
     parts: ApplyFeatureEditSpec['parts'],
     varFor: (producer: number) => string | null,
   ): string[] {
-    return edit === undefined || edit.kind === 'keep' ? kept : OperandPicks.render(edit.picks, parts, varFor);
+    if (edit === undefined || edit.kind === 'keep') {
+      return kept;
+    }
+    return edit.picks.flatMap(pick => {
+      if (pick.kind !== 'verbatim') {
+        return OperandPicks.render([pick], parts, varFor);
+      }
+      return OperandPicks.keeps(pick, kept) ? [kept[pick.sourceIndex]] : [];
+    });
+  }
+
+  /** Whether `pick` names an operand the statement's slot has: an index into `kept`. */
+  static keeps(pick: KeptOperand, kept: string[]): boolean {
+    return Number.isInteger(pick.sourceIndex) && pick.sourceIndex >= 0 && pick.sourceIndex < kept.length;
+  }
+
+  /**
+   * The elements of a slot with each named once, the first time it is
+   * given: the same whole object, the same selector part or the same kept
+   * operand a second time is the same piece of geometry, and writes
+   * nothing. An element of no known kind stays, for the check to refuse.
+   */
+  static distinct<P>(picks: P[]): P[] {
+    const seen = new Set<string>();
+    return picks.filter(raw => {
+      const pick = raw as { kind?: unknown; producer?: unknown; part?: unknown; sourceIndex?: unknown } | null;
+      const index = pick?.kind === 'producer' ? pick.producer
+        : pick?.kind === 'selector' ? pick.part
+          : pick?.kind === 'verbatim' ? pick.sourceIndex : undefined;
+      if (typeof index !== 'number') {
+        return true;
+      }
+      const key = `${String(pick!.kind)}:${index}`;
+      if (seen.has(key)) {
+        return false;
+      }
+      seen.add(key);
+      return true;
+    });
   }
 
   /**

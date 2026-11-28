@@ -1,7 +1,9 @@
 // The shared pieces of a statement written from rows of curve or surface
 // picks, on a fixture tool `join(left, right)` — a curve row and a surface
-// row — and one written `wrap(gap, along, { onto })`, a value before its rows
-// and a row in an options object: OperandRows (the rows' check, rendering,
+// row — one written `wrap(gap, along, { onto })`, a value before its rows
+// and a row in an options object, and one written `chain(...links)` and
+// `rail(gap, onto, ...links, { cap })`, an ordered row whose picks are each
+// an argument of their own: OperandRows (the rows' check, rendering,
 // read-back, edit and part ledger), WordOption (a chained one-word option) and the `.direction(…)`
 // chain helpers of Directions.
 
@@ -255,6 +257,247 @@ describe('OperandRows', () => {
       }, named());
       expect(edited).toEqual({ args: { along: 'rail2', onto: 'onto' }, parts: [] });
       expect(WRAP.call((edited as { args: Record<'along' | 'onto', string> }).args, ['2.50'])).toBe('wrap(2.50, rail2, { onto })');
+    });
+  });
+
+  describe('an edit that keeps operands of the statement by their place', () => {
+    const parsed = {
+      leftTexts: ['rail', 'e.sideEdges(1)'], leftRefs: [null, null], rightTexts: ['skin'], rightRefs: [null],
+      leftArg: '[rail,  /* kept */ e.sideEdges(1)]', rightArg: 'skin',
+    };
+    const kept = (sourceIndex: number) => ({ kind: 'verbatim' as const, sourceIndex });
+    const editSpec = (parts: Part[] = []): EditRenderSpec => ({
+      feature: 'intersection-curve', producers: [wire(3, 'rail2'), solid(5)], parts,
+    });
+
+    it('writes a kept operand as the statement has it, among new picks, in the order given', () => {
+      const result = JOIN.edited(
+        { left: { kind: 'picks', picks: [kept(1), whole(0), kept(0)] } }, parsed, editSpec(), named(),
+      );
+      expect(result).toEqual({ args: { left: '[e.sideEdges(1), rail2, rail]', right: 'skin' }, parts: [] });
+    });
+
+    it('writes one kept operand bare, and answers the parts of the new picks alone', () => {
+      expect(JOIN.edited({ left: { kind: 'picks', picks: [kept(1)] } }, parsed, editSpec(), named()))
+        .toEqual({ args: { left: 'e.sideEdges(1)', right: 'skin' }, parts: [] });
+      const spec = editSpec([bucket(1, 'sideEdges', 4)]);
+      expect(JOIN.edited({ left: { kind: 'picks', picks: [kept(0), selector(0)] } }, parsed, spec, named(null, 'body')))
+        .toEqual({ args: { left: '[rail, body.sideEdges(4)]', right: 'skin' }, parts: [0] });
+    });
+
+    it('writes a row given back exactly as the statement has it as written, comment and spacing included', () => {
+      expect(JOIN.edited({ left: { kind: 'picks', picks: [kept(0), kept(1)] } }, parsed, editSpec(), named()))
+        .toEqual({ args: { left: '[rail,  /* kept */ e.sideEdges(1)]', right: 'skin' }, parts: [] });
+    });
+
+    it('refuses to keep an operand the statement does not have', () => {
+      for (const sourceIndex of [2, -1, 0.5]) {
+        expect(JOIN.edited({ left: { kind: 'picks', picks: [kept(sourceIndex)] } }, parsed, editSpec(), named()), `${sourceIndex}`)
+          .toEqual({ error: 'malformed join edit spec: the left side keeps an operand the statement does not have' });
+      }
+    });
+
+    it('still checks the new picks beside a kept operand', () => {
+      expect(JOIN.edited({ left: { kind: 'picks', picks: [kept(0), whole(1)] } }, parsed, editSpec(), named())).toEqual({
+        error: 'malformed join edit spec: the left side takes curves and edges: a pick references a statement that is neither',
+      });
+    });
+  });
+
+  describe('with an ordered row, each pick an argument of its own', () => {
+    const REFUSALS = {
+      spread: 'chain() spreads its links — edit it in the source',
+      list: 'chain() lists its links — edit it in the source',
+      none: 'chain() has no link — edit it in the source',
+    };
+    /** The fixture: `chain(...links)` — one ordered row of curve picks. */
+    const CHAIN = new OperandRows<'links'>({
+      callee: 'chain',
+      tool: 'chain',
+      rows: { links: { kind: 'curve', label: 'the links', wants: 'curves or edges', ordered: REFUSALS } },
+      shapeError: 'chain() takes its links — edit it in the source',
+    });
+    /** The fixture: `rail(gap, onto, ...links, { cap })` — a value, a row, the ordered row, an option row. */
+    const RAIL = new OperandRows<'onto' | 'links' | 'cap'>({
+      callee: 'rail',
+      tool: 'rail',
+      values: ['gap'],
+      rows: {
+        onto: { kind: 'surface', label: 'the face', wants: 'a surface or faces' },
+        links: { kind: 'curve', label: 'the links', wants: 'curves or edges', ordered: REFUSALS },
+        cap: { kind: 'surface', label: '{ cap }', wants: 'faces', option: true },
+      },
+      shapeError: 'rail() takes the gap, the face, its links and { cap } — edit it in the source',
+    });
+    const CHAINED = src(
+      `const rail = sketch('xy', () => {})`,
+      `const tail = sketch('xz', () => {})`,
+      `chain(e.sideEdges(0), rail, tail)`,
+      `chain(rail)`,
+      `chain(e.sideEdges(0),  /* then */ rail,`,
+      `  tail)`,
+      `chain(...links)`,
+      `chain(rail, ...links)`,
+      `chain([rail, tail])`,
+      `chain(rail, [tail])`,
+      `chain()`,
+      `rail(2, skin, rail, tail, { cap })`,
+      `rail(2, skin, { cap })`,
+      `rail(2, skin, rail, tail)`,
+      `rail(2, { cap })`,
+      `rail(...all, skin, rail, { cap })`,
+    );
+    const kept = (sourceIndex: number) => ({ kind: 'verbatim' as const, sourceIndex });
+    /** A spec over two curves (0, 1) and a solid (2) with two edge parts (0, 1). */
+    const CHAIN_SPEC: Pick<ApplyFeatureEditSpec, 'producers' | 'parts'> = {
+      producers: [wire(1, 'a'), wire(2, 'b'), solid(5)],
+      parts: [bucket(2, 'sideEdges', 0), bucket(2, 'sideEdges', 1)],
+    };
+    const chainEdit = (parts: Part[] = CHAIN_SPEC.parts): EditRenderSpec => ({
+      feature: 'intersection-curve', producers: CHAIN_SPEC.producers, parts,
+    });
+    const parsed = {
+      linksTexts: ['e.sideEdges(0)', 'rail', 'tail'], linksRefs: [null, null, null],
+      linksArg: 'e.sideEdges(0),  /* then */ rail,\n  tail',
+    };
+
+    it('names its ordered row, and refuses a second one or a row after it', () => {
+      expect(CHAIN.ordered).toEqual(['links']);
+      expect(RAIL.ordered).toEqual(['links']);
+      expect(JOIN.ordered).toEqual([]);
+      const row = { kind: 'curve' as const, label: 'a row', wants: 'curves', ordered: REFUSALS };
+      const plain = { kind: 'curve' as const, label: 'a row', wants: 'curves' };
+      const refusal = 'bad: an ordered row is the one such row, after every other argument row';
+      expect(() => new OperandRows({ callee: 'bad', tool: 'bad', rows: { a: row, b: row }, shapeError: '' })).toThrow(refusal);
+      expect(() => new OperandRows({ callee: 'bad', tool: 'bad', rows: { a: row, b: plain }, shapeError: '' })).toThrow(refusal);
+    });
+
+    it('writes each pick as its own argument, in pick order, one pick too', () => {
+      const names = named('a', 'b', 'e');
+      const args = CHAIN.arguments({ links: [selector(1), whole(1), whole(0), selector(0)] }, CHAIN_SPEC.parts, names);
+      expect(args).toEqual({ links: 'e.sideEdges(1), b, a, e.sideEdges(0)' });
+      expect(CHAIN.call(args)).toBe('chain(e.sideEdges(1), b, a, e.sideEdges(0))');
+      expect(CHAIN.call(CHAIN.arguments({ links: [whole(0)] }, CHAIN_SPEC.parts, names))).toBe('chain(a)');
+    });
+
+    it('writes the other order as the other statement', () => {
+      const names = named('a', 'b', 'e');
+      expect(CHAIN.call(CHAIN.arguments({ links: [whole(0), whole(1)] }, CHAIN_SPEC.parts, names))).toBe('chain(a, b)');
+      expect(CHAIN.call(CHAIN.arguments({ links: [whole(1), whole(0)] }, CHAIN_SPEC.parts, names))).toBe('chain(b, a)');
+    });
+
+    it('writes a pick given twice once, where it is first given, and counts its part once', () => {
+      const picks = [whole(1), selector(0), whole(0), whole(1), selector(0)];
+      expect(CHAIN.arguments({ links: picks }, CHAIN_SPEC.parts, named('a', 'b', 'e'))).toEqual({ links: 'b, e.sideEdges(0), a' });
+      const checked = CHAIN.check({ links: picks }, { ...CHAIN_SPEC, parts: [CHAIN_SPEC.parts[0]] });
+      expect(checked).toEqual({ parts: [0] });
+      expect(CHAIN.partsError((checked as { parts: number[] }).parts, { parts: [CHAIN_SPEC.parts[0]] })).toBeNull();
+    });
+
+    it('leaves a pick given twice in a row that is not ordered as it was', () => {
+      const args = JOIN.arguments({ left: [whole(0), whole(0)], right: [whole(1)] }, SPEC.parts, named('rail', 'skin'));
+      expect(args).toEqual({ left: '[rail, rail]', right: 'skin' });
+    });
+
+    it('writes the values and the rows before it first, and the options object after it', () => {
+      const args = RAIL.arguments(
+        { onto: [whole(1)], links: [whole(0), selector(0)], cap: [selector(1)] },
+        [bucket(2, 'sideEdges', 0), bucket(2, 'endFaces')],
+        named('a', 'skin', 'e'),
+      );
+      expect(args).toEqual({ onto: 'skin', links: 'a, e.sideEdges(0)', cap: 'e.endFaces()' });
+      expect(RAIL.call(args, ['2'])).toBe('rail(2, skin, a, e.sideEdges(0), { cap: e.endFaces() })');
+    });
+
+    it('refuses an empty ordered row and a pick of the wrong kind as any other row does', () => {
+      expect(CHAIN.check({ links: [] }, CHAIN_SPEC)).toEqual({ error: 'chain: the links is empty — pick curves or edges for it' });
+      expect(CHAIN.check({ links: [selector(0)] }, { producers: [solid(5)], parts: [bucket(0, 'endFaces')] })).toEqual({
+        error: 'malformed chain edit spec: the links takes curves and edges, not a face',
+      });
+    });
+
+    it('reads each argument back as one operand, with the statement it names and the argument list as written', async () => {
+      const three = await callAt(CHAINED, 3);
+      expect(CHAIN.parse(three.args, three.start)).toEqual({
+        linksTexts: ['e.sideEdges(0)', 'rail', 'tail'],
+        linksRefs: [null, { line: 1, column: 13 }, { line: 2, column: 13 }],
+        linksArg: 'e.sideEdges(0), rail, tail',
+      });
+      const one = await callAt(CHAINED, 4);
+      expect(CHAIN.parse(one.args, one.start)).toEqual({
+        linksTexts: ['rail'], linksRefs: [{ line: 1, column: 13 }], linksArg: 'rail',
+      });
+      const spaced = await callAt(CHAINED, 5);
+      expect(CHAIN.parse(spaced.args, spaced.start)).toMatchObject({
+        linksTexts: ['e.sideEdges(0)', 'rail', 'tail'],
+        linksArg: 'e.sideEdges(0),  /* then */ rail,\n  tail',
+      });
+    });
+
+    it('refuses a spread, a list and no argument, each in its own words', async () => {
+      for (const [line, error] of [
+        [7, REFUSALS.spread], [8, REFUSALS.spread], [9, REFUSALS.list], [10, REFUSALS.list], [11, REFUSALS.none],
+      ] as const) {
+        const { args, start } = await callAt(CHAINED, line);
+        expect(CHAIN.parse(args, start), `line ${line}`).toEqual({ error });
+      }
+    });
+
+    it('reads the ordered row between the rows before it and the options object', async () => {
+      const full = await callAt(CHAINED, 12);
+      expect(RAIL.parse(full.args, full.start)).toEqual({
+        ontoTexts: ['skin'], ontoRefs: [null], ontoArg: 'skin',
+        capTexts: ['cap'], capRefs: [null], capArg: 'cap',
+        linksTexts: ['rail', 'tail'],
+        linksRefs: [{ line: 1, column: 13 }, { line: 2, column: 13 }],
+        linksArg: 'rail, tail',
+      });
+      const none = await callAt(CHAINED, 13);
+      expect(RAIL.parse(none.args, none.start)).toEqual({ error: REFUSALS.none });
+      const shape = { error: 'rail() takes the gap, the face, its links and { cap } — edit it in the source' };
+      for (const line of [14, 15, 16]) {
+        const { args, start } = await callAt(CHAINED, line);
+        expect(RAIL.parse(args, start), `line ${line}`).toEqual(shape);
+      }
+    });
+
+    it('edits by the whole new list: kept operands as written, new picks between them, in the order given', () => {
+      const added = CHAIN.edited({ links: { kind: 'picks', picks: [kept(0), kept(1), kept(2), whole(0)] } }, parsed, chainEdit([]), named());
+      expect(added).toEqual({ args: { links: 'e.sideEdges(0), rail, tail, a' }, parts: [] });
+
+      const removed = CHAIN.edited({ links: { kind: 'picks', picks: [kept(0), kept(2)] } }, parsed, chainEdit([]), named());
+      expect(removed).toEqual({ args: { links: 'e.sideEdges(0), tail' }, parts: [] });
+
+      const moved = CHAIN.edited({ links: { kind: 'picks', picks: [kept(2), kept(0), kept(1)] } }, parsed, chainEdit([]), named());
+      expect(moved).toEqual({ args: { links: 'tail, e.sideEdges(0), rail' }, parts: [] });
+
+      const between = CHAIN.edited(
+        { links: { kind: 'picks', picks: [kept(0), selector(1), kept(2)] } }, parsed, chainEdit(), named(null, null, 'body'),
+      );
+      expect(between).toEqual({ args: { links: 'e.sideEdges(0), body.sideEdges(1), tail' }, parts: [1] });
+    });
+
+    it('writes a list given back unchanged, a kept row and an absent one as the statement has them', () => {
+      const same = { args: { links: 'e.sideEdges(0),  /* then */ rail,\n  tail' }, parts: [] };
+      expect(CHAIN.edited({ links: { kind: 'picks', picks: [kept(0), kept(1), kept(2)] } }, parsed, chainEdit([]), named())).toEqual(same);
+      expect(CHAIN.edited({ links: { kind: 'keep' } }, parsed, chainEdit([]), named())).toEqual(same);
+      expect(CHAIN.edited({}, parsed, chainEdit([]), named())).toEqual(same);
+    });
+
+    it('writes an element of an edit given twice once: a kept operand, a new pick', () => {
+      const result = CHAIN.edited(
+        { links: { kind: 'picks', picks: [kept(1), whole(0), kept(1), whole(0), kept(0)] } }, parsed, chainEdit([]), named(),
+      );
+      expect(result).toEqual({ args: { links: 'rail, a, e.sideEdges(0)' }, parts: [] });
+    });
+
+    it('refuses an edit to an empty list, and a kept operand the statement does not have', () => {
+      expect(CHAIN.edited({ links: { kind: 'picks', picks: [] } }, parsed, chainEdit([]), named())).toEqual({
+        error: 'chain: the links is empty — pick curves or edges for it',
+      });
+      expect(CHAIN.edited({ links: { kind: 'picks', picks: [kept(0), kept(3)] } }, parsed, chainEdit([]), named())).toEqual({
+        error: 'malformed chain edit spec: the links keeps an operand the statement does not have',
+      });
     });
   });
 

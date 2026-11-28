@@ -10,7 +10,7 @@ import {
   type ProjectionMode,
 } from '../../../apply-feature-edit/index.ts';
 import { DirectionInputs, type DirectionEditInput, type DirectionInput } from '../direction-inputs.ts';
-import { OperandInputs, type RowInputs } from '../operand-inputs.ts';
+import { OperandInputs, type RowEditInputs, type RowInputs } from '../operand-inputs.ts';
 
 /**
  * The projected curve request: the picks of its source row (sketches and
@@ -35,7 +35,7 @@ export type ProjectedCurveDirectionInput = DirectionEditInput;
 
 /** An edit of a projected curve: the rows re-picked, and each option absent keeps the statement's own. */
 export type ProjectedCurveEditRequest = {
-  rows: Partial<RowInputs<ProjectedCurveRow>>;
+  rows: RowEditInputs<ProjectedCurveRow>;
   mode?: ProjectionMode;
   direction?: ProjectedCurveDirectionInput;
   keep?: ProjectionKeep;

@@ -119,6 +119,12 @@ const GEOMETRY_CALLEES = new Set<string>(
     .filter((s) => s !== 'unit' && s !== 'breakpoint' && s !== 'param'),
 );
 
+/** The geometry callees of one file: {@link GEOMETRY_CALLEES} less the names the file gives its own meaning. */
+function geometryCalleesOf(root: TSNode): ReadonlySet<string> {
+  const own = collectOwnNames(root);
+  return own.size === 0 ? GEOMETRY_CALLEES : new Set([...GEOMETRY_CALLEES].filter((name) => !own.has(name)));
+}
+
 /**
  * The runtime's first-statement rule for `configurations()`
  * (docs/assembly-configurations-plan.md §3.2): the table must be installed
@@ -450,6 +456,27 @@ function collectTopLevelDeclaredNames(root: TSNode, into: Set<string>): void {
   }
 }
 
+/**
+ * The names the file itself gives a meaning: its top-level declarations,
+ * and what it imports from a module that is not the engine's. A call of one
+ * is the file's own function, whatever engine statement shares its name —
+ * `const curve = (t) => …` is not `curve()` from fluidcad/core.
+ */
+function collectOwnNames(root: TSNode): Set<string> {
+  const own = new Set<string>();
+  collectTopLevelDeclaredNames(root, own);
+  for (const stmt of root.namedChildren) {
+    if (stmt.type !== 'import_statement') {
+      continue;
+    }
+    const source = stmt.childForFieldName('source');
+    if (!source || !/^['"]fluidcad(\/|['"])/.test(source.text)) {
+      collectImportedNames(stmt, own);
+    }
+  }
+  return own;
+}
+
 /** The nodes a name is declared in: a block, a function (its parameters), a loop head, a catch. */
 const SCOPE_TYPES = new Set([
   'program', 'statement_block', 'arrow_function', 'function_expression', 'function', 'function_declaration',
@@ -523,12 +550,20 @@ function collectScopedNames(root: TSNode): Map<string, Set<string>> {
       patternNames(n.childForFieldName('name'), names);
       const isVar = n.parent?.type === 'variable_declaration';
       declare(enclosing(n, isVar ? FUNCTION_SCOPE_TYPES : SCOPE_TYPES), names);
-    } else if (n.type === 'function_declaration' || n.type === 'generator_function_declaration' || n.type === 'class_declaration') {
+    } else if (n.type === 'class_declaration') {
       const name = n.childForFieldName('name');
       if (name) {
         declare(enclosing(n, SCOPE_TYPES), [name.text]);
       }
     } else if (FUNCTION_SCOPE_TYPES.has(n.type) && n.type !== 'program') {
+      if (n.type === 'function_declaration' || n.type === 'generator_function_declaration') {
+        // A declaration names itself in the scope around it, and its
+        // parameters inside it like any other function.
+        const name = n.childForFieldName('name');
+        if (name) {
+          declare(enclosing(n, SCOPE_TYPES), [name.text]);
+        }
+      }
       const names: string[] = [];
       const params = n.childForFieldName('parameters');
       if (params) {
@@ -633,7 +668,7 @@ export async function lintFluidJs(code: string, options: LintFluidJsOptions = {}
   const diagnostics = options.filePath && isParamsFile(options.filePath)
     ? lintParamsTree(tree as any, options.filePath)
     : [
-      ...lintUnitStatements(root, options.filePath, GEOMETRY_CALLEES),
+      ...lintUnitStatements(root, options.filePath, geometryCalleesOf(root)),
       ...lintConfigurationStatements(root),
       ...PartDeclarationLint.lint(root as any),
       ...(options.globalUnits ? lintGlobalParamUnits(root, options.filePath, options.globalUnits) : []),

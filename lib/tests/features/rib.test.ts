@@ -109,6 +109,55 @@ describe("rib", () => {
     });
   });
 
+  describe("a spine that forks", () => {
+    type Segment = [[number, number], [number, number]];
+    const tee: Segment[] = [[[-20, 15], [0, 15]], [[0, 15], [20, 15]], [[0, 15], [0, 25]]];
+    const why: Segment[] = [[[0, 15], [0, 5]], [[0, 15], [15, 25]], [[0, 15], [-15, 25]]];
+    const forks = "rib spine branches at (0, 0, 15); a curve cannot fork.\nHint: Remove one of the curves that meet there, or use each branch on its own.";
+
+    function ribOn(lines: Segment[], extend = false): Rib {
+      const s = makeBox();
+      sketch("front", () => {
+          lines.forEach(([from, to]) => line(from, to));
+        });
+      const r = rib(5).new().scope(s) as Rib;
+      return (extend ? r.extend() : r) as Rib;
+    }
+
+    // The wall is built along one walk of the spine's wire, which left an
+    // arm out — which one by what was drawn first.
+    it("is refused naming the point where the three arms of a T meet, whichever was drawn first", () => {
+      const ribs = [[0, 1, 2], [2, 0, 1], [0, 2, 1]].flatMap(order =>
+        [false, true].map(extend => ribOn(order.map(i => tee[i]), extend)));
+      render();
+
+      for (const r of ribs) {
+        expect(r.getError()).toBe(forks);
+        expect(r.getShapes()).toHaveLength(0);
+      }
+    });
+
+    it("is refused for a Y", () => {
+      const ribs = [[0, 1, 2], [1, 2, 0]].map(order => ribOn(order.map(i => why[i])));
+      render();
+
+      for (const r of ribs) {
+        expect(r.getError()).toBe(forks);
+      }
+    });
+
+    it("still builds along an open chain of two lines", () => {
+      const r = ribOn(tee.slice(0, 2));
+      render();
+
+      expect(r.getError()).toBeNull();
+      expect(r.getShapes()).toHaveLength(1);
+      const bbox = ShapeOps.getBoundingBox(r.getShapes()[0]);
+      expect(bbox.minX).toBeCloseTo(-20, 3);
+      expect(bbox.maxX).toBeCloseTo(20, 3);
+    });
+  });
+
   describe("parallel direction", () => {
     it("should create a parallel rib with .new()", () => {
       const s = makeBox();

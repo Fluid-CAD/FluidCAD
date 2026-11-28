@@ -2844,6 +2844,26 @@ describe("feature ghost — rib", () => {
     return { box: sh };
   }
 
+  /** The rib refuses a spine that forks, so the dialog says it instead of walling part of the spine. */
+  it("says a spine that forks is refused, naming the point", () => {
+    locatedSketch(3, () => { testRect(100, 50, { at: [-50, -25] }); }, 'xy');
+    const box = extrude(30);
+    shell(-4, (box as any).endFaces());
+    locatedSketch(7, () => {
+      line([-20, 15], [0, 15]);
+      line([0, 15], [20, 15]);
+      line([0, 15], [0, 25]);
+    }, 'xz');
+    const scene = render();
+
+    expect(ribGhost(scene, 7)).toEqual({
+      ok: false, surface: true, reason: 'rib spine branches at (0, 0, 15); a curve cannot fork.',
+    });
+    expect(ribGhost(scene, 7, { extend: true, parallel: true })).toEqual({
+      ok: false, surface: true, reason: 'rib spine branches at (0, 0, 15); a curve cannot fork.',
+    });
+  });
+
   it("meshes the conformed wall inside the cavity", () => {
     shelledBoxWithSpine();
     const scene = render();

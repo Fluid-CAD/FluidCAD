@@ -486,6 +486,32 @@ describe("project(source, target) outside a sketch", () => {
       expect(ends(wiresOf(droppedCircle)[1])).toEqual([[32, 7, 5], [32, 9, 5]]);
     });
 
+    it("projects a line that ends on a circle's seam as it does one touching the circle elsewhere: two curves, in either drawing order", () => {
+      const box = block();
+      // The seam of this circle, where its two ends are, is (23, 5).
+      const circleFirst = above(20, () => {
+        circle([20, 5], 6);
+        line([23, 5], [35, 5]);
+      });
+      const lineFirst = above(20, () => {
+        line([23, 5], [35, 5]);
+        circle([20, 5], 6);
+      });
+      const [a, b] = [circleFirst, lineFirst].map(sk => project(sk, box.endFaces()) as unknown as ProjectedCurve);
+      render();
+
+      for (const pc of [a, b]) {
+        expect(pc.getError()).toBeNull();
+        expect(wiresOf(pc).map(wire => wire.getEdges().length)).toEqual([1, 1]);
+        expect(bucketOf(pc)).toHaveLength(2);
+      }
+      // Images come in source order: the circle first where it was drawn first.
+      expect(wiresOf(a).map(wire => wire.isClosed())).toEqual([true, false]);
+      expect(wiresOf(b).map(wire => wire.isClosed())).toEqual([false, true]);
+      expect(ends(wiresOf(a)[1])).toEqual([[23, 5, 5], [35, 5, 5]]);
+      expect(ends(wiresOf(b)[0])).toEqual([[23, 5, 5], [35, 5, 5]]);
+    });
+
     it("refuses a source that forks, naming the point, whichever line was drawn first", () => {
       const box = block();
       const lines: [[number, number], [number, number]][] = [[[5, 5], [20, 5]], [[20, 5], [35, 5]], [[20, 5], [20, 9]]];
@@ -495,12 +521,6 @@ describe("project(source, target) outside a sketch", () => {
         });
         return project(tee, box.endFaces()) as unknown as ProjectedCurve;
       });
-      // A circle's two ends are at its seam: a line that ends there is a third.
-      const onSeam = above(20, () => {
-        circle([20, 5], 6);
-        line([23, 5], [35, 5]);
-      });
-      const seam = project(onSeam, box.endFaces()) as unknown as ProjectedCurve;
       render();
 
       for (const pc of dropped) {
@@ -509,7 +529,6 @@ describe("project(source, target) outside a sketch", () => {
         );
         expect(pc.getShapes()).toEqual([]);
       }
-      expect(seam.getError()).toMatch(/^project: the source branches at \(23, 5, 20\); a curve cannot fork\./);
     });
 
     it("needs a direction for a source in no one plane, and works with one", () => {

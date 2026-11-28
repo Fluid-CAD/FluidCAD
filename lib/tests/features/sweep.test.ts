@@ -162,6 +162,23 @@ describe("sweep", () => {
       expect(s.getShapes()).toHaveLength(0);
     });
 
+    it("is two separate curves where a line ends on a circle, on its seam as anywhere else, in either drawing order", () => {
+      // The seam of the circle, where its two ends are, is (20, 0); (0, 20) is its middle.
+      const paths = [
+        () => { circle([0, 0], 40); line([20, 0], [50, 0]); },
+        () => { line([20, 0], [50, 0]); circle([0, 0], 40); },
+        () => { circle([0, 0], 40); line([0, 20], [0, 50]); },
+      ].map(draw => sketch("xy", draw));
+      const swept = paths.map(path => sweep(path, profile()) as Sweep);
+
+      render();
+
+      for (const s of swept) {
+        expect(s.getError()).toMatch(/^sweep path is 2 separate curves, not one connected curve\.\n/);
+        expect(s.getShapes()).toHaveLength(0);
+      }
+    });
+
     it("is two separate curves, as before, where one line only ends on the middle of the other", () => {
       const path = sketch("xy", () => {
           line([0, 0], [60, 0]);

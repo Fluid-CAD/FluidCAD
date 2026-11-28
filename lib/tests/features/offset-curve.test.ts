@@ -632,6 +632,31 @@ describe("offset(distance, edges, { on }) outside a sketch", () => {
       expect(ends(wiresOf(besideCircle)[1])).toEqual([[39, 31, 5], [39, 37, 5]]);
     });
 
+    it("sets a line that ends on a circle's seam beside itself as one touching the circle elsewhere: two curves, in either drawing order", () => {
+      const box = block(60, 40);
+      // The seam of this circle, where its two ends are, is (26, 20).
+      const circleFirst = above(5, () => {
+        circle([20, 20], 12);
+        line([26, 20], [40, 20]);
+      });
+      const lineFirst = above(5, () => {
+        line([26, 20], [40, 20]);
+        circle([20, 20], 12);
+      });
+      const [a, b] = [circleFirst, lineFirst].map(sk => offset(1, sk, { on: box.endFaces() }) as unknown as OffsetCurve);
+      render();
+
+      for (const oc of [a, b]) {
+        expect(oc.getError()).toBeNull();
+        expect(wiresOf(oc).map(wire => wire.getEdges().length)).toEqual([1, 1]);
+        expect(bucketOf(oc)).toHaveLength(2);
+      }
+      expect(wiresOf(a).map(closed)).toEqual([true, false]);
+      expect(wiresOf(b).map(closed)).toEqual([false, true]);
+      expect(ends(wiresOf(a)[1])).toEqual([[26, 21, 5], [40, 21, 5]]);
+      expect(ends(wiresOf(b)[0])).toEqual([[26, 21, 5], [40, 21, 5]]);
+    });
+
     it("rounds a corner on its outside with an arc about the corner", () => {
       const floor = sheetOn(Plane.XY(), [0, 40], [0, 40]);
       const bend = sketch("xy", () => {

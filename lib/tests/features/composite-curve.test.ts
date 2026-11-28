@@ -1187,5 +1187,23 @@ describe("curve(...parts)", () => {
       expect(() => CurveOperand.wiresAsGiven([touching], "curve")).toThrow("curve: the pieces branch at (10, 0, 0); a curve cannot fork.");
       wires.forEach(wire => wire.dispose());
     });
+
+    it("leaves a line that ends on a circle two wires, on its seam as on its middle, where the pieces given in order are refused both times", () => {
+      // The circle's seam, where its two ends are, is (10, 0); (0, 10) is on its middle.
+      const drawings = [
+        { at: "10, 0, 0", draw: () => { circle([0, 0], 20); line([10, 0], [30, 0]); } },
+        { at: "10, 0, 0", draw: () => { line([10, 0], [30, 0]); circle([0, 0], 20); } },
+        { at: "0, 10, 0", draw: () => { circle([0, 0], 20); line([0, 10], [0, 30]); } },
+      ].map(({ at, draw }) => ({ at, drawn: asObject(sketch("xy", draw)) }));
+      render();
+
+      for (const { at, drawn } of drawings) {
+        const wires = CurveOperand.wires(drawn, "path");
+        expect(wires.map(wire => wire.getEdges().length)).toEqual([1, 1]);
+        expect(wires.filter(wire => wire.isClosed())).toHaveLength(1);
+        wires.forEach(wire => wire.dispose());
+        expect(() => CurveOperand.wiresAsGiven([drawn], "curve")).toThrow(`curve: the pieces branch at (${at}); a curve cannot fork.`);
+      }
+    });
   });
 });

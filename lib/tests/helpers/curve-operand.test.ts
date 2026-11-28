@@ -5,7 +5,7 @@ import sketch from "../../core/sketch.js";
 import extrude from "../../core/extrude.js";
 import select from "../../core/select.js";
 import helix from "../../core/helix.js";
-import { circle, line } from "../../core/2d/index.js";
+import { circle, ellipse, line } from "../../core/2d/index.js";
 import { edge, face } from "../../filters/index.js";
 import { SceneObject } from "../../common/scene-object.js";
 import { BuildError } from "../../common/build-error.js";
@@ -323,19 +323,12 @@ describe("CurveOperand", () => {
       }
     });
 
-    it("refuses a line that ends on a circle's seam, where both ends of the circle are, and a line drawn twice in a chain", () => {
-      const circleFirst = asObject(sketch("xy", () => {
-        circle([0, 0], 20);
-        line([10, 0], [30, 0]);
-      }));
-      const lineFirst = asObject(sketch("xy", () => {
-        line([10, 0], [30, 0]);
-        circle([0, 0], 20);
-      }));
+    it("refuses a line drawn twice in a chain: three ends at the point the copies share with the next line", () => {
       const twice = segs([[[0, 0], [10, 0]], [[10, 0], [10, 10]], [[0, 0], [10, 0]]]);
+      const twiceFirst = segs([[[0, 0], [10, 0]], [[0, 0], [10, 0]], [[10, 0], [10, 10]]]);
       render();
 
-      for (const s of [circleFirst, lineFirst, twice]) {
+      for (const s of [twice, twiceFirst]) {
         expect(refusal(() => CurveOperand.wires(s, "path")).diagnostic).toBe("path branches at (10, 0, 0); a curve cannot fork.");
       }
     });
@@ -386,6 +379,105 @@ describe("CurveOperand", () => {
       expect(refusal(() => CurveOperand.wire(endOnMiddle, "sweep path")).diagnostic).toBe(
         "sweep path is 2 separate curves, not one connected curve; the nearest ends, (0, 0, 0) and (10, 0, 0), are 10 apart.",
       );
+    });
+
+    it("keeps a closed edge a wire of its own: a line that ends on a circle's seam is a second wire, as one that ends anywhere else on it", () => {
+      // A circle's two ends are one point, its seam: (10, 0) for this one.
+      const circleFirst = asObject(sketch("xy", () => {
+        circle([0, 0], 20);
+        line([10, 0], [30, 0]);
+      }));
+      const lineFirst = asObject(sketch("xy", () => {
+        line([10, 0], [30, 0]);
+        circle([0, 0], 20);
+      }));
+      const offSeam = asObject(sketch("xy", () => {
+        circle([0, 0], 20);
+        line([0, 10], [0, 30]);
+      }));
+      const nearSeam = asObject(sketch("xy", () => {
+        line([10.005, 0], [30, 0]);
+        circle([0, 0], 20);
+      }));
+      const onEllipse = asObject(sketch("xy", () => {
+        line([20, 0], [40, 0]);
+        ellipse([0, 0], 20, 10);
+      }));
+      render();
+
+      const closedOnes = (source: SceneObject) => {
+        const wires = CurveOperand.wires(source, "path");
+        try {
+          return wires.map(wire => wire.isClosed());
+        } finally {
+          wires.forEach(wire => wire.dispose());
+        }
+      };
+      for (const s of [circleFirst, lineFirst, offSeam, nearSeam, onEllipse]) {
+        expect(refusedOrWhole(s)).toEqual([1, 1]);
+      }
+      // The wires come in statement order, whichever of the two is the closed one.
+      expect(closedOnes(circleFirst)).toEqual([true, false]);
+      expect(closedOnes(lineFirst)).toEqual([false, true]);
+      expect(closedOnes(offSeam)).toEqual([true, false]);
+      expect(closedOnes(onEllipse)).toEqual([false, true]);
+      for (const s of [circleFirst, lineFirst, offSeam]) {
+        expect(refusal(() => CurveOperand.wire(s, "sweep path")).diagnostic).toBe("sweep path is 2 separate curves, not one connected curve.");
+      }
+    });
+
+    it("chains two lines that meet on a circle's seam with each other, refuses three, and keeps a circle drawn twice two wires", () => {
+      const two = asObject(sketch("xy", () => {
+        line([10, 0], [30, 0]);
+        circle([0, 0], 20);
+        line([10, 0], [10, -20]);
+      }));
+      const three = asObject(sketch("xy", () => {
+        circle([0, 0], 20);
+        line([10, 0], [30, 0]);
+        line([10, 0], [10, -20]);
+        line([10, 0], [25, 15]);
+      }));
+      const twice = asObject(sketch("xy", () => {
+        circle([0, 0], 20);
+        circle([0, 0], 20);
+      }));
+      const between = asObject(sketch("xy", () => {
+        line([30, 0], [40, 0]);
+        circle([0, 0], 20);
+        line([40, 0], [40, 10]);
+        circle([60, 0], 10);
+      }));
+      render();
+
+      expect(refusedOrWhole(two)).toEqual([2, 1]);
+      expect(refusal(() => CurveOperand.wires(three, "path")).diagnostic).toBe("path branches at (10, 0, 0); a curve cannot fork.");
+      expect(refusedOrWhole(twice)).toEqual([1, 1]);
+      // The chain leads with the first line drawn, so it comes before both circles.
+      expect(refusedOrWhole(between)).toEqual([2, 1, 1]);
+    });
+
+    it("reads a circle alone as the closed loop it was", () => {
+      const alone = asObject(sketch("xy", () => {
+        circle([0, 0], 20);
+      }));
+      sketch("xy", () => {
+        circle([50, 0], 20);
+      });
+      extrude(5);
+      const rims = asObject(select(edge().circle()));
+      render();
+
+      const loop = CurveOperand.closedLoop(alone, "boundary");
+      try {
+        expect(loop.getEdges()).toHaveLength(1);
+        expect(loop.isClosed()).toBe(true);
+        expect(CurveOperand.openEnds([loop])).toEqual([]);
+      } finally {
+        loop.dispose();
+      }
+      // The two rims of a cylinder: two loops, as they were.
+      expect(refusedOrWhole(rims)).toEqual([1, 1]);
     });
 
     it("leaves three ends that only nearly meet to the kernel's chaining: two joined, the third a wire of its own", () => {

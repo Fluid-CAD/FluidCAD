@@ -1,5 +1,5 @@
 import {
-  applyRib, applyRibEdit, featureGhostScope, fetchFeatureGhost, fetchFeatureSources, FeatureEditTarget, GhostSolid,
+  applyRib, applyRibEdit, featureGhostScope, fetchFeatureGhostResult, fetchFeatureSources, FeatureEditTarget, GhostSolid,
   ParsedFeatureStatement, RibApplyOptions, RibEditOptions, SourceSlotRef,
 } from '../../api';
 import { SceneObjectRender, SourceLocation, SubSelection } from '../../types';
@@ -545,7 +545,8 @@ export class RibFeatureService {
    * where the create and edit dialogs converge: both hand the server explicit
    * `{filePath, line}` refs, so the endpoint never has to know which mode
    * asked. A slot the ghost can't address (no spine yet, a keep chip over an
-   * expression) means no ghost.
+   * expression) means no ghost. A refusal the server marks as worth saying —
+   * a spine that forks, with the point — shows in the dialog.
    */
   private async fetchGhost(signal: AbortSignal): Promise<GhostSolid[] | null> {
     const values = this.panel.values();
@@ -560,7 +561,7 @@ export class RibFeatureService {
     if (!scope) {
       return null;
     }
-    return fetchFeatureGhost({
+    const result = await fetchFeatureGhostResult({
       feature: 'rib',
       op: values.op,
       thickness: values.thickness,
@@ -575,6 +576,10 @@ export class RibFeatureService {
         ? { filePath: this.editTarget.filePath, line: this.editTarget.line }
         : undefined,
     }, featureGhostScope(this.editTarget), signal);
+    if (result.notice && !signal.aborted && this.armed) {
+      this.panel.setMessage(result.notice);
+    }
+    return result.solids;
   }
 
   /** The sketch the ghost ribs from, or null while there is nothing to build. */

@@ -8,7 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // asks what the row holds, not what made it. A loop is a path too: the
 // right-click menu offers the loops of the faces an edge bounds and keeps
 // the one chosen as a chain sent as a loop, and a double-click on a
-// surface's rim edge takes the rim loop the same way.
+// surface's rim edge takes the rim loop the same way. A path that forks is
+// the preview's refusal, which the server marks: it reads in the dialog.
 
 vi.mock('../src/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/api')>()),
@@ -16,6 +17,7 @@ vi.mock('../src/api', async (importOriginal) => ({
   fetchSketchNames: vi.fn(async (lines: number[]) => lines.map(() => null)),
   fetchFeatureSources: vi.fn(async () => ({ ok: false })),
   fetchFeatureGhost: vi.fn(async () => null),
+  fetchFeatureGhostResult: vi.fn(async () => ({ solids: null, frames: [], notice: null })),
   applySweep: vi.fn(async () => ({ success: true, preview: 'sweep(…)' })),
   rollback: vi.fn(),
   clearBreakpoints: vi.fn(),
@@ -189,6 +191,41 @@ describe('Sweep — a loop as the path', () => {
     expect(await sentPath()).toEqual({
       kind: 'edges', entities: rim, chains: [{ seed: edgeOf('sheet', 2), members: rim, kind: 'loop' }],
     });
+    service.exit();
+  });
+});
+
+describe('Sweep — a path that forks', () => {
+  const message = () => document.querySelector('#fluidcad-sweep-panel [data-role="message"]')!.textContent;
+
+  it('reads in the dialog as the preview refuses it, with its point, and goes with the path it was about', async () => {
+    const FORK = 'sweep path branches at (-40, 0, 30); a curve cannot fork.';
+    const ghost = vi.mocked(api.fetchFeatureGhostResult);
+    // The server marks the refusal as one to say: it comes back as the notice.
+    ghost.mockResolvedValue({ solids: null, frames: [], notice: FORK });
+    const { service, edge } = mount();
+    edge('rail-wire');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(ghost.mock.calls.at(-1)![0]).toMatchObject({ feature: 'sweep', path: { kind: 'wire', line: 7 } });
+    expect(message()).toBe(FORK);
+
+    // Another path: the message clears with the pick, and a preview that draws says nothing.
+    ghost.mockResolvedValue({ solids: [], frames: [], notice: null });
+    edge('coil-edge');
+    expect(message()).toBe('');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(message()).toBe('');
+    service.exit();
+  });
+
+  it('stays quiet for a refusal the server does not mark: a path gone from the scene, picks that are not one curve yet', async () => {
+    const ghost = vi.mocked(api.fetchFeatureGhostResult);
+    ghost.mockResolvedValue({ solids: null, frames: [], notice: null });
+    const { service, edge } = mount();
+    edge('rail-wire');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(ghost).toHaveBeenCalled();
+    expect(message()).toBe('');
     service.exit();
   });
 });

@@ -1,5 +1,5 @@
 import {
-  applySweep, applySweepEdit, featureGhostScope, fetchFeatureGhost, fetchFeatureSources,
+  applySweep, applySweepEdit, featureGhostScope, fetchFeatureGhostResult, fetchFeatureSources,
   ApplyFeatureEntity, FeatureEditTarget, GhostPathRef, GhostSolid, ParsedFeatureStatement,
   SelectionGroupKind, SourceSlotRef, SweepApplyOptions,
 } from '../../api';
@@ -712,7 +712,9 @@ export class SweepFeatureService {
    * two slots — and that is where the create and edit dialogs converge: both
    * hand the server explicit refs, so the endpoint never has to know which
    * mode asked. A slot the ghost can't address (a keep chip over an
-   * expression, a path slot with nothing picked yet) means no ghost.
+   * expression, a path slot with nothing picked yet) means no ghost. A
+   * refusal the server marks as worth saying — a path that forks, with the
+   * point — shows in the dialog: another pick is what settles it.
    */
   private async fetchGhost(signal: AbortSignal): Promise<GhostSolid[] | null> {
     const values = this.panel.values();
@@ -724,7 +726,7 @@ export class SweepFeatureService {
     if (!profile || !path) {
       return null;
     }
-    return fetchFeatureGhost({
+    const result = await fetchFeatureGhostResult({
       feature: 'sweep',
       op: values.op,
       thin: values.thin,
@@ -734,6 +736,10 @@ export class SweepFeatureService {
       path,
       regions: this.regions.ghostPicks(),
     }, featureGhostScope(this.editTarget), signal);
+    if (result.notice && !signal.aborted && this.armed) {
+      this.panel.setMessage(result.notice);
+    }
+    return result.solids;
   }
 
   /** The sketch the ghost sweeps, or null while there is nothing to sweep. */

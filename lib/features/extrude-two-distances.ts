@@ -13,6 +13,7 @@ import { FaceMaker2 } from "../oc/face-maker2.js";
 import { EdgeOps } from "../oc/edge-ops.js";
 import { Extruder } from "./simple-extruder.js";
 import { ExtrudeExtent } from "./extrude-extent.js";
+import { ExtrudeSurface } from "./extrude-surface.js";
 import { ThinFaceMaker, ThinFaceResult } from "../oc/thin-face-maker.js";
 import { Plane } from "../math/plane.js";
 import { mmTol } from "../units/tolerance.js";
@@ -30,6 +31,13 @@ export class ExtrudeTwoDistances extends ExtrudeBase {
   build(context: BuildSceneObjectContext) {
     const p = context.getProfiler();
 
+    if (this.isSurface()) {
+      p.record('Extrude surface', () => ExtrudeSurface.build(this, this.extent()));
+      this.setFinalShapes(this.getShapes());
+      return;
+    }
+
+    this.requireFillableSource();
     const plane = p.record('Get source plane', () => this.getSourcePlane());
 
     const pickedFaces = p.record('Resolve picked faces', () => this.resolveRegionFaces(plane));
@@ -256,6 +264,10 @@ export class ExtrudeTwoDistances extends ExtrudeBase {
     disposeBuildTemporaries(this, extrusions);
   }
 
+  protected override hasSurfaceMode(): boolean {
+    return true;
+  }
+
   override getDependencies(): SceneObject[] {
     return this.getSourceDependencies();
   }
@@ -305,6 +317,7 @@ export class ExtrudeTwoDistances extends ExtrudeBase {
       distance2: this.distance2,
       operationMode: this._operationMode !== 'add' ? this._operationMode : undefined,
       thin: this._thin,
+      ...this.serializeResultKind(),
       ...this.serializePickFields(),
     }
   }

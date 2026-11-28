@@ -1,6 +1,7 @@
 import { BuildSceneObjectContext, SceneObject } from "../common/scene-object.js";
 import { Edge, Face, Shape } from "../common/shapes.js";
 import { ExtrudeBase } from "./extrude-base.js";
+import { ExtrudeSurface } from "./extrude-surface.js";
 import { disposeBuildTemporaries } from "./build-temporaries.js";
 import { FaceBoundedSweep } from "./face-bounded-sweep.js";
 import { fuseWithSceneObjects, cutWithSceneObjects } from "../helpers/scene-helpers.js";
@@ -21,6 +22,11 @@ export class ExtrudeToFace extends ExtrudeBase {
   }
 
   build(context: BuildSceneObjectContext) {
+    if (this.isSurface()) {
+      ExtrudeSurface.refuseUpToFace(this);
+    }
+
+    this.requireFillableSource();
     const allSceneObjects = context.getSceneObjects();
     const sceneObjects = this.resolveFusionScope(allSceneObjects);
     const plane = this.getSourcePlane();
@@ -246,6 +252,11 @@ export class ExtrudeToFace extends ExtrudeBase {
     return this.face instanceof SceneObject ? [this.face] : [];
   }
 
+  /** It takes `.surface()` so the build can say why an extrude up to a face makes none. */
+  protected override hasSurfaceMode(): boolean {
+    return true;
+  }
+
   override createCopy(remap: Map<SceneObject, SceneObject>): SceneObject {
     const newFace = this.face instanceof SceneObject
       ? (remap.get(this.face) || this.face)
@@ -317,6 +328,7 @@ export class ExtrudeToFace extends ExtrudeBase {
       face: typeof (this.face) === 'string' ? this.face : 'selection',
       faceFilterCount: this.faceFilters.length,
       thin: this._thin,
+      ...this.serializeResultKind(),
       ...this.serializePickFields(),
     }
   }

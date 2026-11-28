@@ -17,9 +17,10 @@ interface ExtrudeFunction {
    */
   (target?: ISceneObject): IExtrude;
   /**
-   * Extrudes by a given distance.
+   * Extrudes by a given distance. Chain `.surface()` to extrude the
+   * profile's curves without filling them, leaving a surface.
    * @param distance - The extrusion distance
-   * @param target - The sketch or face-bearing scene object to extrude
+   * @param target - The sketch or face-bearing scene object to extrude; with `.surface()`, a sketch or a flat curve
    */
   (distance: NumberParam, target?: ISceneObject): IExtrude;
   /**
@@ -32,7 +33,7 @@ interface ExtrudeFunction {
    * Extrudes between two distances.
    * @param distance1 - The first extrusion distance
    * @param distance2 - The second extrusion distance
-   * @param target - The sketch or face-bearing scene object to extrude
+   * @param target - The sketch or face-bearing scene object to extrude; with `.surface()`, a sketch or a flat curve
    */
   (distance1: NumberParam, distance2: NumberParam, target: ISceneObject): IExtrude;
   /**
@@ -71,7 +72,14 @@ function isExtrudable(obj: any): obj is Extrudable {
   return obj instanceof SceneObject && obj.isExtrudable();
 }
 
-function isFaceSource(obj: any): boolean {
+/**
+ * A trailing argument that is not a sketch but holds what an extrude can
+ * sweep: faces (a face selection, a feature's face accessor), swept as they
+ * stand, or curves (a curve, a sketch statement, a feature's edge accessor),
+ * which `.surface()` extrudes. A `select()` of anything but faces is not
+ * taken as one.
+ */
+function isShapeSource(obj: any): boolean {
   if (!(obj instanceof SceneObject)) {
     return false;
   }
@@ -130,7 +138,7 @@ function build(context: SceneParserContext): ExtrudeFunction {
     const last = args.length > 0 ? args[args.length - 1] : undefined;
     if (last !== undefined && isExtrudable(last)) {
       extrudable = args.pop() as Extrudable;
-    } else if (last !== undefined && args.length >= 2 && isFaceSource(last)) {
+    } else if (last !== undefined && args.length >= 2 && isShapeSource(last)) {
       extrudable = args.pop() as SceneObject;
       context.addSceneObject(extrudable);
     } else {

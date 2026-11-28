@@ -406,6 +406,41 @@ export interface ISurfaceResult extends ISceneObject {
 }
 
 /**
+ * A surface swept from a profile's curves: what `.surface()` answers on the
+ * features that sweep a profile (`extrude(20).surface()`). Its faces, and
+ * its edges by where they came from. It is always a body of its own, so it
+ * has none of the methods that fuse, cut or fill a solid.
+ */
+export interface ISweptSurface extends ISurfaceResult {
+  /**
+   * The swept faces, one per edge of the profile: every face of the surface.
+   * @param args - Face indices, or face filters to narrow the faces by.
+   */
+  sideFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * The edges at the profile's first position: on the sketch plane for an
+   * extrude in one direction.
+   * @param args - Edge indices, or edge filters to narrow the edges by.
+   */
+  startEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+
+  /**
+   * The edges at the profile's last position: at the distance for an
+   * extrude in one direction.
+   * @param args - Edge indices, or edge filters to narrow the edges by.
+   */
+  endEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+
+  /**
+   * The edges the profile's vertices trace: the seams between the faces
+   * and, for an open profile, its two free sides.
+   * @param args - Edge indices, or edge filters to narrow the edges by.
+   */
+  sideEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+}
+
+/**
  * A mate connector attached to a part — a coordinate frame the assembly
  * pipeline can reference. Returned by the `connector(...)` DSL.
  *
@@ -991,6 +1026,18 @@ export interface IExtrude extends IBooleanOperation {
    * @param offset2 - The second wall offset distance, in the opposite direction of offset1.
    */
   thin(offset1: NumberParam, offset2: NumberParam): this;
+
+  /**
+   * Makes a surface instead of a solid: the profile's curves are extruded
+   * without being filled, so an open profile works and a closed one has no
+   * caps. One surface per connected chain of curves, always a body of its
+   * own. The profile is the sketch's curves, or a flat curve or edge
+   * selection given as the target. Works with `.symmetric()`, two distances,
+   * `.endOffset()` and a negative distance; `.thin()`, `.draft()`,
+   * `.drill()`, `.region()`, `.add()`, `.remove()` and `.scope()` are
+   * refused with it, as are an extrude up to a face and a face target.
+   */
+  surface(): ISweptSurface;
 }
 
 export interface ICut extends ISceneObject {

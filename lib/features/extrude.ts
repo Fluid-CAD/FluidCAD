@@ -1,6 +1,7 @@
 import { BuildSceneObjectContext, SceneObject } from "../common/scene-object.js";
 import { Extruder } from "./simple-extruder.js";
 import { ExtrudeExtent } from "./extrude-extent.js";
+import { ExtrudeSurface } from "./extrude-surface.js";
 import { Profiler } from "../common/profiler.js";
 import { cutWithSceneObjects } from "../helpers/scene-helpers.js";
 import { Extrudable } from "../helpers/types.js";
@@ -26,6 +27,13 @@ export class Extrude extends ExtrudeBase {
   build(context: BuildSceneObjectContext) {
     const p = context.getProfiler();
 
+    if (this.isSurface()) {
+      p.record('Extrude surface', () => ExtrudeSurface.build(this, this.extent()));
+      this.setFinalShapes(this.getShapes());
+      return;
+    }
+
+    this.requireFillableSource();
     const plane = p.record('Get source plane', () => this.getSourcePlane());
 
     const pickedFaces = p.record('Resolve picked faces', () => this.resolveRegionFaces(plane));
@@ -460,6 +468,10 @@ export class Extrude extends ExtrudeBase {
     }
   }
 
+  protected override hasSurfaceMode(): boolean {
+    return true;
+  }
+
   override getDependencies(): SceneObject[] {
     return this.getSourceDependencies();
   }
@@ -517,6 +529,7 @@ export class Extrude extends ExtrudeBase {
       draft: this.getDraft(),
       endOffset: this.getEndOffset(),
       thin: this._thin,
+      ...this.serializeResultKind(),
       ...this.serializePickFields(),
     }
   }

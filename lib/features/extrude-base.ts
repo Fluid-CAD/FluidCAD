@@ -1,10 +1,14 @@
 import { Face } from "../common/face.js";
 import { Edge } from "../common/edge.js";
 import { Shape } from "../common/shape.js";
+import { BuildError } from "../common/build-error.js";
+import type { BucketDef, SubShapeKind } from "../common/bucket-defs.js";
 import { BuildSceneObjectContext, SceneObject } from "../common/scene-object.js";
 import { LazySelectionSceneObject } from "./lazy-scene-object.js";
+import { BucketSelection, EdgeBucketArgs, FaceBucketArgs } from "./bucket-selection.js";
+import { SurfaceObject } from "./surface-object.js";
 import { Extrudable } from "../helpers/types.js";
-import { IExtrude } from "../core/interfaces.js";
+import { IExtrude, ISceneObject } from "../core/interfaces.js";
 import { GeometrySceneObject } from "./2d/geometry.js";
 import { Plane } from "../math/plane.js";
 import { SketchRegion } from "./2d/regions/region-builder.js";
@@ -35,6 +39,9 @@ export type ClassifiedFaces = {
 /** One region of the source in the feature's payload — the picker reads these. */
 type SerializedRegion = { key: string; index: number; name: string | null; selected: boolean };
 
+/** A chained call of a profile feature that shapes or places a solid: what `.surface()` cannot be combined with. */
+export type SolidOnlyCall = 'thin' | 'draft' | 'drill' | 'region' | 'endOffset' | 'add' | 'remove' | 'scope';
+
 export abstract class ExtrudeBase extends SceneObject implements IExtrude {
   protected _extrudable: Extrudable | null = null;
   protected _faceSource: SceneObject | null = null;
@@ -44,6 +51,14 @@ export abstract class ExtrudeBase extends SceneObject implements IExtrude {
   protected _regionPicking: boolean = false;
   protected _regionNames: string[] = [];
   protected _thin?: [number] | [number, number];
+  private _surface = false;
+  private _cut = false;
+  /**
+   * The chained calls that shape or place a solid, as the statement wrote
+   * them. A surface refuses each by its name, and the state cannot say which
+   * were written: `.add()` and `.drill()` leave what no call at all leaves.
+   */
+  private readonly _solidCalls = new Set<SolidOnlyCall>();
 
   constructor(source?: Extrudable | SceneObject) {
     super();
@@ -100,6 +115,25 @@ export abstract class ExtrudeBase extends SceneObject implements IExtrude {
     }
     const faces = this.getSourceFaces();
     return faces.length > 0 ? faces[0].getPlane() : null;
+  }
+
+  /**
+   * A solid is filled from a sketch's regions or swept from faces. A source
+   * given in place of a sketch that holds no face (a curve, an edge
+   * selection) has nothing to fill or sweep: refused, where it used to fail
+   * on its missing plane.
+   */
+  protected requireFillableSource(): void {
+    if (!this._faceSource || this.getSourceFaces().length > 0) {
+      return;
+    }
+    if (this.getType() === 'cut') {
+      throw new BuildError(`cut: the source has no face to cut with.`, `Give a sketch or planar faces.`);
+    }
+    throw new BuildError(
+      `extrude: the source has no face to extrude.`,
+      `Give a sketch or planar faces, or add .surface() to extrude its curves as a surface.`,
+    );
   }
 
   getSourceFaces(): Face[] {
@@ -208,6 +242,18 @@ export abstract class ExtrudeBase extends SceneObject implements IExtrude {
         }
         return indices.filter(i => i >= 0 && i < edges.length).map(i => edges[i]);
       }, this, indices);
+  }
+
+  /** Every face of a surface result; a solid's faces go by where they came from, so it answers none. */
+  faces(...args: FaceBucketArgs): LazySelectionSceneObject {
+    const name = this.generateUniqueName(BucketSelection.suffix(SurfaceObject.FACES_KEY, args));
+    return BucketSelection.faces(this, name, SurfaceObject.FACES_KEY, args);
+  }
+
+  /** The open rim of a surface result: its edges that bound one face only. A solid has no rim and answers none. */
+  boundaryEdges(...args: EdgeBucketArgs): LazySelectionSceneObject {
+    const name = this.generateUniqueName(BucketSelection.suffix(SurfaceObject.BOUNDARY_EDGES_KEY, args));
+    return BucketSelection.edges(this, name, SurfaceObject.BOUNDARY_EDGES_KEY, args);
   }
 
   internalFaces(...args: number[] | FaceFilterBuilder[]): LazySelectionSceneObject {
@@ -405,6 +451,7 @@ export abstract class ExtrudeBase extends SceneObject implements IExtrude {
   }
 
   draft(value: NumberParam | [NumberParam, NumberParam]): this {
+    this._solidCalls.add('draft');
     if (Array.isArray(value)) {
       this._draft = [resolveParam(value[0]), resolveParam(value[1])];
     } else {
@@ -414,16 +461,19 @@ export abstract class ExtrudeBase extends SceneObject implements IExtrude {
   }
 
   endOffset(value: NumberParam): this {
+    this._solidCalls.add('endOffset');
     this._endOffset = resolveParam(value);
     return this;
   }
 
   drill(value: boolean = true): this {
+    this._solidCalls.add('drill');
     this._drill = value;
     return this;
   }
 
   thin(offset1: NumberParam, offset2?: NumberParam): this {
+    this._solidCalls.add('thin');
     const o1 = resolveParam(offset1);
     this._thin = offset2 !== undefined ? [o1, resolveParam(offset2)] : [o1];
     return this;
@@ -431,6 +481,83 @@ export abstract class ExtrudeBase extends SceneObject implements IExtrude {
 
   isThin(): boolean {
     return this._thin !== undefined;
+  }
+
+  override add(): this {
+    this._solidCalls.add('add');
+    return super.add();
+  }
+
+  override remove(): this {
+    this._solidCalls.add('remove');
+    return super.remove();
+  }
+
+  override scope(...objects: ISceneObject[]): this {
+    this._solidCalls.add('scope');
+    return super.scope(...objects);
+  }
+
+  /**
+   * Makes this the cut that `cut(…)` stands for: the removing operation,
+   * under the statement's own name. The builder's call, not a chained one,
+   * so a surface refuses a cut as a cut and a written `.remove()` as that
+   * call.
+   */
+  asCut(): this {
+    this._cut = true;
+    return super.remove();
+  }
+
+  /** Whether `cut(…)` made this feature, as against `extrude(…).remove()`. */
+  isCutStatement(): boolean {
+    return this._cut;
+  }
+
+  /**
+   * Makes a surface instead of a solid: the profile's curves are swept
+   * without being filled. Its place in the chain does not matter; what it
+   * cannot be combined with is refused when the feature builds. A feature
+   * with no surface mode refuses the call itself.
+   */
+  surface(): this {
+    if (this.hasSurfaceMode()) {
+      this._surface = true;
+    } else {
+      this.refuse(`${this.getType()}: .surface() is not supported.`);
+    }
+    return this;
+  }
+
+  isSurface(): boolean {
+    return this._surface;
+  }
+
+  /**
+   * A solid is addressed by where its faces and edges came from: `faces()`
+   * and `boundaryEdges()` are a surface's, and a pick on a solid is never
+   * written through them.
+   */
+  override bucketDefs(kind: SubShapeKind): BucketDef[] {
+    const defs = super.bucketDefs(kind);
+    return this._surface
+      ? defs
+      : defs.filter(def => def.key !== SurfaceObject.FACES_KEY && def.key !== SurfaceObject.BOUNDARY_EDGES_KEY);
+  }
+
+  /** Whether the feature can leave a surface. The features that build one (see `SurfaceMode`) answer true. */
+  protected hasSurfaceMode(): boolean {
+    return false;
+  }
+
+  /** The chained calls that shape or place a solid which the statement wrote, for `SurfaceMode` to refuse by name. */
+  solidCalls(): ReadonlySet<SolidOnlyCall> {
+    return this._solidCalls;
+  }
+
+  /** `surface: true` in the payload of a statement with `.surface()`: what the timeline and the edit dialog read the result kind from. */
+  protected serializeResultKind() {
+    return { surface: this._surface || undefined };
   }
 
   getThinOffsets(): [number] | [number, number] | undefined {
@@ -452,6 +579,7 @@ export abstract class ExtrudeBase extends SceneObject implements IExtrude {
    * no arguments the operation makes nothing and lists every region.
    */
   region(...names: string[]): this {
+    this._solidCalls.add('region');
     this._regionPicking = true;
     this._regionNames = names;
     return this;
@@ -571,6 +699,9 @@ export abstract class ExtrudeBase extends SceneObject implements IExtrude {
     this._regionNames = other._regionNames;
     this._thin = other._thin;
     this._drill = other._drill;
+    this._surface = other._surface;
+    this._cut = other._cut;
+    other._solidCalls.forEach(call => this._solidCalls.add(call));
     return this;
   }
 
@@ -641,6 +772,15 @@ export abstract class ExtrudeBase extends SceneObject implements IExtrude {
 
     if (this._endOffset !== other._endOffset
       || this._drill !== other._drill) {
+      return false;
+    }
+
+    // What a surface refuses is read off the calls written, so a statement
+    // that gained or lost one must rebuild even where the state is the same.
+    if (this._surface !== other._surface
+      || this._cut !== other._cut
+      || this._solidCalls.size !== other._solidCalls.size
+      || [...this._solidCalls].some(call => !other._solidCalls.has(call))) {
       return false;
     }
 

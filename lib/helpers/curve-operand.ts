@@ -5,6 +5,8 @@ import { Wire } from "../common/wire.js";
 import { BuildError } from "../common/build-error.js";
 import { Explorer } from "../oc/explorer.js";
 import { WireOps } from "../oc/wire-ops.js";
+import { EdgeQuery } from "../oc/edge-query.js";
+import { mmTol } from "../units/tolerance.js";
 import { CurveWalk } from "./curve-walk.js";
 import { Plane } from "../math/plane.js";
 import { Point } from "../math/point.js";
@@ -35,17 +37,27 @@ export type CurveSource = SceneObject | readonly SceneObject[];
  * refused, naming it, never chained with a branch left out ({@link chain}).
  */
 export class CurveOperand {
-  /** The model edges the argument stands for, in statement order. */
+  /** The model edges the argument stands for, in statement order. An argument that holds none is refused. */
   static edges(source: CurveSource, label: string): Edge[] {
-    const owners = new Map<Edge, SceneObject>();
-    for (const obj of CurveOperand.objectsOf(source)) {
-      CurveOperand.collect(obj, label, owners);
-    }
-    if (owners.size === 0) {
+    const edges = CurveOperand.held(source, label);
+    if (edges.length === 0) {
       throw new BuildError(
         `${label} has no edges to build a curve from.`,
         `Pass a sketch, a curve or a selection of edges.`,
       );
+    }
+    return edges;
+  }
+
+  /**
+   * {@link edges} for a reader with its own words for an argument that holds
+   * no curve: the edges in statement order, none when there are none. A
+   * face selection, a solid or a surface is refused as `edges` refuses it.
+   */
+  static held(source: CurveSource, label: string): Edge[] {
+    const owners = new Map<Edge, SceneObject>();
+    for (const obj of CurveOperand.objectsOf(source)) {
+      CurveOperand.collect(obj, label, owners);
     }
     return CurveOperand.statementOrder(owners);
   }
@@ -137,9 +149,26 @@ export class CurveOperand {
     );
   }
 
-  /** The plane every edge lies in, or null (the edges leave every plane, or are collinear). */
+  /** The plane every edge lies in, or null (the edges leave every plane, or are collinear: see {@link isStraight}). */
   static planeOf(edges: readonly Edge[]): Plane | null {
     return WireOps.planeOfEdges([...edges]);
+  }
+
+  /**
+   * Whether the edges all lie on one straight line: a line, or lines end to
+   * end or apart along it. Such edges lie in every plane through the line,
+   * so {@link planeOf} answers none for them, as it does for edges that
+   * leave every plane.
+   */
+  static isStraight(edges: readonly Edge[]): boolean {
+    if (edges.length === 0 || !edges.every(edge => EdgeQuery.isLineEdge(edge))) {
+      return false;
+    }
+    const origin = edges[0].getFirstPoint();
+    const along = origin.vectorTo(edges[0].getLastPoint()).normalize();
+    const tolerance = mmTol(1e-6);
+    return edges.every(edge => [edge.getFirstPoint(), edge.getLastPoint()]
+      .every(point => origin.vectorTo(point).cross(along).length() <= tolerance));
   }
 
   /**

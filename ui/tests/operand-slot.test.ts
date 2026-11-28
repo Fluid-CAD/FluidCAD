@@ -51,7 +51,7 @@ const rowOf = (id: string, objects = scene()) => objects.find(o => o.id === id)!
 const edge = (index = 0): SubSelection => ({ type: 'edge', index });
 const face = (index = 0): SubSelection => ({ type: 'face', index });
 
-function mount(kind: OperandKind, multiple = true) {
+function mount(kind: OperandKind, multiple = true, ordered = false) {
   const host = document.createElement('div');
   document.body.appendChild(host);
   const control = new OperandSlotControl(host, {
@@ -59,16 +59,22 @@ function mount(kind: OperandKind, multiple = true) {
     label: kind === 'curve' ? 'Curves' : 'Surfaces',
     prompt: kind === 'curve' ? 'Pick curves or edges' : 'Pick surfaces or faces',
     multiple,
+    ordered,
   });
   control.setScene(scene());
   const chips = () => [...host.querySelectorAll<HTMLElement>('span.truncate[title]')].map(el => el.textContent);
   const text = () => host.textContent?.replace(/\s+/g, ' ').trim() ?? '';
   const remove = (index: number) =>
     host.querySelectorAll<HTMLButtonElement>('button[title="Remove this selection"]')[index].click();
-  /** The picks as Apply reads them: an object by its row id, an entity as it is. */
+  /** The picks as Apply reads them: an object by its row id, an entity as it is, an ordered list's kept element by its place. */
   const sent = () => {
     const picks = control.picks();
-    return 'keep' in picks ? 'keep' : picks.picks.map(pick => pick.kind === 'object' ? pick.row.id : pick.entity);
+    return 'keep' in picks ? 'keep' : picks.picks.map((pick) => {
+      if (pick.kind === 'kept') {
+        return `kept:${pick.sourceIndex}`;
+      }
+      return pick.kind === 'object' ? pick.row.id : pick.entity;
+    });
   };
   return { host, control, chips, text, remove, sent };
 }
@@ -350,5 +356,134 @@ describe('OperandSlotControl — an edit', () => {
     control.reset();
     expect(chips()).toEqual([]);
     expect(sent()).toEqual([]);
+  });
+});
+
+describe('OperandSlotControl — an ordered list', () => {
+  const statement = (line: number) => ({ kind: 'sketch' as const, filePath: FILE, line, column: 0 });
+  const blockEdge = (index: number) => ({ shapeId: 'block-solid', sub: { type: 'edge' as const, index } });
+  const TEXTS = ['block.endEdges()', 'spring', 'tail'];
+  /** The statement's pieces as the engine resolved them: two edges of the block, the helix, the sketch. */
+  const REFS = [{ kind: 'entities' as const, entities: [blockEdge(4), blockEdge(5)] }, statement(6), statement(2)];
+  const ordered = () => mount('curve', true, true);
+
+  it('collects picks in pick order in create mode, as any list does', () => {
+    const { control, chips, sent } = ordered();
+    control.takeClick('block-solid', edge(4));
+    control.takeClick('coil-edge', edge());
+    control.takeClick('ring-wire', { type: 'sketch', index: 0 });
+    expect(chips()).toEqual(['Picked edge', 'Helix 1', 'Sketch']);
+    expect(sent()).toEqual([blockEdge(4), 'coil', 'sk']);
+  });
+
+  it('opens an edit on one chip per element as written, kept by its place, lit as the engine resolved it', () => {
+    const { control, chips, sent, host } = ordered();
+    control.seedKeep(TEXTS, REFS);
+    expect(chips()).toEqual(TEXTS);
+    // Every element is there, as written, in the statement's order: nothing to rewrite.
+    expect(sent()).toBe('keep');
+    // Each chip can be taken out on its own.
+    expect(host.querySelectorAll('button[title="Remove this selection"]')).toHaveLength(3);
+    expect(control.highlight()).toEqual({
+      entities: [blockEdge(4), blockEdge(5)], wireIds: ['coil-edge', 'ring-wire'], shapeIds: [],
+    });
+  });
+
+  it('keeps the chips left alone by their place when one is taken out, and adds a new pick after them', () => {
+    const { control, chips, remove, sent } = ordered();
+    control.seedKeep(TEXTS, REFS);
+    remove(0);
+    expect(chips()).toEqual(['spring', 'tail']);
+    expect(sent()).toEqual(['kept:1', 'kept:2']);
+
+    control.takeClick('rail-wire', edge());
+    control.takeClick('block-solid', edge(7));
+    expect(chips()).toEqual(['spring', 'tail', 'Copy 1', 'Picked edge']);
+    // The kept ones are never turned into picks: they go back as written.
+    expect(sent()).toEqual(['kept:1', 'kept:2', 'rail', blockEdge(7)]);
+    const picks = control.picks();
+    if (!('keep' in picks)) {
+      expect(picks.picks[0]).toEqual({ kind: 'kept', sourceIndex: 1, ref: statement(6) });
+      expect(picks.objects.map(o => o.id)).toEqual(['rail']);
+      expect(picks.entities).toEqual([blockEdge(7)]);
+    }
+  });
+
+  it('keeps an element that resolved to several edges one chip, and takes it off whole by a click on one of them', () => {
+    const { control, chips, sent } = ordered();
+    control.seedKeep(TEXTS, REFS);
+    control.takeClick('block-solid', edge(5));
+    expect(chips()).toEqual(['spring', 'tail']);
+    expect(sent()).toEqual(['kept:1', 'kept:2']);
+    // The same click again is a new pick of that one edge, after the others.
+    control.takeClick('block-solid', edge(5));
+    expect(chips()).toEqual(['spring', 'tail', 'Picked edge']);
+    expect(sent()).toEqual(['kept:1', 'kept:2', blockEdge(5)]);
+  });
+
+  it('takes a kept element off by a click on the object it names, and puts it back as written, at the end, by the next', () => {
+    const { control, chips, sent } = ordered();
+    control.seedKeep(TEXTS, REFS);
+    control.takeClick('coil-edge', edge());
+    expect(chips()).toEqual(['block.endEdges()', 'tail']);
+    control.takeClick('coil-edge', edge());
+    // Still the statement's own element, not a pick of the helix: it is written back as it was.
+    expect(chips()).toEqual(['block.endEdges()', 'tail', 'spring']);
+    // The same pieces in another order are not the statement's own list.
+    expect(sent()).toEqual(['kept:0', 'kept:2', 'kept:1']);
+  });
+
+  it('puts a new pick between two kept elements: the later one out, the new one in, the later one back', () => {
+    const { control, chips, remove, sent } = ordered();
+    control.seedKeep(TEXTS, REFS);
+    remove(2);
+    control.takeClick('rail-wire', edge());
+    control.takeRow(rowOf('sk'));
+    expect(chips()).toEqual(['block.endEdges()', 'spring', 'Copy 1', 'tail']);
+    expect(sent()).toEqual(['kept:0', 'kept:1', 'rail', 'kept:2']);
+
+    // Back in the statement's order with nothing else, it is the statement's own list again.
+    remove(2);
+    remove(2);
+    control.takeClick('ring-wire', { type: 'sketch', index: 0 });
+    expect(sent()).toBe('keep');
+  });
+
+  it('leaves a group\'s members a kept element already holds where they are', () => {
+    const { control, sent } = ordered();
+    control.seedKeep(TEXTS, REFS);
+    expect(control.takeMembers([blockEdge(4), blockEdge(5)])).toBe('ignored');
+    expect(sent()).toBe('keep');
+    expect(control.takeMembers([blockEdge(5), blockEdge(6)])).toBe('taken');
+    expect(sent()).toEqual(['kept:0', 'kept:1', 'kept:2', blockEdge(6)]);
+  });
+
+  it('stays empty once every chip is out', () => {
+    const { control, chips, remove, sent } = ordered();
+    control.seedKeep(TEXTS, REFS);
+    remove(2);
+    remove(1);
+    remove(0);
+    expect(chips()).toEqual([]);
+    expect(sent()).toEqual([]);
+  });
+
+  it('holds its kept chips through a render that drops the new edges, and through the engine\'s late answer', () => {
+    const { control, chips, sent } = ordered();
+    // The engine has not answered yet: the chips read as written and light nothing.
+    control.seedKeep(TEXTS);
+    expect(chips()).toEqual(TEXTS);
+    expect(control.highlight()).toEqual({ entities: [], wireIds: [], shapeIds: [] });
+    control.takeClick('block-solid', edge(7));
+    expect(sent()).toEqual(['kept:0', 'kept:1', 'kept:2', blockEdge(7)]);
+
+    control.setKeepRefs(REFS);
+    expect(sent()).toEqual(['kept:0', 'kept:1', 'kept:2', blockEdge(7)]);
+    expect(control.highlight().wireIds).toEqual(['coil-edge', 'ring-wire']);
+
+    // A render re-mints the ids: the picked edge drops, the statement's own stay.
+    expect(control.setScene(scene('-2'))).toBe(true);
+    expect(chips()).toEqual(TEXTS);
+    expect(sent()).toBe('keep');
   });
 });

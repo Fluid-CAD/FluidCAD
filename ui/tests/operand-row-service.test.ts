@@ -2,7 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PerspectiveCamera, Scene } from 'three';
 import type {
-  ApplyFeatureResponse, BridgeGhostRequest, EditSessionFields, FeatureEditTarget, FeatureSourcesResult,
+  ApplyFeatureResponse, BridgeGhostRequest, CompositeCurveApplyOptions, CompositeCurveEditOptions, CompositeCurveGhostRequest,
+  EditSessionFields, FeatureEditTarget, FeatureSourcesResult, GhostSolid,
   IntersectionCurveApplyOptions, IntersectionCurveEditOptions, IntersectionCurveGhostRequest, NewVariable, OperandInputRef,
   GhostOperandRef, SelectionGroup, ValueExpr,
 } from '../src/api';
@@ -24,7 +25,9 @@ import { FakeSelectionServer } from './fixtures/fake-selection-server';
 // layer owns is pinned here — the arming order, every gesture landing in the
 // armed row, a double-click's echo coming back out of the next row, edit
 // seeding by the rows' names, and the rows each request carries — and not
-// what either real dialog adds. The network is stubbed (FakeSelectionServer)
+// what either real dialog adds. An ordered row (a composite curve's pieces)
+// has a fixture of its own further down: its edit keeps the statement's
+// elements one by one, by their place. The network is stubbed (FakeSelectionServer)
 // because the suite shares one worker across files.
 
 let server: FakeSelectionServer;
@@ -1015,6 +1018,260 @@ describe('the operand-row panel and service — rows beside no operand rows', ()
     // The stub row beside them floats nothing either.
     rig.dialog.armRow('extra');
     expect(rig.service.isHoverPicking).toBe(false);
+  });
+});
+
+/** The pieces fixture borrows the composite curve's wires: one row, `parts`. */
+type PiecesWires = {
+  parsed: ParsedFeatureOf<'curve'>;
+  sources: Extract<FeatureSourcesResult, { feature: 'curve' }>;
+  create: CompositeCurveApplyOptions;
+  edit: CompositeCurveEditOptions;
+  ghost: CompositeCurveGhostRequest;
+};
+
+/** One ordered curve row: each pick a piece of its own, in an order that matters. */
+class PiecesPanel extends OperandRowPanel<'parts'> {
+  constructor(container: HTMLElement) {
+    super(container, {
+      id: 'pieces-fixture',
+      title: 'Pieces',
+      editTitle: 'Edit pieces',
+      rows: [{ row: 'parts', kind: 'curve', label: 'Pieces', prompt: 'Pick pieces', empty: 'Pick the pieces.', ordered: true }],
+    });
+  }
+}
+
+class PiecesService extends OperandRowService<'parts', never, PiecesWires, PiecesPanel> {
+  readonly sent: Sent[];
+  /** What the tool was told of the preview on show: how many curves, or null once there is none. */
+  readonly drawn: (number | null)[] = [];
+
+  constructor(container: HTMLElement, viewer: Viewer) {
+    const sent: Sent[] = [];
+    super(container, viewer, { setActive: () => {}, setDisabled: () => {}, remove: () => {} }, {}, new PiecesPanel(container), {
+      kind: 'curve',
+      noun: 'pieces fixture',
+      create: async request => {
+        sent.push({ kind: 'create', request });
+        return APPLIED;
+      },
+      edit: async (_target, request) => {
+        sent.push({ kind: 'edit', request });
+        return APPLIED;
+      },
+      extraRows: {},
+    });
+    this.sent = sent;
+  }
+
+  protected isAvailable(): boolean {
+    return true;
+  }
+
+  protected createRequest(rows: RowLists<'parts', OperandInputRef>): CompositeCurveApplyOptions {
+    return rows;
+  }
+
+  protected editRequest(rows: RowEdits<'parts'>): CompositeCurveEditOptions {
+    return { ...rows, ...this.editSession(rows) };
+  }
+
+  protected ghostRequest(rows: RowLists<'parts', GhostOperandRef>): CompositeCurveGhostRequest {
+    return { feature: 'curve', ...rows };
+  }
+
+  protected override previewDrawn(solids: GhostSolid[] | null): void {
+    this.drawn.push(solids ? solids.length : null);
+  }
+}
+
+describe('the operand-row service — an ordered row', () => {
+  const TARGET: FeatureEditTarget = at(9);
+  const PARSED = {
+    feature: 'curve',
+    partsTexts: ['rim', 'fc', 'sk'],
+    partsRefs: [null, { line: 8, column: 0 }, { line: 2, column: 0 }],
+    partsArg: 'rim, fc, sk',
+  } as ParsedFeatureOf<'curve'>;
+  // The statement is the scene's sixth row: the session rolls back to just before it.
+  const INFO = { index: 5, type: 'curve', expectedStatement: 'pieces(rim, fc, sk)' };
+  const BOUNDARY = { index: 5, type: 'curve', line: 9, column: 0 };
+  const EDGE = (index: number) => ({ kind: 'edge', shapeId: 'block-solid', index });
+  const WIRE = { success: true, solids: [{ kind: 'wire', meshes: [] }] };
+  /** The engine's answer: `rim` two edges of the block, `fc` the curve, `sk` the sketch. */
+  const SOURCES = {
+    ok: true,
+    feature: 'curve',
+    parts: [{ kind: 'entities', entities: [edge(7), edge(8)] }, { kind: 'sketch', ...at(8) }, { kind: 'sketch', ...at(2) }],
+  };
+
+  /** The fixture scene with the statement an edit opens over after it: a curve of the pieces. */
+  const piecesScene = (): SceneObjectRender[] => [...scene(true), {
+    id: 'joined', type: 'curve', name: 'Pieces 1', ownShapes: [], sourceLocation: at(9),
+    sceneShapes: [{ shapeId: 'joined-wire', shapeType: 'wire', meshes: MESH }],
+  } as unknown as SceneObjectRender];
+
+  function mountPieces() {
+    unmount();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const { viewer, highlights } = stubViewer();
+    const service = new PiecesService(container, viewer);
+    services.push(service);
+    service.update(piecesScene());
+    const panel = () => document.getElementById('fluidcad-pieces-fixture-panel')!;
+    const chips = () => [...panel().querySelectorAll<HTMLElement>('[data-role="parts-slot"] span.truncate[title]')].map(el => el.textContent);
+    const remove = (index: number) =>
+      panel().querySelectorAll<HTMLButtonElement>('[data-role="parts-slot"] button[title="Remove this selection"]')[index].click();
+    const apply = () => panel().querySelector<HTMLButtonElement>('[data-role="apply"]')!.click();
+    const click = (entity: SelectedEntity) => service.handleClick(entity.shapeId, entity.sub);
+    const message = () => panel().querySelector('[data-role="message"]')!.textContent;
+    const edits = () => service.sent.filter(entry => entry.kind === 'edit' && !entry.request.preview).map(entry => entry.request);
+    const ghosts = () => server.bodies('api/feature-ghost').map(({ activePart: _p, valueScope: _s, ...body }) => body);
+    return { service, highlights, panel, chips, remove, apply, click, message, edits, ghosts };
+  }
+
+  /** Open over the statement and land at the boundary. */
+  async function openEdit(sources: unknown = SOURCES) {
+    server.routes.set('api/feature/sources', () => sources);
+    const rig = mountPieces();
+    rig.service.enterEdit(TARGET, PARSED, INFO);
+    await vi.advanceTimersByTimeAsync(0);
+    rig.service.handleSceneRendered(piecesScene(), 4, true);
+    await vi.advanceTimersByTimeAsync(300);
+    return rig;
+  }
+
+  it('opens on one chip per element as written, lit as the engine resolved them, and sends nothing while it holds them all in order', async () => {
+    server.routes.set('api/feature-ghost', () => WIRE);
+    const rig = await openEdit();
+    expect(rig.chips()).toEqual(['rim', 'fc', 'sk']);
+    expect(rig.highlights.at(-1)).toMatchObject({ entities: [edge(7), edge(8)], wireIds: ['fc-wire', 'ring-wire'] });
+    rig.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rig.edits()).toEqual([{ expectedStatement: INFO.expectedStatement }]);
+    expect(rig.service.isActive).toBe(false);
+  });
+
+  it('sends its whole list in the chips\' order once it changed, the statement\'s own elements by their place', async () => {
+    const removed = await openEdit();
+    removed.remove(0);
+    expect(removed.chips()).toEqual(['fc', 'sk']);
+    removed.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    // Nothing is synthesized: no boundary.
+    expect(removed.edits()).toEqual([{
+      parts: [{ kind: 'verbatim', sourceIndex: 1 }, { kind: 'verbatim', sourceIndex: 2 }],
+      expectedStatement: INFO.expectedStatement,
+    }]);
+
+    // A new edge after the kept ones: the boundary its selector is synthesized against.
+    const added = await openEdit();
+    added.click(edge(3));
+    expect(added.chips()).toEqual(['rim', 'fc', 'sk', 'Picked edge']);
+    added.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(added.edits()).toEqual([{
+      parts: [0, 1, 2].map(sourceIndex => ({ kind: 'verbatim', sourceIndex })).concat([EDGE(3) as never]),
+      expectedStatement: INFO.expectedStatement,
+      before: BOUNDARY,
+    }]);
+
+    // A statement between two kept ones: the later one out, the new one in, the later one back as written.
+    const between = await openEdit({ ...SOURCES, parts: [SOURCES.parts[0], SOURCES.parts[1], { kind: 'opaque' }] });
+    between.remove(1);
+    between.service.handleSketchPick('ring-wire');
+    between.service.handleTimelinePick(piecesScene().find(o => o.id === 'fc')!);
+    expect(between.chips()).toEqual(['rim', 'sk', 'Sketch', 'fc']);
+    between.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(between.edits()).toEqual([{
+      parts: [
+        { kind: 'verbatim', sourceIndex: 0 }, { kind: 'verbatim', sourceIndex: 2 },
+        { kind: 'statement', ...at(2) }, { kind: 'verbatim', sourceIndex: 1 },
+      ],
+      expectedStatement: INFO.expectedStatement,
+    }]);
+  });
+
+  it('refuses an Apply once every chip is out, in the row\'s words', async () => {
+    const rig = await openEdit();
+    rig.remove(2);
+    rig.remove(1);
+    rig.remove(0);
+    rig.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rig.message()).toBe('Pick the pieces.');
+    expect(rig.edits()).toEqual([]);
+  });
+
+  it('previews each element in its place as the engine resolved it, a selection\'s edges together, and waits on one it cannot address', async () => {
+    server.routes.set('api/feature-ghost', () => WIRE);
+    const rig = await openEdit();
+    // Untouched: the whole row as the engine resolved it.
+    expect(rig.ghosts().at(-1)).toEqual({
+      feature: 'curve', parts: [EDGE(7), EDGE(8), { kind: 'statement', filePath: FILE, line: 8 }, { kind: 'statement', filePath: FILE, line: 2 }],
+    });
+    rig.remove(1);
+    rig.click(edge(3));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(rig.ghosts().at(-1)).toEqual({
+      feature: 'curve', parts: [EDGE(7), EDGE(8), { kind: 'statement', filePath: FILE, line: 2 }, EDGE(3)],
+    });
+
+    // An element the engine cannot hand back as picks: no preview while the row holds it.
+    const opaque = await openEdit({ ...SOURCES, parts: [{ kind: 'opaque' }, SOURCES.parts[1], SOURCES.parts[2]] });
+    const asked = server.count('api/feature-ghost');
+    opaque.click(edge(3));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(server.count('api/feature-ghost')).toBe(asked);
+    opaque.remove(0);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(opaque.ghosts().at(-1)).toEqual({
+      feature: 'curve', parts: [{ kind: 'statement', filePath: FILE, line: 8 }, { kind: 'statement', filePath: FILE, line: 2 }, EDGE(3)],
+    });
+  });
+
+  it('keeps the statement\'s own chips through a render that drops the edges picked beside them', async () => {
+    const rig = await openEdit();
+    rig.click(edge(3));
+    expect(rig.chips()).toEqual(['rim', 'fc', 'sk', 'Picked edge']);
+    // The code changed under the dialog: a full render, then the rollback back to the boundary.
+    rig.service.handleSceneRendered(piecesScene(), 5, false);
+    rig.service.handleSceneRendered(piecesScene(), 4, true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rig.chips()).toEqual(['rim', 'fc', 'sk']);
+    expect(rig.message()).toBe('The code changed — the re-picked edges were reset.');
+    rig.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rig.edits()).toEqual([{ expectedStatement: INFO.expectedStatement }]);
+  });
+
+  it('tells the tool what the preview drew, one curve per run, and when there is none on show', async () => {
+    let answer: unknown = { success: true, solids: [{ kind: 'wire', meshes: [] }, { kind: 'wire', meshes: [] }] };
+    server.routes.set('api/feature-ghost', () => answer);
+    const rig = mountPieces();
+    rig.service.enter();
+    rig.click(edge(3));
+    rig.click(edge(5));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(rig.service.drawn.at(-1)).toBe(2);
+
+    // A refusal draws nothing, and reads in the dialog.
+    answer = { success: false, reason: 'pieces: they branch.', surface: true };
+    rig.click(edge(6));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(rig.service.drawn.at(-1)).toBeNull();
+    expect(rig.message()).toBe('pieces: they branch.');
+
+    answer = WIRE;
+    rig.click(edge(6));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(rig.service.drawn.at(-1)).toBe(1);
+    // Closing takes the preview down.
+    rig.service.exit();
+    expect(rig.service.drawn.at(-1)).toBeNull();
   });
 });
 

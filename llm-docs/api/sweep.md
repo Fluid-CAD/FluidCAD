@@ -4,7 +4,7 @@ title: sweep(path)
 summary: Sweeps the active sketch (profile) along a path sketch. The profile is consumed implicitly; the path is passed explicitly.
 tags: [api, 3d, solid]
 symbols: [sweep]
-seeAlso: [api/sketch, api/extrude, api/loft, api/revolve]
+seeAlso: [api/sketch, api/extrude, api/loft, api/revolve, api/curve]
 ---
 
 # sweep
@@ -25,6 +25,16 @@ declares with `region()` — see [[api/region]] and [[api/extrude]].
 The path is typically a reusable sketch (open or closed wire) or an
 edge selection. The profile is whatever sketch was last opened — usually
 on a plane perpendicular to the path's start tangent.
+
+The path is **one connected curve**, and two refusals say when it is not:
+
+| Situation | Message |
+|---|---|
+| The path's edges do not join into one chain (a gap, or one line that only ends on the middle of another) | `sweep path is 2 separate curves, not one connected curve; the nearest ends, (x, y, z) and (x, y, z), are 3 apart.` Hint: `Make each piece start where the previous one ends, or pass a single connected curve.` |
+| The path forks: three or more ends meet at one point — a T, a loop with a tail on one of its corners | `sweep path branches at (x, y, z); a curve cannot fork.` Hint: `Remove one of the curves that meet there, or use each branch on its own.` |
+
+A path made of pieces of different kinds (an edge of a body, a bridge, a
+sketch) is joined into one curve with [[api/curve]].
 
 For an authored constant-radius `helix`, automatic transport rotates the
 profile about the stored helix axis. A profile on `plane(path, position)`

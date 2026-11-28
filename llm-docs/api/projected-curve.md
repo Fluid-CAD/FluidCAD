@@ -87,8 +87,15 @@ curve (a `sweep` along it) hides it, and it stays readable.
 | Nothing lands on the target, or the direction runs along the faces, or the kernel leaves a broken image | `project: the projection misses the target.` Hint: `Along Z, no part of the source falls on the picked faces.` (the direction named) |
 | The direction is a curved edge or face | `project: the direction is a curved edge; only a straight edge gives a direction.` (and similar) |
 | The source is a solid or faces | `project: the source is a solid; pick the edges to use.` (and similar) |
+| The source forks: three or more ends of its curves meet at one point — a T, a loop with a tail on one of its corners, a line that ends on a circle's seam | `project: the source branches at (x, y, z); a curve cannot fork.` Hint: `Remove one of the curves that meet there, or use each branch on its own.` |
 | The target is a sketch or edges | `project: the target is a sketch; it needs faces.` (and similar) |
 | Fewer than two arguments outside a sketch | `project: outside a sketch, give the curves to project and the faces to project them onto: project(source, target).` |
+
+Curves that meet without sharing an end are no fork: a line that ends on
+the middle of another, a line touching a circle anywhere but its seam, or
+two curves that cross are separate curves, each projected on its own. To
+project the branches of a fork, give each its own `project(…)`: a sketch
+statement (`sk.geometries.l`) is a source too.
 
 ## Example: a ring dropped onto a ball
 

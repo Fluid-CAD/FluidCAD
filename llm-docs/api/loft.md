@@ -72,6 +72,16 @@ and circles. Edge filters classify by geometry, so `edge().line()` and
 `edge().arc(r)` still find them; a section the loft had to split (a circle
 lofted to a rectangle) answers to `arc(r)` rather than `circle(d)`.
 
+`.guides(...curves)` adds one or two side rails the surface follows. Each
+argument is a sketch, a curve object or a selection of edges, and each
+connected chain of its edges is one rail, so one sketch may carry both.
+Every rail passes through every profile. A rail that forks — three or more
+ends at one point, as in a T — is refused, naming the argument and the
+point: `loft guide 1 branches at (x, y, z); a curve cannot fork.` Hint:
+`Remove one of the curves that meet there, or use each branch on its own.`
+More than two rails: `Loft supports at most two guide curves, got 3.`
+Guides cannot be combined with `.thin()`.
+
 When the first profile lies on an existing solid's face, the fusion merges
 the loft's start face into that face. `startEdges()` then names the junction
 edges in the final solid (the usual fillet target), and `startFaces()` the

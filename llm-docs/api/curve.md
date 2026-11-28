@@ -114,6 +114,13 @@ never all of them, so pick them.
   of another piece (a tail touching a circle anywhere along it). Pieces
   that merely cross, away from their ends, are separate runs.
 
+The tools that read a curve refuse a fork as well, each in its own words
+(`sweep path branches at (x, y, z); a curve cannot fork.`, and so for a
+loft guide, an offset source and a projected source): three or more ends
+at one point. They are less strict about one case: given a sketch whole,
+they read a curve that ends on the middle of another as two separate
+curves, where `curve` refuses the pieces.
+
 ## Where the curve starts
 
 The order of the parts sets the walk. An edge of a solid has a direction of

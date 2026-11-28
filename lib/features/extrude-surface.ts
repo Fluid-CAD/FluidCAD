@@ -89,18 +89,13 @@ export class ExtrudeSurface {
   }
 
   /** A cut takes material away from solids: `cut(…).surface()` describes nothing. */
-  static refuseCut(feature: ExtrudeBase): void {
+  private static refuseCut(feature: ExtrudeBase): void {
     if (feature.isCutStatement()) {
-      throw ExtrudeSurface.cutRefusal();
+      throw new BuildError(
+        `cut: a cut takes material away, so it cannot make a surface.`,
+        `Use extrude(…).surface() for a surface.`,
+      );
     }
-  }
-
-  /** The refusal of `cut(…).surface()`. */
-  static cutRefusal(): BuildError {
-    return new BuildError(
-      `cut: a cut takes material away, so it cannot make a surface.`,
-      `Use extrude(…).surface() for a surface.`,
-    );
   }
 
   /** The profile's wires swept, then freed: the surfaces hold copies of them. */

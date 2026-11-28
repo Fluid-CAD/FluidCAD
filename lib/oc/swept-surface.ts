@@ -38,11 +38,6 @@ export type SweepMaker = {
  */
 export class SweptSurface {
 
-  /** Nothing swept. */
-  static none(): SweptSurfaceParts {
-    return { sheets: [], startEdges: [], endEdges: [], sideEdges: [] };
-  }
-
   /**
    * The surface a kernel sweep made of `profile`, the wire handed to the
    * maker. The maker stays the caller's to delete.

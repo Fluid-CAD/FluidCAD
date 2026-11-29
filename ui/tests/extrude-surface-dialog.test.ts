@@ -70,8 +70,9 @@ afterEach(async () => {
 const FILE = '/ws/vase.part.js';
 const at = (line: number, column = 0) => ({ filePath: FILE, line, column });
 const MESH = [{ vertices: [0, 0, 0, 1, 0, 0], normals: [], indices: [0, 1] }];
-const edge = (index: number, shapeId = 'box-solid'): SelectedEntity => ({ shapeId, sub: { type: 'edge', index } });
-const face = (index: number, shapeId = 'box-solid'): SelectedEntity => ({ shapeId, sub: { type: 'face', index } });
+/** An edge of a body by its viewport address; its `sub` is the edge variant itself, so it passes where a click's sub-shape is asked for. */
+const edge = (index: number, shapeId = 'box-solid') => ({ shapeId, sub: { type: 'edge' as const, index } });
+const face = (index: number, shapeId = 'box-solid') => ({ shapeId, sub: { type: 'face' as const, index } });
 
 type Row = Record<string, unknown>;
 const SKETCH: Row[] = [

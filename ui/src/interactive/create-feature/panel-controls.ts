@@ -332,6 +332,80 @@ export class ResultKindEffect {
   }
 }
 
+/**
+ * The result kind of a profile dialog, whole: the Solid / Surface row
+ * ({@link ResultKindTabs}), what each kind shows ({@link ResultKindEffect}),
+ * and the kind as the dialog's values carry it. A panel builds one over its
+ * `kind-tabs` host and the controls only a solid has, and then:
+ *
+ * - `show()` calls {@link reset}, `showEdit()` calls {@link set} with the
+ *   parsed statement's `surface`;
+ * - `syncControls()` calls {@link apply} after its own rules for the scope
+ *   row and the thin control, before anything reads them back;
+ * - `values()` writes the operation through {@link op} and spreads
+ *   {@link flag} into what it returns, and reads none of the controls it
+ *   listed as `solidOnly` while {@link surface} is true.
+ *
+ * A surface is always a body of its own, so the operation row is parked
+ * while Surface shows — whatever tab it holds comes back with Solid — and
+ * the statement is written as `new`.
+ */
+export class ResultKindControl {
+  /** The user chose the other kind. */
+  onChange?: () => void;
+
+  private readonly tabs: ResultKindTabs;
+  private readonly effect: ResultKindEffect;
+
+  constructor(host: HTMLElement, parts: ConstructorParameters<typeof ResultKindEffect>[0]) {
+    this.tabs = new ResultKindTabs(host);
+    this.tabs.onChange = () => this.onChange?.();
+    this.effect = new ResultKindEffect(parts);
+  }
+
+  get kind(): ResultKind {
+    return this.tabs.kind;
+  }
+
+  /** The dialog makes a surface: its statement ends in `.surface()`. */
+  get surface(): boolean {
+    return this.tabs.kind === 'surface';
+  }
+
+  /**
+   * A fresh create-mode arming: Solid — or Surface, for a dialog opened on a
+   * scene that offers nothing a solid could be made from. No change event
+   * fires.
+   */
+  reset(surface = false): void {
+    this.set(surface);
+  }
+
+  /** The kind of the statement an edit opens over; no change event fires. */
+  set(surface: boolean): void {
+    this.tabs.setKind(surface ? 'surface' : 'solid');
+  }
+
+  /** Show what the kind on show has and hide what it has not (see {@link ResultKindEffect}). */
+  apply(): void {
+    this.effect.apply(this.tabs.kind);
+  }
+
+  /** The operation the statement is written with: the operation row's for a solid, `new` for a surface. */
+  op(solid: FeatureOp): FeatureOp {
+    return this.surface ? 'new' : solid;
+  }
+
+  /**
+   * The kind as a request carries it, to spread into the dialog's values:
+   * `surface: true` for a surface and no field at all for a solid, whose
+   * values stay what they were before the kinds.
+   */
+  flag(): { surface?: true } {
+    return this.surface ? { surface: true } : {};
+  }
+}
+
 /** The sweep's `.extend()` amounts: a lead-in before the path, a run-out past it, or both. */
 export type ExtendValues = { extendStart: ValueExpr | null; extendEnd: ValueExpr | null };
 

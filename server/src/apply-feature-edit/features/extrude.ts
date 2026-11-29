@@ -250,10 +250,6 @@ export function extrudeCreateError(spec: ApplyFeatureEditSpec): string | null {
     return `${malformed}: ${curves.error}`;
   }
   const curvesParts = curves.parts;
-  const unstaged = SurfaceProfiles.unstaged(curvesProfile ? ext?.profilePicks ?? [] : []);
-  if (unstaged) {
-    return `${malformed}: ${unstaged}`;
-  }
   const valid = ext !== undefined && spec.producers.length >= 1
     && ValueSlots.validBoolean(ext.drill)
     && (ext.surface === undefined || typeof ext.surface === 'boolean')

@@ -28,6 +28,7 @@ import { bridgeCreateError } from '../features/bridge.ts';
 import { COMPOSITE_CURVE_FEATURE, compositeCurveCreateError } from '../features/composite-curve.ts';
 import { renderLoftConnections, validEditCondition } from '../features/loft.ts';
 import { revolveCreateError } from '../features/revolve.ts';
+import { sweepCreateError } from '../features/sweep.ts';
 import type { MirrorAxisSpec } from '../features/mirror.ts';
 import { isLocalAxes, renderPlaneBaseExprs, renderPlaneStatement, validPlaneRotationAxes } from '../features/plane.ts';
 import { renderSectionPlaneExpr, renderSectionStatement, validSectionOptions } from '../features/section.ts';
@@ -56,7 +57,7 @@ import { importsForRawArgs, MODULE_FOR_IMPORT } from '../render/selectors.ts';
 import { buildStatement, statementCallee } from '../render/statement.ts';
 import { renderNewVariableDecls } from '../render/variable-decls.ts';
 import type { ApplyFeatureEditResult, ApplyFeatureEditSpec } from '../spec.ts';
-import { validCountValue, validEditExtend, validValueExpr } from '../value-expr.ts';
+import { validCountValue, validValueExpr } from '../value-expr.ts';
 import { ValueSlots } from '../value-slots.ts';
 
 /**
@@ -117,19 +118,9 @@ export async function applyCreateEdit(
       return { newCode: code, error: 'malformed hole edit spec' };
     }
   } else if (spec.feature === 'sweep') {
-    const sw = spec.sweep;
-    const valid = sw !== undefined
-      && spec.producers.length > 0
-      && validEditExtend(sw.extendStart) && validEditExtend(sw.extendEnd)
-      // The path is any wire source (a sketch or a helix); the profile must
-      // be a planar sketch; the scope targets are bound feature producers.
-      && (sw.path.kind === 'selector'
-        ? spec.parts.length >= 1
-        : spec.parts.length === 0 && isWireProducer(spec, sw.path.producer))
-      && (sw.profile === 'implicit' || isSketchProducer(spec, sw.profile.producer))
-      && (sw.scope ?? []).every(p => isScopeTargetProducer(spec, p));
-    if (!valid) {
-      return { newCode: code, error: 'malformed sweep edit spec' };
+    const refusal = sweepCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
     }
   } else if (spec.feature === 'wrap') {
     // The sketch is always a bound producer (wrap never consumes the active

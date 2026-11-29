@@ -30,19 +30,23 @@ export type ProfileEditPick = ProfilePick | KeptOperand;
 /** The profile slot as a refusal names it. */
 export const PROFILE_SLOT = 'the profile';
 
+/** The features with a surface mode, each carrying its options under its own name in a spec. */
+const PROFILE_FEATURES = ['extrude', 'revolve', 'sweep'] as const;
+type ProfileFeature = typeof PROFILE_FEATURES[number];
+
 /** The producers and selector parts a profile's pick indexes into. */
 type ProfileSpec = Pick<ApplyFeatureEditSpec, 'producers' | 'parts'>;
 
 /**
  * The profile of a feature in surface mode when it is no one sketch —
- * extrude, revolve, and sweep and loft as each gains the mode — and what
+ * extrude, revolve and sweep, and loft as it gains the mode — and what
  * its spec gets wrong about a surface by its shape. The profile is a
  * `curves` one: the picks of a curve operand (`profilePicks`), each a
  * sketch or a curve bound by its statement or a selector part of edges of
  * a body, or one entity of a sketch on its own ({@link ProfilePick}),
  * written one argument each after the feature's own
  * (`extrude(25, c).surface()`, `revolve('z', 90, s, c,
- * e.endEdges()).surface()`, `extrude(25, s.geometries.l1,
+ * e.endEdges()).surface()`, `sweep(p, s.geometries.l1,
  * s.geometries.sp1).surface()`); the engine reads the curves of them all
  * as one profile. An edit names, among them, the arguments of the statement it
  * keeps as written. The transform, the edit and the routes' previews read
@@ -99,24 +103,30 @@ export class SurfaceProfiles {
    * The selector parts a create spec's profile takes, as the count of its
    * parts reads them: the parts of a `curves` profile's picked edges, none
    * for curves bound whole or any other profile. The refusal is a bad
-   * pick's.
+   * pick's, or that of a sketch entity whose export was not staged
+   * ({@link unstaged}).
    */
   static createdParts(
-    options: { profile?: string; profilePicks?: unknown },
+    options: { profile?: unknown; profilePicks?: unknown },
     spec: ProfileSpec,
   ): { parts: number[] } | { error: string } {
     if (options.profile !== 'curves') {
       return { parts: [] };
     }
     const picks = SurfaceProfiles.picks(options.profilePicks, spec);
-    return 'error' in picks ? picks : { parts: SurfaceProfiles.partsOf(picks) };
+    if ('error' in picks) {
+      return picks;
+    }
+    const unstaged = SurfaceProfiles.unstaged(picks);
+    return unstaged ? { error: unstaged } : { parts: SurfaceProfiles.partsOf(picks) };
   }
 
   /**
    * An edit's re-picked curves, checked: new picks as {@link picks} checks
    * them, and arguments of the statement kept as written, each of which
-   * `kept` — the statement's own profile arguments — must hold. Null picks
-   * when the edit re-sources the profile otherwise or keeps it whole.
+   * `kept` — the statement's own profile arguments — must hold; a sketch
+   * entity among them must be staged ({@link unstaged}). Null picks when
+   * the edit re-sources the profile otherwise or keeps it whole.
    */
   static edited(
     profile: { kind: string; picks?: unknown } | undefined,
@@ -144,7 +154,8 @@ export class SurfaceProfiles {
       }
       picks.push(valid);
     }
-    return { picks };
+    const unstaged = SurfaceProfiles.unstaged(picks);
+    return unstaged ? { error: unstaged } : { picks };
   }
 
   /** The selector parts among a profile's picks, in pick order. */
@@ -157,7 +168,7 @@ export class SurfaceProfiles {
    * staged, or null: such a pick has no name until {@link prepare} writes
    * its export.
    */
-  static unstaged(picks: readonly ProfileEditPick[]): string | null {
+  private static unstaged(picks: readonly ProfileEditPick[]): string | null {
     return picks.some(pick => pick.kind === 'sketch')
       ? `${PROFILE_SLOT} names a sketch entity whose export was not staged`
       : null;
@@ -191,15 +202,21 @@ export class SurfaceProfiles {
   // Sketch entities: exported from their sketches before the statement renders
   // -------------------------------------------------------------------------
 
+  /** The profile feature a spec writes, under whose name it carries its options; null for any other spec. */
+  private static featureOf(spec: ApplyFeatureEditSpec): ProfileFeature | null {
+    return PROFILE_FEATURES.find(feature => feature === spec.feature) ?? null;
+  }
+
   /** The profile picks a create or an edit spec of a profile feature carries; none for any other spec. */
   private static picksOf(spec: ApplyFeatureEditSpec): readonly ProfileEditPick[] {
-    if (spec.feature !== 'extrude' && spec.feature !== 'revolve') {
+    const feature = SurfaceProfiles.featureOf(spec);
+    if (feature === null) {
       return [];
     }
-    const edited = spec.edit ? (spec.edit.extrude ?? spec.edit.revolve)?.profile : undefined;
+    const edited = spec.edit ? spec.edit[feature]?.profile : undefined;
     const picks = spec.edit
       ? (edited?.kind === 'curves' ? edited.picks : [])
-      : (spec.extrude ?? spec.revolve)?.profilePicks;
+      : spec[feature]?.profilePicks;
     // A spec that is no list of picks is the spec check's to refuse.
     return Array.isArray(picks) ? picks : [];
   }
@@ -269,18 +286,18 @@ export class SurfaceProfiles {
 
   /** `spec` with its profile's picks replaced by `picks`, wherever it carries them. */
   private static withPicks(spec: ApplyFeatureEditSpec, picks: ProfileEditPick[]): ApplyFeatureEditSpec {
-    const profile = { kind: 'curves' as const, picks };
-    if (spec.edit?.extrude) {
-      return { ...spec, edit: { ...spec.edit, extrude: { ...spec.edit.extrude, profile } } };
+    const feature = SurfaceProfiles.featureOf(spec);
+    if (feature === null) {
+      return spec;
     }
-    if (spec.edit?.revolve) {
-      return { ...spec, edit: { ...spec.edit, revolve: { ...spec.edit.revolve, profile } } };
+    if (spec.edit) {
+      const edited = spec.edit[feature];
+      return edited
+        ? { ...spec, edit: { ...spec.edit, [feature]: { ...edited, profile: { kind: 'curves', picks } } } }
+        : spec;
     }
-    const created = picks as ProfilePick[];
-    if (spec.extrude) {
-      return { ...spec, extrude: { ...spec.extrude, profilePicks: created } };
-    }
-    return spec.revolve ? { ...spec, revolve: { ...spec.revolve, profilePicks: created } } : spec;
+    const created = spec[feature];
+    return created ? { ...spec, [feature]: { ...created, profilePicks: picks as ProfilePick[] } } : spec;
   }
 
   /**

@@ -82,9 +82,12 @@ function parseScopeSegment(recognized: Map<string, ChainSegment>, start: number)
  */
 const SOLID_ONLY_MEMBERS: readonly string[] = ['thin', 'draft', 'drill', 'region', 'add', 'remove', 'scope'];
 
+/** The calls a sweep takes for a solid alone, beyond those no surface takes: the engine refuses them beside `.surface()`. */
+const SWEEP_SOLID_ONLY_MEMBERS: readonly string[] = ['endOffset'];
+
 /**
- * The `.surface()` chain of a profile feature's statement — extrude and
- * revolve, and sweep and loft as each gains it. It takes no arguments, and a
+ * The `.surface()` chain of a profile feature's statement — extrude,
+ * revolve and sweep, and loft as it gains it. It takes no arguments, and a
  * statement that chains it beside a call a surface cannot carry — one of
  * {@link SOLID_ONLY_MEMBERS}, or of `alsoRefused`, the calls this feature
  * takes for a solid alone (a sweep's `.endOffset()`) — is not one a dialog
@@ -616,12 +619,21 @@ export function parseFeatureChain(
   }
 
   if (feature === 'sweep') {
-    if (args.length < 1 || args.length > 2) {
+    // sweep(<path>[, <profile>]): the path is always first, kept verbatim.
+    // A surface takes several profiles after it, one argument each; a solid
+    // takes one.
+    const profileLimit = recognized.has('surface') ? Infinity : 1;
+    if (args.length < 1 || args.length > 1 + profileLimit) {
       return { error: 'the sweep has more arguments than the dialog understands' };
     }
+    const profileTexts = args.slice(1).map(arg => arg.text);
     const extend = parseSweepExtendSegments(extensions);
     if ('error' in extend) {
       return extend;
+    }
+    const surfaceParse = parseSurfaceSegment(chain, recognized, SWEEP_SOLID_ONLY_MEMBERS);
+    if ('error' in surfaceParse) {
+      return surfaceParse;
     }
     const regionParse = parseRegionSegment(recognized);
     if ('error' in regionParse) {
@@ -629,9 +641,11 @@ export function parseFeatureChain(
     }
     return {
       parsed: {
-        feature, op, thin, ...extend, pathText: args[0].text, profileText: args[1]?.text ?? null,
+        feature, op: resultOp(op, surfaceParse), thin, ...extend, pathText: args[0].text,
+        ...profileReading(profileTexts),
         ...parseScopeSegment(recognized, start),
         ...regionParse,
+        ...surfaceParse,
       },
       start,
       end,
@@ -704,7 +718,7 @@ export function parseFeatureChain(
     return {
       parsed: {
         feature, op: resultOp(op, surfaceParse), angle, symmetric, thin, axisText,
-        profileText: profileTexts.length > 0 ? profileTexts.join(', ') : null, ...severalProfiles(profileTexts),
+        ...profileReading(profileTexts),
         ...parseScopeSegment(recognized, start),
         ...regionParse,
         ...surfaceParse,
@@ -826,4 +840,14 @@ export function parseFeatureChain(
  */
 function severalProfiles(texts: string[]): { profileTexts?: string[] } {
   return texts.length > 1 ? { profileTexts: texts } : {};
+}
+
+/**
+ * The profile arguments that close a statement's argument list as its
+ * reading carries them: joined as written (`profileText`, null for implicit
+ * consumption), and one by one when it gives several
+ * ({@link severalProfiles}).
+ */
+function profileReading(texts: string[]): { profileText: string | null; profileTexts?: string[] } {
+  return { profileText: texts.length > 0 ? texts.join(', ') : null, ...severalProfiles(texts) };
 }

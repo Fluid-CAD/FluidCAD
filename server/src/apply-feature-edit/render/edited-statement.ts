@@ -167,10 +167,6 @@ export function renderEditedStatement(
       return { error: `malformed extrude edit spec: ${curves.error}` };
     }
     const curvesPicks = curves.picks;
-    const unstagedProfile = SurfaceProfiles.unstaged(curvesPicks ?? []);
-    if (unstagedProfile) {
-      return { error: `malformed extrude edit spec: ${unstagedProfile}` };
-    }
     const shape = surfaceShapeError({
       surface,
       toFace: opts.toFace !== undefined,
@@ -343,20 +339,37 @@ export function renderEditedStatement(
   if (parsed.feature === 'sweep') {
     const opts = spec.edit?.sweep;
     if (!opts || !validEditOp(opts.op) || !validEditThin(opts.thin)
+      || (opts.surface !== undefined && typeof opts.surface !== 'boolean')
       || !validEditExtend(opts.extendStart) || !validEditExtend(opts.extendEnd)) {
       return { error: 'malformed sweep edit spec' };
     }
-    // The path is one curve operand: kept, a wire statement, or the single
-    // selector part.
+    const surface = opts.surface === true;
+    // A surface's re-picked curves: bound sketches or curves, the edges'
+    // selector parts — parts after a re-picked path's, the first — and the
+    // statement's own arguments kept as written.
+    const curves = SurfaceProfiles.edited(opts.profile, spec, profileArguments(parsed));
+    if ('error' in curves) {
+      return { error: `malformed sweep edit spec: ${curves.error}` };
+    }
+    const curvesPicks = curves.picks;
+    const shape = SurfaceProfiles.shapeError({
+      surface, curvesProfile: curvesPicks !== null, scoped: (opts.scope?.length ?? 0) > 0,
+    });
+    if (shape) {
+      return { error: `malformed sweep edit spec: ${shape}` };
+    }
+    // The path is one curve operand: kept, a wire statement, or the first
+    // selector part; re-picked edges of the profile are the parts after it.
     const path = sweepPathEdit(opts.path);
-    if (path.kind === 'keep') {
-      if (spec.parts.length > 0) {
+    const profileParts = SurfaceProfiles.partsOf(curvesPicks ?? []);
+    if (path.kind === 'keep' || path.picks[0].kind !== 'selector') {
+      if (spec.parts.length !== profileParts.length) {
         return { error: 'malformed sweep edit spec: selector parts without a re-sourced path' };
       }
-    } else {
-      if (path.picks[0].kind === 'selector' && spec.parts.length !== 1) {
-        return { error: 'malformed sweep edit spec: a selector path is exactly one part' };
-      }
+    } else if (spec.parts.length !== 1 + profileParts.length || profileParts.includes(0)) {
+      return { error: 'malformed sweep edit spec: a selector path is exactly one part' };
+    }
+    if (path.kind !== 'keep') {
       const picks = OperandPicks.validate('curve', path.picks, 'the path', spec);
       if ('error' in picks) {
         return { error: `malformed sweep edit spec: ${picks.error}` };
@@ -366,21 +379,24 @@ export function renderEditedStatement(
       path, [parsed.pathText], spec.parts, producer => varFor(producer) ?? spec.producers[producer].nameHint ?? 's',
     );
     let profileText = parsed.profileText;
-    if (opts.profile !== undefined && opts.profile.kind !== 'keep') {
+    if (curvesPicks !== null) {
+      profileText = SurfaceProfiles.render(curvesPicks, spec.parts, OperandPicks.editNamer(spec, varFor), profileArguments(parsed));
+    } else if (opts.profile !== undefined && opts.profile.kind === 'sketch') {
       const varName = editSourceVar(spec, opts.profile.producer, varFor);
       if (typeof varName !== 'string') {
         return varName;
       }
       profileText = varName;
     }
-    const scope = resolveEditedScopeExprs(spec, 'sweep', opts.scope, parsed.scopeTexts, varFor);
+    // A surface writes no scope: the statement's own goes with the solid it was.
+    const scope = surface ? { exprs: [] } : resolveEditedScopeExprs(spec, 'sweep', opts.scope, parsed.scopeTexts, varFor);
     if ('error' in scope) {
       return scope;
     }
     return {
       statement: renderSweepStatement(
         {
-          op: opts.op, thin: opts.thin, extendStart: opts.extendStart, extendEnd: opts.extendEnd,
+          op: opts.op, thin: opts.thin, extendStart: opts.extendStart, extendEnd: opts.extendEnd, surface,
           regions: editedRegions(opts.regions, parsed.regions),
         },
         pathText, profileText, scope.exprs,
@@ -434,10 +450,6 @@ export function renderEditedStatement(
       return { error: `malformed revolve edit spec: ${curves.error}` };
     }
     const curvesPicks = curves.picks;
-    const unstagedProfile = SurfaceProfiles.unstaged(curvesPicks ?? []);
-    if (unstagedProfile) {
-      return { error: `malformed revolve edit spec: ${unstagedProfile}` };
-    }
     const shape = SurfaceProfiles.shapeError({
       surface, curvesProfile: curvesPicks !== null, scoped: (opts.scope?.length ?? 0) > 0,
     });

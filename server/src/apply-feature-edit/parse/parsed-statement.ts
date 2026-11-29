@@ -112,16 +112,31 @@ export type ParsedFeatureStatement =
   | ParsedHole
   /** A custom feature's statement, read by the call shape its catalog entry declares. */
   | ParsedCustomFeature
-  | (ParsedScopeChain & ParsedRegionChain & {
+  | (ParsedScopeChain & ParsedRegionChain & ParsedSurfaceChain & {
     feature: 'sweep';
+    /** The operation; `new` for a surface, which is always a body of its own. */
     op: 'add' | 'remove' | 'new';
     thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
     /** `.extend('start', …)` lead-in, or null when the chain is absent. */
     extendStart: ValueExpr | null;
     /** `.extend('end', …)` run-out, or null when the chain is absent. */
     extendEnd: ValueExpr | null;
+    /** Path argument text, verbatim (`p`, `e.sideEdges(1)`). */
     pathText: string;
+    /**
+     * Profile argument text after the path, or null for implicit
+     * consumption: a sketch's variable (`s`), or — of a surface — a curve's
+     * variable, the selector of its edges or an entity of a sketch (`c`,
+     * `e.endEdges()`, `s.geometries.l1`).
+     */
     profileText: string | null;
+    /**
+     * Of a surface given several profiles, the arguments one by one, in the
+     * order written (`profileText` holds them joined, as the statement
+     * writes them). Absent for a statement with one profile or none, whose
+     * reading is as it was: see {@link profileArguments}.
+     */
+    profileTexts?: string[];
   })
   | (ParsedRegionChain & {
     feature: 'wrap';
@@ -844,7 +859,8 @@ export const OPTION_MEMBERS: Record<EditableFeatureKind, Set<string>> = {
   hole: new Set(['clearance', 'tapped', 'counterbore', 'countersink', 'depth', 'fasten', 'scope']),
   // `.extend()` may chain twice — once per end — so the parse collects it
   // like loft's `.connect()` instead of refusing the repeat.
-  sweep: new Set(['region', 'extend', 'thin', 'remove', 'new', 'scope']),
+  // `.surface()` as on extrude: last, in place of the chains a surface cannot carry.
+  sweep: new Set(['region', 'extend', 'thin', 'remove', 'new', 'scope', 'surface']),
   loft: new Set(['connect', 'guides', 'startCondition', 'endCondition', 'thin', 'remove', 'new', 'scope']),
   shell: new Set(['join']),
   fillet: new Set(),
@@ -927,8 +943,9 @@ export type ChainParse =
   | { error: string };
 
 /**
- * The profile arguments of an extrude or a revolve one by one, in the order
- * written: none for implicit consumption, the one, or a surface's several.
+ * The profile arguments of an extrude, a revolve or a sweep one by one, in
+ * the order written: none for implicit consumption, the one, or a surface's
+ * several.
  */
 export function profileArguments(parsed: { profileText: string | null; profileTexts?: string[] }): string[] {
   return parsed.profileTexts ?? (parsed.profileText === null ? [] : [parsed.profileText]);

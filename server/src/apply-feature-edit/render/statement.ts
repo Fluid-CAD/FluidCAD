@@ -26,7 +26,7 @@ import { renderTranslateStatement } from '../features/translate.ts';
 import { renderSectionPlaneExpr, renderSectionStatement } from '../features/section.ts';
 import { renderSplitPlaneExpr, renderSplitStatement } from '../features/split.ts';
 import { renderShellJoinChain } from '../features/shell.ts';
-import { renderSweepStatement } from '../features/sweep.ts';
+import { renderCreatedSweep } from '../features/sweep.ts';
 import { renderTextStatement } from '../features/text.ts';
 import { renderWrapStatement } from '../features/wrap.ts';
 import type { ProducerBinding } from '../producers/bindings.ts';
@@ -94,11 +94,7 @@ export function buildStatement(
   }
   if (spec.feature === 'sweep') {
     const sw = spec.sweep!;
-    const pathExpr = sw.path.kind === 'sketch'
-      ? bindings[sw.path.producer].varName!
-      : renderSelectorArgs(spec, bindings);
-    const profileVar = sw.profile === 'implicit' ? null : bindings[sw.profile.producer].varName!;
-    return renderSweepStatement(sw, pathExpr, profileVar, scopeVarNames(sw.scope));
+    return renderCreatedSweep(sw, spec.parts, i => bindings[i].varName, scopeVarNames(sw.scope));
   }
   if (spec.feature === 'wrap') {
     const wr = spec.wrap!;

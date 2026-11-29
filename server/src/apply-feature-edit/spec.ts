@@ -646,15 +646,29 @@ export type FeatureStatementEditTarget = {
   };
   sweep?: {
     op: 'add' | 'remove' | 'new';
+    /**
+     * `.surface()`: the statement is rewritten as a surface's — `.surface()`
+     * last, after the `.extend(…)` chains, and none of the chains a surface
+     * cannot carry, whatever the statement had (`.thin()`, `.region()`,
+     * `.remove()`, `.new()`, `.scope()`). Absent or false writes a solid's
+     * statement, without `.surface()`.
+     */
+    surface?: boolean;
     thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
     /** `.extend('start', …)` lead-in before the path; null or absent writes none. */
     extendStart?: ValueExpr | null;
     /** `.extend('end', …)` run-out past the path; null or absent writes none. */
     extendEnd?: ValueExpr | null;
-    /** Re-sourced path; absent keeps the statement's path text. */
+    /** Re-sourced path; absent keeps the statement's path text. A selector path is always the first part. */
     path?: EditPathSource;
-    /** Re-sourced profile; absent keeps the statement's profile text. */
-    profile?: EditSketchSource;
+    /**
+     * Re-sourced profile: a bound sketch, or — `curves`, a surface's alone —
+     * a curve operand's picks, one argument each: a bound sketch or curve, a
+     * selector part of re-picked edges (a part after a re-picked path's,
+     * which is always the first), or an argument of the statement kept as
+     * written. Absent keeps the statement's profile text.
+     */
+    profile?: EditSketchSource | { kind: 'curves'; picks: ProfileEditPick[] };
     /** Full replacement `.scope(…)` list; absent keeps, `[]` drops the chain. */
     scope?: RepeatEditTargetSource[];
     /** Full replacement `.region(…)` list; absent keeps, `[]` drops the chain. */

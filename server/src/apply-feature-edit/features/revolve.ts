@@ -155,10 +155,6 @@ export function revolveCreateError(spec: ApplyFeatureEditSpec): string | null {
   if ('error' in curves) {
     return `${malformed}: ${curves.error}`;
   }
-  const unstaged = SurfaceProfiles.unstaged(rev.profile === 'curves' ? rev.profilePicks ?? [] : []);
-  if (unstaged) {
-    return `${malformed}: ${unstaged}`;
-  }
   const scope = rev.scope ?? [];
   const sketchProfile = rev.profile !== 'curves';
   const axisParts = rev.axis.kind === 'selector' ? 1 : 0;

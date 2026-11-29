@@ -11,6 +11,7 @@ import {
   type ConnectorAnchorSpec,
   type FeatureStatementEditTarget,
   type OffsetEditOptions,
+  type RegionPickSpec,
   type ValueExpr,
 } from '../../../apply-feature-edit/index.ts';
 import {
@@ -68,7 +69,7 @@ import { validateRotateEdit } from './rotate.ts';
 import { validateTranslateEdit } from './translate.ts';
 import { validateSplitEdit, type SplitPlaneInput } from './split.ts';
 import { SurfaceRequests } from './surface.ts';
-import { validateSweepExtend } from './sweep.ts';
+import { sweepKindRefusal, sweepPathIsProfile, validateSweepOptions, validateSweepPath, type SweepPathInput } from './sweep.ts';
 
 /** Features whose statements the dialogs can rewrite in place. */
 const EDITABLE_FEATURES = new Set(['extrude', 'sweep', 'loft', 'shell', 'fillet', 'chamfer', 'revolve', 'text', 'wrap', 'sketch', 'repeat', 'copy', 'mirror', 'rotate', 'translate', 'boolean', 'helix', 'plane', 'offset', 'project', 'rib', 'connector', 'hole', 'split', 'color', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve']);
@@ -116,8 +117,7 @@ export type StatementEditRequest = {
    */
   scope?: EditScopeTargetInput[];
   /** Re-sourced sweep path; absent keeps the statement's. */
-  sweepPath?: ({ kind: 'sketch' } & SketchLoc)
-    | { kind: 'edges'; picks: Pick[]; chains: PickChain[] };
+  sweepPath?: SweepPathInput;
   /** Re-sourced sweep profile sketch; absent keeps the statement's. */
   sweepProfile?: SketchLoc;
   /** Re-sourced wrap sketch; absent keeps the statement's. */
@@ -261,6 +261,33 @@ const SurfaceEdits = {
    */
   regionPicks<T>(surface: boolean | undefined, picks: T): T | [] {
     return surface ? [] : picks;
+  },
+
+  /**
+   * The scope and the region picks of a profile feature's edit, read onto
+   * `result` and onto `edited`, the feature's own options: the scope as
+   * every dialog that writes the chain sends it, the region picks as
+   * {@link regionPicks} writes them, beside the profile sketch they belong
+   * to. The refusal of either field, or null.
+   */
+  placement(
+    body: any,
+    result: StatementEditRequest,
+    edited: { surface?: boolean; regionPicks?: RegionPickSpec[]; regionSketch?: { line: number; column: number } },
+    regionSketch: { line: number; column: number } | undefined,
+  ): { error: string } | null {
+    const scopeResult = validateScopeEdits(body);
+    if ('error' in scopeResult) {
+      return scopeResult;
+    }
+    result.scope = scopeResult.scope;
+    const regionResult = validateRegionEdits(body);
+    if ('error' in regionResult) {
+      return regionResult;
+    }
+    edited.regionPicks = SurfaceEdits.regionPicks(edited.surface, regionResult.regions);
+    edited.regionSketch = regionSketch;
+    return null;
   },
 
   /**
@@ -538,17 +565,10 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
     if (kindRefusal) {
       return { error: kindRefusal };
     }
-    const scopeResult = validateScopeEdits(body);
-    if ('error' in scopeResult) {
-      return scopeResult;
+    const misplaced = SurfaceEdits.placement(body, result, edit.revolve, regionSketch);
+    if (misplaced) {
+      return misplaced;
     }
-    result.scope = scopeResult.scope;
-    const regionResult = validateRegionEdits(body);
-    if ('error' in regionResult) {
-      return regionResult;
-    }
-    edit.revolve.regionPicks = SurfaceEdits.regionPicks(options.surface, regionResult.regions);
-    edit.revolve.regionSketch = regionSketch;
     if (!isKeepSlot(body?.axis)) {
       const axis = validateRevolveAxis(body.axis);
       if ('error' in axis) {
@@ -688,7 +708,56 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
     return { ...base, compositeCurve: request, needsPicks: OperandInputs.rowsPickGeometry(request.rows) };
   }
 
-  if (feature === 'sweep' || feature === 'loft') {
+  if (feature === 'sweep') {
+    const options = validateSweepOptions(body);
+    if ('error' in options) {
+      return options;
+    }
+    edit.sweep = options;
+    const result: StatementEditRequest = base;
+    // The result kind against the rest of the request, as a create's is
+    // checked. A kept profile is the statement's own, which the build reads.
+    const kindRefusal = sweepKindRefusal(options, {
+      ...SurfaceRequests.picked(body),
+      curvesProfile: SurfaceEdits.profileMode(body) === 'curves',
+    });
+    if (kindRefusal) {
+      return { error: kindRefusal };
+    }
+    const misplaced = SurfaceEdits.placement(body, result, edit.sweep, regionSketch);
+    if (misplaced) {
+      return misplaced;
+    }
+    if (!isKeepSlot(body?.path)) {
+      const path = validateSweepPath(body.path);
+      if ('error' in path) {
+        return path;
+      }
+      result.sweepPath = path;
+      result.needsPicks ||= path.kind === 'edges';
+    }
+    if (isKeepSlot(body?.profile)) {
+      return result;
+    }
+    /** `result`, unless its re-sourced path is one of the statements the re-sourced profile names. */
+    const besidePath = (profile: SketchLoc[]): StatementEditRequest | { error: string } => {
+      const same = result.sweepPath ? sweepPathIsProfile(result.sweepPath, profile) : null;
+      return same ? { error: same } : result;
+    };
+    if (body.profile?.mode === 'curves') {
+      const curves = SurfaceEdits.curves(body.profile, result);
+      return 'error' in curves ? curves : besidePath(CurveProfile.statements(result.profileCurves ?? []));
+    }
+    // A sketch travels as the path does (`kind: "sketch"`), or as every profile dialog sends one (`mode: "bound"`).
+    const loc = validateSketchLoc(body.profile);
+    if ((body.profile?.kind !== 'sketch' && body.profile?.mode !== 'bound') || !loc) {
+      return { error: 'an edited sweep profile must be {kind: "sketch", filePath, line} of the sketch, or {mode: "curves", picks} of a surface\'s curve or edges' };
+    }
+    result.sweepProfile = loc;
+    return besidePath([loc]);
+  }
+
+  if (feature === 'loft') {
     const { op } = body ?? {};
     if (op !== 'add' && op !== 'remove' && op !== 'new') {
       return { error: 'op must be "add", "remove" or "new"' };
@@ -696,59 +765,6 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
     const thin = validateThinOffsets(body?.thin);
     if ('error' in thin) {
       return thin;
-    }
-    if (feature === 'sweep') {
-      const extend = validateSweepExtend(body);
-      if ('error' in extend) {
-        return extend;
-      }
-      edit.sweep = { op, thin: thin.offsets, ...extend };
-      const result: StatementEditRequest = base;
-      const scopeResult = validateScopeEdits(body);
-      if ('error' in scopeResult) {
-        return scopeResult;
-      }
-      result.scope = scopeResult.scope;
-      const regionResult = validateRegionEdits(body);
-      if ('error' in regionResult) {
-        return regionResult;
-      }
-      edit.sweep.regionPicks = regionResult.regions;
-      edit.sweep.regionSketch = regionSketch;
-      if (!isKeepSlot(body?.path)) {
-        if (body.path?.kind === 'sketch') {
-          const loc = validateSketchLoc(body.path);
-          if (!loc) {
-            return { error: 'a sketch path must carry the sketch {filePath, line}' };
-          }
-          result.sweepPath = { kind: 'sketch', ...loc };
-        } else if (body.path?.kind === 'edges') {
-          const picks = validatePicks(body.path.entities);
-          if (!picks) {
-            return { error: 'path entities must be a non-empty array of {shapeId, sub:{type, index}} picks' };
-          }
-          const chains = validateChains(body.path.chains);
-          if (!chains) {
-            return { error: 'path chains must be {seed, members} pick groups' };
-          }
-          result.sweepPath = { kind: 'edges', picks, chains };
-          result.needsPicks = true;
-        } else {
-          return { error: 'path must be {kind: "sketch", filePath, line} or {kind: "edges", entities}' };
-        }
-      }
-      if (!isKeepSlot(body?.profile)) {
-        const loc = validateSketchLoc(body.profile);
-        if (body.profile?.kind !== 'sketch' || !loc) {
-          return { error: 'an edited sweep profile must be {kind: "sketch", filePath, line}' };
-        }
-        if (result.sweepPath?.kind === 'sketch' && result.sweepPath.line === loc.line
-          && result.sweepPath.filePath === loc.filePath) {
-          return { error: 'the profile and path must be different sketches' };
-        }
-        result.sweepProfile = loc;
-      }
-      return result;
     }
     const startResult = validateLoftCondition('startCondition', body?.startCondition);
     if ('error' in startResult) {

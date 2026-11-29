@@ -377,7 +377,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
     if (request.profileCurves) {
       // A surface's profile, for every profile feature with a surface mode:
       // curves bound by call site, edges synthesized together against the
-      // pre-statement scene — their parts after a re-picked axis's — and the
+      // pre-statement scene — their parts after a re-picked axis's or path's — and the
       // statement's own arguments kept as written, one argument each.
       const picks = await CurveProfile.resolve(
         request.profileCurves,
@@ -387,7 +387,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       if (picks === null) {
         return;
       }
-      const surfaced = edit.extrude ?? edit.revolve;
+      const surfaced = edit.extrude ?? edit.revolve ?? edit.sweep;
       if (surfaced) {
         surfaced.profile = { kind: 'curves', picks };
       }

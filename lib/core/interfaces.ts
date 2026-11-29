@@ -407,9 +407,10 @@ export interface ISurfaceResult extends ISceneObject {
 
 /**
  * A surface swept from a profile's curves: what `.surface()` answers on the
- * features that sweep a profile (`extrude(20).surface()`). Its faces, and
- * its edges by where they came from. It is always a body of its own, so it
- * has none of the methods that fuse, cut or fill a solid.
+ * features that sweep a profile (`extrude(20).surface()`,
+ * `revolve("z", 180).surface()`). Its faces, and its edges by where they
+ * came from. It is always a body of its own, so it has none of the methods
+ * that fuse, cut or fill a solid.
  */
 export interface ISweptSurface extends ISurfaceResult {
   /**
@@ -420,21 +421,24 @@ export interface ISweptSurface extends ISurfaceResult {
 
   /**
    * The edges at the profile's first position: on the sketch plane for an
-   * extrude in one direction.
+   * extrude in one direction, at the start angle for a revolve. A full
+   * turn has none.
    * @param args - Edge indices, or edge filters to narrow the edges by.
    */
   startEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
 
   /**
    * The edges at the profile's last position: at the distance for an
-   * extrude in one direction.
+   * extrude in one direction, at the end angle for a revolve. A full turn
+   * has none.
    * @param args - Edge indices, or edge filters to narrow the edges by.
    */
   endEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
 
   /**
    * The edges the profile's vertices trace: the seams between the faces
-   * and, for an open profile, its two free sides.
+   * and, for an open profile, its two free sides (a revolve's arcs or
+   * circles). A vertex on a revolve's axis traces none.
    * @param args - Edge indices, or edge filters to narrow the edges by.
    */
   sideEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
@@ -1172,6 +1176,19 @@ export interface IRevolve extends IBooleanOperation {
    * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
    */
   capEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+
+  /**
+   * Makes a surface instead of a solid: the profile's curves are turned
+   * about the axis without being filled, so an open profile works and a
+   * closed one has no caps. One surface per connected chain of curves,
+   * always a body of its own. The profile is the sketch's curves, or a
+   * curve (it need not be flat) or a feature's edges given as the target;
+   * edges lying on the axis are left out, and the profile may touch the
+   * axis but not cross it. Works with `.symmetric()` and any angle up to
+   * 360; `.thin()`, `.region()`, `.add()`, `.remove()` and `.scope()` are
+   * refused with it, as is a face target.
+   */
+  surface(): ISweptSurface;
 }
 
 /**

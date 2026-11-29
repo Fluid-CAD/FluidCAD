@@ -5,7 +5,8 @@ import type { Face } from "../common/face.js";
 /**
  * What a solid cannot be made from, refused in one voice by the features
  * that fill a profile and by their previews: a profile that has curves and
- * encloses no region, and a source that holds curves and no face. A build
+ * encloses no region, a source that holds curves and no face, and, for a
+ * feature that fills only a sketch, a source that is not one. A build
  * used to make nothing of the first and say nothing, and to fail on the
  * second's missing plane.
  *
@@ -38,14 +39,30 @@ export class UnfillableProfile {
     );
   }
 
-  /** The refusal of a source given in place of a sketch that holds no face: a curve, an edge selection. */
-  static noFace(name: string): BuildError {
+  /**
+   * The refusal of a source given in place of a sketch that holds no face: a
+   * curve, an edge selection. `takesFaces` says whether the feature's solid
+   * is also made from faces given as they stand (an extrude's is, a
+   * revolve's is not), so the hint offers them only where they work.
+   */
+  static noFace(name: string, takesFaces = true): BuildError {
     if (name === 'cut') {
       return new BuildError(`cut: the source has no face to cut with.`, `Give a sketch or planar faces.`);
     }
     return new BuildError(
       `${name}: the source has no face to ${name}.`,
-      `Give a sketch or planar faces, or add .surface() to ${name} its curves as a surface.`,
+      `Give a sketch${takesFaces ? ' or planar faces' : ''}, or add .surface() to ${name} its curves as a surface.`,
+    );
+  }
+
+  /**
+   * The refusal of faces or a body given as the source of a feature whose
+   * solid is made only from a sketch's regions (a revolve).
+   */
+  static notASketch(name: string): BuildError {
+    return new BuildError(
+      `${name}: a solid is made from a sketch's regions, and the source is not a sketch.`,
+      `Give a sketch.`,
     );
   }
 }

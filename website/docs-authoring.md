@@ -24,6 +24,9 @@ website/docs/
                      shell, fillet, chamfer, wrap, rib, helix, split
   curves/            introduction (what a curve is, the curve tools), intersect, project, offset, bridge,
                      composite
+  surfaces/          introduction (what a surface is, the Solid / Surface tabs, the surface tools: one
+                     table row per tool as it lands; a tool that is a tab of a 3D operation is
+                     documented on that operation's page, under a "Surface" heading)
   booleans/          introduction, fuse, common, subtract
   transforms/        introduction, translate, rotate, mirror
   patterns/          copy, repeat
@@ -306,11 +309,21 @@ Dialog fields:
   horizontal/vertical on near-axis lines; hold <kbd>Ctrl</kbd> to skip one),
   **Show constraints → Dimensional / Positional**. The green **Finish sketch**
   button ends the sketch and offers the follow-up feature (Extrude, …).
-- **Extrude**: tabs **Add / Remove / New**; **Profile** slot; direction
-  **One direction / Symmetric / Two distances / Up to face** (a picked face,
-  *first face* or *last face*); **Distance** (or **Depth** on Remove;
-  *Through all* on Remove); **Draft** angle; end **Offset**; **Drill holes**
-  toggle; **Thin** toggle with thickness.
+- **Extrude**: tabs **Solid / Surface**, then **Add / Remove / New**; the
+  **Sketch** slot (a sketch, or a flat face of a solid) with **Pick
+  regions** under it; **Direction** **One direction / Symmetric / Two
+  directions / Up to face / Up to first face / Up to last face**;
+  **Distance** (or **Depth** on Remove; **Through all** on Remove); **Draft
+  angle**; **End offset**; **Drill holes** toggle; **Thin walls** toggle
+  with thickness; **Scope**. On **Surface** the Add / Remove / New row,
+  Scope, Draft angle, Drill holes, Through all and the up-to-face
+  directions leave the dialog, Thin walls is greyed out, and the Sketch
+  slot gives way to a **Profile** row: a sketch or a curve whole, or edges
+  of a body (double-click / right-click grow the edges), with the prompt
+  *Pick a sketch, a curve, or edges of a body*. An open sketch under Solid
+  shows the message *extrude: the profile is open, so it encloses nothing
+  to fill. Close it, turn on Thin walls, or choose Surface to make a
+  surface from it.* A scene that holds only a curve opens on Surface.
 - **Revolve**: tabs Add / Remove / New; **Profile**; **Axis** slot (an axis
   or edge picked in 3D, or the X / Y / Z quick buttons); **Angle**; **Thin**.
 - **Sweep**: tabs; **Profile**; **Path** (a sketch, a helix or any other

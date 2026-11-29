@@ -115,7 +115,7 @@ export type FeatureSources =
    * keeps the argument text — plus the solid statements its `.scope(…)` names.
    */
   | { feature: 'hole'; placements: SourceSlot[]; scope: SourceSlot[] }
-  | { feature: 'sweep'; profile: SourceSlot; path: SourceSlot }
+  | { feature: 'sweep'; profile: SourceSlot; profiles?: SourceSlot[]; path: SourceSlot }
   | { feature: 'loft'; profiles: SourceSlot[]; guides: SourceSlot[]; connections: [number, number, number][][] }
   /**
    * A revolve: its profile — a sketch by its call site; in surface mode a
@@ -356,6 +356,7 @@ export function resolveFeatureSources(
         ok: true,
         feature: 'sweep',
         profile: resolver.profileSlot(feature),
+        ...resolver.surfaceProfileSlots(feature),
         path: resolver.mixedSlot(feature.path),
       };
     }

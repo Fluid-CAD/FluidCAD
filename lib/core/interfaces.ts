@@ -408,29 +408,33 @@ export interface ISurfaceResult extends ISceneObject {
 /**
  * A surface swept from a profile's curves: what `.surface()` answers on the
  * features that sweep a profile (`extrude(20).surface()`,
- * `revolve("z", 180).surface()`). Its faces, and its edges by where they
- * came from. It is always a body of its own, so it has none of the methods
- * that fuse, cut or fill a solid.
+ * `revolve("z", 180).surface()`, `sweep(path).surface()`). Its faces, and
+ * its edges by where they came from. It is always a body of its own, so it
+ * has none of the methods that fuse, cut or fill a solid.
  */
 export interface ISweptSurface extends ISurfaceResult {
   /**
-   * The swept faces, one per edge of the profile: every face of the surface.
+   * The swept faces: every face of the surface. One per edge of the
+   * profile, or one per stretch of a sweep's path each edge is carried
+   * along.
    * @param args - Face indices, or face filters to narrow the faces by.
    */
   sideFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
 
   /**
    * The edges at the profile's first position: on the sketch plane for an
-   * extrude in one direction, at the start angle for a revolve. A full
-   * turn has none.
+   * extrude in one direction, at the start angle for a revolve, at the
+   * start of the path for a sweep. A full turn has none, nor has a sweep
+   * along a closed path.
    * @param args - Edge indices, or edge filters to narrow the edges by.
    */
   startEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
 
   /**
    * The edges at the profile's last position: at the distance for an
-   * extrude in one direction, at the end angle for a revolve. A full turn
-   * has none.
+   * extrude in one direction, at the end angle for a revolve, at the end
+   * of the path for a sweep. A full turn has none, nor has a sweep along a
+   * closed path.
    * @param args - Edge indices, or edge filters to narrow the edges by.
    */
   endEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
@@ -1385,7 +1389,7 @@ export interface ISweep extends IBooleanOperation {
   endOffset(value: NumberParam): this;
 
   /**
-   * Extends the swept solid beyond the path at the given end by `amount`,
+   * Extends the sweep beyond the path at the given end by `amount`,
    * continuing straight along the path's tangent direction there. Chain twice to
    * extend both ends, e.g. `.extend('start', 10).extend('end', 5)`.
    * @param side - Which end of the path to extend: `'start'` or `'end'`.
@@ -1435,6 +1439,21 @@ export interface ISweep extends IBooleanOperation {
    * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
    */
   capEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+
+  /**
+   * Makes a surface instead of a solid: the profile's curves are carried
+   * along the path without being filled, so an open profile works and a
+   * closed one has no caps. One surface per connected chain of curves,
+   * always a body of its own. The profile is the sketch's curves, or a
+   * curve or a feature's edges given as the target, placed on the path as a
+   * solid sweep's profile is; a profile that spans no plane (a straight
+   * line, a curve in space) is carried as it stands. The path must be
+   * smooth: a sharp corner is refused. A closed path leaves a band with no
+   * start or end edges. Works with `.extend()`; `.thin()`, `.draft()`,
+   * `.endOffset()`, `.drill()`, `.region()`, `.add()`, `.remove()` and
+   * `.scope()` are refused with it, as is a face target.
+   */
+  surface(): ISweptSurface;
 }
 
 /**

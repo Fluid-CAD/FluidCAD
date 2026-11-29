@@ -1,26 +1,33 @@
 import { SceneObject } from "../common/scene-object.js";
 import { registerBuilder, SceneParserContext } from "../index.js";
 import { Sweep } from "../features/sweep.js";
-import { Extrudable } from "../helpers/types.js";
 import { ISweep, ISceneObject } from "./interfaces.js";
+import { ProfileArgument } from "./profile-argument.js";
 
 interface SweepFunction {
   /**
-   * Sweeps the last sketch along a path.
+   * Sweeps the last sketch along a path. Chain `.surface()` to carry the
+   * profile's curves along the path without filling them, leaving a surface.
    * @param path - The path to sweep along (edges/wire)
    */
   (path: ISceneObject): ISweep;
 
   /**
-   * Sweeps the given sketch along a path.
+   * Sweeps the given sketch along a path. Chain `.surface()` to carry the
+   * profile's curves along the path without filling them, leaving a surface.
    * @param path - The path to sweep along (edges/wire)
-   * @param target - The sketch to sweep
+   * @param target - The sketch to sweep; with `.surface()`, a sketch, one of its entities (`s.geometries.l1`), a curve or a selection of edges
    */
   (path: ISceneObject, target?: ISceneObject): ISweep;
-}
 
-function isExtrudable(obj: any): obj is Extrudable {
-  return obj instanceof SceneObject && obj.isExtrudable();
+  /**
+   * Sweeps several profiles along a path into surfaces in one statement,
+   * with `.surface()`: the curves of them all are one profile, chained
+   * together where they meet.
+   * @param path - The path to sweep along (edges/wire)
+   * @param profiles - The profiles: sketches, single entities of a sketch (`s.geometries.l1`), curves, selections of edges
+   */
+  (path: ISceneObject, ...profiles: ISceneObject[]): ISweep;
 }
 
 function build(context: SceneParserContext): SweepFunction {
@@ -33,18 +40,12 @@ function build(context: SceneParserContext): SweepFunction {
       throw new Error("sweep() requires at least a path argument.");
     }
 
-    // Last argument may be the target extrudable
-    let extrudable: Extrudable | undefined;
-    if (args.length > 1 && isExtrudable(args[args.length - 1])) {
-      extrudable = args.pop() as Extrudable;
-    } else {
-      extrudable = context.getLastExtrudable() || undefined;
-    }
-
+    // The path comes first and is never the profile, even a sketch standing alone.
+    const profile = ProfileArgument.take(args, context, 1);
     const path = args[0] as SceneObject;
 
     context.addSceneObject(path);
-    const result = new Sweep(path, extrudable);
+    const result = new Sweep(path, profile);
     context.addSceneObject(result);
     return result;
   } as SweepFunction;

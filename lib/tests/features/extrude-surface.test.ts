@@ -6,7 +6,7 @@ import cut from "../../core/cut.js";
 import plane from "../../core/plane.js";
 import select from "../../core/select.js";
 import repeat from "../../core/repeat.js";
-import sweep from "../../core/sweep.js";
+import loft from "../../core/loft.js";
 import helix from "../../core/helix.js";
 import curve from "../../core/curve.js";
 import { arc, circle, line, spline } from "../../core/2d/index.js";
@@ -847,14 +847,16 @@ describe("extrude(…).surface()", () => {
     });
 
     it("is refused by a feature that has no surface mode", () => {
-      const path = segs([[[0, 0], [0, 40]]], "xz");
-      sketch("xy", () => {
+      const lower = sketch("xy", () => {
         circle([0, 0], 5);
       });
-      const swept = (sweep(path as never) as Chain).surface();
+      const upper = sketch(plane("xy", { offset: 30 }), () => {
+        circle([0, 0], 8);
+      });
+      const lofted = (loft(lower as never, upper as never) as Chain).surface();
       render();
 
-      expect(errorOf(swept)).toBe("sweep: .surface() is not supported.");
+      expect(errorOf(lofted)).toBe("loft: .surface() is not supported.");
     });
   });
 

@@ -61,7 +61,7 @@ import {
 import { validatePlaneEdit, type PlaneEditBaseInput } from './plane.ts';
 import { MAX_PROJECT_SKETCHES, validateProjectSketches } from './project.ts';
 import { validateRepeatEdit, type RepeatEditAxisInput, type RepeatPlaneInput } from './repeat.ts';
-import { validateRevolveAxis, type RevolveAxisInput } from './revolve.ts';
+import { revolveKindRefusal, validateRevolveAxis, validateRevolveOptions, type RevolveAxisInput } from './revolve.ts';
 import { validateRibOptions } from './rib.ts';
 import { validateHoleFasten, validateHoleOptions, validateHolePlacements, type HoleFastenInput, type HolePlacementInput } from './hole.ts';
 import { validateRotateEdit } from './rotate.ts';
@@ -523,22 +523,21 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
   }
 
   if (feature === 'revolve') {
-    const { op, angle, symmetric } = body ?? {};
-    if (op !== 'add' && op !== 'remove' && op !== 'new') {
-      return { error: 'op must be "add", "remove" or "new"' };
+    const options = validateRevolveOptions(body);
+    if ('error' in options) {
+      return options;
     }
-    if (!validValueExpr(angle, { nonzero: true })) {
-      return { error: 'angle must be a nonzero sweep angle in degrees' };
-    }
-    if (symmetric !== undefined && typeof symmetric !== 'boolean') {
-      return { error: 'symmetric must be a boolean' };
-    }
-    const thin = validateThinOffsets(body?.thin);
-    if ('error' in thin) {
-      return thin;
-    }
-    edit.revolve = { op, angle, symmetric: symmetric === true, thin: thin.offsets };
+    edit.revolve = options;
     const result: StatementEditRequest = base;
+    // The result kind against the rest of the request, as a create's is
+    // checked. A kept profile is the statement's own, which the build reads.
+    const kindRefusal = revolveKindRefusal(options, {
+      ...SurfaceRequests.picked(body),
+      curvesProfile: SurfaceEdits.profileMode(body) === 'curves',
+    });
+    if (kindRefusal) {
+      return { error: kindRefusal };
+    }
     const scopeResult = validateScopeEdits(body);
     if ('error' in scopeResult) {
       return scopeResult;
@@ -548,7 +547,7 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
     if ('error' in regionResult) {
       return regionResult;
     }
-    edit.revolve.regionPicks = regionResult.regions;
+    edit.revolve.regionPicks = SurfaceEdits.regionPicks(options.surface, regionResult.regions);
     edit.revolve.regionSketch = regionSketch;
     if (!isKeepSlot(body?.axis)) {
       const axis = validateRevolveAxis(body.axis);
@@ -561,9 +560,12 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
     if (isKeepSlot(body?.profile)) {
       return result;
     }
+    if (body.profile?.mode === 'curves') {
+      return SurfaceEdits.curves(body.profile, result);
+    }
     const loc = validateSketchLoc(body.profile);
     if (body.profile?.mode !== 'bound' || !loc) {
-      return { error: 'an edited profile must be {mode: "bound", filePath, line} of the sketch' };
+      return { error: 'an edited profile must be {mode: "bound", filePath, line} of the sketch, or {mode: "curves", picks} of a surface\'s curve or edges' };
     }
     return { ...result, revolveProfile: loc };
   }

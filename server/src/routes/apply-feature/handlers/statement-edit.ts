@@ -265,23 +265,6 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       }
       edit.extrude!.profile = { kind: 'selector', part: foldSynthesis(synthesis) };
     }
-    if (request.profileCurves) {
-      // A surface's profile: a curve bound by call site, or its edges
-      // synthesized together against the pre-statement scene — one
-      // argument either way.
-      const pick = await CurveProfile.resolve(
-        request.profileCurves,
-        { producers, merge: mergeProducer },
-        synthesizeRepickedRow(CurveProfile.SYNTHESIS, 'a re-picked edge lives in a different file than the edited statement'),
-        reason => {
-          res.status(422).json({ success: false, reason });
-        },
-      );
-      if (pick === null) {
-        return;
-      }
-      edit.extrude!.profile = { kind: 'curves', pick };
-    }
     if (request.ribSpine) {
       edit.rib!.spine = { kind: 'sketch', producer: sketchRef(request.ribSpine, 's') };
     }
@@ -388,6 +371,27 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
         foldSynthesis(synthesis);
         importSet.add('axis');
         edit.revolve!.axis = { kind: 'selector' };
+      }
+    }
+    if (request.profileCurves) {
+      // A surface's profile, for every profile feature with a surface mode:
+      // a curve bound by call site, or its edges synthesized together
+      // against the pre-statement scene — one argument either way, a part
+      // after a re-picked axis's.
+      const pick = await CurveProfile.resolve(
+        request.profileCurves,
+        { producers, merge: mergeProducer },
+        synthesizeRepickedRow(CurveProfile.SYNTHESIS, 'a re-picked edge lives in a different file than the edited statement'),
+        reason => {
+          res.status(422).json({ success: false, reason });
+        },
+      );
+      if (pick === null) {
+        return;
+      }
+      const surfaced = edit.extrude ?? edit.revolve;
+      if (surfaced) {
+        surfaced.profile = { kind: 'curves', pick };
       }
     }
     if (request.helixSource) {

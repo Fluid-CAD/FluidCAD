@@ -1,8 +1,10 @@
 // A profile given as curves: the request's picks, and the one argument they come to.
 
+import type { Response } from 'express';
 import { COMPOSITE_CURVE_FEATURE, type OperandPick } from '../../apply-feature-edit/index.ts';
 import { OperandInputs, type OperandInput } from './operand-inputs.ts';
 import type { Pick } from './picks.ts';
+import type { makeSelectorSynthesizer } from './synthesis.ts';
 
 /** The producer list an arm builds and the merge that folds a statement into it once (see `makeProducerMerger`). */
 type ProducerMerger = Parameters<typeof OperandInputs.resolve>[2];
@@ -26,6 +28,9 @@ export class CurveProfile {
 
   /** The field the picks travel in — `profile: {mode: "curves", picks}` — as a refusal names it. */
   static readonly FIELD = 'profile.picks';
+
+  /** The refusal of picked edges whose statements live in another file than the rest of the feature's inputs. */
+  static readonly CROSS_FILE = 'the profile picks come from different files';
 
   /** The refusal of picks that are not one argument: two curves, a curve and edges, or edges no one selector names. */
   static readonly SEVERAL = 'the profile must be one curve or one selection of edges — join several with a composite curve first';
@@ -61,5 +66,27 @@ export class CurveProfile {
       return null;
     }
     return picks[0];
+  }
+
+  /**
+   * A create arm's profile picks resolved ({@link resolve}): the edges
+   * synthesized together by the arm's `synthesis`, which they must share a
+   * file with ({@link CROSS_FILE}), and picks that come to more than one
+   * argument refused on `res`. Null once the request is refused.
+   */
+  static resolveCreated(
+    inputs: OperandInput[],
+    merger: ProducerMerger,
+    synthesis: ReturnType<typeof makeSelectorSynthesizer>,
+    res: Response,
+  ): Promise<OperandPick | null> {
+    return CurveProfile.resolve(
+      inputs,
+      merger,
+      async edges => (await synthesis.synthesize(edges, CurveProfile.SYNTHESIS, { crossFile: CurveProfile.CROSS_FILE }))?.parts ?? null,
+      reason => {
+        res.status(422).json({ success: false, reason });
+      },
+    );
   }
 }

@@ -89,14 +89,7 @@ export async function handleExtrude(ctx: ApplyFeatureRequestContext, req: Reques
       }
       profilePart = part;
     } else if (request.profile.mode === 'curves') {
-      const pick = await CurveProfile.resolve(
-        request.profile.picks,
-        merger,
-        async edges => (await synthesis.synthesize(edges, CurveProfile.SYNTHESIS, { crossFile: 'the profile picks come from different files' }))?.parts ?? null,
-        reason => {
-          res.status(422).json({ success: false, reason });
-        },
-      );
+      const pick = await CurveProfile.resolveCreated(request.profile.picks, merger, synthesis, res);
       if (pick === null) {
         return;
       }

@@ -850,14 +850,20 @@ export type RevolveGhostRequest = {
   /** `.symmetric()` — the sweep splits equally across the sketch plane. */
   symmetric: boolean;
   thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
-  profile: { filePath: string; line: number };
+  /**
+   * The sketch a solid turns by its producing statement — or, for a
+   * surface, its curves ({@link GhostCurveProfileRef}).
+   */
+  profile: GhostCurveProfileRef;
   axis: GhostAxisRef;
   /**
    * The dialog's region picks — the regions to build. Absent builds every
-   * region; an empty list is the bare `.region()`, which builds nothing.
+   * region; an empty list is the bare `.region()`, which builds nothing. A
+   * surface's request leaves the field out: its presence alone, empty or
+   * not, reads as `.region()`, which a surface refuses.
    */
   regions?: RegionPick[];
-};
+} & SurfaceRequestFlag;
 
 /**
  * An axis slot on the ghost wire — the apply request's
@@ -3376,7 +3382,7 @@ export type RevolveOptionValues = {
   thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
   /** Declarations the dialog's expression fields committed (`myVar = 50`). */
   newVariables?: NewVariable[];
-};
+} & SurfaceRequestFlag;
 
 /**
  * An axis slot's request field, as every axis dialog sends it (revolve,
@@ -3409,7 +3415,11 @@ export type DirectionRef =
   | { kind: 'face'; entity: ApplyFeatureEntity };
 
 export type RevolveApplyOptions = RevolveOptionValues & {
-  profile: ExtrudeSketchProfileRef;
+  /**
+   * The sketch to turn — or, for a surface alone, its curves: one curve
+   * object whole or edges of a body, written after the axis and the angle.
+   */
+  profile: ExtrudeSketchProfileRef | CurvesProfileRef;
   axis: RevolveAxisRef;
   /** The solid statements the `.scope(…)` chain names; empty writes no chain. */
   scope?: SketchSourceRef[];
@@ -3432,6 +3442,7 @@ export async function applyRevolve(options: RevolveApplyOptions): Promise<ApplyF
     angle: options.angle,
     symmetric: options.symmetric,
     thin: options.thin,
+    surface: options.surface,
     newVariables: options.newVariables,
     profile: options.profile,
     axis: options.axis,
@@ -4606,8 +4617,18 @@ export type ParsedFeatureStatement =
       /** `.symmetric()` chained on the statement. */
       symmetric: boolean;
       thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
+      /**
+       * `.surface()`: the statement makes a surface. Present, and true, only
+       * on a surface — a solid's reading carries no such field.
+       */
+      surface?: true;
       /** Axis argument text, verbatim (`'z'`, `a`, `axis(e.edges(3))`). */
       axisText: string;
+      /**
+       * The profile argument as written — a sketch's or a curve's variable,
+       * or a selection of edges (a surface) — or null for the last sketch,
+       * taken implicitly.
+       */
       profileText: string | null;
     })
   | {
@@ -5273,8 +5294,12 @@ export async function applyWrapEdit(
 }
 
 export type RevolveEditOptions = RevolveOptionValues & EditSessionFields & {
-  /** Re-sourced profile sketch; omitted keeps the statement's own. */
-  profile?: { mode: 'bound' } & SketchSourceRef;
+  /**
+   * Re-sourced profile — a sketch by call site, or a surface's curves
+   * (`before` carries the boundary picked edges resolve against); omitted,
+   * or `keep`, keeps the statement's own argument as written.
+   */
+  profile?: BoundSketchProfileRef | CurvesProfileRef | KeptProfileRef;
   /** Re-sourced axis; omitted keeps the statement's own. */
   axis?: RevolveAxisRef;
   /**
@@ -5308,6 +5333,7 @@ export async function applyRevolveEdit(
     angle: options.angle,
     symmetric: options.symmetric,
     thin: options.thin,
+    surface: options.surface,
     newVariables: options.newVariables,
     profile: options.profile,
     axis: options.axis,

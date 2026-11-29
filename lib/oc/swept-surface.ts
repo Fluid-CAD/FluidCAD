@@ -1,6 +1,7 @@
 import type { TopAbs_ShapeEnum, TopoDS_Shape, TopTools_ListOfShape } from "ocjs-fluidcad";
 import { Edge } from "../common/edge.js";
 import { Sheet } from "../common/sheet.js";
+import type { Wire } from "../common/wire.js";
 import { ShapeFactory } from "../common/shape-factory.js";
 import { Explorer } from "./explorer.js";
 import { getOC } from "./init.js";
@@ -43,14 +44,21 @@ export class SweptSurface {
    * maker. The maker stays the caller's to delete.
    *
    * The profile at the sweep's two ends gives the start and end edges, and
-   * what each vertex of the profile generated gives the side edges.
+   * what each vertex of the profile generated gives the side edges. A sweep
+   * that comes back to where it started (a full turn) has no ends: its
+   * first and last positions are one, the seams the faces close on, so it
+   * answers no start and no end edge. A vertex that sweeps nothing (a
+   * pole, where a profile touches a revolve's axis) generates an edge the
+   * surface hides, which is left out as {@link of} leaves out every hidden
+   * edge.
    */
   static ofMaker(maker: SweepMaker, profile: TopoDS_Shape): SweptSurfaceParts {
     const first = maker.FirstShape();
     const last = maker.LastShape();
+    const closed = first.IsSame(last);
     const vertices = SweptSurface.distinct(profile, 'vertex');
-    const start = SweptSurface.distinct(first, 'edge');
-    const end = SweptSurface.distinct(last, 'edge');
+    const start = closed ? [] : SweptSurface.distinct(first, 'edge');
+    const end = closed ? [] : SweptSurface.distinct(last, 'edge');
     const side = vertices.flatMap(vertex => ShapeOps.shapeListToArray(maker.Generated(vertex)));
     try {
       return SweptSurface.of(maker.Shape(), { start, end, side });
@@ -60,13 +68,32 @@ export class SweptSurface {
   }
 
   /**
+   * The surfaces of several wires, each made by `sweep`, as one: in the
+   * wires' order, as {@link merge} joins them. A sweep that throws frees the
+   * surfaces made before it. The wires stay the caller's.
+   */
+  static ofEach(wires: readonly Wire[], sweep: (wire: Wire) => SweptSurfaceParts): SweptSurfaceParts {
+    const swept: SweptSurfaceParts[] = [];
+    try {
+      for (const wire of wires) {
+        swept.push(sweep(wire));
+      }
+    } catch (error) {
+      swept.forEach(SweptSurface.dispose);
+      throw error;
+    }
+    return SweptSurface.merge(swept);
+  }
+
+  /**
    * A swept shell wrapped as one surface, with `edges` — raw edges of the
    * shell, by where they came from, each once — answered as the surface's
    * own edges, in the order given. `shell` is taken over and freed; the raw
    * edges stay the caller's.
    *
    * An edge the surface hides is left out: the seam a closed edge of the
-   * profile sweeps (a circle's cylinder has no side edge), a pole.
+   * profile sweeps (a circle's cylinder has no side edge), the profile
+   * itself where a full turn closes on it, a pole.
    */
   static of(shell: TopoDS_Shape, edges: { start: TopoDS_Shape[]; end: TopoDS_Shape[]; side: TopoDS_Shape[] }): SweptSurfaceParts {
     const bodies = ShapeFactory.adoptAll(shell);

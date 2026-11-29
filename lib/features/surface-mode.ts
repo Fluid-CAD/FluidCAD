@@ -66,13 +66,24 @@ export class SurfaceMode {
    * are refused.
    */
   static profileWires(source: SceneObject | null, name: string): Wire[] {
+    return SurfaceMode.chainProfile(SurfaceMode.profileEdges(source, name), name);
+  }
+
+  /**
+   * {@link profileWires} before the chaining: the source's curves as its
+   * own edges, in statement order, for a feature that leaves some out
+   * before it chains the rest (a revolve, the edges lying on its axis).
+   * None when the source holds no curve. No source, a face selection and a
+   * body are refused.
+   */
+  static profileEdges(source: SceneObject | null, name: string): Edge[] {
     if (!source) {
       throw SurfaceMode.noCurves(name);
     }
     if (!source.isContainer() && source.getShapes().some(shape => shape.isFace())) {
       throw SurfaceMode.faceProfileRefusal(name);
     }
-    return SurfaceMode.chainProfile(CurveOperand.held(source, SurfaceMode.profileLabel(name)), name);
+    return CurveOperand.held(source, SurfaceMode.profileLabel(name));
   }
 
   /** {@link profileWires} for a profile already read as edges: a preview built from picked edges. */
@@ -81,6 +92,21 @@ export class SurfaceMode {
       throw SurfaceMode.noCurves(name);
     }
     return CurveOperand.chain(edges, SurfaceMode.profileLabel(name));
+  }
+
+  /**
+   * The surfaces of the profile's wires: `prepare` reads the wires as a
+   * whole — the plane they lie in, the axis they must keep to one side of —
+   * refusing what it must, and answers the feature's kernel call for one
+   * wire, which makes one surface of each (`SweptSurface.ofEach`). The
+   * wires are taken over: freed once swept, or on a refusal.
+   */
+  static sweepWires(wires: Wire[], prepare: (wires: readonly Wire[]) => (wire: Wire) => SweptSurfaceParts): SweptSurfaceParts {
+    try {
+      return SweptSurface.ofEach(wires, prepare(wires));
+    } finally {
+      wires.forEach(wire => wire.dispose());
+    }
   }
 
   /**

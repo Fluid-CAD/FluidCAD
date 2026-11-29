@@ -2,9 +2,8 @@ import { SceneObject } from "../common/scene-object.js";
 import { BuildError } from "../common/build-error.js";
 import { Edge } from "../common/edge.js";
 import { Wire } from "../common/wire.js";
-import { Vector3d } from "../math/vector3d.js";
 import { ExtrudeOps } from "../oc/extrude-ops.js";
-import { SweptSurface, type SweptSurfaceParts } from "../oc/swept-surface.js";
+import type { SweptSurfaceParts } from "../oc/swept-surface.js";
 import type { ExtrudeBase } from "./extrude-base.js";
 import { ExtrudeExtent } from "./extrude-extent.js";
 import { SurfaceMode } from "./surface-mode.js";
@@ -41,21 +40,6 @@ export class ExtrudeSurface {
   /** The surfaces of a profile given as edges (a preview's picked edges). Needs no scene. */
   static ofEdges(edges: readonly Edge[], extent: ExtrudeExtent): SweptSurfaceParts {
     return ExtrudeSurface.ofProfile(null, SurfaceMode.chainProfile(edges, ExtrudeSurface.NAME), extent);
-  }
-
-  /** Each wire swept along `normal` from the extent's start to its end: one surface per wire. */
-  static sweep(wires: readonly Wire[], normal: Vector3d, extent: ExtrudeExtent): SweptSurfaceParts {
-    const { start, end } = extent.ends();
-    const swept: SweptSurfaceParts[] = [];
-    try {
-      for (const wire of wires) {
-        swept.push(ExtrudeOps.prismOfWire(wire, normal, start, end - start));
-      }
-    } catch (error) {
-      swept.forEach(SweptSurface.dispose);
-      throw error;
-    }
-    return SweptSurface.merge(swept);
   }
 
   /** An extrude up to a face has no surface mode: it only refuses. */
@@ -103,13 +87,16 @@ export class ExtrudeSurface {
     }
   }
 
-  /** The profile's wires swept, then freed: the surfaces hold copies of them. */
+  /**
+   * Each of the profile's wires swept along the normal of the plane they lie
+   * in, from the extent's start to its end: one surface per wire. The wires
+   * are freed: the surfaces hold copies of them.
+   */
   private static ofProfile(source: SceneObject | null, wires: Wire[], extent: ExtrudeExtent): SweptSurfaceParts {
-    try {
-      const plane = SurfaceMode.profilePlane(source, wires, ExtrudeSurface.NAME);
-      return ExtrudeSurface.sweep(wires, plane.normal, extent);
-    } finally {
-      wires.forEach(wire => wire.dispose());
-    }
+    return SurfaceMode.sweepWires(wires, profile => {
+      const { normal } = SurfaceMode.profilePlane(source, profile, ExtrudeSurface.NAME);
+      const { start, end } = extent.ends();
+      return wire => ExtrudeOps.prismOfWire(wire, normal, start, end - start);
+    });
   }
 }

@@ -9,6 +9,7 @@ import { Extrudable } from "../helpers/types.js";
 import { IExtrude, ISceneObject } from "./interfaces.js";
 import { FaceFilterBuilder } from "../filters/face/face-filter.js";
 import { type NumberParam, isNumberParam, resolveParam } from "./param.js";
+import { ProfileArgument } from "./profile-argument.js";
 
 interface ExtrudeFunction {
   /**
@@ -68,30 +69,6 @@ interface ExtrudeFunction {
   (face: 'last-face', ...filtersAndTarget: [...FaceFilterBuilder[], ISceneObject]): IExtrude;
 }
 
-function isExtrudable(obj: any): obj is Extrudable {
-  return obj instanceof SceneObject && obj.isExtrudable();
-}
-
-/**
- * A trailing argument that is not a sketch but holds what an extrude can
- * sweep: faces (a face selection, a feature's face accessor), swept as they
- * stand, or curves (a curve, a sketch statement, a feature's edge accessor
- * or a selection of edges), which `.surface()` extrudes. A `select()` of
- * anything but faces or edges is not taken as one.
- */
-function isShapeSource(obj: any): boolean {
-  if (!(obj instanceof SceneObject)) {
-    return false;
-  }
-  if (isExtrudable(obj)) {
-    return false;
-  }
-  if (obj instanceof SelectSceneObject) {
-    return obj.shapeType() === 'face' || obj.shapeType() === 'edge';
-  }
-  return true;
-}
-
 function build(context: SceneParserContext): ExtrudeFunction {
 
   function doExtrude(params: any[], extrudable?: Extrudable | SceneObject): ExtrudeBase {
@@ -133,18 +110,7 @@ function build(context: SceneParserContext): ExtrudeFunction {
   //@ts-ignore
   return function extrude() {
     const args = [...arguments];
-
-    let extrudable: Extrudable | SceneObject | undefined;
-    const last = args.length > 0 ? args[args.length - 1] : undefined;
-    if (last !== undefined && isExtrudable(last)) {
-      extrudable = args.pop() as Extrudable;
-    } else if (last !== undefined && args.length >= 2 && isShapeSource(last)) {
-      extrudable = args.pop() as SceneObject;
-      context.addSceneObject(extrudable);
-    } else {
-      extrudable = context.getLastExtrudable() || undefined;
-    }
-
+    const extrudable = ProfileArgument.take(args, context);
     const result = doExtrude(args, extrudable);
     context.addSceneObject(result);
     return result;

@@ -7,29 +7,18 @@
 // fake server, then on a scene the real engine built.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import express from 'express';
-import http from 'http';
 import { setupOC, render } from '../../lib/tests/setup.js';
-import { getSceneManager } from '../../lib/scene-manager.js';
 import sketch from '../../lib/core/sketch.js';
 import extrude from '../../lib/core/extrude.js';
 import plane from '../../lib/core/plane.js';
 import curve from '../../lib/core/curve.js';
 import { line } from '../../lib/core/2d/index.js';
-import * as core from '../../lib/core/index.js';
-import * as filters from '../../lib/filters/index.js';
-import * as math from '../../lib/math/index.js';
-import { Explorer } from '../../lib/oc/explorer.js';
-import { EdgeOps } from '../../lib/oc/edge-ops.js';
-import { ShapeOps } from '../../lib/oc/shape-ops.js';
-import { BuildError } from '../../lib/common/build-error.js';
 import { SceneObject } from '../../lib/common/scene-object.js';
-import { Shape } from '../../lib/common/shape.js';
+import type { Scene } from '../../lib/rendering/scene.js';
 import { ExtrudeBase } from '../../lib/features/extrude-base.js';
 import { ExtrudeSurface } from '../../lib/features/extrude-surface.js';
 import { SurfaceMode } from '../../lib/features/surface-mode.js';
 import { UnfillableProfile } from '../../lib/features/unfillable-profile.js';
-import { Scene } from '../../lib/rendering/scene.js';
 import {
   applyFeatureEdit,
   parseFeatureStatement,
@@ -38,10 +27,19 @@ import {
   type OperandPick,
 } from '../src/apply-feature-edit/index.ts';
 import { renderOpChains, renderRegionChain } from '../src/apply-feature-edit/render/chains.ts';
-import { createApplyFeatureRouter } from '../src/routes/apply-feature/index.ts';
 import { CurveProfile } from '../src/routes/apply-feature/curve-profile.ts';
 import { SurfaceRequests } from '../src/routes/apply-feature/validate/surface.ts';
-import { createFeatureGhostRouter } from '../src/routes/feature-ghost/index.ts';
+import {
+  edgeBetween,
+  engineSays,
+  locatedIn,
+  post,
+  ProfileFeatureRoutes,
+  reach,
+  round,
+  runFluid,
+  said,
+} from './fixtures/profile-feature-routes.ts';
 
 const FILE = '/ws/model.fluid.js';
 
@@ -66,9 +64,6 @@ const bucket = (producer: number, accessor: string, ...indices: number[]): Part 
   ({ producer, accessor, indices: indices.length > 0 ? indices : null, filterArgs: null });
 const whole = (producer: number): OperandPick => ({ kind: 'producer', producer });
 const selector = (part: number): OperandPick => ({ kind: 'selector', part });
-
-/** What a refusal says before its hint: the words a request's refusal and a preview's reason carry. */
-const said = (error: BuildError): string => error.diagnostic;
 
 /**
  * A cylinder `e` (line 4), a sketch `s` (line 5), a bridge `br` (line 6), a
@@ -510,19 +505,6 @@ describe('editing between a solid and a surface', () => {
 // ---------------------------------------------------------------------------
 // The words of a refusal: the engine's, which the routes say unchanged.
 
-/** What the engine's own check says, hint left off: the text a route's refusal and a preview's reason carry. */
-function engineSays(refuse: () => void): string {
-  try {
-    refuse();
-  } catch (error) {
-    if (error instanceof BuildError) {
-      return said(error);
-    }
-    throw error;
-  }
-  throw new Error('the engine refused nothing');
-}
-
 /** The engine's refusal of one chained call beside `.surface()` on an extrude. */
 const refusedCall = (call: 'thin' | 'draft' | 'drill' | 'region' | 'add' | 'remove' | 'scope'): string =>
   engineSays(() => SurfaceMode.refuseSolidCalls(new Set([call]), 'extrude'));
@@ -580,72 +562,20 @@ describe("the engine's words for what a surface refuses", () => {
 // ---------------------------------------------------------------------------
 // The routes over a fake server.
 
-let relayed: any[];
-let received: unknown;
-let synthesized: { picks: any[]; feature: string; before: unknown }[];
-let currentCode: string;
-let server: http.Server | null = null;
+const routes = new ProfileFeatureRoutes(FILE);
 
 /**
  * A fake of the engine's pick synthesis, as it merges: every edge of one
  * call becomes one selector of the cylinder on line 4 — `e.sideEdges(i, j)`.
  */
-const fakeServer = {
-  getCurrentCode: () => currentCode,
-  getCurrentFileName: () => FILE,
-  getParamDefinitions: () => [] as unknown[],
-  getRenderedInstances: () => [] as unknown[],
-  getRenderedParts: () => [] as unknown[],
-  synthesizeApplyFeature: (picks: { shapeId: string; sub: { type: string; index: number } }[], feature: string, _value: unknown, _chains: unknown, _options: unknown, before: unknown) => {
-    synthesized.push({ picks, feature, before });
-    return {
-      ok: true,
-      spec: {
-        filePath: FILE,
-        producers: [solid(4, 10)],
-        parts: [bucket(0, 'sideEdges', ...picks.map(pick => pick.sub.index))],
-        imports: [],
-      },
-    };
-  },
-  featureGhost: async (request: unknown) => {
-    received = request;
-    return { status: 200, solids: [{ kind: 'surface', meshes: [] }] };
-  },
-};
+const fakeServer = routes.fakeHost(picks => ({
+  producers: [solid(4, 10)],
+  parts: [bucket(0, 'sideEdges', ...picks.map(pick => pick.sub.index))],
+}));
 
-/** Mount the apply and preview routes over `host`; answers the API base. */
-async function serve(host: unknown): Promise<string> {
-  const app = express();
-  app.use(express.json());
-  app.use('/api', createApplyFeatureRouter(host as never, (msg: any) => {
-    relayed.push(msg);
-  }));
-  app.use('/api', createFeatureGhostRouter(host as never));
-  server = http.createServer(app);
-  await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', () => resolve()));
-  const address = server.address() as { port: number };
-  return `http://127.0.0.1:${address.port}/api`;
-}
-
-async function post(url: string, body: unknown): Promise<{ status: number; body: any }> {
-  const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  return { status: res.status, body: await res.json() };
-}
-
-/** Apply the last relayed spec to `code` through the transform endpoint; answers the new code. */
-async function written(base: string, code: string): Promise<string> {
-  const result = await post(`${base}/code/apply-feature`, { code, spec: relayed[relayed.length - 1].spec });
-  expect(result.body.error).toBeUndefined();
-  return result.body.newCode;
-}
-
-/** The statement a request would write, as its preview answers it. */
-async function previewed(base: string, body: Record<string, unknown>): Promise<string> {
-  const result = await post(`${base}/apply-feature`, { ...body, preview: true });
-  expect(result.status, JSON.stringify(result.body)).toBe(200);
-  return result.body.preview;
-}
+const serve = (host: unknown) => routes.serve(host);
+const written = (base: string, code: string) => routes.written(base, code);
+const previewed = (base: string, body: Record<string, unknown>) => routes.previewed(base, body);
 
 const statement = (line: number, column: number) => ({ kind: 'statement', filePath: FILE, line, column });
 const edgePick = (index: number, shapeId = 'body') => ({ kind: 'edge', shapeId, index });
@@ -660,17 +590,11 @@ const SURFACE_REQUEST = {
 };
 
 beforeEach(() => {
-  relayed = [];
-  received = undefined;
-  synthesized = [];
-  currentCode = CODE;
+  routes.reset(CODE);
 });
 
 afterEach(async () => {
-  if (server) {
-    await new Promise<void>(resolve => server!.close(() => resolve()));
-    server = null;
-  }
+  await routes.close();
 });
 
 describe('the routes', () => {
@@ -681,9 +605,9 @@ describe('the routes', () => {
     expect(await previewed(base, { ...SURFACE_REQUEST, profile: sketchAt(5, 'bound') })).toBe('extrude(20, s).surface()');
 
     expect((await post(`${base}/apply-feature`, SURFACE_REQUEST)).status).toBe(200);
-    expect(relayed[0].spec.extrude).toMatchObject({ op: 'new', surface: true, distance: 20, profile: 'implicit', scope: [] });
+    expect(routes.relayed[0].spec.extrude).toMatchObject({ op: 'new', surface: true, distance: 20, profile: 'implicit', scope: [] });
     expect(await written(base, CODE)).toBe(`${CODE}extrude(20).surface().name('Extrude 1')\n`);
-    expect(synthesized).toEqual([]);
+    expect(routes.synthesized).toEqual([]);
   });
 
   it('writes a curve picked whole by its variable, after one, two and symmetric distances', async () => {
@@ -695,14 +619,14 @@ describe('the routes', () => {
     expect(await previewed(base, { ...request, symmetric: true, endOffset: 2 })).toBe('extrude(20, br).symmetric().endOffset(2).surface()');
 
     expect((await post(`${base}/apply-feature`, request)).status).toBe(200);
-    expect(relayed[0].spec).toMatchObject({
+    expect(routes.relayed[0].spec).toMatchObject({
       feature: 'extrude',
       extrude: { surface: true, profile: 'curves', profilePick: { kind: 'producer', producer: 0 } },
       producers: [wire(6, 11)],
       parts: [],
     });
     expect(await written(base, CODE)).toBe(`${CODE}extrude(20, br).surface().name('Extrude 1')\n`);
-    expect(synthesized).toEqual([]);
+    expect(routes.synthesized).toEqual([]);
   });
 
   it('gives a curve no variable names its const, and takes a sketch picked the same way', async () => {
@@ -725,12 +649,12 @@ describe('the routes', () => {
     expect(await previewed(base, request)).toBe('extrude(20, e.sideEdges(1, 3)).surface()');
     expect(await previewed(base, { ...request, distance: 10, distance2: 5 })).toBe('extrude(10, 5, e.sideEdges(1, 3)).surface()');
     expect(await previewed(base, { ...request, symmetric: true })).toBe('extrude(20, e.sideEdges(1, 3)).symmetric().surface()');
-    expect(synthesized.map(call => [call.picks.map(pick => pick.sub), call.feature])).toEqual(Array.from({ length: 3 }, () => [
+    expect(routes.synthesized.map(call => [call.picks.map(pick => pick.sub), call.feature])).toEqual(Array.from({ length: 3 }, () => [
       [{ type: 'edge', index: 1 }, { type: 'edge', index: 3 }], 'curve',
     ]));
 
     expect((await post(`${base}/apply-feature`, request)).status).toBe(200);
-    expect(relayed[0].spec).toMatchObject({
+    expect(routes.relayed[0].spec).toMatchObject({
       extrude: { surface: true, profile: 'curves', profilePick: { kind: 'selector', part: 0 } },
       producers: [solid(4, 10)],
       parts: [bucket(0, 'sideEdges', 1, 3)],
@@ -745,7 +669,7 @@ describe('the routes', () => {
     const base = await serve(fakeServer);
     expect(await post(`${base}/apply-feature`, { ...SURFACE_REQUEST, profile: curves(statement(6, 11), statement(5, 10)) })).toEqual(several);
     expect(await post(`${base}/apply-feature`, { ...SURFACE_REQUEST, profile: curves(statement(6, 11), edgePick(1)) })).toEqual(several);
-    await new Promise<void>(resolve => server!.close(() => resolve()));
+    await routes.close();
 
     // Edges of two buckets come back from the engine as two selectors.
     const twoBuckets = {
@@ -757,7 +681,7 @@ describe('the routes', () => {
     };
     const other = await serve(twoBuckets);
     expect(await post(`${other}/apply-feature`, { ...SURFACE_REQUEST, profile: curves(edgePick(0), edgePick(5)) })).toEqual(several);
-    expect(relayed).toEqual([]);
+    expect(routes.relayed).toEqual([]);
   });
 
   it("passes on the engine's refusal of a pick, and a scene that is not rendered", async () => {
@@ -765,7 +689,7 @@ describe('the routes', () => {
     const base = await serve(refusing);
     expect(await post(`${base}/apply-feature`, { ...SURFACE_REQUEST, profile: curves(edgePick(1)) }))
       .toEqual({ status: 422, body: { success: false, reason: 'curve takes edges — pick edges only', pick: { shapeId: 'body' } } });
-    await new Promise<void>(resolve => server!.close(() => resolve()));
+    await routes.close();
 
     const unrendered = await serve({ ...fakeServer, synthesizeApplyFeature: (): null => null });
     expect(await post(`${unrendered}/apply-feature`, { ...SURFACE_REQUEST, profile: curves(edgePick(1)) }))
@@ -799,8 +723,8 @@ describe('the routes', () => {
       const result = await post(`${base}/apply-feature`, { ...SURFACE_REQUEST, ...options });
       expect(result, JSON.stringify(options)).toEqual({ status: 400, body: { error } });
     }
-    expect(synthesized).toEqual([]);
-    expect(relayed).toEqual([]);
+    expect(routes.synthesized).toEqual([]);
+    expect(routes.relayed).toEqual([]);
   });
 
   it('takes the options a surface keeps, and a drill left at its default', async () => {
@@ -835,8 +759,8 @@ describe('the routes', () => {
         expect(result.body.error).toMatch(error);
       }
     }
-    expect(synthesized).toEqual([]);
-    expect(relayed).toEqual([]);
+    expect(routes.synthesized).toEqual([]);
+    expect(routes.relayed).toEqual([]);
   });
 
   it('writes a solid and a cut as before the flag, which the spec then does not carry', async () => {
@@ -844,11 +768,11 @@ describe('the routes', () => {
     const solidRequest = { feature: 'extrude', op: 'new', distance: 20, thin: [2], draft: 3, drill: false, profile: sketchAt(8, 'active') };
 
     for (const surface of [undefined, false, null]) {
-      relayed = [];
+      routes.relayed = [];
       const request = { ...solidRequest, ...(surface === undefined ? {} : { surface }) };
       expect(await previewed(base, request)).toBe('extrude(20).draft(3).drill(false).thin(2).new()');
       expect((await post(`${base}/apply-feature`, request)).status).toBe(200);
-      expect('surface' in relayed[0].spec.extrude).toBe(false);
+      expect('surface' in routes.relayed[0].spec.extrude).toBe(false);
     }
     expect(await previewed(base, { ...solidRequest, op: 'remove', thin: null })).toBe('cut(20).draft(3).drill(false)');
     expect(await previewed(base, { feature: 'extrude', op: 'remove', distance: null, profile: sketchAt(8, 'active') })).toBe('cut()');
@@ -869,7 +793,7 @@ describe('the routes', () => {
       ({ feature: 'extrude', edit: target(line), op: 'new', surface: true, distance: 20, ...options });
 
     beforeEach(() => {
-      currentCode = EDITED;
+      routes.currentCode = EDITED;
     });
 
     it('turns a solid into a surface: everything a surface cannot carry goes, comments, name, chains and the binding stay', async () => {
@@ -878,7 +802,7 @@ describe('the routes', () => {
 
       expect(await previewed(base, request)).toBe('extrude(20, s).symmetric().endOffset(1).surface()');
       expect((await post(`${base}/apply-feature`, request)).status).toBe(200);
-      expect(relayed[0].spec.edit.extrude).toMatchObject({ op: 'new', surface: true, regionPicks: [] });
+      expect(routes.relayed[0].spec.edit.extrude).toMatchObject({ op: 'new', surface: true, regionPicks: [] });
       expect(await written(base, EDITED)).toBe(EDITED.replace(
         `const wall = extrude(20, s).region('r1').symmetric().draft(3).endOffset(1).drill(false).thin(2).scope(e).name('Wall').color('red') // the wall`,
         `const wall = extrude(20, s).symmetric().endOffset(1).surface().name('Wall').color('red') // the wall`,
@@ -890,7 +814,7 @@ describe('the routes', () => {
 
       expect(await post(`${base}/apply-feature`, edit(10, { op: 'remove' }))).toEqual({ status: 400, body: { error: CUT_REFUSAL } });
       expect(await post(`${base}/apply-feature`, edit(10, { op: 'remove', distance: null }))).toEqual({ status: 400, body: { error: CUT_REFUSAL } });
-      expect(relayed).toEqual([]);
+      expect(routes.relayed).toEqual([]);
 
       expect(await previewed(base, edit(10))).toBe('extrude(20, s).surface()');
       expect((await post(`${base}/apply-feature`, edit(10))).status).toBe(200);
@@ -908,7 +832,7 @@ describe('the routes', () => {
       expect(await previewed(base, { ...back, op: 'remove', thin: null, draft: null })).toBe('cut(20, br).symmetric()');
 
       expect((await post(`${base}/apply-feature`, back)).status).toBe(200);
-      expect('surface' in relayed[0].spec.edit.extrude).toBe(false);
+      expect('surface' in routes.relayed[0].spec.edit.extrude).toBe(false);
       expect(await written(base, EDITED)).toBe(EDITED.replace(
         `const skin = extrude(20, br).symmetric().surface().name('Skin').color('blue') // the skin`,
         `const skin = extrude(20, br).symmetric().draft(2).thin(1).name('Skin').color('blue') // the skin`,
@@ -932,16 +856,16 @@ describe('the routes', () => {
 
       expect(await previewed(base, edit(11, { profile: curves(statement(7, 0)) }))).toBe('extrude(20, c).surface()');
       expect(await previewed(base, edit(11, { profile: sketchAt(5, 'bound') }))).toBe('extrude(20, s).surface()');
-      expect(synthesized).toEqual([]);
+      expect(routes.synthesized).toEqual([]);
 
       const edges = edit(11, { profile: curves(edgePick(2), edgePick(4)) });
       expect(await post(`${base}/apply-feature`, edges))
         .toEqual({ status: 400, body: { error: 'before is required when an edit re-picks geometry' } });
       expect(await previewed(base, { ...edges, before })).toBe('extrude(20, e.sideEdges(2, 4)).surface()');
-      expect(synthesized.map(call => [call.picks.map(pick => pick.sub.index), call.feature, call.before])).toEqual([[[2, 4], 'curve', before]]);
+      expect(routes.synthesized.map(call => [call.picks.map(pick => pick.sub.index), call.feature, call.before])).toEqual([[[2, 4], 'curve', before]]);
 
       expect((await post(`${base}/apply-feature`, { ...edges, before })).status).toBe(200);
-      expect(relayed[0].spec.edit.extrude.profile).toEqual({ kind: 'curves', pick: { kind: 'selector', part: 0 } });
+      expect(routes.relayed[0].spec.edit.extrude.profile).toEqual({ kind: 'curves', pick: { kind: 'selector', part: 0 } });
       expect(await written(base, EDITED)).toContain(`\nconst skin = extrude(20, e.sideEdges(2, 4)).surface().name('Skin').color('blue') // the skin\n`);
     });
 
@@ -964,7 +888,7 @@ describe('the routes', () => {
       }
       const solidCurves = { feature: 'extrude', edit: target(9), op: 'add', distance: 20, profile: curves(statement(6, 11)) };
       expect(await post(`${base}/apply-feature`, solidCurves)).toEqual({ status: 400, body: { error: NO_FACE_REFUSAL } });
-      expect(relayed).toEqual([]);
+      expect(routes.relayed).toEqual([]);
     });
 
     it('refuses picks that are not one argument, and a statement the dialog cannot show', async () => {
@@ -982,7 +906,7 @@ describe('the routes', () => {
         status: 422,
         body: { success: false, reason: 'the statement changed since the dialog opened — re-open it to edit the current code' },
       });
-      expect(relayed).toEqual([]);
+      expect(routes.relayed).toEqual([]);
     });
 
     it('drops the region chain with the declarations it alone named, whether or not the edit says which regions', async () => {
@@ -998,12 +922,12 @@ describe('the routes', () => {
         `extrude(20, s).region('lens', 'right').name('Extrude 1')`,
         `extrude(5, s).region('right').name('Extrude 2')`,
       );
-      currentCode = code;
+      routes.currentCode = code;
       const base = await serve(fakeServer);
       const sketchLoc = { filePath: FILE, line: 3, column: 10 };
 
       for (const regions of [undefined, []]) {
-        relayed = [];
+        routes.relayed = [];
         const request = { ...edit(9, { regionSketch: sketchLoc }), ...(regions ? { regions } : {}) };
         expect(await previewed(base, request)).toBe('extrude(20, s).surface()');
         expect((await post(`${base}/apply-feature`, request)).status).toBe(200);
@@ -1049,7 +973,7 @@ describe('the routes', () => {
       const result = await post(`${base}/feature-ghost`, { ...ghost, distance2: 5, endOffset: 1 });
 
       expect(result).toEqual({ status: 200, body: { success: true, solids: [{ kind: 'surface', meshes: [] }] } });
-      expect(received).toEqual({
+      expect(routes.received).toEqual({
         feature: 'extrude', op: 'new', surface: true, distance: 20, distance2: 5, symmetric: false, draft: null, endOffset: 1,
         drill: true, thin: null, profile: { filePath: FILE, line: 8 },
       });
@@ -1061,16 +985,16 @@ describe('the routes', () => {
       const result = await post(`${base}/feature-ghost`, { ...ghost, symmetric: true, profile: { kind: 'edges', edges } });
 
       expect(result.status).toBe(200);
-      expect(received).toMatchObject({ feature: 'extrude', surface: true, symmetric: true, profile: { kind: 'edges', edges } });
+      expect(routes.received).toMatchObject({ feature: 'extrude', surface: true, symmetric: true, profile: { kind: 'edges', edges } });
     });
 
     it('asks for a solid without the flag: absent, false and null alike', async () => {
       const base = await serve(fakeServer);
       for (const surface of [undefined, false, null]) {
-        received = undefined;
+        routes.received = undefined;
         await post(`${base}/feature-ghost`, { ...ghost, op: 'add', surface });
-        expect(received).toMatchObject({ feature: 'extrude', op: 'add' });
-        expect('surface' in (received as object)).toBe(false);
+        expect(routes.received).toMatchObject({ feature: 'extrude', op: 'add' });
+        expect('surface' in (routes.received as object)).toBe(false);
       }
     });
 
@@ -1079,7 +1003,7 @@ describe('the routes', () => {
       const base = await serve(marked);
       expect(await post(`${base}/feature-ghost`, { ...ghost, thin: [1] }))
         .toEqual({ status: 422, body: { success: false, reason: 'extrude: .thin() does not apply to a surface.', surface: true } });
-      await new Promise<void>(resolve => server!.close(() => resolve()));
+      await routes.close();
 
       const unmarked = { ...fakeServer, featureGhost: async () => ({ status: 422, reason: 'Those picks are not in the rendered scene.' }) };
       const other = await serve(unmarked);
@@ -1092,21 +1016,21 @@ describe('the routes', () => {
       const face = { kind: 'face', shapeId: 's1', index: 2 };
 
       await post(`${base}/feature-ghost`, { ...ghost, thin: [1], draft: 2, regions: [{ name: 'r1' }], toFace: { kind: 'first-face' }, profile: face });
-      expect(received).toMatchObject({
+      expect(routes.received).toMatchObject({
         surface: true, thin: [1], draft: 2, regions: [{ name: 'r1' }], toFace: { kind: 'first-face' }, profile: face,
       });
 
       // A solid's face profile is still refused here, as it was.
-      received = undefined;
+      routes.received = undefined;
       expect(await post(`${base}/feature-ghost`, { ...ghost, surface: false, op: 'add', thin: [1], profile: face }))
         .toEqual({ status: 400, body: { success: false, reason: 'A face profile takes no regions and no thin offsets' } });
-      expect(received).toBeUndefined();
+      expect(routes.received).toBeUndefined();
     });
 
     it('sends no regions when the request has none, so the engine reads no .region()', async () => {
       const base = await serve(fakeServer);
       await post(`${base}/feature-ghost`, ghost);
-      expect((received as { regions?: unknown }).regions).toBeUndefined();
+      expect((routes.received as { regions?: unknown }).regions).toBeUndefined();
     });
 
     it('refuses a malformed flag and a malformed edge profile', async () => {
@@ -1117,7 +1041,7 @@ describe('the routes', () => {
         expect(await post(`${base}/feature-ghost`, { ...ghost, profile: { kind: 'edges', edges } }), JSON.stringify(edges))
           .toEqual({ status: 400, body: { success: false, reason: 'Invalid profile reference' } });
       }
-      expect(received).toBeUndefined();
+      expect(routes.received).toBeUndefined();
     });
   });
 });
@@ -1125,39 +1049,7 @@ describe('the routes', () => {
 // ---------------------------------------------------------------------------
 // The routes over a scene the real engine built.
 
-const IMPORT_LINE_RE = /^\s*import\s[\s\S]*?from\s+['"][^'"]+['"]\s*;?\s*$/gm;
-
-/** Execute a .fluid.js source string against the real runtime (fresh scene). */
-function runFluid(source: string): Scene {
-  getSceneManager()!.startScene();
-  const globals: Record<string, unknown> = { ...core, ...filters, ...math };
-  const names = Object.keys(globals);
-  const fn = new Function(...names, `"use strict";\n${source.replace(IMPORT_LINE_RE, '')}`);
-  fn(...names.map(name => globals[name]));
-  return render();
-}
-
-const located = <T>(value: T, line: number, column: number): T => {
-  (value as unknown as SceneObject).setSourceLocation({ filePath: FILE, line, column });
-  return value;
-};
-
-const round = (value: number) => +value.toFixed(6) + 0;
-
-/** The index among the body's edges of the one between `p` and `q`. */
-function edgeBetween(body: Shape, p: number[], q: number[]): number {
-  const near = (at: { x: number; y: number; z: number }, to: number[]) => [at.x, at.y, at.z].every((v, i) => Math.abs(v - to[i]) < 1e-6);
-  return Explorer.findEdgesWrapped(body).findIndex(candidate => {
-    const [a, b] = EdgeOps.endPoints(candidate);
-    return (near(a, p) && near(b, q)) || (near(a, q) && near(b, p));
-  });
-}
-
-/** Where the shapes reach along one axis, as [min, max]. */
-function reach(shapes: Shape[], axis: 'X' | 'Y' | 'Z'): number[] {
-  const boxes = shapes.map(shape => ShapeOps.getExactBoundingBoxRaw(shape.getShape()));
-  return [round(Math.min(...boxes.map(box => box[`min${axis}`]))), round(Math.max(...boxes.map(box => box[`max${axis}`])))];
-}
+const located = locatedIn(FILE);
 
 describe('through the real engine', () => {
   setupOC();
@@ -1223,21 +1115,7 @@ describe('through the real engine', () => {
   }
 
   /** The fake server's half that reads the scene: synthesis, preview and sources from the engine. */
-  function engineHost(scene: Scene, code: string) {
-    currentCode = code;
-    return {
-      ...fakeServer,
-      synthesizeApplyFeature: (refs: any, feature: any, value: any, chains: any, options: any, before: any) =>
-        getSceneManager()!.synthesizeApplyFeature(scene, refs, feature, value, chains, options, before),
-      featureGhost: async (ghost: any) => {
-        const result = getSceneManager()!.buildFeatureGhost(scene, ghost);
-        return result.ok
-          ? { status: 200, solids: result.solids }
-          : { status: 422, reason: result.reason, surface: result.surface === true || undefined };
-      },
-      featureSources: (before: any) => getSceneManager()!.resolveFeatureSources(scene, before),
-    };
-  }
+  const engineHost = (scene: Scene, code: string) => routes.engineHost(fakeServer, scene, code);
 
   /** The extrudes in surface mode the code builds, in statement order, with every object checked to build without an error. */
   function builtSurfaces(code: string): ExtrudeBase[] {
@@ -1253,7 +1131,7 @@ describe('through the real engine', () => {
 
   /** Creates through the routes, writes the code, builds it: the statement written and the surface extrude it built. */
   async function createAndBuild(base: string, code: string, request: Record<string, unknown>) {
-    relayed = [];
+    routes.relayed = [];
     const text = await previewed(base, request);
     expect((await post(`${base}/apply-feature`, request)).status).toBe(200);
     const newCode = await written(base, code);
@@ -1348,7 +1226,7 @@ describe('through the real engine', () => {
       profile: curves({ kind: 'edge', shapeId: body.id, index: front }, { kind: 'edge', shapeId: body.id, index: upright }),
     }));
     expect(result).toEqual({ status: 422, body: { success: false, reason: CurveProfile.SEVERAL } });
-    expect(relayed).toEqual([]);
+    expect(routes.relayed).toEqual([]);
   });
 
   it('says of each refused request what the build says of the statement it would have written', async () => {
@@ -1381,7 +1259,7 @@ describe('through the real engine', () => {
       expect(refused.status, statementText).toBe(400);
       expect(refused.body.error, statementText).toBe(buildSays(statementText));
     }
-    expect(relayed).toEqual([]);
+    expect(routes.relayed).toEqual([]);
   });
 
   it('previews the surfaces the build makes, from a sketch, a curve and picked edges, and says what it refuses', async () => {
@@ -1435,7 +1313,7 @@ describe('through the real engine', () => {
   it('edits a solid into a surface and back, each statement built by the engine', async () => {
     const WALL = `const wall = extrude(8).thin(1).new().name('Wall') // a wall along the V`;
     const code = src(...STAGED, WALL);
-    currentCode = code;
+    routes.currentCode = code;
     const base = await serve(fakeServer);
     const solids = runFluid(code);
     expect(solids.getAllSceneObjects().map(obj => obj.getError()).filter(Boolean)).toEqual([]);
@@ -1450,8 +1328,8 @@ describe('through the real engine', () => {
     expect(wall.getName()).toBe('Wall');
     expect(wall.getState('side-faces')).toHaveLength(2);
 
-    currentCode = surfaceCode;
-    relayed = [];
+    routes.currentCode = surfaceCode;
+    routes.relayed = [];
     const parsed = await post(`${base}/feature/parse`, { line: 9, filePath: FILE });
     expect(parsed.body).toMatchObject({ ok: true, parsed: { op: 'new', surface: true, distance: 8, thin: null }, statement: 'extrude(8).surface()' });
 
@@ -1497,7 +1375,7 @@ describe('through the real engine', () => {
     const [corner] = builtSurfaces(fewerCode);
     expect(corner.getState('side-faces')).toHaveLength(2);
 
-    relayed = [];
+    routes.relayed = [];
     const toCurve = edit(curves(statement(7, 10)));
     expect(await previewed(base, toCurve)).toBe('extrude(8, c).surface()');
     expect((await post(`${base}/apply-feature`, toCurve)).status).toBe(200);

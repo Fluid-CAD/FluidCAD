@@ -5,6 +5,7 @@ import { ShapeFactory } from "../common/shape-factory.js";
 import { SceneObject } from "../common/scene-object.js";
 import { Shape } from "../common/shape.js";
 import type { Sheet } from "../common/sheet.js";
+import type { SweptSurfaceParts } from "../oc/swept-surface.js";
 import { Wire } from "../common/wire.js";
 import { Solid } from "../common/solid.js";
 import { AxisObjectBase } from "../features/axis-renderable-base.js";
@@ -18,6 +19,7 @@ import {
 } from "../features/copy-ghost.js";
 import { buildExtrudeGhostSolids, ghostExtent, type ExtrudeGhostTarget } from "../features/extrude-ghost.js";
 import { ExtrudeSurface } from "../features/extrude-surface.js";
+import { RevolveSurface, RevolveTurn } from "../features/revolve-surface.js";
 import { UnfillableProfile } from "../features/unfillable-profile.js";
 import { buildRibGhostSolids } from "../features/rib-ghost.js";
 import { buildHoleTool, fastenedAxis, resolveHoleDimensions, type HoleDimensions } from "../features/hole/hole-profile.js";
@@ -179,8 +181,17 @@ export type ExtrudeGhostRequest = {
  * surface mode, picked edges of the scene's bodies and curves.
  */
 export type GhostExtrudeProfileRef =
+  | GhostCurveProfileRef
+  | { kind: 'face'; shapeId: string; index: number };
+
+/**
+ * The profile of a feature that sweeps a sketch, or in surface mode its
+ * curves: a statement by its call site — a sketch, or in surface mode a
+ * curve as well — or, for surface mode, picked edges of the scene's bodies
+ * and curves.
+ */
+export type GhostCurveProfileRef =
   | { filePath: string; line: number }
-  | { kind: 'face'; shapeId: string; index: number }
   | { kind: 'edges'; edges: { shapeId: string; index: number }[] };
 
 /**
@@ -250,9 +261,25 @@ export type RevolveGhostRequest = {
   /** `.symmetric()` — the sweep splits equally across the sketch plane. */
   symmetric: boolean;
   thin: [number] | [number, number] | null;
-  /** The producing statement of the profile to revolve. */
-  profile: { filePath: string; line: number };
+  /**
+   * The profile to revolve: a sketch by its producing statement. In surface
+   * mode, a sketch or a curve by its statement, or picked edges.
+   */
+  profile: GhostCurveProfileRef;
   axis: GhostAxisRef;
+  /**
+   * Surface mode — `revolve(…).surface()`: the answer is the surfaces the
+   * profile's curves turn into, as bodies of kind `surface`, built by the
+   * call the feature's build makes. `angle`, `symmetric` and `axis` are
+   * read as for a solid; an angle of zero shows nothing. `op` is not read:
+   * a surface is always a body of its own. What the build refuses is
+   * refused here in its words: thin offsets, region picks, a profile with
+   * no curve, one that forks, lies on the axis or crosses it.
+   *
+   * (This flag asks for a surface. The `surface` field of a refused answer
+   * is another thing: it marks a reason worth showing to the user.)
+   */
+  surface?: boolean;
   /**
    * The dialog's region picks: the declared names and/or boundaries of the
    * regions to build. Absent builds every region; an empty list is the
@@ -1008,6 +1035,9 @@ function buildFeatureGhostInUnit(
   // is keyed on TWO literals, which a negative test can't rule out.
   if (request.feature === 'extrude' && request.surface) {
     return buildExtrudeSurfaceGhost(scene, request, meshConfig);
+  }
+  if (request.feature === 'revolve' && request.surface) {
+    return buildRevolveSurfaceGhost(scene, request, meshConfig);
   }
   if (request.feature === 'extrude' || request.feature === 'revolve') {
     return meshGhostBodies(buildProfileGhost(scene, request), meshConfig);
@@ -3012,13 +3042,17 @@ function buildProfileGhost(
   scene: Scene,
   request: ExtrudeGhostRequest | RevolveGhostRequest,
 ): GhostBuild {
-  if (request.feature === 'extrude' && 'kind' in request.profile) {
-    return request.profile.kind === 'face'
-      ? buildFaceExtrudeGhost(scene, request, request.profile)
-      // Edges are a surface's profile: a solid has no face to sweep from them.
-      : { reason: UnfillableProfile.noFace(request.op === 'remove' ? 'cut' : 'extrude').diagnostic, surface: true };
+  if ('kind' in request.profile) {
+    if (request.feature === 'extrude' && request.profile.kind === 'face') {
+      return buildFaceExtrudeGhost(scene, request, request.profile);
+    }
+    // Edges are a surface's profile: a solid has no face to sweep from them.
+    const refusal = request.feature === 'revolve'
+      ? UnfillableProfile.noFace('revolve', false)
+      : UnfillableProfile.noFace(request.op === 'remove' ? 'cut' : 'extrude');
+    return { reason: refusal.diagnostic, surface: true };
   }
-  const profile = findProfile(scene, request.profile as { filePath: string; line: number });
+  const profile = findProfile(scene, request.profile);
   if (!profile) {
     return { reason: 'That sketch is not in the rendered scene.' };
   }
@@ -3039,14 +3073,14 @@ function buildProfileGhost(
       if (!axis) {
         return { reason: 'That axis is not in the rendered scene.' };
       }
-      return withPickedScratch(buildRevolveGhostSolids(source, {
+      return refusedOrBuilt(withPickedScratch(buildRevolveGhostSolids(source, {
         op: request.op,
         angle: request.angle,
         symmetric: request.symmetric,
         thin: request.thin,
         axis,
         faces: picked?.faces,
-      }), picked);
+      }), picked));
     }
     const target = request.toFace ? resolveExtrudeTarget(scene, request.toFace, profile, targetScratch) : undefined;
     if (request.toFace && !target) {
@@ -3067,11 +3101,7 @@ function buildProfileGhost(
     }), picked);
     built.scratch.push(...targetScratch);
     targetScratch.length = 0;
-    if (built.refusal) {
-      disposeBuilt(built);
-      return { reason: built.refusal, surface: true };
-    }
-    return built;
+    return refusedOrBuilt(built);
   } catch (err) {
     disposePicked(picked);
     throw err;
@@ -3082,6 +3112,49 @@ function buildProfileGhost(
       shape.dispose();
     }
   }
+}
+
+/**
+ * A solid preview's bodies, or the refusal the build would give in their
+ * place, marked for the dialog to show. A refused build's shapes are freed.
+ */
+function refusedOrBuilt(built: { solids: Shape[]; scratch: Shape[]; refusal?: string }): GhostBuild {
+  if (built.refusal) {
+    disposeBuilt(built);
+    return { reason: built.refusal, surface: true };
+  }
+  return built;
+}
+
+/**
+ * What a feature's surface build makes of a profile read either way — a
+ * scene object, or edges — by the call the build makes: the one thing the
+ * previews of the features that sweep a profile into a surface hand
+ * {@link surfaceProfileSheets}.
+ */
+type ProfileSurfaces = {
+  ofSource(source: SceneObject): SweptSurfaceParts;
+  ofEdges(edges: readonly Edge[]): SweptSurfaceParts;
+};
+
+/**
+ * The surfaces a feature in surface mode makes of the dialog's profile,
+ * read as the build reads it: a statement's curves, or the picked edges
+ * (whose wrappers join `scratch`). Null when the profile names what the
+ * scene no longer holds. What the build refuses is thrown, in its words.
+ */
+function surfaceProfileSheets(
+  scene: Scene,
+  profile: GhostCurveProfileRef,
+  scratch: Shape[],
+  surfaces: ProfileSurfaces,
+): Sheet[] | null {
+  if ('kind' in profile) {
+    const edges = resolvePickedEdges(scene, profile.edges, scratch);
+    return edges ? surfaces.ofEdges(edges).sheets : null;
+  }
+  const source = curveRowHolder(scene, profile);
+  return source ? surfaces.ofSource(source).sheets : null;
 }
 
 /**
@@ -3112,13 +3185,46 @@ function buildExtrudeSurfaceGhost(
     if (!extent?.span()) {
       return [];
     }
-    if ('kind' in profile) {
-      // A face was refused above: the profile is picked edges.
-      const edges = profile.kind === 'edges' ? resolvePickedEdges(scene, profile.edges, scratch) : null;
-      return edges ? ExtrudeSurface.ofEdges(edges, extent).sheets : null;
+    // A face was refused above.
+    return surfaceProfileSheets(scene, profile as GhostCurveProfileRef, scratch, {
+      ofSource: source => ExtrudeSurface.ofSource(source, extent),
+      ofEdges: edges => ExtrudeSurface.ofEdges(edges, extent),
+    });
+  });
+}
+
+/**
+ * The revolve's preview in surface mode: the profile read as the build
+ * reads it — a statement's curves, or the picked edges — and turned about
+ * the axis by the call the build makes (`RevolveSurface`). A profile or an
+ * axis naming what the scene no longer holds shows nothing, and so does an
+ * angle still at zero; what the build refuses — an option a surface cannot
+ * carry, a profile with no curve, one that forks, lies on the axis or
+ * crosses it — is said, since changing a pick or an option is what the
+ * user can do about it.
+ */
+function buildRevolveSurfaceGhost(
+  scene: Scene,
+  request: RevolveGhostRequest,
+  meshConfig: MeshSettings,
+): FeatureGhostResult {
+  return ghostOfPickedSheets(meshConfig, scratch => {
+    RevolveSurface.refuseSolidValues({
+      thin: request.thin !== null,
+      region: request.regions !== undefined,
+    });
+    if (!request.angle) {
+      return [];
     }
-    const source = curveRowHolder(scene, profile);
-    return source ? ExtrudeSurface.ofSource(source, extent).sheets : null;
+    const axis = resolveGhostAxis(scene, request.axis);
+    if (!axis) {
+      return null;
+    }
+    const turn = RevolveTurn.of(axis, request.angle, request.symmetric);
+    return surfaceProfileSheets(scene, request.profile, scratch, {
+      ofSource: source => RevolveSurface.ofSource(source, turn),
+      ofEdges: edges => RevolveSurface.ofEdges(edges, turn),
+    });
   });
 }
 

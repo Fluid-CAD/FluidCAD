@@ -6,7 +6,7 @@ import cut from "../../core/cut.js";
 import plane from "../../core/plane.js";
 import select from "../../core/select.js";
 import repeat from "../../core/repeat.js";
-import revolve from "../../core/revolve.js";
+import sweep from "../../core/sweep.js";
 import helix from "../../core/helix.js";
 import curve from "../../core/curve.js";
 import { arc, circle, line, spline } from "../../core/2d/index.js";
@@ -847,13 +847,14 @@ describe("extrude(…).surface()", () => {
     });
 
     it("is refused by a feature that has no surface mode", () => {
-      sketch("xz", () => {
-        testRect(10, 20, { at: [20, 0] });
+      const path = segs([[[0, 0], [0, 40]]], "xz");
+      sketch("xy", () => {
+        circle([0, 0], 5);
       });
-      const r = (revolve("z", 180) as Chain).surface();
+      const swept = (sweep(path as never) as Chain).surface();
       render();
 
-      expect(errorOf(r)).toBe("revolve: .surface() is not supported.");
+      expect(errorOf(swept)).toBe("sweep: .surface() is not supported.");
     });
   });
 

@@ -355,21 +355,20 @@ describe('reading a surface extrude back', () => {
     expect(result).toEqual({ newCode: WRITTEN, error: 'a surface extrude() cannot chain .thin() — edit it in the source' });
   });
 
-  it('gives revolve, sweep and loft no surface reading yet: .surface() stays a call the dialog does not edit', async () => {
+  it('gives sweep and loft no surface reading yet: .surface() stays a call the dialog does not edit', async () => {
     const code = src(
-      `import { sketch, circle, revolve, sweep, loft } from 'fluidcad/core'`,
+      `import { sketch, circle, sweep, loft } from 'fluidcad/core'`,
       `const a = sketch('xy', () => { circle([30, 0], 5) })`,
-      `revolve('y', 90, a).surface()`,
       `sweep(a, a).surface()`,
       `loft(a, a).surface()`,
-      `revolve('y', 90, a).surface().thin(1)`,
+      `sweep(a, a).surface().thin(1)`,
     );
-    for (const [line, statement] of [[3, `revolve('y', 90, a)`], [4, 'sweep(a, a)'], [5, 'loft(a, a)']] as const) {
+    for (const [line, statement] of [[3, 'sweep(a, a)'], [4, 'loft(a, a)']] as const) {
       const parsed = await parseFeatureStatement(code, line);
       expect(parsed, statement).toMatchObject({ ok: true, statement });
       expect(parsed.ok && 'surface' in parsed.parsed, statement).toBe(false);
     }
-    expect(await parseFeatureStatement(code, 6)).toEqual({
+    expect(await parseFeatureStatement(code, 5)).toEqual({
       ok: false,
       reason: 'a .thin() chain follows other calls the dialog cannot edit — edit the statement in the source instead',
     });

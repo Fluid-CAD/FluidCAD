@@ -13,7 +13,14 @@ import {
 } from '../features/connector.ts';
 import { renderEditedCopy } from '../features/copy.ts';
 import { ConnectorAxisSpecs } from '../features/connector-axis.ts';
-import { faceProfileRefusal, renderExtrudeStatement, renderFaceTargetExpr, type ExtrudeTargetKind } from '../features/extrude.ts';
+import {
+  curvesProfilePick,
+  faceProfileRefusal,
+  renderExtrudeStatement,
+  renderFaceTargetExpr,
+  surfaceShapeError,
+  type ExtrudeTargetKind,
+} from '../features/extrude.ts';
 import { Directions } from '../features/direction.ts';
 import { renderHelixSourceExpr, renderHelixStatement } from '../features/helix.ts';
 import { renderEditedIntersectionCurve } from '../features/intersection-curve.ts';
@@ -33,7 +40,7 @@ import { renderEditedRotate } from '../features/rotate.ts';
 import { renderEditedTranslate } from '../features/translate.ts';
 import { renderEditedSplit } from '../features/split.ts';
 import { renderShellJoinChain, validShellJoin } from '../features/shell.ts';
-import { OperandPicks } from '../features/operand-picks.ts';
+import { OperandPicks, type OperandPick } from '../features/operand-picks.ts';
 import { renderSweepStatement, sweepPathEdit } from '../features/sweep.ts';
 import { renderTextStatement, textLiteralBlank, textOptionsNeedPath, validTextStatementOptions } from '../features/text.ts';
 import { renderWrapStatement } from '../features/wrap.ts';
@@ -148,11 +155,33 @@ export function renderEditedStatement(
     if (!opts || !validEditOp(opts.op) || !validEditThin(opts.thin)
       || !validNonzeroOrNull(opts.distance2) || !validNonzeroOrNull(opts.draft)
       || !validNonzeroOrNull(opts.endOffset)
+      || (opts.surface !== undefined && typeof opts.surface !== 'boolean')
       || typeof opts.symmetric !== 'boolean' || !ValueSlots.validBoolean(opts.drill, kept)) {
       return { error: 'malformed extrude edit spec' };
     }
+    const surface = opts.surface === true;
+    // A surface's re-picked curves: a bound sketch or curve, or the edges'
+    // one selector part.
+    let curvesPick: OperandPick | null = null;
+    if (opts.profile?.kind === 'curves') {
+      const pick = curvesProfilePick(opts.profile.pick, spec);
+      if ('error' in pick) {
+        return { error: `malformed extrude edit spec: ${pick.error}` };
+      }
+      curvesPick = pick;
+    }
+    const shape = surfaceShapeError({
+      surface,
+      toFace: opts.toFace !== undefined,
+      faceProfile: opts.profile?.kind === 'selector',
+      curvesProfile: curvesPick !== null,
+      scoped: (opts.scope?.length ?? 0) > 0,
+    });
+    if (shape) {
+      return { error: `malformed extrude edit spec: ${shape}` };
+    }
     // The re-picked faces — the target and a face profile — are one selector
-    // part each, addressed by index.
+    // part each, addressed by index; so are a surface's re-picked edges.
     const partExpr = (index: number): string => {
       const part = spec.parts[index];
       return renderSelectorPartExpr(part, part.producer === null ? null : varFor(part.producer), varFor);
@@ -161,10 +190,11 @@ export function renderEditedStatement(
       Number.isInteger(index) && (index as number) >= 0 && (index as number) < spec.parts.length;
     const faceProfilePart = opts.profile?.kind === 'selector' ? opts.profile.part : null;
     const targetPart = opts.toFace?.kind === 'selector' ? opts.toFace.part ?? 0 : null;
-    if (spec.parts.length !== (faceProfilePart === null ? 0 : 1) + (targetPart === null ? 0 : 1)
+    const curvesPart = curvesPick?.kind === 'selector' ? curvesPick.part : null;
+    if (spec.parts.length !== (faceProfilePart === null ? 0 : 1) + (targetPart === null ? 0 : 1) + (curvesPart === null ? 0 : 1)
       || (faceProfilePart !== null && (!partAt(faceProfilePart) || faceProfilePart === targetPart))) {
       return {
-        error: targetPart === null && faceProfilePart === null
+        error: targetPart === null && faceProfilePart === null && curvesPart === null
           ? 'malformed extrude edit spec: selector parts without a re-picked face'
           : 'malformed extrude edit spec: a re-picked face is exactly one part',
       };
@@ -220,6 +250,8 @@ export function renderEditedStatement(
         return { error: refusal };
       }
       profileText = partExpr(faceProfilePart);
+    } else if (curvesPick !== null) {
+      [profileText] = OperandPicks.render([curvesPick], spec.parts, OperandPicks.editNamer(spec, varFor));
     } else if (opts.profile !== undefined && opts.profile.kind === 'sketch') {
       const varName = editSourceVar(spec, opts.profile.producer, varFor, true);
       if (typeof varName !== 'string') {
@@ -227,7 +259,8 @@ export function renderEditedStatement(
       }
       profileText = varName;
     }
-    const scope = resolveEditedScopeExprs(spec, 'extrude', opts.scope, parsed.scopeTexts, varFor);
+    // A surface writes no scope: the statement's own goes with the solid it was.
+    const scope = surface ? { exprs: [] } : resolveEditedScopeExprs(spec, 'extrude', opts.scope, parsed.scopeTexts, varFor);
     if ('error' in scope) {
       return scope;
     }

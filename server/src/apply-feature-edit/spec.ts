@@ -42,6 +42,7 @@ import type { ProjectedCurveEdit, ProjectedCurveEditOptions } from './features/p
 import type { OffsetCurveEdit, OffsetCurveEditOptions } from './features/offset-curve.ts';
 import type { BridgeEdit, BridgeEditOptions } from './features/bridge.ts';
 import type { CompositeCurveEdit, CompositeCurveEditOptions } from './features/composite-curve.ts';
+import type { OperandPick } from './features/operand-picks.ts';
 import type {
   EditLoftGuide,
   EditLoftProfile,
@@ -556,6 +557,15 @@ export type FeatureStatementEditTarget = {
   expectedStatement?: string;
   extrude?: {
     op: 'add' | 'remove' | 'new';
+    /**
+     * `.surface()`: the statement is rewritten as a surface's — `.surface()`
+     * last, the callee `extrude`, and none of the chains a surface cannot
+     * carry, whatever the statement had (`.thin()`, `.draft()`, `.drill()`,
+     * `.region()`, `.new()`, `.scope()`). Absent or false writes a solid's
+     * statement, without `.surface()`. It excludes `toFace` and a face
+     * profile.
+     */
+    surface?: boolean;
     distance: ValueExpr | null;
     distance2: ValueExpr | null;
     symmetric: boolean;
@@ -567,10 +577,12 @@ export type FeatureStatementEditTarget = {
     thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
     /**
      * Re-sourced profile: a bound sketch, or — `selector` — a re-picked face
-     * rendered from `parts[part]` and swept as it stands. Absent keeps the
+     * rendered from `parts[part]` and swept as it stands, or — `curves`, a
+     * surface's alone — a curve operand's one pick: a bound sketch or curve,
+     * or the selector part of the re-picked edges. Absent keeps the
      * statement's profile text.
      */
-    profile?: EditSketchSource | { kind: 'selector'; part: number };
+    profile?: EditSketchSource | { kind: 'selector'; part: number } | { kind: 'curves'; pick: OperandPick };
     /**
      * Up-to-face target: `keep` re-emits the statement's own target text,
      * `selector` renders the re-picked face from `parts[part]` (the first

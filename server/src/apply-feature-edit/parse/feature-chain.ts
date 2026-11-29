@@ -40,6 +40,7 @@ import {
   type ChainParse,
   type ParsedRegionChain,
   type ParsedScopeChain,
+  type ParsedSurfaceChain,
 } from './parsed-statement.ts';
 import type { RegionName, ValueExpr } from '../value-expr.ts';
 import { ValueSlots, type BooleanSlot } from '../value-slots.ts';
@@ -71,6 +72,43 @@ function parseScopeSegment(recognized: Map<string, ChainSegment>, start: number)
     scopeTexts: scopeNodes.map(n => n.text),
     scopeRefs: scopeNodes.map(n => resolveRepeatTargetRef(n, start)),
   };
+}
+
+/**
+ * The chained calls no surface carries, as the engine refuses them beside
+ * `.surface()` (its `SurfaceMode`): those that shape a solid's walls or what
+ * it is filled from, and those that fuse it with other solids or cut it
+ * from them. `.new()` is not one: a surface is a body of its own already.
+ */
+const SOLID_ONLY_MEMBERS: readonly string[] = ['thin', 'draft', 'drill', 'region', 'add', 'remove', 'scope'];
+
+/**
+ * The `.surface()` chain of a profile feature's statement — extrude, and
+ * revolve, sweep and loft as each gains it. It takes no arguments, and a
+ * statement that chains it beside a call a surface cannot carry — one of
+ * {@link SOLID_ONLY_MEMBERS}, or of `alsoRefused`, the calls this feature
+ * takes for a solid alone (a sweep's `.endOffset()`) — is not one a dialog
+ * can show: it is left to the source, where the build says the engine's
+ * refusal. Every chained call is read, recognized or not, so `.add()`, which
+ * no dialog writes, counts wherever it stands.
+ */
+function parseSurfaceSegment(
+  chain: { root: ChainSegment; members: ChainSegment[] },
+  recognized: Map<string, ChainSegment>,
+  alsoRefused: readonly string[] = [],
+): ParsedSurfaceChain | { error: string } {
+  const segment = recognized.get('surface');
+  if (!segment) {
+    return {};
+  }
+  if (segment.args.length > 0) {
+    return { error: 'the .surface() chain takes no arguments — edit the statement in the source' };
+  }
+  const refused = chain.members.find(member => SOLID_ONLY_MEMBERS.includes(member.name) || alsoRefused.includes(member.name));
+  if (refused) {
+    return { error: `a surface ${chain.root.name}() cannot chain .${refused.name}() — edit it in the source` };
+  }
+  return { surface: true };
 }
 
 /**
@@ -438,6 +476,20 @@ export function parseFeatureChain(
       return { error: `a to-face ${chain.root.name}() cannot chain .symmetric() — edit it in the source` };
     }
 
+    // A surface: the extrude's own refusals first, as the engine says them
+    // first — no cut, which takes material away, and no target face to run
+    // up to — then the chains no surface carries.
+    if (recognized.has('surface') && isCut) {
+      return { error: 'a cut() cannot chain .surface() — edit it in the source' };
+    }
+    if (recognized.has('surface') && toFaceText !== null) {
+      return { error: `a to-face ${chain.root.name}() cannot chain .surface() — edit it in the source` };
+    }
+    const surfaceParse = parseSurfaceSegment(chain, recognized);
+    if ('error' in surfaceParse) {
+      return surfaceParse;
+    }
+
     let draft: ValueExpr | null = null;
     const draftSeg = recognized.get('draft');
     if (draftSeg) {
@@ -483,10 +535,12 @@ export function parseFeatureChain(
     }
     return {
       parsed: {
-        feature, op, distance, distance2, symmetric, draft, endOffset, drill, thin,
+        // A surface is always a body of its own, with or without `.new()`.
+        feature, op: surfaceParse.surface ? 'new' : op, distance, distance2, symmetric, draft, endOffset, drill, thin,
         profileText, toFaceText, toFaceKind,
         ...parseScopeSegment(recognized, start),
         ...regionParse,
+        ...surfaceParse,
       },
       start,
       end,

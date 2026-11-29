@@ -43,6 +43,16 @@ export type ParsedRegionChain = {
 };
 
 /**
+ * A statement's parsed `.surface()` chain, for every profile feature that
+ * has one. `surface` is true on a statement that chains it and absent on
+ * every other — as the engine's timeline payload carries it — so a solid's
+ * reading is what it was before the chain existed.
+ */
+export type ParsedSurfaceChain = {
+  surface?: true;
+};
+
+/**
  * An existing statement's dialog-editable reading. Argument expressions the
  * dialogs don't edit (profiles, paths, selector args) are carried as
  * verbatim source text and re-emitted unchanged; numeric options must be
@@ -50,8 +60,9 @@ export type ParsedRegionChain = {
  * not this dialog.
  */
 export type ParsedFeatureStatement =
-  | (ParsedScopeChain & ParsedRegionChain & {
+  | (ParsedScopeChain & ParsedRegionChain & ParsedSurfaceChain & {
     feature: 'extrude';
+    /** The operation; `new` for a surface, which is always a body of its own. */
     op: 'add' | 'remove' | 'new';
     /** null = through-all remove (`cut()` with no distance). */
     distance: ValueExpr | null;
@@ -65,7 +76,11 @@ export type ParsedFeatureStatement =
     /** `.drill(flag)`: the flag, or the expression computing it; true when the chain is absent or bare. */
     drill: BooleanSlot;
     thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
-    /** Trailing profile argument text (`s`), or null for implicit consumption. */
+    /**
+     * Trailing profile argument text, or null for implicit consumption: a
+     * sketch's variable (`s`), a face's selector, or — of a surface — a
+     * curve's variable or the selector of its edges (`c`, `e.endEdges()`).
+     */
     profileText: string | null;
     /** Up-to-face target argument text, or null for a distance extrude. */
     toFaceText: string | null;
@@ -802,7 +817,9 @@ export function displayTypeOf(callee: string, kind?: string): string | undefined
  * statement, so that shape refuses to parse.
  */
 export const OPTION_MEMBERS: Record<EditableFeatureKind, Set<string>> = {
-  extrude: new Set(['region', 'symmetric', 'draft', 'endOffset', 'drill', 'thin', 'remove', 'new', 'scope']),
+  // `.surface()` is written last, in place of the chains a surface cannot
+  // carry; read beside any of them, the statement is left to the source.
+  extrude: new Set(['region', 'symmetric', 'draft', 'endOffset', 'drill', 'thin', 'remove', 'new', 'scope', 'surface']),
   rib: new Set(['parallel', 'extend', 'draft', 'remove', 'new', 'scope']),
   // A hole is always a removal; its chains refine the cut and end with the scope.
   hole: new Set(['clearance', 'tapped', 'counterbore', 'countersink', 'depth', 'fasten', 'scope']),

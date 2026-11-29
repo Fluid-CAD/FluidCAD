@@ -306,6 +306,8 @@ The **Solid / Surface** tabs at the top of the dialog choose what the extrusion 
 3. Set the **Direction** and the **Distance**. The surface previews in the viewport, and the statement under the dialog ends in `.surface()`.
 4. Click **Apply**. The timeline gains an Extrude row, and the Shapes panel lists the result as a **Surface**.
 
+Select first to skip the first two steps. Click a curve, or edges of a solid or a surface (<kbd>Ctrl</kbd>-click for more than one), then click **Extrude**: the dialog opens on the **Surface** tab with them in the **Profile** row, and the surface previews at once. A face selected first opens the dialog on **Solid** with that face as the profile, as in [Extruding a face](#extruding-a-face). With nothing selected the dialog opens on **Solid**, whatever the scene holds. A vertex, or a curve selected together with anything else, is not taken: the dialog opens as usual.
+
 <UiFigure
   src="/img/docs/ui/extrude-surface-dialog.png"
   alt="The Extrude dialog on the Surface tab, previewing a surface swept from an open sketch"

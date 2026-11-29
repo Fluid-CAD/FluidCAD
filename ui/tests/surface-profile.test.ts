@@ -128,6 +128,53 @@ describe('SurfaceProfileSlot — which slot shows', () => {
   });
 });
 
+describe('SurfaceProfileSlot — the selection made before the tool was opened', () => {
+  const face = (index: number) => ({ shapeId: 'box-solid', sub: { type: 'face' as const, index } });
+  const vertex = { shapeId: 'box-solid', sub: { type: 'vertex' as const, index: 0 } };
+
+  it('opens on Surface with a curve selected by any of its edges, whole', () => {
+    const r = rig();
+    expect(r.slot.open([edge(0, 'br-wire'), edge(1, 'br-wire')])).toBe('surface');
+    expect(r.shown()).toEqual({ sketch: false, surface: true });
+    expect(r.slot.held()).toEqual({ kind: 'object', row: rowOf('br') });
+    expect(r.chips()).toEqual(['Bridge 1']);
+  });
+
+  it('opens on Surface with edges of a body as themselves, each once', () => {
+    const r = rig();
+    expect(r.slot.open([edge(4), edge(6), edge(4)])).toBe('surface');
+    expect(r.slot.held()).toEqual({ kind: 'edges', entities: [edge(4), edge(6)] });
+    expect(r.chips()).toEqual(['Picked edge', 'Picked edge']);
+    // One edge alone is a profile too — unless the dialog may mean it for a slot of its own.
+    expect(r.slot.open([edge(4)])).toBe('surface');
+    expect(r.slot.held()).toEqual({ kind: 'edges', entities: [edge(4)] });
+    expect(r.slot.open([edge(4)], { loneEdge: false })).toBe('solid');
+    expect(r.slot.held()).toEqual({ kind: 'empty' });
+    expect(r.slot.open([edge(4), edge(6)], { loneEdge: false })).toBe('surface');
+    expect(r.slot.open([edge(0, 'br-wire')], { loneEdge: false })).toBe('surface');
+  });
+
+  it('opens on Solid holding nothing for no selection, a sketch, or anything that is not one profile of curves', () => {
+    const r = rig();
+    for (const selection of [
+      [],
+      // A sketch's wire: the sketch is the sketch slot's.
+      [edge(0, 'tail-wire')],
+      [face(2)],
+      [vertex],
+      [edge(0, 'br-wire'), face(2)],
+      [edge(4), vertex],
+      // More than one argument would name: a curve beside edges.
+      [edge(0, 'br-wire'), edge(4)],
+    ]) {
+      r.slot.open([edge(4)]);
+      expect(r.slot.open(selection), JSON.stringify(selection)).toBe('solid');
+      expect(r.shown()).toEqual({ sketch: true, surface: false });
+      expect(r.slot.held()).toEqual({ kind: 'empty' });
+    }
+  });
+});
+
 describe('SurfaceProfileSlot — what a click takes', () => {
   it('takes a sketch by its wire and a curve object by its edge whole, each alone', () => {
     const r = rig();

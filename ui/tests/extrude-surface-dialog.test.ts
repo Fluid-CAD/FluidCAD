@@ -548,13 +548,86 @@ describe('Extrude — switching kinds', () => {
   });
 });
 
-describe('Extrude — a scene only a surface can be made from', () => {
-  it('opens on Surface over a curve with no sketch and no body, with the curve one click away', async () => {
+describe('Extrude — what was selected before the tool was opened', () => {
+  it('opens on Surface over a selected curve, in the Profile row and lit, previews it at once, and writes it', async () => {
+    server.routes.set('api/feature-ghost', () => SURFACE_BODY);
+    const rig = mount(scene(), [edge(0, 'br-wire')]);
+    rig.service.enter();
+    expect(rig.tab('kind-tabs', 'Surface').className).toContain('btn-primary');
+    expect(rig.chips('surface-profile-slot')).toEqual(['Bridge 1']);
+    // The profile slot keeps the viewport, as after a pick.
+    expect(rig.service.isCurveProfilePicking).toBe(true);
+    expect(rig.channels.pickFilter).toBe('edge');
+    expect(rig.highlights.at(-1)).toMatchObject({ wireIds: ['br-wire'] });
+    await rig.previewed();
+    const profile = { mode: 'curves', picks: [{ kind: 'statement', ...at(7, 11) }] };
+    expect(lastPreview()).toEqual({ ...SURFACE_VALUES, profile, preview: true });
+    expect(lastGhost()).toEqual({ ...SURFACE_VALUES, profile: { filePath: FILE, line: 7 } });
+    expectNoSolidFields(lastGhost());
+
+    rig.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applies()).toEqual([{ ...SURFACE_VALUES, profile }]);
+  });
+
+  it('opens on Surface over selected edges of a body, one or several, as themselves', async () => {
+    server.routes.set('api/feature-ghost', () => SURFACE_BODY);
+    const rig = mount(scene(), [edge(4), edge(6)]);
+    rig.service.enter();
+    expect(rig.tab('kind-tabs', 'Surface').className).toContain('btn-primary');
+    expect(rig.chips('surface-profile-slot')).toEqual(['Picked edge', 'Picked edge']);
+    expect(rig.highlights.at(-1)).toMatchObject({ entities: [edge(4), edge(6)] });
+    await rig.previewed();
+    const picks = [{ kind: 'edge', shapeId: 'box-solid', index: 4 }, { kind: 'edge', shapeId: 'box-solid', index: 6 }];
+    expect(lastPreview()).toEqual({ ...SURFACE_VALUES, profile: { mode: 'curves', picks }, preview: true });
+    expect(lastGhost()).toEqual({
+      ...SURFACE_VALUES,
+      profile: { kind: 'edges', edges: [{ shapeId: 'box-solid', index: 4 }, { shapeId: 'box-solid', index: 6 }] },
+    });
+    rig.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applies()).toEqual([{ ...SURFACE_VALUES, profile: { mode: 'curves', picks } }]);
+
+    // One edge alone is a profile too: an extrude has no other slot an edge is for.
+    const one = mount(scene(), [edge(4)]);
+    one.service.enter();
+    expect(one.tab('kind-tabs', 'Surface').className).toContain('btn-primary');
+    expect(one.chips('surface-profile-slot')).toEqual(['Picked edge']);
+  });
+
+  it('opens on Solid with a selected face as its profile, as before', async () => {
+    const rig = mount(scene(), [face(2)]);
+    rig.service.enter();
+    expect(rig.tab('kind-tabs', 'Solid').className).toContain('btn-primary');
+    expect(rig.role('profile-slot').textContent).toContain('Picked face');
+    await rig.previewed();
+    expect(lastPreview()).toMatchObject({ op: 'add', profile: { mode: 'face', entity: face(2) } });
+    expect('surface' in lastPreview()).toBe(false);
+  });
+
+  it('opens as usual, taking nothing, over a sketch\'s wire or a selection that is not one profile of curves', () => {
+    const vertex = { shapeId: 'box-solid', sub: { type: 'vertex' as const, index: 0 } };
+    for (const seed of [[edge(0, 'tail-wire')], [edge(0, 'br-wire'), face(2)], [edge(4), vertex], [edge(0, 'br-wire'), edge(4)]]) {
+      const rig = mount(scene(), seed as SelectedEntity[]);
+      rig.service.enter();
+      expect(rig.tab('kind-tabs', 'Solid').className, JSON.stringify(seed)).toContain('btn-primary');
+      expect(rig.chips('profile-slot')).toEqual(['Last Sketch']);
+      expect(rig.role('profile-slot').textContent).not.toContain('Picked face');
+      rig.surface();
+      expect(rig.chips('surface-profile-slot')).toEqual(['Last Sketch']);
+      rig.service.exit();
+    }
+  });
+
+  it('opens a scene of curves alone on Solid with nothing selected: what the scene holds switches nothing', async () => {
     const rig = mount(rows(BRIDGE));
     rig.service.enter();
     expect(rig.service.isActive).toBe(true);
-    expect(rig.tab('kind-tabs', 'Surface').className).toContain('btn-primary');
-    expect(rig.shows('surface-profile-slot')).toBe(true);
+    expect(rig.tab('kind-tabs', 'Solid').className).toContain('btn-primary');
+    expect(rig.shows('profile-slot')).toBe(true);
+    expect(rig.shows('surface-profile-slot')).toBe(false);
+    // The curve is two gestures away: the Surface tab, then the curve.
+    rig.surface();
     expect(rig.role('surface-profile-slot').textContent).toContain('Pick a sketch, a curve, or edges of a body');
     rig.click(edge(0, 'br-wire'));
     await rig.previewed();
@@ -576,13 +649,20 @@ describe('Extrude — a scene only a surface can be made from', () => {
     }
   });
 
-  it('opens on Solid again once the scene has a sketch', () => {
-    const rig = mount(rows(BRIDGE));
-    rig.service.enter();
-    rig.service.exit();
-    rig.service.update(scene());
-    rig.service.enter();
-    expect(rig.tab('kind-tabs', 'Solid').className).toContain('btn-primary');
+  it('opens on Solid the next time, with nothing selected, after a selected curve opened it on Surface', () => {
+    let seed: SelectedEntity[] = [edge(0, 'br-wire')];
+    const container = document.body.appendChild(document.createElement('div'));
+    const service = new ExtrudeFeatureService(container, stubViewer().viewer, new Navbar(container), { onEnter: () => ({ seed }) });
+    services.push(service);
+    service.update(rows(BRIDGE));
+    service.enter();
+    const kindTab = (label: string) =>
+      [...container.querySelectorAll<HTMLButtonElement>('[data-role="kind-tabs"] button')].find(b => b.textContent?.trim() === label)!;
+    expect(kindTab('Surface').className).toContain('btn-primary');
+    service.exit();
+    seed = [];
+    service.enter();
+    expect(kindTab('Solid').className).toContain('btn-primary');
   });
 });
 
@@ -646,6 +726,18 @@ describe('Extrude — editing', () => {
     expect(rig.role<HTMLSelectElement>('direction').value).toBe('two');
     expect(rig.role<HTMLInputElement>('distance2').value).toBe('5');
     expect(rig.chips('surface-profile-slot')).toEqual(['Current: the last sketch']);
+  });
+
+  it('opens on the statement\'s own kind and profile, whatever was selected before', async () => {
+    server.routes.set('api/feature/sources', () => sourcesOf(AT_SKETCH));
+    const rig = mount(editScene(), [edge(0, 'br-wire')]);
+    rig.service.enterEdit(TARGET, parsed({ op: 'add', profileText: 's' }) as never, {
+      index: INDEX, type: 'extrude', expectedStatement: 'extrude(20, s)',
+    });
+    rig.service.handleSceneRendered(editScene(), INDEX - 1, true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rig.tab('kind-tabs', 'Solid').className).toContain('btn-primary');
+    expect(rig.role('surface-profile-slot').textContent).not.toContain('Bridge 1');
   });
 
   it('sends an edit of the distance alone with the profile kept, and nothing a surface refuses', async () => {

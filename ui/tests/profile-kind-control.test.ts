@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
 import { OpTabs, ThinControl } from '../src/interactive/create-feature/panel-controls';
-import { ProfileKindControl, profileToolOffer } from '../src/interactive/create-feature/profile-kind';
+import { ProfileKindControl, profileToolOffered } from '../src/interactive/create-feature/profile-kind';
 import { collectSketchProfiles } from '../src/interactive/create-feature/sketch-profiles';
 import { SketchSlotControl } from '../src/interactive/create-feature/sketch-slot';
 import { CURVE_PROFILE_KEPT, FACE_PROFILE_KEPT } from '../src/interactive/create-feature/surface-profile-picker';
@@ -10,9 +10,10 @@ import type { SceneObjectRender } from '../src/types';
 // The result kind of a dialog that sweeps one profile — extrude, revolve,
 // sweep — whole: the Solid / Surface row with what each kind shows, the
 // surface's own profile slot beside the sketch slot, the operation row an
-// edit opens on, and what the statement's own profile is and which kind it
-// refuses. And the one rule by which such a tool is offered on a scene and
-// opens on Surface.
+// edit opens on, what the statement's own profile is and which kind it
+// refuses, and the kind a create opens on: Surface over a curve or edges
+// selected before the tool was opened, Solid otherwise. And the one rule by
+// which such a tool is offered on a scene.
 
 afterEach(() => {
   document.body.innerHTML = '';
@@ -43,6 +44,8 @@ const SHEET: Row = {
   sceneShapes: [{ shapeId: 'wing-surface', shapeType: 'surface', meshes: MESH }],
 };
 const rows = (...list: Row[]) => list as unknown as SceneObjectRender[];
+/** An edge of the bridge, as the viewer's selection holds it. */
+const BRIDGE_EDGE = { shapeId: 'br-wire', sub: { type: 'edge' as const, index: 0 } };
 
 function host(): HTMLDivElement {
   const el = document.createElement('div');
@@ -50,8 +53,12 @@ function host(): HTMLDivElement {
   return el;
 }
 
-/** A dialog's profile rows, operation row, thin walls and scope around the kind, in the order the panels build them. */
-function dialog() {
+/**
+ * A dialog's profile rows, operation row, thin walls and scope around the
+ * kind, in the order the panels build them, over a sketch — and, `curve`, a
+ * bridge (a curve of its own) — with `loneEdgeIsProfile` as the dialog sets it.
+ */
+function dialog(opts: { loneEdgeIsProfile?: boolean; curve?: boolean } = {}) {
   const tabsHost = host();
   const opTabsHost = host();
   const sketchHost = host();
@@ -65,9 +72,11 @@ function dialog() {
   ]);
   const sketches = new SketchSlotControl(sketchHost, { regions: true });
   sketches.reset(collectSketchProfiles(rows(...SKETCH)));
-  const kind = new ProfileKindControl({ tabsHost, slotHost, sketches, opTabs, opTabsHost, thin, scope });
-  // The service hands the slot the scene, whose sketch rows it holds whole.
-  kind.slot.setScene(rows(...SKETCH), { dropEntities: true });
+  const kind = new ProfileKindControl({
+    tabsHost, slotHost, sketches, opTabs, opTabsHost, thin, scope, loneEdgeIsProfile: opts.loneEdgeIsProfile,
+  });
+  // The service hands the slot the scene, whose sketch and curve rows it holds whole.
+  kind.slot.setScene(opts.curve ? rows(...SKETCH, BRIDGE) : rows(...SKETCH), { dropEntities: true });
   const changes: number[] = [];
   kind.onChange = () => {
     changes.push(1);
@@ -110,13 +119,38 @@ describe('ProfileKindControl — the kinds', () => {
     expect(d.kind.op()).toBe('remove');
   });
 
-  it('opens a create on Surface for a scene that offers only that, holding nothing', () => {
-    const d = dialog();
-    d.kind.open(true);
+  it('opens a create on Surface over a curve selected before the tool was opened, holding it, and on Solid over nothing', () => {
+    const d = dialog({ curve: true });
+    d.kind.open([BRIDGE_EDGE]);
     d.kind.apply();
     expect(d.kind.surface).toBe(true);
-    expect(d.kind.slot.held()).toEqual({ kind: 'empty' });
+    expect(d.shown()).toEqual({ sketch: false, surface: true });
+    expect(d.kind.slot.held()).toMatchObject({ kind: 'object', row: { id: 'br' } });
+    expect(d.chips()).toEqual(['Bridge 1']);
+    expect(d.kind.flag()).toEqual({ surface: true });
     expect(d.changes).toEqual([]);
+
+    d.kind.open();
+    d.kind.apply();
+    expect(d.kind.surface).toBe(false);
+    expect(d.shown()).toEqual({ sketch: true, surface: false });
+    expect(d.kind.slot.held()).toEqual({ kind: 'empty' });
+  });
+
+  it('opens on Solid over one edge of a body alone where the dialog may mean it for a slot of its own, and on Surface over two', () => {
+    const lone = [{ shapeId: 'box-solid', sub: { type: 'edge' as const, index: 4 } }];
+    const two = [...lone, { shapeId: 'box-solid', sub: { type: 'edge' as const, index: 5 } }];
+    const extrude = dialog();
+    extrude.kind.open(lone);
+    expect(extrude.kind.surface).toBe(true);
+    const revolve = dialog({ loneEdgeIsProfile: false, curve: true });
+    revolve.kind.open(lone);
+    expect(revolve.kind.surface).toBe(false);
+    expect(revolve.kind.slot.held()).toEqual({ kind: 'empty' });
+    revolve.kind.open(two);
+    expect(revolve.kind.surface).toBe(true);
+    revolve.kind.open([BRIDGE_EDGE]);
+    expect(revolve.kind.surface).toBe(true);
   });
 });
 
@@ -182,19 +216,13 @@ describe('ProfileKindControl — an edit', () => {
   });
 });
 
-describe('profileToolOffer — where a profile tool is offered, and when it opens on Surface', () => {
+describe('profileToolOffered — where a profile tool is offered', () => {
   it('offers the tool over a sketch, a solid, a curve, a surface and a blank document, and nothing else', () => {
-    expect(profileToolOffer(rows(...SKETCH), 1, false)).toEqual({ available: true, surfaceOnly: false });
-    expect(profileToolOffer(rows(BOX), 0, false)).toEqual({ available: true, surfaceOnly: false });
-    expect(profileToolOffer(rows(SHEET), 0, false)).toEqual({ available: true, surfaceOnly: false });
-    expect(profileToolOffer([], 0, true)).toEqual({ available: true, surfaceOnly: false });
-    expect(profileToolOffer([], 0, false)).toEqual({ available: false, surfaceOnly: false });
-  });
-
-  it('opens on Surface over a curve with no sketch and no body, and on Solid where either is there too', () => {
-    expect(profileToolOffer(rows(BRIDGE), 0, false)).toEqual({ available: true, surfaceOnly: true });
-    expect(profileToolOffer(rows(BRIDGE, ...SKETCH), 1, false).surfaceOnly).toBe(false);
-    expect(profileToolOffer(rows(BRIDGE, BOX), 0, false).surfaceOnly).toBe(false);
-    expect(profileToolOffer(rows(BRIDGE, SHEET), 0, false).surfaceOnly).toBe(false);
+    expect(profileToolOffered(rows(...SKETCH), 1, false)).toBe(true);
+    expect(profileToolOffered(rows(BOX), 0, false)).toBe(true);
+    expect(profileToolOffered(rows(SHEET), 0, false)).toBe(true);
+    expect(profileToolOffered(rows(BRIDGE), 0, false)).toBe(true);
+    expect(profileToolOffered([], 0, true)).toBe(true);
+    expect(profileToolOffered([], 0, false)).toBe(false);
   });
 });

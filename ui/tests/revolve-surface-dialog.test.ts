@@ -7,6 +7,7 @@ import {
 } from '../src/interactive/create-feature/surface-profile-picker';
 import { Navbar } from '../src/ui/navbar';
 import type { SceneObjectRender } from '../src/types';
+import type { SelectedEntity } from '../src/viewer';
 import { FakeSelectionServer } from './fixtures/fake-selection-server';
 import {
   clicker, dialogDom, edge, expectNone, face, marked, previewed, sentBodies, stubResizeObserver, stubViewer, SURFACE_BODY,
@@ -95,12 +96,13 @@ const rows = (...list: Row[]) => list as unknown as SceneObjectRender[];
 const scene = () => rows(...SKETCH, BOX, BRIDGE, ...lastSketch());
 const rowOf = (id: string, objects = scene()) => objects.find(o => o.id === id)!;
 
-function mount(objects: SceneObjectRender[] = scene()) {
+/** The dialog over `objects`, opened over `seed`: what the viewer held selected when the tool was opened. */
+function mount(objects: SceneObjectRender[] = scene(), seed: SelectedEntity[] = []) {
   document.body.innerHTML = '';
   const container = document.createElement('div');
   document.body.appendChild(container);
   const { viewer, highlights, channels } = stubViewer();
-  const service = new RevolveFeatureService(container, viewer, new Navbar(container));
+  const service = new RevolveFeatureService(container, viewer, new Navbar(container), { onEnter: () => ({ seed }) });
   services.push(service);
   service.update(objects);
   const dom = dialogDom('fluidcad-revolve-panel');
@@ -440,14 +442,84 @@ describe('Revolve — switching kinds', () => {
   });
 });
 
-describe('Revolve — where it is offered', () => {
-  it('opens on Surface over a curve with no sketch and no body, its profile slot armed and the curve one click away', async () => {
+describe('Revolve — what was selected before the tool was opened', () => {
+  it('opens on Surface over a selected curve, in the Profile row with the axis armed next, previews it at once, and writes it', async () => {
+    server.routes.set('api/feature-ghost', () => SURFACE_BODY);
+    const rig = mount(scene(), [edge(0, 'br-wire')]);
+    rig.service.enter();
+    expect(rig.kind()).toBe('surface');
+    expect(rig.chips('surface-profile-slot')).toEqual(['Bridge 1']);
+    expect(rig.armed('axis-slot')).toBe(true);
+    expect(rig.armed('surface-profile-slot')).toBe(false);
+    expect(rig.highlights.at(-1)).toMatchObject({ wireIds: ['br-wire'] });
+    await previewed();
+    const profile = { mode: 'curves', picks: [{ kind: 'statement', ...at(7, 11) }] };
+    expect(lastPreview()).toEqual({ ...SURFACE_VALUES, profile, axis: Z, preview: true });
+    expect(lastGhost()).toEqual({ ...SURFACE_VALUES, profile: { filePath: FILE, line: 7 }, axis: Z });
+    expectNone(lastGhost(), SOLID_FIELDS);
+
+    rig.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applies()).toEqual([{ ...SURFACE_VALUES, profile, axis: Z }]);
+  });
+
+  it('opens on Surface over several selected edges of a body, and an edge click then lands in the axis', async () => {
+    server.routes.set('api/feature-ghost', () => SURFACE_BODY);
+    const rig = mount(scene(), [edge(4), edge(6)]);
+    rig.service.enter();
+    expect(rig.kind()).toBe('surface');
+    expect(rig.chips('surface-profile-slot')).toEqual(['Picked edge', 'Picked edge']);
+    rig.click(edge(1));
+    expect(rig.chips('axis-slot')).toEqual(['Picked edge']);
+    expect(rig.chips('surface-profile-slot')).toEqual(['Picked edge', 'Picked edge']);
+    await previewed();
+    const picks = [{ kind: 'edge', shapeId: 'box-solid', index: 4 }, { kind: 'edge', shapeId: 'box-solid', index: 6 }];
+    expect(lastPreview()).toEqual({
+      ...SURFACE_VALUES, profile: { mode: 'curves', picks }, axis: { kind: 'edge', entity: edge(1) }, preview: true,
+    });
+    expect(lastGhost()).toMatchObject({
+      surface: true,
+      profile: { kind: 'edges', edges: [{ shapeId: 'box-solid', index: 4 }, { shapeId: 'box-solid', index: 6 }] },
+    });
+    rig.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applies()).toEqual([{ ...SURFACE_VALUES, profile: { mode: 'curves', picks }, axis: { kind: 'edge', entity: edge(1) } }]);
+  });
+
+  it('opens as before over one edge of a body selected alone, which may be meant as the axis: Solid, nothing taken', async () => {
+    const rig = mount(scene(), [edge(1)]);
+    rig.service.enter();
+    expect(rig.kind()).toBe('solid');
+    expect(rig.chips('profile-slot')).toEqual(['Last Sketch']);
+    expect(rig.chips('axis-slot')).not.toContain('Picked edge');
+    expect(rig.armed('axis-slot')).toBe(true);
+    await previewed();
+    expect(lastPreview()).toMatchObject({ op: 'add', profile: { mode: 'active', line: 9 }, axis: Z });
+    expect('surface' in lastPreview()).toBe(false);
+  });
+
+  it('opens as usual, taking nothing, over a sketch\'s wire, a face, or a selection that is not one profile of curves', () => {
+    const vertex = { shapeId: 'box-solid', sub: { type: 'vertex' as const, index: 0 } };
+    for (const seed of [[edge(0, 'tail-wire')], [face(2)], [edge(0, 'br-wire'), face(2)], [edge(4), edge(5), vertex], [edge(0, 'br-wire'), edge(4)]]) {
+      const rig = mount(scene(), seed as SelectedEntity[]);
+      rig.service.enter();
+      expect(rig.kind(), JSON.stringify(seed)).toBe('solid');
+      expect(rig.chips('profile-slot')).toEqual(['Last Sketch']);
+      rig.surface();
+      expect(rig.chips('surface-profile-slot')).toEqual(['Last Sketch']);
+      rig.service.exit();
+    }
+  });
+
+  it('opens a scene of curves alone on Solid with nothing selected, the axis armed: what the scene holds switches nothing', async () => {
     const rig = mount(rows(BRIDGE));
     expect(rig.service.toolbarButton).toBeDefined();
     rig.service.enter();
     expect(rig.service.isActive).toBe(true);
-    expect(rig.kind()).toBe('surface');
-    expect(rig.armed('surface-profile-slot')).toBe(true);
+    expect(rig.kind()).toBe('solid');
+    expect(rig.armed('axis-slot')).toBe(true);
+    rig.surface();
+    rig.arm('surface-profile-slot');
     rig.click(edge(0, 'br-wire'));
     await previewed();
     expect(lastPreview()).toMatchObject({ surface: true, profile: { mode: 'curves', picks: [{ kind: 'statement', line: 7 }] } });
@@ -511,6 +583,19 @@ describe('Revolve — editing', () => {
     await previewed();
     expect(lastGhost()).toMatchObject({ surface: true, angle: 180, symmetric: true, profile: { filePath: FILE, line: 7 }, axis: Z });
     expectNone(lastGhost(), SOLID_FIELDS);
+  });
+
+  it('opens on the statement\'s own kind and profile, whatever was selected before', async () => {
+    server.routes.set('api/feature/sources', () => sourcesOf(AT_SKETCH));
+    const rig = mount(editScene(), [edge(0, 'br-wire')]);
+    rig.service.enterEdit(TARGET, parsed({ op: 'add', profileText: 's' }) as never, {
+      index: INDEX, type: 'revolve', expectedStatement: "revolve('z', 180, s)",
+    });
+    rig.service.handleSceneRendered(editScene(), INDEX - 1, true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rig.kind()).toBe('solid');
+    expect(rig.role('surface-profile-slot').textContent).not.toContain('Bridge 1');
+    expect(rig.role('profile-slot').textContent).toContain('s');
   });
 
   it('sends an edit of the angle alone with the profile kept, and nothing a surface refuses', async () => {

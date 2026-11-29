@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
 import type { RevolveOptionValues } from '../src/api';
+import type { SceneObjectRender } from '../src/types';
 import { RevolvePanel } from '../src/interactive/create-feature/revolve-panel';
 import './dom-reset';
 
@@ -53,6 +54,12 @@ afterEach(() => {
     panel.hide();
   }
 });
+
+/** A scene of one curve of its own, a bridge, and nothing else. */
+const CURVE_SCENE = [{
+  id: 'br', type: 'bridge', name: 'Bridge 1', ownShapes: [], sourceLocation: { filePath: '/ws/vase.part.js', line: 7, column: 11 },
+  sceneShapes: [{ shapeId: 'br-wire', shapeType: 'wire', meshes: [{ vertices: [0, 0, 0, 1, 0, 0], normals: [], indices: [0, 1] }] }],
+}] as unknown as SceneObjectRender[];
 
 /** Everything only a solid has, by its role in the dialog. */
 const SOLID_ONLY = ['tabs', 'scope-slot', 'profile-slot'] as const;
@@ -108,14 +115,28 @@ describe('RevolvePanel — the Solid / Surface tabs', () => {
     expect(armed('axis-slot')).toBe(false);
   });
 
-  it('open on Surface with the profile slot armed when the scene offers only that, and on Solid again the next time', () => {
-    const { panel, tab } = openPanel();
-    panel.show([], [], { surface: true });
+  it('open on Surface with a curve selected before the tool was opened in the Profile row and the axis armed, and on Solid again the next time', () => {
+    const { panel, tab, role, armed } = openPanel();
+    // The service hands the slot the scene before it opens the panel.
+    panel.surfaceProfile.setScene(CURVE_SCENE, { dropEntities: true });
+    panel.show([], [], { preselection: [{ shapeId: 'br-wire', sub: { type: 'edge', index: 0 } }] });
     expect(tab('kind-tabs', 'Surface').className).toContain('btn-primary');
-    expect(panel.armedSlot).toBe('profile');
+    expect(role('surface-profile-slot').textContent).toContain('Bridge 1');
+    expect(panel.armedSlot).toBe('axis');
+    expect(armed('axis-slot')).toBe(true);
     panel.hide();
+    // Nothing selected: the scene of curves alone switches nothing.
     panel.show([], []);
     expect(tab('kind-tabs', 'Solid').className).toContain('btn-primary');
+    expect(panel.armedSlot).toBe('axis');
+  });
+
+  it('open on Solid over one edge of a body selected alone, which may be meant as the axis', () => {
+    const { panel, tab, role } = openPanel();
+    panel.surfaceProfile.setScene(CURVE_SCENE, { dropEntities: true });
+    panel.show([], [], { preselection: [{ shapeId: 'box-solid', sub: { type: 'edge', index: 4 } }] });
+    expect(tab('kind-tabs', 'Solid').className).toContain('btn-primary');
+    expect(role('surface-profile-slot').textContent).not.toContain('Picked edge');
     expect(panel.armedSlot).toBe('axis');
   });
 });

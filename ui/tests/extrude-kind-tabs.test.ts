@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { ExtrudePanel } from '../src/interactive/create-feature/extrude-panel';
 import type { ExtrudeOptionValues } from '../src/api';
+import type { SceneObjectRender } from '../src/types';
 import './dom-reset';
 
 // The Extrude dialog's Solid / Surface tabs. Solid is the dialog as it was.
@@ -60,6 +61,12 @@ afterEach(() => {
     panel.hide();
   }
 });
+
+/** A scene of one curve of its own, a bridge, and nothing else. */
+const CURVE_SCENE = [{
+  id: 'br', type: 'bridge', name: 'Bridge 1', ownShapes: [], sourceLocation: { filePath: '/ws/vase.part.js', line: 7, column: 11 },
+  sceneShapes: [{ shapeId: 'br-wire', shapeType: 'wire', meshes: [{ vertices: [0, 0, 0, 1, 0, 0], normals: [], indices: [0, 1] }] }],
+}] as unknown as SceneObjectRender[];
 
 /** Everything only a solid has, by its role in the dialog. */
 const SOLID_ONLY = ['tabs', 'draft-wrap', 'drill-wrap', 'scope-slot', 'profile-slot'] as const;
@@ -127,13 +134,18 @@ describe('ExtrudePanel — the Solid / Surface tabs', () => {
     expect(offered()).toEqual(['one', 'symmetric', 'two', 'to-face', 'first-face', 'last-face']);
   });
 
-  it('open on Surface when the scene offers only that, and on Solid again the next time', () => {
-    const { panel, shows } = openPanel();
-    panel.show([], { surface: true });
+  it('open on Surface with a curve selected before the tool was opened in the Profile row, armed, and on Solid again the next time', () => {
+    const { panel, shows, role, armed } = openPanel();
+    // The service hands the slot the scene before it opens the panel.
+    panel.surfaceProfile.setScene(CURVE_SCENE, { dropEntities: true });
+    panel.show([], { preselection: [{ shapeId: 'br-wire', sub: { type: 'edge', index: 0 } }] });
     expect(panel.surface).toBe(true);
     expect(shows('surface-profile-slot')).toBe(true);
     expect(shows('profile-slot')).toBe(false);
+    expect(role('surface-profile-slot').textContent).toContain('Bridge 1');
+    expect(armed('surface-profile-slot')).toBe(true);
     panel.hide();
+    // Nothing selected: the scene of curves alone switches nothing.
     panel.show([]);
     expect(panel.surface).toBe(false);
     expect(shows('profile-slot')).toBe(true);

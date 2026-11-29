@@ -149,7 +149,7 @@ export function renderExtrudeStatement(
       callArgs.push(formatValue(ext.distance2));
     }
   }
-  if (ext.profile !== 'implicit') {
+  if (ext.profile === 'bound' || ext.profile === 'face' || ext.profile === 'curves') {
     callArgs.push(profileExpr ?? 's');
   }
   // What shapes a solid — its regions, its taper, its drilled holes — is

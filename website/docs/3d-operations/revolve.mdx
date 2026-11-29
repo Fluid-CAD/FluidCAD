@@ -13,10 +13,16 @@ import revolveThin from '!!raw-loader!./_examples/revolve-thin.js';
 import revolveThinOpen from '!!raw-loader!./_examples/revolve-thin-open.js';
 import revolveScopeAdd from '!!raw-loader!./_examples/revolve-scope-add.js';
 import revolveThinAdd from '!!raw-loader!./_examples/revolve-thin-add.js';
+import revolveSurfaceOpenBefore from '!!raw-loader!./_examples/revolve-surface-open-before.js';
+import revolveSurfaceOpen from '!!raw-loader!./_examples/revolve-surface-open.js';
+import revolveSurfacePartial from '!!raw-loader!./_examples/revolve-surface-partial.js';
+import revolveSurfaceClosed from '!!raw-loader!./_examples/revolve-surface-closed.js';
+import revolveSurfaceTouching from '!!raw-loader!./_examples/revolve-surface-touching.js';
+import revolveSurfaceEdges from '!!raw-loader!./_examples/revolve-surface-edges.js';
 
 # Revolve
 
-Revolve turns a sketch profile around an axis into a solid of revolution — a shaft, a knob, a rim, anything you would make on a lathe. The profile must lie in a plane that contains the axis, and it should not cross it.
+Revolve turns a sketch profile around an axis into a solid of revolution — a shaft, a knob, a rim, anything you would make on a lathe. The profile must lie in a plane that contains the axis. It may touch the axis but not cross it. On its [Surface](#surface) tab it turns the profile's curves without filling them and leaves a surface, which an open profile can make too.
 
 ## In the viewport
 
@@ -26,16 +32,17 @@ Revolve turns a sketch profile around an axis into a solid of revolution — a s
 
 <UiFigure
   src="/img/docs/ui/revolve-dialog.png"
-  alt="The Revolve dialog with a profile picked, the world Z axis and an angle of 275°"
+  alt="The Revolve dialog on the Solid and Add tabs with a profile picked, the world Z axis and an angle of 275°"
   markers={[
-    {n: 1, x: 5, y: 14, label: 'Add / Remove / New', description: 'How the turned solid meets the model — fuse with it, cut it away, or stay a separate body. See Add, New and Remove below.'},
-    {n: 2, x: 5, y: 27, label: 'Sketch', description: 'The profile to revolve, filled with the last sketch. It has to lie in a plane that contains the axis, and it must not cross it.'},
-    {n: 3, x: 5, y: 40, label: 'Axis', description: 'What the profile turns around. The slot opens on world Z; click one of the world axes shown in the viewport (X red, Y green, Z blue), an axis() feature, or a straight edge to change it.'},
-    {n: 4, x: 5, y: 53, label: 'Angle', description: 'Degrees of turn. 360 — the default — is a full revolution; anything less leaves the two flat end faces the picture below shows.'},
-    {n: 5, x: 5, y: 60, label: 'Symmetric', description: 'Splits the angle either side of the sketch plane instead of running it all one way.'},
-    {n: 6, x: 5, y: 66, label: 'Thin walls', description: 'Revolves a wall of the thickness you then type rather than the filled profile — a hollow body from a closed profile, a shell from an open one.'},
-    {n: 7, x: 5, y: 81, label: 'Scope', description: 'Which solids the Add or Remove applies to. All means every solid the revolve meets.'},
-    {n: 8, x: 5, y: 93, label: 'Apply', description: 'Writes the statement and adds the timeline row; Exit writes nothing.'},
+    {n: 1, x: 5, y: 11.8, label: 'Solid / Surface', description: 'What the revolve makes. Solid fills the profile. Surface turns its curves without filling them and shows only the controls a surface has — see Surface below.'},
+    {n: 2, x: 5, y: 19, label: 'Add / Remove / New', description: 'How the turned solid meets the model — fuse with it, cut it away, or stay a separate body. See Add, New and Remove below.'},
+    {n: 3, x: 5, y: 29.8, label: 'Sketch', description: 'The profile to revolve, filled with the last sketch. It has to lie in a plane that contains the axis; it may touch the axis but not cross it.'},
+    {n: 4, x: 5, y: 43.3, label: 'Axis', description: 'What the profile turns around. The slot opens on world Z; click one of the world axes shown in the viewport (X red, Y green, Z blue), an axis() feature, or a straight edge to change it.'},
+    {n: 5, x: 5, y: 54, label: 'Angle', description: 'Degrees of turn. 360 — the default — is a full revolution; anything less leaves the two flat end faces the picture below shows.'},
+    {n: 6, x: 5, y: 60.5, label: 'Symmetric', description: 'Splits the angle either side of the sketch plane instead of running it all one way.'},
+    {n: 7, x: 5, y: 65.8, label: 'Thin walls', description: 'Revolves a wall of the thickness you then type rather than the filled profile — a hollow body from a closed profile, a shell from an open one.'},
+    {n: 8, x: 5, y: 78.4, label: 'Scope', description: 'Which solids the Add or Remove applies to. All means every solid the revolve meets.'},
+    {n: 9, x: 5, y: 88.6, label: 'Apply', description: 'Writes the statement and adds the timeline row; Exit writes nothing.'},
   ]}
 />
 
@@ -52,6 +59,40 @@ A circle 80 mm off the Z axis, turned 275°:
 
 <ExplainedCode code={revolvePartial} title="The complete file" />
 
+### A solid needs a closed profile
+
+A solid fills what its profile encloses. An open profile, a chain of curves that never comes back to its start, encloses nothing, so there is nothing to fill. With such a sketch in the **Sketch** slot the dialog draws no preview and says why under the statement:
+
+![The Revolve dialog on the Solid tab over an open sketch, with the message that the profile is open](/img/docs/ui/revolve-open-profile.png)
+
+There are three ways on, and the message names them:
+
+- **Close the profile** in the sketch.
+- Turn on **Thin walls** to revolve a wall along it — see [Open profiles](#open-profiles).
+- Choose the **Surface** tab to turn the curves as they are — see [Surface](#surface).
+
+A sketch that has a closed region and a stray open line beside it still revolves: the region is filled and the line is left out.
+
+In code the statement fails the same way, with the same choices in its hint:
+
+```
+revolve: the profile is open, so it encloses nothing to fill.
+Hint: Close the profile, use .thin(t) for a wall, or .surface() for a surface.
+```
+
+### The profile and the axis
+
+The profile may touch the axis: a profile with an edge on the axis, or one end on it, turns into a solid with no hole there. It may not cross the axis, because its two sides would turn through each other. A region that crosses the axis, or a thin wall that does, is refused in the dialog and in code with:
+
+```
+revolve: the profile crosses the axis.
+Hint: Keep it on one side; it may touch the axis.
+```
+
+:::note
+A revolve of an open profile used to build nothing and say nothing, and one crossing the axis failed with `Revolution failed`. Both now say what is wrong, so a file that carried one shows it on that row.
+:::
+
 ## Full revolution
 
 Leave the **Angle** at 360, or omit it in code:
@@ -60,7 +101,7 @@ Leave the **Angle** at 360, or omit it in code:
 
 <ExplainedCode code={revolveFull} />
 
-A half turn is `revolve("z", 180)`. The profile should be offset from the axis; a profile touching the axis along an edge is fine, one crossing it is not.
+A half turn is `revolve("z", 180)`. A profile touching the axis along an edge is fine; one crossing it is refused (see [The profile and the axis](#the-profile-and-the-axis)).
 
 ## Add, New and Remove
 
@@ -113,6 +154,143 @@ The ends of a thin revolve from an open profile are capped; select the caps with
 <ExplainedCode code={revolveThinOpen} />
 
 Thin revolve works with partial revolutions and every tab.
+
+## Surface
+
+The **Solid / Surface** tabs at the top of the dialog choose what the revolve makes. **Solid** fills the profile, as everything above does. **Surface** turns the profile's curves about the same axis and fills nothing. The result is a [surface](/docs/surfaces/introduction): a body of faces with no thickness and no inside. An open profile works, and a closed one comes out hollow.
+
+The profile below is three lines end to end beside the Z axis, the outline of a vase wall. They enclose nothing, so a solid cannot be made from them; as a surface they turn into the wall itself:
+
+<ModeTable columns={[
+  {title: 'A full turn', code: 'revolve("z").surface()', image: '/img/docs/3d-operations/revolve-surface-open.png', description: 'Each line turned 360°: one surface of three faces, with an open rim at the top and at the bottom.'},
+  {title: 'Half a turn', code: 'revolve("z", 180).surface()', image: '/img/docs/3d-operations/revolve-surface-partial.png', description: 'The same faces cut off at 0° and 180°. The profile at each end is part of the open rim.'},
+]} />
+
+<ExplainedCode code={revolveSurfaceOpenBefore} fileName="vase.part.js" title="The open sketch" />
+
+<ExplainedCode code={revolveSurfaceOpen} fileName="vase.part.js" title="The full turn" />
+
+<ExplainedCode code={revolveSurfacePartial} fileName="vase.part.js" title="Half a turn" />
+
+<ModeTable columns={[
+  {title: 'A closed profile', code: 'revolve("z", 270).surface()', image: '/img/docs/3d-operations/revolve-surface-closed.png', description: 'A circle off the axis gives the skin of a ring. Three quarters of a turn show it is hollow; a full turn closes it on itself, with no rim at all.'},
+  {title: 'Touching the axis', code: 'revolve("z").surface()', image: '/img/docs/3d-operations/revolve-surface-touching.png', description: 'A profile that starts on the axis closes to a point there: a bowl whose base has no hole.'},
+]} />
+
+<ExplainedCode code={revolveSurfaceClosed} fileName="ring.part.js" title="The ring's skin" />
+
+<ExplainedCode code={revolveSurfaceTouching} fileName="bowl.part.js" title="The bowl" />
+
+### On the Surface tab
+
+1. Click **Revolve** and choose the **Surface** tab.
+2. The **Profile** row holds the sketch the Solid tab held. Click another sketch, a curve or edges of a body to change it — see [What the profile can be](#what-the-profile-can-be).
+3. Set the **Axis**, the **Angle** and **Symmetric** as for a solid. The surface previews in the viewport, and the statement under the dialog ends in `.surface()`.
+4. Click **Apply**. The timeline gains a Revolve row, and the Shapes panel lists the result as a **Surface**.
+
+<UiFigure
+  src="/img/docs/ui/revolve-surface-dialog.png"
+  alt="The Revolve dialog on the Surface tab, previewing a vase wall turned from an open sketch"
+  markers={[
+    {n: 1, x: 72, y: 22, label: 'Surface', description: 'The statement ends in .surface(). The Add / Remove / New row and the Scope slot leave the dialog: a surface is always a body of its own.'},
+    {n: 2, x: 72, y: 32, label: 'Profile', description: 'What is turned: a sketch or a curve whole, or edges of a body. A chip’s ✕ takes it out. Click the row to arm it for the next click.'},
+    {n: 3, x: 72, y: 50, label: 'Axis', description: 'The same axis slot as on the Solid tab, kept as picked when you switch tabs.'},
+    {n: 4, x: 72, y: 60, label: 'Angle and Symmetric', description: 'As for a solid. 360 is a full turn; a negative angle turns the other way.'},
+    {n: 5, x: 72, y: 70.5, label: 'Thin walls', description: 'Greyed out: a surface has no walls to thicken.'},
+    {n: 6, x: 80, y: 85, label: 'Statement', description: 'What Apply writes.'},
+  ]}
+/>
+
+The tab changes which controls the dialog shows:
+
+| Control | On the Surface tab |
+|---------|--------------------|
+| **Add / Remove / New**, **Scope** | Hidden. A surface is never fused with or cut from another body. |
+| **Thin walls** | Greyed out, with the reason in its tooltip. |
+| **Pick regions** | Off. A surface turns curves, not regions. |
+| **Axis**, **Angle**, **Symmetric** | Unchanged. |
+
+What the hidden controls held is kept while Surface shows and is there again when you go back to **Solid**. Thin walls is the exception: it is switched off.
+
+### What the profile can be
+
+The **Profile** row is a curve row, as on the [Extrude](/docs/3d-operations/extrude#what-the-profile-can-be) dialog. Click it to arm it (blue border); the **Axis** slot then waits until you click it again. While the row is armed:
+
+- **A sketch** is taken whole: click one of its wires, or its row in the timeline. Every curve in it is turned, construction geometry left out. Curves that do not touch give a surface each.
+- **A curve** is taken whole: click any edge of a bridge, a composite, a helix or another curve, or its row in the timeline. It need not lie in one plane.
+- **An edge of a solid or a surface** is taken as that edge, and more clicks add more edges. **Double-click** an edge to take its group at once, or **right-click** it for the groups it belongs to.
+- A face is not a profile for a surface.
+
+A timeline row of a sketch or a curve lands in the row whichever slot is armed. An edge clicked in the viewport goes to the slot that is armed: with the **Axis** slot armed it is the axis, with the **Profile** row armed it is a curve of the profile. So an edge can be the axis and another edge of the same body the profile:
+
+<ModeTable columns={[
+  {title: 'An edge of a body', code: 'revolve("z", 270, block.sideEdges(0)).surface()', image: '/img/docs/3d-operations/revolve-surface-edges.png', description: 'An upright edge of a block turned three quarters about Z: most of a cylinder wall. The block is not changed.'},
+]} />
+
+<ExplainedCode code={revolveSurfaceEdges} fileName="wall.part.js" />
+
+The statement takes the profile as one argument, so picked edges have to come to one selection. Edges that no one selector names are refused before anything is written:
+
+```
+the profile must be one curve or one selection of edges — join several with a composite curve first
+```
+
+Join them with [Composite](/docs/curves/composite) and revolve the composite curve.
+
+### The profile and the axis, for a surface
+
+- An edge that lies **on** the axis turns into nothing and is left out. A profile that lies on the axis whole is refused: `revolve: the profile lies on the axis, so turning it makes nothing.`
+- A profile may **touch** the axis at an end, where the surface closes to a point, or as a closed loop tangent to it.
+- A profile may not **cross** the axis: `revolve: the profile crosses the axis.` The dialog adds the engine's hint, *Keep it on one side; it may touch the axis.*
+
+### Switching between Solid and Surface
+
+You can switch tabs at any time, in a new dialog and in an edit.
+
+- **The sketch goes with you.** The sketch on show under one tab is the profile under the other. **The axis** stays as picked.
+- **A curve or edges stay with Surface.** They are kept while Solid shows and are back when you return. Only what is on show is written.
+- **Editing.** Double-click a Revolve row: it opens on the tab its statement has, with its angle, symmetric and axis, and its profile on a *Current* chip that lights what it names. Change the angle alone and the profile is written as it was. Switch tabs and **Apply** rewrites the statement: from Solid to Surface, the operation, the scope, thin walls and the picked regions go; from Surface to Solid, `.surface()` goes and the solid is written as an Add unless you choose another tab.
+- **A profile the other kind cannot use.** A surface from a curve or from edges cannot become a solid until you pick a closed sketch. The dialog says so and **Apply** waits.
+
+### In code
+
+`.surface()` takes no arguments, and its place in the chain does not matter. A profile that is not the last sketch goes after the axis and the angle:
+
+```js
+revolve("z").surface()                         // the last sketch, a full turn
+revolve("z", 180).surface()                    // half a turn
+revolve("z", 180, s).surface()                 // a sketch by its variable
+revolve("z", br).surface()                     // a curve, a full turn
+revolve("z", 90, block.sideEdges(0)).surface() // edges of a body
+revolve(axis(e.sideEdges(1)), 180, e.endEdges(0)).surface() // an edge as the axis
+revolve("z", 90).symmetric().surface()         // 45° each way of the sketch plane
+```
+
+A surface carries none of the calls that only mean something for a solid. Each is refused with its own message, whatever its place in the chain:
+
+| Statement | Message |
+|-----------|---------|
+| `.surface()` with `.thin()` or `.region()` | `revolve: .thin() does not apply to a surface.` |
+| `.surface()` with `.add()`, `.remove()` or `.scope()` | `revolve: a surface is always a separate body; remove .add().` |
+| A face selection as the profile | `revolve: .surface() revolves curves; the profile is a face selection.` |
+| A sketch with nothing drawn in it | `revolve: the profile has no curves to revolve.` |
+| An angle of 0 | `revolve: the angle is 0, so turning the profile makes nothing.` |
+| A curve or edges without `.surface()` | `revolve: the source has no face to revolve.` |
+
+The result answers its own accessors. The faces and the start and end edges come in the order the profile's curves were drawn, so `sideFaces(0)`, `startEdges(0)` and `endEdges(0)` belong to the same curve:
+
+```js
+const s = revolve("z", 180).surface()
+
+s.sideFaces()      // every face of the surface (faces() is the same list)
+s.startEdges()     // the profile at the start angle (none for a full turn)
+s.endEdges()       // the profile at the end angle (none for a full turn)
+s.sideEdges()      // the arcs, or for a full turn the circles, the profile's
+                   // vertices trace: the seams and an open profile's ends
+s.boundaryEdges()  // the open rim (none for a full turn of a closed profile)
+```
+
+A vertex on the axis traces no edge: the point the surface closes to is in no accessor.
 
 ## Region picking
 

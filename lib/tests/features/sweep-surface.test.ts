@@ -275,6 +275,21 @@ describe("sweep(…).surface()", () => {
       expect(boxOf([sheetOf(surface)])).toEqual(boxOf([wall]));
     });
 
+    it("follows a helix as a solid's does: a circle leaves the wall of the solid's coil", () => {
+      const coil = () => helix("z").radius(20).pitch(10).turns(2) as never;
+      const ring = () => sketch("yz", () => {
+        circle([-20, 0], 4);
+      }) as unknown as Sketch;
+      const solid = sweep(coil(), ring()).new();
+      const surface = sweep(coil(), ring()).surface();
+      render();
+
+      const walls = asObject(solid).getState("side-faces") as Shape[];
+      expect(area(sheetOf(surface))).toBeCloseTo(walls.reduce((sum, wall) => sum + area(wall), 0), 6);
+      expect(boxOf([sheetOf(surface)])).toEqual(boxOf(walls));
+      expect(sheetOf(surface).getFaces()).toHaveLength(walls.length);
+    });
+
     it("that spans no plane is carried as it stands: a straight line askew to the path", () => {
       const path = segs([[[0, 0], [10, 50]]]);
       const profile = segs([[[0, 0], [10, 10]]], "xz");

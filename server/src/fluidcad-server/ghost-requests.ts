@@ -88,8 +88,17 @@ export type ExtrudeGhostRequest = {
  * surface mode, picked edges of the scene's bodies and curves.
  */
 export type GhostExtrudeProfileRef =
+  | GhostCurveProfileRef
+  | { kind: 'face'; shapeId: string; index: number };
+
+/**
+ * The profile of a feature that sweeps a sketch, or in surface mode its
+ * curves: a statement by its call site — a sketch, or in surface mode a
+ * curve as well — or, for surface mode, picked edges of the scene's bodies
+ * and curves.
+ */
+export type GhostCurveProfileRef =
   | { filePath: string; line: number }
-  | { kind: 'face'; shapeId: string; index: number }
   | { kind: 'edges'; edges: { shapeId: string; index: number }[] };
 
 /**
@@ -144,9 +153,26 @@ export type RevolveGhostRequest = {
   /** `.symmetric()` — the sweep splits equally across the sketch plane. */
   symmetric: boolean;
   thin: [number] | [number, number] | null;
-  /** The producing statement of the profile to revolve. */
-  profile: { filePath: string; line: number };
+  /**
+   * The profile to revolve: a sketch by its producing statement. In surface
+   * mode, a sketch or a curve by its statement, or picked edges.
+   */
+  profile: GhostCurveProfileRef;
   axis: GhostAxisRef;
+  /**
+   * Surface mode — `revolve(…).surface()`: the answer is the surfaces the
+   * profile's curves turn into, as bodies of kind `surface`. `angle`,
+   * `symmetric` and `axis` are read as for a solid; an angle of zero shows
+   * nothing. `op` is not read. What the build refuses beside `.surface()` —
+   * thin offsets, region picks (the field present at all) — and a profile
+   * with no curve, one that forks, lies on the axis or crosses it, the
+   * kernel refuses in the build's words, as a reason marked for the user.
+   * Absent asks for a solid.
+   *
+   * This is the REQUEST's flag, as {@link ExtrudeGhostRequest.surface} is;
+   * not {@link FeatureGhostOutcome.surface}, the mark on a refused ANSWER.
+   */
+  surface?: boolean;
   /**
    * The dialog's region picks — declared names and/or boundaries of the
    * regions to build. Absent builds every region; an empty list is the bare
@@ -853,8 +879,8 @@ export type FeatureGhostOutcome = {
    *
    * "Surface" as in "bring to the surface": the mark says nothing of the
    * kind of body asked for. The request's flag that asks for a surface body
-   * is {@link ExtrudeGhostRequest.surface}; a refused solid preview is
-   * marked by this field too.
+   * is {@link ExtrudeGhostRequest.surface} / {@link RevolveGhostRequest.surface};
+   * a refused solid preview is marked by this field too.
    */
   surface?: boolean;
   /** The build took longer than a live preview may: the dialog pauses its previews. */

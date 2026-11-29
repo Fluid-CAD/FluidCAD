@@ -965,8 +965,10 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         angle,
         symmetric: body.symmetric === true,
         thin,
-        profile: profileRef!,
+        // A face is an extrude's alone: a revolve's picked profile is edges.
+        profile: pickedProfile?.kind === 'edges' ? pickedProfile : profileRef!,
         axis: axis!,
+        ...(asksSurface ? { surface: true } : {}),
         regions,
       };
     } else {

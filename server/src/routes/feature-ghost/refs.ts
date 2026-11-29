@@ -501,7 +501,7 @@ export function parseExtrudeTarget(value: unknown): GhostExtrudeTargetRef | null
   return null;
 }
 
-/** An extrude's profile given as picks rather than a statement: a face, or — a surface's — edges. */
+/** A profile given as picks rather than a statement: an extrude's face, or — a surface's — edges. */
 export type GhostPickedProfileRef = Exclude<GhostExtrudeProfileRef, { filePath: string }>;
 
 /** A viewport address as a pick carries it: the shape picked on and the subshape's index in its mesh order. */
@@ -514,10 +514,11 @@ function parseAddress(value: unknown): { shapeId: string; index: number } | null
 }
 
 /**
- * The extrude dialog's profile when it is picked on the model: a face —
- * `extrude(d, <face>)` — by its viewport address, or, for a surface, edges
- * — `extrude(d, <edges>).surface()` — each by its own, at least one. Null
- * when the reference is neither, or any pick of it is malformed.
+ * A profile dialog's profile when it is picked on the model: an extrude's
+ * face — `extrude(d, <face>)` — by its viewport address, or, for a surface,
+ * edges — `extrude(d, <edges>).surface()`, `revolve(a, n,
+ * <edges>).surface()` — each by its own, at least one. Null when the
+ * reference is neither, or any pick of it is malformed.
  */
 export function parsePickedProfile(value: unknown): GhostPickedProfileRef | null {
   const profile = value as { kind?: unknown; edges?: unknown } | null | undefined;

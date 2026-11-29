@@ -43,6 +43,7 @@ export type {
   GhostDirectionRef,
   GhostEntityRef,
   GhostFaceRef,
+  GhostCurveProfileRef,
   GhostExtrudeProfileRef,
   GhostExtrudeTargetRef,
   GhostFrame,

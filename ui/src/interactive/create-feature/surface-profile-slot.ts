@@ -1,0 +1,225 @@
+import type { SelectionBoundaryRef, SourceSlotRef } from '../../api';
+import type { SceneObjectRender, SubSelection } from '../../types';
+import type { SelectedEntity } from '../../viewer';
+import { OperandSlotControl, type OperandSlotHighlight } from './operand-slot';
+import type { ResultKind } from './panel-controls';
+import type { PickChannels, PickOutcome } from './schema/schema-pickers';
+import type { SketchSlotControl } from './sketch-slot';
+
+/** What the profile slot of a surface asks for while it holds nothing. */
+export const SURFACE_PROFILE_PROMPT = 'Pick a sketch, a curve, or edges of a body';
+
+/** How the slot names a statement's profile that is written nowhere: the last sketch, taken implicitly. */
+export const IMPLICIT_PROFILE = 'the last sketch';
+
+/**
+ * What the profile slot of a surface holds: the edited statement's own
+ * argument, kept as written — with what the engine resolved it to, once it
+ * answers — nothing, one sketch or curve object whole, or edges of a body.
+ */
+export type SurfaceProfileHeld =
+  | { kind: 'keep'; source: SourceSlotRef | null }
+  | { kind: 'empty' }
+  | { kind: 'object'; row: SceneObjectRender }
+  | { kind: 'edges'; entities: SelectedEntity[] };
+
+/**
+ * The profile slot of a profile dialog (extrude, revolve, sweep) while it
+ * makes a surface. A solid fills what its profile encloses, so its dialog
+ * picks a sketch (the dialog's own {@link SketchSlotControl}, with its
+ * regions and, for an extrude, a face). A surface sweeps the profile's
+ * curves without filling them, so anything that holds curves will do: this
+ * slot is a curve row ({@link OperandSlotControl}) that takes a sketch or a
+ * curve object whole — by a click on its wire or on its timeline row — or
+ * edges of a solid or a surface, which a double-click and the right-click
+ * menu's groups grow as in every curve row. The statement takes the
+ * profile as one argument, so a whole object stands alone in the slot and
+ * edges join only each other.
+ *
+ * It stands beside the sketch slot, and one of the two shows, by the result
+ * kind ({@link showKind}). A sketch is a profile for both kinds, so the one
+ * on show goes with the user from one kind to the other; what only one kind
+ * takes — a face for a solid, a curve object or edges for a surface — stays
+ * in its own slot, parked while the other shows, and comes back with its
+ * kind. The slot on show is the profile that is sent.
+ *
+ * The panel owns arming, and the dialog's service routes the gestures in
+ * ({@link SurfaceProfilePicker}); this control calls no viewer.
+ */
+export class SurfaceProfileSlot {
+  /** The slot was clicked — the panel arms it as the pick target. */
+  onArm?: () => void;
+  /** A gesture in the slot changed what it holds (a chip's ✕). */
+  onChange?: () => void;
+
+  private readonly curves: OperandSlotControl;
+  /** The kind whose slot is on show. */
+  private shown: ResultKind = 'solid';
+  /** Edit mode: what the engine resolved the statement's own profile to; null until it answers. */
+  private keepSource: SourceSlotRef | null = null;
+
+  /**
+   * `host` is the element the slot renders in, beside the sketch slot's;
+   * `sketches` is the dialog's sketch slot, the profile of a solid.
+   */
+  constructor(
+    private readonly host: HTMLElement,
+    private readonly sketches: SketchSlotControl,
+    opts: { label?: string } = {},
+  ) {
+    // The pick slot styles the element it mounts on; the visibility toggle needs a wrapper of its own.
+    const mount = document.createElement('div');
+    host.appendChild(mount);
+    this.curves = new OperandSlotControl(mount, {
+      kind: 'curve',
+      label: opts.label ?? 'Profile',
+      prompt: SURFACE_PROFILE_PROMPT,
+      multiple: true,
+      oneArgument: true,
+    });
+    this.curves.onArm = () => this.onArm?.();
+    this.curves.onChange = () => this.onChange?.();
+    this.paint();
+  }
+
+  /** The viewer channels the slot needs while it holds the viewport: edges, and sketch wires. */
+  channels(): PickChannels {
+    return this.curves.channels();
+  }
+
+  /** Mark the slot as the live pick target (the primary border). */
+  setArmed(armed: boolean): void {
+    this.curves.setArmed(armed);
+  }
+
+  /** Create mode: nothing held, and the slot of `kind` on show. */
+  reset(kind: ResultKind): void {
+    this.keepSource = null;
+    this.curves.reset();
+    this.shown = kind;
+    this.paint();
+  }
+
+  /**
+   * Edit mode: the statement's own profile as its "Current: …" chip — the
+   * argument as written, or the last sketch when it names none — kept until
+   * a pick replaces it, and the slot of `kind` on show. The sketch slot is
+   * seeded with the same argument by its dialog.
+   */
+  seedKeep(text: string | null, kind: ResultKind): void {
+    this.keepSource = null;
+    this.curves.seedKeep([text ?? IMPLICIT_PROFILE]);
+    this.shown = kind;
+    this.paint();
+  }
+
+  /**
+   * Edit mode: what the engine resolved the statement's own profile to — a
+   * sketch or a curve by its statement, a selection as its edges. The kept
+   * chip lights it and the first pick starts from it.
+   */
+  setKeepSource(source: SourceSlotRef | null): void {
+    this.keepSource = source;
+    this.curves.setKeepRefs([source]);
+  }
+
+  /**
+   * Show the slot of `kind`. On a change of kind the sketch on show goes
+   * along: into this slot unless it holds a curve object or edges, into the
+   * sketch slot unless that one holds a face.
+   */
+  showKind(kind: ResultKind): void {
+    if (kind !== this.shown) {
+      this.shown = kind;
+      this.carrySketch();
+    }
+    this.paint();
+  }
+
+  /**
+   * A new scene: the objects on offer rebuild, a held object re-finds its
+   * statement, and — with `dropEntities` — picked edges drop, since the
+   * render minted new ids. Answers whether a pick the user made was dropped.
+   */
+  setScene(sceneObjects: SceneObjectRender[], opts: { dropEntities: boolean }): boolean {
+    return this.curves.setScene(sceneObjects, opts);
+  }
+
+  /** A viewport click: a sketch's wire or a curve object's edge as the whole object, an edge of a body as itself. */
+  takeClick(shapeId: string, sub: SubSelection): PickOutcome {
+    return this.curves.takeClick(shapeId, sub);
+  }
+
+  /** A timeline row: a sketch's (or one of its entities') or a curve object's, whole. */
+  takeRow(row: SceneObjectRender): PickOutcome {
+    return this.curves.takeRow(row);
+  }
+
+  /** Whether a double-click or a right-click group on this pick grows the slot: an edge of a body does. */
+  expands(shapeId: string, sub: SubSelection): boolean {
+    return this.curves.expands(shapeId, sub);
+  }
+
+  /** A double-click on an edge of a body: its rim loop or its bucket joins the edges. */
+  takeDoubleClick(shapeId: string, sub: SubSelection, before?: SelectionBoundaryRef): Promise<PickOutcome> {
+    return this.curves.takeDoubleClick(shapeId, sub, before);
+  }
+
+  /** A right-click group's members: the edges of a body among them join the slot. */
+  takeMembers(members: SelectedEntity[]): PickOutcome {
+    return this.curves.takeMembers(members);
+  }
+
+  /** What the slot holds. */
+  held(): SurfaceProfileHeld {
+    const picks = this.curves.picks();
+    if ('keep' in picks) {
+      return { kind: 'keep', source: this.keepSource };
+    }
+    if (picks.entities.length > 0) {
+      return { kind: 'edges', entities: picks.entities };
+    }
+    const [row] = picks.objects;
+    return row ? { kind: 'object', row } : { kind: 'empty' };
+  }
+
+  /** What the slot holds, for the viewport highlight: nothing while the sketch slot shows. */
+  highlight(): OperandSlotHighlight {
+    return this.shown === 'surface' ? this.curves.highlight() : { entities: [], wireIds: [], shapeIds: [] };
+  }
+
+  /** The sketch on show moves to the slot that just took its place, unless that one holds what only its kind takes. */
+  private carrySketch(): void {
+    if (this.shown === 'surface') {
+      const sketch = this.sketches.selectedOption();
+      if (sketch && !this.holdsCurves()) {
+        this.curves.hold(sketch);
+      }
+      return;
+    }
+    const held = this.held();
+    const loc = held.kind === 'object' ? held.row.sourceLocation : undefined;
+    if (loc && this.sketches.profileSelection()?.kind !== 'face') {
+      // A curve object is no profile of a solid: the sketch slot offers none, and keeps what it holds.
+      this.sketches.selectByLocation(loc.filePath, loc.line);
+    }
+  }
+
+  /** The slot holds what only a surface takes: edges of a body, or a whole object the sketch slot does not offer. */
+  private holdsCurves(): boolean {
+    const held = this.held();
+    if (held.kind === 'edges') {
+      return true;
+    }
+    const loc = held.kind === 'object' ? held.row.sourceLocation : undefined;
+    return loc !== undefined
+      && !this.sketches.options.some(option => option.filePath === loc.filePath && option.line === loc.line);
+  }
+
+  /** One slot on show: the sketch slot for a solid, this one for a surface. */
+  private paint(): void {
+    const surface = this.shown === 'surface';
+    this.host.classList.toggle('hidden', !surface);
+    this.sketches.setVisible(!surface);
+  }
+}

@@ -41,13 +41,13 @@ export const FACE_PROFILE_KEPT = 'A surface is swept from curves, and this profi
 export const CURVE_PROFILE_KEPT = 'A solid fills what its profile encloses, and this profile is a curve. Pick a closed sketch, or choose Surface.';
 
 /** What the dialog adds to the preview's refusal of an open profile: what its own controls offer in its place. */
-export const OPEN_PROFILE_HINT = 'Close the profile, turn on Thin walls for a wall, or choose Surface to make a surface from it.';
+export const OPEN_PROFILE_HINT = 'Close it, turn on Thin walls, or choose Surface to make a surface from it.';
 
 /** The same for a cut, which has no surface to offer. */
-export const OPEN_CUT_HINT = 'Close the profile, or turn on Thin walls to cut a slot along it.';
+export const OPEN_CUT_HINT = 'Close it, or turn on Thin walls to cut a slot along it.';
 
 /** What the dialog adds to the preview's refusal of a solid from a curve or edges. */
-export const NO_FACE_HINT = 'Pick a closed sketch or a planar face, or choose Surface to make a surface from its curves.';
+export const NO_FACE_HINT = 'Pick a closed sketch or a face, or choose Surface to make a surface from it.';
 
 /** The engine's refusals of a solid from a profile that encloses nothing, by the statement's callee. */
 const OPEN_PROFILE = /^(\w+): the profile is open, so it encloses nothing to (?:fill|cut with)\.$/;

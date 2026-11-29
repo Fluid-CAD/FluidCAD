@@ -117,9 +117,17 @@ export class PartFeatureDialogs {
       pinsSketchToolbar: true,
       // A face click always has a slot to land in while the dialog is up:
       // the profile slot takes it as the face to extrude, "Up to face" as
-      // the target face, an armed scope slot as a whole solid.
-      picking: (d) => (d.isActive && !d.isEditing) || d.isProfileFacePicking || d.isFacePicking || d.isScopePicking,
-      claims: { click: (d) => d.isProfileFacePicking || d.isFacePicking || d.isScopePicking },
+      // the target face, an armed scope slot as a whole solid. On the
+      // Surface tab the profile slot is a curve row: an edge click lands in
+      // it, and an edge of a body grows it by the right-click menu's groups
+      // or a double-click's rim loop or bucket.
+      picking: (d) => (d.isActive && !d.isEditing) || d.isProfileFacePicking || d.isCurveProfilePicking
+        || d.isFacePicking || d.isScopePicking,
+      claims: {
+        click: (d) => d.isProfileFacePicking || d.isCurveProfilePicking || d.isFacePicking || d.isScopePicking,
+        contextMenu: (d) => d.isCurveProfilePicking,
+        doubleClick: (d) => d.isCurveProfilePicking,
+      },
       timelinePicks: true,
       sketchPicks: true,
     }));

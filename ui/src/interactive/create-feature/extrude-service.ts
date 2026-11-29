@@ -1,8 +1,8 @@
 import {
   applyExtrude, applyExtrudeEdit, featureGhostScope, fetchFeatureGhost, fetchFeatureSources, ExtrudeEditOptions,
-  ExtrudeSketchProfileRef, FeatureEditTarget, GhostExtrudeProfileRef, GhostSolid, ParsedFeatureStatement, SourceSlotRef,
+  ExtrudeOptionValues, FeatureEditTarget, GhostExtrudeProfileRef, GhostSolid, ParsedFeatureStatement, SourceSlotRef,
 } from '../../api';
-import { sameEntity, toggleEntity } from '../../helpers/entities';
+import { mergeUniqueEntities, sameEntity, toggleEntity } from '../../helpers/entities';
 import { SceneObjectRender, SourceLocation, SubSelection } from '../../types';
 import { SelectedEntity, Viewer } from '../../viewer';
 import { Navbar } from '../../ui/navbar';
@@ -19,10 +19,11 @@ import { OptionRelabeler, refreshScopeVariables } from './option-relabeler';
 import { enclosingPartLocOf, ScopeTargetList, scopePartLocation } from './scope-targets';
 import {
   collectExtrudeProfiles, labelWithSketchNames, optionsSignature, resolveProfileByShapeId, resolveProfileRow,
-  SketchProfileOption, sketchWireShapeIds,
+  sketchProfileRef, SketchProfileOption, sketchWireShapeIds,
 } from './sketch-profiles';
+import { SurfaceProfilePicker } from './surface-profile-picker';
 import { iconUrl } from '../../ui/icon-url';
-import { hasSolid } from '../../helpers/scene-utils';
+import { hasCurve, hasSolid, hasSurface } from '../../helpers/scene-utils';
 
 type ExtrudeApplyRequest = Parameters<typeof applyExtrude>[0];
 
@@ -43,6 +44,15 @@ type ExtrudeApplyRequest = Parameters<typeof applyExtrude>[0];
  * / "Up to last face" siblings write the literal the kernel resolves
  * (`extrude('first-face', s)`) and pick nothing; otherwise the re-render is
  * the preview and editor undo is the rollback, as on the modify rails.
+ *
+ * On the Surface tab the statement ends in `.surface()`: the profile's
+ * curves are swept without being filled. What differs is kept in the
+ * branches that read {@link ExtrudePanel.surface}: the profile is the
+ * surface's own slot — a sketch, a curve object or edges of a body, picked
+ * as in every curve row ({@link SurfaceProfilePicker}) — region picking is
+ * off, and the requests carry the flag, the distances and the profile and
+ * nothing a surface refuses. A scene that holds a curve and nothing a solid
+ * could be made from opens the dialog on Surface.
  */
 export class ExtrudeFeatureService {
   private panel: ExtrudePanel;
@@ -52,6 +62,8 @@ export class ExtrudeFeatureService {
   private options: SketchProfileOption[] = [];
   private sceneObjects: SceneObjectRender[] = [];
   private hasSolid = false;
+  /** The scene holds a curve and nothing a solid could be made from: the dialog opens on Surface. */
+  private surfaceOnly = false;
   private sceneSketchActive = false;
   /** The picked up-to-face target ("Up to face" direction, both modes). */
   private toFaceEntity: SelectedEntity | null = null;
@@ -63,8 +75,10 @@ export class ExtrudeFeatureService {
   private editPartLoc: SourceLocation | null = null;
   /** The shared whole-solid highlight (the scope chips' viewport echo). */
   private solidPick: SolidPickSelection;
-  /** A full render arrived mid-session — a re-picked face's shape id died. */
+  /** A full render arrived mid-session — a re-picked face's or edge's shape id died. */
   private editSceneStale = false;
+  /** An edit session has not seen its boundary yet: what the surface's profile slot picked before it was on another scene. */
+  private beforeBoundary = false;
   /** Statement being edited in place (timeline double-click), or null. */
   private editTarget: FeatureEditTarget | null = null;
   /** View-state half of edit mode: pre-statement rollback + boundary. */
@@ -78,6 +92,8 @@ export class ExtrudeFeatureService {
   private ghost: FeatureGhostOverlay;
   /** The `.region(…)` picks — dialog state, written on Apply. */
   private regions: RegionPicker;
+  /** The gestures into the profile slot of a surface, and that slot as the requests name it. */
+  private surfaceProfile: SurfaceProfilePicker;
   private runner: ApplyRunner<ExtrudeApplyRequest | ExtrudeEditOptions>;
   private relabeler: OptionRelabeler<SketchProfileOption[]>;
 
@@ -122,6 +138,8 @@ export class ExtrudeFeatureService {
     this.panel.onExit = () => this.exit();
     this.panel.onChange = () => {
       this.panel.setMessage(null);
+      // The Solid / Surface tab may have moved.
+      this.syncKind();
       // The profile chip's ✕ drops a picked face — the entity goes with it.
       this.syncProfileFace();
       this.syncFacePickMode();
@@ -164,6 +182,18 @@ export class ExtrudeFeatureService {
       // other swept dialogs do — it tells the panel outright.
       onActiveChange: (active) => this.panel.setRegionPickLive(active),
     });
+    this.surfaceProfile = new SurfaceProfilePicker(container, viewer, this.panel.surfaceProfile, {
+      tool: 'extrude',
+      isLive: () => this.isCurveProfilePicking,
+      boundary: () => this.session.boundary ?? undefined,
+      onChange: () => {
+        this.panel.setMessage(null);
+        this.refreshHighlight();
+        this.runner.schedulePreview();
+      },
+      onRefusal: (message) => this.panel.setMessage(message),
+      onPreview: (members) => this.refreshHighlight(members),
+    });
 
     this.runner = new ApplyRunner({
       panel: this.panel,
@@ -179,15 +209,16 @@ export class ExtrudeFeatureService {
       // An empty sketch blocks Apply but not the preview — the would-be
       // statement still shows with nothing in the profile yet.
       validateApply: () => {
-        const option = this.editTarget ? null : this.panel.selectedOption();
+        const option = this.editTarget ? null : this.sketchOnShow();
         return option && !option.hasGeometry ? { error: 'Draw a profile in the sketch first.' } : null;
       },
       // Create-mode distance previews stay quiet — transient failures would
       // flash while sketching. The statement changed shape under the dialog
       // (an undo, a concurrent edit), or a picked face — the target or the
-      // profile — has no safe selector or cannot be swept: those surface
-      // before Apply.
-      surfacePreviewReasons: () => this.editTarget !== null || this.panel.isToFace() || this.profileFace !== null,
+      // profile — has no safe selector or cannot be swept, or a surface's
+      // picked curves do not come to one argument: those show before Apply.
+      surfacePreviewReasons: () => this.editTarget !== null || this.panel.isToFace() || this.profileFace !== null
+        || this.panel.surface,
       // The statement preview's geometric twin: the prism the values describe,
       // drawn translucent in the viewport. Same debounce, same abort scope.
       ghost: {
@@ -244,7 +275,16 @@ export class ExtrudeFeatureService {
    * it: those clicks pick regions of the sketch.
    */
   get isProfileFacePicking(): boolean {
-    return this.armed && this.panel.profilePickArmed && !this.regions.isActive;
+    return this.armed && !this.panel.surface && this.panel.profilePickArmed && !this.regions.isActive;
+  }
+
+  /**
+   * The profile slot of a surface holds the viewport: an edge click, a
+   * double-click and the right-click menu pick its curves — a curve object
+   * whole, an edge of a body as itself. A face is no curve.
+   */
+  get isCurveProfilePicking(): boolean {
+    return this.armed && this.panel.surface && this.panel.profilePickArmed;
   }
 
   /** The scope slot is armed — face/edge clicks toggle whole scope solids. */
@@ -283,7 +323,9 @@ export class ExtrudeFeatureService {
       // already gone from the view.
       this.ghost.clear();
       if (!isRollback) {
+        // The engine's answer named faces and edges by ids the rebuild retires.
         this.sourceProfile = null;
+        this.panel.surfaceProfile.setKeepSource(null);
         this.editSceneStale = true;
       }
       return;
@@ -294,6 +336,12 @@ export class ExtrudeFeatureService {
     this.sceneObjects = sceneObjects;
     this.options = collectExtrudeProfiles(sceneObjects);
     this.scope.setScene(sceneObjects, this.scopePartLoc(), { resolveKeeps: true });
+    // The surface's profile slot re-resolves against the pre-statement scene;
+    // edges picked on any other scene drop with their ids.
+    const edgesDropped = this.panel.surfaceProfile.setScene(sceneObjects, {
+      dropEntities: this.editSceneStale || this.beforeBoundary,
+    });
+    this.beforeBoundary = false;
     if (this.editSceneStale) {
       this.editSceneStale = false;
       // A scene rebuild killed the re-picked face's shape id; the keep chip
@@ -303,11 +351,14 @@ export class ExtrudeFeatureService {
         this.panel.setFaceChip(null);
         this.dropProfileFace();
         this.panel.setMessage('The code changed — the re-picked face was reset.');
+      } else if (edgesDropped) {
+        this.panel.setMessage('The code changed — the re-picked edges were reset.');
       }
     }
     this.viewer.pickSketchWires = true;
     this.viewer.pickProfileWires = true;
     this.panel.setOptions(this.options);
+    this.syncKeptProfile();
     this.syncFacePickMode();
     if (!this.sourceProfile) {
       void this.loadEditSources();
@@ -328,11 +379,17 @@ export class ExtrudeFeatureService {
     this.options = collectExtrudeProfiles(sceneObjects);
     this.sceneSketchActive = this.options[0]?.kind === 'active';
     this.hasSolid = hasSolid(sceneObjects);
+    // A curve of its own, or the edges of a surface, can be extruded as a
+    // surface. Where the scene holds a curve and neither a sketch to fill
+    // nor a body with a face to sweep, a surface is all there is to make.
+    const curve = hasCurve(sceneObjects);
+    const surface = hasSurface(sceneObjects);
+    this.surfaceOnly = curve && !this.hasSolid && !surface && this.options.length === 0;
     // Offered whenever the scene has anything to work from — like Loft. With
     // no unconsumed sketch the dialog opens on a placeholder dropdown, which
     // is also what a blank document gets (see {@link Viewer.sceneIsEmpty}):
     // there the whole toolbar shows rather than three buttons.
-    this.available = this.hasSolid || this.options.length > 0 || this.viewer.sceneIsEmpty;
+    this.available = this.hasSolid || this.options.length > 0 || curve || surface || this.viewer.sceneIsEmpty;
     // The group is shared with the Sketch button — vote via our own slot and
     // hide our own button; the group shows while either contributor needs it.
     this.navbar.setGroupVisible('create', this.available, 'extrude');
@@ -362,6 +419,9 @@ export class ExtrudeFeatureService {
     }
     this.dropProfileFace();
     this.scope.setScene(sceneObjects, this.scopePartLoc());
+    // The surface's profile slot likewise: picked edges drop, a sketch or a
+    // curve held whole re-finds its statement.
+    this.panel.surfaceProfile.setScene(sceneObjects, { dropEntities: true });
     this.viewer.pickSketchWires = true;
     this.viewer.pickProfileWires = true;
     this.panel.setOptions(this.options);
@@ -397,6 +457,7 @@ export class ExtrudeFeatureService {
     this.toFaceEntity = null;
     this.profileFace = null;
     this.editSceneStale = false;
+    this.beforeBoundary = true;
     // The statement's enclosing part restricts the scope picker — derived
     // from the pre-rollback scene, where the edited row still renders.
     this.editPartLoc = enclosingPartLocOf(target, this.sceneObjects);
@@ -419,6 +480,7 @@ export class ExtrudeFeatureService {
       endOffset: parsed.endOffset,
       drill: parsed.drill,
       thin: parsed.thin,
+      surface: parsed.surface,
       profileLabel: parsed.profileText,
       toFaceLabel: parsed.toFaceText,
       toFaceKind: parsed.toFaceKind,
@@ -451,9 +513,10 @@ export class ExtrudeFeatureService {
       this.sourceProfile = { kind: 'opaque' };
       this.sourceToFace = null;
     }
-    // A face-sourced statement resolves its profile to face picks — the kept
-    // chip parks the controls a face cannot carry.
-    this.panel.setKeptProfileIsFace(this.sourceProfile.kind === 'entities');
+    // The surface's kept chip lights what the engine resolved, and its
+    // first pick starts from it.
+    this.panel.surfaceProfile.setKeepSource(this.sourceProfile);
+    this.syncKeptProfile();
     this.refreshHighlight();
     // The ghost's keep-profile path reads `sourceProfile`, which resolves
     // after `enterEdit` already scheduled its preview — re-kick so the ghost
@@ -484,7 +547,8 @@ export class ExtrudeFeatureService {
     this.viewer.pickProfileWires = true;
     this.syncButton();
     void this.refreshScopeVariables();
-    this.panel.show(this.options);
+    this.panel.show(this.options, { surface: this.surfaceOnly });
+    this.panel.surfaceProfile.setScene(this.sceneObjects, { dropEntities: true });
     // A face already selected when the tool arms is the face to extrude: it
     // opens in the profile slot, ahead of the default sketch — the explicit
     // selection wins, and the chip's ✕ hands the slot back to that sketch.
@@ -529,6 +593,10 @@ export class ExtrudeFeatureService {
     this.editPartLoc = null;
     this.solidPick.set([]);
     this.editSceneStale = false;
+    this.beforeBoundary = false;
+    this.surfaceProfile.close();
+    // The surface's profile slot lets go of what it holds, a consumed curve it kept drawn among it.
+    this.panel.surfaceProfile.reset('solid');
     this.viewer.pickFilter = 'all';
     this.viewer.pickSketchWires = false;
     this.viewer.pickProfileWires = false;
@@ -550,8 +618,18 @@ export class ExtrudeFeatureService {
    * entry lights up the statement's own profile via the resolved current
    * source.
    */
-  private refreshHighlight(): void {
+  private refreshHighlight(preview: SelectedEntity[] = []): void {
     if (!this.armed) {
+      return;
+    }
+    if (this.panel.surface) {
+      // A surface: what its profile slot holds — a sketch or a curve by its
+      // wires, edges as themselves, a kept argument as what the engine
+      // resolved it to — with `preview`, the edges a hovered menu group
+      // would add. It has no target face and no scope.
+      const lit = this.panel.surfaceProfile.highlight();
+      this.solidPick.set([]);
+      this.solidPick.refreshHighlight({ entities: mergeUniqueEntities(lit.entities, preview), wireIds: lit.wireIds });
       return;
     }
     let option = this.panel.selectedOption();
@@ -659,6 +737,10 @@ export class ExtrudeFeatureService {
     if (!this.armed) {
       return false;
     }
+    if (this.panel.surface) {
+      // A sketch's or a curve's row is the surface's profile; any other row keeps the timeline's own click.
+      return this.surfaceProfile.handleTimelinePick(obj);
+    }
     const sketch = resolveProfileRow(obj, this.sceneObjects);
     if (sketch?.sourceLocation) {
       this.pickSketch(sketch);
@@ -678,6 +760,10 @@ export class ExtrudeFeatureService {
   handleSketchPick(shapeId: string): boolean {
     if (!this.armed) {
       return false;
+    }
+    if (this.panel.surface) {
+      this.surfaceProfile.handleSketchPick(shapeId);
+      return true;
     }
     const sketch = resolveProfileByShapeId(shapeId, this.sceneObjects);
     if (!sketch?.sourceLocation) {
@@ -708,9 +794,14 @@ export class ExtrudeFeatureService {
    * target-face picking is live instead, a face click sets the up-to-face
    * target; and with the profile slot holding the viewport, a face click
    * sets the profile (clicking a picked face again clears it). Empty-space
-   * clicks keep everything.
+   * clicks keep everything. A surface's profile slot takes the click as a
+   * curve row does: an edge as a curve object whole or as itself.
    */
   handleClick(shapeId: string | null, sub: SubSelection): void {
+    if (this.isCurveProfilePicking) {
+      this.surfaceProfile.handleClick(shapeId, sub);
+      return;
+    }
     if (this.isScopePicking) {
       if (!shapeId || !sub || (sub.type !== 'face' && sub.type !== 'edge')) {
         return;
@@ -753,6 +844,20 @@ export class ExtrudeFeatureService {
     this.runner.schedulePreview();
   }
 
+  /** A double-click on an edge of a body grows the surface's profile by its rim loop or its bucket. */
+  async handleDoubleClick(shapeId: string | null, sub: SubSelection): Promise<void> {
+    if (this.isCurveProfilePicking) {
+      await this.surfaceProfile.handleDoubleClick(shapeId, sub);
+    }
+  }
+
+  /** A right-click on an edge of a body offers its groups to the surface's profile. */
+  handleContextMenu(shapeId: string | null, sub: SubSelection, clientX: number, clientY: number): void {
+    if (this.isCurveProfilePicking) {
+      this.surfaceProfile.handleContextMenu(shapeId, sub, clientX, clientY);
+    }
+  }
+
   /** The scope section applies at all — hidden outright on the New op. */
   private scopeOffered(): boolean {
     return this.panel.op !== 'new';
@@ -770,14 +875,57 @@ export class ExtrudeFeatureService {
    * The viewer's pick mode follows the armed slot: "Up to face" picks faces
    * only; the armed scope slot opens everything — any face or edge click
    * resolves to its owning solid — and so does the profile slot, which takes
-   * a sketch's wires as readily as a face. (The sketch suspension is owned by
+   * a sketch's wires as readily as a face. The profile slot of a surface
+   * picks edges, as every curve row does. (The sketch suspension is owned by
    * enter/exit — the dialog holds the free 3D view for its whole lifetime.)
    */
   private syncFacePickMode(): void {
     if (!this.armed) {
       return;
     }
+    if (this.isCurveProfilePicking) {
+      this.viewer.pickFilter = this.panel.surfaceProfile.channels().pickFilter;
+      return;
+    }
     this.viewer.pickFilter = this.isFacePicking ? 'face' : 'all';
+  }
+
+  /**
+   * The Solid / Surface tab is read here on every change of the dialog. A
+   * surface picks no regions, so region picking ends when Surface takes
+   * over (the picks stay with the solid's sketch, parked); a solid has no
+   * use for the right-click menu of the surface's profile. And a statement
+   * whose own profile the kind on show cannot be made from says so at once.
+   */
+  private syncKind(): void {
+    if (this.panel.surface) {
+      this.regions.stop();
+    } else {
+      this.surfaceProfile.close();
+    }
+    const refusal = this.keptProfileRefusal();
+    if (refusal) {
+      this.panel.setMessage(refusal);
+    }
+  }
+
+  /**
+   * Edit mode: what the statement's own profile is, as far as the engine
+   * and the pre-statement scene say — the panel parks what a face cannot
+   * carry, and each kind refuses the profile it cannot be made from.
+   */
+  private syncKeptProfile(): void {
+    this.panel.setKeptProfile(SurfaceProfilePicker.keptKind(this.sourceProfile, this.options, this.sceneObjects));
+  }
+
+  /** Why the kind on show cannot be made from the statement's own profile while the dialog keeps it, or null. */
+  private keptProfileRefusal(): string | null {
+    return this.editTarget ? SurfaceProfilePicker.keptRefusal(this.panel.surface, this.panel.keptProfileOnShow()) : null;
+  }
+
+  /** The dialog's own sketch the kind on show holds as its profile, or null: what Apply checks for something drawn. */
+  private sketchOnShow(): SketchProfileOption | null {
+    return this.panel.surface ? this.surfaceProfile.sketchOption(this.options) : this.panel.selectedOption();
   }
 
   /** Green while the extrusion adds material, red while it cuts. */
@@ -792,12 +940,16 @@ export class ExtrudeFeatureService {
    * profile and, on the "Up to face" directions, the target — and that is
    * where the create and edit dialogs converge: both hand the server
    * explicit refs (a `{filePath, line}` profile, a `{shapeId, index}` face),
-   * so the endpoint never has to know which mode asked.
+   * so the endpoint never has to know which mode asked. A surface asks in
+   * its own words ({@link fetchSurfaceGhost}).
    */
   private async fetchGhost(signal: AbortSignal): Promise<GhostSolid[] | null> {
     const values = this.panel.values();
     if ('error' in values) {
       return null;
+    }
+    if (values.surface) {
+      return this.fetchSurfaceGhost(values, signal);
     }
     const profile = this.ghostProfileRef();
     if (!profile) {
@@ -823,7 +975,45 @@ export class ExtrudeFeatureService {
       profile,
       regions: faceProfile ? undefined : this.regions.ghostPicks(),
       ...target,
-    }, featureGhostScope(this.editTarget), signal);
+    }, featureGhostScope(this.editTarget), signal, notice => this.sayGhostNotice(notice, signal));
+  }
+
+  /**
+   * The surface the current values would build: the flag, the distances and
+   * the profile as its slot holds it. The request names no regions and no
+   * target face — a field merely present reads as asked for, and a surface
+   * refuses both.
+   */
+  private async fetchSurfaceGhost(values: ExtrudeOptionValues, signal: AbortSignal): Promise<GhostSolid[] | null> {
+    const profile = this.surfaceProfile.ghostProfile(this.options);
+    if (!profile) {
+      return null;
+    }
+    return fetchFeatureGhost({
+      feature: 'extrude',
+      op: values.op,
+      distance: values.distance,
+      distance2: values.distance2,
+      symmetric: values.symmetric,
+      draft: values.draft,
+      endOffset: values.endOffset,
+      drill: values.drill,
+      thin: values.thin,
+      surface: true,
+      profile,
+    }, featureGhostScope(this.editTarget), signal, notice => this.sayGhostNotice(notice, signal));
+  }
+
+  /**
+   * A refusal of the preview the server marks as worth saying — a profile
+   * that is open and so encloses nothing to fill, one a surface cannot be
+   * swept from — reads in the dialog, with what the dialog itself offers in
+   * its place: the Surface tab for an open profile.
+   */
+  private sayGhostNotice(notice: string, signal: AbortSignal): void {
+    if (!signal.aborted && this.armed) {
+      this.panel.setMessage(SurfaceProfilePicker.explain(notice));
+    }
   }
 
   /** The direction and face-slot state the ghost's target resolves from. */
@@ -843,7 +1033,7 @@ export class ExtrudeFeatureService {
    * face as the sources query resolved it — else the sketch. Null while
    * there is nothing to sweep.
    */
-  private ghostProfileRef(): GhostExtrudeProfileRef | null {
+  private ghostProfileRef(): Exclude<GhostExtrudeProfileRef, { kind: 'edges' }> | null {
     if (this.profileFace) {
       return this.profileFace.sub?.type === 'face'
         ? { kind: 'face', shapeId: this.profileFace.shapeId, index: this.profileFace.sub.index }
@@ -909,6 +1099,10 @@ export class ExtrudeFeatureService {
     if ('error' in values) {
       return values;
     }
+    if (values.surface) {
+      // The flag, the distances and the profile: no target face, no scope, no regions.
+      return this.surfaceProfile.createRequest(values, this.options);
+    }
     const option = this.panel.selectedOption();
     if (!option && !this.profileFace) {
       return { error: 'Pick a sketch or a face to extrude.' };
@@ -918,7 +1112,7 @@ export class ExtrudeFeatureService {
     }
     return {
       ...values,
-      profile: option ? profileRef(option) : { mode: 'face', entity: this.profileFace! },
+      profile: option ? sketchProfileRef(option) : { mode: 'face', entity: this.profileFace! },
       toFace: this.panel.faceTarget()
         ?? (this.panel.isToFace() ? this.toFaceEntity ?? undefined : undefined),
       // A separate body has no boolean to scope — the hidden section's picks
@@ -936,12 +1130,23 @@ export class ExtrudeFeatureService {
    * boundary it resolves against), and the to-face target while one of those directions
    * is selected — `keep` for the statement's own target, a face pick (with
    * the boundary it resolves against) for a re-pick, the literal for
-   * first/last-face. No toFace field means the distance form.
+   * first/last-face. No toFace field means the distance form. A surface's
+   * payload is its values, the session fields and its profile alone.
    */
   private buildEditRequest(): ExtrudeEditOptions | { error: string } {
     const values = this.panel.values();
     if ('error' in values) {
       return values;
+    }
+    // The statement's own profile is one the kind on show cannot be made from.
+    const refusal = this.keptProfileRefusal();
+    if (refusal) {
+      return { error: refusal };
+    }
+    if (values.surface) {
+      // The flag, the distances and the profile: the server drops what the
+      // statement held that a surface cannot carry.
+      return this.surfaceProfile.editRequest(values, this.session);
     }
     if (this.targetIsProfileFace()) {
       return { error: SAME_FACE_MESSAGE };
@@ -992,14 +1197,4 @@ const SAME_FACE_MESSAGE = 'The face to extrude is also the face to extrude up to
 function singleFace(selection: SelectedEntity[]): SelectedEntity | null {
   const [entity, ...rest] = selection;
   return entity && rest.length === 0 && entity.sub?.type === 'face' ? entity : null;
-}
-
-function profileRef(option: SketchProfileOption): ExtrudeSketchProfileRef {
-  return {
-    mode: option.kind === 'active' ? 'active' : 'bound',
-    feature: option.feature === 'offset' ? 'offset' : undefined,
-    filePath: option.filePath,
-    line: option.line,
-    column: option.column,
-  };
 }

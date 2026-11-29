@@ -12,10 +12,7 @@ import { line } from "../../core/2d/index.js";
 import { face } from "../../filters/index.js";
 import { DEFAULT_MESH_CONFIG } from "../../oc/mesh.js";
 import { Explorer } from "../../oc/explorer.js";
-import { ShapeOps } from "../../oc/shape-ops.js";
 import { SceneObject } from "../../common/scene-object.js";
-import { Shape } from "../../common/shape.js";
-import { Sheet } from "../../common/sheet.js";
 import { Solid } from "../../common/solid.js";
 import { Extrude } from "../../features/extrude.js";
 import { ExtrudeBase } from "../../features/extrude-base.js";
@@ -27,33 +24,20 @@ import type { PlaneLike } from "../../math/plane.js";
 import {
   buildFeatureGhost,
   type ExtrudeGhostRequest,
-  type FeatureGhostResult,
   type RevolveGhostRequest,
 } from "../../rendering/feature-ghost.js";
 import type { Scene } from "../../rendering/scene.js";
 import { resolveFeatureSources } from "../../selection/feature-sources.js";
 import { testRect } from "../helpers/profiles.js";
+import {
+  asObject, boxOf, errorOf, ghostBox, locatedIn, refusal, sheetsOf,
+  type Xy,
+  type Chain,
+} from "../helpers/swept-surfaces.js";
 
 const FILE = "/tmp/surface-several-profiles-test.fluid.js";
 
-type Xy = [number, number];
-/** Any chain of calls on a feature, as a `.fluid.js` file writes them. */
-type Chain = any;
-
-const asObject = (value: unknown) => value as SceneObject;
-const round = (value: number) => +value.toFixed(6) + 0;
-const sheetsOf = (feature: unknown) => asObject(feature).getShapes().filter((shape): shape is Sheet => shape instanceof Sheet);
 const facesOf = (feature: unknown) => sheetsOf(feature).map(sheet => sheet.getFaces().length);
-const errorOf = (feature: unknown) => asObject(feature).getError();
-const refusal = (message: string, hint?: string) => (hint ? `${message}\nHint: ${hint}` : message);
-
-/** The box around shapes, as [min, max] per axis. */
-function boxOf(shapes: Shape[]): { x: number[]; y: number[]; z: number[] } {
-  const boxes = shapes.map(shape => ShapeOps.getExactBoundingBoxRaw(shape.getShape()));
-  const span = (min: (b: typeof boxes[0]) => number, max: (b: typeof boxes[0]) => number) =>
-    [round(Math.min(...boxes.map(min))), round(Math.max(...boxes.map(max)))];
-  return { x: span(b => b.minX, b => b.maxX), y: span(b => b.minY, b => b.maxY), z: span(b => b.minZ, b => b.maxZ) };
-}
 
 /** A sketch of the lines given, drawn in that order, each returned by its place: `geometries.l0`, `l1`, … */
 function segs(lines: [Xy, Xy][], on: PlaneLike | SceneObject = "xy") {
@@ -71,23 +55,7 @@ function block(height = 10): ExtrudeBase {
   return extrude(height) as unknown as ExtrudeBase;
 }
 
-function located<T>(value: T, at: number): T {
-  asObject(value).setSourceLocation({ filePath: FILE, line: at, column: 0 });
-  return value;
-}
-
-/** The box around a preview's meshes, as [min, max] per axis. */
-function ghostBox(result: FeatureGhostResult): { x: number[]; y: number[]; z: number[] } {
-  if (!result.ok) {
-    throw new Error(`the preview was refused: ${(result as { reason: string }).reason}`);
-  }
-  const vertices = result.solids.flatMap(solid => solid.meshes.flatMap(mesh => mesh.vertices));
-  const axis = (offset: number) => {
-    const values = vertices.filter((_, i) => i % 3 === offset);
-    return [round(Math.min(...values)), round(Math.max(...values))];
-  };
-  return { x: axis(0), y: axis(1), z: axis(2) };
-}
+const located = <T>(value: T, line: number) => locatedIn(FILE, value, line);
 
 const EXTRUDE_REQUEST: ExtrudeGhostRequest = {
   feature: "extrude",

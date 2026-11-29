@@ -15,17 +15,14 @@ import { arc, circle, line, spline } from "../../core/2d/index.js";
 import { edge, face } from "../../filters/index.js";
 import { getSceneManager } from "../../scene-manager.js";
 import { DEFAULT_MESH_CONFIG } from "../../oc/mesh.js";
-import { Explorer } from "../../oc/explorer.js";
 import { FaceQuery } from "../../oc/face-query.js";
 import { ShapeProps } from "../../oc/props.js";
 import { ShapeOps } from "../../oc/shape-ops.js";
 import { RevolveOps } from "../../oc/revolve-ops.js";
-import { SurfaceClassifier } from "../../oc/surface-classifier.js";
 import { SweptSurface } from "../../oc/swept-surface.js";
 import { SceneObject } from "../../common/scene-object.js";
 import { Edge } from "../../common/edge.js";
 import { Face } from "../../common/face.js";
-import { Shape } from "../../common/shape.js";
 import { Sheet } from "../../common/sheet.js";
 import { Solid } from "../../common/solid.js";
 import { Revolve } from "../../features/revolve.js";
@@ -45,40 +42,13 @@ import { EdgeOps } from "../../oc/edge-ops.js";
 import { WireOps } from "../../oc/wire-ops.js";
 import { expectOptionsCarried } from "../helpers/option-contract.js";
 import { testRect } from "../helpers/profiles.js";
+import {
+  area, asObject, boxOf, bucket, edgeAt, errorOf, expectNear, ghostBox, kindsOf, locatedIn, refusal, round, sheetOf, sheetsOf,
+  type Xy,
+  type Chain,
+} from "../helpers/swept-surfaces.js";
 
 const FILE = "/tmp/revolve-surface-test.fluid.js";
-
-type Xy = [number, number];
-/** Any chain of calls on a feature, as a `.fluid.js` file writes them: the typed result of `.surface()` leaves the refused ones out. */
-type Chain = any;
-
-const asObject = (value: unknown) => value as SceneObject;
-const round = (value: number) => +value.toFixed(6) + 0;
-
-/** The surfaces a feature holds. */
-const sheetsOf = (feature: unknown) => asObject(feature).getShapes().filter((shape): shape is Sheet => shape instanceof Sheet);
-/** The one surface a feature holds. */
-function sheetOf(feature: unknown): Sheet {
-  const sheets = sheetsOf(feature);
-  expect(asObject(feature).getError()).toBeNull();
-  expect(sheets).toHaveLength(1);
-  return sheets[0];
-}
-const bucket = <T extends Shape>(feature: unknown, key: string) => (asObject(feature).getState(key) ?? []) as T[];
-const area = (shape: Shape) => ShapeProps.measure(shape).surfaceAreaMm2!;
-const kindsOf = (sheet: Sheet) => sheet.getFaces().map(f => SurfaceClassifier.classify(f).kind);
-
-/** The box around shapes, as [min, max] per axis. */
-function boxOf(shapes: Shape[]): { x: number[]; y: number[]; z: number[] } {
-  const boxes = shapes.map(shape => ShapeOps.getExactBoundingBoxRaw(shape.getShape()));
-  const span = (min: (b: typeof boxes[0]) => number, max: (b: typeof boxes[0]) => number) =>
-    [round(Math.min(...boxes.map(min))), round(Math.max(...boxes.map(max)))];
-  return { x: span(b => b.minX, b => b.maxX), y: span(b => b.minY, b => b.maxY), z: span(b => b.minZ, b => b.maxZ) };
-}
-
-/** A feature's build error as the renderer records it: its message, then its hint. */
-const errorOf = (feature: unknown) => asObject(feature).getError();
-const refusal = (message: string, hint?: string) => (hint ? `${message}\nHint: ${hint}` : message);
 
 const CROSSES = refusal("revolve: the profile crosses the axis.", "Keep it on one side; it may touch the axis.");
 const ON_AXIS = refusal(
@@ -102,25 +72,7 @@ function block(height = 10): SceneObject {
   return extrude(height).new() as unknown as SceneObject;
 }
 
-function located<T>(value: T, line: number): T {
-  asObject(value).setSourceLocation({ filePath: FILE, line, column: 0 });
-  return value;
-}
-
-/** The index of the edge of `owner`'s body `at` whose ends are `a` and `b`, with the body's id. */
-function edgeAt(owner: unknown, a: number[], b: number[], at = 0): { shapeId: string; index: number } {
-  const body = asObject(owner).getShapes()[at];
-  const edges = Explorer.findEdgesWrapped(body);
-  const xyz = (p: { x: number; y: number; z: number }) => [p.x, p.y, p.z];
-  const same = (p: number[], q: number[]) => p.every((value, i) => Math.abs(value - q[i]) < 1e-6);
-  const index = edges.findIndex(e => {
-    const [p, q] = [xyz(e.getFirstPoint()), xyz(e.getLastPoint())];
-    return (same(p, a) && same(q, b)) || (same(p, b) && same(q, a));
-  });
-  edges.forEach(e => e.dispose());
-  expect(index).toBeGreaterThanOrEqual(0);
-  return { shapeId: body.id, index };
-}
+const located = <T>(value: T, line: number) => locatedIn(FILE, value, line);
 
 /** Whether a face's normal points away from the Z axis, read at its middle. */
 function facesOutward(f: Face): boolean {
@@ -142,26 +94,6 @@ const REVOLVE_REQUEST: RevolveGhostRequest = {
 
 const ghost = (scene: Scene, request: Partial<RevolveGhostRequest>): FeatureGhostResult =>
   buildFeatureGhost(scene, { ...REVOLVE_REQUEST, ...request }, DEFAULT_MESH_CONFIG);
-
-/** The box around a preview's meshes, as [min, max] per axis. */
-function ghostBox(result: FeatureGhostResult): { x: number[]; y: number[]; z: number[] } {
-  if (!result.ok) {
-    throw new Error(`the preview was refused: ${(result as { reason: string }).reason}`);
-  }
-  const vertices = result.solids.flatMap(solid => solid.meshes.flatMap(mesh => mesh.vertices));
-  const axisOf = (offset: number) => {
-    const values = vertices.filter((_, i) => i % 3 === offset);
-    return [round(Math.min(...values)), round(Math.max(...values))];
-  };
-  return { x: axisOf(0), y: axisOf(1), z: axisOf(2) };
-}
-
-/** Two boxes within a preview mesh's chord error of each other. */
-function expectNear(actual: { x: number[]; y: number[]; z: number[] }, expected: { x: number[]; y: number[]; z: number[] }): void {
-  for (const key of ["x", "y", "z"] as const) {
-    actual[key].forEach((value, i) => expect(value).toBeCloseTo(expected[key][i], 1));
-  }
-}
 
 /** A wire the test owns, through the points given. */
 function polyline(points: [number, number, number][]): ReturnType<typeof WireOps.makeWireFromEdges> {

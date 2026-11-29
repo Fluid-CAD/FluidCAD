@@ -14,19 +14,15 @@ import { coincident, tangent } from "../../core/constraints/index.js";
 import { edge, face } from "../../filters/index.js";
 import { getSceneManager } from "../../scene-manager.js";
 import { DEFAULT_MESH_CONFIG } from "../../oc/mesh.js";
-import { Explorer } from "../../oc/explorer.js";
 import { ExtrudeOps } from "../../oc/extrude-ops.js";
 import { FaceQuery } from "../../oc/face-query.js";
 import { ShapeProps } from "../../oc/props.js";
-import { ShapeOps } from "../../oc/shape-ops.js";
-import { SurfaceClassifier } from "../../oc/surface-classifier.js";
 import { SweptSurface } from "../../oc/swept-surface.js";
 import { BuildError } from "../../common/build-error.js";
 import { SceneObject } from "../../common/scene-object.js";
 import { Edge } from "../../common/edge.js";
 import { Face } from "../../common/face.js";
 import { Shape } from "../../common/shape.js";
-import { Sheet } from "../../common/sheet.js";
 import { Solid } from "../../common/solid.js";
 import { Extrude } from "../../features/extrude.js";
 import { ExtrudeBase } from "../../features/extrude-base.js";
@@ -48,46 +44,14 @@ import { resolveFeatureSources } from "../../selection/feature-sources.js";
 import { TestCurves } from "../helpers/curves.js";
 import { expectOptionsCarried } from "../helpers/option-contract.js";
 import { testRect } from "../helpers/profiles.js";
+import {
+  area, asObject, boxOf, bucket, edgeAt, errorOf, ghostBox, kindsOf, locatedIn, refusal, round, segs, sheetOf, sheetsOf,
+  type Chain,
+} from "../helpers/swept-surfaces.js";
 
 const FILE = "/tmp/extrude-surface-test.fluid.js";
 
-type Xy = [number, number];
-/** Any chain of calls on a feature, as a `.fluid.js` file writes them: the typed result of `.surface()` leaves the refused ones out. */
-type Chain = any;
-
-const asObject = (value: unknown) => value as SceneObject;
-const round = (value: number) => +value.toFixed(6) + 0;
-
-/** The surfaces a feature holds. */
-const sheetsOf = (feature: unknown) => asObject(feature).getShapes().filter((shape): shape is Sheet => shape instanceof Sheet);
-/** The one surface a feature holds. */
-function sheetOf(feature: unknown): Sheet {
-  const sheets = sheetsOf(feature);
-  expect(asObject(feature).getError()).toBeNull();
-  expect(sheets).toHaveLength(1);
-  return sheets[0];
-}
-const bucket = <T extends Shape>(feature: unknown, key: string) => (asObject(feature).getState(key) ?? []) as T[];
-const area = (shape: Shape) => ShapeProps.measure(shape).surfaceAreaMm2!;
-const kindsOf = (sheet: Sheet) => sheet.getFaces().map(f => SurfaceClassifier.classify(f).kind);
-
-/** The box around shapes, as [min, max] per axis. */
-function boxOf(shapes: Shape[]): { x: number[]; y: number[]; z: number[] } {
-  const boxes = shapes.map(shape => ShapeOps.getExactBoundingBoxRaw(shape.getShape()));
-  const span = (min: (b: typeof boxes[0]) => number, max: (b: typeof boxes[0]) => number) =>
-    [round(Math.min(...boxes.map(min))), round(Math.max(...boxes.map(max)))];
-  return { x: span(b => b.minX, b => b.maxX), y: span(b => b.minY, b => b.maxY), z: span(b => b.minZ, b => b.maxZ) };
-}
 const zOf = (shapes: Shape[]) => boxOf(shapes).z;
-
-/** A feature's build error as the renderer records it: its message, then its hint. */
-const errorOf = (feature: unknown) => asObject(feature).getError();
-const refusal = (message: string, hint?: string) => (hint ? `${message}\nHint: ${hint}` : message);
-
-/** A sketch of the lines given, drawn in that order. */
-const segs = (lines: [Xy, Xy][], on: PlaneLike | SceneObject = "xy") => sketch(on as PlaneLike, () => {
-  lines.forEach(([from, to]) => line(from, to));
-}) as unknown as Sketch;
 
 /** An open profile of three segments, 30 long: right 10, up 10, right 10. */
 const step = (on: PlaneLike | SceneObject = "xy") => segs([[[0, 0], [10, 0]], [[10, 0], [10, 10]], [[10, 10], [20, 10]]], on);
@@ -100,25 +64,7 @@ function block(height = 10): ExtrudeBase {
   return extrude(height) as unknown as ExtrudeBase;
 }
 
-function located<T>(value: T, line: number): T {
-  asObject(value).setSourceLocation({ filePath: FILE, line, column: 0 });
-  return value;
-}
-
-/** The index of the edge of `owner`'s body `at` whose ends are `a` and `b`, with the body's id. */
-function edgeAt(owner: unknown, a: number[], b: number[], at = 0): { shapeId: string; index: number } {
-  const body = asObject(owner).getShapes()[at];
-  const edges = Explorer.findEdgesWrapped(body);
-  const xyz = (p: { x: number; y: number; z: number }) => [p.x, p.y, p.z];
-  const same = (p: number[], q: number[]) => p.every((value, i) => Math.abs(value - q[i]) < 1e-6);
-  const index = edges.findIndex(e => {
-    const [p, q] = [xyz(e.getFirstPoint()), xyz(e.getLastPoint())];
-    return (same(p, a) && same(q, b)) || (same(p, b) && same(q, a));
-  });
-  edges.forEach(e => e.dispose());
-  expect(index).toBeGreaterThanOrEqual(0);
-  return { shapeId: body.id, index };
-}
+const located = <T>(value: T, line: number) => locatedIn(FILE, value, line);
 
 const EXTRUDE_REQUEST: ExtrudeGhostRequest = {
   feature: "extrude",
@@ -135,19 +81,6 @@ const EXTRUDE_REQUEST: ExtrudeGhostRequest = {
 
 const ghost = (scene: Scene, request: Partial<ExtrudeGhostRequest>): FeatureGhostResult =>
   buildFeatureGhost(scene, { ...EXTRUDE_REQUEST, ...request }, DEFAULT_MESH_CONFIG);
-
-/** The box around a preview's meshes, as [min, max] per axis. */
-function ghostBox(result: FeatureGhostResult): { x: number[]; y: number[]; z: number[] } {
-  if (!result.ok) {
-    throw new Error(`the preview was refused: ${(result as { reason: string }).reason}`);
-  }
-  const vertices = result.solids.flatMap(solid => solid.meshes.flatMap(mesh => mesh.vertices));
-  const axis = (offset: number) => {
-    const values = vertices.filter((_, i) => i % 3 === offset);
-    return [round(Math.min(...values)), round(Math.max(...values))];
-  };
-  return { x: axis(0), y: axis(1), z: axis(2) };
-}
 
 describe("extrude(…).surface()", () => {
   setupOC();

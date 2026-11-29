@@ -111,8 +111,9 @@ type OperandKeep = { text: string; ref: SourceSlotRef | null };
  * their ids. An edit opens on the statement's own argument as "Current: …"
  * chips ({@link seedKeep}), kept as written until a pick replaces them — a
  * list slot whose elements all resolved starts from them, so a pick adds to
- * what the statement has. Removing every pick goes back to the statement's
- * own.
+ * what the statement has. A single slot emptied goes back to the
+ * statement's own; a list the user emptied, kept chips included (each has
+ * its ✕), stays empty.
  *
  * An **ordered** list is one whose picks are each a piece of their own, in
  * an order that matters (a composite curve's pieces: the order it is walked
@@ -287,7 +288,7 @@ export class OperandSlotControl {
       const match = this.optionLike(pick.option);
       return match ? [{ kind: 'object', option: match }] : [];
     });
-    this.settle();
+    this.settle(this.picked.length < before);
     this.render();
     void this.relabel();
     return this.picked.length < before;
@@ -581,9 +582,16 @@ export class OperandSlotControl {
       : [];
   }
 
-  /** An edit emptied of its picks goes back to the statement's own argument; an ordered list stays empty. */
-  private settle(): void {
-    if (this.keeps !== null && this.picked.length === 0 && !this.ordered) {
+  /**
+   * A single slot emptied in an edit goes back to the statement's own
+   * argument. A list the user emptied stays empty: what they cleared is
+   * not filled in again behind them. With `dropped` — a render took the
+   * picks, not the user — a list goes back to the statement's own too; an
+   * ordered one never does.
+   */
+  private settle(dropped = false): void {
+    const restores = dropped ? !this.ordered : !this.multiple;
+    if (this.keeps !== null && this.picked.length === 0 && restores) {
       this.keeping = true;
     }
   }
@@ -634,7 +642,7 @@ export class OperandSlotControl {
     if (this.keeping) {
       // A list that keeps several elements of the statement lets one go: the
       // others stay as written, each a kept chip of its own from here on.
-      if (!this.multiple || (this.keeps?.length ?? 0) < 2) {
+      if (!this.multiple || this.keeps === null) {
         return;
       }
       this.keeping = false;
@@ -863,8 +871,7 @@ export class OperandSlotControl {
   private render(): void {
     const chips = this.keeping
       ? (this.keeps ?? []).map((keep): PickSlotChip => this.multiple
-        // One of several can be taken off; the last one is the statement's own, kept.
-        ? { label: `Current: ${keep.text}`, title: keep.text, removable: (this.keeps?.length ?? 0) > 1 }
+        ? { label: `Current: ${keep.text}`, title: keep.text, removable: true }
         : keepChip(keep.text))
       : this.picked.map(pick => this.chipFor(pick));
     this.slot.setChips(chips);

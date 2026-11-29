@@ -493,11 +493,11 @@ describe('SurfaceProfileSlot — an edit', () => {
     // A pick adds to what the statement has, once that is known.
     r.slot.takeClick('tail-wire', { type: 'sketch', index: 0 });
     expect(r.slot.held()).toEqual(several(rowOf('br'), rowOf('sk')));
-    // Every chip removed, the statement's own argument is back.
+    // Every chip removed, the slot stays empty: what was cleared is not filled in again.
     r.removeChip(1);
     r.removeChip(0);
-    expect(r.slot.held()).toEqual({ kind: 'keep', source });
-    expect(r.chips()).toEqual(['Current: br']);
+    expect(r.slot.held()).toEqual({ kind: 'empty' });
+    expect(r.chips()).toEqual([]);
   });
 
   it('opens on a chip per argument of a statement with several, and answers what each resolved to', () => {
@@ -804,15 +804,20 @@ describe('SurfaceProfilePicker — the requests', () => {
         before: BOUNDARY,
         profile: { mode: 'curves', picks: [{ kind: 'verbatim', sourceIndex: 0 }, { kind: 'edge', shapeId: 'box-solid', index: 4 }] },
       });
+      // Cleared, the row stays empty and Apply asks for a profile.
       r.removeChip(1);
       r.removeChip(0);
-      expect(r.chips()).toEqual(['Current: s.geometries.l1', 'Current: br', 'Current: weird(expr)']);
+      expect(r.chips()).toEqual([]);
+      expect(r.picker.editRequest(VALUES, r.session)).toEqual({ error: SURFACE_PROFILE_EMPTY });
       r.session.end('cancel');
     });
 
-    it('keeps the one argument of a statement: its chip has no ✕', () => {
+    it('takes the one argument of a statement off by its chip, and leaves the row empty', () => {
       const r = editing();
-      expect(r.surfaceHost.querySelectorAll('button[title="Remove this selection"]')).toHaveLength(0);
+      r.removeChip(0);
+      expect(r.chips()).toEqual([]);
+      expect(r.slot.held()).toEqual({ kind: 'empty' });
+      expect(r.picker.editRequest(VALUES, r.session)).toEqual({ error: SURFACE_PROFILE_EMPTY });
       r.session.end('cancel');
     });
 

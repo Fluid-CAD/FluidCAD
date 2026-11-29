@@ -295,10 +295,10 @@ describe('OperandSlotControl — an edit', () => {
     expect(chips()).toEqual(['Helix 1']);
     expect(sent()).toEqual(['coil']);
 
-    // Removing the pick goes back to the statement's own.
+    // Removing the pick leaves the list empty: what was cleared is not filled in again.
     remove(0);
-    expect(chips()).toEqual(['Current: pickPath(a, b)']);
-    expect(sent()).toBe('keep');
+    expect(chips()).toEqual([]);
+    expect(sent()).toEqual([]);
   });
 
   it('a single slot\'s pick replaces its kept chip', () => {

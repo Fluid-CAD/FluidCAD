@@ -748,13 +748,26 @@ export type FeatureStatementEditTarget = {
   };
   revolve?: {
     op: 'add' | 'remove' | 'new';
+    /**
+     * `.surface()`: the statement is rewritten as a surface's — `.surface()`
+     * last, and none of the chains a surface cannot carry, whatever the
+     * statement had (`.thin()`, `.region()`, `.remove()`, `.new()`,
+     * `.scope()`). Absent or false writes a solid's statement, without
+     * `.surface()`.
+     */
+    surface?: boolean;
     /** Sweep angle in degrees; 360 renders no angle argument. */
     angle: ValueExpr;
     /** `.symmetric()` — the sweep splits equally across the sketch plane. */
     symmetric: boolean;
     thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
-    /** Re-sourced profile; absent keeps the statement's profile text. */
-    profile?: EditSketchSource;
+    /**
+     * Re-sourced profile: a bound sketch, or — `curves`, a surface's alone —
+     * a curve operand's one pick: a bound sketch or curve, or the selector
+     * part of the re-picked edges (a part after a re-picked axis's, which is
+     * always the first). Absent keeps the statement's profile text.
+     */
+    profile?: EditSketchSource | { kind: 'curves'; pick: OperandPick };
     /** Re-sourced axis; absent keeps the statement's axis text. */
     axis?: RevolveAxisSpec;
     /** Full replacement `.scope(…)` list; absent keeps, `[]` drops the chain. */

@@ -93,6 +93,7 @@ export { renderWrapStatement, type WrapEditOptions } from './features/wrap.ts';
 export { PROJECTION_OPS, type ProjectEditOptions, type ProjectionOp } from './features/projection.ts';
 export { ConnectorAxisSpecs, type ConnectorAxisSpec } from './features/connector-axis.ts';
 export {
+  renderCreatedRevolve,
   renderRevolveAxisExpr,
   renderRevolveStatement,
   type RevolveAxisSpec,

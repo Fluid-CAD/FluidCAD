@@ -126,8 +126,9 @@ export type ParsedFeatureStatement =
     /** Target face argument text, verbatim (`e.sideFaces(0)`). */
     faceText: string;
   })
-  | (ParsedScopeChain & ParsedRegionChain & {
+  | (ParsedScopeChain & ParsedRegionChain & ParsedSurfaceChain & {
     feature: 'revolve';
+    /** The operation; `new` for a surface, which is always a body of its own. */
     op: 'add' | 'remove' | 'new';
     /** Sweep angle in degrees; null = omitted (the 360° API default). */
     angle: ValueExpr | null;
@@ -136,7 +137,11 @@ export type ParsedFeatureStatement =
     thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
     /** Axis argument text, verbatim (`'z'`, `a`, `axis(e.edges(3))`). */
     axisText: string;
-    /** Trailing profile argument text (`s`), or null for implicit consumption. */
+    /**
+     * Trailing profile argument text, or null for implicit consumption: a
+     * sketch's variable (`s`), or — of a surface — a curve's variable or the
+     * selector of its edges (`c`, `e.endEdges()`).
+     */
     profileText: string | null;
   })
   | {
@@ -830,7 +835,8 @@ export const OPTION_MEMBERS: Record<EditableFeatureKind, Set<string>> = {
   shell: new Set(['join']),
   fillet: new Set(),
   chamfer: new Set(),
-  revolve: new Set(['region', 'symmetric', 'thin', 'remove', 'new', 'scope']),
+  // `.surface()` as on extrude: last, in place of the chains a surface cannot carry.
+  revolve: new Set(['region', 'symmetric', 'thin', 'remove', 'new', 'scope', 'surface']),
   text: new Set(['font', 'size', 'weight', 'bold', 'italic', 'align', 'lineSpacing', 'letterSpacing', 'offset', 'startAt', 'flip']),
   // Wrap has no thin mode — the region picks and the boolean-operation chains.
   wrap: new Set(['region', 'remove', 'new']),

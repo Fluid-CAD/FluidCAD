@@ -27,6 +27,7 @@ import { offsetCurveCreateError } from '../features/offset-curve.ts';
 import { bridgeCreateError } from '../features/bridge.ts';
 import { COMPOSITE_CURVE_FEATURE, compositeCurveCreateError } from '../features/composite-curve.ts';
 import { renderLoftConnections, validEditCondition } from '../features/loft.ts';
+import { revolveCreateError } from '../features/revolve.ts';
 import type { MirrorAxisSpec } from '../features/mirror.ts';
 import { isLocalAxes, renderPlaneBaseExprs, renderPlaneStatement, validPlaneRotationAxes } from '../features/plane.ts';
 import { renderSectionPlaneExpr, renderSectionStatement, validSectionOptions } from '../features/section.ts';
@@ -143,27 +144,9 @@ export async function applyCreateEdit(
       return { newCode: code, error: 'malformed wrap edit spec' };
     }
   } else if (spec.feature === 'revolve') {
-    // The profile sketch (implicit consumption or a bound variable) is always
-    // producers[0]. A standard axis involves no other producer; an axis
-    // statement binds one; a picked edge carries exactly one selector part,
-    // whose own producers follow the profile in the list. Scope targets are
-    // bound feature producers trailing the list.
-    const rev = spec.revolve;
-    const scope = rev?.scope ?? [];
-    const valid = rev !== undefined && spec.producers.length >= 1
-      && spec.producers[0].featureType === 'sketch'
-      && validValueExpr(rev.angle, { nonzero: true })
-      && scope.every(p => isScopeTargetProducer(spec, p))
-      && (rev.axis.kind === 'selector'
-        ? spec.parts.length === 1
-        : spec.parts.length === 0
-          && (rev.axis.kind === 'standard'
-            ? spec.producers.length === 1 + scope.length
-            : rev.axis.kind === 'connector'
-              ? ConnectorAxisSpecs.valid(spec, rev.axis)
-              : isAxisProducer(spec, rev.axis.producer)));
-    if (!valid) {
-      return { newCode: code, error: 'malformed revolve edit spec' };
+    const refusal = revolveCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
     }
   } else if (spec.feature === 'helix') {
     // A helix consumes no sketch: the source is a standard axis (no producer),

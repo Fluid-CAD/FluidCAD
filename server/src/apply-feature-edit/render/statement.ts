@@ -18,7 +18,7 @@ import { renderBridgeStatement } from '../features/bridge.ts';
 import { COMPOSITE_CURVE_FEATURE, renderCompositeCurveStatement } from '../features/composite-curve.ts';
 import { projectionCallee } from '../features/projection.ts';
 import { renderRepeatAxisExpr, renderRepeatPlaneExpr, renderRepeatStatement } from '../features/repeat.ts';
-import { renderRevolveAxisExpr, renderRevolveStatement } from '../features/revolve.ts';
+import { renderCreatedRevolve } from '../features/revolve.ts';
 import { renderRibStatement } from '../features/rib.ts';
 import { renderHolePlacementExprs, renderHoleStatement } from '../features/hole.ts';
 import { renderRotateStatement } from '../features/rotate.ts';
@@ -108,10 +108,7 @@ export function buildStatement(
   }
   if (spec.feature === 'revolve') {
     const rev = spec.revolve!;
-    const axisExpr = renderRevolveAxisExpr(rev.axis, spec.parts, i => bindings[i].varName);
-    return renderRevolveStatement(
-      rev, axisExpr, rev.profile === 'bound' ? bindings[0].varName : null, scopeVarNames(rev.scope),
-    );
+    return renderCreatedRevolve(rev, spec.parts, i => bindings[i].varName, scopeVarNames(rev.scope));
   }
   if (spec.feature === 'helix') {
     const hx = spec.helix!;

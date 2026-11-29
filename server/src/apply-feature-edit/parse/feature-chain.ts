@@ -83,8 +83,8 @@ function parseScopeSegment(recognized: Map<string, ChainSegment>, start: number)
 const SOLID_ONLY_MEMBERS: readonly string[] = ['thin', 'draft', 'drill', 'region', 'add', 'remove', 'scope'];
 
 /**
- * The `.surface()` chain of a profile feature's statement — extrude, and
- * revolve, sweep and loft as each gains it. It takes no arguments, and a
+ * The `.surface()` chain of a profile feature's statement — extrude and
+ * revolve, and sweep and loft as each gains it. It takes no arguments, and a
  * statement that chains it beside a call a surface cannot carry — one of
  * {@link SOLID_ONLY_MEMBERS}, or of `alsoRefused`, the calls this feature
  * takes for a solid alone (a sweep's `.endOffset()`) — is not one a dialog
@@ -109,6 +109,15 @@ function parseSurfaceSegment(
     return { error: `a surface ${chain.root.name}() cannot chain .${refused.name}() — edit it in the source` };
   }
   return { surface: true };
+}
+
+/**
+ * The operation a statement reads as beside its `.surface()` chain: `new`
+ * for a surface, which is always a body of its own, with or without
+ * `.new()`; else the one its chains say.
+ */
+function resultOp(op: 'add' | 'remove' | 'new', surface: ParsedSurfaceChain): 'add' | 'remove' | 'new' {
+  return surface.surface ? 'new' : op;
 }
 
 /**
@@ -535,8 +544,7 @@ export function parseFeatureChain(
     }
     return {
       parsed: {
-        // A surface is always a body of its own, with or without `.new()`.
-        feature, op: surfaceParse.surface ? 'new' : op, distance, distance2, symmetric, draft, endOffset, drill, thin,
+        feature, op: resultOp(op, surfaceParse), distance, distance2, symmetric, draft, endOffset, drill, thin,
         profileText, toFaceText, toFaceKind,
         ...parseScopeSegment(recognized, start),
         ...regionParse,
@@ -652,9 +660,10 @@ export function parseFeatureChain(
     // kept verbatim; a numeric-valued second argument is the angle (360 when
     // omitted) — a literal, known numeric variable, or arithmetic; a
     // trailing non-numeric argument is the bound profile expression, kept
-    // verbatim — the create dialog's own shape. An unknown identifier is
-    // indistinguishable from a profile, so it reads as one; the rule mirrors
-    // extrude's distances.
+    // verbatim — the create dialog's own shape, a sketch's variable or, of a
+    // surface, a curve's or the selector of its edges, which the engine reads
+    // as the profile there. An unknown identifier is indistinguishable from
+    // a profile, so it reads as one; the rule mirrors extrude's distances.
     if (args.length < 1 || args.length > 3) {
       return { error: 'the revolve has more arguments than the dialog understands' };
     }
@@ -676,15 +685,20 @@ export function parseFeatureChain(
       return { error: 'the .symmetric() chain has arguments the dialog cannot edit' };
     }
     const symmetric = symmetricSeg !== undefined;
+    const surfaceParse = parseSurfaceSegment(chain, recognized);
+    if ('error' in surfaceParse) {
+      return surfaceParse;
+    }
     const regionParse = parseRegionSegment(recognized);
     if ('error' in regionParse) {
       return regionParse;
     }
     return {
       parsed: {
-        feature, op, angle, symmetric, thin, axisText, profileText: rest[0]?.text ?? null,
+        feature, op: resultOp(op, surfaceParse), angle, symmetric, thin, axisText, profileText: rest[0]?.text ?? null,
         ...parseScopeSegment(recognized, start),
         ...regionParse,
+        ...surfaceParse,
       },
       start,
       end,

@@ -417,16 +417,38 @@ export function renderEditedStatement(
     const opts = spec.edit?.revolve;
     if (!opts || !validEditOp(opts.op) || !validEditThin(opts.thin)
       || !validValueExpr(opts.angle, { nonzero: true })
+      || (opts.surface !== undefined && typeof opts.surface !== 'boolean')
       || typeof opts.symmetric !== 'boolean') {
       return { error: 'malformed revolve edit spec' };
     }
+    const surface = opts.surface === true;
+    // A surface's re-picked curves: a bound sketch or curve, or the edges'
+    // one selector part — a part after a re-picked axis's, the first.
+    const curves = SurfaceProfiles.edited(opts.profile, spec);
+    if ('error' in curves) {
+      return { error: `malformed revolve edit spec: ${curves.error}` };
+    }
+    const curvesPick = curves.pick;
+    const shape = SurfaceProfiles.shapeError({
+      surface, curvesProfile: curvesPick !== null, scoped: (opts.scope?.length ?? 0) > 0,
+    });
+    if (shape) {
+      return { error: `malformed revolve edit spec: ${shape}` };
+    }
+    // A re-picked axis is the first selector part; re-picked edges of the
+    // profile are one more.
+    const curvesPart = curvesPick?.kind === 'selector' ? curvesPick.part : null;
+    const curvesParts = curvesPart === null ? 0 : 1;
+    if (opts.axis?.kind === 'selector') {
+      if (spec.parts.length !== 1 + curvesParts || curvesPart === 0) {
+        return { error: 'malformed revolve edit spec: a re-picked axis is exactly one part' };
+      }
+    } else if (opts.axis === undefined && spec.parts.length !== curvesParts) {
+      return { error: 'malformed revolve edit spec: selector parts without a re-sourced axis' };
+    }
     let axisExpr = parsed.axisText;
     if (opts.axis !== undefined) {
-      if (opts.axis.kind === 'selector') {
-        if (spec.parts.length !== 1) {
-          return { error: 'malformed revolve edit spec: a re-picked axis is exactly one part' };
-        }
-      } else if (opts.axis.kind === 'axis' && !isAxisProducer(spec as ApplyFeatureEditSpec, opts.axis.producer)) {
+      if (opts.axis.kind === 'axis' && !isAxisProducer(spec as ApplyFeatureEditSpec, opts.axis.producer)) {
         return { error: 'malformed revolve edit spec: the axis references a non-axis producer' };
       } else if (opts.axis.kind === 'connector' && !ConnectorAxisSpecs.valid(spec, opts.axis)) {
         return { error: 'malformed revolve edit spec: the axis references a non-connector producer' };
@@ -435,25 +457,26 @@ export function renderEditedStatement(
         return { error: 'malformed revolve edit spec: bad standard axis' };
       }
       axisExpr = renderRevolveAxisExpr(opts.axis, spec.parts, varFor);
-    } else if (spec.parts.length > 0) {
-      return { error: 'malformed revolve edit spec: selector parts without a re-sourced axis' };
     }
     let profileText = parsed.profileText;
-    if (opts.profile !== undefined && opts.profile.kind !== 'keep') {
+    if (curvesPick !== null) {
+      profileText = SurfaceProfiles.render(curvesPick, spec.parts, OperandPicks.editNamer(spec, varFor));
+    } else if (opts.profile !== undefined && opts.profile.kind === 'sketch') {
       const varName = editSourceVar(spec, opts.profile.producer, varFor);
       if (typeof varName !== 'string') {
         return varName;
       }
       profileText = varName;
     }
-    const scope = resolveEditedScopeExprs(spec, 'revolve', opts.scope, parsed.scopeTexts, varFor);
+    // A surface writes no scope: the statement's own goes with the solid it was.
+    const scope = surface ? { exprs: [] } : resolveEditedScopeExprs(spec, 'revolve', opts.scope, parsed.scopeTexts, varFor);
     if ('error' in scope) {
       return scope;
     }
     return {
       statement: renderRevolveStatement(
         {
-          op: opts.op, angle: opts.angle, symmetric: opts.symmetric, thin: opts.thin,
+          op: opts.op, angle: opts.angle, symmetric: opts.symmetric, thin: opts.thin, surface,
           regions: editedRegions(opts.regions, parsed.regions),
         },
         axisExpr, profileText, scope.exprs,

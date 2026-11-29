@@ -90,7 +90,6 @@ export class RevolveSurface {
    * A face given as the profile is refused when it is read.
    */
   static refuseSolidValues(held: { thin: boolean; region: boolean }): void {
-    const calls = (['thin', 'region'] as const).filter(call => held[call]);
-    SurfaceMode.refuseSolidCalls(new Set(calls), RevolveSurface.NAME);
+    SurfaceMode.refuseSolidValues(held, RevolveSurface.NAME);
   }
 }

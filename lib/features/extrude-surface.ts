@@ -64,8 +64,8 @@ export class ExtrudeSurface {
     if (held.upToFace) {
       throw ExtrudeSurface.upToFaceRefusal();
     }
-    const calls = (['thin', 'draft', 'region'] as const).filter(call => held[call]);
-    SurfaceMode.refuseSolidCalls(new Set(calls), ExtrudeSurface.NAME);
+    const { thin, draft, region } = held;
+    SurfaceMode.refuseSolidValues({ thin, draft, region }, ExtrudeSurface.NAME);
     if (held.faceProfile) {
       throw SurfaceMode.faceProfileRefusal(ExtrudeSurface.NAME);
     }

@@ -5,7 +5,7 @@ import type { Extrudable } from "../helpers/types.js";
 import type { SceneParserContext } from "../index.js";
 
 /**
- * How a profile feature's builder (extrude, revolve) reads the profile
+ * How a profile feature's builder (extrude, revolve, sweep) reads the profile
  * it is given last: a sketch (or one of its statements), or, after the
  * feature's own arguments, a scene object that holds what the feature can
  * sweep in place of a sketch's regions — faces, swept as they stand by a
@@ -20,14 +20,19 @@ import type { SceneParserContext } from "../index.js";
  * argument is the feature's own unless it is a sketch standing alone
  * (`extrude(s)`), so a face to extrude up to (`extrude(face, s)`) and an
  * axis, a sketch line among them (`revolve(l, s)`), are never taken for a
- * profile.
+ * profile. A feature whose first argument is its own even when it is a
+ * sketch standing alone (a sweep's path, `sweep(s)`) says so with `own`.
  */
 export class ProfileArgument {
 
-  /** Takes the profile off the end of `args` (which keeps the rest), adding a non-sketch one to the scene so it builds first. */
-  static take(args: unknown[], context: SceneParserContext): ProfileSource | undefined {
+  /**
+   * Takes the profile off the end of `args` (which keeps the rest), adding a
+   * non-sketch one to the scene so it builds first. The first `own`
+   * arguments are the feature's, whatever they are.
+   */
+  static take(args: unknown[], context: SceneParserContext, own = 0): ProfileSource | undefined {
     const profiles: SceneObject[] = [];
-    while (ProfileArgument.endsInProfile(args)) {
+    while (args.length > own && ProfileArgument.endsInProfile(args)) {
       const source = args.pop() as SceneObject;
       if (!ProfileArgument.isExtrudable(source)) {
         context.addSceneObject(source);

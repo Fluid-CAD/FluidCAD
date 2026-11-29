@@ -88,20 +88,6 @@ export class Revolve extends ExtrudeBase implements IRevolve {
     }
   }
 
-  /**
-   * A solid revolve fills a sketch's regions: a curve, an edge selection,
-   * faces or a body given as the source are refused, the curves pointing to
-   * `.surface()`.
-   */
-  private requireSketchSource(): void {
-    if (!this.faceSource) {
-      return;
-    }
-    throw this.getSourceFaces().length === 0
-      ? UnfillableProfile.noFace(this.getType(), false)
-      : UnfillableProfile.notASketch(this.getType());
-  }
-
   /** The sketch's regions; a profile that has curves and encloses none is refused (see `UnfillableProfile`). */
   private profileRegions(plane: Plane): Face[] {
     const edges = this.extrudable.getGeometries();

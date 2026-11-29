@@ -193,6 +193,20 @@ export abstract class ExtrudeBase extends SceneObject implements IExtrude {
     }
   }
 
+  /**
+   * For a feature whose solid fills only a sketch's regions (a revolve, a
+   * sweep): a curve, an edge selection, faces or a body given as the source
+   * are refused, the curves pointing to `.surface()`.
+   */
+  protected requireSketchSource(): void {
+    if (!this._faceSource) {
+      return;
+    }
+    throw this.getSourceFaces().length === 0
+      ? UnfillableProfile.noFace(this.getType(), false)
+      : UnfillableProfile.notASketch(this.getType());
+  }
+
   getSourceFaces(): Face[] {
     if (!this._faceSource) {
       return [];

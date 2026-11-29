@@ -7,6 +7,7 @@ import { Plane } from "../math/plane.js";
 import { requireValidSheet } from "../oc/sheet-validation.js";
 import { SweptSurface, type SweptSurfaceParts } from "../oc/swept-surface.js";
 import { sketchGeometryOwner } from "./2d/projection.js";
+import type { Sketch } from "./2d/sketch.js";
 import { ClassifiedBuckets } from "./classified-buckets.js";
 import type { ExtrudeBase, SolidOnlyCall } from "./extrude-base.js";
 import { SurfaceObject } from "./surface-object.js";
@@ -70,6 +71,22 @@ export class SurfaceMode {
     if (placing) {
       throw new BuildError(`${name}: a surface is always a separate body; remove .${placing}().`);
     }
+  }
+
+  /**
+   * {@link refuseSolidCalls} for a preview, which has a dialog's values and
+   * no statement: each flag set says the dialog holds what that chained call
+   * would write. Refused in the order, and the words, the build refuses
+   * them in.
+   */
+  static refuseSolidValues(held: Partial<Record<SolidOnlyCall, boolean>>, name: string): void {
+    const calls = (Object.keys(held) as SolidOnlyCall[]).filter(call => held[call]);
+    SurfaceMode.refuseSolidCalls(new Set(calls), name);
+  }
+
+  /** The sketches the profile's sources are drawn in (a sketch, or one of its entities), each once, in the order written. */
+  static sketchesOf(sources: readonly SceneObject[]): Sketch[] {
+    return [...new Set(sources.map(sketchGeometryOwner).filter(sketch => sketch !== null))];
   }
 
   /** A statement's profile ({@link SurfaceProfileSource}) as the list of its objects. */
@@ -167,7 +184,7 @@ export class SurfaceMode {
    * outside a sketch, which lies in every plane through it.
    */
   static profilePlane(sources: readonly SceneObject[], wires: readonly Wire[], name: string): Plane {
-    const sketches = [...new Set(sources.map(sketchGeometryOwner).filter(sketch => sketch !== null))];
+    const sketches = SurfaceMode.sketchesOf(sources);
     if (sketches.length > 0) {
       const plane = sketches[0].getPlane();
       if (sketches.some(sketch => !sketch.getPlane().normal.equals(plane.normal, SurfaceMode.SAME_WAY))) {

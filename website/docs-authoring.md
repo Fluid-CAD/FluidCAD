@@ -324,8 +324,19 @@ Dialog fields:
   shows the message *extrude: the profile is open, so it encloses nothing
   to fill. Close it, turn on Thin walls, or choose Surface to make a
   surface from it.* A scene that holds only a curve opens on Surface.
-- **Revolve**: tabs Add / Remove / New; **Profile**; **Axis** slot (an axis
-  or edge picked in 3D, or the X / Y / Z quick buttons); **Angle**; **Thin**.
+- **Revolve**: tabs **Solid / Surface**, then **Add / Remove / New**; the
+  **Sketch** slot with **Pick regions** under it; **Axis** slot (a world
+  axis clicked in 3D, an `axis()` line or row, a straight edge, a
+  connector); **Angle (°)**; **Symmetric**; **Thin walls**; **Scope**. On
+  **Surface** the Add / Remove / New row and Scope leave the dialog, Thin
+  walls is greyed out, and the Sketch slot gives way to the **Profile** row
+  of Extrude's Surface tab; the Axis, Angle and Symmetric stay. An edge
+  click goes to whichever of Axis and Profile is armed. An open sketch under
+  Solid shows *revolve: the profile is open, so it encloses nothing to fill.
+  Close it, turn on Thin walls, or choose Surface to make a surface from
+  it.*; a profile crossing the axis *revolve: the profile crosses the axis.
+  Keep it on one side; it may touch the axis.* A scene that holds only a
+  curve opens on Surface.
 - **Sweep**: tabs; **Profile**; **Path** (a sketch, a helix or any other
   curve, or picked edges). A path that forks shows the refusal with its
   point in the dialog; so does a Rib spine that forks.

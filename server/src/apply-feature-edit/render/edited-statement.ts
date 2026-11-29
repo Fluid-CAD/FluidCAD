@@ -14,7 +14,6 @@ import {
 import { renderEditedCopy } from '../features/copy.ts';
 import { ConnectorAxisSpecs } from '../features/connector-axis.ts';
 import {
-  curvesProfilePick,
   faceProfileRefusal,
   renderExtrudeStatement,
   renderFaceTargetExpr,
@@ -40,7 +39,8 @@ import { renderEditedRotate } from '../features/rotate.ts';
 import { renderEditedTranslate } from '../features/translate.ts';
 import { renderEditedSplit } from '../features/split.ts';
 import { renderShellJoinChain, validShellJoin } from '../features/shell.ts';
-import { OperandPicks, type OperandPick } from '../features/operand-picks.ts';
+import { OperandPicks } from '../features/operand-picks.ts';
+import { SurfaceProfiles } from '../features/surface-profile.ts';
 import { renderSweepStatement, sweepPathEdit } from '../features/sweep.ts';
 import { renderTextStatement, textLiteralBlank, textOptionsNeedPath, validTextStatementOptions } from '../features/text.ts';
 import { renderWrapStatement } from '../features/wrap.ts';
@@ -162,14 +162,11 @@ export function renderEditedStatement(
     const surface = opts.surface === true;
     // A surface's re-picked curves: a bound sketch or curve, or the edges'
     // one selector part.
-    let curvesPick: OperandPick | null = null;
-    if (opts.profile?.kind === 'curves') {
-      const pick = curvesProfilePick(opts.profile.pick, spec);
-      if ('error' in pick) {
-        return { error: `malformed extrude edit spec: ${pick.error}` };
-      }
-      curvesPick = pick;
+    const curves = SurfaceProfiles.edited(opts.profile, spec);
+    if ('error' in curves) {
+      return { error: `malformed extrude edit spec: ${curves.error}` };
     }
+    const curvesPick = curves.pick;
     const shape = surfaceShapeError({
       surface,
       toFace: opts.toFace !== undefined,
@@ -251,7 +248,7 @@ export function renderEditedStatement(
       }
       profileText = partExpr(faceProfilePart);
     } else if (curvesPick !== null) {
-      [profileText] = OperandPicks.render([curvesPick], spec.parts, OperandPicks.editNamer(spec, varFor));
+      profileText = SurfaceProfiles.render(curvesPick, spec.parts, OperandPicks.editNamer(spec, varFor));
     } else if (opts.profile !== undefined && opts.profile.kind === 'sketch') {
       const varName = editSourceVar(spec, opts.profile.producer, varFor, true);
       if (typeof varName !== 'string') {

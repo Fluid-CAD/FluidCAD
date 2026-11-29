@@ -6,7 +6,8 @@ import { renderSelectorPartExpr } from '../render/selectors.ts';
 import type { ApplyFeatureEditSpec } from '../spec.ts';
 import { formatValue, type RegionName, type RegionPickSpec, type ValueExpr } from '../value-expr.ts';
 import { ValueSlots, type BooleanSlot } from '../value-slots.ts';
-import { OperandPicks, type OperandPick } from './operand-picks.ts';
+import type { OperandPick } from './operand-picks.ts';
+import { SurfaceProfiles } from './surface-profile.ts';
 
 /**
  * The face an up-to-face extrude ends on when it is not a picked one: the
@@ -26,9 +27,6 @@ export type ExtrudeTargetKind = 'selector' | ExtrudeFaceTarget;
 export function renderFaceTargetExpr(target: ExtrudeFaceTarget): string {
   return `'${target}'`;
 }
-
-/** The profile slot as a refusal names it. */
-export const EXTRUDE_PROFILE_SLOT = 'the profile';
 
 /**
  * How an extrude statement is rendered and placed. A sketch profile is the
@@ -213,7 +211,7 @@ export function renderCreatedExtrude(
       return partExpr(ext.profilePart!);
     }
     if (ext.profile === 'curves') {
-      return OperandPicks.render([ext.profilePick!], parts, varFor)[0];
+      return SurfaceProfiles.render(ext.profilePick!, parts, varFor);
     }
     // A sketch profile is producers[0].
     return varFor(0);
@@ -245,14 +243,11 @@ export function extrudeCreateError(spec: ApplyFeatureEditSpec): string | null {
   const faceProfile = ext?.profile === 'face';
   const curvesProfile = ext?.profile === 'curves';
   const toFacePart = ext?.toFacePart ?? 0;
-  let curvesPart: number | null = null;
-  if (curvesProfile) {
-    const pick = curvesProfilePick(ext?.profilePick, spec);
-    if ('error' in pick) {
-      return `${malformed}: ${pick.error}`;
-    }
-    curvesPart = pick.kind === 'selector' ? pick.part : null;
+  const curves = SurfaceProfiles.createdPart(ext ?? {}, spec);
+  if ('error' in curves) {
+    return `${malformed}: ${curves.error}`;
   }
+  const curvesPart = curves.part;
   const valid = ext !== undefined && spec.producers.length >= 1
     && ValueSlots.validBoolean(ext.drill)
     && (ext.surface === undefined || typeof ext.surface === 'boolean')
@@ -283,9 +278,10 @@ export function extrudeCreateError(spec: ApplyFeatureEditSpec): string | null {
 /**
  * What a spec gets wrong about a surface by its shape, as the detail of a
  * malformed spec, or null: a surface runs a distance, from curves, and is
- * fused with nothing; curves are the profile of a surface alone. The routes
- * refuse each of these first, in the engine's words; this is the transform's
- * own guard.
+ * fused with nothing; curves are the profile of a surface alone
+ * ({@link SurfaceProfiles.shapeError}, with what an extrude itself refuses
+ * of a surface). The routes refuse each of these first, in the engine's
+ * words; this is the transform's own guard.
  */
 export function surfaceShapeError(shape: {
   surface: boolean;
@@ -294,28 +290,10 @@ export function surfaceShapeError(shape: {
   curvesProfile: boolean;
   scoped: boolean;
 }): string | null {
-  if (!shape.surface) {
-    return shape.curvesProfile ? 'curves are the profile of a surface only' : null;
-  }
-  if (shape.toFace) {
-    return 'a surface is extruded a distance, not up to a face';
-  }
-  if (shape.faceProfile) {
-    return 'a surface is extruded from curves, not from a face';
-  }
-  return shape.scoped ? 'a surface is a body of its own and takes no scope' : null;
-}
-
-/**
- * The pick of a `curves` profile, checked as a curve operand's: a bound
- * sketch or curve producer, or a selector part that names edges.
- */
-export function curvesProfilePick(
-  pick: unknown,
-  spec: Pick<ApplyFeatureEditSpec, 'producers' | 'parts'>,
-): OperandPick | { error: string } {
-  const valid = OperandPicks.validate('curve', [pick], EXTRUDE_PROFILE_SLOT, spec);
-  return 'error' in valid ? valid : valid[0];
+  const own = shape.toFace
+    ? 'a surface is extruded a distance, not up to a face'
+    : shape.faceProfile ? 'a surface is extruded from curves, not from a face' : null;
+  return SurfaceProfiles.shapeError(shape, own);
 }
 
 /**

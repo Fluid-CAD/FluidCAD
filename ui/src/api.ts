@@ -747,7 +747,9 @@ export type ExtrudeGhostRequest = {
   profile: GhostExtrudeProfileRef;
   /**
    * The dialog's region picks — the regions to build. Absent builds every
-   * region; an empty list is the bare `.region()`, which builds nothing.
+   * region; an empty list is the bare `.region()`, which builds nothing. A
+   * surface's request leaves the field out: its presence alone, empty or
+   * not, reads as `.region()`, which a surface refuses.
    */
   regions?: RegionPick[];
   /**
@@ -755,17 +757,40 @@ export type ExtrudeGhostRequest = {
    * distance fields are not read. Absent is the distance form.
    */
   toFace?: GhostExtrudeTargetRef;
-};
+} & SurfaceRequestFlag;
+
+/**
+ * The flag of a request that asks for a surface (`.surface()`): the profile's
+ * curves swept without being filled. Absent or false is a solid. A request
+ * that sets it carries nothing a surface refuses: the operation is `new`,
+ * and it names no thin walls, no scope and no regions.
+ *
+ * Not to be confused with the `surface` field of a refused preview's
+ * *answer*, which marks a reason worth showing and says nothing of surfaces
+ * ({@link markedGhostRefusal}).
+ */
+export type SurfaceRequestFlag = { surface?: boolean };
 
 /**
  * The profile an extrude ghost sweeps: a sketch by its producing statement,
  * or a face picked on a solid by its viewport address on the rendered (edit
  * mode: rolled-back) scene — swept as it stands, so it carries no regions
- * and no thin offsets.
+ * and no thin offsets — or, for a surface, its curves
+ * ({@link GhostCurveProfileRef}).
  */
 export type GhostExtrudeProfileRef =
+  | { kind: 'face'; shapeId: string; index: number }
+  | GhostCurveProfileRef;
+
+/**
+ * The profile of a surface on the ghost wire: the statement whose curves it
+ * sweeps — a sketch, as for a solid, or a curve object — or edges picked on
+ * a body, by their viewport addresses on the rendered (edit mode:
+ * rolled-back) scene.
+ */
+export type GhostCurveProfileRef =
   | { filePath: string; line: number }
-  | { kind: 'face'; shapeId: string; index: number };
+  | { kind: 'edges'; edges: { shapeId: string; index: number }[] };
 
 /**
  * Where an up-to-face extrude ends, as the ghost endpoint resolves it: the
@@ -1603,14 +1628,22 @@ function statementGhostScope(target: FeatureEditTarget): GhostValueScope {
  * The bodies the dialog's current values would produce, meshed server-side.
  * Null whenever there is nothing to draw — an unresolvable expression, an
  * empty profile, a scene that moved on — so callers just clear the overlay.
- * An abort propagates, matching the statement-preview fetch.
+ * `onNotice` hears the one kind of refusal worth reading out, for a dialog
+ * that draws the bodies and says that reason ({@link fetchFeatureGhostResult}
+ * answers it beside them). An abort propagates, matching the
+ * statement-preview fetch.
  */
 export async function fetchFeatureGhost(
   request: FeatureGhostRequest,
   valueScope: GhostValueScope | null,
   signal: AbortSignal,
+  onNotice?: (notice: string) => void,
 ): Promise<GhostSolid[] | null> {
-  return (await fetchFeatureGhostResult(request, valueScope, signal)).solids;
+  const result = await fetchFeatureGhostResult(request, valueScope, signal);
+  if (result.notice !== null) {
+    onNotice?.(result.notice);
+  }
+  return result.solids;
 }
 
 /**
@@ -1699,13 +1732,24 @@ async function postFeatureGhost(
     if (body?.paused === true) {
       return { paused: typeof body.reason === 'string' ? body.reason : 'Building it took longer than a live preview may.' };
     }
-    return { notice: body?.surface === true && typeof body?.reason === 'string' ? body.reason : null };
+    return { notice: markedGhostRefusal(body) };
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
       throw err;
     }
     return { notice: null };
   }
+}
+
+/**
+ * The reason of a refused preview when the server marks it as one to show,
+ * else null. The mark is the answer's `surface` field: "surface this reason
+ * in the dialog". It is an older name than surface bodies and has nothing to
+ * do with a request's `surface` flag ({@link SurfaceRequestFlag}): a solid's
+ * refusal carries it as well, and this is the one place that reads it.
+ */
+function markedGhostRefusal(body: any): string | null {
+  return body?.surface === true && typeof body?.reason === 'string' ? body.reason : null;
 }
 
 /** One region of a profile as the picker draws it: its label, name, boundary, pick state and mesh. */
@@ -3047,7 +3091,17 @@ async function postSketchCut<Result extends { success: boolean; reason?: string 
  * location, or a face picked on a solid — synthesized into a face selector
  * server-side and swept as it stands (`extrude(25, e.endFaces())`).
  */
-export type ExtrudeProfileRef = ExtrudeSketchProfileRef | { mode: 'face'; entity: ApplyFeatureEntity };
+export type ExtrudeProfileRef = ExtrudeSketchProfileRef | { mode: 'face'; entity: ApplyFeatureEntity } | CurvesProfileRef;
+
+/**
+ * The profile of a surface given as curves, where it is no sketch: one curve
+ * object whole, by its statement, or edges of a body — the picks of a curve
+ * operand row ({@link OperandInputRef}). The statement takes them as ONE
+ * argument, so they must come to one expression: a curve's variable, or the
+ * one selector the engine names the edges by; the server refuses any other.
+ * A solid takes none: curves enclose nothing to fill.
+ */
+export type CurvesProfileRef = { mode: 'curves'; picks: OperandInputRef[] };
 
 /** A sketch profile, addressed by its source location. */
 export type ExtrudeSketchProfileRef = {
@@ -3087,7 +3141,7 @@ export type ExtrudeOptionValues = {
   thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
   /** Declarations the dialog's expression fields committed (`myVar = 50`). */
   newVariables?: NewVariable[];
-};
+} & SurfaceRequestFlag;
 
 /**
  * The face an up-to-face extrude ends on when it is not a picked one: the
@@ -3127,6 +3181,7 @@ export async function applyExtrude(options: ExtrudeApplyOptions): Promise<ApplyF
     endOffset: options.endOffset,
     drill: options.drill,
     thin: options.thin,
+    surface: options.surface,
     newVariables: options.newVariables,
     profile: options.profile,
     toFace: options.toFace,
@@ -4469,6 +4524,16 @@ export type ParsedFeatureStatement =
       /** `.drill(flag)`: the flag, or the expression computing it; true when the chain is absent or bare. */
       drill: boolean | FeatureExprValue;
       thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
+      /**
+       * `.surface()`: the statement makes a surface. Present, and true, only
+       * on a surface — a solid's reading carries no such field.
+       */
+      surface?: true;
+      /**
+       * The profile argument as written — a sketch's or a curve's variable,
+       * a selection of faces (a solid) or of edges (a surface) — or null for
+       * the last sketch, taken implicitly.
+       */
       profileText: string | null;
       /** Up-to-face target argument text, or null for a distance extrude. */
       toFaceText: string | null;
@@ -5008,14 +5073,23 @@ export type ScopeTargetRef =
   | { kind: 'verbatim'; sourceIndex: number }
   | ({ kind: 'feature' } & SketchSourceRef);
 
+/** An edit's profile re-sourced to a sketch — or, for an extrude, a top-level offset — by call site. */
+export type BoundSketchProfileRef = { mode: 'bound'; feature?: 'sketch' | 'offset' } & SketchSourceRef;
+
+/** An edit's profile kept: the statement's own argument, written back as it was. */
+export type KeptProfileRef = { mode: 'keep' };
+
 export type ExtrudeEditOptions = ExtrudeOptionValues & EditSessionFields & {
   /**
-   * Re-sourced profile — a sketch or a top-level offset by call site, or a
-   * face picked on the pre-statement scene (`before` carries the boundary);
-   * omitted keeps the statement's own.
+   * Re-sourced profile — a sketch or a top-level offset by call site, a
+   * face picked on the pre-statement scene, or a surface's curves (`before`
+   * carries the boundary a picked face or edge resolves against); omitted,
+   * or `keep`, keeps the statement's own argument as written.
    */
-  profile?: ({ mode: 'bound'; feature?: 'sketch' | 'offset' } & SketchSourceRef)
-    | { mode: 'face'; entity: ApplyFeatureEntity };
+  profile?: BoundSketchProfileRef
+    | { mode: 'face'; entity: ApplyFeatureEntity }
+    | CurvesProfileRef
+    | KeptProfileRef;
   /**
    * Up-to-face target: `keep` re-emits the statement's own target text,
    * `face` re-picks it, `first-face`/`last-face` swap it for that literal.
@@ -5057,6 +5131,7 @@ export async function applyExtrudeEdit(
     endOffset: options.endOffset,
     drill: options.drill,
     thin: options.thin,
+    surface: options.surface,
     newVariables: options.newVariables,
     profile: options.profile,
     toFace: options.toFace,

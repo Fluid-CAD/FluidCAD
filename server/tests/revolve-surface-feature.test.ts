@@ -30,6 +30,8 @@ import {
 } from '../src/apply-feature-edit/index.ts';
 import { SurfaceRequests } from '../src/routes/apply-feature/validate/surface.ts';
 import {
+  buildSays as buildSaysOf,
+  builtSurfaces as builtSurfacesOf,
   edgeBetween,
   engineSays,
   locatedIn,
@@ -1026,29 +1028,11 @@ describe('through the real engine', () => {
   const engineHost = (scene: Scene, code: string) => routes.engineHost(fakeServer, scene, code);
 
   /** The revolves in surface mode the code builds, in statement order, with every object checked to build without an error. */
-  function builtSurfaces(code: string): Revolve[] {
-    const built = runFluid(code);
-    expect(built.getAllSceneObjects().map(obj => obj.getError()).filter(Boolean)).toEqual([]);
-    const surfaces = built.getAllSceneObjects().filter((obj): obj is Revolve => obj instanceof Revolve && obj.isSurface());
-    for (const surface of surfaces) {
-      expect(surface.getShapes().length).toBeGreaterThan(0);
-      expect(surface.getShapes().map(shape => shape.getType())).toEqual(surface.getShapes().map(() => 'surface'));
-    }
-    return surfaces;
-  }
+  const builtSurfaces = (code: string) => builtSurfacesOf(code, Revolve);
 
   /** Creates through the routes, writes the code, builds it: the statement written and the surface revolve it built. */
-  async function createAndBuild(base: string, code: string, request: Record<string, unknown>) {
-    routes.relayed = [];
-    const text = await previewed(base, request);
-    expect((await post(`${base}/apply-feature`, request)).status).toBe(200);
-    const newCode = await written(base, code);
-    expect(newCode).toContain(`\n${text}.name('Revolve 1')\n`);
-    const surfaces = builtSurfaces(newCode);
-    expect(surfaces).toHaveLength(1);
-    expect(surfaces[0].getName()).toBe('Revolve 1');
-    return { text, surface: surfaces[0], shapes: surfaces[0].getShapes() };
-  }
+  const createAndBuild = (base: string, code: string, request: Record<string, unknown>) =>
+    routes.createAndBuild(base, code, request, Revolve, 'Revolve 1');
 
   const request = (options: Record<string, unknown>) => ({ feature: 'revolve', op: 'new', surface: true, angle: 180, axis: Z, ...options });
 
@@ -1142,13 +1126,8 @@ describe('through the real engine', () => {
     const { scene, code } = stage();
     const base = await serve(engineHost(scene, code));
     const profile = sketchAt(9, 'active');
-    /** The first line of the error the last statement of the code builds to: the refusal, hint left off. */
-    const buildSays = (statementText: string): string => {
-      const built = runFluid(src(...STAGED, statementText));
-      const errors = built.getAllSceneObjects().map(obj => obj.getError()).filter((error): error is string => !!error);
-      expect(errors, statementText).toHaveLength(1);
-      return errors[0].split('\n')[0];
-    };
+    /** What the build says of {@link STAGED} with `statementText` after it. */
+    const buildSays = (statementText: string): string => buildSaysOf(src(...STAGED, statementText));
     const cases: [Record<string, unknown>, string][] = [
       [{ thin: [1] }, `revolve('z', 180).thin(1).surface()`],
       [{ regions: [{ name: 'r1' }] }, `revolve('z', 180).region('r1').surface()`],

@@ -1,4 +1,4 @@
-// The apply and preview routes of a profile feature with a surface mode (extrude, revolve; sweep and loft next), mounted over a fake engine host or one reading a scene the real engine built, and what the tests read of that engine.
+// The apply and preview routes of a profile feature with a surface mode (extrude, revolve, sweep; loft next), mounted over a fake engine host or one reading a scene the real engine built, and what the tests read of that engine.
 
 import { expect } from 'vitest';
 import express from 'express';
@@ -14,6 +14,7 @@ import { ShapeOps } from '../../../lib/oc/shape-ops.js';
 import { BuildError } from '../../../lib/common/build-error.js';
 import type { SceneObject } from '../../../lib/common/scene-object.js';
 import type { Shape } from '../../../lib/common/shape.js';
+import type { ExtrudeBase } from '../../../lib/features/extrude-base.js';
 import type { Scene } from '../../../lib/rendering/scene.js';
 import type { ApplyFeatureEditSpec } from '../../src/apply-feature-edit/index.ts';
 import { createApplyFeatureRouter } from '../../src/routes/apply-feature/index.ts';
@@ -46,8 +47,8 @@ export class ProfileFeatureRoutes {
   relayed: any[] = [];
   /** The last request the preview route handed the engine. */
   received: unknown;
-  /** Every synthesis call, in order. */
-  synthesized: { picks: SynthesisPick[]; feature: string; before: unknown }[] = [];
+  /** Every synthesis call, in order: its picks, the kind asked for, the tangent-chain groups the picks came in and the boundary. */
+  synthesized: { picks: SynthesisPick[]; feature: string; chains: unknown; before: unknown }[] = [];
   /** The code the host serves as the open file's. */
   currentCode = '';
   private server: http.Server | null = null;
@@ -75,8 +76,8 @@ export class ProfileFeatureRoutes {
       getParamDefinitions: () => [] as unknown[],
       getRenderedInstances: () => [] as unknown[],
       getRenderedParts: () => [] as unknown[],
-      synthesizeApplyFeature: (picks: SynthesisPick[], feature: string, _value: unknown, _chains: unknown, _options: unknown, before: unknown) => {
-        this.synthesized.push({ picks, feature, before });
+      synthesizeApplyFeature: (picks: SynthesisPick[], feature: string, _value: unknown, chains: unknown, _options: unknown, before: unknown) => {
+        this.synthesized.push({ picks, feature, chains, before });
         const { args, ...spec } = synthesis(picks, feature);
         return { ok: true, spec: { filePath: this.file, ...spec, imports: [] }, ...(args !== undefined ? { args } : {}) };
       },
@@ -145,6 +146,29 @@ export class ProfileFeatureRoutes {
     expect(result.status, JSON.stringify(result.body)).toBe(200);
     return result.body.preview;
   }
+
+  /**
+   * Creates through the routes, writes the code and builds it: the
+   * statement written, previewed first and named `name`, and the one
+   * feature of `kind` in surface mode it built, with its shapes.
+   */
+  async createAndBuild<T extends ExtrudeBase>(
+    base: string,
+    code: string,
+    request: Record<string, unknown>,
+    kind: FeatureClass<T>,
+    name: string,
+  ): Promise<{ text: string; surface: T; shapes: Shape[] }> {
+    this.relayed = [];
+    const text = await this.previewed(base, request);
+    expect((await post(`${base}/apply-feature`, request)).status).toBe(200);
+    const newCode = await this.written(base, code);
+    expect(newCode).toContain(`\n${text}.name('${name}')\n`);
+    const surfaces = builtSurfaces(newCode, kind);
+    expect(surfaces).toHaveLength(1);
+    expect(surfaces[0].getName()).toBe(name);
+    return { text, surface: surfaces[0], shapes: surfaces[0].getShapes() };
+  }
 }
 
 /** POSTs `body` as JSON; answers the status and the JSON answer. */
@@ -179,6 +203,33 @@ export function runFluid(source: string): Scene {
   const fn = new Function(...names, `"use strict";\n${source.replace(IMPORT_LINE_RE, '')}`);
   fn(...names.map(name => globals[name]));
   return render();
+}
+
+/** The errors the real engine builds `code` to, in statement order. */
+export function buildErrors(code: string): string[] {
+  return runFluid(code).getAllSceneObjects().map(obj => obj.getError()).filter((error): error is string => !!error);
+}
+
+/** The first line of the one error `code` builds to: the refusal, hint left off. */
+export function buildSays(code: string): string {
+  const errors = buildErrors(code);
+  expect(errors, code).toHaveLength(1);
+  return errors[0].split('\n')[0];
+}
+
+/** The class of a profile feature, as `instanceof` reads it. */
+type FeatureClass<T extends ExtrudeBase> = abstract new (...args: any[]) => T;
+
+/** The features of `kind` in surface mode `code` builds, in statement order, with every object checked to build without an error and each to hold surfaces alone. */
+export function builtSurfaces<T extends ExtrudeBase>(code: string, kind: FeatureClass<T>): T[] {
+  const built = runFluid(code);
+  expect(built.getAllSceneObjects().map(obj => obj.getError()).filter(Boolean)).toEqual([]);
+  const surfaces = built.getAllSceneObjects().filter((obj): obj is T => obj instanceof kind && obj.isSurface());
+  for (const surface of surfaces) {
+    expect(surface.getShapes().length).toBeGreaterThan(0);
+    expect(surface.getShapes().map(shape => shape.getType())).toEqual(surface.getShapes().map(() => 'surface'));
+  }
+  return surfaces;
 }
 
 /** A function that gives a scene object its call site in `file`, as the statement on `line` would. */

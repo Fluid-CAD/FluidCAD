@@ -9,10 +9,9 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { setupOC } from '../../lib/tests/setup.js';
-import { SceneObject } from '../../lib/common/scene-object.js';
 import { applyFeatureEdit, type ApplyFeatureEditSpec } from '../src/apply-feature-edit/index.ts';
 import { CurveProfile } from '../src/routes/apply-feature/curve-profile.ts';
-import { post, ProfileFeatureRoutes, runFluid } from './fixtures/profile-feature-routes.ts';
+import { buildErrors, post, ProfileFeatureRoutes } from './fixtures/profile-feature-routes.ts';
 
 const FILE = '/ws/model.fluid.js';
 
@@ -55,11 +54,6 @@ const SURFACE = {
   op: 'new' as const, surface: true, distance: 20, distance2: null, symmetric: false, draft: null, endOffset: null,
   drill: true as const, thin: null, profile: 'curves' as const,
 };
-
-/** The errors the real engine builds `code` to. */
-function buildErrors(code: string): string[] {
-  return runFluid(code).getAllSceneObjects().map((obj: SceneObject) => obj.getError()).filter((error): error is string => !!error);
-}
 
 /** The last statement of `code`, its name chain left off. */
 function lastStatement(code: string): string {

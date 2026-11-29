@@ -1,7 +1,7 @@
 ---
 id: api/types/swept-surface
 title: SweptSurface
-summary: "A surface swept from a profile's curves: what `.surface()` answers on the features that sweep a profile (`extrude(20).surface()`, `revolve(\"z\", 180).surface()`)."
+summary: "A surface swept from a profile's curves: what `.surface()` answers on the features that sweep a profile (`extrude(20).surface()`, `revolve(\"z\", 180).surface()`, `sweep(path).surface()`)."
 tags: [api, type, interface]
 symbols: [SweptSurface, ISweptSurface]
 seeAlso: [api/extrude, api/revolve, api/types/surface-result]
@@ -19,9 +19,9 @@ interface SweptSurface extends SurfaceResult {
 
 A surface swept from a profile's curves: what `.surface()` answers on the
 features that sweep a profile (`extrude(20).surface()`,
-`revolve("z", 180).surface()`). Its faces, and its edges by where they
-came from. It is always a body of its own, so it has none of the methods
-that fuse, cut or fill a solid.
+`revolve("z", 180).surface()`, `sweep(path).surface()`). Its faces, and
+its edges by where they came from. It is always a body of its own, so it
+has none of the methods that fuse, cut or fill a solid.
 
 Extends [[api/types/surface-result]].
 
@@ -29,7 +29,9 @@ Extends [[api/types/surface-result]].
 
 ### `sideFaces()`
 
-The swept faces, one per edge of the profile: every face of the surface.
+The swept faces: every face of the surface. One per edge of the
+profile, or one per stretch of a sweep's path each edge is carried
+along.
 
 **Returns**: `ISelection`.
 
@@ -40,8 +42,9 @@ The swept faces, one per edge of the profile: every face of the surface.
 ### `startEdges()`
 
 The edges at the profile's first position: on the sketch plane for an
-extrude in one direction, at the start angle for a revolve. A full
-turn has none.
+extrude in one direction, at the start angle for a revolve, at the
+start of the path for a sweep. A full turn has none, nor has a sweep
+along a closed path.
 
 **Returns**: `ISelection`.
 
@@ -52,8 +55,9 @@ turn has none.
 ### `endEdges()`
 
 The edges at the profile's last position: at the distance for an
-extrude in one direction, at the end angle for a revolve. A full turn
-has none.
+extrude in one direction, at the end angle for a revolve, at the end
+of the path for a sweep. A full turn has none, nor has a sweep along a
+closed path.
 
 **Returns**: `ISelection`.
 

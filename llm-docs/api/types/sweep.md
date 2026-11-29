@@ -1,7 +1,7 @@
 ---
 id: api/types/sweep
 title: Sweep
-summary: "The Sweep type. Extends BooleanOperation; adds 16 methods."
+summary: "The Sweep type. Extends BooleanOperation; adds 17 methods."
 tags: [api, type, interface]
 symbols: [Sweep, ISweep]
 seeAlso: [api/sweep, api/types/boolean-operation]
@@ -27,6 +27,7 @@ interface Sweep extends BooleanOperation {
   thin(offset1: NumberParam, offset2: NumberParam): this;
   capFaces(...args: (number | FaceFilter)[]): ISelection;
   capEdges(...args: (number | EdgeFilter)[]): ISelection;
+  surface(): SweptSurface;
 }
 ```
 
@@ -132,7 +133,7 @@ Offsets the end face by a specified distance along the sweep direction.
 
 ### `extend()`
 
-Extends the swept solid beyond the path at the given end by `amount`,
+Extends the sweep beyond the path at the given end by `amount`,
 continuing straight along the path's tangent direction there. Chain twice to
 extend both ends, e.g. `.extend('start', 10).extend('end', 5)`.
 
@@ -194,6 +195,22 @@ Selects edges on the cap faces of a thin-walled sweep from an open profile.
 | Parameter | Type | Description |
 | --- | --- | --- |
 | `...args` | (`number` \| `EdgeFilter`)[] | Numeric indices or EdgeFilterBuilder instances to filter the selection. *(optional)* |
+
+### `surface()`
+
+Makes a surface instead of a solid: the profile's curves are carried
+along the path without being filled, so an open profile works and a
+closed one has no caps. One surface per connected chain of curves,
+always a body of its own. The profile is the sketch's curves, or a
+curve or a feature's edges given as the target, placed on the path as a
+solid sweep's profile is; a profile that spans no plane (a straight
+line, a curve in space) is carried as it stands. The path must be
+smooth: a sharp corner is refused. A closed path leaves a band with no
+start or end edges. Works with `.extend()`; `.thin()`, `.draft()`,
+`.endOffset()`, `.drill()`, `.region()`, `.add()`, `.remove()` and
+`.scope()` are refused with it, as is a face target.
+
+**Returns**: [[api/types/swept-surface]].
 
 ## Inherited
 

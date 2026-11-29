@@ -23,7 +23,7 @@ import {
 } from './sketch-profiles';
 import { SurfaceProfilePicker } from './surface-profile-picker';
 import { PICKED_EDGES_RESET } from './surface-profile-slot';
-import { profileToolOffer } from './profile-kind';
+import { profileToolOffered, type ProfileDialogSeed } from './profile-kind';
 import { iconUrl } from '../../ui/icon-url';
 
 type ExtrudeApplyRequest = Parameters<typeof applyExtrude>[0];
@@ -52,8 +52,8 @@ type ExtrudeApplyRequest = Parameters<typeof applyExtrude>[0];
  * surface's own slot — a sketch, a curve object or edges of a body, picked
  * as in every curve row ({@link SurfaceProfilePicker}) — region picking is
  * off, and the requests carry the flag, the distances and the profile and
- * nothing a surface refuses. A scene that holds a curve and nothing a solid
- * could be made from opens the dialog on Surface.
+ * nothing a surface refuses. A curve or edges of a body selected before the
+ * tool was opened open the dialog on Surface with them as its profile.
  */
 export class ExtrudeFeatureService {
   private panel: ExtrudePanel;
@@ -62,8 +62,6 @@ export class ExtrudeFeatureService {
   private available = false;
   private options: SketchProfileOption[] = [];
   private sceneObjects: SceneObjectRender[] = [];
-  /** The scene holds a curve and nothing a solid could be made from: the dialog opens on Surface. */
-  private surfaceOnly = false;
   private sceneSketchActive = false;
   /** The picked up-to-face target ("Up to face" direction, both modes). */
   private toFaceEntity: SelectedEntity | null = null;
@@ -102,9 +100,10 @@ export class ExtrudeFeatureService {
     private hooks: {
       /**
        * May return the current selection — one selected face seeds the
-       * dialog as its profile.
+       * dialog as its profile, a curve or edges of a body as the profile
+       * of a surface.
        */
-      onEnter?: () => { seed: SelectedEntity[] } | void;
+      onEnter?: () => ProfileDialogSeed | void;
       /** Armed or disarmed — lets the Sketch button owner re-check `isActive`. */
       onActiveChange?: () => void;
       /** An edit session armed while a sketch is edited — release the sketch UI. */
@@ -375,12 +374,11 @@ export class ExtrudeFeatureService {
     this.sceneSketchActive = this.options[0]?.kind === 'active';
     // Offered whenever the scene has anything to work from — like Loft — a
     // curve or the edges of a surface among it, which can be extruded as a
-    // surface; opened on Surface where that is all there is to make. With
-    // no unconsumed sketch the dialog opens on a placeholder dropdown, which
-    // is also what a blank document gets (see {@link Viewer.sceneIsEmpty}):
-    // there the whole toolbar shows rather than three buttons.
-    ({ available: this.available, surfaceOnly: this.surfaceOnly } =
-      profileToolOffer(sceneObjects, this.options.length, this.viewer.sceneIsEmpty));
+    // surface. With no unconsumed sketch the dialog opens on a placeholder
+    // dropdown, which is also what a blank document gets (see {@link
+    // Viewer.sceneIsEmpty}): there the whole toolbar shows rather than three
+    // buttons.
+    this.available = profileToolOffered(sceneObjects, this.options.length, this.viewer.sceneIsEmpty);
     // The group is shared with the Sketch button — vote via our own slot and
     // hide our own button; the group shows while either contributor needs it.
     this.navbar.setGroupVisible('create', this.available, 'extrude');
@@ -520,6 +518,7 @@ export class ExtrudeFeatureService {
     }
     this.session.end('continue');
     const seeded = this.hooks.onEnter?.();
+    const seed = seeded ? seeded.seed : [];
     this.armed = true;
     this.toFaceEntity = null;
     this.profileFace = null;
@@ -537,12 +536,15 @@ export class ExtrudeFeatureService {
     this.viewer.pickProfileWires = true;
     this.syncButton();
     void this.refreshScopeVariables();
-    this.panel.show(this.options, { surface: this.surfaceOnly });
+    // What was selected when the tool arms is the profile: a curve or edges
+    // of a body open the dialog on Surface with them in its Profile row
+    // (the slot reads them against the scene, which it takes first) …
     this.panel.surfaceProfile.setScene(this.sceneObjects, { dropEntities: true });
-    // A face already selected when the tool arms is the face to extrude: it
-    // opens in the profile slot, ahead of the default sketch — the explicit
-    // selection wins, and the chip's ✕ hands the slot back to that sketch.
-    const seedFace = seeded ? singleFace(seeded.seed) : null;
+    this.panel.show(this.options, { preselection: seed });
+    // … and a face is the face to extrude: it opens in the profile slot,
+    // ahead of the default sketch — the explicit selection wins, and the
+    // chip's ✕ hands the slot back to that sketch.
+    const seedFace = singleFace(seed);
     if (seedFace) {
       this.profileFace = seedFace;
       this.panel.setProfileFace('Picked face');

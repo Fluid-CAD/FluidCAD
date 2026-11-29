@@ -15,6 +15,7 @@ import { ProfileKindControl } from './profile-kind';
 import type { KeptProfileKind } from './surface-profile-picker';
 import type { SurfaceProfileSlot } from './surface-profile-slot';
 import { iconUrl } from '../../ui/icon-url';
+import type { SelectedEntity } from '../../viewer';
 
 /** Validated form values, or the message to show when a field is invalid. */
 export type RevolveValues = RevolveOptionValues | { error: string };
@@ -125,6 +126,8 @@ export class RevolvePanel extends FeaturePanel {
       opTabsHost: this.role('tabs'),
       thin: this.thin,
       scope: this.scopeSlot,
+      // One edge selected alone may be meant as the axis.
+      loneEdgeIsProfile: false,
     });
     this.kind.onChange = () => {
       this.syncControls();
@@ -146,10 +149,14 @@ export class RevolvePanel extends FeaturePanel {
   }
 
   /**
-   * Open for a new statement. `surface` opens on the Surface tab: a scene
-   * that offers nothing a solid could be made from.
+   * Open for a new statement, on Solid — or on Surface with `preselection`,
+   * the selection made before the tool was opened, in its Profile row when
+   * that selection is the profile of a surface (a curve, edges of a body —
+   * but one edge alone, which may be meant as the axis; see {@link
+   * ProfileKindControl.open}). The surface's profile slot must have the
+   * scene already.
    */
-  show(profiles: SketchProfileOption[], axes: AxisOption[], opts: { surface?: boolean } = {}): void {
+  show(profiles: SketchProfileOption[], axes: AxisOption[], opts: { preselection?: readonly SelectedEntity[] } = {}): void {
     // A fresh arming starts from defaults — the previous session's choices
     // would otherwise be revived by source-line matching. The profile opens
     // on the first offered sketch (the active one, in sketch mode); the axis
@@ -160,15 +167,15 @@ export class RevolvePanel extends FeaturePanel {
     this.symmetricCheckbox.checked = false;
     this.thin.reset();
     this.profileSlot.reset(profiles);
-    this.kind.open(opts.surface === true);
+    this.kind.open(opts.preselection);
     this.axisSlot.reset();
     this.axisSlot.setOptions(axes);
     this.axisSlot.selectStandard('z');
     this.scopeSlot.setChips([]);
     this.syncControls();
-    // The profile pre-fills, and the axis is the explicit next step — but
-    // for a surface opened on a scene of curves, whose profile is to pick.
-    this.armSlot(opts.surface === true ? 'profile' : 'axis');
+    // The profile pre-fills — the first sketch, or the selection a surface
+    // opened on — and the axis is the explicit next step.
+    this.armSlot('axis');
     this.shell.show();
   }
 

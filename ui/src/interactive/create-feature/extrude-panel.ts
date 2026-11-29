@@ -14,6 +14,7 @@ import type { KeptProfileKind } from './surface-profile-picker';
 import type { SurfaceProfileSlot } from './surface-profile-slot';
 import { ProfileKindControl } from './profile-kind';
 import { iconUrl } from '../../ui/icon-url';
+import type { SelectedEntity } from '../../viewer';
 
 /**
  * How the extrusion distributes around the sketch plane. The last three end
@@ -269,10 +270,13 @@ export class ExtrudePanel extends FeaturePanel {
   }
 
   /**
-   * Open for a new statement. `surface` opens on the Surface tab: a scene
-   * that offers nothing a solid could be made from.
+   * Open for a new statement, on Solid — or on Surface with `preselection`,
+   * the selection made before the tool was opened, in its Profile row when
+   * that selection is the profile of a surface (a curve, edges of a body;
+   * see {@link ProfileKindControl.open}). The surface's profile slot must
+   * have the scene already. Either way the profile slot is armed.
    */
-  show(options: SketchProfileOption[], opts: { surface?: boolean } = {}): void {
+  show(options: SketchProfileOption[], opts: { preselection?: readonly SelectedEntity[] } = {}): void {
     // A fresh arming starts from defaults — the previous session's choices
     // (its slot picks AND its form values) would otherwise carry over. The
     // slot opens on the first offered sketch (the active one, in sketch mode).
@@ -291,7 +295,7 @@ export class ExtrudePanel extends FeaturePanel {
     this.drill.setValue(true);
     this.thin.reset();
     this.profileSlot.reset(options);
-    this.kind.open(opts.surface === true);
+    this.kind.open(opts.preselection);
     this.syncControls();
     this.shell.show();
   }

@@ -31,7 +31,7 @@ import {
 } from './axis-options';
 import { SurfaceProfilePicker } from './surface-profile-picker';
 import { PICKED_EDGES_RESET } from './surface-profile-slot';
-import { profileToolOffer } from './profile-kind';
+import { profileToolOffered, type ProfileDialogSeed } from './profile-kind';
 import { iconUrl } from '../../ui/icon-url';
 
 /**
@@ -57,9 +57,10 @@ import { iconUrl } from '../../ui/icon-url';
  * as in every curve row ({@link SurfaceProfilePicker}) — region picking is
  * off, and the requests carry the flag, the angle, the axis and the profile
  * and nothing a surface refuses. The axis slot is the same for both kinds,
- * and edge clicks go to whichever of the two slots is armed. A scene that
- * holds a curve and nothing a solid could be made from opens the dialog on
- * Surface.
+ * and edge clicks go to whichever of the two slots is armed. A curve, or
+ * edges of a body, selected before the tool was opened open the dialog on
+ * Surface with them as its profile — but one edge alone, which may be meant
+ * as the axis and opens the dialog as usual.
  */
 export class RevolveFeatureService {
   private panel: RevolvePanel;
@@ -69,8 +70,6 @@ export class RevolveFeatureService {
   private profiles: SketchProfileOption[] = [];
   private axes: AxisOption[] = [];
   private sceneObjects: SceneObjectRender[] = [];
-  /** The scene holds a curve and nothing a solid could be made from: the dialog opens on Surface. */
-  private surfaceOnly = false;
   private sceneSketchActive = false;
   private sketchUI: SketchUISuspender;
   /** The picked axis edge (the axis slot's `edge` mode), or null. */
@@ -105,7 +104,8 @@ export class RevolveFeatureService {
     private viewer: Viewer,
     private navbar: Navbar,
     private hooks: {
-      onEnter?: () => void;
+      /** May return the current selection — a curve or edges of a body seed the profile of a surface. */
+      onEnter?: () => ProfileDialogSeed | void;
       /** Armed or disarmed — lets the Sketch button owner re-check `isActive`. */
       onActiveChange?: () => void;
       onSuspendSketchUI?: () => void;
@@ -346,9 +346,8 @@ export class RevolveFeatureService {
     // Offered whenever the scene has anything to work from — by the rule
     // Extrude follows: a curve or a surface among it, whose curves and edges
     // a surface is turned from — and on a blank document (see {@link
-    // Viewer.sceneIsEmpty}); opened on Surface where that is all there is.
-    ({ available: this.available, surfaceOnly: this.surfaceOnly } =
-      profileToolOffer(sceneObjects, this.profiles.length, this.viewer.sceneIsEmpty));
+    // Viewer.sceneIsEmpty}).
+    this.available = profileToolOffered(sceneObjects, this.profiles.length, this.viewer.sceneIsEmpty);
     this.navbar.setGroupVisible('create', this.available, 'revolve');
     this.syncButton();
     if (!this.armed) {
@@ -470,7 +469,7 @@ export class RevolveFeatureService {
       return;
     }
     this.session.end('continue');
-    this.hooks.onEnter?.();
+    const seeded = this.hooks.onEnter?.();
     this.armed = true;
     this.axisEdgeEntity = null;
     this.scope.clear();
@@ -484,8 +483,11 @@ export class RevolveFeatureService {
     }
     this.syncButton();
     void this.refreshScopeVariables();
-    this.panel.show(this.profiles, this.axes, { surface: this.surfaceOnly });
+    // A curve or edges of a body selected when the tool arms open the
+    // dialog on Surface with them in its Profile row; the slot reads them
+    // against the scene, which it takes first.
     this.panel.surfaceProfile.setScene(this.sceneObjects, { dropEntities: true });
+    this.panel.show(this.profiles, this.axes, { preselection: seeded ? seeded.seed : [] });
     this.syncPickChannels();
     this.refreshLabels();
     this.refreshScope();

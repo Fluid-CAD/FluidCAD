@@ -1872,7 +1872,8 @@ const resumeSketchForFeature = () => {
 // extruding the active sketch is the primary flow.
 const extrudeService = new ExtrudeFeatureService(container, viewer, navbar, {
   // The current selection seeds the dialog: one selected face opens as the
-  // profile. enterPartDialog captures it before its exits clear it.
+  // profile, a curve or edges of a body as the profile of a surface.
+  // enterPartDialog captures it before its exits clear it.
   onEnter: () => {
     const { selection } = enterPartDialog('extrude');
     return { seed: selection };
@@ -1884,8 +1885,12 @@ const extrudeService = new ExtrudeFeatureService(container, viewer, navbar, {
 // Constructed right after Extrude so its button lands between Extrude and
 // Sweep in the create group.
 const revolveService = new RevolveFeatureService(container, viewer, navbar, {
+  // The current selection seeds the dialog: a curve or edges of a body open
+  // it on Surface as the profile. enterPartDialog captures it before its
+  // exits clear it.
   onEnter: () => {
-    enterPartDialog('revolve');
+    const { selection } = enterPartDialog('revolve');
+    return { seed: selection };
   },
   onActiveChange: syncSketchButtonBlocked,
   onSuspendSketchUI: suspendSketchForFeature,

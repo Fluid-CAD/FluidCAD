@@ -1,4 +1,5 @@
 import type { SceneObjectRender } from '../../types';
+import type { SelectedEntity } from '../../viewer';
 import { hasCurve, hasSolid, hasSurface } from '../../helpers/scene-utils';
 import { ResultKindControl, type FeatureOp, type OpTabs, type ResultKind, type ResultKindEffect } from './panel-controls';
 import type { SketchSlotControl } from './sketch-slot';
@@ -15,7 +16,22 @@ export type ProfileKindParts = ConstructorParameters<typeof ResultKindEffect>[0]
   sketches: SketchSlotControl;
   /** The operation row, whose host (`opTabsHost`) Surface parks. */
   opTabs: OpTabs;
+  /**
+   * Whether one edge of a body selected alone before the tool was opened is
+   * the profile of a surface (the default), or may be meant for another slot
+   * of the dialog — a revolve's axis, a sweep's path — and so opens it as
+   * usual.
+   */
+  loneEdgeIsProfile?: boolean;
 };
+
+/**
+ * What a profile dialog's service hears back when its tool is opened: the
+ * selection the user made before (the viewer's selection, which the page
+ * captures and clears as any dialog opens), handed to the panel's `show()`
+ * and from there to {@link ProfileKindControl.open}.
+ */
+export type ProfileDialogSeed = { seed: SelectedEntity[] };
 
 /**
  * The result kind of a dialog that sweeps one profile (extrude, revolve,
@@ -25,8 +41,9 @@ export type ProfileKindParts = ConstructorParameters<typeof ResultKindEffect>[0]
  * statement's own profile is. The panel builds one over its hosts and the
  * controls only a solid has, and then:
  *
- * - `show()` calls {@link open}, `showEdit()` calls {@link openEdit} with
- *   the parsed statement;
+ * - `show()` calls {@link open} with the selection made before the tool
+ *   was opened, `showEdit()` calls {@link openEdit} with the parsed
+ *   statement;
  * - `syncControls()` calls {@link apply} after its own rules for the scope
  *   row and the thin control, before anything reads them back;
  * - `values()` writes the operation through {@link op} and spreads
@@ -46,13 +63,15 @@ export class ProfileKindControl {
   private readonly control: ResultKindControl;
   private readonly sketches: SketchSlotControl;
   private readonly opTabs: OpTabs;
+  private readonly loneEdgeIsProfile: boolean;
   /** Edit mode: what the statement's own profile is, once the engine resolved it; null while not known. */
   private kept: KeptProfileKind = null;
 
   constructor(parts: ProfileKindParts) {
-    const { tabsHost, slotHost, sketches, opTabs, ...effect } = parts;
+    const { tabsHost, slotHost, sketches, opTabs, loneEdgeIsProfile, ...effect } = parts;
     this.sketches = sketches;
     this.opTabs = opTabs;
+    this.loneEdgeIsProfile = loneEdgeIsProfile ?? true;
     this.slot = new SurfaceProfileSlot(slotHost, sketches);
     this.control = new ResultKindControl(tabsHost, effect);
     this.control.onChange = () => this.onChange?.();
@@ -68,14 +87,18 @@ export class ProfileKindControl {
   }
 
   /**
-   * A fresh create-mode arming: Solid — or Surface, for a dialog opened on
-   * a scene that offers nothing a solid could be made from — with the
-   * surface's profile slot holding nothing. No change event fires.
+   * A fresh create-mode arming over `preselection`, the selection the user
+   * made before opening the tool: Surface with it in the surface's profile
+   * slot when it is a profile of a surface — one curve object, or edges of
+   * bodies (see {@link SurfaceProfileSlot.open}) — and otherwise Solid,
+   * the surface's slot holding nothing. Nothing is taken from what the
+   * scene merely contains. The surface's slot must have the scene already.
+   * No change event fires.
    */
-  open(surface = false): void {
+  open(preselection: readonly SelectedEntity[] = []): void {
     this.kept = null;
-    this.control.reset(surface);
-    this.slot.reset(this.control.kind);
+    const kind = this.slot.open(preselection, { loneEdge: this.loneEdgeIsProfile });
+    this.control.reset(kind === 'surface');
   }
 
   /**
@@ -148,25 +171,19 @@ export class ProfileKindControl {
 }
 
 /**
- * Whether a profile dialog's tool is offered on a scene, and whether it
- * opens on Surface: offered whenever the scene has anything to work from —
- * a sketch option (`sketchOptions`, as many as the dialog offers), a solid,
- * a curve or a surface, whose curves and edges a surface is swept from —
- * and on a blank document (`sceneIsEmpty`, where the whole toolbar shows).
- * Where the scene holds a curve and neither a sketch to fill nor a body
- * with a face or edges, a surface is all there is to make: the dialog opens
- * on Surface.
+ * Whether a profile dialog's tool is offered on a scene: whenever the scene
+ * has anything to work from — a sketch option (`sketchOptions`, as many as
+ * the dialog offers), a solid, a curve or a surface, whose curves and edges
+ * a surface is swept from — and on a blank document (`sceneIsEmpty`, where
+ * the whole toolbar shows). What the scene holds never chooses the kind the
+ * dialog opens on: the selection made before does ({@link
+ * ProfileKindControl.open}).
  */
-export function profileToolOffer(
+export function profileToolOffered(
   sceneObjects: SceneObjectRender[],
   sketchOptions: number,
   sceneIsEmpty: boolean,
-): { available: boolean; surfaceOnly: boolean } {
-  const solid = hasSolid(sceneObjects);
-  const curve = hasCurve(sceneObjects);
-  const surface = hasSurface(sceneObjects);
-  return {
-    available: solid || sketchOptions > 0 || curve || surface || sceneIsEmpty,
-    surfaceOnly: curve && !solid && !surface && sketchOptions === 0,
-  };
+): boolean {
+  return hasSolid(sceneObjects) || sketchOptions > 0 || hasCurve(sceneObjects) || hasSurface(sceneObjects)
+    || sceneIsEmpty;
 }

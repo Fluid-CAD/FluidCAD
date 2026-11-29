@@ -373,9 +373,8 @@ export class ResultKindControl {
   }
 
   /**
-   * A fresh create-mode arming: Solid — or Surface, for a dialog opened on a
-   * scene that offers nothing a solid could be made from. No change event
-   * fires.
+   * A fresh create-mode arming: Solid — or Surface, for a dialog opened over
+   * a selection that is the profile of a surface. No change event fires.
    */
   reset(surface = false): void {
     this.set(surface);

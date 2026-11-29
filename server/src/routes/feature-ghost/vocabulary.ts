@@ -20,7 +20,9 @@ export type GhostBody = {
   /** Fillet / chamfer: the picked edges. The offset curve: its edges row's picks. */
   edges?: unknown;
   axis?: { kind?: unknown; axis?: unknown; filePath?: unknown; line?: unknown; shapeId?: unknown; index?: unknown };
-  profile?: { filePath?: unknown; line?: unknown; kind?: unknown; shapeId?: unknown; index?: unknown };
+  profile?: { filePath?: unknown; line?: unknown; kind?: unknown; shapeId?: unknown; index?: unknown; edges?: unknown };
+  /** Extrude: asks for the surfaces `.surface()` makes, in place of the solid. Not the `surface` mark of a refused answer. */
+  surface?: unknown;
   /** Extrude: the "Up to face" target — a picked face or a first/last-face literal. */
   toFace?: unknown;
   thickness?: unknown;

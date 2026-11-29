@@ -5,6 +5,7 @@ import type {
   GhostDirectionRef,
   GhostEndRef,
   GhostEntityRef,
+  GhostExtrudeProfileRef,
   GhostExtrudeTargetRef,
   GhostFaceRef,
   GhostHelixSourceRef,
@@ -500,17 +501,33 @@ export function parseExtrudeTarget(value: unknown): GhostExtrudeTargetRef | null
   return null;
 }
 
+/** An extrude's profile given as picks rather than a statement: a face, or — a surface's — edges. */
+export type GhostPickedProfileRef = Exclude<GhostExtrudeProfileRef, { filePath: string }>;
+
+/** A viewport address as a pick carries it: the shape picked on and the subshape's index in its mesh order. */
+function parseAddress(value: unknown): { shapeId: string; index: number } | null {
+  const pick = value as { shapeId?: unknown; index?: unknown } | null | undefined;
+  return pick && typeof pick === 'object' && typeof pick.shapeId === 'string' && pick.shapeId !== ''
+    && Number.isSafeInteger(pick.index) && (pick.index as number) >= 0
+    ? { shapeId: pick.shapeId, index: pick.index as number }
+    : null;
+}
+
 /**
- * The extrude dialog's face profile — `extrude(d, <face>)` — by the picked
- * face's viewport address. Null when the reference is not a face pick.
+ * The extrude dialog's profile when it is picked on the model: a face —
+ * `extrude(d, <face>)` — by its viewport address, or, for a surface, edges
+ * — `extrude(d, <edges>).surface()` — each by its own, at least one. Null
+ * when the reference is neither, or any pick of it is malformed.
  */
-export function parseFaceProfile(value: unknown): { kind: 'face'; shapeId: string; index: number } | null {
-  if (!value || typeof value !== 'object') {
+export function parsePickedProfile(value: unknown): GhostPickedProfileRef | null {
+  const profile = value as { kind?: unknown; edges?: unknown } | null | undefined;
+  if (profile?.kind === 'face') {
+    const face = parseAddress(profile);
+    return face ? { kind: 'face', ...face } : null;
+  }
+  if (profile?.kind !== 'edges' || !Array.isArray(profile.edges) || profile.edges.length === 0) {
     return null;
   }
-  const profile = value as { kind?: unknown; shapeId?: unknown; index?: unknown };
-  return profile.kind === 'face' && typeof profile.shapeId === 'string' && profile.shapeId !== ''
-    && Number.isSafeInteger(profile.index) && (profile.index as number) >= 0
-    ? { kind: 'face', shapeId: profile.shapeId, index: profile.index as number }
-    : null;
+  const edges = profile.edges.map(parseAddress);
+  return edges.every(edge => edge !== null) ? { kind: 'edges', edges } : null;
 }

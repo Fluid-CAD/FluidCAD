@@ -50,9 +50,25 @@ export type ExtrudeGhostRequest = {
   thin: [number] | [number, number] | null;
   /**
    * The profile to extrude: a sketch by its producing statement, or a face
-   * picked on a scene solid, swept as it stands (`extrude(d, <face>)`).
+   * picked on a scene solid, swept as it stands (`extrude(d, <face>)`). In
+   * surface mode, a sketch or a curve by its statement, or picked edges.
    */
   profile: GhostExtrudeProfileRef;
+  /**
+   * Surface mode — `extrude(…).surface()`: the answer is the surfaces the
+   * profile's curves sweep, as bodies of kind `surface`. The distances,
+   * `symmetric` and `endOffset` are read as for a solid; `op` and `drill`
+   * are not read. What the build refuses beside `.surface()` — thin
+   * offsets, a draft, region picks (the field present at all), a target
+   * face, a face as the profile — the kernel refuses in the build's words,
+   * as a reason marked for the user. Absent asks for a solid.
+   *
+   * This is the REQUEST's flag: it asks for a surface. It is not
+   * {@link FeatureGhostOutcome.surface}, the mark on a refused ANSWER that
+   * says its reason is worth showing — an older name that means "surface
+   * this reason to the user", whatever kind of body was asked for.
+   */
+  surface?: boolean;
   /**
    * The dialog's region picks — declared names and/or boundaries of the
    * regions to build. Absent builds every region; an empty list is the bare
@@ -66,10 +82,15 @@ export type ExtrudeGhostRequest = {
   toFace?: GhostExtrudeTargetRef;
 };
 
-/** An extrude's profile: a sketch statement, or a picked face of a scene solid. */
+/**
+ * An extrude's profile: a statement by its call site — a sketch, or in
+ * surface mode a curve as well — a picked face of a scene solid, or, for
+ * surface mode, picked edges of the scene's bodies and curves.
+ */
 export type GhostExtrudeProfileRef =
   | { filePath: string; line: number }
-  | { kind: 'face'; shapeId: string; index: number };
+  | { kind: 'face'; shapeId: string; index: number }
+  | { kind: 'edges'; edges: { shapeId: string; index: number }[] };
 
 /**
  * Where an up-to-face extrude ends: a picked face on a scene solid, or the
@@ -829,6 +850,11 @@ export type FeatureGhostOutcome = {
    * The reason is worth putting in front of the user — a limit they can act
    * on, not one of the many ordinary mid-composition refusals a dialog would
    * only flash noise about. Unset means the client clears and says nothing.
+   *
+   * "Surface" as in "bring to the surface": the mark says nothing of the
+   * kind of body asked for. The request's flag that asks for a surface body
+   * is {@link ExtrudeGhostRequest.surface}; a refused solid preview is
+   * marked by this field too.
    */
   surface?: boolean;
   /** The build took longer than a live preview may: the dialog pauses its previews. */

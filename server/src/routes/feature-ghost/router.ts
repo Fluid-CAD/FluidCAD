@@ -35,15 +35,16 @@ import {
   parseEndRef,
   parseEntityRefs,
   parseExtrudeTarget,
-  parseFaceProfile,
   parseFaceRefs,
   parseHelixSource,
   parseOperandRows,
   parsePath,
+  parsePickedProfile,
   parsePlaneBases,
   parseSections,
   parseSketchEntityRefs,
   parseSourceRefs,
+  type GhostPickedProfileRef,
 } from './refs.ts';
 import {
   parseCopy,
@@ -217,16 +218,27 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
       }
     }
     const isLoft = body.feature === 'loft';
+    // The extrude's request for a surface in place of a solid. (The answer's
+    // `surface` mark below is another thing: a reason worth showing.)
+    if (body.surface !== undefined && body.surface !== null && typeof body.surface !== 'boolean') {
+      res.status(400).json({ success: false, reason: 'Invalid surface flag' });
+      return;
+    }
+    const asksSurface = body.feature === 'extrude' && body.surface === true;
     let profileRef: { filePath: string; line: number } | null = null;
-    // An extrude's profile can be a picked face instead of a sketch.
-    let faceProfile: { kind: 'face'; shapeId: string; index: number } | null = null;
-    if (body.feature === 'extrude' && body.profile?.kind === 'face') {
-      faceProfile = parseFaceProfile(body.profile);
-      if (!faceProfile) {
+    // An extrude's profile can be picked on the model instead of a sketch: a
+    // face, or — a surface's — edges.
+    let pickedProfile: GhostPickedProfileRef | null = null;
+    if (body.feature === 'extrude' && (body.profile?.kind === 'face' || body.profile?.kind === 'edges')) {
+      pickedProfile = parsePickedProfile(body.profile);
+      if (!pickedProfile) {
         res.status(400).json({ success: false, reason: 'Invalid profile reference' });
         return;
       }
-      if ((Array.isArray(body.regions) && body.regions.length > 0) || (body.thin !== undefined && body.thin !== null)) {
+      // Asked for a surface, the kernel says what it refuses in the build's
+      // words — a face among them — so nothing is refused for it here.
+      if (pickedProfile.kind === 'face' && !asksSurface
+        && ((Array.isArray(body.regions) && body.regions.length > 0) || (body.thin !== undefined && body.thin !== null))) {
         res.status(400).json({ success: false, reason: 'A face profile takes no regions and no thin offsets' });
         return;
       }
@@ -241,7 +253,8 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
     // The dialog's region picks — absent means every region. Validated by
     // the apply path's own rule so a ghost can't build what the apply refuses.
     let regions: RegionPickSpec[] | undefined;
-    if (PROFILE_FEATURES.includes(body.feature) && !faceProfile && body.regions !== undefined && body.regions !== null) {
+    if (PROFILE_FEATURES.includes(body.feature) && (pickedProfile?.kind !== 'face' || asksSurface)
+      && body.regions !== undefined && body.regions !== null) {
       const parsed = validateRegionPicks(body);
       if ('error' in parsed) {
         res.status(400).json({ success: false, reason: parsed.error });
@@ -971,7 +984,8 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         endOffset,
         drill: drill.value,
         thin,
-        profile: faceProfile ?? profileRef!,
+        profile: pickedProfile ?? profileRef!,
+        ...(asksSurface ? { surface: true } : {}),
         regions,
         ...(toFace ? { toFace } : {}),
       };

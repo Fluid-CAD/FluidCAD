@@ -31,6 +31,7 @@ import type { SketchLoc } from '../locations.ts';
 import { validateBoundary, type Pick, type PickChain } from '../picks.ts';
 import { allocateProducerVars, makeProducerMerger } from '../synthesis.ts';
 import { AxisInputs } from '../axis-inputs.ts';
+import { CurveProfile } from '../curve-profile.ts';
 import { DirectionInputs } from '../direction-inputs.ts';
 import { EndInputs } from '../end-inputs.ts';
 import { OperandInputs } from '../operand-inputs.ts';
@@ -82,6 +83,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
     }
     const sketchLocs: SketchLoc[] = [
       ...(request.extrudeProfile ? [request.extrudeProfile] : []),
+      ...OperandInputs.statements(request.extrudeProfileCurves ?? []),
       ...(request.ribSpine ? [request.ribSpine] : []),
       ...(request.scope ?? []).flatMap(t => t.kind === 'feature' ? [t.loc] : []),
       ...(request.sweepPath?.kind === 'sketch' ? [request.sweepPath] : []),
@@ -262,6 +264,23 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
         return;
       }
       edit.extrude!.profile = { kind: 'selector', part: foldSynthesis(synthesis) };
+    }
+    if (request.extrudeProfileCurves) {
+      // A surface's profile: a curve bound by call site, or its edges
+      // synthesized together against the pre-statement scene — one
+      // argument either way.
+      const pick = await CurveProfile.resolve(
+        request.extrudeProfileCurves,
+        { producers, merge: mergeProducer },
+        synthesizeRepickedRow(CurveProfile.SYNTHESIS, 'a re-picked edge lives in a different file than the edited statement'),
+        reason => {
+          res.status(422).json({ success: false, reason });
+        },
+      );
+      if (pick === null) {
+        return;
+      }
+      edit.extrude!.profile = { kind: 'curves', pick };
     }
     if (request.ribSpine) {
       edit.rib!.spine = { kind: 'sketch', producer: sketchRef(request.ribSpine, 's') };

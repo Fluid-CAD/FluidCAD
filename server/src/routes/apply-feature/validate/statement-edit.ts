@@ -26,7 +26,14 @@ import { validateBooleanEdit } from './boolean.ts';
 import { validateColorEdit } from './color.ts';
 import { isKeepSlot, validateProfileFeature, validateThinOffsets } from './common.ts';
 import { validateCopyEdit, type CopyEditAxisInput } from './copy.ts';
-import { FACE_PROFILE_SHAPE, validateExtrudeOptions, validateFaceProfilePick } from './extrude.ts';
+import {
+  CURVES_PROFILE_FIELD,
+  extrudeKindRefusal,
+  FACE_PROFILE_SHAPE,
+  listLength,
+  validateExtrudeOptions,
+  validateFaceProfilePick,
+} from './extrude.ts';
 import { validateHelixOption, validateHelixSource, type HelixSourceInput } from './helix.ts';
 import { validateIntersectionCurveEdit, type IntersectionCurveEditRequest } from './intersection-curve.ts';
 import { validateProjectedCurveEdit, type ProjectedCurveEditRequest } from './projected-curve.ts';
@@ -35,7 +42,8 @@ import { validateBridgeEdit } from './bridge.ts';
 import { validateCompositeCurveEdit, type CompositeCurveEditRequest } from './composite-curve.ts';
 import { EndInputs, type EndInput } from '../end-inputs.ts';
 import { DirectionInputs } from '../direction-inputs.ts';
-import { OperandInputs } from '../operand-inputs.ts';
+import { CurveProfile } from '../curve-profile.ts';
+import { OperandInputs, type OperandInput } from '../operand-inputs.ts';
 import {
   validateEditLoftGuides,
   validateEditLoftProfiles,
@@ -89,6 +97,12 @@ export type StatementEditRequest = {
   extrudeProfile?: SketchLoc & { feature: 'sketch' | 'offset' };
   /** Re-picked extrude profile face (`extrude(d, <face>)`); excludes `extrudeProfile`. */
   extrudeProfileFace?: Pick;
+  /**
+   * A surface extrude's re-picked profile when it is no sketch: the picks of
+   * a curve operand's row — one curve by its statement, or edges of a body
+   * (`extrude(d, <curves>).surface()`); excludes the other two.
+   */
+  extrudeProfileCurves?: OperandInput[];
   /** Re-picked extrude up-to-face target; the keep case rides the edit target. */
   extrudeToFace?: Pick;
   /** Re-sourced rib spine sketch; absent keeps the statement's. */
@@ -275,6 +289,20 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
     }
     edit.extrude = options;
     const result: StatementEditRequest = base;
+    // The result kind against the rest of the request, as a create's is
+    // checked: a surface refuses what the engine refuses beside
+    // `.surface()`, a solid refuses curves as its profile. A kept profile
+    // is the statement's own, which the build reads.
+    const profileMode = isKeepSlot(body?.profile) ? null : body.profile?.mode;
+    const kindRefusal = extrudeKindRefusal(options, {
+      toFace: hasToFace,
+      scope: listLength(body?.scope),
+      regions: listLength(body?.regions),
+      profile: profileMode === 'face' || profileMode === 'curves' ? profileMode : 'sketch',
+    });
+    if (kindRefusal) {
+      return { error: kindRefusal };
+    }
     const scopeResult = validateScopeEdits(body);
     if ('error' in scopeResult) {
       return scopeResult;
@@ -284,7 +312,9 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
     if ('error' in regionResult) {
       return regionResult;
     }
-    edit.extrude.regionPicks = regionResult.regions;
+    // A surface takes no regions: the chain the statement had goes, with
+    // the declarations it alone referenced, as an emptied list drops them.
+    edit.extrude.regionPicks = options.surface ? [] : regionResult.regions;
     edit.extrude.regionSketch = regionSketch;
     if (hasToFace) {
       if (toFaceRaw.kind === 'keep' || toFaceRaw.kind === 'first-face' || toFaceRaw.kind === 'last-face') {
@@ -321,10 +351,21 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
       result.needsPicks = true;
       return result;
     }
+    if (body.profile?.mode === 'curves') {
+      // A surface's re-picked curves: one curve by its statement, or edges
+      // synthesized against the scene before the statement.
+      const picks = CurveProfile.validate(body.profile.picks, CURVES_PROFILE_FIELD);
+      if ('error' in picks) {
+        return picks;
+      }
+      result.extrudeProfileCurves = picks;
+      result.needsPicks = result.needsPicks || OperandInputs.picksGeometry(picks);
+      return result;
+    }
     const loc = validateSketchLoc(body.profile);
     const profileFeature = validateProfileFeature(body.profile?.feature);
     if (body.profile?.mode !== 'bound' || !loc || !profileFeature) {
-      return { error: 'an edited profile must be {mode: "bound", filePath, line} of the sketch or offset, or {mode: "face", entity} of a picked face' };
+      return { error: 'an edited profile must be {mode: "bound", filePath, line} of the sketch or offset, {mode: "face", entity} of a picked face, or {mode: "curves", picks} of a surface\'s curve or edges' };
     }
     return { ...result, extrudeProfile: { ...loc, feature: profileFeature } };
   }

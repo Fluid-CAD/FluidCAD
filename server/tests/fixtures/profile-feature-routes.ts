@@ -22,8 +22,14 @@ import { createFeatureGhostRouter } from '../../src/routes/feature-ghost/index.t
 /** One pick as the routes hand it to the engine's synthesis. */
 export type SynthesisPick = { shapeId: string; sub: { type: string; index: number } };
 
-/** What a fake synthesis answers for one call's picks: the producers and the selector parts it names them by. */
-export type FakeSynthesis = (picks: SynthesisPick[]) => Pick<ApplyFeatureEditSpec, 'producers' | 'parts'>;
+/**
+ * What a fake synthesis answers for one call's picks under the synthesis
+ * kind asked for: the producers and the selector parts it names them by,
+ * and the selector arguments as the engine renders them when the route
+ * reads them (a revolve's picked axis).
+ */
+export type FakeSynthesis = (picks: SynthesisPick[], feature: string) =>
+  Pick<ApplyFeatureEditSpec, 'producers' | 'parts'> & { args?: string };
 
 /** The calls the apply route makes of the engine, as a host answers them. */
 export type RouteHost = Record<string, (...args: any[]) => unknown>;
@@ -59,8 +65,8 @@ export class ProfileFeatureRoutes {
   /**
    * A fake engine host: the open file is {@link file} with
    * {@link currentCode}, synthesis records each call and answers
-   * `synthesis(picks)`, and the preview records its request and answers one
-   * surface body.
+   * `synthesis(picks, feature)`, and the preview records its request and
+   * answers one surface body.
    */
   fakeHost(synthesis: FakeSynthesis): RouteHost {
     return {
@@ -71,7 +77,8 @@ export class ProfileFeatureRoutes {
       getRenderedParts: () => [] as unknown[],
       synthesizeApplyFeature: (picks: SynthesisPick[], feature: string, _value: unknown, _chains: unknown, _options: unknown, before: unknown) => {
         this.synthesized.push({ picks, feature, before });
-        return { ok: true, spec: { filePath: this.file, ...synthesis(picks), imports: [] } };
+        const { args, ...spec } = synthesis(picks, feature);
+        return { ok: true, spec: { filePath: this.file, ...spec, imports: [] }, ...(args !== undefined ? { args } : {}) };
       },
       featureGhost: async (request: unknown) => {
         this.received = request;

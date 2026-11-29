@@ -217,6 +217,19 @@ export class SketchSlotControl {
     this.slot.setArmed(armed);
   }
 
+  /**
+   * Show or hide the whole slot, its region row with it: a dialog that
+   * takes its profile through another slot for now (a surface's curves)
+   * parks this one. A hidden slot keeps what it holds, but reveals no
+   * consumed sketch for it.
+   */
+  setVisible(visible: boolean): void {
+    // `.flex` outranks `.hidden` in the stylesheet — toggle both.
+    this.host.classList.toggle('hidden', !visible);
+    this.host.classList.toggle('flex', visible);
+    consumedReveal.refresh();
+  }
+
   /** The keep state a cleared slot reverts to; null in create mode. */
   private fallbackState(): SketchSlotSelection | null {
     return this.keep !== null ? { kind: 'keep' } : null;

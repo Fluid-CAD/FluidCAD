@@ -117,6 +117,12 @@ type OperandKeep = { text: string; ref: SourceSlotRef | null };
  * which is how the pieces are reordered, or a new one put between two of
  * them. Emptied, it stays empty.
  *
+ * A list written as **one argument** of its statement (`oneArgument`: the
+ * profile of a surface) holds what one expression can name: a whole object
+ * alone, or edges or faces of a body together. A whole object picked takes
+ * the place of everything the list holds, and an edge or a face picked
+ * takes the place of a whole object and joins the other edges or faces.
+ *
  * The panel owns arming and the service routes clicks in and repaints from
  * {@link highlight}; this control calls no viewer.
  */
@@ -134,6 +140,8 @@ export class OperandSlotControl {
   private readonly multiple: boolean;
   /** An ordered list: an edit keeps the statement's elements one by one, by their place. */
   private readonly ordered: boolean;
+  /** A list written as one argument: a whole object alone, or edges or faces together. */
+  private readonly oneArgument: boolean;
   private scene: SceneObjectRender[] = [];
   private options: OperandOption[] = [];
   /** A curve row's options as the wire-source collector gave them, for the name lookup. */
@@ -152,12 +160,15 @@ export class OperandSlotControl {
       kind: OperandKind; label: string; prompt: string; multiple: boolean;
       /** A list whose picks are each a piece of their own, in an order that matters; a list either way. */
       ordered?: boolean;
+      /** A list the statement takes as one argument: a whole object alone, or edges or faces of a body together. */
+      oneArgument?: boolean;
     },
   ) {
     this.kind = opts.kind;
     this.label = opts.label;
     this.prompt = opts.prompt;
     this.ordered = opts.ordered === true;
+    this.oneArgument = opts.oneArgument === true;
     this.multiple = opts.multiple || this.ordered;
     this.slot = new PickSlot(host, { label: opts.label, multiple: this.multiple });
     this.slot.onArm = () => this.onArm?.();
@@ -325,7 +336,8 @@ export class OperandSlotControl {
     this.startPicking();
     const fresh = taken.filter(member => !this.picked.some(pick => this.holds(pick, { kind: 'entity', entity: member })));
     for (const entity of fresh) {
-      this.picked.push(this.asHeld({ kind: 'entity', entity }));
+      const pick: ScenePick = { kind: 'entity', entity };
+      this.picked = [...this.joinedBy(pick), this.asHeld(pick)];
     }
     this.settle();
     this.render();
@@ -342,6 +354,24 @@ export class OperandSlotControl {
       ? resolveWireRow(row, this.scene)
       : holdsSurface(row) ? row : undefined;
     return source?.sourceLocation ? this.takeObject(source, source.sourceLocation) : 'ignored';
+  }
+
+  /**
+   * Hold the whole object made at `loc` in place of whatever the slot holds:
+   * a choice made elsewhere that this slot shows too (the sketch a dialog
+   * carries from one of its profile slots to the other). No events fire.
+   * Answers false, and changes nothing, when the scene offers no such
+   * object here.
+   */
+  hold(loc: { filePath: string; line: number }): boolean {
+    const option = this.optionAt(loc);
+    if (!option) {
+      return false;
+    }
+    this.keeping = false;
+    this.picked = [{ kind: 'object', option }];
+    this.render();
+    return true;
   }
 
   /** What Apply sends: the statement's own argument kept, or the picks. */
@@ -409,13 +439,26 @@ export class OperandSlotControl {
     if (existing >= 0) {
       this.picked.splice(existing, 1);
     } else if (this.multiple) {
-      this.picked.push(this.asHeld(pick));
+      this.picked = [...this.joinedBy(pick), this.asHeld(pick)];
     } else {
       this.picked = [pick];
     }
     this.settle();
     this.render();
     return 'taken';
+  }
+
+  /**
+   * What a new pick joins of what a list holds: all of it — or, in a list
+   * written as one argument, only what one expression can name with it:
+   * the other edges or faces for an edge or a face, nothing for a whole
+   * object.
+   */
+  private joinedBy(pick: ScenePick): OperandPick[] {
+    if (!this.oneArgument) {
+      return this.picked;
+    }
+    return pick.kind === 'object' ? [] : this.picked.filter(held => held.kind === 'entity');
   }
 
   /**

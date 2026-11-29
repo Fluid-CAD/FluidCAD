@@ -1,4 +1,6 @@
-import { fetchSketchNames, gotoSource, isNameLookupCallee, type NameLookupCallee } from '../../api';
+import {
+  fetchSketchNames, gotoSource, isNameLookupCallee, type ExtrudeSketchProfileRef, type NameLookupCallee,
+} from '../../api';
 import { SceneIndex } from '../../helpers/scene-index';
 import { findActiveSketch, isCurveObject, isTopLevel } from '../../helpers/scene-utils';
 import { SceneObjectPart, SceneObjectRender } from '../../types';
@@ -138,6 +140,21 @@ export function collectWireSources(sceneObjects: SceneObjectRender[]): SketchPro
     });
   }
   return options;
+}
+
+/**
+ * A sketch option as a create request names its profile: the active sketch
+ * is consumed implicitly, any other is bound to a variable; a top-level
+ * offset says so, for the bound variable's callee.
+ */
+export function sketchProfileRef(option: SketchProfileOption): ExtrudeSketchProfileRef {
+  return {
+    mode: option.kind === 'active' ? 'active' : 'bound',
+    feature: option.feature === 'offset' ? 'offset' : undefined,
+    filePath: option.filePath,
+    line: option.line,
+    column: option.column,
+  };
 }
 
 /**

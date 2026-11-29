@@ -35,7 +35,9 @@ export type SurfaceProfileHeld =
 /** One pick of a profile that holds several: a whole object, one entity of a sketch (`sketch` is the sketch it is drawn in), or an edge of a body. */
 export type SurfaceProfilePick =
   | { kind: 'object'; row: SceneObjectRender; sketch?: SceneObjectRender }
-  | { kind: 'entity'; entity: SelectedEntity };
+  | { kind: 'entity'; entity: SelectedEntity }
+  /** Edit mode: argument `sourceIndex` of the statement kept as written, others of it having been taken off; `ref` is what the engine resolved it to. */
+  | { kind: 'kept'; sourceIndex: number; ref: SourceSlotRef | null };
 
 /** What the link under the profile row reads while a click takes a whole sketch, and while it takes one of its edges. */
 export const PICK_SKETCH_EDGES = 'Pick sketch edges';
@@ -281,10 +283,10 @@ export class SurfaceProfileSlot {
       return { kind: 'keep', source: this.keepSources.length === 1 ? this.keepSources[0] : null };
     }
     const { objects, entities } = picks;
-    if (objects.length === 0) {
+    const several: SurfaceProfilePick[] = picks.picks;
+    if (objects.length === 0 && !several.some(pick => pick.kind === 'kept')) {
       return entities.length > 0 ? { kind: 'edges', entities } : { kind: 'empty' };
     }
-    const several = picks.picks.flatMap((pick): SurfaceProfilePick[] => pick.kind === 'kept' ? [] : [pick]);
     if (several.length === 1 && several[0].kind === 'object') {
       const [{ row, sketch }] = several;
       return sketch ? { kind: 'object', row, sketch } : { kind: 'object', row };

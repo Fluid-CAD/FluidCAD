@@ -632,7 +632,13 @@ export class OperandSlotControl {
 
   private removeAt(index: number): void {
     if (this.keeping) {
-      return;
+      // A list that keeps several elements of the statement lets one go: the
+      // others stay as written, each a kept chip of its own from here on.
+      if (!this.multiple || (this.keeps?.length ?? 0) < 2) {
+        return;
+      }
+      this.keeping = false;
+      this.picked = this.keeps!.map((_, sourceIndex): OperandPick => ({ kind: 'kept', sourceIndex }));
     }
     this.picked.splice(index, 1);
     this.settle();
@@ -857,7 +863,8 @@ export class OperandSlotControl {
   private render(): void {
     const chips = this.keeping
       ? (this.keeps ?? []).map((keep): PickSlotChip => this.multiple
-        ? { label: `Current: ${keep.text}`, title: keep.text, removable: false }
+        // One of several can be taken off; the last one is the statement's own, kept.
+        ? { label: `Current: ${keep.text}`, title: keep.text, removable: (this.keeps?.length ?? 0) > 1 }
         : keepChip(keep.text))
       : this.picked.map(pick => this.chipFor(pick));
     this.slot.setChips(chips);

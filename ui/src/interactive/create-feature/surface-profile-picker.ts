@@ -306,10 +306,25 @@ export class SurfaceProfilePicker {
       return SurfaceProfilePicker.ghostOfEdges(held.entities);
     }
     if (held.kind === 'several') {
-      const statements = held.objects.flatMap((row): StatementRef[] =>
-        row.sourceLocation ? [{ filePath: row.sourceLocation.filePath, line: row.sourceLocation.line }] : []);
-      const edges = SurfaceProfilePicker.edgeRefs(held.entities);
-      return statements.length === held.objects.length && edges ? { kind: 'curves', statements, edges } : null;
+      // Whole objects and picked edges, with each kept argument as what the engine resolved it to.
+      const statements: StatementRef[] = [];
+      const entities: PickedEntity[] = [];
+      for (const pick of held.picks) {
+        const loc = pick.kind === 'object' ? pick.row.sourceLocation : undefined;
+        if (loc) {
+          statements.push({ filePath: loc.filePath, line: loc.line });
+        } else if (pick.kind === 'entity') {
+          entities.push(pick.entity);
+        } else if (pick.kind === 'kept' && pick.ref?.kind === 'sketch') {
+          statements.push({ filePath: pick.ref.filePath, line: pick.ref.line });
+        } else if (pick.kind === 'kept' && pick.ref?.kind === 'entities') {
+          entities.push(...pick.ref.entities as PickedEntity[]);
+        } else {
+          return null;
+        }
+      }
+      const edges = SurfaceProfilePicker.edgeRefs(entities);
+      return edges && statements.length + edges.length > 0 ? { kind: 'curves', statements, edges } : null;
     }
     const loc = held.kind === 'object' ? held.row.sourceLocation : undefined;
     if (!loc || this.sketchOption(sketches)?.hasGeometry === false) {
@@ -319,7 +334,7 @@ export class SurfaceProfilePicker {
   }
 
   /** What the slot holds as the picks of a curve operand, in pick order, or null while it holds none it could send. */
-  private static curvePicks(held: ReturnType<SurfaceProfileSlot['held']>): ProfilePickRef[] | null {
+  private static curvePicks(held: ReturnType<SurfaceProfileSlot['held']>): CurvesProfileRef['picks'] | null {
     const edgePick = (entity: SelectedEntity): ProfilePickRef[] =>
       entity.sub.type === 'edge' ? [{ kind: 'edge', shapeId: entity.shapeId, index: entity.sub.index }] : [];
     const at = (loc: { filePath: string; line: number; column: number }) =>
@@ -339,7 +354,13 @@ export class SurfaceProfilePicker {
       return held.entities.flatMap(edgePick);
     }
     if (held.kind === 'several') {
-      const picks = held.picks.flatMap(pick => pick.kind === 'object' ? objectPick(pick.row, pick.sketch) : edgePick(pick.entity));
+      const picks = held.picks.flatMap((pick): CurvesProfileRef['picks'] => {
+        if (pick.kind === 'kept') {
+          // An argument of the statement, written back as it is.
+          return [{ kind: 'verbatim', sourceIndex: pick.sourceIndex }];
+        }
+        return pick.kind === 'object' ? objectPick(pick.row, pick.sketch) : edgePick(pick.entity);
+      });
       return picks.length > 0 ? picks : null;
     }
     const picks = held.kind === 'object' ? objectPick(held.row, held.sketch) : [];

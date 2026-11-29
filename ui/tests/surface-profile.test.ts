@@ -782,6 +782,40 @@ describe('SurfaceProfilePicker — the requests', () => {
       r.session.end('cancel');
     });
 
+    it('takes one argument of a statement with several off by its chip: the others are written back as they are', () => {
+      const r = rig();
+      r.session.begin(INFO);
+      r.slot.seedKeep(['s.geometries.l1', 'br', 'weird(expr)'], 'surface');
+      r.slot.setKeepSources([{ kind: 'sketch', ...at(3) }, { kind: 'sketch', ...at(7, 11) }, { kind: 'opaque' }]);
+      r.removeChip(1);
+      expect(r.chips()).toEqual(['s.geometries.l1', 'weird(expr)']);
+      expect(r.picker.editRequest(VALUES, r.session)).toMatchObject({
+        before: undefined,
+        profile: { mode: 'curves', picks: [{ kind: 'verbatim', sourceIndex: 0 }, { kind: 'verbatim', sourceIndex: 2 }] },
+      });
+      // One the engine could not place has no preview.
+      expect(r.picker.ghostProfile(r.options)).toBeNull();
+      r.removeChip(1);
+      expect(r.picker.ghostProfile(r.options)).toEqual({ kind: 'curves', statements: [{ filePath: FILE, line: 3 }], edges: [] });
+
+      // A pick joins what is left; the last one taken off, the statement's own are back.
+      r.picker.handleClick('box-solid', edge(4).sub);
+      expect(r.picker.editRequest(VALUES, r.session)).toMatchObject({
+        before: BOUNDARY,
+        profile: { mode: 'curves', picks: [{ kind: 'verbatim', sourceIndex: 0 }, { kind: 'edge', shapeId: 'box-solid', index: 4 }] },
+      });
+      r.removeChip(1);
+      r.removeChip(0);
+      expect(r.chips()).toEqual(['Current: s.geometries.l1', 'Current: br', 'Current: weird(expr)']);
+      r.session.end('cancel');
+    });
+
+    it('keeps the one argument of a statement: its chip has no ✕', () => {
+      const r = editing();
+      expect(r.surfaceHost.querySelectorAll('button[title="Remove this selection"]')).toHaveLength(0);
+      r.session.end('cancel');
+    });
+
     it('previews the kept arguments of a statement with several as one profile, and nothing while one is unresolved', () => {
       const r = rig();
       r.session.begin(INFO);

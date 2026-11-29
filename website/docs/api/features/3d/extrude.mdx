@@ -32,12 +32,13 @@ Extrudes the last sketch with a default distance.
 extrude(distance: NumberParam, target?: SceneObject): Extrude
 ```
 
-Extrudes by a given distance.
+Extrudes by a given distance. Chain `.surface()` to extrude the
+profile's curves without filling them, leaving a surface.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | `distance` | NumberParam | The extrusion distance |
-| `target` | [SceneObject](/docs/api/types/scene-object) | The sketch or face-bearing scene object to extrude *(optional)* |
+| `target` | [SceneObject](/docs/api/types/scene-object) | The sketch or face-bearing scene object to extrude; with `.surface()`, a sketch or a flat curve *(optional)* |
 
 ---
 
@@ -64,7 +65,7 @@ Extrudes between two distances.
 |-----------|------|-------------|
 | `distance1` | NumberParam | The first extrusion distance |
 | `distance2` | NumberParam | The second extrusion distance |
-| `target` | [SceneObject](/docs/api/types/scene-object) | The sketch or face-bearing scene object to extrude |
+| `target` | [SceneObject](/docs/api/types/scene-object) | The sketch or face-bearing scene object to extrude; with `.surface()`, a sketch or a flat curve |
 
 ---
 

@@ -4,7 +4,7 @@ import { RevolveSurface } from '../../../../../lib/dist/features/revolve-surface
 import { UnfillableProfile } from '../../../../../lib/dist/features/unfillable-profile.js';
 import { validValueExpr, type RegionPickSpec, type ValueExpr } from '../../../apply-feature-edit/index.ts';
 import { validateScopeLocs, validateSketchLoc, type SketchLoc } from '../locations.ts';
-import { CurveProfile, type ProfileInput } from '../curve-profile.ts';
+import { CurveProfile, type ProfileRequest } from '../curve-profile.ts';
 import { validatePick, type Pick } from '../picks.ts';
 import { validateRegionPicks } from '../regions.ts';
 import { validateThinOffsets } from './common.ts';
@@ -47,7 +47,7 @@ type RevolveOptionSet = {
  * 360 (the API default) renders no argument.
  */
 type RevolveRequest = RevolveOptionSet & {
-  profile: ({ mode: 'active' | 'bound' } & SketchLoc) | { mode: 'curves'; picks: ProfileInput[] };
+  profile: ProfileRequest;
   axis: RevolveAxisInput;
   /** Solid statements the boolean is scoped to; empty writes no `.scope(…)`. */
   scope: SketchLoc[];
@@ -149,27 +149,16 @@ export function validateRevolve(body: any): RevolveRequest | { error: string } {
   if ('error' in options) {
     return options;
   }
-  const raw = body?.profile;
-  let profile: RevolveRequest['profile'];
-  if (raw?.mode === 'curves') {
-    const picks = CurveProfile.validate(raw.picks);
-    if ('error' in picks) {
-      return picks;
-    }
-    profile = { mode: 'curves', picks };
-  } else {
-    const profileLoc = validateSketchLoc(raw);
-    if ((raw?.mode !== 'active' && raw?.mode !== 'bound') || !profileLoc) {
-      return { error: 'profile must be {mode: "active"|"bound", filePath, line} of the sketch, or {mode: "curves", picks} of a surface\'s curve or edges' };
-    }
-    profile = { mode: raw.mode, ...profileLoc };
+  const profile = CurveProfile.request(body?.profile);
+  if ('error' in profile) {
+    return profile;
   }
   const axis = validateRevolveAxis(body?.axis);
   if ('error' in axis) {
     return axis;
   }
   const axisFile = AxisInputs.fileOf(axis);
-  const profileFile = profile.mode === 'curves' ? CurveProfile.statements(profile.picks)[0]?.filePath : profile.filePath;
+  const profileFile = CurveProfile.fileOf(profile);
   if (axisFile !== null && profileFile !== undefined && axisFile !== profileFile) {
     return { error: profile.mode === 'curves' ? 'the axis and the profile live in different files' : 'the axis and the profile sketch live in different files' };
   }

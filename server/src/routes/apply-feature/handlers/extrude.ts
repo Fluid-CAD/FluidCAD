@@ -3,7 +3,6 @@
 import type { Request, Response } from 'express';
 import {
   renderCreatedExtrude,
-  SurfaceProfiles,
   type ApplyFeatureEditSpec,
   type ExtrudeEditOptions,
   type ExtrudeTargetKind,
@@ -13,7 +12,7 @@ import { RegionDeclarations } from '../../../apply-feature-edit/region-declarati
 import { CurveProfile } from '../curve-profile.ts';
 import { scopeCrossFileError } from '../locations.ts';
 import type { Pick } from '../picks.ts';
-import { allocateProducerVars, makeProducerMerger, makeSelectorSynthesizer, mergeScopeProducers } from '../synthesis.ts';
+import { makeProducerMerger, makeSelectorSynthesizer, mergeScopeProducers } from '../synthesis.ts';
 import { validateExtrude } from '../validate/extrude.ts';
 import type { ApplyFeatureRequestContext } from '../context.ts';
 
@@ -160,18 +159,11 @@ export async function handleExtrude(ctx: ApplyFeatureRequestContext, req: Reques
       newVariables,
       ...(activePart ? { activePart } : {}),
     };
-    // Truthful preview: the sketch entities of the profile are exported the
-    // way the transform will export them, then the producers are named by
-    // the same resolution it runs (reused consts, collision-suffixed hints).
-    const staged = code ? await SurfaceProfiles.prepare(code, spec) : { code, spec };
-    if ('error' in staged) {
-      res.status(422).json({ success: false, reason: staged.error });
+    const staged = await CurveProfile.stageCreated(res, code, spec, ctx.currentCallees);
+    if (!staged) {
       return;
     }
-    const producerVars = await allocateProducerVars(staged.spec.producers, staged.code, await ctx.currentCallees());
-    const statement = renderCreatedExtrude(
-      staged.spec.extrude!, staged.spec.parts, i => producerVars[i] ?? null, scope.map(index => producerVars[index] ?? 'f'),
-    );
+    const statement = renderCreatedExtrude(staged.spec.extrude!, staged.spec.parts, staged.varFor, staged.scopeVars(scope));
     if (preview === true) {
       res.json({ success: true, preview: statement });
       return;

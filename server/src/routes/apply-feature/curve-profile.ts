@@ -1,10 +1,19 @@
 // A profile given as curves: the request's picks, and the arguments they come to.
 
-import { COMPOSITE_CURVE_FEATURE, type ProfileEditPick, type ProfilePick } from '../../apply-feature-edit/index.ts';
+import type { Response } from 'express';
+import {
+  COMPOSITE_CURVE_FEATURE,
+  SurfaceProfiles,
+  type ApplyFeatureEditSpec,
+  type FeatureCallees,
+  type ProfileEditPick,
+  type ProfilePick,
+} from '../../apply-feature-edit/index.ts';
 import { normalizePath } from '../../normalize-path.ts';
+import { validateSketchLoc, type SketchLoc } from './locations.ts';
 import { OperandInputs, type OperandEditInput, type OperandInput } from './operand-inputs.ts';
 import type { Pick } from './picks.ts';
-import type { makeSelectorSynthesizer } from './synthesis.ts';
+import { allocateProducerVars, type makeSelectorSynthesizer } from './synthesis.ts';
 
 /** The producer list an arm builds and the merge that folds a statement into it once (see `makeProducerMerger`). */
 type ProducerMerger = Parameters<typeof OperandInputs.resolve>[2];
@@ -25,6 +34,16 @@ export type ProfileInput = OperandInput | SketchEntityInput;
 
 /** One element of a profile an edit replaces, on the wire: a pick, or an argument of the statement kept as written. */
 export type ProfileEditInput = OperandEditInput | SketchEntityInput;
+
+/**
+ * The profile of a create request whose feature sweeps a sketch — revolve,
+ * sweep: the sketch by its statement, `active` consumed implicitly or
+ * `bound` to a variable, or, for a surface alone, `curves`: the picks of a
+ * curve operand's row, written one argument each after the feature's own.
+ */
+export type ProfileRequest =
+  | ({ mode: 'active' | 'bound' } & SketchLoc)
+  | { mode: 'curves'; picks: ProfileInput[] };
 
 /**
  * The profile of a surface when it is no one sketch: curves picked whole —
@@ -52,6 +71,31 @@ export class CurveProfile {
 
   /** The refusal of picked edges whose statements live in another file than the rest of the feature's inputs. */
   static readonly CROSS_FILE = 'the profile picks come from different files';
+
+  /** The refusal of a create request's profile that is neither a sketch's statement nor a surface's picks. */
+  static readonly REQUEST_SHAPE = 'profile must be {mode: "active"|"bound", filePath, line} of the sketch, or {mode: "curves", picks} of a surface\'s curve or edges';
+
+  /**
+   * Reads `raw` as a create request's profile ({@link ProfileRequest}): the
+   * sketch by its call site, or the picks of a surface's curves as
+   * {@link validate} reads them.
+   */
+  static request(raw: any): ProfileRequest | { error: string } {
+    if (raw?.mode === 'curves') {
+      const picks = CurveProfile.validate(raw.picks);
+      return 'error' in picks ? picks : { mode: 'curves', picks };
+    }
+    const loc = validateSketchLoc(raw);
+    if ((raw?.mode !== 'active' && raw?.mode !== 'bound') || !loc) {
+      return { error: CurveProfile.REQUEST_SHAPE };
+    }
+    return { mode: raw.mode, ...loc };
+  }
+
+  /** The file a create request's profile names up front: its sketch's, or that of the first statement picked; none for picked edges alone. */
+  static fileOf(profile: ProfileRequest): string | undefined {
+    return profile.mode === 'curves' ? CurveProfile.statements(profile.picks)[0]?.filePath : profile.filePath;
+  }
 
   /**
    * Reads `raw` as the profile's picks: a non-empty list, each a sketch or
@@ -195,5 +239,39 @@ export class CurveProfile {
       merger,
       async edges => (await synthesis.synthesize(edges, CurveProfile.SYNTHESIS, { crossFile: CurveProfile.CROSS_FILE }))?.parts ?? null,
     ) as ProfilePick[] | null;
+  }
+
+  /**
+   * A create arm's spec as its preview reads it, truthfully: the sketch
+   * entities of the profile exported the way the transform will export
+   * them, then the producers named by the same resolution it runs (reused
+   * consts, collision-suffixed hints) in one pass, so collision suffixes
+   * stay consistent across every input. Answers the staged spec — the one
+   * to render; the transform stages the arm's own again — and the variable
+   * of each producer: `varFor` for an argument, `scopeVars` for the
+   * `.scope(…)` targets. Null once the export is refused, which is answered
+   * here.
+   */
+  static async stageCreated(
+    res: Response,
+    code: string | null,
+    spec: ApplyFeatureEditSpec,
+    callees: () => Promise<FeatureCallees>,
+  ): Promise<{
+    spec: ApplyFeatureEditSpec;
+    varFor: (producer: number) => string | null;
+    scopeVars: (scope: number[]) => string[];
+  } | null> {
+    const staged = code ? await SurfaceProfiles.prepare(code, spec) : { code, spec };
+    if ('error' in staged) {
+      res.status(422).json({ success: false, reason: staged.error });
+      return null;
+    }
+    const vars = await allocateProducerVars(staged.spec.producers, staged.code, await callees());
+    return {
+      spec: staged.spec,
+      varFor: producer => vars[producer] ?? null,
+      scopeVars: scope => scope.map(producer => vars[producer] ?? 'f'),
+    };
   }
 }

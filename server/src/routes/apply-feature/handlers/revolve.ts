@@ -5,14 +5,13 @@ import {
   renderCreatedRevolve,
   renderRevolveAxisExpr,
   type ApplyFeatureEditSpec,
-  SurfaceProfiles,
   type ProfilePick,
   type RevolveEditOptions,
 } from '../../../apply-feature-edit/index.ts';
 import { RegionDeclarations } from '../../../apply-feature-edit/region-declarations.ts';
 import { CurveProfile } from '../curve-profile.ts';
 import { scopeCrossFileError } from '../locations.ts';
-import { allocateProducerVars, makeProducerMerger, makeSelectorSynthesizer, mergeScopeProducers } from '../synthesis.ts';
+import { makeProducerMerger, makeSelectorSynthesizer, mergeScopeProducers } from '../synthesis.ts';
 import { validateRevolve } from '../validate/revolve.ts';
 import { AxisInputs } from '../axis-inputs.ts';
 import type { ApplyFeatureRequestContext } from '../context.ts';
@@ -54,9 +53,7 @@ export async function handleRevolve(ctx: ApplyFeatureRequestContext, req: Reques
     // their selector reads.
     const synthesis = makeSelectorSynthesizer({
       res, fluidCadServer, code, parts, imports, mergeProducer,
-      filePath: sketchProfile?.filePath
-        ?? (request.profile.mode === 'curves' ? CurveProfile.statements(request.profile.picks)[0]?.filePath : undefined)
-        ?? AxisInputs.fileOf(request.axis),
+      filePath: CurveProfile.fileOf(request.profile) ?? AxisInputs.fileOf(request.axis),
       callees: ctx.currentCallees,
     });
 
@@ -135,20 +132,13 @@ export async function handleRevolve(ctx: ApplyFeatureRequestContext, req: Reques
       newVariables,
       ...(activePart ? { activePart } : {}),
     };
-    // Truthful preview: the sketch entities of the profile are exported the
-    // way the transform will export them, then the producers are named by
-    // the same resolution it runs (reused consts, collision-suffixed hints)
-    // in one pass, so collision suffixes stay consistent across every input.
-    const staged = code ? await SurfaceProfiles.prepare(code, spec) : { code, spec };
-    if ('error' in staged) {
-      res.status(422).json({ success: false, reason: staged.error });
+    const staged = await CurveProfile.stageCreated(res, code, spec, ctx.currentCallees);
+    if (!staged) {
       return;
     }
-    const producerVars = await allocateProducerVars(staged.spec.producers, staged.code, await ctx.currentCallees());
-    const varFor = (i: number) => producerVars[i] ?? null;
     const statement = renderCreatedRevolve(
-      staged.spec.revolve!, staged.spec.parts, varFor, scope.map(index => producerVars[index] ?? 'f'),
-      axisArgs !== null ? `axis(${axisArgs})` : renderRevolveAxisExpr(axis, staged.spec.parts, varFor),
+      staged.spec.revolve!, staged.spec.parts, staged.varFor, staged.scopeVars(scope),
+      axisArgs !== null ? `axis(${axisArgs})` : renderRevolveAxisExpr(axis, staged.spec.parts, staged.varFor),
     );
     if (preview === true) {
       res.json({ success: true, preview: statement, args: axisArgs ?? undefined, alternatives });

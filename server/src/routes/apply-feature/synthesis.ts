@@ -15,7 +15,7 @@ import { createHash } from 'crypto';
 import { readFile } from 'fs/promises';
 import { normalizePath } from '../../normalize-path.ts';
 import type { SketchLoc } from './locations.ts';
-import type { Pick } from './picks.ts';
+import type { Pick, PickChain } from './picks.ts';
 
 /**
  * Producers merged by call site across per-pick synthesis calls (and the
@@ -90,7 +90,8 @@ export type FoldedSynthesis = {
  * into its spec — the producers through `mergeProducer` (merged by call
  * site), the selector parts appended to `parts`, the imports to `imports` —
  * by one synthesis per call: a picked face of an extrude, picked edges of a
- * surface's profile, a revolve's axis edge. The file the statement lands in
+ * surface's profile, a revolve's axis edge, a sweep's path edges with the
+ * tangent-chain groups (`chains`) they were picked in. The file the statement lands in
  * is `filePath` when the arm knows it up front (a sketch or a curve names
  * it), else the first synthesis answers it; every synthesis must agree, or
  * the request is refused with `errors.crossFile`. `errors.multi` refuses a
@@ -115,6 +116,7 @@ export function makeSelectorSynthesizer(deps: {
     picks: Pick[],
     kind: SynthesisKind,
     errors: { multi?: string; crossFile: string },
+    chains?: PickChain[],
   ) => Promise<FoldedSynthesis | null>;
   /** The statement's file: the one known up front, or the one the syntheses answered; null before either. */
   filePath: () => string | null;
@@ -129,6 +131,7 @@ export function makeSelectorSynthesizer(deps: {
     picks: Pick[],
     kind: SynthesisKind,
     errors: { multi?: string; crossFile: string },
+    chains: PickChain[] = [],
   ): Promise<FoldedSynthesis | null> => {
     if (!synthOptionsReady) {
       synthOptionsReady = true;
@@ -143,7 +146,7 @@ export function makeSelectorSynthesizer(deps: {
       }
     }
     const synthesis = deps.fluidCadServer.synthesizeApplyFeature(
-      picks, kind, undefined, [], synthOptions,
+      picks, kind, undefined, chains, synthOptions,
     );
     if (!synthesis) {
       deps.res.status(404).json({ success: false, reason: 'No rendered scene' });

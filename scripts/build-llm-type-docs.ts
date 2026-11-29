@@ -127,7 +127,7 @@ const seeAlsoByDisplay: Record<string, string[]> = {
   Bridge: ['api/bridge', 'api/sweep', 'api/loft'],
   CompositeCurve: ['api/curve', 'api/bridge', 'api/sweep', 'api/loft'],
   SurfaceResult: ['api/types/scene-object', 'api/types/swept-surface'],
-  SweptSurface: ['api/extrude', 'api/types/surface-result'],
+  SweptSurface: ['api/extrude', 'api/revolve', 'api/types/surface-result'],
   Plane: ['api/plane', 'api/types/plane-like'],
   Axis: ['api/axis', 'api/types/axis-like'],
   Select: ['api/select'],

@@ -90,7 +90,8 @@ startEdges(...args: (number | EdgeFilter)[]): ISelection
 ```
 
 The edges at the profile's first position: on the sketch plane for an
-extrude in one direction.
+extrude in one direction, at the start angle for a revolve. A full
+turn has none.
 
 **Returns**: `ISelection`
 
@@ -107,7 +108,8 @@ endEdges(...args: (number | EdgeFilter)[]): ISelection
 ```
 
 The edges at the profile's last position: at the distance for an
-extrude in one direction.
+extrude in one direction, at the end angle for a revolve. A full turn
+has none.
 
 **Returns**: `ISelection`
 
@@ -124,7 +126,8 @@ sideEdges(...args: (number | EdgeFilter)[]): ISelection
 ```
 
 The edges the profile's vertices trace: the seams between the faces
-and, for an open profile, its two free sides.
+and, for an open profile, its two free sides (a revolve's arcs or
+circles). A vertex on a revolve's axis traces none.
 
 **Returns**: `ISelection`
 

@@ -136,7 +136,7 @@ export const PROFILE_FEATURES = ['extrude', 'revolve', 'sweep'];
  * takes the `surface` flag, which asks for the surfaces the profile's curves
  * sweep, and picked edges as the profile (`{kind: "edges", edges}`).
  */
-export const SURFACE_FEATURES = ['extrude', 'revolve'];
+export const SURFACE_FEATURES = ['extrude', 'revolve', 'sweep'];
 
 export const OPS = ['add', 'remove', 'new'];
 

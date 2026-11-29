@@ -526,7 +526,8 @@ function parseStatement(value: unknown): { filePath: string; line: number } | nu
  * A profile dialog's profile when it is picked on the model: an extrude's
  * face — `extrude(d, <face>)` — by its viewport address, or, for a surface,
  * edges — `extrude(d, <edges>).surface()`, `revolve(a, n,
- * <edges>).surface()` — each by its own, at least one; or, for a surface,
+ * <edges>).surface()`, `sweep(p, <edges>).surface()` — each by its own, at
+ * least one; or, for a surface,
  * `curves`: statements by their call sites — a sketch, a curve, one entity
  * of a sketch — and edges, at least one of either, read as one profile.
  * Null when the reference is none of these, or any pick of it is

@@ -868,10 +868,12 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         feature: 'sweep',
         op: body.op as 'add' | 'remove' | 'new',
         thin,
-        profile: profileRef!,
+        // A face is an extrude's alone: a sweep's picked profile is edges.
+        profile: pickedProfile && pickedProfile.kind !== 'face' ? pickedProfile : profileRef!,
         path: path!,
         extendStart,
         extendEnd,
+        ...(asksSurface ? { surface: true } : {}),
         regions,
       };
     } else if (isHole) {

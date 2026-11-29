@@ -70,9 +70,7 @@ export class Revolve extends ExtrudeBase implements IRevolve {
         scratch.shapes.push(...thinResult.faces, ...thinResult.walls.map(wall => wall.source));
         this.buildRevolveThin(thinResult, plane, context, scratch);
       } else {
-        const faces = pickedFaces ?? p.record('Resolve faces', () =>
-          FaceMaker2.getRegions(this.extrudable.getGeometries(), plane),
-        );
+        const faces = pickedFaces ?? p.record('Resolve faces', () => this.profileRegions(plane));
         // Region faces built here are this build's profiles; picked faces
         // belong to their owners.
         if (pickedFaces === null) {
@@ -100,6 +98,14 @@ export class Revolve extends ExtrudeBase implements IRevolve {
     throw this.getSourceFaces().length === 0
       ? UnfillableProfile.noFace(this.getType(), false)
       : UnfillableProfile.notASketch(this.getType());
+  }
+
+  /** The sketch's regions; a profile that has curves and encloses none is refused (see `UnfillableProfile`). */
+  private profileRegions(plane: Plane): Face[] {
+    const edges = this.extrudable.getGeometries();
+    const regions = FaceMaker2.getRegions(edges, plane);
+    UnfillableProfile.refuseOpen(regions, edges, this.getType());
+    return regions;
   }
 
   /** Plain revolve: classify by inner-wire detection on the source plane. */

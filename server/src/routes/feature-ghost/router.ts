@@ -230,7 +230,8 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
     // The profile can be picked on the model instead of a sketch: edges, the
     // profile of a surface — and an extrude's face, swept as it stands.
     let pickedProfile: GhostPickedProfileRef | null = null;
-    if ((hasSurfaceMode && body.profile?.kind === 'edges') || (body.feature === 'extrude' && body.profile?.kind === 'face')) {
+    if ((hasSurfaceMode && (body.profile?.kind === 'edges' || body.profile?.kind === 'curves'))
+      || (body.feature === 'extrude' && body.profile?.kind === 'face')) {
       pickedProfile = parsePickedProfile(body.profile);
       if (!pickedProfile) {
         res.status(400).json({ success: false, reason: 'Invalid profile reference' });
@@ -966,7 +967,7 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         symmetric: body.symmetric === true,
         thin,
         // A face is an extrude's alone: a revolve's picked profile is edges.
-        profile: pickedProfile?.kind === 'edges' ? pickedProfile : profileRef!,
+        profile: pickedProfile && pickedProfile.kind !== 'face' ? pickedProfile : profileRef!,
         axis: axis!,
         ...(asksSurface ? { surface: true } : {}),
         regions,

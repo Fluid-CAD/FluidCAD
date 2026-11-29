@@ -36,9 +36,10 @@ export function renderFaceTargetExpr(target: ExtrudeFaceTarget): string {
  * — the selector part at `profilePart`, rendered as the trailing argument
  * (`extrude(25, e.endFaces())`), which the kernel sweeps as it stands. A
  * `curves` profile is what a surface is swept from when it is no sketch: a
- * curve picked whole or edges of a body, as a curve operand's one pick
- * (`profilePick`) — `extrude(25, c).surface()`, `extrude(25,
- * e.endEdges()).surface()`. Every form inserts at end of scope.
+ * curve picked whole or edges of a body, or several of these beside each
+ * other and beside sketches, as a curve operand's picks (`profilePicks`) —
+ * `extrude(25, c).surface()`, `extrude(25, s, c, e.endEdges()).surface()`.
+ * Every form inserts at end of scope.
  */
 export type ExtrudeEditOptions = {
   /** The operation; a surface is always a body of its own, so `surface` writes none. */
@@ -79,12 +80,12 @@ export type ExtrudeEditOptions = {
    */
   profilePart?: number;
   /**
-   * The one pick a `curves` profile renders from: a sketch or a curve bound
-   * by its statement, or the selector part of the picked edges. Curves
-   * enclose nothing a solid could be filled from, so it goes with `surface`
-   * alone.
+   * The picks a `curves` profile renders from, one argument each: a sketch
+   * or a curve bound by its statement, or a selector part of picked edges.
+   * Curves enclose nothing a solid could be filled from, so they go with
+   * `surface` alone.
    */
-  profilePick?: OperandPick;
+  profilePicks?: OperandPick[];
   /**
    * Up-to-face mode: the target renders as the call's first argument — a
    * selector part (a picked face) for `selector`, the literal for
@@ -211,7 +212,7 @@ export function renderCreatedExtrude(
       return partExpr(ext.profilePart!);
     }
     if (ext.profile === 'curves') {
-      return SurfaceProfiles.render(ext.profilePick!, parts, varFor);
+      return SurfaceProfiles.render(ext.profilePicks!, parts, varFor);
     }
     // A sketch profile is producers[0].
     return varFor(0);
@@ -226,8 +227,9 @@ export function renderCreatedExtrude(
  * first/last-face extrude carries none beyond its scope targets, which are
  * bound feature producers trailing the list. A face profile has no sketch
  * producer: it is one more selector part (`profilePart`), its producers
- * riding the list like the target's. A curves profile has none either: its
- * pick is a bound curve producer, or one more selector part naming edges.
+ * riding the list like the target's. A curves profile has none either: each
+ * of its picks is a bound sketch or curve producer, or one more selector
+ * part naming edges.
  *
  * What a surface cannot be written with is refused here by its shape
  * ({@link surfaceShapeError}); the chains its statement leaves out are the
@@ -243,19 +245,19 @@ export function extrudeCreateError(spec: ApplyFeatureEditSpec): string | null {
   const faceProfile = ext?.profile === 'face';
   const curvesProfile = ext?.profile === 'curves';
   const toFacePart = ext?.toFacePart ?? 0;
-  const curves = SurfaceProfiles.createdPart(ext ?? {}, spec);
+  const curves = SurfaceProfiles.createdParts(ext ?? {}, spec);
   if ('error' in curves) {
     return `${malformed}: ${curves.error}`;
   }
-  const curvesPart = curves.part;
+  const curvesParts = curves.parts;
   const valid = ext !== undefined && spec.producers.length >= 1
     && ValueSlots.validBoolean(ext.drill)
     && (ext.surface === undefined || typeof ext.surface === 'boolean')
     && scope.every(p => isScopeTargetProducer(spec, p))
-    && spec.parts.length === (selectorTarget ? 1 : 0) + (faceProfile ? 1 : 0) + (curvesPart !== null ? 1 : 0)
+    && spec.parts.length === (selectorTarget ? 1 : 0) + (faceProfile ? 1 : 0) + curvesParts.length
     && (!selectorTarget || partAt(toFacePart))
     && (!faceProfile || (partAt(ext.profilePart) && !(selectorTarget && ext.profilePart === toFacePart)))
-    && (curvesPart === null || !(selectorTarget && curvesPart === toFacePart))
+    && !(selectorTarget && curvesParts.includes(toFacePart))
     && (selectorTarget || faceProfile || curvesProfile || spec.producers.length === 1 + scope.length);
   if (!valid) {
     return malformed;

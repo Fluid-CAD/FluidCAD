@@ -84,6 +84,11 @@ export function dialogDom(panelId: string) {
   return {
     panel, role, tab, shows, chips, type, check, armed,
     surface: () => tab('kind-tabs', 'Surface').click(),
+    /** Surface with the sketch that came over from Solid taken back off: the profile slot holds nothing. */
+    surfaceAlone: () => {
+      tab('kind-tabs', 'Surface').click();
+      role('surface-profile-slot').querySelector<HTMLButtonElement>('button[title="Remove this selection"]')?.click();
+    },
     solid: () => tab('kind-tabs', 'Solid').click(),
     /** The kind tab on show. */
     kind: () => (tab('kind-tabs', 'Surface').className.includes('btn-primary') ? 'surface' : 'solid'),

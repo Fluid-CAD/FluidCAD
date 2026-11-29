@@ -10,7 +10,7 @@ import { RevolveProfile } from "./revolve-profile.js";
 import { Extrudable } from "../helpers/types.js";
 import { AxisObjectBase } from "./axis-renderable-base.js";
 import { FaceMaker2 } from "../oc/face-maker2.js";
-import { ClassifiedFaces, ExtrudeBase } from "./extrude-base.js";
+import { ClassifiedFaces, ExtrudeBase, type ProfileSource } from "./extrude-base.js";
 import { IRevolve } from "../core/interfaces.js";
 import { BooleanOps } from "../oc/boolean-ops.js";
 import { Face } from "../common/face.js";
@@ -40,7 +40,7 @@ export class Revolve extends ExtrudeBase implements IRevolve {
   constructor(
     public axis: AxisObjectBase,
     public angle: number,
-    source?: Extrudable | SceneObject) {
+    source?: ProfileSource) {
     super(source);
   }
 
@@ -53,6 +53,7 @@ export class Revolve extends ExtrudeBase implements IRevolve {
       return;
     }
 
+    this.requireOneProfile();
     this.requireSketchSource();
     const plane = this.extrudable.getPlane();
 
@@ -365,14 +366,11 @@ export class Revolve extends ExtrudeBase implements IRevolve {
   }
 
   override getDependencies(): SceneObject[] {
-    const source = this.getSource();
-    return source ? [source] : [];
+    return this.getSources();
   }
 
   override createCopy(remap: Map<SceneObject, SceneObject>): SceneObject {
-    const source = this.getSource();
-    const remapped = source ? (remap.get(source) || source) : undefined;
-    return new Revolve(this.axis, this.angle, remapped).syncWith(this);
+    return new Revolve(this.axis, this.angle, this.remappedProfile(remap)).syncWith(this);
   }
 
   compareTo(other: Revolve): boolean {
@@ -392,12 +390,7 @@ export class Revolve extends ExtrudeBase implements IRevolve {
       return false;
     }
 
-    const thisSource = this.getSource();
-    const otherSource = other.getSource();
-    if (!thisSource !== !otherSource) {
-      return false;
-    }
-    if (thisSource && otherSource && !thisSource.compareTo(otherSource)) {
+    if (!this.sameProfile(other)) {
       return false;
     }
 
@@ -412,6 +405,7 @@ export class Revolve extends ExtrudeBase implements IRevolve {
     return {
       angle: this.angle,
       axis: this.axis.serialize(),
+      ...this.serializeMoreProfiles(),
       operationMode: this._operationMode !== 'add' ? this._operationMode : undefined,
       symmetric: this._symmetric || undefined,
       thin: this._thin,

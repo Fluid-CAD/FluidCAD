@@ -15,6 +15,8 @@ Imported from `fluidcad/core`.
 extrude(target?: SceneObject)                 // default distance (25)
 extrude(distance: number, target?)
 extrude(distance1, distance2, target?)        // two distances → asymmetric extrude
+extrude(distance, ...profiles)                // several profiles, with .surface()
+extrude(distance1, distance2, ...profiles)
 extrude(face, target?)                        // extrude up to a face
 extrude("first-face", ...filters, target?)    // up to nearest intersecting face
 extrude("last-face", ...filters, target?)     // up to farthest intersecting face
@@ -147,7 +149,8 @@ const wall = extrude(20).surface();   // one surface of three flat faces
 |---|---|
 | Profile | Every curve of the sketch, construction geometry left out. Open and closed chains both work. Nothing is filled: a closed rectangle gives a four-sided tube with no caps, a circle a cylinder wall. |
 | Other profiles | After the distance, `target` may also be one statement of a sketch (`extrude(20, s.geometries.arc)`), a flat curve object (a `curve(…)`, a `bridge(…)`, an offset or projected curve), the edge accessor of a feature (`extrude(5, box.endEdges())`), or a selection of edges (`extrude(5, select(edge().onPlane("xy", 10)))`). A body's edges stay the body's: it is not changed or hidden. |
-| Direction | The normal of the sketch plane, the same way the solid of that sketch goes. For a curve or edges that are not sketch geometry: the normal of the plane they lie in, the one that points up (+z; for a vertical plane toward +y, else +x). Use a negative distance to go the other way. |
+| Several profiles | After the distance(s), as many profiles as needed, one argument each, of any of the kinds above: `extrude(20, s, bridgeCurve, box.endEdges()).surface()`. Their curves are read as ONE profile: curves of different arguments that meet end to end are chained into one surface (a sketch's two open curves and the `bridge(…)` drawn between their ends give one surface), and an edge two arguments hold counts once. Prefer this to one extrude per curve when the curves belong together. |
+| Direction | The normal of the sketch plane, the same way the solid of that sketch goes. For a curve or edges that are not sketch geometry: the normal of the plane they lie in, the one that points up (+z; for a vertical plane toward +y, else +x). Use a negative distance to go the other way. Among several profiles a sketch leads: every curve, flat or not, goes the way the sketch faces; with no sketch among them, all the curves together must lie in one plane. |
 | Result | One surface per connected chain of curves, each with one face per curve (curves that meet tangentially keep a face each). Always a body of its own: a solid in its way is neither fused with nor cut. |
 | Works with | `.symmetric()`, two distances, `.endOffset()`, a negative distance, `.new()`. The surface covers what the solid of the same statement covers. |
 | Refused | `.thin()`, `.draft()`, `.drill()`, `.region()`, `.add()`, `.remove()`, `.scope()`, `cut(…)`, an extrude up to a face, a face as the target |
@@ -201,6 +204,8 @@ the side edges follow its vertices. A solid extrude answers nothing for
 | A straight line that is not sketch geometry | `extrude: the profile is a straight line, which lies in many planes, so it has no extrude direction.` Hint: `Draw the line in a sketch, whose plane gives the direction, or use ruled(edges).direction(d).length(n).` |
 | A distance of zero, or an end offset that leaves nothing | `Cannot extrude by a zero distance` (as for a solid) |
 | A target of curves without `.surface()` | `extrude: the source has no face to extrude.` Hint: `Give a sketch or planar faces, or add .surface() to extrude its curves as a surface.` |
+| Several profiles without `.surface()` | `extrude: 2 profiles are given; a solid takes one.` Hint: `Add .surface() to extrude their curves into surfaces, or write one extrude per profile.` |
+| Several profiles drawn in sketches that do not face the same way (one on `"xy"`, one on `"xz"`) | `extrude: the profiles are drawn in sketches that face different ways, so they have no one extrude direction.` Hint: `Write one extrude per sketch.` |
 
 The refusals name the first call that does not fit, whatever the order of
 the chain: `extrude(20).surface().thin(1)` and `extrude(20).thin(1).surface()`

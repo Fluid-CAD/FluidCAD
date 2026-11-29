@@ -16,7 +16,8 @@ import { FakeSelectionServer } from './fixtures/fake-selection-server';
 // The profile of a surface, as the profile dialogs share it. A solid fills
 // what its profile encloses, so its dialog picks a sketch; a surface sweeps
 // the profile's curves, so its slot is a curve row that takes a sketch or a
-// curve object whole or edges of a body — one argument of the statement.
+// curve object whole or edges of a body, alone or several together — one
+// argument of the statement each, their curves read as one profile.
 // The two slots stand in one place and one shows, by the result kind; the
 // sketch on show goes from one to the other, and what only one kind takes
 // stays parked in its own. The picker is the service half: the gestures in,
@@ -39,6 +40,13 @@ const at = (line: number, column = 0) => ({ filePath: FILE, line, column });
 const MESH = [{ vertices: [0, 0, 0, 1, 0, 0], normals: [], indices: [0, 1] }];
 /** An edge of a body by its viewport address; its `sub` is the edge variant itself, so it passes where a click's sub-shape is asked for. */
 const edge = (index: number, shapeId = 'box-solid') => ({ shapeId, sub: { type: 'edge' as const, index } });
+/** What the slot answers while it holds several profiles: whole objects and edges, in pick order. */
+const several = (...picks: (SceneObjectRender | SelectedEntity)[]) => ({
+  kind: 'several',
+  picks: picks.map(pick => 'sub' in pick ? { kind: 'entity', entity: pick } : { kind: 'object', row: pick }),
+  objects: picks.filter(pick => !('sub' in pick)),
+  entities: picks.filter(pick => 'sub' in pick),
+});
 
 /**
  * A sketch with a drawn tail, a box, a bridge (a curve of its own) and a
@@ -154,7 +162,15 @@ describe('SurfaceProfileSlot — the selection made before the tool was opened',
     expect(r.slot.open([edge(0, 'br-wire')], { loneEdge: false })).toBe('surface');
   });
 
-  it('opens on Solid holding nothing for no selection, a sketch, or anything that is not one profile of curves', () => {
+  it('opens on Surface over several profiles selected together: a curve beside edges, two curves', () => {
+    const r = rig();
+    expect(r.slot.open([edge(0, 'br-wire'), edge(4)])).toBe('surface');
+    expect(r.slot.held()).toEqual(several(rowOf('br'), edge(4)));
+    expect(r.slot.open([edge(4), edge(0, 'br-wire'), edge(5)], { loneEdge: false })).toBe('surface');
+    expect(r.slot.held()).toEqual(several(edge(4), rowOf('br'), edge(5)));
+  });
+
+  it('opens on Solid holding nothing for no selection, a sketch, or anything that is no profile of curves', () => {
     const r = rig();
     for (const selection of [
       [],
@@ -164,8 +180,6 @@ describe('SurfaceProfileSlot — the selection made before the tool was opened',
       [vertex],
       [edge(0, 'br-wire'), face(2)],
       [edge(4), vertex],
-      // More than one argument would name: a curve beside edges.
-      [edge(0, 'br-wire'), edge(4)],
     ]) {
       r.slot.open([edge(4)]);
       expect(r.slot.open(selection), JSON.stringify(selection)).toBe('solid');
@@ -176,55 +190,68 @@ describe('SurfaceProfileSlot — the selection made before the tool was opened',
 });
 
 describe('SurfaceProfileSlot — what a click takes', () => {
-  it('takes a sketch by its wire and a curve object by its edge whole, each alone', () => {
+  it('takes a sketch by its wire and a curve object by its edge whole, one beside the other', () => {
     const r = rig();
-    r.slot.showKind('surface');
+    r.slot.reset('surface');
     expect(r.slot.takeClick('tail-wire', { type: 'sketch', index: 0 })).toBe('taken');
     expect(r.slot.held()).toEqual({ kind: 'object', row: rowOf('sk') });
 
-    // A curve picked whole takes the sketch's place: the profile is one argument.
+    // A curve picked whole joins the sketch: each is an argument of its own.
     expect(r.slot.takeClick('br-wire', edge(0, 'br-wire').sub)).toBe('taken');
-    expect(r.slot.held()).toEqual({ kind: 'object', row: rowOf('br') });
-    expect(r.chips()).toEqual(['Bridge 1']);
+    expect(r.slot.held()).toEqual(several(rowOf('sk'), rowOf('br')));
+    expect(r.chips()).toHaveLength(2);
+    expect(r.chips()[1]).toBe('Bridge 1');
 
-    // Picked again, it goes.
+    // Picked again, it goes, and the sketch stays.
     r.slot.takeClick('br-wire', edge(0, 'br-wire').sub);
+    expect(r.slot.held()).toEqual({ kind: 'object', row: rowOf('sk') });
+    r.slot.takeClick('tail-wire', { type: 'sketch', index: 0 });
     expect(r.slot.held()).toEqual({ kind: 'empty' });
   });
 
-  it('takes edges of a body as themselves, joining each other and replacing a whole object', () => {
+  it('joins a pick to the sketch that came over from Solid, which its chip takes back off', () => {
     const r = rig();
     r.slot.showKind('surface');
     expect(r.chips()).toEqual(['Last Sketch']);
+    r.slot.takeClick('br-wire', edge(0, 'br-wire').sub);
+    expect(r.slot.held()).toEqual(several(rowOf('sk2'), rowOf('br')));
+    expect(r.chips()).toEqual(['Last Sketch', 'Bridge 1']);
+    r.removeChip(0);
+    expect(r.slot.held()).toEqual({ kind: 'object', row: rowOf('br') });
+  });
+
+  it('takes edges of a body as themselves, joining each other and the whole objects held', () => {
+    const r = rig();
+    r.slot.reset('surface');
     r.slot.takeClick('box-solid', edge(4).sub);
     expect(r.slot.held()).toEqual({ kind: 'edges', entities: [edge(4)] });
     r.slot.takeClick('box-solid', edge(5).sub);
     expect(r.slot.held()).toEqual({ kind: 'edges', entities: [edge(4), edge(5)] });
     expect(r.chips()).toEqual(['Picked edge', 'Picked edge']);
 
-    // A whole object takes the place of the edges.
+    // A whole object joins the edges, and a group of edges joins them all.
     r.slot.takeClick('br-wire', edge(0, 'br-wire').sub);
-    expect(r.slot.held()).toEqual({ kind: 'object', row: rowOf('br') });
-    // And a group of edges the place of the object.
-    expect(r.slot.takeMembers([edge(1), edge(2)])).toBe('taken');
-    expect(r.slot.held()).toEqual({ kind: 'edges', entities: [edge(1), edge(2)] });
+    expect(r.slot.held()).toEqual(several(edge(4), edge(5), rowOf('br')));
+    expect(r.slot.takeMembers([edge(1), edge(5), edge(2)])).toBe('taken');
+    expect(r.slot.held()).toEqual(several(edge(4), edge(5), rowOf('br'), edge(1), edge(2)));
+    expect(r.chips()).toEqual(['Picked edge', 'Picked edge', 'Bridge 1', 'Picked edge', 'Picked edge']);
   });
 
   it('takes no face, and a timeline row only of a sketch or a curve', () => {
     const r = rig();
-    r.slot.showKind('surface');
+    r.slot.reset('surface');
     expect(r.slot.takeClick('box-solid', { type: 'face', index: 2 })).toBe('ignored');
     expect(r.slot.takeRow(rowOf('box'))).toBe('ignored');
     expect(r.slot.takeRow(rowOf('br'))).toBe('taken');
     expect(r.slot.held()).toEqual({ kind: 'object', row: rowOf('br') });
     // A sketch's entity row is its sketch.
     expect(r.slot.takeRow(rowOf('tail'))).toBe('taken');
-    expect(r.slot.held()).toEqual({ kind: 'object', row: rowOf('sk') });
+    expect(r.slot.held()).toEqual(several(rowOf('br'), rowOf('sk')));
   });
 
-  it('drops picked edges with the render that re-minted them, and re-finds a whole object', () => {
+  it('drops picked edges with the render that re-minted them, and re-finds the whole objects', () => {
     const r = rig();
-    r.slot.showKind('surface');
+    r.slot.reset('surface');
     r.slot.takeClick('box-solid', edge(4).sub);
     expect(r.slot.setScene(scene(), { dropEntities: true })).toBe(true);
     expect(r.slot.held()).toEqual({ kind: 'empty' });
@@ -233,15 +260,22 @@ describe('SurfaceProfileSlot — what a click takes', () => {
     const next = scene();
     expect(r.slot.setScene(next, { dropEntities: true })).toBe(false);
     expect(r.slot.held()).toEqual({ kind: 'object', row: rowOf('br', next) });
+
+    // Among several, the edges go and the objects stay.
+    r.slot.takeRow(rowOf('tail', next));
+    r.slot.takeClick('box-solid', edge(4).sub);
+    const last = scene();
+    expect(r.slot.setScene(last, { dropEntities: true })).toBe(true);
+    expect(r.slot.held()).toEqual(several(rowOf('br', last), rowOf('sk', last)));
   });
 
   it('lights what it holds only while it shows', () => {
     const r = rig();
-    r.slot.showKind('surface');
+    r.slot.reset('surface');
     r.slot.takeClick('box-solid', edge(4).sub);
     expect(r.slot.highlight()).toEqual({ entities: [edge(4)], wireIds: [], shapeIds: [] });
     r.slot.takeRow(rowOf('br'));
-    expect(r.slot.highlight()).toEqual({ entities: [], wireIds: ['br-wire'], shapeIds: [] });
+    expect(r.slot.highlight()).toEqual({ entities: [edge(4)], wireIds: ['br-wire'], shapeIds: [] });
     r.slot.showKind('solid');
     expect(r.slot.highlight()).toEqual({ entities: [], wireIds: [], shapeIds: [] });
   });
@@ -256,12 +290,20 @@ describe('SurfaceProfileSlot — switching kinds', () => {
     expect(r.chips()).toEqual(['Last Sketch']);
   });
 
-  it('carries a sketch picked under Surface back into Solid', () => {
+  it('carries a sketch picked under Surface back into Solid: the first of several the slot holds', () => {
     const r = rig();
     r.slot.showKind('surface');
+    r.removeChip(0);
+    r.slot.takeRow(rowOf('br'));
     r.slot.takeClick('tail-wire', { type: 'sketch', index: 0 });
     r.slot.showKind('solid');
     expect(r.sketches.selectedOption()).toMatchObject({ kind: 'other', line: 2 });
+    // Surface still holds what it held: several profiles are a surface's alone.
+    r.slot.showKind('surface');
+    expect(r.slot.held()).toEqual(several(rowOf('br'), rowOf('sk')));
+    r.slot.reset('surface');
+    r.slot.takeClick('tail-wire', { type: 'sketch', index: 0 });
+    r.slot.showKind('solid');
     // And the solid's next choice comes back with it.
     r.sketches.selectByLocation(FILE, 9);
     r.slot.showKind('surface');
@@ -270,7 +312,7 @@ describe('SurfaceProfileSlot — switching kinds', () => {
 
   it('parks a curve or edges under Surface: Solid keeps its sketch, and they are there on the way back', () => {
     const r = rig();
-    r.slot.showKind('surface');
+    r.slot.reset('surface');
     r.slot.takeRow(rowOf('br'));
     r.slot.showKind('solid');
     // A curve is no profile of a solid: the sketch slot shows the sketch it had.
@@ -282,7 +324,7 @@ describe('SurfaceProfileSlot — switching kinds', () => {
     r.slot.showKind('solid');
     expect(r.sketches.selectedOption()).toMatchObject({ line: 9 });
     r.slot.showKind('surface');
-    expect(r.slot.held()).toEqual({ kind: 'edges', entities: [edge(4)] });
+    expect(r.slot.held()).toEqual(several(rowOf('br'), edge(4)));
   });
 
   it('parks a face under Solid: Surface gets no profile from it, and a sketch picked there does not displace it', () => {
@@ -305,7 +347,7 @@ describe('SurfaceProfileSlot — switching kinds', () => {
 describe('SurfaceProfileSlot — an edit', () => {
   const EDGES: SourceSlotRef = { kind: 'entities', entities: [edge(1), edge(2)] };
 
-  it('opens on the statement\'s own argument, kept as written until a pick replaces it', () => {
+  it('opens on the statement\'s own argument, kept as written until a pick joins what it resolved to', () => {
     const r = rig();
     r.sketches.seedKeep('br');
     r.slot.seedKeep('br', 'surface');
@@ -319,12 +361,32 @@ describe('SurfaceProfileSlot — an edit', () => {
     // The kept chip lights what the engine resolved the argument to.
     expect(r.slot.highlight().wireIds).toEqual(['br-wire']);
 
+    // A pick adds to what the statement has, once that is known.
     r.slot.takeClick('tail-wire', { type: 'sketch', index: 0 });
-    expect(r.slot.held()).toEqual({ kind: 'object', row: rowOf('sk') });
-    // Its chip removed, the statement's own argument is back.
+    expect(r.slot.held()).toEqual(several(rowOf('br'), rowOf('sk')));
+    // Every chip removed, the statement's own argument is back.
+    r.removeChip(1);
     r.removeChip(0);
     expect(r.slot.held()).toEqual({ kind: 'keep', source });
     expect(r.chips()).toEqual(['Current: br']);
+  });
+
+  it('opens on a chip per argument of a statement with several, and answers what each resolved to', () => {
+    const r = rig();
+    r.slot.seedKeep(['s', 'br', 'e.endEdges()'], 'surface');
+    expect(r.chips()).toEqual(['Current: s', 'Current: br', 'Current: e.endEdges()']);
+    expect(r.slot.held()).toEqual({ kind: 'keep', source: null });
+    expect(r.slot.keptSources()).toEqual([]);
+
+    const sources: SourceSlotRef[] = [{ kind: 'sketch', ...at(2) }, { kind: 'sketch', ...at(7, 11) }, EDGES];
+    r.slot.setKeepSources(sources);
+    expect(r.slot.held()).toEqual({ kind: 'keep', source: null });
+    expect(r.slot.keptSources()).toEqual(sources);
+    expect(r.slot.highlight()).toMatchObject({ entities: [edge(1), edge(2)], wireIds: expect.arrayContaining(['tail-wire', 'br-wire']) });
+
+    // The first pick starts from them all: a click on one of them takes it off.
+    r.slot.takeClick('br-wire', edge(0, 'br-wire').sub);
+    expect(r.slot.held()).toEqual(several(rowOf('sk'), edge(1), edge(2)));
   });
 
   it('names an argument written nowhere as the last sketch', () => {
@@ -357,7 +419,7 @@ describe('SurfaceProfileSlot — an edit', () => {
 describe('SurfaceProfilePicker — gestures', () => {
   it('lands a click as a change, and says nothing of a face', () => {
     const r = rig();
-    r.slot.showKind('surface');
+    r.slot.reset('surface');
     r.picker.handleClick('box-solid', edge(4).sub);
     expect(r.heard.changes).toBe(1);
     r.picker.handleClick('box-solid', { type: 'face', index: 0 });
@@ -387,7 +449,7 @@ describe('SurfaceProfilePicker — gestures', () => {
   it('grows the edges by a double-clicked rim\'s loop, and drops an answer that lands after the slot lost the viewport', async () => {
     server.loop = () => ({ rim: true, members: [edge(4), edge(5), edge(6), edge(7)] });
     const r = rig();
-    r.slot.showKind('surface');
+    r.slot.reset('surface');
     await r.picker.handleDoubleClick('box-solid', edge(4).sub);
     expect(r.slot.held()).toEqual({ kind: 'edges', entities: [edge(4), edge(5), edge(6), edge(7)] });
     expect(r.heard.changes).toBe(1);
@@ -406,7 +468,7 @@ describe('SurfaceProfilePicker — gestures', () => {
   it('offers the right-click groups of an edge of a body, each landing as plain edges', async () => {
     server.groups = [{ kind: 'tangent', label: 'Tangent Chain', members: [edge(4), edge(5), edge(6)] }] as SelectionGroup[];
     const r = rig();
-    r.slot.showKind('surface');
+    r.slot.reset('surface');
     r.picker.handleContextMenu('box-solid', edge(4).sub, 10, 10);
     await settle();
     expect(r.heard.hovers).toBe(1);
@@ -442,15 +504,40 @@ describe('SurfaceProfilePicker — the requests', () => {
     });
     expect(r.picker.ghostProfile(r.options)).toEqual({ filePath: FILE, line: 9 });
 
+    r.removeChip(0);
     r.picker.handleSketchPick('tail-wire');
     expect(r.picker.createRequest(VALUES, r.options)).toEqual({
       ...VALUES, profile: { mode: 'bound', feature: undefined, ...at(2) },
     });
   });
 
-  it('sends a curve object as one curve pick, by its statement', () => {
+  it('sends several profiles as curve picks in pick order, and to the preview as one profile', () => {
     const r = rig();
     r.slot.showKind('surface');
+    r.picker.handleClick('br-wire', edge(0, 'br-wire').sub);
+    r.picker.handleClick('box-solid', edge(4).sub);
+    r.picker.handleSketchPick('tail-wire');
+    expect(r.picker.sketchOption(r.options)).toBeNull();
+    expect(r.picker.createRequest(VALUES, r.options)).toEqual({
+      ...VALUES,
+      profile: {
+        mode: 'curves',
+        picks: [
+          { kind: 'statement', ...at(9, 4) }, { kind: 'statement', ...at(7, 11) },
+          { kind: 'edge', shapeId: 'box-solid', index: 4 }, { kind: 'statement', ...at(2) },
+        ],
+      },
+    });
+    expect(r.picker.ghostProfile(r.options)).toEqual({
+      kind: 'curves',
+      statements: [{ filePath: FILE, line: 9 }, { filePath: FILE, line: 7 }, { filePath: FILE, line: 2 }],
+      edges: [{ shapeId: 'box-solid', index: 4 }],
+    });
+  });
+
+  it('sends a curve object as one curve pick, by its statement', () => {
+    const r = rig();
+    r.slot.reset('surface');
     r.picker.handleClick('br-wire', edge(0, 'br-wire').sub);
     expect(r.picker.sketchOption(r.options)).toBeNull();
     expect(r.picker.createRequest(VALUES, r.options)).toEqual({
@@ -461,7 +548,7 @@ describe('SurfaceProfilePicker — the requests', () => {
 
   it('sends edges of a body as curve picks, and to the preview by their addresses', () => {
     const r = rig();
-    r.slot.showKind('surface');
+    r.slot.reset('surface');
     r.picker.handleClick('box-solid', edge(4).sub);
     r.picker.handleClick('box-solid', edge(6).sub);
     expect(r.picker.createRequest(VALUES, r.options)).toEqual({
@@ -519,6 +606,41 @@ describe('SurfaceProfilePicker — the requests', () => {
       expect(r.picker.editRequest(VALUES, r.session)).toMatchObject({
         before: undefined, profile: { mode: 'curves', picks: [{ kind: 'statement', ...at(7, 11) }] },
       });
+      r.session.end('cancel');
+    });
+
+    it('adds a pick to what the statement has once the engine resolved it, edges written against the scene before', () => {
+      const r = editing();
+      r.slot.setKeepSource({ kind: 'sketch', ...at(7, 11) });
+      r.picker.handleSketchPick('tail-wire');
+      expect(r.picker.editRequest(VALUES, r.session)).toMatchObject({
+        before: undefined, profile: { mode: 'curves', picks: [{ kind: 'statement', ...at(7, 11) }, { kind: 'statement', ...at(2) }] },
+      });
+      r.picker.handleClick('box-solid', edge(3).sub);
+      expect(r.picker.editRequest(VALUES, r.session)).toMatchObject({
+        before: BOUNDARY,
+        profile: {
+          mode: 'curves',
+          picks: [{ kind: 'statement', ...at(7, 11) }, { kind: 'statement', ...at(2) }, { kind: 'edge', shapeId: 'box-solid', index: 3 }],
+        },
+      });
+      r.session.end('cancel');
+    });
+
+    it('previews the kept arguments of a statement with several as one profile, and nothing while one is unresolved', () => {
+      const r = rig();
+      r.session.begin(INFO);
+      r.slot.seedKeep(['s', 'br', 'e.endEdges()'], 'surface');
+      expect(r.picker.ghostProfile(r.options)).toBeNull();
+      r.slot.setKeepSources([{ kind: 'sketch', ...at(2) }, { kind: 'sketch', ...at(7, 11) }, { kind: 'entities', entities: [edge(1)] }]);
+      expect(r.picker.ghostProfile(r.options)).toEqual({
+        kind: 'curves',
+        statements: [{ filePath: FILE, line: 2 }, { filePath: FILE, line: 7 }],
+        edges: [{ shapeId: 'box-solid', index: 1 }],
+      });
+      expect(r.picker.editRequest(VALUES, r.session)).toMatchObject({ profile: { mode: 'keep' } });
+      r.slot.setKeepSources([{ kind: 'sketch', ...at(2) }, { kind: 'opaque' }]);
+      expect(r.picker.ghostProfile(r.options)).toBeNull();
       r.session.end('cancel');
     });
 
@@ -654,7 +776,7 @@ describe('SurfaceProfilePicker — what every profile dialog shares', () => {
 
   it('lights what the slot holds with the edges a hovered group would add, and nothing while the sketch slot shows', () => {
     const r = rig();
-    r.slot.showKind('surface');
+    r.slot.reset('surface');
     r.picker.handleClick('box-solid', edge(4).sub);
     expect(r.picker.highlight([edge(4), edge(5)])).toEqual({ entities: [edge(4), edge(5)], wireIds: [] });
     r.slot.showKind('solid');

@@ -1184,9 +1184,11 @@ describe("extrude(…).surface()", () => {
 
       expect(sourcesOf(scene, ofSketch, 3)).toEqual({
         ok: true, feature: "extrude", profile: { kind: "sketch", filePath: FILE, line: 2, column: 0 },
+        profiles: [{ kind: "sketch", filePath: FILE, line: 2, column: 0 }],
       });
       expect(sourcesOf(scene, ofCurve, 6)).toEqual({
         ok: true, feature: "extrude", profile: { kind: "sketch", filePath: FILE, line: 5, column: 0 },
+        profiles: [{ kind: "sketch", filePath: FILE, line: 5, column: 0 }],
       });
       const edges = sourcesOf(scene, ofEdges, 10);
       expect(edges).toMatchObject({ ok: true, feature: "extrude", profile: { kind: "entities" } });

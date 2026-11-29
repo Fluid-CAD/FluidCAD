@@ -315,6 +315,8 @@ export class ExtrudePanel extends FeaturePanel {
   showEdit(state: ExtrudeOptionValues & {
     thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
     profileLabel: string | null;
+    /** The profile arguments one by one: several, of a surface, are a chip each in the surface's slot. */
+    profileLabels?: readonly string[];
     toFaceLabel: string | null;
     toFaceKind: 'selector' | ExtrudeFaceTarget | null;
   }): void {
@@ -325,7 +327,7 @@ export class ExtrudePanel extends FeaturePanel {
     // A profile argument that is not a bare variable is a face selector
     // (`e.endFaces()`, `select(…)`) — the sources query confirms it.
     this.profileSlot.seedKeep(state.profileLabel, state.profileLabel !== null && !IDENTIFIER.test(state.profileLabel));
-    this.kind.openEdit({ surface: state.surface, op: state.op, profileText: state.profileLabel });
+    this.kind.openEdit({ surface: state.surface, op: state.op, profileText: state.profileLabel, profileTexts: state.profileLabels });
     this.shell.setTitle('Edit extrude');
     this.directionSelect.value = directionOf(state);
     // A picked-target statement opens on its target slot, as its direction does.

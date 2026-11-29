@@ -27,7 +27,22 @@ to turn the profile's curves without filling them, leaving a surface.
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | `axisLike` | [AxisLike](/docs/api/types/axis-like) \| [Connector](/docs/api/types/connector) | The axis to revolve around — a world axis, an `axis()`, or a connector (its Z axis through its origin) |
-| `target` | [SceneObject](/docs/api/types/scene-object) | The sketch to revolve; with `.surface()`, a sketch, a curve or a selection of edges *(optional)* |
+| `target` | [SceneObject](/docs/api/types/scene-object) | The sketch to revolve; with `.surface()`, a sketch, one of its entities (`s.geometries.l1`), a curve or a selection of edges *(optional)* |
+
+---
+
+```ts
+revolve(axisLike: AxisLike | Connector, ...profiles: SceneObject[]): Revolve
+```
+
+Revolves several profiles 360 degrees into surfaces in one statement,
+with `.surface()`: the curves of them all are one profile, chained
+together where they meet.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `axisLike` | [AxisLike](/docs/api/types/axis-like) \| [Connector](/docs/api/types/connector) | The axis to revolve around — a world axis, an `axis()`, or a connector (its Z axis through its origin) |
+| `...profiles` | [SceneObject](/docs/api/types/scene-object)[] | The profiles: sketches, single entities of a sketch (`s.geometries.l1`), curves, selections of edges *(optional)* |
 
 ---
 
@@ -43,4 +58,19 @@ a surface.
 |-----------|------|-------------|
 | `axisLike` | [AxisLike](/docs/api/types/axis-like) \| [Connector](/docs/api/types/connector) | The axis to revolve around — a world axis, an `axis()`, or a connector (its Z axis through its origin) |
 | `angle` | NumberParam | The sweep angle in degrees |
-| `target` | [SceneObject](/docs/api/types/scene-object) | The sketch to revolve; with `.surface()`, a sketch, a curve or a selection of edges *(optional)* |
+| `target` | [SceneObject](/docs/api/types/scene-object) | The sketch to revolve; with `.surface()`, a sketch, one of its entities, a curve or a selection of edges *(optional)* |
+
+---
+
+```ts
+revolve(axisLike: AxisLike | Connector, angle: NumberParam, ...profiles: SceneObject[]): Revolve
+```
+
+Revolves several profiles by a given angle into surfaces, with
+`.surface()`.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `axisLike` | [AxisLike](/docs/api/types/axis-like) \| [Connector](/docs/api/types/connector) | The axis to revolve around — a world axis, an `axis()`, or a connector (its Z axis through its origin) |
+| `angle` | NumberParam | The sweep angle in degrees |
+| `...profiles` | [SceneObject](/docs/api/types/scene-object)[] | The profiles: sketches, single entities of a sketch, curves, selections of edges *(optional)* |

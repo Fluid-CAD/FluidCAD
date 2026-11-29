@@ -4,7 +4,7 @@ import { Extrude } from "../features/extrude.js";
 import { ExtrudeTwoDistances } from "../features/extrude-two-distances.js";
 import { ExtrudeToFace } from "../features/extrude-to-face.js";
 import { SelectSceneObject } from "../features/select.js";
-import { ExtrudeBase } from "../features/extrude-base.js";
+import { ExtrudeBase, type ProfileSource } from "../features/extrude-base.js";
 import { Extrudable } from "../helpers/types.js";
 import { IExtrude, ISceneObject } from "./interfaces.js";
 import { FaceFilterBuilder } from "../filters/face/face-filter.js";
@@ -21,9 +21,17 @@ interface ExtrudeFunction {
    * Extrudes by a given distance. Chain `.surface()` to extrude the
    * profile's curves without filling them, leaving a surface.
    * @param distance - The extrusion distance
-   * @param target - The sketch or face-bearing scene object to extrude; with `.surface()`, a sketch or a flat curve
+   * @param target - The sketch or face-bearing scene object to extrude; with `.surface()`, a sketch, one of its entities (`s.geometries.l1`), a flat curve or a selection of edges
    */
   (distance: NumberParam, target?: ISceneObject): IExtrude;
+  /**
+   * Extrudes several profiles into surfaces in one statement, with
+   * `.surface()`: the curves of them all are one profile, chained together
+   * where they meet.
+   * @param distance - The extrusion distance
+   * @param profiles - The profiles: sketches, single entities of a sketch (`s.geometries.l1`), curves, selections of edges
+   */
+  (distance: NumberParam, ...profiles: ISceneObject[]): IExtrude;
   /**
    * Extrudes between two distances.
    * @param distance1 - The first extrusion distance
@@ -34,9 +42,17 @@ interface ExtrudeFunction {
    * Extrudes between two distances.
    * @param distance1 - The first extrusion distance
    * @param distance2 - The second extrusion distance
-   * @param target - The sketch or face-bearing scene object to extrude; with `.surface()`, a sketch or a flat curve
+   * @param target - The sketch or face-bearing scene object to extrude; with `.surface()`, a sketch, one of its entities, a flat curve or a selection of edges
    */
   (distance1: NumberParam, distance2: NumberParam, target: ISceneObject): IExtrude;
+  /**
+   * Extrudes several profiles into surfaces between two distances, with
+   * `.surface()`.
+   * @param distance1 - The first extrusion distance
+   * @param distance2 - The second extrusion distance
+   * @param profiles - The profiles: sketches, single entities of a sketch, curves, selections of edges
+   */
+  (distance1: NumberParam, distance2: NumberParam, ...profiles: ISceneObject[]): IExtrude;
   /**
    * Extrudes up to a specific face.
    * @param face - A face selection to extrude up to
@@ -71,7 +87,7 @@ interface ExtrudeFunction {
 
 function build(context: SceneParserContext): ExtrudeFunction {
 
-  function doExtrude(params: any[], extrudable?: Extrudable | SceneObject): ExtrudeBase {
+  function doExtrude(params: any[], extrudable?: ProfileSource): ExtrudeBase {
     const defaultDistance = 25;
 
     if (params.length === 0) {

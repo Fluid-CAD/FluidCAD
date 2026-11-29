@@ -89,8 +89,9 @@ export class ProfileKindControl {
   /**
    * A fresh create-mode arming over `preselection`, the selection the user
    * made before opening the tool: Surface with it in the surface's profile
-   * slot when it is a profile of a surface — one curve object, or edges of
-   * bodies (see {@link SurfaceProfileSlot.open}) — and otherwise Solid,
+   * slot when it is a profile of a surface — curve objects and edges of
+   * bodies, alone or together (see {@link SurfaceProfileSlot.open}) — and
+   * otherwise Solid,
    * the surface's slot holding nothing. Nothing is taken from what the
    * scene merely contains. The surface's slot must have the scene already.
    * No change event fires.
@@ -103,15 +104,16 @@ export class ProfileKindControl {
 
   /**
    * An edit: the kind of the statement, the statement's own profile as the
-   * kept chip of the surface's slot (the dialog seeds its sketch slot), and
-   * the operation row. A surface's statement names no operation, so its
+   * kept chips of the surface's slot, one per argument (`profileTexts`; the
+   * dialog seeds its sketch slot), and the operation row. A surface's statement names no operation, so its
    * row, parked, is on the default a new dialog has — which is what Solid
    * shows if it is chosen. No change event fires.
    */
-  openEdit(statement: { surface?: boolean; op: FeatureOp; profileText: string | null }): void {
+  openEdit(statement: { surface?: boolean; op: FeatureOp; profileText: string | null; profileTexts?: readonly string[] }): void {
     this.kept = null;
     this.control.set(statement.surface === true);
-    this.slot.seedKeep(statement.profileText, this.control.kind);
+    const texts = statement.profileTexts ?? (statement.profileText === null ? [] : [statement.profileText]);
+    this.slot.seedKeep(texts, this.control.kind);
     if (statement.surface === true) {
       this.opTabs.reset();
     } else {

@@ -28,7 +28,6 @@ import {
   type FeatureStatementEditTarget,
   type OperandPick,
 } from '../src/apply-feature-edit/index.ts';
-import { CurveProfile } from '../src/routes/apply-feature/curve-profile.ts';
 import { SurfaceRequests } from '../src/routes/apply-feature/validate/surface.ts';
 import {
   edgeBetween,
@@ -121,21 +120,21 @@ describe('writing a surface revolve', () => {
   });
 
   it('writes a curve picked whole by its variable, where the engine reads it as the profile, the angle at 360 or not', async () => {
-    expect(await created(createSpec({ profile: 'curves', profilePick: whole(0) }, [wire(6, 11)]))).toBe(`revolve('z', 180, br).surface()`);
-    expect(await created(createSpec({ angle: 360, profile: 'curves', profilePick: whole(0) }, [wire(6, 11)]))).toBe(`revolve('z', br).surface()`);
+    expect(await created(createSpec({ profile: 'curves', profilePicks: [whole(0)] }, [wire(6, 11)]))).toBe(`revolve('z', 180, br).surface()`);
+    expect(await created(createSpec({ angle: 360, profile: 'curves', profilePicks: [whole(0)] }, [wire(6, 11)]))).toBe(`revolve('z', br).surface()`);
   });
 
   it('gives a curve no variable names its const', async () => {
-    const result = await applyFeatureEdit(CODE, createSpec({ profile: 'curves', profilePick: whole(0) }, [wire(8, 0)]));
+    const result = await applyFeatureEdit(CODE, createSpec({ profile: 'curves', profilePicks: [whole(0)] }, [wire(8, 0)]));
     expect(result.error).toBeUndefined();
     expect(result.newCode).toContain(`\nconst c = bridge(br.end(), e.startEdges(0).start()).name('Bridge 2')\n`);
     expect(result.newCode).toContain(`\nrevolve('z', 180, c).surface().name('Revolve 1')\n`);
   });
 
   it('writes picked edges by their selector after the axis and the angle', async () => {
-    const edges = createSpec({ profile: 'curves', profilePick: selector(0) }, [solid(4, 10)], [bucket(0, 'endEdges', 0)]);
+    const edges = createSpec({ profile: 'curves', profilePicks: [selector(0)] }, [solid(4, 10)], [bucket(0, 'endEdges', 0)]);
     expect(await created(edges)).toBe(`revolve('z', 180, e.endEdges(0)).surface()`);
-    const full = createSpec({ angle: 360, profile: 'curves', profilePick: selector(0) }, [solid(4, 10)], [bucket(0, 'endEdges', 0)]);
+    const full = createSpec({ angle: 360, profile: 'curves', profilePicks: [selector(0)] }, [solid(4, 10)], [bucket(0, 'endEdges', 0)]);
     expect(await created(full)).toBe(`revolve('z', e.endEdges(0)).surface()`);
   });
 
@@ -146,7 +145,7 @@ describe('writing a surface revolve', () => {
       .toBe(`revolve(a, 180).surface()`);
     // A picked axis is the first selector part; picked edges of the profile a later one.
     const pickedAxis = createSpec(
-      { axis: { kind: 'selector' }, profile: 'curves', profilePick: selector(1) },
+      { axis: { kind: 'selector' }, profile: 'curves', profilePicks: [selector(1)] },
       [solid(4, 10)],
       [bucket(0, 'sideEdges', 1), bucket(0, 'endEdges', 0)],
     );
@@ -172,13 +171,13 @@ describe('writing a surface revolve', () => {
     const malformed = 'malformed revolve edit spec';
     const refusals: [ApplyFeatureEditSpec, string][] = [
       [createSpec({ scope: [1] }, [sketchProducer(9, false), solid(4, 10)]), `${malformed}: a surface is a body of its own and takes no scope`],
-      [createSpec({ surface: false, profile: 'curves', profilePick: whole(0) }, [wire(6, 11)]), `${malformed}: curves are the profile of a surface only`],
-      [createSpec({ profile: 'curves', profilePick: whole(0) }, [solid(4, 10)]),
+      [createSpec({ surface: false, profile: 'curves', profilePicks: [whole(0)] }, [wire(6, 11)]), `${malformed}: curves are the profile of a surface only`],
+      [createSpec({ profile: 'curves', profilePicks: [whole(0)] }, [solid(4, 10)]),
         `${malformed}: the profile takes curves and edges: a pick references a statement that is neither`],
-      [createSpec({ profile: 'curves', profilePick: selector(0) }, [solid(4, 10)], [bucket(0, 'endFaces')]),
+      [createSpec({ profile: 'curves', profilePicks: [selector(0)] }, [solid(4, 10)], [bucket(0, 'endFaces')]),
         `${malformed}: the profile takes curves and edges, not a face`],
-      [createSpec({ axis: { kind: 'selector' }, profile: 'curves', profilePick: selector(0) }, [solid(4, 10)], [bucket(0, 'endEdges', 0)]), malformed],
-      [createSpec({ profile: 'curves', profilePick: selector(0) }, [solid(4, 10)], [bucket(0, 'endEdges', 0), bucket(0, 'sideEdges', 1)]), malformed],
+      [createSpec({ axis: { kind: 'selector' }, profile: 'curves', profilePicks: [selector(0)] }, [solid(4, 10)], [bucket(0, 'endEdges', 0)]), malformed],
+      [createSpec({ profile: 'curves', profilePicks: [selector(0)] }, [solid(4, 10)], [bucket(0, 'endEdges', 0), bucket(0, 'sideEdges', 1)]), malformed],
       [createSpec({ surface: 1 as never }), malformed],
       [createSpec({}, [wire(6, 11)]), malformed],
     ];
@@ -248,6 +247,19 @@ describe('reading a surface revolve back', () => {
       },
       statement: `revolve(axis(e.sideEdges(1)), 45, select(edge().onPlane('xy', 20))).new().surface()`,
     });
+  });
+
+  it('reads several profiles of a surface one by one, with the angle and without, and leaves a solid given several to the source', async () => {
+    const several = src(...CODE.trimEnd().split('\n'), `revolve('z', 180, s, br, e.endEdges()).surface()`, `revolve(a, br, s).surface()`, `revolve('z', 180, s, br)`);
+    expect(await parseFeatureStatement(several, 10)).toMatchObject({
+      ok: true,
+      parsed: { surface: true, angle: 180, axisText: `'z'`, profileText: 's, br, e.endEdges()', profileTexts: ['s', 'br', 'e.endEdges()'] },
+      statement: `revolve('z', 180, s, br, e.endEdges()).surface()`,
+    });
+    expect(await parseFeatureStatement(several, 11)).toMatchObject({
+      ok: true, parsed: { angle: null, axisText: 'a', profileText: 'br, s', profileTexts: ['br', 's'] },
+    });
+    expect(await parseFeatureStatement(several, 12)).toEqual({ ok: false, reason: 'the revolve has more arguments than the dialog understands' });
   });
 
   it('reads .surface() wherever it stands among the chains a dialog edits', async () => {
@@ -358,7 +370,7 @@ describe('editing between a solid and a surface', () => {
   });
 
   it('re-sources the profile from a sketch to a curve, to picked edges, and back to a sketch; and the axis beside picked edges', async () => {
-    const curves = (pick: OperandPick): RevolveEdit => ({ ...toSurface, profile: { kind: 'curves', pick } });
+    const curves = (pick: OperandPick): RevolveEdit => ({ ...toSurface, profile: { kind: 'curves', picks: [pick] } });
 
     expect(await edited(`revolve('z', 180, s).surface()`, curves(whole(0)), [wire(6, 11)])).toBe(`revolve('z', 180, br).surface()`);
     expect(await edited(`revolve('z', 180).surface()`, curves(whole(0)), [wire(6, 11)])).toBe(`revolve('z', 180, br).surface()`);
@@ -377,7 +389,7 @@ describe('editing between a solid and a surface', () => {
 
   it('binds a re-picked curve no variable names', async () => {
     const code = `${CODE}revolve('z', 180, s).surface()\n`;
-    const spec = editSpec(10, { ...toSurface, profile: { kind: 'curves', pick: whole(0) } }, [wire(8, 0)]);
+    const spec = editSpec(10, { ...toSurface, profile: { kind: 'curves', picks: [whole(0)] } }, [wire(8, 0)]);
     const result = await applyFeatureEdit(code, spec);
 
     expect(result.error).toBeUndefined();
@@ -391,15 +403,15 @@ describe('editing between a solid and a surface', () => {
     const refusals: [RevolveEdit, { producers: Producer[]; parts: Part[] }, string][] = [
       [{ ...toSurface, scope: [{ kind: 'verbatim', sourceIndex: 0 }] }, { producers: [], parts: [] },
         `${malformed}: a surface is a body of its own and takes no scope`],
-      [{ ...SOLID, profile: { kind: 'curves', pick: whole(0) } }, { producers: [wire(6, 11)], parts: [] },
+      [{ ...SOLID, profile: { kind: 'curves', picks: [whole(0)] } }, { producers: [wire(6, 11)], parts: [] },
         `${malformed}: curves are the profile of a surface only`],
-      [{ ...toSurface, profile: { kind: 'curves', pick: selector(0) } }, { producers: [solid(4, 10)], parts: [bucket(0, 'endFaces')] },
+      [{ ...toSurface, profile: { kind: 'curves', picks: [selector(0)] } }, { producers: [solid(4, 10)], parts: [bucket(0, 'endFaces')] },
         `${malformed}: the profile takes curves and edges, not a face`],
-      [{ ...toSurface, profile: { kind: 'curves', pick: whole(0) } }, { producers: [solid(4, 10)], parts: [] },
+      [{ ...toSurface, profile: { kind: 'curves', picks: [whole(0)] } }, { producers: [solid(4, 10)], parts: [] },
         `${malformed}: the profile takes curves and edges: a pick references a statement that is neither`],
-      [{ ...toSurface, axis: { kind: 'selector' }, profile: { kind: 'curves', pick: selector(0) } },
+      [{ ...toSurface, axis: { kind: 'selector' }, profile: { kind: 'curves', picks: [selector(0)] } },
         { producers: [solid(4, 10)], parts: [bucket(0, 'endEdges', 0)] }, `${malformed}: a re-picked axis is exactly one part`],
-      [{ ...toSurface, profile: { kind: 'curves', pick: whole(0) } }, { producers: [wire(6, 11), solid(4, 10)], parts: [bucket(1, 'endEdges')] },
+      [{ ...toSurface, profile: { kind: 'curves', picks: [whole(0)] } }, { producers: [wire(6, 11), solid(4, 10)], parts: [bucket(1, 'endEdges')] },
         `${malformed}: selector parts without a re-sourced axis`],
       [{ ...toSurface, surface: 1 as never }, { producers: [], parts: [] }, malformed],
     ];
@@ -514,7 +526,7 @@ describe('the routes', () => {
     expect((await post(`${base}/apply-feature`, request)).status).toBe(200);
     expect(routes.relayed[0].spec).toMatchObject({
       feature: 'revolve',
-      revolve: { surface: true, profile: 'curves', profilePick: { kind: 'producer', producer: 0 }, axis: Z },
+      revolve: { surface: true, profile: 'curves', profilePicks: [{ kind: 'producer', producer: 0 }], axis: Z },
       producers: [wire(6, 11)],
       parts: [],
     });
@@ -548,7 +560,7 @@ describe('the routes', () => {
 
     expect((await post(`${base}/apply-feature`, request)).status).toBe(200);
     expect(routes.relayed[0].spec).toMatchObject({
-      revolve: { surface: true, profile: 'curves', profilePick: { kind: 'selector', part: 0 } },
+      revolve: { surface: true, profile: 'curves', profilePicks: [{ kind: 'selector', part: 0 }] },
       producers: [solid(4, 10)],
       parts: [bucket(0, 'endEdges', 1, 3)],
     });
@@ -568,7 +580,7 @@ describe('the routes', () => {
     expect((await post(`${base}/apply-feature`, picked)).status).toBe(200);
     expect(routes.synthesized.map(call => call.feature)).toEqual(['revolve', 'curve']);
     expect(routes.relayed[0].spec).toMatchObject({
-      revolve: { surface: true, axis: { kind: 'selector' }, profile: 'curves', profilePick: { kind: 'selector', part: 1 } },
+      revolve: { surface: true, axis: { kind: 'selector' }, profile: 'curves', profilePicks: [{ kind: 'selector', part: 1 }] },
       producers: [solid(4, 10)],
       parts: [bucket(0, 'sideEdges', 2), bucket(0, 'endEdges', 1)],
       imports: ['axis'],
@@ -579,12 +591,19 @@ describe('the routes', () => {
       .toEqual({ status: 400, body: { error: 'the axis and the profile live in different files' } });
   });
 
-  it('refuses picks that are not one argument: two curves, a curve and edges, edges no one selector names', async () => {
-    const several = { status: 422, body: { success: false, reason: CurveProfile.SEVERAL } };
-
+  it('writes several picks one argument each, in pick order: a curve and a sketch, a curve and edges, edges two selectors name', async () => {
     const base = await serve(fakeServer);
-    expect(await post(`${base}/apply-feature`, { ...SURFACE_REQUEST, profile: curves(statement(6, 11), statement(5, 10)) })).toEqual(several);
-    expect(await post(`${base}/apply-feature`, { ...SURFACE_REQUEST, profile: curves(statement(6, 11), edgePick(1)) })).toEqual(several);
+    const two = { ...SURFACE_REQUEST, profile: curves(statement(6, 11), statement(5, 10)) };
+    const twoText = await previewed(base, two);
+    expect(twoText).toMatch(/^revolve\('z', (\d+, )?br, s\)\.surface\(\)$/);
+    expect(await previewed(base, { ...SURFACE_REQUEST, profile: curves(statement(6, 11), edgePick(1), statement(5, 10), edgePick(3)) }))
+      .toBe(twoText.replace('br, s', 'br, e.endEdges(1, 3), s'));
+
+    expect((await post(`${base}/apply-feature`, two)).status).toBe(200);
+    expect(routes.relayed[0].spec.revolve).toMatchObject({
+      surface: true, profile: 'curves', profilePicks: [{ kind: 'producer', producer: 0 }, { kind: 'producer', producer: 1 }],
+    });
+    expect(await written(base, CODE)).toBe(`${CODE}${twoText}.name('Revolve 1')\n`);
     await routes.close();
 
     // Edges of two buckets come back from the engine as two selectors.
@@ -596,8 +615,8 @@ describe('the routes', () => {
       }),
     };
     const other = await serve(twoBuckets);
-    expect(await post(`${other}/apply-feature`, { ...SURFACE_REQUEST, profile: curves(edgePick(0), edgePick(5)) })).toEqual(several);
-    expect(routes.relayed).toEqual([]);
+    expect(await previewed(other, { ...SURFACE_REQUEST, profile: curves(edgePick(0), edgePick(5)) }))
+      .toBe(twoText.replace('br, s', 'e.endEdges(0), e.sideEdges(1)'));
   });
 
   it("passes on the engine's refusal of a pick, and a scene that is not rendered", async () => {
@@ -758,7 +777,7 @@ describe('the routes', () => {
       expect(routes.synthesized.map(call => [call.picks.map(pick => pick.sub.index), call.feature, call.before])).toEqual([[[2, 4], 'curve', before]]);
 
       expect((await post(`${base}/apply-feature`, { ...edges, before })).status).toBe(200);
-      expect(routes.relayed[0].spec.edit.revolve.profile).toEqual({ kind: 'curves', pick: { kind: 'selector', part: 0 } });
+      expect(routes.relayed[0].spec.edit.revolve.profile).toEqual({ kind: 'curves', picks: [{ kind: 'selector', part: 0 }] });
       expect(await written(base, EDITED)).toContain(`\nconst skin = revolve('z', 180, e.endEdges(2, 4)).surface().name('Skin').color('blue') // the skin\n`);
 
       // A re-picked axis is synthesized first, whatever the order: the first part.
@@ -767,7 +786,7 @@ describe('the routes', () => {
       expect(await previewed(base, both)).toBe(`revolve(axis(e.sideEdges(3)), 180, e.endEdges(2, 4)).surface()`);
       expect((await post(`${base}/apply-feature`, both)).status).toBe(200);
       expect(routes.relayed[0].spec.edit.revolve).toMatchObject({
-        axis: { kind: 'selector' }, profile: { kind: 'curves', pick: { kind: 'selector', part: 1 } },
+        axis: { kind: 'selector' }, profile: { kind: 'curves', picks: [{ kind: 'selector', part: 1 }] },
       });
     });
 
@@ -789,11 +808,16 @@ describe('the routes', () => {
       expect(routes.relayed).toEqual([]);
     });
 
-    it('refuses picks that are not one argument, and a statement the dialog cannot show', async () => {
+    it('re-sources the profile to several picks, keeps an argument of the statement among them, and refuses a statement the dialog cannot show', async () => {
       const base = await serve(fakeServer);
 
-      expect(await post(`${base}/apply-feature`, edit(11, { profile: curves(statement(6, 11), statement(5, 10)) })))
-        .toEqual({ status: 422, body: { success: false, reason: CurveProfile.SEVERAL } });
+      const several = await previewed(base, edit(11, { profile: curves(statement(6, 11), statement(5, 10)) }));
+      expect(several).toMatch(/, br, s\)\.surface\(\)$/);
+      const kept = await previewed(base, edit(11, { profile: curves(statement(5, 10), { kind: 'verbatim', sourceIndex: 0 }) }));
+      expect(kept).toMatch(/, s, \w+\)\.surface\(\)$/);
+      expect(await post(`${base}/apply-feature`, edit(11, { profile: curves({ kind: 'verbatim', sourceIndex: 1 }) }))).toMatchObject({
+        status: 422, body: { success: false, reason: 'malformed revolve edit spec: the profile keeps an argument the statement does not have' },
+      });
 
       const unreadable = 'a surface revolve() cannot chain .thin() — edit it in the source';
       expect(await post(`${base}/apply-feature`, edit(12))).toEqual({ status: 422, body: { success: false, reason: unreadable } });

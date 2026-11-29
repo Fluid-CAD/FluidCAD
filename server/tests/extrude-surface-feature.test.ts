@@ -27,7 +27,6 @@ import {
   type OperandPick,
 } from '../src/apply-feature-edit/index.ts';
 import { renderOpChains, renderRegionChain } from '../src/apply-feature-edit/render/chains.ts';
-import { CurveProfile } from '../src/routes/apply-feature/curve-profile.ts';
 import { SurfaceRequests } from '../src/routes/apply-feature/validate/surface.ts';
 import {
   edgeBetween,
@@ -144,11 +143,11 @@ describe('writing a surface extrude', () => {
   });
 
   it('writes a curve picked whole by its variable after the distance', async () => {
-    expect(await created(createSpec({ profile: 'curves', profilePick: whole(0) }, [wire(6, 11)]))).toBe('extrude(20, br).surface()');
+    expect(await created(createSpec({ profile: 'curves', profilePicks: [whole(0)] }, [wire(6, 11)]))).toBe('extrude(20, br).surface()');
   });
 
   it('gives a curve no variable names its const', async () => {
-    const result = await applyFeatureEdit(CODE, createSpec({ profile: 'curves', profilePick: whole(0) }, [wire(7, 0)]));
+    const result = await applyFeatureEdit(CODE, createSpec({ profile: 'curves', profilePicks: [whole(0)] }, [wire(7, 0)]));
 
     expect(result.error).toBeUndefined();
     expect(result.newCode).toContain(`\nconst c = bridge(br.end(), e.startEdges(0).start()).name('Bridge 2')\n`);
@@ -156,16 +155,16 @@ describe('writing a surface extrude', () => {
   });
 
   it('writes picked edges by their selector after the distance', async () => {
-    const spec = createSpec({ profile: 'curves', profilePick: selector(0) }, [solid(4, 10)], [bucket(0, 'endEdges')]);
+    const spec = createSpec({ profile: 'curves', profilePicks: [selector(0)] }, [solid(4, 10)], [bucket(0, 'endEdges')]);
     expect(await created(spec)).toBe('extrude(20, e.endEdges()).surface()');
 
-    const some = createSpec({ profile: 'curves', profilePick: selector(0) }, [solid(4, 10)], [bucket(0, 'sideEdges', 0, 2)]);
+    const some = createSpec({ profile: 'curves', profilePicks: [selector(0)] }, [solid(4, 10)], [bucket(0, 'sideEdges', 0, 2)]);
     expect(await created(some)).toBe('extrude(20, e.sideEdges(0, 2)).surface()');
   });
 
   it('writes a selection no feature names as its select(), imported', async () => {
     const spec: ApplyFeatureEditSpec = {
-      ...createSpec({ profile: 'curves', profilePick: selector(0) }, [{ ...solid(4, 10), bind: false }],
+      ...createSpec({ profile: 'curves', profilePicks: [selector(0)] }, [{ ...solid(4, 10), bind: false }],
         [{ producer: null, accessor: '', indices: null, filterArgs: `edge().onPlane('xy', 20)` }]),
       imports: ['select', 'edge'],
     };
@@ -181,11 +180,11 @@ describe('writing a surface extrude', () => {
     expect(await created(createSpec({ distance: 10, distance2: 5 }))).toBe('extrude(10, 5).surface()');
     expect(await created(createSpec({ symmetric: true }))).toBe('extrude(20).symmetric().surface()');
 
-    const curveProfile = { profile: 'curves' as const, profilePick: whole(0) };
+    const curveProfile = { profile: 'curves' as const, profilePicks: [whole(0)] };
     expect(await created(createSpec({ ...curveProfile, distance: 10, distance2: 5 }, [wire(6, 11)]))).toBe('extrude(10, 5, br).surface()');
     expect(await created(createSpec({ ...curveProfile, symmetric: true }, [wire(6, 11)]))).toBe('extrude(20, br).symmetric().surface()');
 
-    const edges = { profile: 'curves' as const, profilePick: selector(0) };
+    const edges = { profile: 'curves' as const, profilePicks: [selector(0)] };
     expect(await created(createSpec({ ...edges, distance: 10, distance2: 5 }, [solid(4, 10)], [bucket(0, 'endEdges')])))
       .toBe('extrude(10, 5, e.endEdges()).surface()');
     expect(await created(createSpec({ ...edges, symmetric: true }, [solid(4, 10)], [bucket(0, 'endEdges')])))
@@ -227,16 +226,19 @@ describe('writing a surface extrude', () => {
         `${malformed}: a surface is extruded from curves, not from a face`],
       [createSpec({ scope: [1] }, [sketchProducer(8, false), { ...solid(4, 10), featureType: 'feature' }]),
         `${malformed}: a surface is a body of its own and takes no scope`],
-      [createSpec({ surface: false, profile: 'curves', profilePick: whole(0) }, [wire(6, 11)]),
+      [createSpec({ surface: false, profile: 'curves', profilePicks: [whole(0)] }, [wire(6, 11)]),
         `${malformed}: curves are the profile of a surface only`],
-      [createSpec({ profile: 'curves', profilePick: selector(0) }, [solid(4, 10)], [bucket(0, 'endFaces')]),
+      [createSpec({ profile: 'curves', profilePicks: [selector(0)] }, [solid(4, 10)], [bucket(0, 'endFaces')]),
         `${malformed}: the profile takes curves and edges, not a face`],
-      [createSpec({ profile: 'curves', profilePick: whole(0) }, [solid(4, 10)]),
+      [createSpec({ profile: 'curves', profilePicks: [whole(0)] }, [solid(4, 10)]),
         `${malformed}: the profile takes curves and edges: a pick references a statement that is neither`],
-      [createSpec({ profile: 'curves' }, [wire(6, 11)]), `${malformed}: the profile holds a pick of an unknown kind`],
-      [createSpec({ profile: 'curves', profilePick: selector(1) }, [solid(4, 10)], [bucket(0, 'endEdges')]),
+      [createSpec({ profile: 'curves' }, [wire(6, 11)]), `${malformed}: the profile must be a list of picks`],
+      [createSpec({ profile: 'curves', profilePicks: [] }, [wire(6, 11)]), `${malformed}: the profile holds no pick`],
+      [createSpec({ profile: 'curves', profilePicks: [{ kind: 'expression' } as never] }, [wire(6, 11)]),
+        `${malformed}: the profile holds a pick of an unknown kind`],
+      [createSpec({ profile: 'curves', profilePicks: [selector(1)] }, [solid(4, 10)], [bucket(0, 'endEdges')]),
         `${malformed}: the profile holds a pick that references no selector part`],
-      [createSpec({ profile: 'curves', profilePick: whole(0) }, [wire(6, 11), solid(4, 10)], [bucket(1, 'endEdges')]), malformed],
+      [createSpec({ profile: 'curves', profilePicks: [whole(0)] }, [wire(6, 11), solid(4, 10)], [bucket(1, 'endEdges')]), malformed],
       [createSpec({ surface: 'yes' as never }), malformed],
     ];
     for (const [spec, error] of refusals) {
@@ -308,6 +310,21 @@ describe('reading a surface extrude back', () => {
       parsed: { op: 'new', surface: true, distance: 5, profileText: `select(edge().onPlane('xy', 20))` },
       statement: `extrude(5, select(edge().onPlane('xy', 20))).new().surface()`,
     });
+  });
+
+  it('reads several profiles of a surface one by one, after one distance or two, and leaves a solid given several to the source', async () => {
+    const several = src(...CODE.trimEnd().split('\n'), `extrude(20, s, br, e.endEdges()).surface()`, `extrude(10, 5, br, s).surface()`, `extrude(20, s, br)`);
+    expect(await parseFeatureStatement(several, 9)).toEqual({
+      ok: true,
+      parsed: {
+        ...plain, op: 'new', surface: true, profileText: 's, br, e.endEdges()', profileTexts: ['s', 'br', 'e.endEdges()'],
+      },
+      statement: 'extrude(20, s, br, e.endEdges()).surface()',
+    });
+    expect(await parseFeatureStatement(several, 10)).toMatchObject({
+      ok: true, parsed: { distance: 10, distance2: 5, profileText: 'br, s', profileTexts: ['br', 's'] },
+    });
+    expect(await parseFeatureStatement(several, 11)).toEqual({ ok: false, reason: 'the extrude has more arguments than the dialog understands' });
   });
 
   it('reads .surface() wherever it stands among the chains a dialog edits', async () => {
@@ -455,7 +472,7 @@ describe('editing between a solid and a surface', () => {
   });
 
   it('re-sources the profile from a sketch to a curve, to picked edges, and back to a sketch', async () => {
-    const curves = (pick: OperandPick): ExtrudeEdit => ({ ...toSurface, profile: { kind: 'curves', pick } });
+    const curves = (pick: OperandPick): ExtrudeEdit => ({ ...toSurface, profile: { kind: 'curves', picks: [pick] } });
 
     expect(await edited(`extrude(20, s).surface()`, curves(whole(0)), [wire(6, 11)])).toBe(`extrude(20, br).surface()`);
     expect(await edited(`extrude(20).surface()`, curves(whole(0)), [wire(6, 11)])).toBe(`extrude(20, br).surface()`);
@@ -467,7 +484,7 @@ describe('editing between a solid and a surface', () => {
 
   it('binds a re-picked curve no variable names', async () => {
     const code = `${CODE}extrude(20, s).surface()\n`;
-    const spec = editSpec(9, { ...toSurface, profile: { kind: 'curves', pick: whole(0) } }, [wire(7, 0)]);
+    const spec = editSpec(9, { ...toSurface, profile: { kind: 'curves', picks: [whole(0)] } }, [wire(7, 0)]);
     const result = await applyFeatureEdit(code, spec);
 
     expect(result.error).toBeUndefined();
@@ -485,12 +502,12 @@ describe('editing between a solid and a surface', () => {
       [{ ...toSurface, profile: { kind: 'selector', part: 0 } }, face, `${malformed}: a surface is extruded from curves, not from a face`],
       [{ ...toSurface, scope: [{ kind: 'verbatim', sourceIndex: 0 }] }, { producers: [], parts: [] },
         `${malformed}: a surface is a body of its own and takes no scope`],
-      [{ ...SOLID, profile: { kind: 'curves', pick: whole(0) } }, { producers: [wire(6, 11)], parts: [] },
+      [{ ...SOLID, profile: { kind: 'curves', picks: [whole(0)] } }, { producers: [wire(6, 11)], parts: [] },
         `${malformed}: curves are the profile of a surface only`],
-      [{ ...toSurface, profile: { kind: 'curves', pick: selector(0) } }, face, `${malformed}: the profile takes curves and edges, not a face`],
-      [{ ...toSurface, profile: { kind: 'curves', pick: whole(0) } }, { producers: [solid(4, 10)], parts: [] },
+      [{ ...toSurface, profile: { kind: 'curves', picks: [selector(0)] } }, face, `${malformed}: the profile takes curves and edges, not a face`],
+      [{ ...toSurface, profile: { kind: 'curves', picks: [whole(0)] } }, { producers: [solid(4, 10)], parts: [] },
         `${malformed}: the profile takes curves and edges: a pick references a statement that is neither`],
-      [{ ...toSurface, profile: { kind: 'curves', pick: whole(0) } }, { producers: [wire(6, 11), solid(4, 10)], parts: [bucket(1, 'endEdges')] },
+      [{ ...toSurface, profile: { kind: 'curves', picks: [whole(0)] } }, { producers: [wire(6, 11), solid(4, 10)], parts: [bucket(1, 'endEdges')] },
         `${malformed}: selector parts without a re-picked face`],
       [{ ...toSurface, surface: 1 as never }, { producers: [], parts: [] }, malformed],
     ];
@@ -620,7 +637,7 @@ describe('the routes', () => {
     expect((await post(`${base}/apply-feature`, request)).status).toBe(200);
     expect(routes.relayed[0].spec).toMatchObject({
       feature: 'extrude',
-      extrude: { surface: true, profile: 'curves', profilePick: { kind: 'producer', producer: 0 } },
+      extrude: { surface: true, profile: 'curves', profilePicks: [{ kind: 'producer', producer: 0 }] },
       producers: [wire(6, 11)],
       parts: [],
     });
@@ -654,20 +671,27 @@ describe('the routes', () => {
 
     expect((await post(`${base}/apply-feature`, request)).status).toBe(200);
     expect(routes.relayed[0].spec).toMatchObject({
-      extrude: { surface: true, profile: 'curves', profilePick: { kind: 'selector', part: 0 } },
+      extrude: { surface: true, profile: 'curves', profilePicks: [{ kind: 'selector', part: 0 }] },
       producers: [solid(4, 10)],
       parts: [bucket(0, 'sideEdges', 1, 3)],
     });
     expect(await written(base, CODE)).toBe(`${CODE}extrude(20, e.sideEdges(1, 3)).surface().name('Extrude 1')\n`);
   });
 
-  it('refuses picks that are not one argument: two curves, a curve and edges, edges no one selector names', async () => {
-    const several = { status: 422, body: { success: false, reason: CurveProfile.SEVERAL } };
-    expect(CurveProfile.SEVERAL).toBe('the profile must be one curve or one selection of edges — join several with a composite curve first');
-
+  it('writes several picks one argument each, in pick order: a curve and a sketch, a curve and edges, edges two selectors name', async () => {
     const base = await serve(fakeServer);
-    expect(await post(`${base}/apply-feature`, { ...SURFACE_REQUEST, profile: curves(statement(6, 11), statement(5, 10)) })).toEqual(several);
-    expect(await post(`${base}/apply-feature`, { ...SURFACE_REQUEST, profile: curves(statement(6, 11), edgePick(1)) })).toEqual(several);
+    const two = { ...SURFACE_REQUEST, profile: curves(statement(6, 11), statement(5, 10)) };
+    expect(await previewed(base, two)).toBe('extrude(20, br, s).surface()');
+    expect(await previewed(base, { ...SURFACE_REQUEST, distance: 10, distance2: 5, profile: curves(statement(5, 10), statement(6, 11)) }))
+      .toBe('extrude(10, 5, s, br).surface()');
+    expect(await previewed(base, { ...SURFACE_REQUEST, profile: curves(statement(6, 11), edgePick(1), statement(5, 10), edgePick(3)) }))
+      .toBe('extrude(20, br, e.sideEdges(1, 3), s).surface()');
+
+    expect((await post(`${base}/apply-feature`, two)).status).toBe(200);
+    expect(routes.relayed[0].spec.extrude).toMatchObject({
+      surface: true, profile: 'curves', profilePicks: [{ kind: 'producer', producer: 0 }, { kind: 'producer', producer: 1 }],
+    });
+    expect(await written(base, CODE)).toBe(`${CODE}extrude(20, br, s).surface().name('Extrude 1')\n`);
     await routes.close();
 
     // Edges of two buckets come back from the engine as two selectors.
@@ -679,8 +703,8 @@ describe('the routes', () => {
       }),
     };
     const other = await serve(twoBuckets);
-    expect(await post(`${other}/apply-feature`, { ...SURFACE_REQUEST, profile: curves(edgePick(0), edgePick(5)) })).toEqual(several);
-    expect(routes.relayed).toEqual([]);
+    expect(await previewed(other, { ...SURFACE_REQUEST, profile: curves(edgePick(0), edgePick(5)) }))
+      .toBe('extrude(20, e.endEdges(0), e.sideEdges(1)).surface()');
   });
 
   it("passes on the engine's refusal of a pick, and a scene that is not rendered", async () => {
@@ -864,7 +888,7 @@ describe('the routes', () => {
       expect(routes.synthesized.map(call => [call.picks.map(pick => pick.sub.index), call.feature, call.before])).toEqual([[[2, 4], 'curve', before]]);
 
       expect((await post(`${base}/apply-feature`, { ...edges, before })).status).toBe(200);
-      expect(routes.relayed[0].spec.edit.extrude.profile).toEqual({ kind: 'curves', pick: { kind: 'selector', part: 0 } });
+      expect(routes.relayed[0].spec.edit.extrude.profile).toEqual({ kind: 'curves', picks: [{ kind: 'selector', part: 0 }] });
       expect(await written(base, EDITED)).toContain(`\nconst skin = extrude(20, e.sideEdges(2, 4)).surface().name('Skin').color('blue') // the skin\n`);
     });
 
@@ -890,11 +914,15 @@ describe('the routes', () => {
       expect(routes.relayed).toEqual([]);
     });
 
-    it('refuses picks that are not one argument, and a statement the dialog cannot show', async () => {
+    it('re-sources the profile to several picks, keeps an argument of the statement among them, and refuses a statement the dialog cannot show', async () => {
       const base = await serve(fakeServer);
 
-      expect(await post(`${base}/apply-feature`, edit(11, { profile: curves(statement(6, 11), statement(5, 10)) })))
-        .toEqual({ status: 422, body: { success: false, reason: CurveProfile.SEVERAL } });
+      expect(await previewed(base, edit(11, { profile: curves(statement(7, 0), statement(5, 10)) }))).toBe('extrude(20, c, s).surface()');
+      const kept = { kind: 'verbatim', sourceIndex: 0 };
+      expect(await previewed(base, edit(11, { profile: curves(statement(5, 10), kept) }))).toBe('extrude(20, s, br).surface()');
+      expect(await post(`${base}/apply-feature`, edit(11, { profile: curves({ kind: 'verbatim', sourceIndex: 1 }) }))).toMatchObject({
+        status: 422, body: { success: false, reason: 'malformed extrude edit spec: the profile keeps an argument the statement does not have' },
+      });
 
       const unreadable = 'a surface extrude() cannot chain .thin() — edit it in the source';
       expect(await post(`${base}/apply-feature`, edit(12))).toEqual({ status: 422, body: { success: false, reason: unreadable } });
@@ -985,6 +1013,26 @@ describe('the routes', () => {
 
       expect(result.status).toBe(200);
       expect(routes.received).toMatchObject({ feature: 'extrude', surface: true, symmetric: true, profile: { kind: 'edges', edges } });
+    });
+
+    it('hands it several profiles as one: statements and picked edges, in the order sent, and refuses a malformed one', async () => {
+      const base = await serve(fakeServer);
+      const statements = [{ filePath: FILE, line: 5 }, { filePath: FILE, line: 6 }];
+      const edges = [{ shapeId: 's1', index: 4 }];
+      expect((await post(`${base}/feature-ghost`, { ...ghost, profile: { kind: 'curves', statements, edges } })).status).toBe(200);
+      expect(routes.received).toMatchObject({ feature: 'extrude', surface: true, profile: { kind: 'curves', statements, edges } });
+      expect((await post(`${base}/feature-ghost`, { ...ghost, profile: { kind: 'curves', statements, edges: [] } })).status).toBe(200);
+
+      routes.received = undefined;
+      const malformed = [
+        { statements: [], edges: [] }, { statements }, { edges }, { statements: [{ filePath: FILE }], edges: [] },
+        { statements: [{ filePath: '', line: 5 }], edges: [] }, { statements, edges: [{ shapeId: 's1', index: -1 }] },
+      ];
+      for (const profile of malformed) {
+        expect(await post(`${base}/feature-ghost`, { ...ghost, profile: { kind: 'curves', ...profile } }), JSON.stringify(profile))
+          .toEqual({ status: 400, body: { success: false, reason: 'Invalid profile reference' } });
+      }
+      expect(routes.received).toBeUndefined();
     });
 
     it('asks for a solid without the flag: absent, false and null alike', async () => {
@@ -1218,14 +1266,18 @@ describe('through the real engine', () => {
     expect(reach(symmetric.shapes, 'Z')).toEqual([-5, 15]);
   });
 
-  it('refuses edges the engine names by two selectors: the profile is one argument', async () => {
+  it('builds edges the engine names by two selectors, and a sketch beside a curve, one argument each', async () => {
     const { scene, code, body, front, upright } = stage();
     const base = await serve(engineHost(scene, code));
-    const result = await post(`${base}/apply-feature`, request({
+    const corner = await createAndBuild(base, code, request({
       profile: curves({ kind: 'edge', shapeId: body.id, index: front }, { kind: 'edge', shapeId: body.id, index: upright }),
     }));
-    expect(result).toEqual({ status: 422, body: { success: false, reason: CurveProfile.SEVERAL } });
-    expect(routes.relayed).toEqual([]);
+    expect(corner.text).toMatch(/^extrude\(20, e\.\w+\(.*\), e\.\w+\(.*\)\)\.surface\(\)$/);
+    expect(corner.surface.getState('side-faces')).toHaveLength(2);
+
+    const both = await createAndBuild(base, code, request({ profile: curves(statement(5, 10), statement(7, 10)) }));
+    expect(both.text).toBe('extrude(20, s, c).surface()');
+    expect(both.surface.getError()).toBeNull();
   });
 
   it('says of each refused request what the build says of the statement it would have written', async () => {
@@ -1278,6 +1330,16 @@ describe('through the real engine', () => {
     const edges = await ghost({ profile: { kind: 'edges', edges: [{ shapeId: body.id, index: front }, { shapeId: body.id, index: left }] }, distance: 10, distance2: 5 });
     expect(edges.status, JSON.stringify(edges.body)).toBe(200);
     expect(kinds(edges)).toEqual(['surface']);
+
+    const several = await ghost({
+      profile: {
+        kind: 'curves',
+        statements: [{ filePath: FILE, line: 5 }, { filePath: FILE, line: 7 }],
+        edges: [{ shapeId: body.id, index: front }, { shapeId: body.id, index: left }],
+      },
+    });
+    expect(several.status, JSON.stringify(several.body)).toBe(200);
+    expect(kinds(several)).toEqual(['surface', 'surface', 'surface']);
 
     expect(await ghost({ profile: { filePath: FILE, line: 8 }, thin: [1] }))
       .toEqual({ status: 422, body: { success: false, surface: true, reason: refusedCall('thin') } });
@@ -1391,6 +1453,7 @@ describe('through the real engine', () => {
     const before = { index: scene.getTimelineObjects().indexOf(skin!), type: 'extrude', line: 9, column: 13 };
 
     const sources = await post(`${base}/feature/sources`, { before });
-    expect(sources.body).toEqual({ ok: true, feature: 'extrude', profile: { kind: 'sketch', filePath: FILE, line: 7, column: 10 } });
+    const curveSlot = { kind: 'sketch', filePath: FILE, line: 7, column: 10 };
+    expect(sources.body).toEqual({ ok: true, feature: 'extrude', profile: curveSlot, profiles: [curveSlot] });
   });
 });

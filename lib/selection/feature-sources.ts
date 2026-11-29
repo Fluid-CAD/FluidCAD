@@ -98,6 +98,8 @@ export type FeatureSources =
      * selection as entities.
      */
     profile: SourceSlot;
+    /** In surface mode, every profile the statement gives, in the order written: `profile` is the first. */
+    profiles?: SourceSlot[];
     /** Up-to-face target; absent for a distance extrude. */
     toFace?: SourceSlot;
   }
@@ -120,7 +122,7 @@ export type FeatureSources =
    * sketch or a curve by its call site, or the edges of an edge selection
    * as entities — and its axis.
    */
-  | { feature: 'revolve'; profile: SourceSlot; axis: SourceSlot }
+  | { feature: 'revolve'; profile: SourceSlot; profiles?: SourceSlot[]; axis: SourceSlot }
   | { feature: 'wrap'; sketch: SourceSlot; face: SourceSlot }
   /** The single source: an axis statement (axis mode) or a face (face mode). */
   | { feature: 'helix'; source: SourceSlot }
@@ -406,6 +408,7 @@ export function resolveFeatureSources(
         ok: true,
         feature: 'revolve',
         profile: resolver.profileSlot(feature),
+        ...resolver.surfaceProfileSlots(feature),
         axis: resolver.axisSlot(feature.axis),
       };
     }
@@ -546,6 +549,7 @@ export function resolveFeatureSources(
           ok: true,
           feature: kind,
           profile: resolver.extrudeProfileSlot(feature),
+          ...resolver.surfaceProfileSlots(feature),
           // The target face as viewport entities; 'first-face'/'last-face'
           // literals have no picked face to resolve.
           toFace: feature.face instanceof SceneObject
@@ -553,7 +557,7 @@ export function resolveFeatureSources(
             : OPAQUE,
         };
       }
-      return { ok: true, feature: kind, profile: resolver.extrudeProfileSlot(feature) };
+      return { ok: true, feature: kind, profile: resolver.extrudeProfileSlot(feature), ...resolver.surfaceProfileSlots(feature) };
     }
     return { ok: false, reason: `${feature.getType()}() has no editable sources` };
   } finally {
@@ -913,6 +917,15 @@ class SourceResolver {
       return source ? this.curveOperandSlot(source) : OPAQUE;
     }
     return this.sketchSlot(feature.extrudable instanceof Sketch ? feature.extrudable : null);
+  }
+
+  /**
+   * Every profile of a feature in surface mode, each read as
+   * {@link profileSlot} reads the one: what the edit dialog's profile row
+   * opens on, one chip per argument. Nothing for a solid, which has one.
+   */
+  surfaceProfileSlots(feature: ExtrudeBase): { profiles?: SourceSlot[] } {
+    return feature.isSurface() ? { profiles: feature.getSources().map(source => this.curveOperandSlot(source)) } : {};
   }
 
   /**

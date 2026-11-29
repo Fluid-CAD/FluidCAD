@@ -501,7 +501,7 @@ export function parseExtrudeTarget(value: unknown): GhostExtrudeTargetRef | null
   return null;
 }
 
-/** A profile given as picks rather than a statement: an extrude's face, or — a surface's — edges. */
+/** A profile given as picks rather than one statement: an extrude's face, or — a surface's — edges, or several statements and edges together. */
 export type GhostPickedProfileRef = Exclude<GhostExtrudeProfileRef, { filePath: string }>;
 
 /** A viewport address as a pick carries it: the shape picked on and the subshape's index in its mesh order. */
@@ -513,18 +513,41 @@ function parseAddress(value: unknown): { shapeId: string; index: number } | null
     : null;
 }
 
+/** A statement as a pick names it: its file and the line it starts on. */
+function parseStatement(value: unknown): { filePath: string; line: number } | null {
+  const ref = value as { filePath?: unknown; line?: unknown } | null | undefined;
+  return ref && typeof ref === 'object' && typeof ref.filePath === 'string' && ref.filePath !== ''
+    && Number.isSafeInteger(ref.line) && (ref.line as number) >= 1
+    ? { filePath: ref.filePath, line: ref.line as number }
+    : null;
+}
+
 /**
  * A profile dialog's profile when it is picked on the model: an extrude's
  * face — `extrude(d, <face>)` — by its viewport address, or, for a surface,
  * edges — `extrude(d, <edges>).surface()`, `revolve(a, n,
- * <edges>).surface()` — each by its own, at least one. Null when the
- * reference is neither, or any pick of it is malformed.
+ * <edges>).surface()` — each by its own, at least one; or, for a surface,
+ * `curves`: statements by their call sites — a sketch, a curve, one entity
+ * of a sketch — and edges, at least one of either, read as one profile.
+ * Null when the reference is none of these, or any pick of it is
+ * malformed.
  */
 export function parsePickedProfile(value: unknown): GhostPickedProfileRef | null {
-  const profile = value as { kind?: unknown; edges?: unknown } | null | undefined;
+  const profile = value as { kind?: unknown; edges?: unknown; statements?: unknown } | null | undefined;
   if (profile?.kind === 'face') {
     const face = parseAddress(profile);
     return face ? { kind: 'face', ...face } : null;
+  }
+  if (profile?.kind === 'curves') {
+    if (!Array.isArray(profile.statements) || !Array.isArray(profile.edges)
+      || profile.statements.length + profile.edges.length === 0) {
+      return null;
+    }
+    const statements = profile.statements.map(parseStatement);
+    const edges = profile.edges.map(parseAddress);
+    return statements.every(statement => statement !== null) && edges.every(edge => edge !== null)
+      ? { kind: 'curves', statements, edges }
+      : null;
   }
   if (profile?.kind !== 'edges' || !Array.isArray(profile.edges) || profile.edges.length === 0) {
     return null;

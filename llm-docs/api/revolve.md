@@ -14,6 +14,8 @@ Imported from `fluidcad/core`.
 ```ts
 revolve(axis: AxisLike | Connector, target?: SceneObject)    // full 360
 revolve(axis: AxisLike | Connector, angle: number, target?) // partial revolution
+revolve(axis, ...profiles)                                   // several profiles, with .surface()
+revolve(axis, angle, ...profiles)
 ```
 
 Returns `Revolve` (extends `BooleanOperation`). Chain: `.symmetric()`,
@@ -95,6 +97,7 @@ const vase = revolve("z").surface();   // a disc, a cone and a flared lip; one r
 |---|---|
 | Profile | Every curve of the sketch, construction geometry left out. Open and closed chains both work. Nothing is filled: a line beside the axis turns into a cylinder wall, a closed circle into a torus wall. |
 | Other profiles | After the axis (and the angle), `target` may also be one statement of a sketch (`revolve("z", 90, s.geometries.arc)`), a curve object (a `curve(…)`, a `bridge(…)`, a `helix(…)`; it need not be flat), the edge accessor of a feature (`box.sideEdges()`) or a `select()` of edges. A body or a surface given whole is refused: select its edges. |
+| Several profiles | After the axis (and the angle), as many profiles as needed, one argument each, of any of the kinds above: `revolve("z", 90, s, bridgeCurve, box.sideEdges()).surface()`. Their curves are read as ONE profile: curves of different arguments that meet end to end are chained into one surface, and an edge two arguments hold counts once. The first argument is always the axis, a sketch line included (`revolve(s.geometries.axisLine, 90, s.geometries.arc)`). |
 | Axis | As for a solid: `"x"`, `"y"`, `"z"`, an `axis()`, an edge, a connector. |
 | Result | One surface per connected chain of curves, each with one face per curve. Always a body of its own: a solid in its way is neither fused with nor cut. |
 | Works with | `.symmetric()`, a negative angle, any angle up to 360, `.new()`. The surface covers what the solid of the same statement covers. |
@@ -151,6 +154,7 @@ A solid revolve answers nothing for `faces()` and `boundaryEdges()`.
 |---|---|
 | An open profile without `.surface()` (a solid has nothing to fill) | `revolve: the profile is open, so it encloses nothing to fill.` Hint: `Close the profile, use .thin(t) for a wall, or .surface() for a surface.` |
 | A target of curves without `.surface()` | `revolve: the source has no face to revolve.` Hint: `Give a sketch, or add .surface() to revolve its curves as a surface.` |
+| Several profiles without `.surface()` | `revolve: 2 profiles are given; a solid takes one.` Hint: `Add .surface() to revolve their curves into surfaces, or write one revolve per profile.` |
 | Faces or a body as the target of a solid | `revolve: a solid is made from a sketch's regions, and the source is not a sketch.` Hint: `Give a sketch.` |
 | `.surface()` with `.thin()` or `.region()` | `revolve: .thin() does not apply to a surface.` Hint: `Take .thin() out, or take .surface() out to make a solid.` |
 | `.surface()` with `.add()`, `.remove()` or `.scope()` | `revolve: a surface is always a separate body; remove .add().` |

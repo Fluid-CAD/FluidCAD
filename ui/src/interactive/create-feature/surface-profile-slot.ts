@@ -17,14 +17,24 @@ export const PICKED_EDGES_RESET = 'The code changed — the re-picked edges were
 
 /**
  * What the profile slot of a surface holds: the edited statement's own
- * argument, kept as written — with what the engine resolved it to, once it
- * answers — nothing, one sketch or curve object whole, or edges of a body.
+ * profile, kept as written — with what the engine resolved it to, once it
+ * answers (`source`: the one argument's; null of a statement with several,
+ * whose every argument {@link SurfaceProfileSlot.keptSources} answers) —
+ * nothing, one sketch or curve object whole, edges of bodies, or several
+ * of these together (`several`): more than one whole object, or whole
+ * objects beside edges, in pick order.
  */
 export type SurfaceProfileHeld =
   | { kind: 'keep'; source: SourceSlotRef | null }
   | { kind: 'empty' }
   | { kind: 'object'; row: SceneObjectRender }
-  | { kind: 'edges'; entities: SelectedEntity[] };
+  | { kind: 'edges'; entities: SelectedEntity[] }
+  | { kind: 'several'; picks: SurfaceProfilePick[]; objects: SceneObjectRender[]; entities: SelectedEntity[] };
+
+/** One pick of a profile that holds several: a whole object, or an edge of a body. */
+export type SurfaceProfilePick =
+  | { kind: 'object'; row: SceneObjectRender }
+  | { kind: 'entity'; entity: SelectedEntity };
 
 /**
  * The profile slot of a profile dialog (extrude, revolve, sweep) while it
@@ -35,9 +45,10 @@ export type SurfaceProfileHeld =
  * slot is a curve row ({@link OperandSlotControl}) that takes a sketch or a
  * curve object whole — by a click on its wire or on its timeline row — or
  * edges of a solid or a surface, which a double-click and the right-click
- * menu's groups grow as in every curve row. The statement takes the
- * profile as one argument, so a whole object stands alone in the slot and
- * edges join only each other.
+ * menu's groups grow as in every curve row. The statement takes as many
+ * profiles as the slot holds, one argument each, and reads their curves as
+ * one profile: a sketch, a curve drawn between two of its ends and edges
+ * of a body stand in the slot together.
  *
  * It stands beside the sketch slot, and one of the two shows, by the result
  * kind ({@link showKind}). A sketch is a profile for both kinds, so the one
@@ -58,8 +69,8 @@ export class SurfaceProfileSlot {
   private readonly curves: OperandSlotControl;
   /** The kind whose slot is on show. */
   private shown: ResultKind = 'solid';
-  /** Edit mode: what the engine resolved the statement's own profile to; null until it answers. */
-  private keepSource: SourceSlotRef | null = null;
+  /** Edit mode: what the engine resolved each of the statement's own profiles to; empty until it answers. */
+  private keepSources: (SourceSlotRef | null)[] = [];
   /**
    * Edit mode: the scene before the statement has not come yet. Edges
    * picked until it does were picked on another scene, by ids it re-mints.
@@ -83,7 +94,6 @@ export class SurfaceProfileSlot {
       label: opts.label ?? 'Profile',
       prompt: SURFACE_PROFILE_PROMPT,
       multiple: true,
-      oneArgument: true,
     });
     this.curves.onArm = () => this.onArm?.();
     this.curves.onChange = () => this.onChange?.();
@@ -102,7 +112,7 @@ export class SurfaceProfileSlot {
 
   /** Create mode: nothing held, and the slot of `kind` on show. */
   reset(kind: ResultKind): void {
-    this.keepSource = null;
+    this.keepSources = [];
     this.awaitingScene = false;
     this.curves.reset();
     this.shown = kind;
@@ -112,14 +122,13 @@ export class SurfaceProfileSlot {
   /**
    * Create mode, over the selection the user made before opening the tool
    * (the scene must be set first, {@link setScene}): when it is the profile
-   * of a surface — one curve object, by any of its edges, or edges of
-   * bodies — this slot holds it and shows; otherwise nothing is held and
-   * the sketch slot shows, as {@link reset} for a solid leaves them. A
-   * sketch is left to the sketch slot, and so is anything beside the curves
-   * (a face, a vertex), or more than one argument names (two curves, a
-   * curve beside edges). With `loneEdge` false a single edge of a body is
-   * not taken either: the dialog may mean it for a slot of its own (a
-   * revolve's axis). Answers the kind on show.
+   * of a surface — curve objects, each by any of its edges, and edges of
+   * bodies, alone or together — this slot holds it and shows; otherwise
+   * nothing is held and the sketch slot shows, as {@link reset} for a solid
+   * leaves them. A sketch is left to the sketch slot, and so is anything
+   * beside the curves (a face, a vertex). With `loneEdge` false a single
+   * edge of a body is not taken either: the dialog may mean it for a slot
+   * of its own (a revolve's axis). Answers the kind on show.
    */
   open(selection: readonly SelectedEntity[], opts: { loneEdge?: boolean } = {}): ResultKind {
     this.reset('solid');
@@ -131,27 +140,35 @@ export class SurfaceProfileSlot {
   }
 
   /**
-   * Edit mode: the statement's own profile as its "Current: …" chip — the
-   * argument as written, or the last sketch when it names none — kept until
-   * a pick replaces it, and the slot of `kind` on show. The sketch slot is
-   * seeded with the same argument by its dialog.
+   * Edit mode: the statement's own profile as its "Current: …" chips — one
+   * per argument as written, or the last sketch when it names none — kept
+   * until a pick replaces them, and the slot of `kind` on show. The sketch
+   * slot is seeded with the same argument by its dialog.
    */
-  seedKeep(text: string | null, kind: ResultKind): void {
-    this.keepSource = null;
+  seedKeep(profile: readonly string[] | string | null, kind: ResultKind): void {
+    const texts = typeof profile === 'string' ? [profile] : profile ?? [];
+    this.keepSources = [];
     this.awaitingScene = true;
-    this.curves.seedKeep([text ?? IMPLICIT_PROFILE]);
+    this.curves.seedKeep(texts.length > 0 ? [...texts] : [IMPLICIT_PROFILE]);
     this.shown = kind;
     this.paint();
   }
 
   /**
-   * Edit mode: what the engine resolved the statement's own profile to — a
-   * sketch or a curve by its statement, a selection as its edges. The kept
-   * chip lights it and the first pick starts from it.
+   * Edit mode: what the engine resolved each of the statement's own
+   * profiles to, in the order written — a sketch or a curve by its
+   * statement, a selection as its edges. The kept chips light them and the
+   * first pick starts from them, adding to what the statement has when
+   * every one resolved.
    */
+  setKeepSources(sources: readonly (SourceSlotRef | null)[]): void {
+    this.keepSources = [...sources];
+    this.curves.setKeepRefs(this.keepSources);
+  }
+
+  /** {@link setKeepSources} for a statement with one profile, or none resolved yet (null). */
   setKeepSource(source: SourceSlotRef | null): void {
-    this.keepSource = source;
-    this.curves.setKeepRefs([source]);
+    this.setKeepSources(source ? [source] : []);
   }
 
   /**
@@ -209,13 +226,22 @@ export class SurfaceProfileSlot {
   held(): SurfaceProfileHeld {
     const picks = this.curves.picks();
     if ('keep' in picks) {
-      return { kind: 'keep', source: this.keepSource };
+      return { kind: 'keep', source: this.keepSources.length === 1 ? this.keepSources[0] : null };
     }
-    if (picks.entities.length > 0) {
-      return { kind: 'edges', entities: picks.entities };
+    const { objects, entities } = picks;
+    if (objects.length === 0) {
+      return entities.length > 0 ? { kind: 'edges', entities } : { kind: 'empty' };
     }
-    const [row] = picks.objects;
-    return row ? { kind: 'object', row } : { kind: 'empty' };
+    if (objects.length === 1 && entities.length === 0) {
+      return { kind: 'object', row: objects[0] };
+    }
+    const several = picks.picks.flatMap((pick): SurfaceProfilePick[] => pick.kind === 'kept' ? [] : [pick]);
+    return { kind: 'several', picks: several, objects, entities };
+  }
+
+  /** Edit mode: what the engine resolved each of the statement's own profiles to, in the order written; none until it answers. */
+  keptSources(): readonly (SourceSlotRef | null)[] {
+    return this.keepSources;
   }
 
   /** What the slot holds, for the viewport highlight: nothing while the sketch slot shows. */
@@ -232,23 +258,37 @@ export class SurfaceProfileSlot {
       }
       return;
     }
-    const held = this.held();
-    const loc = held.kind === 'object' ? held.row.sourceLocation : undefined;
+    // A solid takes one sketch: the first the slot holds that the sketch slot
+    // offers. A curve object is no profile of a solid, and the sketch slot
+    // keeps what it holds.
+    const loc = this.heldObjects().map(row => row.sourceLocation).find(at => at !== undefined && this.offersSketch(at));
     if (loc && this.sketches.profileSelection()?.kind !== 'face') {
-      // A curve object is no profile of a solid: the sketch slot offers none, and keeps what it holds.
       this.sketches.selectByLocation(loc.filePath, loc.line);
     }
   }
 
-  /** The slot holds what only a surface takes: edges of a body, or a whole object the sketch slot does not offer. */
+  /** The slot holds what only a surface takes: edges of a body, a whole object the sketch slot does not offer, or more than one profile. */
   private holdsCurves(): boolean {
     const held = this.held();
-    if (held.kind === 'edges') {
+    if (held.kind === 'edges' || held.kind === 'several') {
       return true;
     }
     const loc = held.kind === 'object' ? held.row.sourceLocation : undefined;
-    return loc !== undefined
-      && !this.sketches.options.some(option => option.filePath === loc.filePath && option.line === loc.line);
+    return loc !== undefined && !this.offersSketch(loc);
+  }
+
+  /** The whole objects the slot holds, in pick order. */
+  private heldObjects(): SceneObjectRender[] {
+    const held = this.held();
+    if (held.kind === 'object') {
+      return [held.row];
+    }
+    return held.kind === 'several' ? held.objects : [];
+  }
+
+  /** Whether the dialog's sketch slot offers the statement at `loc`. */
+  private offersSketch(loc: { filePath: string; line: number }): boolean {
+    return this.sketches.options.some(option => option.filePath === loc.filePath && option.line === loc.line);
   }
 
   /** One slot on show: the sketch slot for a solid, this one for a surface. */

@@ -375,23 +375,20 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
     }
     if (request.profileCurves) {
       // A surface's profile, for every profile feature with a surface mode:
-      // a curve bound by call site, or its edges synthesized together
-      // against the pre-statement scene — one argument either way, a part
-      // after a re-picked axis's.
-      const pick = await CurveProfile.resolve(
+      // curves bound by call site, edges synthesized together against the
+      // pre-statement scene — their parts after a re-picked axis's — and the
+      // statement's own arguments kept as written, one argument each.
+      const picks = await CurveProfile.resolve(
         request.profileCurves,
         { producers, merge: mergeProducer },
         synthesizeRepickedRow(CurveProfile.SYNTHESIS, 'a re-picked edge lives in a different file than the edited statement'),
-        reason => {
-          res.status(422).json({ success: false, reason });
-        },
       );
-      if (pick === null) {
+      if (picks === null) {
         return;
       }
       const surfaced = edit.extrude ?? edit.revolve;
       if (surfaced) {
-        surfaced.profile = { kind: 'curves', pick };
+        surfaced.profile = { kind: 'curves', picks };
       }
     }
     if (request.helixSource) {

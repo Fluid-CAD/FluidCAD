@@ -81,6 +81,8 @@ export class ExtrudeFeatureService {
   private session = new EditSession();
   /** The statement's current profile source, for highlighting the keep slot. */
   private sourceProfile: SourceSlotRef | null = null;
+  /** Edit mode: every profile of a surface's statement as the engine resolved it, in the order written; `sourceProfile` is the first. */
+  private sourceProfiles: SourceSlotRef[] = [];
   /** The statement's current to-face target, for highlighting its keep chip. */
   private sourceToFace: SourceSlotRef | null = null;
   private sketchUI: SketchUISuspender;
@@ -322,6 +324,7 @@ export class ExtrudeFeatureService {
       if (!isRollback) {
         // The engine's answer named faces and edges by ids the rebuild retires.
         this.sourceProfile = null;
+        this.sourceProfiles = [];
         this.panel.surfaceProfile.setKeepSource(null);
         this.editSceneStale = true;
       }
@@ -442,6 +445,7 @@ export class ExtrudeFeatureService {
     this.armed = true;
     this.editTarget = target;
     this.sourceProfile = null;
+    this.sourceProfiles = [];
     this.sourceToFace = null;
     this.toFaceEntity = null;
     this.profileFace = null;
@@ -470,6 +474,7 @@ export class ExtrudeFeatureService {
       thin: parsed.thin,
       surface: parsed.surface,
       profileLabel: parsed.profileText,
+      profileLabels: parsed.profileTexts,
       toFaceLabel: parsed.toFaceText,
       toFaceKind: parsed.toFaceKind,
     });
@@ -496,14 +501,16 @@ export class ExtrudeFeatureService {
     }
     if (result.ok && (result.feature === 'extrude' || result.feature === 'cut')) {
       this.sourceProfile = result.profile;
+      this.sourceProfiles = result.profiles ?? [result.profile];
       this.sourceToFace = result.toFace ?? null;
     } else {
       this.sourceProfile = { kind: 'opaque' };
+      this.sourceProfiles = [this.sourceProfile];
       this.sourceToFace = null;
     }
-    // The surface's kept chip lights what the engine resolved, and its
-    // first pick starts from it.
-    this.panel.surfaceProfile.setKeepSource(this.sourceProfile);
+    // The surface's kept chips light what the engine resolved, and its
+    // first pick starts from them.
+    this.panel.surfaceProfile.setKeepSources(this.sourceProfiles);
     this.syncKeptProfile();
     this.refreshHighlight();
     // The ghost's keep-profile path reads `sourceProfile`, which resolves
@@ -577,6 +584,7 @@ export class ExtrudeFeatureService {
     this.armed = false;
     this.editTarget = null;
     this.sourceProfile = null;
+    this.sourceProfiles = [];
     this.sourceToFace = null;
     this.toFaceEntity = null;
     this.profileFace = null;
@@ -896,7 +904,9 @@ export class ExtrudeFeatureService {
    * carry, and each kind refuses the profile it cannot be made from.
    */
   private syncKeptProfile(): void {
-    this.panel.setKeptProfile(SurfaceProfilePicker.keptKind(this.sourceProfile, this.options, this.sceneObjects));
+    this.panel.setKeptProfile(SurfaceProfilePicker.keptKind(
+      this.sourceProfiles.length > 1 ? this.sourceProfiles : this.sourceProfile, this.options, this.sceneObjects,
+    ));
   }
 
   /** Why the kind on show cannot be made from the statement's own profile while the dialog keeps it, or null. */

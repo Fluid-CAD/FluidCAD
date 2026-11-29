@@ -83,13 +83,13 @@ export async function handleRevolve(ctx: ApplyFeatureRequestContext, req: Reques
     } else {
       axis = AxisInputs.bind(request.axis, mergeProducer);
     }
-    let profilePick: OperandPick | undefined;
+    let profilePicks: OperandPick[] | undefined;
     if (request.profile.mode === 'curves') {
-      const pick = await CurveProfile.resolveCreated(request.profile.picks, merger, synthesis, res);
-      if (pick === null) {
+      const picks = await CurveProfile.resolveCreated(request.profile.picks, merger, synthesis);
+      if (picks === null) {
         return;
       }
-      profilePick = pick;
+      profilePicks = picks;
     }
     const filePath = synthesis.filePath();
     if (filePath === null) {
@@ -110,7 +110,7 @@ export async function handleRevolve(ctx: ApplyFeatureRequestContext, req: Reques
       thin: request.thin,
       ...(request.surface ? { surface: true } : {}),
       profile: sketchProfile ? (sketchProfile.mode === 'bound' ? 'bound' : 'implicit') : 'curves',
-      ...(profilePick !== undefined ? { profilePick } : {}),
+      ...(profilePicks !== undefined ? { profilePicks } : {}),
       axis,
       scope,
       // Curves enclose no region to declare.

@@ -306,7 +306,7 @@ The **Solid / Surface** tabs at the top of the dialog choose what the extrusion 
 3. Set the **Direction** and the **Distance**. The surface previews in the viewport, and the statement under the dialog ends in `.surface()`.
 4. Click **Apply**. The timeline gains an Extrude row, and the Shapes panel lists the result as a **Surface**.
 
-Select first to skip the first two steps. Click a curve, or edges of a solid or a surface (<kbd>Ctrl</kbd>-click for more than one), then click **Extrude**: the dialog opens on the **Surface** tab with them in the **Profile** row, and the surface previews at once. A face selected first opens the dialog on **Solid** with that face as the profile, as in [Extruding a face](#extruding-a-face). With nothing selected the dialog opens on **Solid**, whatever the scene holds. A vertex, or a curve selected together with anything else, is not taken: the dialog opens as usual.
+Select first to skip the first two steps. Click a curve, or edges of a solid or a surface (<kbd>Ctrl</kbd>-click for more than one), then click **Extrude**: the dialog opens on the **Surface** tab with them in the **Profile** row, and the surface previews at once. Curves and edges selected together are taken together. A face selected first opens the dialog on **Solid** with that face as the profile, as in [Extruding a face](#extruding-a-face). With nothing selected the dialog opens on **Solid**, whatever the scene holds. A selection that holds a vertex, or a face beside curves, is not taken: the dialog opens as usual.
 
 <UiFigure
   src="/img/docs/ui/extrude-surface-dialog.png"
@@ -343,7 +343,15 @@ The **Profile** row is a curve row, like the ones in the [Curves](/docs/curves/i
 - **An edge of a solid or a surface** is taken as that edge, and more clicks add more edges. **Double-click** an edge to take its group at once, or **right-click** it for the groups it belongs to. The chips read *Picked edge*.
 - A face is not a profile for a surface.
 
-The statement takes the profile as one argument, so the row holds one sketch, one curve, or edges. A sketch or a curve picked takes the place of what the row held, and so does the first edge.
+The row holds as many of these as you pick, together: a sketch, a curve drawn between two of its ends, edges of a body. Each click adds to what the row holds, and a click on something it already holds takes it back off, as the ✕ on its chip does. The sketch on show under **Solid** comes over when you choose **Surface**; remove its chip when you want only the curves you pick.
+
+The curves of everything in the row are read as one profile. Where a curve ends on the end of another, they are swept as one surface with a face per curve, whichever sketch, curve or body each came from. So a sketch's two open curves and the [bridge](/docs/curves/bridge) drawn between their ends come out as one surface, in one statement:
+
+```js
+extrude(25, s, br).surface()
+```
+
+When a sketch is among the profiles, everything goes the way that sketch faces, a curve that lies in no plane included. Sketches that face different ways (one on `xy`, one on `xz`) have no one direction and are refused; extrude each in a statement of its own.
 
 <ModeTable columns={[
   {title: 'A curve', code: 'extrude(20, br).surface()', image: '/img/docs/3d-operations/extrude-surface-curve.png', description: 'A bridge between two rails, swept 20 up. The rails are a sketch and stay as they are.'},
@@ -402,6 +410,7 @@ extrude(20).surface()                      // the last sketch
 extrude(20, s).surface()                   // a sketch by its variable
 extrude(20, br).surface()                  // a curve
 extrude(8, block.endEdges()).surface()     // edges of a body
+extrude(20, s, br, block.endEdges()).surface() // several profiles, read as one
 extrude(30).symmetric().surface()          // both ways from the plane
 extrude(10, 5).surface()                   // two distances
 extrude(20).endOffset(2).surface()         // stops 2 short

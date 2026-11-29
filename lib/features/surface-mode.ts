@@ -12,6 +12,20 @@ import type { ExtrudeBase, SolidOnlyCall } from "./extrude-base.js";
 import { SurfaceObject } from "./surface-object.js";
 
 /**
+ * The profile of a surface as its statement gives it: one object, several
+ * given one after the other, or none.
+ */
+export type SurfaceProfileSource = SceneObject | readonly SceneObject[] | null;
+
+/**
+ * The profile of a surface, read: the objects that hold its curves, in the
+ * order written, and edges that come with no object — a preview's picked
+ * edges, which its statement will write as a selection. The curves of them
+ * all are one profile.
+ */
+export type SurfaceProfile = { sources: readonly SceneObject[]; picked?: readonly Edge[] };
+
+/**
  * What the features that sweep a profile do the same way once `.surface()`
  * is set (extrude, and revolve, sweep and loft as each gains it): what the
  * statement may not also carry, how the profile is read as curves, and how
@@ -26,6 +40,9 @@ export class SurfaceMode {
 
   /** The chained calls that shape a solid's walls or what it is filled from: they have no meaning for a surface. */
   private static readonly SHAPING: readonly SolidOnlyCall[] = ['thin', 'draft', 'drill', 'region'];
+
+  /** How far apart the unit normals of two sketches may be while the sketches face the same way. */
+  private static readonly SAME_WAY = 1e-9;
 
   /** The chained calls that fuse the result with other solids or cut it from them: a surface is never merged. */
   private static readonly PLACING: readonly SolidOnlyCall[] = ['add', 'remove', 'scope'];
@@ -55,17 +72,28 @@ export class SurfaceMode {
     }
   }
 
+  /** A statement's profile ({@link SurfaceProfileSource}) as the list of its objects. */
+  static sourcesOf(source: SurfaceProfileSource): readonly SceneObject[] {
+    if (!source) {
+      return [];
+    }
+    return Array.isArray(source) ? source : [source as SceneObject];
+  }
+
   /**
    * The profile as wires, one per connected chain of the source's curves: a
    * sketch's edges with its construction geometry left out, a curve
    * object's, a sketch statement's or an edge selection's (`CurveOperand`).
    * Whether the feature took the source for a sketch or for faces plays no
-   * part. The caller disposes the wires; the source's own edges stay its.
+   * part. Several sources are one profile: their curves are chained
+   * together, so a curve that ends where a sketch's begins is one wire with
+   * it, and an edge two of them hold counts once. The caller disposes the
+   * wires; the sources' own edges stay theirs.
    *
    * No source or no curve, a face selection, a body, and curves that fork
    * are refused.
    */
-  static profileWires(source: SceneObject | null, name: string): Wire[] {
+  static profileWires(source: SurfaceProfileSource, name: string): Wire[] {
     return SurfaceMode.chainProfile(SurfaceMode.profileEdges(source, name), name);
   }
 
@@ -76,14 +104,27 @@ export class SurfaceMode {
    * None when the source holds no curve. No source, a face selection and a
    * body are refused.
    */
-  static profileEdges(source: SceneObject | null, name: string): Edge[] {
-    if (!source) {
+  static profileEdges(source: SurfaceProfileSource, name: string): Edge[] {
+    return SurfaceMode.edgesOf({ sources: SurfaceMode.sourcesOf(source) }, name);
+  }
+
+  /**
+   * {@link profileEdges} of a profile read ({@link SurfaceProfile}): the
+   * sources' curves in statement order, then the edges that come with no
+   * object, each edge once.
+   */
+  static edgesOf(profile: SurfaceProfile, name: string): Edge[] {
+    const picked = profile.picked ?? [];
+    if (profile.sources.length === 0 && picked.length === 0) {
       throw SurfaceMode.noCurves(name);
     }
-    if (!source.isContainer() && source.getShapes().some(shape => shape.isFace())) {
-      throw SurfaceMode.faceProfileRefusal(name);
+    for (const source of profile.sources) {
+      if (!source.isContainer() && source.getShapes().some(shape => shape.isFace())) {
+        throw SurfaceMode.faceProfileRefusal(name);
+      }
     }
-    return CurveOperand.held(source, SurfaceMode.profileLabel(name));
+    const held = CurveOperand.held(profile.sources, SurfaceMode.profileLabel(name));
+    return [...held, ...picked.filter(edge => !held.some(other => other.isSame(edge)))];
   }
 
   /** {@link profileWires} for a profile already read as edges: a preview built from picked edges. */
@@ -112,18 +153,30 @@ export class SurfaceMode {
   /**
    * The plane the profile lies in, for a feature that takes its direction
    * from it. Sketch geometry lies in its sketch's plane, with the sketch's
-   * normal, as it does for a solid. Anything else (`source` a curve object
-   * or an edge selection, or null for picked edges) lies in the plane its
-   * edges do; that plane has no side of its own, so its normal is the one
-   * that points up, or toward +y, or +x (`Vector3d.canonicalSign`).
+   * normal, as it does for a solid. Anything else (a curve object or an
+   * edge selection among `sources`, or none of them for picked edges) lies
+   * in the plane its edges do; that plane has no side of its own, so its
+   * normal is the one that points up, or toward +y, or +x
+   * (`Vector3d.canonicalSign`).
    *
-   * Refused: curves in no one plane, and a straight line from outside a
-   * sketch, which lies in every plane through it.
+   * Among several sources a sketch leads: its plane is the profile's, and
+   * the curves given beside it, flat or not, go the way it faces. Sketches
+   * that face different ways give no one direction and are refused.
+   *
+   * Refused as well: curves in no one plane, and a straight line from
+   * outside a sketch, which lies in every plane through it.
    */
-  static profilePlane(source: SceneObject | null, wires: readonly Wire[], name: string): Plane {
-    const sketch = source ? sketchGeometryOwner(source) : null;
-    if (sketch) {
-      return sketch.getPlane();
+  static profilePlane(sources: readonly SceneObject[], wires: readonly Wire[], name: string): Plane {
+    const sketches = [...new Set(sources.map(sketchGeometryOwner).filter(sketch => sketch !== null))];
+    if (sketches.length > 0) {
+      const plane = sketches[0].getPlane();
+      if (sketches.some(sketch => !sketch.getPlane().normal.equals(plane.normal, SurfaceMode.SAME_WAY))) {
+        throw new BuildError(
+          `${name}: the profiles are drawn in sketches that face different ways, so they have no one ${name} direction.`,
+          `Write one ${name} per sketch.`,
+        );
+      }
+      return plane;
     }
     const edges = wires.flatMap(wire => wire.getEdges());
     const plane = CurveOperand.planeOf(edges);

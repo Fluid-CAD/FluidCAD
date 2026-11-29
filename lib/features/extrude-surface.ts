@@ -6,7 +6,7 @@ import { ExtrudeOps } from "../oc/extrude-ops.js";
 import type { SweptSurfaceParts } from "../oc/swept-surface.js";
 import type { ExtrudeBase } from "./extrude-base.js";
 import { ExtrudeExtent } from "./extrude-extent.js";
-import { SurfaceMode } from "./surface-mode.js";
+import { SurfaceMode, type SurfaceProfile, type SurfaceProfileSource } from "./surface-mode.js";
 
 /**
  * `extrude(…).surface()`: the profile's curves swept along the normal of
@@ -28,18 +28,24 @@ export class ExtrudeSurface {
   static build(feature: ExtrudeBase, extent: ExtrudeExtent): void {
     ExtrudeSurface.refuseCut(feature);
     SurfaceMode.refuseSolidOptions(feature, ExtrudeSurface.NAME);
-    const source = feature.getSource();
-    SurfaceMode.finalize(feature, ExtrudeSurface.ofSource(source, extent), [source], ExtrudeSurface.NAME);
+    const sources = feature.getSources();
+    SurfaceMode.finalize(feature, ExtrudeSurface.ofSource(sources, extent), sources, ExtrudeSurface.NAME);
   }
 
-  /** The surfaces of a profile given as a scene object (a sketch, a curve object, a sketch statement, an edge selection). Needs no scene. */
-  static ofSource(source: SceneObject | null, extent: ExtrudeExtent): SweptSurfaceParts {
-    return ExtrudeSurface.ofProfile(source, SurfaceMode.profileWires(source, ExtrudeSurface.NAME), extent);
+  /** The surfaces of a profile given as scene objects (a sketch, a curve object, a sketch statement, an edge selection), one or several. Needs no scene. */
+  static ofSource(source: SurfaceProfileSource, extent: ExtrudeExtent): SweptSurfaceParts {
+    return ExtrudeSurface.of({ sources: SurfaceMode.sourcesOf(source) }, extent);
   }
 
   /** The surfaces of a profile given as edges (a preview's picked edges). Needs no scene. */
   static ofEdges(edges: readonly Edge[], extent: ExtrudeExtent): SweptSurfaceParts {
-    return ExtrudeSurface.ofProfile(null, SurfaceMode.chainProfile(edges, ExtrudeSurface.NAME), extent);
+    return ExtrudeSurface.of({ sources: [], picked: edges }, extent);
+  }
+
+  /** The surfaces of a profile read either way, or both at once: a preview's statements beside its picked edges. Needs no scene. */
+  static of(profile: SurfaceProfile, extent: ExtrudeExtent): SweptSurfaceParts {
+    const wires = SurfaceMode.chainProfile(SurfaceMode.edgesOf(profile, ExtrudeSurface.NAME), ExtrudeSurface.NAME);
+    return ExtrudeSurface.ofProfile(profile.sources, wires, extent);
   }
 
   /** An extrude up to a face has no surface mode: it only refuses. */
@@ -92,9 +98,9 @@ export class ExtrudeSurface {
    * in, from the extent's start to its end: one surface per wire. The wires
    * are freed: the surfaces hold copies of them.
    */
-  private static ofProfile(source: SceneObject | null, wires: Wire[], extent: ExtrudeExtent): SweptSurfaceParts {
+  private static ofProfile(sources: readonly SceneObject[], wires: Wire[], extent: ExtrudeExtent): SweptSurfaceParts {
     return SurfaceMode.sweepWires(wires, profile => {
-      const { normal } = SurfaceMode.profilePlane(source, profile, ExtrudeSurface.NAME);
+      const { normal } = SurfaceMode.profilePlane(sources, profile, ExtrudeSurface.NAME);
       const { start, end } = extent.ends();
       return wire => ExtrudeOps.prismOfWire(wire, normal, start, end - start);
     });

@@ -1,5 +1,6 @@
 import { SceneObject } from "../common/scene-object.js";
 import { SelectSceneObject } from "../features/select.js";
+import type { ProfileSource } from "../features/extrude-base.js";
 import type { Extrudable } from "../helpers/types.js";
 import type { SceneParserContext } from "../index.js";
 
@@ -12,21 +13,40 @@ import type { SceneParserContext } from "../index.js";
  * accessor, a selection of edges), which `.surface()` sweeps. A `select()`
  * of anything but faces or edges is not taken as one. With neither, the
  * last sketch.
+ *
+ * Several profiles are given one after the other, after the feature's own
+ * arguments (`extrude(25, s, c)`, `revolve('z', 90, s.geometries.l1, e)`):
+ * `.surface()` sweeps the curves of them all as one profile. The first
+ * argument is the feature's own unless it is a sketch standing alone
+ * (`extrude(s)`), so a face to extrude up to (`extrude(face, s)`) and an
+ * axis, a sketch line among them (`revolve(l, s)`), are never taken for a
+ * profile.
  */
 export class ProfileArgument {
 
   /** Takes the profile off the end of `args` (which keeps the rest), adding a non-sketch one to the scene so it builds first. */
-  static take(args: unknown[], context: SceneParserContext): Extrudable | SceneObject | undefined {
-    const last = args.length > 0 ? args[args.length - 1] : undefined;
-    if (ProfileArgument.isExtrudable(last)) {
-      return args.pop() as Extrudable;
-    }
-    if (args.length >= 2 && ProfileArgument.isShapeSource(last)) {
+  static take(args: unknown[], context: SceneParserContext): ProfileSource | undefined {
+    const profiles: SceneObject[] = [];
+    while (ProfileArgument.endsInProfile(args)) {
       const source = args.pop() as SceneObject;
-      context.addSceneObject(source);
-      return source;
+      if (!ProfileArgument.isExtrudable(source)) {
+        context.addSceneObject(source);
+      }
+      profiles.unshift(source);
     }
-    return context.getLastExtrudable() || undefined;
+    if (profiles.length === 0) {
+      return context.getLastExtrudable() || undefined;
+    }
+    return profiles.length === 1 ? profiles[0] : profiles;
+  }
+
+  /** Whether the last of `args` is a profile: a sketch standing alone, or, after the first argument, a sketch or anything else that holds faces or curves. */
+  private static endsInProfile(args: unknown[]): boolean {
+    const last = args[args.length - 1];
+    if (args.length === 1) {
+      return ProfileArgument.isExtrudable(last);
+    }
+    return args.length >= 2 && (ProfileArgument.isExtrudable(last) || ProfileArgument.isShapeSource(last));
   }
 
   static isExtrudable(obj: unknown): obj is Extrudable {

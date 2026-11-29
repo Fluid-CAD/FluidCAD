@@ -82,6 +82,13 @@ export type ParsedFeatureStatement =
      * curve's variable or the selector of its edges (`c`, `e.endEdges()`).
      */
     profileText: string | null;
+    /**
+     * Of a surface given several profiles, the arguments one by one, in the
+     * order written (`profileText` holds them joined, as the statement
+     * writes them). Absent for a statement with one profile or none, whose
+     * reading is as it was: see {@link profileArguments}.
+     */
+    profileTexts?: string[];
     /** Up-to-face target argument text, or null for a distance extrude. */
     toFaceText: string | null;
     /**
@@ -143,6 +150,13 @@ export type ParsedFeatureStatement =
      * selector of its edges (`c`, `e.endEdges()`).
      */
     profileText: string | null;
+    /**
+     * Of a surface given several profiles, the arguments one by one, in the
+     * order written (`profileText` holds them joined, as the statement
+     * writes them). Absent for a statement with one profile or none, whose
+     * reading is as it was: see {@link profileArguments}.
+     */
+    profileTexts?: string[];
   })
   | {
     feature: 'helix';
@@ -911,3 +925,11 @@ export const OPTION_MEMBERS: Record<EditableFeatureKind, Set<string>> = {
 export type ChainParse =
   | { parsed: ParsedFeatureStatement; start: number; end: number }
   | { error: string };
+
+/**
+ * The profile arguments of an extrude or a revolve one by one, in the order
+ * written: none for implicit consumption, the one, or a surface's several.
+ */
+export function profileArguments(parsed: { profileText: string | null; profileTexts?: string[] }): string[] {
+  return parsed.profileTexts ?? (parsed.profileText === null ? [] : [parsed.profileText]);
+}

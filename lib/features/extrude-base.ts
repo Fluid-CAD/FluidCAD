@@ -7,6 +7,7 @@ import { LazySelectionSceneObject } from "./lazy-scene-object.js";
 import { BucketSelection, EdgeBucketArgs, FaceBucketArgs } from "./bucket-selection.js";
 import { SurfaceObject } from "./surface-object.js";
 import { Extrudable } from "../helpers/types.js";
+import { BuildError } from "../common/build-error.js";
 import { IExtrude, ISceneObject } from "../core/interfaces.js";
 import { GeometrySceneObject } from "./2d/geometry.js";
 import { Plane } from "../math/plane.js";
@@ -43,9 +44,18 @@ type SerializedRegion = { key: string; index: number; name: string | null; selec
 /** A chained call of a profile feature that shapes or places a solid: what `.surface()` cannot be combined with. */
 export type SolidOnlyCall = 'thin' | 'draft' | 'drill' | 'region' | 'endOffset' | 'add' | 'remove' | 'scope';
 
+/**
+ * The profile a feature is built over: one object, or several given one
+ * after the other (`extrude(25, s, c).surface()`), which a surface reads
+ * as one profile and a solid refuses.
+ */
+export type ProfileSource = Extrudable | SceneObject | readonly SceneObject[];
+
 export abstract class ExtrudeBase extends SceneObject implements IExtrude {
   protected _extrudable: Extrudable | null = null;
   protected _faceSource: SceneObject | null = null;
+  /** The profiles given after the first, in the order written. */
+  private _moreSources: readonly SceneObject[] = [];
   protected _draft?: number | [number, number];
   protected _endOffset?: number;
   protected _drill?: boolean = true;
@@ -61,8 +71,9 @@ export abstract class ExtrudeBase extends SceneObject implements IExtrude {
    */
   private readonly _solidCalls = new Set<SolidOnlyCall>();
 
-  constructor(source?: Extrudable | SceneObject) {
+  constructor(profile?: ProfileSource) {
     super();
+    const [source, ...more] = ExtrudeBase.sourcesOf(profile);
     if (source) {
       if (source.isExtrudable()) {
         this._extrudable = source as Extrudable;
@@ -70,6 +81,14 @@ export abstract class ExtrudeBase extends SceneObject implements IExtrude {
         this._faceSource = source;
       }
     }
+    this._moreSources = more;
+  }
+
+  private static sourcesOf(profile: ProfileSource | undefined): readonly SceneObject[] {
+    if (!profile) {
+      return [];
+    }
+    return Array.isArray(profile) ? profile : [profile as SceneObject];
   }
 
   get extrudable(): Extrudable {
@@ -84,8 +103,48 @@ export abstract class ExtrudeBase extends SceneObject implements IExtrude {
     return this._faceSource !== null;
   }
 
+  /** The profile, or the first of several. */
   getSource(): SceneObject | null {
     return this._extrudable ?? this._faceSource;
+  }
+
+  /** Every profile the statement gives, in the order written: none, one, or — for a surface — several. */
+  getSources(): SceneObject[] {
+    const source = this.getSource();
+    return source ? [source, ...this._moreSources] : [];
+  }
+
+  /**
+   * A solid is filled from one profile. Several are the profile of a
+   * surface, whose curves are swept wherever they are drawn; a solid
+   * given several is refused, pointing to both ways out.
+   */
+  protected requireOneProfile(): void {
+    if (this._moreSources.length > 0) {
+      const name = this.getType();
+      throw new BuildError(
+        `${name}: ${this._moreSources.length + 1} profiles are given; a solid takes one.`,
+        `Add .surface() to ${name} their curves into surfaces, or write one ${name} per profile.`,
+      );
+    }
+  }
+
+  /** The constructor argument of a copy: every profile, each as `remap` has it or as it is. */
+  protected remappedProfile(remap: Map<SceneObject, SceneObject>): ProfileSource | undefined {
+    const sources = this.getSources().map(source => remap.get(source) || source);
+    return sources.length > 1 ? sources : sources[0];
+  }
+
+  /** Whether `other` is given the same profiles, in the same order. */
+  protected sameProfile(other: ExtrudeBase): boolean {
+    const mine = this.getSources();
+    const theirs = other.getSources();
+    return mine.length === theirs.length && mine.every((source, i) => source.compareTo(theirs[i]));
+  }
+
+  /** The profiles after the first in the payload, which already names the first; nothing for a statement with one. */
+  protected serializeMoreProfiles() {
+    return { moreProfiles: this._moreSources.length > 0 ? this._moreSources.map(source => source.serialize()) : undefined };
   }
 
   /**
@@ -97,17 +156,9 @@ export abstract class ExtrudeBase extends SceneObject implements IExtrude {
    * return the source as-is.
    */
   protected getSourceDependencies(): SceneObject[] {
-    const source = this.getSource();
-    if (!source) {
-      return [];
-    }
-    if (source instanceof GeometrySceneObject) {
-      const sketch = source.sketch;
-      if (sketch) {
-        return [sketch];
-      }
-    }
-    return [source];
+    const dependencies = this.getSources().map(source =>
+      (source instanceof GeometrySceneObject && source.sketch) || source);
+    return [...new Set(dependencies)];
   }
 
   getSourcePlane(): Plane | null {

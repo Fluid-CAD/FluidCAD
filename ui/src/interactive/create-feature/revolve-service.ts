@@ -87,7 +87,7 @@ export class RevolveFeatureService {
   /** View-state half of edit mode: pre-statement rollback + boundary. */
   private session = new EditSession();
   /** Current sources of the edited statement, for highlighting keep slots. */
-  private sourceSlots: { profile: SourceSlotRef; axis: SourceSlotRef } | null = null;
+  private sourceSlots: { profile: SourceSlotRef; profiles: SourceSlotRef[]; axis: SourceSlotRef } | null = null;
   /** A full render arrived mid-session — a re-picked edge's shape id died. */
   private editSceneStale = false;
   private runner: ApplyRunner<RevolveApplyOptions | Parameters<typeof applyRevolveEdit>[1]>;
@@ -427,6 +427,7 @@ export class RevolveFeatureService {
       surface: parsed.surface,
       axisLabel: parsed.axisText,
       profileLabel: parsed.profileText,
+      profileLabels: parsed.profileTexts,
     });
     this.panel.setScopeChips(this.scope.chips());
     this.syncPickChannels();
@@ -449,13 +450,13 @@ export class RevolveFeatureService {
       return;
     }
     this.sourceSlots = result.ok && result.feature === 'revolve'
-      ? { profile: result.profile, axis: result.axis }
-      : { profile: { kind: 'opaque' }, axis: { kind: 'opaque' } };
+      ? { profile: result.profile, profiles: result.profiles ?? [result.profile], axis: result.axis }
+      : { profile: { kind: 'opaque' }, profiles: [{ kind: 'opaque' }], axis: { kind: 'opaque' } };
     // A connector axis reads as that connector's chip, still kept as written.
     this.panel.setKeptConnector(this.connectors.forSource(this.sourceSlots.axis));
-    // The surface's kept chip lights what the engine resolved, and its
-    // first pick starts from it.
-    this.panel.surfaceProfile.setKeepSource(this.sourceSlots.profile);
+    // The surface's kept chips light what the engine resolved, and its
+    // first pick starts from them.
+    this.panel.surfaceProfile.setKeepSources(this.sourceSlots.profiles);
     this.syncKeptProfile();
     this.refreshHighlight();
     // The ghost's keep slots read `sourceSlots`, which resolves after
@@ -1094,7 +1095,8 @@ export class RevolveFeatureService {
 
   /** Edit mode: what the statement's own profile is, as far as the engine and the pre-statement scene say. */
   private syncKeptProfile(): void {
-    const source = this.sourceSlots?.profile ?? null;
+    const slots = this.sourceSlots;
+    const source = slots && slots.profiles.length > 1 ? slots.profiles : slots?.profile ?? null;
     this.panel.setKeptProfile(SurfaceProfilePicker.keptKind(source, this.profiles, this.sceneObjects));
   }
 

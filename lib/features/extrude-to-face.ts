@@ -1,6 +1,6 @@
 import { BuildSceneObjectContext, SceneObject } from "../common/scene-object.js";
 import { Edge, Face, Shape } from "../common/shapes.js";
-import { ExtrudeBase } from "./extrude-base.js";
+import { ExtrudeBase, type ProfileSource } from "./extrude-base.js";
 import { ExtrudeSurface } from "./extrude-surface.js";
 import { disposeBuildTemporaries } from "./build-temporaries.js";
 import { FaceBoundedSweep } from "./face-bounded-sweep.js";
@@ -14,7 +14,7 @@ import { ShapeFilter } from "../filters/filter.js";
 export class ExtrudeToFace extends ExtrudeBase {
   constructor(
     public face: SceneObject | 'first-face' | 'last-face',
-    source?: Extrudable | SceneObject,
+    source?: ProfileSource,
     private faceFilters: FaceFilterBuilder[] = []) {
 
     super(source);
@@ -25,6 +25,7 @@ export class ExtrudeToFace extends ExtrudeBase {
       ExtrudeSurface.refuseUpToFace(this);
     }
 
+    this.requireOneProfile();
     this.requireFillableSource();
     const allSceneObjects = context.getSceneObjects();
     const sceneObjects = this.resolveFusionScope(allSceneObjects);
@@ -260,10 +261,8 @@ export class ExtrudeToFace extends ExtrudeBase {
     const newFace = this.face instanceof SceneObject
       ? (remap.get(this.face) || this.face)
       : this.face;
-    const source = this.getSource();
-    const remapped = source ? (remap.get(source) || source) : undefined;
     const remappedFilters = this.faceFilters.map(f => f.remap(remap) as FaceFilterBuilder);
-    return new ExtrudeToFace(newFace, remapped, remappedFilters).syncWith(this);
+    return new ExtrudeToFace(newFace, this.remappedProfile(remap), remappedFilters).syncWith(this);
   }
 
   compareTo(other: ExtrudeToFace): boolean {
@@ -322,6 +321,7 @@ export class ExtrudeToFace extends ExtrudeBase {
     return {
       sheptType: 'wire',
       extrudable: this.getSource()?.serialize(),
+      ...this.serializeMoreProfiles(),
       draft: this.getDraft(),
       endOffset: this.getEndOffset(),
       face: typeof (this.face) === 'string' ? this.face : 'selection',

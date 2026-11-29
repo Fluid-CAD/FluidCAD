@@ -19,6 +19,7 @@ import {
 } from "../features/copy-ghost.js";
 import { buildExtrudeGhostSolids, ghostExtent, type ExtrudeGhostTarget } from "../features/extrude-ghost.js";
 import { ExtrudeSurface } from "../features/extrude-surface.js";
+import type { SurfaceProfile } from "../features/surface-mode.js";
 import { RevolveSurface, RevolveTurn } from "../features/revolve-surface.js";
 import { UnfillableProfile } from "../features/unfillable-profile.js";
 import { buildRibGhostSolids } from "../features/rib-ghost.js";
@@ -188,11 +189,14 @@ export type GhostExtrudeProfileRef =
  * The profile of a feature that sweeps a sketch, or in surface mode its
  * curves: a statement by its call site — a sketch, or in surface mode a
  * curve as well — or, for surface mode, picked edges of the scene's bodies
- * and curves.
+ * and curves, or several of these read as one profile (`curves`): the
+ * statements — a sketch, a curve, one entity of a sketch by its own line —
+ * and the picked edges together.
  */
 export type GhostCurveProfileRef =
   | { filePath: string; line: number }
-  | { kind: 'edges'; edges: { shapeId: string; index: number }[] };
+  | { kind: 'edges'; edges: { shapeId: string; index: number }[] }
+  | { kind: 'curves'; statements: { filePath: string; line: number }[]; edges: { shapeId: string; index: number }[] };
 
 /**
  * Where an up-to-face extrude ends, as the dialog addresses it: a picked face
@@ -3132,15 +3136,13 @@ function refusedOrBuilt(built: { solids: Shape[]; scratch: Shape[]; refusal?: st
  * previews of the features that sweep a profile into a surface hand
  * {@link surfaceProfileSheets}.
  */
-type ProfileSurfaces = {
-  ofSource(source: SceneObject): SweptSurfaceParts;
-  ofEdges(edges: readonly Edge[]): SweptSurfaceParts;
-};
+type ProfileSurfaces = (profile: SurfaceProfile) => SweptSurfaceParts;
 
 /**
  * The surfaces a feature in surface mode makes of the dialog's profile,
- * read as the build reads it: a statement's curves, or the picked edges
- * (whose wrappers join `scratch`). Null when the profile names what the
+ * read as the build reads it: a statement's curves, the picked edges
+ * (whose wrappers join `scratch`), or several statements and the picked
+ * edges together. Null when the profile names what the
  * scene no longer holds. What the build refuses is thrown, in its words.
  */
 function surfaceProfileSheets(
@@ -3149,12 +3151,14 @@ function surfaceProfileSheets(
   scratch: Shape[],
   surfaces: ProfileSurfaces,
 ): Sheet[] | null {
-  if ('kind' in profile) {
-    const edges = resolvePickedEdges(scene, profile.edges, scratch);
-    return edges ? surfaces.ofEdges(edges).sheets : null;
+  const statements = 'kind' in profile ? (profile.kind === 'curves' ? profile.statements : []) : [profile];
+  const sources = statements.map(ref => curveRowHolder(scene, ref));
+  if (sources.some(source => source === null)) {
+    return null;
   }
-  const source = curveRowHolder(scene, profile);
-  return source ? surfaces.ofSource(source).sheets : null;
+  const refs = 'kind' in profile ? profile.edges : [];
+  const picked = refs.length > 0 ? resolvePickedEdges(scene, refs, scratch) : [];
+  return picked ? surfaces({ sources: sources as SceneObject[], picked }).sheets : null;
 }
 
 /**
@@ -3186,10 +3190,7 @@ function buildExtrudeSurfaceGhost(
       return [];
     }
     // A face was refused above.
-    return surfaceProfileSheets(scene, profile as GhostCurveProfileRef, scratch, {
-      ofSource: source => ExtrudeSurface.ofSource(source, extent),
-      ofEdges: edges => ExtrudeSurface.ofEdges(edges, extent),
-    });
+    return surfaceProfileSheets(scene, profile as GhostCurveProfileRef, scratch, read => ExtrudeSurface.of(read, extent));
   });
 }
 
@@ -3221,10 +3222,7 @@ function buildRevolveSurfaceGhost(
       return null;
     }
     const turn = RevolveTurn.of(axis, request.angle, request.symmetric);
-    return surfaceProfileSheets(scene, request.profile, scratch, {
-      ofSource: source => RevolveSurface.ofSource(source, turn),
-      ofEdges: edges => RevolveSurface.ofEdges(edges, turn),
-    });
+    return surfaceProfileSheets(scene, request.profile, scratch, read => RevolveSurface.of(read, turn));
   });
 }
 

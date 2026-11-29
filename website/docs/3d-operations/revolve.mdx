@@ -188,7 +188,7 @@ The profile below is three lines end to end beside the Z axis, the outline of a 
 3. Set the **Axis**, the **Angle** and **Symmetric** as for a solid. The surface previews in the viewport, and the statement under the dialog ends in `.surface()`.
 4. Click **Apply**. The timeline gains a Revolve row, and the Shapes panel lists the result as a **Surface**.
 
-Select first to skip the first two steps. Click a curve, or two or more edges of a solid or a surface (<kbd>Ctrl</kbd>-click), then click **Revolve**: the dialog opens on the **Surface** tab with them in the **Profile** row and the **Axis** slot armed for the axis, and the surface previews at once about the default Z axis. One edge selected alone is not taken, since it may be the axis you mean: the dialog opens on **Solid** as usual, and you click the edge again with the **Axis** slot armed. With nothing selected the dialog opens on **Solid**, whatever the scene holds. A face, a vertex, or a curve selected together with anything else is not taken either.
+Select first to skip the first two steps. Click a curve, or two or more edges of a solid or a surface (<kbd>Ctrl</kbd>-click), then click **Revolve**: the dialog opens on the **Surface** tab with them in the **Profile** row and the **Axis** slot armed for the axis, and the surface previews at once about the default Z axis. One edge selected alone is not taken, since it may be the axis you mean: the dialog opens on **Solid** as usual, and you click the edge again with the **Axis** slot armed. Curves and edges selected together are taken together. With nothing selected the dialog opens on **Solid**, whatever the scene holds. A selection that holds a face or a vertex is not taken either.
 
 <UiFigure
   src="/img/docs/ui/revolve-surface-dialog.png"
@@ -223,6 +223,8 @@ The **Profile** row is a curve row, as on the [Extrude](/docs/3d-operations/extr
 - **An edge of a solid or a surface** is taken as that edge, and more clicks add more edges. **Double-click** an edge to take its group at once, or **right-click** it for the groups it belongs to.
 - A face is not a profile for a surface.
 
+The row holds as many of these as you pick, together. Each click adds to what the row holds, and a click on something it already holds takes it back off, as the ✕ on its chip does. The sketch on show under **Solid** comes over when you choose **Surface**; remove its chip when you want only the curves you pick. The curves of everything in the row are read as one profile: where a curve ends on the end of another they are turned as one surface, whichever sketch, curve or body each came from.
+
 A timeline row of a sketch or a curve lands in the row whichever slot is armed. An edge clicked in the viewport goes to the slot that is armed: with the **Axis** slot armed it is the axis, with the **Profile** row armed it is a curve of the profile. So an edge can be the axis and another edge of the same body the profile:
 
 <ModeTable columns={[
@@ -231,13 +233,7 @@ A timeline row of a sketch or a curve lands in the row whichever slot is armed. 
 
 <ExplainedCode code={revolveSurfaceEdges} fileName="wall.part.js" />
 
-The statement takes the profile as one argument, so picked edges have to come to one selection. Edges that no one selector names are refused before anything is written:
-
-```
-the profile must be one curve or one selection of edges — join several with a composite curve first
-```
-
-Join them with [Composite](/docs/curves/composite) and revolve the composite curve.
+Picked edges are written as the selections that name them, one argument each after the axis and the angle, beside any sketch or curve the row holds.
 
 ### The profile and the axis, for a surface
 
@@ -264,6 +260,7 @@ revolve("z", 180).surface()                    // half a turn
 revolve("z", 180, s).surface()                 // a sketch by its variable
 revolve("z", br).surface()                     // a curve, a full turn
 revolve("z", 90, block.sideEdges(0)).surface() // edges of a body
+revolve("z", 90, s, br).surface()              // several profiles, read as one
 revolve(axis(e.sideEdges(1)), 180, e.endEdges(0)).surface() // an edge as the axis
 revolve("z", 90).symmetric().surface()         // 45° each way of the sketch plane
 ```

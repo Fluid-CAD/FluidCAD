@@ -42,7 +42,7 @@ import type { ProjectedCurveEdit, ProjectedCurveEditOptions } from './features/p
 import type { OffsetCurveEdit, OffsetCurveEditOptions } from './features/offset-curve.ts';
 import type { BridgeEdit, BridgeEditOptions } from './features/bridge.ts';
 import type { CompositeCurveEdit, CompositeCurveEditOptions } from './features/composite-curve.ts';
-import type { OperandPick } from './features/operand-picks.ts';
+import type { OperandEditPick, OperandPick } from './features/operand-picks.ts';
 import type {
   EditLoftGuide,
   EditLoftProfile,
@@ -578,11 +578,12 @@ export type FeatureStatementEditTarget = {
     /**
      * Re-sourced profile: a bound sketch, or — `selector` — a re-picked face
      * rendered from `parts[part]` and swept as it stands, or — `curves`, a
-     * surface's alone — a curve operand's one pick: a bound sketch or curve,
-     * or the selector part of the re-picked edges. Absent keeps the
-     * statement's profile text.
+     * surface's alone — a curve operand's picks, one argument each: a bound
+     * sketch or curve, a selector part of re-picked edges, or an argument of
+     * the statement kept as written. Absent keeps the statement's profile
+     * text.
      */
-    profile?: EditSketchSource | { kind: 'selector'; part: number } | { kind: 'curves'; pick: OperandPick };
+    profile?: EditSketchSource | { kind: 'selector'; part: number } | { kind: 'curves'; picks: OperandEditPick[] };
     /**
      * Up-to-face target: `keep` re-emits the statement's own target text,
      * `selector` renders the re-picked face from `parts[part]` (the first
@@ -763,11 +764,12 @@ export type FeatureStatementEditTarget = {
     thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
     /**
      * Re-sourced profile: a bound sketch, or — `curves`, a surface's alone —
-     * a curve operand's one pick: a bound sketch or curve, or the selector
-     * part of the re-picked edges (a part after a re-picked axis's, which is
-     * always the first). Absent keeps the statement's profile text.
+     * a curve operand's picks, one argument each: a bound sketch or curve, a
+     * selector part of re-picked edges (a part after a re-picked axis's,
+     * which is always the first), or an argument of the statement kept as
+     * written. Absent keeps the statement's profile text.
      */
-    profile?: EditSketchSource | { kind: 'curves'; pick: OperandPick };
+    profile?: EditSketchSource | { kind: 'curves'; picks: OperandEditPick[] };
     /** Re-sourced axis; absent keeps the statement's axis text. */
     axis?: RevolveAxisSpec;
     /** Full replacement `.scope(…)` list; absent keeps, `[]` drops the chain. */

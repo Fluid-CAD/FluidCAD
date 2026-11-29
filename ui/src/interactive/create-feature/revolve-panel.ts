@@ -192,13 +192,15 @@ export class RevolvePanel extends FeaturePanel {
     thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
     axisLabel: string;
     profileLabel: string | null;
+    /** The profile arguments one by one: several, of a surface, are a chip each in the surface's slot. */
+    profileLabels?: readonly string[];
   }): void {
     this.shell.setTitle('Edit revolve');
     this.angleField.setValue(state.angle);
     this.symmetricCheckbox.checked = state.symmetric;
     this.thin.setValues(state.thin);
     this.profileSlot.seedKeep(state.profileLabel);
-    this.kind.openEdit({ surface: state.surface, op: state.op, profileText: state.profileLabel });
+    this.kind.openEdit({ surface: state.surface, op: state.op, profileText: state.profileLabel, profileTexts: state.profileLabels });
     this.axisSlot.seedKeep(state.axisLabel);
     this.syncControls();
     this.armSlot('axis');

@@ -45,7 +45,7 @@ import { renderSweepStatement, sweepPathEdit } from '../features/sweep.ts';
 import { renderTextStatement, textLiteralBlank, textOptionsNeedPath, validTextStatementOptions } from '../features/text.ts';
 import { renderWrapStatement } from '../features/wrap.ts';
 import { CustomFeatureStatement } from '../features/custom.ts';
-import type { ParsedFeatureStatement } from '../parse/parsed-statement.ts';
+import { profileArguments, type ParsedFeatureStatement } from '../parse/parsed-statement.ts';
 import { isAxisProducer, isPlaneProducer, isScopeTargetProducer } from '../producers/predicates.ts';
 import { editedSelectorArgs, editSourceVar } from './edit-sources.ts';
 import { renderSelectorPartExpr } from './selectors.ts';
@@ -160,18 +160,18 @@ export function renderEditedStatement(
       return { error: 'malformed extrude edit spec' };
     }
     const surface = opts.surface === true;
-    // A surface's re-picked curves: a bound sketch or curve, or the edges'
-    // one selector part.
-    const curves = SurfaceProfiles.edited(opts.profile, spec);
+    // A surface's re-picked curves: bound sketches or curves, the edges'
+    // selector parts, and the statement's own arguments kept as written.
+    const curves = SurfaceProfiles.edited(opts.profile, spec, profileArguments(parsed));
     if ('error' in curves) {
       return { error: `malformed extrude edit spec: ${curves.error}` };
     }
-    const curvesPick = curves.pick;
+    const curvesPicks = curves.picks;
     const shape = surfaceShapeError({
       surface,
       toFace: opts.toFace !== undefined,
       faceProfile: opts.profile?.kind === 'selector',
-      curvesProfile: curvesPick !== null,
+      curvesProfile: curvesPicks !== null,
       scoped: (opts.scope?.length ?? 0) > 0,
     });
     if (shape) {
@@ -187,11 +187,11 @@ export function renderEditedStatement(
       Number.isInteger(index) && (index as number) >= 0 && (index as number) < spec.parts.length;
     const faceProfilePart = opts.profile?.kind === 'selector' ? opts.profile.part : null;
     const targetPart = opts.toFace?.kind === 'selector' ? opts.toFace.part ?? 0 : null;
-    const curvesPart = curvesPick?.kind === 'selector' ? curvesPick.part : null;
-    if (spec.parts.length !== (faceProfilePart === null ? 0 : 1) + (targetPart === null ? 0 : 1) + (curvesPart === null ? 0 : 1)
+    const curvesParts = SurfaceProfiles.partsOf(curvesPicks ?? []);
+    if (spec.parts.length !== (faceProfilePart === null ? 0 : 1) + (targetPart === null ? 0 : 1) + curvesParts.length
       || (faceProfilePart !== null && (!partAt(faceProfilePart) || faceProfilePart === targetPart))) {
       return {
-        error: targetPart === null && faceProfilePart === null && curvesPart === null
+        error: targetPart === null && faceProfilePart === null && curvesParts.length === 0
           ? 'malformed extrude edit spec: selector parts without a re-picked face'
           : 'malformed extrude edit spec: a re-picked face is exactly one part',
       };
@@ -247,8 +247,8 @@ export function renderEditedStatement(
         return { error: refusal };
       }
       profileText = partExpr(faceProfilePart);
-    } else if (curvesPick !== null) {
-      profileText = SurfaceProfiles.render(curvesPick, spec.parts, OperandPicks.editNamer(spec, varFor));
+    } else if (curvesPicks !== null) {
+      profileText = SurfaceProfiles.render(curvesPicks, spec.parts, OperandPicks.editNamer(spec, varFor), profileArguments(parsed));
     } else if (opts.profile !== undefined && opts.profile.kind === 'sketch') {
       const varName = editSourceVar(spec, opts.profile.producer, varFor, true);
       if (typeof varName !== 'string') {
@@ -422,25 +422,26 @@ export function renderEditedStatement(
       return { error: 'malformed revolve edit spec' };
     }
     const surface = opts.surface === true;
-    // A surface's re-picked curves: a bound sketch or curve, or the edges'
-    // one selector part — a part after a re-picked axis's, the first.
-    const curves = SurfaceProfiles.edited(opts.profile, spec);
+    // A surface's re-picked curves: bound sketches or curves, the edges'
+    // selector parts — parts after a re-picked axis's, the first — and the
+    // statement's own arguments kept as written.
+    const curves = SurfaceProfiles.edited(opts.profile, spec, profileArguments(parsed));
     if ('error' in curves) {
       return { error: `malformed revolve edit spec: ${curves.error}` };
     }
-    const curvesPick = curves.pick;
+    const curvesPicks = curves.picks;
     const shape = SurfaceProfiles.shapeError({
-      surface, curvesProfile: curvesPick !== null, scoped: (opts.scope?.length ?? 0) > 0,
+      surface, curvesProfile: curvesPicks !== null, scoped: (opts.scope?.length ?? 0) > 0,
     });
     if (shape) {
       return { error: `malformed revolve edit spec: ${shape}` };
     }
     // A re-picked axis is the first selector part; re-picked edges of the
-    // profile are one more.
-    const curvesPart = curvesPick?.kind === 'selector' ? curvesPick.part : null;
-    const curvesParts = curvesPart === null ? 0 : 1;
+    // profile are the parts after it.
+    const profileParts = SurfaceProfiles.partsOf(curvesPicks ?? []);
+    const curvesParts = profileParts.length;
     if (opts.axis?.kind === 'selector') {
-      if (spec.parts.length !== 1 + curvesParts || curvesPart === 0) {
+      if (spec.parts.length !== 1 + curvesParts || profileParts.includes(0)) {
         return { error: 'malformed revolve edit spec: a re-picked axis is exactly one part' };
       }
     } else if (opts.axis === undefined && spec.parts.length !== curvesParts) {
@@ -459,8 +460,8 @@ export function renderEditedStatement(
       axisExpr = renderRevolveAxisExpr(opts.axis, spec.parts, varFor);
     }
     let profileText = parsed.profileText;
-    if (curvesPick !== null) {
-      profileText = SurfaceProfiles.render(curvesPick, spec.parts, OperandPicks.editNamer(spec, varFor));
+    if (curvesPicks !== null) {
+      profileText = SurfaceProfiles.render(curvesPicks, spec.parts, OperandPicks.editNamer(spec, varFor), profileArguments(parsed));
     } else if (opts.profile !== undefined && opts.profile.kind === 'sketch') {
       const varName = editSourceVar(spec, opts.profile.producer, varFor);
       if (typeof varName !== 'string') {

@@ -1,5 +1,5 @@
 import { BuildSceneObjectContext, SceneObject } from "../common/scene-object.js";
-import { ExtrudeBase } from "./extrude-base.js";
+import { ExtrudeBase, type ProfileSource } from "./extrude-base.js";
 import { disposeBuildTemporaries } from "./build-temporaries.js";
 import { fuseWithSceneObjects, cutWithSceneObjects } from "../helpers/scene-helpers.js";
 import { BooleanOps } from "../oc/boolean-ops.js";
@@ -22,7 +22,7 @@ export class ExtrudeTwoDistances extends ExtrudeBase {
   constructor(
     public distance1: number,
     public distance2: number,
-    source?: Extrudable | SceneObject) {
+    source?: ProfileSource) {
 
     super(source);
   }
@@ -36,6 +36,7 @@ export class ExtrudeTwoDistances extends ExtrudeBase {
       return;
     }
 
+    this.requireOneProfile();
     this.requireFillableSource();
     const plane = p.record('Get source plane', () => this.getSourcePlane());
 
@@ -272,9 +273,7 @@ export class ExtrudeTwoDistances extends ExtrudeBase {
   }
 
   override createCopy(remap: Map<SceneObject, SceneObject>): SceneObject {
-    const source = this.getSource();
-    const remapped = source ? (remap.get(source) || source) : undefined;
-    return new ExtrudeTwoDistances(this.distance1, this.distance2, remapped).syncWith(this);
+    return new ExtrudeTwoDistances(this.distance1, this.distance2, this.remappedProfile(remap)).syncWith(this);
   }
 
   compareTo(other: ExtrudeTwoDistances): boolean {
@@ -290,12 +289,7 @@ export class ExtrudeTwoDistances extends ExtrudeBase {
       return false;
     }
 
-    const thisSource = this.getSource();
-    const otherSource = other.getSource();
-    if (!thisSource !== !otherSource) {
-      return false;
-    }
-    if (thisSource && otherSource && !thisSource.compareTo(otherSource)) {
+    if (!this.sameProfile(other)) {
       return false;
     }
 
@@ -312,6 +306,7 @@ export class ExtrudeTwoDistances extends ExtrudeBase {
   serialize() {
     return {
       extrudable: this.getSource()?.serialize(),
+      ...this.serializeMoreProfiles(),
       distance1: this.distance1,
       distance2: this.distance2,
       operationMode: this._operationMode !== 'add' ? this._operationMode : undefined,

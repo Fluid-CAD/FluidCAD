@@ -786,11 +786,13 @@ export type GhostExtrudeProfileRef =
  * The profile of a surface on the ghost wire: the statement whose curves it
  * sweeps — a sketch, as for a solid, or a curve object — or edges picked on
  * a body, by their viewport addresses on the rendered (edit mode:
- * rolled-back) scene.
+ * rolled-back) scene — or several of these read as one profile (`curves`):
+ * the statements and the picked edges together.
  */
 export type GhostCurveProfileRef =
   | { filePath: string; line: number }
-  | { kind: 'edges'; edges: { shapeId: string; index: number }[] };
+  | { kind: 'edges'; edges: { shapeId: string; index: number }[] }
+  | { kind: 'curves'; statements: { filePath: string; line: number }[]; edges: { shapeId: string; index: number }[] };
 
 /**
  * Where an up-to-face extrude ends, as the ghost endpoint resolves it: the
@@ -3100,14 +3102,16 @@ async function postSketchCut<Result extends { success: boolean; reason?: string 
 export type ExtrudeProfileRef = ExtrudeSketchProfileRef | { mode: 'face'; entity: ApplyFeatureEntity } | CurvesProfileRef;
 
 /**
- * The profile of a surface given as curves, where it is no sketch: one curve
- * object whole, by its statement, or edges of a body — the picks of a curve
- * operand row ({@link OperandInputRef}). The statement takes them as ONE
- * argument, so they must come to one expression: a curve's variable, or the
- * one selector the engine names the edges by; the server refuses any other.
- * A solid takes none: curves enclose nothing to fill.
+ * The profile of a surface given as curves, where it is no one sketch:
+ * curve objects and sketches whole, each by its statement, and edges of
+ * bodies — the picks of a curve operand row ({@link OperandInputRef}), as
+ * many as the row holds. The statement takes each whole object as an
+ * argument of its own and the edges as the selectors the engine names them
+ * by, and the engine reads the curves of them all as one profile. An edit
+ * may name, among them, arguments of the statement kept as written. A
+ * solid takes none: curves enclose nothing to fill.
  */
-export type CurvesProfileRef = { mode: 'curves'; picks: OperandInputRef[] };
+export type CurvesProfileRef = { mode: 'curves'; picks: (OperandInputRef | { kind: 'verbatim'; sourceIndex: number })[] };
 
 /** A sketch profile, addressed by its source location. */
 export type ExtrudeSketchProfileRef = {
@@ -4330,7 +4334,8 @@ export type EndSourceSlotRef =
   | { kind: 'opaque' };
 
 export type FeatureSourcesResult =
-  | { ok: true; feature: 'extrude' | 'cut'; profile: SourceSlotRef; toFace?: SourceSlotRef }
+  /** `profiles`: of a surface, every profile the statement gives, in the order written; `profile` is the first. */
+  | { ok: true; feature: 'extrude' | 'cut'; profile: SourceSlotRef; profiles?: SourceSlotRef[]; toFace?: SourceSlotRef }
   /**
    * A rib: its spine sketch, plus the solid statements its `.scope(…)` names
    * — empty when the rib fuses with the whole scene.
@@ -4344,7 +4349,7 @@ export type FeatureSourcesResult =
   | { ok: true; feature: 'sweep'; profile: SourceSlotRef; path: SourceSlotRef }
   | { ok: true; feature: 'wrap'; sketch: SourceSlotRef; face: SourceSlotRef }
   | { ok: true; feature: 'loft'; profiles: SourceSlotRef[]; guides: SourceSlotRef[]; connections: [number, number, number][][] }
-  | { ok: true; feature: 'revolve'; profile: SourceSlotRef; axis: SourceSlotRef }
+  | { ok: true; feature: 'revolve'; profile: SourceSlotRef; profiles?: SourceSlotRef[]; axis: SourceSlotRef }
   | { ok: true; feature: 'helix'; source: SourceSlotRef }
   /**
    * An intersection curve: one slot per operand of each argument, in its
@@ -4543,9 +4548,12 @@ export type ParsedFeatureStatement =
       /**
        * The profile argument as written — a sketch's or a curve's variable,
        * a selection of faces (a solid) or of edges (a surface) — or null for
-       * the last sketch, taken implicitly.
+       * the last sketch, taken implicitly. Of a surface given several
+       * profiles, all of them as the statement writes them.
        */
       profileText: string | null;
+      /** Of a surface given several profiles, the arguments one by one, in the order written; absent for one profile or none. */
+      profileTexts?: string[];
       /** Up-to-face target argument text, or null for a distance extrude. */
       toFaceText: string | null;
       /**
@@ -4627,9 +4635,12 @@ export type ParsedFeatureStatement =
       /**
        * The profile argument as written — a sketch's or a curve's variable,
        * or a selection of edges (a surface) — or null for the last sketch,
-       * taken implicitly.
+       * taken implicitly. Of a surface given several profiles, all of them
+       * as the statement writes them.
        */
       profileText: string | null;
+      /** Of a surface given several profiles, the arguments one by one, in the order written; absent for one profile or none. */
+      profileTexts?: string[];
     })
   | {
       feature: 'helix';

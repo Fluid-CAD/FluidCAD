@@ -5,7 +5,7 @@ import { ExtrudeSurface } from "./extrude-surface.js";
 import { Profiler } from "../common/profiler.js";
 import { cutWithSceneObjects } from "../helpers/scene-helpers.js";
 import { Extrudable } from "../helpers/types.js";
-import { ClassifiedFaces, ExtrudeBase } from "./extrude-base.js";
+import { ClassifiedFaces, ExtrudeBase, type ProfileSource } from "./extrude-base.js";
 import { Edge } from "../common/edge.js";
 import { Face } from "../common/face.js";
 import { Shape } from "../common/shape.js";
@@ -19,7 +19,7 @@ import { throughAllLength } from "../helpers/through-all.js";
 import { mmTol } from "../units/tolerance.js";
 
 export class Extrude extends ExtrudeBase {
-  constructor(public distance: number, source?: Extrudable | SceneObject) {
+  constructor(public distance: number, source?: ProfileSource) {
     super(source);
   }
 
@@ -32,6 +32,7 @@ export class Extrude extends ExtrudeBase {
       return;
     }
 
+    this.requireOneProfile();
     this.requireFillableSource();
     const plane = p.record('Get source plane', () => this.getSourcePlane());
 
@@ -472,9 +473,7 @@ export class Extrude extends ExtrudeBase {
   }
 
   override createCopy(remap: Map<SceneObject, SceneObject>): SceneObject {
-    const source = this.getSource();
-    const remapped = source ? (remap.get(source) || source) : undefined;
-    return new Extrude(this.distance, remapped).syncWith(this);
+    return new Extrude(this.distance, this.remappedProfile(remap)).syncWith(this);
   }
 
   compareTo(other: Extrude): boolean {
@@ -486,12 +485,7 @@ export class Extrude extends ExtrudeBase {
       return false;
     }
 
-    const thisSource = this.getSource();
-    const otherSource = other.getSource();
-    if (!thisSource !== !otherSource) {
-      return false;
-    }
-    if (thisSource && otherSource && !thisSource.compareTo(otherSource)) {
+    if (!this.sameProfile(other)) {
       return false;
     }
 
@@ -518,6 +512,7 @@ export class Extrude extends ExtrudeBase {
   serialize() {
     return {
       extrudable: this.getSource()?.serialize(),
+      ...this.serializeMoreProfiles(),
       distance: this.distance,
       operationMode: this._operationMode !== 'add' ? this._operationMode : undefined,
       symmetric: this._symmetric || undefined,

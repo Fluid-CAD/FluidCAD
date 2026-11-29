@@ -28,7 +28,7 @@ export type RevolveAxisSpec =
  * no argument. The profile is a sketch — `implicit` consumes the last
  * sketch, `bound` binds producers[0] to a variable (the extrude contract:
  * the profile is always producers[0]) — or, for a surface alone, `curves`:
- * a curve operand's one pick (`profilePick`), a sketch or a curve bound by
+ * a curve operand's picks (`profilePicks`), each a sketch or a curve bound by
  * its statement or the selector part of edges of a body, always written
  * after the axis and the angle, where the engine reads a trailing argument
  * that is no sketch as the profile (`revolve('z', c).surface()`, `revolve(
@@ -56,12 +56,12 @@ export type RevolveEditOptions = {
   thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
   profile: 'implicit' | 'bound' | 'curves';
   /**
-   * The one pick a `curves` profile renders from: a sketch or a curve bound
-   * by its statement, or the selector part of the picked edges. Curves
-   * enclose nothing a solid could be filled from, so it goes with `surface`
-   * alone.
+   * The picks a `curves` profile renders from, one argument each: a sketch
+   * or a curve bound by its statement, or a selector part of picked edges.
+   * Curves enclose nothing a solid could be filled from, so they go with
+   * `surface` alone.
    */
-  profilePick?: OperandPick;
+  profilePicks?: OperandPick[];
   axis: RevolveAxisSpec;
   /** Producer indices of the `.scope(…)` targets, in pick order. */
   scope?: number[];
@@ -127,7 +127,7 @@ export function renderCreatedRevolve(
 ): string {
   let profileExpr: string | null = null;
   if (rev.profile === 'curves') {
-    profileExpr = SurfaceProfiles.render(rev.profilePick!, parts, varFor);
+    profileExpr = SurfaceProfiles.render(rev.profilePicks!, parts, varFor);
   } else if (rev.profile === 'bound') {
     profileExpr = varFor(0);
   }
@@ -137,7 +137,7 @@ export function renderCreatedRevolve(
 /**
  * Why a create spec's revolve cannot be written, or null. A sketch profile
  * (implicit consumption or a bound variable) is always producers[0]; a
- * `curves` profile has none: its pick is a bound curve producer, or a
+ * `curves` profile has none: each of its picks is a bound curve producer, or a
  * selector part naming edges. A standard axis involves no other producer;
  * an axis statement binds one; a picked edge carries the first selector
  * part, whose own producers ride the list. Scope targets are bound feature
@@ -151,7 +151,7 @@ export function revolveCreateError(spec: ApplyFeatureEditSpec): string | null {
   if (rev === undefined) {
     return malformed;
   }
-  const curves = SurfaceProfiles.createdPart(rev, spec);
+  const curves = SurfaceProfiles.createdParts(rev, spec);
   if ('error' in curves) {
     return `${malformed}: ${curves.error}`;
   }
@@ -162,9 +162,9 @@ export function revolveCreateError(spec: ApplyFeatureEditSpec): string | null {
     && (!sketchProfile || (spec.producers.length >= 1 && spec.producers[0].featureType === 'sketch'))
     && validValueExpr(rev.angle, { nonzero: true })
     && scope.every(p => isScopeTargetProducer(spec, p))
-    && spec.parts.length === axisParts + (curves.part !== null ? 1 : 0)
-    // The axis is parts[0]; the profile's edges are a part of their own.
-    && (curves.part === null || curves.part >= axisParts)
+    && spec.parts.length === axisParts + curves.parts.length
+    // The axis is parts[0]; the profile's edges are parts of their own.
+    && curves.parts.every(part => part >= axisParts)
     && (rev.axis.kind === 'selector'
       || (rev.axis.kind === 'standard'
         ? !sketchProfile || spec.producers.length === 1 + scope.length

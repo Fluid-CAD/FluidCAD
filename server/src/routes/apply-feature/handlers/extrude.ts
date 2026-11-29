@@ -57,7 +57,7 @@ export async function handleExtrude(ctx: ApplyFeatureRequestContext, req: Reques
     let toFace: ExtrudeTargetKind | undefined;
     let toFacePart: number | undefined;
     let profilePart: number | undefined;
-    let profilePick: OperandPick | undefined;
+    let profilePicks: OperandPick[] | undefined;
 
     // A sketch profile names the file up front, and so does a curve picked
     // whole; a face profile's and picked edges' comes from the statements
@@ -89,11 +89,11 @@ export async function handleExtrude(ctx: ApplyFeatureRequestContext, req: Reques
       }
       profilePart = part;
     } else if (request.profile.mode === 'curves') {
-      const pick = await CurveProfile.resolveCreated(request.profile.picks, merger, synthesis, res);
-      if (pick === null) {
+      const picks = await CurveProfile.resolveCreated(request.profile.picks, merger, synthesis);
+      if (picks === null) {
         return;
       }
-      profilePick = pick;
+      profilePicks = picks;
     }
     if (request.toFace === 'first-face' || request.toFace === 'last-face') {
       toFace = request.toFace;
@@ -135,7 +135,7 @@ export async function handleExtrude(ctx: ApplyFeatureRequestContext, req: Reques
       ...(request.surface ? { surface: true } : {}),
       profile: sketchProfile ? (sketchProfile.mode === 'bound' ? 'bound' : 'implicit') : request.profile.mode === 'curves' ? 'curves' : 'face',
       ...(profilePart !== undefined ? { profilePart } : {}),
-      ...(profilePick !== undefined ? { profilePick } : {}),
+      ...(profilePicks !== undefined ? { profilePicks } : {}),
       toFace,
       ...(toFacePart !== undefined ? { toFacePart } : {}),
       scope,

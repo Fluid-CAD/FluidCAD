@@ -325,7 +325,10 @@ Dialog fields:
   to fill. Close it, turn on Thin walls, or choose Surface to make a
   surface from it.* It opens on Solid; a curve or edges of a body selected
   before clicking Extrude open it on Surface with them in the Profile row (a
-  selected face opens on Solid as the profile face).
+  selected face opens on Solid as the profile face). The Profile row holds
+  several things together (a sketch, curves, edges): a click adds, a click
+  on what it holds or its chip's ✕ takes off, and the statement gets one
+  argument each (`extrude(25, s, br).surface()`).
 - **Revolve**: tabs **Solid / Surface**, then **Add / Remove / New**; the
   **Sketch** slot with **Pick regions** under it; **Axis** slot (a world
   axis clicked in 3D, an `axis()` line or row, a straight edge, a

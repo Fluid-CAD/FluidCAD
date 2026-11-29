@@ -32,6 +32,9 @@ export type SurfaceEditProfileRef = KeptProfileRef | BoundSketchProfileRef | Cur
  */
 export type KeptProfileKind = 'sketch' | 'face' | 'curves' | null;
 
+/** A statement as a preview names it. */
+type StatementRef = { filePath: string; line: number };
+
 /** What Apply is told while the slot holds nothing. */
 export const SURFACE_PROFILE_EMPTY = 'Pick the profile of the surface: a sketch, a curve, or edges of a body.';
 
@@ -278,7 +281,7 @@ export class SurfaceProfilePicker {
     if (!profile) {
       return { error: SURFACE_PROFILE_EMPTY };
     }
-    const picks = held.kind === 'edges' || opts.picksBeside === true;
+    const picks = held.kind === 'edges' || (held.kind === 'several' && held.entities.length > 0) || opts.picksBeside === true;
     return {
       ...values,
       expectedStatement: session.expectedStatement,
@@ -289,17 +292,24 @@ export class SurfaceProfilePicker {
 
   /**
    * The profile as the preview addresses it: a statement by its call site,
-   * edges by their viewport addresses, and a kept argument as what the
-   * engine resolved it to. Null while there is nothing it could sweep: an
-   * empty slot, a sketch with nothing drawn, an argument not resolved yet.
+   * edges by their viewport addresses, several of them together, and kept
+   * arguments as what the engine resolved each to. Null while there is
+   * nothing it could sweep: an empty slot, a sketch with nothing drawn, an
+   * argument not resolved yet.
    */
   ghostProfile(sketches: SketchProfileOption[]): GhostCurveProfileRef | null {
     const held = this.slot.held();
     if (held.kind === 'keep') {
-      return SurfaceProfilePicker.ghostOfSource(held.source);
+      return SurfaceProfilePicker.ghostOfSources(this.slot.keptSources());
     }
     if (held.kind === 'edges') {
       return SurfaceProfilePicker.ghostOfEdges(held.entities);
+    }
+    if (held.kind === 'several') {
+      const statements = held.objects.flatMap((row): StatementRef[] =>
+        row.sourceLocation ? [{ filePath: row.sourceLocation.filePath, line: row.sourceLocation.line }] : []);
+      const edges = SurfaceProfilePicker.edgeRefs(held.entities);
+      return statements.length === held.objects.length && edges ? { kind: 'curves', statements, edges } : null;
     }
     const loc = held.kind === 'object' ? held.row.sourceLocation : undefined;
     if (!loc || this.sketchOption(sketches)?.hasGeometry === false) {
@@ -308,14 +318,23 @@ export class SurfaceProfilePicker {
     return { filePath: loc.filePath, line: loc.line };
   }
 
-  /** What the slot holds as the picks of a curve operand, or null while it holds none it could send. */
+  /** What the slot holds as the picks of a curve operand, in pick order, or null while it holds none it could send. */
   private static curvePicks(held: ReturnType<SurfaceProfileSlot['held']>): OperandInputRef[] | null {
+    const edgePick = (entity: SelectedEntity): OperandInputRef[] =>
+      entity.sub.type === 'edge' ? [{ kind: 'edge', shapeId: entity.shapeId, index: entity.sub.index }] : [];
+    const objectPick = (row: SceneObjectRender): OperandInputRef[] => {
+      const loc = row.sourceLocation;
+      return loc ? [{ kind: 'statement', filePath: loc.filePath, line: loc.line, column: loc.column }] : [];
+    };
     if (held.kind === 'edges') {
-      return held.entities.flatMap((entity): OperandInputRef[] =>
-        entity.sub.type === 'edge' ? [{ kind: 'edge', shapeId: entity.shapeId, index: entity.sub.index }] : []);
+      return held.entities.flatMap(edgePick);
     }
-    const loc = held.kind === 'object' ? held.row.sourceLocation : undefined;
-    return loc ? [{ kind: 'statement', filePath: loc.filePath, line: loc.line, column: loc.column }] : null;
+    if (held.kind === 'several') {
+      const picks = held.picks.flatMap(pick => pick.kind === 'object' ? objectPick(pick.row) : edgePick(pick.entity));
+      return picks.length > 0 ? picks : null;
+    }
+    const picks = held.kind === 'object' ? objectPick(held.row) : [];
+    return picks.length > 0 ? picks : null;
   }
 
   private static editProfile(held: ReturnType<SurfaceProfileSlot['held']>): SurfaceEditProfileRef | null {
@@ -330,9 +349,15 @@ export class SurfaceProfilePicker {
     return picks ? { mode: 'curves', picks } : null;
   }
 
-  private static ghostOfEdges(entities: readonly PickedEntity[]): GhostCurveProfileRef | null {
+  /** The entities as the edges a preview reads, or null when any of them is no edge. */
+  private static edgeRefs(entities: readonly PickedEntity[]): { shapeId: string; index: number }[] | null {
     const edges = entities.flatMap(entity => entity.sub.type === 'edge' ? [{ shapeId: entity.shapeId, index: entity.sub.index }] : []);
-    return edges.length > 0 && edges.length === entities.length ? { kind: 'edges', edges } : null;
+    return edges.length === entities.length ? edges : null;
+  }
+
+  private static ghostOfEdges(entities: readonly PickedEntity[]): GhostCurveProfileRef | null {
+    const edges = SurfaceProfilePicker.edgeRefs(entities);
+    return edges && edges.length > 0 ? { kind: 'edges', edges } : null;
   }
 
   private static ghostOfSource(source: SourceSlotRef | null): GhostCurveProfileRef | null {
@@ -340,6 +365,30 @@ export class SurfaceProfilePicker {
       return { filePath: source.filePath, line: source.line };
     }
     return source?.kind === 'entities' ? SurfaceProfilePicker.ghostOfEdges(source.entities) : null;
+  }
+
+  /**
+   * The statement's own profiles as the engine resolved them: one as it
+   * is, several as one profile — each a statement, or the edges of a
+   * selection. Null while there is none, or one of them is not resolved.
+   */
+  private static ghostOfSources(sources: readonly (SourceSlotRef | null)[]): GhostCurveProfileRef | null {
+    if (sources.length <= 1) {
+      return SurfaceProfilePicker.ghostOfSource(sources[0] ?? null);
+    }
+    const statements: StatementRef[] = [];
+    const entities: PickedEntity[] = [];
+    for (const source of sources) {
+      if (source?.kind === 'sketch') {
+        statements.push({ filePath: source.filePath, line: source.line });
+      } else if (source?.kind === 'entities') {
+        entities.push(...source.entities as PickedEntity[]);
+      } else {
+        return null;
+      }
+    }
+    const edges = SurfaceProfilePicker.edgeRefs(entities);
+    return edges ? { kind: 'curves', statements, edges } : null;
   }
 
   // -------------------------------------------------------------------------
@@ -365,9 +414,29 @@ export class SurfaceProfilePicker {
    * resolved it to (`source`) in the scene before the statement: a
    * statement the dialog offers as a sketch is one, any other that holds
    * only curves is curves, and a selection is faces or edges by what it
-   * selects.
+   * selects. Several profiles (`source` a list) are curves — the profile
+   * of a surface alone — once each of them is known to be a sketch or
+   * curves; a face among them is a face.
    */
   static keptKind(
+    source: SourceSlotRef | null | readonly (SourceSlotRef | null)[],
+    sketches: SketchProfileOption[],
+    sceneObjects: SceneObjectRender[],
+  ): KeptProfileKind {
+    if (Array.isArray(source)) {
+      if (source.length <= 1) {
+        return SurfaceProfilePicker.keptKind(source[0] ?? null, sketches, sceneObjects);
+      }
+      const kinds = source.map(one => SurfaceProfilePicker.keptKind(one, sketches, sceneObjects));
+      if (kinds.includes('face')) {
+        return 'face';
+      }
+      return kinds.includes(null) ? null : 'curves';
+    }
+    return SurfaceProfilePicker.keptOne(source as SourceSlotRef | null, sketches, sceneObjects);
+  }
+
+  private static keptOne(
     source: SourceSlotRef | null,
     sketches: SketchProfileOption[],
     sceneObjects: SceneObjectRender[],

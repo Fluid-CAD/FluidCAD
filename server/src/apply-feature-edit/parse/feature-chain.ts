@@ -418,7 +418,9 @@ export function parseFeatureChain(
       distances.push(value);
     }
     const rest = args.slice(distances.length);
-    const restLimit = distances.length === 0 ? 2 : 1;
+    // After a distance a surface takes several profiles, one argument each;
+    // a solid takes one.
+    const restLimit = distances.length === 0 ? 2 : recognized.has('surface') ? Infinity : 1;
     if (rest.length > restLimit || rest.some(arg => numericValueArg(arg, bindings) !== null)) {
       return { error: 'the extrude has more arguments than the dialog understands' };
     }
@@ -431,6 +433,7 @@ export function parseFeatureChain(
     let toFaceText: string | null = null;
     let toFaceKind: ExtrudeTargetKind | null = null;
     let profileText: string | null = null;
+    let profileTexts: string[] | null = null;
     if (rest[0]?.type === 'string') {
       // extrude/cut('first-face' | 'last-face'[, <profile>]). The target may
       // carry face filters — `face()…` chains the dialog cannot represent —
@@ -459,7 +462,8 @@ export function parseFeatureChain(
       toFaceText = rest[0].text;
       toFaceKind = 'selector';
     } else {
-      profileText = rest.length === 1 ? rest[0].text : null;
+      profileTexts = rest.map(arg => arg.text);
+      profileText = profileTexts.length > 0 ? profileTexts.join(', ') : null;
     }
     const distance = distances[0] ?? null;
     const distance2 = distances[1] ?? null;
@@ -545,7 +549,7 @@ export function parseFeatureChain(
     return {
       parsed: {
         feature, op: resultOp(op, surfaceParse), distance, distance2, symmetric, draft, endOffset, drill, thin,
-        profileText, toFaceText, toFaceKind,
+        profileText, ...severalProfiles(profileTexts ?? []), toFaceText, toFaceKind,
         ...parseScopeSegment(recognized, start),
         ...regionParse,
         ...surfaceParse,
@@ -664,7 +668,10 @@ export function parseFeatureChain(
     // surface, a curve's or the selector of its edges, which the engine reads
     // as the profile there. An unknown identifier is indistinguishable from
     // a profile, so it reads as one; the rule mirrors extrude's distances.
-    if (args.length < 1 || args.length > 3) {
+    // A surface takes several profiles after the axis and the angle, one
+    // argument each; a solid takes one.
+    const profileLimit = recognized.has('surface') ? Infinity : 1;
+    if (args.length < 1 || args.length > 2 + profileLimit) {
       return { error: 'the revolve has more arguments than the dialog understands' };
     }
     const axisText = args[0].text;
@@ -677,9 +684,10 @@ export function parseFeatureChain(
         rest = rest.slice(1);
       }
     }
-    if (rest.length > 1 || (rest.length === 1 && numericValueArg(rest[0], bindings) !== null)) {
+    if (rest.length > profileLimit || rest.some(arg => numericValueArg(arg, bindings) !== null)) {
       return { error: 'the revolve has more arguments than the dialog understands' };
     }
+    const profileTexts = rest.map(arg => arg.text);
     const symmetricSeg = recognized.get('symmetric');
     if (symmetricSeg && symmetricSeg.args.length > 0) {
       return { error: 'the .symmetric() chain has arguments the dialog cannot edit' };
@@ -695,7 +703,8 @@ export function parseFeatureChain(
     }
     return {
       parsed: {
-        feature, op: resultOp(op, surfaceParse), angle, symmetric, thin, axisText, profileText: rest[0]?.text ?? null,
+        feature, op: resultOp(op, surfaceParse), angle, symmetric, thin, axisText,
+        profileText: profileTexts.length > 0 ? profileTexts.join(', ') : null, ...severalProfiles(profileTexts),
         ...parseScopeSegment(recognized, start),
         ...regionParse,
         ...surfaceParse,
@@ -808,4 +817,13 @@ export function parseFeatureChain(
     start,
     end,
   };
+}
+
+/**
+ * The profile arguments of a statement one by one, carried only when it
+ * gives several — a surface's alone — so the reading of a statement with
+ * one profile, or none, is what it was.
+ */
+function severalProfiles(texts: string[]): { profileTexts?: string[] } {
+  return texts.length > 1 ? { profileTexts: texts } : {};
 }

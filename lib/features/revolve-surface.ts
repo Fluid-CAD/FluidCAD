@@ -7,7 +7,7 @@ import { RevolveOps } from "../oc/revolve-ops.js";
 import type { SweptSurfaceParts } from "../oc/swept-surface.js";
 import type { Revolve } from "./revolve.js";
 import { RevolveProfile } from "./revolve-profile.js";
-import { SurfaceMode } from "./surface-mode.js";
+import { SurfaceMode, type SurfaceProfile, type SurfaceProfileSource } from "./surface-mode.js";
 
 /**
  * How far a revolve turns: about which axis, from where and by how much, in
@@ -52,14 +52,19 @@ export class RevolveSurface {
         `Give an angle, up to 360.`,
       );
     }
-    const source = feature.getSource();
+    const sources = feature.getSources();
     const turn = RevolveTurn.of(feature.axis.getAxis(), feature.angle, feature.isSymmetric());
-    SurfaceMode.finalize(feature, RevolveSurface.ofSource(source, turn), [source, feature.axis], RevolveSurface.NAME);
+    SurfaceMode.finalize(feature, RevolveSurface.ofSource(sources, turn), [...sources, feature.axis], RevolveSurface.NAME);
   }
 
-  /** The surfaces of a profile given as a scene object (a sketch, a curve object, a sketch statement, an edge selection). Needs no scene. */
-  static ofSource(source: SceneObject | null, turn: RevolveTurn): SweptSurfaceParts {
-    return RevolveSurface.ofEdges(SurfaceMode.profileEdges(source, RevolveSurface.NAME), turn);
+  /** The surfaces of a profile given as scene objects (a sketch, a curve object, a sketch statement, an edge selection), one or several. Needs no scene. */
+  static ofSource(source: SurfaceProfileSource, turn: RevolveTurn): SweptSurfaceParts {
+    return RevolveSurface.of({ sources: SurfaceMode.sourcesOf(source) }, turn);
+  }
+
+  /** The surfaces of a profile read either way, or both at once: a preview's statements beside its picked edges. Needs no scene. */
+  static of(profile: SurfaceProfile, turn: RevolveTurn): SweptSurfaceParts {
+    return RevolveSurface.ofEdges(SurfaceMode.edgesOf(profile, RevolveSurface.NAME), turn);
   }
 
   /**

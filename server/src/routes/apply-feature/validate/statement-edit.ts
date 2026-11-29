@@ -41,7 +41,7 @@ import { validateCompositeCurveEdit, type CompositeCurveEditRequest } from './co
 import { EndInputs, type EndInput } from '../end-inputs.ts';
 import { DirectionInputs } from '../direction-inputs.ts';
 import { CurveProfile } from '../curve-profile.ts';
-import { OperandInputs, type OperandInput } from '../operand-inputs.ts';
+import { OperandInputs, type OperandEditInput, type OperandInput } from '../operand-inputs.ts';
 import {
   validateEditLoftGuides,
   validateEditLoftProfiles,
@@ -103,7 +103,7 @@ export type StatementEditRequest = {
    * (`extrude(d, <curves>).surface()`, `revolve(a, n, <curves>).surface()`);
    * excludes the feature's other re-sourced profile slots.
    */
-  profileCurves?: OperandInput[];
+  profileCurves?: OperandEditInput[];
   /** Re-picked extrude up-to-face target; the keep case rides the edit target. */
   extrudeToFace?: Pick;
   /** Re-sourced rib spine sketch; absent keeps the statement's. */
@@ -264,12 +264,12 @@ const SurfaceEdits = {
   },
 
   /**
-   * A re-picked curves profile — `{mode: "curves", picks}`: one curve by its
-   * statement, or edges synthesized against the scene before the
-   * statement — onto `result`.
+   * A re-picked curves profile — `{mode: "curves", picks}`: curves by their
+   * statements, edges synthesized against the scene before the statement,
+   * and arguments of the statement kept as written — onto `result`.
    */
   curves(profile: any, result: StatementEditRequest): StatementEditRequest | { error: string } {
-    const picks = CurveProfile.validate(profile.picks);
+    const picks = CurveProfile.validateEdit(profile.picks);
     if ('error' in picks) {
       return picks;
     }

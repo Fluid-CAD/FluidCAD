@@ -95,11 +95,14 @@ export type GhostExtrudeProfileRef =
  * The profile of a feature that sweeps a sketch, or in surface mode its
  * curves: a statement by its call site — a sketch, or in surface mode a
  * curve as well — or, for surface mode, picked edges of the scene's bodies
- * and curves.
+ * and curves, or several of these read as one profile (`curves`): the
+ * statements — a sketch, a curve, one entity of a sketch by its own line —
+ * and the picked edges together.
  */
 export type GhostCurveProfileRef =
   | { filePath: string; line: number }
-  | { kind: 'edges'; edges: { shapeId: string; index: number }[] };
+  | { kind: 'edges'; edges: { shapeId: string; index: number }[] }
+  | { kind: 'curves'; statements: { filePath: string; line: number }[]; edges: { shapeId: string; index: number }[] };
 
 /**
  * Where an up-to-face extrude ends: a picked face on a scene solid, or the

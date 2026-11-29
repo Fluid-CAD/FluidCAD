@@ -159,7 +159,7 @@ A solid revolve answers nothing for `faces()` and `boundaryEdges()`.
 | The profile has no curve (an empty sketch, only construction geometry) | `revolve: the profile has no curves to revolve.` Hint: `Draw the profile in a sketch, or give a curve or a selection of edges.` |
 | The profile forks | `revolve: the profile branches at (x, y, z); a curve cannot fork.` Hint: `Remove one of the curves that meet there, or use each branch on its own.` |
 | Every curve of the profile lies on the axis | `revolve: the profile lies on the axis, so turning it makes nothing.` Hint: `Draw the profile beside the axis, or turn it about another axis.` |
-| The profile crosses the axis | `revolve: the profile crosses the axis.` Hint: `Keep it on one side; it may touch the axis.` |
+| The profile crosses the axis (a solid's region or thin wall, or a surface's curves) | `revolve: the profile crosses the axis.` Hint: `Keep it on one side; it may touch the axis.` |
 | `.surface()` with an angle of 0 | `revolve: the angle is 0, so turning the profile makes nothing.` Hint: `Give an angle, up to 360.` |
 
 The refusals name the first call that does not fit, whatever the order of

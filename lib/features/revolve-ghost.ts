@@ -1,3 +1,4 @@
+import { RevolveProfile } from "./revolve-profile.js";
 import { Edge } from "../common/edge.js";
 import { Face } from "../common/face.js";
 import { Shape } from "../common/shape.js";
@@ -103,11 +104,17 @@ function collectSolids(
     return options.faces || options.thin ? undefined : UnfillableProfile.open('revolve').diagnostic;
   }
 
+  const profiles = fusedProfileFaces(faces, scratch);
+  const crossing = RevolveProfile.facesCrossing(profiles, options.axis, 'revolve');
+  if (crossing) {
+    return crossing.diagnostic;
+  }
+
   const angle = rad(options.angle);
   const symmetricMatrix = options.symmetric
     ? Matrix4.fromRotationAroundAxis(options.axis.origin, options.axis.direction, RevolveTurn.startOf(options.angle, true))
     : null;
-  for (const face of fusedProfileFaces(faces, scratch)) {
+  for (const face of profiles) {
     // History off: the ghost wants the body, not the start/end/side-face
     // classification the real revolve builds its selection accessors from.
     let solid = RevolveOps.makeRevol(face, options.axis, angle, { history: false }).solid;

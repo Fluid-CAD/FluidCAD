@@ -1,6 +1,7 @@
 import type { BRepAdaptor_Curve } from "ocjs-fluidcad";
 import { BuildError } from "../common/build-error.js";
 import { Edge } from "../common/edge.js";
+import type { Face } from "../common/face.js";
 import type { Wire } from "../common/wire.js";
 import { Axis } from "../math/axis.js";
 import { Point } from "../math/point.js";
@@ -70,6 +71,53 @@ export class RevolveProfile {
         throw RevolveProfile.crossingRefusal(name);
       }
     }
+  }
+
+  /**
+   * The refusal of faces a solid revolve would turn whose boundary crosses
+   * the axis, or null when none does. Each boundary wire is read as
+   * {@link refuseCrossing} reads a wire, its edges that lie on the axis left
+   * out first (a half-profile drawn against the axis keeps one on it).
+   */
+  static facesCrossing(faces: readonly Face[], axis: Axis, name: string): BuildError | null {
+    const frame = RevolveProfile.frameOf(axis);
+    for (const wire of faces.flatMap(face => face.getWires())) {
+      for (const run of RevolveProfile.runsOffAxis(wire, frame)) {
+        const piece = run === null ? null : WireOps.makeWireFromEdges(run);
+        try {
+          if (RevolveProfile.crosses(piece ?? wire, frame)) {
+            return RevolveProfile.crossingRefusal(name);
+          }
+        } finally {
+          piece?.dispose();
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
+   * A closed wire's runs of edges between those that lie on the axis, in the
+   * wire's order; `[null]` when no edge lies on it, which stands for the
+   * wire whole.
+   */
+  private static runsOffAxis(wire: Wire, frame: AxisFrame): (Edge[] | null)[] {
+    const edges = wire.getEdges();
+    const onAxis = edges.map(edge => RevolveProfile.liesOn(edge, frame));
+    const first = onAxis.indexOf(true);
+    if (first < 0) {
+      return [null];
+    }
+    const runs: Edge[][] = [[]];
+    for (let k = 1; k <= edges.length; k++) {
+      const i = (first + k) % edges.length;
+      if (onAxis[i]) {
+        runs.push([]);
+      } else {
+        runs[runs.length - 1].push(edges[i]);
+      }
+    }
+    return runs.filter(run => run.length > 0);
   }
 
   /**

@@ -6,6 +6,7 @@ import { RevolveOps, RevolResult } from "../oc/revolve-ops.js";
 import { Explorer } from "../oc/explorer.js";
 import { Shape } from "../common/shape.js";
 import { disposeBuildTemporaries } from "./build-temporaries.js";
+import { RevolveProfile } from "./revolve-profile.js";
 import { Extrudable } from "../helpers/types.js";
 import { AxisObjectBase } from "./axis-renderable-base.js";
 import { FaceMaker2 } from "../oc/face-maker2.js";
@@ -195,6 +196,11 @@ export class Revolve extends ExtrudeBase implements IRevolve {
     }
 
     const axis = this.axis.getAxis();
+    // The kernel fails on a profile that crosses the axis, or sweeps it through itself.
+    const crossing = RevolveProfile.facesCrossing(fusedFaces as Face[], axis, this.getType());
+    if (crossing) {
+      throw crossing;
+    }
 
     const solids: Solid[] = [];
     const startFaces: Face[] = [];

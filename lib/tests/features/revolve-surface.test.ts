@@ -783,6 +783,32 @@ describe("revolve(…).surface()", () => {
       expect(asObject(nothing).getShapes()).toHaveLength(0);
     });
 
+    it("refuses a region or a thin wall that crosses the axis, where the kernel failed, and builds a region against it or touching it", () => {
+      sketch("xz", () => {
+        testRect(20, 10, { at: [-10, 0] });
+      });
+      const across = revolve("z", 180).new();
+      sketch("xz", () => {
+        testRect(10, 10, { at: [0, 20] });
+      });
+      const against = revolve("z").new();
+      segs([[[0, 40], [10, 50]], [[10, 50], [10, 40]], [[10, 40], [0, 40]]]);
+      const touching = revolve("z").new();
+      segs([[[0, 60], [10, 70]], [[10, 70], [10, 60]], [[10, 60], [0, 60]]]);
+      // A wall around a profile that ends on the axis reaches past it.
+      const thinAcross = revolve("z").thin(1).new();
+      render();
+
+      for (const refused of [across, thinAcross]) {
+        expect(errorOf(refused)).toBe(CROSSES);
+        expect(asObject(refused).getShapes()).toHaveLength(0);
+      }
+      for (const built of [against, touching]) {
+        expect(errorOf(built)).toBeNull();
+        expect(asObject(built).getShapes().map(s => s.getType())).toEqual(["solid"]);
+      }
+    });
+
     it("refuses a source that is not a sketch: curves point to .surface(), faces to a sketch", () => {
       const c = curve(wall());
       const ofCurve = revolve("z", 90, c as never);
@@ -1014,6 +1040,15 @@ describe("revolve(…).surface()", () => {
       const top = edgeAt(box, [20, -10, 10], [20, 10, 10]);
       expect(ghost(scene, { profile: { kind: "edges", edges: [top] } }))
         .toEqual({ ok: false, surface: true, reason: "revolve: the source has no face to revolve." });
+    });
+
+    it("says a solid's region crosses the axis in the build's words", () => {
+      located(sketch("xz", () => {
+        testRect(20, 10, { at: [-10, 0] });
+      }), 2);
+      const scene = render() as Scene;
+
+      expect(ghost(scene, {})).toEqual({ ok: false, surface: true, reason: "revolve: the profile crosses the axis." });
     });
 
     it("still reads the profile of the surface being edited, which hid it", () => {

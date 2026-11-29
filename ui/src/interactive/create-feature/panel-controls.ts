@@ -560,10 +560,13 @@ export const DIALOG_DOCK_CLASS =
 /**
  * The dock's inner stack: the body plus the rows docked around it (statement
  * preview, error message, expression row). Reversed on the sheet so those
- * rows stack above the body instead of running off the bottom edge.
+ * rows stack above the body instead of running off the bottom edge. The
+ * float is capped as a whole just above the screen bottom, so a tall
+ * dialog's box gives way — its body scrolls — to the rows under it: a
+ * message is never pushed off the screen by the dialog it is about.
  */
 export const DIALOG_COLUMN_CLASS =
-  'flex flex-col-reverse items-stretch gap-1.5 sm:flex-col sm:items-end';
+  'flex flex-col-reverse items-stretch gap-1.5 sm:flex-col sm:items-end sm:max-h-[calc(100vh-212px)]';
 
 /**
  * The dialog box: the chrome (surface, border, radius, shadow) and the height

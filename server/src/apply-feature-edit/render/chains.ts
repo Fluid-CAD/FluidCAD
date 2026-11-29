@@ -1,8 +1,7 @@
-// Shared chain fragments: .scope(), .region() and the cut/remove/new operation chains.
+// Shared chain fragments: .scope(), .region(), and the chains that say what a feature's result is: thin walls, the operation, or a surface.
 
 import { formatValue, type RegionName, type ValueExpr } from '../value-expr.ts';
 
-/** The `.thin(…)` / `.remove()` / `.new()` chains shared by sweep and loft. */
 /**
  * Render the `.scope(…)` chain from its target expressions; an empty list
  * renders nothing (whole-scene fusion, the kernel default). Always the LAST
@@ -26,25 +25,59 @@ export function quoteRegionName(name: string): string {
  * The `.region(…)` chain of a swept feature — the picked regions of its
  * profile by the names their declarations gave them, right after the call
  * so it reads as what the operation builds before how it builds it. Absent
- * or empty writes nothing: the operation takes every region.
+ * or empty writes nothing: the operation takes every region. So does
+ * `surface`: a surface is swept from the profile's curves, and the engine
+ * refuses `.region()` beside `.surface()`.
  */
-export function renderRegionChain(names: RegionName[] | undefined): string {
-  if (!names || names.length === 0) {
+export function renderRegionChain(names: RegionName[] | undefined, surface = false): string {
+  if (surface || !names || names.length === 0) {
     return '';
   }
   return `.region(${names.map(quoteRegionName).join(', ')})`;
 }
 
-export function renderOpChains(opts: {
+/**
+ * What a statement says of the result its feature leaves: the operation, the
+ * thin walls of a solid, or that it is a surface. Read by every feature
+ * whose result is fused, cut or kept apart (extrude, revolve, sweep, loft,
+ * wrap, mirror).
+ */
+export type ResultChains = {
   op: 'add' | 'remove' | 'new';
+  /** `.thin(a)` / `.thin(a, b)` offsets, or null for a filled solid. */
   thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
-}, scopeExprs: string[] = []): string {
+  /**
+   * `.surface()`: the profile's curves are swept without being filled. A
+   * surface is always a body of its own and has no walls to offset, so the
+   * chain stands alone, in place of every other.
+   */
+  surface?: boolean;
+};
+
+/**
+ * How a statement says it removes material: `chained`, as `.remove()`, or
+ * by its `callee` — an extrude that removes is a `cut(…)` — which chains
+ * nothing.
+ */
+export type RemovalForm = 'chained' | 'callee';
+
+/**
+ * The chains that close a feature statement: `.thin(…)`, then the operation
+ * — `.remove()` or `.new()`, nothing for an add — then `.scope(…)`, which
+ * must come last (see {@link renderScopeChain}). With `surface`, `.surface()`
+ * alone: the engine refuses thin walls, an operation and a scope beside it,
+ * so none of them is written whatever the options hold.
+ */
+export function renderOpChains(opts: ResultChains, scopeExprs: string[] = [], removal: RemovalForm = 'chained'): string {
+  if (opts.surface) {
+    return '.surface()';
+  }
   let chains = '';
   if (opts.thin) {
     chains += `.thin(${opts.thin.map(formatValue).join(', ')})`;
   }
   if (opts.op === 'remove') {
-    chains += '.remove()';
+    chains += removal === 'chained' ? '.remove()' : '';
   } else if (opts.op === 'new') {
     chains += '.new()';
   }

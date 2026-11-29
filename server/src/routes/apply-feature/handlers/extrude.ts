@@ -4,9 +4,7 @@ import type { Request, Response } from 'express';
 import {
   extractNumericParams,
   makeProducerNamer,
-  renderExtrudeStatement,
-  renderFaceTargetExpr,
-  renderSelectorPartExpr,
+  renderCreatedExtrude,
   resolveParamValues,
   type ApplyFeatureEditSpec,
   type ExtrudeEditOptions,
@@ -56,7 +54,6 @@ export async function handleExtrude(ctx: ApplyFeatureRequestContext, req: Reques
     }
     const parts: ApplyFeatureEditSpec['parts'] = [];
     const imports = new Set<string>();
-    let faceArgs: string | null = null;
     let toFace: ExtrudeTargetKind | undefined;
     let toFacePart: number | undefined;
     let profilePart: number | undefined;
@@ -132,7 +129,6 @@ export async function handleExtrude(ctx: ApplyFeatureRequestContext, req: Reques
     }
     if (request.toFace === 'first-face' || request.toFace === 'last-face') {
       toFace = request.toFace;
-      faceArgs = renderFaceTargetExpr(request.toFace);
     } else if (request.toFace) {
       const part = await synthesizeFace(request.toFace, {
         multi: 'the extrude target must be a single face selection',
@@ -185,19 +181,8 @@ export async function handleExtrude(ctx: ApplyFeatureRequestContext, req: Reques
     // Truthful preview names: the same resolution the transform runs
     // (reused consts, collision-suffixed hints).
     const producerVars = await allocateProducerVars(producers, code, await ctx.currentCallees());
-    const partExpr = (index: number): string => {
-      const part = parts[index];
-      return renderSelectorPartExpr(part,
-        part.producer === null ? null : producerVars[part.producer], i => producerVars[i] ?? null);
-    };
-    if (toFacePart !== undefined) {
-      faceArgs = partExpr(toFacePart);
-    }
-    const profileExpr = profilePart !== undefined
-      ? partExpr(profilePart)
-      : sketchProfile?.mode === 'bound' ? producerVars[0] ?? profileHint : null;
-    const statement = renderExtrudeStatement(
-      options, profileExpr, faceArgs, scope.map(index => producerVars[index] ?? 'f'),
+    const statement = renderCreatedExtrude(
+      options, parts, i => producerVars[i] ?? null, scope.map(index => producerVars[index] ?? 'f'),
     );
     if (preview === true) {
       res.json({ success: true, preview: statement });

@@ -17,6 +17,7 @@ import {
 import { SelectHoist } from '../../select-hoist.ts';
 import { enclosingScope, enclosingSketchStatement, enclosingStatement, sameNode } from '../ast/nodes.ts';
 import { declarationsBefore } from '../insertion.ts';
+import { extrudeCallee } from '../features/extrude.ts';
 import { INTERSECTION_CURVE_CALLEE } from '../features/intersection-curve.ts';
 import { PROJECTED_CURVE_CALLEE } from '../features/projected-curve.ts';
 import { OFFSET_CURVE_CALLEE } from '../features/offset-curve.ts';
@@ -217,7 +218,7 @@ export async function applyStatementEdit(
   // edit makes sure the callee it renders is imported from the core.
   if (chain.parsed.feature !== 'custom') {
     const callee = spec.feature === 'extrude'
-      ? (edit.extrude!.op === 'remove' ? 'cut' : 'extrude')
+      ? extrudeCallee(edit.extrude!)
       : spec.feature === 'boolean'
         ? edit.boolean!.kind
         : chain.parsed.feature === 'project'

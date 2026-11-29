@@ -1,6 +1,8 @@
 // extrude(): option types and statement rendering.
 
-import { renderRegionChain, renderScopeChain } from '../render/chains.ts';
+import { renderOpChains, renderRegionChain } from '../render/chains.ts';
+import { renderSelectorPartExpr } from '../render/selectors.ts';
+import type { ApplyFeatureEditSpec } from '../spec.ts';
 import { formatValue, type RegionName, type RegionPickSpec, type ValueExpr } from '../value-expr.ts';
 import { ValueSlots, type BooleanSlot } from '../value-slots.ts';
 
@@ -110,7 +112,7 @@ export function renderExtrudeStatement(
   faceExpr: string | null = null,
   scopeExprs: string[] = [],
 ): string {
-  const callee = ext.op === 'remove' ? 'cut' : 'extrude';
+  const callee = extrudeCallee(ext);
   const callArgs: string[] = [];
   if (faceExpr !== null) {
     callArgs.push(faceExpr);
@@ -137,13 +139,42 @@ export function renderExtrudeStatement(
     // True is the API default, so only the opt-out — or an expression — is written.
     statement += `.drill(${ValueSlots.source(ext.drill, String)})`;
   }
-  if (ext.thin) {
-    statement += `.thin(${ext.thin.map(formatValue).join(', ')})`;
+  // The removal is the callee's to say (`cut`), never a chained `.remove()`.
+  return statement + renderOpChains(ext, scopeExprs, 'callee');
+}
+
+/** The function an extrude statement calls: an extrude that removes material is a `cut(…)`. */
+export function extrudeCallee(ext: Pick<ExtrudeEditOptions, 'op'>): 'extrude' | 'cut' {
+  return ext.op === 'remove' ? 'cut' : 'extrude';
+}
+
+/**
+ * Render a create spec's extrude statement, its arguments read off the spec:
+ * the up-to-face target a selector part or its literal, the profile the
+ * bound sketch (`producers[0]`, the extrude contract) or a face's selector
+ * part, each producer under `varFor`'s variable. Shared by the transform,
+ * which passes its bindings' names, and the route's preview, which passes
+ * its namer's.
+ */
+export function renderCreatedExtrude(
+  ext: ExtrudeEditOptions,
+  parts: ApplyFeatureEditSpec['parts'],
+  varFor: (producer: number) => string | null,
+  scopeExprs: string[],
+): string {
+  const partExpr = (index: number): string => {
+    const part = parts[index];
+    return renderSelectorPartExpr(part, part.producer === null ? null : varFor(part.producer), varFor);
+  };
+  let faceExpr: string | null = null;
+  if (ext.toFace === 'selector') {
+    faceExpr = partExpr(ext.toFacePart ?? 0);
+  } else if (ext.toFace !== undefined) {
+    faceExpr = renderFaceTargetExpr(ext.toFace);
   }
-  if (ext.op === 'new') {
-    statement += '.new()';
-  }
-  return statement + renderScopeChain(scopeExprs);
+  // A sketch profile is producers[0]; a face one its own selector part.
+  const profileExpr = ext.profile === 'face' ? partExpr(ext.profilePart!) : varFor(0);
+  return renderExtrudeStatement(ext, profileExpr, faceExpr, scopeExprs);
 }
 
 /**

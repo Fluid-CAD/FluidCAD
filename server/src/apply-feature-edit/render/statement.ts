@@ -5,7 +5,7 @@ import { renderColorStatement } from '../features/color.ts';
 import { renderChamferValueArgs } from '../features/chamfer.ts';
 import { renderConnectorAnchorSuffix, renderConnectorChain } from '../features/connector.ts';
 import { renderCopyAxisExpr, renderCopyCenterExpr, renderCopyStatement } from '../features/copy.ts';
-import { renderExtrudeStatement, renderFaceTargetExpr } from '../features/extrude.ts';
+import { extrudeCallee, renderCreatedExtrude } from '../features/extrude.ts';
 import { renderHelixSourceExpr, renderHelixStatement } from '../features/helix.ts';
 import { INTERSECTION_CURVE_CALLEE, renderIntersectionCurveStatement } from '../features/intersection-curve.ts';
 import { renderLoftConnections, renderLoftStatement } from '../features/loft.ts';
@@ -37,7 +37,7 @@ import { formatValue } from '../value-expr.ts';
 /** The function the rendered statement calls — extrude's remove op is `cut()`. */
 export function statementCallee(spec: ApplyFeatureEditSpec): string {
   if (spec.feature === 'extrude') {
-    return spec.extrude!.op === 'remove' ? 'cut' : 'extrude';
+    return extrudeCallee(spec.extrude!);
   }
   if (spec.feature === 'boolean') {
     return spec.boolean!.kind;
@@ -76,20 +76,7 @@ export function buildStatement(
     (scope ?? []).map(p => bindings[p].varName!);
   if (spec.feature === 'extrude') {
     const ext = spec.extrude!;
-    const target = ext.toFace;
-    const partExpr = (index: number): string => {
-      const part = spec.parts[index];
-      return renderSelectorPartExpr(part, part.producer === null ? null : bindings[part.producer].varName, i => bindings[i].varName);
-    };
-    let faceExpr: string | null = null;
-    if (target === 'selector') {
-      faceExpr = partExpr(ext.toFacePart ?? 0);
-    } else if (target !== undefined) {
-      faceExpr = renderFaceTargetExpr(target);
-    }
-    // A sketch profile is producers[0]; a face one its own selector part.
-    const profileExpr = ext.profile === 'face' ? partExpr(ext.profilePart!) : bindings[0].varName;
-    return renderExtrudeStatement(ext, profileExpr, faceExpr, scopeVarNames(ext.scope));
+    return renderCreatedExtrude(ext, spec.parts, i => bindings[i].varName, scopeVarNames(ext.scope));
   }
   if (spec.feature === 'rib') {
     const rb = spec.rib!;

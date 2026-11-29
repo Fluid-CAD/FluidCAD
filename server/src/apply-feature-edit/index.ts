@@ -43,6 +43,7 @@ export {
 export type { ExposeEditOptions, ForeignExposureRef } from './features/expose.ts';
 export {
   faceProfileRefusal,
+  renderCreatedExtrude,
   renderExtrudeStatement,
   renderFaceTargetExpr,
   type ExtrudeEditOptions,

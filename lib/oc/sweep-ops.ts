@@ -6,15 +6,17 @@ import { Solid } from "../common/solid.js";
 import { Wire } from "../common/wire.js";
 import { Face } from "../common/face.js";
 import type { SpineAnalysis, SpineTrihedron } from "./sweep/spine-analysis.js";
-import { PipeRun, type PipeRunResult, type PipeRunDiagnostics } from "./sweep/pipe-run.js";
+import { PipeRun, type PipeRunResult, type PipeRunDiagnostics, type PipeSection } from "./sweep/pipe-run.js";
 import { CorneredSweep } from "./sweep/cornered-sweep.js";
-import { resolveSweepSpec, type ResolvedSweepSpec, type SweepPlacement, type SweepTolerancePolicy } from "./sweep/sweep-spec.js";
+import { resolveSurfaceSweepSetup, resolveSweepSpec, type ResolvedSweepSpec, type SweepPlacement, type SweepTolerancePolicy } from "./sweep/sweep-spec.js";
 import type { Plane } from "../math/plane.js";
 import type { Matrix4 } from "../math/matrix4.js";
 import type { Point } from "../math/point.js";
 import { BooleanOps } from "./boolean-ops.js";
 import type { ResolvedHelixGeometry } from "../math/helix-geometry.js";
 import { RenderSeams } from "./render-seams.js";
+import { BuildError } from "../common/build-error.js";
+import type { SweptSurfaceParts } from "./swept-surface.js";
 
 export interface SweepFaceRole {
   solidIndex: number;
@@ -135,6 +137,31 @@ export class SweepOps {
   }
 
   /**
+   * One wire of a profile carried along the spine without being filled: the
+   * surface it leaves, built by the pipe a solid is, on the same transport
+   * and placement, and taken out as a shell. `sketchPlanes` are the planes
+   * of the sketches the profile was drawn in (see `resolveSurfaceSweepSetup`).
+   *
+   * The path must be smooth: a solid's runs are joined at a sharp corner by
+   * booleans, which surfaces do not take.
+   */
+  static sweepSurface(spineWire: Wire, section: Wire, sketchPlanes: readonly Plane[] = []): SweptSurfaceParts {
+    const { spine, transport, placement, tolerances, helixGeometry } = resolveSurfaceSweepSetup(spineWire, section, sketchPlanes);
+    try {
+      if (spine.hasCorners) {
+        throw new BuildError(
+          `sweep: a surface cannot be swept around a sharp corner yet.`,
+          `Round the corner in the path, or sweep each straight run separately.`,
+        );
+      }
+      const wire = section.getShape() as TopoDS_Wire;
+      return PipeRun.sweep(spine.wire, SweepOps.sectionOf(wire, placement), transport, tolerances, helixGeometry, "shell").surface;
+    } finally {
+      spine.dispose();
+    }
+  }
+
+  /**
    * Sweeps a single wire along the spine. A G1 spine is one pipe; a spine
    * with sharp corners is swept run by run and joined at the corners.
    */
@@ -146,18 +173,24 @@ export class SweepOps {
     tolerances: SweepTolerancePolicy,
     helixGeometry?: ResolvedHelixGeometry,
   ): PipeRunResult {
-    const withCorrection = placement.kind === "legacyAutomatic" && placement.withCorrection;
     if (!spine.hasCorners) {
-      return PipeRun.sweep(spine.wire, {
-        wire: profile, placed: placement.kind !== "legacyAutomatic", withCorrection,
-        location: placement.kind === "atVertex" ? placement.vertex : undefined,
-        atStart: placement.kind === "atStart",
-        transform: placement.kind === "atStart" ? placement.transform : undefined,
-      }, trihedron, tolerances, helixGeometry);
+      return PipeRun.sweep(spine.wire, SweepOps.sectionOf(profile, placement), trihedron, tolerances, helixGeometry);
     }
     if (placement.kind !== "legacyAutomatic") {
       throw new Error("Explicit sweep stations are currently supported only on smooth paths.");
     }
-    return CorneredSweep.build(spine, profile, trihedron, withCorrection, tolerances);
+    return CorneredSweep.build(spine, profile, trihedron, placement.withCorrection, tolerances);
+  }
+
+  /** The section one pipe carries along a smooth spine: the profile wire, stationed as the placement says. */
+  private static sectionOf(profile: TopoDS_Wire, placement: SweepPlacement): PipeSection {
+    return {
+      wire: profile,
+      placed: placement.kind !== "legacyAutomatic",
+      withCorrection: placement.kind === "legacyAutomatic" && placement.withCorrection,
+      location: placement.kind === "atVertex" ? placement.vertex : undefined,
+      atStart: placement.kind === "atStart",
+      transform: placement.kind === "atStart" ? placement.transform : undefined,
+    };
   }
 }

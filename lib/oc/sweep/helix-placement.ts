@@ -1,4 +1,4 @@
-import type { Face } from "../../common/face.js";
+import type { Shape } from "../../common/shape.js";
 import type { Plane } from "../../math/plane.js";
 import type { ResolvedHelixGeometry } from "../../math/helix-geometry.js";
 import { Matrix4 } from "../../math/matrix4.js";
@@ -11,9 +11,9 @@ import type { SpineAnalysis } from "./spine-analysis.js";
 /** Locate once, align about the selected anchor, then transport back to the wire start. */
 export function placeCylindricalProfile(
   spine: SpineAnalysis, helixIndex: number, geometry: ResolvedHelixGeometry,
-  plane: Plane, faces: readonly Face[],
+  plane: Plane, sections: readonly Shape[],
 ): { transform: Matrix4; station: Point } {
-  const station = locateStation(spine, plane, faces);
+  const station = locateStation(spine, plane, sections);
   const helix = spine.edges[helixIndex];
   const { frame, winding, parameterEnd, zStart, zEnd } = geometry;
   const axial = (point: Point) => frame.origin.vectorTo(point).dot(frame.mainDirection);
@@ -58,19 +58,24 @@ export function placeCylindricalProfile(
 }
 
 /**
- * A plane(path, position) association wins. Otherwise localize the area
- * centroid of all profile regions by closest point on the actual wire.
+ * A plane(path, position) association wins. Otherwise localize the centroid
+ * of the profile (by area for a solid's regions, by length for a surface's
+ * wires) by closest point on the actual wire.
  * Equally close, distinct stations are ambiguous and must not be guessed.
  */
-function locateStation(spine: SpineAnalysis, plane: Plane, faces: readonly Face[]): { point: Point; index: number } {
+function locateStation(spine: SpineAnalysis, plane: Plane, sections: readonly Shape[]): { point: Point; index: number } {
   const oc = getOC();
   let anchor = plane.pathStation?.point;
   if (!anchor) {
     let x = 0, y = 0, z = 0, area = 0;
-    for (const face of faces) {
+    for (const section of sections) {
       const props = new oc.GProp_GProps();
       try {
-        oc.BRepGProp.SurfaceProperties(face.getShape(), props, false, false);
+        if (section.isFace()) {
+          oc.BRepGProp.SurfaceProperties(section.getShape(), props, false, false);
+        } else {
+          oc.BRepGProp.LinearProperties(section.getShape(), props, false, false);
+        }
         const p = props.CentreOfMass(), weight = Math.abs(props.Mass());
         x += p.X() * weight; y += p.Y() * weight; z += p.Z() * weight; area += weight;
         p.delete();

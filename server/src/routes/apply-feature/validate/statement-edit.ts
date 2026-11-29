@@ -99,9 +99,10 @@ export type StatementEditRequest = {
   extrudeProfileFace?: Pick;
   /**
    * A surface's re-picked profile when it is no sketch, for every profile
-   * feature with a surface mode (extrude, revolve): the picks of a curve
-   * operand's row — one curve by its statement, or edges of a body
-   * (`extrude(d, <curves>).surface()`, `revolve(a, n, <curves>).surface()`);
+   * feature with a surface mode (extrude, revolve, sweep): the picks of a
+   * curve operand's row — one curve by its statement, or edges of a body
+   * (`extrude(d, <curves>).surface()`, `revolve(a, n, <curves>).surface()`,
+   * `sweep(p, <curves>).surface()`);
    * excludes the feature's other re-sourced profile slots.
    */
   profileCurves?: ProfileEditInput[];
@@ -240,9 +241,9 @@ export type StatementEditRequest = {
 
 /**
  * What the edit of every profile feature with a surface mode reads alike —
- * extrude and revolve, and sweep and loft as each gains the mode: how the
- * profile is re-sourced, the region picks a surface writes, a re-picked
- * curves profile.
+ * extrude, revolve and sweep, and loft as it gains the mode: how the
+ * profile is re-sourced, the scope and the region picks an edit writes, a
+ * re-picked curves profile.
  */
 const SurfaceEdits = {
   /**

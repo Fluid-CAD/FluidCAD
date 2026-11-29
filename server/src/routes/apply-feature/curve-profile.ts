@@ -49,8 +49,8 @@ export type ProfileRequest =
  * The profile of a surface when it is no one sketch: curves picked whole —
  * a sketch among them — single entities of a sketch, and edges of bodies,
  * as many as the dialog's row holds: what a profile feature in surface mode
- * sweeps without filling (extrude, and revolve, sweep and loft as each
- * gains it). On the wire it is the picks of a curve operand's row, read
+ * sweeps without filling (extrude, revolve and sweep, and loft as it
+ * gains the mode). On the wire it is the picks of a curve operand's row, read
  * and resolved by the layer every tool that takes curves shares
  * (`OperandInputs`), with a sketch's entities beside them
  * ({@link SketchEntityInput}); in the statement each whole curve and each

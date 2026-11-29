@@ -7,6 +7,7 @@ import { FaceMaker2 } from "../oc/face-maker2.js";
 import { SweepOps } from "../oc/sweep-ops.js";
 import { ThinFaceMaker } from "../oc/thin-face-maker.js";
 import { WireExtendOps } from "../oc/wire-extend-ops.js";
+import { UnfillableProfile } from "./unfillable-profile.js";
 
 /** The dialog values a ghost sweep is built from, all resolved. */
 export type SweepGhostOptions = {
@@ -33,6 +34,12 @@ export type SweepGhostSolids = {
   solids: Shape[];
   /** Everything built on the way there; dispose it alongside `solids`. */
   scratch: Shape[];
+  /**
+   * Why there is nothing to sweep, where the apply would fail the same way
+   * and the dialog should say so: a profile that is open. A profile with no
+   * curve yet is not one: it is only not drawn.
+   */
+  refusal?: string;
 };
 
 /**
@@ -52,7 +59,7 @@ const DRILL_HOLES = true;
  * The branching mirrors `Sweep.build` (sweep.ts) minus everything scene-bound
  * — face classification, fusion scope, `removeShapes`, the cut itself. The
  * `.extend()` lead-in/run-out is applied to the spine exactly as
- * `Sweep.getSpineWire` does, so the ghost runs as far past the path as the
+ * `Sweep.spineWire` does, so the ghost runs as far past the path as the
  * statement the dialog writes.
  *
  * The caller owns disposal: every returned shape, `scratch` included, must be
@@ -66,8 +73,8 @@ export function buildSweepGhostSolids(
   const scratch: Shape[] = [];
   const solids: Shape[] = [];
   try {
-    collectSolids(profile, options, solids, scratch);
-    return { solids, scratch };
+    const refusal = collectSolids(profile, options, solids, scratch);
+    return refusal ? { solids, scratch, refusal } : { solids, scratch };
   } catch (err) {
     // A throw strands everything built so far out of the caller's reach —
     // free it here so a failed ghost costs nothing. One region can sweep
@@ -79,21 +86,25 @@ export function buildSweepGhostSolids(
   }
 }
 
+/** Sweeps the profile's faces into `solids`; answers why there is none to sweep, when the build would refuse it. */
 function collectSolids(
   profile: { getGeometries(): Edge[]; getPlane(): Plane },
   options: SweepGhostOptions,
   solids: Shape[],
   scratch: Shape[],
-): void {
+): string | undefined {
   const plane = profile.getPlane();
   const geometries = profile.getGeometries();
   if (!plane || geometries.length === 0) {
-    return;
+    return undefined;
   }
 
   const faces = profileFaces(geometries, plane, options, scratch);
   if (faces.length === 0) {
-    return;
+    // Picked regions that resolved to none, or thin offsets that leave no
+    // wall, have nothing to show. A profile read whole that encloses no
+    // region is open: the build refuses it, in these words.
+    return options.faces || options.thin ? undefined : UnfillableProfile.open('sweep').diagnostic;
   }
 
   // One body per region, as the kernel builds them (sweep-ops.ts:70) — no fuse
@@ -104,6 +115,7 @@ function collectSolids(
   // The ghost only meshes bodies; the cap handles would outlive the scratch.
   swept.firstShape.delete();
   swept.lastShape.delete();
+  return undefined;
 }
 
 /**
@@ -132,12 +144,12 @@ function profileFaces(
 }
 
 /**
- * The spine with the dialog's lead-in/run-out applied, as `Sweep.getSpineWire`
- * builds it (sweep.ts). `extendWire` returns its input untouched for a
+ * The spine with the dialog's lead-in/run-out applied, as `Sweep.spineWire`
+ * builds it (sweep.ts), for the solid preview and the surface's alike. `extendWire` returns its input untouched for a
  * closed wire or a non-positive length. Newly allocated wires belong to the
  * scratch list, including their independently owned analytic descriptors.
  */
-function extendedSpine(options: SweepGhostOptions, scratch: Shape[]): Wire {
+export function extendedSpine(options: Pick<SweepGhostOptions, 'path' | 'extendStart' | 'extendEnd'>, scratch: Shape[]): Wire {
   let wire = options.path;
   for (const [side, amount] of [["start", options.extendStart], ["end", options.extendEnd]] as const) {
     if (amount == null) continue;

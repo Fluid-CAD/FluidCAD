@@ -61,7 +61,8 @@ import {
   buildRotateGhostMatrices, linearGhostInstanceCount, RepeatGhostDirection, RepeatGhostSweep,
 } from "../features/repeat-ghost.js";
 import { buildRevolveGhostSolids } from "../features/revolve-ghost.js";
-import { buildSweepGhostSolids } from "../features/sweep-ghost.js";
+import { buildSweepGhostSolids, extendedSpine } from "../features/sweep-ghost.js";
+import { SweepSurface } from "../features/sweep-surface.js";
 import { BoundingBox, Extrudable } from "../helpers/types.js";
 import { GeometrySceneObject } from "../features/2d/geometry.js";
 import type { RegionPick } from "../features/2d/regions/region-wire.js";
@@ -313,13 +314,29 @@ export type SweepGhostRequest = {
   feature: 'sweep';
   op: 'add' | 'remove' | 'new';
   thin: [number] | [number, number] | null;
-  /** The producing statement of the profile to sweep. */
-  profile: { filePath: string; line: number };
+  /**
+   * The profile to sweep: a sketch by its producing statement. In surface
+   * mode, a sketch or a curve by its statement, or picked edges.
+   */
+  profile: GhostCurveProfileRef;
   path: GhostPathRef;
   /** `.extend('start', …)` lead-in before the path, or null. */
   extendStart?: number | null;
   /** `.extend('end', …)` run-out past the path, or null. */
   extendEnd?: number | null;
+  /**
+   * Surface mode — `sweep(…).surface()`: the answer is the surfaces the
+   * profile's curves leave along the path, as bodies of kind `surface`,
+   * built by the call the feature's build makes. `path`, `extendStart` and
+   * `extendEnd` are read as for a solid. `op` is not read: a surface is
+   * always a body of its own. What the build refuses is refused here in its
+   * words: thin offsets, region picks, a profile with no curve or one that
+   * forks, a path with a sharp corner.
+   *
+   * (This flag asks for a surface. The `surface` field of a refused answer
+   * is another thing: it marks a reason worth showing to the user.)
+   */
+  surface?: boolean;
   /**
    * The dialog's region picks: the declared names and/or boundaries of the
    * regions to build. Absent builds every region; an empty list is the
@@ -1042,6 +1059,9 @@ function buildFeatureGhostInUnit(
   }
   if (request.feature === 'revolve' && request.surface) {
     return buildRevolveSurfaceGhost(scene, request, meshConfig);
+  }
+  if (request.feature === 'sweep' && request.surface) {
+    return buildSweepSurfaceGhost(scene, request, meshConfig);
   }
   if (request.feature === 'extrude' || request.feature === 'revolve') {
     return meshGhostBodies(buildProfileGhost(scene, request), meshConfig);
@@ -3569,6 +3589,10 @@ function buildRibGhost(scene: Scene, request: RibGhostRequest): GhostBuild {
  * the caller, or freed on the spot when the answer is a refusal.
  */
 function buildSweepGhost(scene: Scene, request: SweepGhostRequest): GhostBuild {
+  if ('kind' in request.profile) {
+    // Edges are a surface's profile: a solid has no face to sweep from them.
+    return { reason: UnfillableProfile.noFace('sweep', false).diagnostic, surface: true };
+  }
   const profile = findProfile(scene, request.profile);
   if (!profile) {
     return { reason: 'That sketch is not in the rendered scene.' };
@@ -3606,6 +3630,9 @@ function buildSweepGhost(scene: Scene, request: SweepGhostRequest): GhostBuild {
       },
     );
     scratch.push(...built.scratch);
+    if (built.refusal) {
+      return { reason: built.refusal, surface: true };
+    }
     solids = built.solids;
     return { solids, scratch };
   } finally {
@@ -3620,7 +3647,37 @@ function buildSweepGhost(scene: Scene, request: SweepGhostRequest): GhostBuild {
 }
 
 /**
- * The spine a ghost sweep runs along, chained as `Sweep.getSpineWire` chains
+ * The sweep's preview in surface mode: the profile read as the build reads
+ * it — a statement's curves, or the picked edges — and carried along the
+ * path, extended as the dialog says, by the call the build makes
+ * (`SweepSurface`). A profile or a path naming what the scene no longer
+ * holds shows nothing, and so do path picks that do not join into one chain
+ * yet; what the build refuses — an option a surface cannot carry, a profile
+ * with no curve or one that forks, a path that forks or has a sharp corner —
+ * is said, since changing a pick or an option is what the user can do about
+ * it.
+ */
+function buildSweepSurfaceGhost(
+  scene: Scene,
+  request: SweepGhostRequest,
+  meshConfig: MeshSettings,
+): FeatureGhostResult {
+  return ghostOfPickedSheets(meshConfig, scratch => {
+    SweepSurface.refuseSolidValues({
+      thin: request.thin !== null,
+      region: request.regions !== undefined,
+    });
+    const path = resolveGhostPath(scene, request.path, scratch);
+    if (!path) {
+      return null;
+    }
+    const spine = extendedSpine({ path, extendStart: request.extendStart, extendEnd: request.extendEnd }, scratch);
+    return surfaceProfileSheets(scene, request.profile, scratch, read => SweepSurface.of(read, spine));
+  });
+}
+
+/**
+ * The spine a ghost sweep runs along, chained as `Sweep.spineWire` chains
  * it (`CurveOperand`): every edge the slot names, joined into one wire. A named source reads back the edges the edited sweep
  * has already consumed, for the same reason {@link profileEdges} does; picked
  * edges are wrapped fresh off the shapes they were picked on. Null means the

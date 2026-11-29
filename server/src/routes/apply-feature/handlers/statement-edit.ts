@@ -83,7 +83,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
     }
     const sketchLocs: SketchLoc[] = [
       ...(request.extrudeProfile ? [request.extrudeProfile] : []),
-      ...OperandInputs.statements(request.extrudeProfileCurves ?? []),
+      ...OperandInputs.statements(request.profileCurves ?? []),
       ...(request.ribSpine ? [request.ribSpine] : []),
       ...(request.scope ?? []).flatMap(t => t.kind === 'feature' ? [t.loc] : []),
       ...(request.sweepPath?.kind === 'sketch' ? [request.sweepPath] : []),
@@ -265,12 +265,12 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       }
       edit.extrude!.profile = { kind: 'selector', part: foldSynthesis(synthesis) };
     }
-    if (request.extrudeProfileCurves) {
+    if (request.profileCurves) {
       // A surface's profile: a curve bound by call site, or its edges
       // synthesized together against the pre-statement scene — one
       // argument either way.
       const pick = await CurveProfile.resolve(
-        request.extrudeProfileCurves,
+        request.profileCurves,
         { producers, merge: mergeProducer },
         synthesizeRepickedRow(CurveProfile.SYNTHESIS, 'a re-picked edge lives in a different file than the edited statement'),
         reason => {

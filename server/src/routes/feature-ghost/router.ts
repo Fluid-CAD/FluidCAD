@@ -70,7 +70,7 @@ import { ValueScope } from './value-scope.ts';
 import type { GlobalParamCatalog } from '../../global-params/catalog.ts';
 import { isThin, isValueExpr, isValueExprOrNull, type ValueExpr } from './values.ts';
 import {
-  BAND_FEATURES, BRIDGE_CONTINUITIES, FEATURES, OPS, PLANE_TYPES, PROFILE_FEATURES, PROJECTION_KEEPS, PROJECTION_MODES, SHELL_JOINS,
+  BAND_FEATURES, BRIDGE_CONTINUITIES, FEATURES, OPS, PLANE_TYPES, PROFILE_FEATURES, PROJECTION_KEEPS, PROJECTION_MODES, SHELL_JOINS, SURFACE_FEATURES,
   SPLIT_KEEPS, type GhostBody,
 } from './vocabulary.ts';
 
@@ -218,18 +218,19 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
       }
     }
     const isLoft = body.feature === 'loft';
-    // The extrude's request for a surface in place of a solid. (The answer's
-    // `surface` mark below is another thing: a reason worth showing.)
+    // A profile feature's request for a surface in place of a solid. (The
+    // answer's `surface` mark below is another thing: a reason worth showing.)
     if (body.surface !== undefined && body.surface !== null && typeof body.surface !== 'boolean') {
       res.status(400).json({ success: false, reason: 'Invalid surface flag' });
       return;
     }
-    const asksSurface = body.feature === 'extrude' && body.surface === true;
+    const hasSurfaceMode = SURFACE_FEATURES.includes(body.feature);
+    const asksSurface = hasSurfaceMode && body.surface === true;
     let profileRef: { filePath: string; line: number } | null = null;
-    // An extrude's profile can be picked on the model instead of a sketch: a
-    // face, or — a surface's — edges.
+    // The profile can be picked on the model instead of a sketch: edges, the
+    // profile of a surface — and an extrude's face, swept as it stands.
     let pickedProfile: GhostPickedProfileRef | null = null;
-    if (body.feature === 'extrude' && (body.profile?.kind === 'face' || body.profile?.kind === 'edges')) {
+    if ((hasSurfaceMode && body.profile?.kind === 'edges') || (body.feature === 'extrude' && body.profile?.kind === 'face')) {
       pickedProfile = parsePickedProfile(body.profile);
       if (!pickedProfile) {
         res.status(400).json({ success: false, reason: 'Invalid profile reference' });

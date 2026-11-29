@@ -21,7 +21,7 @@ export type GhostBody = {
   edges?: unknown;
   axis?: { kind?: unknown; axis?: unknown; filePath?: unknown; line?: unknown; shapeId?: unknown; index?: unknown };
   profile?: { filePath?: unknown; line?: unknown; kind?: unknown; shapeId?: unknown; index?: unknown; edges?: unknown };
-  /** Extrude: asks for the surfaces `.surface()` makes, in place of the solid. Not the `surface` mark of a refused answer. */
+  /** A feature of `SURFACE_FEATURES`: asks for the surfaces `.surface()` makes, in place of the solid. Not the `surface` mark of a refused answer. */
   surface?: unknown;
   /** Extrude: the "Up to face" target — a picked face or a first/last-face literal. */
   toFace?: unknown;
@@ -130,6 +130,13 @@ export const SHELL_JOINS = ['arc', 'intersection', 'tangent'];
 
 /** The features that sweep one profile — the only ones carrying a profile ref. */
 export const PROFILE_FEATURES = ['extrude', 'revolve', 'sweep'];
+
+/**
+ * The profile features with a surface mode — `.surface()`: their preview
+ * takes the `surface` flag, which asks for the surfaces the profile's curves
+ * sweep, and picked edges as the profile (`{kind: "edges", edges}`).
+ */
+export const SURFACE_FEATURES = ['extrude'];
 
 export const OPS = ['add', 'remove', 'new'];
 

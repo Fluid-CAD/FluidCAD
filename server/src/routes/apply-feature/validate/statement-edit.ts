@@ -27,10 +27,8 @@ import { validateColorEdit } from './color.ts';
 import { isKeepSlot, validateProfileFeature, validateThinOffsets } from './common.ts';
 import { validateCopyEdit, type CopyEditAxisInput } from './copy.ts';
 import {
-  CURVES_PROFILE_FIELD,
   extrudeKindRefusal,
   FACE_PROFILE_SHAPE,
-  listLength,
   validateExtrudeOptions,
   validateFaceProfilePick,
 } from './extrude.ts';
@@ -69,6 +67,7 @@ import { validateHoleFasten, validateHoleOptions, validateHolePlacements, type H
 import { validateRotateEdit } from './rotate.ts';
 import { validateTranslateEdit } from './translate.ts';
 import { validateSplitEdit, type SplitPlaneInput } from './split.ts';
+import { SurfaceRequests } from './surface.ts';
 import { validateSweepExtend } from './sweep.ts';
 
 /** Features whose statements the dialogs can rewrite in place. */
@@ -98,11 +97,13 @@ export type StatementEditRequest = {
   /** Re-picked extrude profile face (`extrude(d, <face>)`); excludes `extrudeProfile`. */
   extrudeProfileFace?: Pick;
   /**
-   * A surface extrude's re-picked profile when it is no sketch: the picks of
-   * a curve operand's row — one curve by its statement, or edges of a body
-   * (`extrude(d, <curves>).surface()`); excludes the other two.
+   * A surface's re-picked profile when it is no sketch, for every profile
+   * feature with a surface mode (extrude, revolve): the picks of a curve
+   * operand's row — one curve by its statement, or edges of a body
+   * (`extrude(d, <curves>).surface()`, `revolve(a, n, <curves>).surface()`);
+   * excludes the feature's other re-sourced profile slots.
    */
-  extrudeProfileCurves?: OperandInput[];
+  profileCurves?: OperandInput[];
   /** Re-picked extrude up-to-face target; the keep case rides the edit target. */
   extrudeToFace?: Pick;
   /** Re-sourced rib spine sketch; absent keeps the statement's. */
@@ -238,6 +239,47 @@ export type StatementEditRequest = {
 };
 
 /**
+ * What the edit of every profile feature with a surface mode reads alike —
+ * extrude and revolve, and sweep and loft as each gains the mode: how the
+ * profile is re-sourced, the region picks a surface writes, a re-picked
+ * curves profile.
+ */
+const SurfaceEdits = {
+  /**
+   * The `mode` of a re-sourced profile, or null when the edit keeps the
+   * statement's own — which the build reads, so the result kind's refusal
+   * weighs it as a sketch.
+   */
+  profileMode(body: any): unknown {
+    return isKeepSlot(body?.profile) ? null : body.profile?.mode;
+  },
+
+  /**
+   * The region picks an edit writes: none for a surface — the chain the
+   * statement had goes, with the declarations it alone referenced, as an
+   * emptied list drops them — else the dialog's.
+   */
+  regionPicks<T>(surface: boolean | undefined, picks: T): T | [] {
+    return surface ? [] : picks;
+  },
+
+  /**
+   * A re-picked curves profile — `{mode: "curves", picks}`: one curve by its
+   * statement, or edges synthesized against the scene before the
+   * statement — onto `result`.
+   */
+  curves(profile: any, result: StatementEditRequest): StatementEditRequest | { error: string } {
+    const picks = CurveProfile.validate(profile.picks);
+    if ('error' in picks) {
+      return picks;
+    }
+    result.profileCurves = picks;
+    result.needsPicks = result.needsPicks || OperandInputs.picksGeometry(picks);
+    return result;
+  },
+};
+
+/**
  * The in-place edit request's shape: the statement location plus the
  * dialog-editable options for that feature, plus optional re-sourced slots —
  * a re-picked selection, profile, path, or profile/guide list. Slots the
@@ -293,11 +335,10 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
     // checked: a surface refuses what the engine refuses beside
     // `.surface()`, a solid refuses curves as its profile. A kept profile
     // is the statement's own, which the build reads.
-    const profileMode = isKeepSlot(body?.profile) ? null : body.profile?.mode;
+    const profileMode = SurfaceEdits.profileMode(body);
     const kindRefusal = extrudeKindRefusal(options, {
       toFace: hasToFace,
-      scope: listLength(body?.scope),
-      regions: listLength(body?.regions),
+      ...SurfaceRequests.picked(body),
       profile: profileMode === 'face' || profileMode === 'curves' ? profileMode : 'sketch',
     });
     if (kindRefusal) {
@@ -312,9 +353,7 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
     if ('error' in regionResult) {
       return regionResult;
     }
-    // A surface takes no regions: the chain the statement had goes, with
-    // the declarations it alone referenced, as an emptied list drops them.
-    edit.extrude.regionPicks = options.surface ? [] : regionResult.regions;
+    edit.extrude.regionPicks = SurfaceEdits.regionPicks(options.surface, regionResult.regions);
     edit.extrude.regionSketch = regionSketch;
     if (hasToFace) {
       if (toFaceRaw.kind === 'keep' || toFaceRaw.kind === 'first-face' || toFaceRaw.kind === 'last-face') {
@@ -352,15 +391,7 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
       return result;
     }
     if (body.profile?.mode === 'curves') {
-      // A surface's re-picked curves: one curve by its statement, or edges
-      // synthesized against the scene before the statement.
-      const picks = CurveProfile.validate(body.profile.picks, CURVES_PROFILE_FIELD);
-      if ('error' in picks) {
-        return picks;
-      }
-      result.extrudeProfileCurves = picks;
-      result.needsPicks = result.needsPicks || OperandInputs.picksGeometry(picks);
-      return result;
+      return SurfaceEdits.curves(body.profile, result);
     }
     const loc = validateSketchLoc(body.profile);
     const profileFeature = validateProfileFeature(body.profile?.feature);

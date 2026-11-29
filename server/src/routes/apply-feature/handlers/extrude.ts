@@ -2,10 +2,7 @@
 
 import type { Request, Response } from 'express';
 import {
-  extractNumericParams,
-  makeProducerNamer,
   renderCreatedExtrude,
-  resolveParamValues,
   type ApplyFeatureEditSpec,
   type ExtrudeEditOptions,
   type ExtrudeTargetKind,
@@ -16,7 +13,7 @@ import { CurveProfile } from '../curve-profile.ts';
 import { scopeCrossFileError } from '../locations.ts';
 import { OperandInputs } from '../operand-inputs.ts';
 import type { Pick } from '../picks.ts';
-import { allocateProducerVars, makeProducerMerger, mergeScopeProducers } from '../synthesis.ts';
+import { allocateProducerVars, makeProducerMerger, makeSelectorSynthesizer, mergeScopeProducers } from '../synthesis.ts';
 import { validateExtrude } from '../validate/extrude.ts';
 import type { ApplyFeatureRequestContext } from '../context.ts';
 
@@ -37,12 +34,6 @@ export async function handleExtrude(ctx: ApplyFeatureRequestContext, req: Reques
     return;
   }
   const sketchProfile = request.profile.mode === 'active' || request.profile.mode === 'bound' ? request.profile : null;
-  // A sketch profile names the file up front, and so does a curve picked
-  // whole; a face profile's and picked edges' comes from the statements
-  // their selector reads.
-  let filePath: string | null = sketchProfile?.filePath
-    ?? (request.profile.mode === 'curves' ? OperandInputs.statements(request.profile.picks)[0]?.filePath : undefined)
-    ?? null;
   try {
     const code = fluidCadServer.getCurrentCode();
     // A sketch profile stays producers[0] — the transform's extrude
@@ -68,70 +59,16 @@ export async function handleExtrude(ctx: ApplyFeatureRequestContext, req: Reques
     let profilePart: number | undefined;
     let profilePick: OperandPick | undefined;
 
-    // Built on the first pick — a sketch extrude to a distance never runs
-    // synthesis.
-    let synthOptions: {
-      namer: Awaited<ReturnType<typeof makeProducerNamer>>;
-      params: { name: string; value: number }[];
-    } | undefined;
-    let synthOptionsReady = false;
-    /**
-     * The picks of one argument as selector parts, folded into the spec;
-     * null after refusing with a response. `errors.multi` refuses a
-     * selection that is more than one part.
-     */
-    const synthesize = async (
-      picks: Pick[],
-      kind: 'extrude' | typeof CurveProfile.SYNTHESIS,
-      errors: { multi?: string; crossFile: string },
-    ): Promise<number[] | null> => {
-      if (!synthOptionsReady) {
-        synthOptionsReady = true;
-        if (code) {
-          synthOptions = {
-            namer: await makeProducerNamer(code, await ctx.currentCallees()),
-            params: resolveParamValues(
-              await extractNumericParams(code),
-              fluidCadServer.getParamDefinitions(),
-            ),
-          };
-        }
-      }
-      const synthesis = fluidCadServer.synthesizeApplyFeature(
-        picks, kind, undefined, [], synthOptions,
-      );
-      if (!synthesis) {
-        res.status(404).json({ success: false, reason: 'No rendered scene' });
-        return null;
-      }
-      if (!synthesis.ok) {
-        res.status(422).json({ success: false, reason: synthesis.reason, pick: synthesis.pick });
-        return null;
-      }
-      if (errors.multi !== undefined && synthesis.spec.parts.length !== 1) {
-        res.status(422).json({ success: false, reason: errors.multi });
-        return null;
-      }
-      if (filePath !== null && synthesis.spec.filePath !== filePath) {
-        res.status(422).json({ success: false, reason: errors.crossFile });
-        return null;
-      }
-      filePath = synthesis.spec.filePath;
-      const remap = synthesis.spec.producers.map(mergeProducer);
-      const added: number[] = [];
-      for (const part of synthesis.spec.parts as ApplyFeatureEditSpec['parts']) {
-        added.push(parts.length);
-        parts.push({
-          ...part,
-          producer: part.producer === null ? null : remap[part.producer],
-          refs: part.refs ? part.refs.map((i: number) => remap[i]) : part.refs,
-        });
-      }
-      for (const symbol of synthesis.spec.imports) {
-        imports.add(symbol);
-      }
-      return added;
-    };
+    // A sketch profile names the file up front, and so does a curve picked
+    // whole; a face profile's and picked edges' comes from the statements
+    // their selector reads.
+    const synthesis = makeSelectorSynthesizer({
+      res, fluidCadServer, code, parts, imports, mergeProducer,
+      filePath: sketchProfile?.filePath
+        ?? (request.profile.mode === 'curves' ? OperandInputs.statements(request.profile.picks)[0]?.filePath : undefined)
+        ?? null,
+      callees: ctx.currentCallees,
+    });
     /**
      * One picked face as its own selector part; null after refusing with a
      * response. The argument is ONE SceneObject — a multi-part selection has
@@ -140,7 +77,7 @@ export async function handleExtrude(ctx: ApplyFeatureRequestContext, req: Reques
     const synthesizeFace = async (
       pick: Pick,
       errors: { multi: string; crossFile: string },
-    ): Promise<number | null> => (await synthesize([pick], 'extrude', errors))?.[0] ?? null;
+    ): Promise<number | null> => (await synthesis.synthesize([pick], 'extrude', errors))?.parts[0] ?? null;
 
     if (request.profile.mode === 'face') {
       const part = await synthesizeFace(request.profile.pick, {
@@ -155,7 +92,7 @@ export async function handleExtrude(ctx: ApplyFeatureRequestContext, req: Reques
       const pick = await CurveProfile.resolve(
         request.profile.picks,
         merger,
-        edges => synthesize(edges, CurveProfile.SYNTHESIS, { crossFile: 'the profile picks come from different files' }),
+        async edges => (await synthesis.synthesize(edges, CurveProfile.SYNTHESIS, { crossFile: 'the profile picks come from different files' }))?.parts ?? null,
         reason => {
           res.status(422).json({ success: false, reason });
         },
@@ -180,6 +117,7 @@ export async function handleExtrude(ctx: ApplyFeatureRequestContext, req: Reques
       toFacePart = part;
       toFace = 'selector';
     }
+    const filePath = synthesis.filePath();
     if (filePath === null) {
       // Unreachable: a sketch or a curve names the file, a face or edges synthesized it.
       res.status(422).json({ success: false, reason: 'the extrude has no profile' });

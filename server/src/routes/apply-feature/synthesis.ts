@@ -72,13 +72,122 @@ export function mergeScopeProducers(
   });
 }
 
+/** The synthesis kinds a create arm hands the engine its picks under. */
+type SynthesisKind = Parameters<FluidCadServer['synthesizeApplyFeature']>[1];
+
+/** One synthesis folded into a create arm's spec: the parts it added, and what the engine wrote of them. */
+export type FoldedSynthesis = {
+  /** The indices of the selector parts it added to the spec, in order. */
+  parts: number[];
+  /** The selector arguments as the engine renders them, e.g. `e.endEdges(2)`. */
+  args: string;
+  /** Other selectors that name the same picks, as the engine offers them. */
+  alternatives?: string[];
+};
+
+/**
+ * Picks of a create arm synthesized against the rendered scene and folded
+ * into its spec — the producers through `mergeProducer` (merged by call
+ * site), the selector parts appended to `parts`, the imports to `imports` —
+ * by one synthesis per call: a picked face of an extrude, picked edges of a
+ * surface's profile, a revolve's axis edge. The file the statement lands in
+ * is `filePath` when the arm knows it up front (a sketch or a curve names
+ * it), else the first synthesis answers it; every synthesis must agree, or
+ * the request is refused with `errors.crossFile`. `errors.multi` refuses a
+ * synthesis that is more than one selector part: an argument that is ONE
+ * SceneObject has no rendering for several. The namer and params are built
+ * on the first call, so a pick-less request never runs synthesis. Each call
+ * answers what it folded, or null after refusing with a response.
+ */
+export function makeSelectorSynthesizer(deps: {
+  res: Response;
+  fluidCadServer: FluidCadServer;
+  code: string | null;
+  /** The statement's file when the arm knows it before any synthesis; null lets the first answer it. */
+  filePath: string | null;
+  mergeProducer: (producer: ApplyFeatureEditSpec['producers'][number]) => number;
+  parts: ApplyFeatureEditSpec['parts'];
+  imports: Set<string>;
+  /** The custom features `code` imports, for truthful producer names. */
+  callees: () => Promise<FeatureCallees>;
+}): {
+  synthesize: (
+    picks: Pick[],
+    kind: SynthesisKind,
+    errors: { multi?: string; crossFile: string },
+  ) => Promise<FoldedSynthesis | null>;
+  /** The statement's file: the one known up front, or the one the syntheses answered; null before either. */
+  filePath: () => string | null;
+} {
+  let filePath = deps.filePath;
+  let synthOptions: {
+    namer?: Awaited<ReturnType<typeof makeProducerNamer>>;
+    params?: { name: string; value: number }[];
+  } | undefined;
+  let synthOptionsReady = false;
+  const synthesize = async (
+    picks: Pick[],
+    kind: SynthesisKind,
+    errors: { multi?: string; crossFile: string },
+  ): Promise<FoldedSynthesis | null> => {
+    if (!synthOptionsReady) {
+      synthOptionsReady = true;
+      if (deps.code) {
+        synthOptions = {
+          namer: await makeProducerNamer(deps.code, await deps.callees()),
+          params: resolveParamValues(
+            await extractNumericParams(deps.code),
+            deps.fluidCadServer.getParamDefinitions(),
+          ),
+        };
+      }
+    }
+    const synthesis = deps.fluidCadServer.synthesizeApplyFeature(
+      picks, kind, undefined, [], synthOptions,
+    );
+    if (!synthesis) {
+      deps.res.status(404).json({ success: false, reason: 'No rendered scene' });
+      return null;
+    }
+    if (!synthesis.ok) {
+      deps.res.status(422).json({ success: false, reason: synthesis.reason, pick: synthesis.pick });
+      return null;
+    }
+    if (errors.multi !== undefined && synthesis.spec.parts.length !== 1) {
+      deps.res.status(422).json({ success: false, reason: errors.multi });
+      return null;
+    }
+    if (filePath !== null && synthesis.spec.filePath !== filePath) {
+      deps.res.status(422).json({ success: false, reason: errors.crossFile });
+      return null;
+    }
+    filePath = synthesis.spec.filePath;
+    const remap = synthesis.spec.producers.map(deps.mergeProducer);
+    const added: number[] = [];
+    for (const part of synthesis.spec.parts as ApplyFeatureEditSpec['parts']) {
+      added.push(deps.parts.length);
+      deps.parts.push({
+        ...part,
+        producer: part.producer === null ? null : remap[part.producer],
+        refs: part.refs ? part.refs.map((i: number) => remap[i]) : part.refs,
+      });
+    }
+    for (const symbol of synthesis.spec.imports) {
+      deps.imports.add(symbol);
+    }
+    return { parts: added, args: synthesis.args, alternatives: synthesis.alternatives };
+  };
+  return { synthesize, filePath: () => filePath };
+}
+
 /**
  * One picked create-arm input (axis edge / mirror face) synthesized into its
- * own selector part, reusing the single-selection synthesis kinds ('revolve'
- * names one edge, 'plane' one face) — shared by the repeat, copy, mirror and
- * rotate arms, which used to carry a copy each. The returned closure memoizes
- * its namer/params lazily, so a pick-less request never runs synthesis; it
- * returns the part index, or null after refusing with a response.
+ * own selector part ({@link makeSelectorSynthesizer} over the arm's known
+ * file), reusing the single-selection synthesis kinds ('revolve' names one
+ * edge, 'plane' one face) and importing the `axis` / `plane` the argument
+ * is wrapped in — shared by the repeat, copy, mirror and rotate arms, which
+ * used to carry a copy each. It returns the part index, or null after
+ * refusing with a response.
  */
 export function makePickSynthesizer(deps: {
   res: Response;
@@ -95,59 +204,14 @@ export function makePickSynthesizer(deps: {
   kind: 'revolve' | 'plane',
   errors: { multi: string; crossFile: string },
 ) => Promise<number | null> {
-  // Built lazily on the first picked input — a pick-less request never runs
-  // synthesis.
-  let synthOptions: {
-    namer?: Awaited<ReturnType<typeof makeProducerNamer>>;
-    params?: { name: string; value: number }[];
-  } | undefined;
-  let synthOptionsReady = false;
+  const { synthesize } = makeSelectorSynthesizer(deps);
   return async (pick, kind, errors) => {
-    if (!synthOptionsReady) {
-      synthOptionsReady = true;
-      if (deps.code) {
-        synthOptions = {
-          namer: await makeProducerNamer(deps.code, await deps.callees()),
-          params: resolveParamValues(
-            await extractNumericParams(deps.code),
-            deps.fluidCadServer.getParamDefinitions(),
-          ),
-        };
-      }
-    }
-    const synthesis = deps.fluidCadServer.synthesizeApplyFeature(
-      [pick], kind, undefined, [], synthOptions,
-    );
-    if (!synthesis) {
-      deps.res.status(404).json({ success: false, reason: 'No rendered scene' });
+    const folded = await synthesize([pick], kind, errors);
+    if (!folded) {
       return null;
-    }
-    if (!synthesis.ok) {
-      deps.res.status(422).json({ success: false, reason: synthesis.reason, pick: synthesis.pick });
-      return null;
-    }
-    // The axis/plane argument is ONE SceneObject — a multi-part selection
-    // has no single-expression rendering.
-    if (synthesis.spec.parts.length !== 1) {
-      deps.res.status(422).json({ success: false, reason: errors.multi });
-      return null;
-    }
-    if (synthesis.spec.filePath !== deps.filePath) {
-      deps.res.status(422).json({ success: false, reason: errors.crossFile });
-      return null;
-    }
-    const remap = synthesis.spec.producers.map(deps.mergeProducer);
-    const part = synthesis.spec.parts[0];
-    deps.parts.push({
-      ...part,
-      producer: part.producer === null ? null : remap[part.producer],
-      refs: part.refs ? part.refs.map((i: number) => remap[i]) : part.refs,
-    });
-    for (const symbol of synthesis.spec.imports) {
-      deps.imports.add(symbol);
     }
     deps.imports.add(kind === 'plane' ? 'plane' : 'axis');
-    return deps.parts.length - 1;
+    return folded.parts[0];
   };
 }
 

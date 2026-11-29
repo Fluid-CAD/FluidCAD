@@ -24,16 +24,19 @@ export class CurveProfile {
    */
   static readonly SYNTHESIS = COMPOSITE_CURVE_FEATURE;
 
+  /** The field the picks travel in — `profile: {mode: "curves", picks}` — as a refusal names it. */
+  static readonly FIELD = 'profile.picks';
+
   /** The refusal of picks that are not one argument: two curves, a curve and edges, or edges no one selector names. */
   static readonly SEVERAL = 'the profile must be one curve or one selection of edges — join several with a composite curve first';
 
   /**
    * Reads `raw` as the profile's picks: a non-empty list, each a sketch or
    * a curve whole by its statement's call site, or an edge of a body by its
-   * viewport address. The refusal names `field`.
+   * viewport address. The refusal names {@link FIELD}.
    */
-  static validate(raw: unknown, field: string): OperandInput[] | { error: string } {
-    return OperandInputs.validate(raw, 'curve', field);
+  static validate(raw: unknown): OperandInput[] | { error: string } {
+    return OperandInputs.validate(raw, 'curve', CurveProfile.FIELD);
   }
 
   /**

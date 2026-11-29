@@ -37,9 +37,6 @@ type ExtrudeOptionSet = {
   thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
 };
 
-/** The field a `curves` profile's picks travel in, as a refusal names it. */
-export const CURVES_PROFILE_FIELD = 'profile.picks';
-
 /**
  * The extrude request's shape. The profile is a sketch — `active` consumes it
  * implicitly, `bound` binds it to a variable — or a `face` picked on a
@@ -153,26 +150,27 @@ export function extrudeKindRefusal(
   options: ExtrudeOptionSet,
   request: { toFace: boolean; scope: number; regions: number; profile: 'sketch' | 'face' | 'curves' },
 ): string | null {
-  if (!options.surface) {
-    return request.profile === 'curves' ? UnfillableProfile.noFace(extrudeCallee(options)).diagnostic : null;
-  }
-  if (options.op === 'remove') {
+  const surface = options.surface === true;
+  if (surface && options.op === 'remove') {
     return ExtrudeSurface.cutRefusal().diagnostic;
   }
-  if (request.toFace) {
+  if (surface && request.toFace) {
     return ExtrudeSurface.upToFaceRefusal().diagnostic;
   }
-  return SurfaceRequests.refusal(ExtrudeSurface.NAME, [
-    ...SurfaceRequests.held({ op: options.op, thin: options.thin, scope: request.scope, regions: request.regions }),
-    ...(options.draft !== null ? ['draft' as const] : []),
-    // True is the API default and writes no call; anything else writes `.drill(…)`.
-    ...(options.drill !== true ? ['drill' as const] : []),
-  ]) ?? (request.profile === 'face' ? SurfaceMode.faceProfileRefusal(ExtrudeSurface.NAME).diagnostic : null);
-}
-
-/** How many entries a request's list field holds; none when it is no list. */
-export function listLength(raw: unknown): number {
-  return Array.isArray(raw) ? raw.length : 0;
+  return SurfaceRequests.kindRefusal(ExtrudeSurface.NAME, {
+    surface,
+    curvesProfile: request.profile === 'curves',
+    op: options.op,
+    thin: options.thin,
+    scope: request.scope,
+    regions: request.regions,
+    extra: [
+      ...(options.draft !== null ? ['draft' as const] : []),
+      // True is the API default and writes no call; anything else writes `.drill(…)`.
+      ...(options.drill !== true ? ['drill' as const] : []),
+    ],
+  }, () => UnfillableProfile.noFace(extrudeCallee(options)))
+    ?? (surface && request.profile === 'face' ? SurfaceMode.faceProfileRefusal(ExtrudeSurface.NAME).diagnostic : null);
 }
 
 export function validateExtrude(body: any): ExtrudeRequest | { error: string } {
@@ -191,7 +189,7 @@ export function validateExtrude(body: any): ExtrudeRequest | { error: string } {
     }
     profile = { mode, pick };
   } else if (mode === 'curves') {
-    const picks = CurveProfile.validate(body.profile.picks, CURVES_PROFILE_FIELD);
+    const picks = CurveProfile.validate(body.profile.picks);
     if ('error' in picks) {
       return picks;
     }
@@ -211,8 +209,7 @@ export function validateExtrude(body: any): ExtrudeRequest | { error: string } {
   // them is the engine's, not the solid's rule about a separate body.
   const kindRefusal = extrudeKindRefusal(options, {
     toFace: hasToFace,
-    scope: listLength(body?.scope),
-    regions: listLength(body?.regions),
+    ...SurfaceRequests.picked(body),
     profile: profile.mode === 'face' || profile.mode === 'curves' ? profile.mode : 'sketch',
   });
   if (kindRefusal) {

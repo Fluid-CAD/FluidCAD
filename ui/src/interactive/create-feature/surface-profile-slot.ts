@@ -12,6 +12,9 @@ export const SURFACE_PROFILE_PROMPT = 'Pick a sketch, a curve, or edges of a bod
 /** How the slot names a statement's profile that is written nowhere: the last sketch, taken implicitly. */
 export const IMPLICIT_PROFILE = 'the last sketch';
 
+/** What an edit dialog says when the code changed under it and the edges its slot had re-picked dropped with their ids. */
+export const PICKED_EDGES_RESET = 'The code changed — the re-picked edges were reset.';
+
 /**
  * What the profile slot of a surface holds: the edited statement's own
  * argument, kept as written — with what the engine resolved it to, once it
@@ -57,6 +60,11 @@ export class SurfaceProfileSlot {
   private shown: ResultKind = 'solid';
   /** Edit mode: what the engine resolved the statement's own profile to; null until it answers. */
   private keepSource: SourceSlotRef | null = null;
+  /**
+   * Edit mode: the scene before the statement has not come yet. Edges
+   * picked until it does were picked on another scene, by ids it re-mints.
+   */
+  private awaitingScene = false;
 
   /**
    * `host` is the element the slot renders in, beside the sketch slot's;
@@ -95,6 +103,7 @@ export class SurfaceProfileSlot {
   /** Create mode: nothing held, and the slot of `kind` on show. */
   reset(kind: ResultKind): void {
     this.keepSource = null;
+    this.awaitingScene = false;
     this.curves.reset();
     this.shown = kind;
     this.paint();
@@ -108,6 +117,7 @@ export class SurfaceProfileSlot {
    */
   seedKeep(text: string | null, kind: ResultKind): void {
     this.keepSource = null;
+    this.awaitingScene = true;
     this.curves.seedKeep([text ?? IMPLICIT_PROFILE]);
     this.shown = kind;
     this.paint();
@@ -139,10 +149,14 @@ export class SurfaceProfileSlot {
   /**
    * A new scene: the objects on offer rebuild, a held object re-finds its
    * statement, and — with `dropEntities` — picked edges drop, since the
-   * render minted new ids. Answers whether a pick the user made was dropped.
+   * render minted new ids. The first scene of an edit (the scene before the
+   * statement) drops them too: they were picked on the scene the dialog
+   * opened over. Answers whether a pick the user made was dropped.
    */
   setScene(sceneObjects: SceneObjectRender[], opts: { dropEntities: boolean }): boolean {
-    return this.curves.setScene(sceneObjects, opts);
+    const dropEntities = opts.dropEntities || this.awaitingScene;
+    this.awaitingScene = false;
+    return this.curves.setScene(sceneObjects, { dropEntities });
   }
 
   /** A viewport click: a sketch's wire or a curve object's edge as the whole object, an edge of a body as itself. */

@@ -2,7 +2,7 @@ import {
   applyExtrude, applyExtrudeEdit, featureGhostScope, fetchFeatureGhost, fetchFeatureSources, ExtrudeEditOptions,
   ExtrudeOptionValues, FeatureEditTarget, GhostExtrudeProfileRef, GhostSolid, ParsedFeatureStatement, SourceSlotRef,
 } from '../../api';
-import { mergeUniqueEntities, sameEntity, toggleEntity } from '../../helpers/entities';
+import { sameEntity, toggleEntity } from '../../helpers/entities';
 import { SceneObjectRender, SourceLocation, SubSelection } from '../../types';
 import { SelectedEntity, Viewer } from '../../viewer';
 import { Navbar } from '../../ui/navbar';
@@ -22,8 +22,9 @@ import {
   sketchProfileRef, SketchProfileOption, sketchWireShapeIds,
 } from './sketch-profiles';
 import { SurfaceProfilePicker } from './surface-profile-picker';
+import { PICKED_EDGES_RESET } from './surface-profile-slot';
+import { profileToolOffer } from './profile-kind';
 import { iconUrl } from '../../ui/icon-url';
-import { hasCurve, hasSolid, hasSurface } from '../../helpers/scene-utils';
 
 type ExtrudeApplyRequest = Parameters<typeof applyExtrude>[0];
 
@@ -61,7 +62,6 @@ export class ExtrudeFeatureService {
   private available = false;
   private options: SketchProfileOption[] = [];
   private sceneObjects: SceneObjectRender[] = [];
-  private hasSolid = false;
   /** The scene holds a curve and nothing a solid could be made from: the dialog opens on Surface. */
   private surfaceOnly = false;
   private sceneSketchActive = false;
@@ -77,8 +77,6 @@ export class ExtrudeFeatureService {
   private solidPick: SolidPickSelection;
   /** A full render arrived mid-session — a re-picked face's or edge's shape id died. */
   private editSceneStale = false;
-  /** An edit session has not seen its boundary yet: what the surface's profile slot picked before it was on another scene. */
-  private beforeBoundary = false;
   /** Statement being edited in place (timeline double-click), or null. */
   private editTarget: FeatureEditTarget | null = null;
   /** View-state half of edit mode: pre-statement rollback + boundary. */
@@ -338,10 +336,7 @@ export class ExtrudeFeatureService {
     this.scope.setScene(sceneObjects, this.scopePartLoc(), { resolveKeeps: true });
     // The surface's profile slot re-resolves against the pre-statement scene;
     // edges picked on any other scene drop with their ids.
-    const edgesDropped = this.panel.surfaceProfile.setScene(sceneObjects, {
-      dropEntities: this.editSceneStale || this.beforeBoundary,
-    });
-    this.beforeBoundary = false;
+    const edgesDropped = this.panel.surfaceProfile.setScene(sceneObjects, { dropEntities: this.editSceneStale });
     if (this.editSceneStale) {
       this.editSceneStale = false;
       // A scene rebuild killed the re-picked face's shape id; the keep chip
@@ -352,7 +347,7 @@ export class ExtrudeFeatureService {
         this.dropProfileFace();
         this.panel.setMessage('The code changed — the re-picked face was reset.');
       } else if (edgesDropped) {
-        this.panel.setMessage('The code changed — the re-picked edges were reset.');
+        this.panel.setMessage(PICKED_EDGES_RESET);
       }
     }
     this.viewer.pickSketchWires = true;
@@ -378,18 +373,14 @@ export class ExtrudeFeatureService {
     this.sceneObjects = sceneObjects;
     this.options = collectExtrudeProfiles(sceneObjects);
     this.sceneSketchActive = this.options[0]?.kind === 'active';
-    this.hasSolid = hasSolid(sceneObjects);
-    // A curve of its own, or the edges of a surface, can be extruded as a
-    // surface. Where the scene holds a curve and neither a sketch to fill
-    // nor a body with a face to sweep, a surface is all there is to make.
-    const curve = hasCurve(sceneObjects);
-    const surface = hasSurface(sceneObjects);
-    this.surfaceOnly = curve && !this.hasSolid && !surface && this.options.length === 0;
-    // Offered whenever the scene has anything to work from — like Loft. With
+    // Offered whenever the scene has anything to work from — like Loft — a
+    // curve or the edges of a surface among it, which can be extruded as a
+    // surface; opened on Surface where that is all there is to make. With
     // no unconsumed sketch the dialog opens on a placeholder dropdown, which
     // is also what a blank document gets (see {@link Viewer.sceneIsEmpty}):
     // there the whole toolbar shows rather than three buttons.
-    this.available = this.hasSolid || this.options.length > 0 || curve || surface || this.viewer.sceneIsEmpty;
+    ({ available: this.available, surfaceOnly: this.surfaceOnly } =
+      profileToolOffer(sceneObjects, this.options.length, this.viewer.sceneIsEmpty));
     // The group is shared with the Sketch button — vote via our own slot and
     // hide our own button; the group shows while either contributor needs it.
     this.navbar.setGroupVisible('create', this.available, 'extrude');
@@ -457,7 +448,6 @@ export class ExtrudeFeatureService {
     this.toFaceEntity = null;
     this.profileFace = null;
     this.editSceneStale = false;
-    this.beforeBoundary = true;
     // The statement's enclosing part restricts the scope picker — derived
     // from the pre-rollback scene, where the edited row still renders.
     this.editPartLoc = enclosingPartLocOf(target, this.sceneObjects);
@@ -593,7 +583,6 @@ export class ExtrudeFeatureService {
     this.editPartLoc = null;
     this.solidPick.set([]);
     this.editSceneStale = false;
-    this.beforeBoundary = false;
     this.surfaceProfile.close();
     // The surface's profile slot lets go of what it holds, a consumed curve it kept drawn among it.
     this.panel.surfaceProfile.reset('solid');
@@ -627,9 +616,8 @@ export class ExtrudeFeatureService {
       // wires, edges as themselves, a kept argument as what the engine
       // resolved it to — with `preview`, the edges a hovered menu group
       // would add. It has no target face and no scope.
-      const lit = this.panel.surfaceProfile.highlight();
       this.solidPick.set([]);
-      this.solidPick.refreshHighlight({ entities: mergeUniqueEntities(lit.entities, preview), wireIds: lit.wireIds });
+      this.solidPick.refreshHighlight(this.surfaceProfile.highlight(preview));
       return;
     }
     let option = this.panel.selectedOption();
@@ -798,8 +786,7 @@ export class ExtrudeFeatureService {
    * curve row does: an edge as a curve object whole or as itself.
    */
   handleClick(shapeId: string | null, sub: SubSelection): void {
-    if (this.isCurveProfilePicking) {
-      this.surfaceProfile.handleClick(shapeId, sub);
+    if (this.surfaceProfile.handleClick(shapeId, sub)) {
       return;
     }
     if (this.isScopePicking) {
@@ -845,17 +832,13 @@ export class ExtrudeFeatureService {
   }
 
   /** A double-click on an edge of a body grows the surface's profile by its rim loop or its bucket. */
-  async handleDoubleClick(shapeId: string | null, sub: SubSelection): Promise<void> {
-    if (this.isCurveProfilePicking) {
-      await this.surfaceProfile.handleDoubleClick(shapeId, sub);
-    }
+  handleDoubleClick(shapeId: string | null, sub: SubSelection): Promise<void> {
+    return this.surfaceProfile.handleDoubleClick(shapeId, sub);
   }
 
   /** A right-click on an edge of a body offers its groups to the surface's profile. */
   handleContextMenu(shapeId: string | null, sub: SubSelection, clientX: number, clientY: number): void {
-    if (this.isCurveProfilePicking) {
-      this.surfaceProfile.handleContextMenu(shapeId, sub, clientX, clientY);
-    }
+    this.surfaceProfile.handleContextMenu(shapeId, sub, clientX, clientY);
   }
 
   /** The scope section applies at all — hidden outright on the New op. */
@@ -898,11 +881,7 @@ export class ExtrudeFeatureService {
    * whose own profile the kind on show cannot be made from says so at once.
    */
   private syncKind(): void {
-    if (this.panel.surface) {
-      this.regions.stop();
-    } else {
-      this.surfaceProfile.close();
-    }
+    this.surfaceProfile.syncKind(this.panel.surface, this.regions);
     const refusal = this.keptProfileRefusal();
     if (refusal) {
       this.panel.setMessage(refusal);
@@ -920,7 +899,7 @@ export class ExtrudeFeatureService {
 
   /** Why the kind on show cannot be made from the statement's own profile while the dialog keeps it, or null. */
   private keptProfileRefusal(): string | null {
-    return this.editTarget ? SurfaceProfilePicker.keptRefusal(this.panel.surface, this.panel.keptProfileOnShow()) : null;
+    return this.editTarget ? this.panel.profileKind.keptRefusal() : null;
   }
 
   /** The dialog's own sketch the kind on show holds as its profile, or null: what Apply checks for something drawn. */

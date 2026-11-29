@@ -2,6 +2,7 @@ import type {
   BoundSketchProfileRef, CurvesProfileRef, EditSessionFields, ExtrudeSketchProfileRef, GhostCurveProfileRef,
   KeptProfileRef, OperandInputRef, SelectionBoundaryRef, SourceSlotRef,
 } from '../../api';
+import { mergeUniqueEntities } from '../../helpers/entities';
 import { isCurveObject } from '../../helpers/scene-utils';
 import type { SceneObjectRender, SubSelection } from '../../types';
 import type { SelectedEntity, Viewer } from '../../viewer';
@@ -49,9 +50,20 @@ export const OPEN_CUT_HINT = 'Close it, or turn on Thin walls to cut a slot alon
 /** What the dialog adds to the preview's refusal of a solid from a curve or edges. */
 export const NO_FACE_HINT = 'Pick a closed sketch or a face, or choose Surface to make a surface from it.';
 
+/** The same for a feature whose solid is made from a sketch alone (a revolve). */
+export const NO_FACE_SKETCH_HINT = 'Pick a closed sketch, or choose Surface to make a surface from it.';
+
+/** What the dialog adds to a revolve's refusal of a profile that crosses its axis: the engine's own hint, which this wire drops. */
+export const AXIS_CROSSING_HINT = 'Keep it on one side; it may touch the axis.';
+
 /** The engine's refusals of a solid from a profile that encloses nothing, by the statement's callee. */
 const OPEN_PROFILE = /^(\w+): the profile is open, so it encloses nothing to (?:fill|cut with)\.$/;
 const NO_FACE = /^(\w+): the source has no face to \w+(?: with)?\.$/;
+/** A revolve's refusal of a profile — a surface's curves, a solid's region or thin wall — that crosses its axis. */
+const AXIS_CROSSING = /^\w+: the profile crosses the axis\.$/;
+
+/** The features whose solid takes faces of a body as its profile, beside a sketch. */
+const FACE_PROFILE_FEATURES: ReadonlySet<string> = new Set(['extrude']);
 
 /** What the dialog's service gives the picker. */
 export type SurfaceProfileHooks = {
@@ -76,19 +88,23 @@ export type SurfaceProfileHooks = {
  *
  * - **Gestures.** A viewport click, a sketch's wire, a timeline row, a
  *   double-click and the right-click menu's groups land in the slot as they
- *   do in every curve row; the service calls the handler of the same name
- *   while {@link SurfaceProfileHooks.isLive} holds, and hears back through
- *   its hooks.
+ *   do in every curve row; the service hands each to the handler of the
+ *   same name, and hears back through its hooks. A click, a double-click
+ *   and a right-click are the slot's only while
+ *   {@link SurfaceProfileHooks.isLive} holds — {@link handleClick} answers
+ *   whether it took the click, so that the service routes it on otherwise
+ *   (a revolve's axis slot); a sketch's wire and a timeline row are the
+ *   slot's whenever the dialog makes a surface, which the service checks.
  * - **Requests.** {@link createRequest} and {@link editRequest} are the
  *   dialog's values and the profile, and nothing else: no scope, no region
  *   and no target face, which a surface cannot carry and which the server
  *   reads as asked for when the field is merely present. A dialog adds what
  *   its own surface takes beside them (a revolve's axis, a sweep's path).
  *   {@link ghostProfile} is the same profile as the preview addresses it.
- * - **Kinds.** What the engine says of an edited statement's own profile
- *   ({@link keptKind}), which of the two kinds cannot be made from it
- *   ({@link keptRefusal}), and what the dialog adds to the preview's refusal
- *   of a solid from an open profile ({@link explain}).
+ * - **Kinds.** What a change of kind ends ({@link syncKind}), what the
+ *   engine says of an edited statement's own profile ({@link keptKind}),
+ *   which of the two kinds cannot be made from it ({@link keptRefusal}),
+ *   and what the dialog adds to the preview's refusals ({@link explain}).
  */
 export class SurfaceProfilePicker {
   private readonly menu: SelectionContextMenu;
@@ -116,12 +132,21 @@ export class SurfaceProfilePicker {
   // Gestures
   // -------------------------------------------------------------------------
 
-  /** A viewport click: a curve object's edge as the whole object, an edge of a body as itself; a face is not a curve. */
-  handleClick(shapeId: string | null, sub: SubSelection): void {
+  /**
+   * A viewport click: a curve object's edge as the whole object, an edge of
+   * a body as itself; a face is not a curve. Answers whether the click was
+   * the slot's — false while it does not hold the viewport, for the dialog
+   * to route the click on.
+   */
+  handleClick(shapeId: string | null, sub: SubSelection): boolean {
+    if (!this.hooks.isLive()) {
+      return false;
+    }
     this.menu.hide();
     if (shapeId && sub) {
       this.land(this.slot.takeClick(shapeId, sub));
     }
+    return true;
   }
 
   /** A sketch's wire clicked: the whole sketch. */
@@ -148,6 +173,9 @@ export class SurfaceProfilePicker {
    * viewport is dropped.
    */
   async handleDoubleClick(shapeId: string | null, sub: SubSelection): Promise<void> {
+    if (!this.hooks.isLive()) {
+      return;
+    }
     this.menu.hide();
     if (!shapeId || !sub) {
       return;
@@ -160,6 +188,9 @@ export class SurfaceProfilePicker {
 
   /** A right-click on an edge of a body: the multi-select menu for it, its group joining the slot. */
   handleContextMenu(shapeId: string | null, sub: SubSelection, clientX: number, clientY: number): void {
+    if (!this.hooks.isLive()) {
+      return;
+    }
     this.menu.hide();
     if (!shapeId || sub?.type !== 'edge' || !this.slot.expands(shapeId, sub)) {
       return;
@@ -173,6 +204,17 @@ export class SurfaceProfilePicker {
   /** Close the right-click menu: the slot lost the viewport, or the dialog is closing. */
   close(): void {
     this.menu.hide();
+  }
+
+  /**
+   * What the slot lights in the viewport — a sketch or a curve by its
+   * wires, edges as themselves, a kept argument as what the engine resolved
+   * it to — with `preview`, the edges a hovered menu group would add.
+   * Nothing while the sketch slot shows.
+   */
+  highlight(preview: readonly SelectedEntity[] = []): { entities: SelectedEntity[]; wireIds: string[] } {
+    const lit = this.slot.highlight();
+    return { entities: mergeUniqueEntities(lit.entities, [...preview]), wireIds: lit.wireIds };
   }
 
   /** What the slot answered: a pick that landed is a change of the dialog's, a refusal shows in it. */
@@ -222,21 +264,25 @@ export class SurfaceProfilePicker {
    * The edit request of a surface: `values`, the session's fields and the
    * profile, and no field beside them. The statement's own argument is kept
    * as written until a pick replaces it; picked edges are written against
-   * the session's boundary.
+   * the session's boundary — and so is anything `values` carries with
+   * `picksBeside` set: a pick of the dialog's own beside the profile (a
+   * revolve's axis edge).
    */
   editRequest<V extends object>(
     values: V,
     session: EditSession,
+    opts: { picksBeside?: boolean } = {},
   ): (V & EditSessionFields & { profile: SurfaceEditProfileRef }) | Blocked {
     const held = this.slot.held();
     const profile = SurfaceProfilePicker.editProfile(held);
     if (!profile) {
       return { error: SURFACE_PROFILE_EMPTY };
     }
+    const picks = held.kind === 'edges' || opts.picksBeside === true;
     return {
       ...values,
       expectedStatement: session.expectedStatement,
-      before: held.kind === 'edges' ? session.boundary ?? undefined : undefined,
+      before: picks ? session.boundary ?? undefined : undefined,
       profile,
     };
   }
@@ -301,6 +347,20 @@ export class SurfaceProfilePicker {
   // -------------------------------------------------------------------------
 
   /**
+   * The dialog's kind was read again (on every change of the dialog): a
+   * surface picks no regions, so region picking ends when Surface takes
+   * over — the picks stay with the solid's sketch, parked — and a solid has
+   * no use for the right-click menu of the surface's profile.
+   */
+  syncKind(surface: boolean, regions: { stop(): void }): void {
+    if (surface) {
+      regions.stop();
+    } else {
+      this.close();
+    }
+  }
+
+  /**
    * What an edited statement's own profile is, from what the engine
    * resolved it to (`source`) in the scene before the statement: a
    * statement the dialog offers as a sketch is one, any other that holds
@@ -346,7 +406,9 @@ export class SurfaceProfilePicker {
    * solid from a profile that encloses nothing carries no hint on this
    * wire, and its own names calls (`.thin(t)`, `.surface()`), so the dialog
    * adds what its controls offer: the Thin walls toggle and the Surface
-   * tab. A cut is offered no surface. Any other reason reads as it came.
+   * tab, and a face beside a closed sketch where the feature's solid takes
+   * one. A cut is offered no surface. A profile that crosses a revolve's
+   * axis gets the engine's own hint. Any other reason reads as it came.
    */
   static explain(reason: string): string {
     const open = OPEN_PROFILE.exec(reason);
@@ -354,7 +416,13 @@ export class SurfaceProfilePicker {
       return `${reason} ${open[1] === 'cut' ? OPEN_CUT_HINT : OPEN_PROFILE_HINT}`;
     }
     const noFace = NO_FACE.exec(reason);
-    return noFace && noFace[1] !== 'cut' ? `${reason} ${NO_FACE_HINT}` : reason;
+    if (noFace) {
+      if (noFace[1] === 'cut') {
+        return reason;
+      }
+      return `${reason} ${FACE_PROFILE_FEATURES.has(noFace[1]) ? NO_FACE_HINT : NO_FACE_SKETCH_HINT}`;
+    }
+    return AXIS_CROSSING.test(reason) ? `${reason} ${AXIS_CROSSING_HINT}` : reason;
   }
 }
 

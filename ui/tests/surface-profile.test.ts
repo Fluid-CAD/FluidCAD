@@ -5,8 +5,8 @@ import { EditSession } from '../src/interactive/edit-session';
 import { collectExtrudeProfiles } from '../src/interactive/create-feature/sketch-profiles';
 import { SketchSlotControl } from '../src/interactive/create-feature/sketch-slot';
 import {
-  CURVE_PROFILE_KEPT, FACE_PROFILE_KEPT, NO_FACE_HINT, OPEN_CUT_HINT, OPEN_PROFILE_HINT, SURFACE_PROFILE_EMPTY,
-  SurfaceProfilePicker,
+  AXIS_CROSSING_HINT, CURVE_PROFILE_KEPT, FACE_PROFILE_KEPT, NO_FACE_HINT, NO_FACE_SKETCH_HINT, OPEN_CUT_HINT,
+  OPEN_PROFILE_HINT, SURFACE_PROFILE_EMPTY, SurfaceProfilePicker,
 } from '../src/interactive/create-feature/surface-profile-picker';
 import { SURFACE_PROFILE_PROMPT, SurfaceProfileSlot } from '../src/interactive/create-feature/surface-profile-slot';
 import type { SceneObjectRender } from '../src/types';
@@ -560,5 +560,96 @@ describe('SurfaceProfilePicker — what a kept profile is, and what each kind sa
     ]) {
       expect(SurfaceProfilePicker.explain(reason)).toBe(reason);
     }
+  });
+});
+
+// What revolve and sweep share with extrude beside the above: a click the
+// slot does not hold the viewport for is routed on, a pick of the dialog's
+// own beside the profile resolves against the boundary too, the highlight
+// with a hovered group, what a change of kind ends, the first scene of an
+// edit, and the hints each feature's refusals get.
+describe('SurfaceProfilePicker — what every profile dialog shares', () => {
+  const VALUES = { op: 'new' as const, angle: 180, thin: null, surface: true as const };
+
+  it('takes a click, a double-click and a right-click only while the slot holds the viewport, and says so of a click', async () => {
+    server.loop = () => ({ rim: true, members: [edge(4), edge(5)] });
+    server.groups = [{ kind: 'tangent', label: 'Tangent Chain', members: [edge(4), edge(5)] }] as SelectionGroup[];
+    const r = rig();
+    r.slot.reset('surface');
+    r.setLive(false);
+    expect(r.picker.handleClick('box-solid', edge(4).sub)).toBe(false);
+    await r.picker.handleDoubleClick('box-solid', edge(4).sub);
+    r.picker.handleContextMenu('box-solid', edge(4).sub, 10, 10);
+    await settle();
+    expect(r.slot.held()).toEqual({ kind: 'empty' });
+    expect(server.count('api/selection/expand-loop')).toBe(0);
+    expect(server.count('api/selection/groups')).toBe(0);
+
+    r.setLive(true);
+    expect(r.picker.handleClick('box-solid', edge(4).sub)).toBe(true);
+    // An empty-space click is the slot's too: nothing lands, and nothing is routed on.
+    expect(r.picker.handleClick(null, null)).toBe(true);
+    expect(r.slot.held()).toEqual({ kind: 'edges', entities: [edge(4)] });
+  });
+
+  it('writes an edit against the boundary when a pick of the dialog\'s own rides beside a kept profile', () => {
+    const r = rig();
+    r.session.begin({ target: at(12, 13), index: 7, type: 'revolve', expectedStatement: "revolve('z', 180, br).surface()" });
+    r.slot.seedKeep('br', 'surface');
+    const axis = { kind: 'edge' as const, entity: edge(2) };
+    expect(r.picker.editRequest({ ...VALUES, axis }, r.session, { picksBeside: true })).toEqual({
+      ...VALUES, axis, expectedStatement: "revolve('z', 180, br).surface()",
+      before: { index: 7, type: 'revolve', line: 12, column: 13 }, profile: { mode: 'keep' },
+    });
+    expect(r.picker.editRequest({ ...VALUES, axis: undefined }, r.session)).toMatchObject({ before: undefined });
+    r.session.end('cancel');
+  });
+
+  it('lights what the slot holds with the edges a hovered group would add, and nothing while the sketch slot shows', () => {
+    const r = rig();
+    r.slot.showKind('surface');
+    r.picker.handleClick('box-solid', edge(4).sub);
+    expect(r.picker.highlight([edge(4), edge(5)])).toEqual({ entities: [edge(4), edge(5)], wireIds: [] });
+    r.slot.showKind('solid');
+    expect(r.picker.highlight([edge(5)])).toEqual({ entities: [edge(5)], wireIds: [] });
+  });
+
+  it('ends region picking when Surface takes over, and the right-click menu when Solid does', async () => {
+    server.groups = [{ kind: 'tangent', label: 'Tangent Chain', members: [edge(4), edge(5)] }] as SelectionGroup[];
+    const r = rig();
+    r.slot.showKind('surface');
+    let stops = 0;
+    const regions = { stop: () => { stops++; } };
+    r.picker.handleContextMenu('box-solid', edge(4).sub, 10, 10);
+    await settle();
+    expect(r.menuItems()).toHaveLength(1);
+    r.picker.syncKind(true, regions);
+    expect(stops).toBe(1);
+    expect(r.menuItems()).toHaveLength(1);
+    r.picker.syncKind(false, regions);
+    expect(stops).toBe(1);
+    expect(r.container.querySelector<HTMLElement>('#fluidcad-extrude-profile-menu')?.classList.contains('hidden') ?? true).toBe(true);
+  });
+
+  it('drops edges picked before an edit\'s first scene, which were picked on another, and keeps them on the next', () => {
+    const r = rig();
+    r.slot.seedKeep('br', 'surface');
+    r.picker.handleClick('box-solid', edge(4).sub);
+    expect(r.slot.setScene(scene(), { dropEntities: false })).toBe(true);
+    expect(r.slot.held()).toEqual({ kind: 'keep', source: null });
+    r.picker.handleClick('box-solid', edge(4).sub);
+    expect(r.slot.setScene(scene(), { dropEntities: false })).toBe(false);
+    expect(r.slot.held()).toEqual({ kind: 'edges', entities: [edge(4)] });
+  });
+
+  it('offers a revolve\'s solid of curves a closed sketch, not a face, and gives a crossing profile the engine\'s hint', () => {
+    const noFace = 'revolve: the source has no face to revolve.';
+    expect(SurfaceProfilePicker.explain(noFace)).toBe(`${noFace} ${NO_FACE_SKETCH_HINT}`);
+    expect(NO_FACE_SKETCH_HINT).not.toMatch(/\bface\b/);
+    expect(SurfaceProfilePicker.explain('extrude: the source has no face to extrude.')).toContain(NO_FACE_HINT);
+    const crossing = 'revolve: the profile crosses the axis.';
+    expect(SurfaceProfilePicker.explain(crossing)).toBe(`${crossing} ${AXIS_CROSSING_HINT}`);
+    const onAxis = 'revolve: the profile lies on the axis, so turning it makes nothing.';
+    expect(SurfaceProfilePicker.explain(onAxis)).toBe(onAxis);
   });
 });

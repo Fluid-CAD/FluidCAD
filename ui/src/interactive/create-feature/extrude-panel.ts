@@ -1,4 +1,4 @@
-import { OpTabs, ResultKindControl, ThinControl } from './panel-controls';
+import { OpTabs, ThinControl } from './panel-controls';
 import { FlagControl } from './expression-rows';
 import { FeaturePanel } from './feature-panel';
 import { SketchProfileOption } from './sketch-profiles';
@@ -11,7 +11,8 @@ import { VariableInfo } from '../../ui/expression-core';
 import { PickSlotChip } from '../pick-slot';
 import { RegionPickControl } from './region-pick-control';
 import type { KeptProfileKind } from './surface-profile-picker';
-import { SurfaceProfileSlot } from './surface-profile-slot';
+import type { SurfaceProfileSlot } from './surface-profile-slot';
+import { ProfileKindControl } from './profile-kind';
 import { iconUrl } from '../../ui/icon-url';
 
 /**
@@ -71,11 +72,6 @@ export class ExtrudePanel extends FeaturePanel {
    */
   private armedSolidSlot: 'profile' | 'face' | 'scope' = 'profile';
   /**
-   * Edit mode: what the statement's own profile is, once the sources query
-   * resolved it. A kept face parks the same controls a picked face does.
-   */
-  private keptProfile: KeptProfileKind = null;
-  /**
    * The up-to-face direction a solid was set to when Surface took over — a
    * surface runs a distance. It comes back with Solid unless the direction
    * was changed meanwhile.
@@ -89,11 +85,15 @@ export class ExtrudePanel extends FeaturePanel {
    */
   private regionPickLive = false;
 
-  private kind: ResultKindControl;
+  /**
+   * The Solid / Surface row, the surface's own profile slot, and — edit
+   * mode — what the statement's own profile is, once the sources query
+   * resolved it. A kept face parks the same controls a picked face does.
+   */
+  private kind: ProfileKindControl;
   private tabs: OpTabs;
   private thin: ThinControl;
   private profileSlot: SketchSlotControl;
-  private surfaceProfileSlot: SurfaceProfileSlot;
   private faceSlot: EntitySlotControl;
   private faceSlotWrap: HTMLElement;
   private scopeSlot: ScopeSlotControl;
@@ -192,10 +192,6 @@ export class ExtrudePanel extends FeaturePanel {
       this.onChange?.();
     };
     this.profileSlot.onArm = () => this.armSolidSlot('profile');
-    // The profile of a surface, shown in the sketch slot's place while Surface is.
-    this.surfaceProfileSlot = new SurfaceProfileSlot(this.role('surface-profile-slot'), this.profileSlot);
-    this.surfaceProfileSlot.onChange = () => this.onChange?.();
-    this.surfaceProfileSlot.onArm = () => this.armSolidSlot('profile');
 
     this.faceSlotWrap = this.role('face-slot-wrap');
     this.faceSlot = new EntitySlotControl(this.role('face-slot'), {
@@ -221,7 +217,11 @@ export class ExtrudePanel extends FeaturePanel {
     // The drill-holes toggle takes an expression (`drill(flag)`) under its ƒ.
     this.drill = new FlagControl(this.role('drill'), { name: 'drill', label: 'Drill holes' });
 
-    this.kind = new ResultKindControl(this.role('kind-tabs'), {
+    this.kind = new ProfileKindControl({
+      tabsHost: this.role('kind-tabs'),
+      slotHost: this.role('surface-profile-slot'),
+      sketches: this.profileSlot,
+      opTabs: this.tabs,
       opTabsHost: this.role('tabs'),
       thin: this.thin,
       scope: this.scopeSlot,
@@ -231,6 +231,9 @@ export class ExtrudePanel extends FeaturePanel {
       this.syncControls();
       this.onChange?.();
     };
+    // The profile of a surface, shown in the sketch slot's place while Surface is.
+    this.kind.slot.onChange = () => this.onChange?.();
+    this.kind.slot.onArm = () => this.armSolidSlot('profile');
 
     this.directionSelect.addEventListener('change', () => {
       // The direction chosen now is the one to keep, whatever was parked.
@@ -275,11 +278,9 @@ export class ExtrudePanel extends FeaturePanel {
     // slot opens on the first offered sketch (the active one, in sketch mode).
     this.faceSlot.reset();
     this.armedSolidSlot = 'profile';
-    this.keptProfile = null;
     this.parkedDirection = null;
     this.scopeSlot.setChips([]);
     this.shell.setTitle(null);
-    this.kind.reset(opts.surface === true);
     this.tabs.reset();
     this.directionSelect.value = 'one';
     this.distanceField.setValue(25);
@@ -290,7 +291,7 @@ export class ExtrudePanel extends FeaturePanel {
     this.drill.setValue(true);
     this.thin.reset();
     this.profileSlot.reset(options);
-    this.surfaceProfileSlot.reset(this.kind.kind);
+    this.kind.open(opts.surface === true);
     this.syncControls();
     this.shell.show();
   }
@@ -313,24 +314,15 @@ export class ExtrudePanel extends FeaturePanel {
     toFaceLabel: string | null;
     toFaceKind: 'selector' | ExtrudeFaceTarget | null;
   }): void {
-    this.kind.set(state.surface === true);
     this.parkedDirection = null;
     // Only a picked face is a keep-able target: switching a first/last-face
     // statement to "Up to face" must ask for a pick, not re-emit the literal.
     this.faceSlot.seedKeep(state.toFaceKind === 'selector' ? state.toFaceLabel : null);
     // A profile argument that is not a bare variable is a face selector
     // (`e.endFaces()`, `select(…)`) — the sources query confirms it.
-    this.keptProfile = null;
     this.profileSlot.seedKeep(state.profileLabel, state.profileLabel !== null && !IDENTIFIER.test(state.profileLabel));
-    this.surfaceProfileSlot.seedKeep(state.profileLabel, this.kind.kind);
+    this.kind.openEdit({ surface: state.surface, op: state.op, profileText: state.profileLabel });
     this.shell.setTitle('Edit extrude');
-    // A surface's statement names no operation: its row, parked, is on the
-    // default a new dialog has, which is what Solid shows if it is chosen.
-    if (state.surface === true) {
-      this.tabs.reset();
-    } else {
-      this.tabs.setOp(state.op);
-    }
     this.directionSelect.value = directionOf(state);
     // A picked-target statement opens on its target slot, as its direction does.
     this.armedSolidSlot = this.isToFace() ? 'face' : 'profile';
@@ -401,11 +393,9 @@ export class ExtrudePanel extends FeaturePanel {
    * sources query resolved it to a sketch, to face picks, or to curves).
    */
   setKeptProfile(kind: KeptProfileKind): void {
-    if (this.keptProfile === kind) {
-      return;
+    if (this.kind.setKept(kind)) {
+      this.syncControls();
     }
-    this.keptProfile = kind;
-    this.syncControls();
   }
 
   /** Edit mode: the statement's own profile is a face, or is not known to be one. */
@@ -420,7 +410,7 @@ export class ExtrudePanel extends FeaturePanel {
    */
   profileIsFace(): boolean {
     const selection = this.profileSlot.profileSelection();
-    return selection?.kind === 'face' || (selection?.kind === 'keep' && this.keptProfile === 'face');
+    return selection?.kind === 'face' || (selection?.kind === 'keep' && this.kind.keptKind === 'face');
   }
 
   /** The Surface tab is on show: the statement ends in `.surface()`. */
@@ -430,7 +420,12 @@ export class ExtrudePanel extends FeaturePanel {
 
   /** The profile slot of a surface — the service routes the picks in and reads it back. */
   get surfaceProfile(): SurfaceProfileSlot {
-    return this.surfaceProfileSlot;
+    return this.kind.slot;
+  }
+
+  /** The result kind whole, the surface's profile slot and the kept profile among it. */
+  get profileKind(): ProfileKindControl {
+    return this.kind;
   }
 
   /**
@@ -438,10 +433,7 @@ export class ExtrudePanel extends FeaturePanel {
    * kind on show, and what that profile is — null while it is not known.
    */
   keptProfileOnShow(): KeptProfileKind {
-    const kept = this.surface
-      ? this.surfaceProfileSlot.held().kind === 'keep'
-      : this.profileSlot.profileSelection()?.kind === 'keep';
-    return kept ? this.keptProfile : null;
+    return this.kind.keptOnShow();
   }
 
   /** Face clicks in the viewport pick the profile — its slot holds the border. */
@@ -482,7 +474,7 @@ export class ExtrudePanel extends FeaturePanel {
    * writes none).
    */
   get op(): 'add' | 'remove' | 'new' {
-    return this.kind.op(this.tabs.op);
+    return this.kind.op();
   }
 
   /** The scope chips (the service owns the choices). */
@@ -654,7 +646,6 @@ export class ExtrudePanel extends FeaturePanel {
     // drill holes or through-all: over the rules above, before the slots'
     // borders read which of them shows.
     this.kind.apply();
-    this.surfaceProfileSlot.showKind(this.kind.kind);
     if (!this.scopeSlot.visible && this.armedSolidSlot === 'scope') {
       this.armedSolidSlot = toFace ? 'face' : 'profile';
     }
@@ -665,7 +656,7 @@ export class ExtrudePanel extends FeaturePanel {
     // and the profile slot wears the border: the regions are its own.
     const solidArmed = !this.regionPickLive;
     this.profileSlot.setArmed(this.regionPickLive || this.armedSolidSlot === 'profile');
-    this.surfaceProfileSlot.setArmed(this.armedSolidSlot === 'profile');
+    this.kind.slot.setArmed(this.armedSolidSlot === 'profile');
     this.faceSlot.setArmed(solidArmed && toFace && this.armedSolidSlot === 'face');
     this.scopeSlot.setArmed(solidArmed && this.scopeSlot.visible && this.armedSolidSlot === 'scope');
   }

@@ -3,15 +3,15 @@
 import type { Request, Response } from 'express';
 import {
   renderCreatedExtrude,
+  SurfaceProfiles,
   type ApplyFeatureEditSpec,
   type ExtrudeEditOptions,
   type ExtrudeTargetKind,
-  type OperandPick,
+  type ProfilePick,
 } from '../../../apply-feature-edit/index.ts';
 import { RegionDeclarations } from '../../../apply-feature-edit/region-declarations.ts';
 import { CurveProfile } from '../curve-profile.ts';
 import { scopeCrossFileError } from '../locations.ts';
-import { OperandInputs } from '../operand-inputs.ts';
 import type { Pick } from '../picks.ts';
 import { allocateProducerVars, makeProducerMerger, makeSelectorSynthesizer, mergeScopeProducers } from '../synthesis.ts';
 import { validateExtrude } from '../validate/extrude.ts';
@@ -57,7 +57,7 @@ export async function handleExtrude(ctx: ApplyFeatureRequestContext, req: Reques
     let toFace: ExtrudeTargetKind | undefined;
     let toFacePart: number | undefined;
     let profilePart: number | undefined;
-    let profilePicks: OperandPick[] | undefined;
+    let profilePicks: ProfilePick[] | undefined;
 
     // A sketch profile names the file up front, and so does a curve picked
     // whole; a face profile's and picked edges' comes from the statements
@@ -65,7 +65,7 @@ export async function handleExtrude(ctx: ApplyFeatureRequestContext, req: Reques
     const synthesis = makeSelectorSynthesizer({
       res, fluidCadServer, code, parts, imports, mergeProducer,
       filePath: sketchProfile?.filePath
-        ?? (request.profile.mode === 'curves' ? OperandInputs.statements(request.profile.picks)[0]?.filePath : undefined)
+        ?? (request.profile.mode === 'curves' ? CurveProfile.statements(request.profile.picks)[0]?.filePath : undefined)
         ?? null,
       callees: ctx.currentCallees,
     });
@@ -149,18 +149,8 @@ export async function handleExtrude(ctx: ApplyFeatureRequestContext, req: Reques
         }
         : {}),
     };
-    // Truthful preview names: the same resolution the transform runs
-    // (reused consts, collision-suffixed hints).
-    const producerVars = await allocateProducerVars(producers, code, await ctx.currentCallees());
-    const statement = renderCreatedExtrude(
-      options, parts, i => producerVars[i] ?? null, scope.map(index => producerVars[index] ?? 'f'),
-    );
-    if (preview === true) {
-      res.json({ success: true, preview: statement });
-      return;
-    }
     const activePart = activePartFor(filePath);
-    await dispatcher.dispatch(res, {
+    const spec: ApplyFeatureEditSpec = {
       feature: 'extrude',
       extrude: options,
       filePath,
@@ -169,7 +159,24 @@ export async function handleExtrude(ctx: ApplyFeatureRequestContext, req: Reques
       imports: [...imports],
       newVariables,
       ...(activePart ? { activePart } : {}),
-    }, { success: true, preview: statement });
+    };
+    // Truthful preview: the sketch entities of the profile are exported the
+    // way the transform will export them, then the producers are named by
+    // the same resolution it runs (reused consts, collision-suffixed hints).
+    const staged = code ? await SurfaceProfiles.prepare(code, spec) : { code, spec };
+    if ('error' in staged) {
+      res.status(422).json({ success: false, reason: staged.error });
+      return;
+    }
+    const producerVars = await allocateProducerVars(staged.spec.producers, staged.code, await ctx.currentCallees());
+    const statement = renderCreatedExtrude(
+      staged.spec.extrude!, staged.spec.parts, i => producerVars[i] ?? null, scope.map(index => producerVars[index] ?? 'f'),
+    );
+    if (preview === true) {
+      res.json({ success: true, preview: statement });
+      return;
+    }
+    await dispatcher.dispatch(res, spec, { success: true, preview: statement });
   } catch (err: any) {
     res.status(500).json({ success: false, reason: err?.message ?? String(err) });
   }

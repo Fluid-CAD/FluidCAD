@@ -3105,13 +3105,25 @@ export type ExtrudeProfileRef = ExtrudeSketchProfileRef | { mode: 'face'; entity
  * The profile of a surface given as curves, where it is no one sketch:
  * curve objects and sketches whole, each by its statement, and edges of
  * bodies — the picks of a curve operand row ({@link OperandInputRef}), as
- * many as the row holds. The statement takes each whole object as an
+ * many as the row holds — and single entities of a sketch
+ * ({@link ProfilePickRef}). The statement takes each whole object as an
  * argument of its own and the edges as the selectors the engine names them
  * by, and the engine reads the curves of them all as one profile. An edit
  * may name, among them, arguments of the statement kept as written. A
  * solid takes none: curves enclose nothing to fill.
  */
-export type CurvesProfileRef = { mode: 'curves'; picks: (OperandInputRef | { kind: 'verbatim'; sourceIndex: number })[] };
+export type CurvesProfileRef = { mode: 'curves'; picks: (ProfilePickRef | { kind: 'verbatim'; sourceIndex: number })[] };
+
+/**
+ * One pick of a `curves` profile: a curve operand row's pick
+ * ({@link OperandInputRef}) — a sketch or a curve whole, an edge of a body
+ * — or one entity of a sketch on its own, by its sketch's call site and its
+ * own statement's. The server exports the entity through the sketch
+ * callback's return value and names it there (`s.geometries.l1`).
+ */
+export type ProfilePickRef =
+  | OperandInputRef
+  | { kind: 'sketch-entity'; sketch: SketchSourceRef; entity: SketchSourceRef };
 
 /** A sketch profile, addressed by its source location. */
 export type ExtrudeSketchProfileRef = {

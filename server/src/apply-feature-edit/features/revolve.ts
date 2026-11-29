@@ -3,11 +3,10 @@
 import { isAxisProducer, isScopeTargetProducer } from '../producers/predicates.ts';
 import { renderOpChains, renderRegionChain } from '../render/chains.ts';
 import { ConnectorAxisSpecs, type ConnectorAxisSpec } from './connector-axis.ts';
-import type { OperandPick } from './operand-picks.ts';
+import { SurfaceProfiles, type ProfilePick } from './surface-profile.ts';
 import { renderSelectorPartExpr } from '../render/selectors.ts';
 import type { ApplyFeatureEditSpec } from '../spec.ts';
 import { formatValue, validValueExpr, type RegionName, type RegionPickSpec, type ValueExpr } from '../value-expr.ts';
-import { SurfaceProfiles } from './surface-profile.ts';
 
 /**
  * One revolve axis: a standard world axis (renders as its string literal, no
@@ -57,11 +56,12 @@ export type RevolveEditOptions = {
   profile: 'implicit' | 'bound' | 'curves';
   /**
    * The picks a `curves` profile renders from, one argument each: a sketch
-   * or a curve bound by its statement, or a selector part of picked edges.
-   * Curves enclose nothing a solid could be filled from, so they go with
-   * `surface` alone.
+   * or a curve bound by its statement, a selector part of picked edges, or
+   * one entity of a sketch, named through the sketch's return value once
+   * its export is staged. Curves enclose nothing a solid could be filled
+   * from, so they go with `surface` alone.
    */
-  profilePicks?: OperandPick[];
+  profilePicks?: ProfilePick[];
   axis: RevolveAxisSpec;
   /** Producer indices of the `.scope(…)` targets, in pick order. */
   scope?: number[];
@@ -154,6 +154,10 @@ export function revolveCreateError(spec: ApplyFeatureEditSpec): string | null {
   const curves = SurfaceProfiles.createdParts(rev, spec);
   if ('error' in curves) {
     return `${malformed}: ${curves.error}`;
+  }
+  const unstaged = SurfaceProfiles.unstaged(rev.profile === 'curves' ? rev.profilePicks ?? [] : []);
+  if (unstaged) {
+    return `${malformed}: ${unstaged}`;
   }
   const scope = rev.scope ?? [];
   const sketchProfile = rev.profile !== 'curves';

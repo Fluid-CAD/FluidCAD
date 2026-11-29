@@ -5,13 +5,13 @@ import {
   renderCreatedRevolve,
   renderRevolveAxisExpr,
   type ApplyFeatureEditSpec,
-  type OperandPick,
+  SurfaceProfiles,
+  type ProfilePick,
   type RevolveEditOptions,
 } from '../../../apply-feature-edit/index.ts';
 import { RegionDeclarations } from '../../../apply-feature-edit/region-declarations.ts';
 import { CurveProfile } from '../curve-profile.ts';
 import { scopeCrossFileError } from '../locations.ts';
-import { OperandInputs } from '../operand-inputs.ts';
 import { allocateProducerVars, makeProducerMerger, makeSelectorSynthesizer, mergeScopeProducers } from '../synthesis.ts';
 import { validateRevolve } from '../validate/revolve.ts';
 import { AxisInputs } from '../axis-inputs.ts';
@@ -55,7 +55,7 @@ export async function handleRevolve(ctx: ApplyFeatureRequestContext, req: Reques
     const synthesis = makeSelectorSynthesizer({
       res, fluidCadServer, code, parts, imports, mergeProducer,
       filePath: sketchProfile?.filePath
-        ?? (request.profile.mode === 'curves' ? OperandInputs.statements(request.profile.picks)[0]?.filePath : undefined)
+        ?? (request.profile.mode === 'curves' ? CurveProfile.statements(request.profile.picks)[0]?.filePath : undefined)
         ?? AxisInputs.fileOf(request.axis),
       callees: ctx.currentCallees,
     });
@@ -83,7 +83,7 @@ export async function handleRevolve(ctx: ApplyFeatureRequestContext, req: Reques
     } else {
       axis = AxisInputs.bind(request.axis, mergeProducer);
     }
-    let profilePicks: OperandPick[] | undefined;
+    let profilePicks: ProfilePick[] | undefined;
     if (request.profile.mode === 'curves') {
       const picks = await CurveProfile.resolveCreated(request.profile.picks, merger, synthesis);
       if (picks === null) {
@@ -124,21 +124,8 @@ export async function handleRevolve(ctx: ApplyFeatureRequestContext, req: Reques
         : {}),
     };
 
-    // Truthful preview names: the same resolution the transform runs
-    // (reused consts, collision-suffixed hints) in one pass, so
-    // collision suffixes stay consistent across every input.
-    const producerVars = await allocateProducerVars(producers, code, await ctx.currentCallees());
-    const varFor = (i: number) => producerVars[i] ?? null;
-    const statement = renderCreatedRevolve(
-      options, parts, varFor, scope.map(index => producerVars[index] ?? 'f'),
-      axisArgs !== null ? `axis(${axisArgs})` : renderRevolveAxisExpr(axis, parts, varFor),
-    );
-    if (preview === true) {
-      res.json({ success: true, preview: statement, args: axisArgs ?? undefined, alternatives });
-      return;
-    }
     const activePart = activePartFor(filePath);
-    await dispatcher.dispatch(res, {
+    const spec: ApplyFeatureEditSpec = {
       feature: 'revolve',
       revolve: options,
       filePath,
@@ -147,7 +134,27 @@ export async function handleRevolve(ctx: ApplyFeatureRequestContext, req: Reques
       imports: [...imports],
       newVariables,
       ...(activePart ? { activePart } : {}),
-    }, { success: true, preview: statement });
+    };
+    // Truthful preview: the sketch entities of the profile are exported the
+    // way the transform will export them, then the producers are named by
+    // the same resolution it runs (reused consts, collision-suffixed hints)
+    // in one pass, so collision suffixes stay consistent across every input.
+    const staged = code ? await SurfaceProfiles.prepare(code, spec) : { code, spec };
+    if ('error' in staged) {
+      res.status(422).json({ success: false, reason: staged.error });
+      return;
+    }
+    const producerVars = await allocateProducerVars(staged.spec.producers, staged.code, await ctx.currentCallees());
+    const varFor = (i: number) => producerVars[i] ?? null;
+    const statement = renderCreatedRevolve(
+      staged.spec.revolve!, staged.spec.parts, varFor, scope.map(index => producerVars[index] ?? 'f'),
+      axisArgs !== null ? `axis(${axisArgs})` : renderRevolveAxisExpr(axis, staged.spec.parts, varFor),
+    );
+    if (preview === true) {
+      res.json({ success: true, preview: statement, args: axisArgs ?? undefined, alternatives });
+      return;
+    }
+    await dispatcher.dispatch(res, spec, { success: true, preview: statement });
   } catch (err: any) {
     res.status(500).json({ success: false, reason: err?.message ?? String(err) });
   }

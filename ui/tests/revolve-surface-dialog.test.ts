@@ -264,6 +264,24 @@ describe('Revolve — the profile of a surface', () => {
     expect(rig.service.handleTimelinePick(rowOf('box'))).toBe(false);
   });
 
+  it('picks single edges of a sketch through the link under the profile, which arms the profile slot', async () => {
+    server.routes.set('api/feature-ghost', () => SURFACE_BODY);
+    const rig = mount();
+    rig.service.enter();
+    rig.surface();
+    expect(rig.armed('axis-slot')).toBe(true);
+    const link = rig.role('surface-profile-slot').querySelector<HTMLButtonElement>('[data-role="sketch-edges-link"]')!;
+    link.click();
+    expect(rig.armed('surface-profile-slot')).toBe(true);
+
+    expect(rig.service.handleSketchPick('arc-wire')).toBe(true);
+    expect(rig.chips('surface-profile-slot')).toEqual(['Arc · Last Sketch']);
+    await previewed();
+    const picks = [{ kind: 'sketch-entity', sketch: at(9, 4), entity: at(10) }];
+    expect(lastPreview()).toEqual({ ...SURFACE_VALUES, profile: { mode: 'curves', picks }, axis: Z, preview: true });
+    expect(lastGhost()).toEqual({ ...SURFACE_VALUES, axis: Z, profile: { filePath: FILE, line: 10 } });
+  });
+
   it('takes edges of a body as themselves, together, and a face not at all', async () => {
     server.routes.set('api/feature-ghost', () => SURFACE_BODY);
     const rig = mount();

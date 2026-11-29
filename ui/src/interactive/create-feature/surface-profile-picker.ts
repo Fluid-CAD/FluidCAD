@@ -1,6 +1,6 @@
 import type {
   BoundSketchProfileRef, CurvesProfileRef, EditSessionFields, ExtrudeSketchProfileRef, GhostCurveProfileRef,
-  KeptProfileRef, OperandInputRef, SelectionBoundaryRef, SourceSlotRef,
+  KeptProfileRef, ProfilePickRef, SelectionBoundaryRef, SourceSlotRef,
 } from '../../api';
 import { mergeUniqueEntities } from '../../helpers/entities';
 import { isCurveObject } from '../../helpers/scene-utils';
@@ -319,21 +319,30 @@ export class SurfaceProfilePicker {
   }
 
   /** What the slot holds as the picks of a curve operand, in pick order, or null while it holds none it could send. */
-  private static curvePicks(held: ReturnType<SurfaceProfileSlot['held']>): OperandInputRef[] | null {
-    const edgePick = (entity: SelectedEntity): OperandInputRef[] =>
+  private static curvePicks(held: ReturnType<SurfaceProfileSlot['held']>): ProfilePickRef[] | null {
+    const edgePick = (entity: SelectedEntity): ProfilePickRef[] =>
       entity.sub.type === 'edge' ? [{ kind: 'edge', shapeId: entity.shapeId, index: entity.sub.index }] : [];
-    const objectPick = (row: SceneObjectRender): OperandInputRef[] => {
+    const at = (loc: { filePath: string; line: number; column: number }) =>
+      ({ filePath: loc.filePath, line: loc.line, column: loc.column });
+    // A whole object by its statement; one entity of a sketch by its sketch's statement and its own.
+    const objectPick = (row: SceneObjectRender, sketch?: SceneObjectRender): ProfilePickRef[] => {
       const loc = row.sourceLocation;
-      return loc ? [{ kind: 'statement', filePath: loc.filePath, line: loc.line, column: loc.column }] : [];
+      if (!loc) {
+        return [];
+      }
+      if (!sketch) {
+        return [{ kind: 'statement', ...at(loc) }];
+      }
+      return sketch.sourceLocation ? [{ kind: 'sketch-entity', sketch: at(sketch.sourceLocation), entity: at(loc) }] : [];
     };
     if (held.kind === 'edges') {
       return held.entities.flatMap(edgePick);
     }
     if (held.kind === 'several') {
-      const picks = held.picks.flatMap(pick => pick.kind === 'object' ? objectPick(pick.row) : edgePick(pick.entity));
+      const picks = held.picks.flatMap(pick => pick.kind === 'object' ? objectPick(pick.row, pick.sketch) : edgePick(pick.entity));
       return picks.length > 0 ? picks : null;
     }
-    const picks = held.kind === 'object' ? objectPick(held.row) : [];
+    const picks = held.kind === 'object' ? objectPick(held.row, held.sketch) : [];
     return picks.length > 0 ? picks : null;
   }
 

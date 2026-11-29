@@ -234,7 +234,7 @@ describe('writing a surface extrude', () => {
         `${malformed}: the profile takes curves and edges: a pick references a statement that is neither`],
       [createSpec({ profile: 'curves' }, [wire(6, 11)]), `${malformed}: the profile must be a list of picks`],
       [createSpec({ profile: 'curves', profilePicks: [] }, [wire(6, 11)]), `${malformed}: the profile holds no pick`],
-      [createSpec({ profile: 'curves', profilePicks: [{ kind: 'expression' } as never] }, [wire(6, 11)]),
+      [createSpec({ profile: 'curves', profilePicks: [{ kind: 'nothing' } as never] }, [wire(6, 11)]),
         `${malformed}: the profile holds a pick of an unknown kind`],
       [createSpec({ profile: 'curves', profilePicks: [selector(1)] }, [solid(4, 10)], [bucket(0, 'endEdges')]),
         `${malformed}: the profile holds a pick that references no selector part`],

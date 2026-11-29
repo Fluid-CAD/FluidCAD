@@ -328,7 +328,11 @@ Dialog fields:
   selected face opens on Solid as the profile face). The Profile row holds
   several things together (a sketch, curves, edges): a click adds, a click
   on what it holds or its chip's ✕ takes off, and the statement gets one
-  argument each (`extrude(25, s, br).surface()`).
+  argument each (`extrude(25, s, br).surface()`). Under the row the link
+  **Pick sketch edges** / **Done** (hint *Click edges of a sketch*) makes a
+  click on a sketch's wire or on an entity's timeline row that one edge
+  (chip *Spline · s*, written `s.geometries.sp1`) instead of the whole
+  sketch; Revolve's Profile row has the same link.
 - **Revolve**: tabs **Solid / Surface**, then **Add / Remove / New**; the
   **Sketch** slot with **Pick regions** under it; **Axis** slot (a world
   axis clicked in 3D, an `axis()` line or row, a straight edge, a

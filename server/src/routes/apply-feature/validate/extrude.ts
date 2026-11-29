@@ -14,8 +14,7 @@ import {
   type ValueExpr,
 } from '../../../apply-feature-edit/index.ts';
 import { validateScopeLocs, validateSketchLoc, type SketchLoc } from '../locations.ts';
-import { CurveProfile } from '../curve-profile.ts';
-import type { OperandInput } from '../operand-inputs.ts';
+import { CurveProfile, type ProfileInput } from '../curve-profile.ts';
 import { validatePick, type Pick } from '../picks.ts';
 import { validateRegionPicks } from '../regions.ts';
 import { validateProfileFeature, validateThinOffsets } from './common.ts';
@@ -51,7 +50,7 @@ type ExtrudeRequest = ExtrudeOptionSet & {
   profile:
     | ({ mode: 'active' | 'bound'; feature: 'sketch' | 'offset' } & SketchLoc)
     | { mode: 'face'; pick: Pick }
-    | { mode: 'curves'; picks: OperandInput[] };
+    | { mode: 'curves'; picks: ProfileInput[] };
   toFace?: Pick | ExtrudeFaceTarget;
   /** Solid statements the boolean is scoped to; empty writes no `.scope(…)`. */
   scope: SketchLoc[];

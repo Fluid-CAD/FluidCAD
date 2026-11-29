@@ -27,14 +27,21 @@ export const PICKED_EDGES_RESET = 'The code changed — the re-picked edges were
 export type SurfaceProfileHeld =
   | { kind: 'keep'; source: SourceSlotRef | null }
   | { kind: 'empty' }
-  | { kind: 'object'; row: SceneObjectRender }
+  /** `sketch`: the sketch `row` is drawn in, when it is one entity of a sketch picked on its own. */
+  | { kind: 'object'; row: SceneObjectRender; sketch?: SceneObjectRender }
   | { kind: 'edges'; entities: SelectedEntity[] }
   | { kind: 'several'; picks: SurfaceProfilePick[]; objects: SceneObjectRender[]; entities: SelectedEntity[] };
 
-/** One pick of a profile that holds several: a whole object, or an edge of a body. */
+/** One pick of a profile that holds several: a whole object, one entity of a sketch (`sketch` is the sketch it is drawn in), or an edge of a body. */
 export type SurfaceProfilePick =
-  | { kind: 'object'; row: SceneObjectRender }
+  | { kind: 'object'; row: SceneObjectRender; sketch?: SceneObjectRender }
   | { kind: 'entity'; entity: SelectedEntity };
+
+/** What the link under the profile row reads while a click takes a whole sketch, and while it takes one of its edges. */
+export const PICK_SKETCH_EDGES = 'Pick sketch edges';
+export const PICK_SKETCH_EDGES_DONE = 'Done';
+/** What the row says beside the link while a click takes one edge of a sketch. */
+export const PICK_SKETCH_EDGES_HINT = 'Click edges of a sketch';
 
 /**
  * The profile slot of a profile dialog (extrude, revolve, sweep) while it
@@ -49,6 +56,13 @@ export type SurfaceProfilePick =
  * profiles as the slot holds, one argument each, and reads their curves as
  * one profile: a sketch, a curve drawn between two of its ends and edges
  * of a body stand in the slot together.
+ *
+ * A sketch need not be taken whole. The **Pick sketch edges** link under
+ * the row — the surface's counterpart of a solid's Pick regions — makes a
+ * click on a sketch's wire that one line, arc or spline, a chip of its own
+ * that the statement names through the sketch (`s.geometries.l1`); an edge
+ * picked of a sketch the slot holds whole takes the whole sketch's place.
+ * **Done** makes a click the whole sketch again.
  *
  * It stands beside the sketch slot, and one of the two shows, by the result
  * kind ({@link showKind}). A sketch is a profile for both kinds, so the one
@@ -67,6 +81,10 @@ export class SurfaceProfileSlot {
   onChange?: () => void;
 
   private readonly curves: OperandSlotControl;
+  /** The row under the slot: the link that switches a click between a whole sketch and one of its edges. */
+  private readonly edgeRow: HTMLElement;
+  private readonly edgeHint: HTMLSpanElement;
+  private readonly edgeLink: HTMLButtonElement;
   /** The kind whose slot is on show. */
   private shown: ResultKind = 'solid';
   /** Edit mode: what the engine resolved each of the statement's own profiles to; empty until it answers. */
@@ -94,9 +112,40 @@ export class SurfaceProfileSlot {
       label: opts.label ?? 'Profile',
       prompt: SURFACE_PROFILE_PROMPT,
       multiple: true,
+      sketchEntities: true,
     });
     this.curves.onArm = () => this.onArm?.();
     this.curves.onChange = () => this.onChange?.();
+
+    // Under the chips, as the region row stands under a solid's sketch.
+    this.edgeRow = document.createElement('div');
+    this.edgeRow.dataset.role = 'sketch-edges-row';
+    this.edgeRow.className = 'flex items-center justify-end gap-2 text-[11px] leading-none mt-1 hidden';
+    this.edgeHint = document.createElement('span');
+    this.edgeHint.className = 'text-base-content/50';
+    this.edgeHint.textContent = PICK_SKETCH_EDGES_HINT;
+    this.edgeLink = document.createElement('button');
+    this.edgeLink.type = 'button';
+    this.edgeLink.dataset.role = 'sketch-edges-link';
+    this.edgeLink.className = 'text-primary hover:underline';
+    this.edgeLink.addEventListener('click', () => {
+      this.setEdgePicking(!this.edgePicking);
+      // The link is the slot's: the picks it asks for land here.
+      this.onArm?.();
+    });
+    this.edgeRow.append(this.edgeHint, this.edgeLink);
+    host.appendChild(this.edgeRow);
+    this.paint();
+  }
+
+  /** Whether a click on a sketch's wire takes that one edge of the sketch, not the sketch whole. */
+  get edgePicking(): boolean {
+    return this.curves.picksEntities;
+  }
+
+  /** Switch a click on a sketch's wire between one edge of the sketch (on) and the sketch whole (off). */
+  setEdgePicking(on: boolean): void {
+    this.curves.setEntityPicking(on);
     this.paint();
   }
 
@@ -114,6 +163,7 @@ export class SurfaceProfileSlot {
   reset(kind: ResultKind): void {
     this.keepSources = [];
     this.awaitingScene = false;
+    // Resets the edge picking with the picks.
     this.curves.reset();
     this.shown = kind;
     this.paint();
@@ -194,7 +244,9 @@ export class SurfaceProfileSlot {
   setScene(sceneObjects: SceneObjectRender[], opts: { dropEntities: boolean }): boolean {
     const dropEntities = opts.dropEntities || this.awaitingScene;
     this.awaitingScene = false;
-    return this.curves.setScene(sceneObjects, { dropEntities });
+    const dropped = this.curves.setScene(sceneObjects, { dropEntities });
+    this.paint();
+    return dropped;
   }
 
   /** A viewport click: a sketch's wire or a curve object's edge as the whole object, an edge of a body as itself. */
@@ -232,10 +284,11 @@ export class SurfaceProfileSlot {
     if (objects.length === 0) {
       return entities.length > 0 ? { kind: 'edges', entities } : { kind: 'empty' };
     }
-    if (objects.length === 1 && entities.length === 0) {
-      return { kind: 'object', row: objects[0] };
-    }
     const several = picks.picks.flatMap((pick): SurfaceProfilePick[] => pick.kind === 'kept' ? [] : [pick]);
+    if (several.length === 1 && several[0].kind === 'object') {
+      const [{ row, sketch }] = several;
+      return sketch ? { kind: 'object', row, sketch } : { kind: 'object', row };
+    }
     return { kind: 'several', picks: several, objects, entities };
   }
 
@@ -259,8 +312,8 @@ export class SurfaceProfileSlot {
       return;
     }
     // A solid takes one sketch: the first the slot holds that the sketch slot
-    // offers. A curve object is no profile of a solid, and the sketch slot
-    // keeps what it holds.
+    // offers — whole, or through one of its edges. A curve object is no
+    // profile of a solid, and the sketch slot keeps what it holds.
     const loc = this.heldObjects().map(row => row.sourceLocation).find(at => at !== undefined && this.offersSketch(at));
     if (loc && this.sketches.profileSelection()?.kind !== 'face') {
       this.sketches.selectByLocation(loc.filePath, loc.line);
@@ -273,17 +326,23 @@ export class SurfaceProfileSlot {
     if (held.kind === 'edges' || held.kind === 'several') {
       return true;
     }
+    if (held.kind === 'object' && held.sketch) {
+      // One edge of a sketch is a surface's alone.
+      return true;
+    }
     const loc = held.kind === 'object' ? held.row.sourceLocation : undefined;
     return loc !== undefined && !this.offersSketch(loc);
   }
 
-  /** The whole objects the slot holds, in pick order. */
+  /** The whole objects the slot holds, in pick order; an edge of a sketch picked on its own counts as its sketch. */
   private heldObjects(): SceneObjectRender[] {
     const held = this.held();
     if (held.kind === 'object') {
-      return [held.row];
+      return [held.sketch ?? held.row];
     }
-    return held.kind === 'several' ? held.objects : [];
+    return held.kind === 'several'
+      ? held.picks.flatMap(pick => pick.kind === 'object' ? [pick.sketch ?? pick.row] : [])
+      : [];
   }
 
   /** Whether the dialog's sketch slot offers the statement at `loc`. */
@@ -294,7 +353,19 @@ export class SurfaceProfileSlot {
   /** One slot on show: the sketch slot for a solid, this one for a surface. */
   private paint(): void {
     const surface = this.shown === 'surface';
+    if (!surface && this.edgePicking) {
+      // A solid picks regions of its sketch, not edges.
+      this.curves.setEntityPicking(false);
+    }
     this.host.classList.toggle('hidden', !surface);
     this.sketches.setVisible(!surface);
+    const picking = this.edgePicking;
+    // The link shows while the scene has a sketch with edges to pick, and while picking is on, to end it.
+    this.edgeRow.classList.toggle('hidden', !picking && !this.curves.offersEntities);
+    this.edgeHint.classList.toggle('hidden', !picking);
+    this.edgeLink.textContent = picking ? PICK_SKETCH_EDGES_DONE : PICK_SKETCH_EDGES;
+    this.edgeLink.title = picking
+      ? 'Stop picking edges: a click takes the whole sketch again'
+      : 'Take single lines, arcs and splines of a sketch instead of the whole sketch';
   }
 }

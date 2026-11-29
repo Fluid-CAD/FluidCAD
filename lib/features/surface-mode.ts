@@ -201,7 +201,10 @@ export class SurfaceMode {
    * a solid kept on its own records them), writes the buckets the accessors
    * read, and takes each source as a solid of the same feature takes it — a
    * sketch or a curve leaves the screen and stays readable, a selection's
-   * highlight goes, and the body a selection came from is not touched.
+   * highlight goes, and the body a selection came from is not touched. One
+   * entity of a sketch given on its own (`s.geometries.l1`) is taken as its
+   * sketch is: it leaves the screen and stays readable, so the sketch whole,
+   * or the same entity again, is still a profile for a later statement.
    *
    * A surface is never fused or cut, so no solid in scope is read and no
    * bucket is carried across a boolean.
@@ -228,8 +231,18 @@ export class SurfaceMode {
     feature.setState(SurfaceObject.BOUNDARY_EDGES_KEY, parts.sheets.flatMap(sheet => sheet.getBoundaryEdges()));
 
     for (const source of sources) {
-      source?.removeShapes(feature);
+      if (source && SurfaceMode.isSketchEntity(source)) {
+        source.removeShapesFromDisplay(feature);
+      } else {
+        source?.removeShapes(feature);
+      }
     }
+  }
+
+  /** Whether `source` is one statement drawn in a sketch, given on its own. */
+  private static isSketchEntity(source: SceneObject): boolean {
+    const sketch = sketchGeometryOwner(source);
+    return sketch !== null && sketch !== source;
   }
 
   /** The refusal of faces given as the profile: a surface is swept from curves. */

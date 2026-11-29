@@ -40,8 +40,8 @@ import { validateBridgeEdit } from './bridge.ts';
 import { validateCompositeCurveEdit, type CompositeCurveEditRequest } from './composite-curve.ts';
 import { EndInputs, type EndInput } from '../end-inputs.ts';
 import { DirectionInputs } from '../direction-inputs.ts';
-import { CurveProfile } from '../curve-profile.ts';
-import { OperandInputs, type OperandEditInput, type OperandInput } from '../operand-inputs.ts';
+import { CurveProfile, type ProfileEditInput } from '../curve-profile.ts';
+import { OperandInputs, type OperandInput } from '../operand-inputs.ts';
 import {
   validateEditLoftGuides,
   validateEditLoftProfiles,
@@ -103,7 +103,7 @@ export type StatementEditRequest = {
    * (`extrude(d, <curves>).surface()`, `revolve(a, n, <curves>).surface()`);
    * excludes the feature's other re-sourced profile slots.
    */
-  profileCurves?: OperandEditInput[];
+  profileCurves?: ProfileEditInput[];
   /** Re-picked extrude up-to-face target; the keep case rides the edit target. */
   extrudeToFace?: Pick;
   /** Re-sourced rib spine sketch; absent keeps the statement's. */
@@ -274,7 +274,7 @@ const SurfaceEdits = {
       return picks;
     }
     result.profileCurves = picks;
-    result.needsPicks = result.needsPicks || OperandInputs.picksGeometry(picks);
+    result.needsPicks = result.needsPicks || CurveProfile.picksGeometry(picks);
     return result;
   },
 };

@@ -6,8 +6,7 @@ import { renderSelectorPartExpr } from '../render/selectors.ts';
 import type { ApplyFeatureEditSpec } from '../spec.ts';
 import { formatValue, type RegionName, type RegionPickSpec, type ValueExpr } from '../value-expr.ts';
 import { ValueSlots, type BooleanSlot } from '../value-slots.ts';
-import type { OperandPick } from './operand-picks.ts';
-import { SurfaceProfiles } from './surface-profile.ts';
+import { SurfaceProfiles, type ProfilePick } from './surface-profile.ts';
 
 /**
  * The face an up-to-face extrude ends on when it is not a picked one: the
@@ -81,11 +80,12 @@ export type ExtrudeEditOptions = {
   profilePart?: number;
   /**
    * The picks a `curves` profile renders from, one argument each: a sketch
-   * or a curve bound by its statement, or a selector part of picked edges.
-   * Curves enclose nothing a solid could be filled from, so they go with
-   * `surface` alone.
+   * or a curve bound by its statement, a selector part of picked edges, or
+   * one entity of a sketch, named through the sketch's return value once
+   * its export is staged. Curves enclose nothing a solid could be filled
+   * from, so they go with `surface` alone.
    */
-  profilePicks?: OperandPick[];
+  profilePicks?: ProfilePick[];
   /**
    * Up-to-face mode: the target renders as the call's first argument — a
    * selector part (a picked face) for `selector`, the literal for
@@ -250,6 +250,10 @@ export function extrudeCreateError(spec: ApplyFeatureEditSpec): string | null {
     return `${malformed}: ${curves.error}`;
   }
   const curvesParts = curves.parts;
+  const unstaged = SurfaceProfiles.unstaged(curvesProfile ? ext?.profilePicks ?? [] : []);
+  if (unstaged) {
+    return `${malformed}: ${unstaged}`;
+  }
   const valid = ext !== undefined && spec.producers.length >= 1
     && ValueSlots.validBoolean(ext.drill)
     && (ext.surface === undefined || typeof ext.surface === 'boolean')

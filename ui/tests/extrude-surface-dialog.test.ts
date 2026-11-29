@@ -358,6 +358,40 @@ describe('Extrude — the profile of a surface', () => {
     expect(rig.chips('surface-profile-slot')).toEqual(['Sketch', 'Bridge 1']);
   });
 
+  it('picks single edges of a sketch through the link under the profile: sent by sketch and statement, previewed by line', async () => {
+    server.routes.set('api/feature-ghost', () => SURFACE_BODY);
+    const rig = mount();
+    rig.service.enter();
+    rig.surface();
+    expect(rig.chips('surface-profile-slot')).toEqual(['Last Sketch']);
+    const link = rig.role('surface-profile-slot').querySelector<HTMLButtonElement>('[data-role="sketch-edges-link"]')!;
+    expect(link.textContent).toBe('Pick sketch edges');
+    link.click();
+    expect(link.textContent).toBe('Done');
+
+    // An edge of the sketch held whole takes that sketch's place; an edge of another sketch joins it.
+    expect(rig.service.handleSketchPick('arc-wire')).toBe(true);
+    expect(rig.chips('surface-profile-slot')).toEqual(['Arc · Last Sketch']);
+    expect(rig.service.handleSketchPick('tail-wire')).toBe(true);
+    expect(rig.chips('surface-profile-slot')).toEqual(['Arc · Last Sketch', 'Line · Sketch']);
+    expect(rig.highlights.at(-1)).toMatchObject({ wireIds: ['arc-wire', 'tail-wire'] });
+    await rig.previewed();
+    const picks = [
+      { kind: 'sketch-entity', sketch: at(9, 4), entity: at(10) },
+      { kind: 'sketch-entity', sketch: at(2), entity: at(3) },
+    ];
+    expect(lastPreview()).toEqual({ ...SURFACE_VALUES, profile: { mode: 'curves', picks }, preview: true });
+    expectNoSolidFields(lastPreview());
+    expect(lastGhost()).toEqual({
+      ...SURFACE_VALUES,
+      profile: { kind: 'curves', statements: [{ filePath: FILE, line: 10 }, { filePath: FILE, line: 3 }], edges: [] },
+    });
+
+    rig.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applies()).toEqual([{ ...SURFACE_VALUES, profile: { mode: 'curves', picks } }]);
+  });
+
   it('joins a curve and edges to the sketch that came over from Solid, and sends them all as one profile', async () => {
     server.routes.set('api/feature-ghost', () => SURFACE_BODY);
     const rig = mount();

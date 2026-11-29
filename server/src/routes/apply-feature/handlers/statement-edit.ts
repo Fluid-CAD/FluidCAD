@@ -3,6 +3,7 @@
 import type { Request, Response } from 'express';
 import {
   BridgeEnds,
+  SurfaceProfiles,
   COMPOSITE_CURVE_FEATURE,
   COMPOSITE_CURVE_ROWS,
   enclosingSketchLine,
@@ -83,7 +84,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
     }
     const sketchLocs: SketchLoc[] = [
       ...(request.extrudeProfile ? [request.extrudeProfile] : []),
-      ...OperandInputs.statements(request.profileCurves ?? []),
+      ...CurveProfile.statements(request.profileCurves ?? []),
       ...(request.ribSpine ? [request.ribSpine] : []),
       ...(request.scope ?? []).flatMap(t => t.kind === 'feature' ? [t.loc] : []),
       ...(request.sweepPath?.kind === 'sketch' ? [request.sweepPath] : []),
@@ -1229,7 +1230,9 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
             ? await SplitSeeds.prepare(code, spec)
             : spec.feature === 'bridge'
               ? await BridgeEnds.prepare(code, spec)
-              : { code, spec };
+              : SurfaceProfiles.needsStaging(spec)
+                ? await SurfaceProfiles.prepare(code, spec)
+                : { code, spec };
       if ('error' in staged) {
         res.status(422).json({ success: false, reason: staged.error });
         return;

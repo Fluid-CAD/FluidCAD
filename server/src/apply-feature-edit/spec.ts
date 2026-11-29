@@ -42,7 +42,8 @@ import type { ProjectedCurveEdit, ProjectedCurveEditOptions } from './features/p
 import type { OffsetCurveEdit, OffsetCurveEditOptions } from './features/offset-curve.ts';
 import type { BridgeEdit, BridgeEditOptions } from './features/bridge.ts';
 import type { CompositeCurveEdit, CompositeCurveEditOptions } from './features/composite-curve.ts';
-import type { OperandEditPick, OperandPick } from './features/operand-picks.ts';
+import type { OperandPick } from './features/operand-picks.ts';
+import type { ProfileEditPick } from './features/surface-profile.ts';
 import type {
   EditLoftGuide,
   EditLoftProfile,
@@ -583,7 +584,7 @@ export type FeatureStatementEditTarget = {
      * the statement kept as written. Absent keeps the statement's profile
      * text.
      */
-    profile?: EditSketchSource | { kind: 'selector'; part: number } | { kind: 'curves'; picks: OperandEditPick[] };
+    profile?: EditSketchSource | { kind: 'selector'; part: number } | { kind: 'curves'; picks: ProfileEditPick[] };
     /**
      * Up-to-face target: `keep` re-emits the statement's own target text,
      * `selector` renders the re-picked face from `parts[part]` (the first
@@ -769,7 +770,7 @@ export type FeatureStatementEditTarget = {
      * which is always the first), or an argument of the statement kept as
      * written. Absent keeps the statement's profile text.
      */
-    profile?: EditSketchSource | { kind: 'curves'; picks: OperandEditPick[] };
+    profile?: EditSketchSource | { kind: 'curves'; picks: ProfileEditPick[] };
     /** Re-sourced axis; absent keeps the statement's axis text. */
     axis?: RevolveAxisSpec;
     /** Full replacement `.scope(…)` list; absent keeps, `[]` drops the chain. */

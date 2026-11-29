@@ -167,6 +167,10 @@ export function renderEditedStatement(
       return { error: `malformed extrude edit spec: ${curves.error}` };
     }
     const curvesPicks = curves.picks;
+    const unstagedProfile = SurfaceProfiles.unstaged(curvesPicks ?? []);
+    if (unstagedProfile) {
+      return { error: `malformed extrude edit spec: ${unstagedProfile}` };
+    }
     const shape = surfaceShapeError({
       surface,
       toFace: opts.toFace !== undefined,
@@ -430,6 +434,10 @@ export function renderEditedStatement(
       return { error: `malformed revolve edit spec: ${curves.error}` };
     }
     const curvesPicks = curves.picks;
+    const unstagedProfile = SurfaceProfiles.unstaged(curvesPicks ?? []);
+    if (unstagedProfile) {
+      return { error: `malformed revolve edit spec: ${unstagedProfile}` };
+    }
     const shape = SurfaceProfiles.shapeError({
       surface, curvesProfile: curvesPicks !== null, scoped: (opts.scope?.length ?? 0) > 0,
     });

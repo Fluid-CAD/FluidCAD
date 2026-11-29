@@ -8,7 +8,9 @@ import {
   AXIS_CROSSING_HINT, CURVE_PROFILE_KEPT, FACE_PROFILE_KEPT, NO_FACE_HINT, NO_FACE_SKETCH_HINT, OPEN_CUT_HINT,
   OPEN_PROFILE_HINT, SURFACE_PROFILE_EMPTY, SurfaceProfilePicker,
 } from '../src/interactive/create-feature/surface-profile-picker';
-import { SURFACE_PROFILE_PROMPT, SurfaceProfileSlot } from '../src/interactive/create-feature/surface-profile-slot';
+import {
+  PICK_SKETCH_EDGES, PICK_SKETCH_EDGES_DONE, SURFACE_PROFILE_PROMPT, SurfaceProfileSlot,
+} from '../src/interactive/create-feature/surface-profile-slot';
 import type { SceneObjectRender } from '../src/types';
 import type { SelectedEntity, Viewer } from '../src/viewer';
 import { FakeSelectionServer } from './fixtures/fake-selection-server';
@@ -105,9 +107,13 @@ function rig(objects: SceneObjectRender[] = scene()) {
   const shown = () => ({ sketch: !sketchHost.classList.contains('hidden'), surface: !surfaceHost.classList.contains('hidden') });
   const removeChip = (index: number) =>
     surfaceHost.querySelectorAll<HTMLButtonElement>('button[title="Remove this selection"]')[index].click();
+  /** The link under the profile row that switches a click between a whole sketch and one of its edges. */
+  const edgesLink = () => surfaceHost.querySelector<HTMLButtonElement>('[data-role="sketch-edges-link"]')!;
+  const edgesRowShown = () => !surfaceHost.querySelector('[data-role="sketch-edges-row"]')!.classList.contains('hidden');
   const menuItems = () => [...container.querySelectorAll<HTMLButtonElement>('#fluidcad-extrude-profile-menu button')];
   return {
     container, sketchHost, surfaceHost, sketches, slot, picker, options, heard, session, chips, shown, removeChip, menuItems,
+    edgesLink, edgesRowShown,
     setLive: (value: boolean) => { live = value; },
   };
 }
@@ -278,6 +284,129 @@ describe('SurfaceProfileSlot — what a click takes', () => {
     expect(r.slot.highlight()).toEqual({ entities: [edge(4)], wireIds: ['br-wire'], shapeIds: [] });
     r.slot.showKind('solid');
     expect(r.slot.highlight()).toEqual({ entities: [], wireIds: [], shapeIds: [] });
+  });
+});
+
+describe('SurfaceProfileSlot — single edges of a sketch', () => {
+  /** One entity of a sketch as the slot answers it: its row, and the sketch it is drawn in. */
+  const entity = (id: string, sketch: string, objects = scene()) => ({ kind: 'object', row: rowOf(id, objects), sketch: rowOf(sketch, objects) });
+
+  it('offers the link while the scene has a sketch with something drawn, and takes a whole sketch until it is clicked', () => {
+    const r = rig();
+    r.slot.reset('surface');
+    expect(r.edgesRowShown()).toBe(true);
+    expect(r.edgesLink().textContent).toBe(PICK_SKETCH_EDGES);
+    expect(r.slot.edgePicking).toBe(false);
+    r.slot.takeClick('tail-wire', { type: 'sketch', index: 0 });
+    expect(r.slot.held()).toEqual({ kind: 'object', row: rowOf('sk') });
+
+    // No sketch, no edges to pick: a scene of a solid and a curve alone.
+    const bare = rig(scene().filter(row => row.type === 'extrude' || row.type === 'bridge'));
+    bare.slot.reset('surface');
+    expect(bare.edgesRowShown()).toBe(false);
+  });
+
+  it('takes the edge clicked, by its wire or its timeline row, while the link is on, and arms the slot', () => {
+    const r = rig();
+    let armed = 0;
+    r.slot.onArm = () => { armed++; };
+    r.slot.reset('surface');
+    r.edgesLink().click();
+    expect(r.slot.edgePicking).toBe(true);
+    expect(armed).toBe(1);
+    expect(r.edgesLink().textContent).toBe(PICK_SKETCH_EDGES_DONE);
+
+    expect(r.slot.takeClick('tail-wire', { type: 'sketch', index: 0 })).toBe('taken');
+    expect(r.slot.held()).toEqual(entity('tail', 'sk'));
+    expect(r.chips()).toEqual(['Line · Sketch']);
+    expect(r.slot.highlight()).toEqual({ entities: [], wireIds: ['tail-wire'], shapeIds: [] });
+
+    expect(r.slot.takeRow(rowOf('arc'))).toBe('taken');
+    expect(r.slot.held()).toEqual({
+      kind: 'several', picks: [entity('tail', 'sk'), entity('arc', 'sk2')], objects: [rowOf('tail'), rowOf('arc')], entities: [],
+    });
+    // Clicked again, an edge goes.
+    r.slot.takeClick('tail-wire', { type: 'sketch', index: 0 });
+    expect(r.slot.held()).toEqual(entity('arc', 'sk2'));
+
+    // Done: a click is the whole sketch again.
+    r.edgesLink().click();
+    expect(r.slot.edgePicking).toBe(false);
+    r.slot.takeClick('tail-wire', { type: 'sketch', index: 0 });
+    expect(r.slot.held()).toEqual({
+      kind: 'several', picks: [entity('arc', 'sk2'), { kind: 'object', row: rowOf('sk') }], objects: [rowOf('arc'), rowOf('sk')], entities: [],
+    });
+  });
+
+  it('narrows a sketch held whole to the edge picked of it, and widens the edges back to the sketch picked whole', () => {
+    const r = rig();
+    r.slot.showKind('surface');
+    expect(r.slot.held()).toEqual({ kind: 'object', row: rowOf('sk2') });
+    r.slot.takeRow(rowOf('br'));
+    r.slot.setEdgePicking(true);
+    r.slot.takeClick('arc-wire', { type: 'sketch', index: 0 });
+    // The edge takes its sketch's place; the curve beside it stays.
+    expect(r.slot.held()).toEqual({
+      kind: 'several', picks: [{ kind: 'object', row: rowOf('br') }, entity('arc', 'sk2')], objects: [rowOf('br'), rowOf('arc')], entities: [],
+    });
+
+    r.slot.setEdgePicking(false);
+    r.slot.takeClick('arc-wire', { type: 'sketch', index: 0 });
+    expect(r.slot.held()).toEqual({
+      kind: 'several', picks: [{ kind: 'object', row: rowOf('br') }, { kind: 'object', row: rowOf('sk2') }],
+      objects: [rowOf('br'), rowOf('sk2')], entities: [],
+    });
+  });
+
+  it('still takes a curve whole and an edge of a body as itself while edges of a sketch are picked', () => {
+    const r = rig();
+    r.slot.reset('surface');
+    r.slot.setEdgePicking(true);
+    r.slot.takeClick('br-wire', edge(0, 'br-wire').sub);
+    r.slot.takeClick('box-solid', edge(4).sub);
+    expect(r.slot.held()).toEqual(several(rowOf('br'), edge(4)));
+  });
+
+  it('re-finds a picked edge after a render, and ends edge picking with a reset, an edit and Solid', () => {
+    const r = rig();
+    r.slot.reset('surface');
+    r.slot.setEdgePicking(true);
+    r.slot.takeClick('tail-wire', { type: 'sketch', index: 0 });
+    const next = scene();
+    expect(r.slot.setScene(next, { dropEntities: true })).toBe(false);
+    expect(r.slot.held()).toEqual(entity('tail', 'sk', next));
+    expect(r.slot.edgePicking).toBe(true);
+
+    r.slot.showKind('solid');
+    expect(r.slot.edgePicking).toBe(false);
+    // The sketch the edge is drawn in is the solid's sketch.
+    expect(r.sketches.selectedOption()).toMatchObject({ line: 2 });
+    r.slot.showKind('surface');
+    expect(r.slot.held()).toEqual(entity('tail', 'sk', next));
+
+    r.slot.setEdgePicking(true);
+    r.slot.reset('surface');
+    expect(r.slot.edgePicking).toBe(false);
+    r.slot.setEdgePicking(true);
+    r.slot.seedKeep('s', 'surface');
+    expect(r.slot.edgePicking).toBe(false);
+  });
+
+  it('opens an edit on the edges its statement names: a pick adds to them, a click on one takes it off', () => {
+    const r = rig();
+    r.slot.seedKeep(['s.geometries.l1', 'br'], 'surface');
+    r.slot.setKeepSources([{ kind: 'sketch', ...at(3) }, { kind: 'sketch', ...at(7, 11) }]);
+    expect(r.chips()).toEqual(['Current: s.geometries.l1', 'Current: br']);
+    expect(r.slot.highlight().wireIds).toEqual(['tail-wire', 'br-wire']);
+
+    r.slot.setEdgePicking(true);
+    r.slot.takeClick('arc-wire', { type: 'sketch', index: 0 });
+    expect(r.slot.held()).toEqual({
+      kind: 'several', picks: [entity('tail', 'sk'), { kind: 'object', row: rowOf('br') }, entity('arc', 'sk2')],
+      objects: [rowOf('tail'), rowOf('br'), rowOf('arc')], entities: [],
+    });
+    r.slot.takeClick('tail-wire', { type: 'sketch', index: 0 });
+    expect(r.chips()).toEqual(['Bridge 1', 'Arc · Last Sketch']);
   });
 });
 
@@ -557,6 +686,32 @@ describe('SurfaceProfilePicker — the requests', () => {
     });
     expect(r.picker.ghostProfile(r.options)).toEqual({
       kind: 'edges', edges: [{ shapeId: 'box-solid', index: 4 }, { shapeId: 'box-solid', index: 6 }],
+    });
+  });
+
+  it('sends an edge of a sketch by its sketch and its own statement, beside a curve, and to the preview by its line', () => {
+    const r = rig();
+    r.slot.reset('surface');
+    r.slot.setEdgePicking(true);
+    r.picker.handleSketchPick('tail-wire');
+    const tail = { kind: 'sketch-entity', sketch: at(2), entity: at(3) };
+    expect(r.picker.sketchOption(r.options)).toBeNull();
+    expect(r.picker.createRequest(VALUES, r.options)).toEqual({ ...VALUES, profile: { mode: 'curves', picks: [tail] } });
+    expect(r.picker.ghostProfile(r.options)).toEqual({ filePath: FILE, line: 3 });
+
+    expect(r.picker.handleTimelinePick(rowOf('br'))).toBe(true);
+    expect(r.picker.handleTimelinePick(rowOf('arc'))).toBe(true);
+    expect(r.picker.createRequest(VALUES, r.options)).toEqual({
+      ...VALUES,
+      profile: {
+        mode: 'curves',
+        picks: [tail, { kind: 'statement', ...at(7, 11) }, { kind: 'sketch-entity', sketch: at(9, 4), entity: at(10) }],
+      },
+    });
+    expect(r.picker.ghostProfile(r.options)).toEqual({
+      kind: 'curves',
+      statements: [{ filePath: FILE, line: 3 }, { filePath: FILE, line: 7 }, { filePath: FILE, line: 10 }],
+      edges: [],
     });
   });
 

@@ -258,6 +258,7 @@ export {
   type ParsedCustomFeature,
 } from './features/custom.ts';
 export { OperandPicks, type KeptOperand, type OperandEdit, type OperandEditPick, type OperandPick } from './features/operand-picks.ts';
+export { SurfaceProfiles, type ProfileEditPick, type ProfilePick } from './features/surface-profile.ts';
 export {
   OperandRows,
   type OperandRow,

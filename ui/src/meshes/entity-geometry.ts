@@ -1,4 +1,4 @@
-import { BufferGeometry, Mesh, Object3D } from 'three';
+import { BufferGeometry, Color, DoubleSide, Mesh, MeshPhongMaterial, Object3D } from 'three';
 
 /** The triangles of one B-rep face, in the owning mesh's local space. */
 export type FaceTriangles = {
@@ -28,6 +28,27 @@ export class EntityGeometry {
       cur = cur.parent;
     }
     return false;
+  }
+
+  /**
+   * The material of an overlay drawn over a face's own triangles — the
+   * selection tint and the hover tint. No depth write, and pulled in front
+   * of the face it tints: with the overlay slotted between the faces
+   * (renderOrder 1) and the edge lines (renderOrder 2), edges depth-test
+   * against the pushed-back base face and draw on top, so the boundary
+   * between two tinted faces stays visible. Two-sided, as the face under it
+   * is drawn: a surface shows the back of its faces, and a face picked from
+   * behind is tinted like one picked from the front.
+   */
+  static faceOverlayMaterial(color: Color): MeshPhongMaterial {
+    return new MeshPhongMaterial({
+      color,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -1,
+      side: DoubleSide,
+    });
   }
 
   /**

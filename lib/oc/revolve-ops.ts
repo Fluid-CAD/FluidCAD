@@ -7,6 +7,9 @@ import { Shape } from "../common/shape.js";
 import { Face } from "../common/face.js";
 import { ShapeFactory } from "../common/shape-factory.js";
 import { ShapeOps } from "./shape-ops.js";
+import { Matrix4 } from "../math/matrix4.js";
+import type { Wire } from "../common/wire.js";
+import { SweptSurface, type SweptSurfaceParts } from "./swept-surface.js";
 
 export interface RevolResult {
   solid: Shape;
@@ -26,6 +29,53 @@ export interface RevolResult {
 }
 
 export class RevolveOps {
+  /** A full turn, in radians. */
+  static readonly FULL_TURN = 2 * Math.PI;
+
+  /**
+   * A wire turned about `axis` without being filled: one surface, with a
+   * face per edge of the wire and no caps.
+   *
+   * The profile's first position is the wire turned `startAngle` radians
+   * about the axis, its last `angle` further (the other way when negative):
+   * the start edges lie at the first, the end edges at the last. The kernel
+   * always turns the right-hand way about the axis, from the lower of the
+   * two positions, so the faces face the same way whatever the sign of
+   * `angle`. A full turn (`angle` of ±2π) comes back to where it started
+   * and has no start or end edge; a vertex on the axis traces no edge (see
+   * `SweptSurface.ofMaker`). An angle past a full turn is read as the kernel
+   * reads it for a solid revolve. The wire itself is copied, never part of
+   * the surface.
+   */
+  static revolveWire(wire: Wire, axis: Axis, startAngle: number, angle: number): SweptSurfaceParts {
+    const oc = getOC();
+    const low = Math.min(startAngle, startAngle + angle);
+    const profile = low === 0
+      ? wire
+      : ShapeOps.transform(wire, Matrix4.fromRotationAroundAxis(axis.origin, axis.direction, low));
+    const [ax1, disposeAx1] = Convert.toGpAx1(axis);
+    const turn = Math.abs(angle);
+    let revol: BRepPrimAPI_MakeRevol | null = null;
+    try {
+      // unit: angular — a turn that rounds to a full one is one.
+      revol = Math.abs(turn - RevolveOps.FULL_TURN) < 1e-12
+        ? new oc.BRepPrimAPI_MakeRevol(profile.getShape(), ax1, true)
+        : new oc.BRepPrimAPI_MakeRevol(profile.getShape(), ax1, turn, true);
+      if (!revol.IsDone()) {
+        throw new Error("Revolution failed");
+      }
+      const parts = SweptSurface.ofMaker(revol, profile.getShape());
+      // Turned from the far end: the kernel's first position is the profile's last.
+      return angle < 0 ? SweptSurface.reversed(parts) : parts;
+    } finally {
+      revol?.delete();
+      disposeAx1();
+      if (profile !== wire) {
+        profile.dispose();
+      }
+    }
+  }
+
   /**
    * Revolves `shape` about `axis` by `angle` radians, orients the result
    * outward and merges its same-domain faces. With history (the default)

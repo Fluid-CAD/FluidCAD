@@ -115,6 +115,11 @@ export type FeatureSources =
   | { feature: 'hole'; placements: SourceSlot[]; scope: SourceSlot[] }
   | { feature: 'sweep'; profile: SourceSlot; path: SourceSlot }
   | { feature: 'loft'; profiles: SourceSlot[]; guides: SourceSlot[]; connections: [number, number, number][][] }
+  /**
+   * A revolve: its profile — a sketch by its call site; in surface mode a
+   * sketch or a curve by its call site, or the edges of an edge selection
+   * as entities — and its axis.
+   */
   | { feature: 'revolve'; profile: SourceSlot; axis: SourceSlot }
   | { feature: 'wrap'; sketch: SourceSlot; face: SourceSlot }
   /** The single source: an axis statement (axis mode) or a face (face mode). */
@@ -887,22 +892,26 @@ class SourceResolver {
   }
 
   /**
-   * An extrude's or a cut's profile: a sketch, or — face-sourced,
-   * `extrude(d, <face>)` — the faces it sweeps as viewport entities. In
-   * surface mode the profile is read as curves, whatever it is: a sketch or
-   * a curve object by its statement, an edge selection as entities on the
-   * pre-statement solids and surfaces (see {@link curveOperandSlot}).
+   * An extrude's or a cut's profile: as {@link profileSlot} reads it, or —
+   * a solid face-sourced, `extrude(d, <face>)` — the faces it sweeps as
+   * viewport entities.
    */
   extrudeProfileSlot(feature: ExtrudeBase): SourceSlot {
+    return feature.faceSource && !feature.isSurface() ? this.entitiesSlot([feature.faceSource]) : this.profileSlot(feature);
+  }
+
+  /**
+   * The profile of an extrude-family feature: a sketch, or nothing
+   * pickable. In surface mode the profile is read as curves, whatever it
+   * is: a sketch or a curve object by its statement, an edge selection as
+   * entities on the pre-statement solids and surfaces (see
+   * {@link curveOperandSlot}).
+   */
+  profileSlot(feature: ExtrudeBase): SourceSlot {
     if (feature.isSurface()) {
       const source = feature.getSource();
       return source ? this.curveOperandSlot(source) : OPAQUE;
     }
-    return feature.faceSource ? this.entitiesSlot([feature.faceSource]) : this.profileSlot(feature);
-  }
-
-  /** The profile of an extrude-family feature: a sketch, or nothing pickable. */
-  profileSlot(feature: ExtrudeBase): SourceSlot {
     return this.sketchSlot(feature.extrudable instanceof Sketch ? feature.extrudable : null);
   }
 

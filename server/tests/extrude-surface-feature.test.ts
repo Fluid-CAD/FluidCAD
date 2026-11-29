@@ -985,6 +985,37 @@ describe('the routes', () => {
       expect(relayed).toEqual([]);
     });
 
+    it('drops the region chain with the declarations it alone named, whether or not the edit says which regions', async () => {
+      const code = src(
+        `import { sketch, circle, extrude, region, far } from 'fluidcad/core'`,
+        ``,
+        `const s = sketch('xy', () => {`,
+        `  const a = circle([-20, 0], 80)`,
+        `  const b = circle([20, 0], 80)`,
+        `  region('lens', a, b)`,
+        `  region('right', far(a), b)`,
+        `})`,
+        `extrude(20, s).region('lens', 'right').name('Extrude 1')`,
+        `extrude(5, s).region('right').name('Extrude 2')`,
+      );
+      currentCode = code;
+      const base = await serve(fakeServer);
+      const sketchLoc = { filePath: FILE, line: 3, column: 10 };
+
+      for (const regions of [undefined, []]) {
+        relayed = [];
+        const request = { ...edit(9, { regionSketch: sketchLoc }), ...(regions ? { regions } : {}) };
+        expect(await previewed(base, request)).toBe('extrude(20, s).surface()');
+        expect((await post(`${base}/apply-feature`, request)).status).toBe(200);
+        const newCode = await written(base, code);
+        expect(newCode).toContain(`\nextrude(20, s).surface().name('Extrude 1')\n`);
+        expect(newCode).not.toContain(`region('lens'`);
+        // Another statement still names it.
+        expect(newCode).toContain(`  region('right', far(a), b)\n`);
+        expect(newCode).toContain(`\nextrude(5, s).region('right').name('Extrude 2')\n`);
+      }
+    });
+
     it('drops the target face of an extrude turned into a surface that runs a distance', async () => {
       const base = await serve(fakeServer);
       expect(await previewed(base, edit(13))).toBe('extrude(20, s).surface()');

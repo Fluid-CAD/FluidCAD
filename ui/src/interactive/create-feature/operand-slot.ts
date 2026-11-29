@@ -68,6 +68,11 @@ type ScenePick =
   | { kind: 'object'; option: OperandOption }
   | { kind: 'entity'; entity: SelectedEntity };
 
+/** What a click on a sub-shape stands for: a whole object, by the statement that made it, or the edge or face itself. */
+type Clicked =
+  | { kind: 'object'; row: SceneObjectRender; loc: { filePath: string; line: number } }
+  | { kind: 'entity'; entity: SelectedEntity };
+
 /** What the slot holds, in order: a pick, or — an ordered list's edit — element `sourceIndex` of the statement's own argument, kept as written. */
 type OperandPick = ScenePick | { kind: 'kept'; sourceIndex: number };
 
@@ -260,30 +265,55 @@ export class OperandSlotControl {
    * curve row). Picking what the slot already holds takes it back off.
    */
   takeClick(shapeId: string, sub: SubSelection): PickOutcome {
-    if (!sub) {
+    const clicked = this.clicked(shapeId, sub);
+    if (!clicked) {
       return 'ignored';
     }
-    if (this.kind === 'curve') {
-      if (sub.type !== 'edge' && sub.type !== 'sketch') {
-        return 'ignored';
+    if (clicked.kind === 'entity') {
+      return this.take(clicked);
+    }
+    const pick = this.objectPick(clicked.row, clicked.loc);
+    return 'message' in pick ? pick : this.take(pick);
+  }
+
+  /**
+   * The selection made before the dialog opened, taken as one gesture in
+   * place of whatever the slot holds: each entity as a click on it would be
+   * taken — an edge of a curve object as the whole object, an edge of a body
+   * as itself — or none at all. Nothing is taken from a selection that holds
+   * anything the row does not take (a face in a curve row, a vertex) or an
+   * object it cannot use, more than a single slot holds, or — in a list
+   * written as one argument — more than one expression names (two objects,
+   * an object beside edges); nor, with `loneEntity` false, a lone edge or
+   * face taken as itself, which the dialog may mean for another slot of its
+   * own (a revolve's axis); nor, with `sketches` false, a sketch's wire. No
+   * events fire. Answers whether it was taken.
+   */
+  takeSelection(entities: readonly SelectedEntity[], opts: { loneEntity?: boolean; sketches?: boolean } = {}): boolean {
+    const picks: ScenePick[] = [];
+    for (const entity of entities) {
+      const clicked = entity.sub.type === 'vertex' ? null : this.clicked(entity.shapeId, entity.sub);
+      if (!clicked || (clicked.kind === 'object' && opts.sketches === false && clicked.row.type === 'sketch')) {
+        return false;
       }
-      // An edge of a curve object or a sketch's wire stands for the whole
-      // object; one that has no statement to name is taken as the edge.
-      const owner = resolveWireByShapeId(shapeId, this.scene);
-      if (owner?.sourceLocation) {
-        return this.takeObject(owner, owner.sourceLocation);
+      const pick = clicked.kind === 'object' ? this.objectPick(clicked.row, clicked.loc) : clicked;
+      if ('message' in pick) {
+        return false;
       }
-      return sub.type === 'edge' ? this.take({ kind: 'entity', entity: { shapeId, sub } }) : 'ignored';
+      if (!picks.some(held => OperandSlotControl.same(held, pick))) {
+        picks.push(pick);
+      }
     }
-    if (sub.type !== 'face') {
-      return 'ignored';
+    const objects = picks.filter(pick => pick.kind === 'object').length;
+    const fits = (this.multiple || picks.length === 1) && !(this.oneArgument && objects > 0 && picks.length > 1);
+    const lone = picks.length === 1 && picks[0].kind === 'entity';
+    if (picks.length === 0 || !fits || (lone && opts.loneEntity === false)) {
+      return false;
     }
-    // A face of a surface stands for the whole object holding it.
-    const holder = this.surfaceHolder(shapeId);
-    if (holder?.sourceLocation) {
-      return this.takeObject(holder, holder.sourceLocation);
-    }
-    return this.take({ kind: 'entity', entity: { shapeId, sub } });
+    this.keeping = false;
+    this.picked = picks;
+    this.render();
+    return true;
   }
 
   /**
@@ -353,7 +383,11 @@ export class OperandSlotControl {
     const source = this.kind === 'curve'
       ? resolveWireRow(row, this.scene)
       : holdsSurface(row) ? row : undefined;
-    return source?.sourceLocation ? this.takeObject(source, source.sourceLocation) : 'ignored';
+    if (!source?.sourceLocation) {
+      return 'ignored';
+    }
+    const pick = this.objectPick(source, source.sourceLocation);
+    return 'message' in pick ? pick : this.take(pick);
   }
 
   /**
@@ -417,8 +451,40 @@ export class OperandSlotControl {
   // Internals
   // -------------------------------------------------------------------------
 
-  /** A whole object, by the statement that made it — refused when the slot cannot name it. */
-  private takeObject(row: SceneObjectRender, loc: { filePath: string; line: number }): PickOutcome {
+  /**
+   * What a click on a sub-shape stands for in this row, by its kind: in a
+   * curve row an edge of a curve object or a sketch's wire stands for the
+   * whole object, and an edge that has no statement to name is the edge; in
+   * a surface row a face of a surface stands for the whole object holding
+   * it, and a face of a solid is the face. Null for what the row does not
+   * take.
+   */
+  private clicked(shapeId: string, sub: SubSelection): Clicked | null {
+    if (!sub) {
+      return null;
+    }
+    if (this.kind === 'curve') {
+      if (sub.type !== 'edge' && sub.type !== 'sketch') {
+        return null;
+      }
+      const owner = resolveWireByShapeId(shapeId, this.scene);
+      if (owner?.sourceLocation) {
+        return { kind: 'object', row: owner, loc: owner.sourceLocation };
+      }
+      return sub.type === 'edge' ? { kind: 'entity', entity: { shapeId, sub } } : null;
+    }
+    if (sub.type !== 'face') {
+      return null;
+    }
+    const holder = this.surfaceHolder(shapeId);
+    if (holder?.sourceLocation) {
+      return { kind: 'object', row: holder, loc: holder.sourceLocation };
+    }
+    return { kind: 'entity', entity: { shapeId, sub } };
+  }
+
+  /** A whole object as a pick, by the statement that made it — refused when the slot cannot name it. */
+  private objectPick(row: SceneObjectRender, loc: { filePath: string; line: number }): ScenePick | { message: string } {
     const option = this.optionAt(loc);
     if (!option) {
       return { message: `${this.label}: that ${row.type === 'sketch' ? 'sketch' : this.kind} cannot be used — only ones still in the scene can be.` };
@@ -426,7 +492,7 @@ export class OperandSlotControl {
     if (!option.hasGeometry) {
       return { message: `Nothing is drawn in "${option.label}" yet.` };
     }
-    return this.take({ kind: 'object', option });
+    return { kind: 'object', option };
   }
 
   /**

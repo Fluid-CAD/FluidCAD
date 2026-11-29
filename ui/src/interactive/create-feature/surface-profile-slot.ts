@@ -110,6 +110,27 @@ export class SurfaceProfileSlot {
   }
 
   /**
+   * Create mode, over the selection the user made before opening the tool
+   * (the scene must be set first, {@link setScene}): when it is the profile
+   * of a surface — one curve object, by any of its edges, or edges of
+   * bodies — this slot holds it and shows; otherwise nothing is held and
+   * the sketch slot shows, as {@link reset} for a solid leaves them. A
+   * sketch is left to the sketch slot, and so is anything beside the curves
+   * (a face, a vertex), or more than one argument names (two curves, a
+   * curve beside edges). With `loneEdge` false a single edge of a body is
+   * not taken either: the dialog may mean it for a slot of its own (a
+   * revolve's axis). Answers the kind on show.
+   */
+  open(selection: readonly SelectedEntity[], opts: { loneEdge?: boolean } = {}): ResultKind {
+    this.reset('solid');
+    if (this.curves.takeSelection(selection, { loneEntity: opts.loneEdge, sketches: false })) {
+      this.shown = 'surface';
+      this.paint();
+    }
+    return this.shown;
+  }
+
+  /**
    * Edit mode: the statement's own profile as its "Current: …" chip — the
    * argument as written, or the last sketch when it names none — kept until
    * a pick replaces it, and the slot of `kind` on show. The sketch slot is

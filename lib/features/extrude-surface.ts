@@ -81,20 +81,25 @@ export class ExtrudeSurface {
     }
   }
 
-  private static upToFaceRefusal(): BuildError {
+  /** The refusal of an extrude up to a face in surface mode: for the build, its preview, and a dialog's request refused before it is written. */
+  static upToFaceRefusal(): BuildError {
     return new BuildError(
       `${ExtrudeSurface.NAME}: extruding a surface up to a face is not supported.`,
       `Give a distance instead: extrude(d).surface().`,
     );
   }
 
-  /** A cut takes material away from solids: `cut(…).surface()` describes nothing. */
+  /** The refusal of `cut(…).surface()`: a cut takes material away from solids, so it describes no surface. */
+  static cutRefusal(): BuildError {
+    return new BuildError(
+      `cut: a cut takes material away, so it cannot make a surface.`,
+      `Use extrude(…).surface() for a surface.`,
+    );
+  }
+
   private static refuseCut(feature: ExtrudeBase): void {
     if (feature.isCutStatement()) {
-      throw new BuildError(
-        `cut: a cut takes material away, so it cannot make a surface.`,
-        `Use extrude(…).surface() for a surface.`,
-      );
+      throw ExtrudeSurface.cutRefusal();
     }
   }
 

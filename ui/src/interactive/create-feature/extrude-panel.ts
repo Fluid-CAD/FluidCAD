@@ -324,7 +324,13 @@ export class ExtrudePanel extends FeaturePanel {
     this.profileSlot.seedKeep(state.profileLabel, state.profileLabel !== null && !IDENTIFIER.test(state.profileLabel));
     this.surfaceProfileSlot.seedKeep(state.profileLabel, this.kind.kind);
     this.shell.setTitle('Edit extrude');
-    this.tabs.setOp(state.op);
+    // A surface's statement names no operation: its row, parked, is on the
+    // default a new dialog has, which is what Solid shows if it is chosen.
+    if (state.surface === true) {
+      this.tabs.reset();
+    } else {
+      this.tabs.setOp(state.op);
+    }
     this.directionSelect.value = directionOf(state);
     // A picked-target statement opens on its target slot, as its direction does.
     this.armedSolidSlot = this.isToFace() ? 'face' : 'profile';

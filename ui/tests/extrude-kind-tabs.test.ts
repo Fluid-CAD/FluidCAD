@@ -280,6 +280,15 @@ describe('ExtrudePanel — editing', () => {
     });
   });
 
+  it('shows the operation row of an edited surface on its default, Add, once Solid is chosen', () => {
+    const { panel, tab, values } = openPanel();
+    panel.showEdit({ ...STATE, surface: true });
+    tab('kind-tabs', 'Solid').click();
+    expect(tab('tabs', 'Add').className).toContain('btn-primary');
+    expect(values()).toMatchObject({ op: 'add', distance: 20 });
+    expect('surface' in values()).toBe(false);
+  });
+
   it('opens a solid on Solid, and the next one after a surface too', () => {
     const { panel, tab, shows } = openPanel();
     panel.showEdit({ ...STATE, surface: true });

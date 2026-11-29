@@ -711,7 +711,8 @@ describe('Extrude — editing', () => {
     expect(rig.message()).toBe('');
     expect(rig.shows('tabs')).toBe(true);
     expect(rig.chips('profile-slot')).toEqual(['Last Sketch: s']);
-    rig.tab('tabs', 'Add').click();
+    // The statement named no operation: the row is on its default, Add.
+    expect(rig.tab('tabs', 'Add').className).toContain('btn-primary');
     await rig.previewed();
     expect(lastPreview()).toMatchObject({ ...EDIT, op: 'add', distance: 20, scope: [], regions: [] });
     expect('surface' in lastPreview()).toBe(false);

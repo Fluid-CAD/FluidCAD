@@ -161,8 +161,17 @@ export class PartFeatureDialogs {
       toolbarButton: s.revolve.toolbarButton,
       pinsSketchToolbar: true,
       picking: (d) => d.isAxisPicking,
-      // An edge, an axis line or (axis slot armed) a connector gizmo is the axis.
-      claims: { click: (d) => d.isAxisPicking, axis: (d) => d.isAxisPicking, connector: (d) => d.isConnectorPicking },
+      // An edge, an axis line or (axis slot armed) a connector gizmo is the
+      // axis. On the Surface tab with the profile slot armed, an edge click
+      // is a curve of the profile instead, and an edge of a body grows it by
+      // the right-click menu's groups or a double-click's rim loop or bucket.
+      claims: {
+        click: (d) => d.isAxisPicking,
+        axis: (d) => d.isAxisPicking,
+        connector: (d) => d.isConnectorPicking,
+        contextMenu: (d) => d.isCurveProfilePicking,
+        doubleClick: (d) => d.isCurveProfilePicking,
+      },
       timelinePicks: true,
       sketchPicks: true,
     }));

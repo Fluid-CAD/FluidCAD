@@ -327,13 +327,10 @@ describe("extrude(…).surface()", () => {
       expect((solids[0] as Solid).getFaces()).toHaveLength(6);
     });
 
-    it("takes an edge selection as the feature's source, whichever edges it holds", () => {
+    it("takes an edge selection as its profile, whichever edges it holds", () => {
       const box = block(10);
-      // The extrude() builder takes a select() of faces only as its target.
-      const rim = new Extrude(5, asObject(select(edge().onPlane("xy", 10)))).surface();
-      addToScene(rim);
-      const corner = new Extrude(5, asObject(select(edge().onPlane("xy", 10).onPlane("xz", 0)))).surface();
-      addToScene(corner);
+      const rim = extrude(5, select(edge().onPlane("xy", 10))).surface();
+      const corner = extrude(5, select(edge().onPlane("xy", 10).onPlane("xz", 0))).surface();
       render();
 
       expect(sheetOf(rim).getFaces()).toHaveLength(4);

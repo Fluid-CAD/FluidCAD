@@ -973,16 +973,18 @@ describe("extrude", () => {
       expect(e2.getError()).toMatch(/thin\(\) is not supported/);
     });
 
-    it("should throw when the selection produces no faces", () => {
+    it("should set an error on the extrude when the selection holds edges and no face", () => {
       sketch("xy", () => {
           testRect(100, 50);
         });
       extrude(10);
 
-      const edgeSelection = select(edge());
-      // edge selection has shapeType 'edge', so it won't be taken as a face source
-      // and the core builder will reject the param shape.
-      expect(() => extrude(20, edgeSelection as any)).toThrow();
+      // An edge selection is a source .surface() extrudes; a solid has no face to take from it.
+      const e = extrude(20, select(edge())) as Extrude;
+
+      render();
+
+      expect(e.getError()).toMatch(/^extrude: the source has no face to extrude\./);
     });
   });
 

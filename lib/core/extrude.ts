@@ -75,9 +75,9 @@ function isExtrudable(obj: any): obj is Extrudable {
 /**
  * A trailing argument that is not a sketch but holds what an extrude can
  * sweep: faces (a face selection, a feature's face accessor), swept as they
- * stand, or curves (a curve, a sketch statement, a feature's edge accessor),
- * which `.surface()` extrudes. A `select()` of anything but faces is not
- * taken as one.
+ * stand, or curves (a curve, a sketch statement, a feature's edge accessor
+ * or a selection of edges), which `.surface()` extrudes. A `select()` of
+ * anything but faces or edges is not taken as one.
  */
 function isShapeSource(obj: any): boolean {
   if (!(obj instanceof SceneObject)) {
@@ -87,7 +87,7 @@ function isShapeSource(obj: any): boolean {
     return false;
   }
   if (obj instanceof SelectSceneObject) {
-    return obj.shapeType() === 'face';
+    return obj.shapeType() === 'face' || obj.shapeType() === 'edge';
   }
   return true;
 }

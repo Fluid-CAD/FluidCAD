@@ -26,7 +26,7 @@ website/docs/
                      composite
   surfaces/          introduction (what a surface is, the Solid / Surface tabs, the surface tools: one
                      table row per tool as it lands; a tool that is a tab of a 3D operation is
-                     documented on that operation's page, under a "Surface" heading), thicken
+                     documented on that operation's page, under a "Surface" heading), thicken, offset
   booleans/          introduction, fuse, common, subtract
   transforms/        introduction, translate, rotate, mirror
   patterns/          copy, repeat
@@ -287,9 +287,9 @@ document unit / mm / in / *Same as project*.
 
 **Feature toolbar** (part mode) — **Sketch** (pick a face or plane), the
 create tools **Extrude**, **Revolve**, **Sweep**, **Loft**, **Wrap**,
-**Rib**, the pick tools **Fillet**, **Chamfer**, **Shell**,
-**Offset** (face outline), then **Plane**, **Repeat**, **Copy**, the
-**Curves** menu (**Helix**, **Intersect**, **Project**, **Offset**, **Bridge**, **Composite**) and the **Surfaces** menu (**Thicken**), **Mirror**,
+**Rib**, the pick tools **Fillet**, **Chamfer**, **Shell**, then
+**Plane**, **Repeat**, **Copy**, the
+**Curves** menu (**Helix**, **Intersect**, **Project**, **Offset**, **Bridge**, **Composite**) and the **Surfaces** menu (**Thicken**, **Offset**), **Mirror**,
 **Rotate**, **Boolean** (Fuse / Subtract / Common), and the structure tools
 **Part** (appends `part('Part N', () => {})`) and **Connector**. The pick
 tools show a small panel with one value (**Radius** / **Distance** /
@@ -423,8 +423,7 @@ Dialog fields:
   whole), **On faces** (faces, surfaces whole) and **Distance** (a number
   or an expression, never zero; negative = the other side). Edges opens
   armed; its first pick arms On faces, which is never filled from the
-  edges. Not the toolbar's **Offset** button (face outline) nor the sketch
-  toolbar's **Offset**.
+  edges. Not Surfaces › **Offset** nor the sketch toolbar's **Offset**.
 - **Bridge** (Curves menu; tip *Join two curve ends smoothly*): **From** and
   **To** end rows, each followed by its **Continuity** (**Position** /
   **Tangent** / **Curvature**, default Tangent) and **Magnitude** (default
@@ -458,6 +457,21 @@ Dialog fields:
   opens on one chip per surface as written. On the Surface tab of Extrude,
   Revolve, Sweep and Loft, the greyed Thin walls toggle's tooltip reads *A
   surface has no walls — thicken it afterwards with Surfaces › Thicken*.
+- **Offset** (Surfaces menu, second; tip *Offset faces into a new surface*;
+  dialog title **Offset surface**, edit title **Edit offset surface**;
+  timeline row *Offset Surface n*): **Faces** (several picks: a face of a
+  surface or a surface's timeline row takes the whole surface, a face of a
+  solid that face; double-click / right-click grow the faces of a solid;
+  prompt *Pick faces of a solid, or surfaces*); **Distance** (a number or
+  an expression; zero is taken and copies the faces; hint *A negative
+  distance goes to the other side; zero copies the faces.*). No operation,
+  no scope. Opens with Faces armed; faces or surfaces selected before
+  clicking Offset fill the row, all or none. The preview is the surface in
+  green; a refusal (a distance past the faces' tightest bend, an offset the
+  kernel could not make) shows in place of it. An edit opens on one chip
+  per face argument as written, or *Current: last selection* for a
+  statement that names none (it offsets the `select(…)` before it). There
+  is no toolbar Offset button any more: the old face-outline tool is gone.
 - **Plane**: type **Offset / Mid plane / From edge**, **Base** slot (a face,
   an origin plane quad in the viewport, or a plane row in the timeline),
   **Distance**, edge position 0–1, per-axis rotation.

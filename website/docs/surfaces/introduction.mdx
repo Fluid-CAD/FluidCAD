@@ -51,8 +51,9 @@ A dialog opens on **Solid**, whatever the scene holds. To open it on **Surface**
 | [Sweep](/docs/3d-operations/sweep#surface) | **Sweep** › **Surface** tab | A profile's curves carried along a smooth path: a gutter from an open sketch, a tube wall with open ends from a closed one, a helicoid from a line along a helix, a wall from a curve or from the edges of a body. A path with a sharp corner is refused for now |
 | [Loft](/docs/3d-operations/loft#surface) | **Loft** › **Surface** tab | A skin through two or more profiles in order, each one argument: a sheet with a four-sided rim through open curves, a tube wall with open ends through closed ones, from sketches, single sketch edges, curves or edges of a body. Guides, connections and a tangent takeoff need closed profiles for now |
 | [Thicken](/docs/surfaces/thicken) | **Surfaces** › **Thicken** | A solid from a surface given a thickness, to one side or to both, fused with the model, cut out of it or kept apart. Faces of a solid thicken too, into a skin on them |
+| [Offset](/docs/surfaces/offset) | **Surfaces** › **Offset** | A surface at a constant distance from faces of a solid or from a surface: a skin standing clear of a body, a parallel wall, a copy of the faces at distance 0 |
 
-The toolbar's **Surfaces** menu holds the tools that work on surfaces; **Thicken** is the first.
+The toolbar's **Surfaces** menu holds the tools that work on surfaces: **Thicken** and **Offset**.
 
 ## From a surface to a solid
 
@@ -73,7 +74,7 @@ Its faces and edges are hovered and picked like a solid's, from either side, and
 
 - The [curve tools](/docs/curves/introduction) read surfaces: [Intersect](/docs/curves/intersect) finds the curve where a surface meets other faces, [Project](/docs/curves/project) lays curves onto it and [Offset](/docs/curves/offset) runs a curve along it. A click on a face of a surface takes the whole surface.
 - A surface's edges are edges like any other: a [sweep](/docs/3d-operations/sweep) path, a piece of a [composite curve](/docs/curves/composite), the profile of another surface or one profile of a [loft](/docs/3d-operations/loft#what-a-profile-can-be).
-- [Thicken](/docs/surfaces/thicken) turns it into a solid.
+- [Thicken](/docs/surfaces/thicken) turns it into a solid, and [Offset](/docs/surfaces/offset) makes a parallel surface from it.
 - [Translate, rotate and mirror](/docs/transforms/introduction) move it, [repeat](/docs/patterns/repeat) repeats the feature that made it, and [color](/docs/appearance/color) paints it.
 - [Export](/docs/import-export/export) writes it to STEP, and [Import](/docs/import-export/import) brings the surfaces of a STEP file in.
 

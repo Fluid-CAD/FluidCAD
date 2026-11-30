@@ -15,7 +15,7 @@ import offsetProjected from '!!raw-loader!./_examples/offset-projected.js';
 
 Offset runs a curve beside edges at a constant distance, lying on the faces the edges lie on: a line set back from an edge of a body where a trim, a groove or a two-tone split runs, the inner boundary of a band along a rim, a curve beside a projected curve on the same surface. The edges and the faces stay as they are; the result is a [curve](/docs/curves/introduction).
 
-This is the **Curves** menu's Offset. The toolbar's **Offset** button offsets the outline of highlighted faces, and the sketch toolbar's [Offset](/docs/sketching/tools/offset) offsets sketch geometry. All three write `offset(…)`; how the statement is written tells them apart (see [In code](#in-code)).
+This is the **Curves** menu's Offset. The **Surfaces** menu's [Offset](/docs/surfaces/offset) makes a surface at a distance from faces, and the sketch toolbar's [Offset](/docs/sketching/tools/offset) offsets sketch geometry. All three write `offset(…)`; how the statement is written tells them apart (see [In code](#in-code)).
 
 ## In the viewport
 
@@ -111,7 +111,7 @@ const oc = offset(distance, edges, { on: faces });
 |---------|---------|
 | inside a `sketch()` callback | the [sketch offset](/docs/sketching/tools/offset) of sketch geometry |
 | outside a sketch, with `{ on }` | an offset curve, this page |
-| outside a sketch, without `{ on }` | the outline of coplanar faces, offset on their plane (the toolbar's **Offset** button) |
+| outside a sketch, without `{ on }` | an [offset surface](/docs/surfaces/offset): the faces moved along their normals |
 
 A sketch or a curve given as the edges hides and stays readable: a later statement can read it again. Edges of a body and the faces are read, not used up.
 

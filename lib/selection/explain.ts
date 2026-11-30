@@ -206,6 +206,21 @@ export function synthesizeApplyFeature(
       return { ok: false, reason: 'offset takes faces — pick faces only', pick: edge };
     }
   }
+  if (feature === 'fill') {
+    // The picks are one row of the fill: the edges of its boundary or of
+    // its guides, or the faces to be continuous with — one kind per row. A
+    // sketch or a curve object is a whole-object pick, written as its
+    // variable, and a guide vertex is written by the point synthesis
+    // (`VertexPointSynthesizer`); neither comes through here.
+    const odd = pickOutsideRow([...refs, ...chains.flatMap(c => c.members)], ['edge', 'face']);
+    if (odd) {
+      return {
+        ok: false,
+        reason: 'fill takes edges for its boundary and guides and faces for its adjacent faces — pick one kind per row',
+        pick: odd,
+      };
+    }
+  }
   if (feature === 'bridge') {
     // The pick is one end of the bridge: the start or the end of a single
     // edge, its accessor the anchor the dialog took. A vertex is written by
@@ -485,7 +500,7 @@ export function synthesizeApplyFeature(
         || feature === 'project' || feature === 'connector' || feature === 'expose' || feature === 'hole'
         || feature === 'color' || feature === 'intersection-curve' || feature === 'projected-curve'
         || feature === 'offset-curve' || feature === 'bridge' || feature === 'curve' || feature === 'thicken'
-        || feature === 'offset-surface'
+        || feature === 'offset-surface' || feature === 'fill'
         ? {} : { value }),
       ...(connectorPayload ? { connector: connectorPayload } : {}),
       ...(exposePayload ? { expose: exposePayload } : {}),
@@ -812,6 +827,12 @@ function renderPreview(
     // The args are the face selectors, one per pick; the route composes the
     // statement from them, as separate arguments, and the distance.
     return `offset(${args})`;
+  }
+  if (feature === 'fill') {
+    // The args are one row's selectors (the boundary's edges, the adjacent
+    // faces or the guides' edges); the route composes the statement from
+    // the rows and the continuity.
+    return `fill(${args})`;
   }
   if (feature === 'bridge') {
     // The args are one end: the edge's selector, with its .start() or

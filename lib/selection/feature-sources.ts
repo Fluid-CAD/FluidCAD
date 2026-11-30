@@ -49,6 +49,7 @@ import { IntersectionCurve } from "../features/intersection-curve.js";
 import { ProjectedCurve } from "../features/projected-curve.js";
 import { OffsetCurve } from "../features/offset-curve.js";
 import { OffsetSurface } from "../features/offset-surface.js";
+import { Fill } from "../features/fill.js";
 import { Bridge } from "../features/bridge.js";
 import { CompositeCurve } from "../features/composite-curve.js";
 import { CurveEndVertex } from "../features/curve-end-vertex.js";
@@ -192,6 +193,16 @@ export type FeatureSources =
    * read off the statement.
    */
   | { feature: 'offset-surface'; faces: SourceSlot[] }
+  /**
+   * A fill — `fill(...boundary)`: one slot per piece of the boundary, in
+   * the order written, each resolved as a composite curve's part is (a
+   * sketch or a curve by the statement that built it, an edge selection as
+   * viewport entities on the pre-statement solids and surfaces); one per
+   * operand of `.adjacent()`, resolved as an intersection curve's side is;
+   * one per guide, a curve as a boundary piece is and a point `opaque`, so
+   * the dialog keeps its text. The continuity is read off the statement.
+   */
+  | { feature: 'fill'; boundary: SourceSlot[]; adjacent: SourceSlot[]; guides: SourceSlot[] }
   /**
    * A bridge — `bridge(from, to)`: each end (see {@link EndSourceSlot}). The
    * continuity and the magnitudes are read off the statement.
@@ -361,6 +372,15 @@ export function resolveFeatureSources(
         ok: true,
         feature: 'offset-surface',
         faces: feature.faceOperands.map(operand => resolver.faceOperandSlot(operand)),
+      };
+    }
+    if (feature instanceof Fill) {
+      return {
+        ok: true,
+        feature: 'fill',
+        boundary: feature.boundaryOperands.map(operand => resolver.curveOperandSlot(operand)),
+        adjacent: feature.adjacentOperands.map(operand => resolver.faceOperandSlot(operand)),
+        guides: feature.guideOperands.map(operand => resolver.curveOperandSlot(operand)),
       };
     }
     if (feature instanceof Bridge) {

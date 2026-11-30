@@ -1,4 +1,5 @@
 import type { FeatureScalar } from "../sdk/feature-inputs.js";
+import type { BodyShape } from "../common/body-shape.js";
 import { Edge } from "../common/edge.js";
 import { Face } from "../common/face.js";
 import { ShapeFactory } from "../common/shape-factory.js";
@@ -39,6 +40,7 @@ import { Bridge } from "../features/bridge.js";
 import { CompositeCurve } from "../features/composite-curve.js";
 import { Thicken } from "../features/thicken.js";
 import { OffsetSurface } from "../features/offset-surface.js";
+import { Fill, type FillGuides } from "../features/fill.js";
 import { CurveObject } from "../features/curve-object.js";
 import { CurveEndVertex, type CurveEnds as RecordedCurveEnds } from "../features/curve-end-vertex.js";
 import { CurveEnds, type CurveEnd } from "../helpers/curve-end.js";
@@ -123,6 +125,7 @@ export type FeatureGhostRequest =
   | CompositeCurveGhostRequest
   | ThickenGhostRequest
   | OffsetSurfaceGhostRequest
+  | FillGhostRequest
   | RepeatGhostRequest
   | CopyGhostRequest
   | MirrorGhostRequest
@@ -650,6 +653,42 @@ export type OffsetSurfaceGhostRequest = {
 };
 
 /**
+ * The fill — `fill(...boundary)`: the boundary row's picks filled with a
+ * surface, built by the call the feature's build makes. The boundary comes
+ * in pick order, each pick one piece: a statement pick stands for the
+ * curves the build reads off it (a sketch, a curve, an edge selection), a
+ * picked edge for that edge. `adjacent` is the faces to be continuous with,
+ * empty where the row is: the faces along a surface's rim are then matched
+ * as the build matches them. A refusal of the build — an open boundary,
+ * several loops, a surface the kernel cannot fit — is said. What the build
+ * would warn of comes back beside the surface, as `warnings`.
+ */
+export type FillGhostRequest = {
+  feature: 'fill';
+  /** The boundary row's picks, in pick order. */
+  boundary: GhostOperandRef[];
+  continuity: 'g0' | 'g1' | 'g2';
+  /** The adjacent faces row's picks: single faces, or statements that hold faces. */
+  adjacent: GhostOperandRef[];
+  /** The guides row's picks, in pick order. */
+  guides: GhostGuideRef[];
+  /**
+   * Edit mode: the edited statement's own call site. The bodies beside the
+   * boundary are read as of just before it.
+   */
+  exclude?: { filePath: string; line: number };
+};
+
+/**
+ * One guide of a fill on the wire: a curve as a pick of a curve row is
+ * ({@link GhostOperandRef}), or a vertex by its viewport address, read as
+ * the point it lies at.
+ */
+export type GhostGuideRef =
+  | GhostOperandRef
+  | { kind: 'vertex'; shapeId: string; index: number };
+
+/**
  * The repeat. Alone among the features it builds nothing: the instances it
  * places are the target features themselves, moved — so the ghost stamps the
  * targets' *already meshed* shapes at each instance transform instead of
@@ -1074,6 +1113,8 @@ export type FeatureGhostResult =
     frames?: GhostFrame[];
     /** A custom feature's values its `derive()` fixed from the picks, by name — the dialog locks their rows. Absent when it fixed none. */
     derived?: Record<string, FeatureScalar>;
+    /** What the build of these values would warn of (`SceneObject.getWarnings`), for the dialog to show beside the preview. Absent when there is nothing. */
+    warnings?: string[];
   }
   | {
     ok: false;
@@ -1178,6 +1219,9 @@ function buildFeatureGhostInUnit(
   }
   if (request.feature === 'offset-surface') {
     return buildOffsetSurfaceGhost(scene, request, meshConfig);
+  }
+  if (request.feature === 'fill') {
+    return buildFillGhost(scene, request, meshConfig);
   }
   if (request.feature === 'repeat') {
     return buildRepeatGhost(scene, request, meshConfig);
@@ -4339,25 +4383,91 @@ function buildOffsetSurfaceGhost(
 }
 
 /**
- * The sheets a surface tool's face row stands for: its statements' faces
- * read by body as the build reads them (`FaceOperand.byBody`, refusing in
- * `tool`'s words), as of just before the statement `exclude` names, made
- * into sheets as the tool's build makes them (`sheetsOf`, which hands
- * those it makes to the scratch), then the picked faces, one sheet per
- * connected set. Every sheet made here joins the scratch. Null when a pick
- * names nothing the scene holds, or is no face.
+ * The fill's preview: the boundary read piece by piece as the build reads
+ * it, the faces beside it found among the bodies in scope as of just
+ * before the statement `exclude` names, the adjacent faces and the guides
+ * read off their rows, then the surface the feature would build, with the
+ * warnings its row would carry. A pick naming what the scene no longer
+ * holds shows nothing; a refusal of the build is said, since changing a
+ * pick or the continuity is what the user can do about it.
  */
-function resolveFaceRowSheets(
+function buildFillGhost(
+  scene: Scene,
+  request: FillGhostRequest,
+  meshConfig: MeshSettings,
+): FeatureGhostResult {
+  let warnings: string[] = [];
+  const ghost = ghostOfPickedSheets(meshConfig, scratch => {
+    const pieces = resolveCurvePieces(scene, request.boundary, Fill.TOOL, scratch);
+    const guides = resolveFillGuides(scene, request.guides, scratch);
+    const row = resolveFaceRowPicks(scene, request.adjacent, scratch);
+    if (!pieces || !guides || !row) {
+      return null;
+    }
+    const scope = allObjects(scene);
+    const before = readBefore(builtFrom(scene, request.exclude));
+    const adjacent = [...FaceOperand.faces(row.holders, scope, Fill.ADJACENT, before).map(held => held.face), ...row.picked];
+    const outcome = Fill.sheetOf({
+      loop: CurveOperand.loopEdgesAsGiven(pieces, Fill.TOOL),
+      continuity: request.continuity,
+      bodies: FaceOperand.bodiesIn(scope, before).map(held => held.body as BodyShape),
+      adjacent: adjacent.length > 0 ? adjacent : null,
+      ...guides,
+    });
+    warnings = outcome.warnings;
+    return [outcome.sheet];
+  });
+  return ghost.ok && warnings.length > 0 ? { ...ghost, warnings } : ghost;
+}
+
+/**
+ * The guides row of the fill dialog, each pick as the build reads that
+ * guide (`Fill.readGuide`): a statement's point or curves, a picked edge
+ * as that edge, a picked vertex as the point it lies at. A picked face is
+ * the build's own refusal of a face among curves. Null when a pick names
+ * nothing the scene holds.
+ */
+function resolveFillGuides(scene: Scene, refs: GhostGuideRef[], scratch: Shape[]): FillGuides | null {
+  const read: FillGuides = { guidePoints: [], guideCurves: [] };
+  for (const [i, ref] of refs.entries()) {
+    if (ref.kind === 'statement') {
+      const holder = curveRowHolder(scene, ref)
+        ?? findByLocation(scene, ref, obj => !obj.isContainer() && obj.getShapes().length > 0);
+      if (!holder) {
+        return null;
+      }
+      Fill.readGuide(holder, i, read);
+    } else if (ref.kind === 'edge') {
+      const edge = resolvePickedEdge(scene, ref, scratch);
+      if (!edge) {
+        return null;
+      }
+      read.guideCurves.push(edge);
+    } else if (ref.kind === 'vertex') {
+      const point = GhostScene.pickedVertexPoint(scene, ref);
+      if (!point) {
+        return null;
+      }
+      read.guidePoints.push(point);
+    } else {
+      throw CurveOperand.faceRefusal(Fill.guideLabel(i));
+    }
+  }
+  return read;
+}
+
+/**
+ * A row of faces as its picks name them, for a tool that reads the row
+ * against the scene as of an earlier point: the objects its statement
+ * picks stand for — whatever at that call site holds faces or bodies, or
+ * held them before a later feature took them — and the faces picked one by
+ * one. Null when a pick names nothing the scene holds, or is no face.
+ */
+function resolveFaceRowPicks(
   scene: Scene,
   refs: GhostOperandRef[],
-  tool: string,
-  exclude: { filePath: string; line: number } | undefined,
   scratch: Shape[],
-  sheetsOf: (groups: BodyFaces[], scratch: Shape[]) => Sheet[],
-): Sheet[] | null {
-  if (refs.length === 0) {
-    return null;
-  }
+): { holders: SceneObject[]; picked: Face[] } | null {
   const holders: SceneObject[] = [];
   const picked: Face[] = [];
   for (const ref of refs) {
@@ -4378,10 +4488,34 @@ function resolveFaceRowSheets(
       return null;
     }
   }
-  const sheets = holders.length > 0
-    ? sheetsOf(FaceOperand.byBody(holders, allObjects(scene), tool, readBefore(builtFrom(scene, exclude))), scratch)
+  return { holders, picked };
+}
+
+/**
+ * The sheets a surface tool's face row stands for: its statements' faces
+ * read by body as the build reads them (`FaceOperand.byBody`, refusing in
+ * `tool`'s words), as of just before the statement `exclude` names, made
+ * into sheets as the tool's build makes them (`sheetsOf`, which hands
+ * those it makes to the scratch), then the picked faces, one sheet per
+ * connected set. Every sheet made here joins the scratch. Null when the
+ * row is empty or a pick of it resolves to nothing ({@link resolveFaceRowPicks}).
+ */
+function resolveFaceRowSheets(
+  scene: Scene,
+  refs: GhostOperandRef[],
+  tool: string,
+  exclude: { filePath: string; line: number } | undefined,
+  scratch: Shape[],
+  sheetsOf: (groups: BodyFaces[], scratch: Shape[]) => Sheet[],
+): Sheet[] | null {
+  const row = refs.length > 0 ? resolveFaceRowPicks(scene, refs, scratch) : null;
+  if (!row) {
+    return null;
+  }
+  const sheets = row.holders.length > 0
+    ? sheetsOf(FaceOperand.byBody(row.holders, allObjects(scene), tool, readBefore(builtFrom(scene, exclude))), scratch)
     : [];
-  const made = SheetOps.fromFaces(picked);
+  const made = SheetOps.fromFaces(row.picked);
   scratch.push(...made);
   return [...sheets, ...made];
 }

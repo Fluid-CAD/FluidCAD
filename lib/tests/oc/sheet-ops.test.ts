@@ -11,7 +11,7 @@ import { Face } from "../../common/face.js";
 import { Sheet } from "../../common/sheet.js";
 import { Solid } from "../../common/solid.js";
 import type { Shape } from "../../common/shape.js";
-import { TestSheets } from "../helpers/sheets.js";
+import { TestSheets, cylinderWall } from "../helpers/sheets.js";
 
 const owned: { dispose(): void }[] = [];
 function keep<T extends { dispose(): void }>(item: T): T {
@@ -189,5 +189,39 @@ describe("SheetOps", () => {
   it("refuses a solid where one surface is expected", () => {
     const solid = box(10, 20, 30);
     expect(() => requireValidSheet(solid.getShape(), "solid as surface", 1)).toThrow(/expected 1 surface\(s\), received 0/);
+  });
+
+  it("calls a sheet smooth whose faces meet tangentially, and one with a corner sharp", () => {
+    expect(SheetOps.isSmooth(keep(TestSheets.plate(10, 5)))).toBe(true);
+    expect(SheetOps.isSmooth(keep(TestSheets.tangentStrip(10)))).toBe(true);
+    expect(SheetOps.isSmooth(keep(TestSheets.strip([[0, 0], [10, 0], [10, 10]], 5)))).toBe(false);
+    expect(SheetOps.isSmooth(keep(TestSheets.openBox(10, 10, 10)))).toBe(false);
+    // A seam runs through one face: no corner.
+    expect(SheetOps.isSmooth(keep(cylinderWall(10, 20, 2 * Math.PI)))).toBe(true);
+  });
+
+  it("finds the tightest bend on the side a cylinder wall curves toward, and none on the other", () => {
+    const pipe = keep(TestSheets.halfPipe(10, 20));
+    // The wall's normals point away from its axis: offset outward, it never folds.
+    expect(SheetOps.tightestBend(pipe, 1)).toBe(Infinity);
+    expect(SheetOps.tightestBend(pipe, -1)).toBeCloseTo(10, 9);
+
+    const turned = pipe.getShape().Reversed();
+    const inward = keep(Sheet.fromTopoDSShell(getOC().TopoDS.Shell(turned)));
+    turned.delete();
+    expect(SheetOps.tightestBend(inward, 1)).toBeCloseTo(10, 9);
+    expect(SheetOps.tightestBend(inward, -1)).toBe(Infinity);
+
+    const plate = keep(TestSheets.plate(10, 5));
+    expect([SheetOps.tightestBend(plate, 1), SheetOps.tightestBend(plate, -1)]).toEqual([Infinity, Infinity]);
+  });
+
+  it("copies a sheet onto geometry of its own", () => {
+    const strip = keep(TestSheets.tangentStrip(10));
+    const copy = keep(SheetOps.copy(strip));
+    expect(copy.getFaces()).toHaveLength(2);
+    expect(copy.getFaces().some(face => strip.getFaces().some(other => other.getShape().IsSame(face.getShape())))).toBe(false);
+    expect(area(copy.getShape())).toBeCloseTo(area(strip.getShape()), 9);
+    expect(SheetOps.isSmooth(copy)).toBe(true);
   });
 });

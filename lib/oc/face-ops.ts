@@ -223,6 +223,65 @@ export class FaceOps {
   private static readonly MEAN_NORMAL_GRID = 8;
 
   /**
+   * The smallest radius the face bends with toward one side: `side` +1 is
+   * the side its outward normal points to ({@link outwardNormalRaw}), −1
+   * the other. It is how far the face can be offset that way before the
+   * offset folds over itself — the inside of a cylinder of radius r gives
+   * r, its outside nothing. Infinity where the face bends nowhere toward
+   * that side, as a plane does.
+   *
+   * Read on a grid of {@link BEND_GRID} cells each way over the face's UV
+   * bounds, at the cells' middles, both principal curvatures at each; a
+   * point where the curvature is undefined (a pole, an apex) is skipped.
+   */
+  static tightestBendRaw(face: TopoDS_Face, side: 1 | -1): number {
+    const oc = getOC();
+    const rawFace = oc.TopoDS.Face(face);
+    const surface = oc.BRep_Tool.Surface(rawFace);
+    const props = new oc.GeomLProp_SLProps(surface, 2, mmTol(1e-9));
+    try {
+      const bounds = oc.BRepTools.UVBounds(rawFace);
+      const uStep = (bounds.UMax - bounds.UMin) / FaceOps.BEND_GRID;
+      const vStep = (bounds.VMax - bounds.VMin) / FaceOps.BEND_GRID;
+      if (!Number.isFinite(uStep) || !Number.isFinite(vStep)) {
+        return Infinity;
+      }
+      // The kernel signs a principal curvature positive where the surface
+      // bends toward its parametric normal; a reversed face's outward normal
+      // is that normal turned over.
+      const toward = side * (rawFace.Orientation() === oc.TopAbs_Orientation.TopAbs_REVERSED ? -1 : 1);
+      let tightest = Infinity;
+      for (let i = 0; i < FaceOps.BEND_GRID; i++) {
+        for (let j = 0; j < FaceOps.BEND_GRID; j++) {
+          props.SetParameters(bounds.UMin + (i + 0.5) * uStep, bounds.VMin + (j + 0.5) * vStep);
+          if (!props.IsCurvatureDefined()) {
+            continue;
+          }
+          for (const curvature of [props.MaxCurvature(), props.MinCurvature()]) {
+            const bend = curvature * toward;
+            if (bend > 0) {
+              tightest = Math.min(tightest, 1 / bend);
+            }
+          }
+        }
+      }
+      return tightest;
+    } finally {
+      props.delete();
+      surface.delete();
+      rawFace.delete();
+    }
+  }
+
+  /**
+   * Cells each way in the grid {@link tightestBendRaw} reads, at their
+   * middles: the grid {@link meanOutwardNormalRaw} reads, off the seam, the
+   * poles and an apex. A constant bend is found exactly; a varying one to
+   * within the spacing of the cells.
+   */
+  private static readonly BEND_GRID = 8;
+
+  /**
    * The centre of the face's UV bounds, where {@link outwardNormalRaw}
    * probes by default. A caller that pairs that normal with the surface
    * point passes this to both, so they come from one parameter.

@@ -1,5 +1,7 @@
-import type { TopoDS_Shape, TopoDS_Shell, TopoDS_Solid } from "ocjs-fluidcad";
+import type { TopoDS_Edge, TopoDS_Face, TopoDS_Shape, TopoDS_Shell, TopoDS_Solid } from "ocjs-fluidcad";
 import { getOC } from "./init.js";
+import { EdgeConvexityOps } from "./edge-convexity.js";
+import { FaceOps } from "./face-ops.js";
 import { ShapeOps } from "./shape-ops.js";
 import { TopologyIndex } from "./topology-index.js";
 import { WireOps } from "./wire-ops.js";
@@ -212,6 +214,47 @@ export class SheetOps {
     } catch (error) {
       solid.delete();
       throw error;
+    }
+  }
+
+  /**
+   * Whether the sheet's faces meet smoothly wherever two of them share an
+   * edge (`EdgeConvexityOps.isSmoothRaw`, the renderer's test): an offset
+   * then moves each face on its own without opening a gap or making an
+   * overlap. A one-face sheet is smooth; a sharp edge between two faces is
+   * not.
+   */
+  static isSmooth(sheet: Sheet): boolean {
+    return sheet.getEdges().every(edge => {
+      const faces = sheet.getFacesOfEdge(edge);
+      return faces.length !== 2
+        || EdgeConvexityOps.isSmoothRaw(edge.getShape() as TopoDS_Edge, faces[0].getShape(), faces[1].getShape());
+    });
+  }
+
+  /**
+   * The smallest radius any face of the sheet bends with toward `side` of
+   * its faces' normals (`FaceOps.tightestBendRaw`): how far the sheet can be
+   * offset that way before the offset folds over itself. Infinity when no
+   * face bends toward that side.
+   */
+  static tightestBend(sheet: Sheet, side: 1 | -1): number {
+    return Math.min(...sheet.getFaces().map(face => FaceOps.tightestBendRaw(face.getShape() as TopoDS_Face, side)));
+  }
+
+  /** A sheet of the same faces built on geometry of its own: nothing of it `IsSame` the input, which is left as it was. */
+  static copy(sheet: Sheet): Sheet {
+    const oc = getOC();
+    const copier = new oc.BRepBuilderAPI_Copy(sheet.getShape(), true, false);
+    try {
+      const copied = copier.Shape();
+      try {
+        return Sheet.fromTopoDSShell(oc.TopoDS.Shell(copied));
+      } finally {
+        copied.delete();
+      }
+    } finally {
+      copier.delete();
     }
   }
 

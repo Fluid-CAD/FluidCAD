@@ -91,8 +91,10 @@ export class ThickenOps {
    * The simple route on its own: `MakeThickSolidBySimple`, which offsets
    * each face along its normal by `offset` and builds the wall round the
    * rim, for one face or a shell whose faces meet smoothly. Every solid the
-   * kernel makes, oriented outward. `subject` names what is thickened in
-   * the two failures it throws: "… failed", "… did not produce a solid".
+   * kernel makes, oriented outward ({@link SheetOps.orientOutward}), or as
+   * made when the kernel cannot tell its inside. `subject` names what is
+   * thickened in the two failures it throws: "… failed", "… did not
+   * produce a solid".
    */
   static simpleSolids(shape: TopoDS_Shape, offset: number, subject: string): Solid[] {
     const oc = getOC();
@@ -111,11 +113,7 @@ export class ThickenOps {
         if (solids.length === 0) {
           throw new Error(`${subject} did not produce a solid`);
         }
-        return solids.map(solid => {
-          const typedSolid = oc.TopoDS.Solid(solid);
-          oc.BRepLib.OrientClosedSolid(typedSolid);
-          return ShapeFactory.adopt(typedSolid) as Solid;
-        });
+        return solids.map(solid => ShapeFactory.adopt(SheetOps.orientOutward(solid) ?? oc.TopoDS.Solid(solid)) as Solid);
       });
     } finally {
       made.delete();

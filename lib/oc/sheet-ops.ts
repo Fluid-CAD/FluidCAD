@@ -187,7 +187,7 @@ export class SheetOps {
     }
 
     const maker = new oc.BRepBuilderAPI_MakeSolid(sheet.getShape());
-    let solid: TopoDS_Solid;
+    let outward: TopoDS_Solid | null;
     try {
       if (!maker.IsDone()) {
         throw new BuildError(
@@ -195,25 +195,57 @@ export class SheetOps {
           "Check the surface for faces that overlap or cross each other.",
         );
       }
-      solid = maker.Solid();
+      const solid = maker.Solid();
+      try {
+        // The faces carry whatever orientation the sheet gave them; the
+        // solid must face outward or its volume comes out negative.
+        outward = SheetOps.orientOutward(solid);
+      } finally {
+        solid.delete();
+      }
     } finally {
       maker.delete();
     }
 
+    if (!outward) {
+      throw new BuildError(
+        "The closed surface could not be oriented as a solid.",
+        "Check the surface for faces that overlap or cross each other.",
+      );
+    }
     try {
-      // The faces carry whatever orientation the sheet gave them; the solid
-      // must face outward or its volume comes out negative.
-      if (!oc.BRepLib.OrientClosedSolid(solid)) {
-        throw new BuildError(
-          "The closed surface could not be oriented as a solid.",
-          "Check the surface for faces that overlap or cross each other.",
-        );
-      }
-      requireValidSolid(solid, "Solid from closed surface", 1);
-      return Solid.fromTopoDSSolid(solid);
+      requireValidSolid(outward, "Solid from closed surface", 1);
+      return Solid.fromTopoDSSolid(outward);
     } catch (error) {
-      solid.delete();
+      outward.delete();
       throw error;
+    }
+  }
+
+  /**
+   * A closed solid with its material inside, as a new FORWARD handle the
+   * caller owns; null when the kernel finds no inside to turn it toward
+   * (an open or incoherent solid). `solid` is left as it was.
+   *
+   * `BRepLib.OrientClosedSolid` turns an inside-out solid by reversing the
+   * solid itself, which keeps its shells pointing into the material:
+   * volumes still measure right, but fillets and booleans read the shells
+   * and build inside-out results from them. The kernel's own
+   * `ShapeFix_Solid` turns the shells instead, and so does this: every face
+   * stays the same face (`IsSame`) and points out of the material.
+   */
+  static orientOutward(solid: TopoDS_Shape): TopoDS_Solid | null {
+    const oc = getOC();
+    const oriented = oc.TopoDS.Solid(solid);
+    try {
+      if (!oc.BRepLib.OrientClosedSolid(oriented)) {
+        return null;
+      }
+      return oriented.Orientation() === oc.TopAbs_Orientation.TopAbs_REVERSED
+        ? SheetOps.forwardSolidRaw(oriented)
+        : oc.TopoDS.Solid(oriented);
+    } finally {
+      oriented.delete();
     }
   }
 
@@ -261,6 +293,36 @@ export class SheetOps {
   /** The one or two faces of the sheet that `edge` bounds, as the sheet's own face wrappers. */
   static facesConnectedAt(sheet: Sheet, edge: Edge): Face[] {
     return sheet.getFacesOfEdge(edge);
+  }
+
+  /**
+   * A new FORWARD solid holding `solid`'s shells composed with its
+   * orientation and location, so each face is explored as it was. The
+   * caller owns it.
+   */
+  private static forwardSolidRaw(solid: TopoDS_Solid): TopoDS_Solid {
+    const oc = getOC();
+    const builder = new oc.BRep_Builder();
+    const forward = new oc.TopoDS_Solid();
+    const shells = new oc.TopoDS_Iterator(solid, true, true);
+    try {
+      builder.MakeSolid(forward);
+      for (; shells.More(); shells.Next()) {
+        const shell = shells.Value();
+        try {
+          builder.Add(forward, shell);
+        } finally {
+          shell.delete();
+        }
+      }
+      return forward;
+    } catch (error) {
+      forward.delete();
+      throw error;
+    } finally {
+      shells.delete();
+      builder.delete();
+    }
   }
 
   /**

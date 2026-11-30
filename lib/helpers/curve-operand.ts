@@ -120,7 +120,14 @@ export class CurveOperand {
 
   /** Exactly one chain, or a BuildError that says how many there were and where they part. */
   static wire(source: CurveSource, label: string): Wire {
-    const wires = CurveOperand.wires(source, label);
+    return CurveOperand.single(CurveOperand.wires(source, label), label);
+  }
+
+  /**
+   * {@link wire} for a reader that chained the edges itself: the one wire,
+   * or the same refusal. The wires are taken over: freed on a refusal.
+   */
+  static single(wires: Wire[], label: string): Wire {
     if (wires.length === 1) {
       return wires[0];
     }

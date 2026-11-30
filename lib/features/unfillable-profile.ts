@@ -18,23 +18,25 @@ export class UnfillableProfile {
   /**
    * Refuses `edges` that enclose none of `regions`. A profile with no curve
    * at all is not refused: nothing is drawn that could be called open.
+   * `profile` names one profile of several by its place (a loft's), from 0.
    */
-  static refuseOpen(regions: readonly Face[], edges: readonly Edge[], name: string): void {
+  static refuseOpen(regions: readonly Face[], edges: readonly Edge[], name: string, profile?: number): void {
     if (regions.length === 0 && edges.length > 0) {
-      throw UnfillableProfile.open(name);
+      throw UnfillableProfile.open(name, profile);
     }
   }
 
-  /** The refusal of an open profile. */
-  static open(name: string): BuildError {
+  /** The refusal of an open profile, or of open profile `profile` (from 0) of several. */
+  static open(name: string, profile?: number): BuildError {
+    const subject = profile === undefined ? 'the profile' : `profile ${profile + 1}`;
     if (name === 'cut') {
       return new BuildError(
-        `cut: the profile is open, so it encloses nothing to cut with.`,
+        `cut: ${subject} is open, so it encloses nothing to cut with.`,
         `Close the profile, or use .thin(t) to cut a slot along it.`,
       );
     }
     return new BuildError(
-      `${name}: the profile is open, so it encloses nothing to fill.`,
+      `${name}: ${subject} is open, so it encloses nothing to fill.`,
       `Close the profile, use .thin(t) for a wall, or .surface() for a surface.`,
     );
   }

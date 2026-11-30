@@ -128,28 +128,42 @@ export class SurfaceMode {
   /**
    * {@link profileEdges} of a profile read ({@link SurfaceProfile}): the
    * sources' curves in statement order, then the edges that come with no
-   * object, each edge once.
+   * object, each edge once. `index` names one profile of several, each an
+   * argument of its own (a loft's), in the refusals: from 0, said from 1.
    */
-  static edgesOf(profile: SurfaceProfile, name: string): Edge[] {
+  static edgesOf(profile: SurfaceProfile, name: string, index?: number): Edge[] {
     const picked = profile.picked ?? [];
     if (profile.sources.length === 0 && picked.length === 0) {
-      throw SurfaceMode.noCurves(name);
+      throw SurfaceMode.noCurves(name, index);
     }
     for (const source of profile.sources) {
       if (!source.isContainer() && source.getShapes().some(shape => shape.isFace())) {
-        throw SurfaceMode.faceProfileRefusal(name);
+        throw SurfaceMode.faceProfileRefusal(name, index);
       }
     }
-    const held = CurveOperand.held(profile.sources, SurfaceMode.profileLabel(name));
+    const held = CurveOperand.held(profile.sources, SurfaceMode.profileLabel(name, index));
     return [...held, ...picked.filter(edge => !held.some(other => other.isSame(edge)))];
   }
 
-  /** {@link profileWires} for a profile already read as edges: a preview built from picked edges. */
-  static chainProfile(edges: readonly Edge[], name: string): Wire[] {
+  /** {@link profileWires} for a profile already read as edges: a preview built from picked edges. `index` as {@link edgesOf} takes it. */
+  static chainProfile(edges: readonly Edge[], name: string, index?: number): Wire[] {
     if (edges.length === 0) {
-      throw SurfaceMode.noCurves(name);
+      throw SurfaceMode.noCurves(name, index);
     }
-    return CurveOperand.chain(edges, SurfaceMode.profileLabel(name));
+    return CurveOperand.chain(edges, SurfaceMode.profileLabel(name, index));
+  }
+
+  /**
+   * Profile `index` (from 0) of several, each an argument of its own (a
+   * loft's), read as one connected curve: its curves as {@link edgesOf}
+   * reads them, chained. Refused as a profile is, named by its place
+   * (`loft: profile 2`), and refused as well when its curves are several
+   * separate chains, saying how many and where they part. The caller
+   * disposes the wire.
+   */
+  static profileWire(profile: SurfaceProfile, index: number, name: string): Wire {
+    const wires = SurfaceMode.chainProfile(SurfaceMode.edgesOf(profile, name, index), name, index);
+    return CurveOperand.single(wires, SurfaceMode.profileLabel(name, index));
   }
 
   /**
@@ -262,22 +276,26 @@ export class SurfaceMode {
     return sketch !== null && sketch !== source;
   }
 
-  /** The refusal of faces given as the profile: a surface is swept from curves. */
-  static faceProfileRefusal(name: string): BuildError {
+  /** The refusal of faces given as the profile, or as profile `index` (from 0) of several: a surface is swept from curves. */
+  static faceProfileRefusal(name: string, index?: number): BuildError {
     return new BuildError(
-      `${name}: .surface() ${name}s curves; the profile is a face selection.`,
+      `${name}: .surface() ${name}s curves; ${SurfaceMode.profileSubject(index)} is a face selection.`,
       `Pick its edges, for example edge().boundaryOf(…).`,
     );
   }
 
-  /** How a refusal names the profile: `extrude: the profile`. */
-  private static profileLabel(name: string): string {
-    return `${name}: the profile`;
+  /** How a refusal names the profile, `extrude: the profile`, or one of several, `loft: profile 2`. */
+  private static profileLabel(name: string, index?: number): string {
+    return `${name}: ${SurfaceMode.profileSubject(index)}`;
   }
 
-  private static noCurves(name: string): BuildError {
+  private static profileSubject(index?: number): string {
+    return index === undefined ? 'the profile' : `profile ${index + 1}`;
+  }
+
+  private static noCurves(name: string, index?: number): BuildError {
     return new BuildError(
-      `${name}: the profile has no curves to ${name}.`,
+      `${SurfaceMode.profileLabel(name, index)} has no curves to ${name}.`,
       `Draw the profile in a sketch, or give a curve or a selection of edges.`,
     );
   }

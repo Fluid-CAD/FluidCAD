@@ -636,6 +636,12 @@ describe('the routes', () => {
       });
     });
 
+    it('leaves the adjacent faces out at position, as the statement does', async () => {
+      const base = await serve(fakeServer);
+      await post(`${base}/feature-ghost`, ghost({ adjacent: [facePick(1)], guides: [edgePick(4)] }));
+      expect(routes.received).toMatchObject({ continuity: 'g0', adjacent: [], guides: [{ kind: 'edge', shapeId: 'e1', index: 4 }] });
+    });
+
     it("names an edit's own statement, so the engine reads the bodies beside the boundary as they were before it", async () => {
       const base = await serve(fakeServer);
       await post(`${base}/feature-ghost`, ghost({ exclude: { filePath: FILE, line: 9 } }));

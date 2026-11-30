@@ -436,7 +436,9 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         res.status(400).json({ success: false, reason: 'Invalid fill continuity' });
         return;
       }
-      fill = { rows, continuity: continuity.value };
+      // At position the statement writes no `.adjacent(…)`: the preview
+      // reads none either, whatever the row still holds.
+      fill = { rows: continuity.value === 'g0' ? { ...rows, adjacent: [] } : rows, continuity: continuity.value };
     }
     // Each end as its row holds it, how the bridge meets each ('g1' when
     // left out), and each magnitude a value — 1 when left out — except at

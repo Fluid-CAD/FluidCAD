@@ -274,6 +274,19 @@ export class SheetOps {
     return Math.min(...sheet.getFaces().map(face => FaceOps.tightestBendRaw(face.getShape() as TopoDS_Face, side)));
   }
 
+  /**
+   * Whether moving the sheet's faces along their normals by `distance` —
+   * or, with `symmetric`, half of it to each side — reaches its
+   * {@link tightestBend} on a side it moves to: there the moved faces fold
+   * over themselves. Each tool that offsets refuses it in its own words,
+   * before asking the kernel.
+   */
+  static folds(sheet: Sheet, distance: number, symmetric = false): boolean {
+    const reach = symmetric ? Math.abs(distance) / 2 : Math.abs(distance);
+    const sides: (1 | -1)[] = symmetric ? [1, -1] : [distance > 0 ? 1 : -1];
+    return sides.some(side => reach >= SheetOps.tightestBend(sheet, side) - mmTol(1e-7));
+  }
+
   /** A sheet of the same faces built on geometry of its own: nothing of it `IsSame` the input, which is left as it was. */
   static copy(sheet: Sheet): Sheet {
     const oc = getOC();

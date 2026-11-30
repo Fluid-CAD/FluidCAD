@@ -229,6 +229,21 @@ describe("SheetOps", () => {
     expect([SheetOps.tightestBend(plate, 1), SheetOps.tightestBend(plate, -1)]).toEqual([Infinity, Infinity]);
   });
 
+  it("says an offset folds once it reaches the tightest bend on a side it moves to", () => {
+    const pipe = keep(TestSheets.halfPipe(10, 20));
+    // Toward the axis, the bend of radius 10 is reached at 10.
+    expect(SheetOps.folds(pipe, -9.9)).toBe(false);
+    expect(SheetOps.folds(pipe, -10)).toBe(true);
+    expect(SheetOps.folds(pipe, -12)).toBe(true);
+    // Away from it, never.
+    expect(SheetOps.folds(pipe, 50)).toBe(false);
+    // Half to each side: 19.9 reaches 9.95 toward the axis, 20 reaches the bend.
+    expect(SheetOps.folds(pipe, 19.9, true)).toBe(false);
+    expect(SheetOps.folds(pipe, 20, true)).toBe(true);
+    expect(SheetOps.folds(pipe, -20, true)).toBe(true);
+    expect(SheetOps.folds(keep(TestSheets.plate(10, 5)), -1e6)).toBe(false);
+  });
+
   it("copies a sheet onto geometry of its own", () => {
     const strip = keep(TestSheets.tangentStrip(10));
     const copy = keep(SheetOps.copy(strip));

@@ -13,7 +13,6 @@ import { Face } from "../common/face.js";
 import type { Edge } from "../common/edge.js";
 import type { Sheet } from "../common/sheet.js";
 import type { Solid } from "../common/solid.js";
-import { mmTol } from "../units/tolerance.js";
 
 /** A surface given a thickness: the solid, and its faces by where they lie. */
 export type ThickenResult = {
@@ -50,7 +49,7 @@ export class ThickenOps {
    * a zero thickness; a closed sheet, which has no rim to build a wall
    * round; a thickness that reaches past the sheet's tightest bend on a
    * side it grows to, where the offset would fold over itself
-   * ({@link SheetOps.tightestBend}); and a result that is no sound solid
+   * ({@link SheetOps.folds}); and a result that is no sound solid
    * whose volume fits the thickness. The sheet is left as it was.
    */
   static thicken(sheet: Sheet, thickness: number, symmetric: boolean): ThickenResult {
@@ -63,7 +62,12 @@ export class ThickenOps {
         "To make it a solid body, this needs a tool that is not available yet.",
       );
     }
-    ThickenOps.refuseFold(sheet, thickness, symmetric);
+    if (SheetOps.folds(sheet, thickness, symmetric)) {
+      throw new BuildError(
+        "thicken: the thickness is larger than the surface's tightest bend allows on this side.",
+        "Use a smaller thickness, the other side, or .symmetric().",
+      );
+    }
     if (!symmetric) {
       return ThickenOps.thickenBy(sheet, thickness);
     }
@@ -117,19 +121,6 @@ export class ThickenOps {
       });
     } finally {
       made.delete();
-    }
-  }
-
-  /** Refuses a thickness that reaches a bend of the sheet on a side it grows to. */
-  private static refuseFold(sheet: Sheet, thickness: number, symmetric: boolean): void {
-    const reach = symmetric ? Math.abs(thickness) / 2 : Math.abs(thickness);
-    const sides: (1 | -1)[] = symmetric ? [1, -1] : [thickness > 0 ? 1 : -1];
-    const folds = sides.some(side => reach >= SheetOps.tightestBend(sheet, side) - mmTol(1e-7));
-    if (folds) {
-      throw new BuildError(
-        "thicken: the thickness is larger than the surface's tightest bend allows on this side.",
-        "Use a smaller thickness, the other side, or .symmetric().",
-      );
     }
   }
 

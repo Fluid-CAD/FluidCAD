@@ -125,15 +125,29 @@ const patch = fill(rim).continuity("g1").adjacent(top);
 `.adjacent()` has no effect with position continuity (a warning says so).
 A different level on different edges of one fill is not available.
 
-**What the surface can reach.** The fill is fitted over the opening, so it
-can only lean so far: it reaches a tangent or a curvature where the faces
-beside it lie at a moderate angle to the opening — a hole in a gently
-curved wall, a gap in a pipe a sixth of a turn wide. Where a face stands
-square to the opening (the wall of a tube at its end), a tangent fill
-cannot be reached: the fill is built flat and the statement carries a
-warning. Curvature is harder than tangent: across a quarter of a pipe the
-fill comes out tangent only, with a warning. The fill is never refused for
-this; read the warnings.
+**What the surface can reach.**
+
+- **A wall square to the opening** — the end of a tube, a hole's rim with
+  the hole's wall listed: a tangent fill is a dome that rises out of the
+  wall, about half as high as the opening is wide (close to a hemisphere
+  on a round tube).
+- **A wall that leans** less than about 75° out of the opening's plane — a
+  hole in a curved surface, the narrow end of a cone: tangent is met
+  closely, and so is the curvature of a cone's wall; on a wall curved both
+  ways (a hole in a ball) curvature can come out missed, with a warning.
+- **A gap between two walls**: tangent is met across a quarter of a pipe;
+  curvature across a sixth of a turn, and across a quarter the fill comes
+  out tangent only, with a warning.
+- With `'g2'` on a wall square to the opening the curvature is met and
+  the tangent comes out about 0.7° off, with a warning.
+- **Corners.** Where two faces to continue meet at a corner of the
+  boundary, no smooth surface is tangent to both: the end of a square
+  tube held tangent to its four walls is refused, and a half pipe's end
+  closed by a straight line rises with the wall and still creases at the
+  two corners, with a warning.
+
+A fill that builds is never refused for missing its continuity: read the
+warnings.
 
 ## Guides
 
@@ -248,6 +262,7 @@ is marked, and the texts are:
 |---|---|
 | An edge of a solid left at position (tangent or curvature asked, neither or no face of it listed) | `fill: edge 2 lies between two faces and was matched by position only; list one of them in .adjacent().` The number is the edge's place in the boundary's walk, from 1. |
 | `.adjacent()` with position continuity | `fill: .adjacent() has no effect with position continuity.` |
+| A face listed in `.adjacent()` lies beside no edge of the boundary (each face of a selection counts; a surface or a solid given whole counts once, when none of its faces does) | `fill: a face in .adjacent() is not beside the boundary.` / `fill: 4 faces in .adjacent() are not beside the boundary.` |
 | The surface misses its boundary by more than the build tolerance | `fill: the surface is up to 0.047 away from its boundary.` |
 | The surface misses a guide | `fill: the surface passes up to 80 from its guides.` |
 | The tangent was not reached | `fill: the surface is up to 90° off tangent to its adjacent faces.` |
@@ -265,6 +280,7 @@ is marked, and the texts are:
 | Both faces beside an edge are in `.adjacent()` | `fill: both faces beside edge 1 are in .adjacent(); list the one to be continuous with.` Hint: `An edge of a solid lies between two faces: the fill can continue only one of them.` |
 | No surface fits, or the fitted one is not sound | `fill: could not fit a surface to this boundary (the kernel found no surface).` — the detail in brackets says what went wrong, with the distance from the boundary the fit reached when there is one. Hint: `Try position continuity, fewer guides, or split the boundary into simpler patches.` |
 | A guide is a solid, a surface or a face selection | `fill: guide 1 is a solid; pick the edges to use.` |
+| A guide point taken on a selection that matches nothing | `fill: guide 1 names no point.` Hint: `Check what the point is taken on: a selection that matches nothing has no start or end.` |
 | `.continuity(…)` outside its set (thrown where the statement is written) | `fill: .continuity() takes 'g0', 'g1' or 'g2'.` |
 | `.adjacent(…)` or `.guides(…)` given something that is no object | `fill: .adjacent() takes faces: a face selection, or a surface or a solid for all of its faces.` / `fill: .guides() takes points and curves: a vertex, a sketch, a curve or a selection of edges.` |
 | No boundary, or a piece that is no object | `fill: give the boundary to fill: the edges of one closed loop.` / `fill: piece 2 of the boundary must be a curve — a sketch, a curve or a selection of edges; got 3.` |

@@ -1,4 +1,6 @@
 import { BuildSceneObjectContext, SceneObject } from "../common/scene-object.js";
+import { BuildError } from "../common/build-error.js";
+import { KernelTraps } from "../oc/kernel-traps.js";
 import { AnchoredLazyVertex } from "./anchored-vertex.js";
 import { LazySelectionSceneObject } from "./lazy-scene-object.js";
 import { SelectSceneObject } from "./select.js";
@@ -75,6 +77,23 @@ export abstract class ResultObject extends SceneObject {
       if (operand.isSelection() || operand.isLazy()) {
         operand.removeShapesFromDisplay(this);
       }
+    }
+  }
+
+  /**
+   * What `step` makes, or — when the kernel cannot make it or makes it
+   * unsound — the tool's refusal, given what went wrong. A kernel trap is
+   * passed on as it is: nothing a statement says about itself explains it.
+   */
+  protected static attempt<T>(step: () => T, refusal: (detail: string) => BuildError): T {
+    try {
+      return step();
+    } catch (error) {
+      if (KernelTraps.isTrap(error)) {
+        throw error;
+      }
+      const detail = error instanceof BuildError ? error.diagnostic : error instanceof Error ? error.message : String(error);
+      throw refusal(detail.replace(/\.$/, ''));
     }
   }
 

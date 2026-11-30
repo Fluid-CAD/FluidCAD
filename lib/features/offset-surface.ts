@@ -5,7 +5,6 @@ import { requireShapes } from "../common/operand-check.js";
 import type { Sheet } from "../common/sheet.js";
 import { IOffsetSurface } from "../core/interfaces.js";
 import { FaceOperand, type BodyFaces } from "../helpers/face-operand.js";
-import { KernelTraps } from "../oc/kernel-traps.js";
 import { OffsetOps } from "../oc/offset-ops.js";
 import { SheetOps } from "../oc/sheet-ops.js";
 import { SurfaceObject } from "./surface-object.js";
@@ -123,28 +122,15 @@ export class OffsetSurface extends SurfaceObject implements IOffsetSurface {
     const made: Sheet[] = [];
     try {
       for (const sheet of sheets) {
-        made.push(...OffsetSurface.attempt(() => OffsetOps.offsetSheet(sheet, distance).sheets));
+        made.push(...OffsetSurface.attempt(() => OffsetOps.offsetSheet(sheet, distance).sheets, detail => new BuildError(
+          `${OffsetSurface.TOOL}: could not offset these faces (${detail}).`,
+          `Try a smaller distance, or offset the faces in smaller groups.`,
+        )));
       }
       return made;
     } catch (error) {
       made.forEach(sheet => sheet.dispose());
       throw error;
-    }
-  }
-
-  /** What `step` makes, or — when the kernel cannot make it or makes it unsound — the refusal saying why. */
-  private static attempt<T>(step: () => T): T {
-    try {
-      return step();
-    } catch (error) {
-      if (KernelTraps.isTrap(error)) {
-        throw error;
-      }
-      const detail = error instanceof BuildError ? error.diagnostic : error instanceof Error ? error.message : String(error);
-      throw new BuildError(
-        `${OffsetSurface.TOOL}: could not offset these faces (${detail.replace(/\.$/, '')}).`,
-        `Try a smaller distance, or offset the faces in smaller groups.`,
-      );
     }
   }
 

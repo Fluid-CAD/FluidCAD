@@ -40,7 +40,7 @@ export class FaceOperand {
   static faces(source: FaceSource, scope: SceneObject[], label: string, options?: LiveSolidOptions): HeldFace[] {
     let held: HeldBody[] | null = null;
     const owned = (face: Face): HeldBody | undefined => {
-      held ??= options?.through ? liveBodiesIn(scope, options) : heldBodiesOf(scope);
+      held ??= FaceOperand.bodiesIn(scope, options);
       return held.find(({ body }) => (body as BodyShape).hasFace(face.getShape()));
     };
 
@@ -72,6 +72,16 @@ export class FaceOperand {
       }
     }
     return out;
+  }
+
+  /**
+   * The bodies in scope — the solids and surfaces `scope` holds, each with
+   * its holder — which the faces of an argument, or the faces beside an
+   * edge, are matched against. `options` read them as of an earlier point,
+   * as {@link faces} takes them.
+   */
+  static bodiesIn(scope: SceneObject[], options?: LiveSolidOptions): HeldBody[] {
+    return options?.through ? liveBodiesIn(scope, options) : heldBodiesOf(scope);
   }
 
   /**

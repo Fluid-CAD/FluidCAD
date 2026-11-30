@@ -338,7 +338,7 @@ When you do use one: say so before doing it and strip it with `clear_breakpoints
 
 ## Known limitations
 
-FluidCAD does not currently support **sheet metal**. If the request fundamentally needs it, say so up front rather than faking it with solids. Surfaces are made with `.surface()` on `extrude`, `revolve`, `sweep` and `loft`, and from faces with `offset(d, faces)` outside a sketch (Surfaces › Offset: the faces moved `d` along their normals, `0` a copy), and turned into solids with `thicken(t, s)`; curves in space with `intersect`, `project` and `offset(d, edges, { on })` outside a sketch, `bridge` and `curve`. Read their docs before using them.
+FluidCAD does not currently support **sheet metal**. If the request fundamentally needs it, say so up front rather than faking it with solids. Surfaces are made with `.surface()` on `extrude`, `revolve`, `sweep` and `loft`, from faces with `offset(d, faces)` outside a sketch (Surfaces › Offset: the faces moved `d` along their normals, `0` a copy), and inside a closed loop of edges with `fill(boundary)` (Surfaces › Fill: one face of its own; `.continuity('g1' | 'g2')` for a tangent or curvature join, `.adjacent(faces)` for the faces to be continuous with, `.guides(points, curves)` to lead it), and turned into solids with `thicken(t, s)`; curves in space with `intersect`, `project` and `offset(d, edges, { on })` outside a sketch, `bridge` and `curve`. Read their docs before using them.
 
 ## Progressive references
 

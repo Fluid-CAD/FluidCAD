@@ -62,6 +62,7 @@ export const TOOL_SYNONYMS: Readonly<Record<string, readonly string[]>> = Object
   'part:offset-curve': ['offset edge', 'parallel curve', 'inset'],
   'part:bridge': ['bridging curve', 'blend curve', 'connect curves'],
   'part:curve': ['composite', 'composite curve', 'join curves', 'chain', 'path'],
+  'part:thicken': ['thickness', 'solidify', 'surface to solid', 'wall'],
   'part:rib': ['web', 'stiffener'],
   'part:hole': ['drill', 'bore', 'counterbore', 'countersink', 'tap'],
   'part:shell': ['hollow', 'thickness', 'thin'],

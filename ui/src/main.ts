@@ -65,6 +65,7 @@ import { ConnectorFeatureService } from './interactive/create-feature/connector-
 import { BooleanFeatureService } from './interactive/create-feature/boolean-service';
 import { ColorFeatureService } from './interactive/create-feature/color-service';
 import { CompositeCurveFeatureService } from './interactive/create-feature/composite-curve-service';
+import { ThickenFeatureService } from './interactive/create-feature/thicken-service';
 import { PlaneFeatureService } from './interactive/create-feature/plane-service';
 import { isPlaneStatementRow } from './interactive/create-feature/plane-bases';
 import { FinishSketchButton } from './interactive/create-feature/finish-sketch-button';
@@ -2921,6 +2922,26 @@ const compositeCurveService = new CompositeCurveFeatureService(container, viewer
     onSuspendSketchUI: suspendSketchForFeature,
     onResumeSketchUI: resumeSketchForFeature,
   });
+const thickenService = new ThickenFeatureService(container, viewer, navbar,
+  surfacesMenu.add({
+    id: 'thicken',
+    label: 'Thicken',
+    iconSrc: iconUrl('thicken'),
+    tip: 'Give a surface a thickness: make a solid of it',
+    order: 10,
+  }),
+  {
+    // The current selection seeds the dialog: surfaces and faces of solids
+    // selected before it opens fill its Surfaces row. enterPartDialog
+    // captures it before its exits clear it.
+    onEnter: () => {
+      const { selection } = enterPartDialog('thicken');
+      return { seed: selection };
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+  });
 // Constructed after the transform services so its own navbar group registers
 // after theirs (…, | Mirror, Translate, Rotate, Split, | separator |, Boolean).
 const booleanService = new BooleanFeatureService(container, viewer, navbar, {
@@ -2983,6 +3004,7 @@ PartFeatureDialogs.register(featureDialogs, {
   offsetCurve: offsetCurveService,
   bridge: bridgeService,
   compositeCurve: compositeCurveService,
+  thicken: thickenService,
   repeat: repeatService,
   copy: copyService,
   mirror: mirrorService,

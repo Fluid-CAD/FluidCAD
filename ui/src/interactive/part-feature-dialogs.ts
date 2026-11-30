@@ -22,6 +22,7 @@ import type { RotateFeatureService } from './create-feature/rotate-service';
 import type { SplitFeatureService } from './create-feature/split-service';
 import type { SweepFeatureService } from './create-feature/sweep-service';
 import type { TextEditService } from './create-feature/text-edit-service';
+import type { ThickenFeatureService } from './create-feature/thicken-service';
 import type { TranslateFeatureService } from './create-feature/translate-service';
 import type { WrapFeatureService } from './create-feature/wrap-service';
 import {
@@ -44,6 +45,7 @@ export type PartDialogServices = {
   offsetCurve: OffsetCurveFeatureService;
   bridge: BridgeFeatureService;
   compositeCurve: CompositeCurveFeatureService;
+  thicken: ThickenFeatureService;
   repeat: RepeatFeatureService;
   copy: CopyFeatureService;
   mirror: MirrorFeatureService;
@@ -323,6 +325,21 @@ export class PartFeatureDialogs {
       },
       timelinePicks: true,
       sketchPicks: true,
+    }));
+    registry.register(new ServiceDialog('thicken', s.thicken, {
+      edit: { rowTypes: ['thicken'], kind: 'thicken', open: (t, p, i) => s.thicken.enterEdit(t, p, i) },
+      picking: (d) => d.isPicking,
+      // One surface row and the scope beside it. A click lands in the armed
+      // row: a face of a surface takes the surface whole, a face of a solid
+      // that face — grown by the right-click menu's groups or a
+      // double-click's bucket — and with Scope armed a face or an edge its
+      // solid; a row of the timeline lands in the armed row too.
+      claims: {
+        click: (d) => d.isPicking,
+        contextMenu: (d) => d.isPicking,
+        doubleClick: (d) => d.isPicking,
+      },
+      timelinePicks: true,
     }));
     registry.register(new ServiceDialog('repeat', s.repeat, {
       // `repeat('mirror'|'rotate', …)` rows carry the mirror and rotate

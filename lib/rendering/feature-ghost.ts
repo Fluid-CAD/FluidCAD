@@ -38,12 +38,13 @@ import { buildOffsetCurveWires } from "../features/offset-curve-geometry.js";
 import { Bridge } from "../features/bridge.js";
 import { CompositeCurve } from "../features/composite-curve.js";
 import { Thicken } from "../features/thicken.js";
+import { OffsetSurface } from "../features/offset-surface.js";
 import { CurveObject } from "../features/curve-object.js";
 import { CurveEndVertex, type CurveEnds as RecordedCurveEnds } from "../features/curve-end-vertex.js";
 import { CurveEnds, type CurveEnd } from "../helpers/curve-end.js";
 import { VertexPointSynthesizer } from "../selection/vertex-synthesis.js";
 import { sketchGeometryOwner } from "../features/2d/projection.js";
-import { FaceOperand, type HeldFace } from "../helpers/face-operand.js";
+import { FaceOperand, type BodyFaces, type HeldFace } from "../helpers/face-operand.js";
 import { DirectionInput } from "../helpers/direction-input.js";
 import { BuildError } from "../common/build-error.js";
 import { describeError } from "../common/describe-error.js";
@@ -121,6 +122,7 @@ export type FeatureGhostRequest =
   | BridgeGhostRequest
   | CompositeCurveGhostRequest
   | ThickenGhostRequest
+  | OffsetSurfaceGhostRequest
   | RepeatGhostRequest
   | CopyGhostRequest
   | MirrorGhostRequest
@@ -621,6 +623,28 @@ export type ThickenGhostRequest = {
    * Edit mode: the edited statement's own call site. The surfaces are read
    * as of just before it, so a surface the applied statement consumed is
    * read as the surface it was.
+   */
+  exclude?: { filePath: string; line: number };
+};
+
+/**
+ * The offset surface — `offset(distance, ...faces)` outside a sketch: the
+ * faces row's picks given the distance, built by the call the feature's
+ * build makes. A statement pick stands for the faces the build reads off it
+ * (a face selection, every face of a surface or a solid), a picked face for
+ * that face; picked faces that meet are offset as one surface. A refusal of
+ * the build — a distance past a bend — is said.
+ */
+export type OffsetSurfaceGhostRequest = {
+  feature: 'offset-surface';
+  /** Signed: positive along the faces' normals, negative against them, 0 for a copy. */
+  distance: number;
+  /** The faces row's picks, in pick order. */
+  faces: GhostOperandRef[];
+  /**
+   * Edit mode: the edited statement's own call site. The faces are read as
+   * of just before it, so a body a later feature changed is read as the
+   * body the statement offsets.
    */
   exclude?: { filePath: string; line: number };
 };
@@ -1151,6 +1175,9 @@ function buildFeatureGhostInUnit(
   }
   if (request.feature === 'thicken') {
     return buildThickenGhost(scene, request, meshConfig);
+  }
+  if (request.feature === 'offset-surface') {
+    return buildOffsetSurfaceGhost(scene, request, meshConfig);
   }
   if (request.feature === 'repeat') {
     return buildRepeatGhost(scene, request, meshConfig);
@@ -4276,7 +4303,13 @@ function buildThickenGhost(
   return ghostOfPicked(
     meshConfig,
     scratch => {
-      const sheets = resolveThickenSheets(scene, request.surfaces, request.exclude, scratch);
+      const sheets = resolveFaceRowSheets(scene, request.surfaces, Thicken.TOOL, request.exclude, scratch, (groups, made) =>
+        Thicken.sheetsOf(groups).map(({ sheet, holder }) => {
+          if (holder === null) {
+            made.push(sheet);
+          }
+          return sheet;
+        }));
       return sheets ? Thicken.thickenAll(sheets, request.thickness, request.symmetric).map(result => result.solid) : null;
     },
     (solids, config, scratch) => meshGhostBodies({ solids, scratch, kind }, config),
@@ -4284,17 +4317,43 @@ function buildThickenGhost(
 }
 
 /**
- * The sheets the thicken dialog's surfaces row stands for: its statements'
- * faces read by body as the build reads them (`Thicken.sheetsOf`), as of
- * just before the statement `exclude` names, then the picked faces, one
- * sheet per connected set. Every sheet made here joins the scratch. Null
- * when a pick names nothing the scene holds, or is no face.
+ * The offset surface's preview: the faces row read as the build reads its
+ * argument, then the surfaces the feature would build. A pick naming what
+ * the scene no longer holds shows nothing; a refusal of the build is said,
+ * since changing the distance, its side or a pick is what the user can do
+ * about it.
  */
-function resolveThickenSheets(
+function buildOffsetSurfaceGhost(
+  scene: Scene,
+  request: OffsetSurfaceGhostRequest,
+  meshConfig: MeshSettings,
+): FeatureGhostResult {
+  return ghostOfPickedSheets(meshConfig, scratch => {
+    const sheets = resolveFaceRowSheets(scene, request.faces, OffsetSurface.TOOL, request.exclude, scratch, (groups, made) => {
+      const wrappers = OffsetSurface.sheetsOf(groups);
+      made.push(...wrappers);
+      return wrappers;
+    });
+    return sheets ? OffsetSurface.offsetAll(sheets, request.distance) : null;
+  });
+}
+
+/**
+ * The sheets a surface tool's face row stands for: its statements' faces
+ * read by body as the build reads them (`FaceOperand.byBody`, refusing in
+ * `tool`'s words), as of just before the statement `exclude` names, made
+ * into sheets as the tool's build makes them (`sheetsOf`, which hands
+ * those it makes to the scratch), then the picked faces, one sheet per
+ * connected set. Every sheet made here joins the scratch. Null when a pick
+ * names nothing the scene holds, or is no face.
+ */
+function resolveFaceRowSheets(
   scene: Scene,
   refs: GhostOperandRef[],
+  tool: string,
   exclude: { filePath: string; line: number } | undefined,
   scratch: Shape[],
+  sheetsOf: (groups: BodyFaces[], scratch: Shape[]) => Sheet[],
 ): Sheet[] | null {
   if (refs.length === 0) {
     return null;
@@ -4319,16 +4378,9 @@ function resolveThickenSheets(
       return null;
     }
   }
-  const sheets: Sheet[] = [];
-  if (holders.length > 0) {
-    const groups = FaceOperand.byBody(holders, allObjects(scene), Thicken.TOOL, readBefore(builtFrom(scene, exclude)));
-    for (const { sheet, holder } of Thicken.sheetsOf(groups)) {
-      sheets.push(sheet);
-      if (holder === null) {
-        scratch.push(sheet);
-      }
-    }
-  }
+  const sheets = holders.length > 0
+    ? sheetsOf(FaceOperand.byBody(holders, allObjects(scene), tool, readBefore(builtFrom(scene, exclude))), scratch)
+    : [];
   const made = SheetOps.fromFaces(picked);
   scratch.push(...made);
   return [...sheets, ...made];

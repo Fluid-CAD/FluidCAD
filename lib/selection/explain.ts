@@ -205,6 +205,15 @@ export function synthesizeApplyFeature(
       return { ok: false, reason: 'thicken takes faces — pick faces only', pick: edge };
     }
   }
+  if (feature === 'offset-surface') {
+    // The picks are the faces of a solid to offset. A face of a surface is
+    // a whole-object pick, written as the surface's variable, and never
+    // comes through here.
+    const edge = pickOutsideRow([...refs, ...chains.flatMap(c => c.members)], ['face']);
+    if (edge) {
+      return { ok: false, reason: 'offset takes faces — pick faces only', pick: edge };
+    }
+  }
   if (feature === 'bridge') {
     // The pick is one end of the bridge: the start or the end of a single
     // edge, its accessor the anchor the dialog took. A vertex is written by
@@ -484,6 +493,7 @@ export function synthesizeApplyFeature(
         || feature === 'project' || feature === 'connector' || feature === 'expose' || feature === 'hole'
         || feature === 'color' || feature === 'intersection-curve' || feature === 'projected-curve'
         || feature === 'offset-curve' || feature === 'bridge' || feature === 'curve' || feature === 'thicken'
+        || feature === 'offset-surface'
         ? {} : { value }),
       ...(connectorPayload ? { connector: connectorPayload } : {}),
       ...(exposePayload ? { expose: exposePayload } : {}),
@@ -804,6 +814,11 @@ function renderPreview(
   if (feature === 'offset-curve') {
     // The args are one row's selectors (the edges or the faces of { on });
     // the route composes the statement from both rows and the distance.
+    return `offset(${args})`;
+  }
+  if (feature === 'offset-surface') {
+    // The args are the face selectors, one per pick; the route composes the
+    // statement from them, as separate arguments, and the distance.
     return `offset(${args})`;
   }
   if (feature === 'bridge') {

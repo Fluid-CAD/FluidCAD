@@ -49,6 +49,7 @@ import { Intersect } from "../features/2d/intersect.js";
 import { IntersectionCurve } from "../features/intersection-curve.js";
 import { ProjectedCurve } from "../features/projected-curve.js";
 import { OffsetCurve } from "../features/offset-curve.js";
+import { OffsetSurface } from "../features/offset-surface.js";
 import { Bridge } from "../features/bridge.js";
 import { CompositeCurve } from "../features/composite-curve.js";
 import { CurveEndVertex } from "../features/curve-end-vertex.js";
@@ -182,6 +183,16 @@ export type FeatureSources =
    * faces as its target does. The distance is read off the statement.
    */
   | { feature: 'offset-curve'; edges: SourceSlot[]; on: SourceSlot[] }
+  /**
+   * An offset surface — `offset(distance, ...faces)` outside a sketch: one
+   * slot per operand of the faces, in the order written, resolved as an
+   * intersection curve's side is (a face selection as viewport entities on
+   * the pre-statement solids and surfaces, a surface or a solid by the
+   * statement that built it). A statement that names no faces offsets the
+   * `select(…)` written before it, which is its one slot. The distance is
+   * read off the statement.
+   */
+  | { feature: 'offset-surface'; faces: SourceSlot[] }
   /**
    * A bridge — `bridge(from, to)`: each end (see {@link EndSourceSlot}). The
    * continuity and the magnitudes are read off the statement.
@@ -344,6 +355,13 @@ export function resolveFeatureSources(
         feature: 'offset-curve',
         edges: feature.edgeOperands.map(operand => resolver.curveOperandSlot(operand)),
         on: feature.onOperands.map(operand => resolver.faceOperandSlot(operand)),
+      };
+    }
+    if (feature instanceof OffsetSurface) {
+      return {
+        ok: true,
+        feature: 'offset-surface',
+        faces: feature.faceOperands.map(operand => resolver.faceOperandSlot(operand)),
       };
     }
     if (feature instanceof Bridge) {

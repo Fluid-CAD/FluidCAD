@@ -1,5 +1,6 @@
 import type { TopAbs_ShapeEnum, TopoDS_Shape } from "ocjs-fluidcad";
 import { getOC } from "./init.js";
+import { EdgeOps } from "./edge-ops.js";
 import { Explorer } from "./explorer.js";
 import { KernelTraps } from "./kernel-traps.js";
 import { OffsetOps } from "./offset-ops.js";
@@ -8,7 +9,8 @@ import { SheetOps } from "./sheet-ops.js";
 import { requireValidSolid } from "./solid-validation.js";
 import { BuildError } from "../common/build-error.js";
 import { ShapeFactory } from "../common/shape-factory.js";
-import type { Face } from "../common/face.js";
+import { Face } from "../common/face.js";
+import type { Edge } from "../common/edge.js";
 import type { Sheet } from "../common/sheet.js";
 import type { Solid } from "../common/solid.js";
 import { mmTol } from "../units/tolerance.js";
@@ -28,6 +30,8 @@ export type ThickenResult = {
  * Gives surfaces a thickness: every face of a sheet moved along its normal
  * by the thickness (positive the way the normal points), the space between
  * the sheet and its offset closed into a solid by a wall round the rim.
+ * Faces that meet smoothly are offset each on its own; where faces meet at
+ * a sharp edge, the offset faces are extended or trimmed to meet again.
  */
 export class ThickenOps {
 
@@ -122,22 +126,81 @@ export class ThickenOps {
     }
   }
 
-  /** `sheet` thickened one way by `thickness`, by the route its edges call for. */
+  /**
+   * `sheet` thickened one way by `thickness`. A smooth sheet takes the
+   * simple route ({@link simpleSolids}); a sheet with a sharp edge, and a
+   * smooth one the simple route cannot keep sound, the joined route
+   * ({@link joined}).
+   */
   private static thickenBy(sheet: Sheet, thickness: number): ThickenResult {
-    if (!SheetOps.isSmooth(sheet)) {
-      throw new BuildError(
-        "thicken: this surface has sharp edges; thicken its smooth parts separately.",
-        "Give each smooth run of faces a thicken of its own.",
-      );
-    }
-    return ThickenOps.attempt(() => {
-      const solids = ThickenOps.simpleSolids(sheet.getShape(), thickness, "thickening the surface");
-      if (solids.length !== 1) {
-        for (const solid of solids) solid.dispose();
-        throw new Error(`the kernel made ${solids.length} solids of one surface`);
+    if (SheetOps.isSmooth(sheet)) {
+      try {
+        return ThickenOps.attempt(() => {
+          const solids = ThickenOps.simpleSolids(sheet.getShape(), thickness, "thickening the surface");
+          if (solids.length !== 1) {
+            for (const solid of solids) solid.dispose();
+            throw new Error(`the kernel made ${solids.length} solids of one surface`);
+          }
+          return ThickenOps.checked(solids[0], sheet, thickness);
+        });
+      } catch (error) {
+        if (KernelTraps.isTrap(error)) {
+          throw error;
+        }
       }
-      return ThickenOps.checked(solids[0], sheet, thickness);
-    });
+    }
+    return ThickenOps.attempt(() => ThickenOps.joined(sheet, thickness));
+  }
+
+  /**
+   * The joined route: the sheet offset with its faces extended and trimmed
+   * to meet again at its sharp edges ({@link OffsetOps.offsetSheet}), a
+   * wall face ruled between each rim edge and its image, and the sheet, its
+   * offset and the walls sewn into a closed shell and made a solid. The
+   * sheet's faces and the offset's come through the sewing as they were.
+   */
+  private static joined(sheet: Sheet, thickness: number): ThickenResult {
+    const offset = OffsetOps.offsetSheet(sheet, thickness);
+    const walls: Face[] = [];
+    const sewn: Sheet[] = [];
+    try {
+      if (offset.sheets.length !== 1) {
+        throw new Error(`the offset parted it into ${offset.sheets.length} surfaces`);
+      }
+      for (const edge of sheet.getBoundaryEdges()) {
+        const images = offset.imageOf(edge);
+        if (images.length !== 1) {
+          throw new Error(`a rim edge has ${images.length} images in the offset`);
+        }
+        walls.push(ThickenOps.wall(edge, images[0] as Edge));
+      }
+      sewn.push(...SheetOps.sew([sheet, offset.sheets[0], ...walls]));
+      if (sewn.length !== 1) {
+        throw new Error(`the surface, its offset and the walls sewed into ${sewn.length} pieces`);
+      }
+      return ThickenOps.checked(SheetOps.solidFromClosed(sewn[0]), sheet, thickness);
+    } finally {
+      for (const shape of [...sewn, ...walls, ...offset.sheets]) shape.dispose();
+    }
+  }
+
+  /** The face ruled between a rim edge and its image, the two run the same way so the face does not twist. */
+  private static wall(edge: Edge, image: Edge): Face {
+    const oc = getOC();
+    const rim = oc.TopoDS.Edge(edge.getShape());
+    const along = oc.TopoDS.Edge(image.getShape());
+    const quarter = EdgeOps.pointAlongRaw(rim, 0.25);
+    const opposite = quarter.distanceTo(EdgeOps.pointAlongRaw(along, 0.25)) > quarter.distanceTo(EdgeOps.pointAlongRaw(along, 0.75));
+    const parallel = opposite ? EdgeOps.reverseEdgeRaw(along) : along;
+    try {
+      return Face.fromTopoDSFace(oc.BRepFill.Face(rim, parallel));
+    } finally {
+      if (parallel !== along) {
+        parallel.delete();
+      }
+      along.delete();
+      rim.delete();
+    }
   }
 
   /** What `step` makes, or — when the kernel cannot make it or makes it unsound — the refusal saying why. */
@@ -145,24 +208,27 @@ export class ThickenOps {
     try {
       return step();
     } catch (error) {
-      if (KernelTraps.isTrap(error) || error instanceof BuildError) {
+      if (KernelTraps.isTrap(error)) {
         throw error;
       }
-      throw ThickenOps.unbuilt(error instanceof Error ? error.message : String(error));
+      throw ThickenOps.unbuilt(error instanceof BuildError ? error.diagnostic : error instanceof Error ? error.message : String(error));
     }
   }
 
   /**
    * The solid with its faces sorted, once it is sound: the faces `IsSame` a
    * face of `base` are the start, the faces that share an edge with one of
-   * those are the wall, the rest the end. A solid that is not valid, or
-   * whose volume strays from `thickness` times its mean area by more than
-   * {@link VOLUME_FACTOR}, is freed and refused.
+   * those are the wall, the rest the end. A solid that is not valid, that
+   * lost a face of `base`, or whose volume strays from `thickness` times its
+   * mean area by more than {@link VOLUME_FACTOR}, is freed and refused.
    */
   private static checked(solid: Solid, base: Sheet, thickness: number): ThickenResult {
     try {
       const volume = requireValidSolid(solid.getShape(), "thicken result", 1).solidVolumes[0];
       const result = ThickenOps.classify(solid, base);
+      if (result.startFaces.length !== base.getFaces().length) {
+        throw new Error(`${result.startFaces.length} of the surface's ${base.getFaces().length} faces came through`);
+      }
       const expected = Math.abs(thickness) * (ThickenOps.area(result.startFaces) + ThickenOps.area(result.endFaces)) / 2;
       if (!(volume > expected / ThickenOps.VOLUME_FACTOR && volume < expected * ThickenOps.VOLUME_FACTOR)) {
         throw new Error(`its volume is ${volume.toPrecision(4)}, where the thickness and the area give about ${expected.toPrecision(4)}`);
@@ -206,7 +272,7 @@ export class ThickenOps {
   /** The refusal of a solid the kernel could not make, or made unsound: `detail` says what went wrong. */
   private static unbuilt(detail: string): BuildError {
     return new BuildError(
-      `thicken: could not build a solid from this surface (${detail}).`,
+      `thicken: could not build a solid from this surface (${detail.replace(/\.$/, '')}).`,
       "Try a smaller thickness, or thicken the surface's faces in smaller groups.",
     );
   }

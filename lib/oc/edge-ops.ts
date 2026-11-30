@@ -221,6 +221,22 @@ export class EdgeOps {
     }
   }
 
+  /**
+   * The point `fraction` of the way along the edge's parameter range, in
+   * the edge's traversal direction: 0 where it starts, 1 where it ends (a
+   * reversed edge is walked from its curve's last parameter to its first).
+   */
+  static pointAlongRaw(edge: TopoDS_Edge, fraction: number): Point {
+    const oc = getOC();
+    const adaptor = new oc.BRepAdaptor_Curve(edge);
+    try {
+      const along = edge.Orientation() === oc.TopAbs_Orientation.TopAbs_REVERSED ? 1 - fraction : fraction;
+      return Convert.toPoint(adaptor.Value(adaptor.FirstParameter() + (adaptor.LastParameter() - adaptor.FirstParameter()) * along), true);
+    } finally {
+      adaptor.delete();
+    }
+  }
+
   static reverseEdgeRaw(edge: TopoDS_Edge): TopoDS_Edge {
     const oc = getOC();
     return oc.TopoDS.Edge(edge.Reversed());

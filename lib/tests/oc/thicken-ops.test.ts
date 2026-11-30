@@ -131,6 +131,65 @@ describe("ThickenOps.thicken", () => {
     });
   });
 
+  describe("a sheet with sharp edges (the joined route)", () => {
+    /** Two faces 10 × 5 meeting at a right angle along the z axis through (10, 0): their normals point into the L. */
+    const ell = () => keep(TestSheets.strip([[0, 0], [10, 0], [10, 10]], 5));
+
+    it("thickens an L outside its corner with a mitred corner", () => {
+      const result = thicken(ell(), -2);
+      expect(requireValidSolid(result.solid.getShape(), "L outside", 1).solids).toBe(1);
+      expect(extent(result.solid)).toEqual([0, -2, 0, 12, 10, 5]);
+      // The legs and the 2 × 2 corner square they meet in.
+      expect(volumeOf(result)).toBeCloseTo((12 * 2 + 10 * 2) * 5, 6);
+      expect(result.startFaces).toHaveLength(2);
+      expect(result.endFaces).toHaveLength(2);
+      expect(result.sideFaces).toHaveLength(6);
+    });
+
+    it("thickens an L inside its corner, the offset faces trimmed where they meet", () => {
+      const result = thicken(ell(), 2);
+      expect(extent(result.solid)).toEqual([0, 0, 0, 10, 10, 5]);
+      expect(volumeOf(result)).toBeCloseTo((10 * 2 + 8 * 2) * 5, 6);
+      const [first, second] = result.endFaces;
+      const corner = first.getEdges().filter(edge => second.getEdges().some(other => other.getShape().IsSame(edge.getShape())));
+      expect(corner).toHaveLength(1);
+    });
+
+    it("keeps the sheet's own faces as the start and its rim as the wall's edges", () => {
+      const strip = ell();
+      const result = thicken(strip, 2);
+      for (const face of strip.getFaces()) {
+        expect(result.startFaces.some(start => start.getShape().IsSame(face.getShape()))).toBe(true);
+      }
+      const wallEdges = result.sideFaces.flatMap(face => face.getEdges());
+      for (const edge of strip.getBoundaryEdges()) {
+        expect(wallEdges.some(other => other.getShape().IsSame(edge.getShape()))).toBe(true);
+      }
+    });
+
+    it("thickens an open box inward into a tray as thick everywhere", () => {
+      const result = thicken(keep(TestSheets.openBox(10, 10, 10)), -1);
+      expect(requireValidSolid(result.solid.getShape(), "tray", 1).solids).toBe(1);
+      expect(extent(result.solid)).toEqual([0, 0, 0, 10, 10, 10]);
+      expect(volumeOf(result)).toBeCloseTo(10 * 10 * 10 - 8 * 8 * 9, 6);
+      expect(result.startFaces).toHaveLength(5);
+      expect(result.endFaces).toHaveLength(5);
+      expect(result.sideFaces).toHaveLength(4);
+    });
+
+    it("thickens an open box outward round its corners", () => {
+      const result = thicken(keep(TestSheets.openBox(10, 10, 10)), 1);
+      expect(extent(result.solid)).toEqual([-1, -1, -1, 11, 11, 10]);
+      expect(volumeOf(result)).toBeCloseTo(12 * 12 * 11 - 10 * 10 * 10, 6);
+    });
+
+    it("thickens an L to both sides", () => {
+      const result = thicken(ell(), 2, true);
+      expect(extent(result.solid)).toEqual([0, -1, 0, 11, 10, 5]);
+      expect(volumeOf(result)).toBeCloseTo((11 * 2 + 9 * 2) * 5, 6);
+    });
+  });
+
   describe("refusals", () => {
     it("refuses a zero thickness", () => {
       expect(refusalOf(() => thicken(keep(TestSheets.plate(10, 5)), 0))).toBe("thicken: the thickness is zero.");
@@ -139,11 +198,6 @@ describe("ThickenOps.thicken", () => {
     it("refuses a closed sheet", () => {
       expect(refusalOf(() => thicken(keep(TestSheets.closedBox(10, 10, 10)), 1)))
         .toBe("thicken: the surface is closed, so thickening it would enclose a void.");
-    });
-
-    it("refuses a sheet with a sharp edge", () => {
-      expect(refusalOf(() => thicken(keep(TestSheets.strip([[0, 0], [10, 0], [10, 10]], 5)), 2)))
-        .toBe("thicken: this surface has sharp edges; thicken its smooth parts separately.");
     });
 
     it("leaves the sheet as it was", () => {

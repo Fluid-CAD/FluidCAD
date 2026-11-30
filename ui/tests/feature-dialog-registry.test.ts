@@ -156,8 +156,8 @@ class FakeService {
 
 const PART_ORDER = [
   'extrude', 'rib', 'hole', 'revolve', 'sweep', 'wrap', 'loft', 'helix', 'intersection-curve', 'projected-curve',
-  'offset-curve', 'bridge', 'curve', 'thicken', 'repeat', 'copy', 'mirror', 'translate', 'rotate', 'split', 'connector', 'boolean',
-  'color', 'plane', 'text',
+  'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'repeat', 'copy', 'mirror', 'translate', 'rotate', 'split',
+  'connector', 'boolean', 'color', 'plane', 'text',
 ] as const;
 type PartId = typeof PART_ORDER[number];
 
@@ -297,6 +297,7 @@ describe('PartFeatureDialogs', () => {
       projectedCurve: fakes['projected-curve'],
       offsetCurve: fakes['offset-curve'],
       compositeCurve: fakes.curve,
+      offsetSurface: fakes['offset-surface'],
     };
     PartFeatureDialogs.register(registry, services as unknown as PartDialogServices);
   });
@@ -533,7 +534,8 @@ describe('PartFeatureDialogs', () => {
   it('edits the rows each dialog owns, and opens the dialog for its parsed kind', () => {
     const rowTypes = [
       'extrude', 'cut', 'rib', 'hole', 'revolve', 'sweep', 'wrap', 'loft', 'helix', 'intersection-curve', 'projected-curve',
-      'offset-curve', 'bridge', 'curve', 'thicken', 'repeat-linear', 'repeat-circular', 'repeat-matrix', 'copy-linear', 'copy-circular', 'copy-pattern',
+      'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'repeat-linear', 'repeat-circular', 'repeat-matrix', 'copy-linear',
+      'copy-circular', 'copy-pattern',
       'mirror', 'translate', 'rotate', 'split', 'connector', 'fuse', 'subtract', 'common', 'color', 'plane', 'text',
     ];
     for (const type of rowTypes) {
@@ -546,7 +548,7 @@ describe('PartFeatureDialogs', () => {
       ['extrude', 'extrude'], ['rib', 'rib'], ['hole', 'hole'], ['revolve', 'revolve'], ['sweep', 'sweep'],
       ['wrap', 'wrap'], ['loft', 'loft'], ['helix', 'helix'], ['intersection-curve', 'intersection-curve'],
       ['projected-curve', 'projected-curve'], ['offset-curve', 'offset-curve'], ['bridge', 'bridge'], ['curve', 'curve'],
-      ['thicken', 'thicken'], ['repeat', 'repeat'],
+      ['thicken', 'thicken'], ['offset-surface', 'offset-surface'], ['repeat', 'repeat'],
       ['copy', 'copy'],
       ['mirror', 'mirror'], ['translate', 'translate'], ['rotate', 'rotate'], ['split', 'split'], ['connector', 'connector'], ['boolean', 'boolean'],
       ['color', 'color'], ['plane', 'plane'], ['text', 'text'],
@@ -767,7 +769,7 @@ describe('PartFeatureDialogs', () => {
     expect(existsSync(fileURLToPath(new URL('../public/icons/thicken.png', import.meta.url)))).toBe(true);
     // Its cell is the Surfaces menu's first.
     const orders = [...main.matchAll(/surfacesMenu\.add\(\{[^}]*?order: (\d+),/g)].map(match => Number(match[1]));
-    expect(orders).toEqual([10]);
+    expect(orders).toEqual([10, 20]);
 
     // Armed, a click lands in the armed row, a face of a solid grows the
     // surface row by the right-click menu or a double-click, and a timeline
@@ -789,6 +791,43 @@ describe('PartFeatureDialogs', () => {
     expect(registry.routeConnectorPick('c1', {})).toBe(false);
     expect(registry.routeHover('s1', FACE, 1, 2)).toBe(false);
     expect(takers('click')).toEqual(['thicken']);
+    // Nor does it pin the sketch toolbar: it finishes no sketch.
+    service.suspended = true;
+    expect(registry.pinsSketchToolbar).toBe(false);
+  });
+
+  it('registers Offset for offset-surface rows, opened second from the Surfaces menu with its icon, with the claims of a surface row', () => {
+    const dialog = registry.get('offset-surface')!;
+    expect(dialog.editRowTypes).toEqual(['offset-surface']);
+    expect(registry.forParsedFeature('offset-surface')).toBe(dialog);
+    // The sketch tool's `offset` rows are no row of its own.
+    expect(registry.editsRowType('offset')).toBe(false);
+    // A surface tool has no create-group button: its cell in the Surfaces menu opens it.
+    expect(dialog.toolbarButton).toBeNull();
+    const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
+    expect(main).toMatch(/new OffsetSurfaceFeatureService\(container, viewer, navbar,\s*surfacesMenu\.add\(\{\s*id: 'offset-surface',\s*label: 'Offset',\s*iconSrc: iconUrl\('offset-surface'\),[^}]*tip: 'Offset faces into a new surface',\s*order: 20,/);
+    expect(existsSync(fileURLToPath(new URL('../public/icons/offset-surface.png', import.meta.url)))).toBe(true);
+
+    // Armed, a click lands in its row, a face of a solid grows it by the
+    // right-click menu or a double-click, and a timeline row lands there
+    // too. A surface row takes no sketch's wire.
+    expect(dialog.isPicking).toBe(false);
+    expect(registry.routeClick('s1', FACE)).toBe(false);
+    const service = arm('offset-surface');
+    expect(dialog.isPicking).toBe(true);
+    expect(registry.routeClick('s1', FACE)).toBe(true);
+    expect(registry.routeContextMenu('s1', FACE, 1, 2)).toBe(true);
+    expect(registry.routeDoubleClick('s1', FACE)).toBe(true);
+    expect(registry.routeTimelinePick(ROW)).toBe(true);
+    expect(registry.routeSketchPick('w1')).toBe(false);
+    expect(service.calls).toEqual(['click', 'context', 'dblclick', 'timeline']);
+    // No axis, plane, connector or hover: a surface row takes none of them.
+    Object.assign(service, { axisPicking: true, planePicking: true, connectorPicking: true, directionPicking: true, hoverPicking: true });
+    expect(registry.routeAxisPick('a1', AXIS)).toBe(false);
+    expect(registry.routePlanePick('q1')).toBe(false);
+    expect(registry.routeConnectorPick('c1', {})).toBe(false);
+    expect(registry.routeHover('s1', FACE, 1, 2)).toBe(false);
+    expect(takers('click')).toEqual(['offset-surface']);
     // Nor does it pin the sketch toolbar: it finishes no sketch.
     service.suspended = true;
     expect(registry.pinsSketchToolbar).toBe(false);

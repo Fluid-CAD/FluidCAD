@@ -302,8 +302,22 @@ describe("fill", () => {
       const fl = fill(rim).continuity("g2").adjacent(b.startFaces());
       render();
       expect(errorOf(fl)).toBeNull();
-      expect(warningsOf(fl)).toEqual([leftAtPosition(1)]);
+      expect(warningsOf(fl)).toEqual([leftAtPosition(1), "fill: a face in .adjacent() is not beside the boundary."]);
       expect(surfaceOf(fl)).toBe("plane");
+    });
+
+    it("warns of a listed face that is not beside the boundary, each face of a selection counted and a surface given whole counted once", () => {
+      const { b, rim, top } = drilled();
+      const one = fill(rim).continuity("g1").adjacent(top, b.startFaces());
+      const several = fill(rim).continuity("g1").adjacent(top, b.sideFaces());
+      const gap = pipeGap();
+      const whole = fill(...gap.boundary()).continuity("g1").adjacent(gap.low, gap.high, b);
+      render();
+      expect(warningsOf(one)).toEqual(["fill: a face in .adjacent() is not beside the boundary."]);
+      expect(warningsOf(several)).toEqual(["fill: 4 faces in .adjacent() are not beside the boundary."]);
+      // Each wall has its one face beside the boundary; the block has none.
+      expect(warningsOf(whole)).toEqual(["fill: a face in .adjacent() is not beside the boundary."]);
+      expect(gap.tangent(whole)).toBe(true);
     });
 
     it("refuses both faces beside an edge listed", () => {
@@ -338,16 +352,42 @@ describe("fill", () => {
       expect(continuityAt(faceOf(lowOnly), highWall, middle(40)).g1).toBe(false);
     });
 
-    it("builds a fill that cannot reach what was asked, and says so: a tangent square to the opening, a curvature across a quarter pipe", () => {
+    it("caps an opening whose wall stands square to it with a dome tangent to the wall: the end of a tube, a hole's rim with its wall listed", () => {
       const { rim, wall } = drilled();
-      const square = fill(rim).continuity("g1").adjacent(wall);
+      const boss = fill(rim).continuity("g1").adjacent(wall);
+      sketch(plane("xy", 50), () => {
+        circle([0, 0], 20);
+      });
+      const tube = extrude(30).surface();
+      const cap = fill(tube.endEdges()).continuity("g1");
+      render();
+
+      for (const fl of [cap, boss]) {
+        expect(errorOf(fl)).toBeNull();
+        expect(warningsOf(fl)).toEqual([]);
+        expect(surfaceOf(fl)).toBe("fitted");
+      }
+      // Half as high as the opening is wide, close to a hemisphere, rising out of the tube.
+      expect(distanceTo(cap, [0, 0, 90])).toBeLessThan(0.1);
+      expect(distanceTo(cap, [0, 0, 80])).toBeGreaterThan(9);
+      const tubeWall = sheetOf(tube).getFaces()[0];
+      expect([0.5, 2, 3.5, 5].every(angle => continuityAt(faceOf(cap), tubeWall, new Point(10 * Math.cos(angle), 10 * Math.sin(angle), 80)).g1)).toBe(true);
+      expect(distanceTo(boss, [20, 10, 15])).toBeLessThan(0.1);
+    });
+
+    it("builds a fill that cannot reach what was asked, and says so: a tangent at the corners of a half pipe's end, a curvature across a quarter pipe", () => {
+      const half = extrude(30, sketch(plane("xy", 100), () => {
+        arc([10, 0], [-10, 0], [0, 0]);
+      })).surface();
+      const chord = segs([[[10, 0], [-10, 0]]], plane("xy", 130) as unknown as SceneObject);
+      const cornered = fill(half.endEdges(), chord).continuity("g1");
       const gap = pipeGap();
       const curved = fill(...gap.boundary()).continuity("g2");
       render();
 
-      expect(errorOf(square)).toBeNull();
-      expect(warningsOf(square)).toEqual(["fill: the surface is up to 90° off tangent to its adjacent faces."]);
-      expect(area(sheetOf(square))).toBeCloseTo(Math.PI * 25, 1);
+      expect(errorOf(cornered)).toBeNull();
+      expect(warningsOf(cornered)).toHaveLength(1);
+      expect(warningsOf(cornered)[0]).toMatch(/^fill: the surface is up to (89|90)° off tangent to its adjacent faces\.$/);
 
       expect(errorOf(curved)).toBeNull();
       expect(warningsOf(curved)).toEqual(["fill: the surface does not match the curvature of its adjacent faces."]);
@@ -419,7 +459,13 @@ describe("fill", () => {
       const fl = fill(rectangle()).guides(over.geometries.p, under.geometries.p);
       const b = block();
       const faces = fill(rectangle()).guides(b);
+      const nothing = select(edge().circle());
+      const nowhere = fill(rectangle()).guides((nothing as Chain).start());
       render();
+      expect(errorOf(nowhere)).toBe(refusal(
+        "fill: guide 1 names no point.",
+        "Check what the point is taken on: a selection that matches nothing has no start or end.",
+      ));
       expect(errorOf(fl)).toBe(refusal("fill: could not fit a surface to this boundary (the kernel found no surface).", FIT_HINT));
       expect(sheetsOf(fl)).toEqual([]);
       expect(errorOf(faces)).toMatch(/^fill: guide 1 is a solid; pick the edges to use\./);
@@ -580,6 +626,21 @@ describe("fill", () => {
       expect(volumeOf(solid)).toBeLessThan(175);
       // The fill was used up: the solid stands in for it.
       expect(sheetsOf(fl)).toEqual([]);
+    });
+
+    it("thickens the dome over a tube's end into a sound solid", () => {
+      sketch("xy", () => {
+        circle([0, 0], 20);
+      });
+      const tube = extrude(30).surface();
+      const t = thicken(1, fill(tube.endEdges()).continuity("g1")).new();
+      render();
+      expect(errorOf(t)).toBeNull();
+      const [solid] = solidsOf(t);
+      expectSoundSolid(solid, volumeOf(solid), 6);
+      // A shell 1 thick on a dome of about a hemisphere's area (628): inside or outside it.
+      expect(volumeOf(solid)).toBeGreaterThan(550);
+      expect(volumeOf(solid)).toBeLessThan(760);
     });
 
     it("caps a solid's opening so the cap thickens into the solid", () => {

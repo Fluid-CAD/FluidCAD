@@ -373,9 +373,31 @@ Dialog fields:
   path that forks
   shows the refusal with its point in the dialog; so does a Rib spine that
   forks.
-- **Loft**: tabs; **Sketches — in loft order** (reorderable); **Guides —
-  optional, up to 2**; start / end condition (none / normal / tangent) with a
-  magnitude; **Thin**.
+- **Loft**: tabs **Solid / Surface**, then **Add / Remove / New**;
+  **Sketches — in loft order** (reorderable; faces picked in 3D too);
+  **Guides — optional, up to 2** (prompt *Pick guide sketches or curves*);
+  **Connections**; **Start condition** / **End condition** (None / Normal /
+  Tangent) with a magnitude; **Thin walls**; **Scope**. On **Surface** the
+  Add / Remove / New row and Scope leave the dialog, Thin walls is greyed
+  out, and the list reads **Profiles — in loft order** with the prompt
+  *Pick sketches, curves or edges of a body* and the **Pick sketch edges** /
+  **Done** link under it; each row is one profile, one argument: a sketch
+  or a curve whole, a single sketch edge (chip *Arc · s*), or edges of a
+  body, which join the last row while they carry on its chain (*Picked
+  edges (4)*) and start the next profile otherwise. While a profile is open
+  the Guides and Connections slots are greyed out with *Guides need closed
+  profiles: profile 2 is open.* / *Connections need closed profiles: …*
+  (their chips kept, not written) and Tangent is disabled (*A tangent
+  takeoff needs closed profiles: …*). An open sketch under Solid shows
+  *loft: profile 1 is open, so it encloses nothing to fill. Close it, turn
+  on Thin walls, or choose Surface to make a surface from it.*; a curve
+  among the profiles under Solid *Profile 2 is a curve, and a solid fills
+  what its profiles enclose. Take it off, or choose Surface.*; a face under
+  Surface *Profile 1 is a face, and a surface is made from curves. Take it
+  off, or choose Solid.* It opens on Solid; two or more curves or chains of
+  edges selected before clicking Loft open it on Surface with each a
+  profile in the order selected, two or more faces on Solid; one alone,
+  a mix, a vertex or a fork take nothing.
 - **Rib**: **Spine sketch**, thickness, parallel / extend / draft, scope.
 - **Wrap**: sketch, **Cylindrical face** slot, thickness, Add / Remove / New.
 - **Helix**: **From axis** / **From face** source, **Radius**, **Pitch**,

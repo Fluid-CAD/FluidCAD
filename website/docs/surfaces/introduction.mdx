@@ -40,7 +40,7 @@ extrude(25)             // a solid
 extrude(25).surface()   // a surface from the same sketch
 ```
 
-A dialog opens on **Solid**, whatever the scene holds. To open it on **Surface**, select the profile first: a curve, or edges of a solid or a surface, selected before you click the tool go into its **Profile** row. Each tool's page says what it takes. [Sweep](/docs/3d-operations/sweep#on-the-surface-tab) also has a path to fill, so it sorts what is selected: a closed curve or a loop of edges is the profile, and a helix, an open curve or an open chain of edges is the path. A row made on one tab can be reopened from the timeline and switched to the other.
+A dialog opens on **Solid**, whatever the scene holds. To open it on **Surface**, select the profile first: a curve, or edges of a solid or a surface, selected before you click the tool go into its **Profile** row. Each tool's page says what it takes. [Sweep](/docs/3d-operations/sweep#on-the-surface-tab) also has a path to fill, so it sorts what is selected: a closed curve or a loop of edges is the profile, and a helix, an open curve or an open chain of edges is the path. [Loft](/docs/3d-operations/loft#on-the-surface-tab) takes two or more profiles, so it opens on Surface over two or more curves or chains of edges, each a profile. A row made on one tab can be reopened from the timeline and switched to the other.
 
 ## The surface tools
 
@@ -49,6 +49,7 @@ A dialog opens on **Solid**, whatever the scene holds. To open it on **Surface**
 | [Extrude](/docs/3d-operations/extrude#surface) | **Extrude** › **Surface** tab | A profile's curves swept straight along its plane's normal: a ribbon from an open sketch, a tube with no caps from a closed one, a wall from a curve or from the edges of a body |
 | [Revolve](/docs/3d-operations/revolve#surface) | **Revolve** › **Surface** tab | A profile's curves turned about an axis: a vase wall from an open sketch, the hollow skin of a ring from a closed one, a bowl closed to a point where the profile touches the axis, a band from a curve or from the edges of a body |
 | [Sweep](/docs/3d-operations/sweep#surface) | **Sweep** › **Surface** tab | A profile's curves carried along a smooth path: a gutter from an open sketch, a tube wall with open ends from a closed one, a helicoid from a line along a helix, a wall from a curve or from the edges of a body. A path with a sharp corner is refused for now |
+| [Loft](/docs/3d-operations/loft#surface) | **Loft** › **Surface** tab | A skin through two or more profiles in order, each one argument: a sheet with a four-sided rim through open curves, a tube wall with open ends through closed ones, from sketches, single sketch edges, curves or edges of a body. Guides, connections and a tangent takeoff need closed profiles for now |
 
 The toolbar's **Surfaces** menu is for the tools that work on surfaces. It has no tools yet.
 
@@ -61,7 +62,7 @@ Its faces and edges are hovered and picked like a solid's, from either side, and
 ## What takes a surface
 
 - The [curve tools](/docs/curves/introduction) read surfaces: [Intersect](/docs/curves/intersect) finds the curve where a surface meets other faces, [Project](/docs/curves/project) lays curves onto it and [Offset](/docs/curves/offset) runs a curve along it. A click on a face of a surface takes the whole surface.
-- A surface's edges are edges like any other: a [sweep](/docs/3d-operations/sweep) path, a piece of a [composite curve](/docs/curves/composite), the profile of another surface.
+- A surface's edges are edges like any other: a [sweep](/docs/3d-operations/sweep) path, a piece of a [composite curve](/docs/curves/composite), the profile of another surface or one profile of a [loft](/docs/3d-operations/loft#what-a-profile-can-be).
 - [Translate, rotate and mirror](/docs/transforms/introduction) move it, [repeat](/docs/patterns/repeat) repeats the feature that made it, and [color](/docs/appearance/color) paints it.
 - [Export](/docs/import-export/export) writes it to STEP, and [Import](/docs/import-export/import) brings the surfaces of a STEP file in.
 

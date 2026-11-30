@@ -43,7 +43,6 @@ import { AnchoredLazyVertex } from "../features/anchored-vertex.js";
 import { LazyVertex } from "../features/lazy-vertex.js";
 import { SolvedPoint } from "../features/2d/solved/point.js";
 import { Sketch } from "../features/2d/sketch.js";
-import { Offset } from "../features/2d/offset.js";
 import { Projection } from "../features/2d/projection.js";
 import { Intersect } from "../features/2d/intersect.js";
 import { IntersectionCurve } from "../features/intersection-curve.js";
@@ -134,7 +133,7 @@ export type FeatureSources =
   | { feature: 'wrap'; sketch: SourceSlot; face: SourceSlot }
   /** The single source: an axis statement (axis mode) or a face (face mode). */
   | { feature: 'helix'; source: SourceSlot }
-  | { feature: 'shell' | 'fillet' | 'chamfer' | 'offset'; selection: SourceSlot }
+  | { feature: 'shell' | 'fillet' | 'chamfer'; selection: SourceSlot }
   /**
    * A colour: the faces it paints, as entities on the pre-statement solids
    * (`opaque` when it paints whole objects or nothing pickable), plus the
@@ -378,12 +377,6 @@ export function resolveFeatureSources(
         feature: 'curve',
         parts: feature.partOperands.map(operand => resolver.curveOperandSlot(operand)),
       };
-    }
-    // A top-level (face-target) offset: its targets are face selections, the
-    // same shape as shell's. In-sketch offsets never reach here — their edit
-    // dialog seeds through the 2D sketch-feature-sources route instead.
-    if (feature instanceof Offset) {
-      return { ok: true, feature: 'offset', selection: resolver.entitiesSlot(feature.targetObjects) };
     }
     if (feature instanceof Sweep) {
       return {

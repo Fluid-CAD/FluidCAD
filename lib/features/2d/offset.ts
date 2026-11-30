@@ -2,12 +2,9 @@ import { WireOps } from "../../oc/wire-ops.js";
 import { EdgeOps } from "../../oc/edge-ops.js";
 import { SceneObject } from "../../common/scene-object.js";
 import { Edge } from "../../common/edge.js";
-import { Face } from "../../common/face.js";
-import { Plane } from "../../math/plane.js";
 import { Wire } from "../../common/wire.js";
 import { ExtrudableGeometryBase } from "./extrudable-base.js";
 import { EdgeTargetArg, GeometrySceneObject } from "./geometry.js";
-import { SelectSceneObject } from "../select.js";
 import { LazySelectionSceneObject } from "../lazy-scene-object.js";
 import { EdgeQuery } from "../../oc/edge-query.js";
 import { Point } from "../../math/point.js";
@@ -33,50 +30,11 @@ export class Offset extends ExtrudableGeometryBase {
   }
 
   build() {
-    let sourceObjects: Map<Edge, SceneObject>;
-    if (this.sketch) {
-      // Explicit targets (objects, accessors, selections, edge filters)
-      // narrow the offset; otherwise offset the whole sketch.
-      sourceObjects = this.sourceGeometries?.length
-        ? this.resolveEdgeTargets(this.sourceGeometries)
-        : this.sketch.getEdgesWithOwner();
-    }
-    else {
-      if (!this.sourceGeometries?.length) {
-        throw new Error("Offset outside a sketch requires face or geometry targets");
-      }
-
-      sourceObjects = new Map<Edge, SceneObject>();
-      const faces: Face[] = [];
-      for (const obj of this.sourceGeometries) {
-        if (!(obj instanceof SceneObject)) {
-          throw new Error("Offset: edge filters are only supported inside a sketch");
-        }
-        const shapes = obj.getShapes();
-        for (const shape of shapes) {
-          if (shape instanceof Face) {
-            faces.push(shape);
-          }
-          else if (shape instanceof Edge) {
-            sourceObjects.set(shape, obj);
-          }
-          else if (shape instanceof Wire) {
-            for (const edge of shape.getEdges()) {
-              sourceObjects.set(edge, obj);
-            }
-          }
-        }
-      }
-
-      if (faces.length > 0) {
-        if (sourceObjects.size > 0) {
-          throw new Error("Offset: face and edge targets cannot be mixed");
-        }
-        this.buildFromFaces(faces);
-        this.consumeSelectionTargets();
-        return;
-      }
-    }
+    // Explicit targets (objects, accessors, selections, edge filters)
+    // narrow the offset; otherwise offset the whole sketch.
+    const sourceObjects = this.sourceGeometries?.length
+      ? this.resolveEdgeTargets(this.sourceGeometries)
+      : this.sketch.getEdgesWithOwner();
 
     // Statement order anchors the edge indices (`o.edge(i)`): the groups, and
     // the walk of every offset wire, start from the earliest drawn source.
@@ -292,60 +250,6 @@ export class Offset extends ExtrudableGeometryBase {
       return new OffsetEdge(this.generateUniqueName(`edge-${roleOrIndex}`), this, roleOrIndex);
     }
     return super.edge(roleOrIndex, roleIndex);
-  }
-
-  /**
-   * Face-target mode only: explicit select() targets are single-use, like
-   * every other consumer's (shell, projection). Lazy accessors stay, and
-   * edge-mode offsets (2D geometry) are never consumed.
-   */
-  private consumeSelectionTargets() {
-    for (const obj of GeometrySceneObject.sceneObjectTargets(this.sourceGeometries)) {
-      if (obj instanceof SelectSceneObject) {
-        obj.removeShapes(this);
-      }
-    }
-  }
-
-  /**
-   * Face-target mode: offsets the outlines of one or more coplanar faces on
-   * the faces' own plane. All wires of a face offset together (region
-   * semantics — a positive distance grows the outline, holes shrink), and the
-   * result behaves like sketch geometry with the face plane as its plane, so
-   * it can be extruded like any other profile.
-   */
-  private buildFromFaces(faces: Face[]) {
-    if (this._close) {
-      throw new Error("Offset.close() is not supported for face targets — face outlines are already closed");
-    }
-
-    const plane = faces[0].getPlane();
-    for (const face of faces.slice(1)) {
-      if (!plane.isCoplanarWith(face.getPlane(), mmTol(1e-6), 1e-6)) {
-        throw new Error("Offset: face targets must be coplanar");
-      }
-    }
-    this.setState('plane', plane);
-
-    for (const face of faces) {
-      const offsetWires = WireOps.offsetFaceOutline(face.getShape(), this.distance);
-      for (const wire of offsetWires) {
-        for (const edge of wire.getEdges()) {
-          edge.setProvenance('offset-of');
-          this.addShape(edge);
-        }
-      }
-    }
-  }
-
-  /** In face-target mode the plane is derived from the faces, not a sketch. */
-  override getPlane(): Plane {
-    return (this.getState('plane') as Plane) ?? super.getPlane();
-  }
-
-  /** The SceneObject targets (selections, accessors), for edit-dialog seeding. */
-  get targetObjects(): SceneObject[] {
-    return GeometrySceneObject.sceneObjectTargets(this.sourceGeometries);
   }
 
   override getDependencies(): SceneObject[] {

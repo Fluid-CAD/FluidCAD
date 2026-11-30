@@ -184,6 +184,28 @@ export function cylinderWall(r: number, length: number, sweep: number, from = 0)
   }
 }
 
+/**
+ * A cone wall around Z that narrows upwards to radius `r` at its top rim,
+ * `height` tall, its side `semiAngle` radians off the axis, as a one-face
+ * sheet the caller owns: at its top rim the wall leans `π/2 − semiAngle`
+ * out of the rim's plane.
+ */
+export function coneWall(r: number, height: number, semiAngle: number): Sheet {
+  const oc = getOC();
+  const axes = new oc.gp_Ax3();
+  const cone = new oc.gp_Cone(axes, -semiAngle, r + height * Math.tan(semiAngle));
+  const maker = new oc.BRepBuilderAPI_MakeFace(cone, 0, 2 * Math.PI, 0, height / Math.cos(semiAngle));
+  const face: TopoDS_Face = maker.Face();
+  try {
+    return SheetOps.fromRawFace(face);
+  } finally {
+    face.delete();
+    maker.delete();
+    cone.delete();
+    axes.delete();
+  }
+}
+
 /** An open profile extruded `height` along +Z, as the sheet the caller owns; the wire is freed. */
 function prismOf(wire: Wire, height: number): Sheet {
   try {

@@ -15,7 +15,7 @@ import type { Sheet } from "../../common/sheet.js";
 import { Point } from "../../math/point.js";
 import { Vector3d } from "../../math/vector3d.js";
 import { continuityAt } from "../helpers/continuity.js";
-import { TestSheets, cylinderWall } from "../helpers/sheets.js";
+import { TestSheets, coneWall, cylinderWall } from "../helpers/sheets.js";
 
 const owned: { dispose(): void }[] = [];
 function keep<T extends { dispose(): void }>(item: T): T {
@@ -72,7 +72,7 @@ const TOLERANCE = 1e-3;
 
 /** The rim edge of `sheet` lying at height `z`. */
 const rimAt = (sheet: Sheet, z: number) => sheet.getBoundaryEdges()
-  .find(edge => Math.abs(edge.getFirstPoint().z - z) < 1e-9 && Math.abs(edge.getLastPoint().z - z) < 1e-9)!;
+  .find(edge => Math.abs(edge.getFirstPoint().z - z) < 1e-6 && Math.abs(edge.getLastPoint().z - z) < 1e-6)!;
 
 /**
  * A gap in a pipe of radius 10: two walls through `sweep`, one up to
@@ -232,15 +232,67 @@ describe("FillOps", () => {
       expect(gap.samples.some(({ point, wall }) => !continuityAt(face, wall, point).g2)).toBe(true);
     });
 
-    it("reports a tangent it cannot reach: the end of a half pipe, whose wall stands square to the opening, is capped flat", () => {
+    it("caps the end of a tube tangentially with a dome: its wall stands square to the opening, and the fit starts from a surface that rises with it", () => {
+      const tube = keep(cylinderWall(10, 30, 2 * Math.PI));
+      const wall = tube.getFaces()[0];
+      const on = (angle: number, z: number) => P(10 * Math.cos(angle), 10 * Math.sin(angle), z);
+      for (const [z, apex] of [[30, 40], [0, -10]]) {
+        const rim = rimAt(tube, z);
+        const { face, positionError, tangentError } = fill([rim], { supports: [{ edge: rim, face: wall, order: "g1" }] });
+        expect(findings(face)).toEqual([]);
+        expect(positionError).toBeLessThan(TOLERANCE);
+        // Started from the plane of the rim, the kernel hands back the flat disc, 1.5708 rad off.
+        expect(tangentError).toBeLessThan(1e-3);
+        for (const angle of [0.5, 2, 3.5, 5]) {
+          expect(continuityAt(face, wall, on(angle, z)).g1).toBe(true);
+        }
+        // Out of the tube, not back into it: close to a hemisphere (area 628.3) with its top 10 from the rim.
+        expect(distanceTo(face, P(0, 0, apex))).toBeLessThan(0.1);
+        expect(area(face)).toBeGreaterThan(620);
+        expect(area(face)).toBeLessThan(680);
+      }
+    });
+
+    it("caps the end of a tube with curvature asked: curvature met, the tangent 0.7° off and told", () => {
+      const tube = keep(cylinderWall(10, 30, 2 * Math.PI));
+      const rim = rimAt(tube, 30);
+      const { face, positionError, tangentError, curvatureError } = fill([rim], { supports: [{ edge: rim, face: tube.getFaces()[0], order: "g2" }] });
+      expect(findings(face)).toEqual([]);
+      expect(positionError).toBeLessThan(TOLERANCE);
+      // Measured: 1.22e-2 rad and 1.43e-3 per mm.
+      expect(tangentError).toBeGreaterThan(0.01);
+      expect(tangentError).toBeLessThan(0.02);
+      expect(curvatureError).toBeLessThan(2e-3);
+    });
+
+    it.each([[15, 0.966], [10, 0.985], [1, 0.9998]])("is tangent to a cone's wall %d° off the axis at its narrow end (lean %d), on either side of where the start changes", semiAngle => {
+      const cone = keep(coneWall(10, 10, semiAngle * Math.PI / 180));
+      const rim = rimAt(cone, 10);
+      const { face, positionError, tangentError } = fill([rim], { supports: [{ edge: rim, face: cone.getFaces()[0], order: "g1" }] });
+      expect(findings(face)).toEqual([]);
+      expect(positionError).toBeLessThan(TOLERANCE);
+      expect(tangentError).toBeLessThan(1e-3);
+      expect(continuityAt(face, cone.getFaces()[0], P(10, 0, 10)).g1).toBe(true);
+    });
+
+    it("reports a tangent it cannot reach all along: the end of a half pipe closed by its chord rises with the wall and still creases at the two corners", () => {
       const pipe = keep(TestSheets.halfPipe(10, 30));
       const end = rimAt(pipe, 30);
       const edges = [end, line(P(10, 0, 30), P(-10, 0, 30))];
       const { face, positionError, tangentError } = fill(edges, { supports: [{ edge: end, face: pipe.getFaces()[0], order: "g1" }] });
       expect(findings(face)).toEqual([]);
       expect(positionError).toBeLessThan(TOLERANCE);
-      expect(area(face)).toBeCloseTo(Math.PI * 50, 3);
-      expect(tangentError).toBeCloseTo(Math.PI / 2, 3);
+      // No longer the flat half disc (157.1): it bulges out of the pipe.
+      expect(area(face)).toBeGreaterThan(250);
+      // At a corner the wall's plane and the chord cannot both be followed.
+      expect(tangentError).toBeGreaterThan(1);
+    });
+
+    it("refuses the end of a square tube held tangent to its four flat walls, which no smooth surface is at the corners", () => {
+      const box = keep(TestSheets.openBox(20, 10, 8));
+      const rim = box.getBoundaryEdges();
+      const supports = rim.map(edge => ({ edge, face: box.getFacesOfEdge(edge)[0], order: "g1" as const }));
+      expect(() => FillOps.fill(request(rim, { supports }))).toThrow(/^the surface the kernel fitted is not sound/);
     });
 
     it("refuses a support whose edge is not the face's own, where the kernel would trap", () => {

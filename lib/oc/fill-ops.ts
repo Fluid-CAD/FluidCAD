@@ -1,15 +1,18 @@
-import type { GeomAbs_Shape, TopoDS_Edge, TopoDS_Face } from "ocjs-fluidcad";
+import type { GeomAbs_Shape, TopAbs_ShapeEnum, TopoDS_Edge, TopoDS_Face } from "ocjs-fluidcad";
 import { getOC } from "./init.js";
 import { Convert } from "./convert.js";
 import { EdgeOps } from "./edge-ops.js";
 import { describeOcException } from "./errors.js";
+import { Explorer } from "./explorer.js";
+import { FaceOps } from "./face-ops.js";
 import { KernelTraps } from "./kernel-traps.js";
 import { ShapeOps } from "./shape-ops.js";
 import { requireValidSheet } from "./sheet-validation.js";
 import { WireOps, type WalkStep } from "./wire-ops.js";
 import { Face } from "../common/face.js";
 import type { Edge } from "../common/edge.js";
-import type { Point } from "../math/point.js";
+import { Point } from "../math/point.js";
+import { Vector3d } from "../math/vector3d.js";
 
 /** How a fill meets a face beside its boundary: tangent or curvature. */
 export type FillOrder = 'g1' | 'g2';
@@ -113,7 +116,11 @@ export class FillOps {
     const orders = request.edges.map(edge => edge.support?.order ?? 'g0');
     const highest = orders.includes('g2') ? 'g2' : orders.includes('g1') ? 'g1' : 'g0';
     const maker = new oc.BRepOffsetAPI_MakeFilling(FillOps.DEGREE[highest]);
+    const start = FillOps.leaningStart(request);
     try {
+      if (start) {
+        maker.LoadInitSurface(start);
+      }
       for (const { edge, support } of request.edges) {
         FillOps.withRaw(edge, raw => {
           if (support) {
@@ -160,6 +167,149 @@ export class FillOps {
         throw error;
       }
     } finally {
+      maker.delete();
+      start?.delete();
+    }
+  }
+
+  /** How many points along each boundary edge the boundary is read at to place a leaning start. */
+  private static readonly BOUNDARY_SAMPLES = 8;
+
+  /**
+   * How far the faces the fill is to continue must lean out of the
+   * boundary's plane, as the sine of the angle, before the fit is started
+   * from a surface that leans with them ({@link leaningStart}). Measured
+   * on the narrow end of cones of radius 10: started from the plane, the
+   * fit is tangent to within 1e-6 rad up to a lean of 0.966 (a wall 75°
+   * out of the plane), and from 0.985 (80°) on it blows up or stays flat.
+   * Below the threshold the plane is the better start: with curvature
+   * asked it is met to 1e-5 per mm, against 2e-2 from a leaning start.
+   */
+  private static readonly LEAN_THRESHOLD = 0.97;
+
+  /**
+   * The surface the fit starts from where the faces it is to continue
+   * lean out of the boundary's plane to one side — the wall of a tube at
+   * its end, which stands square to the opening. Left alone, the kernel
+   * starts from the plane of the boundary and deforms it; a tangent that
+   * far from the plane it does not reach, and hands back the flat face
+   * (measured on the end of a tube of radius 10: 1.5708 rad off). Started
+   * from a surface that already rises the way the faces go on, it does
+   * (1.5e-4 rad).
+   *
+   * The start is the position-only fill of the same boundary through one
+   * point: the boundary's centre, pushed along its plane's normal to the
+   * side the faces continue to, by half the boundary's radius times the
+   * lean — over a tube's end the fit then settles close to a hemisphere
+   * (radius 10: a dome 10 high).
+   * Null where no edge has a face to continue, where the faces lean less
+   * than {@link LEAN_THRESHOLD} or to both sides (a gap between two
+   * walls), or where no such start can be built: the fit then starts from
+   * the plane, as it always did.
+   */
+  private static leaningStart(request: FillRequest): TopoDS_Face | null {
+    if (request.edges.every(step => !step.support)) {
+      return null;
+    }
+    const oc = getOC();
+    const count = FillOps.BOUNDARY_SAMPLES;
+    const points: Point[] = [];
+    let onward = new Vector3d(0, 0, 0);
+    let read = 0;
+    for (const { edge, forward, support } of request.edges) {
+      FillOps.withRaw(edge, raw => {
+        const face = support ? oc.TopoDS.Face(support.face.getShape()) : null;
+        const adaptor = new oc.BRepAdaptor_Curve(raw);
+        const at = new oc.gp_Pnt();
+        const along = new oc.gp_Vec();
+        try {
+          const [first, last] = [adaptor.FirstParameter(), adaptor.LastParameter()];
+          const sense = face ? FillOps.senseIn(raw, face) : 0;
+          for (let i = 0; i < count; i++) {
+            // In the walk's order, so the points go round the loop once.
+            const share = (i + 0.5) / count;
+            const onCurve = forward ? share : 1 - share;
+            adaptor.D1(first + (last - first) * onCurve, at, along);
+            points.push(new Point(at.X(), at.Y(), at.Z()));
+            const normal = face && sense !== 0 ? FaceOps.outwardNormalOnEdge(face, raw, onCurve) : null;
+            if (normal) {
+              // The face lies to the left of its edge, seen along its normal: onward is to the right.
+              const tangent = new Vector3d(along.X(), along.Y(), along.Z()).normalize().multiply(sense);
+              onward = onward.add(tangent.cross(normal));
+              read++;
+            }
+          }
+        } finally {
+          along.delete();
+          at.delete();
+          adaptor.delete();
+          face?.delete();
+        }
+      });
+    }
+    if (read === 0) {
+      return null;
+    }
+    const centre = points.reduce((sum, point) => sum.add(new Vector3d(point.x, point.y, point.z)), new Vector3d(0, 0, 0)).divide(points.length);
+    const spokes = points.map(point => new Vector3d(point.x, point.y, point.z).subtract(centre));
+    // The normal of the plane nearest the loop: the sum of the triangles it fans into from its centre.
+    const fan = spokes.reduce((sum, spoke, i) => sum.add(spoke.cross(spokes[(i + 1) % spokes.length])), new Vector3d(0, 0, 0));
+    if (fan.isZero(1e-12)) {
+      return null;
+    }
+    const normal = fan.normalize();
+    const lean = onward.divide(read).dot(normal);
+    if (Math.abs(lean) < FillOps.LEAN_THRESHOLD) {
+      return null;
+    }
+    const radius = spokes.reduce((sum, spoke) => sum + spoke.length(), 0) / spokes.length;
+    const apex = centre.add(normal.multiply(lean * radius / 2));
+    return FillOps.through(request, new Point(apex.x, apex.y, apex.z));
+  }
+
+  /**
+   * Which way an edge runs in a face's own boundary against the way its
+   * curve runs: 1 the same way, -1 against it, 0 where the edge is not an
+   * edge of the face.
+   */
+  private static senseIn(edge: TopoDS_Edge, face: TopoDS_Face): 1 | -1 | 0 {
+    const oc = getOC();
+    const edges = Explorer.findShapes(face, oc.TopAbs_ShapeEnum.TopAbs_EDGE as TopAbs_ShapeEnum);
+    try {
+      const own = edges.find(candidate => candidate.IsSame(edge));
+      if (!own) {
+        return 0;
+      }
+      return own.Orientation() === oc.TopAbs_Orientation.TopAbs_REVERSED ? -1 : 1;
+    } finally {
+      edges.forEach(candidate => candidate.delete());
+    }
+  }
+
+  /** The position-only fill of the request's boundary through `point`, as a raw face the caller frees; null where the kernel makes none. */
+  private static through(request: FillRequest, point: Point): TopoDS_Face | null {
+    const oc = getOC();
+    const maker = new oc.BRepOffsetAPI_MakeFilling();
+    const [gp, dispose] = Convert.toGpPnt(point);
+    try {
+      for (const { edge } of request.edges) {
+        FillOps.withRaw(edge, raw => maker.Add(raw, FillOps.order('g0'), true));
+      }
+      maker.Add(gp);
+      FillOps.build(maker);
+      const made = maker.Shape();
+      try {
+        return oc.TopoDS.Face(made);
+      } finally {
+        made.delete();
+      }
+    } catch (error) {
+      if (KernelTraps.isTrap(error)) {
+        throw error;
+      }
+      return null;
+    } finally {
+      dispose();
       maker.delete();
     }
   }

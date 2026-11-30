@@ -23,28 +23,46 @@ export type OperandRow = {
    */
   option?: boolean;
   /**
-   * An ordered row: each of its picks is written as an argument of its own,
-   * in pick order — `curve(a, b, c)` — where every other row writes one
-   * argument, a list when it holds several. For a row whose order is what
-   * the statement means (the pieces of a composite curve, walked as
-   * written; the guides of a fill), so that an edit adds, removes or moves
-   * one operand and leaves the others as written. The same pick given twice
-   * is written once, where it is first given. A statement has at most one,
+   * A rest row, written as the call's remaining arguments: each of its
+   * picks an argument of its own, in pick order — `curve(a, b, c)`,
+   * `offset(2, a, b)` — where every other row writes one argument, a list
+   * when it holds several, so that an edit adds, removes or moves one
+   * operand and leaves the others as written. The same pick given twice is
+   * written once, where it is first given. A statement has at most one,
    * after its other argument rows: every argument from there to the options
-   * object is one of its operands. With it go the refusals of the three
-   * forms no dialog shows pick by pick.
+   * object is one of its operands. With it go whether its order is meaning
+   * and the refusals of the forms no dialog shows pick by pick.
    */
-  ordered?: OrderedRowRefusals;
+  rest?: RestRow;
 };
 
-/** Why a statement's ordered row cannot be shown pick by pick, by the form it is written in. */
-export type OrderedRowRefusals = {
-  /** An operand spread from a list: `curve(...pieces)`. */
+/**
+ * How a rest row ({@link OperandRow.rest}) is resolved and read back:
+ * whether its order is meaning, and the words of the forms it refuses.
+ */
+export type RestRow = {
+  /**
+   * Whether the order of its operands is what the statement means — the
+   * pieces of a composite curve, walked as written; the guides of a fill:
+   * each pick is then resolved on its own and stands where it was picked.
+   * Otherwise the row's edges or faces are synthesized together, as a
+   * one-argument row's are, each selector they come to an argument.
+   */
+  ordered: boolean;
+  /** The refusal of an operand spread from a list: `curve(...pieces)`. */
   spread: string;
-  /** An operand that is itself a list: `curve([a, b])`. */
-  list: string;
-  /** No operand at all: `curve()`. */
-  none: string;
+  /**
+   * The refusal of an operand that is itself a list: `curve([a, b])`.
+   * Absent, a list's elements are read as operands of the row, as the
+   * engine reads them; a list with none is not a form the dialog shows.
+   */
+  list?: string;
+  /**
+   * The refusal of no operand at all: `curve()`. Absent, the row reads
+   * empty, and kept empty it is written as no argument: the engine takes
+   * what it takes in its place (the `select(…)` written before the call).
+   */
+  none?: string;
 };
 
 /** Each row's picks, by row, as a create spec carries them. */
@@ -58,11 +76,11 @@ type OperandRef = { line: number; column: number } | null;
 
 /**
  * Each row read back, as a parsed statement carries it: `<row>Texts`, its
- * operands verbatim — a list's elements, or the bare expression; an ordered
+ * operands verbatim — a list's elements, or the bare expression; a rest
  * row's arguments, one each; `<row>Refs`, the statement each one names (same
- * length); `<row>Arg`, the argument as written — an ordered row's arguments
- * from the first to the last, with whatever stands between them — which a
- * kept row writes again.
+ * length); `<row>Arg`, the argument as written — a rest row's arguments
+ * from the first to the last, with whatever stands between them, empty for
+ * none — which a kept row writes again.
  */
 export type ParsedOperandRows<R extends string> =
   & { [K in R as `${K}Texts`]: string[] }
@@ -96,8 +114,8 @@ export type OperandRowStatement<R extends string> = {
 /**
  * The arguments of a statement written from rows of curve or surface picks
  * — `intersect(first, second)`, `project(source, target)`, `offset(distance,
- * edges, { on })`, `curve(...parts)` — and what every such statement does
- * with them alike: a
+ * edges, { on })`, `curve(...parts)`, `offset(distance, ...faces)` — and
+ * what every such statement does with them alike: a
  * create spec's rows checked and rendered, the rows read back out of the
  * statement, an edit's rows kept verbatim or re-picked, and every selector
  * part rendered exactly once. A tool adds its own values before them and its
@@ -109,27 +127,31 @@ export class OperandRows<R extends string> {
   /** What each row takes, by row: how a request's picks for it are read. */
   readonly kinds: Readonly<Record<R, OperandRowKind>>;
   /**
-   * The ordered rows — at most one: those whose picks are each an argument
-   * of their own, which a request resolves pick by pick, never merged into
-   * one selector.
+   * The rows a request resolves pick by pick, never merged into one
+   * selector — at most one: an ordered rest row, each of whose picks is an
+   * argument of its own whose place is meaning.
    */
   readonly ordered: readonly R[];
-  /** The rows written as arguments of their own, in order, the ordered row last. */
+  /** The rows written as arguments of their own, in order, the rest row last. */
   private readonly argumentRows: readonly R[];
   /** The rows written as entries of the trailing options object, in order. */
   private readonly optionRows: readonly R[];
+  /** The rest row, written as the call's remaining arguments; none when absent. */
+  private readonly restRow: R | undefined;
 
   constructor(private readonly statement: OperandRowStatement<R>) {
     this.names = Object.keys(statement.rows) as R[];
     this.kinds = this.byRow(row => statement.rows[row].kind);
     this.argumentRows = this.names.filter(row => !statement.rows[row].option);
     this.optionRows = this.names.filter(row => statement.rows[row].option === true);
-    this.ordered = this.names.filter(row => statement.rows[row].ordered !== undefined);
-    // An ordered row takes every argument from its place to the options
-    // object, so nothing can be told apart after it.
-    if (this.ordered.length > 1 || (this.ordered.length === 1 && this.argumentRows.at(-1) !== this.ordered[0])) {
-      throw new Error(`${statement.callee}: an ordered row is the one such row, after every other argument row`);
+    const rest = this.names.filter(row => statement.rows[row].rest !== undefined);
+    // A rest row takes every argument from its place to the options object,
+    // so nothing can be told apart after it.
+    if (rest.length > 1 || (rest.length === 1 && this.argumentRows.at(-1) !== rest[0])) {
+      throw new Error(`${statement.callee}: a rest row is the one such row, after every other argument row`);
     }
+    this.restRow = rest[0];
+    this.ordered = rest.filter(row => statement.rows[row].rest!.ordered);
   }
 
   /** The refusal of a spec the dialog does not send, with what is wrong when given. */
@@ -143,16 +165,16 @@ export class OperandRows<R extends string> {
    * `values`, in order), then each row's argument in its place, in row
    * order, the option rows last as one options object —
    * `intersect(<first>, <second>)`, `offset(2, <edges>, { on: <faces> })`.
-   * An ordered row's argument is its arguments, as {@link arguments} and
-   * {@link edited} give them. An option whose argument is the variable of
-   * its own name is written shorthand, `{ on }`, as such a statement reads
-   * back.
+   * A rest row's argument is its arguments, as {@link arguments} and
+   * {@link edited} give them; kept empty, it writes none. An option whose
+   * argument is the variable of its own name is written shorthand, `{ on }`,
+   * as such a statement reads back.
    */
   call(args: Record<R, string>, values: readonly string[] = []): string {
     const options = this.optionRows.map(row => args[row] === row ? row : `${row}: ${args[row]}`);
     const written = [
       ...values,
-      ...this.argumentRows.map(row => args[row]),
+      ...this.argumentRows.flatMap(row => row === this.restRow && args[row] === '' ? [] : [args[row]]),
       ...(options.length > 0 ? [`{ ${options.join(', ')} }`] : []),
     ];
     return `${this.statement.callee}(${written.join(', ')})`;
@@ -160,7 +182,7 @@ export class OperandRows<R extends string> {
 
   /**
    * The argument each row writes: its picks in pick order, one bare, several
-   * as a list (see {@link OperandPicks.argument}) — an ordered row's each an
+   * as a list (see {@link OperandPicks.argument}) — a rest row's each an
    * argument of its own, a pick given twice once.
    */
   arguments(
@@ -238,16 +260,17 @@ export class OperandRows<R extends string> {
    * an entry written shorthand, `{ on }`, reads as the variable it names.
    * Any other argument list — another count, a spread — is not a form the
    * dialog shows, and is refused; so is an options object with another key,
-   * one missing, a computed key or a spread. An ordered row is every
-   * argument from its place to the options object, one operand each: a
-   * spread, a list or none among them is refused in the row's own words.
+   * one missing, a computed key or a spread. A rest row is every argument
+   * from its place to the options object, one operand each — or, where it
+   * takes lists, each list's elements: a spread among them is refused in
+   * the row's own words, and so are a list and none where the row refuses
+   * them.
    */
   parse(args: TSNode[], start: number): ParsedOperandRows<R> | { error: string } {
     const values = this.statement.values?.length ?? 0;
     const objects = this.optionRows.length > 0 ? 1 : 0;
-    const [ordered] = this.ordered;
-    if (ordered !== undefined) {
-      return this.parseOrdered(args, start, ordered, values, objects);
+    if (this.restRow !== undefined) {
+      return this.parseRest(args, start, this.restRow, values, objects);
     }
     if (args.length !== values + this.argumentRows.length + objects || args.some(arg => arg.type === 'spread_element')) {
       return { error: this.statement.shapeError };
@@ -260,42 +283,51 @@ export class OperandRows<R extends string> {
   }
 
   /**
-   * {@link parse} for a statement with an ordered row: the values and the
-   * rows before it one argument each, then its operands, then the options
+   * {@link parse} for a statement with a rest row: the values and the rows
+   * before it one argument each, then its operands, then the options
    * object.
    */
-  private parseOrdered(
+  private parseRest(
     args: TSNode[],
     start: number,
-    ordered: R,
+    restRow: R,
     values: number,
     objects: number,
   ): ParsedOperandRows<R> | { error: string } {
-    const refusals = this.statement.rows[ordered].ordered!;
+    const reading = this.statement.rows[restRow].rest!;
     const first = values + this.argumentRows.length - 1;
     const operands = args.slice(first, args.length - objects);
     if (args.length < first + objects || args.slice(0, first).some(arg => arg.type === 'spread_element')) {
       return { error: this.statement.shapeError };
     }
-    if (operands.some(arg => arg.type === 'spread_element')) {
-      return { error: refusals.spread };
+    const elements = reading.list === undefined ? operands.flatMap(arg => OperandPicks.elements(arg)) : operands;
+    if (elements.some(arg => arg.type === 'spread_element')) {
+      return { error: reading.spread };
     }
-    if (operands.some(arg => arg.type === 'array')) {
-      return { error: refusals.list };
+    if (reading.list !== undefined && operands.some(arg => arg.type === 'array')) {
+      return { error: reading.list };
     }
-    if (operands.length === 0) {
-      return { error: refusals.none };
+    if (operands.length === 0 && reading.none !== undefined) {
+      return { error: reading.none };
+    }
+    if (operands.some(arg => OperandPicks.elements(arg).length === 0)) {
+      return { error: this.statement.shapeError };
     }
     const nodes = {} as Record<R, TSNode>;
     this.argumentRows.slice(0, -1).forEach((row, i) => {
       nodes[row] = args[values + i];
     });
-    const rest = this.readWithOptions(nodes, args, start, [ordered]);
+    const rest = this.readWithOptions(nodes, args, start, [restRow]);
     if ('error' in rest) {
       return rest;
     }
-    const read = OperandPicks.parseArguments(operands, start);
-    return { ...rest, [`${ordered}Texts`]: read.texts, [`${ordered}Refs`]: read.refs, [`${ordered}Arg`]: spanText(operands) };
+    const read = OperandPicks.parseArguments(elements, start);
+    return {
+      ...rest,
+      [`${restRow}Texts`]: read.texts,
+      [`${restRow}Refs`]: read.refs,
+      [`${restRow}Arg`]: operands.length > 0 ? spanText(operands) : '',
+    };
   }
 
   /**
@@ -410,17 +442,17 @@ export class OperandRows<R extends string> {
       : next.next().value as OperandPick);
   }
 
-  /** A row's elements as it writes them: an ordered row's each once, where it is first given. */
+  /** A row's elements as it writes them: a rest row's each once, where it is first given. */
   private given<P>(row: R, elements: P[]): P[] {
-    return this.statement.rows[row].ordered ? OperandPicks.distinct(elements) : elements;
+    return row === this.restRow ? OperandPicks.distinct(elements) : elements;
   }
 
   /**
    * A row's argument from its operands' expressions: one bare, several as a
-   * list — an ordered row's each an argument of its own.
+   * list — a rest row's each an argument of its own.
    */
   private written(row: R, exprs: string[]): string {
-    return this.statement.rows[row].ordered ? exprs.join(', ') : OperandPicks.argument(exprs);
+    return row === this.restRow ? exprs.join(', ') : OperandPicks.argument(exprs);
   }
 
   /** A record with one entry per row, in row order. */

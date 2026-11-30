@@ -1,9 +1,10 @@
 // The shared pieces of a statement written from rows of curve or surface
 // picks, on a fixture tool `join(left, right)` — a curve row and a surface
 // row — one written `wrap(gap, along, { onto })`, a value before its rows
-// and a row in an options object, and one written `chain(...links)` and
-// `rail(gap, onto, ...links, { cap })`, an ordered row whose picks are each
-// an argument of their own: OperandRows (the rows' check, rendering,
+// and a row in an options object, one written `chain(...links)` and
+// `rail(gap, onto, ...links, { cap })`, an ordered rest row whose picks are
+// each an argument of their own, and one written `stack(gap, ...layers)`, a
+// rest row that is not ordered: OperandRows (the rows' check, rendering,
 // read-back, edit and part ledger), WordOption (a chained one-word option) and the `.direction(…)`
 // chain helpers of Directions.
 
@@ -304,27 +305,28 @@ describe('OperandRows', () => {
     });
   });
 
-  describe('with an ordered row, each pick an argument of its own', () => {
+  describe('with an ordered rest row, each pick an argument of its own', () => {
     const REFUSALS = {
+      ordered: true,
       spread: 'chain() spreads its links — edit it in the source',
       list: 'chain() lists its links — edit it in the source',
       none: 'chain() has no link — edit it in the source',
     };
-    /** The fixture: `chain(...links)` — one ordered row of curve picks. */
+    /** The fixture: `chain(...links)` — one ordered rest row of curve picks. */
     const CHAIN = new OperandRows<'links'>({
       callee: 'chain',
       tool: 'chain',
-      rows: { links: { kind: 'curve', label: 'the links', wants: 'curves or edges', ordered: REFUSALS } },
+      rows: { links: { kind: 'curve', label: 'the links', wants: 'curves or edges', rest: REFUSALS } },
       shapeError: 'chain() takes its links — edit it in the source',
     });
-    /** The fixture: `rail(gap, onto, ...links, { cap })` — a value, a row, the ordered row, an option row. */
+    /** The fixture: `rail(gap, onto, ...links, { cap })` — a value, a row, the rest row, an option row. */
     const RAIL = new OperandRows<'onto' | 'links' | 'cap'>({
       callee: 'rail',
       tool: 'rail',
       values: ['gap'],
       rows: {
         onto: { kind: 'surface', label: 'the face', wants: 'a surface or faces' },
-        links: { kind: 'curve', label: 'the links', wants: 'curves or edges', ordered: REFUSALS },
+        links: { kind: 'curve', label: 'the links', wants: 'curves or edges', rest: REFUSALS },
         cap: { kind: 'surface', label: '{ cap }', wants: 'faces', option: true },
       },
       shapeError: 'rail() takes the gap, the face, its links and { cap } — edit it in the source',
@@ -361,13 +363,13 @@ describe('OperandRows', () => {
       linksArg: 'e.sideEdges(0),  /* then */ rail,\n  tail',
     };
 
-    it('names its ordered row, and refuses a second one or a row after it', () => {
+    it('names its ordered row, and refuses a second rest row or a row after it', () => {
       expect(CHAIN.ordered).toEqual(['links']);
       expect(RAIL.ordered).toEqual(['links']);
       expect(JOIN.ordered).toEqual([]);
-      const row = { kind: 'curve' as const, label: 'a row', wants: 'curves', ordered: REFUSALS };
+      const row = { kind: 'curve' as const, label: 'a row', wants: 'curves', rest: REFUSALS };
       const plain = { kind: 'curve' as const, label: 'a row', wants: 'curves' };
-      const refusal = 'bad: an ordered row is the one such row, after every other argument row';
+      const refusal = 'bad: a rest row is the one such row, after every other argument row';
       expect(() => new OperandRows({ callee: 'bad', tool: 'bad', rows: { a: row, b: row }, shapeError: '' })).toThrow(refusal);
       expect(() => new OperandRows({ callee: 'bad', tool: 'bad', rows: { a: row, b: plain }, shapeError: '' })).toThrow(refusal);
     });
@@ -394,7 +396,7 @@ describe('OperandRows', () => {
       expect(CHAIN.partsError((checked as { parts: number[] }).parts, { parts: [CHAIN_SPEC.parts[0]] })).toBeNull();
     });
 
-    it('leaves a pick given twice in a row that is not ordered as it was', () => {
+    it('leaves a pick given twice in a row that is not a rest row as it was', () => {
       const args = JOIN.arguments({ left: [whole(0), whole(0)], right: [whole(1)] }, SPEC.parts, named('rail', 'skin'));
       expect(args).toEqual({ left: '[rail, rail]', right: 'skin' });
     });
@@ -409,7 +411,7 @@ describe('OperandRows', () => {
       expect(RAIL.call(args, ['2'])).toBe('rail(2, skin, a, e.sideEdges(0), { cap: e.endFaces() })');
     });
 
-    it('refuses an empty ordered row and a pick of the wrong kind as any other row does', () => {
+    it('refuses an empty rest row and a pick of the wrong kind as any other row does', () => {
       expect(CHAIN.check({ links: [] }, CHAIN_SPEC)).toEqual({ error: 'chain: the links is empty — pick curves or edges for it' });
       expect(CHAIN.check({ links: [selector(0)] }, { producers: [solid(5)], parts: [bucket(0, 'endFaces')] })).toEqual({
         error: 'malformed chain edit spec: the links takes curves and edges, not a face',
@@ -443,7 +445,7 @@ describe('OperandRows', () => {
       }
     });
 
-    it('reads the ordered row between the rows before it and the options object', async () => {
+    it('reads the rest row between the rows before it and the options object', async () => {
       const full = await callAt(CHAINED, 12);
       expect(RAIL.parse(full.args, full.start)).toEqual({
         ontoTexts: ['skin'], ontoRefs: [null], ontoArg: 'skin',
@@ -498,6 +500,77 @@ describe('OperandRows', () => {
       expect(CHAIN.edited({ links: { kind: 'picks', picks: [kept(0), kept(3)] } }, parsed, chainEdit([]), named())).toEqual({
         error: 'malformed chain edit spec: the links keeps an operand the statement does not have',
       });
+    });
+  });
+
+  describe('with a rest row that is not ordered, lists read as their elements and none as empty', () => {
+    const SPREAD = 'stack() spreads its layers — edit it in the source';
+    /** The fixture: `stack(gap, ...layers)` — a value, then a rest row of surface picks that takes lists and none. */
+    const STACK = new OperandRows<'layers'>({
+      callee: 'stack',
+      tool: 'stack',
+      values: ['gap'],
+      rows: { layers: { kind: 'surface', label: 'the layers', wants: 'surfaces or faces', rest: { ordered: false, spread: SPREAD } } },
+      shapeError: 'stack() takes the gap and its layers — edit it in the source',
+    });
+    const STACKED = src(
+      `const skin = load('skin.step')`,
+      `stack(2, [skin, e.endFaces()], top)`,
+      `stack(2)`,
+      `stack(2, ...layers)`,
+      `stack(2, [skin, ...layers])`,
+      `stack(2, [], skin)`,
+      `stack()`,
+    );
+    const kept = (sourceIndex: number) => ({ kind: 'verbatim' as const, sourceIndex });
+    const stackEdit: EditRenderSpec = { feature: 'intersection-curve', producers: SPEC.producers, parts: SPEC.parts };
+    const listed = { layersTexts: ['skin', 'e.endFaces()', 'top'], layersRefs: [null, null, null], layersArg: '[skin, e.endFaces()], top' };
+    const none = { layersTexts: [], layersRefs: [], layersArg: '' };
+
+    it('is resolved together, not pick by pick, and writes each pick as its own argument after the values', () => {
+      expect(STACK.ordered).toEqual([]);
+      const args = STACK.arguments({ layers: [whole(1), selector(1), whole(1)] }, SPEC.parts, named(null, 'skin', 'e'));
+      expect(args).toEqual({ layers: 'skin, e.endFaces()' });
+      expect(STACK.call(args, ['2'])).toBe('stack(2, skin, e.endFaces())');
+    });
+
+    it("reads a list's elements as operands beside the bare ones, the arguments as written", async () => {
+      const read = await callAt(STACKED, 2);
+      expect(STACK.parse(read.args, read.start)).toEqual({ ...listed, layersRefs: [{ line: 1, column: 13 }, null, null] });
+    });
+
+    it('reads no operand as an empty row, which a kept edit writes as no argument', async () => {
+      const read = await callAt(STACKED, 3);
+      expect(STACK.parse(read.args, read.start)).toEqual(none);
+      const edited = STACK.edited({}, none, stackEdit, named());
+      expect(edited).toEqual({ args: { layers: '' }, parts: [] });
+      expect(STACK.call((edited as { args: Record<'layers', string> }).args, ['2'])).toBe('stack(2)');
+    });
+
+    it('fills an empty row with new picks, and refuses an edit that leaves it empty', () => {
+      expect(STACK.edited({ layers: { kind: 'picks', picks: [selector(1)] } }, none, stackEdit, named(null, null, 'e')))
+        .toEqual({ args: { layers: 'e.endFaces()' }, parts: [1] });
+      expect(STACK.edited({ layers: { kind: 'picks', picks: [] } }, none, stackEdit, named())).toEqual({
+        error: 'stack: the layers is empty — pick surfaces or faces for it',
+      });
+    });
+
+    it("keeps a list as written, and once edited writes the elements it keeps each as an argument", () => {
+      expect(STACK.edited({ layers: { kind: 'picks', picks: [kept(0), kept(1), kept(2)] } }, listed, stackEdit, named()))
+        .toEqual({ args: { layers: '[skin, e.endFaces()], top' }, parts: [] });
+      expect(STACK.edited({ layers: { kind: 'picks', picks: [kept(0), kept(2)] } }, listed, stackEdit, named()))
+        .toEqual({ args: { layers: 'skin, top' }, parts: [] });
+    });
+
+    it('refuses a spread, in a list too, a list holding nothing and a missing value', async () => {
+      for (const [line, error] of [
+        [4, SPREAD], [5, SPREAD],
+        [6, 'stack() takes the gap and its layers — edit it in the source'],
+        [7, 'stack() takes the gap and its layers — edit it in the source'],
+      ] as const) {
+        const { args, start } = await callAt(STACKED, line);
+        expect(STACK.parse(args, start), `line ${line}`).toEqual({ error });
+      }
     });
   });
 

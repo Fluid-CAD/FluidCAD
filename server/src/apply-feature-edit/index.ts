@@ -278,8 +278,8 @@ export {
   type OperandRow,
   type OperandRowKind,
   type OperandRowStatement,
-  type OrderedRowRefusals,
   type ParsedOperandRows,
+  type RestRow,
   type RowEdits,
   type RowPicks,
 } from './features/operand-rows.ts';

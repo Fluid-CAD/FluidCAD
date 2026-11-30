@@ -55,7 +55,7 @@ export type OperandRowCreation<R extends string, P> = {
   feature: OperandRowFeature;
   /** What each row takes, in argument order (`OperandRows.kinds`). */
   kinds: RowKinds<R>;
-  /** The rows whose picks are each an argument of their own (`OperandRows.ordered`): resolved pick by pick. None when absent. */
+  /** The rows resolved pick by pick (`OperandRows.ordered`): an ordered rest row, each of whose picks is an argument of its own. None when absent. */
   ordered?: readonly R[];
   /** Each row's picks, as the request sent them. */
   rows: RowInputs<R>;

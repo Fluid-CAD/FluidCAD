@@ -20,11 +20,11 @@ export const COMPOSITE_CURVE_CALLEE = 'curve';
 export type CompositeCurveRow = 'parts';
 
 /**
- * The row `curve(...parts)` is written from: the pieces, an ordered row of
- * curve picks — a sketch or a curve whole by its statement's variable, an
- * edge of a body by its selector — each an argument of its own, in pick
- * order, since the curve is walked in the order its pieces are written; and
- * the words of its refusals.
+ * The row `curve(...parts)` is written from: the pieces, an ordered rest
+ * row of curve picks — a sketch or a curve whole by its statement's
+ * variable, an edge of a body by its selector — each an argument of its
+ * own, in pick order, since the curve is walked in the order its pieces are
+ * written; and the words of its refusals.
  */
 export const COMPOSITE_CURVE_ROWS = new OperandRows<CompositeCurveRow>({
   callee: COMPOSITE_CURVE_CALLEE,
@@ -34,7 +34,8 @@ export const COMPOSITE_CURVE_ROWS = new OperandRows<CompositeCurveRow>({
       kind: 'curve',
       label: 'the pieces row',
       wants: 'a sketch, a curve or edges',
-      ordered: {
+      rest: {
+        ordered: true,
         spread: 'curve() spreads a list into its pieces, so they cannot be shown one by one — edit it in the source',
         list: 'curve() is given a list among its pieces, so they cannot be shown one by one — edit it in the source',
         none: 'curve() is given no piece — edit it in the source',

@@ -157,10 +157,12 @@ export class OperandPicks {
    * writes again — so nothing is refused here.
    */
   static parse(arg: TSNode, start: number): OperandList {
-    return OperandPicks.parseArguments(
-      arg.type === 'array' ? arg.namedChildren.filter(child => child.type !== 'comment') : [arg],
-      start,
-    );
+    return OperandPicks.parseArguments(OperandPicks.elements(arg), start);
+  }
+
+  /** The operands an argument holds: a list's elements, or the bare expression as the one. */
+  static elements(arg: TSNode): TSNode[] {
+    return arg.type === 'array' ? arg.namedChildren.filter(child => child.type !== 'comment') : [arg];
   }
 
   /** Reads a slot written as the call's own arguments, one operand each (`fuse(a, b)`). */

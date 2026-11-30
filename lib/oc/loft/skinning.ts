@@ -10,6 +10,11 @@ import { CurveData } from "./curve-data.js";
 import { TakeoffField } from "./takeoff-field.js";
 import { mmTol } from "../../units/tolerance.js";
 import { SheetOps } from "../sheet-ops.js";
+import { EdgeOps } from "../edge-ops.js";
+import { SweptSurface, type SweptEdgePlace, type SweptSurfaceParts } from "../swept-surface.js";
+import { closestCurveParameter, evaluateBSplinePoint, type EvaluableBSpline } from "./curve-eval.js";
+import type { Edge } from "../../common/edge.js";
+import type { Point } from "../../math/point.js";
 
 /** How a loft leaves (or arrives at) an end profile. */
 export type LoftConditionKind = "normal" | "tangent";
@@ -58,8 +63,9 @@ export interface SkinnedGrid {
  * The shared loft-skinning pipeline: interpolates matching pole columns of
  * compatible sections along the loft (optionally with end-derivative
  * constraints) and assembles the resulting `Geom_BSplineSurface` plus exact
- * boundary caps into a sewn solid. Used by `SkinnedLoft` (plain lofts,
- * connections, conditions) and `GuidedLoft` (virtual sections along rails).
+ * boundary caps into a sewn solid, or sews it alone into a surface. Used by
+ * `SkinnedLoft` (plain lofts, connections, conditions) and `GuidedLoft`
+ * (virtual sections along rails).
  */
 export class Skinning {
   /** 1e-6 mm, in the active unit. */
@@ -68,6 +74,16 @@ export class Skinning {
   }
   /** Knots closer than this (sections live on [0, 1]) are treated as one. */
   private static readonly KNOT_TOLERANCE = 1e-9;
+  /**
+   * How far an edge of a lofted surface may lie from a section and still
+   * lie along it, in the active unit: the edge is the section, rebuilt by
+   * the kernel, so far below any feature of a profile.
+   */
+  private static get SECTION_TOLERANCE(): number {
+    return mmTol(1e-5);
+  }
+  /** Samples bracketing the closest point on a section before refining it. */
+  private static readonly SECTION_SAMPLES = 64;
   /** How many times a span may be halved for a tangent condition's takeoff field. */
   private static readonly TAKEOFF_REFINEMENTS = 6;
 
@@ -286,6 +302,64 @@ export class Skinning {
     } finally {
       Explorer.deleteAll(faces);
     }
+  }
+
+  /**
+   * The wall of a skinned grid as one surface: the faces
+   * {@link buildLoftSolid} caps, sewn on their own as the solid's are. The
+   * first and last v-columns of the grid are the first and last sections
+   * as the wall carries them: an edge along one of them is a start or an
+   * end edge, and every other edge runs from section to section — a seam
+   * between faces, or a free side of an open wall. Each list runs along the
+   * sections.
+   */
+  static buildLoftSheet(
+    uBasis: LoftSurfaceBasis,
+    grid: number[][][],
+    vBasis: BSplineCurveData,
+  ): SweptSurfaceParts {
+    ({ uBasis, grid } = Skinning.relaxSmoothKnots(uBasis, grid, vBasis));
+    const faces = Skinning.sideFaces(uBasis, grid, vBasis);
+    let sewn: TopoDS_Shape;
+    try {
+      sewn = SheetOps.sewRaw(faces, Skinning.SEWING_TOLERANCE).sewn;
+    } finally {
+      Explorer.deleteAll(faces);
+    }
+    const section = (column: number): EvaluableBSpline => ({ ...uBasis, poles: grid.map(row => row[column]) });
+    return SweptSurface.placed(sewn, Skinning.placeOnWall(section(0), section(grid[0].length - 1)));
+  }
+
+  /**
+   * Where an edge of a lofted wall lies, read off the wall's first and
+   * last sections: along one of them, at the parameter of its middle, or
+   * running between them from where it leaves the first. On a closed
+   * section the parameter of the seam is 0, not 1.
+   */
+  private static placeOnWall(first: EvaluableBSpline, last: EvaluableBSpline): (edge: Edge) => SweptEdgePlace {
+    const tolerance = Skinning.SECTION_TOLERANCE;
+    const nearest = (section: EvaluableBSpline, point: Point) => {
+      const target = [point.x, point.y, point.z];
+      const t = closestCurveParameter(u => evaluateBSplinePoint(section, u), target, 0, 1, Skinning.SECTION_SAMPLES);
+      const at = evaluateBSplinePoint(section, t);
+      return { t, distance: Math.hypot(at[0] - target[0], at[1] - target[1], at[2] - target[2]) };
+    };
+    const closed = Math.hypot(...first.poles[0].map((value, d) => value - first.poles[first.poles.length - 1][d])) <= tolerance;
+    const along = (t: number) => (closed && t > 1 - Skinning.KNOT_TOLERANCE ? 0 : t);
+
+    return edge => {
+      const middle = EdgeOps.getEdgeMidPoint(edge);
+      const onFirst = nearest(first, middle);
+      if (onFirst.distance <= tolerance) {
+        return { at: 'start', rank: along(onFirst.t) };
+      }
+      const onLast = nearest(last, middle);
+      if (onLast.distance <= tolerance) {
+        return { at: 'end', rank: along(onLast.t) };
+      }
+      const [a, b] = [edge.getFirstPoint(), edge.getLastPoint()].map(end => nearest(first, end));
+      return { at: 'side', rank: along((a.distance <= b.distance ? a : b).t) };
+    };
   }
 
   /** The wall surface of a skinned grid: the section basis in u, the column basis in v. */

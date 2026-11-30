@@ -3,6 +3,7 @@ import { Wire } from "../common/wire.js";
 import { SkinnedLoft, LoftEndCondition, LoftConditionKind, ThinLoftWalls } from "./loft/skinned-loft.js";
 import { GuidedLoft } from "./loft/guided-loft.js";
 import { Skinning, type LoftWall } from "./loft/skinning.js";
+import type { SweptSurfaceParts } from "./swept-surface.js";
 import { Point } from "../math/point.js";
 
 export type { LoftEndCondition, LoftConditionKind, ThinLoftWalls };
@@ -26,6 +27,18 @@ export class LoftOps {
   static makeLoft(wires: Wire[], options?: LoftOptions): Solid[] {
     const { uBasis, grid, vBasis } = LoftOps.wall(wires, options);
     return [Skinning.buildLoftSolid(uBasis, grid, vBasis)];
+  }
+
+  /**
+   * Lofts through the section wires on the same skin as {@link makeLoft},
+   * left open: the wall alone, as one surface, its edges by where they lie
+   * — along the first section, along the last, or running between them.
+   * The edges are rebuilt by the skin, so they are the surface's, not the
+   * wires'.
+   */
+  static loftSurface(wires: Wire[], options?: LoftOptions): SweptSurfaceParts {
+    const { uBasis, grid, vBasis } = LoftOps.wall(wires, options);
+    return Skinning.buildLoftSheet(uBasis, grid, vBasis);
   }
 
   /**

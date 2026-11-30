@@ -178,8 +178,9 @@ export class SweepPanel extends FeaturePanel {
    * chain — is the path, answered for the service to take as clicks in the
    * path slot would, the dialog staying on its usual kind when nothing
    * closed came with it. The slot the selection did not fill is armed: the
-   * path, or — the path selected — the profile. The surface's profile slot
-   * must have the scene already.
+   * path, or — the path selected alone — the profile. When the selection
+   * fills both, the path, the second of them, is. The surface's profile
+   * slot must have the scene already.
    */
   show(
     options: SketchProfileOption[],
@@ -208,8 +209,11 @@ export class SweepPanel extends FeaturePanel {
     this.syncControls();
     this.renderPath();
     // The profile pre-fills and the path is the explicit next step — unless
-    // the path was selected, and the profile is.
-    this.armSlot(path.length > 0 ? 'profile' : 'path');
+    // the path was selected alone, and the profile is. A selection that
+    // filled the profile too (it opened on Surface) leaves the path armed,
+    // the second slot of the dialog.
+    const pathAlone = path.length > 0 && !this.kind.surface;
+    this.armSlot(pathAlone ? 'profile' : 'path');
     this.shell.show();
     return path;
   }

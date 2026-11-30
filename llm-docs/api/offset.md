@@ -154,7 +154,9 @@ This form used to trace the **outline** of coplanar faces, offset on
 their plane, as edges to extrude (`extrude(5, offset(3, body.endFaces()))`
 grew the top face's outline by 3 and extruded it). It now makes the offset
 surface above. For one release, an `extrude`, `cut`, `revolve` or `sweep`
-of an offset of flat, coplanar faces is refused, so such a model does not
+of an offset of flat, coplanar faces is refused, whether it names the
+offset or, written without a profile, follows it
+(`offset(3, body.endFaces()); extrude(5);`), so such a model does not
 quietly change:
 
 `offset(distance, faces) now makes an offset surface, not an outline to extrude.`

@@ -39,6 +39,7 @@ import { validateProjectedCurveEdit, type ProjectedCurveEditRequest } from './pr
 import { validateOffsetCurveEdit, type OffsetCurveEditRequest } from './offset-curve.ts';
 import { validateBridgeEdit } from './bridge.ts';
 import { validateCompositeCurveEdit, type CompositeCurveEditRequest } from './composite-curve.ts';
+import { validateThickenEdit, type ThickenEditRequest } from './thicken.ts';
 import { EndInputs, type EndInput } from '../end-inputs.ts';
 import { DirectionInputs } from '../direction-inputs.ts';
 import { CurveProfile, type ProfileEditInput } from '../curve-profile.ts';
@@ -74,7 +75,7 @@ import { SurfaceRequests } from './surface.ts';
 import { sweepKindRefusal, sweepPathIsProfile, validateSweepOptions, validateSweepPath, type SweepPathInput } from './sweep.ts';
 
 /** Features whose statements the dialogs can rewrite in place. */
-const EDITABLE_FEATURES = new Set(['extrude', 'sweep', 'loft', 'shell', 'fillet', 'chamfer', 'revolve', 'text', 'wrap', 'sketch', 'repeat', 'copy', 'mirror', 'rotate', 'translate', 'boolean', 'helix', 'plane', 'offset', 'project', 'rib', 'connector', 'hole', 'split', 'color', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve']);
+const EDITABLE_FEATURES = new Set(['extrude', 'sweep', 'loft', 'shell', 'fillet', 'chamfer', 'revolve', 'text', 'wrap', 'sketch', 'repeat', 'copy', 'mirror', 'rotate', 'translate', 'boolean', 'helix', 'plane', 'offset', 'project', 'rib', 'connector', 'hole', 'split', 'color', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'thicken']);
 
 export type StatementEditRequest = {
   feature: ApplyFeatureEditSpec['feature'];
@@ -116,7 +117,7 @@ export type StatementEditRequest = {
    * Full replacement `.scope(…)` list, mixing kept targets (`verbatim` by
    * source index) with re-picked solid statements; absent keeps the
    * statement's own chain, `[]` drops it. Shared by every feature dialog
-   * that writes the chain (rib, extrude, sweep, loft, revolve).
+   * that writes the chain (rib, extrude, sweep, loft, revolve, thicken).
    */
   scope?: EditScopeTargetInput[];
   /** Re-sourced sweep path; absent keeps the statement's. */
@@ -147,6 +148,8 @@ export type StatementEditRequest = {
   bridge?: { from?: EndInput; to?: EndInput };
   /** The composite curve's new list of pieces, kept ones by their place; absent keeps the statement's argument list. */
   compositeCurve?: CompositeCurveEditRequest;
+  /** The thicken's re-picked surfaces; absent keeps the statement's argument. Its values ride the edit target itself, its scope `scope`. */
+  thicken?: { rows: ThickenEditRequest['rows'] };
   /**
    * Full replacement loft profile list, one argument each — kept, a sketch,
    * a face, or a surface's curves (`loft(a, b, …).surface()`); absent keeps
@@ -323,7 +326,7 @@ const SurfaceEdits = {
 export function validateStatementEdit(body: any): StatementEditRequest | { error: string } {
   const { feature, selectorOverride } = body ?? {};
   if (typeof feature !== 'string' || !EDITABLE_FEATURES.has(feature)) {
-    return { error: 'feature must be "extrude", "rib", "sweep", "wrap", "loft", "revolve", "helix", "plane", "shell", "fillet", "chamfer", "text", "sketch", "repeat", "copy", "mirror", "rotate", "translate", "boolean", "offset", "project", "hole", "split", "intersection-curve", "projected-curve", "offset-curve", "bridge" or "curve" for an edit' };
+    return { error: 'feature must be "extrude", "rib", "sweep", "wrap", "loft", "revolve", "helix", "plane", "shell", "fillet", "chamfer", "text", "sketch", "repeat", "copy", "mirror", "rotate", "translate", "boolean", "offset", "project", "hole", "split", "intersection-curve", "projected-curve", "offset-curve", "bridge", "curve" or "thicken" for an edit' };
   }
   const target = validateSketchLoc(body?.edit);
   if (!target) {
@@ -713,6 +716,23 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
     }
     edit.compositeCurve = {};
     return { ...base, compositeCurve: request, needsPicks: OperandInputs.rowsPickGeometry(request.rows) };
+  }
+
+  if (feature === 'thicken') {
+    // The surfaces kept or re-picked; the thickness, the operation and
+    // .symmetric() replaced when sent; the scope the shared list.
+    const request = validateThickenEdit(body);
+    if ('error' in request) {
+      return request;
+    }
+    const { rows, scope, ...options } = request;
+    edit.thicken = options;
+    return {
+      ...base,
+      thicken: { rows },
+      ...(scope !== undefined ? { scope } : {}),
+      needsPicks: OperandInputs.rowsPickGeometry(rows),
+    };
   }
 
   if (feature === 'sweep') {

@@ -7,11 +7,13 @@ import {
   INTERSECTION_CURVE_ROWS,
   OFFSET_CURVE_ROWS,
   PROJECTED_CURVE_ROWS,
+  THICKEN_ROWS,
   type ChoiceSlot,
   type CompositeCurveRow,
   type IntersectionCurveRow,
   type OffsetCurveRow,
   type PlaneRotationAxes,
+  type ThickenRow,
 } from '../../apply-feature-edit/index.ts';
 import type {
   FeatureGhostRequest,
@@ -131,6 +133,9 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
     const isBridge = body.feature === 'bridge';
     // So is the composite curve: it joins its pieces as they are.
     const isCompositeCurve = body.feature === COMPOSITE_CURVE_FEATURE;
+    // The thicken is NOT exempt: its solid is fused, cut or kept apart, as
+    // its op says.
+    const isThicken = body.feature === 'thicken';
     const isRepeat = body.feature === 'repeat';
     const isCopy = body.feature === 'copy';
     // The mirror is NOT exempt: its reflected bodies land the way its own op
@@ -375,6 +380,17 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
       compositeRows = parseOperandRows(body, COMPOSITE_CURVE_ROWS.kinds);
       if (!compositeRows) {
         res.status(400).json({ success: false, reason: 'Invalid curve pieces' });
+        return;
+      }
+    }
+    // The surfaces row's surfaces and faces in pick order. The thickness
+    // resolves with every other value below; the engine refuses a zero one
+    // and a thickness past a bend, and says why (422).
+    let thickenRows: Record<ThickenRow, GhostOperandRef[]> | null = null;
+    if (isThicken) {
+      thickenRows = parseOperandRows(body, THICKEN_ROWS.kinds);
+      if (!thickenRows) {
+        res.status(400).json({ success: false, reason: 'Invalid thicken surfaces' });
         return;
       }
     }
@@ -699,6 +715,19 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
       request = { feature: 'offset-curve', distance, ...offsetRows! };
     } else if (isCompositeCurve) {
       request = { feature: COMPOSITE_CURVE_FEATURE, ...compositeRows! };
+    } else if (isThicken) {
+      if (thickness === null) {
+        res.status(400).json({ success: false, reason: 'Invalid thickness' });
+        return;
+      }
+      request = {
+        feature: 'thicken',
+        op: body.op as 'add' | 'remove' | 'new',
+        thickness,
+        symmetric: body.symmetric === true,
+        ...thickenRows!,
+        ...(exclude ? { exclude } : {}),
+      };
     } else if (isBridge) {
       // Every magnitude resolved above, or the request never reached here.
       request = { feature: 'bridge', ...bridge!, startMagnitude: bridgeStartMagnitude!, endMagnitude: bridgeEndMagnitude! };

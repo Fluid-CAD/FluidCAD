@@ -23,6 +23,7 @@ export type FeatureGhostRequest =
   | OffsetCurveGhostRequest
   | BridgeGhostRequest
   | CompositeCurveGhostRequest
+  | ThickenGhostRequest
   | RepeatGhostRequest
   | CopyGhostRequest
   | MirrorGhostRequest
@@ -449,6 +450,26 @@ export type BridgeGhostRequest = {
 export type CompositeCurveGhostRequest = {
   feature: 'curve';
   parts: GhostOperandRef[];
+};
+
+/**
+ * The thicken — `thicken(thickness, surfaces)`. A solid: its operation, its
+ * thickness resolved to a number (signed: positive along the faces'
+ * normals), whether half goes to each side, and the picks of its surfaces
+ * row (a surface or a solid's face selection by its statement, a face by
+ * its viewport address) in pick order. The solid comes back drawn as added
+ * material, or removed for `'remove'`. An edit's preview names its own
+ * statement in `exclude`, so the surface the applied statement consumed is
+ * read as the surface it was. The engine refuses a zero thickness, a closed
+ * surface and a thickness past a bend, and says why.
+ */
+export type ThickenGhostRequest = {
+  feature: 'thicken';
+  op: 'add' | 'remove' | 'new';
+  thickness: number;
+  symmetric: boolean;
+  surfaces: GhostOperandRef[];
+  exclude?: { filePath: string; line: number };
 };
 
 /**

@@ -19,6 +19,7 @@ import {
   resolveEditedStatementLine,
   resolveParamValues,
   SplitSeeds,
+  THICKEN_ROWS,
   type ApplyFeatureEditSpec,
   type ConnectorAnchorSpec,
   type CopyEditAxis,
@@ -122,6 +123,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       ...OperandInputs.rowStatements(request.projectedCurve?.rows),
       ...OperandInputs.rowStatements(request.offsetCurve?.rows),
       ...OperandInputs.rowStatements(request.compositeCurve?.rows),
+      ...OperandInputs.rowStatements(request.thicken?.rows),
       ...(request.projectedCurve?.direction && request.projectedCurve.direction.kind !== 'cleared'
         ? [DirectionInputs.statement(request.projectedCurve.direction)].filter((loc): loc is SketchLoc => loc !== null)
         : []),
@@ -292,7 +294,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
             featureType: 'feature', nameHint: 'f', bind: true,
           }),
         });
-      const scoped = edit.rib ?? edit.extrude ?? edit.sweep ?? edit.loft ?? edit.revolve ?? edit.hole;
+      const scoped = edit.rib ?? edit.extrude ?? edit.sweep ?? edit.loft ?? edit.revolve ?? edit.hole ?? edit.thicken;
       if (scoped) {
         scoped.scope = scopeTargets;
       }
@@ -1147,6 +1149,19 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
         return;
       }
       Object.assign(edit.offsetCurve!, rows);
+    }
+    if (request.feature === 'thicken' && request.thicken) {
+      // The re-picked surfaces: whole surfaces bound by call site, faces of
+      // surfaces and solids synthesized together against the pre-statement
+      // scene.
+      const rows = await OperandInputs.resolveRowEdits(
+        request.thicken.rows, THICKEN_ROWS.kinds, { producers, merge: mergeProducer },
+        synthesizeRepickedRow('thicken', 'a re-picked face lives in a different file than the edited statement'),
+      );
+      if (!rows) {
+        return;
+      }
+      Object.assign(edit.thicken!, rows);
     }
     if (request.feature === COMPOSITE_CURVE_FEATURE && request.compositeCurve) {
       // The new list of pieces, in its order: a piece the statement keeps

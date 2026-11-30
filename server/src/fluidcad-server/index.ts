@@ -63,6 +63,7 @@ export type {
   OffsetCurveGhostRequest,
   BridgeGhostRequest,
   CompositeCurveGhostRequest,
+  ThickenGhostRequest,
   GhostEndRef,
   LoftGhostRequest,
   Mirror2DGhostRequest,

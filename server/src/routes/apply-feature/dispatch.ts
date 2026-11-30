@@ -17,6 +17,7 @@ import { handleProjectedCurve } from './handlers/projected-curve.ts';
 import { handleOffsetCurve } from './handlers/offset-curve.ts';
 import { handleBridge } from './handlers/bridge.ts';
 import { handleCompositeCurve } from './handlers/composite-curve.ts';
+import { handleThicken } from './handlers/thicken.ts';
 import { handleLoft } from './handlers/loft.ts';
 import { handlePlane } from './handlers/plane.ts';
 import { handleRepeat } from './handlers/repeat.ts';
@@ -206,6 +207,15 @@ export function registerApplyFeatureEndpoint(router: Router, services: ApplyFeat
     // order the curve is walked.
     if (feature === COMPOSITE_CURVE_FEATURE) {
       await handleCompositeCurve(ctx, req, res);
+      return;
+    }
+
+    // The thicken — `thicken(thickness, surfaces)` — takes its thickness and
+    // one row of surface picks, each a surface whole by its statement or
+    // faces of surfaces and solids synthesized together, then
+    // `.symmetric()`, the operation and the solids its scope names.
+    if (feature === 'thicken') {
+      await handleThicken(ctx, req, res);
       return;
     }
 

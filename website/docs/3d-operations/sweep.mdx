@@ -80,7 +80,7 @@ sweep: the profile is open, so it encloses nothing to fill.
 Hint: Close the profile, use .thin(t) for a wall, or .surface() for a surface.
 ```
 
-A curve or edges given as the profile of a solid are refused too, with `sweep: the source has no face to sweep.` The dialog adds *Pick a closed sketch, or choose Surface to make a surface from it.*
+In code, a curve or edges given as the profile of a solid are refused too, with `sweep: the source has no face to sweep.` Add `.surface()` to sweep them as a surface.
 
 :::note
 A sweep of an open profile used to fail with `Could not extract profile faces from extrudable.` It now says what is wrong.

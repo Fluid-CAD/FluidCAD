@@ -1,0 +1,280 @@
+import type { GeomAbs_Shape, TopoDS_Edge, TopoDS_Face } from "ocjs-fluidcad";
+import { getOC } from "./init.js";
+import { Convert } from "./convert.js";
+import { EdgeOps } from "./edge-ops.js";
+import { describeOcException } from "./errors.js";
+import { KernelTraps } from "./kernel-traps.js";
+import { ShapeOps } from "./shape-ops.js";
+import { requireValidSheet } from "./sheet-validation.js";
+import { WireOps, type WalkStep } from "./wire-ops.js";
+import { Face } from "../common/face.js";
+import type { Edge } from "../common/edge.js";
+import type { Point } from "../math/point.js";
+
+/** How a fill meets a face beside its boundary: tangent or curvature. */
+export type FillOrder = 'g1' | 'g2';
+
+/** One edge of a fill's boundary, as the loop's walk runs it. */
+export type FillBoundaryEdge = WalkStep & {
+  /**
+   * The face to be continuous with, and how far. The edge must be an edge
+   * of that face — the face's own, not a copy. Absent: position only.
+   */
+  support?: { face: Face; order: FillOrder };
+};
+
+export type FillRequest = {
+  /** The closed loop, in walk order. */
+  edges: FillBoundaryEdge[];
+  /** The tolerance the loop's ends were joined within. */
+  tolerance: number;
+  /** Points the surface must pass through. */
+  guidePoints: Point[];
+  /** Curves the surface must pass through, inside the loop. */
+  guideCurves: Edge[];
+};
+
+/**
+ * A fill and how well it met what was asked. As the kernel measured it:
+ * the largest distance to the boundary (`positionError`); the largest
+ * angle, in radians, to a support face along a tangent or curvature edge;
+ * the largest difference of curvature, per unit of length, along a
+ * curvature edge. As measured here on the face, since the kernel's
+ * position error leaves most of it out: the largest distance to a guide
+ * point or to a point sampled along a guide curve (`guideError`). Each is
+ * absent where nothing asked for it.
+ */
+export type FillResult = {
+  face: Face;
+  positionError: number;
+  guideError?: number;
+  tangentError?: number;
+  curvatureError?: number;
+};
+
+/**
+ * Fills a closed loop of edges with one face: a plane where the loop is
+ * flat and nothing else is asked, else a surface fitted to the boundary,
+ * to the faces it is to be continuous with and to the guides
+ * (`BRepOffsetAPI_MakeFilling`). The face belongs to the caller; nothing
+ * of it is a shape of its sources.
+ */
+export class FillOps {
+
+  /**
+   * The order of the energy the fitted surface minimises for each level of
+   * continuity asked: the kernel's own rule, two above the highest order
+   * of constraint, and never under its default of 3. At the default, a
+   * curvature constraint is not met — measured on a 60° gap in a pipe of
+   * radius 10: a curvature error of 0.4 per mm at 3, 6.6e-5 at 4.
+   */
+  private static readonly DEGREE: Record<'g0' | FillOrder, number> = { g0: 3, g1: 3, g2: 4 };
+
+  /**
+   * The fill of `request`. Refused, as a plain error saying what went
+   * wrong, when the kernel finds no surface, or finds one whose face is
+   * not sound: a caller says so in its own words. A surface that is sound
+   * and misses what was asked is not refused: the errors measured come
+   * back with it.
+   */
+  static fill(request: FillRequest): FillResult {
+    const plain = request.edges.every(edge => !edge.support)
+      && request.guidePoints.length === 0 && request.guideCurves.length === 0;
+    if (plain && WireOps.planeOfEdges(request.edges.map(step => step.edge))) {
+      return { face: FillOps.flat(request), positionError: 0 };
+    }
+    return FillOps.fitted(request);
+  }
+
+  /**
+   * The flat fill: the plane of the loop, trimmed by it. An exact plane,
+   * where the fitted surface of a flat loop would be a spline that happens
+   * to be flat.
+   */
+  private static flat(request: FillRequest): Face {
+    const oc = getOC();
+    const wire = WireOps.wireAlong(request.edges, request.tolerance, true);
+    const raw = oc.TopoDS.Wire(wire.getShape());
+    const maker = new oc.BRepBuilderAPI_MakeFace(raw, true);
+    try {
+      if (!maker.IsDone()) {
+        throw new Error(`the kernel made no flat face of the boundary`);
+      }
+      return FillOps.sound(maker.Face());
+    } finally {
+      maker.delete();
+      raw.delete();
+      wire.dispose();
+    }
+  }
+
+  private static fitted(request: FillRequest): FillResult {
+    const oc = getOC();
+    const orders = request.edges.map(edge => edge.support?.order ?? 'g0');
+    const highest = orders.includes('g2') ? 'g2' : orders.includes('g1') ? 'g1' : 'g0';
+    const maker = new oc.BRepOffsetAPI_MakeFilling(FillOps.DEGREE[highest]);
+    try {
+      for (const { edge, support } of request.edges) {
+        FillOps.withRaw(edge, raw => {
+          if (support) {
+            FillOps.addSupported(maker, raw, support);
+          } else {
+            maker.Add(raw, FillOps.order('g0'), true);
+          }
+        });
+      }
+      for (const curve of request.guideCurves) {
+        FillOps.withRaw(curve, raw => maker.Add(raw, FillOps.order('g0'), false));
+      }
+      for (const point of request.guidePoints) {
+        const [gp, dispose] = Convert.toGpPnt(point);
+        try {
+          maker.Add(gp);
+        } finally {
+          dispose();
+        }
+      }
+      FillOps.build(maker);
+      const positionError = maker.G0Error();
+      const made = maker.Shape();
+      let face: Face;
+      try {
+        face = FillOps.sound(oc.TopoDS.Face(made), positionError);
+      } finally {
+        made.delete();
+      }
+      try {
+        if (FillOps.strays(face, request)) {
+          throw new Error(`the surface the kernel fitted reaches far beyond the boundary`);
+        }
+        const guided = [...request.guidePoints, ...request.guideCurves.flatMap(FillOps.samplesOf)];
+        return {
+          face,
+          positionError,
+          ...(guided.length > 0 ? { guideError: Math.max(...guided.map(point => EdgeOps.distancePointToShapeRaw(point, face.getShape()))) } : {}),
+          ...(highest !== 'g0' ? { tangentError: maker.G1Error() } : {}),
+          ...(highest === 'g2' ? { curvatureError: maker.G2Error() } : {}),
+        };
+      } catch (error) {
+        face.dispose();
+        throw error;
+      }
+    } finally {
+      maker.delete();
+    }
+  }
+
+  /**
+   * Adds a boundary edge with the face it is to be continuous with. The
+   * kernel reads the constraint off the edge's curve on that face and
+   * traps where there is none — a copy of the edge, an edge of another
+   * face — so that is refused here first.
+   */
+  private static addSupported(
+    maker: InstanceType<ReturnType<typeof getOC>["BRepOffsetAPI_MakeFilling"]>,
+    edge: TopoDS_Edge,
+    support: NonNullable<FillBoundaryEdge["support"]>,
+  ): void {
+    const oc = getOC();
+    const face: TopoDS_Face = oc.TopoDS.Face(support.face.getShape());
+    const onFace = oc.BRep_ToolExt.CurveOnFace(edge, face);
+    try {
+      if (!onFace.returnValue) {
+        throw new Error(`a boundary edge is not an edge of the face it is to be continuous with`);
+      }
+      maker.Add(edge, face, FillOps.order(support.order), true);
+    } finally {
+      onFace.returnValue?.delete();
+      onFace[Symbol.dispose]?.();
+      face.delete();
+    }
+  }
+
+  /**
+   * Runs the fit. The kernel says a boundary it cannot fit in two ways: it
+   * raises, or it finishes not done. Both are the one refusal; a trap is
+   * passed on as it is.
+   */
+  private static build(maker: { Build(): void; IsDone(): boolean }): void {
+    try {
+      maker.Build();
+    } catch (error) {
+      if (KernelTraps.isTrap(error)) {
+        throw error;
+      }
+      throw new Error(`the kernel found no surface (${describeOcException(error).replace(/[:\s]+$/, '')})`);
+    }
+    if (!maker.IsDone()) {
+      throw new Error(`the kernel found no surface`);
+    }
+  }
+
+  /**
+   * The raw face wrapped, once it is checked to be sound; refused
+   * otherwise, with the position error the fit reached when there is one,
+   * and the raw face freed.
+   */
+  private static sound(raw: TopoDS_Face, positionError?: number): Face {
+    try {
+      requireValidSheet(raw, 'fill');
+    } catch (error) {
+      raw.delete();
+      const reached = positionError === undefined ? '' : `; it is up to ${+positionError.toPrecision(2)} away from the boundary`;
+      throw new Error(`the surface the kernel fitted is not sound${reached}`, { cause: error });
+    }
+    return Face.fromTopoDSFace(raw);
+  }
+
+  /**
+   * Whether a fitted face reaches farther past what it was fitted to — the
+   * boundary and the guides — than their own size: a surface the kernel
+   * calls done and sound where the constraints fight each other, blown up
+   * to many times the opening. A fill that bulges stays well inside.
+   */
+  private static strays(face: Face, request: FillRequest): boolean {
+    const curves = ShapeOps.makeCompoundRaw([...request.edges.map(step => step.edge), ...request.guideCurves].map(edge => edge.getShape()));
+    try {
+      const box = ShapeOps.getBoundingBoxRaw(curves);
+      for (const point of request.guidePoints) {
+        box.minX = Math.min(box.minX, point.x); box.maxX = Math.max(box.maxX, point.x);
+        box.minY = Math.min(box.minY, point.y); box.maxY = Math.max(box.maxY, point.y);
+        box.minZ = Math.min(box.minZ, point.z); box.maxZ = Math.max(box.maxZ, point.z);
+      }
+      const size = Math.hypot(box.maxX - box.minX, box.maxY - box.minY, box.maxZ - box.minZ);
+      return ShapeOps.reachesBeyond(ShapeOps.getExactBoundingBox(face), box, size);
+    } finally {
+      curves.delete();
+    }
+  }
+
+  /**
+   * The kernel's value for a level of continuity. The filling algorithm
+   * reads the order by the value's place in the enumeration (0, 1, 2), not
+   * by its name: place 2 is `GeomAbs_C1`, and `GeomAbs_G2`, at place 3, is
+   * refused ("The continuity is not G0 G1 or G2"). So curvature is asked
+   * with `GeomAbs_C1`; the result measures as curvature-continuous.
+   */
+  private static order(order: 'g0' | FillOrder): GeomAbs_Shape {
+    const shape = getOC().GeomAbs_Shape;
+    return (order === 'g0' ? shape.GeomAbs_C0 : order === 'g1' ? shape.GeomAbs_G1 : shape.GeomAbs_C1) as GeomAbs_Shape;
+  }
+
+  /** How many points along a guide curve its distance to the fill is measured at, both ends among them. */
+  private static readonly GUIDE_SAMPLES = 9;
+
+  /** Points spread evenly along a guide curve, from its start to its end. */
+  private static samplesOf(curve: Edge): Point[] {
+    const last = FillOps.GUIDE_SAMPLES - 1;
+    return FillOps.withRaw(curve, raw => Array.from({ length: FillOps.GUIDE_SAMPLES }, (_, i) => EdgeOps.pointAlongRaw(raw, i / last)));
+  }
+
+  /** What `use` makes of the edge's raw handle, which is freed after. */
+  private static withRaw<T>(edge: Edge, use: (raw: TopoDS_Edge) => T): T {
+    const raw = getOC().TopoDS.Edge(edge.getShape());
+    try {
+      return use(raw);
+    } finally {
+      raw.delete();
+    }
+  }
+}

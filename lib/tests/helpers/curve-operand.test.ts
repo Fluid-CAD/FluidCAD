@@ -11,6 +11,7 @@ import { SceneObject } from "../../common/scene-object.js";
 import { BuildError } from "../../common/build-error.js";
 import { Edge } from "../../common/edge.js";
 import { Wire } from "../../common/wire.js";
+import { Solid } from "../../common/solid.js";
 import { CurveOperand } from "../../helpers/curve-operand.js";
 import { CurveWalk } from "../../helpers/curve-walk.js";
 import { EdgeOps } from "../../oc/edge-ops.js";
@@ -585,8 +586,8 @@ describe("CurveOperand", () => {
 
       const { steps } = loop([front, left, diagonal]);
       expect(steps).toHaveLength(3);
-      const [solid] = asObject(box).getShapes();
-      const owned = steps.map(step => solid.getEdges().some(own => own.getShape().IsSame(step.edge.getShape())));
+      const [solid] = asObject(box).getShapes() as Solid[];
+      const owned = steps.map(step => solid.getEdges().some(own => own.isSame(step.edge)));
       // The walk starts at the free end of the first piece: front, then the diagonal back to left.
       expect(owned).toEqual([true, false, true]);
     });

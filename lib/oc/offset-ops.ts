@@ -122,12 +122,7 @@ export class OffsetOps {
     const box = ShapeOps.getBoundingBox(source);
     const size = Math.hypot(box.maxX - box.minX, box.maxY - box.minY, box.maxZ - box.minZ);
     const reach = OffsetOps.REACH_FACTOR * Math.abs(distance) + size;
-    const far = made.some(sheet => {
-      const b = ShapeOps.getBoundingBox(sheet);
-      return b.minX < box.minX - reach || b.minY < box.minY - reach || b.minZ < box.minZ - reach
-        || b.maxX > box.maxX + reach || b.maxY > box.maxY + reach || b.maxZ > box.maxZ + reach;
-    });
-    if (far) {
+    if (made.some(sheet => ShapeOps.reachesBeyond(ShapeOps.getBoundingBox(sheet), box, reach))) {
       throw new Error(`the ${route} offset reaches far beyond the faces`);
     }
   }

@@ -19,6 +19,8 @@ export { OffsetOps } from "./offset-ops.js";
 export type { OffsetSheetResult } from "./offset-ops.js";
 export { ThickenOps } from "./thicken-ops.js";
 export type { ThickenResult } from "./thicken-ops.js";
+export { FillOps } from "./fill-ops.js";
+export type { FillBoundaryEdge, FillOrder, FillRequest, FillResult } from "./fill-ops.js";
 export { EdgeQuery } from "./edge-query.js";
 export { FaceQuery } from "./face-query.js";
 export { ProjectionOps, ProjectionOps as Intersection } from "./projection-ops.js";

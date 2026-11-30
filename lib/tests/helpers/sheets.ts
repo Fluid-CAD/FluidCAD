@@ -164,14 +164,15 @@ export const TestSheets = {
 };
 
 /**
- * A cylinder wall of radius `r` around Z, `length` tall, through `sweep`
- * radians, as a one-face sheet the caller owns. A full turn carries a seam.
+ * A cylinder wall of radius `r` around Z, `length` tall from z = `from`,
+ * through `sweep` radians from the X axis, as a one-face sheet the caller
+ * owns. A full turn carries a seam.
  */
-export function cylinderWall(r: number, length: number, sweep: number): Sheet {
+export function cylinderWall(r: number, length: number, sweep: number, from = 0): Sheet {
   const oc = getOC();
   const axes = new oc.gp_Ax3();
   const cylinder = new oc.gp_Cylinder(axes, r);
-  const maker = new oc.BRepBuilderAPI_MakeFace(cylinder, 0, sweep, 0, length);
+  const maker = new oc.BRepBuilderAPI_MakeFace(cylinder, 0, sweep, from, from + length);
   const face: TopoDS_Face = maker.Face();
   try {
     return SheetOps.fromRawFace(face);

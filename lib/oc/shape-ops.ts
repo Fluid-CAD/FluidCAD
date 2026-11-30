@@ -407,6 +407,12 @@ export class ShapeOps {
   }
 
   // The eight corners of a bounding box, for extent-along-a-direction tests.
+  /** Whether `box` reaches more than `margin` outside `within` on any side. */
+  static reachesBeyond(box: BoundingBox, within: BoundingBox, margin: number): boolean {
+    return box.minX < within.minX - margin || box.minY < within.minY - margin || box.minZ < within.minZ - margin
+      || box.maxX > within.maxX + margin || box.maxY > within.maxY + margin || box.maxZ > within.maxZ + margin;
+  }
+
   static boundingBoxCorners(bb: BoundingBox): Point[] {
     return [
       new Point(bb.minX, bb.minY, bb.minZ),

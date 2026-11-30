@@ -1,6 +1,6 @@
 # FluidCAD traps
 
-Read before a fillet, chamfer, shell, cut, repeat, `plane()` offset, a sketch on a face, or a breakpoint. Each entry: the operation, the silent failure signature, the evidence, the fix. Evidence marked "observed in sessions" comes from agent sessions rather than the docs or the code.
+Read before a fillet, chamfer, shell, cut, repeat, `plane()` offset, an `offset()` of faces, a sketch on a face, or a breakpoint. Each entry: the operation, the silent failure signature, the evidence, the fix. Evidence marked "observed in sessions" comes from agent sessions rather than the docs or the code.
 
 ## `cut` and `extrude` have opposite sign conventions
 
@@ -26,6 +26,12 @@ Read before a fillet, chamfer, shell, cut, repeat, `plane()` offset, a sketch on
 - **Signature.** A circle drawn at `[0, 0]` in a sketch on `e.endFaces()` lands off-center of the face, or off the face entirely.
 - **Evidence.** `api/sketch` and `api/cut`: "The face plane's origin is not guaranteed to be the face centroid; anchor geometry to a projected reference instead of raw coordinates."
 - **Fix.** `const outline = project(e.endFaces()).guide();` then constrain to it (`offset(-10, outline)`, `concentric`, `coincident` against `outline.center()` or `outline.ref(i)`), or sketch on the datum plane at the face's height when the face is a full planar slab.
+
+## `offset(d, faces)` outside a sketch is a surface, not an outline
+
+- **Signature.** An `extrude`, `cut`, `revolve` or `sweep` of an `offset(d, faces)` written outside a sketch (or written with no profile right after one) fails in `objectErrors` with `offset(distance, faces) now makes an offset surface, not an outline to extrude.` The offset itself builds: a surface `d` off the faces.
+- **Evidence.** `api/offset`: outside a sketch `offset(distance, ...faces)` moves the faces along their normals into a surface (`0` copies them); it used to trace the faces' outline as edges to extrude, which is drawn in a sketch on the face now.
+- **Fix.** Sketch on the face and offset its projection, kept out of the profile: `sketch(face, () => { offset(d, project(face).guide()) })`, then extrude. A face with holes grows its outer loop and shrinks its holes: `const outer = select(edge().outerOf(face)), holes = select(edge().holeOf(face)); sketch(face, () => { offset(d, project(outer).guide()); offset(-d, project(holes).guide()) })`.
 
 ## Repeat direction and options
 

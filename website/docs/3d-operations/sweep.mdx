@@ -15,10 +15,15 @@ import sweepScopeAdd from '!!raw-loader!./_examples/sweep-scope-add.js';
 import sweepThinAdd from '!!raw-loader!./_examples/sweep-thin-add.js';
 import sweepCornerMitre from '!!raw-loader!./_examples/sweep-corner-mitre.js';
 import sweepCornerTangent from '!!raw-loader!./_examples/sweep-corner-tangent.js';
+import sweepSurfaceOpenBefore from '!!raw-loader!./_examples/sweep-surface-open-before.js';
+import sweepSurfaceOpen from '!!raw-loader!./_examples/sweep-surface-open.js';
+import sweepSurfaceClosed from '!!raw-loader!./_examples/sweep-surface-closed.js';
+import sweepSurfaceHelix from '!!raw-loader!./_examples/sweep-surface-helix.js';
+import sweepSurfaceEdges from '!!raw-loader!./_examples/sweep-surface-edges.js';
 
 # Sweep
 
-Sweep moves a profile along a path to make a solid: pipes, rails, handles, cable runs — anything that follows a curve. It takes two sketches, a profile and a path, and they should lie on different planes.
+Sweep moves a profile along a path to make a solid: pipes, rails, handles, cable runs — anything that follows a curve. It takes two sketches, a profile and a path, and they should lie on different planes. On its [Surface](#surface) tab it carries the profile's curves along the path without filling them and leaves a surface, which an open profile can make too.
 
 ## In the viewport
 
@@ -28,15 +33,16 @@ Sweep moves a profile along a path to make a solid: pipes, rails, handles, cable
 
 <UiFigure
   src="/img/docs/ui/sweep-dialog.png"
-  alt="The Sweep dialog with a profile sketch and a path sketch picked"
+  alt="The Sweep dialog on the Solid and Add tabs with a profile sketch and a path sketch picked"
   markers={[
-    {n: 1, x: 5, y: 15, label: 'Add / Remove / New', description: 'What the swept solid does to the model — fuse, cut, or stand alone. See Add, New and Remove below.'},
-    {n: 2, x: 5, y: 30, label: 'Sketch', description: 'The profile that travels along the path. One sketch; click a sketch row in the timeline or its wires in the viewport to change it.'},
-    {n: 3, x: 5, y: 47, label: 'Path', description: 'The curve to follow — a sketch, a helix or any other curve, or edges picked in the viewport. Edge picking stays live while the dialog is open: clicking an edge re-sources the path to edges, clicking a sketch switches it back. A double-click on a rim edge of a surface takes the rim loop; a right-click offers the tangent chain and the loops an edge lies on.'},
-    {n: 4, x: 5, y: 56, label: 'Extend', description: 'Runs the swept solid straight past the ends of the path. Turn it on to reveal the Start and End amounts; leave one empty to extend only the other end. See Extend below.'},
-    {n: 5, x: 5, y: 63, label: 'Thin walls', description: 'Sweeps a wall of the thickness you type instead of the filled profile — a pipe rather than a rod.'},
-    {n: 6, x: 5, y: 79, label: 'Scope', description: 'Which solids the Add or Remove applies to.'},
-    {n: 7, x: 5, y: 92, label: 'Apply', description: 'Writes the statement and adds the timeline row; Exit writes nothing.'},
+    {n: 1, x: 5, y: 13, label: 'Solid / Surface', description: 'What the sweep makes. Solid fills the profile. Surface carries its curves along the path without filling them and shows only the controls a surface has — see Surface below.'},
+    {n: 2, x: 5, y: 20.7, label: 'Add / Remove / New', description: 'What the swept solid does to the model — fuse, cut, or stand alone. See Add, New and Remove below.'},
+    {n: 3, x: 5, y: 32.7, label: 'Sketch', description: 'The profile that travels along the path. One sketch; click a sketch row in the timeline or its wires in the viewport to change it.'},
+    {n: 4, x: 5, y: 47.6, label: 'Path', description: 'The curve to follow — a sketch, a helix or any other curve, or edges picked in the viewport. Edge picking stays live while the dialog is open: clicking an edge re-sources the path to edges, clicking a sketch switches it back. A double-click on a rim edge of a surface takes the rim loop; a right-click offers the tangent chain and the loops an edge lies on.'},
+    {n: 5, x: 5, y: 57.2, label: 'Extend', description: 'Runs the swept solid straight past the ends of the path. Turn it on to reveal the Start and End amounts; leave one empty to extend only the other end. See Extend below.'},
+    {n: 6, x: 5, y: 63, label: 'Thin walls', description: 'Sweeps a wall of the thickness you type instead of the filled profile — a pipe rather than a rod.'},
+    {n: 7, x: 5, y: 73.4, label: 'Scope', description: 'Which solids the Add or Remove applies to.'},
+    {n: 8, x: 5, y: 87.3, label: 'Apply', description: 'Writes the statement and adds the timeline row; Exit writes nothing.'},
   ]}
 />
 
@@ -54,6 +60,31 @@ A ring profile and a bent path, and the solid they make between them:
 <ExplainedCode code={sweepBasic} title="The complete file" />
 
 The first argument of `sweep()` is the path (spine), the second the profile.
+
+### A solid needs a closed profile
+
+A solid fills what its profile encloses. An open profile, a chain of curves that never comes back to its start, encloses nothing, so there is nothing to fill. With such a sketch in the **Sketch** slot the dialog draws no preview and says why under the statement:
+
+![The Sweep dialog on the Solid tab over an open arc, with the message that the profile is open](/img/docs/ui/sweep-open-profile.png)
+
+There are three ways on, and the message names them:
+
+- **Close the profile** in the sketch.
+- Turn on **Thin walls** to sweep a wall along it — see [Open profiles](#open-profiles).
+- Choose the **Surface** tab to carry the curves as they are — see [Surface](#surface).
+
+In code the statement fails the same way, with the same choices in its hint:
+
+```
+sweep: the profile is open, so it encloses nothing to fill.
+Hint: Close the profile, use .thin(t) for a wall, or .surface() for a surface.
+```
+
+A curve or edges given as the profile of a solid are refused too, with `sweep: the source has no face to sweep.` The dialog adds *Pick a closed sketch, or choose Surface to make a surface from it.*
+
+:::note
+A sweep of an open profile used to fail with `Could not extract profile faces from extrudable.` It now says what is wrong.
+:::
 
 ## Extend
 
@@ -145,6 +176,154 @@ Thin sweep also works with open profiles. The ends are capped — select them wi
 ![Thin sweep — open profile](/img/docs/3d-operations/sweep-thin-open.png)
 
 <ExplainedCode code={sweepThinOpen} />
+
+## Surface
+
+The **Solid / Surface** tabs at the top of the dialog choose what the sweep makes. **Solid** fills the profile, as everything above does. **Surface** carries the profile's curves along the same path and fills nothing. The result is a [surface](/docs/surfaces/introduction): a body of faces with no thickness and no inside. An open profile works, and a closed one comes out hollow, with no caps.
+
+The profile below is the lower half of a circle across the start of a path that runs straight and bends upward. It encloses nothing, so a solid cannot be made from it; as a surface it becomes a gutter:
+
+<ModeTable columns={[
+  {title: 'An open profile', code: 'sweep(path).surface()', image: '/img/docs/3d-operations/sweep-surface-open.png', description: 'The half circle carried along the path: a gutter, one face per piece of the path, with an open rim all round.'},
+  {title: 'A closed profile', code: 'sweep(path).surface()', image: '/img/docs/3d-operations/sweep-surface-closed.png', description: 'A circle on the same path gives the wall of a tube, open at both ends: no caps.'},
+]} />
+
+<ExplainedCode code={sweepSurfaceOpenBefore} fileName="gutter.part.js" title="The path and the open profile" />
+
+<ExplainedCode code={sweepSurfaceOpen} fileName="gutter.part.js" title="The gutter" />
+
+<ExplainedCode code={sweepSurfaceClosed} fileName="tube.part.js" title="The tube wall" />
+
+A helix is a smooth path too. A straight line carried along it makes a helicoid, the face of a screw thread:
+
+<ModeTable columns={[
+  {title: 'Along a helix', code: 'sweep(spiral, blade).surface()', image: '/img/docs/3d-operations/sweep-surface-helix.png', description: 'A line out from the start of a three-turn helix, carried along it: one face per turn.'},
+]} />
+
+<ExplainedCode code={sweepSurfaceHelix} fileName="helicoid.part.js" />
+
+### The path must be smooth
+
+A solid sweep joins the straight runs of a cornered path at its corners (see [Corners](#corners)). Surfaces are not joined that way yet, so a surface is swept only along a path whose pieces meet tangent to each other: a line, an arc, a spline, a helix, a line running into a tangent arc, a closed circle. A path with a sharp corner is refused, in the dialog and in code:
+
+![The Sweep dialog on the Surface tab over a path with a sharp corner, with the message that a surface cannot be swept around it yet](/img/docs/ui/sweep-sharp-corner.png)
+
+```
+sweep: a surface cannot be swept around a sharp corner yet.
+Hint: Round the corner in the path, or sweep each straight run separately.
+```
+
+Round the corner with a tangent arc in the path's sketch, or sweep each straight run as its own statement. A **closed** smooth path, a circle or a closed spline, gives a band closed on itself, with no start and no end.
+
+### On the Surface tab
+
+1. Click **Sweep** and choose the **Surface** tab.
+2. The **Profile** row holds the sketch the Solid tab held. Click another sketch, a curve or edges of a body to change it — see [What the profile can be](#what-the-profile-can-be).
+3. Set the **Path** and **Extend** as for a solid. The surface previews in the viewport, and the statement under the dialog ends in `.surface()`.
+4. Click **Apply**. The timeline gains a Sweep row, and the Shapes panel lists the result as a **Surface**.
+
+Select first to skip the first two steps. Click a curve, or two or more edges of a solid or a surface (<kbd>Ctrl</kbd>-click), then click **Sweep**: the dialog opens on the **Surface** tab with them in the **Profile** row and the **Path** slot armed, on a sketch or curve the profile does not hold. One edge selected alone is not taken, since it may be the path you mean: the dialog opens on **Solid** as usual, and you click the edge again with the **Path** slot armed. Curves and edges selected together are taken together. With nothing selected the dialog opens on **Solid**, whatever the scene holds. A selection that holds a face or a vertex is not taken either.
+
+<UiFigure
+  src="/img/docs/ui/sweep-surface-dialog.png"
+  alt="The Sweep dialog on the Surface tab, previewing a gutter swept from an open arc along a spline"
+  markers={[
+    {n: 1, x: 72, y: 26.4, label: 'Surface', description: 'The statement ends in .surface(). The Add / Remove / New row and the Scope slot leave the dialog: a surface is always a body of its own.'},
+    {n: 2, x: 72, y: 42.6, label: 'Profile', description: 'What is carried along the path: a sketch or a curve whole, single edges of a sketch, or edges of a body. A chip’s ✕ takes it out. Click the row to arm it for the next click.'},
+    {n: 3, x: 85.5, y: 52.7, label: 'Pick sketch edges', description: 'Makes a click on a sketch’s wire take that one line, arc or spline instead of the whole sketch. Done goes back to whole sketches.'},
+    {n: 4, x: 72, y: 61.6, label: 'Path', description: 'The same path slot as on the Solid tab, kept as picked when you switch tabs. It must be smooth.'},
+    {n: 5, x: 72, y: 71.3, label: 'Extend', description: 'As for a solid: the surface runs on straight past the start or the end of the path.'},
+    {n: 6, x: 72, y: 77.1, label: 'Thin walls', description: 'Greyed out: a surface has no walls to thicken.'},
+    {n: 7, x: 78, y: 95, label: 'Statement', description: 'What Apply writes.'},
+  ]}
+/>
+
+The tab changes which controls the dialog shows:
+
+| Control | On the Surface tab |
+|---------|--------------------|
+| **Add / Remove / New**, **Scope** | Hidden. A surface is never fused with or cut from another body. |
+| **Thin walls** | Greyed out, with the reason in its tooltip. |
+| **Pick regions** | Off. A surface carries curves, not regions. |
+| **Path**, **Extend** | Unchanged. |
+
+What the hidden controls held is kept while Surface shows and is there again when you go back to **Solid**. Thin walls is the exception: it is switched off.
+
+### What the profile can be
+
+The **Profile** row is a curve row, as on the [Extrude](/docs/3d-operations/extrude#what-the-profile-can-be) dialog. Click it to arm it (blue border); the **Path** slot then waits until you click it again. While the row is armed:
+
+- **A sketch** is taken whole: click one of its wires, or its row in the timeline. Every curve in it is carried, construction geometry left out. Curves that do not touch give a surface each.
+- **A curve** is taken whole: click any edge of a bridge, a composite, a helix or another curve, or its row in the timeline. It need not lie in one plane.
+- **An edge of a solid or a surface** is taken as that edge, and more clicks add more edges. **Double-click** an edge to take its group at once, or **right-click** it for the groups it belongs to.
+- A face is not a profile for a surface.
+
+**Pick sketch edges**, under the row, makes a click on a sketch's wire take that one line, arc or spline instead of the whole sketch, as in [Extrude](/docs/3d-operations/extrude#single-edges-of-a-sketch): each edge is a chip of its own, written as `s.geometries.<name>`, and only the picked edges are carried. **Done** goes back to taking sketches whole.
+
+The row holds as many of these as you pick, together. Each click adds to what the row holds, and a click on something it already holds takes it back off, as the ✕ on its chip does. The sketch on show under **Solid** comes over when you choose **Surface**; remove its chip when you want only the curves you pick. The curves of everything in the row are read as one profile: where a curve ends on the end of another they are carried as one surface, whichever sketch, curve or body each came from. The profile may not hold the statement the path is: one sketch or curve cannot be both.
+
+Edge clicks, sketch wires and timeline rows go to the slot that is armed: with the **Path** slot armed they are the path, with the **Profile** row armed they are the profile. So an edge of a body can be the path and the edges of another face the profile:
+
+<ModeTable columns={[
+  {title: 'Edges of a body', code: 'sweep(up, block.endEdges()).surface()', image: '/img/docs/3d-operations/sweep-surface-edges.png', description: 'The four edges of a block\'s top face carried up a straight path: a square chimney wall, open at the top. The block is not changed.'},
+]} />
+
+<ExplainedCode code={sweepSurfaceEdges} fileName="chimney.part.js" />
+
+Picked edges are written as the selections that name them, one argument each after the path, beside any sketch or curve the row holds.
+
+### Switching between Solid and Surface
+
+You can switch tabs at any time, in a new dialog and in an edit.
+
+- **The sketch goes with you.** The sketch on show under one tab is the profile under the other. **The path** and **the extend amounts** stay as set.
+- **A curve or edges stay with Surface.** They are kept while Solid shows and are back when you return. Only what is on show is written.
+- **Editing.** Double-click a Sweep row: it opens on the tab its statement has, with its path and extend amounts, and its profile on a *Current* chip per argument that lights what it names. Change the extend alone and the path and profile are written as they were. Switch tabs and **Apply** rewrites the statement: from Solid to Surface, the operation, the scope, thin walls and the picked regions go; from Surface to Solid, `.surface()` goes and the solid is written as an Add unless you choose another tab.
+- **A profile the other kind cannot use.** A surface from a curve or from edges cannot become a solid until you pick a closed sketch. The dialog says so and **Apply** waits.
+
+### In code
+
+`.surface()` takes no arguments, and its place in the chain does not matter. A profile that is not the last sketch goes after the path, and `.extend()` is written before `.surface()`:
+
+```js
+sweep(path).surface()                              // the last sketch along the path
+sweep(path, s).surface()                           // a sketch by its variable
+sweep(path, br).surface()                          // a curve
+sweep(path, block.endEdges()).surface()            // edges of a body
+sweep(path, s, br).surface()                       // several profiles, read as one
+sweep(path, s.geometries.l1).surface()             // a single edge of a sketch
+sweep(spiral, blade).surface()                     // along a helix
+sweep(e.sideEdges(2), s).surface()                 // edges of a body as the path
+sweep(path, s).extend('end', 5).surface()          // 5 past the end of the path
+```
+
+A surface carries none of the calls that only mean something for a solid. Each is refused with its own message, whatever its place in the chain:
+
+| Statement | Message |
+|-----------|---------|
+| `.surface()` with `.thin()`, `.region()`, `.draft()`, `.endOffset()` or `.drill()` | `sweep: .thin() does not apply to a surface.` |
+| `.surface()` with `.add()`, `.remove()` or `.scope()` | `sweep: a surface is always a separate body; remove .add().` |
+| A face selection as the profile | `sweep: .surface() sweeps curves; the profile is a face selection.` |
+| A solid or a surface given whole as the profile | `sweep: the profile is a solid; pick the edges to use.` |
+| A sketch with nothing drawn in it | `sweep: the profile has no curves to sweep.` |
+| A path with a sharp corner | `sweep: a surface cannot be swept around a sharp corner yet.` |
+| A curve or edges without `.surface()` | `sweep: the source has no face to sweep.` |
+| Several profiles without `.surface()` | `sweep: 2 profiles are given; a solid takes one.` |
+
+The result answers its own accessors. The faces and the start and end edges come in the order the profile's curves were drawn, so `startEdges(0)` and `endEdges(0)` belong to the same curve:
+
+```js
+const s = sweep(path).surface()
+
+s.sideFaces()      // every face of the surface (faces() is the same list)
+s.startEdges()     // the profile at the start of the path (none for a closed path)
+s.endEdges()       // the profile at the end of the path (none for a closed path)
+s.sideEdges()      // the edges the profile's vertices trace along the path:
+                   // the seams between faces and an open profile's free sides
+s.boundaryEdges()  // the open rim (none for a closed profile on a closed path)
+```
+
+A closed curve of the profile, a circle, traces no side edge. On a path of several pieces, or a helix of several turns, the profile where two pieces meet is an inner edge of the surface, in no accessor.
 
 ## Accessing geometry
 

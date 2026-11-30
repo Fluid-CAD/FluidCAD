@@ -661,7 +661,7 @@ function installEscapeListener(): void {
 /**
  * The floating dialog chrome the create-feature panels share: the docked
  * container, the box with its pinned title row and pinned footer, and the
- * statement-preview and error rows below the box. Panels append their
+ * statement-preview, warning and error rows below the box. Panels append their
  * controls to `body` and their actions to `footer`.
  */
 export class PanelShell {
@@ -672,7 +672,7 @@ export class PanelShell {
   /** The pinned title row (icon, title); a panel may dock a quiet status at its end. */
   readonly header: HTMLDivElement;
   /**
-   * The right-aligned stack holding the box, the preview and the message —
+   * The right-aligned stack holding the box, the preview, the warnings and the message —
    * panels dock extra full-width rows here (the expression-transparency row).
    */
   readonly column: HTMLDivElement;
@@ -680,6 +680,7 @@ export class PanelShell {
   private root: HTMLDivElement;
   private box: HTMLDivElement;
   private preview: HTMLDivElement;
+  private warnings: HTMLDivElement;
   private message: HTMLDivElement;
   private titleText: HTMLSpanElement;
   private iconImg: HTMLImageElement;
@@ -703,6 +704,7 @@ export class PanelShell {
             <span data-role="title" class="font-medium text-sm">${title}</span>`,
         })}
         <div data-role="preview" class="hidden max-sm:hidden sm:max-w-[380px] whitespace-pre-wrap bg-base-100 border border-base-300 rounded-lg px-3 py-1.5 font-mono text-[11px] text-base-content shadow-md"></div>
+        <div data-role="warnings" class="hidden sm:max-w-[380px] flex-col gap-1 bg-warning text-warning-content rounded-lg px-3 py-2 text-xs leading-snug shadow-md"></div>
         <div data-role="message" class="hidden sm:max-w-[380px] bg-error text-error-content rounded-lg px-3 py-2 text-xs leading-snug shadow-md"></div>
       </div>
     `;
@@ -714,6 +716,7 @@ export class PanelShell {
     this.header = this.root.querySelector('[data-role="header"]')!;
     PanelShell.watchScroll(this.box);
     this.preview = this.root.querySelector('[data-role="preview"]')!;
+    this.warnings = this.root.querySelector('[data-role="warnings"]')!;
     this.message = this.root.querySelector('[data-role="message"]')!;
     this.titleText = this.root.querySelector('[data-role="title"]')!;
     this.iconImg = this.root.querySelector('[data-role="icon"]')!;
@@ -818,6 +821,7 @@ export class PanelShell {
 
   show(): void {
     this.setMessage(null);
+    this.setWarnings([]);
     this.setPreview(null);
     this.root.classList.remove('hidden');
     viewportChrome.setDialogOpen(this.root.id, true);
@@ -828,6 +832,7 @@ export class PanelShell {
   hide(): void {
     this.root.classList.add('hidden');
     this.setMessage(null);
+    this.setWarnings([]);
     this.setPreview(null);
     viewportChrome.setDialogOpen(this.root.id, false);
     this.listenForEscapeAnywhere(false);
@@ -865,6 +870,23 @@ export class PanelShell {
       this.preview.textContent = '';
       this.preview.classList.add('hidden');
     }
+  }
+
+  /**
+   * What the dialog's values would build with, but not as asked (a fill
+   * that misses the continuity it was given): one line each, in the warning
+   * colour, between the statement preview and the error message. A warning
+   * holds nothing back — Apply stays open — where a message is a refusal.
+   * None hides the row.
+   */
+  setWarnings(lines: readonly string[]): void {
+    this.warnings.replaceChildren(...lines.map((line) => {
+      const row = document.createElement('div');
+      row.textContent = line;
+      return row;
+    }));
+    this.warnings.classList.toggle('hidden', lines.length === 0);
+    this.warnings.classList.toggle('flex', lines.length > 0);
   }
 
   setMessage(text: string | null): void {

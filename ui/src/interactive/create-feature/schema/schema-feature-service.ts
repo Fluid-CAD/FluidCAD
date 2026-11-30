@@ -38,8 +38,12 @@ import {
 type ParsedCustomFeature = Extract<ParsedFeatureStatement, { feature: 'custom' }>;
 
 type CreateRequest = Omit<CustomFeatureApplyOptions, 'preview' | 'signal'>;
-/** One ghost answer: the bodies to draw (null for none), and the values the feature fixed from its picks — null when the ghost didn't build, so nothing is known. */
-type SchemaGhost = { solids: GhostSolid[] | null; derived: Record<string, FeatureScalarValue> | null };
+/**
+ * One ghost answer: the bodies to draw (null for none), the values the
+ * feature fixed from its picks — null when the ghost didn't build, so
+ * nothing is known — and what the build of these values would warn of.
+ */
+type SchemaGhost = { solids: GhostSolid[] | null; derived: Record<string, FeatureScalarValue> | null; warnings: readonly string[] };
 type EditRequest = Omit<CustomFeatureEditOptions, 'preview' | 'signal'>;
 
 /** The hooks every part-mode dialog takes from the page. */
@@ -1118,15 +1122,17 @@ export class SchemaFeatureService implements FeatureDialogService {
     }
     // A ghost that built knows what the feature fixed (nothing, when it
     // says nothing); one that didn't leaves the rows as they were.
-    return { solids: result.solids, derived: result.solids ? result.derived ?? {} : null };
+    return { solids: result.solids, derived: result.solids ? result.derived ?? {} : null, warnings: result.warnings ?? [] };
   }
 
   /**
    * Draw the ghost in the operation's colour — red for what a remove cuts —
    * or clear it; and lock the rows the feature fixed from its picks on the
    * values it fixed, letting the others go. Nothing to draw lets every row go.
+   * What the build would warn of shows beside the bodies it is of.
    */
   private drawGhost(ghost: SchemaGhost | null): void {
+    this.panel.setWarnings(ghost?.solids ? ghost.warnings : []);
     if (ghost?.derived) {
       this.panel.setDerived(ghost.derived);
     } else if (!ghost) {

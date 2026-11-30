@@ -1032,6 +1032,27 @@ describe("a custom feature's ghost", () => {
     vi.mocked(api.fetchFeatureGhostResult).mockResolvedValue({ solids: [{ meshes: [] }], frames: [], notice: null } as never);
   });
 
+  it('shows what the build would warn of beside the preview, and drops it with the next clean answer', async () => {
+    const WARNING = 'standoff: the hole is wider than the boss.';
+    vi.mocked(api.fetchFeatureGhostResult).mockResolvedValueOnce({ solids: [{ meshes: [] }], frames: [], notice: null, warnings: [WARNING] } as never);
+    const { service, panel, type } = mount(STANDOFF);
+    const warnings = () => {
+      const box = panel().querySelector<HTMLElement>('[data-role="warnings"]')!;
+      return box.classList.contains('hidden') ? [] : [...box.children].map(line => line.textContent);
+    };
+    service.enter();
+    service.handleClick('plate-solid', faceOf('plate-solid', 4).sub);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(warnings()).toEqual([WARNING]);
+    // A warning is no refusal: the message row stays empty.
+    expect(panel().querySelector('[data-role="message"]')!.textContent).toBe('');
+
+    // The default answer warns of nothing.
+    type('outer', '8');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(warnings()).toEqual([]);
+  });
+
   it('builds the ghost once the toggle is on, follows the form, and clears it when turned off', async () => {
     const { service, panel, type, lastGhost, ghostBodies } = mount(STANDOFF, { preview: false });
     service.enter();

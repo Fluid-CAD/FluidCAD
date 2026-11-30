@@ -14,7 +14,7 @@ export type PanelChange = { continuous?: boolean };
 /**
  * The base every create/edit feature dialog panel shares: the PanelShell with
  * its Escape wiring, the Apply / Exit buttons in the shell's pinned footer,
- * the preview/message/enable delegates, and the ExpressionField wiring (Enter
+ * the preview/warnings/message/enable delegates, and the ExpressionField wiring (Enter
  * applies, typing fires change). Subclasses pass their body HTML — it renders
  * in the scrolling body under the title — and wire their controls off
  * `this.body`.
@@ -91,6 +91,11 @@ export abstract class FeaturePanel {
 
   setMessage(text: string | null): void {
     this.shell.setMessage(text);
+  }
+
+  /** What the values would build with, short of what was asked, one line each; none hides them ({@link PanelShell.setWarnings}). */
+  setWarnings(lines: readonly string[]): void {
+    this.shell.setWarnings(lines);
   }
 
   setApplyEnabled(enabled: boolean): void {

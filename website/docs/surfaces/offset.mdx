@@ -158,7 +158,7 @@ Each takes an index or a filter: `os.faces(0)`, `os.boundaryEdges(edge().line())
 
 | Situation | Message |
 |-----------|---------|
-| Edges, a curve or a sketch given as the faces | `offset: these are edges.` Hint: *To offset a curve along faces write offset(d, edges, { on: faces }).* |
+| Edges, a curve or a sketch given as the faces | `offset: these are edges.` Hint: `To offset a curve along faces write offset(d, edges, { on: faces }).` |
 | The distance reaches past the faces' tightest bend on the side it goes to | `offset: the distance is larger than the faces' tightest bend allows on this side.` |
 | The kernel cannot offset the faces soundly, such as walls moved inward past each other | `offset: could not offset these faces (…what went wrong…).` |
 | No faces given, and no `select(…)` just before | `offset: outside a sketch, give the faces to offset.` |
@@ -180,7 +180,7 @@ extrude(5, rim);
 It now makes the offset surface this page describes. So that a model written for the old meaning does not quietly turn into something else, an **extrude**, **cut**, **revolve** or **sweep** of an offset of flat, coplanar faces is refused for now, whether it names the offset (`extrude(5, rim)`) or, written without a profile, follows it (`offset(3, body.endFaces()); extrude(5);`). The error shows on the extrude's row:
 
 > `offset(distance, faces) now makes an offset surface, not an outline to extrude.`
-> Hint: *For the old result, sketch on the face and offset its projection, kept out of the profile: sketch(face, () => { offset(d, project(face).guide()) }), then extrude.*
+> Hint: `For the old result, sketch on the face and offset its projection, kept out of the profile: sketch(face, () => { offset(d, project(face).guide()) }), then extrude.`
 
 The old outline is the face's projection, offset in a sketch on the face. Mark the projection `.guide()` so that only the offset makes the profile:
 
@@ -193,7 +193,7 @@ extrude(5);
 
 The old call also shrank the face's **holes** as it grew its outline, where a sketch offset grows every loop it is given. For a face with holes the hint gives the outer loop and the holes as two offsets, by `d` and by `-d`:
 
-> Hint: *For the old result, sketch on the face and offset the projections of its outer loop by d and of its holes by -d, kept out of the profile: const outer = select(edge().outerOf(face)), holes = select(edge().holeOf(face)); sketch(face, () => { offset(d, project(outer).guide()); offset(-d, project(holes).guide()) }), then extrude.*
+> Hint: `For the old result, sketch on the face and offset the projections of its outer loop by d and of its holes by -d, kept out of the profile: const outer = select(edge().outerOf(face)), holes = select(edge().holeOf(face)); sketch(face, () => { offset(d, project(outer).guide()); offset(-d, project(holes).guide()) }), then extrude.`
 
 A plate with a hole, its outline grown by 3 and its hole shrunk by 3, raised 5, as the old call gave it:
 

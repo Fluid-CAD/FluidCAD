@@ -63,13 +63,14 @@ export type HandingControl = ArmableControl & {
 
 /**
  * The panel of an operand-row dialog (Curves › Intersect, Project, Offset,
- * Bridge, Composite; Surfaces › Thicken): a {@link FeaturePanel} whose rows of curve or surface picks
- * ({@link OperandSlotControl}) are built from their declarations, with the
- * armed border kept across them and the rows a subclass adds beside them
- * ({@link armable}). One row is armed at a time — the primary border, where
- * viewport and timeline picks land; a click on a row arms it. The dialog
- * opens with the first operand row armed, and a pick in an operand row
- * hands the border to the next one while that one is empty
+ * Bridge, Composite; Surfaces › Thicken): a {@link FeaturePanel} whose rows
+ * of curve or surface picks ({@link OperandSlotControl}) are built from
+ * their declarations, with the armed border kept across them and the rows a
+ * subclass adds beside them ({@link armable}). One row is armed at a time —
+ * the primary border, where viewport and timeline picks land; a click on a
+ * row arms it. The dialog opens with the first operand row armed, and a
+ * pick in an operand row hands the border to the next one while that one is
+ * empty
  * ({@link advanceFrom}). A row beside them is armed only by a click on it,
  * unless it joins the hand-on (`{ handsOn: true }`): then it follows the
  * operand rows in that order — a dialog may have no operand rows at all,

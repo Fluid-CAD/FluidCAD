@@ -8,7 +8,8 @@ import fillet from "../../core/fillet.js";
 import curve from "../../core/curve.js";
 import select from "../../core/select.js";
 import repeat from "../../core/repeat.js";
-import { arc, bezier, circle, line } from "../../core/2d/index.js";
+import bridge from "../../core/bridge.js";
+import { arc, bezier, circle, line, project, spline } from "../../core/2d/index.js";
 import { edge, face } from "../../filters/index.js";
 import { getSceneManager } from "../../scene-manager.js";
 import { DEFAULT_MESH_CONFIG } from "../../oc/mesh.js";
@@ -34,8 +35,8 @@ import { resolveFeatureSources } from "../../selection/feature-sources.js";
 import { expectOptionsCarried } from "../helpers/option-contract.js";
 import { testRect } from "../helpers/profiles.js";
 import {
-  area, asObject, boxOf, bucket, edgeAt, errorOf, expectNear, ghostBox, locatedIn, refusal, sheetOf, sheetsOf,
-  type Chain,
+  area, asObject, boxOf, bucket, edgeAt, errorOf, expectNear, ghostBox, kindsOf, locatedIn, refusal, segs, sheetOf, sheetsOf,
+  type Chain, type Xy,
 } from "../helpers/swept-surfaces.js";
 
 const FILE = "/tmp/loft-surface-test.fluid.js";
@@ -57,6 +58,28 @@ const roundedRect = (z: number, w: number, h: number, r: number) => sketch(plane
   const [x, y] = [w / 2, h / 2];
   fillet(r, line([-x, -y], [x, -y]), line([x, -y], [x, y]), line([x, y], [-x, y]), line([-x, y], [-x, -y]));
 }) as unknown as Sketch;
+
+/** A sketch `z` up of the lines given, drawn in that order: an open profile. */
+const lines = (z: number, ...drawn: [Xy, Xy][]) => segs(drawn, plane("xy", z) as never);
+
+/** Half a circle of radius `r` about the Z axis, `z` up, on the +y side: from +x round to -x. */
+const halfRing = (z: number, r: number) => sketch(plane("xy", z), () => {
+  arc([r, 0], [-r, 0], [0, 0]);
+}) as unknown as Sketch;
+
+/** A bow `z` up from (r, 0) over to (-r, 0) through (0, r), or the same bow drawn back with `reversed`. */
+const bow = (z: number, r: number, reversed = false) => sketch(plane("xy", z), () => {
+  const ends: [Xy, Xy] = [[r, 0], [-r, 0]];
+  const [from, to] = reversed ? [ends[1], ends[0]] : ends;
+  bezier(from, [0, 2 * r], to);
+}) as unknown as Sketch;
+
+/** The edge of `edges` whose ends are both at height `z`, or that leaves `z` at one end: the end at `z` and the direction there. */
+const tangentAt = (edge: Edge, z: number) => {
+  const end = Math.abs(edge.getFirstPoint().z - z) < 1e-6 ? "start" : "end";
+  const tangent = EdgeOps.getEdgeTangentRaw(edge.getShape() as never, end).normalize();
+  return end === "start" ? tangent : tangent.multiply(-1);
+};
 
 /** The lateral area of a frustum between circles of radii `r1` and `r2`, `h` apart. */
 const frustum = (r1: number, r2: number, h: number) => Math.PI * (r1 + r2) * Math.hypot(r2 - r1, h);
@@ -190,6 +213,173 @@ describe("loft(…).surface()", () => {
       const walls = bucket<Face>(solid, "side-faces");
       expect(sheet.getFaces()).toHaveLength(walls.length);
       expect(area(sheet)).toBeCloseTo(walls.reduce((sum, wall) => sum + area(wall), 0), 6);
+    });
+  });
+
+  describe("open profiles", () => {
+    it("skins two parallel lines into a plane", () => {
+      const s = loft(lines(0, [[0, 0], [10, 0]]), lines(30, [[0, 0], [10, 0]])).surface();
+      render();
+
+      const sheet = sheetOf(s);
+      expect(kindsOf(sheet)).toEqual(["plane"]);
+      expect(area(sheet)).toBeCloseTo(300, 6);
+      expect(boxOf([sheet])).toEqual({ x: [0, 10], y: [0, 0], z: [0, 30] });
+    });
+
+    it("skins two arcs on parallel planes into one face, its rim the two arcs and the two sides between their ends", () => {
+      const bottom = halfRing(0, 10);
+      const top = halfRing(30, 20);
+      const s = loft(bottom, top).surface();
+      render();
+
+      const sheet = sheetOf(s);
+      expect(sheet.getFaces()).toHaveLength(1);
+      expect(area(sheet)).toBeCloseTo(frustum(10, 20, 30) / 2, 6);
+      const [start, end, sides] = [bucket<Edge>(s, "start-edges"), bucket<Edge>(s, "end-edges"), bucket<Edge>(s, "side-edges")];
+      expect(liesOn(start, bottom)).toBe(true);
+      expect(liesOn(end, top)).toBe(true);
+      expect(sides.map(side => [side.getFirstPoint(), side.getLastPoint()].map(p => Math.abs(p.y)).every(y => y < 1e-6))).toEqual([true, true]);
+      expect(sheet.getBoundaryEdges()).toHaveLength(4);
+      expect(new Set(sheet.getBoundaryEdges())).toEqual(new Set([...start, ...end, ...sides]));
+    });
+
+    it("passes through every profile, the middle one included", () => {
+      const middle = sketch(plane("xy", 20), () => {
+        spline([0, 0], [10, 10], [20, 0]);
+      }) as unknown as Sketch;
+      const s = loft(
+        sketch("xy", () => {
+          spline([0, 0], [10, 5], [20, 0]);
+        }) as never,
+        middle,
+        sketch(plane("xy", 40), () => {
+          spline([0, 0], [10, -5], [20, 0]);
+        }) as never,
+      ).surface();
+      render();
+
+      const sheet = sheetOf(s);
+      const curve = CurveOperand.held(middle, "middle")[0];
+      expect(farthestFrom(sheet, [curve.getFirstPoint(), EdgeOps.getEdgeMidPoint(curve), curve.getLastPoint()])).toBeLessThan(1e-6);
+      expect(boxOf([sheet]).z).toEqual([0, 40]);
+    });
+
+    it("does not twist when the profiles are drawn in opposite directions", () => {
+      const same = loft(bow(0, 10), bow(30, 20)).surface();
+      const opposite = loft(bow(0, 10), bow(30, 20, true)).surface();
+      const backFirst = loft(bow(0, 10, true), bow(30, 20)).surface();
+      render();
+
+      const sheet = sheetOf(same);
+      for (const other of [opposite, backFirst].map(sheetOf)) {
+        expect(area(other)).toBeCloseTo(area(sheet), 6);
+        expect(boxOf([other])).toEqual(boxOf([sheet]));
+        expect(farthestFrom(sheet, other.getEdges().map(e => EdgeOps.getEdgeMidPoint(e)))).toBeLessThan(1e-6);
+      }
+    });
+
+    it("splits the spans so a line and an arc–line–arc chain make one surface", () => {
+      const s = loft(lines(0, [[0, 0], [30, 0]]), sketch(plane("xy", 30), () => {
+        arc([0, 0], [10, 0], [5, 0]);
+        line([10, 0], [20, 0]);
+        arc([20, 0], [30, 0], [25, 0]);
+      }) as never).surface();
+      render();
+
+      const sheet = sheetOf(s);
+      expect(sheet.getFaces()).toHaveLength(3);
+      expect(kindsOf(sheet)[1]).toBe("plane");
+      expect([bucket(s, "start-edges").length, bucket(s, "end-edges").length, bucket(s, "side-edges").length]).toEqual([3, 3, 4]);
+      expect(sheet.getBoundaryEdges()).toHaveLength(8);
+    });
+
+    it("takes curve objects: a projected curve and a bridge", () => {
+      const box = block(5) as unknown as { endFaces(): SceneObject };
+      const projected = project(sketch(plane("xy", 20), () => {
+        line([5, 5], [35, 5]);
+      }) as never, box.endFaces() as never);
+      const ends = sketch(plane("xy", 25), () => {
+        const a = line([5, 10], [5, 15]);
+        const b = line([35, 15], [35, 10]);
+        return { a, b };
+      }) as unknown as { geometries: Record<string, Chain> };
+      const arch = bridge(ends.geometries.a.end(), ends.geometries.b.start());
+      const s = loft(projected as never, arch as never).surface();
+      render();
+
+      expect(errorOf(s)).toBeNull();
+      const sheet = sheetOf(s);
+      expect(boxOf(bucket(s, "start-edges"))).toEqual({ x: [5, 35], y: [5, 5], z: [5, 5] });
+      expect(boxOf(bucket(s, "end-edges")).z).toEqual([25, 25]);
+      expect(bucket(s, "side-edges")).toHaveLength(2);
+      expect(sheet.getBoundaryEdges()).toHaveLength(4);
+    });
+
+    it("leaves its first profile normal to its plane, and refuses a tangent takeoff", () => {
+      const plain = loft(halfRing(0, 10), halfRing(30, 20)).surface();
+      const normal = loft(halfRing(0, 10), halfRing(30, 20)).startCondition("normal").endCondition("normal").surface();
+      const tangent = loft(halfRing(0, 10), halfRing(30, 20)).startCondition("tangent").surface();
+      const tangentEnd = loft(halfRing(0, 10), halfRing(30, 20)).endCondition("tangent", 2).surface();
+      render();
+
+      const sideOf = (s: unknown) => bucket<Edge>(s, "side-edges")[0];
+      expect(tangentAt(sideOf(plain), 0).z).toBeLessThan(0.99);
+      expect(tangentAt(sideOf(normal), 0).z).toBeCloseTo(1, 6);
+      expect(tangentAt(sideOf(normal), 30).z).toBeCloseTo(-1, 6);
+      expect(errorOf(tangent)).toBe(refusal(
+        "loft: .startCondition('tangent') needs closed profiles.",
+        "An open profile has no outward side to leave by: use 'normal', or close the profiles.",
+      ));
+      expect(errorOf(tangentEnd)).toMatch(/^loft: \.endCondition\('tangent'\) needs closed profiles\./);
+    });
+
+    it("refuses a normal takeoff from a profile that lies in no one plane", () => {
+      const straight = loft(lines(0, [[0, 0], [10, 0]]), lines(30, [[0, 0], [10, 0]])).startCondition("normal").surface();
+      render();
+
+      expect(errorOf(straight)).toBe(refusal(
+        "loft: profile 1 is a straight line, which lies in many planes, so .startCondition('normal') has no plane to leave.",
+        "Take .startCondition() out, or give a flat profile that is not a straight line.",
+      ));
+    });
+
+    it("refuses guides and connections", () => {
+      const guide = sketch("xz", () => {
+        line([10, 0], [20, 30]);
+      });
+      const guided = loft(halfRing(0, 10), halfRing(30, 20)).guides(guide).surface();
+      const connected = loft(halfRing(0, 10), halfRing(30, 20)).connect([10, 0, 0], [20, 0, 30]).surface();
+      render();
+
+      expect(errorOf(guided)).toBe(refusal(
+        "loft: .guides() needs closed profiles.",
+        "Take .guides() out, or close the profiles: open profiles do not take it yet.",
+      ));
+      expect(errorOf(connected)).toBe(refusal(
+        "loft: .connect() needs closed profiles.",
+        "Take .connect() out, or close the profiles: open profiles do not take it yet.",
+      ));
+    });
+
+    it("answers its buckets: the first and last profile, the two sides and the seams, and the rim", () => {
+      const s = loft(lines(0, [[0, 0], [10, 0]], [[10, 0], [10, 10]]), lines(30, [[0, 0], [10, 0]], [[10, 0], [10, 10]])).surface();
+      const picks = { startEdges: asObject(s.startEdges()), endEdges: asObject(s.endEdges()), sideEdges: asObject(s.sideEdges()), boundaryEdges: asObject(s.boundaryEdges()) };
+      Object.values(picks).forEach(addToScene);
+      render();
+
+      const sheet = sheetOf(s);
+      expect(sheet.getFaces()).toHaveLength(2);
+      expect(boxOf(picks.startEdges.getShapes())).toEqual({ x: [0, 10], y: [0, 10], z: [0, 0] });
+      expect(boxOf(picks.endEdges.getShapes())).toEqual({ x: [0, 10], y: [0, 10], z: [30, 30] });
+      // The two free sides and the seam at the corner, in order along the profiles.
+      expect(picks.sideEdges.getShapes().map(side => boxOf([side]))).toEqual([
+        { x: [0, 0], y: [0, 0], z: [0, 30] },
+        { x: [10, 10], y: [0, 0], z: [0, 30] },
+        { x: [10, 10], y: [10, 10], z: [0, 30] },
+      ]);
+      expect(picks.boundaryEdges.getShapes()).toEqual(sheet.getBoundaryEdges());
+      expect(picks.boundaryEdges.getShapes()).toHaveLength(6);
     });
   });
 
@@ -593,6 +783,21 @@ describe("loft(…).surface()", () => {
         .toEqual(said("loft: profile 2 has no curves to loft."));
       expect(ghost(scene, { surface: true, profiles: [{ kind: "faces", entities: [top] }, { kind: "sketch", filePath: FILE, line: 2 }] }))
         .toEqual(said("loft: .surface() lofts curves; profile 1 is a face selection."));
+    });
+
+    it("draws a loft of open profiles, and refuses a guide for them in the build's words", () => {
+      located(halfRing(0, 10), 2);
+      located(halfRing(30, 20), 3);
+      located(sketch("xz", () => {
+        line([10, 0], [20, 30]);
+      }), 4);
+      const scene = render() as Scene;
+
+      const open = ghost(scene, { surface: true });
+      expect(open).toMatchObject({ ok: true, solids: [{ kind: "surface" }] });
+      expectNear(ghostBox(open), { x: [-20, 20], y: [0, 20], z: [0, 30] });
+      expect(ghost(scene, { surface: true, guides: [{ filePath: FILE, line: 4 }] }))
+        .toEqual({ ok: false, surface: true, reason: "loft: .guides() needs closed profiles." });
     });
 
     it("says an open profile is open when a solid is asked for, and that edges have no face to loft", () => {

@@ -22,9 +22,16 @@ export interface LoftOptions {
 export class LoftOps {
   /**
    * Lofts through the section wires on the in-house skin, capped into a
-   * solid. See {@link wall} for how the wall is skinned.
+   * solid, so every wire must close. See {@link wall} for how the wall is
+   * skinned.
    */
   static makeLoft(wires: Wire[], options?: LoftOptions): Solid[] {
+    if (!options?.connections?.length) {
+      const open = wires.findIndex(wire => !wire.isClosed());
+      if (open >= 0) {
+        throw new Error(`Loft requires closed profiles; profile ${open + 1} is open.`);
+      }
+    }
     const { uBasis, grid, vBasis } = LoftOps.wall(wires, options);
     return [Skinning.buildLoftSolid(uBasis, grid, vBasis)];
   }
@@ -34,7 +41,9 @@ export class LoftOps {
    * left open: the wall alone, as one surface, its edges by where they lie
    * — along the first section, along the last, or running between them.
    * The edges are rebuilt by the skin, so they are the surface's, not the
-   * wires'.
+   * wires'. The wires are all closed, or all open: open ones are turned to
+   * run the same way, their ends corresponding, and carry neither guides,
+   * connections nor a tangent condition.
    */
   static loftSurface(wires: Wire[], options?: LoftOptions): SweptSurfaceParts {
     const { uBasis, grid, vBasis } = LoftOps.wall(wires, options);

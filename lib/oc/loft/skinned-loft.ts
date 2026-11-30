@@ -43,7 +43,7 @@ export interface ThinLoftWalls {
  *   two stacked circles). Negative magnitudes direct it inward.
  */
 export class SkinnedLoft {
-  /** The wall skinned through the section wires. */
+  /** The wall skinned through the section wires: all closed, or (for a surface) all open. */
   static skin(
     wires: Wire[],
     startCondition?: LoftEndCondition,
@@ -110,15 +110,11 @@ export class SkinnedLoft {
     }
   }
 
+  /** The section wires as compatible sections, closed or open alike; connections pin closed ones. */
   private static skinWires(wires: Wire[], connections?: Point[][]): CompatibleSections {
     if (connections?.length) {
       const pins = ConnectionResolver.resolve(wires, connections);
       return SectionCompatibility.build(wires.map(wire => wire.getShape()), pins);
-    }
-    for (const [k, wire] of wires.entries()) {
-      if (!wire.isClosed()) {
-        throw new Error(`Loft requires closed profiles; profile ${k + 1} is open.`);
-      }
     }
     return SectionCompatibility.build(wires.map(w => w.getShape()));
   }

@@ -12,6 +12,8 @@ export interface WireSection {
    * indexed like `SectionCurve.wireVertices`.
    */
   vertices: { point: Point; parameter: number }[];
+  /** Whether the wire closes on itself: an open one has two ends. */
+  closed: boolean;
   /** The circle or ellipse the whole closed wire traces, if it is one. */
   conic?: ConicFrame;
 }
@@ -143,7 +145,7 @@ export class SectionCurve {
       }
       const vertices = SectionCurve.wireVertices(wire)
         .map((point, i) => ({ point, parameter: SectionCurve.junctionKnot(curve, parameters[i]) }));
-      return { curve, vertices, conic: conic ?? undefined };
+      return { curve, vertices, closed, conic: conic ?? undefined };
     } finally {
       explorer.delete();
       for (const edge of edges) {

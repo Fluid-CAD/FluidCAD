@@ -59,9 +59,11 @@ interface AlignmentSplit {
  * Brings profile wires onto a common B-spline basis for skinning:
  *
  * 1. each wire becomes a single clamped curve over [0, 1] (`SectionCurve`),
- * 2. winding directions are made consistent along the loft,
+ * 2. winding directions are made consistent along the loft (an open
+ *    section is turned to run the way its neighbour does, end to end),
  * 3. seams follow the first connection, matching corner cycles, or (for
- *    smooth/unequal-corner profiles) the nearest previous seam,
+ *    smooth/unequal-corner profiles) the nearest previous seam; an open
+ *    section's seam is its start,
  * 4. connection pins are ordered, validated and re-proportioned together,
  * 5. degrees are raised and knot vectors merged to a common union,
  * 6. weight vectors must then agree across sections — when they don't (e.g.
@@ -355,69 +357,186 @@ export class SectionCompatibility {
     }
   }
 
-  /** Returns null when the sections end up with mismatched weight vectors. */
+  /**
+   * Returns null when the sections end up with mismatched weight vectors.
+   * Closed sections have their seams set first ({@link seamClosed}); an
+   * open section's seam is given — its ends correspond by definition —
+   * once the sections run the same way ({@link orientOpen}). From there
+   * both are one problem ({@link unify}).
+   */
   private static buildFromCurves(sections: WireSection[], pins?: SectionPins): CompatibleSections | null {
     const curves = sections.map(section => section.curve);
     try {
-      let parameters: number[][] | undefined = pins?.parameters(sections)
-        ?? sections.map(section => section.vertices.map(vertex => vertex.parameter));
-      const frames = SectionCompatibility.orientConsistently(
-        curves, parameters, sections.map(section => section.conic),
-      );
-      if (!pins) {
-        parameters = SectionCorrespondence.parameters(sections, curves, parameters);
+      if (sections.some(section => section.closed !== sections[0].closed)) {
+        throw new Error("Loft profiles must be all closed or all open.");
       }
-      let aligned: SectionPin[] = [];
-      if (parameters && parameters[0].length > 0) {
-        for (let k = 0; k < curves.length; k++) {
-          const seam = parameters[k][0];
-          curves[k] = SectionCompatibility.moveSeam(curves[k], seam);
-          parameters[k] = SectionPins.snapToJunctions(
-            curves[k],
-            parameters[k].map(u => u >= seam ? u - seam : 1 + u - seam),
-          );
-        }
-        aligned = SectionPins.align(curves, parameters, pins !== undefined);
-      } else {
-        SectionCompatibility.alignSeams(curves, sections, frames);
-      }
-      SectionCompatibility.unifyDegree(curves);
-      SectionCompatibility.unifyKnots(curves);
-
-      const datas = curves.map(curve => CurveData.read(curve));
-
-      const poleCount = datas[0].poles.length;
-      for (const data of datas) {
-        if (data.poles.length !== poleCount) {
-          throw new Error("Loft internal error: unified sections have differing pole counts.");
-        }
-      }
-
-      const weights = SectionCompatibility.sharedWeights(datas.map(data => data.weights), poleCount);
-      if (weights === undefined) {
-        return null;
-      }
-
-      return {
-        degree: datas[0].degree,
-        knots: datas[0].knots,
-        multiplicities: datas[0].multiplicities,
-        weights,
-        // Even tangent junctions can become surface creases when the spans
-        // to either side traverse the profiles at different relative speeds.
-        creases: SectionCompatibility.mergeCreases(curves, aligned.map(pin => pin.parameter)),
-        pins: aligned,
-        sections: datas.map((data, i) => ({
-          poles: data.poles,
-          centroid: frames[i].centroid,
-          normal: frames[i].normal,
-        })),
-      };
+      const { frames, pins: aligned } = sections[0].closed
+        ? SectionCompatibility.seamClosed(curves, sections, pins)
+        : { frames: SectionCompatibility.orientOpen(curves), pins: [] };
+      return SectionCompatibility.unify(curves, frames, aligned);
     } finally {
       for (const curve of curves) {
         curve.delete();
       }
     }
+  }
+
+  /**
+   * The seams of closed sections: windings made to agree, then each seam
+   * moved to the first pinned vertex — a connection, or a corner of the
+   * matched cycles — with the other pins aligned around it, or chained to
+   * its neighbour's seam when nothing is pinned. `curves` (the sections'
+   * curves) are replaced as they move. Answers the sections' frames and
+   * the aligned pins.
+   */
+  private static seamClosed(
+    curves: Geom_BSplineCurve[],
+    sections: WireSection[],
+    pins?: SectionPins,
+  ): { frames: { centroid: Vector3d; normal: Vector3d }[]; pins: SectionPin[] } {
+    let parameters: number[][] | undefined = pins?.parameters(sections)
+      ?? sections.map(section => section.vertices.map(vertex => vertex.parameter));
+    const frames = SectionCompatibility.orientConsistently(
+      curves, parameters, sections.map(section => section.conic),
+    );
+    if (!pins) {
+      parameters = SectionCorrespondence.parameters(sections, curves, parameters);
+    }
+    let aligned: SectionPin[] = [];
+    if (parameters && parameters[0].length > 0) {
+      for (let k = 0; k < curves.length; k++) {
+        const seam = parameters[k][0];
+        curves[k] = SectionCompatibility.moveSeam(curves[k], seam);
+        parameters[k] = SectionPins.snapToJunctions(
+          curves[k],
+          parameters[k].map(u => u >= seam ? u - seam : 1 + u - seam),
+        );
+      }
+      aligned = SectionPins.align(curves, parameters, pins !== undefined);
+    } else {
+      SectionCompatibility.alignSeams(curves, sections, frames);
+    }
+    return { frames, pins: aligned };
+  }
+
+  /**
+   * Sections whose seams are set, on one basis: degrees raised, knot
+   * vectors merged — so each section's vertices split every other where
+   * they land, by arc length from the seam — and weights shared. Null when
+   * the weights cannot be.
+   */
+  private static unify(
+    curves: Geom_BSplineCurve[],
+    frames: { centroid: Vector3d; normal: Vector3d }[],
+    pins: SectionPin[],
+  ): CompatibleSections | null {
+    SectionCompatibility.unifyDegree(curves);
+    SectionCompatibility.unifyKnots(curves);
+
+    const datas = curves.map(curve => CurveData.read(curve));
+
+    const poleCount = datas[0].poles.length;
+    for (const data of datas) {
+      if (data.poles.length !== poleCount) {
+        throw new Error("Loft internal error: unified sections have differing pole counts.");
+      }
+    }
+
+    const weights = SectionCompatibility.sharedWeights(datas.map(data => data.weights), poleCount);
+    if (weights === undefined) {
+      return null;
+    }
+
+    return {
+      degree: datas[0].degree,
+      knots: datas[0].knots,
+      multiplicities: datas[0].multiplicities,
+      weights,
+      // Even tangent junctions can become surface creases when the spans
+      // to either side traverse the profiles at different relative speeds.
+      creases: SectionCompatibility.mergeCreases(curves, pins.map(pin => pin.parameter)),
+      pins,
+      sections: datas.map((data, i) => ({
+        poles: data.poles,
+        centroid: frames[i].centroid,
+        normal: frames[i].normal,
+      })),
+    };
+  }
+
+  /**
+   * Makes open sections run the same way along the loft, so the result
+   * does not depend on how each was drawn: from the second on, a section
+   * is reversed when its ends lie nearer the previous section's ends
+   * crossed (start to end) than straight (start to start). Answers each
+   * section's frame: the centre of its outline, and the normal of the
+   * plane it lies in, turned along the loft as a closed section's is. A
+   * section in no one plane (a straight line) takes the loft's advance
+   * there for its normal.
+   */
+  private static orientOpen(curves: Geom_BSplineCurve[]): { centroid: Vector3d; normal: Vector3d }[] {
+    const oc = getOC();
+    const point = new oc.gp_Pnt();
+    const ends = (curve: Geom_BSplineCurve) => [0, 1].map(t => {
+      curve.D0(t, point);
+      return new Vector3d(point.X(), point.Y(), point.Z());
+    });
+    try {
+      for (let k = 1; k < curves.length; k++) {
+        const [start, end] = ends(curves[k]);
+        const [previousStart, previousEnd] = ends(curves[k - 1]);
+        const straight = start.subtract(previousStart).length() + end.subtract(previousEnd).length();
+        const crossed = start.subtract(previousEnd).length() + end.subtract(previousStart).length();
+        if (crossed < straight) {
+          curves[k].Reverse();
+        }
+      }
+    } finally {
+      point.delete();
+    }
+
+    const sections = curves.map(curve => SectionCompatibility.openFrame(curve));
+    const last = sections.length - 1;
+    const frames: { centroid: Vector3d; normal: Vector3d }[] = [];
+    for (const [k, section] of sections.entries()) {
+      const advance = sections[Math.min(k + 1, last)].centroid.subtract(sections[Math.max(k - 1, 0)].centroid);
+      let normal = section.normal
+        ?? (advance.length() > 1e-12 ? advance.normalize() : frames[k - 1]?.normal ?? new Vector3d(0, 0, 1));
+      if (normal.dot(k === 0 ? advance : frames[k - 1].normal) < 0) {
+        normal = normal.multiply(-1);
+      }
+      frames.push({ centroid: section.centroid, normal });
+    }
+    return frames;
+  }
+
+  /**
+   * Centre and plane normal of an open section: the centre of its samples'
+   * chords weighted by length, and the normal of the widest triangle its
+   * samples span — none for a straight section.
+   */
+  private static openFrame(curve: Geom_BSplineCurve): { centroid: Vector3d; normal: Vector3d | null } {
+    const points = SectionCompatibility.samplePoints(curve, SectionCompatibility.SAMPLES, false)
+      .map(([x, y, z]) => new Vector3d(x, y, z));
+    let centre = new Vector3d(0, 0, 0);
+    let total = 0;
+    for (let i = 0; i + 1 < points.length; i++) {
+      const chord = points[i + 1].subtract(points[i]).length();
+      centre = centre.add(points[i].add(points[i + 1]).multiply(chord / 2));
+      total += chord;
+    }
+    if (total < 1e-12) {
+      throw new Error("Loft profile is degenerate (zero total length).");
+    }
+
+    const first = points[0];
+    const far = points.reduce((best, p) => (p.subtract(first).length() > best.subtract(first).length() ? p : best));
+    const span = far.subtract(first);
+    const normal = points
+      .map(p => span.cross(p.subtract(first)))
+      .reduce((best, n) => (n.length() > best.length() ? n : best));
+    const flat = normal.length() > 1e-9 * span.length() * span.length();
+    return { centroid: centre.multiply(1 / total), normal: flat ? normal.normalize() : null };
   }
 
   /**
@@ -847,11 +966,12 @@ export class SectionCompatibility {
     return bestDistance <= SectionCompatibility.KNOT_TOLERANCE ? best : value;
   }
 
-  private static samplePoints(curve: Geom_BSplineCurve, count: number): number[][] {
+  /** `count` points evenly along the curve's parameter; a curve that is not closed also gives its end. */
+  private static samplePoints(curve: Geom_BSplineCurve, count: number, closed = true): number[][] {
     const oc = getOC();
     const point = new oc.gp_Pnt();
     const points: number[][] = [];
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < (closed ? count : count + 1); i++) {
       curve.D0(i / count, point);
       points.push([point.X(), point.Y(), point.Z()]);
     }

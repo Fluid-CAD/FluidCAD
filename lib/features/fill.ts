@@ -1,0 +1,338 @@
+import { BuildSceneObjectContext, SceneObject } from "../common/scene-object.js";
+import { BuildError } from "../common/build-error.js";
+import { Operands } from "../common/operands.js";
+import type { BodyShape } from "../common/body-shape.js";
+import type { Edge } from "../common/edge.js";
+import type { Face } from "../common/face.js";
+import type { Sheet } from "../common/sheet.js";
+import type { Vertex } from "../common/vertex.js";
+import { IFill } from "../core/interfaces.js";
+import { CurveOperand, type CurveLoop } from "../helpers/curve-operand.js";
+import { FaceOperand } from "../helpers/face-operand.js";
+import type { Point } from "../math/point.js";
+import { FillOps, type FillBoundaryEdge, type FillOrder, type FillResult } from "../oc/fill-ops.js";
+import { ShapeOps } from "../oc/shape-ops.js";
+import { SheetOps } from "../oc/sheet-ops.js";
+import { mmTol } from "../units/tolerance.js";
+import { AnchoredLazyVertex } from "./anchored-vertex.js";
+import { LazyVertex } from "./lazy-vertex.js";
+import { PointResolver } from "./point-resolver.js";
+import { SurfaceObject } from "./surface-object.js";
+
+/** How a fill meets the faces beside its boundary: position, tangent or curvature. */
+export type FillContinuity = 'g0' | FillOrder;
+
+/** The values `.continuity()` takes. */
+const CONTINUITIES: readonly FillContinuity[] = ['g0', 'g1', 'g2'];
+
+/** What a fill passes through besides its boundary. */
+export type FillGuides = { guidePoints: Point[]; guideCurves: Edge[] };
+
+/**
+ * What a fill is made from once its operands are read: the same for the
+ * build, which reads them off the scene, and for the preview, which reads
+ * them off a dialog's picks.
+ */
+export type FillInput = FillGuides & {
+  /** The boundary: one closed loop of its source edges (`CurveOperand.loopEdges`). */
+  loop: CurveLoop;
+  continuity: FillContinuity;
+  /** The bodies whose faces lie beside the boundary's edges. */
+  bodies: readonly BodyShape[];
+  /** The faces `.adjacent()` lists; null where it is left out. */
+  adjacent: readonly Face[] | null;
+};
+
+/** A fill's surface, and what there is to tell about it though it built. */
+export type FillOutcome = { sheet: Sheet; warnings: string[] };
+
+/**
+ * `fill(...boundary)`: a surface of one face inside a closed loop of edges
+ * and curves — a cap on an opening, a patch between curves no sweep or
+ * loft describes, a flat face inside a closed sketch.
+ *
+ * `.continuity()` says how it meets the faces beside its boundary:
+ * position (the default), tangent or curvature. One level holds for every
+ * edge that is matched to a face; `.adjacent()` chooses which are:
+ *
+ * | Boundary edge | No `.adjacent()` | With `.adjacent(faces)` |
+ * |---|---|---|
+ * | a rim edge of a surface (one face beside it) | matched to that face | matched if the face is listed |
+ * | an edge of a solid (two faces beside it) | position only, with a warning | matched to the listed one of the two; both listed is refused |
+ * | a free curve (a sketch, a curve object) | position only | position only |
+ *
+ * `.guides()` gives points and curves the surface passes through. The
+ * result is a body of its own: it is not joined to the surfaces round it.
+ * A loop that lies in a plane, with no face to match and no guide, is
+ * filled with that plane exactly.
+ *
+ * The boundary and the guides are read, not used up: a sketch or a curve
+ * leaves the screen and stays readable, an edge of a body leaves the body
+ * as it is.
+ */
+export class Fill extends SurfaceObject implements IFill {
+  /** The statement's callee, which every refusal and warning leads with. */
+  static readonly TOOL = 'fill';
+
+  /** How a refusal names what `.adjacent()` was given. */
+  static readonly ADJACENT = `${Fill.TOOL}: .adjacent()`;
+
+  /** The largest angle, in radians, a fill may stand off a face it is to be tangent to before the row says so: the kernel's own. */
+  private static readonly TANGENT_TOLERANCE = 0.01;
+
+  /**
+   * The largest difference of curvature a fill may have from a face it is
+   * to match before the row says so, as a share of one turn over the size
+   * of the boundary: the difference times that size, so the same shape
+   * answers the same at any scale and in any unit.
+   */
+  private static readonly CURVATURE_TOLERANCE = 0.05;
+
+  private _continuity: FillContinuity = 'g0';
+  private _adjacent: SceneObject[] = [];
+  private _guides: SceneObject[] = [];
+
+  constructor(private boundary: SceneObject[]) {
+    super();
+  }
+
+  /** The boundary's pieces, in the order given. */
+  get boundaryOperands(): readonly SceneObject[] {
+    return this.boundary;
+  }
+
+  /** What `.adjacent()` lists, in the order given; none where it is left out. */
+  get adjacentOperands(): readonly SceneObject[] {
+    return this._adjacent;
+  }
+
+  /** What `.guides()` lists, in the order given. */
+  get guideOperands(): readonly SceneObject[] {
+    return this._guides;
+  }
+
+  continuity(value: FillContinuity): this {
+    if (!CONTINUITIES.includes(value)) {
+      throw new Error(`${Fill.TOOL}: .continuity() takes 'g0', 'g1' or 'g2'.`);
+    }
+    this._continuity = value;
+    return this;
+  }
+
+  adjacent(...faces: (SceneObject | SceneObject[])[]): this {
+    this._adjacent = this.adoptAll('adjacent', faces, `faces: a face selection, or a surface or a solid for all of its faces`);
+    return this;
+  }
+
+  guides(...guides: (SceneObject | SceneObject[])[]): this {
+    this._guides = this.adoptAll('guides', guides, `points and curves: a vertex, a sketch, a curve or a selection of edges`);
+    return this;
+  }
+
+  /** The operands a chained method was given, lists flattened, each taken as an argument is; anything else is refused where the statement is written. */
+  private adoptAll(method: string, given: readonly unknown[], takes: string): SceneObject[] {
+    const operands = given.flat();
+    if (!operands.every(operand => operand instanceof SceneObject)) {
+      throw new Error(`${Fill.TOOL}: .${method}() takes ${takes}.`);
+    }
+    return (operands as SceneObject[]).map(operand => this.adoptOperand(operand));
+  }
+
+  protected buildSheets(context: BuildSceneObjectContext): Sheet[] {
+    const scope = this.operandScope(context);
+    const { sheet, warnings } = Fill.sheetOf({
+      loop: CurveOperand.loopEdges(this.boundary, Fill.TOOL),
+      continuity: this._continuity,
+      bodies: FaceOperand.bodiesIn(scope).map(held => held.body as BodyShape),
+      adjacent: this._adjacent.length > 0
+        ? FaceOperand.faces(this._adjacent, scope, Fill.ADJACENT).map(held => held.face)
+        : null,
+      ...Fill.guidesOf(this._guides),
+    });
+    this.setWarnings(warnings);
+    return [sheet];
+  }
+
+  /** How a refusal names guide `index` of the guides: `fill: guide 2`. */
+  static guideLabel(index: number): string {
+    return `${Fill.TOOL}: guide ${index + 1}`;
+  }
+
+  /**
+   * The guides as the fill takes them: a vertex or a sketch point as the
+   * point it names, anything else as the curves it holds (`CurveOperand`),
+   * which refuses a face or a body in the guide's name.
+   */
+  static guidesOf(guides: readonly SceneObject[]): FillGuides {
+    const read: FillGuides = { guidePoints: [], guideCurves: [] };
+    guides.forEach((guide, i) => Fill.readGuide(guide, i, read));
+    return read;
+  }
+
+  /** Reads guide `index` into `read`, as {@link guidesOf} reads each. */
+  static readGuide(guide: SceneObject, index: number, read: FillGuides): void {
+    if (guide instanceof LazyVertex) {
+      read.guidePoints.push(PointResolver.toWorld(guide));
+      return;
+    }
+    const shapes = guide.getShapes();
+    if (shapes.length > 0 && shapes.every(shape => shape.isVertex())) {
+      read.guidePoints.push(...(shapes as Vertex[]).map(vertex => vertex.toPoint()));
+    } else {
+      read.guideCurves.push(...CurveOperand.edges(guide, Fill.guideLabel(index)));
+    }
+  }
+
+  /**
+   * The fill of `input`: each edge of the boundary given the face it is to
+   * be continuous with, the surface fitted (`FillOps.fill`), and what the
+   * fit missed told as warnings. A boundary the kernel cannot fit, or fits
+   * with a face that is not sound, is refused with what went wrong.
+   */
+  static sheetOf(input: FillInput): FillOutcome {
+    const warnings: string[] = [];
+    const edges = Fill.matched(input, warnings);
+    const result = Fill.attempt(
+      () => FillOps.fill({ edges, tolerance: input.loop.tolerance, guidePoints: input.guidePoints, guideCurves: input.guideCurves }),
+      detail => new BuildError(
+        `${Fill.TOOL}: could not fit a surface to this boundary (${detail}).`,
+        `Try position continuity, fewer guides, or split the boundary into simpler patches.`,
+      ),
+    );
+    try {
+      warnings.push(...Fill.missed(result, input.loop));
+      return { sheet: SheetOps.fromFace(result.face), warnings };
+    } finally {
+      result.face.dispose();
+    }
+  }
+
+  /**
+   * The boundary's edges, each with the face it is to be continuous with
+   * (see the table on the class): the one face beside a rim edge, or the
+   * listed one of the faces beside an edge of a solid. An edge between two
+   * faces that is left at position is told, numbered by its place in the
+   * boundary's walk; both of its faces listed is refused.
+   */
+  private static matched(input: FillInput, warnings: string[]): FillBoundaryEdge[] {
+    const { loop, continuity, adjacent } = input;
+    if (continuity === 'g0') {
+      if (adjacent) {
+        warnings.push(`${Fill.TOOL}: .adjacent() has no effect with position continuity.`);
+      }
+      return loop.steps;
+    }
+    return loop.steps.map((step, i) => {
+      const beside = Fill.facesBeside(step.edge, input.bodies);
+      const candidates = adjacent ? beside.filter(face => adjacent.some(listed => listed.isSame(face))) : beside;
+      if (adjacent && candidates.length > 1) {
+        throw new BuildError(
+          `${Fill.TOOL}: both faces beside edge ${i + 1} are in .adjacent(); list the one to be continuous with.`,
+          `An edge of a solid lies between two faces: the fill can continue only one of them.`,
+        );
+      }
+      if (candidates.length === 1) {
+        return { ...step, support: { face: candidates[0], order: continuity } };
+      }
+      if (beside.length > 1) {
+        warnings.push(`${Fill.TOOL}: edge ${i + 1} lies between two faces and was matched by position only; list one of them in .adjacent().`);
+      }
+      return step;
+    });
+  }
+
+  /** The faces of the bodies that `edge` bounds, each once: none for a free curve, one for a rim edge, two for an edge of a solid. */
+  private static facesBeside(edge: Edge, bodies: readonly BodyShape[]): Face[] {
+    return [...new Set(bodies.flatMap(body => body.getFacesOfEdge(edge)))];
+  }
+
+  /**
+   * What a fill that built did not reach, one warning each: its boundary
+   * by more than the build tolerance; its guides by more than the
+   * boundary's ends were joined within; the tangent, or the curvature, of
+   * the faces it was matched to.
+   */
+  private static missed(result: FillResult, loop: CurveLoop): string[] {
+    const warnings: string[] = [];
+    // unit: the gap a later feature can still close along a shared edge.
+    if (result.positionError > mmTol(1e-3)) {
+      warnings.push(`${Fill.TOOL}: the surface is up to ${Fill.rounded(result.positionError)} away from its boundary.`);
+    }
+    if (result.guideError !== undefined && result.guideError > loop.tolerance) {
+      warnings.push(`${Fill.TOOL}: the surface passes up to ${Fill.rounded(result.guideError)} from its guides.`);
+    }
+    if (result.tangentError !== undefined && result.tangentError > Fill.TANGENT_TOLERANCE) {
+      warnings.push(`${Fill.TOOL}: the surface is up to ${Fill.rounded(result.tangentError * 180 / Math.PI)}° off tangent to its adjacent faces.`);
+    }
+    if (result.curvatureError !== undefined && result.curvatureError * Fill.sizeOf(loop) > Fill.CURVATURE_TOLERANCE) {
+      warnings.push(`${Fill.TOOL}: the surface does not match the curvature of its adjacent faces.`);
+    }
+    return warnings;
+  }
+
+  /** The size of a boundary: the diagonal of the box round its edges. */
+  private static sizeOf(loop: CurveLoop): number {
+    const boxes = loop.steps.map(step => ShapeOps.getBoundingBox(step.edge));
+    const span = (min: 'minX' | 'minY' | 'minZ', max: 'maxX' | 'maxY' | 'maxZ') =>
+      Math.max(...boxes.map(box => box[max])) - Math.min(...boxes.map(box => box[min]));
+    return Math.hypot(span('minX', 'maxX'), span('minY', 'maxY'), span('minZ', 'maxZ'));
+  }
+
+  /** A measured error as a warning says it: two significant digits, however small. */
+  private static rounded(value: number): string {
+    return String(+value.toPrecision(2));
+  }
+
+  /**
+   * What the statement read is left standing. A sketch or a curve of the
+   * boundary or of the guides leaves the screen and stays readable; an
+   * edge of a body is that body's still, and the highlight of the
+   * selection that named it leaves the display. A guide point anchored on
+   * a selection takes that selection with it, as any tool takes an anchor.
+   * The faces of `.adjacent()` stay as they are, a selection's highlight
+   * gone.
+   */
+  protected override consumeOperands(): void {
+    for (const operand of [...this.boundary, ...this._guides]) {
+      if (operand instanceof AnchoredLazyVertex) {
+        operand.consumeFor(this);
+      } else {
+        operand.removeShapesFromDisplay(this);
+      }
+    }
+    this.releaseFaceOperands(this._adjacent);
+  }
+
+  override getType(): string {
+    return 'fill';
+  }
+
+  override getDependencies(): SceneObject[] {
+    return Operands.all(this.boundary, this._adjacent, this._guides);
+  }
+
+  override createCopy(remap: Map<SceneObject, SceneObject>): SceneObject {
+    const copy = new Fill(Operands.remap(this.boundary, remap));
+    copy._continuity = this._continuity;
+    copy._adjacent = Operands.remap(this._adjacent, remap);
+    copy._guides = Operands.remap(this._guides, remap);
+    return copy;
+  }
+
+  override compareTo(other: SceneObject): boolean {
+    return other instanceof Fill && super.compareTo(other)
+      && this._continuity === other._continuity
+      && Operands.same(this.boundary, other.boundary)
+      && Operands.same(this._adjacent, other._adjacent)
+      && Operands.same(this._guides, other._guides);
+  }
+
+  serialize() {
+    return {
+      boundary: Operands.serialize(this.boundary),
+      continuity: this._continuity,
+      adjacent: Operands.serialize(this._adjacent),
+      guides: Operands.serialize(this._guides),
+    };
+  }
+}

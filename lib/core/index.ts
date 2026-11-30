@@ -33,6 +33,7 @@ export { default as rib } from "./rib.js";
 export { default as hole, type HolePlacementLike } from "./hole.js";
 export { default as wrap } from "./wrap.js";
 export { default as thicken } from "./thicken.js";
+export { default as fill } from "./fill.js";
 export { default as helix } from "./helix.js";
 export { default as bridge } from "./bridge.js";
 export { default as curve } from "./curve.js";

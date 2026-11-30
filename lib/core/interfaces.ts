@@ -415,6 +415,44 @@ export interface ISurfaceResult extends ISceneObject {
 export interface IOffsetSurface extends ISurfaceResult {}
 
 /**
+ * A surface of one face inside a closed boundary: `fill(...boundary)`. It
+ * is a body of its own, not joined to the surfaces round it; `faces()`
+ * answers its face and `boundaryEdges()` the loop it fills.
+ */
+export interface IFill extends ISurfaceResult {
+  /**
+   * How the fill meets the faces beside its boundary: `'g0'` position (the
+   * default), `'g1'` tangent, `'g2'` curvature. One level holds for every
+   * boundary edge that is matched to a face: a rim edge of a surface is
+   * matched to the surface's face beside it; an edge of a solid, which
+   * lies between two faces, only to the one listed in `.adjacent()`; a
+   * free curve — a sketch, a curve — never. Where the surface cannot reach
+   * the level asked, it is built all the same and the statement carries a
+   * warning saying so.
+   * @param value - `'g0'`, `'g1'` or `'g2'`.
+   */
+  continuity(value: 'g0' | 'g1' | 'g2'): this;
+
+  /**
+   * The faces to be continuous with. Left out, the fill is matched to the
+   * face beside every rim edge of a surface. Given, a boundary edge is
+   * matched only to a face beside it that is listed — which is how an
+   * edge of a solid is matched at all: list the one of its two faces to
+   * continue. Listing both is refused. It has no effect with position
+   * continuity.
+   * @param faces - Selections of faces, or a surface or a solid for all of its faces; lists of those are taken too.
+   */
+  adjacent(...faces: (ISceneObject | ISceneObject[])[]): this;
+
+  /**
+   * Points and curves the fill must pass through, inside its boundary: a
+   * peak, a crown line.
+   * @param guides - Vertices and sketch points; sketches, curves and selections of edges; lists of those are taken too.
+   */
+  guides(...guides: (ISceneObject | ISceneObject[])[]): this;
+}
+
+/**
  * A surface swept from a profile's curves: what `.surface()` answers on the
  * features that sweep a profile (`extrude(20).surface()`,
  * `revolve("z", 180).surface()`, `sweep(path).surface()`) and on a loft

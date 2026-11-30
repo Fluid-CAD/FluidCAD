@@ -40,6 +40,7 @@ import { validateOffsetCurveEdit, type OffsetCurveEditRequest } from './offset-c
 import { validateBridgeEdit } from './bridge.ts';
 import { validateCompositeCurveEdit, type CompositeCurveEditRequest } from './composite-curve.ts';
 import { validateThickenEdit, type ThickenEditRequest } from './thicken.ts';
+import { validateOffsetSurfaceEdit, type OffsetSurfaceEditRequest } from './offset-surface.ts';
 import { EndInputs, type EndInput } from '../end-inputs.ts';
 import { DirectionInputs } from '../direction-inputs.ts';
 import { CurveProfile, type ProfileEditInput } from '../curve-profile.ts';
@@ -75,7 +76,7 @@ import { SurfaceRequests } from './surface.ts';
 import { sweepKindRefusal, sweepPathIsProfile, validateSweepOptions, validateSweepPath, type SweepPathInput } from './sweep.ts';
 
 /** Features whose statements the dialogs can rewrite in place. */
-const EDITABLE_FEATURES = new Set(['extrude', 'sweep', 'loft', 'shell', 'fillet', 'chamfer', 'revolve', 'text', 'wrap', 'sketch', 'repeat', 'copy', 'mirror', 'rotate', 'translate', 'boolean', 'helix', 'plane', 'offset', 'project', 'rib', 'connector', 'hole', 'split', 'color', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'thicken']);
+const EDITABLE_FEATURES = new Set(['extrude', 'sweep', 'loft', 'shell', 'fillet', 'chamfer', 'revolve', 'text', 'wrap', 'sketch', 'repeat', 'copy', 'mirror', 'rotate', 'translate', 'boolean', 'helix', 'plane', 'offset', 'project', 'rib', 'connector', 'hole', 'split', 'color', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface']);
 
 export type StatementEditRequest = {
   feature: ApplyFeatureEditSpec['feature'];
@@ -150,6 +151,8 @@ export type StatementEditRequest = {
   compositeCurve?: CompositeCurveEditRequest;
   /** The thicken's re-picked surfaces; absent keeps the statement's argument. Its values ride the edit target itself, its scope `scope`. */
   thicken?: { rows: ThickenEditRequest['rows'] };
+  /** The offset surface's new list of faces; absent keeps the statement's arguments. The distance rides the edit target itself. */
+  offsetSurface?: Omit<OffsetSurfaceEditRequest, 'distance'>;
   /**
    * Full replacement loft profile list, one argument each — kept, a sketch,
    * a face, or a surface's curves (`loft(a, b, …).surface()`); absent keeps
@@ -326,7 +329,7 @@ const SurfaceEdits = {
 export function validateStatementEdit(body: any): StatementEditRequest | { error: string } {
   const { feature, selectorOverride } = body ?? {};
   if (typeof feature !== 'string' || !EDITABLE_FEATURES.has(feature)) {
-    return { error: 'feature must be "extrude", "rib", "sweep", "wrap", "loft", "revolve", "helix", "plane", "shell", "fillet", "chamfer", "text", "sketch", "repeat", "copy", "mirror", "rotate", "translate", "boolean", "offset", "project", "hole", "split", "intersection-curve", "projected-curve", "offset-curve", "bridge", "curve" or "thicken" for an edit' };
+    return { error: 'feature must be "extrude", "rib", "sweep", "wrap", "loft", "revolve", "helix", "plane", "shell", "fillet", "chamfer", "text", "sketch", "repeat", "copy", "mirror", "rotate", "translate", "boolean", "offset", "project", "hole", "split", "intersection-curve", "projected-curve", "offset-curve", "bridge", "curve", "thicken" or "offset-surface" for an edit' };
   }
   const target = validateSketchLoc(body?.edit);
   if (!target) {
@@ -689,6 +692,17 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
     const { distance, ...slots } = request;
     edit.offsetCurve = distance !== undefined ? { distance } : {};
     return { ...base, offsetCurve: slots, needsPicks: OperandInputs.rowsPickGeometry(slots.rows) };
+  }
+
+  if (feature === 'offset-surface') {
+    // The faces kept or given anew, the distance replaced when sent.
+    const request = validateOffsetSurfaceEdit(body);
+    if ('error' in request) {
+      return request;
+    }
+    const { distance, ...slots } = request;
+    edit.offsetSurface = distance !== undefined ? { distance } : {};
+    return { ...base, offsetSurface: slots, needsPicks: OperandInputs.rowsPickGeometry(slots.rows) };
   }
 
   if (feature === 'bridge') {

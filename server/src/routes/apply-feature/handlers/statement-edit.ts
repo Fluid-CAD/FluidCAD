@@ -13,6 +13,7 @@ import {
   LoftConnections,
   makeProducerNamer,
   OFFSET_CURVE_ROWS,
+  OFFSET_SURFACE_ROWS,
   parseFeatureStatement,
   PROJECTED_CURVE_ROWS,
   renderEditedStatement,
@@ -124,6 +125,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       ...OperandInputs.rowStatements(request.offsetCurve?.rows),
       ...OperandInputs.rowStatements(request.compositeCurve?.rows),
       ...OperandInputs.rowStatements(request.thicken?.rows),
+      ...OperandInputs.rowStatements(request.offsetSurface?.rows),
       ...(request.projectedCurve?.direction && request.projectedCurve.direction.kind !== 'cleared'
         ? [DirectionInputs.statement(request.projectedCurve.direction)].filter((loc): loc is SketchLoc => loc !== null)
         : []),
@@ -1162,6 +1164,19 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
         return;
       }
       Object.assign(edit.thicken!, rows);
+    }
+    if (request.feature === 'offset-surface' && request.offsetSurface) {
+      // The new list of faces: the statement's own kept by their place,
+      // whole surfaces bound by call site, faces of bodies synthesized
+      // together against the pre-statement scene.
+      const rows = await OperandInputs.resolveRowEdits(
+        request.offsetSurface.rows, OFFSET_SURFACE_ROWS.kinds, { producers, merge: mergeProducer },
+        synthesizeRepickedRow('offset-surface', 'a re-picked face lives in a different file than the edited statement'),
+      );
+      if (!rows) {
+        return;
+      }
+      Object.assign(edit.offsetSurface!, rows);
     }
     if (request.feature === COMPOSITE_CURVE_FEATURE && request.compositeCurve) {
       // The new list of pieces, in its order: a piece the statement keeps

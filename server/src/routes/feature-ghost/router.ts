@@ -6,12 +6,14 @@ import {
   COMPOSITE_CURVE_ROWS,
   INTERSECTION_CURVE_ROWS,
   OFFSET_CURVE_ROWS,
+  OFFSET_SURFACE_ROWS,
   PROJECTED_CURVE_ROWS,
   THICKEN_ROWS,
   type ChoiceSlot,
   type CompositeCurveRow,
   type IntersectionCurveRow,
   type OffsetCurveRow,
+  type OffsetSurfaceRow,
   type PlaneRotationAxes,
   type ThickenRow,
 } from '../../apply-feature-edit/index.ts';
@@ -136,6 +138,9 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
     // The thicken is NOT exempt: its solid is fused, cut or kept apart, as
     // its op says.
     const isThicken = body.feature === 'thicken';
+    // The offset surface is exempt: it reads its faces row and leaves a
+    // surface of its own beside them.
+    const isOffsetSurface = body.feature === 'offset-surface';
     const isRepeat = body.feature === 'repeat';
     const isCopy = body.feature === 'copy';
     // The mirror is NOT exempt: its reflected bodies land the way its own op
@@ -155,7 +160,7 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
     const isMirror2D = body.feature === 'mirror2d';
     // A hole is always a removal — no op to declare.
     const isHole = body.feature === 'hole';
-    if (!isHole && !isBand && !isShell && !isHelix && !isIntersectionCurve && !isProjectedCurve && !isOffsetCurve && !isBridge && !isCompositeCurve && !isRepeat && !isCopy && !isRotate && !isTranslate && !isSplit && !isPlane
+    if (!isHole && !isBand && !isShell && !isHelix && !isIntersectionCurve && !isProjectedCurve && !isOffsetCurve && !isOffsetSurface && !isBridge && !isCompositeCurve && !isRepeat && !isCopy && !isRotate && !isTranslate && !isSplit && !isPlane
       && !isOffset && !isFillet2D && !isCopy2D && !isMirror2D && (typeof body.op !== 'string' || !OPS.includes(body.op))) {
       res.status(400).json({ success: false, reason: 'Invalid op' });
       return;
@@ -391,6 +396,17 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
       thickenRows = parseOperandRows(body, THICKEN_ROWS.kinds);
       if (!thickenRows) {
         res.status(400).json({ success: false, reason: 'Invalid thicken surfaces' });
+        return;
+      }
+    }
+    // The faces row's surfaces and faces in pick order. The distance
+    // resolves with every other value below; zero copies the faces, and the
+    // engine refuses a distance past a bend, and says why (422).
+    let offsetSurfaceRows: Record<OffsetSurfaceRow, GhostOperandRef[]> | null = null;
+    if (isOffsetSurface) {
+      offsetSurfaceRows = parseOperandRows(body, OFFSET_SURFACE_ROWS.kinds);
+      if (!offsetSurfaceRows) {
+        res.status(400).json({ success: false, reason: 'Invalid offset faces' });
         return;
       }
     }
@@ -728,6 +744,12 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         ...thickenRows!,
         ...(exclude ? { exclude } : {}),
       };
+    } else if (isOffsetSurface) {
+      if (distance === null) {
+        res.status(400).json({ success: false, reason: 'Invalid offset distance' });
+        return;
+      }
+      request = { feature: 'offset-surface', distance, ...offsetSurfaceRows!, ...(exclude ? { exclude } : {}) };
     } else if (isBridge) {
       // Every magnitude resolved above, or the request never reached here.
       request = { feature: 'bridge', ...bridge!, startMagnitude: bridgeStartMagnitude!, endMagnitude: bridgeEndMagnitude! };

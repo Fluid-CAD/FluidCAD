@@ -24,6 +24,7 @@ export type FeatureGhostRequest =
   | BridgeGhostRequest
   | CompositeCurveGhostRequest
   | ThickenGhostRequest
+  | OffsetSurfaceGhostRequest
   | RepeatGhostRequest
   | CopyGhostRequest
   | MirrorGhostRequest
@@ -469,6 +470,23 @@ export type ThickenGhostRequest = {
   thickness: number;
   symmetric: boolean;
   surfaces: GhostOperandRef[];
+  exclude?: { filePath: string; line: number };
+};
+
+/**
+ * The offset surface — `offset(distance, ...faces)` outside a sketch. A
+ * surface: no `op`; its distance resolved to a number (signed: positive
+ * along the faces' normals, zero a copy) and the picks of its faces row (a
+ * surface or a solid's face selection by its statement, a face by its
+ * viewport address) in pick order. An edit's preview names its own
+ * statement in `exclude`, so the faces are read as they were just before
+ * it. The engine refuses edges, a distance past the faces' tightest bend
+ * and an offset it cannot make, and says why.
+ */
+export type OffsetSurfaceGhostRequest = {
+  feature: 'offset-surface';
+  distance: number;
+  faces: GhostOperandRef[];
   exclude?: { filePath: string; line: number };
 };
 

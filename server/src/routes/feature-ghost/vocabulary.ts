@@ -28,7 +28,7 @@ export type GhostBody = {
   thickness?: unknown;
   /** Shell: how the offset walls meet at a corner. */
   joinType?: unknown;
-  /** Shell: the faces to leave open. */
+  /** Shell: the faces to leave open. The offset surface: the picks of its faces row (`distance` its distance). */
   faces?: unknown;
   parallel?: unknown;
   extend?: unknown;
@@ -109,7 +109,7 @@ export type GhostBody = {
 export const FEATURES = [
   'extrude', 'revolve', 'sweep', 'loft', 'fillet', 'chamfer', 'helix', 'repeat', 'copy', 'mirror',
   'rotate', 'translate', 'plane', 'rib', 'hole', 'offset', 'fillet2d', 'copy2d', 'mirror2d', 'split',
-  'shell', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'thicken',
+  'shell', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface',
 ];
 
 /** How a bridge meets an end — its `.continuity()` words; 'g1' is the default. */
@@ -128,10 +128,11 @@ export const SPLIT_KEEPS = ['both', 'front', 'back'];
  * The features whose edit preview names its own statement — `exclude` — so
  * the kernel reads the scene as of just before it: the moves and copies,
  * whose targets the applied statement already moved, the rib and the hole,
- * which read the solids they cut or fuse, and the thicken, whose surface the
- * applied statement consumed.
+ * which read the solids they cut or fuse, the thicken, whose surface the
+ * applied statement consumed, and the offset surface, whose faces a later
+ * statement may have changed.
  */
-export const EXCLUDING_FEATURES = ['rib', 'hole', 'copy', 'mirror', 'rotate', 'translate', 'split', 'thicken'];
+export const EXCLUDING_FEATURES = ['rib', 'hole', 'copy', 'mirror', 'rotate', 'translate', 'split', 'thicken', 'offset-surface'];
 
 /** The features that modify edges of an existing solid rather than sweep a profile. */
 export const BAND_FEATURES = ['fillet', 'chamfer'];

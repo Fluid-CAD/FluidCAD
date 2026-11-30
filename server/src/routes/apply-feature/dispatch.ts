@@ -18,6 +18,7 @@ import { handleOffsetCurve } from './handlers/offset-curve.ts';
 import { handleBridge } from './handlers/bridge.ts';
 import { handleCompositeCurve } from './handlers/composite-curve.ts';
 import { handleThicken } from './handlers/thicken.ts';
+import { handleOffsetSurface } from './handlers/offset-surface.ts';
 import { handleLoft } from './handlers/loft.ts';
 import { handlePlane } from './handlers/plane.ts';
 import { handleRepeat } from './handlers/repeat.ts';
@@ -216,6 +217,15 @@ export function registerApplyFeatureEndpoint(router: Router, services: ApplyFeat
     // `.symmetric()`, the operation and the solids its scope names.
     if (feature === 'thicken') {
       await handleThicken(ctx, req, res);
+      return;
+    }
+
+    // The offset surface — `offset(distance, ...faces)` outside a sketch —
+    // takes its distance and one row of surface picks, each a surface whole
+    // by its statement or faces of bodies synthesized together, every pick
+    // an argument of its own.
+    if (feature === 'offset-surface') {
+      await handleOffsetSurface(ctx, req, res);
       return;
     }
 

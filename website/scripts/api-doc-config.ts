@@ -120,7 +120,7 @@ export const features: FeatureEntry[] = [
   { name: 'bridge', displayName: 'bridge', category: '3d', sourceFile: 'core/bridge.ts', interfaceName: 'BridgeFunction', returnType: 'IBridge', relatedGuide: '/docs/curves/bridge', sidebarPosition: 18.8 },
   { name: 'curve', displayName: 'curve', category: '3d', sourceFile: 'core/curve.ts', interfaceName: 'CurveFunction', returnType: 'ICompositeCurve', relatedGuide: '/docs/curves/composite', sidebarPosition: 18.9 },
   { name: 'thicken', displayName: 'thicken', category: '3d', sourceFile: 'core/thicken.ts', interfaceName: 'ThickenFunction', returnType: 'IThicken', relatedGuide: '/docs/surfaces/thicken', sidebarPosition: 18.95 },
-  { name: 'fill', displayName: 'fill', category: '3d', sourceFile: 'core/fill.ts', interfaceName: 'FillFunction', returnType: 'IFill', sidebarPosition: 18.97 },
+  { name: 'fill', displayName: 'fill', category: '3d', sourceFile: 'core/fill.ts', interfaceName: 'FillFunction', returnType: 'IFill', relatedGuide: '/docs/surfaces/fill', sidebarPosition: 18.97 },
   { name: 'hole', displayName: 'hole', category: '3d', sourceFile: 'core/hole.ts', interfaceName: 'HoleFunction', returnType: 'IHole', relatedGuide: '/docs/3d-operations/hole', sidebarPosition: 19 },
   { name: 'split', displayName: 'split', category: '3d', sourceFile: 'core/split.ts', interfaceName: 'SplitFunction', returnType: 'ISplit', relatedGuide: '/docs/3d-operations/split', sidebarPosition: 20 },
 

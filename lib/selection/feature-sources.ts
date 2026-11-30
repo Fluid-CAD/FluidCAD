@@ -49,7 +49,7 @@ import { IntersectionCurve } from "../features/intersection-curve.js";
 import { ProjectedCurve } from "../features/projected-curve.js";
 import { OffsetCurve } from "../features/offset-curve.js";
 import { OffsetSurface } from "../features/offset-surface.js";
-import { Fill } from "../features/fill.js";
+import { Fill, type FillGuides } from "../features/fill.js";
 import { Bridge } from "../features/bridge.js";
 import { CompositeCurve } from "../features/composite-curve.js";
 import { CurveEndVertex } from "../features/curve-end-vertex.js";
@@ -59,6 +59,10 @@ import {
   PickRef, SelectionBoundary, SelectionScene, objectAtRow, resolveScopedScene,
 } from "./types.js";
 import { Producers } from "./producers.js";
+import { topologyVertices } from "./vertex-pick.js";
+import type { Point } from "../math/point.js";
+import type { Vertex } from "../common/vertex.js";
+import { mmTol } from "../units/tolerance.js";
 
 /**
  * One source slot of a feature statement, resolved for edit-dialog seeding:
@@ -199,8 +203,12 @@ export type FeatureSources =
    * sketch or a curve by the statement that built it, an edge selection as
    * viewport entities on the pre-statement solids and surfaces); one per
    * operand of `.adjacent()`, resolved as an intersection curve's side is;
-   * one per guide, a curve as a boundary piece is and a point `opaque`, so
-   * the dialog keeps its text. The continuity is read off the statement.
+   * one per guide, a curve as a boundary piece is and a point as the vertex
+   * lying at it — of a pre-statement solid or surface, or of a sketch or a
+   * curve — as a viewport entity, which a preview takes as a picked vertex;
+   * a point no vertex of the scene lies at (a centre, an offset point) is
+   * `opaque`, so the dialog keeps its text. The continuity is read off the
+   * statement.
    */
   | { feature: 'fill'; boundary: SourceSlot[]; adjacent: SourceSlot[]; guides: SourceSlot[] }
   /**
@@ -380,7 +388,7 @@ export function resolveFeatureSources(
         feature: 'fill',
         boundary: feature.boundaryOperands.map(operand => resolver.curveOperandSlot(operand)),
         adjacent: feature.adjacentOperands.map(operand => resolver.faceOperandSlot(operand)),
-        guides: feature.guideOperands.map(operand => resolver.curveOperandSlot(operand)),
+        guides: feature.guideOperands.map(operand => resolver.guideSlot(operand)),
       };
     }
     if (feature instanceof Bridge) {
@@ -873,6 +881,56 @@ class SourceResolver {
       return this.entitiesSlot([obj], true);
     }
     return this.callSiteSlot(obj);
+  }
+
+  /**
+   * One guide of a fill: a curve as {@link curveOperandSlot} resolves it; a
+   * point (its own vertex, or what `Fill.readGuide` reads as one) as the
+   * vertex lying at it, on
+   * what the rolled-back scene shows — a body first, then a sketch or a
+   * curve — and opaque where no vertex lies there or the point cannot be
+   * read.
+   */
+  guideSlot(obj: SceneObject): SourceSlot {
+    const read: FillGuides = { guidePoints: [], guideCurves: [] };
+    // A point the build took with its selection is still what it built: its own vertex.
+    const built = obj.getAddedShapes();
+    if (built.length > 0 && built.every(shape => shape.isVertex())) {
+      read.guidePoints.push(...(built as Vertex[]).map(vertex => vertex.toPoint()));
+    } else {
+      try {
+        Fill.readGuide(obj, 0, read);
+      } catch {
+        return this.curveOperandSlot(obj);
+      }
+    }
+    if (read.guidePoints.length === 0 || read.guideCurves.length > 0) {
+      return this.curveOperandSlot(obj);
+    }
+    const entities = read.guidePoints.map(point => this.mapPoint(point));
+    return entities.every((entity): entity is PickRef => entity !== null) ? { kind: 'entities', entities } : OPAQUE;
+  }
+
+  /**
+   * The vertex lying at `point`, as the viewport addresses it: the shape
+   * that holds it — a terminal body, else a prefix object's own edge, wire
+   * or vertex — and its index among that shape's vertices. Null when no
+   * vertex before the statement lies there.
+   */
+  private mapPoint(point: Point): PickRef | null {
+    // unit: OCCT-internal floor — two points at one place.
+    const exact = mmTol(1e-7);
+    const curves = this.prefix.filter(obj => !obj.isLazy()).flatMap(obj => obj.getAddedShapes()
+      .filter(shape => !shape.isMetaShape() && (shape.isEdge() || shape.isWire() || shape.isVertex())));
+    for (const shape of [...this.terminalBodies(), ...curves]) {
+      const vertices = topologyVertices(shape);
+      for (let index = 0; index * 3 < vertices.length; index++) {
+        if (Math.hypot(vertices[index * 3] - point.x, vertices[index * 3 + 1] - point.y, vertices[index * 3 + 2] - point.z) < exact) {
+          return { shapeId: shape.id, sub: { type: 'vertex', index } };
+        }
+      }
+    }
+    return null;
   }
 
   /**

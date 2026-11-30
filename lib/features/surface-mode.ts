@@ -11,6 +11,7 @@ import type { Sketch } from "./2d/sketch.js";
 import { ClassifiedBuckets } from "./classified-buckets.js";
 import type { ExtrudeBase, SolidOnlyCall } from "./extrude-base.js";
 import { SurfaceObject } from "./surface-object.js";
+import { WrittenCalls } from "./written-calls.js";
 
 /**
  * The profile of a surface as its statement gives it: one object, several
@@ -39,9 +40,6 @@ export type SurfaceProfile = { sources: readonly SceneObject[]; picked?: readonl
  */
 export class SurfaceMode {
 
-  /** The chained calls that shape a solid's walls or what it is filled from: they have no meaning for a surface. */
-  private static readonly SHAPING: readonly SolidOnlyCall[] = ['thin', 'draft', 'drill', 'region'];
-
   /** How far apart the unit normals of two sketches may be while the sketches face the same way. */
   private static readonly SAME_WAY = 1e-9;
 
@@ -60,17 +58,13 @@ export class SurfaceMode {
 
   /** {@link refuseSolidOptions} for calls read off something other than a feature: the values of a dialog, for its preview. */
   static refuseSolidCalls(written: ReadonlySet<SolidOnlyCall>, name: string, alsoRefused: readonly SolidOnlyCall[] = []): void {
-    const shaping = [...SurfaceMode.SHAPING, ...alsoRefused].find(call => written.has(call));
-    if (shaping) {
-      throw new BuildError(
-        `${name}: .${shaping}() does not apply to a surface.`,
-        `Take .${shaping}() out, or take .surface() out to make a solid.`,
-      );
-    }
-    const placing = SurfaceMode.PLACING.find(call => written.has(call));
-    if (placing) {
-      throw new BuildError(`${name}: a surface is always a separate body; remove .${placing}().`);
-    }
+    WrittenCalls.refuse(written, [...WrittenCalls.SHAPING, ...alsoRefused], call => new BuildError(
+      `${name}: .${call}() does not apply to a surface.`,
+      `Take .${call}() out, or take .surface() out to make a solid.`,
+    ));
+    WrittenCalls.refuse(written, SurfaceMode.PLACING, call => new BuildError(
+      `${name}: a surface is always a separate body; remove .${call}().`,
+    ));
   }
 
   /**

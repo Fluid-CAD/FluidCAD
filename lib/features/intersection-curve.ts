@@ -65,11 +65,7 @@ export class IntersectionCurve extends CurveObject implements IIntersectionCurve
    * get its faces.
    */
   protected override consumeOperands(): void {
-    for (const operand of [...this.first, ...this.second]) {
-      if (operand.isSelection() || operand.isLazy()) {
-        operand.removeShapesFromDisplay(this);
-      }
-    }
+    this.releaseFaceOperands([...this.first, ...this.second]);
   }
 
   /** The plane of a second side that is one `plane()`; null for faces. */

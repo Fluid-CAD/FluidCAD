@@ -79,11 +79,7 @@ export class OffsetCurve extends CurveObject implements IOffsetCurve {
     for (const operand of this.sources) {
       operand.removeShapesFromDisplay(this);
     }
-    for (const operand of this.on) {
-      if (operand.isSelection() || operand.isLazy()) {
-        operand.removeShapesFromDisplay(this);
-      }
-    }
+    this.releaseFaceOperands(this.on);
   }
 
   override getType(): string {

@@ -65,6 +65,20 @@ export abstract class ResultObject extends SceneObject {
   }
 
   /**
+   * Takes operands the tool reads as faces and leaves standing: a
+   * selection's or an accessor's highlight leaves the display, what it
+   * selects still readable by a later statement; a solid or a surface is
+   * untouched.
+   */
+  protected releaseFaceOperands(operands: readonly SceneObject[]): void {
+    for (const operand of operands) {
+      if (operand.isSelection() || operand.isLazy()) {
+        operand.removeShapesFromDisplay(this);
+      }
+    }
+  }
+
+  /**
    * Resolves the lazy accessors among the dependencies before the tool reads
    * them. One given as an argument was registered ahead of the tool and has
    * built; one given through a chained method was created after the tool's

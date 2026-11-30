@@ -142,11 +142,7 @@ export class ProjectedCurve extends CurveObject implements IProjectedCurve {
     for (const operand of this.source) {
       operand.removeShapesFromDisplay(this);
     }
-    for (const operand of this.target) {
-      if (operand.isSelection() || operand.isLazy()) {
-        operand.removeShapesFromDisplay(this);
-      }
-    }
+    this.releaseFaceOperands(this.target);
     if (this._direction && !this._direction.getShapes().some(shape => shape.isBody())) {
       this._direction.removeShapesFromDisplay(this);
     }

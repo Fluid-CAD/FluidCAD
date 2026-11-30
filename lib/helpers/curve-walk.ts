@@ -149,19 +149,43 @@ export class CurveWalk {
 
   /**
    * Whether `edge` is one the pieces already hold: the same edge of the
-   * model, or another edge lying on it — the same two ends and the same
-   * middle, as a sketch's projection of a body's edge lies on that edge.
+   * model, or another edge lying on it ({@link lieTogether}).
    */
   private static sameEdge(member: Member, edge: Edge, ends: [Point, Point]): boolean {
-    if (member.edge.isSame(edge)) {
-      return true;
-    }
+    return member.edge.isSame(edge) || CurveWalk.lieTogether(member.edge, member.ends, edge, ends);
+  }
+
+  /**
+   * Whether two edges lie on one another: the same two ends, either way
+   * round, and the same middle — as a sketch's projection of a body's edge
+   * lies on that edge.
+   */
+  private static lieTogether(a: Edge, aEnds: readonly [Point, Point], b: Edge, bEnds: readonly [Point, Point]): boolean {
     // unit: OCCT-internal floor — two points at one place.
     const exact = mmTol(1e-7);
-    const meet = (a: Point, b: Point) => a.distanceTo(b) < exact;
-    const sameEnds = (meet(member.ends[0], ends[0]) && meet(member.ends[1], ends[1]))
-      || (meet(member.ends[0], ends[1]) && meet(member.ends[1], ends[0]));
-    return sameEnds && meet(EdgeOps.getEdgeMidPoint(member.edge), EdgeOps.getEdgeMidPoint(edge));
+    const meet = (p: Point, q: Point) => p.distanceTo(q) < exact;
+    const sameEnds = (meet(aEnds[0], bEnds[0]) && meet(aEnds[1], bEnds[1]))
+      || (meet(aEnds[0], bEnds[1]) && meet(aEnds[1], bEnds[0]));
+    return sameEnds && meet(EdgeOps.getEdgeMidPoint(a), EdgeOps.getEdgeMidPoint(b));
+  }
+
+  /**
+   * Where two different edges of the pieces lie on one another, or null:
+   * the middle of the first such pair. {@link join} counts the second of
+   * them as the first again and walks on; a reader that must know which of
+   * the two edges it was given asks here first. An edge named twice — the
+   * same edge of the model — is no overlap.
+   */
+  static overlap(pieces: readonly (readonly Edge[])[]): Point | null {
+    const spans = pieces.flat().map(edge => ({ edge, ends: [edge.getFirstPoint(), edge.getLastPoint()] as const }));
+    for (let i = 0; i < spans.length; i++) {
+      for (let j = i + 1; j < spans.length; j++) {
+        if (!spans[i].edge.isSame(spans[j].edge) && CurveWalk.lieTogether(spans[i].edge, spans[i].ends, spans[j].edge, spans[j].ends)) {
+          return EdgeOps.getEdgeMidPoint(spans[i].edge);
+        }
+      }
+    }
+    return null;
   }
 
   /**

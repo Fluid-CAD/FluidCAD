@@ -548,6 +548,139 @@ describe("CurveOperand", () => {
     });
   });
 
+  describe("a closed loop of source edges", () => {
+    /** The loop's edges and how each is run, with nothing of it built. */
+    const loop = (source: SceneObject | SceneObject[]) => CurveOperand.loopEdges(source, "fill");
+
+    it("hands back a sketch's own edges in walk order, from where the first one starts", () => {
+      const s = asObject(sketch("xy", () => {
+        line([0, 0], [20, 0]);
+        line([20, 10], [0, 10]);
+        line([20, 0], [20, 10]);
+        line([0, 10], [0, 0]);
+      }));
+      render();
+
+      const drawn = CurveOperand.edges(s, "boundary");
+      const { steps } = loop(s);
+      // Each edge is the sketch's own, not a copy; the walk goes round from the first line.
+      expect(steps.map(step => drawn.indexOf(step.edge))).toEqual([0, 2, 1, 3]);
+      expect(steps.map(step => ends(step.edge))).toEqual([
+        [[0, 0, 0], [20, 0, 0]], [[20, 0, 0], [20, 10, 0]], [[20, 10, 0], [0, 10, 0]], [[0, 10, 0], [0, 0, 0]],
+      ]);
+      expect(steps.every(step => step.forward)).toBe(true);
+    });
+
+    it("keeps the edges of a solid the solid's own, mixed with curves that close the loop", () => {
+      sketch("xy", () => {
+        testRect(40, 20);
+      });
+      const box = extrude(5);
+      const front = asObject(select(edge().onPlane("xy", 0).onPlane("xz", 0)));
+      const left = asObject(select(edge().onPlane("xy", 0).onPlane("yz", 0)));
+      const diagonal = asObject(sketch("xy", () => {
+        line([40, 0], [0, 20]);
+      }));
+      render();
+
+      const { steps } = loop([front, left, diagonal]);
+      expect(steps).toHaveLength(3);
+      const [solid] = asObject(box).getShapes();
+      const owned = steps.map(step => solid.getEdges().some(own => own.getShape().IsSame(step.edge.getShape())));
+      // The walk starts at the free end of the first piece: front, then the diagonal back to left.
+      expect(owned).toEqual([true, false, true]);
+    });
+
+    it("counts an edge named twice once, and reads a circle as a loop of one edge", () => {
+      sketch("xy", () => {
+        testRect(40, 20);
+      });
+      extrude(5);
+      const rim = asObject(select(edge().onPlane("xy", 5)));
+      const front = asObject(select(edge().onPlane("xy", 5).onPlane("xz", 0)));
+      const ring = asObject(sketch("xy", () => {
+        circle([0, 0], 20);
+      }));
+      render();
+
+      expect(loop([rim, front]).steps).toHaveLength(4);
+      expect(loop([front, rim]).steps).toHaveLength(4);
+      expect(loop(ring).steps).toHaveLength(1);
+    });
+
+    it("refuses an open boundary, naming its two open ends", () => {
+      const s = asObject(sketch("xy", () => {
+        line([0, 0], [10, 0]);
+        line([10, 0], [10, 10]);
+        line([10, 10], [0, 10]);
+      }));
+      render();
+
+      const error = refusal(() => loop(s));
+      expect(error.diagnostic).toBe("fill: the boundary is not closed: it has open ends at (0, 0, 0) and (0, 10, 0).");
+      expect(error.hint).toBe("Add the missing side, or bridge the gap.");
+    });
+
+    it("refuses several loops, counting them, and names every open end of several open runs", () => {
+      const two = asObject(sketch("xy", () => {
+        testRect(20, 10);
+        circle([50, 0], 10);
+      }));
+      const apart = asObject(sketch("xy", () => {
+        line([0, 0], [10, 0]);
+        line([20, 0], [30, 0]);
+      }));
+      render();
+
+      expect(refusal(() => loop(two)).diagnostic).toBe("fill: the boundary is 2 separate loops; a fill takes one.");
+      expect(refusal(() => loop(apart)).diagnostic)
+        .toBe("fill: the boundary is not closed: it has open ends at (0, 0, 0), (10, 0, 0), (20, 0, 0) and (30, 0, 0).");
+    });
+
+    it("refuses a fork as every curve reader does, in the boundary's name", () => {
+      const s = asObject(sketch("xy", () => {
+        testRect(20, 10);
+        line([20, 10], [30, 20]);
+      }));
+      render();
+
+      const error = refusal(() => loop(s));
+      expect(error.diagnostic).toBe("fill: the boundary branches at (20, 10, 0); a curve cannot fork.");
+      expect(error.hint).toBe(FORK_HINT);
+    });
+
+    it("refuses a curve lying on an edge of the boundary: which of the two was meant is not guessed", () => {
+      sketch("xy", () => {
+        testRect(40, 20);
+      });
+      extrude(5);
+      const base = asObject(select(edge().onPlane("xy", 0)));
+      const onFront = asObject(sketch("xy", () => {
+        line([40, 0], [0, 0]);
+      }));
+      render();
+
+      // The composite curve's walk counts the line as the edge it lies on; a boundary must not.
+      expect(walked(CurveOperand.wiresAsGiven([base, onFront], "curve"))).toEqual([4]);
+      const error = refusal(() => loop([base, onFront]));
+      expect(error.diagnostic).toBe("fill: two boundary pieces overlap at (20, 0, 0).");
+      expect(error.hint).toBe("Leave one of them out: an edge and a curve lying on it are one side of the boundary.");
+    });
+
+    it("refuses a piece that is a face or a body, naming its place", () => {
+      sketch("xy", () => {
+        testRect(40, 20);
+      });
+      const box = asObject(extrude(5));
+      const top = asObject(select(face().onPlane("xy", 5)));
+      const rim = asObject(select(edge().onPlane("xy", 5)));
+      render();
+
+      expect(refusal(() => loop([rim, box])).diagnostic).toBe("fill: piece 2 is a solid; pick the edges to use.");
+      expect(refusal(() => loop([top])).diagnostic).toBe("fill: piece 1 is a face selection; pick its edges.");
+    });
+  });
+
   describe("planeOf", () => {
     it("the plane of a planar curve, none for a 3D or a straight one", () => {
       const s = asObject(sketch("front", () => {

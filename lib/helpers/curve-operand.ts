@@ -4,7 +4,7 @@ import { Edge } from "../common/edge.js";
 import { Wire } from "../common/wire.js";
 import { BuildError } from "../common/build-error.js";
 import { Explorer } from "../oc/explorer.js";
-import { WireOps } from "../oc/wire-ops.js";
+import { WireOps, type WalkStep } from "../oc/wire-ops.js";
 import { EdgeQuery } from "../oc/edge-query.js";
 import { mmTol } from "../units/tolerance.js";
 import { CurveWalk } from "./curve-walk.js";
@@ -15,6 +15,13 @@ import { UNIT_DISPLAY_DECIMALS } from "../units/units.js";
 
 /** What a curve-like argument can be: one object, or several read as one. */
 export type CurveSource = SceneObject | readonly SceneObject[];
+
+/**
+ * One closed loop of source edges: its walk — each edge as the caller gave
+ * it, and whether the walk runs it the way its curve does — and the
+ * tolerance its ends were joined within.
+ */
+export type CurveLoop = { steps: WalkStep[]; tolerance: number };
 
 /**
  * The reader of every curve-like argument — a sweep path, a loft guide, the
@@ -113,6 +120,62 @@ export class CurveOperand {
     return joined.runs.map(run => WireOps.wireAlong(run.steps, joined.tolerance, run.closed));
   }
 
+  /**
+   * The source edges of one closed loop, in walk order, each as the caller
+   * gave it: the boundary of a surface a tool fills in. Where
+   * {@link closedLoop} hands back a wire of rebuilt edges, a tool that asks
+   * a face for continuity along an edge needs the edge the face has.
+   *
+   * The pieces join as {@link wiresAsGiven} joins them (`CurveWalk`): the
+   * order given leads the walk, an edge named twice counts once, ends that
+   * nearly meet are joined. Refused, in `tool`'s name:
+   *
+   * - two different edges lying on one another — an edge of a body and a
+   *   curve drawn on it — since which of the two was meant decides what
+   *   the boundary is continuous with;
+   * - a fork, as every curve reader refuses it;
+   * - a boundary with open ends, naming them;
+   * - several loops.
+   */
+  static loopEdges(source: CurveSource, tool: string): CurveLoop {
+    const pieces = CurveOperand.objectsOf(source);
+    return CurveOperand.loopEdgesAsGiven(pieces.map((piece, i) => CurveOperand.edges(piece, CurveOperand.pieceLabel(tool, i))), tool);
+  }
+
+  /**
+   * {@link loopEdges} for pieces already read as edges — a preview built
+   * from picks: `pieces[i]` holds piece `i`'s edges in its own order.
+   */
+  static loopEdgesAsGiven(pieces: readonly (readonly Edge[])[], tool: string): CurveLoop {
+    const boundary = `${tool}: the boundary`;
+    const overlap = CurveWalk.overlap(pieces);
+    if (overlap) {
+      throw new BuildError(
+        `${tool}: two boundary pieces overlap at ${CurveOperand.formatPoint(overlap)}.`,
+        `Leave one of them out: an edge and a curve lying on it are one side of the boundary.`,
+      );
+    }
+    const joined = CurveWalk.join(pieces);
+    if ('fork' in joined) {
+      throw CurveOperand.forkRefusal(boundary, joined.fork);
+    }
+    const open = joined.runs.filter(run => !run.closed)
+      .flatMap(run => CurveOperand.freeEnds(run.steps.map(step => step.edge), joined.tolerance));
+    if (open.length > 0) {
+      throw new BuildError(
+        `${boundary} is not closed: it has open ends at ${CurveOperand.listed(open.map(CurveOperand.formatPoint))}.`,
+        `Add the missing side, or bridge the gap.`,
+      );
+    }
+    if (joined.runs.length !== 1) {
+      throw new BuildError(
+        `${boundary} is ${joined.runs.length} separate loops; a ${tool} takes one.`,
+        `Give the edges of one loop.`,
+      );
+    }
+    return { steps: joined.runs[0].steps, tolerance: joined.tolerance };
+  }
+
   /** How a refusal names piece `index` of the pieces a tool was given: `curve: piece 2`. */
   static pieceLabel(tool: string, index: number): string {
     return `${tool}: piece ${index + 1}`;
@@ -184,24 +247,26 @@ export class CurveOperand {
    * closes within that tolerance has none.
    */
   static openEnds(wires: readonly Wire[]): Point[] {
-    const ends: Point[] = [];
-    for (const wire of wires) {
+    return wires.flatMap(wire => {
       const edges = wire.getEdges();
-      const tolerance = WireOps.connectTolerance(edges);
-      const counted: { point: Point; count: number }[] = [];
-      for (const edge of edges) {
-        for (const point of [edge.getFirstPoint(), edge.getLastPoint()]) {
-          const known = counted.find(entry => entry.point.distanceTo(point) <= tolerance);
-          if (known) {
-            known.count++;
-          } else {
-            counted.push({ point, count: 1 });
-          }
+      return CurveOperand.freeEnds(edges, WireOps.connectTolerance(edges));
+    });
+  }
+
+  /** The ends of the edges that no other end of them meets within `tolerance`. */
+  private static freeEnds(edges: readonly Edge[], tolerance: number): Point[] {
+    const counted: { point: Point; count: number }[] = [];
+    for (const edge of edges) {
+      for (const point of [edge.getFirstPoint(), edge.getLastPoint()]) {
+        const known = counted.find(entry => entry.point.distanceTo(point) <= tolerance);
+        if (known) {
+          known.count++;
+        } else {
+          counted.push({ point, count: 1 });
         }
       }
-      ends.push(...counted.filter(entry => entry.count === 1).map(entry => entry.point));
     }
-    return ends;
+    return counted.filter(entry => entry.count === 1).map(entry => entry.point);
   }
 
   /**
@@ -386,6 +451,11 @@ export class CurveOperand {
       }
     }
     return best;
+  }
+
+  /** Items as a sentence lists them: `a`, `a and b`, `a, b and c`. */
+  private static listed(items: readonly string[]): string {
+    return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
   }
 
   private static formatLength(value: number): string {

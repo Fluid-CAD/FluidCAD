@@ -210,9 +210,11 @@ export function registerApplyFeatureEndpoint(router: Router, services: ApplyFeat
     }
 
     // Loft takes an ordered list of profiles — sketches and picked faces
-    // mixed freely. Face picks run synthesis ONE AT A TIME: the kernel groups
-    // picks by (producer, bucket), so a batched call would merge same-bucket
-    // faces into one part and destroy profile order and arity.
+    // mixed freely, or a surface's curves, sketch entities and picked edges,
+    // one argument each. Picks run synthesis ONE PROFILE AT A TIME: the
+    // kernel groups picks by (producer, bucket), so a batched call would
+    // merge same-bucket faces into one part and destroy profile order and
+    // arity.
     if (feature === 'loft') {
       await handleLoft(ctx, req, res);
       return;

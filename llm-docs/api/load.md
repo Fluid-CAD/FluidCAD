@@ -68,8 +68,8 @@ imported again; until then `load()` adds its solids alone.
 STEP export writes solids and surfaces, with their colours. STL, DXF and
 SVG write the solids only and add a warning naming the surfaces they left
 out ("1 surface left out: a surface encloses no volume."); asking them for
-surfaces alone is refused with a hint to export as STEP. Curves are never
-exported.
+surfaces alone is refused with a hint to export as STEP or make solids of
+them with [[api/thicken]] (`thicken(2, s)`). Curves are never exported.
 
 ## Repeating a load
 

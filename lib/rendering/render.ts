@@ -780,6 +780,13 @@ export class SceneRenderer {
       serialized = {};
     }
 
+    // The object's notices ride its row as `object.warnings`: the one place
+    // a render's warnings are collected from, whatever kind of object.
+    const warnings = obj.getWarnings();
+    if (warnings.length > 0) {
+      serialized = { ...serialized, warnings: [...warnings] };
+    }
+
     // A copy, never a mutation of the stamped location — occurrence is a
     // render-derived index, not part of the object's identity.
     const location = obj.getSourceLocation();

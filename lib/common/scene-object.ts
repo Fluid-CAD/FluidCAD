@@ -121,6 +121,10 @@ export abstract class SceneObject implements Comparable<SceneObject>, Serializab
     this._id = globalThis.crypto.randomUUID().toString();
   }
 
+  /** State key of {@link getWarnings}. */
+  private static readonly WARNINGS_KEY = 'build-warnings';
+  private static readonly NO_WARNINGS: readonly string[] = Object.freeze([]);
+
   /** The state an object starts with: every shape and record list, empty. */
   private static emptyState(): Map<string, any> {
     const state = new Map<string, any>();
@@ -1025,6 +1029,24 @@ export abstract class SceneObject implements Comparable<SceneObject>, Serializab
 
   getState(key: string): any {
     return this.state.get(key);
+  }
+
+  /**
+   * The object's non-fatal notices from its last build: it built, and
+   * something about the result is worth telling — a fit that is poor, an
+   * option that had no effect, a value that was overridden. The render
+   * carries them on the object's row as `object.warnings`, where the
+   * timeline marks the row; a preview answers its own beside the ghost.
+   * They are kept with the build's state, so a row served from the build
+   * cache still carries them.
+   */
+  getWarnings(): readonly string[] {
+    return this.getState(SceneObject.WARNINGS_KEY) ?? SceneObject.NO_WARNINGS;
+  }
+
+  /** Sets what {@link getWarnings} answers; a build that has none sets none. */
+  protected setWarnings(warnings: readonly string[]): void {
+    this.setState(SceneObject.WARNINGS_KEY, Object.freeze([...warnings]));
   }
 
   setOrder(order: number) {

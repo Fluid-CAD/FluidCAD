@@ -137,7 +137,7 @@ class ConditionRow {
   }
 }
 
-/** What the profile list is called and asks for, by the result kind on show. */
+/** What the profile list is called, by the result kind on show. */
 const PROFILES_LABEL = { solid: 'Sketches — in loft order', surface: 'Profiles — in loft order' } as const;
 
 /**

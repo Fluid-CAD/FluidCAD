@@ -96,7 +96,7 @@ export const features: FeatureEntry[] = [
   // 2D Sketching — Reference pictures (editor-only, no geometry)
   { name: 'image', displayName: 'image', category: '2d', sourceFile: 'core/2d/image.ts', interfaceName: 'ImageFunction', returnType: 'ISceneObject', relatedGuide: '/docs/sketching/tools/reference-image', sidebarPosition: 15 },
   // 2D Sketching — Advanced Operations
-  { name: 'offset', displayName: 'offset', category: ['2d', '3d'], sourceFile: 'core/2d/offset.ts', interfaceName: 'OffsetFunction', returnType: 'IOffsetCurve | IOffset', relatedGuide: '/docs/sketching/tools/offset', relatedGuides: { '3d': '/docs/curves/offset' }, sidebarPosition: 18.7, sidebarPositions: { '2d': 23 } },
+  { name: 'offset', displayName: 'offset', category: ['2d', '3d'], sourceFile: 'core/2d/offset.ts', interfaceName: 'OffsetFunction', returnType: 'IOffsetCurve | IOffset | IOffsetSurface', relatedGuide: '/docs/sketching/tools/offset', relatedGuides: { '3d': '/docs/surfaces/offset' }, sidebarPosition: 18.7, sidebarPositions: { '2d': 23 } },
 
   // 3D Operations
   { name: 'sketch', displayName: 'sketch', category: '3d', sourceFile: 'core/sketch.ts', interfaceName: 'SketchFunction', returnType: 'ISketch', relatedGuide: '/docs/sketching/introduction', sidebarPosition: 1 },
@@ -198,6 +198,7 @@ export const types: TypeEntry[] = [
   { name: 'IBridge', displayName: 'Bridge', sourceFile: 'core/interfaces.ts', extendsType: 'ICurveResult', sidebarPosition: 12.78 },
   { name: 'ICompositeCurve', displayName: 'CompositeCurve', sourceFile: 'core/interfaces.ts', extendsType: 'ICurveResult', sidebarPosition: 12.79 },
   { name: 'IThicken', displayName: 'Thicken', sourceFile: 'core/interfaces.ts', extendsType: 'IBooleanOperation', sidebarPosition: 12.795 },
+  { name: 'IOffsetSurface', displayName: 'OffsetSurface', sourceFile: 'core/interfaces.ts', extendsType: 'ISurfaceResult', sidebarPosition: 12.797 },
   { name: 'IHole', displayName: 'Hole', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.8 },
   { name: 'IText', displayName: 'Text', sourceFile: 'core/interfaces.ts', extendsType: 'IExtrudableGeometry', sidebarPosition: 17.5 },
   { name: 'IOffset', displayName: 'Offset', sourceFile: 'core/interfaces.ts', extendsType: 'IExtrudableGeometry', sidebarPosition: 32 },
@@ -382,6 +383,7 @@ export const typeDisplayNameMap: Record<string, string> = {
   'IBridge': 'Bridge',
   'ICompositeCurve': 'CompositeCurve',
   'IThicken': 'Thicken',
+  'IOffsetSurface': 'OffsetSurface',
   'IHole': 'Hole',
   'IText': 'Text',
   'IOffset': 'Offset',

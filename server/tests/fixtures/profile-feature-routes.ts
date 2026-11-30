@@ -89,8 +89,9 @@ export class ProfileFeatureRoutes {
   }
 
   /**
-   * `fake` reading `scene` through the real engine — synthesis, the preview
-   * and the edit sources — while it serves `code`.
+   * `fake` reading `scene` through the real engine — synthesis, the point
+   * synthesis of a picked vertex, the preview with what the build would
+   * warn of, and the edit sources — while it serves `code`.
    */
   engineHost(fake: RouteHost, scene: Scene, code: string): RouteHost {
     this.currentCode = code;
@@ -98,10 +99,11 @@ export class ProfileFeatureRoutes {
       ...fake,
       synthesizeApplyFeature: (refs: any, feature: any, value: any, chains: any, options: any, before: any) =>
         getSceneManager()!.synthesizeApplyFeature(scene, refs, feature, value, chains, options, before),
+      resolveSelection: (request: any, synthesis: any) => getSceneManager()!.resolveSelection!(scene, request, synthesis),
       featureGhost: async (ghost: any) => {
         const result = getSceneManager()!.buildFeatureGhost(scene, ghost);
         return result.ok
-          ? { status: 200, solids: result.solids }
+          ? { status: 200, solids: result.solids, ...(result.warnings?.length ? { warnings: result.warnings } : {}) }
           : { status: 422, reason: result.reason, surface: result.surface === true || undefined };
       },
       featureSources: (before: any) => getSceneManager()!.resolveFeatureSources(scene, before),

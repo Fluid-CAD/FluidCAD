@@ -574,6 +574,105 @@ describe('OperandRows', () => {
     });
   });
 
+  describe('with chained rows, one of them a guide row that takes points', () => {
+    const SPREAD = '.through() spreads its guides — edit it in the source';
+    /** The fixture: `patch(...rim).beside(...faces).through(...guides)` — a rest row, then two chained rows, the last of guides. */
+    const PATCH = new OperandRows<'rim' | 'beside' | 'through', 'through'>({
+      callee: 'patch',
+      tool: 'patch',
+      rows: {
+        rim: { kind: 'curve', label: 'the rim', wants: 'edges', rest: { ordered: false, spread: 'patch() spreads its rim — edit it in the source' } },
+        beside: { kind: 'surface', label: 'the faces beside', wants: 'faces', chain: true, rest: { ordered: false, spread: '.beside() spreads its faces — edit it in the source' } },
+        through: { kind: 'guide', label: 'the guides', wants: 'points or curves', chain: true, rest: { ordered: true, spread: SPREAD } },
+      },
+      shapeError: 'patch() is given an empty list — edit it in the source',
+    });
+    const PATCHED = src(
+      `const rail = sketch('xy', () => {})`,
+      `patch(rail).through([rail, e.sideEdges(0).start()], tip).beside(e.endFaces()).name('Patch 1')`,
+      `patch(rail)`,
+      `patch(rail).through(...tips)`,
+      `patch(rail).beside([])`,
+    );
+    const kept = (sourceIndex: number) => ({ kind: 'verbatim' as const, sourceIndex });
+    const point = (part: number) => ({ kind: 'point' as const, point: { kind: 'edge' as const, part, end: 'start' as const } });
+    const patchEdit: EditRenderSpec = { feature: 'intersection-curve', producers: SPEC.producers, parts: SPEC.parts };
+    const bare = {
+      rimTexts: ['rail'], rimRefs: [{ line: 1, column: 13 }], rimArg: 'rail',
+      besideTexts: [], besideRefs: [], besideArg: '',
+      throughTexts: [], throughRefs: [], throughArg: '',
+    };
+    const chained = {
+      ...bare,
+      besideTexts: ['e.endFaces()'], besideRefs: [null], besideArg: 'e.endFaces()',
+      throughTexts: ['rail', 'e.sideEdges(0).start()', 'tip'], throughRefs: [{ line: 1, column: 13 }, null, null],
+      throughArg: '[rail, e.sideEdges(0).start()], tip',
+    };
+
+    it('lists the chained rows after the arguments, as the ones that may be empty, an ordered one resolved pick by pick', () => {
+      expect(PATCH.names).toEqual(['rim', 'beside', 'through']);
+      expect(PATCH.kinds).toEqual({ rim: 'curve', beside: 'surface', through: 'guide' });
+      expect(PATCH.optional).toEqual(['beside', 'through']);
+      expect(PATCH.ordered).toEqual(['through']);
+      expect(() => new OperandRows<'a' | 'b'>({
+        callee: 'f', tool: 'f', shapeError: '',
+        rows: { a: { kind: 'curve', label: 'a', wants: 'a' }, b: { kind: 'surface', label: 'b', wants: 'b', chain: true } },
+      })).toThrow('f: a chained row says how its arguments are read, as a rest row does');
+    });
+
+    it('writes a chained row as its chain, each pick an argument, a point as the end of its edge, and no chain for an empty row', () => {
+      const args = PATCH.arguments(
+        { rim: [whole(0)], beside: [], through: [point(0), whole(0), point(0)] }, SPEC.parts, named('rail', null, 'e'),
+      );
+      expect(args).toEqual({ rim: 'rail', beside: '', through: 'e.sideEdges(0).start(), rail' });
+      expect(PATCH.call(args) + PATCH.chain('beside', args) + PATCH.chain('through', args))
+        .toBe('patch(rail).through(e.sideEdges(0).start(), rail)');
+    });
+
+    it('checks a chained row as its kind, empty or not, a point by the part it names, and counts the part a point renders', () => {
+      expect(PATCH.check({ rim: [whole(0)], beside: [], through: [] }, SPEC)).toEqual({ parts: [] });
+      expect(PATCH.check({ rim: [whole(0)], beside: [selector(1)], through: [point(0)] }, SPEC)).toEqual({ parts: [1, 0] });
+      expect(PATCH.check({ rim: [], beside: [], through: [] }, SPEC)).toEqual({ error: 'patch: the rim is empty — pick edges for it' });
+      expect(PATCH.check({ rim: [whole(0)], beside: [point(0)], through: [] }, SPEC))
+        .toEqual({ error: 'malformed patch edit spec: the faces beside holds a pick of an unknown kind' });
+      expect(PATCH.check({ rim: [whole(0)], beside: [], through: [point(7)] }, SPEC))
+        .toEqual({ error: 'malformed patch edit spec: a point of the guides references no selector part' });
+      expect(PATCH.check({ rim: [whole(0)], beside: [], through: [selector(1)] }, SPEC))
+        .toEqual({ error: 'malformed patch edit spec: the guides takes curves and edges, not a face' });
+      const unstaged = { kind: 'point', point: { kind: 'sketch', producer: 0, target: { line: 2 } } };
+      expect(PATCH.check({ rim: [whole(0)], beside: [], through: [unstaged] }, { ...SPEC, producers: [{ ...wire(3), featureType: 'sketch' }] }))
+        .toEqual({ error: 'malformed patch edit spec: the guides names a sketch point whose export was not staged' });
+    });
+
+    it('reads each chained row off its chain, in any order, a list as its elements, and empty where the statement has no such chain', async () => {
+      const read = await callAt(PATCHED, 2);
+      expect(PATCH.parse(read.args, read.start, read.members)).toEqual(chained);
+      const plain = await callAt(PATCHED, 3);
+      expect(PATCH.parse(plain.args, plain.start, plain.members)).toEqual(bare);
+      expect(PATCH.parse(plain.args, plain.start)).toEqual(bare);
+    });
+
+    it("refuses a spread in a chain in the row's words and a list of nothing in the statement's", async () => {
+      for (const [line, error] of [[4, SPREAD], [5, 'patch() is given an empty list — edit it in the source']] as const) {
+        const { args, members, start } = await callAt(PATCHED, line);
+        expect(PATCH.parse(args, start, members), `line ${line}`).toEqual({ error });
+      }
+    });
+
+    it('edits a chained row by its whole new list, a point among the kept, and empties it with none', () => {
+      expect(PATCH.edited({}, chained, patchEdit, named())).toEqual({
+        args: { rim: 'rail', beside: 'e.endFaces()', through: '[rail, e.sideEdges(0).start()], tip' }, parts: [],
+      });
+      expect(PATCH.edited({ through: { kind: 'picks', picks: [kept(2), point(0)] } }, chained, patchEdit, named(null, null, 'e'))).toEqual({
+        args: { rim: 'rail', beside: 'e.endFaces()', through: 'tip, e.sideEdges(0).start()' }, parts: [0],
+      });
+      const emptied = PATCH.edited({ beside: { kind: 'picks', picks: [] }, through: { kind: 'picks', picks: [] } }, chained, patchEdit, named());
+      expect(emptied).toEqual({ args: { rim: 'rail', beside: '', through: '' }, parts: [] });
+      expect(PATCH.edited({ rim: { kind: 'picks', picks: [] } }, chained, patchEdit, named()))
+        .toEqual({ error: 'patch: the rim is empty — pick edges for it' });
+    });
+  });
+
   describe('partsError', () => {
     it('passes when every part is rendered exactly once', () => {
       expect(JOIN.partsError([1, 0], SPEC)).toBeNull();

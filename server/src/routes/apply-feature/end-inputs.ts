@@ -47,11 +47,9 @@ export type EndSink = {
   files: string[];
 };
 
-/** How the ends' picks are synthesized, and how a refusal answers the request. */
-export type EndSynthesis = {
+/** How picked vertices are named as points, and how a refusal answers the request. */
+export type PointSynthesisContext = {
   server: FluidCadServer;
-  /** The synthesis kind an edge end runs as: the tool's (`'bridge'`), which names one edge. */
-  feature: 'bridge';
   /** The live buffer, which the producer names and the linkable parameters are read from. */
   code: string | null;
   /** The custom features the buffer imports, which bind like the built-ins. */
@@ -60,6 +58,12 @@ export type EndSynthesis = {
   before?: SelectionBoundary;
   /** Answers the request with a refusal. */
   refuse: (status: number, reason: string, pick?: unknown) => void;
+};
+
+/** How the ends' picks are synthesized, and how a refusal answers the request. */
+export type EndSynthesis = PointSynthesisContext & {
+  /** The synthesis kind an edge end runs as: the tool's (`'bridge'`), which names one edge. */
+  feature: 'bridge';
 };
 
 /**
@@ -189,9 +193,10 @@ export class EndInputs {
    * The picked vertices as the point synthesis writes them, in pick order —
    * a solid's corner as the end of the edge whose selector names it, its
    * part folded into the sink; a sketch's vertex as its sketch point, its
-   * export staged later. Null once a refusal has answered the request.
+   * export staged later. Null once a refusal has answered the request. A
+   * guide row's vertices are named here too (`OperandInputs.resolveRows`).
    */
-  private static async points(picks: VertexPick[], sink: EndSink, synthesis: EndSynthesis): Promise<EndSpec[] | null> {
+  static async points(picks: VertexPick[], sink: EndSink, synthesis: PointSynthesisContext): Promise<EndSpec[] | null> {
     const { server, code } = synthesis;
     if (!code) {
       synthesis.refuse(422, 'no current source buffer is available to name a picked vertex');

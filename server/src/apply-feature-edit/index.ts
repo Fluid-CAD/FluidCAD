@@ -288,8 +288,11 @@ export {
   type OperandRowKind,
   type OperandRowStatement,
   type ParsedOperandRows,
+  type PointPick,
   type RestRow,
+  type RowEdit,
   type RowEdits,
+  type RowPick,
   type RowPicks,
 } from './features/operand-rows.ts';
 export { WordOption } from './features/word-option.ts';

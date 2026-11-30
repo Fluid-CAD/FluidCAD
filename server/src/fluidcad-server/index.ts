@@ -66,6 +66,7 @@ export type {
   ThickenGhostRequest,
   OffsetSurfaceGhostRequest,
   GhostEndRef,
+  GhostGuideRef,
   LoftGhostRequest,
   Mirror2DGhostRequest,
   MirrorGhostRequest,

@@ -491,6 +491,15 @@ export type OffsetSurfaceGhostRequest = {
 };
 
 /**
+ * One guide of a fill on the wire: a curve as a pick of a curve row is
+ * ({@link GhostOperandRef}), or a vertex by its viewport address, read as
+ * the point it lies at.
+ */
+export type GhostGuideRef =
+  | GhostOperandRef
+  | { kind: 'vertex'; shapeId: string; index: number };
+
+/**
  * One end of a bridge on the wire: the start or the end of an edge (of a
  * solid, a surface, a curve or a sketch) by its viewport address, `end` in
  * the edge's own sense; where a curve object starts or ends, by its

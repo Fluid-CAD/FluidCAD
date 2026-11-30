@@ -8,6 +8,7 @@ import type {
   GhostExtrudeProfileRef,
   GhostExtrudeTargetRef,
   GhostFaceRef,
+  GhostGuideRef,
   GhostHelixSourceRef,
   GhostOperandRef,
   GhostPathRef,
@@ -16,6 +17,7 @@ import type {
   GhostSectionRef,
   GhostSketchAxisRef,
 } from '../../fluidcad-server/index.ts';
+import type { OperandRowKind } from '../../apply-feature-edit/index.ts';
 import { STANDARD_AXES, STANDARD_PLANES, type GhostBody } from './vocabulary.ts';
 
 /**
@@ -102,26 +104,34 @@ export function parseDirection(value: unknown): GhostDirectionRef | null {
   return parseAxis(value as GhostBody['axis']);
 }
 
+/** The entities a row of each kind takes by their viewport address. */
+const ROW_ENTITIES = { curve: ['edge'], surface: ['face'], guide: ['edge', 'vertex'] } as const;
+
 /**
  * The picks of a curve or surface operand row, in pick order: a whole object
  * by its statement's call site, an edge (a curve row) or a face (a surface
- * row) of a body by its viewport address. An empty list is a row nothing was
- * picked in, which the caller refuses or takes as it needs; an entry of the
- * other kind, or one the client could not resolve, is a malformed request.
+ * row) of a body by its viewport address — in a guide row, an edge or a
+ * vertex. An empty list is a row nothing was picked in, which the caller
+ * refuses or takes as it needs; an entry of the other kind, or one the
+ * client could not resolve, is a malformed request.
  */
-export function parseOperandRefs(value: unknown, kind: 'curve' | 'surface'): GhostOperandRef[] | null {
+export function parseOperandRefs(value: unknown, kind: 'curve' | 'surface'): GhostOperandRef[] | null;
+
+export function parseOperandRefs(value: unknown, kind: OperandRowKind): GhostGuideRef[] | null;
+
+export function parseOperandRefs(value: unknown, kind: OperandRowKind): GhostGuideRef[] | null {
   if (!Array.isArray(value)) {
     return null;
   }
-  const entity = kind === 'curve' ? 'edge' : 'face';
-  const refs: GhostOperandRef[] = [];
+  const refs: GhostGuideRef[] = [];
   for (const raw of value) {
     const ref = raw as { kind?: unknown; filePath?: unknown; line?: unknown; shapeId?: unknown; index?: unknown };
+    const entity = (ROW_ENTITIES[kind] as readonly string[]).find(name => name === ref?.kind) as GhostEntityKind | undefined;
     if (ref?.kind === 'statement' && typeof ref.filePath === 'string' && typeof ref.line === 'number') {
       refs.push({ kind: 'statement', filePath: ref.filePath, line: ref.line });
-    } else if (ref?.kind === entity && typeof ref.shapeId === 'string'
+    } else if (entity !== undefined && typeof ref.shapeId === 'string'
       && Number.isSafeInteger(ref.index) && (ref.index as number) >= 0) {
-      refs.push({ kind: entity, shapeId: ref.shapeId, index: ref.index as number });
+      refs.push({ kind: entity, shapeId: ref.shapeId, index: ref.index as number } as GhostGuideRef);
     } else {
       return null;
     }
@@ -129,24 +139,33 @@ export function parseOperandRefs(value: unknown, kind: 'curve' | 'surface'): Gho
   return refs;
 }
 
+/** An entity a row's pick names by its viewport address. */
+type GhostEntityKind = 'edge' | 'face' | 'vertex';
+
+/** The rows of an operand-row tool's preview, by row; `G` names the guide rows, whose picks may be vertices. */
+export type GhostRows<R extends string, G extends R = never> = Record<Exclude<R, G>, GhostOperandRef[]> & Record<G, GhostGuideRef[]>;
+
 /**
  * The rows of an operand-row tool's preview, each read off the body by its
  * name as {@link parseOperandRefs} reads a row of its kind. Null when any
- * row is missing, malformed or empty: there is no curve to show yet.
+ * row is missing, malformed or empty: there is no curve to show yet. A row
+ * of `optional` (`OperandRows.optional`) may be absent or empty.
  */
-export function parseOperandRows<R extends string>(
+export function parseOperandRows<R extends string, G extends R = never>(
   body: Partial<Record<R, unknown>>,
-  kinds: Readonly<Record<R, 'curve' | 'surface'>>,
-): Record<R, GhostOperandRef[]> | null {
-  const rows = {} as Record<R, GhostOperandRef[]>;
+  kinds: Readonly<Record<R, OperandRowKind>>,
+  optional: readonly R[] = [],
+): GhostRows<R, NoInfer<G>> | null {
+  const rows = {} as Record<R, GhostGuideRef[]>;
   for (const row of Object.keys(kinds) as R[]) {
-    const refs = parseOperandRefs(body[row], kinds[row]);
-    if (!refs || refs.length === 0) {
+    const mayBeEmpty = optional.includes(row);
+    const refs = parseOperandRefs(mayBeEmpty ? body[row] ?? [] : body[row], kinds[row]);
+    if (!refs || (refs.length === 0 && !mayBeEmpty)) {
       return null;
     }
     rows[row] = refs;
   }
-  return rows;
+  return rows as GhostRows<R, G>;
 }
 
 /**

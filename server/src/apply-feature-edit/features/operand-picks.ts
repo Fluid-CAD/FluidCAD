@@ -127,21 +127,23 @@ export class OperandPicks {
 
   /**
    * The elements of a slot with each named once, the first time it is
-   * given: the same whole object, the same selector part or the same kept
-   * operand a second time is the same piece of geometry, and writes
-   * nothing. An element of no known kind stays, for the check to refuse.
+   * given: the same whole object, the same selector part, the same kept
+   * operand or — in a guide row — the same point a second time is the same
+   * piece of geometry, and writes nothing. An element of no known kind
+   * stays, for the check to refuse.
    */
   static distinct<P>(picks: P[]): P[] {
     const seen = new Set<string>();
     return picks.filter(raw => {
-      const pick = raw as { kind?: unknown; producer?: unknown; part?: unknown; sourceIndex?: unknown } | null;
-      const index = pick?.kind === 'producer' ? pick.producer
+      const pick = raw as { kind?: unknown; producer?: unknown; part?: unknown; sourceIndex?: unknown; point?: unknown } | null;
+      const named = pick?.kind === 'producer' ? pick.producer
         : pick?.kind === 'selector' ? pick.part
-          : pick?.kind === 'verbatim' ? pick.sourceIndex : undefined;
-      if (typeof index !== 'number') {
+          : pick?.kind === 'verbatim' ? pick.sourceIndex
+            : pick?.kind === 'point' && pick.point ? JSON.stringify(pick.point) : undefined;
+      if (typeof named !== 'number' && typeof named !== 'string') {
         return true;
       }
-      const key = `${String(pick!.kind)}:${index}`;
+      const key = `${String(pick!.kind)}:${named}`;
       if (seen.has(key)) {
         return false;
       }

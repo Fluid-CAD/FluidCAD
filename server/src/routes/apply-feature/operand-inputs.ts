@@ -2,28 +2,33 @@
 
 import type {
   ApplyFeatureEditSpec,
+  EndSpec,
   KeptOperand,
   OperandEditPick,
   OperandPick,
   OperandRowKind,
+  RowEdit,
   RowEdits,
+  RowPick,
   RowPicks,
 } from '../../apply-feature-edit/index.ts';
 import { normalizePath } from '../../normalize-path.ts';
 import { isKeepSlot } from './validate/common.ts';
-import type { Pick } from './picks.ts';
+import type { Pick, VertexPick } from './picks.ts';
 
 /**
  * One pick of a curve or surface operand row on the wire, as the dialog's
  * row holds it (`OperandSlotControl.picks()`): a whole object by its
  * statement's call site — a surface in a surface row, a sketch or a curve in
  * a curve row — or an edge (a curve row) or a face (a surface row) of a body
- * by its viewport address. The preview takes the same list
- * (`GhostOperandRef`, the column aside), so a dialog sends one list to both.
+ * by its viewport address; in a guide row, an edge or a vertex. The preview
+ * takes the same list (`GhostOperandRef`, `GhostGuideRef`, the column
+ * aside), so a dialog sends one list to both.
  */
 export type OperandInput =
   | { kind: 'statement'; filePath: string; line: number; column: number }
-  | { kind: 'edge' | 'face'; shapeId: string; index: number };
+  | { kind: 'edge' | 'face'; shapeId: string; index: number }
+  | { kind: 'vertex'; shapeId: string; index: number };
 
 /**
  * One element of a row an edit replaces, on the wire: a new pick, or one of
@@ -46,7 +51,19 @@ export type RowEditInputs<R extends string> = Partial<Record<R, OperandEditInput
 type RawInput = { kind?: unknown; filePath?: unknown; line?: unknown; column?: unknown; shapeId?: unknown; index?: unknown; sourceIndex?: unknown };
 
 /** What each kind of row takes, as a refusal says it. */
-const TAKES = { curve: 'curves and edges', surface: 'surfaces and faces' } as const;
+const TAKES = { curve: 'curves and edges', surface: 'surfaces and faces', guide: 'curves, edges and points' } as const;
+
+/** The entities each kind of row takes by their viewport address. */
+const ENTITIES = { curve: ['edge'], surface: ['face'], guide: ['edge', 'vertex'] } as const;
+
+/** What a picked entity is, as a refusal says it. */
+const ENTITY_NAMES = { edge: 'an edge', face: 'a face', vertex: 'a vertex' } as const;
+
+/**
+ * Names the picked vertices of a guide row as points, in pick order
+ * (`EndInputs.points`); null once it has refused the request.
+ */
+export type PointSynthesis = (vertices: VertexPick[]) => Promise<EndSpec[] | null>;
 
 /** The producer list an arm builds and the merge that folds a statement into it once (see `makeProducerMerger`). */
 type ProducerMerger = {
@@ -62,12 +79,15 @@ type ProducerMerger = {
 export class OperandInputs {
   /**
    * Reads `raw` as the picks of the row `slot`: a non-empty list, each a
-   * statement by call site or an entity of the row's kind. The refusal
-   * names the slot.
+   * statement by call site or an entity of the row's kind. An `optional`
+   * row may hold none, absent or an empty list. The refusal names the slot.
    */
-  static validate(raw: unknown, kind: 'curve' | 'surface', slot: string): OperandInput[] | { error: string } {
-    if (!Array.isArray(raw) || raw.length === 0) {
-      return { error: OperandInputs.emptyError(kind, slot) };
+  static validate(raw: unknown, kind: OperandRowKind, slot: string, optional = false): OperandInput[] | { error: string } {
+    if (optional && (raw === undefined || raw === null)) {
+      return [];
+    }
+    if (!Array.isArray(raw) || (raw.length === 0 && !optional)) {
+      return { error: OperandInputs.emptyError(kind, slot, optional) };
     }
     const inputs: OperandInput[] = [];
     for (const pick of raw as RawInput[]) {
@@ -83,12 +103,13 @@ export class OperandInputs {
   /**
    * Reads `raw` as the elements an edit replaces the row `slot` with: a
    * non-empty list, each a pick as {@link validate} reads one or one of the
-   * statement's own operands kept, `{kind: "verbatim", sourceIndex}`. The
-   * refusal names the slot.
+   * statement's own operands kept, `{kind: "verbatim", sourceIndex}`. An
+   * `optional` row may be replaced with an empty list: the row then holds
+   * nothing. The refusal names the slot.
    */
-  static validateEdit(raw: unknown, kind: 'curve' | 'surface', slot: string): OperandEditInput[] | { error: string } {
-    if (!Array.isArray(raw) || raw.length === 0) {
-      return { error: OperandInputs.emptyError(kind, slot) };
+  static validateEdit(raw: unknown, kind: OperandRowKind, slot: string, optional = false): OperandEditInput[] | { error: string } {
+    if (!Array.isArray(raw) || (raw.length === 0 && !optional)) {
+      return { error: OperandInputs.emptyError(kind, slot, optional) };
     }
     const inputs: OperandEditInput[] = [];
     for (const pick of raw as RawInput[]) {
@@ -108,15 +129,14 @@ export class OperandInputs {
     return inputs;
   }
 
-  /** The refusal of a row that is no list, or an empty one. */
-  private static emptyError(kind: 'curve' | 'surface', slot: string): string {
-    const entity = kind === 'curve' ? 'edge' : 'face';
-    return `${slot} must be a non-empty list of picks: {kind: "statement", filePath, line, column} or {kind: "${entity}", shapeId, index}`;
+  /** The refusal of a row that is no list, or an empty one where the row must hold a pick. */
+  private static emptyError(kind: OperandRowKind, slot: string, optional: boolean): string {
+    const entities = ENTITIES[kind].map(entity => `"${entity}"`).join('|');
+    return `${slot} must be a ${optional ? '' : 'non-empty '}list of picks: {kind: "statement", filePath, line, column} or {kind: ${entities}, shapeId, index}`;
   }
 
   /** One pick of the row `slot`: a statement by call site or an entity of the row's kind. */
-  private static read(pick: RawInput | null | undefined, kind: 'curve' | 'surface', slot: string): OperandInput | { error: string } {
-    const entity = kind === 'curve' ? 'edge' : 'face';
+  private static read(pick: RawInput | null | undefined, kind: OperandRowKind, slot: string): OperandInput | { error: string } {
     if (pick?.kind === 'statement') {
       if (typeof pick.filePath !== 'string' || pick.filePath.length === 0
         || !Number.isInteger(pick.line) || (pick.line as number) < 1) {
@@ -125,28 +145,29 @@ export class OperandInputs {
       const column = Number.isInteger(pick.column) && (pick.column as number) >= 0 ? pick.column as number : 0;
       return { kind: 'statement', filePath: pick.filePath, line: pick.line as number, column };
     }
-    if (pick?.kind === 'edge' || pick?.kind === 'face') {
-      if (pick.kind !== entity) {
-        return { error: `${slot} takes ${TAKES[kind]}, not ${pick.kind === 'face' ? 'a face' : 'an edge'}` };
+    if (pick?.kind === 'edge' || pick?.kind === 'face' || pick?.kind === 'vertex') {
+      if (!(ENTITIES[kind] as readonly string[]).includes(pick.kind)) {
+        return { error: `${slot} takes ${TAKES[kind]}, not ${ENTITY_NAMES[pick.kind]}` };
       }
       if (typeof pick.shapeId !== 'string' || pick.shapeId.length === 0
         || !Number.isInteger(pick.index) || (pick.index as number) < 0) {
-        return { error: `${slot} holds a ${entity} pick without its {shapeId, index}` };
+        return { error: `${slot} holds a ${pick.kind} pick without its {shapeId, index}` };
       }
-      return { kind: entity, shapeId: pick.shapeId, index: pick.index as number };
+      return { kind: pick.kind, shapeId: pick.shapeId, index: pick.index as number } as OperandInput;
     }
     return { error: `${slot} holds a pick of an unknown kind` };
   }
 
   /**
    * Reads a create request's rows: each row's field of `body`, by its name,
-   * as the picks of its kind ({@link validate}). The first refusal, in row
-   * order, is the answer.
+   * as the picks of its kind ({@link validate}), the rows of `optional`
+   * (`OperandRows.optional`) allowed to hold none. The first refusal, in
+   * row order, is the answer.
    */
-  static validateRows<R extends string>(body: unknown, kinds: RowKinds<R>): RowInputs<R> | { error: string } {
+  static validateRows<R extends string>(body: unknown, kinds: RowKinds<R>, optional: readonly R[] = []): RowInputs<R> | { error: string } {
     const rows = {} as RowInputs<R>;
     for (const row of rowNames(kinds)) {
-      const inputs = OperandInputs.validate(fieldOf(body, row), kinds[row], row);
+      const inputs = OperandInputs.validate(fieldOf(body, row), kinds[row], row, optional.includes(row));
       if ('error' in inputs) {
         return inputs;
       }
@@ -159,16 +180,18 @@ export class OperandInputs {
    * Reads an edit request's rows: a row absent or `{kind: "keep"}` keeps
    * the statement's own argument and is left out; any other is the row's
    * new elements, in their new order ({@link validateEdit}) — picks as a
-   * create's row holds them, and operands of the statement kept as written.
+   * create's row holds them, and operands of the statement kept as written
+   * — none at all for a row of `optional` (`OperandRows.optional`) the edit
+   * empties.
    */
-  static validateRowEdits<R extends string>(body: unknown, kinds: RowKinds<R>): RowEditInputs<R> | { error: string } {
+  static validateRowEdits<R extends string>(body: unknown, kinds: RowKinds<R>, optional: readonly R[] = []): RowEditInputs<R> | { error: string } {
     const rows: RowEditInputs<R> = {};
     for (const row of rowNames(kinds)) {
       const raw = fieldOf(body, row);
       if (isKeepSlot(raw)) {
         continue;
       }
-      const inputs = OperandInputs.validateEdit(raw, kinds[row], row);
+      const inputs = OperandInputs.validateEdit(raw, kinds[row], row, optional.includes(row));
       if ('error' in inputs) {
         return inputs;
       }
@@ -177,7 +200,7 @@ export class OperandInputs {
     return rows;
   }
 
-  /** Whether any row picks an edge or a face — what needs synthesis (and, in an edit, a boundary). */
+  /** Whether any row picks an edge, a face or a vertex — what needs synthesis (and, in an edit, a boundary). */
   static rowsPickGeometry(rows: Partial<Record<string, OperandEditInput[]>>): boolean {
     return Object.values(rows).some(inputs => inputs !== undefined && OperandInputs.picksGeometry(inputs));
   }
@@ -188,26 +211,29 @@ export class OperandInputs {
   }
 
   /**
-   * Every row's picks ({@link resolve}), in row order, through one merger
-   * and one synthesis; null once `synthesize` has refused the request. The
-   * rows of `ordered` (`OperandRows.ordered`) are resolved pick by pick.
+   * Every row's picks ({@link resolveElements}), in row order, through one
+   * merger and one synthesis; null once `synthesize` has refused the
+   * request. The rows of `ordered` (`OperandRows.ordered`) are resolved
+   * pick by pick; `points` names the vertices of the guide rows `G`.
    */
-  static async resolveRows<R extends string>(
+  static async resolveRows<R extends string, G extends R = never>(
     rows: RowInputs<R>,
     kinds: RowKinds<R>,
     merger: ProducerMerger,
     synthesize: (picks: Pick[]) => Promise<number[] | null> | number[] | null,
     ordered: readonly R[] = [],
-  ): Promise<RowPicks<R> | null> {
-    const picks = {} as RowPicks<R>;
+    points?: PointSynthesis,
+  ): Promise<RowPicks<R, NoInfer<G>> | null> {
+    const picks = {} as Record<R, RowPick[]>;
     for (const row of rowNames(kinds)) {
-      const resolved = await OperandInputs.resolve(rows[row], kinds[row], merger, synthesize, ordered.includes(row));
+      // No kept operand goes in, so none comes out.
+      const resolved = await OperandInputs.resolveElements(rows[row], kinds[row], merger, synthesize, ordered.includes(row), points);
       if (!resolved) {
         return null;
       }
-      picks[row] = resolved;
+      picks[row] = resolved as RowPick[];
     }
-    return picks;
+    return picks as RowPicks<R, G>;
   }
 
   /**
@@ -215,33 +241,35 @@ export class OperandInputs {
    * "picks"}` with its elements resolved ({@link resolve}; an operand the
    * statement keeps stays in its place), in row order; a kept row is left
    * out. Null once `synthesize` has refused the request. The rows of
-   * `ordered` (`OperandRows.ordered`) are resolved pick by pick.
+   * `ordered` (`OperandRows.ordered`) are resolved pick by pick; `points`
+   * names the vertices of the guide rows `G`.
    */
-  static async resolveRowEdits<R extends string>(
+  static async resolveRowEdits<R extends string, G extends R = never>(
     rows: RowEditInputs<R>,
     kinds: RowKinds<R>,
     merger: ProducerMerger,
     synthesize: (picks: Pick[]) => Promise<number[] | null> | number[] | null,
     ordered: readonly R[] = [],
-  ): Promise<RowEdits<R> | null> {
-    const edits: RowEdits<R> = {};
+    points?: PointSynthesis,
+  ): Promise<RowEdits<R, NoInfer<G>> | null> {
+    const edits: Partial<Record<R, RowEdit>> = {};
     for (const row of rowNames(kinds)) {
       const inputs = rows[row];
       if (!inputs) {
         continue;
       }
-      const picks = await OperandInputs.resolveElements(inputs, kinds[row], merger, synthesize, ordered.includes(row));
+      const picks = await OperandInputs.resolveElements(inputs, kinds[row], merger, synthesize, ordered.includes(row), points);
       if (!picks) {
         return null;
       }
       edits[row] = { kind: 'picks', picks };
     }
-    return edits;
+    return edits as RowEdits<R, G>;
   }
 
-  /** Whether any of the inputs is an edge or a face — what needs synthesis (and, in an edit, a boundary). */
+  /** Whether any of the inputs is an edge, a face or a vertex — what needs synthesis (and, in an edit, a boundary). */
   static picksGeometry(inputs: OperandEditInput[]): boolean {
-    return inputs.some(input => input.kind === 'edge' || input.kind === 'face');
+    return inputs.some(input => input.kind !== 'statement' && input.kind !== 'verbatim');
   }
 
   /** The call sites of the whole objects among the inputs, in pick order. */
@@ -277,15 +305,34 @@ export class OperandInputs {
   /**
    * {@link resolve} for the elements an edit replaces a row with: an
    * operand the statement keeps stays as it is, in its place among the
-   * picks.
+   * picks. The vertices of a guide row are named in one pass by `points`
+   * and stand, as points, where they were picked.
    */
   static async resolveElements(
     inputs: OperandEditInput[],
     kind: 'curve' | 'surface',
     merger: ProducerMerger,
     synthesize: (picks: Pick[]) => Promise<number[] | null> | number[] | null,
+    each?: boolean,
+  ): Promise<OperandEditPick[] | null>;
+
+  static async resolveElements(
+    inputs: OperandEditInput[],
+    kind: OperandRowKind,
+    merger: ProducerMerger,
+    synthesize: (picks: Pick[]) => Promise<number[] | null> | number[] | null,
+    each?: boolean,
+    points?: PointSynthesis,
+  ): Promise<(RowPick | KeptOperand)[] | null>;
+
+  static async resolveElements(
+    inputs: OperandEditInput[],
+    kind: OperandRowKind,
+    merger: ProducerMerger,
+    synthesize: (picks: Pick[]) => Promise<number[] | null> | number[] | null,
     each = false,
-  ): Promise<OperandEditPick[] | null> {
+    points?: PointSynthesis,
+  ): Promise<(RowPick | KeptOperand)[] | null> {
     const given = each ? OperandInputs.distinct(inputs) : inputs;
     const entityOf = (input: { kind: 'edge' | 'face'; shapeId: string; index: number }): Pick =>
       ({ shapeId: input.shapeId, sub: { type: input.kind, index: input.index } });
@@ -293,6 +340,16 @@ export class OperandInputs {
       const parts = await synthesize(entities);
       return parts === null ? null : parts.map(part => ({ kind: 'selector', part }));
     };
+    const vertices = given.flatMap(input => input.kind === 'vertex'
+      ? [{ shapeId: input.shapeId, sub: { type: 'vertex' as const, index: input.index } }]
+      : []);
+    if (vertices.length > 0 && !points) {
+      throw new Error('a row that takes no point was given a vertex');
+    }
+    const named = vertices.length > 0 ? await points!(vertices) : [];
+    if (named === null) {
+      return null;
+    }
     let selectors: OperandPick[] = [];
     if (!each) {
       const entities = given.flatMap(input => input.kind === 'edge' || input.kind === 'face' ? [entityOf(input)] : []);
@@ -304,13 +361,14 @@ export class OperandInputs {
         selectors = together;
       }
     }
-    const featureType = kind === 'curve' ? 'wire' : 'surface';
-    const picks: OperandEditPick[] = [];
+    const featureType = kind === 'surface' ? 'surface' : 'wire';
+    const picks: (RowPick | KeptOperand)[] = [];
     let selectorsPlaced = false;
+    let point = 0;
     for (const input of given) {
       if (input.kind === 'statement') {
         const producer = merger.merge({
-          line: input.line, column: input.column, featureType, nameHint: kind === 'curve' ? 'c' : 's', bind: true,
+          line: input.line, column: input.column, featureType, nameHint: kind === 'surface' ? 's' : 'c', bind: true,
         });
         // A statement a selector part also reads keeps one entry: taken
         // whole, it is a curve or a surface, and binds as one.
@@ -318,6 +376,8 @@ export class OperandInputs {
         picks.push({ kind: 'producer', producer });
       } else if (input.kind === 'verbatim') {
         picks.push({ kind: 'verbatim', sourceIndex: input.sourceIndex });
+      } else if (input.kind === 'vertex') {
+        picks.push({ kind: 'point', point: named[point++] });
       } else if (each) {
         const own = await selectorsOf([entityOf(input)]);
         if (own === null) {

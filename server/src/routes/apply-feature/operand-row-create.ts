@@ -8,9 +8,10 @@ import {
   type ApplyFeatureEditSpec,
   type RowPicks,
 } from '../../apply-feature-edit/index.ts';
+import { EndInputs } from './end-inputs.ts';
 import { scopeCrossFileError, type SketchLoc } from './locations.ts';
 import { OperandInputs, type RowInputs, type RowKinds } from './operand-inputs.ts';
-import type { Pick as EntityPick } from './picks.ts';
+import type { Pick as EntityPick, VertexPick } from './picks.ts';
 import { allocateProducerVars, makeProducerMerger, mergeScopeProducers } from './synthesis.ts';
 import type { ApplyFeatureRequestContext } from './context.ts';
 
@@ -49,9 +50,10 @@ export type RowSynthesis = {
 /**
  * One operand-row tool's create request, as {@link createFromOperandRows}
  * runs it: its rows, what else it names, and how its payload and statement
- * are made from the resolved picks.
+ * are made from the resolved picks. `G` names its guide rows, whose picks
+ * may be vertices.
  */
-export type OperandRowCreation<R extends string, P> = {
+export type OperandRowCreation<R extends string, P, G extends R = never> = {
   /** The spec's feature, which is also the synthesis kind of every pick. */
   feature: OperandRowFeature;
   /** What each row takes, in argument order (`OperandRows.kinds`). */
@@ -77,11 +79,19 @@ export type OperandRowCreation<R extends string, P> = {
    * after the rows; null once that has refused the request (it has
    * answered).
    */
-  payload: (rows: RowPicks<R>, synthesis: RowSynthesis) => Promise<P | null> | P | null;
+  payload: (rows: RowPicks<R, G>, synthesis: RowSynthesis) => Promise<P | null> | P | null;
   /** The statement the payload writes, each producer under `varFor`'s variable: the tool's own renderer, which the transform shares. */
   statement: (payload: P, parts: ApplyFeatureEditSpec['parts'], varFor: (producer: number) => string | null) => string;
   /** The payload under the tool's key on the spec. */
   spec: (payload: P) => OperandRowSpecPayload;
+  /**
+   * The dry run of what the transform authors before it writes the
+   * statement — the sketch exports a picked sketch point is named through —
+   * so the preview shows the names the apply writes: the buffer and the
+   * spec once staged, and the payload that spec carries. None when the
+   * tool stages nothing.
+   */
+  stage?: (code: string, spec: ApplyFeatureEditSpec) => Promise<{ code: string; spec: ApplyFeatureEditSpec; payload: P } | { error: string }>;
 };
 
 /** One synthesis answer, as an arm reads it. */
@@ -92,8 +102,9 @@ type Synthesis =
 /**
  * Runs an operand-row tool's create request: each row resolved in argument
  * order — a whole object bound as a producer, a row's edges or faces
- * synthesized together into selectors, an ordered row's each on its own —
- * then the scope's solids, then the tool's payload; the picks, the
+ * synthesized together into selectors, an ordered row's each on its own, a
+ * guide row's vertices through the point synthesis — then the scope's
+ * solids, then the tool's payload; the picks, the
  * statements and `sites` checked to come from one file, and the scope to
  * come from that file too; the statement rendered under the variables the
  * transform will allocate; then
@@ -102,10 +113,10 @@ type Synthesis =
  * it, so a request of whole objects and literals runs none. Every refusal
  * answers the request itself.
  */
-export async function createFromOperandRows<R extends string, P>(
+export async function createFromOperandRows<R extends string, P, G extends R = never>(
   ctx: ApplyFeatureRequestContext,
   res: Response,
-  creation: OperandRowCreation<R, P>,
+  creation: OperandRowCreation<R, P, G>,
 ): Promise<void> {
   const { fluidCadServer, dispatcher, preview, newVariables, activePartFor } = ctx;
   try {
@@ -149,7 +160,15 @@ export async function createFromOperandRows<R extends string, P>(
       return added;
     };
 
-    const rows = await OperandInputs.resolveRows(creation.rows, creation.kinds, merger, synthesize, creation.ordered);
+    const points = (vertices: VertexPick[]) => EndInputs.points(vertices, { merge: merger.merge, parts, imports, files }, {
+      server: fluidCadServer,
+      code,
+      callees: ctx.currentCallees,
+      refuse: (status, reason, pick) => {
+        res.status(status).json({ success: false, reason, ...(pick !== undefined ? { pick } : {}) });
+      },
+    });
+    const rows = await OperandInputs.resolveRows<R, G>(creation.rows, creation.kinds, merger, synthesize, creation.ordered, points);
     if (!rows) {
       return;
     }
@@ -179,15 +198,8 @@ export async function createFromOperandRows<R extends string, P>(
       return;
     }
 
-    // Truthful preview names: the same allocation walk the transform runs.
-    const producerVars = await allocateProducerVars(merger.producers, code, await ctx.currentCallees());
-    const statement = creation.statement(payload, parts, i => producerVars[i]);
-    if (preview === true) {
-      res.json({ success: true, preview: statement });
-      return;
-    }
     const activePart = activePartFor(filePath);
-    await dispatcher.dispatch(res, {
+    const spec: ApplyFeatureEditSpec = {
       feature: creation.feature,
       ...creation.spec(payload),
       filePath,
@@ -196,7 +208,21 @@ export async function createFromOperandRows<R extends string, P>(
       imports: [...imports],
       newVariables,
       ...(activePart ? { activePart } : {}),
-    }, { success: true, preview: statement });
+    };
+    // Truthful preview: stage what the transform will, then name producers
+    // by the same allocation walk it runs.
+    const staged = creation.stage && code ? await creation.stage(code, spec) : { code, spec, payload };
+    if ('error' in staged) {
+      res.status(422).json({ success: false, reason: staged.error });
+      return;
+    }
+    const producerVars = await allocateProducerVars(staged.spec.producers, staged.code, await ctx.currentCallees());
+    const statement = creation.statement(staged.payload, staged.spec.parts, i => producerVars[i]);
+    if (preview === true) {
+      res.json({ success: true, preview: statement });
+      return;
+    }
+    await dispatcher.dispatch(res, spec, { success: true, preview: statement });
   } catch (err) {
     res.status(500).json({ success: false, reason: thrownReason(err) });
   }

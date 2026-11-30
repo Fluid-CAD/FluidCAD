@@ -2,11 +2,31 @@
 
 import type { TSNode } from '../../code-editor/index.ts';
 import { objectLiteralEntries } from '../ast/args.ts';
+import type { ChainSegment } from '../ast/chain.ts';
 import type { ApplyFeatureEditSpec, EditRenderSpec } from '../spec.ts';
+import { EndSpecs, type EndSpec } from './end.ts';
 import { OperandPicks, type KeptOperand, type OperandEdit, type OperandPick } from './operand-picks.ts';
 
-/** What a row's picks are: curves and edges, or surfaces and faces (see {@link OperandPicks.validate}). */
-export type OperandRowKind = 'curve' | 'surface';
+/**
+ * What a row's picks are: curves and edges, or surfaces and faces (see
+ * {@link OperandPicks.validate}) — or guides, what a surface is led
+ * through: curves and edges as a curve row's, and points ({@link PointPick}).
+ */
+export type OperandRowKind = 'curve' | 'surface' | 'guide';
+
+/**
+ * A point among the picks of a guide row: a picked vertex, as an end slot
+ * holds one ({@link EndSpec}) — a solid's corner as the end of the edge
+ * that names it, a sketch point through its sketch, staged into its
+ * export's expression before the statement is written.
+ */
+export type PointPick = { kind: 'point'; point: EndSpec };
+
+/** One pick of a row: an operand, or — in a guide row — a point. */
+export type RowPick = OperandPick | PointPick;
+
+/** A row in an edit: kept as written, or its elements in their new order ({@link OperandEdit}, a guide row's with its points). */
+export type RowEdit = { kind: 'keep' } | { kind: 'picks'; picks: (RowPick | KeptOperand)[] };
 
 /** One argument of an operand-row statement: the dialog row it is written from. */
 export type OperandRow = {
@@ -34,6 +54,14 @@ export type OperandRow = {
    * and the refusals of the forms no dialog shows pick by pick.
    */
   rest?: RestRow;
+  /**
+   * Written as a chained method of the row's name after the call —
+   * `.adjacent(<faces>)`, `.guides(<guides>)` — its picks the method's
+   * arguments, written, resolved and read back as `rest` says, which it
+   * needs. Such a row may hold no pick: it then writes no chain, and a
+   * statement without the chain reads it empty.
+   */
+  chain?: boolean;
 };
 
 /**
@@ -65,11 +93,11 @@ export type RestRow = {
   none?: string;
 };
 
-/** Each row's picks, by row, as a create spec carries them. */
-export type RowPicks<R extends string> = Record<R, OperandPick[]>;
+/** Each row's picks, by row, as a create spec carries them; `G` names the guide rows, whose picks may be points. */
+export type RowPicks<R extends string, G extends R = never> = Record<Exclude<R, G>, OperandPick[]> & Record<G, RowPick[]>;
 
-/** Each row of an edit, by row: the statement's own argument kept as written (an absent row too), or re-picked. */
-export type RowEdits<R extends string> = Partial<Record<R, OperandEdit>>;
+/** Each row of an edit, by row: the statement's own argument kept as written (an absent row too), or re-picked; `G` names the guide rows. */
+export type RowEdits<R extends string, G extends R = never> = Partial<Record<Exclude<R, G>, OperandEdit> & Record<G, RowEdit>>;
 
 /** The statement a bare variable names, by its call site; null for any other expression. */
 type OperandRef = { line: number; column: number } | null;
@@ -114,24 +142,28 @@ export type OperandRowStatement<R extends string> = {
 /**
  * The arguments of a statement written from rows of curve or surface picks
  * — `intersect(first, second)`, `project(source, target)`, `offset(distance,
- * edges, { on })`, `curve(...parts)`, `offset(distance, ...faces)` — and
+ * edges, { on })`, `curve(...parts)`, `offset(distance, ...faces)`,
+ * `fill(...boundary).adjacent(...faces)` — and
  * what every such statement does with them alike: a
  * create spec's rows checked and rendered, the rows read back out of the
  * statement, an edit's rows kept verbatim or re-picked, and every selector
  * part rendered exactly once. A tool adds its own values before them and its
- * own options around them.
+ * own options around them. `G` names its guide rows, whose picks may be
+ * points.
  */
-export class OperandRows<R extends string> {
-  /** The rows, in argument order. */
+export class OperandRows<R extends string, G extends R = never> {
+  /** The rows, in argument order, the chained ones after them. */
   readonly names: readonly R[];
   /** What each row takes, by row: how a request's picks for it are read. */
   readonly kinds: Readonly<Record<R, OperandRowKind>>;
   /**
    * The rows a request resolves pick by pick, never merged into one
-   * selector — at most one: an ordered rest row, each of whose picks is an
-   * argument of its own whose place is meaning.
+   * selector: an ordered rest row and the ordered chained rows, each of
+   * whose picks is an argument of its own whose place is meaning.
    */
   readonly ordered: readonly R[];
+  /** The rows that may hold no pick: the chained ones. */
+  readonly optional: readonly R[];
   /** The rows written as arguments of their own, in order, the rest row last. */
   private readonly argumentRows: readonly R[];
   /** The rows written as entries of the trailing options object, in order. */
@@ -142,16 +174,21 @@ export class OperandRows<R extends string> {
   constructor(private readonly statement: OperandRowStatement<R>) {
     this.names = Object.keys(statement.rows) as R[];
     this.kinds = this.byRow(row => statement.rows[row].kind);
-    this.argumentRows = this.names.filter(row => !statement.rows[row].option);
+    this.optional = this.names.filter(row => statement.rows[row].chain === true);
+    this.argumentRows = this.names.filter(row => !statement.rows[row].option && !statement.rows[row].chain);
     this.optionRows = this.names.filter(row => statement.rows[row].option === true);
-    const rest = this.names.filter(row => statement.rows[row].rest !== undefined);
+    const spread = this.names.filter(row => statement.rows[row].rest !== undefined);
+    const rest = spread.filter(row => !this.optional.includes(row));
     // A rest row takes every argument from its place to the options object,
     // so nothing can be told apart after it.
     if (rest.length > 1 || (rest.length === 1 && this.argumentRows.at(-1) !== rest[0])) {
       throw new Error(`${statement.callee}: a rest row is the one such row, after every other argument row`);
     }
+    if (this.optional.some(row => !spread.includes(row))) {
+      throw new Error(`${statement.callee}: a chained row says how its arguments are read, as a rest row does`);
+    }
     this.restRow = rest[0];
-    this.ordered = rest.filter(row => statement.rows[row].rest!.ordered);
+    this.ordered = spread.filter(row => statement.rows[row].rest!.ordered);
   }
 
   /** The refusal of a spec the dialog does not send, with what is wrong when given. */
@@ -181,22 +218,32 @@ export class OperandRows<R extends string> {
   }
 
   /**
+   * The chain a chained row writes after the call, from its argument as
+   * {@link arguments} and {@link edited} give it: `.adjacent(<faces>)`, or
+   * nothing for a row that holds none.
+   */
+  chain(row: R, args: Record<R, string>): string {
+    return args[row] === '' ? '' : `.${row}(${args[row]})`;
+  }
+
+  /**
    * The argument each row writes: its picks in pick order, one bare, several
-   * as a list (see {@link OperandPicks.argument}) — a rest row's each an
-   * argument of its own, a pick given twice once.
+   * as a list (see {@link OperandPicks.argument}) — a rest row's and a
+   * chained row's each an argument of its own, a pick given twice once.
    */
   arguments(
-    picks: RowPicks<R>,
+    picks: RowPicks<R, G>,
     parts: ApplyFeatureEditSpec['parts'],
     varFor: (producer: number) => string | null,
   ): Record<R, string> {
-    return this.byRow(row => this.written(row, OperandPicks.render(this.given(row, picks[row]), parts, varFor)));
+    const given = picks as Record<R, RowPick[]>;
+    return this.byRow(row => this.written(row, OperandRows.render(this.given(row, given[row]), parts, varFor)));
   }
 
   /**
    * Checks a create spec's rows — each a list of picks of its row's kind,
-   * none empty — and answers the selector parts they render, or the
-   * refusal of the first row that fails.
+   * none empty but a chained one — and answers the selector parts they
+   * render, or the refusal of the first row that fails.
    */
   check(
     picks: Record<R, unknown>,
@@ -223,7 +270,7 @@ export class OperandRows<R extends string> {
    * parts the new picks render, or the refusal of the first row that fails.
    */
   edited(
-    edit: RowEdits<R>,
+    edit: RowEdits<R, G>,
     parsed: ParsedOperandRows<R>,
     spec: EditRenderSpec,
     varFor: (producer: number) => string | null,
@@ -232,7 +279,7 @@ export class OperandRows<R extends string> {
     const parts: number[] = [];
     const args = {} as Record<R, string>;
     for (const row of this.names) {
-      const rowEdit = edit[row];
+      const rowEdit = (edit as Partial<Record<R, RowEdit>>)[row];
       if (rowEdit === undefined || rowEdit.kind === 'keep') {
         args[row] = OperandRows.keptArgument(parsed, row);
         continue;
@@ -248,7 +295,9 @@ export class OperandRows<R extends string> {
       parts.push(...selectorParts(elements.flatMap(element => element.kind === 'verbatim' ? [] : [element])));
       args[row] = OperandRows.unchanged(elements, kept)
         ? OperandRows.keptArgument(parsed, row)
-        : this.written(row, OperandPicks.edited({ kind: 'picks', picks: elements }, kept, spec.parts, name));
+        : this.written(row, elements.flatMap(element => element.kind === 'verbatim'
+          ? [kept[element.sourceIndex]]
+          : OperandRows.render([element], spec.parts, name)));
     }
     return { args, parts };
   }
@@ -264,14 +313,28 @@ export class OperandRows<R extends string> {
    * from its place to the options object, one operand each — or, where it
    * takes lists, each list's elements: a spread among them is refused in
    * the row's own words, and so are a list and none where the row refuses
-   * them.
+   * them. A chained row is read the same way off the arguments of its
+   * chain among `chains` (the statement's chained calls, by method), and
+   * reads empty when the statement does not chain it.
    */
-  parse(args: TSNode[], start: number): ParsedOperandRows<R> | { error: string } {
+  parse(args: TSNode[], start: number, chains?: ReadonlyMap<string, ChainSegment>): ParsedOperandRows<R> | { error: string } {
+    let parsed = this.restRow !== undefined
+      ? this.parseRest(args, start, this.restRow)
+      : this.parseArguments(args, start);
+    for (const row of this.optional) {
+      if ('error' in parsed) {
+        break;
+      }
+      const read = this.readSpread(row, chains?.get(row)?.args ?? [], start);
+      parsed = 'error' in read ? read : { ...parsed, ...read };
+    }
+    return parsed;
+  }
+
+  /** {@link parse} for a statement with no rest row: the values, then the argument rows one each, then the options object. */
+  private parseArguments(args: TSNode[], start: number): ParsedOperandRows<R> | { error: string } {
     const values = this.statement.values?.length ?? 0;
     const objects = this.optionRows.length > 0 ? 1 : 0;
-    if (this.restRow !== undefined) {
-      return this.parseRest(args, start, this.restRow, values, objects);
-    }
     if (args.length !== values + this.argumentRows.length + objects || args.some(arg => arg.type === 'spread_element')) {
       return { error: this.statement.shapeError };
     }
@@ -287,19 +350,38 @@ export class OperandRows<R extends string> {
    * before it one argument each, then its operands, then the options
    * object.
    */
-  private parseRest(
-    args: TSNode[],
-    start: number,
-    restRow: R,
-    values: number,
-    objects: number,
-  ): ParsedOperandRows<R> | { error: string } {
-    const reading = this.statement.rows[restRow].rest!;
+  private parseRest(args: TSNode[], start: number, restRow: R): ParsedOperandRows<R> | { error: string } {
+    const values = this.statement.values?.length ?? 0;
+    const objects = this.optionRows.length > 0 ? 1 : 0;
     const first = values + this.argumentRows.length - 1;
     const operands = args.slice(first, args.length - objects);
     if (args.length < first + objects || args.slice(0, first).some(arg => arg.type === 'spread_element')) {
       return { error: this.statement.shapeError };
     }
+    const none = this.statement.rows[restRow].rest!.none;
+    if (operands.length === 0 && none !== undefined) {
+      return { error: none };
+    }
+    const read = this.readSpread(restRow, operands, start);
+    if ('error' in read) {
+      return read;
+    }
+    const nodes = {} as Record<R, TSNode>;
+    this.argumentRows.slice(0, -1).forEach((row, i) => {
+      nodes[row] = args[values + i];
+    });
+    const rest = this.readWithOptions(nodes, args, start);
+    return 'error' in rest ? rest : { ...rest, ...read };
+  }
+
+  /**
+   * A rest row or a chained row read off the arguments it is written as,
+   * one operand each — or, where it takes lists, each list's elements. A
+   * spread among them and, where the row refuses one, a list are refused
+   * in the row's own words; a list of nothing in the statement's.
+   */
+  private readSpread(row: R, operands: TSNode[], start: number): ParsedOperandRows<R> | { error: string } {
+    const reading = this.statement.rows[row].rest!;
     const elements = reading.list === undefined ? operands.flatMap(arg => OperandPicks.elements(arg)) : operands;
     if (elements.some(arg => arg.type === 'spread_element')) {
       return { error: reading.spread };
@@ -307,41 +389,27 @@ export class OperandRows<R extends string> {
     if (reading.list !== undefined && operands.some(arg => arg.type === 'array')) {
       return { error: reading.list };
     }
-    if (operands.length === 0 && reading.none !== undefined) {
-      return { error: reading.none };
-    }
     if (operands.some(arg => OperandPicks.elements(arg).length === 0)) {
       return { error: this.statement.shapeError };
     }
-    const nodes = {} as Record<R, TSNode>;
-    this.argumentRows.slice(0, -1).forEach((row, i) => {
-      nodes[row] = args[values + i];
-    });
-    const rest = this.readWithOptions(nodes, args, start, [restRow]);
-    if ('error' in rest) {
-      return rest;
-    }
     const read = OperandPicks.parseArguments(elements, start);
     return {
-      ...rest,
-      [`${restRow}Texts`]: read.texts,
-      [`${restRow}Refs`]: read.refs,
-      [`${restRow}Arg`]: operands.length > 0 ? spanText(operands) : '',
-    };
+      [`${row}Texts`]: read.texts,
+      [`${row}Refs`]: read.refs,
+      [`${row}Arg`]: operands.length > 0 ? spanText(operands) : '',
+    } as ParsedOperandRows<R>;
   }
 
   /**
-   * The rows read from `nodes`, the option rows first found in the options
-   * object that ends `args`; `absent` are rows the caller reads itself.
+   * The rows `nodes` holds an argument for, read from it, the option rows
+   * first found in the options object that ends `args`.
    */
   private readWithOptions(
     nodes: Record<R, TSNode>,
     args: TSNode[],
     start: number,
-    absent: readonly R[] = [],
   ): ParsedOperandRows<R> | { error: string } {
-    const objects = this.optionRows.length > 0 ? 1 : 0;
-    if (objects > 0) {
+    if (this.optionRows.length > 0) {
       const object = args[args.length - 1];
       if (object.type !== 'object') {
         return { error: this.statement.shapeError };
@@ -354,7 +422,7 @@ export class OperandRows<R extends string> {
         nodes[row] = entries.get(row)!;
       }
     }
-    return this.readRows(nodes, start, this.names.filter(row => !absent.includes(row)));
+    return this.readRows(nodes, start, this.names.filter(row => nodes[row] !== undefined));
   }
 
   /**
@@ -391,21 +459,81 @@ export class OperandRows<R extends string> {
       : this.malformed(`every selector part belongs to exactly ${owners}`);
   }
 
-  /** One row's picks, checked as its kind's: a refusal names the row, an empty row says what it wants. */
+  /**
+   * One row's picks, checked as its kind's: a refusal names the row, an
+   * empty row says what it wants — but a chained one, which may be empty.
+   */
   private rowPicks(
     row: R,
     picks: unknown,
     spec: Pick<ApplyFeatureEditSpec, 'producers' | 'parts'>,
-  ): OperandPick[] | { error: string } {
+  ): RowPick[] | { error: string } {
     const { kind, label, wants } = this.statement.rows[row];
-    const valid = OperandPicks.validate(kind, picks, label, spec);
+    const valid = kind === 'guide' ? OperandRows.guidePicks(picks, label, spec) : OperandPicks.validate(kind, picks, label, spec);
     if ('error' in valid) {
       return { error: this.malformed(valid.error) };
     }
-    if (valid.length === 0) {
+    if (valid.length === 0 && !this.optional.includes(row)) {
       return { error: `${this.statement.callee}: ${label} is empty — pick ${wants} for it` };
     }
     return this.given(row, valid);
+  }
+
+  /**
+   * Reads `picks` as the picks of the guide row `slot`: each a curve pick,
+   * as a curve row's, or a point the spec holds ({@link EndSpecs.validate})
+   * — a sketch point already staged into its expression.
+   */
+  private static guidePicks(
+    picks: unknown,
+    slot: string,
+    spec: Pick<ApplyFeatureEditSpec, 'producers' | 'parts'>,
+  ): RowPick[] | { error: string } {
+    if (!Array.isArray(picks)) {
+      return OperandPicks.validate('curve', picks, slot, spec);
+    }
+    const valid: RowPick[] = [];
+    for (const pick of picks as ({ kind?: unknown; point?: unknown } | null)[]) {
+      if (pick?.kind !== 'point') {
+        const curve = OperandPicks.validate('curve', [pick], slot, spec);
+        if ('error' in curve) {
+          return curve;
+        }
+        valid.push(...curve);
+        continue;
+      }
+      const point = EndSpecs.validate(pick.point, spec, `a point of ${slot}`);
+      if ('error' in point) {
+        return point;
+      }
+      if (EndSpecs.isSketchPoint(point)) {
+        return { error: `${slot} names a sketch point whose export was not staged` };
+      }
+      valid.push({ kind: 'point', point });
+    }
+    return valid;
+  }
+
+  /**
+   * One expression per pick, in pick order: an operand's as
+   * {@link OperandPicks.render} writes it, a point's as an end slot writes
+   * one ({@link EndSpecs.render}); a sketch point reaches here staged.
+   */
+  private static render(
+    picks: RowPick[],
+    parts: ApplyFeatureEditSpec['parts'],
+    varFor: (producer: number) => string | null,
+  ): string[] {
+    return picks.flatMap(pick => {
+      if (pick.kind !== 'point') {
+        return OperandPicks.render([pick], parts, varFor);
+      }
+      const text = EndSpecs.render(pick.point, parts, varFor);
+      if (text === null) {
+        throw new Error('a guide that is a sketch point was not staged before the statement was rendered');
+      }
+      return [text];
+    });
   }
 
   /**
@@ -419,7 +547,7 @@ export class OperandRows<R extends string> {
     elements: unknown,
     kept: string[],
     spec: Pick<ApplyFeatureEditSpec, 'producers' | 'parts'>,
-  ): (OperandPick | KeptOperand)[] | { error: string } {
+  ): (RowPick | KeptOperand)[] | { error: string } {
     if (!Array.isArray(elements)) {
       return this.rowPicks(row, elements, spec);
     }
@@ -439,20 +567,25 @@ export class OperandRows<R extends string> {
     const next = picks[Symbol.iterator]();
     return given.map(element => element?.kind === 'verbatim'
       ? { kind: 'verbatim', sourceIndex: (element as KeptOperand).sourceIndex }
-      : next.next().value as OperandPick);
+      : next.next().value as RowPick);
   }
 
-  /** A row's elements as it writes them: a rest row's each once, where it is first given. */
+  /** Whether a row's picks are each an argument of their own: the rest row's and a chained row's. */
+  private spreads(row: R): boolean {
+    return this.statement.rows[row].rest !== undefined;
+  }
+
+  /** A row's elements as it writes them: a rest row's and a chained row's each once, where it is first given. */
   private given<P>(row: R, elements: P[]): P[] {
-    return row === this.restRow ? OperandPicks.distinct(elements) : elements;
+    return this.spreads(row) ? OperandPicks.distinct(elements) : elements;
   }
 
   /**
    * A row's argument from its operands' expressions: one bare, several as a
-   * list — a rest row's each an argument of its own.
+   * list — a rest row's and a chained row's each an argument of its own.
    */
   private written(row: R, exprs: string[]): string {
-    return row === this.restRow ? exprs.join(', ') : OperandPicks.argument(exprs);
+    return this.spreads(row) ? exprs.join(', ') : OperandPicks.argument(exprs);
   }
 
   /** A record with one entry per row, in row order. */
@@ -475,7 +608,7 @@ export class OperandRows<R extends string> {
   }
 
   /** Whether a replaced row is the statement's own operands, all of them, in their order. */
-  private static unchanged(elements: (OperandPick | KeptOperand)[], kept: string[]): boolean {
+  private static unchanged(elements: (RowPick | KeptOperand)[], kept: string[]): boolean {
     return elements.length === kept.length
       && elements.every((element, i) => element.kind === 'verbatim' && element.sourceIndex === i);
   }
@@ -490,6 +623,7 @@ function spanText(nodes: TSNode[]): string {
     : list.text.slice(first.startIndex - list.startIndex, last.endIndex - list.startIndex);
 }
 
-function selectorParts(picks: OperandPick[]): number[] {
-  return picks.flatMap(pick => pick.kind === 'selector' ? [pick.part] : []);
+/** The selector parts the picks render: a selector's own, a point's edge's. */
+function selectorParts(picks: RowPick[]): number[] {
+  return picks.flatMap(pick => pick.kind === 'selector' ? [pick.part] : pick.kind === 'point' ? EndSpecs.parts(pick.point) : []);
 }

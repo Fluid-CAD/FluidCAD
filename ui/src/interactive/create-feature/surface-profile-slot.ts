@@ -4,7 +4,10 @@ import type { SelectedEntity } from '../../viewer';
 import { OperandSlotControl, type OperandSlotHighlight } from './operand-slot';
 import type { ResultKind } from './panel-controls';
 import type { PickChannels, PickOutcome } from './schema/schema-pickers';
+import { SketchEdgesLink } from './sketch-edges-link';
 import type { SketchSlotControl } from './sketch-slot';
+
+export { PICK_SKETCH_EDGES, PICK_SKETCH_EDGES_DONE, PICK_SKETCH_EDGES_HINT } from './sketch-edges-link';
 
 /** What the profile slot of a surface asks for while it holds nothing. */
 export const SURFACE_PROFILE_PROMPT = 'Pick a sketch, a curve, or edges of a body';
@@ -38,12 +41,6 @@ export type SurfaceProfilePick =
   | { kind: 'entity'; entity: SelectedEntity }
   /** Edit mode: argument `sourceIndex` of the statement kept as written, others of it having been taken off; `ref` is what the engine resolved it to. */
   | { kind: 'kept'; sourceIndex: number; ref: SourceSlotRef | null };
-
-/** What the link under the profile row reads while a click takes a whole sketch, and while it takes one of its edges. */
-export const PICK_SKETCH_EDGES = 'Pick sketch edges';
-export const PICK_SKETCH_EDGES_DONE = 'Done';
-/** What the row says beside the link while a click takes one edge of a sketch. */
-export const PICK_SKETCH_EDGES_HINT = 'Click edges of a sketch';
 
 /**
  * The profile slot of a profile dialog (extrude, revolve, sweep) while it
@@ -84,9 +81,7 @@ export class SurfaceProfileSlot {
 
   private readonly curves: OperandSlotControl;
   /** The row under the slot: the link that switches a click between a whole sketch and one of its edges. */
-  private readonly edgeRow: HTMLElement;
-  private readonly edgeHint: HTMLSpanElement;
-  private readonly edgeLink: HTMLButtonElement;
+  private readonly edgeLink: SketchEdgesLink;
   /** The kind whose slot is on show. */
   private shown: ResultKind = 'solid';
   /** Edit mode: what the engine resolved each of the statement's own profiles to; empty until it answers. */
@@ -119,24 +114,12 @@ export class SurfaceProfileSlot {
     this.curves.onArm = () => this.onArm?.();
     this.curves.onChange = () => this.onChange?.();
 
-    // Under the chips, as the region row stands under a solid's sketch.
-    this.edgeRow = document.createElement('div');
-    this.edgeRow.dataset.role = 'sketch-edges-row';
-    this.edgeRow.className = 'flex items-center justify-end gap-2 text-[11px] leading-none mt-1 hidden';
-    this.edgeHint = document.createElement('span');
-    this.edgeHint.className = 'text-base-content/50';
-    this.edgeHint.textContent = PICK_SKETCH_EDGES_HINT;
-    this.edgeLink = document.createElement('button');
-    this.edgeLink.type = 'button';
-    this.edgeLink.dataset.role = 'sketch-edges-link';
-    this.edgeLink.className = 'text-primary hover:underline';
-    this.edgeLink.addEventListener('click', () => {
+    this.edgeLink = new SketchEdgesLink(host);
+    this.edgeLink.onToggle = () => {
       this.setEdgePicking(!this.edgePicking);
       // The link is the slot's: the picks it asks for land here.
       this.onArm?.();
-    });
-    this.edgeRow.append(this.edgeHint, this.edgeLink);
-    host.appendChild(this.edgeRow);
+    };
     this.paint();
   }
 
@@ -380,13 +363,6 @@ export class SurfaceProfileSlot {
     }
     this.host.classList.toggle('hidden', !surface);
     this.sketches.setVisible(!surface);
-    const picking = this.edgePicking;
-    // The link shows while the scene has a sketch with edges to pick, and while picking is on, to end it.
-    this.edgeRow.classList.toggle('hidden', !picking && !this.curves.offersEntities);
-    this.edgeHint.classList.toggle('hidden', !picking);
-    this.edgeLink.textContent = picking ? PICK_SKETCH_EDGES_DONE : PICK_SKETCH_EDGES;
-    this.edgeLink.title = picking
-      ? 'Stop picking edges: a click takes the whole sketch again'
-      : 'Take single lines, arcs and splines of a sketch instead of the whole sketch';
+    this.edgeLink.paint({ picking: this.edgePicking, offered: this.curves.offersEntities });
   }
 }

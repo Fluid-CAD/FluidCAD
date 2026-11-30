@@ -1,14 +1,12 @@
 import type {
   BoundSketchProfileRef, CurvesProfileRef, EditSessionFields, ExtrudeSketchProfileRef, GhostCurveProfileRef,
-  KeptProfileRef, ProfilePickRef, SelectionBoundaryRef, SourceSlotRef,
+  KeptProfileRef, ProfilePickRef, SourceSlotRef,
 } from '../../api';
-import { mergeUniqueEntities } from '../../helpers/entities';
 import { isCurveObject } from '../../helpers/scene-utils';
-import type { SceneObjectRender, SubSelection } from '../../types';
+import type { SceneObjectRender } from '../../types';
 import type { SelectedEntity, Viewer } from '../../viewer';
 import type { EditSession } from '../edit-session';
-import { SelectionContextMenu } from '../selection-menu';
-import type { PickOutcome } from './schema/schema-pickers';
+import { CurvePickGestures, type CurvePickHooks } from './curve-pick-gestures';
 import { sketchProfileRef, type SketchProfileOption } from './sketch-profiles';
 import type { SurfaceProfileSlot } from './surface-profile-slot';
 
@@ -79,20 +77,7 @@ const DROPPED_HINTS: readonly (readonly [RegExp, string])[] = [
 const FACE_PROFILE_FEATURES: ReadonlySet<string> = new Set(['extrude']);
 
 /** What the dialog's service gives the picker. */
-export type SurfaceProfileHooks = {
-  /** The tool's id (`extrude`): the right-click menu's element id derives from it. */
-  tool: string;
-  /** The slot holds the viewport: the dialog is armed, makes a surface, and its profile slot wears the border. */
-  isLive: () => boolean;
-  /** An edit session's boundary, which a group or a double-click resolves against; undefined in create mode. */
-  boundary: () => SelectionBoundaryRef | undefined;
-  /** What the slot holds changed: the dialog clears its message, repaints its highlight and previews. */
-  onChange: () => void;
-  /** A pick was refused: the reason, for the dialog to show. */
-  onRefusal: (message: string) => void;
-  /** The members a hovered right-click group would add, to light beside what the dialog holds; none once the hover ends. */
-  onPreview: (members: SelectedEntity[]) => void;
-};
+export type SurfaceProfileHooks = CurvePickHooks;
 
 /**
  * The service half of a profile dialog's Surface kind, over its
@@ -101,13 +86,7 @@ export type SurfaceProfileHooks = {
  *
  * - **Gestures.** A viewport click, a sketch's wire, a timeline row, a
  *   double-click and the right-click menu's groups land in the slot as they
- *   do in every curve row; the service hands each to the handler of the
- *   same name, and hears back through its hooks. A click, a double-click
- *   and a right-click are the slot's only while
- *   {@link SurfaceProfileHooks.isLive} holds — {@link handleClick} answers
- *   whether it took the click, so that the service routes it on otherwise
- *   (a revolve's axis slot); a sketch's wire and a timeline row are the
- *   slot's whenever the dialog makes a surface, which the service checks.
+ *   do in every curve row ({@link CurvePickGestures}).
  * - **Requests.** {@link createRequest} and {@link editRequest} are the
  *   dialog's values and the profile, and nothing else: no scope, no region
  *   and no target face, which a surface cannot carry and which the server
@@ -119,124 +98,14 @@ export type SurfaceProfileHooks = {
  *   which of the two kinds cannot be made from it ({@link keptRefusal}),
  *   and what the dialog adds to the preview's refusals ({@link explain}).
  */
-export class SurfaceProfilePicker {
-  private readonly menu: SelectionContextMenu;
-
+export class SurfaceProfilePicker extends CurvePickGestures {
   constructor(
     container: HTMLElement,
-    private readonly viewer: Viewer,
+    viewer: Viewer,
     private readonly slot: SurfaceProfileSlot,
-    private readonly hooks: SurfaceProfileHooks,
+    hooks: SurfaceProfileHooks,
   ) {
-    // Every group is offered, and each lands in the slot as plain edges: a profile writes no chains.
-    this.menu = new SelectionContextMenu(container, `fluidcad-${hooks.tool}-profile-menu`, {
-      kinds: ['tangent', 'loop', 'classified', 'same-type', 'equal', 'sibling'],
-      onSelectGroup: (_kind, _seed, members) => {
-        if (this.hooks.isLive()) {
-          this.land(this.slot.takeMembers(members));
-        }
-      },
-      onPreview: (members) => this.hooks.onPreview(members ?? []),
-      boundary: () => this.hooks.boundary(),
-    });
-  }
-
-  // -------------------------------------------------------------------------
-  // Gestures
-  // -------------------------------------------------------------------------
-
-  /**
-   * A viewport click: a curve object's edge as the whole object, an edge of
-   * a body as itself; a face is not a curve. Answers whether the click was
-   * the slot's — false while it does not hold the viewport, for the dialog
-   * to route the click on.
-   */
-  handleClick(shapeId: string | null, sub: SubSelection): boolean {
-    if (!this.hooks.isLive()) {
-      return false;
-    }
-    this.menu.hide();
-    if (shapeId && sub) {
-      this.land(this.slot.takeClick(shapeId, sub));
-    }
-    return true;
-  }
-
-  /** A sketch's wire clicked: the whole sketch. */
-  handleSketchPick(shapeId: string): void {
-    this.menu.hide();
-    this.land(this.slot.takeClick(shapeId, { type: 'sketch', index: 0 }));
-  }
-
-  /**
-   * A timeline row: a sketch's or a curve object's is taken whole. Answers
-   * whether the slot had a use for the row — taken, or refused with its
-   * reason — so that any other row keeps the timeline's own click.
-   */
-  handleTimelinePick(row: SceneObjectRender): boolean {
-    const outcome = this.slot.takeRow(row);
-    this.land(outcome);
-    return outcome !== 'ignored';
-  }
-
-  /**
-   * A double-click on an edge of a body: its rim loop, or its bucket, joins
-   * the slot (the gesture's own two clicks have toggled the edge; the
-   * members join either way). An answer that lands after the slot lost the
-   * viewport is dropped.
-   */
-  async handleDoubleClick(shapeId: string | null, sub: SubSelection): Promise<void> {
-    if (!this.hooks.isLive()) {
-      return;
-    }
-    this.menu.hide();
-    if (!shapeId || !sub) {
-      return;
-    }
-    const outcome = await this.slot.takeDoubleClick(shapeId, sub, this.hooks.boundary());
-    if (this.hooks.isLive()) {
-      this.land(outcome);
-    }
-  }
-
-  /** A right-click on an edge of a body: the multi-select menu for it, its group joining the slot. */
-  handleContextMenu(shapeId: string | null, sub: SubSelection, clientX: number, clientY: number): void {
-    if (!this.hooks.isLive()) {
-      return;
-    }
-    this.menu.hide();
-    if (!shapeId || sub?.type !== 'edge' || !this.slot.expands(shapeId, sub)) {
-      return;
-    }
-    // The hover tint would otherwise be stashed as an "original" colour by
-    // the preview highlight and stick around after the preview restores it.
-    this.viewer.clearHover();
-    void this.menu.open({ shapeId, sub }, clientX, clientY);
-  }
-
-  /** Close the right-click menu: the slot lost the viewport, or the dialog is closing. */
-  close(): void {
-    this.menu.hide();
-  }
-
-  /**
-   * What the slot lights in the viewport — a sketch or a curve by its
-   * wires, edges as themselves, a kept argument as what the engine resolved
-   * it to — with `preview`, the edges a hovered menu group would add.
-   * Nothing while the sketch slot shows.
-   */
-  highlight(preview: readonly SelectedEntity[] = []): { entities: SelectedEntity[]; wireIds: string[] } {
-    const lit = this.slot.highlight();
-    return { entities: mergeUniqueEntities(lit.entities, [...preview]), wireIds: lit.wireIds };
-  }
-
-  /** What the slot answered: a pick that landed is a change of the dialog's, a refusal shows in it. */
-  private land(outcome: PickOutcome): void {
-    if (outcome === 'taken') {
-      this.hooks.onChange();
-    } else if (outcome !== 'ignored') {
-      this.hooks.onRefusal(outcome.message);
-    }
+    super(container, viewer, slot, hooks);
   }
 
   // -------------------------------------------------------------------------

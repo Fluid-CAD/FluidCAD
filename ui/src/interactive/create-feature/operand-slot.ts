@@ -1,21 +1,17 @@
-import { fetchSketchNames, gotoSource, type SelectionBoundaryRef, type SourceSlotRef } from '../../api';
+import { gotoSource, type SelectionBoundaryRef, type SourceSlotRef } from '../../api';
 import { curveClosure, edgeChains, entityEdgeLine, type EdgeLine } from '../../helpers/edge-chains';
-import { sameEntity } from '../../helpers/entities';
-import { holdsSurface, modelShapeIdsOf } from '../../helpers/scene-utils';
 import type { SceneObjectRender, SubSelection } from '../../types';
 import type { SelectedEntity } from '../../viewer';
 import { expandDoubleClick } from '../pick-expansion';
 import { PickSlot, type PickSlotChip } from '../pick-slot';
-import { consumedLabel, consumerName } from './consumed-option';
 import { consumedReveal } from './consumed-reveal';
-import { NO_CHANNELS, type PickChannels, type PickOutcome } from './schema/schema-pickers';
 import {
-  collectWireSources, keepChip, labelWithSketchNames, resolveWireByShapeId, resolveWireRow, sketchWireShapeIds,
-  sourceChip, wireEdgeLines, type SketchProfileOption,
-} from './sketch-profiles';
+  OperandOptions, type OperandHighlight, type OperandKind, type OperandOption, type ScenePick,
+} from './operand-options';
+import { NO_CHANNELS, type PickChannels, type PickOutcome } from './schema/schema-pickers';
+import { keepChip, sourceChip, wireEdgeLines } from './sketch-profiles';
 
-/** What an operand slot collects: curves, or surfaces. */
-export type OperandKind = 'curve' | 'surface';
+export type { OperandKind } from './operand-options';
 
 /**
  * One pick of an operand slot, as Apply sends it: a whole object, written
@@ -42,42 +38,7 @@ export type OperandSlotPicks =
   | { picks: OperandSlotPick[]; objects: SceneObjectRender[]; entities: SelectedEntity[] };
 
 /** Everything an operand slot holds, for the viewport highlight. */
-export type OperandSlotHighlight = {
-  /** Picked edges and faces. */
-  entities: SelectedEntity[];
-  /** The wires of the sketches and curve objects held whole. */
-  wireIds: string[];
-  /** Every body and curve of the surface holders held whole. */
-  shapeIds: string[];
-};
-
-/** A whole object the slot can take, by call site. */
-type OperandOption = {
-  label: string;
-  filePath: string;
-  line: number;
-  column: number;
-  /** The feature that hid it in this world; the slot reveals it while it holds it. */
-  consumer?: string;
-  /** False while a sketch has nothing drawn. */
-  hasGeometry: boolean;
-  /** Its row in this render: the sketch, the curve object, the first row holding the surface. */
-  row: SceneObjectRender;
-  /** One entity of a sketch on its own: the sketch it is drawn in. A whole object has none. */
-  sketch?: OperandOption;
-};
-
-/** A pick the user made, or what a kept element stands for in the scene. */
-type ScenePick =
-  | { kind: 'object'; option: OperandOption }
-  | { kind: 'entity'; entity: SelectedEntity };
-
-/** What a click on a sub-shape stands for: a whole object, by the statement that made it, or the edge or face itself. */
-type Clicked =
-  | { kind: 'object'; row: SceneObjectRender; loc: { filePath: string; line: number } }
-  /** One entity of a sketch on its own, while the row picks entities. */
-  | { kind: 'entity-object'; option: OperandOption }
-  | { kind: 'entity'; entity: SelectedEntity };
+export type OperandSlotHighlight = OperandHighlight;
 
 /** One pick a selection made before the dialog opened was read as, and the entities of it that named the pick. */
 type SelectionPick = { pick: ScenePick; from: SelectedEntity[] };
@@ -160,7 +121,6 @@ export class OperandSlotControl {
   /** What the row collects: curves, or surfaces. */
   readonly kind: OperandKind;
   private readonly slot: PickSlot;
-  private readonly label: string;
   private readonly prompt: string;
   private readonly multiple: boolean;
   /** An ordered list: an edit keeps the statement's elements one by one, by their place. */
@@ -169,12 +129,8 @@ export class OperandSlotControl {
   private readonly sketchEntities: boolean;
   /** A click on a sketch's wire is the entity clicked, not the sketch. */
   private entityPicking = false;
-  private scene: SceneObjectRender[] = [];
-  private options: OperandOption[] = [];
-  /** The entities of the sketches on offer, each by its own statement; none unless the row takes them. */
-  private entityOptions: OperandOption[] = [];
-  /** A curve row's options as the wire-source collector gave them, for the name lookup. */
-  private wireSources: SketchProfileOption[] = [];
+  /** The whole objects the scene offers, and what a click stands for among them. */
+  private readonly catalogue: OperandOptions;
   private picked: OperandPick[] = [];
   /** Edit mode: the statement's own argument; null in create mode. */
   private keeps: OperandKeep[] | null = null;
@@ -194,11 +150,11 @@ export class OperandSlotControl {
     },
   ) {
     this.kind = opts.kind;
-    this.label = opts.label;
     this.prompt = opts.prompt;
     this.ordered = opts.ordered === true;
     this.multiple = opts.multiple || this.ordered;
     this.sketchEntities = opts.sketchEntities === true && opts.kind === 'curve';
+    this.catalogue = new OperandOptions(opts.kind, { label: opts.label, sketchEntities: this.sketchEntities });
     this.slot = new PickSlot(host, { label: opts.label, multiple: this.multiple });
     this.slot.onArm = () => this.onArm?.();
     this.slot.onRemove = (index) => {
@@ -245,7 +201,7 @@ export class OperandSlotControl {
 
   /** Whether the scene offers an entity of a sketch the row could take on its own. */
   get offersEntities(): boolean {
-    return this.entityOptions.length > 0;
+    return this.catalogue.offersEntities;
   }
 
   /**
@@ -284,20 +240,18 @@ export class OperandSlotControl {
    * new ids. Answers whether a pick the user made was dropped.
    */
   setScene(sceneObjects: SceneObjectRender[], opts: { dropEntities: boolean } = { dropEntities: true }): boolean {
-    this.scene = sceneObjects;
-    this.options = this.collectOptions();
-    this.entityOptions = this.collectEntityOptions();
+    this.catalogue.setScene(sceneObjects);
     const before = this.picked.length;
     this.picked = this.picked.flatMap((pick): OperandPick[] => {
       if (pick.kind === 'kept') {
         // The statement's own element: it stays whatever the scene shows of it.
         return [pick];
       }
-      if (pick.kind === 'entity') {
-        return opts.dropEntities ? [] : [pick];
+      if (pick.kind === 'entity' && opts.dropEntities) {
+        return [];
       }
-      const match = this.optionLike(pick.option);
-      return match ? [{ kind: 'object', option: match }] : [];
+      const match = this.catalogue.pickLike(pick);
+      return match ? [match] : [];
     });
     this.settle(this.picked.length < before);
     this.render();
@@ -311,17 +265,10 @@ export class OperandSlotControl {
    * curve row). Picking what the slot already holds takes it back off.
    */
   takeClick(shapeId: string, sub: SubSelection): PickOutcome {
-    const clicked = this.clicked(shapeId, sub);
-    if (!clicked) {
+    const pick = this.catalogue.pickOfClick(shapeId, sub, this.entityPicking);
+    if (!pick) {
       return 'ignored';
     }
-    if (clicked.kind === 'entity') {
-      return this.take(clicked);
-    }
-    if (clicked.kind === 'entity-object') {
-      return this.take({ kind: 'object', option: clicked.option });
-    }
-    const pick = this.objectPick(clicked.row, clicked.loc);
     return 'message' in pick ? pick : this.take(pick);
   }
 
@@ -377,13 +324,7 @@ export class OperandSlotControl {
    * A pick that stands for a whole object is whole already.
    */
   expands(shapeId: string, sub: SubSelection): boolean {
-    if (!this.multiple || !sub) {
-      return false;
-    }
-    if (this.kind === 'curve') {
-      return sub.type === 'edge' && !resolveWireByShapeId(shapeId, this.scene)?.sourceLocation;
-    }
-    return sub.type === 'face' && !this.surfaceHolder(shapeId)?.sourceLocation;
+    return this.multiple && this.catalogue.takesAsItself(shapeId, sub);
   }
 
   /**
@@ -399,9 +340,9 @@ export class OperandSlotControl {
     if (!sub || (sub.type !== 'edge' && sub.type !== 'face') || !this.expands(shapeId, sub)) {
       return 'ignored';
     }
-    const scene = this.scene;
+    const scene = this.catalogue.sceneObjects;
     const result = await expandDoubleClick({ shapeId, sub }, before);
-    if (this.scene !== scene) {
+    if (this.catalogue.sceneObjects !== scene) {
       return 'ignored';
     }
     return 'error' in result ? { message: result.error } : this.takeMembers(result.members);
@@ -434,17 +375,10 @@ export class OperandSlotControl {
    * for surfaces — and `ignored` otherwise.
    */
   takeRow(row: SceneObjectRender): PickOutcome {
-    const entity = this.entityPicking ? this.entityOptionOf(row) : undefined;
-    if (entity) {
-      return this.take({ kind: 'object', option: entity });
-    }
-    const source = this.kind === 'curve'
-      ? resolveWireRow(row, this.scene)
-      : holdsSurface(row) ? row : undefined;
-    if (!source?.sourceLocation) {
+    const pick = this.catalogue.pickOfRow(row, this.entityPicking);
+    if (!pick) {
       return 'ignored';
     }
-    const pick = this.objectPick(source, source.sourceLocation);
     return 'message' in pick ? pick : this.take(pick);
   }
 
@@ -456,7 +390,7 @@ export class OperandSlotControl {
    * object here.
    */
   hold(loc: { filePath: string; line: number }): boolean {
-    const option = this.optionAt(loc);
+    const option = this.catalogue.optionAt(loc);
     if (!option) {
       return false;
     }
@@ -498,15 +432,7 @@ export class OperandSlotControl {
       ? (this.keeps ?? []).flatMap(keep => this.resolved(keep) ?? [])
       : this.picked.flatMap(pick => pick.kind === 'kept' ? this.resolved(this.keepAt(pick)) ?? [] : [pick]);
     for (const pick of held) {
-      if (pick.kind === 'entity') {
-        lit.entities.push(pick.entity);
-      } else if (pick.option.sketch) {
-        lit.wireIds.push(...OperandSlotControl.drawnShapeIds(pick.option.row));
-      } else if (this.kind === 'curve') {
-        lit.wireIds.push(...sketchWireShapeIds(pick.option, this.scene));
-      } else {
-        lit.shapeIds.push(...this.rowsAt(pick.option).flatMap(row => modelShapeIdsOf(row, this.scene)));
-      }
+      this.catalogue.light(pick, lit);
     }
     return lit;
   }
@@ -516,42 +442,6 @@ export class OperandSlotControl {
   // -------------------------------------------------------------------------
 
   /**
-   * What a click on a sub-shape stands for in this row, by its kind: in a
-   * curve row an edge of a curve object or a sketch's wire stands for the
-   * whole object, and an edge that has no statement to name is the edge; in
-   * a surface row a face of a surface stands for the whole object holding
-   * it, and a face of a solid is the face. Null for what the row does not
-   * take.
-   */
-  private clicked(shapeId: string, sub: SubSelection): Clicked | null {
-    if (!sub) {
-      return null;
-    }
-    if (this.kind === 'curve') {
-      if (sub.type !== 'edge' && sub.type !== 'sketch') {
-        return null;
-      }
-      const entity = this.entityPicking ? this.entityOptionOfShape(shapeId) : undefined;
-      if (entity) {
-        return { kind: 'entity-object', option: entity };
-      }
-      const owner = resolveWireByShapeId(shapeId, this.scene);
-      if (owner?.sourceLocation) {
-        return { kind: 'object', row: owner, loc: owner.sourceLocation };
-      }
-      return sub.type === 'edge' ? { kind: 'entity', entity: { shapeId, sub } } : null;
-    }
-    if (sub.type !== 'face') {
-      return null;
-    }
-    const holder = this.surfaceHolder(shapeId);
-    if (holder?.sourceLocation) {
-      return { kind: 'object', row: holder, loc: holder.sourceLocation };
-    }
-    return { kind: 'entity', entity: { shapeId, sub } };
-  }
-
-  /**
    * A selection as clicks on it would be taken, each pick once with the
    * entities that named it; null when one of them is nothing the row takes,
    * or an object it cannot use — a sketch's wire too, unless `sketches`.
@@ -559,17 +449,11 @@ export class OperandSlotControl {
   private readSelection(entities: readonly SelectedEntity[], sketches: boolean): SelectionPick[] | null {
     const read: SelectionPick[] = [];
     for (const entity of entities) {
-      const clicked = entity.sub.type === 'vertex' ? null : this.clicked(entity.shapeId, entity.sub);
-      if (!clicked || (clicked.kind === 'object' && !sketches && clicked.row.type === 'sketch')) {
+      const pick = entity.sub.type === 'vertex' ? null : this.catalogue.pickOfClick(entity.shapeId, entity.sub, this.entityPicking);
+      if (!pick || 'message' in pick || (pick.kind === 'object' && !sketches && pick.option.row.type === 'sketch')) {
         return null;
       }
-      const pick: ScenePick | { message: string } = clicked.kind === 'object'
-        ? this.objectPick(clicked.row, clicked.loc)
-        : clicked.kind === 'entity-object' ? { kind: 'object', option: clicked.option } : clicked;
-      if ('message' in pick) {
-        return null;
-      }
-      const known = read.find(item => OperandSlotControl.same(item.pick, pick));
+      const known = read.find(item => OperandOptions.same(item.pick, pick));
       if (known) {
         known.from.push(entity);
       } else {
@@ -596,10 +480,10 @@ export class OperandSlotControl {
     for (const item of read) {
       if (item.pick.kind === 'entity') {
         loose.push(item);
-        lines.push(entityEdgeLine(item.pick.entity, this.scene));
+        lines.push(entityEdgeLine(item.pick.entity, this.catalogue.sceneObjects));
         continue;
       }
-      const curves = wireEdgeLines(item.pick.option, this.scene);
+      const curves = wireEdgeLines(item.pick.option, this.catalogue.sceneObjects);
       const closure = curves && curveClosure(curves);
       if (!closure) {
         return null;
@@ -627,18 +511,6 @@ export class OperandSlotControl {
     return open.length <= 1 ? { closed: read.filter(item => closed.has(item)), open: open[0] ?? [] } : null;
   }
 
-  /** A whole object as a pick, by the statement that made it — refused when the slot cannot name it. */
-  private objectPick(row: SceneObjectRender, loc: { filePath: string; line: number }): ScenePick | { message: string } {
-    const option = this.optionAt(loc);
-    if (!option) {
-      return { message: `${this.label}: that ${row.type === 'sketch' ? 'sketch' : this.kind} cannot be used — only ones still in the scene can be.` };
-    }
-    if (!option.hasGeometry) {
-      return { message: `Nothing is drawn in "${option.label}" yet.` };
-    }
-    return { kind: 'object', option };
-  }
-
   /**
    * Take one pick. A list toggles it; a single slot swaps it in, and
    * picking the same thing again undoes the pick.
@@ -649,7 +521,7 @@ export class OperandSlotControl {
     if (existing >= 0) {
       this.picked.splice(existing, 1);
     } else if (this.multiple) {
-      this.picked = [...this.picked.filter(held => !OperandSlotControl.supersedes(pick, held)), this.asHeld(pick)];
+      this.picked = [...this.picked.filter(held => held.kind === 'kept' || !OperandOptions.supersedes(pick, held)), this.asHeld(pick)];
     } else {
       this.picked = [pick];
     }
@@ -713,7 +585,7 @@ export class OperandSlotControl {
         return false;
       }
       const own = this.resolved(keep);
-      return own?.length === 1 && OperandSlotControl.same(own[0], pick);
+      return own?.length === 1 && OperandOptions.same(own[0], pick);
     });
     return sourceIndex >= 0 ? { kind: 'kept', sourceIndex } : pick;
   }
@@ -725,9 +597,9 @@ export class OperandSlotControl {
    */
   private holds(held: OperandPick, pick: ScenePick): boolean {
     if (held.kind === 'kept') {
-      return (this.resolved(this.keepAt(held)) ?? []).some(own => OperandSlotControl.same(own, pick));
+      return (this.resolved(this.keepAt(held)) ?? []).some(own => OperandOptions.same(own, pick));
     }
-    return OperandSlotControl.same(held, pick);
+    return OperandOptions.same(held, pick);
   }
 
   private removeAt(index: number): void {
@@ -745,203 +617,17 @@ export class OperandSlotControl {
     this.render();
   }
 
-  /**
-   * What a kept element stands for in this scene, as picks: the statement
-   * it names, the edges or faces its selection resolved to. Null when
-   * nothing here can stand in for it (an expression, a statement the scene
-   * does not offer).
-   */
+  /** What a kept element stands for in this scene, as picks; null when nothing here can stand in for it. */
   private resolved(keep: OperandKeep): ScenePick[] | null {
-    const ref = keep.ref;
-    if (ref?.kind === 'sketch') {
-      // A statement the row offers whole, else one entity of a sketch by its own statement.
-      const option = this.optionAt(ref) ?? this.entityOptionAt(ref);
-      return option ? [{ kind: 'object', option }] : null;
-    }
-    if (ref?.kind === 'entities' && ref.entities.length > 0) {
-      const wanted = this.kind === 'curve' ? 'edge' : 'face';
-      const picks: ScenePick[] = [];
-      for (const entity of ref.entities) {
-        if (entity.sub.type !== wanted) {
-          return null;
-        }
-        picks.push({ kind: 'entity', entity: { shapeId: entity.shapeId, sub: entity.sub } });
-      }
-      return picks;
-    }
-    return null;
+    return this.catalogue.resolve(keep.ref);
   }
 
-  /** The object holding the surface a face is on, when it is a surface's face. */
-  private surfaceHolder(shapeId: string): SceneObjectRender | undefined {
-    return this.scene.find(obj => obj.sourceLocation && holdsSurface(obj)
-      && modelShapeIdsOf(obj, this.scene, ['surface']).includes(shapeId));
-  }
-
-  private optionAt(loc: { filePath: string; line: number }): OperandOption | undefined {
-    return this.options.find(option => option.filePath === loc.filePath && option.line === loc.line);
-  }
-
-  /** The entity of a sketch drawn at `loc`, when the row takes entities and the scene offers it. */
-  private entityOptionAt(loc: { filePath: string; line: number }): OperandOption | undefined {
-    return this.entityOptions.find(option => option.filePath === loc.filePath && option.line === loc.line);
-  }
-
-  /** This scene's option for what `held` is: the same statement, whole or as an entity. */
-  private optionLike(held: OperandOption): OperandOption | undefined {
-    return held.sketch ? this.entityOptionAt(held) : this.optionAt(held);
-  }
-
-  /** The entity option a timeline row stands for: the row of one entity of a sketch on offer. */
-  private entityOptionOf(row: SceneObjectRender): OperandOption | undefined {
-    return this.entityOptions.find(option => option.row.id === row.id);
-  }
-
-  /** The entity option whose row draws the shape clicked. */
-  private entityOptionOfShape(shapeId: string): OperandOption | undefined {
-    return this.entityOptions.find(option => OperandSlotControl.drawnShapeIds(option.row).includes(shapeId));
-  }
-
-  /**
-   * The entities of the sketches on offer that draw a curve of their own,
-   * each by its own statement: what a click takes while the row picks
-   * entities. Construction geometry draws no curve a profile could use.
-   */
-  private collectEntityOptions(): OperandOption[] {
-    if (!this.sketchEntities) {
-      return [];
-    }
-    const options: OperandOption[] = [];
-    for (const sketch of this.options) {
-      if (sketch.row.type !== 'sketch') {
-        continue;
-      }
-      for (const row of this.scene) {
-        const loc = row.sourceLocation;
-        if (row.parentId !== sketch.row.id || !loc || OperandSlotControl.drawnShapeIds(row).length === 0) {
-          continue;
-        }
-        options.push({
-          label: OperandSlotControl.entityLabel(row, sketch),
-          filePath: loc.filePath,
-          line: loc.line,
-          column: loc.column,
-          hasGeometry: true,
-          row,
-          sketch,
-        });
-      }
-    }
-    return options;
-  }
-
-  /** How a chip names one entity of a sketch: what it is, and the sketch it is drawn in. */
-  private static entityLabel(row: SceneObjectRender, sketch: OperandOption): string {
-    const kind = row.name || `${row.type.charAt(0).toUpperCase()}${row.type.slice(1)}`;
-    return `${kind} · ${sketch.label}`;
-  }
-
-  /** Every row at a statement: a copy's clones carry its call site. */
-  private rowsAt(loc: { filePath: string; line: number }): SceneObjectRender[] {
-    return this.scene.filter(obj => obj.sourceLocation?.filePath === loc.filePath && obj.sourceLocation.line === loc.line);
-  }
-
-  /** The whole objects the slot can take in this scene, one per statement. */
-  private collectOptions(): OperandOption[] {
-    if (this.kind === 'curve') {
-      this.wireSources = collectWireSources(this.scene);
-      return this.wireOptions(this.wireSources);
-    }
-    const options = new Map<string, OperandOption>();
-    for (const obj of this.scene) {
-      const loc = obj.sourceLocation;
-      if (!loc || !holdsSurface(obj)) {
-        continue;
-      }
-      const key = `${loc.filePath}:${loc.line}`;
-      if (options.has(key)) {
-        continue;
-      }
-      const consumer = consumerName(obj, this.scene);
-      options.set(key, {
-        label: consumedLabel(obj.name || 'Surface', consumer),
-        filePath: loc.filePath,
-        line: loc.line,
-        column: loc.column,
-        consumer,
-        hasGeometry: true,
-        row: obj,
-      });
-    }
-    return [...options.values()];
-  }
-
-  /** The wire sources as the slot's options, each with its row: the sketch, or the curve object. */
-  private wireOptions(sources: SketchProfileOption[]): OperandOption[] {
-    return sources.flatMap((source): OperandOption[] => {
-      const rows = this.rowsAt(source);
-      const row = rows.find(obj => obj.type === 'sketch') ?? rows.find(obj => resolveWireRow(obj, this.scene) === obj);
-      return row ? [{
-        label: source.label,
-        filePath: source.filePath,
-        line: source.line,
-        column: source.column,
-        consumer: source.consumer,
-        hasGeometry: source.hasGeometry,
-        row,
-      }] : [];
-    });
-  }
-
-  /**
-   * Name the row's options after the variables their statements are bound
-   * to; an unbound statement keeps its timeline name. The lookup is async:
-   * its answer is dropped when the scene moved on meanwhile.
-   */
+  /** Name the row's options after their variables; the picks re-find theirs, and the chips repaint. */
   private async relabel(): Promise<void> {
-    if (this.kind === 'surface') {
-      await this.relabelSurfaces();
+    if (!await this.catalogue.relabel()) {
       return;
     }
-    if (this.wireSources.length === 0) {
-      return;
-    }
-    const sources = this.wireSources;
-    const labeled = await labelWithSketchNames(sources);
-    if (this.wireSources !== sources) {
-      return;
-    }
-    this.options = this.wireOptions(labeled);
-    this.entityOptions = this.collectEntityOptions();
-    this.picked = this.picked.map((pick): OperandPick => {
-      const match = pick.kind === 'object' ? this.optionLike(pick.option) : undefined;
-      return match ? { kind: 'object', option: match } : pick;
-    });
-    this.render();
-  }
-
-  /**
-   * A surface row's options under their variables' names: the statements
-   * that hold a surface are of any callee (a load, a copy, a surface tool),
-   * so each is asked for as `'any'`.
-   */
-  private async relabelSurfaces(): Promise<void> {
-    const options = this.options;
-    if (options.length === 0) {
-      return;
-    }
-    const names = await fetchSketchNames(options.map(option => option.line), 'any');
-    if (this.options !== options) {
-      return;
-    }
-    this.options = options.map((option, index) => {
-      const name = names[index];
-      return name ? { ...option, label: consumedLabel(name, option.consumer) } : option;
-    });
-    this.picked = this.picked.map((pick): OperandPick => {
-      const match = pick.kind === 'object' ? this.optionAt(pick.option) : undefined;
-      return match ? { kind: 'object', option: match } : pick;
-    });
+    this.picked = this.picked.map(pick => pick.kind === 'kept' ? pick : this.catalogue.pickLike(pick) ?? pick);
     this.render();
   }
 
@@ -988,42 +674,7 @@ export class OperandSlotControl {
   /** The whole object a chip holds — a pick, or what a kept element names — when a feature hid it in this world. */
   private consumedOption(pick: OperandPick | undefined): OperandOption | null {
     const ref = pick?.kind === 'kept' ? this.keepAt(pick).ref : null;
-    const option = pick?.kind === 'object' ? pick.option : ref?.kind === 'sketch' ? this.optionAt(ref) : undefined;
+    const option = pick?.kind === 'object' ? pick.option : ref?.kind === 'sketch' ? this.catalogue.optionAt(ref) : undefined;
     return option?.consumer ? option : null;
-  }
-
-  private static same(a: ScenePick, b: ScenePick): boolean {
-    if (a.kind === 'entity' && b.kind === 'entity') {
-      return sameEntity(a.entity, b.entity);
-    }
-    return a.kind === 'object' && b.kind === 'object' && OperandSlotControl.sameOption(a.option, b.option);
-  }
-
-  /** The same statement, taken the same way: whole, or as one entity of its sketch. */
-  private static sameOption(a: OperandOption, b: OperandOption): boolean {
-    return a.filePath === b.filePath && a.line === b.line && (a.sketch === undefined) === (b.sketch === undefined);
-  }
-
-  /**
-   * Whether a new pick takes the place of something held: an entity of a
-   * sketch that of its sketch held whole, and a sketch that of its
-   * entities held one by one.
-   */
-  private static supersedes(pick: ScenePick, held: OperandPick): boolean {
-    if (pick.kind !== 'object' || held.kind !== 'object') {
-      return false;
-    }
-    const sketchOf = (option: OperandOption) => option.sketch ?? null;
-    const [mine, theirs] = [sketchOf(pick.option), sketchOf(held.option)];
-    if (mine && !theirs) {
-      return OperandSlotControl.sameOption(mine, held.option);
-    }
-    return !mine && theirs !== null && OperandSlotControl.sameOption(pick.option, theirs);
-  }
-
-  /** The ids of the shapes a row draws, hidden ones included, construction and meta shapes left out. */
-  private static drawnShapeIds(row: SceneObjectRender): string[] {
-    return [...(row.sceneShapes ?? []), ...(row.hiddenShapes ?? [])]
-      .flatMap(shape => !shape.isMetaShape && !shape.isGuide && shape.shapeId ? [shape.shapeId] : []);
   }
 }

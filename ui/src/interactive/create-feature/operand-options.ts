@@ -1,0 +1,460 @@
+import { fetchSketchNames, type SourceSlotRef } from '../../api';
+import { sameEntity } from '../../helpers/entities';
+import { holdsSurface, modelShapeIdsOf } from '../../helpers/scene-utils';
+import type { SceneObjectRender, SubSelection } from '../../types';
+import type { SelectedEntity } from '../../viewer';
+import { consumedLabel, consumerName } from './consumed-option';
+import {
+  collectWireSources, labelWithSketchNames, resolveWireByShapeId, resolveWireRow, sketchWireShapeIds,
+  type SketchProfileOption,
+} from './sketch-profiles';
+
+/** What an operand row collects: curves, or surfaces. */
+export type OperandKind = 'curve' | 'surface';
+
+/** A whole object a pick can name, by call site. */
+export type OperandOption = {
+  label: string;
+  filePath: string;
+  line: number;
+  column: number;
+  /** The feature that hid it in this world; a row reveals it while it holds it. */
+  consumer?: string;
+  /** False while a sketch has nothing drawn. */
+  hasGeometry: boolean;
+  /** Its row in this render: the sketch, the curve object, the first row holding the surface. */
+  row: SceneObjectRender;
+  /** One entity of a sketch on its own: the sketch it is drawn in. A whole object has none. */
+  sketch?: OperandOption;
+};
+
+/** A pick the user made, or what a kept element stands for in the scene. */
+export type ScenePick =
+  | { kind: 'object'; option: OperandOption }
+  | { kind: 'entity'; entity: SelectedEntity };
+
+/** What a click on a sub-shape stands for: a whole object, by the statement that made it, or the edge or face itself. */
+type Clicked =
+  | { kind: 'object'; row: SceneObjectRender; loc: { filePath: string; line: number } }
+  /** One entity of a sketch on its own, while entities are picked. */
+  | { kind: 'entity-object'; option: OperandOption }
+  | { kind: 'entity'; entity: SelectedEntity };
+
+/** What a pick lights in the viewport. */
+export type OperandHighlight = {
+  /** Picked edges and faces. */
+  entities: SelectedEntity[];
+  /** The wires of the sketches and curve objects held whole. */
+  wireIds: string[];
+  /** Every body and curve of the surface holders held whole. */
+  shapeIds: string[];
+};
+
+/**
+ * The whole objects a row of operand picks can name in one scene, and what
+ * a click, a timeline row or a selection made before the dialog opened
+ * stands for among them. What a click means is the same in every row that
+ * takes curves or surfaces, so it is decided here:
+ *
+ * - for **curves**, an edge of a curve object (a helix, a curve tool's
+ *   result, a loaded curve) or a sketch's wire is the whole object, an edge
+ *   of a solid or a surface is that edge, and the timeline row of a sketch
+ *   or a curve object is that object;
+ * - for **surfaces**, a face of a surface is the whole object holding it, a
+ *   face of a solid is that face, and the timeline row of an object holding
+ *   a surface is that object.
+ *
+ * Which rows are curve objects and which hold a surface is asked of what
+ * the scene rows hold (`isCurveObject`, `holdsSurface`), so a tool that
+ * leaves one is taken without being listed. Whole objects are addressed by
+ * call site, so a pick of one re-finds its option after each render
+ * ({@link optionLike}). With `sketchEntities`, a curve catalogue also offers
+ * each entity of a sketch that draws a curve of its own, by its own
+ * statement — what a click on a sketch's wire stands for while a row picks
+ * entities.
+ *
+ * It holds no picks and draws nothing: the rows that take picks
+ * ({@link OperandSlotControl}, the profile rows of an ordered list) ask it.
+ */
+export class OperandOptions {
+  private scene: SceneObjectRender[] = [];
+  private options: OperandOption[] = [];
+  /** The entities of the sketches on offer, each by its own statement; none unless the catalogue takes them. */
+  private entityOptions: OperandOption[] = [];
+  /** A curve catalogue's options as the wire-source collector gave them, for the name lookup. */
+  private wireSources: SketchProfileOption[] = [];
+
+  /**
+   * `label` is the row's, which a refusal leads with; `sketchEntities` offers
+   * a curve catalogue's single entities of sketches.
+   */
+  constructor(
+    readonly kind: OperandKind,
+    private readonly opts: { label: string; sketchEntities?: boolean },
+  ) {}
+
+  /** The scene the options were collected from. */
+  get sceneObjects(): SceneObjectRender[] {
+    return this.scene;
+  }
+
+  /** Whether the scene offers an entity of a sketch a row could take on its own. */
+  get offersEntities(): boolean {
+    return this.entityOptions.length > 0;
+  }
+
+  /** A new scene: the options rebuild. */
+  setScene(sceneObjects: SceneObjectRender[]): void {
+    this.scene = sceneObjects;
+    this.options = this.collectOptions();
+    this.entityOptions = this.collectEntityOptions();
+  }
+
+  /**
+   * Name the options after the variables their statements are bound to; an
+   * unbound statement keeps its timeline name. The lookup is async: answers
+   * whether it renamed them, false when the scene moved on meanwhile or
+   * there was nothing to name.
+   */
+  async relabel(): Promise<boolean> {
+    if (this.kind === 'surface') {
+      return this.relabelSurfaces();
+    }
+    if (this.wireSources.length === 0) {
+      return false;
+    }
+    const sources = this.wireSources;
+    const labeled = await labelWithSketchNames(sources);
+    if (this.wireSources !== sources) {
+      return false;
+    }
+    this.options = this.wireOptions(labeled);
+    this.entityOptions = this.collectEntityOptions();
+    return true;
+  }
+
+  /** The whole object made at `loc`, when the scene offers it. */
+  optionAt(loc: { filePath: string; line: number }): OperandOption | undefined {
+    return this.options.find(option => option.filePath === loc.filePath && option.line === loc.line);
+  }
+
+  /** The entity of a sketch drawn at `loc`, when the catalogue takes entities and the scene offers it. */
+  entityOptionAt(loc: { filePath: string; line: number }): OperandOption | undefined {
+    return this.entityOptions.find(option => option.filePath === loc.filePath && option.line === loc.line);
+  }
+
+  /** This scene's option for what `held` is: the same statement, whole or as an entity. */
+  optionLike(held: OperandOption): OperandOption | undefined {
+    return held.sketch ? this.entityOptionAt(held) : this.optionAt(held);
+  }
+
+  /** A pick as this scene offers it: a whole object re-found by its statement (undefined when gone), an entity as it is. */
+  pickLike(pick: ScenePick): ScenePick | undefined {
+    if (pick.kind === 'entity') {
+      return pick;
+    }
+    const match = this.optionLike(pick.option);
+    return match ? { kind: 'object', option: match } : undefined;
+  }
+
+  /** Every row at a statement: a copy's clones carry its call site. */
+  rowsAt(loc: { filePath: string; line: number }): SceneObjectRender[] {
+    return this.scene.filter(obj => obj.sourceLocation?.filePath === loc.filePath && obj.sourceLocation.line === loc.line);
+  }
+
+  /**
+   * What a click on a sub-shape stands for, by the catalogue's kind: for
+   * curves, an edge of a curve object or a sketch's wire stands for the
+   * whole object — or, with `entityPicking`, a sketch's wire for the one
+   * entity drawn there — and an edge that has no statement to name is the
+   * edge; for surfaces, a face of a surface stands for the whole object
+   * holding it, and a face of a solid is the face. A whole object is
+   * refused when the scene cannot name it. Null for what the kind does not
+   * take.
+   */
+  pickOfClick(shapeId: string, sub: SubSelection, entityPicking: boolean): ScenePick | { message: string } | null {
+    const clicked = this.clicked(shapeId, sub, entityPicking);
+    if (!clicked) {
+      return null;
+    }
+    if (clicked.kind === 'object') {
+      return this.objectPick(clicked.row, clicked.loc);
+    }
+    return clicked.kind === 'entity-object' ? { kind: 'object', option: clicked.option } : clicked;
+  }
+
+  /**
+   * What a timeline row stands for: with `entityPicking`, an entity of a
+   * sketch on offer is that entity; otherwise, by the kind, a sketch (or one
+   * of its entities) or a curve object for curves, an object holding a
+   * surface for surfaces — refused when the scene cannot name it. Null for
+   * a row of no such thing.
+   */
+  pickOfRow(row: SceneObjectRender, entityPicking: boolean): ScenePick | { message: string } | null {
+    const entity = entityPicking ? this.entityOptionOf(row) : undefined;
+    if (entity) {
+      return { kind: 'object', option: entity };
+    }
+    const source = this.kind === 'curve'
+      ? resolveWireRow(row, this.scene)
+      : holdsSurface(row) ? row : undefined;
+    return source?.sourceLocation ? this.objectPick(source, source.sourceLocation) : null;
+  }
+
+  /**
+   * Whether a click on this sub-shape is taken as the edge or the face
+   * itself — an edge of a solid or a surface for curves, a face of a solid
+   * for surfaces — and so can be grown by a double-click or a right-click
+   * group. A pick that stands for a whole object is whole already.
+   */
+  takesAsItself(shapeId: string, sub: SubSelection): boolean {
+    if (!sub) {
+      return false;
+    }
+    if (this.kind === 'curve') {
+      return sub.type === 'edge' && !resolveWireByShapeId(shapeId, this.scene)?.sourceLocation;
+    }
+    return sub.type === 'face' && !this.surfaceHolder(shapeId)?.sourceLocation;
+  }
+
+  /**
+   * What a kept element of a statement stands for in this scene, as picks:
+   * the statement it names — whole, or one entity of a sketch — or the edges
+   * or faces its selection resolved to. Null when nothing here can stand in
+   * for it (an expression, a statement the scene does not offer).
+   */
+  resolve(ref: SourceSlotRef | null): ScenePick[] | null {
+    if (ref?.kind === 'sketch') {
+      const option = this.optionAt(ref) ?? this.entityOptionAt(ref);
+      return option ? [{ kind: 'object', option }] : null;
+    }
+    if (ref?.kind === 'entities' && ref.entities.length > 0) {
+      const wanted = this.kind === 'curve' ? 'edge' : 'face';
+      const picks: ScenePick[] = [];
+      for (const entity of ref.entities) {
+        if (entity.sub.type !== wanted) {
+          return null;
+        }
+        picks.push({ kind: 'entity', entity: { shapeId: entity.shapeId, sub: entity.sub } });
+      }
+      return picks;
+    }
+    return null;
+  }
+
+  /**
+   * What a pick lights, added to `lit`: an entity itself, a whole object
+   * every body and curve it holds — a sketch's or a curve's wires, one
+   * entity's own shapes.
+   */
+  light(pick: ScenePick, lit: OperandHighlight): void {
+    if (pick.kind === 'entity') {
+      lit.entities.push(pick.entity);
+    } else if (pick.option.sketch) {
+      lit.wireIds.push(...OperandOptions.drawnShapeIds(pick.option.row));
+    } else if (this.kind === 'curve') {
+      lit.wireIds.push(...sketchWireShapeIds(pick.option, this.scene));
+    } else {
+      lit.shapeIds.push(...this.rowsAt(pick.option).flatMap(row => modelShapeIdsOf(row, this.scene)));
+    }
+  }
+
+  /** The same object or entity, taken the same way. */
+  static same(a: ScenePick, b: ScenePick): boolean {
+    if (a.kind === 'entity' && b.kind === 'entity') {
+      return sameEntity(a.entity, b.entity);
+    }
+    return a.kind === 'object' && b.kind === 'object' && OperandOptions.sameOption(a.option, b.option);
+  }
+
+  /** The same statement, taken the same way: whole, or as one entity of its sketch. */
+  static sameOption(a: OperandOption, b: OperandOption): boolean {
+    return a.filePath === b.filePath && a.line === b.line && (a.sketch === undefined) === (b.sketch === undefined);
+  }
+
+  /**
+   * Whether a new pick takes the place of something held: an entity of a
+   * sketch that of its sketch held whole, and a sketch that of its
+   * entities held one by one.
+   */
+  static supersedes(pick: ScenePick, held: ScenePick): boolean {
+    if (pick.kind !== 'object' || held.kind !== 'object') {
+      return false;
+    }
+    const sketchOf = (option: OperandOption) => option.sketch ?? null;
+    const [mine, theirs] = [sketchOf(pick.option), sketchOf(held.option)];
+    if (mine && !theirs) {
+      return OperandOptions.sameOption(mine, held.option);
+    }
+    return !mine && theirs !== null && OperandOptions.sameOption(pick.option, theirs);
+  }
+
+  /** The ids of the shapes a row draws, hidden ones included, construction and meta shapes left out. */
+  static drawnShapeIds(row: SceneObjectRender): string[] {
+    return [...(row.sceneShapes ?? []), ...(row.hiddenShapes ?? [])]
+      .flatMap(shape => !shape.isMetaShape && !shape.isGuide && shape.shapeId ? [shape.shapeId] : []);
+  }
+
+  private clicked(shapeId: string, sub: SubSelection, entityPicking: boolean): Clicked | null {
+    if (!sub) {
+      return null;
+    }
+    if (this.kind === 'curve') {
+      if (sub.type !== 'edge' && sub.type !== 'sketch') {
+        return null;
+      }
+      const entity = entityPicking ? this.entityOptionOfShape(shapeId) : undefined;
+      if (entity) {
+        return { kind: 'entity-object', option: entity };
+      }
+      const owner = resolveWireByShapeId(shapeId, this.scene);
+      if (owner?.sourceLocation) {
+        return { kind: 'object', row: owner, loc: owner.sourceLocation };
+      }
+      return sub.type === 'edge' ? { kind: 'entity', entity: { shapeId, sub } } : null;
+    }
+    if (sub.type !== 'face') {
+      return null;
+    }
+    const holder = this.surfaceHolder(shapeId);
+    if (holder?.sourceLocation) {
+      return { kind: 'object', row: holder, loc: holder.sourceLocation };
+    }
+    return { kind: 'entity', entity: { shapeId, sub } };
+  }
+
+  /** A whole object as a pick, by the statement that made it — refused when the scene cannot name it. */
+  private objectPick(row: SceneObjectRender, loc: { filePath: string; line: number }): ScenePick | { message: string } {
+    const option = this.optionAt(loc);
+    if (!option) {
+      return { message: `${this.opts.label}: that ${row.type === 'sketch' ? 'sketch' : this.kind} cannot be used — only ones still in the scene can be.` };
+    }
+    if (!option.hasGeometry) {
+      return { message: `Nothing is drawn in "${option.label}" yet.` };
+    }
+    return { kind: 'object', option };
+  }
+
+  /** The object holding the surface a face is on, when it is a surface's face. */
+  private surfaceHolder(shapeId: string): SceneObjectRender | undefined {
+    return this.scene.find(obj => obj.sourceLocation && holdsSurface(obj)
+      && modelShapeIdsOf(obj, this.scene, ['surface']).includes(shapeId));
+  }
+
+  /** The entity option a timeline row stands for: the row of one entity of a sketch on offer. */
+  private entityOptionOf(row: SceneObjectRender): OperandOption | undefined {
+    return this.entityOptions.find(option => option.row.id === row.id);
+  }
+
+  /** The entity option whose row draws the shape clicked. */
+  private entityOptionOfShape(shapeId: string): OperandOption | undefined {
+    return this.entityOptions.find(option => OperandOptions.drawnShapeIds(option.row).includes(shapeId));
+  }
+
+  /**
+   * The entities of the sketches on offer that draw a curve of their own,
+   * each by its own statement: what a click takes while a row picks
+   * entities. Construction geometry draws no curve a profile could use.
+   */
+  private collectEntityOptions(): OperandOption[] {
+    if (this.opts.sketchEntities !== true || this.kind !== 'curve') {
+      return [];
+    }
+    const options: OperandOption[] = [];
+    for (const sketch of this.options) {
+      if (sketch.row.type !== 'sketch') {
+        continue;
+      }
+      for (const row of this.scene) {
+        const loc = row.sourceLocation;
+        if (row.parentId !== sketch.row.id || !loc || OperandOptions.drawnShapeIds(row).length === 0) {
+          continue;
+        }
+        options.push({
+          label: OperandOptions.entityLabel(row, sketch),
+          filePath: loc.filePath,
+          line: loc.line,
+          column: loc.column,
+          hasGeometry: true,
+          row,
+          sketch,
+        });
+      }
+    }
+    return options;
+  }
+
+  /** How a chip names one entity of a sketch: what it is, and the sketch it is drawn in. */
+  private static entityLabel(row: SceneObjectRender, sketch: OperandOption): string {
+    const kind = row.name || `${row.type.charAt(0).toUpperCase()}${row.type.slice(1)}`;
+    return `${kind} · ${sketch.label}`;
+  }
+
+  /** The whole objects a row can take in this scene, one per statement. */
+  private collectOptions(): OperandOption[] {
+    if (this.kind === 'curve') {
+      this.wireSources = collectWireSources(this.scene);
+      return this.wireOptions(this.wireSources);
+    }
+    const options = new Map<string, OperandOption>();
+    for (const obj of this.scene) {
+      const loc = obj.sourceLocation;
+      if (!loc || !holdsSurface(obj)) {
+        continue;
+      }
+      const key = `${loc.filePath}:${loc.line}`;
+      if (options.has(key)) {
+        continue;
+      }
+      const consumer = consumerName(obj, this.scene);
+      options.set(key, {
+        label: consumedLabel(obj.name || 'Surface', consumer),
+        filePath: loc.filePath,
+        line: loc.line,
+        column: loc.column,
+        consumer,
+        hasGeometry: true,
+        row: obj,
+      });
+    }
+    return [...options.values()];
+  }
+
+  /** The wire sources as options, each with its row: the sketch, or the curve object. */
+  private wireOptions(sources: SketchProfileOption[]): OperandOption[] {
+    return sources.flatMap((source): OperandOption[] => {
+      const rows = this.rowsAt(source);
+      const row = rows.find(obj => obj.type === 'sketch') ?? rows.find(obj => resolveWireRow(obj, this.scene) === obj);
+      return row ? [{
+        label: source.label,
+        filePath: source.filePath,
+        line: source.line,
+        column: source.column,
+        consumer: source.consumer,
+        hasGeometry: source.hasGeometry,
+        row,
+      }] : [];
+    });
+  }
+
+  /**
+   * A surface catalogue's options under their variables' names: the
+   * statements that hold a surface are of any callee (a load, a copy, a
+   * surface tool), so each is asked for as `'any'`.
+   */
+  private async relabelSurfaces(): Promise<boolean> {
+    const options = this.options;
+    if (options.length === 0) {
+      return false;
+    }
+    const names = await fetchSketchNames(options.map(option => option.line), 'any');
+    if (this.options !== options) {
+      return false;
+    }
+    this.options = options.map((option, index) => {
+      const name = names[index];
+      return name ? { ...option, label: consumedLabel(name, option.consumer) } : option;
+    });
+    return true;
+  }
+}

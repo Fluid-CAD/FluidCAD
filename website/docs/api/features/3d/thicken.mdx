@@ -1,0 +1,52 @@
+---
+sidebar_position: 18.95
+title: "thicken"
+description: "Gives a surface a thickness, turning it into a solid. The faces move along their normals by the thickness and a wall closes the gap round the rim; where faces meet at a sharp edge, the thickened faces meet again with a mitred corner. The solid is added to the model like an extrude: chain `.remove()` to cut it out instead, `.new()` to keep it apart, `.scope(…)` to limit what it combines with, and `.symmetric()` to thicken half to each side."
+---
+
+# thicken()
+
+Gives a surface a thickness, turning it into a solid. The faces move
+along their normals by the thickness and a wall closes the gap round
+the rim; where faces meet at a sharp edge, the thickened faces meet
+again with a mitred corner. The solid is added to the model like an
+extrude: chain `.remove()` to cut it out instead, `.new()` to keep it
+apart, `.scope(…)` to limit what it combines with, and `.symmetric()`
+to thicken half to each side.
+
+A whole surface is used up: the solid replaces it, and a variable
+naming the surface now names the solid. Faces of a solid, or some faces
+of a surface, are left as they are. Which side is along the normal
+shows in the preview; for a face of a solid it is outward, away from
+the material.
+
+**Returns**: [**`Thicken`**](/docs/api/types/thicken)
+
+:::tip
+See the [guide](/docs/surfaces/thicken) for detailed usage examples.
+:::
+
+## Signatures
+
+```ts
+thicken(thickness: NumberParam, surfaces: SceneObject | SceneObject[]): Thicken
+```
+
+Gives a surface a thickness, turning it into a solid. The faces move
+along their normals by the thickness and a wall closes the gap round
+the rim; where faces meet at a sharp edge, the thickened faces meet
+again with a mitred corner. The solid is added to the model like an
+extrude: chain `.remove()` to cut it out instead, `.new()` to keep it
+apart, `.scope(…)` to limit what it combines with, and `.symmetric()`
+to thicken half to each side.
+
+A whole surface is used up: the solid replaces it, and a variable
+naming the surface now names the solid. Faces of a solid, or some faces
+of a surface, are left as they are. Which side is along the normal
+shows in the preview; for a face of a solid it is outward, away from
+the material.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `thickness` | NumberParam | The thickness, not zero: positive along the faces' normals, negative against them. |
+| `surfaces` | [SceneObject](/docs/api/types/scene-object) \| SceneObject[] | A surface, a selection of faces (of a surface or of a solid), or a list of them. |

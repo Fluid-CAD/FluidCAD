@@ -5,6 +5,7 @@ import { decomposeChain, type ChainSegment } from '../ast/chain.ts';
 import { insideSketchCallback } from '../ast/nodes.ts';
 import type { BooleanKind } from '../features/boolean.ts';
 import type { BridgeContinuity } from '../features/bridge.ts';
+import type { FillContinuity } from '../features/fill.ts';
 import type { ConnectorOffsetSpec, ConnectorRotateSpec } from '../features/connector.ts';
 import type { ExtrudeTargetKind } from '../features/extrude.ts';
 import type { LoftConditionSpec } from '../features/loft.ts';
@@ -20,7 +21,7 @@ import type { RegionName, ValueExpr } from '../value-expr.ts';
 import type { BooleanSlot, ChoiceSlot, TextSlot } from '../value-slots.ts';
 
 /** Feature kinds whose statements the edit dialogs can rewrite in place. */
-export type EditableFeatureKind = 'extrude' | 'sweep' | 'loft' | 'shell' | 'fillet' | 'chamfer' | 'revolve' | 'text' | 'wrap' | 'sketch' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'plane' | 'offset' | 'project' | 'rib' | 'connector' | 'hole' | 'split' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface';
+export type EditableFeatureKind = 'extrude' | 'sweep' | 'loft' | 'shell' | 'fillet' | 'chamfer' | 'revolve' | 'text' | 'wrap' | 'sketch' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'plane' | 'offset' | 'project' | 'rib' | 'connector' | 'hole' | 'split' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill';
 
 /**
  * A statement's parsed `.scope(…)` chain, shared by every feature that
@@ -276,6 +277,29 @@ export type ParsedFeatureStatement =
     /** The surfaces argument as written — what a kept row writes back. */
     surfacesArg: string;
   })
+  | {
+    feature: 'fill';
+    /** How the fill meets the faces beside its boundary: 'g0' when `.continuity()` is absent. */
+    continuity: FillContinuity;
+    /** The boundary's pieces, verbatim: each argument, a list's elements. */
+    boundaryTexts: string[];
+    /** The statement each boundary piece names, by call site, or null (same length as `boundaryTexts`). */
+    boundaryRefs: ({ line: number; column: number } | null)[];
+    /** The arguments as written, from the first piece to the last — what a kept row writes back. */
+    boundaryArg: string;
+    /** The `.adjacent(…)` faces, verbatim: each argument, a list's elements; none when the chain is absent. */
+    adjacentTexts: string[];
+    /** The statement each adjacent operand names, or null (same length as `adjacentTexts`). */
+    adjacentRefs: ({ line: number; column: number } | null)[];
+    /** The `.adjacent(…)` arguments as written, empty when the chain is absent. */
+    adjacentArg: string;
+    /** The `.guides(…)` points and curves, verbatim, in the order written; none when the chain is absent. */
+    guidesTexts: string[];
+    /** The statement each guide names, or null (same length as `guidesTexts`). */
+    guidesRefs: ({ line: number; column: number } | null)[];
+    /** The `.guides(…)` arguments as written, empty when the chain is absent. */
+    guidesArg: string;
+  }
   | {
     /** The composite curve, `curve(...parts)` — not an operand row's kind. */
     feature: 'curve';
@@ -679,6 +703,7 @@ const EDITABLE_CALLEES: Record<string, EditableFeatureKind> = {
   bridge: 'bridge',
   curve: 'curve',
   thicken: 'thicken',
+  fill: 'fill',
 };
 
 /** A call chain as {@link editableKindOf} reads it: the root call and its chained members. */
@@ -878,6 +903,7 @@ export const DISPLAY_TYPE_BY_CALLEE: Record<string, string> = {
   bridge: 'Bridge',
   curve: 'Composite Curve',
   thicken: 'Thicken',
+  fill: 'Fill',
   plane: 'Plane',
   axis: 'Axis',
 };
@@ -987,6 +1013,11 @@ export const OPTION_MEMBERS: Record<EditableFeatureKind, Set<string>> = {
   // as written and never written. `.name()` and friends are unrecognized
   // members and survive verbatim.
   thicken: new Set(['symmetric', 'add', 'remove', 'new', 'scope']),
+  // The boundary is the root call's arguments; the continuity, the faces
+  // to be continuous with and the guides are chained options, read in any
+  // order and written in this one. `.name()` and friends are unrecognized
+  // members and survive verbatim.
+  fill: new Set(['continuity', 'adjacent', 'guides']),
   // The bases and the transform options are all root-call arguments; `.name()`
   // and friends are unrecognized members and survive verbatim.
   plane: new Set(),

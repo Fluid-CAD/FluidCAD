@@ -31,6 +31,7 @@ import { renderEditedProjectedCurve } from '../features/projected-curve.ts';
 import { renderEditedOffsetCurve } from '../features/offset-curve.ts';
 import { renderEditedOffsetSurface } from '../features/offset-surface.ts';
 import { renderEditedBridge } from '../features/bridge.ts';
+import { renderEditedFill } from '../features/fill.ts';
 import { COMPOSITE_CURVE_FEATURE, renderEditedCompositeCurve } from '../features/composite-curve.ts';
 import { renderEditedRepeat } from '../features/repeat.ts';
 import { renderRevolveAxisExpr, renderRevolveStatement } from '../features/revolve.ts';
@@ -606,6 +607,9 @@ export function renderEditedStatement(
   }
   if (parsed.feature === 'offset-surface') {
     return renderEditedOffsetSurface(parsed, spec, varFor);
+  }
+  if (parsed.feature === 'fill') {
+    return renderEditedFill(parsed, spec, varFor);
   }
   if (parsed.feature === 'bridge') {
     return renderEditedBridge(parsed, spec, varFor);

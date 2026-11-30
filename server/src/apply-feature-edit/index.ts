@@ -165,6 +165,19 @@ export {
 } from './features/bridge.ts';
 export { EndSpecs, type EndEdit, type EndRole, type EndSpec } from './features/end.ts';
 export {
+  FILL_CALLEE,
+  FILL_CONTINUITIES,
+  FILL_CONTINUITY,
+  FILL_ROWS,
+  FillGuidePoints,
+  renderFillStatement,
+  type FillContinuity,
+  type FillEdit,
+  type FillEditOptions,
+  type FillGuideRow,
+  type FillRow,
+} from './features/fill.ts';
+export {
   COMPOSITE_CURVE_CALLEE,
   COMPOSITE_CURVE_FEATURE,
   COMPOSITE_CURVE_ROWS,

@@ -11,6 +11,7 @@ import {
 import { decomposeChain, type ChainSegment } from '../ast/chain.ts';
 import { parseBooleanChain, type BooleanKind } from '../features/boolean.ts';
 import { parseBridgeChain } from '../features/bridge.ts';
+import { parseFillChain } from '../features/fill.ts';
 import { parseColorChain } from '../features/color.ts';
 import { COMPOSITE_CURVE_FEATURE, parseCompositeCurveChain } from '../features/composite-curve.ts';
 import { parseConnectorChain } from '../features/connector.ts';
@@ -374,6 +375,10 @@ export function parseFeatureChain(
 
   if (feature === 'offset-surface') {
     return parseOffsetSurfaceChain(args, start, end);
+  }
+
+  if (feature === 'fill') {
+    return parseFillChain(args, recognized, start, end);
   }
 
   if (feature === 'bridge') {

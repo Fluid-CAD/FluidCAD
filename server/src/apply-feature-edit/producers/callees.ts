@@ -28,8 +28,8 @@ const PRODUCER_CALLEES = new Set([
  * an offset curve an `offset(…, { on })` and an offset surface any other
  * `offset(…)`, each outside a sketch: inside one the callee is the sketch
  * tool, and of the two offsets {@link FeatureCallees.binds} takes the form
- * the producer's type names. A bridge is a `bridge(…)` and a composite
- * curve a `curve(…)`, each of one form.
+ * the producer's type names. A bridge is a `bridge(…)`, a composite curve
+ * a `curve(…)` and a fill a `fill(…)`, each of one form.
  */
 const RESULT_PRODUCER_CALLEES: Record<string, string[]> = {
   helix: ['helix'],
@@ -37,6 +37,7 @@ const RESULT_PRODUCER_CALLEES: Record<string, string[]> = {
   'projected-curve': ['project'],
   'offset-curve': ['offset'],
   'offset-surface': ['offset'],
+  fill: ['fill'],
   bridge: ['bridge'],
   curve: ['curve'],
 };
@@ -50,13 +51,14 @@ const RESULT_PRODUCER_CALLEES: Record<string, string[]> = {
  * they name may hold a surface or a curve rather than a solid — `load()`
  * brings both in from a file, `helix()`, `bridge()`, `curve()`, and
  * `intersect()`, `project()` and `offset(…, { on })` outside a sketch, draw
- * a curve, and `offset(…)` without it outside a sketch offsets faces into a
- * surface (the sketch tools these callees are inside a sketch are refused
- * by {@link FeatureCallees.binds}).
+ * a curve, `offset(…)` without it outside a sketch offsets faces into a
+ * surface and `fill()` makes one inside a loop of edges (the sketch tools
+ * these callees are inside a sketch are refused by
+ * {@link FeatureCallees.binds}).
  */
 const REPEAT_TARGET_CALLEES = new Set([
   ...PRODUCER_CALLEES,
-  'fillet', 'chamfer', 'draft', 'cylinder', 'sphere', 'helix', 'intersect', 'project', 'offset', 'bridge', 'curve',
+  'fillet', 'chamfer', 'draft', 'cylinder', 'sphere', 'helix', 'intersect', 'project', 'offset', 'bridge', 'curve', 'fill',
   'fuse', 'subtract', 'common', 'mirror', 'translate', 'rotate',
   'repeat', 'copy', 'load', 'part', 'select',
   // A split holds the pieces it made, so it is the body a later target pick

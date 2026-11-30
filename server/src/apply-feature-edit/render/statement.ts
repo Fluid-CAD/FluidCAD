@@ -16,6 +16,7 @@ import { renderProjectedCurveStatement } from '../features/projected-curve.ts';
 import { renderOffsetCurveStatement } from '../features/offset-curve.ts';
 import { renderOffsetSurfaceStatement } from '../features/offset-surface.ts';
 import { renderBridgeStatement } from '../features/bridge.ts';
+import { renderFillStatement } from '../features/fill.ts';
 import { COMPOSITE_CURVE_FEATURE, renderCompositeCurveStatement } from '../features/composite-curve.ts';
 import { projectionCallee } from '../features/projection.ts';
 import { renderRepeatAxisExpr, renderRepeatPlaneExpr, renderRepeatStatement } from '../features/repeat.ts';
@@ -116,6 +117,9 @@ export function buildStatement(
   }
   if (spec.feature === 'offset-surface') {
     return renderOffsetSurfaceStatement(spec.offsetSurface!, spec.parts, i => bindings[i].varName);
+  }
+  if (spec.feature === 'fill') {
+    return renderFillStatement(spec.fill!, spec.parts, i => bindings[i].varName);
   }
   if (spec.feature === 'bridge') {
     return renderBridgeStatement(spec.bridge!, spec.parts, i => bindings[i].varName);

@@ -39,6 +39,7 @@ import { HolePlacements } from '../hole-placements.ts';
 import { CustomFeaturePoints } from '../custom-feature-points.ts';
 import { SplitSeeds } from '../split-seeds.ts';
 import { BridgeEnds } from '../features/bridge.ts';
+import { FillGuidePoints } from '../features/fill.ts';
 import { SurfaceProfiles } from '../features/surface-profile.ts';
 import { RegionDeclarations } from '../region-declarations.ts';
 import { FeatureCallees, type FeatureCalleeSource } from '../producers/callees.ts';
@@ -179,6 +180,17 @@ async function applyFeatureEditTransform(
   // first; the statement then names each by its export.
   if (BridgeEnds.needsStaging(spec)) {
     const staged = await BridgeEnds.prepare(code, spec);
+    if ('error' in staged) {
+      return { newCode: code, error: staged.error };
+    }
+    const result = await applyFeatureEditTransform(staged.code, staged.spec, context);
+    return result.error ? { newCode: code, error: result.error } : result;
+  }
+
+  // A fill's guides that are sketch points are exported from their sketches
+  // first; the statement then names each by its export.
+  if (FillGuidePoints.needsStaging(spec)) {
+    const staged = await FillGuidePoints.prepare(code, spec);
     if ('error' in staged) {
       return { newCode: code, error: staged.error };
     }

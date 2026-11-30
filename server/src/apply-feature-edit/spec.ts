@@ -42,6 +42,7 @@ import type { ProjectedCurveEdit, ProjectedCurveEditOptions } from './features/p
 import type { OffsetCurveEdit, OffsetCurveEditOptions } from './features/offset-curve.ts';
 import type { OffsetSurfaceEdit, OffsetSurfaceEditOptions } from './features/offset-surface.ts';
 import type { BridgeEdit, BridgeEditOptions } from './features/bridge.ts';
+import type { FillEdit, FillEditOptions } from './features/fill.ts';
 import type { CompositeCurveEdit, CompositeCurveEditOptions } from './features/composite-curve.ts';
 import type { OperandPick } from './features/operand-picks.ts';
 import type { ProfileEditPick } from './features/surface-profile.ts';
@@ -85,7 +86,7 @@ import type { BooleanSlot, TextSlot } from './value-slots.ts';
  * here so the transform stays a dependency-free string function.
  */
 export type ApplyFeatureEditSpec = {
-  feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'text' | 'wrap' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'project' | 'offset' | 'rib' | 'connector' | 'expose' | 'part' | 'section' | 'hole' | 'split' | 'color' | 'custom' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface';
+  feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'text' | 'wrap' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'project' | 'offset' | 'rib' | 'connector' | 'expose' | 'part' | 'section' | 'hole' | 'split' | 'color' | 'custom' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill';
   /** Numeric parameter (radius/distance/thickness); absent for sketch. */
   value?: ValueExpr;
   /**
@@ -175,6 +176,13 @@ export type ApplyFeatureEditSpec = {
    * export first), the continuity at each end and the two magnitudes.
    */
   bridge?: BridgeEditOptions;
+  /**
+   * Fill-only payload: the picks of its boundary (bound curve producers or
+   * edge selector parts), of its adjacent faces (bound surface producers or
+   * face selector parts) and of its guides (curve picks, and points — a
+   * sketch point is staged into its export first), and its continuity.
+   */
+  fill?: FillEditOptions;
   /**
    * Composite-curve-only payload (the feature `'curve'`): the picks of its
    * pieces, in the order the curve is walked — bound curve producers or
@@ -884,6 +892,13 @@ export type FeatureStatementEditTarget = {
    * written.
    */
   bridge?: BridgeEdit;
+  /**
+   * Fill: each row `keep` (or absent) re-emits the statement's own
+   * arguments verbatim, `picks` writes the new list, kept operands by their
+   * place — an empty one removes a chained row; the continuity replaces the
+   * statement's when given, else stays as written.
+   */
+  fill?: FillEdit;
   /**
    * Composite curve: the pieces `keep` (or absent) re-emit the statement's
    * own argument list verbatim; else the whole new list in its new order,

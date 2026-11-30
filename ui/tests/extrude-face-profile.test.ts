@@ -78,7 +78,6 @@ function stubViewer() {
   const viewer = {
     pickFilter: 'all',
     pickSketchWires: false,
-    pickProfileWires: false,
     pickAxes: false,
     pickPlanes: false,
     missedSketchRender: false,

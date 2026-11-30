@@ -9,7 +9,7 @@ import {
   isTopLevel,
   setActivePartLocationProvider,
 } from '../src/helpers/scene-utils';
-import { collectExtrudeProfiles, collectSketchProfiles, collectWireSources, resolveSketchRow } from '../src/interactive/create-feature/sketch-profiles';
+import { collectSketchProfiles, collectWireSources, resolveSketchRow } from '../src/interactive/create-feature/sketch-profiles';
 import { collectSolidTargets } from '../src/interactive/create-feature/solid-targets';
 import { collectRepeatTargets, resolveRepeatTargetRow } from '../src/interactive/create-feature/repeat-targets';
 import type { SceneObjectRender } from '../src/types';
@@ -145,7 +145,6 @@ describe('scene helpers scale linearly with scene size', () => {
   function cascade(scene: SceneObjectRender[]): void {
     findActiveObject(scene);
     collectSketchProfiles(scene);
-    collectExtrudeProfiles(scene);
     collectWireSources(scene);
     collectSolidTargets(scene);
     collectRepeatTargets(scene);

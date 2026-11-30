@@ -18,7 +18,7 @@ import { RegionPicker } from './region-picker';
 import { OptionRelabeler, refreshScopeVariables } from './option-relabeler';
 import { enclosingPartLocOf, ScopeTargetList, scopePartLocation } from './scope-targets';
 import {
-  collectExtrudeProfiles, labelWithSketchNames, optionsSignature, resolveProfileByShapeId, resolveProfileRow,
+  collectSketchProfiles, labelWithSketchNames, optionsSignature, resolveSketchByShapeId, resolveSketchRow,
   sketchProfileRef, SketchProfileOption, sketchWireShapeIds,
 } from './sketch-profiles';
 import { SurfaceProfilePicker } from './surface-profile-picker';
@@ -334,7 +334,7 @@ export class ExtrudeFeatureService {
     // chip whose argument named a statement becomes that statement's option.
     this.ghost.clear();
     this.sceneObjects = sceneObjects;
-    this.options = collectExtrudeProfiles(sceneObjects);
+    this.options = collectSketchProfiles(sceneObjects);
     this.scope.setScene(sceneObjects, this.scopePartLoc(), { resolveKeeps: true });
     // The surface's profile slot re-resolves against the pre-statement scene;
     // edges picked on any other scene drop with their ids.
@@ -353,7 +353,6 @@ export class ExtrudeFeatureService {
       }
     }
     this.viewer.pickSketchWires = true;
-    this.viewer.pickProfileWires = true;
     this.panel.setOptions(this.options);
     this.syncKeptProfile();
     this.syncFacePickMode();
@@ -373,7 +372,7 @@ export class ExtrudeFeatureService {
    */
   update(sceneObjects: SceneObjectRender[]): void {
     this.sceneObjects = sceneObjects;
-    this.options = collectExtrudeProfiles(sceneObjects);
+    this.options = collectSketchProfiles(sceneObjects);
     this.sceneSketchActive = this.options[0]?.kind === 'active';
     // Offered whenever the scene has anything to work from — like Loft — a
     // curve or the edges of a surface among it, which can be extruded as a
@@ -415,7 +414,6 @@ export class ExtrudeFeatureService {
     // curve held whole re-finds its statement.
     this.panel.surfaceProfile.setScene(sceneObjects, { dropEntities: true });
     this.viewer.pickSketchWires = true;
-    this.viewer.pickProfileWires = true;
     this.panel.setOptions(this.options);
     this.syncFacePickMode();
     void this.relabeler.refresh(this.options);
@@ -459,7 +457,6 @@ export class ExtrudeFeatureService {
     this.syncButton();
     this.sketchUI.suspend();
     this.viewer.pickSketchWires = true;
-    this.viewer.pickProfileWires = true;
     this.session.begin({ ...info, target });
     void this.loadEditSources();
     void this.refreshScopeVariables();
@@ -540,7 +537,6 @@ export class ExtrudeFeatureService {
     }
     // Clicking a sketch's wires in the 3D view selects it as the profile.
     this.viewer.pickSketchWires = true;
-    this.viewer.pickProfileWires = true;
     this.syncButton();
     void this.refreshScopeVariables();
     // What was selected when the tool arms is the profile: a curve or edges
@@ -598,7 +594,6 @@ export class ExtrudeFeatureService {
     this.panel.surfaceProfile.reset('solid');
     this.viewer.pickFilter = 'all';
     this.viewer.pickSketchWires = false;
-    this.viewer.pickProfileWires = false;
     this.viewer.clearHighlight();
     this.syncButton();
     this.runner.cancelPreview();
@@ -739,7 +734,7 @@ export class ExtrudeFeatureService {
       // A sketch's or a curve's row is the surface's profile; any other row keeps the timeline's own click.
       return this.surfaceProfile.handleTimelinePick(obj);
     }
-    const sketch = resolveProfileRow(obj, this.sceneObjects);
+    const sketch = resolveSketchRow(obj, this.sceneObjects);
     if (sketch?.sourceLocation) {
       this.pickSketch(sketch);
       return true;
@@ -763,7 +758,7 @@ export class ExtrudeFeatureService {
       this.surfaceProfile.handleSketchPick(shapeId);
       return true;
     }
-    const sketch = resolveProfileByShapeId(shapeId, this.sceneObjects);
+    const sketch = resolveSketchByShapeId(shapeId, this.sceneObjects);
     if (!sketch?.sourceLocation) {
       return false;
     }
@@ -1146,7 +1141,6 @@ export class ExtrudeFeatureService {
     const profile: ExtrudeEditOptions['profile'] = selection?.kind === 'sketch'
       ? {
         mode: 'bound' as const,
-        feature: selection.option.feature === 'offset' ? 'offset' as const : undefined,
         filePath: selection.option.filePath,
         line: selection.option.line,
         column: selection.option.column,

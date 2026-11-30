@@ -3198,12 +3198,6 @@ export type ProfilePickRef =
 export type ExtrudeSketchProfileRef = {
   /** `active` consumes the sketch implicitly; `bound` binds it to a variable. */
   mode: 'active' | 'bound';
-  /**
-   * The producing statement's callee — a sketch, or a top-level face offset
-   * (extrude only; absent reads as sketch). Drives the bound variable's
-   * callee guard and name hint server-side.
-   */
-  feature?: 'sketch' | 'offset';
   filePath: string;
   line: number;
   column: number;
@@ -5354,15 +5348,15 @@ export type ScopeTargetRef =
   | { kind: 'verbatim'; sourceIndex: number }
   | ({ kind: 'feature' } & SketchSourceRef);
 
-/** An edit's profile re-sourced to a sketch — or, for an extrude, a top-level offset — by call site. */
-export type BoundSketchProfileRef = { mode: 'bound'; feature?: 'sketch' | 'offset' } & SketchSourceRef;
+/** An edit's profile re-sourced to a sketch by call site. */
+export type BoundSketchProfileRef = { mode: 'bound' } & SketchSourceRef;
 
 /** An edit's profile kept: the statement's own argument, written back as it was. */
 export type KeptProfileRef = { mode: 'keep' };
 
 export type ExtrudeEditOptions = ExtrudeOptionValues & EditSessionFields & {
   /**
-   * Re-sourced profile — a sketch or a top-level offset by call site, a
+   * Re-sourced profile — a sketch by call site, a
    * face picked on the pre-statement scene, or a surface's curves (`before`
    * carries the boundary a picked face or edge resolves against); omitted,
    * or `keep`, keeps the statement's own argument as written.

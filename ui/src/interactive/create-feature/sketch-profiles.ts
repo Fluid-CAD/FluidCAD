@@ -3,28 +3,26 @@ import {
 } from '../../api';
 import { shapeEdgeLines, type EdgeLine } from '../../helpers/edge-chains';
 import { SceneIndex } from '../../helpers/scene-index';
-import { findActiveSketch, isCurveObject, isTopLevel } from '../../helpers/scene-utils';
+import { findActiveSketch, isCurveObject } from '../../helpers/scene-utils';
 import { SceneObjectPart, SceneObjectRender } from '../../types';
 import { PickSlotChip } from '../pick-slot';
 import { consumedLabel, consumerName } from './consumed-option';
 
-/** A sketch, curve or offset a create-feature dialog can consume (profile or path). */
+/** A sketch or a curve a create-feature dialog can consume (profile or path). */
 export type SketchProfileOption = {
   /** `active` is the sketch being edited (implicit consumption). */
   kind: 'active' | 'other';
   /**
-   * What the producing statement is offered as: a sketch, a curve, or a
-   * top-level face offset. A `curve` is a curve of its own (a helix, a curve
-   * tool's result, a loaded curve — see {@link isCurveObject}), a bare wire:
-   * offered only where a wire is valid (a sweep path, a loft guide), never
-   * as a planar profile. An `offset` is a planar profile, offered where one
-   * is extruded.
+   * What the producing statement is offered as: a sketch, or a curve. A
+   * `curve` is a curve of its own (a helix, a curve tool's result, a loaded
+   * curve — see {@link isCurveObject}), a bare wire: offered only where a
+   * wire is valid (a sweep path, a loft guide), never as a planar profile.
    *
    * `curve` here is the kind of source, not a statement's kind: a composite
    * curve — whose row type and statement kind are also spelled `curve` — is
    * one such source among the others, told apart by {@link callee}.
    */
-  feature: 'sketch' | 'curve' | 'offset';
+  feature: 'sketch' | 'curve';
   /**
    * A curve: its row's type, which is its statement's callee where the name
    * lookup knows one (`helix`); any other — a composite's `curve` among
@@ -75,35 +73,6 @@ export function collectSketchProfiles(sceneObjects: SceneObjectRender[]): Sketch
 }
 
 /**
- * The profiles an extrude can consume right now: every offered sketch (see
- * {@link collectSketchProfiles}) plus every top-level face offset still
- * rendering its outline — an offset is extrudable exactly like a sketch,
- * with the face plane as its plane. In-sketch offsets ride their sketch.
- */
-export function collectExtrudeProfiles(sceneObjects: SceneObjectRender[]): SketchProfileOption[] {
-  const options = collectSketchProfiles(sceneObjects);
-  for (const obj of sceneObjects) {
-    if (obj.type !== 'offset' || !obj.sourceLocation || !isTopLevel(obj, sceneObjects)) {
-      continue;
-    }
-    if (!hasRenderedGeometry(obj, sceneObjects)) {
-      continue;
-    }
-    const loc = obj.sourceLocation;
-    options.push({
-      kind: 'other',
-      feature: 'offset',
-      label: 'Offset',
-      filePath: loc.filePath,
-      line: loc.line,
-      column: loc.column,
-      hasGeometry: true,
-    });
-  }
-  return options;
-}
-
-/**
  * The wire sources a path/guide slot can consume right now: every offered
  * sketch (see {@link collectSketchProfiles}) plus every curve object the
  * scene holds (see {@link isCurveObject}) — a curve is a bare wire, valid
@@ -145,13 +114,11 @@ export function collectWireSources(sceneObjects: SceneObjectRender[]): SketchPro
 
 /**
  * A sketch option as a create request names its profile: the active sketch
- * is consumed implicitly, any other is bound to a variable; a top-level
- * offset says so, for the bound variable's callee.
+ * is consumed implicitly, any other is bound to a variable.
  */
 export function sketchProfileRef(option: SketchProfileOption): ExtrudeSketchProfileRef {
   return {
     mode: option.kind === 'active' ? 'active' : 'bound',
-    feature: option.feature === 'offset' ? 'offset' : undefined,
     filePath: option.filePath,
     line: option.line,
     column: option.column,
@@ -277,35 +244,6 @@ export function resolveSketchByShapeId(
 }
 
 /**
- * Resolve a timeline row to the extrudable profile it belongs to: a
- * top-level offset row is its own source (it carries its outline on itself;
- * an in-sketch offset row resolves to its sketch); anything else resolves
- * like a sketch row. For the extrude profile slot.
- */
-export function resolveProfileRow(
-  obj: SceneObjectRender,
-  sceneObjects: SceneObjectRender[],
-): SceneObjectRender | undefined {
-  if (obj.type === 'offset' && isTopLevel(obj, sceneObjects)) {
-    return obj;
-  }
-  return resolveSketchRow(obj, sceneObjects);
-}
-
-/**
- * Resolve a picked wire shape to its extrudable profile: a top-level offset
- * owns its outline edges directly; sketch wires resolve through their entity
- * object's parent.
- */
-export function resolveProfileByShapeId(
-  shapeId: string,
-  sceneObjects: SceneObjectRender[],
-): SceneObjectRender | undefined {
-  const owner = sceneObjects.find(o => o.sceneShapes?.some(s => s.shapeId === shapeId));
-  return owner ? resolveProfileRow(owner, sceneObjects) : undefined;
-}
-
-/**
  * Resolve a timeline row to the wire source it belongs to: a curve object's
  * row is its own source (it carries its wire on itself); anything else
  * resolves like a sketch row. For the wire-consuming slots (sweep path, loft
@@ -377,8 +315,7 @@ function wireShapeParts(
   if (sketch) {
     return SceneIndex.of(sceneObjects).children(sketch.id).flatMap(drawn);
   }
-  // A curve object (a top-level offset is one) carries its wires on its own
-  // rows — there are no children.
+  // A curve object carries its wires on its own rows — there are no children.
   return rows.filter(o => isCurveObject(o, sceneObjects)).flatMap(drawn);
 }
 

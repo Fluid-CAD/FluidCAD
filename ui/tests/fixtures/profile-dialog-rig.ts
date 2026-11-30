@@ -32,7 +32,6 @@ export function stubViewer() {
   const base: Record<string, unknown> = {
     pickFilter: 'all',
     pickSketchWires: false,
-    pickProfileWires: false,
     pickAxes: false,
     sceneIsEmpty: false,
     missedSketchRender: false,

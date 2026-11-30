@@ -16,7 +16,7 @@ import type { SceneObjectMesh, SceneObjectPart, SceneObjectRender, ShapeType } f
  * like a solid's, from either side; a whole-shape highlight tints its faces.
  */
 
-const NO_CHANNELS: PickChannels = { sketchWires: false, profileWires: false, axes: false, planes: false };
+const NO_CHANNELS: PickChannels = { sketchWires: false, axes: false, planes: false };
 
 /**
  * Two square faces on z = 0, side by side: face 0 over x ∈ [-5, 5], face 1
@@ -105,7 +105,6 @@ function pickAtCenter(scene: Scene): ReturnType<Viewer['pickAt']> {
     pickConnectors: false,
     _pickVertices: false,
     pickSketchWires: false,
-    pickProfileWires: false,
     pickAxes: false,
     pickPlanes: false,
     standardPlanes: { pickTargets: [] },

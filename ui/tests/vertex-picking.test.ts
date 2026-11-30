@@ -283,7 +283,7 @@ describe('vertex picking channel', () => {
     expect(occlusion.updates.at(-1)).toEqual([]);
 
     const candidates = collectPickCandidates(scene, {
-      sketchWires: false, profileWires: false, axes: false, planes: false,
+      sketchWires: false, axes: false, planes: false,
     });
     expect(candidates.faces).toHaveLength(0);
     expect(candidates.edges).toHaveLength(0);
@@ -410,7 +410,7 @@ describe('vertex picking channel', () => {
       meshes: [{ vertices: [0, 0, 0, 1, 0, 0], normals: [], indices: [0, 1] }],
     }] } as SceneObjectRender;
     scene.add(new ShapeGroup(object, false));
-    const channels = { sketchWires: false, profileWires: false, axes: false, planes: false };
+    const channels = { sketchWires: false, axes: false, planes: false };
     expect(collectPickCandidates(scene, channels).vertices).toHaveLength(0);
     expect(collectPickCandidates(scene, { ...channels, vertices: true }).vertices).toHaveLength(2);
     expect(collectPickCandidates(scene, channels).edges).toHaveLength(1);

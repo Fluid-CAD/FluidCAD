@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SelectionGroup, SourceSlotRef } from '../src/api';
 import { EditSession } from '../src/interactive/edit-session';
-import { collectExtrudeProfiles, collectWireSources } from '../src/interactive/create-feature/sketch-profiles';
+import { collectSketchProfiles, collectWireSources } from '../src/interactive/create-feature/sketch-profiles';
 import { SketchSlotControl } from '../src/interactive/create-feature/sketch-slot';
 import {
   AXIS_CROSSING_HINT, CURVE_PROFILE_KEPT, FACE_PROFILE_KEPT, NO_FACE_HINT, NO_FACE_SKETCH_HINT, OPEN_CUT_HINT,
@@ -88,7 +88,7 @@ function rig(objects: SceneObjectRender[] = scene()) {
   const surfaceHost = container.appendChild(document.createElement('div'));
   const sketches = new SketchSlotControl(sketchHost, { regions: true, faces: true });
   const slot = new SurfaceProfileSlot(surfaceHost, sketches);
-  const options = collectExtrudeProfiles(objects);
+  const options = collectSketchProfiles(objects);
   sketches.reset(options);
   slot.reset('solid');
   slot.setScene(objects, { dropEntities: true });
@@ -672,14 +672,14 @@ describe('SurfaceProfilePicker — the requests', () => {
     const r = rig();
     r.slot.showKind('surface');
     expect(r.picker.createRequest(VALUES, r.options)).toEqual({
-      ...VALUES, profile: { mode: 'active', feature: undefined, ...at(9, 4) },
+      ...VALUES, profile: { mode: 'active', ...at(9, 4) },
     });
     expect(r.picker.ghostProfile(r.options)).toEqual({ filePath: FILE, line: 9 });
 
     r.removeChip(0);
     r.picker.handleSketchPick('tail-wire');
     expect(r.picker.createRequest(VALUES, r.options)).toEqual({
-      ...VALUES, profile: { mode: 'bound', feature: undefined, ...at(2) },
+      ...VALUES, profile: { mode: 'bound', ...at(2) },
     });
   });
 
@@ -917,7 +917,7 @@ describe('SurfaceProfilePicker — what a kept profile is, and what each kind sa
 
   it('reads a statement the dialog offers as a sketch, a curve object as curves, a selection by what it selects', () => {
     const objects = scene();
-    const sketches = collectExtrudeProfiles(objects);
+    const sketches = collectSketchProfiles(objects);
     const kind = (source: SourceSlotRef | null) => SurfaceProfilePicker.keptKind(source, sketches, objects);
     expect(kind({ kind: 'sketch', ...at(2) })).toBe('sketch');
     expect(kind({ kind: 'sketch', ...at(7, 11) })).toBe('curves');

@@ -114,7 +114,6 @@ function stubViewer() {
   const base: Record<string, unknown> = {
     pickFilter: 'all',
     pickSketchWires: false,
-    pickProfileWires: false,
     sceneIsEmpty: false,
     missedSketchRender: false,
     isRegionPicking: false,

@@ -65,7 +65,6 @@ function pickAtCenter(scene: Scene): ReturnType<Viewer['pickAt']> {
     pickConnectors: false,
     _pickVertices: false,
     pickSketchWires: false,
-    pickProfileWires: false,
     pickAxes: false,
     pickPlanes: false,
     standardPlanes: { pickTargets: [] },

@@ -181,7 +181,9 @@ export class PartFeatureDialogs {
       pinsSketchToolbar: true,
       picking: (d) => (d.isActive && !d.isEditing) || d.isEdgePicking,
       // Live path picking owns edge clicks, and the right-click chain and
-      // double-click bucket expansion of the modify tools.
+      // double-click bucket expansion of the modify tools. On the Surface
+      // tab with the profile slot armed, the service hands all three to the
+      // profile instead.
       claims: {
         click: (d) => d.isEdgePicking,
         contextMenu: (d) => d.isEdgePicking,

@@ -1,7 +1,8 @@
 import {
   applySweep, applySweepEdit, featureGhostScope, fetchFeatureGhostResult, fetchFeatureSources,
   ApplyFeatureEntity, FeatureEditTarget, GhostPathRef, GhostSolid, ParsedFeatureStatement,
-  SelectionGroupKind, SourceSlotRef, SweepApplyOptions,
+  SelectionGroupKind, SourceSlotRef, SweepApplyOptions, SweepEditOptions, SweepGhostRequest,
+  SweepOptionValues, SweepPathRef,
 } from '../../api';
 import { mergeUniqueEntities } from '../../helpers/entities';
 import { EditSession, EditSessionInfo } from '../edit-session';
@@ -24,10 +25,11 @@ import {
   collectWireSources, labelWithSketchNames, optionsSignature, resolveCurveObjectByShapeId, resolveWireByShapeId,
   resolveWireRow, SketchProfileOption, sketchWireShapeIds,
 } from './sketch-profiles';
+import { SurfaceProfilePicker } from './surface-profile-picker';
+import { PICKED_EDGES_RESET } from './surface-profile-slot';
+import { profileToolOffered, type ProfileDialogSeed } from './profile-kind';
 import { iconUrl } from '../../ui/icon-url';
-import { hasSolid } from '../../helpers/scene-utils';
-
-type SweepEditRequest = Parameters<typeof applySweepEdit>[1];
+import { hasSolid, hasSurface } from '../../helpers/scene-utils';
 
 /**
  * The Sweep dialog on the create rails: a profile sketch swept along a path.
@@ -42,6 +44,20 @@ type SweepEditRequest = Parameters<typeof applySweepEdit>[1];
  * mechanism as sketch-on-face) so the camera is free and clicks pick edges.
  * Apply writes `sweep(<path>[, <profile>])` with `.thin()`/`.remove()`/
  * `.new()` chains — the re-render is the preview, editor undo the rollback.
+ *
+ * On the Surface tab the statement ends in `.surface()`: the profile's
+ * curves are carried along the path without being filled. What differs is
+ * kept in the branches that read {@link SweepPanel.surface}: the profile is
+ * the surface's own slot — a sketch, a curve object, single edges of a
+ * sketch or edges of a body, picked as in every curve row
+ * ({@link SurfaceProfilePicker}) — region picking is off, and the requests
+ * carry the flag, the extend amounts, the path and the profile and nothing
+ * a surface refuses. The path slot is the same for both kinds; edge clicks,
+ * sketch wires and timeline rows go to whichever of the path and the
+ * profile slot is armed. A curve, or edges of a body, selected before the
+ * tool was opened open the dialog on Surface with them as its profile — but
+ * one edge alone, which may be meant as the path and opens the dialog as
+ * usual.
  */
 export class SweepFeatureService {
   private panel: SweepPanel;
@@ -50,15 +66,16 @@ export class SweepFeatureService {
   private available = false;
   private profiles: SketchProfileOption[] = [];
   private sceneObjects: SceneObjectRender[] = [];
-  private hasSolid = false;
+  /** The scene holds a solid or a surface, whose edges the path may be picked from. */
+  private hasBody = false;
   private sceneSketchActive = false;
   private sketchUI: SketchUISuspender;
   /** Statement being edited in place (timeline double-click), or null. */
   private editTarget: FeatureEditTarget | null = null;
   /** View-state half of edit mode: pre-statement rollback + boundary. */
   private session = new EditSession();
-  /** Current sources of the edited statement, for seeding and highlighting. */
-  private sourceSlots: { profile: SourceSlotRef; path: SourceSlotRef } | null = null;
+  /** Current sources of the edited statement, for seeding and highlighting; `profiles` are a surface's, one per argument. */
+  private sourceSlots: { profile: SourceSlotRef; profiles: SourceSlotRef[]; path: SourceSlotRef } | null = null;
   /** The seeded path entities were already offered to edge picking once. */
   private pathSeedApplied = false;
   /** A full render arrived mid-session — picks died, sources re-fetch. */
@@ -75,19 +92,22 @@ export class SweepFeatureService {
   /** The shared whole-solid highlight (the scope chips' viewport echo). */
   private solidPick: SolidPickSelection;
   private selectionMenu: SelectionContextMenu;
-  private runner: ApplyRunner<SweepApplyOptions | SweepEditRequest>;
+  private runner: ApplyRunner<SweepApplyOptions | SweepEditOptions>;
   private relabeler: OptionRelabeler<SketchProfileOption[]>;
   /** The translucent body the current profile would sweep along the path. */
   private ghost: FeatureGhostOverlay;
   /** The `.region(…)` picks — dialog state, written on Apply. */
   private regions: RegionPicker;
+  /** The gestures into the profile slot of a surface, and that slot as the requests name it. */
+  private surfaceProfile: SurfaceProfilePicker;
 
   constructor(
     container: HTMLElement,
     private viewer: Viewer,
     private navbar: Navbar,
     private hooks: {
-      onEnter?: () => void;
+      /** May return the current selection — a curve or edges of a body seed the profile of a surface. */
+      onEnter?: () => ProfileDialogSeed | void;
       /** Armed or disarmed — lets the Sketch button owner re-check `isActive`. */
       onActiveChange?: () => void;
       onSuspendSketchUI?: () => void;
@@ -117,6 +137,8 @@ export class SweepFeatureService {
     this.panel.onExit = () => this.exit();
     this.panel.onChange = () => {
       this.panel.setMessage(null);
+      // The Solid / Surface tab may have moved.
+      this.syncKind();
       // The profile choice drives the scope's part restriction (producers
       // win — the statement inserts in the profile's scope).
       this.refreshScope();
@@ -125,9 +147,14 @@ export class SweepFeatureService {
     this.panel.onPathModeChange = () => this.syncPathMode();
     this.panel.onArmedSlotChange = () => {
       this.syncPickFilter();
-      // Another slot took the viewport — region picking hands it over.
+      // Another slot took the viewport — region picking and the right-click
+      // menu of a surface's profile hand it over; the path's menu goes when
+      // the surface's profile takes it.
       if (this.panel.armedSlot !== 'profile') {
         this.regions.stop();
+        this.surfaceProfile.close();
+      } else if (this.isCurveProfilePicking) {
+        this.hideContextMenu();
       }
     };
     this.panel.onRemoveScope = (index) => {
@@ -170,6 +197,18 @@ export class SweepFeatureService {
         this.runner.schedulePreview();
       },
     });
+    this.surfaceProfile = new SurfaceProfilePicker(container, viewer, this.panel.surfaceProfile, {
+      tool: 'sweep',
+      isLive: () => this.isCurveProfilePicking,
+      boundary: () => this.session.boundary ?? undefined,
+      onChange: () => {
+        this.panel.setMessage(null);
+        this.refreshHighlight();
+        this.runner.schedulePreview();
+      },
+      onRefusal: (message) => this.panel.setMessage(message),
+      onPreview: (members) => this.refreshHighlight(members),
+    });
 
     this.runner = new ApplyRunner({
       panel: this.panel,
@@ -178,7 +217,7 @@ export class SweepFeatureService {
       build: () => this.editTarget ? this.buildEditRequest() : this.buildRequest(),
       onSchedule: () => this.regions.sync(),
       send: (request, extras) => this.editTarget
-        ? applySweepEdit(this.editTarget, { ...(request as SweepEditRequest), ...extras })
+        ? applySweepEdit(this.editTarget, { ...(request as SweepEditOptions), ...extras })
         : applySweep({ ...(request as SweepApplyOptions), ...extras }),
       onApplied: () => this.exit(this.editTarget ? { editEnd: 'apply' } : { resume: 'lazy' }),
       failMessage: () => this.editTarget ? 'Could not apply the edit.' : 'Could not apply the sweep.',
@@ -202,7 +241,7 @@ export class SweepFeatureService {
       isArmed: () => this.armed,
       apply: (profiles) => {
         this.profiles = profiles;
-        this.panel.setOptions(profiles, this.editTarget ? true : this.hasSolid);
+        this.panel.setOptions(profiles, this.editTarget ? true : this.hasBody);
       },
     });
   }
@@ -228,6 +267,16 @@ export class SweepFeatureService {
    */
   get isEdgePicking(): boolean {
     return this.armed;
+  }
+
+  /**
+   * The profile slot of a surface holds the viewport: an edge click, a
+   * sketch's wire, a timeline row, a double-click and the right-click menu
+   * pick its curves — a curve object whole, an edge of a body as itself.
+   * With the path slot armed instead, they are the path.
+   */
+  get isCurveProfilePicking(): boolean {
+    return this.armed && this.panel.surface && this.panel.armedSlot === 'profile';
   }
 
   /** True while armed edge picking has suspended sketch editing. */
@@ -261,6 +310,8 @@ export class SweepFeatureService {
       this.ghost.clear();
       if (!isRollback) {
         this.editSceneStale = true;
+        // The engine's answer named edges by ids the rebuild retires.
+        this.panel.surfaceProfile.setKeepSource(null);
       }
       return;
     }
@@ -272,12 +323,17 @@ export class SweepFeatureService {
     this.scope.setScene(sceneObjects, this.scopePartLoc(), { resolveKeeps: true });
     this.panel.setScopeChips(this.scope.chips());
     this.hideContextMenu();
+    // The surface's profile slot re-resolves against the pre-statement scene;
+    // edges picked on any other scene drop with their ids.
+    const edgesDropped = this.panel.surfaceProfile.setScene(sceneObjects, { dropEntities: this.editSceneStale });
     if (this.editSceneStale) {
       this.editSceneStale = false;
       if (this.picks.entities.length > 0) {
         this.picks.clear();
         this.pathSeedApplied = false;
         this.panel.setMessage('The code changed — the re-picked path was reset.');
+      } else if (edgesDropped) {
+        this.panel.setMessage(PICKED_EDGES_RESET);
       }
       this.sourceSlots = null;
     }
@@ -285,6 +341,7 @@ export class SweepFeatureService {
       void this.loadEditSources();
     }
     this.panel.setOptions(this.profiles, true);
+    this.syncKeptProfile();
     void this.relabeler.refresh(this.profiles);
     this.refreshPathChips();
     this.refreshHighlight();
@@ -295,12 +352,14 @@ export class SweepFeatureService {
   update(sceneObjects: SceneObjectRender[]): void {
     this.sceneObjects = sceneObjects;
     this.profiles = collectWireSources(sceneObjects);
-    this.hasSolid = hasSolid(sceneObjects);
+    this.hasBody = hasSolid(sceneObjects) || hasSurface(sceneObjects);
     this.sceneSketchActive = this.profiles[0]?.kind === 'active';
-    // Offered whenever the scene has anything to work from — like Loft — and
-    // on a blank document (see {@link Viewer.sceneIsEmpty}). The dialog itself
-    // explains what's missing (a profile sketch, a path).
-    this.available = this.hasSolid || this.profiles.length > 0 || this.viewer.sceneIsEmpty;
+    // Offered whenever the scene has anything to work from — by the rule
+    // Extrude and Revolve follow: a curve or a surface among it, whose
+    // curves and edges a surface is swept from — and on a blank document
+    // (see {@link Viewer.sceneIsEmpty}). The dialog itself explains what's
+    // missing (a profile sketch, a path).
+    this.available = profileToolOffered(sceneObjects, this.profiles.length, this.viewer.sceneIsEmpty);
     this.navbar.setGroupVisible('create', this.available, 'sweep');
     this.syncButton();
     this.hideContextMenu();
@@ -326,7 +385,10 @@ export class SweepFeatureService {
     this.picks.clear();
     this.scope.setScene(sceneObjects, this.scopePartLoc());
     this.panel.setScopeChips(this.scope.chips());
-    this.panel.setOptions(this.profiles, this.hasSolid);
+    // The surface's profile slot likewise: picked edges drop, a sketch or a
+    // curve held whole re-finds its statement.
+    this.panel.surfaceProfile.setScene(sceneObjects, { dropEntities: true });
+    this.panel.setOptions(this.profiles, this.hasBody);
     void this.relabeler.refresh(this.profiles);
     this.refreshPathChips();
     this.refreshHighlight();
@@ -376,19 +438,16 @@ export class SweepFeatureService {
       thin: parsed.thin,
       extendStart: parsed.extendStart,
       extendEnd: parsed.extendEnd,
+      surface: parsed.surface,
       pathLabel: parsed.pathText,
       profileLabel: parsed.profileText,
+      profileLabels: parsed.profileTexts,
     });
     this.panel.setScopeChips(this.scope.chips());
     this.syncPickFilter();
     this.runner.schedulePreview();
   }
 
-  /**
-   * Current sources of the edited statement: the profile/path sketches (for
-   * highlighting) and the path's resolved edges — the seed offered when edge
-   * picking arms, so re-picking starts from the statement's own selection.
-   */
   /**
    * Push the variables in scope at the statement (edit mode) or at the end
    * of the file (create mode) to the dialog's expression fields. A response
@@ -400,6 +459,13 @@ export class SweepFeatureService {
       () => this.armed && (this.editTarget?.line ?? null) === line);
   }
 
+  /**
+   * Current sources of the edited statement: the profile/path sketches (for
+   * highlighting), the path's resolved edges — the seed offered when edge
+   * picking arms, so re-picking starts from the statement's own selection —
+   * and each of a surface's profiles, which its kept chips light and its
+   * first pick starts from.
+   */
   private async loadEditSources(): Promise<void> {
     const boundary = this.session.boundary;
     if (!boundary) {
@@ -410,8 +476,10 @@ export class SweepFeatureService {
       return;
     }
     this.sourceSlots = result.ok && result.feature === 'sweep'
-      ? { profile: result.profile, path: result.path }
-      : { profile: { kind: 'opaque' }, path: { kind: 'opaque' } };
+      ? { profile: result.profile, profiles: result.profiles ?? [result.profile], path: result.path }
+      : { profile: { kind: 'opaque' }, profiles: [{ kind: 'opaque' }], path: { kind: 'opaque' } };
+    this.panel.surfaceProfile.setKeepSources(this.sourceSlots.profiles);
+    this.syncKeptProfile();
     this.refreshHighlight();
     // The ghost's keep slots read `sourceSlots`, which resolves after
     // `enterEdit` already scheduled its preview — re-kick so the ghost appears
@@ -424,7 +492,7 @@ export class SweepFeatureService {
       return;
     }
     this.session.end('continue');
-    this.hooks.onEnter?.();
+    const seeded = this.hooks.onEnter?.();
     this.armed = true;
     this.scope.clear();
     this.regions.reset();
@@ -438,7 +506,11 @@ export class SweepFeatureService {
     this.viewer.pickSketchWires = true;
     this.syncButton();
     void this.refreshScopeVariables();
-    this.panel.show(this.profiles, this.hasSolid);
+    // A curve or edges of a body selected when the tool arms open the
+    // dialog on Surface with them in its Profile row; the slot reads them
+    // against the scene, which it takes first.
+    this.panel.surfaceProfile.setScene(this.sceneObjects, { dropEntities: true });
+    this.panel.show(this.profiles, this.hasBody, { preselection: seeded ? seeded.seed : [] });
     this.syncPickFilter();
     void this.relabeler.refresh(this.profiles);
     this.refreshPathChips();
@@ -470,6 +542,9 @@ export class SweepFeatureService {
     this.regions.reset();
     this.editPartLoc = null;
     this.solidPick.set([]);
+    this.surfaceProfile.close();
+    // The surface's profile slot lets go of what it holds, a consumed curve it kept drawn among it.
+    this.panel.surfaceProfile.reset('solid');
     this.syncButton();
     this.runner.cancelPreview();
     // The overlay is a compiledMesh sibling, so no render tears it down —
@@ -491,6 +566,9 @@ export class SweepFeatureService {
    * own edges, so re-picking is incremental), further plain clicks
    * accumulate, clicking a selected edge deselects it (a chain member
    * deselects its whole chain), empty-space clicks keep the selection.
+   * With the profile slot of a surface armed, an edge is a curve of the
+   * profile instead — a curve object whole, an edge of a body as itself —
+   * and never the path.
    */
   handleClick(shapeId: string | null, sub: SubSelection): void {
     // The armed scope slot takes any face or edge click as a whole-solid
@@ -505,6 +583,9 @@ export class SweepFeatureService {
         return;
       }
       this.toggleScope(option);
+      return;
+    }
+    if (this.surfaceProfile.handleClick(shapeId, sub)) {
       return;
     }
     if (!this.isEdgePicking || !shapeId || !sub || sub.type !== 'edge') {
@@ -568,9 +649,13 @@ export class SweepFeatureService {
    * Double-click: expand the pick ({@link expandDoubleClick}) — a surface's
    * rim edge to its rim loop, kept whole as a loop chain like the menu's
    * Boundary Loop, any other edge to its whole classified bucket, merged as
-   * plain picks.
+   * plain picks. With the profile slot of a surface armed, the rim loop or
+   * the bucket grows the profile instead.
    */
   async handleDoubleClick(shapeId: string | null, sub: SubSelection): Promise<void> {
+    if (this.isCurveProfilePicking) {
+      return this.surfaceProfile.handleDoubleClick(shapeId, sub);
+    }
     if (!this.isEdgePicking || !shapeId || !sub || sub.type !== 'edge') {
       return;
     }
@@ -601,8 +686,12 @@ export class SweepFeatureService {
     this.runner.schedulePreview();
   }
 
-  /** Right-click on an edge: the multi-select menu for that path pick. */
+  /** Right-click on an edge: the multi-select menu for that path pick — or, the profile slot of a surface armed, for the profile. */
   handleContextMenu(shapeId: string | null, sub: SubSelection, clientX: number, clientY: number): void {
+    if (this.isCurveProfilePicking) {
+      this.surfaceProfile.handleContextMenu(shapeId, sub, clientX, clientY);
+      return;
+    }
     if (!this.isEdgePicking) {
       return;
     }
@@ -641,11 +730,16 @@ export class SweepFeatureService {
   /**
    * A timeline row was clicked while the dialog is armed: the sketch lands in
    * the focused slot. Consumed on any sketch row so the default rollback
-   * can't close the dialog mid-flow.
+   * can't close the dialog mid-flow. With the profile slot of a surface
+   * armed, a sketch's, an entity's or a curve's row is the profile's; any
+   * other row keeps the timeline's own click.
    */
   handleTimelinePick(obj: SceneObjectRender): boolean {
     if (!this.armed) {
       return false;
+    }
+    if (this.isCurveProfilePicking) {
+      return this.surfaceProfile.handleTimelinePick(obj);
     }
     const sketch = resolveWireRow(obj, this.sceneObjects);
     if (sketch?.sourceLocation) {
@@ -664,11 +758,16 @@ export class SweepFeatureService {
 
   /**
    * A sketch wire was clicked in the 3D view: same as a timeline pick — the
-   * sketch lands in the focused slot.
+   * sketch lands in the focused slot; the profile slot of a surface takes
+   * the sketch whole, or the one edge clicked while it picks sketch edges.
    */
   handleSketchPick(shapeId: string): boolean {
     if (!this.armed) {
       return false;
+    }
+    if (this.isCurveProfilePicking) {
+      this.surfaceProfile.handleSketchPick(shapeId);
+      return true;
     }
     const sketch = resolveWireByShapeId(shapeId, this.sceneObjects);
     if (!sketch?.sourceLocation) {
@@ -714,19 +813,25 @@ export class SweepFeatureService {
    * mode asked. A slot the ghost can't address (a keep chip over an
    * expression, a path slot with nothing picked yet) means no ghost. A
    * refusal the server marks as worth saying — a path that forks, with the
-   * point — shows in the dialog: another pick is what settles it.
+   * point; a profile that is open, and so encloses nothing to fill; curves
+   * a solid has no face of; a surface's path with a sharp corner — shows in
+   * the dialog, with what the dialog itself offers in its place
+   * ({@link SurfaceProfilePicker.explain}): another pick, or the Surface
+   * tab for an open profile.
    */
   private async fetchGhost(signal: AbortSignal): Promise<GhostSolid[] | null> {
     const values = this.panel.values();
     if ('error' in values) {
       return null;
     }
-    const profile = this.ghostProfile();
+    // A surface sweeps its own slot's curves and names no regions: a field
+    // merely present reads as asked for, and a surface refuses it.
+    const profile = values.surface ? this.surfaceProfile.ghostProfile(this.profiles) : this.ghostProfile();
     const path = this.ghostPath();
     if (!profile || !path) {
       return null;
     }
-    const result = await fetchFeatureGhostResult({
+    const request: SweepGhostRequest = {
       feature: 'sweep',
       op: values.op,
       thin: values.thin,
@@ -734,10 +839,11 @@ export class SweepFeatureService {
       extendEnd: values.extendEnd,
       profile,
       path,
-      regions: this.regions.ghostPicks(),
-    }, featureGhostScope(this.editTarget), signal);
+      ...(values.surface ? { surface: true } : { regions: this.regions.ghostPicks() }),
+    };
+    const result = await fetchFeatureGhostResult(request, featureGhostScope(this.editTarget), signal);
     if (result.notice && !signal.aborted && this.armed) {
-      this.panel.setMessage(result.notice);
+      this.panel.setMessage(SurfaceProfilePicker.explain(result.notice));
     }
     return result.solids;
   }
@@ -800,11 +906,41 @@ export class SweepFeatureService {
     };
   }
 
+  /**
+   * The path slot's request field — a wire statement by call site, or the
+   * picked edges with their chains — or the message blocking it; null while
+   * the slot is empty, or keeps the statement's own path (edit mode).
+   */
+  private pathRef(): SweepPathRef | { error: string } | null {
+    const selection = this.panel.pathSelection();
+    if (selection?.kind === 'sketch') {
+      const { filePath, line, column, hasGeometry } = selection.option;
+      return hasGeometry ? { kind: 'sketch', filePath, line, column } : { error: 'The path sketch has nothing drawn.' };
+    }
+    if (selection?.kind === 'edges') {
+      return this.picks.isEmpty
+        ? { error: 'Pick the path edges first.' }
+        : { kind: 'edges', entities: this.picks.entities, chains: this.picks.apiChains() };
+    }
+    return null;
+  }
+
+  /** The path of a new statement, which it must have and its profile may not name as well, or the message blocking it. */
+  private createPathRef(): SweepPathRef | { error: string } {
+    if (this.panel.pathIsProfile()) {
+      return { error: 'The profile and path must be different sketches.' };
+    }
+    return this.pathRef() ?? { error: 'Choose a path for the sweep.' };
+  }
+
   /** The request for the current form state, or the message blocking it. */
   private buildRequest(): SweepApplyOptions | { error: string } {
     const values = this.panel.values();
     if ('error' in values) {
       return values;
+    }
+    if (values.surface) {
+      return this.buildSurfaceRequest(values);
     }
     const profile = this.panel.selectedProfile();
     if (!profile) {
@@ -813,29 +949,9 @@ export class SweepFeatureService {
     if (!profile.hasGeometry) {
       return { error: 'Draw a profile in the sketch first.' };
     }
-    const pathSel = this.panel.pathSelection();
-    if (!pathSel) {
-      return { error: 'Choose a path for the sweep.' };
-    }
-    let path: SweepApplyOptions['path'];
-    if (pathSel.kind === 'sketch') {
-      const option = pathSel.option;
-      if (option.filePath === profile.filePath && option.line === profile.line) {
-        return { error: 'The profile and path must be different sketches.' };
-      }
-      if (!option.hasGeometry) {
-        return { error: 'The path sketch has nothing drawn.' };
-      }
-      path = { kind: 'sketch', filePath: option.filePath, line: option.line, column: option.column };
-    } else {
-      if (this.picks.isEmpty) {
-        return { error: 'Pick the path edges first.' };
-      }
-      path = {
-        kind: 'edges',
-        entities: this.picks.entities,
-        chains: this.picks.apiChains(),
-      };
+    const path = this.createPathRef();
+    if ('error' in path) {
+      return path;
     }
     return {
       op: values.op,
@@ -858,41 +974,56 @@ export class SweepFeatureService {
   }
 
   /**
+   * The create request of a surface: the flag, the extend amounts, the path
+   * and the profile its slot holds — no scope and no regions, which a
+   * surface refuses. A sketch with nothing drawn blocks it as it blocks a
+   * solid.
+   */
+  private buildSurfaceRequest(values: SweepOptionValues): SweepApplyOptions | { error: string } {
+    const sketch = this.surfaceProfile.sketchOption(this.profiles);
+    if (sketch && !sketch.hasGeometry) {
+      return { error: 'Draw a profile in the sketch first.' };
+    }
+    const path = this.createPathRef();
+    if ('error' in path) {
+      return path;
+    }
+    return this.surfaceProfile.createRequest({ ...values, path }, this.profiles);
+  }
+
+  /**
    * The edit-mode apply payload. Slots still on their "Current: …" entry are
    * omitted, so the transform preserves the statement's expressions byte for
    * byte; a re-sourced path/profile ships as a sketch ref or edge picks (the
-   * latter synthesized against the session boundary).
+   * latter synthesized against the session boundary). The extend amounts
+   * are always sent: an edit without them drops the chains. A surface's
+   * payload is its values, the path, the session fields and its profile
+   * alone: the server drops what the statement held that a surface cannot
+   * carry.
    */
-  private buildEditRequest(): Parameters<typeof applySweepEdit>[1] | { error: string } {
+  private buildEditRequest(): SweepEditOptions | { error: string } {
     const values = this.panel.values();
     if ('error' in values) {
       return values;
     }
-    const pathSel = this.panel.pathSelection();
-    const profileSel = this.panel.profileSelection();
-
-    let path: Parameters<typeof applySweepEdit>[1]['path'];
-    if (pathSel?.kind === 'sketch') {
-      if (!pathSel.option.hasGeometry) {
-        return { error: 'The path sketch has nothing drawn.' };
-      }
-      path = {
-        kind: 'sketch',
-        filePath: pathSel.option.filePath,
-        line: pathSel.option.line,
-        column: pathSel.option.column,
-      };
-    } else if (pathSel?.kind === 'edges') {
-      if (this.picks.isEmpty) {
-        return { error: 'Pick the path edges first.' };
-      }
-      path = {
-        kind: 'edges',
-        entities: this.picks.entities,
-        chains: this.picks.apiChains(),
-      };
+    // The statement's own profile is one the kind on show cannot be made from.
+    const refusal = this.panel.profileKind.keptRefusal();
+    if (refusal) {
+      return { error: refusal };
     }
-    let profile: Parameters<typeof applySweepEdit>[1]['profile'];
+    let path: SweepPathRef | undefined;
+    const pathResult = this.pathRef();
+    if (pathResult !== null) {
+      if ('error' in pathResult) {
+        return pathResult;
+      }
+      path = pathResult;
+    }
+    if (values.surface) {
+      return this.surfaceProfile.editRequest({ ...values, path }, this.session, { picksBeside: path?.kind === 'edges' });
+    }
+    const profileSel = this.panel.profileSelection();
+    let profile: SweepEditOptions['profile'];
     if (profileSel?.kind === 'sketch') {
       if (!profileSel.option.hasGeometry) {
         return { error: `Nothing is drawn in "${profileSel.option.label}" yet.` };
@@ -946,27 +1077,21 @@ export class SweepFeatureService {
   /**
    * Repaint the viewport selection: the picked path edges plus the wires of
    * the sketches chosen in the slots — the dialog's inputs stay visible in
-   * 3D. `previewMembers` (a hovered menu item) show on top of the selection.
+   * 3D; a surface's profile as its slot holds it. `previewMembers` (a
+   * hovered menu item) show on top of the selection.
    */
   private refreshHighlight(previewMembers: SelectedEntity[] = []): void {
     if (!this.armed) {
       return;
     }
     const sketches: SketchProfileOption[] = [];
-    const keepEntities: SelectedEntity[] = [];
-    const profile = this.panel.selectedProfile();
-    if (profile) {
-      sketches.push(profile);
-    }
-    const path = this.panel.pathSelection();
-    if (path?.kind === 'sketch') {
-      sketches.push(path.option);
-    }
+    const entities: SelectedEntity[] = [];
+    const wireIds: string[] = [];
     // Slots kept on the statement's own expressions light up through the
     // resolved current sources at the rolled-back view.
     const keepSlot = (slot: SourceSlotRef | undefined): void => {
       if (slot?.kind === 'entities') {
-        keepEntities.push(...slot.entities.map(e => ({ shapeId: e.shapeId, sub: e.sub })));
+        entities.push(...slot.entities.map(e => ({ shapeId: e.shapeId, sub: e.sub })));
       } else if (slot?.kind === 'sketch') {
         const option = this.profiles.find(o => o.filePath === slot.filePath && o.line === slot.line);
         if (option) {
@@ -974,16 +1099,30 @@ export class SweepFeatureService {
         }
       }
     };
-    if (this.panel.profileSelection()?.kind === 'keep') {
-      keepSlot(this.sourceSlots?.profile);
+    if (this.panel.surface) {
+      // What the surface's profile slot holds, kept arguments as what they resolved to.
+      const lit = this.surfaceProfile.highlight();
+      wireIds.push(...lit.wireIds);
+      entities.push(...lit.entities);
+    } else {
+      const profile = this.panel.selectedProfile();
+      if (profile) {
+        sketches.push(profile);
+      }
+      if (this.panel.profileSelection()?.kind === 'keep') {
+        keepSlot(this.sourceSlots?.profile);
+      }
     }
-    if (path?.kind === 'keep') {
+    const path = this.panel.pathSelection();
+    if (path?.kind === 'sketch') {
+      sketches.push(path.option);
+    } else if (path?.kind === 'keep') {
       keepSlot(this.sourceSlots?.path);
     }
-    const wireIds = sketches.flatMap(option => sketchWireShapeIds(option, this.sceneObjects));
-    const shown = mergeUniqueEntities(mergeUniqueEntities(this.picks.entities, keepEntities), previewMembers);
-    // The chosen scope solids ride the same pass, highlighted whole.
-    this.solidPick.set(this.scope.shapeIds());
+    wireIds.push(...sketches.flatMap(option => sketchWireShapeIds(option, this.sceneObjects)));
+    const shown = mergeUniqueEntities(mergeUniqueEntities(this.picks.entities, entities), previewMembers);
+    // The chosen scope solids ride the same pass, highlighted whole — parked under Surface.
+    this.solidPick.set(this.panel.surface ? [] : this.scope.shapeIds());
     this.solidPick.refreshHighlight({ entities: shown, wireIds });
   }
 
@@ -1022,13 +1161,36 @@ export class SweepFeatureService {
   /**
    * The viewer's pick filter follows the armed slot: the scope slot opens
    * everything (any face or edge click resolves to its owning solid), the
-   * others keep the full-time edge picking the path slot owns.
+   * profile slot of a surface picks what every curve row picks, the others
+   * keep the full-time edge picking the path slot owns.
    */
   private syncPickFilter(): void {
     if (!this.armed) {
       return;
     }
-    this.viewer.pickFilter = this.panel.armedSlot === 'scope' ? 'all' : 'edge';
+    this.viewer.pickFilter = this.panel.armedSlot === 'scope' ? 'all'
+      : this.isCurveProfilePicking ? this.panel.surfaceProfile.channels().pickFilter
+        : 'edge';
+  }
+
+  /**
+   * The Solid / Surface tab is read here on every change of the dialog: the
+   * profile slot of the kind on show takes the viewport's edges or not,
+   * what a change of kind ends ends, and a statement whose own profile the
+   * kind on show cannot be made from says so at once.
+   */
+  private syncKind(): void {
+    this.surfaceProfile.syncKind(this.panel.surface, this.regions);
+    this.syncPickFilter();
+    const refusal = this.panel.profileKind.keptRefusal();
+    if (refusal) {
+      this.panel.setMessage(refusal);
+    }
+  }
+
+  /** Edit mode: what the statement's own profile is, as far as the engine and the pre-statement scene say. */
+  private syncKeptProfile(): void {
+    this.panel.profileKind.setKept(SurfaceProfilePicker.keptKind(this.sourceSlots?.profiles ?? null, this.profiles, this.sceneObjects));
   }
 
   /**

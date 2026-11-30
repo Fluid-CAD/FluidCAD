@@ -195,6 +195,13 @@ describe('feature-ghost route — custom features', () => {
     expect(body).toEqual({ success: true, solids: [{ meshes: [] }], derived: { size: 'M6', head: 'flat' } });
   });
 
+  it('passes on what the build would warn of, when the kernel reports any', async () => {
+    answer = { status: 200, solids: [{ meshes: [] }], warnings: ['standoff: the hole is wider than the boss.'] };
+    const { status, body } = await post({ feature: 'custom', id: 'acme.standoff', values: { height: 5 }, refs: { face: [FACE] } });
+    expect(status).toBe(200);
+    expect(body).toEqual({ success: true, solids: [{ meshes: [] }], warnings: ['standoff: the hole is wider than the boss.'] });
+  });
+
   it('carries literals as they are, statements by call site, world axes, and an edit\'s statement', async () => {
     await post({
       feature: 'custom', id: 'acme.boltCircle',

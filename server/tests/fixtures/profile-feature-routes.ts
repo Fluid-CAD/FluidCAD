@@ -1,4 +1,4 @@
-// The apply and preview routes of a profile feature with a surface mode (extrude, revolve, sweep; loft next), mounted over a fake engine host or one reading a scene the real engine built, and what the tests read of that engine.
+// The apply and preview routes of a profile feature with a surface mode (extrude, revolve, sweep, loft), mounted over a fake engine host or one reading a scene the real engine built, and what the tests read of that engine.
 
 import { expect } from 'vitest';
 import express from 'express';

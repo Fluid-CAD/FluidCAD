@@ -46,7 +46,7 @@ Take these unless the user, the drawing, or the project says otherwise. Every on
 
 Ask **one focused question, once, batched with any others**, only when the gap makes the model:
 
-- **impossible** to build as described (contradictory dimensions, a feature that needs surface modeling or 3D curves),
+- **impossible** to build as described (contradictory dimensions, a feature that needs sheet metal),
 - **fit-critical** (a bore, a shaft, a mating distance, a hole pattern that must match another part with no number given),
 - **safety-critical** (load-bearing wall thickness, a guard, a pressure boundary), or
 - **compliance-bound** (a standard the user named without the values it fixes).
@@ -338,7 +338,7 @@ When you do use one: say so before doing it and strip it with `clear_breakpoints
 
 ## Known limitations
 
-FluidCAD does not currently support **3D curves** (work around by sketching on several planes and combining), or **surface modeling and sheet metal**. If the request fundamentally needs them, say so up front rather than faking it with solids.
+FluidCAD does not currently support **sheet metal**. If the request fundamentally needs it, say so up front rather than faking it with solids. Surfaces are made with `.surface()` on `extrude`, `revolve`, `sweep` and `loft`, and turned into solids with `thicken(t, s)`; curves in space with `intersect`, `project` and `offset(d, edges, { on })` outside a sketch, `bridge` and `curve`. Read their docs before using them.
 
 ## Progressive references
 

@@ -32,7 +32,7 @@ export type OperandRowSpec<R extends string> = {
 /**
  * A signed value typed in a field, as the requests carry it — a number, or
  * an expression with the declaration a new name commits — or why it can't
- * be sent: an empty or unreadable field, or zero.
+ * be sent: an empty or unreadable field, or zero where the tool refuses it.
  */
 export type SignedRead = { value: ValueExpr; newVariables?: NewVariable[] } | { error: string };
 
@@ -117,7 +117,7 @@ export abstract class OperandRowPanel<R extends string, X extends string = never
       title: opts.title,
       icon: iconUrl(opts.id),
       width: opts.width,
-      bodyHtml: opts.bodyHtml ?? opts.rows.map(spec => `<div data-role="${spec.row}-slot"></div>`).join(''),
+      bodyHtml: opts.bodyHtml ?? OperandRowPanel.slotsHtml(opts.rows),
     });
     this.editTitle = opts.editTitle;
     this.rows = opts.rows.map(spec => spec.row);
@@ -248,6 +248,11 @@ export abstract class OperandRowPanel<R extends string, X extends string = never
     return !('keep' in picks) && picks.picks.length === 0;
   }
 
+  /** The operand rows' elements, one under another: a body's default, or its start. */
+  protected static slotsHtml<R extends string>(rows: readonly OperandRowSpec<R>[]): string {
+    return rows.map(spec => `<div data-role="${spec.row}-slot"></div>`).join('');
+  }
+
   /** Create mode, after the rows emptied: the subclass's options back to their defaults. */
   protected resetOptions(): void {}
 
@@ -264,16 +269,20 @@ export abstract class OperandRowPanel<R extends string, X extends string = never
   }
 
   /**
-   * A value field whose sign picks the side (Offset's distance, Thicken's
+   * A value field whose sign picks the side (an offset's distance, Thicken's
    * thickness), read for the requests: what it holds, or the message keeping
-   * them back — `noun` names the value in it.
+   * them back — `noun` names the value in it. Zero is refused, unless the
+   * tool makes something of it (`zero`: an offset surface's copy).
    */
-  protected readSigned(field: ExpressionField, noun: string): SignedRead {
+  protected readSigned(field: ExpressionField, noun: string, opts: { zero?: boolean } = {}): SignedRead {
     const read = field.read();
     if ('error' in read && read.error !== 'empty') {
       return { error: `Enter a valid ${noun} — ${read.error}.` };
     }
-    if ('error' in read || read.value === 0) {
+    if ('error' in read && opts.zero) {
+      return { error: `Enter a ${noun}.` };
+    }
+    if ('error' in read || (read.value === 0 && !opts.zero)) {
       return { error: `Enter a ${noun} other than zero: a negative one goes to the other side.` };
     }
     return { value: read.value, ...(read.newVariable ? { newVariables: [read.newVariable] } : {}) };

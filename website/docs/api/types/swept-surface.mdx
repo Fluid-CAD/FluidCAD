@@ -75,7 +75,8 @@ sideFaces(...args: (number | FaceFilter)[]): ISelection
 
 The swept faces: every face of the surface. One per edge of the
 profile, or one per stretch of a sweep's path each edge is carried
-along.
+along; a loft's, one per stretch of the profiles between the vertices
+that change them.
 
 **Returns**: `ISelection`
 
@@ -93,8 +94,9 @@ startEdges(...args: (number | EdgeFilter)[]): ISelection
 
 The edges at the profile's first position: on the sketch plane for an
 extrude in one direction, at the start angle for a revolve, at the
-start of the path for a sweep. A full turn has none, nor has a sweep
-along a closed path.
+start of the path for a sweep, the first profile as it lies on a
+loft's surface. A full turn has none, nor has a sweep along a closed
+path.
 
 **Returns**: `ISelection`
 
@@ -112,8 +114,8 @@ endEdges(...args: (number | EdgeFilter)[]): ISelection
 
 The edges at the profile's last position: at the distance for an
 extrude in one direction, at the end angle for a revolve, at the end
-of the path for a sweep. A full turn has none, nor has a sweep along a
-closed path.
+of the path for a sweep, the last profile as it lies on a loft's
+surface. A full turn has none, nor has a sweep along a closed path.
 
 **Returns**: `ISelection`
 
@@ -131,7 +133,8 @@ sideEdges(...args: (number | EdgeFilter)[]): ISelection
 
 The edges the profile's vertices trace: the seams between the faces
 and, for an open profile, its two free sides (a revolve's arcs or
-circles). A vertex on a revolve's axis traces none.
+circles); a loft's run from profile to profile. A vertex on a
+revolve's axis traces none.
 
 **Returns**: `ISelection`
 

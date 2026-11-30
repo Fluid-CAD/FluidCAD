@@ -2192,7 +2192,7 @@ export type ApplyFeatureOptions = {
  * reason the selection couldn't be expressed as code.
  */
 export async function applyFeature(
-  feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'offset',
+  feature: 'fillet' | 'chamfer' | 'shell' | 'sketch',
   value: ValueExpr | null,
   entities: ApplyFeatureEntity[],
   options: ApplyFeatureOptions = {},
@@ -4582,7 +4582,7 @@ export type FeatureSourcesResult =
    * off the parsed statement.
    */
   | { ok: true; feature: 'offset-surface'; faces: SourceSlotRef[] }
-  | { ok: true; feature: 'shell' | 'fillet' | 'chamfer' | 'offset'; selection: SourceSlotRef }
+  | { ok: true; feature: 'shell' | 'fillet' | 'chamfer'; selection: SourceSlotRef }
   /**
    * A colour: the faces it paints, as entities on the pre-statement solids
    * (`opaque` when it paints whole objects or nothing pickable), plus the
@@ -6493,7 +6493,7 @@ export type ValueFeatureEditOptions = EditSessionFields & {
 
 /** Rewrite the shell/fillet/chamfer statement at `edit` in place. */
 export async function applyValueFeatureEdit(
-  feature: 'shell' | 'fillet' | 'chamfer' | 'offset',
+  feature: 'shell' | 'fillet' | 'chamfer',
   edit: FeatureEditTarget,
   options: ValueFeatureEditOptions,
 ): Promise<ApplyFeatureResponse> {

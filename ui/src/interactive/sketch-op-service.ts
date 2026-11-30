@@ -407,8 +407,6 @@ export class SketchOpService {
     this.syncPickSlot();
     this.title.textContent = this.config.title;
     this.setToggles(this.defaultToggleValues());
-    // A fresh sketch-toolbar arming is always inside a sketch — every toggle applies.
-    this.setHiddenToggles([]);
     this.panel.classList.remove('hidden');
     viewportChrome.setDialogOpen(this.panel.id, true);
     this.onVisibilityChange?.(true);
@@ -428,7 +426,6 @@ export class SketchOpService {
     target: FeatureEditTarget,
     parsed: ParsedSketchOp,
     expectedStatement: string,
-    opts: { hideToggles?: SketchOpToggleKey[] } = {},
   ): void {
     this.exit('reopen');
     this.active = true;
@@ -443,10 +440,6 @@ export class SketchOpService {
     this.setToggles(parsed.feature === 'offset'
       ? { close: parsed.close }
       : {});
-    // Options the edited statement's context makes invalid (a face offset
-    // outside a sketch takes no close chain) hide their rows; a hidden
-    // toggle also unchecks, so an apply writes the valid form.
-    this.setHiddenToggles(opts.hideToggles ?? []);
     this.panel.classList.remove('hidden');
     viewportChrome.setDialogOpen(this.panel.id, true);
     this.onVisibilityChange?.(true);
@@ -461,22 +454,6 @@ export class SketchOpService {
   private setToggles(values: Partial<Record<SketchOpToggleKey, boolean>>): void {
     for (const [key, input] of this.toggles) {
       input.checked = values[key] === true;
-    }
-  }
-
-  /**
-   * Hide (and uncheck) the given toggle rows for this dialog opening —
-   * options the edited statement's context makes invalid. Openings that
-   * pass none restore every row.
-   */
-  private setHiddenToggles(keys: SketchOpToggleKey[]): void {
-    const hidden = new Set(keys);
-    for (const [key, input] of this.toggles) {
-      const row = input.closest('label');
-      row?.classList.toggle('hidden', hidden.has(key));
-      if (hidden.has(key)) {
-        input.checked = false;
-      }
     }
   }
 

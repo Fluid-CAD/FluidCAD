@@ -193,10 +193,6 @@ export class ModifyPickService {
   private editSceneStale = false;
 
   private buttons = new Map<ModifyFeatureKind, FeatureButton>();
-  /** The last render's modify-group visibility — offset re-derives on highlight changes. */
-  private modifyVisible = false;
-  /** The neutral-mode selection holds a face — the Offset button's gate. */
-  private neutralFaceHighlighted = false;
   private sketchPanel: SketchStartPanel;
   private panel: ModifyPanel;
   /** The rendered selection chip rows — chip index to pick members. */
@@ -256,11 +252,6 @@ export class ModifyPickService {
     const group = navbar.addGroup('modify', { visible: false });
     const createHost = navbar.getGroup('create') ?? navbar.addGroup('create', { visible: false, immune: true });
     for (const kind of FEATURE_ORDER) {
-      if (kind === 'offset') {
-        // Offset mounts later ({@link mountOffsetButton}) — its group sits
-        // after the boolean group, which doesn't exist yet at this point.
-        continue;
-      }
       const config = FEATURES[kind];
       const button = new FeatureButton(
         // Sketch sits ahead of the Extrude button, so the create group reads
@@ -526,13 +517,6 @@ export class ModifyPickService {
     this.navbar.setGroupVisible('modify', modifyVisible);
     // Shell rides the create group, so it can't inherit that visibility.
     this.buttons.get('shell')!.setVisible(modifyVisible);
-    // Offset needs a face to work on: hidden until one is highlighted (or
-    // its own mode is armed — the button must stay togglable while up). A
-    // render kills every highlight (measure drops its selection without
-    // notifying), so the face gate resets with it.
-    this.modifyVisible = modifyVisible;
-    this.neutralFaceHighlighted = false;
-    this.syncOffsetButton();
     this.navbar.setGroupVisible('create', true, 'sketch');
     this.syncButtons();
     if (this.feature) {
@@ -564,7 +548,7 @@ export class ModifyPickService {
    */
   enterEdit(
     target: FeatureEditTarget,
-    parsed: Extract<ParsedFeatureStatement, { feature: 'shell' | 'fillet' | 'chamfer' | 'offset' }>,
+    parsed: Extract<ParsedFeatureStatement, { feature: 'shell' | 'fillet' | 'chamfer' }>,
     info: Omit<EditSessionInfo, 'target'>,
   ): void {
     // A sketch dialog in any state steps aside; its sketch stays. Lazy —
@@ -638,8 +622,7 @@ export class ModifyPickService {
       return;
     }
     if (result.ok
-      && (result.feature === 'shell' || result.feature === 'fillet' || result.feature === 'chamfer'
-        || result.feature === 'offset')
+      && (result.feature === 'shell' || result.feature === 'fillet' || result.feature === 'chamfer')
       && result.selection.kind === 'entities') {
       this.selection.entities = result.selection.entities.map(e => ({ shapeId: e.shapeId, sub: e.sub }));
       this.selection.chains = [];
@@ -1576,7 +1559,7 @@ export class ModifyPickService {
       this.panel.setApplyEnabled(false);
       try {
         const result = await applyValueFeatureEdit(
-          this.feature as 'shell' | 'fillet' | 'chamfer' | 'offset',
+          this.feature as 'shell' | 'fillet' | 'chamfer',
           this.editTarget,
           {
             value: value!,
@@ -1732,7 +1715,7 @@ export class ModifyPickService {
     let result: ApplyFeatureResponse;
     try {
       result = this.editTarget
-        ? await applyValueFeatureEdit(this.feature as 'shell' | 'fillet' | 'chamfer' | 'offset', this.editTarget, {
+        ? await applyValueFeatureEdit(this.feature as 'shell' | 'fillet' | 'chamfer', this.editTarget, {
           value: previewValue!,
           joinType: this.shellJoinType() ?? undefined,
           distance2: chamferPreview?.distance2,
@@ -2052,59 +2035,11 @@ export class ModifyPickService {
     this.ghostSeq++;
   }
 
-  /**
-   * Create the Offset button in its own toolbar group. Called from main.ts
-   * AFTER the boolean service registers its group — navbar groups render in
-   * registration order, and Offset sits right after the boolean tools.
-   */
-  mountOffsetButton(): void {
-    const host = this.navbar.addGroup('offset', { visible: false });
-    const config = FEATURES.offset;
-    const button = new FeatureButton(host, {
-      icon: iconUrl('offset'),
-      label: config.label,
-      tip: config.buttonTitle,
-      ariaLabel: config.buttonTitle,
-    });
-    button.onClick = () => {
-      if (this.feature === 'offset') {
-        this.exit();
-      } else {
-        this.enter('offset');
-      }
-    };
-    this.buttons.set('offset', button);
-    this.syncOffsetButton();
-  }
-
-  /**
-   * The neutral-mode selection changed (measure owns it) — the Offset button
-   * shows exactly while a face is highlighted, so the tool is offered where
-   * it can act and stays out of the toolbar otherwise.
-   */
-  noteNeutralSelection(selection: SelectedEntity[]): void {
-    this.neutralFaceHighlighted = selection.some(e => e.sub.type === 'face');
-    this.syncOffsetButton();
-  }
-
-  /**
-   * Offset's group shows with the modify tools, gated on a highlighted face
-   * (or its own armed mode). A blank document has no face to highlight, so it
-   * shows Offset outright, like the rest of the toolbar (see
-   * {@link Viewer.sceneIsEmpty}).
-   */
-  private syncOffsetButton(): void {
-    this.navbar.setGroupVisible('offset', this.modifyVisible
-      && (this.neutralFaceHighlighted || this.feature === 'offset' || this.viewer.sceneIsEmpty));
-  }
-
   private syncButtons(): void {
     for (const [kind, btn] of this.buttons) {
       btn.setActive(this.feature === kind
         || (kind === 'sketch' && this.sketchSession !== null));
     }
-    // Arming/exiting offset changes its button's visibility gate.
-    this.syncOffsetButton();
     // The sketch button never hides (it votes its create group visible on
     // every render); it disables while another feature dialog is up — an
     // extrude/sweep/loft dialog, or this service's own fillet/chamfer/shell.

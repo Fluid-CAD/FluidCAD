@@ -44,8 +44,8 @@ type OffsetCurveWires = {
  * statement's own arguments as "Current: …" chips and the field on its own
  * distance, and Apply sends only what changed — a re-picked row, a new
  * distance. The rows, the gestures, editing and the preview are the
- * operand-row dialogs' ({@link OperandRowService}). The `offset` rows of
- * the sketch tool and the face Offset open their own dialogs.
+ * operand-row dialogs' ({@link OperandRowService}). The sketch tool's
+ * `offset` rows open its own dialog, and the surface form Surfaces › Offset.
  */
 export class OffsetCurveFeatureService extends OperandRowService<OffsetCurveRow, never, OffsetCurveWires, OffsetCurvePanel> {
   constructor(

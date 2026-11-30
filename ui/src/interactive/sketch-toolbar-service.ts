@@ -422,7 +422,6 @@ export class SketchToolbarService {
     target: FeatureEditTarget,
     parsed: Extract<ParsedFeatureStatement, { feature: 'offset' }>,
     expectedStatement: string,
-    opts: { insideSketch?: boolean } = {},
   ): void {
     const service = this.offsetOp;
     // Disarming leaves an armed tool cleanly — except when the dialog is
@@ -432,11 +431,7 @@ export class SketchToolbarService {
       this.handleToolSelect(null);
     }
     this.toolbar.setActiveTool('offset');
-    // A face offset outside a sketch takes no close chain (the kernel
-    // refuses it) — that row hides for this opening.
-    service.enterEdit(target, parsed, expectedStatement, {
-      hideToggles: opts.insideSketch === false ? ['close'] : [],
-    });
+    service.enterEdit(target, parsed, expectedStatement);
     if (this.activeSketchInfo) {
       service.noteSketchActive();
       this.activateDragHandler();

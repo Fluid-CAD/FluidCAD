@@ -71,7 +71,6 @@ export const TOOL_SYNONYMS: Readonly<Record<string, readonly string[]>> = Object
   'part:plane': ['datum', 'work plane', 'offset plane'],
   'part:fillet': ['round', 'radius', 'blend'],
   'part:chamfer': ['bevel', 'break edge'],
-  'part:offset': ['thicken', 'face offset'],
   'part:repeat': ['pattern', 'array', 'linear', 'circular', 'instances'],
   'part:copy': ['duplicate', 'clone'],
   'part:mirror': ['symmetry', 'flip', 'reflect'],

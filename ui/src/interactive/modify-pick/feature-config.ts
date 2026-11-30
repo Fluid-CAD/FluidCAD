@@ -1,7 +1,7 @@
 import { ICON_IMG_FALLBACK } from '../../ui/object-icons';
 import { iconUrl } from '../../ui/icon-url';
 
-export type ModifyFeatureKind = 'sketch' | 'fillet' | 'chamfer' | 'shell' | 'offset';
+export type ModifyFeatureKind = 'sketch' | 'fillet' | 'chamfer' | 'shell';
 
 /**
  * The chamfer dialog's type dropdown — which `chamfer()` overload the
@@ -28,12 +28,11 @@ export type FeatureConfig = {
 };
 
 /**
- * Toolbar order — Sketch first, then Fillet, Chamfer, Shell, Offset. Sketch
- * renders in the create group (shared with Extrude, immune to the
- * sketch-toolbar takeover); the rest form the modify group. Offset only
- * shows while a face is highlighted (its kernel form takes faces).
+ * Toolbar order — Sketch first, then Fillet, Chamfer, Shell. Sketch renders
+ * in the create group (shared with Extrude, immune to the sketch-toolbar
+ * takeover); the rest form the modify group.
  */
-export const FEATURE_ORDER: ModifyFeatureKind[] = ['sketch', 'fillet', 'chamfer', 'shell', 'offset'];
+export const FEATURE_ORDER: ModifyFeatureKind[] = ['sketch', 'fillet', 'chamfer', 'shell'];
 
 export const FEATURES: Record<ModifyFeatureKind, FeatureConfig> = {
   // Sketch never enters the shared value/expression bar — only its label,
@@ -54,11 +53,6 @@ export const FEATURES: Record<ModifyFeatureKind, FeatureConfig> = {
     label: 'Shell', buttonTitle: 'Shell', valueLabel: 'Thickness', defaultValue: -2,
     pickFilter: 'face', valueSign: 'nonzero', joinRow: true, exprSuffix: ')',
     negativeHint: 'negative hollows inward',
-  },
-  offset: {
-    label: 'Offset', buttonTitle: 'Offset the outlines of the highlighted faces', valueLabel: 'Distance', defaultValue: 1,
-    pickFilter: 'face', valueSign: 'nonzero', joinRow: false, exprSuffix: ')',
-    negativeHint: 'negative offsets inward',
   },
 };
 

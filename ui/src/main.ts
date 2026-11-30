@@ -2121,7 +2121,7 @@ function isMirror2DRow(obj: SceneObjectRender): boolean {
 
 /**
  * Timeline rows edited outside the registry's dialogs: the modify tools'
- * (shell, fillet, chamfer — and a face-target offset), and the 2D ops that
+ * (shell, fillet, chamfer), and the 2D ops that
  * sit under their sketch and re-open over it there (offset, 2D fillet,
  * projection; an intersect row parses as the project feature and shares its
  * dialog). Slot rows are deliberately absent — the slot edit dialog was
@@ -2274,24 +2274,15 @@ async function openFeatureEditor(
     return;
   }
   if (parsed.feature === 'offset') {
-    const parent = SceneIndex.of(viewer.currentSceneObjects).parent(obj);
-    const parentSketch = parent?.type === 'sketch' ? parent : undefined;
-    if (parentSketch) {
-      // A 2D op lives inside a sketch body: pausing the build just BEFORE its
-      // statement puts the sketch its arguments see on screen — the offset's
-      // result absent, a removed original visible and re-pickable — the 2D
-      // counterpart of EditSession's pre-statement rollback.
-      closeFeatureDialogs();
-      pauseBeforeSketchStatement(obj, index);
-      sketchService.enterOffsetEdit(target, parsed, result.statement, { insideSketch: true });
-    } else {
-      // A top-level (face-target) offset edits on the modify rails like
-      // fillet/shell — real 3D face re-picking against the pre-statement
-      // rollback. The gesture owes the classic after-the-statement pause the
-      // timeline deferred for offset rows.
-      addBreakpoint(target);
-      modifyService.enterEdit(target, parsed, info);
-    }
+    // A 2D op lives inside a sketch body: pausing the build just BEFORE its
+    // statement puts the sketch its arguments see on screen — the offset's
+    // result absent, a removed original visible and re-pickable — the 2D
+    // counterpart of EditSession's pre-statement rollback. (The forms of
+    // `offset` outside a sketch make offset-surface and offset-curve rows,
+    // which the registry's dialogs edit.)
+    closeFeatureDialogs();
+    pauseBeforeSketchStatement(obj, index);
+    sketchService.enterOffsetEdit(target, parsed, result.statement);
   } else if (parsed.feature === 'fillet' && obj.type === 'fillet2d') {
     // A fillet statement parses identically in 2D and 3D — the row's type
     // tells them apart. The 2D one follows the offset's pause-before
@@ -2995,13 +2986,9 @@ const colorService = new ColorFeatureService(container, viewer, navbar, {
   onResumeSketchUI: resumeSketchForFeature,
 });
 
-// The Offset button's group renders right after the color group — navbar
-// groups sit in registration order, so it mounts here.
-modifyService.mountOffsetButton();
-
 // Constructed after every other part-mode tool — the connector is assembly
 // prep rather than modelling, so its group registers last and the Connector
-// button sits at the very end of the bar (…, | Boolean, | Color, | Offset, | Connector).
+// button sits at the very end of the bar (…, | Boolean, | Color, | Connector).
 const connectorService = new ConnectorFeatureService(container, viewer, navbar, {
   onEnter: () => {
     enterPartDialog('connector', { clearPendingPlane: true });
@@ -3740,8 +3727,6 @@ async function resolveTimelinePick(entity: SelectedEntity, signal: AbortSignal):
 }
 
 measureController.onSelectionChanged = (selection) => {
-  // The Offset toolbar button shows exactly while a face is highlighted.
-  modifyService.noteNeutralSelection(selection);
   if (selection.length === 1) {
     const entity = selection[0];
     shapePropertiesModal.setSelectedShape(entity.shapeId);

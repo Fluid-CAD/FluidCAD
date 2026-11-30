@@ -24,10 +24,10 @@ import { FakeSelectionServer } from './fixtures/fake-selection-server';
 // faces. The curve previews as a wire once both rows hold a pick and the
 // distance reads, and the engine's refusal reads in the dialog. A timeline
 // double-click on an offset-curve row reopens it on the statement's own rows
-// and distance, and Apply sends only what changed. The sketch tool's and the
-// face Offset's `offset` rows are not its own. The dialog talks to a stubbed
-// network (FakeSelectionServer): the shared worker would bind it to another
-// test file's api mock.
+// and distance, and Apply sends only what changed. The sketch tool's
+// `offset` rows are not its own, nor is the surface form's. The dialog talks
+// to a stubbed network (FakeSelectionServer): the shared worker would bind
+// it to another test file's api mock.
 
 // The toolbar measures itself with a ResizeObserver, which jsdom lacks.
 class ResizeObserverStub {
@@ -270,22 +270,22 @@ describe('Offset in the Curves menu', () => {
     expect(entry.isActive!()).toBe(true);
   });
 
-  it('is found by "offset" beside the face Offset outside a sketch, and leaves the sketch\'s Offset alone inside one', () => {
+  it('is found by "offset" beside Surfaces › Offset outside a sketch, and leaves the sketch\'s Offset alone inside one', () => {
     const { curves } = mount();
-    // The face Offset button and the sketch toolbar's Offset tool, as they
-    // register themselves: the one hides with the modify tools in a sketch,
+    // Surfaces › Offset and the sketch toolbar's Offset tool, as they
+    // register themselves: the one leaves the bar with its menu in a sketch,
     // the other shows only there.
     let sketching = false;
     unregister.push(toolIndex.register({
-      id: 'part:offset', label: 'Offset', tip: 'Offset the outlines of the highlighted faces', bench: 'Part',
-      iconSrc: 'icons/offset.png', isAvailable: () => !sketching, run: () => {},
+      id: 'part:offset-surface', label: 'Offset', tip: 'Offset faces into a new surface', bench: 'Surfaces',
+      iconSrc: 'icons/offset-surface.png', isAvailable: () => !sketching, run: () => {},
     }));
     unregister.push(toolIndex.register({
       id: 'sketch:offset', label: 'Offset', tip: 'Offset', bench: 'Sketch', iconSrc: 'icons/offset.png',
       keywords: ['parallel', 'inset', 'outset'], isAvailable: () => sketching, run: () => {},
     }));
     const found = (query: string) => toolIndex.search(query).map(match => match.tool.id);
-    expect(found('offset')).toEqual(expect.arrayContaining(['part:offset-curve', 'part:offset']));
+    expect(found('offset')).toEqual(expect.arrayContaining(['part:offset-curve', 'part:offset-surface']));
     expect(found('offset')).not.toContain('sketch:offset');
 
     // A sketch up: the Curves menu leaves the bar with the other part tools.
@@ -621,7 +621,7 @@ describe('editing an offset curve', () => {
     });
   });
 
-  it('opens from an offset-curve row through the registry, where the sketch tool\'s and the face Offset\'s offset rows find no dialog', async () => {
+  it('opens from an offset-curve row through the registry, where the sketch tool\'s offset rows find no dialog', async () => {
     server.routes.set('api/feature/sources', () => ({ ok: true, feature: 'offset-curve', edges: [], on: [] }));
     const rig = mount(scene(true));
     const registry = new FeatureDialogRegistry();

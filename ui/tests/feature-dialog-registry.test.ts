@@ -644,7 +644,7 @@ describe('PartFeatureDialogs', () => {
     const dialog = registry.get('offset-curve')!;
     expect(dialog.editRowTypes).toEqual(['offset-curve']);
     expect(registry.forParsedFeature('offset-curve')).toBe(dialog);
-    // The sketch tool's and the face Offset's `offset` rows are no row of its own.
+    // The sketch tool's `offset` rows are no row of its own.
     expect(registry.editsRowType('offset')).toBe(false);
     expect(registry.forParsedFeature('offset')).toBeNull();
     // A curve tool has no create-group button: its cell in the Curves menu opens it.

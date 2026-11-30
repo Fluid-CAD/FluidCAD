@@ -39,8 +39,8 @@ const MIXED = row({ id: 'mx', type: 'mirror', name: 'Mirror 1', sceneShapes: [sh
 const SWEEP = row({ id: 'sw', type: 'pipe', name: 'Sweep 1', sceneShapes: [shape('pipe', 'solid')] }, 13);
 /** A helix its sweep hid: off the screen, still read by later features. */
 const USED_HELIX = row({ id: 'uh', type: 'helix', name: 'Helix 2', consumedBy: 'sw', hiddenShapes: [shape('used-coil', 'edge')] }, 12);
-/** A face offset outside a sketch carries its outline on itself. */
-const OUTLINE = row({ id: 'of', type: 'offset', name: 'Offset 1', sceneShapes: [shape('outline', 'edge'), shape('outline-2', 'edge')] }, 14);
+/** An offset curve carries its edges on itself. */
+const OUTLINE = row({ id: 'of', type: 'offset-curve', name: 'Offset Curve 1', sceneShapes: [shape('outline', 'edge'), shape('outline-2', 'edge')] }, 14);
 
 const SCENE = [SKETCH, CIRCLE, BLOCK, HELIX, RAIL, RAIL_CLONE, PATCH, PICKED, AXIS, MIXED, USED_HELIX, SWEEP, OUTLINE];
 
@@ -88,7 +88,7 @@ describe('collectWireSources', () => {
       ['curve', 'Helix 1', 6],
       ['curve', 'Copy 1', 7],
       ['curve', 'Helix 2 · used by Sweep 1', 12],
-      ['curve', 'Offset 1', 14],
+      ['curve', 'Offset Curve 1', 14],
     ]);
   });
 
@@ -150,10 +150,9 @@ describe('labelWithSketchNames', () => {
     expect(lookup.mock.calls.map(call => [call[1], call[0]])).toEqual([
       ['sketch', [2]],
       ['helix', [6, 12]],
-      ['any', [7]],
-      ['offset', [14]],
+      ['any', [7, 14]],
     ]);
-    expect(labeled.map(o => o.label)).toEqual(['Sketch', 'spring', 'rails', 'Helix 2 · used by Sweep 1', 'Offset 1']);
+    expect(labeled.map(o => o.label)).toEqual(['Sketch', 'spring', 'rails', 'Helix 2 · used by Sweep 1', 'Offset Curve 1']);
   });
 });
 

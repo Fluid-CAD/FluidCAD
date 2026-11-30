@@ -1,12 +1,13 @@
 ---
 sidebar_position: 6
 title: "sweep"
-description: "Sweeps the last sketch along a path."
+description: "Sweeps the last sketch along a path. Chain `.surface()` to carry the profile's curves along the path without filling them, leaving a surface."
 ---
 
 # sweep()
 
-Sweeps the last sketch along a path.
+Sweeps the last sketch along a path. Chain `.surface()` to carry the
+profile's curves along the path without filling them, leaving a surface.
 
 **Returns**: [**`Sweep`**](/docs/api/types/sweep)
 
@@ -20,7 +21,8 @@ See the [guide](/docs/3d-operations/sweep) for detailed usage examples.
 sweep(path: SceneObject): Sweep
 ```
 
-Sweeps the last sketch along a path.
+Sweeps the last sketch along a path. Chain `.surface()` to carry the
+profile's curves along the path without filling them, leaving a surface.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
@@ -32,9 +34,25 @@ Sweeps the last sketch along a path.
 sweep(path: SceneObject, target?: SceneObject): Sweep
 ```
 
-Sweeps the given sketch along a path.
+Sweeps the given sketch along a path. Chain `.surface()` to carry the
+profile's curves along the path without filling them, leaving a surface.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | `path` | [SceneObject](/docs/api/types/scene-object) | The path to sweep along (edges/wire) |
-| `target` | [SceneObject](/docs/api/types/scene-object) | The sketch to sweep *(optional)* |
+| `target` | [SceneObject](/docs/api/types/scene-object) | The sketch to sweep; with `.surface()`, a sketch, one of its entities (`s.geometries.l1`), a curve or a selection of edges *(optional)* |
+
+---
+
+```ts
+sweep(path: SceneObject, ...profiles: SceneObject[]): Sweep
+```
+
+Sweeps several profiles along a path into surfaces in one statement,
+with `.surface()`: the curves of them all are one profile, chained
+together where they meet.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `path` | [SceneObject](/docs/api/types/scene-object) | The path to sweep along (edges/wire) |
+| `...profiles` | [SceneObject](/docs/api/types/scene-object)[] | The profiles: sketches, single entities of a sketch (`s.geometries.l1`), curves, selections of edges *(optional)* |

@@ -1984,6 +1984,7 @@ export class FluidCadServer {
             solids: (result.solids ?? []) as GhostSolid[],
             ...(result.frames?.length ? { frames: result.frames as GhostFrame[] } : {}),
             ...(result.derived && Object.keys(result.derived).length ? { derived: { ...result.derived } } : {}),
+            ...(result.warnings?.length ? { warnings: [...result.warnings] as string[] } : {}),
           };
         }
         if (result?.paused === true) {
@@ -2102,7 +2103,7 @@ export class FluidCadServer {
 
   synthesizeApplyFeature(
     refs: { shapeId: string; sub: { type: 'edge' | 'face'; index: number } }[],
-    feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'wrap' | 'helix' | 'project' | 'connector' | 'expose' | 'hole' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface',
+    feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'wrap' | 'helix' | 'project' | 'connector' | 'expose' | 'hole' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill',
     value: number | string | undefined,
     chains: {
       seed: { shapeId: string; sub: { type: 'edge' | 'face'; index: number } };

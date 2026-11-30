@@ -8,6 +8,8 @@ import {
   COMPOSITE_CURVE_ROWS,
   enclosingSketchLine,
   extractNumericParams,
+  FILL_ROWS,
+  FillGuidePoints,
   HolePlacements,
   INTERSECTION_CURVE_ROWS,
   LoftConnections,
@@ -25,6 +27,8 @@ import {
   type ConnectorAnchorSpec,
   type CopyEditAxis,
   type FeatureStatementEditTarget,
+  type FillGuideRow,
+  type FillRow,
   type RepeatEditAxis,
   type RotateEditAxis,
   type ValueExpr,
@@ -36,7 +40,7 @@ import { allocateProducerVars, makeProducerMerger } from '../synthesis.ts';
 import { AxisInputs } from '../axis-inputs.ts';
 import { CurveProfile } from '../curve-profile.ts';
 import { DirectionInputs } from '../direction-inputs.ts';
-import { EndInputs } from '../end-inputs.ts';
+import { EndInputs, type PointSynthesisContext } from '../end-inputs.ts';
 import { OperandInputs } from '../operand-inputs.ts';
 import type { OperandRowFeature } from '../operand-row-create.ts';
 import type { CopyEditAxisInput } from '../validate/copy.ts';
@@ -126,6 +130,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       ...OperandInputs.rowStatements(request.compositeCurve?.rows),
       ...OperandInputs.rowStatements(request.thicken?.rows),
       ...OperandInputs.rowStatements(request.offsetSurface?.rows),
+      ...OperandInputs.rowStatements(request.fill?.rows),
       ...(request.projectedCurve?.direction && request.projectedCurve.direction.kind !== 'cleared'
         ? [DirectionInputs.statement(request.projectedCurve.direction)].filter((loc): loc is SketchLoc => loc !== null)
         : []),
@@ -1186,6 +1191,46 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       }
       edit.compositeCurve = rows;
     }
+    /** How a re-picked vertex is named as a point, against the pre-statement scene. */
+    const pointSynthesis: PointSynthesisContext = {
+      server: fluidCadServer,
+      code,
+      callees: ctx.currentCallees,
+      before: before ?? undefined,
+      refuse: (status, reason, pick) => {
+        res.status(status).json({ success: false, reason, ...(pick !== undefined ? { pick } : {}) });
+      },
+    };
+    /** Refuses the request when a re-picked end or point lives in another file than the edited statement; whether it did. */
+    const repickedElsewhere = (files: string[], crossFile: string): boolean => {
+      if (files.every(file => normalizePath(file) === normalizePath(request.target.filePath))) {
+        return false;
+      }
+      res.status(422).json({ success: false, reason: crossFile });
+      return true;
+    };
+    if (request.feature === 'fill' && request.fill) {
+      // Each re-picked row: the statement's own operands kept by their
+      // place, whole sketches, curves and surfaces bound by call site, the
+      // boundary's edges and the adjacent faces synthesized together, each
+      // guide edge on its own and each guide vertex through the point
+      // synthesis, against the pre-statement scene.
+      const crossFile = 'a re-picked edge, face or vertex lives in a different file than the edited statement';
+      const rows = await OperandInputs.resolveRowEdits<FillRow, FillGuideRow>(
+        request.fill.rows, FILL_ROWS.kinds, { producers, merge: mergeProducer },
+        synthesizeRepickedRow('fill', crossFile),
+        FILL_ROWS.ordered,
+        async vertices => {
+          const files: string[] = [];
+          const points = await EndInputs.points(vertices, { merge: mergeProducer, parts, imports: importSet, files }, pointSynthesis);
+          return points && !repickedElsewhere(files, crossFile) ? points : null;
+        },
+      );
+      if (!rows) {
+        return;
+      }
+      Object.assign(edit.fill!, rows);
+    }
     if (request.feature === 'bridge' && request.bridge) {
       // Each new end: a curve's start or end bound by call site, an edge's
       // synthesized on its own and a vertex through the point synthesis,
@@ -1194,21 +1239,11 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       const files: string[] = [];
       const ends = await EndInputs.resolve(slots.map(slot => request.bridge![slot]!), {
         merge: mergeProducer, parts, imports: importSet, files,
-      }, {
-        server: fluidCadServer,
-        feature: 'bridge',
-        code,
-        callees: ctx.currentCallees,
-        before: before ?? undefined,
-        refuse: (status, reason, pick) => {
-          res.status(status).json({ success: false, reason, ...(pick !== undefined ? { pick } : {}) });
-        },
-      });
+      }, { ...pointSynthesis, feature: 'bridge' });
       if (!ends) {
         return;
       }
-      if (files.some(file => normalizePath(file) !== normalizePath(request.target.filePath))) {
-        res.status(422).json({ success: false, reason: 'a re-picked end lives in a different file than the edited statement' });
+      if (repickedElsewhere(files, 'a re-picked end lives in a different file than the edited statement')) {
         return;
       }
       slots.forEach((slot, i) => {
@@ -1277,7 +1312,9 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
             ? await SplitSeeds.prepare(code, spec)
             : spec.feature === 'bridge'
               ? await BridgeEnds.prepare(code, spec)
-              : SurfaceProfiles.needsStaging(spec)
+              : spec.feature === 'fill'
+                ? await FillGuidePoints.prepare(code, spec)
+                : SurfaceProfiles.needsStaging(spec)
                 ? await SurfaceProfiles.prepare(code, spec)
                 : { code, spec };
       if ('error' in staged) {

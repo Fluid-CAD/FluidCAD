@@ -19,6 +19,7 @@ import { handleBridge } from './handlers/bridge.ts';
 import { handleCompositeCurve } from './handlers/composite-curve.ts';
 import { handleThicken } from './handlers/thicken.ts';
 import { handleOffsetSurface } from './handlers/offset-surface.ts';
+import { handleFill } from './handlers/fill.ts';
 import { handleLoft } from './handlers/loft.ts';
 import { handlePlane } from './handlers/plane.ts';
 import { handleRepeat } from './handlers/repeat.ts';
@@ -226,6 +227,15 @@ export function registerApplyFeatureEndpoint(router: Router, services: ApplyFeat
     // an argument of its own.
     if (feature === 'offset-surface') {
       await handleOffsetSurface(ctx, req, res);
+      return;
+    }
+
+    // The fill — `fill(...boundary)` — takes its boundary, a row of curve
+    // picks, then how it meets the faces beside it, the faces to be
+    // continuous with and its guides — curves and picked vertices — the
+    // last two written as chains when they hold a pick.
+    if (feature === 'fill') {
+      await handleFill(ctx, req, res);
       return;
     }
 

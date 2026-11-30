@@ -4,6 +4,8 @@ import { Router } from 'express';
 import {
   COMPOSITE_CURVE_FEATURE,
   COMPOSITE_CURVE_ROWS,
+  FILL_CONTINUITY,
+  FILL_ROWS,
   INTERSECTION_CURVE_ROWS,
   OFFSET_CURVE_ROWS,
   OFFSET_SURFACE_ROWS,
@@ -11,6 +13,9 @@ import {
   THICKEN_ROWS,
   type ChoiceSlot,
   type CompositeCurveRow,
+  type FillContinuity,
+  type FillGuideRow,
+  type FillRow,
   type IntersectionCurveRow,
   type OffsetCurveRow,
   type OffsetSurfaceRow,
@@ -43,6 +48,7 @@ import {
   parseFaceRefs,
   parseHelixSource,
   parseOperandRows,
+  type GhostRows,
   parsePath,
   parsePickedProfile,
   parsePlaneBases,
@@ -141,6 +147,9 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
     // The offset surface is exempt: it reads its faces row and leaves a
     // surface of its own beside them.
     const isOffsetSurface = body.feature === 'offset-surface';
+    // So is the fill: it reads its boundary row and leaves a surface of its
+    // own inside it.
+    const isFill = body.feature === 'fill';
     const isRepeat = body.feature === 'repeat';
     const isCopy = body.feature === 'copy';
     // The mirror is NOT exempt: its reflected bodies land the way its own op
@@ -160,7 +169,7 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
     const isMirror2D = body.feature === 'mirror2d';
     // A hole is always a removal — no op to declare.
     const isHole = body.feature === 'hole';
-    if (!isHole && !isBand && !isShell && !isHelix && !isIntersectionCurve && !isProjectedCurve && !isOffsetCurve && !isOffsetSurface && !isBridge && !isCompositeCurve && !isRepeat && !isCopy && !isRotate && !isTranslate && !isSplit && !isPlane
+    if (!isHole && !isBand && !isShell && !isHelix && !isIntersectionCurve && !isProjectedCurve && !isOffsetCurve && !isOffsetSurface && !isFill && !isBridge && !isCompositeCurve && !isRepeat && !isCopy && !isRotate && !isTranslate && !isSplit && !isPlane
       && !isOffset && !isFillet2D && !isCopy2D && !isMirror2D && (typeof body.op !== 'string' || !OPS.includes(body.op))) {
       res.status(400).json({ success: false, reason: 'Invalid op' });
       return;
@@ -409,6 +418,25 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         res.status(400).json({ success: false, reason: 'Invalid offset faces' });
         return;
       }
+    }
+    // The boundary row's pieces in pick order, the adjacent faces and the
+    // guides — either row empty or absent when the fill has none — and how
+    // the fill meets the faces beside it, position when absent. The engine
+    // refuses an open boundary and a surface it cannot fit, and says why
+    // (422).
+    let fill: { rows: GhostRows<FillRow, FillGuideRow>; continuity: FillContinuity } | null = null;
+    if (isFill) {
+      const rows = parseOperandRows<FillRow, FillGuideRow>(body, FILL_ROWS.kinds, FILL_ROWS.optional);
+      if (!rows) {
+        res.status(400).json({ success: false, reason: 'Invalid fill picks' });
+        return;
+      }
+      const continuity = FILL_CONTINUITY.fromRequest(body.continuity);
+      if ('error' in continuity) {
+        res.status(400).json({ success: false, reason: 'Invalid fill continuity' });
+        return;
+      }
+      fill = { rows, continuity: continuity.value };
     }
     // Each end as its row holds it, how the bridge meets each ('g1' when
     // left out), and each magnitude a value — 1 when left out — except at
@@ -750,6 +778,8 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         return;
       }
       request = { feature: 'offset-surface', distance, ...offsetSurfaceRows!, ...(exclude ? { exclude } : {}) };
+    } else if (isFill) {
+      request = { feature: 'fill', ...fill!.rows, continuity: fill!.continuity, ...(exclude ? { exclude } : {}) };
     } else if (isBridge) {
       // Every magnitude resolved above, or the request never reached here.
       request = { feature: 'bridge', ...bridge!, startMagnitude: bridgeStartMagnitude!, endMagnitude: bridgeEndMagnitude! };
@@ -1050,6 +1080,9 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
       success: true,
       solids: result.solids,
       ...(result.frames ? { frames: result.frames } : {}),
+      // What the build of these values would warn of: the dialog says it
+      // beside the preview.
+      ...(result.warnings ? { warnings: result.warnings } : {}),
       // A translate's distances as the statement will read them: the dialog
       // stands its gizmo on these, a value it cannot evaluate itself included.
       ...(isTranslate ? { translation } : {}),

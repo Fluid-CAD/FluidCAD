@@ -65,6 +65,7 @@ export type {
   CompositeCurveGhostRequest,
   ThickenGhostRequest,
   OffsetSurfaceGhostRequest,
+  FillGhostRequest,
   GhostEndRef,
   GhostGuideRef,
   LoftGhostRequest,

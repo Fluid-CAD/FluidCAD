@@ -62,6 +62,10 @@ export type GhostBody = {
   parts?: unknown;
   /** The thicken: the picks of its surfaces row (`thickness` its thickness, `symmetric` half to each side). */
   surfaces?: unknown;
+  /** The fill: the picks of its boundary and adjacent faces rows (`guides` is its guides row), and how it meets the faces beside it. */
+  boundary?: unknown;
+  adjacent?: unknown;
+  continuity?: unknown;
   /** The bridge: its two ends, how it meets each, and the magnitude at each. */
   from?: unknown;
   to?: unknown;
@@ -109,7 +113,7 @@ export type GhostBody = {
 export const FEATURES = [
   'extrude', 'revolve', 'sweep', 'loft', 'fillet', 'chamfer', 'helix', 'repeat', 'copy', 'mirror',
   'rotate', 'translate', 'plane', 'rib', 'hole', 'offset', 'fillet2d', 'copy2d', 'mirror2d', 'split',
-  'shell', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface',
+  'shell', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill',
 ];
 
 /** How a bridge meets an end — its `.continuity()` words; 'g1' is the default. */
@@ -129,10 +133,11 @@ export const SPLIT_KEEPS = ['both', 'front', 'back'];
  * the kernel reads the scene as of just before it: the moves and copies,
  * whose targets the applied statement already moved, the rib and the hole,
  * which read the solids they cut or fuse, the thicken, whose surface the
- * applied statement consumed, and the offset surface, whose faces a later
- * statement may have changed.
+ * applied statement consumed, the offset surface, whose faces a later
+ * statement may have changed, and the fill, which reads the bodies beside
+ * its boundary.
  */
-export const EXCLUDING_FEATURES = ['rib', 'hole', 'copy', 'mirror', 'rotate', 'translate', 'split', 'thicken', 'offset-surface'];
+export const EXCLUDING_FEATURES = ['rib', 'hole', 'copy', 'mirror', 'rotate', 'translate', 'split', 'thicken', 'offset-surface', 'fill'];
 
 /** The features that modify edges of an existing solid rather than sweep a profile. */
 export const BAND_FEATURES = ['fillet', 'chamfer'];

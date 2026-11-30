@@ -367,8 +367,9 @@ Dialog fields:
   (one round edge alone among them), open it on Surface with them in the
   Profile row and the Path still armed, on a source the profile does not
   hold; a helix, an open curve, one edge or an open chain of edges fill
-  the Path as clicks there would, and the Profile row (or, with nothing
-  closed selected, the Sketch slot on Solid) is armed. More than one open
+  the Path as clicks there would. A path selected alone leaves the dialog
+  on Solid with the Sketch slot armed; selected with something closed, both
+  are filled and the Path, the second slot, stays armed. More than one open
   curve or chain, a fork, a face, a vertex or a sketch take nothing. A
   path that forks
   shows the refusal with its point in the dialog; so does a Rib spine that

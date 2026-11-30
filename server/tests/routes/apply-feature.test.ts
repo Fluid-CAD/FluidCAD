@@ -3413,51 +3413,6 @@ describe('apply-feature route validation', () => {
         expect(relayed[0].spec.rawArgs).toBeUndefined();
       });
 
-      it('re-picks a face offset selection: synthesis with the boundary, parts on the spec', async () => {
-        currentCode = [
-          `import { sketch, circle, extrude, offset } from 'fluidcad/core'`,
-          ``,
-          `sketch('xy', () => { circle([0, 0], 100) })`,
-          `const e = extrude(30)`,
-          `offset(-5, e.endFaces())`,
-          ``,
-        ].join('\n');
-        currentSynthesis = {
-          ok: true,
-          spec: {
-            feature: 'offset',
-            value: -5,
-            filePath: '/ws/m.fluid.js',
-            producers: [{ line: 4, column: 0, featureType: 'extrude', nameHint: 'e', bind: true }],
-            parts: [{ producer: 0, accessor: 'startFaces', indices: null, filterArgs: null }],
-            imports: [],
-          },
-          preview: 'offset(-5, e.startFaces())',
-          args: 'e.startFaces()',
-          alternatives: [],
-        };
-        const offsetBefore = { index: 2, type: 'offset', line: 5, column: 0 };
-        const { status, body } = await post({
-          feature: 'offset',
-          edit: { filePath: '/ws/m.fluid.js', line: 5, column: 0 },
-          value: -5,
-          entities: [FACE_PICK],
-          before: offsetBefore,
-        });
-        expect(status).toBe(200);
-        expect(body.success).toBe(true);
-        expect(synthesizeCalls).toEqual([{ feature: 'offset', value: -5 }]);
-        expect(synthesizeBoundaries).toEqual([offsetBefore]);
-        expect(relayed[0].spec).toMatchObject({
-          feature: 'offset',
-          value: -5,
-          producers: [{ line: 4, featureType: 'extrude', bind: true }],
-          parts: [{ producer: 0, accessor: 'startFaces' }],
-          edit: { line: 5, column: 0 },
-          clearBreakpoints: true,
-        });
-      });
-
       it('sets clearBreakpoints on a value-only edit spec too', async () => {
         const { status } = await post({
           feature: 'extrude',

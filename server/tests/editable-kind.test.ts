@@ -60,8 +60,8 @@ describe('editableKindOf', () => {
     expect(await kindAt(MODEL, 8)).toBe('project');
   });
 
-  it('keeps the kind each callee names outside a sketch, until the form outside has a dialog', async () => {
-    expect(await kindAt(MODEL, 10)).toBe('offset');
+  it('reads offset outside a sketch with no trailing object as the offset surface', async () => {
+    expect(await kindAt(MODEL, 10)).toBe('offset-surface');
   });
 
   it('reads project outside a sketch as the projected curve', async () => {

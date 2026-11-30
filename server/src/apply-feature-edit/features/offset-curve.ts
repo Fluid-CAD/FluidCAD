@@ -9,8 +9,8 @@ import { formatValue, SignedValue, type ValueExpr } from '../value-expr.ts';
 
 /**
  * The callee an offset curve's statement calls. Inside a sketch the same
- * callee is the sketch tool, and outside one with no trailing object it
- * outlines faces (`editableKindOf` tells the three apart).
+ * callee is the sketch tool, and outside one with no trailing object the
+ * offset surface (`editableKindOf` tells the three apart).
  */
 export const OFFSET_CURVE_CALLEE = 'offset';
 

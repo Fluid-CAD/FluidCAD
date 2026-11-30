@@ -23,6 +23,7 @@ import { parseMirrorChain } from '../features/mirror.ts';
 import { parsePlaneChain } from '../features/plane.ts';
 import { parseProjectedCurveChain } from '../features/projected-curve.ts';
 import { parseOffsetCurveChain } from '../features/offset-curve.ts';
+import { parseOffsetSurfaceChain } from '../features/offset-surface.ts';
 import type { ProjectionOp } from '../features/projection.ts';
 import { parseRepeatChain } from '../features/repeat.ts';
 import { parseRotateChain } from '../features/rotate.ts';
@@ -369,6 +370,10 @@ export function parseFeatureChain(
 
   if (feature === 'offset-curve') {
     return parseOffsetCurveChain(args, start, end);
+  }
+
+  if (feature === 'offset-surface') {
+    return parseOffsetSurfaceChain(args, start, end);
   }
 
   if (feature === 'bridge') {

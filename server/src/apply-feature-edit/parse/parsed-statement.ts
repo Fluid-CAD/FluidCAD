@@ -20,7 +20,7 @@ import type { RegionName, ValueExpr } from '../value-expr.ts';
 import type { BooleanSlot, ChoiceSlot, TextSlot } from '../value-slots.ts';
 
 /** Feature kinds whose statements the edit dialogs can rewrite in place. */
-export type EditableFeatureKind = 'extrude' | 'sweep' | 'loft' | 'shell' | 'fillet' | 'chamfer' | 'revolve' | 'text' | 'wrap' | 'sketch' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'plane' | 'offset' | 'project' | 'rib' | 'connector' | 'hole' | 'split' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken';
+export type EditableFeatureKind = 'extrude' | 'sweep' | 'loft' | 'shell' | 'fillet' | 'chamfer' | 'revolve' | 'text' | 'wrap' | 'sketch' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'plane' | 'offset' | 'project' | 'rib' | 'connector' | 'hole' | 'split' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface';
 
 /**
  * A statement's parsed `.scope(…)` chain, shared by every feature that
@@ -241,6 +241,23 @@ export type ParsedFeatureStatement =
     edgesArg: string;
     /** The `on` option's value as written (`on` for the shorthand). */
     onArg: string;
+  }
+  | {
+    feature: 'offset-surface';
+    /** The distance — a number, or the expression computing it; its sign picks the side (positive along the faces' normals), zero a copy. */
+    distance: ValueExpr;
+    /** The distance argument as written — what an edit that leaves the distance writes back. */
+    distanceArg: string;
+    /**
+     * The faces, verbatim: each argument after the distance, a list's
+     * elements; none for a statement that offsets the `select(…)` written
+     * before it.
+     */
+    facesTexts: string[];
+    /** The statement each face operand names, by call site, or null (same length as `facesTexts`). */
+    facesRefs: ({ line: number; column: number } | null)[];
+    /** The arguments after the distance as written, from the first to the last, empty for none — what a kept row writes back. */
+    facesArg: string;
   }
   | (ParsedScopeChain & {
     feature: 'thicken';
@@ -693,15 +710,18 @@ export type PlacedCallee = {
 
 /**
  * The callees that mean one thing in the body callback of a `sketch(…)` and
- * another outside it: for `offset` outside a sketch, the offset curve is
- * only a call whose last argument is an object literal (`{ on: faces }`, or
- * any other: the dialog then says why it cannot edit it), the way the
- * engine tells its offset curve from the face outline.
+ * another outside it: for `offset` outside a sketch, the offset curve is a
+ * call whose last argument is an object literal (`{ on: faces }`, or any
+ * other: the dialog then says why it cannot edit it), and every other call
+ * the offset surface, the way the engine tells them apart.
  */
 export const PLACED_CALLEES: Readonly<Record<string, PlacedCallee>> = {
   offset: {
     sketch: 'offset',
-    part: [{ kind: 'offset-curve', displayType: 'Offset Curve', reads: chain => chain.root.args.at(-1)?.type === 'object' }],
+    part: [
+      { kind: 'offset-curve', displayType: 'Offset Curve', reads: chain => chain.root.args.at(-1)?.type === 'object' },
+      { kind: 'offset-surface', displayType: 'Offset Surface' },
+    ],
   },
   project: { sketch: 'project', part: [{ kind: 'projected-curve', displayType: 'Projected Curve' }] },
   intersect: { sketch: 'project', part: [{ kind: 'intersection-curve', displayType: 'Intersection Curve' }] },
@@ -724,30 +744,20 @@ function partForm(callee: string, kind: string | undefined): PartForm | undefine
 
 /**
  * The callee a part-scope tool's statement calls, by the tool's kind —
- * `intersect` for an intersection curve, `offset` for an offset curve —
- * or undefined for every other kind, whose callee is not its tool's.
+ * `intersect` for an intersection curve, `offset` for an offset curve or
+ * surface — or undefined for every other kind, whose callee is not its
+ * tool's.
  */
 export function partToolCallee(kind: string): string | undefined {
   return Object.keys(PLACED_CALLEES).find(callee => partForm(callee, kind) !== undefined);
 }
 
 /**
- * Whether `callee` has a form outside a sketch that a part-scope tool's
- * dialog edits (see {@link PLACED_CALLEES}): the callee the producer lists
- * name for that tool alone.
- */
-export function hasPartTool(callee: string): boolean {
-  return (placedCallee(callee)?.part.length ?? 0) > 0;
-}
-
-/**
- * Where a call sits among the forms of a callee whose form outside a sketch
- * has a dialog (see {@link PLACED_CALLEES}): `sketch` inside a `sketch(…)`
- * callback, `part` outside one in the form the part-scope tool reads. Null
- * for every other call: one callee, one meaning — or, outside a sketch, a
- * form the tool does not read (an `offset(…)` with no trailing object, the
- * face outline), which keeps the kind its callee names and binds as it did
- * before the tool. A producer binds by it: the forms build different
+ * Where a call sits among the forms of a callee shared by a sketch tool and
+ * part-scope tools (see {@link PLACED_CALLEES}): `sketch` inside a
+ * `sketch(…)` callback, `part` outside one in a form a part-scope tool
+ * reads — {@link editableKindOf} says which. Null for every other call: one
+ * callee, one meaning. A producer binds by it: the forms build different
  * objects, with different accessors.
  */
 export function placementOf(chain: KindChain, call: TSNode): 'sketch' | 'part' | null {
@@ -763,7 +773,8 @@ export function placementOf(chain: KindChain, call: TSNode): 'sketch' | 'part' |
 
 /**
  * The dialog kind of a call: by its callee, by whether it sits inside a
- * `sketch(…)` callback, and for `offset` by a trailing object literal.
+ * `sketch(…)` callback, and for `offset` outside one by a trailing object
+ * literal — the offset curve — or none — the offset surface.
  * Null for a call no dialog edits. Every reader that needs a statement's
  * kind asks here, so a callee shared by a sketch tool and a part-scope tool
  * is told apart in one place.
@@ -835,10 +846,9 @@ export function curveCallees(): string[] {
  * ({@link PLACED_CALLEES}), and only a statement of the tool's kind is
  * named by it ({@link displayTypeOf}) — `intersect`, `project` and `offset`
  * with `{ on }` draw an intersection curve, a projected curve and an
- * offset curve; inside a sketch they are the sketch tools, and nothing in a
- * sketch body is named (`FeatureNames.chainFor`); an `offset(…)` outside a
- * sketch with no trailing object, the face outline, keeps its bare type
- * too.
+ * offset curve, `offset` without it an offset surface; inside a sketch
+ * they are the sketch tools, and nothing in a sketch body is named
+ * (`FeatureNames.chainFor`).
  */
 export const DISPLAY_TYPE_BY_CALLEE: Record<string, string> = {
   extrude: 'Extrude',
@@ -878,8 +888,7 @@ export const DISPLAY_TYPE_BY_CALLEE: Record<string, string> = {
  * spec's feature: for a callee with part-scope tools, the type of the tool
  * of that kind. Undefined for a callee the table has no type for, and for
  * a callee with part-scope tools when the statement is none of their kinds
- * (the sketch tool, the face outline `offset(…)` draws with no trailing
- * object), or names no kind at all.
+ * (the sketch tool) or names no kind at all.
  */
 export function displayTypeOf(callee: string, kind?: string): string | undefined {
   if (placedCallee(callee)) {
@@ -959,6 +968,10 @@ export const OPTION_MEMBERS: Record<EditableFeatureKind, Set<string>> = {
   // call's arguments and the tool has no chained options; `.name()` and
   // friends are unrecognized members and survive verbatim.
   'offset-curve': new Set(),
+  // The distance and the faces are the root call's arguments and the tool
+  // has no chained options; `.name()` and friends are unrecognized members
+  // and survive verbatim.
+  'offset-surface': new Set(),
   // The two ends are the root call's arguments; the continuity and the two
   // magnitudes are chained options, read in any order and written in this
   // one. `.name()` and friends are unrecognized members and survive

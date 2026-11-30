@@ -142,6 +142,15 @@ export {
   type OffsetCurveRow,
 } from './features/offset-curve.ts';
 export {
+  OFFSET_SURFACE_CALLEE,
+  OFFSET_SURFACE_DISTANCE,
+  OFFSET_SURFACE_ROWS,
+  renderOffsetSurfaceStatement,
+  type OffsetSurfaceEdit,
+  type OffsetSurfaceEditOptions,
+  type OffsetSurfaceRow,
+} from './features/offset-surface.ts';
+export {
   BRIDGE_CALLEE,
   BRIDGE_CONTINUITIES,
   BRIDGE_CONTINUITY,

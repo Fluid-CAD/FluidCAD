@@ -40,6 +40,7 @@ import type { HelixEditOptions, HelixSourceSpec } from './features/helix.ts';
 import type { IntersectionCurveEdit, IntersectionCurveEditOptions } from './features/intersection-curve.ts';
 import type { ProjectedCurveEdit, ProjectedCurveEditOptions } from './features/projected-curve.ts';
 import type { OffsetCurveEdit, OffsetCurveEditOptions } from './features/offset-curve.ts';
+import type { OffsetSurfaceEdit, OffsetSurfaceEditOptions } from './features/offset-surface.ts';
 import type { BridgeEdit, BridgeEditOptions } from './features/bridge.ts';
 import type { CompositeCurveEdit, CompositeCurveEditOptions } from './features/composite-curve.ts';
 import type { OperandPick } from './features/operand-picks.ts';
@@ -84,7 +85,7 @@ import type { BooleanSlot, TextSlot } from './value-slots.ts';
  * here so the transform stays a dependency-free string function.
  */
 export type ApplyFeatureEditSpec = {
-  feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'text' | 'wrap' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'project' | 'offset' | 'rib' | 'connector' | 'expose' | 'part' | 'section' | 'hole' | 'split' | 'color' | 'custom' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken';
+  feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'text' | 'wrap' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'project' | 'offset' | 'rib' | 'connector' | 'expose' | 'part' | 'section' | 'hole' | 'split' | 'color' | 'custom' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface';
   /** Numeric parameter (radius/distance/thickness); absent for sketch. */
   value?: ValueExpr;
   /**
@@ -162,6 +163,12 @@ export type ApplyFeatureEditSpec = {
    * (bound surface producers or face selector parts).
    */
   offsetCurve?: OffsetCurveEditOptions;
+  /**
+   * Offset-surface-only payload: its distance and the picks of its faces
+   * (bound surface producers or face selector parts), each written as an
+   * argument of its own.
+   */
+  offsetSurface?: OffsetSurfaceEditOptions;
   /**
    * Bridge-only payload: its two ends (an edge end renders its own selector
    * part, a curve end binds its statement, a sketch point is staged into its
@@ -862,6 +869,14 @@ export type FeatureStatementEditTarget = {
    * distance replaces the statement's when given, else stays as written.
    */
   offsetCurve?: OffsetCurveEdit;
+  /**
+   * Offset surface: the faces `keep` (or absent) re-emit the statement's
+   * own arguments verbatim — none stay none — `picks` writes the new list,
+   * kept operands by their place among the re-picked surfaces and faces;
+   * the distance replaces the statement's when given, else stays as
+   * written.
+   */
+  offsetSurface?: OffsetSurfaceEdit;
   /**
    * Bridge: each end `keep` (or absent) re-emits the statement's own text
    * verbatim, a new end writes its expression; the continuity at each end

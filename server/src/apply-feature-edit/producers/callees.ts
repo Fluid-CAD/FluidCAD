@@ -4,7 +4,7 @@ import { chainRootCallee, type TSNode } from '../../code-editor/index.ts';
 import { listEngineSymbols } from '../../lint-fluid-js.ts';
 import { decomposeChain } from '../ast/chain.ts';
 import type { CustomFeatureShape } from '../features/custom.ts';
-import { curveCallees, hasPartTool, placementOf, readsAsCurve } from '../parse/parsed-statement.ts';
+import { curveCallees, editableKindOf, partToolCallee, placementOf, readsAsCurve } from '../parse/parsed-statement.ts';
 
 /**
  * Chain-root callees this transform will bind a variable to. Guards against a
@@ -17,24 +17,26 @@ const PRODUCER_CALLEES = new Set([
 ]);
 
 /**
- * Chain-root callees per curve feature type. A curve binds for its
- * `edges()` bucket (`h.edges(0)`), the first route to a pick on its edge,
- * and has none of the accessors the {@link PRODUCER_CALLEES} share
- * (`endEdges()`, `sideFaces()`), as they have no `edges()`: a helix
+ * Chain-root callees per curve or surface tool type. A curve binds for its
+ * `edges()` bucket (`h.edges(0)`), a surface for its `faces()` and
+ * `boundaryEdges()` (`os.faces(0)`), the first route to a pick on them, and
+ * neither has the accessors the {@link PRODUCER_CALLEES} share
+ * (`endEdges()`, `sideFaces()`), as they have none of theirs: a helix
  * produces only for a helix, so a stale line that lands on the other kind of
  * call is refused, not bound to an accessor the call does not have. An
- * intersection curve is an `intersect(…)`, a projected curve a `project(…)`
- * and an offset curve an `offset(…, { on })` outside a sketch: inside one
- * the callee is the sketch tool, and an `offset(…)` outside one with no
- * trailing object outlines faces, which {@link FeatureCallees.binds} refuses
- * by the form of the call. A bridge is a `bridge(…)` and a composite curve
- * a `curve(…)`, each of one form.
+ * intersection curve is an `intersect(…)`, a projected curve a `project(…)`,
+ * an offset curve an `offset(…, { on })` and an offset surface any other
+ * `offset(…)`, each outside a sketch: inside one the callee is the sketch
+ * tool, and of the two offsets {@link FeatureCallees.binds} takes the form
+ * the producer's type names. A bridge is a `bridge(…)` and a composite
+ * curve a `curve(…)`, each of one form.
  */
-const CURVE_PRODUCER_CALLEES: Record<string, string[]> = {
+const RESULT_PRODUCER_CALLEES: Record<string, string[]> = {
   helix: ['helix'],
   'intersection-curve': ['intersect'],
   'projected-curve': ['project'],
   'offset-curve': ['offset'],
+  'offset-surface': ['offset'],
   bridge: ['bridge'],
   curve: ['curve'],
 };
@@ -48,8 +50,9 @@ const CURVE_PRODUCER_CALLEES: Record<string, string[]> = {
  * they name may hold a surface or a curve rather than a solid — `load()`
  * brings both in from a file, `helix()`, `bridge()`, `curve()`, and
  * `intersect()`, `project()` and `offset(…, { on })` outside a sketch, draw
- * a curve (the callee's other forms are refused by
- * {@link FeatureCallees.binds}).
+ * a curve, and `offset(…)` without it outside a sketch offsets faces into a
+ * surface (the sketch tools these callees are inside a sketch are refused
+ * by {@link FeatureCallees.binds}).
  */
 const REPEAT_TARGET_CALLEES = new Set([
   ...PRODUCER_CALLEES,
@@ -126,9 +129,9 @@ export function producerCallees(featureType: string): Set<string> {
   if (repeatCallees) {
     return new Set(repeatCallees);
   }
-  const ownCurveCallees = CURVE_PRODUCER_CALLEES[featureType];
-  if (ownCurveCallees) {
-    return new Set(ownCurveCallees);
+  const resultCallees = RESULT_PRODUCER_CALLEES[featureType];
+  if (resultCallees) {
+    return new Set(resultCallees);
   }
   return featureType === 'feature' ? REPEAT_TARGET_CALLEES : PRODUCER_CALLEES;
 }
@@ -310,18 +313,18 @@ export class FeatureCallees {
     if (producer.featureType === 'surface') {
       return this.holdsSurface(producer, call);
     }
-    return FeatureCallees.placedFor(producer, call) && this.producesBy(producer.featureType ?? '', call);
+    return FeatureCallees.placedFor(producer, call) && this.produces(producer.featureType ?? '', chainRootCallee(call));
   }
 
   /**
    * Whether `call` is the form of its callee that `producer`'s type names,
    * for a callee that means a sketch tool inside a `sketch(…)` callback and
-   * a part-scope tool outside one (`intersect`, `project`, `offset` with
-   * `{ on }`): a sketch-geometry producer binds only the call inside, every
-   * other producer only the call outside. A stale line that lands on the
-   * other form would bind accessors the object it builds does not have.
-   * Every other call is the one form its callee names, or a form outside a
-   * sketch the part-scope tool does not read ({@link producesBy}).
+   * part-scope tools outside one (`intersect`, `project`, `offset`): a
+   * sketch-geometry producer binds only the call inside, every other
+   * producer only a call outside — a producer typed as one of the tools
+   * (`offset-curve`, `offset-surface`) only that tool's form. A stale line
+   * that lands on another form would bind accessors the object it builds
+   * does not have. Every other call is the one form its callee names.
    */
   private static placedFor(producer: ProducerSite, call: TSNode): boolean {
     const chain = decomposeChain(call);
@@ -329,28 +332,12 @@ export class FeatureCallees {
     if (placement === null) {
       return true;
     }
-    const sketchGeometry = Object.hasOwn(SKETCH_PRODUCER_CALLEES, producer.featureType ?? '');
-    return (placement === 'sketch') === sketchGeometry;
-  }
-
-  /**
-   * The gate by callee ({@link produces}) for `call`. A callee whose form
-   * outside a sketch is a part-scope tool is named in the curve and target
-   * lists for that tool alone, so a call of it outside a sketch in a form
-   * the tool does not read — an `offset(…)` with no trailing object, the
-   * face outline, which builds the sketch tool's class — binds by callee
-   * only as sketch geometry, as it did before the tool.
-   */
-  private producesBy(featureType: string, call: TSNode): boolean {
-    const callee = chainRootCallee(call);
-    if (callee !== null && !this.custom.has(callee) && hasPartTool(callee)
-      && !Object.hasOwn(SKETCH_PRODUCER_CALLEES, featureType)) {
-      const chain = decomposeChain(call);
-      if (chain && placementOf(chain, call) === null) {
-        return false;
-      }
+    const type = producer.featureType ?? '';
+    const sketchGeometry = Object.hasOwn(SKETCH_PRODUCER_CALLEES, type);
+    if (placement === 'sketch' || sketchGeometry) {
+      return placement === 'sketch' && sketchGeometry;
     }
-    return this.produces(featureType, callee);
+    return partToolCallee(type) === undefined || editableKindOf(chain!, call) === type;
   }
 
   /**
@@ -394,7 +381,7 @@ export class FeatureCallees {
       return false;
     }
     const product = this.scene?.at(producer) ?? null;
-    return product ? product.surface : this.producesBy('feature', call);
+    return product ? product.surface : this.produces('feature', chainRootCallee(call));
   }
 
   /** Whether a call to `callee` creates or mutates scene state when its statement evaluates. */

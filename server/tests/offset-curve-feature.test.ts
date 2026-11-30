@@ -3,8 +3,8 @@
 // its distance and its edges and `{ on }` rows of picks, its parse into the
 // distance and the two pick lists, an edit of the distance or a row with
 // everything else kept as written, the refusals, the two other forms that
-// share the callee (the sketch tool, the face outline) left as they were in
-// kind, binding and naming, and the preview request. The transform is
+// share the callee (the sketch tool, the offset surface) told apart from it
+// in kind, binding and naming, and the preview request. The transform is
 // exercised on code alone; the routes on a fake server, then on a scene the
 // real engine built.
 
@@ -383,9 +383,9 @@ describe('editing an offset curve', () => {
 });
 
 /**
- * An offset in a sketch (line 5), the face outline outside one (line 7), an
- * offset curve (line 8), the outline with no target (line 9) and an
- * extrude of the outline (line 10).
+ * An offset in a sketch (line 5), an offset surface outside one (line 7),
+ * an offset curve (line 8), an offset surface of the selection before it
+ * (line 9) and an extrude (line 10).
  */
 const FORMS = src(
   `import { offset, sketch, rect, extrude } from 'fluidcad/core'`,
@@ -407,7 +407,7 @@ describe('the forms of offset', () => {
     return findEditableCallAt(tree, splitLines(FORMS), line)!;
   }
 
-  it('reads offset(…) with a trailing object outside a sketch as the offset curve, and the other two forms as before', async () => {
+  it('reads offset(…) with a trailing object outside a sketch as the offset curve, and the other two forms as theirs', async () => {
     const kinds: (string | null)[] = [];
     const placements: (string | null)[] = [];
     for (const line of [5, 7, 8, 9]) {
@@ -416,49 +416,49 @@ describe('the forms of offset', () => {
       kinds.push(editableKindOf(chain, call));
       placements.push(placementOf(chain, call));
     }
-    expect(kinds).toEqual(['offset', 'offset', 'offset-curve', 'offset']);
-    // The outline outside a sketch keeps no placement, binding as it did.
-    expect(placements).toEqual(['sketch', null, 'part', null]);
+    expect(kinds).toEqual(['offset', 'offset-surface', 'offset-curve', 'offset-surface']);
+    expect(placements).toEqual(['sketch', 'part', 'part', 'part']);
 
     expect(await parseFeatureStatement(FORMS, 5)).toMatchObject({ ok: true, parsed: { feature: 'offset', value: 2, argsText: 'e.endFaces()' } });
-    expect(await parseFeatureStatement(FORMS, 7)).toMatchObject({ ok: true, parsed: { feature: 'offset', value: 2, argsText: 'e.endFaces()' } });
+    expect(await parseFeatureStatement(FORMS, 7)).toMatchObject({ ok: true, parsed: { feature: 'offset-surface', distance: 2, facesTexts: ['e.endFaces()'] } });
     expect(await parseFeatureStatement(FORMS, 8)).toMatchObject({ ok: true, parsed: { feature: 'offset-curve', distance: 3 } });
   });
 
-  it('refuses an edit of the sketch tool or the face outline as an offset curve', async () => {
-    for (const line of [5, 7]) {
+  it('refuses an edit of the sketch tool or the offset surface as an offset curve', async () => {
+    for (const [line, kind] of [[5, 'offset'], [7, 'offset-surface']] as const) {
       const result = await applyFeatureEdit(FORMS, editSpec(line, { distance: 4 }));
-      expect(result.error, `line ${line}`).toBe(`the statement at line ${line} is a offset, expected a offset-curve — is the file in sync with the last render?`);
+      expect(result.error, `line ${line}`).toBe(`the statement at line ${line} is a ${kind}, expected a offset-curve — is the file in sync with the last render?`);
     }
   });
 
-  it('binds a curve producer, a repeat target, a wire or a surface only to the offset curve', async () => {
+  it('binds a curve producer or a wire only to the offset curve, a repeat target or a surface to either form outside a sketch', async () => {
     const callees = FeatureCallees.BUILT_IN;
-    const [inSketch, outline, curveCall] = [await callAt(5), await callAt(7), await callAt(8)];
+    const [inSketch, surfaceCall, curveCall] = [await callAt(5), await callAt(7), await callAt(8)];
     for (const featureType of ['offset-curve', 'feature', 'wire', 'surface']) {
       expect(callees.binds({ featureType, line: 5 }, inSketch), `${featureType} in a sketch`).toBe(false);
-      expect(callees.binds({ featureType, line: 7 }, outline), `${featureType} on the outline`).toBe(false);
       expect(callees.binds({ featureType, line: 8 }, curveCall), `${featureType} on the curve`).toBe(true);
     }
-    // The sketch tool's own producer type binds the sketch tool and the
-    // outline, which builds its class, as it did — never the curve.
+    for (const [featureType, binds] of [['offset-curve', false], ['wire', false], ['feature', true], ['surface', true]] as const) {
+      expect(callees.binds({ featureType, line: 7 }, surfaceCall), `${featureType} on the offset surface`).toBe(binds);
+    }
+    // The sketch tool's own producer type binds the sketch tool alone.
     expect(callees.binds({ featureType: 'offset', line: 5 }, inSketch)).toBe(true);
-    expect(callees.binds({ featureType: 'offset', line: 7 }, outline)).toBe(true);
+    expect(callees.binds({ featureType: 'offset', line: 7 }, surfaceCall)).toBe(false);
     expect(callees.binds({ featureType: 'offset', line: 8 }, curveCall)).toBe(false);
   });
 
-  it('binds the outline as a wire or a surface where the scene says it left one, as before, and never the sketch tool', async () => {
-    const [inSketch, outline] = [await callAt(5), await callAt(7)];
+  it('binds an offset outside a sketch as a wire or a surface where the scene says it left one, and never the sketch tool', async () => {
+    const [inSketch, surfaceCall] = [await callAt(5), await callAt(7)];
     const curveScene = FeatureCallees.BUILT_IN.over({ at: () => ({ curve: true, surface: false }) });
-    expect(curveScene.binds({ featureType: 'wire', line: 7 }, outline)).toBe(true);
-    expect(curveScene.binds({ featureType: 'surface', line: 7 }, outline)).toBe(false);
+    expect(curveScene.binds({ featureType: 'wire', line: 7 }, surfaceCall)).toBe(true);
+    expect(curveScene.binds({ featureType: 'surface', line: 7 }, surfaceCall)).toBe(false);
     expect(curveScene.binds({ featureType: 'wire', line: 5 }, inSketch)).toBe(false);
     const surfaceScene = FeatureCallees.BUILT_IN.over({ at: () => ({ curve: false, surface: true }) });
-    expect(surfaceScene.binds({ featureType: 'surface', line: 7 }, outline)).toBe(true);
+    expect(surfaceScene.binds({ featureType: 'surface', line: 7 }, surfaceCall)).toBe(true);
     expect(surfaceScene.binds({ featureType: 'surface', line: 5 }, inSketch)).toBe(false);
   });
 
-  it('refuses a stale curve producer whose line holds the sketch tool or the outline, where it would bind .edges()', async () => {
+  it('refuses a stale curve producer whose line holds the sketch tool or the offset surface, where it would bind .edges()', async () => {
     for (const [line, column] of [[5, 2], [7, 0]]) {
       const stale = await applyFeatureEdit(FORMS, {
         feature: 'fillet',
@@ -473,32 +473,12 @@ describe('the forms of offset', () => {
     }
   });
 
-  it('extrudes the outline by its variable, as before', async () => {
-    const result = await applyFeatureEdit(FORMS, {
-      feature: 'extrude',
-      filePath: FILE,
-      value: 5,
-      extrude: { op: 'add', distance: 5, distance2: null, symmetric: false, draft: null, endOffset: null, drill: true, thin: null, profile: 'bound' } as never,
-      producers: [{ line: 7, column: 0, featureType: 'offset', nameHint: 'o', bind: true }],
-      parts: [],
-      imports: [],
-    });
-    expect(result.error).toBeUndefined();
-    expect(result.newCode).toContain(`\nconst o = offset(2, e.endFaces())\n`);
-  });
-
-  it('names an offset curve Offset Curve n, and leaves the sketch tool and the face outline unnamed', async () => {
+  it('names an offset curve Offset Curve n, an offset surface Offset Surface n, and leaves the sketch tool unnamed', async () => {
     const tree = (await getJavaScriptParser()).parse(FORMS);
     expect(FeatureNames.chainFor(tree, 'offset', undefined, 'offset-curve')).toBe(`.name('Offset Curve 1')`);
+    expect(FeatureNames.chainFor(tree, 'offset', undefined, 'offset-surface')).toBe(`.name('Offset Surface 1')`);
     expect(FeatureNames.chainFor(tree, 'offset', undefined, 'offset')).toBe('');
     expect(FeatureNames.chainFor(tree, 'offset')).toBe('');
-
-    const outline = await applyFeatureEdit(FORMS, {
-      feature: 'offset', value: 3, filePath: FILE,
-      producers: [solid(3, 10)], parts: [bucket(0, 'startFaces')], imports: [],
-    });
-    expect(outline.error).toBeUndefined();
-    expect(outline.newCode).toMatch(/\noffset\(3, e\.startFaces\(\)\)\n/);
   });
 });
 

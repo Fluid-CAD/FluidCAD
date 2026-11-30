@@ -24,6 +24,7 @@ import { renderHelixSourceExpr, renderHelixStatement } from '../features/helix.t
 import { intersectionCurveCreateError } from '../features/intersection-curve.ts';
 import { projectedCurveCreateError } from '../features/projected-curve.ts';
 import { offsetCurveCreateError } from '../features/offset-curve.ts';
+import { offsetSurfaceCreateError } from '../features/offset-surface.ts';
 import { bridgeCreateError } from '../features/bridge.ts';
 import { COMPOSITE_CURVE_FEATURE, compositeCurveCreateError } from '../features/composite-curve.ts';
 import { thickenCreateError } from '../features/thicken.ts';
@@ -188,6 +189,13 @@ export async function applyCreateEdit(
     // producer or a selector part; a literal zero distance is refused as
     // the engine refuses it.
     const refusal = offsetCurveCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
+    }
+  } else if (spec.feature === 'offset-surface') {
+    // The faces hold surface picks, each a bound producer or a face
+    // selector part; any distance is written, zero a copy.
+    const refusal = offsetSurfaceCreateError(spec);
     if (refusal) {
       return { newCode: code, error: refusal };
     }

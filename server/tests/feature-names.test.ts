@@ -47,6 +47,7 @@ import { Helix } from '../../lib/features/helix.js';
 import { IntersectionCurve } from '../../lib/features/intersection-curve.js';
 import { ProjectedCurve } from '../../lib/features/projected-curve.js';
 import { OffsetCurve } from '../../lib/features/offset-curve.js';
+import { OffsetSurface } from '../../lib/features/offset-surface.js';
 import { Bridge } from '../../lib/features/bridge.js';
 import { CompositeCurve } from '../../lib/features/composite-curve.js';
 import { Thicken } from '../../lib/features/thicken.js';
@@ -134,7 +135,7 @@ describe('DISPLAY_TYPE_BY_CALLEE', () => {
     const classes: Record<string, Record<string, { prototype: unknown }>> = {
       intersect: { 'intersection-curve': IntersectionCurve },
       project: { 'projected-curve': ProjectedCurve },
-      offset: { 'offset-curve': OffsetCurve },
+      offset: { 'offset-curve': OffsetCurve, 'offset-surface': OffsetSurface },
     };
     expect(Object.keys(classes).sort()).toEqual(Object.keys(PLACED_CALLEES).sort());
     for (const [callee, placed] of Object.entries(PLACED_CALLEES)) {

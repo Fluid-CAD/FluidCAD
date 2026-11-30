@@ -549,3 +549,64 @@ describe('OperandSlotControl — a statement that names none of the row\'s opera
     expect(plain.sent()).toBe('keep');
   });
 });
+
+describe('OperandSlotControl — a row of guides and a row of faces only', () => {
+  /** A row with the options a fill's Guides (`vertices`) or Adjacent faces (`facesOnly`) declares. */
+  function row(kind: OperandKind, opts: { vertices?: boolean; facesOnly?: boolean }) {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const control = new OperandSlotControl(host, { kind, label: 'Row', prompt: 'Pick', multiple: true, ...opts });
+    control.setScene(scene());
+    const chips = () => [...host.querySelectorAll<HTMLElement>('span.truncate[title]')].map(el => el.textContent);
+    const held = () => {
+      const picks = control.picks();
+      return 'keep' in picks ? 'keep' : picks.picks.map(pick => pick.kind === 'object' ? pick.row.id : pick.kind);
+    };
+    return { control, chips, held };
+  }
+  const vertex = (index = 0): SubSelection => ({ type: 'vertex', index, position: { x: 0, y: 0, z: 0 } });
+
+  it('takes a vertex as itself beside the curves, with the vertex dots on, where a plain curve row takes none', () => {
+    const guides = row('curve', { vertices: true });
+    expect(guides.control.channels()).toMatchObject({ pickFilter: 'edge', sketchWires: true, vertices: true });
+    expect(guides.control.takes('vertex')).toBe(true);
+    expect(guides.control.takeClick('block-solid', vertex(3))).toBe('taken');
+    expect(guides.control.takeClick('coil-edge', edge())).toBe('taken');
+    expect(guides.chips()).toEqual(['Picked vertex', 'Helix 1']);
+    expect(guides.control.highlight().entities).toEqual([{ shapeId: 'block-solid', sub: vertex(3) }]);
+    // A vertex grows nothing, and the same vertex again comes back off.
+    expect(guides.control.expands('block-solid', vertex(3))).toBe(false);
+    expect(guides.control.takeClick('block-solid', vertex(3))).toBe('taken');
+    expect(guides.chips()).toEqual(['Helix 1']);
+    // A kept guide the engine resolved to a vertex stands as that vertex.
+    guides.control.seedKeep(['corner'], [{ kind: 'entities', entities: [{ shapeId: 'block-solid', sub: { type: 'vertex', index: 2 } }] }]);
+    expect(guides.control.highlight().entities).toEqual([{ shapeId: 'block-solid', sub: { type: 'vertex', index: 2 } }]);
+
+    const plain = mount('curve');
+    expect(plain.control.channels().vertices).toBe(false);
+    expect(plain.control.takes('vertex')).toBe(false);
+    expect(plain.control.takeClick('block-solid', vertex(3))).toBe('ignored');
+  });
+
+  it('takes every face as that face, a surface\'s too, and no timeline row, in a row of faces only', () => {
+    const faces = row('surface', { facesOnly: true });
+    expect(faces.control.channels()).toMatchObject({ pickFilter: 'face', sketchWires: false });
+    expect(faces.control.takeClick('skin-surface', face(0))).toBe('taken');
+    expect(faces.control.takeClick('block-solid', face(2))).toBe('taken');
+    expect(faces.chips()).toEqual(['Picked face', 'Picked face']);
+    expect(faces.held()).toEqual(['entity', 'entity']);
+    // A surface's face grows by a double-click or a group, as a solid's does.
+    expect(faces.control.expands('skin-surface', face(0))).toBe(true);
+    expect(faces.control.takeRow(rowOf('skin'))).toBe('ignored');
+    expect(faces.control.rowRefusal).toBe('is not a face — pick faces in the viewport.');
+    // A surface the statement names whole is still what its kept chip stands for.
+    faces.control.seedKeep(['skin'], [{ kind: 'sketch', filePath: FILE, line: 8, column: 0 }]);
+    expect(faces.control.highlight().shapeIds).toEqual(['skin-surface']);
+
+    const plain = mount('surface');
+    expect(plain.control.takeClick('skin-surface', face(0))).toBe('taken');
+    expect(plain.chips()).toEqual(['Loft 1']);
+    expect(plain.control.rowRefusal).toContain('holds no surface');
+    expect(mount('curve').control.rowRefusal).toContain('holds no curve');
+  });
+});

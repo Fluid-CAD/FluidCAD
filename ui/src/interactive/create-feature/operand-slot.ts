@@ -16,6 +16,7 @@ export type { OperandKind } from './operand-options';
 /**
  * One pick of an operand slot, as Apply sends it: a whole object, written
  * as its variable, or an edge or a face of a body, written as a selector —
+ * a vertex, where the row takes them, as the point it names —
  * or, in an edit of an ordered list, one element of the statement's own
  * argument kept as written, by its place there (`sourceIndex`), with what
  * the engine resolved it to (`ref`, null until it answers) for the preview.
@@ -60,6 +61,16 @@ type OperandKeep = { text: string; ref: SourceSlotRef | null };
  * The chip of a statement that names none of a `lastSelection` row's
  * operands: its feature takes the `select(…)` written before it.
  */
+/** What a timeline row a row takes nothing from is told, after the row's name. */
+const ROW_REFUSAL = {
+  curve: 'holds no curve — pick a sketch\'s or a curve\'s row, or edges in the viewport.',
+  surface: 'holds no surface — pick a surface\'s row, or faces in the viewport.',
+  faces: 'is not a face — pick faces in the viewport.',
+} as const;
+
+/** How a chip names an edge, a face or a vertex picked as itself. */
+const ENTITY_CHIP = { edge: 'Picked edge', face: 'Picked face', vertex: 'Picked vertex' } as const;
+
 const LAST_SELECTION_CHIP: PickSlotChip = {
   label: 'Current: last selection',
   title: 'Not written in the statement: it takes the selection made before it',
@@ -77,6 +88,11 @@ const LAST_SELECTION_CHIP: PickSlotChip = {
  * - a **surface** row takes a face of a surface as the whole object holding
  *   it, a face of a solid as that face, and the timeline row of an object
  *   holding a surface as that object.
+ *
+ * Two rows take something else beside: a curve row of **guides**
+ * (`vertices`) takes a vertex as the point it lies at, and a row of **faces
+ * only** (`facesOnly`: the faces a fill is continuous with) takes every
+ * face as that face, a surface's too, and no timeline row.
  *
  * Standalone construction geometry is usually meant whole; geometry on a
  * solid, piece by piece. Which rows are curve objects and which hold a
@@ -166,6 +182,10 @@ export class OperandSlotControl {
       sketchEntities?: boolean;
       /** A statement may name none of the row's operands, its feature taking the `select(…)` before it. */
       lastSelection?: boolean;
+      /** A curve row that takes a vertex too, as the point it lies at. */
+      vertices?: boolean;
+      /** A surface row that takes every face as that face, and no surface whole. */
+      facesOnly?: boolean;
     },
   ) {
     this.kind = opts.kind;
@@ -174,7 +194,9 @@ export class OperandSlotControl {
     this.lastSelection = opts.lastSelection === true;
     this.multiple = opts.multiple || this.ordered;
     this.sketchEntities = opts.sketchEntities === true && opts.kind === 'curve';
-    this.catalogue = new OperandOptions(opts.kind, { label: opts.label, sketchEntities: this.sketchEntities });
+    this.catalogue = new OperandOptions(opts.kind, {
+      label: opts.label, sketchEntities: this.sketchEntities, vertices: opts.vertices, facesOnly: opts.facesOnly,
+    });
     this.slot = new PickSlot(host, { label: opts.label, multiple: this.multiple });
     this.slot.onArm = () => this.onArm?.();
     this.slot.onRemove = (index) => {
@@ -184,11 +206,21 @@ export class OperandSlotControl {
     this.render();
   }
 
-  /** The viewer channels the row needs while armed: edges and sketch wires for curves, faces for surfaces. */
+  /** The viewer channels the row needs while armed: edges and sketch wires for curves — vertex dots too, where it takes them —, faces for surfaces. */
   channels(): PickChannels {
     return this.kind === 'curve'
-      ? { ...NO_CHANNELS, pickFilter: 'edge', sketchWires: true }
+      ? { ...NO_CHANNELS, pickFilter: 'edge', sketchWires: true, vertices: this.catalogue.takesVertices }
       : { ...NO_CHANNELS, pickFilter: 'face' };
+  }
+
+  /** What a timeline row the row takes nothing from is told, after the row's name. */
+  get rowRefusal(): string {
+    return ROW_REFUSAL[this.catalogue.takesFacesOnly ? 'faces' : this.kind];
+  }
+
+  /** Whether the row takes a sub-shape of this type as itself. */
+  takes(type: 'edge' | 'face' | 'vertex'): boolean {
+    return this.catalogue.takes(type);
   }
 
   /** Mark the slot as the live pick target (the primary border). */
@@ -678,7 +710,7 @@ export class OperandSlotControl {
     if (pick.kind === 'object') {
       return sourceChip(pick.option, { badge, removable: true });
     }
-    return { label: pick.entity.sub.type === 'edge' ? 'Picked edge' : 'Picked face', badge, removable: true };
+    return { label: ENTITY_CHIP[pick.entity.sub.type], badge, removable: true };
   }
 
   private render(): void {

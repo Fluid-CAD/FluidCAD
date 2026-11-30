@@ -72,7 +72,11 @@ export type OperandHighlight = {
  * ({@link optionLike}). With `sketchEntities`, a curve catalogue also offers
  * each entity of a sketch that draws a curve of its own, by its own
  * statement — what a click on a sketch's wire stands for while a row picks
- * entities.
+ * entities. With `vertices`, a curve catalogue takes a vertex as itself too
+ * (a fill's guide points). With `facesOnly`, a surface catalogue takes every
+ * face as that face, a surface's included, and no timeline row (the faces a
+ * fill is continuous with): the whole surfaces stay on offer only for what a
+ * statement already names.
  *
  * It holds no picks and draws nothing: the rows that take picks
  * ({@link OperandSlotControl}, the profile rows of an ordered list) ask it.
@@ -87,12 +91,28 @@ export class OperandOptions {
 
   /**
    * `label` is the row's, which a refusal leads with; `sketchEntities` offers
-   * a curve catalogue's single entities of sketches.
+   * a curve catalogue's single entities of sketches, `vertices` has it take
+   * vertices, and `facesOnly` has a surface catalogue take single faces alone.
    */
   constructor(
     readonly kind: OperandKind,
-    private readonly opts: { label: string; sketchEntities?: boolean },
+    private readonly opts: { label: string; sketchEntities?: boolean; vertices?: boolean; facesOnly?: boolean },
   ) {}
+
+  /** A click on a vertex is taken, as that vertex. */
+  get takesVertices(): boolean {
+    return this.kind === 'curve' && this.opts.vertices === true;
+  }
+
+  /** Every face is taken as that face, and no surface whole. */
+  get takesFacesOnly(): boolean {
+    return this.kind === 'surface' && this.opts.facesOnly === true;
+  }
+
+  /** Whether the catalogue takes a sub-shape of this type as itself: an edge (and a vertex, when it takes them) for curves, a face for surfaces. */
+  takes(type: 'edge' | 'face' | 'vertex'): boolean {
+    return this.kind === 'curve' ? type === 'edge' || (type === 'vertex' && this.takesVertices) : type === 'face';
+  }
 
   /** The scene the options were collected from. */
   get sceneObjects(): SceneObjectRender[] {
@@ -169,9 +189,10 @@ export class OperandOptions {
    * whole object — or, with `entityPicking`, a sketch's wire for the one
    * entity drawn there — and an edge that has no statement to name is the
    * edge; for surfaces, a face of a surface stands for the whole object
-   * holding it, and a face of a solid is the face. A whole object is
-   * refused when the scene cannot name it. Null for what the kind does not
-   * take.
+   * holding it — or for itself, in a catalogue of faces only — and a face of
+   * a solid is the face. A vertex is itself where the catalogue takes them.
+   * A whole object is refused when the scene cannot name it. Null for what
+   * the kind does not take.
    */
   pickOfClick(shapeId: string, sub: SubSelection, entityPicking: boolean): ScenePick | { message: string } | null {
     const clicked = this.clicked(shapeId, sub, entityPicking);
@@ -189,7 +210,7 @@ export class OperandOptions {
    * sketch on offer is that entity; otherwise, by the kind, a sketch (or one
    * of its entities) or a curve object for curves, an object holding a
    * surface for surfaces — refused when the scene cannot name it. Null for
-   * a row of no such thing.
+   * a row of no such thing, and for every row in a catalogue of faces only.
    */
   pickOfRow(row: SceneObjectRender, entityPicking: boolean): ScenePick | { message: string } | null {
     const entity = entityPicking ? this.entityOptionOf(row) : undefined;
@@ -198,15 +219,16 @@ export class OperandOptions {
     }
     const source = this.kind === 'curve'
       ? resolveWireRow(row, this.scene)
-      : holdsSurface(row) ? row : undefined;
+      : holdsSurface(row) && !this.takesFacesOnly ? row : undefined;
     return source?.sourceLocation ? this.objectPick(source, source.sourceLocation) : null;
   }
 
   /**
    * Whether a click on this sub-shape is taken as the edge or the face
    * itself — an edge of a solid or a surface for curves, a face of a solid
-   * for surfaces — and so can be grown by a double-click or a right-click
-   * group. A pick that stands for a whole object is whole already.
+   * (any face, in a catalogue of faces only) for surfaces — and so can be
+   * grown by a double-click or a right-click group. A pick that stands for a
+   * whole object is whole already, and a vertex grows nothing.
    */
   takesAsItself(shapeId: string, sub: SubSelection): boolean {
     if (!sub) {
@@ -215,13 +237,13 @@ export class OperandOptions {
     if (this.kind === 'curve') {
       return sub.type === 'edge' && !resolveWireByShapeId(shapeId, this.scene)?.sourceLocation;
     }
-    return sub.type === 'face' && !this.surfaceHolder(shapeId)?.sourceLocation;
+    return sub.type === 'face' && (this.takesFacesOnly || !this.surfaceHolder(shapeId)?.sourceLocation);
   }
 
   /**
    * What a kept element of a statement stands for in this scene, as picks:
-   * the statement it names — whole, or one entity of a sketch — or the edges
-   * or faces its selection resolved to. Null when nothing here can stand in
+   * the statement it names — whole, or one entity of a sketch — or the edges,
+   * faces or vertices its selection resolved to. Null when nothing here can stand in
    * for it (an expression, a statement the scene does not offer).
    */
   resolve(ref: SourceSlotRef | null): ScenePick[] | null {
@@ -230,10 +252,9 @@ export class OperandOptions {
       return option ? [{ kind: 'object', option }] : null;
     }
     if (ref?.kind === 'entities' && ref.entities.length > 0) {
-      const wanted = this.kind === 'curve' ? 'edge' : 'face';
       const picks: ScenePick[] = [];
       for (const entity of ref.entities) {
-        if (entity.sub.type !== wanted) {
+        if (!this.takes(entity.sub.type)) {
           return null;
         }
         picks.push({ kind: 'entity', entity: { shapeId: entity.shapeId, sub: entity.sub } });
@@ -317,6 +338,9 @@ export class OperandOptions {
       return null;
     }
     if (this.kind === 'curve') {
+      if (sub.type === 'vertex' && this.takesVertices) {
+        return { kind: 'entity', entity: { shapeId, sub } };
+      }
       if (sub.type !== 'edge' && sub.type !== 'sketch') {
         return null;
       }
@@ -333,7 +357,7 @@ export class OperandOptions {
     if (sub.type !== 'face') {
       return null;
     }
-    const holder = this.surfaceHolder(shapeId);
+    const holder = this.takesFacesOnly ? undefined : this.surfaceHolder(shapeId);
     if (holder?.sourceLocation) {
       return { kind: 'object', row: holder, loc: holder.sourceLocation };
     }

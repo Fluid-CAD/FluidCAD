@@ -1,0 +1,204 @@
+---
+sidebar_position: 3
+title: "Offset"
+---
+
+import {ExplainedCode} from '@site/src/components/docs/ExplainedCode';
+import {ModeTable} from '@site/src/components/docs/ModeTable';
+import {UiFigure} from '@site/src/components/docs/UiFigure';
+import offsetBasic from '!!raw-loader!./_examples/offset-basic.js';
+import offsetSurface from '!!raw-loader!./_examples/offset-surface.js';
+import offsetCorner from '!!raw-loader!./_examples/offset-corner.js';
+import offsetThicken from '!!raw-loader!./_examples/offset-thicken.js';
+import offsetBeforeHoles from '!!raw-loader!./_examples/offset-before-holes.js';
+
+# Offset
+
+Offset makes a surface at a constant distance from faces: a skin standing clear of a body, a second wall parallel to a surface, the inside of a cover with room for what it covers. With a distance of 0 it copies the faces where they are. The faces you offset are not changed; the result is a [surface](/docs/surfaces/introduction) of its own.
+
+This is the **Surfaces** menu's Offset. The **Curves** menu's [Offset](/docs/curves/offset) runs a curve along faces, and the sketch toolbar's [Offset](/docs/sketching/tools/offset) offsets sketch geometry. All three write `offset(…)`; how the statement is written tells them apart (see [In code](#in-code)).
+
+## In the viewport
+
+1. Open the **Surfaces** menu on the toolbar and click **Offset**. The **Offset surface** dialog opens with the **Faces** row armed (blue border).
+2. Click the faces to offset. A face of a solid is taken as that face; a face of a surface takes the whole surface. A surface's row in the timeline works too.
+3. Set the **Distance**. As soon as the row holds a pick, the surface previews in green on the side it goes to.
+4. Click **Apply**. The timeline gains an **Offset Surface** row, and in the **Shapes** panel a **Surface** appears beside the body you offset.
+
+<UiFigure
+  src="/img/docs/ui/offset-surface-dialog.png"
+  alt="The Offset surface dialog with the four side faces of a block picked, distance 2"
+  markers={[
+    {n: 1, x: 8, y: 13.5, label: 'Faces', description: 'What to offset. Takes several picks: faces of solids, and whole surfaces. Click a chip’s ✕ to drop it.'},
+    {n: 2, x: 8, y: 59, label: 'Distance', description: 'A number or an expression. Positive goes along the faces’ normals, negative against them; 0 copies the faces.'},
+    {n: 3, x: 8, y: 85, label: 'Apply', description: 'Writes offset(distance, faces). Exit closes the dialog without writing anything.'},
+    {n: 4, x: 20, y: 95, label: 'Statement', description: 'The statement Apply will write, updated as you pick.'},
+  ]}
+/>
+
+The four side faces of a block, double-clicked into the row as one group and offset 2:
+
+![A sleeve standing 2 clear of the four walls of a block](/img/docs/surfaces/offset-basic.png)
+
+<ExplainedCode code={offsetBasic} fileName="block.part.js">
+The dialog names faces of a solid with a selector, here `block.sideFaces()`, and gives the block's statement a variable if it has none. It names the statement `Offset Surface n`.
+</ExplainedCode>
+
+Faces or surfaces selected before you click **Offset** fill the **Faces** row. The selection goes in whole or not at all: with an edge or a vertex among it, the row opens empty.
+
+## Which side
+
+A positive distance goes along the faces' normals, a negative one against them:
+
+- **Faces of a solid** point out of the material, so a positive distance goes outward, away from the solid, and a negative one into it.
+- **A surface** points the way it was made. For a surface extruded from a sketch, positive is to the left of each curve as it was drawn, seen from the side the extrusion goes to. An imported surface points wherever the file made it point.
+
+The preview shows the side before you apply. The block's side faces, with each distance:
+
+<ModeTable columns={[
+  {title: 'Distance 2', code: 'offset(2, block.sideFaces())', image: '/img/docs/ui/offset-surface-side-plus.png', description: 'Outward: a sleeve 2 clear of the walls.'},
+  {title: 'Distance −2', code: 'offset(-2, block.sideFaces())', image: '/img/docs/ui/offset-surface-side-minus.png', description: 'Inward: 2 inside the walls, through the block.'},
+  {title: 'Distance 0', code: 'offset(0, block.sideFaces())', image: '/img/docs/ui/offset-surface-side-zero.png', description: 'A copy of the walls, lying exactly on them.'},
+]} />
+
+A distance of 0 copies the faces into a surface of their own, with geometry of its own: moving or changing the copy leaves the faces where they were. Use it to keep a face of a solid as a surface, to thicken or to cut with.
+
+A curved face has a limit on its inside: an offset larger than the tightest bend there would fold over itself. The dialog then says so instead of drawing a preview (see [Errors](#errors)); offset to the other side, or give a smaller distance.
+
+## A whole surface
+
+A click on a surface takes it whole. Its faces move together, and stay joined as they were:
+
+![A ribbon surface and a second ribbon 6 inside its bend](/img/docs/surfaces/offset-surface.png)
+
+<ExplainedCode code={offsetSurface} fileName="ribbon.part.js">
+The dialog writes `const s = …` on a surface statement no variable names, so it can hand the surface to `offset`.
+</ExplainedCode>
+
+## Faces that meet at an edge
+
+Faces of one body that share edges make one surface. Where they meet smoothly, as a line and an arc tangent to it do, each face simply moves. Where they meet at a sharp edge, the moved faces would leave a gap outside the edge and cross inside it, so they are extended or trimmed until they meet again: the surface has no gaps and no overlaps. The top of a block and the two walls at one corner, offset 4, seen from behind:
+
+![Three faces of a block offset 4 into one surface that closes over the corner](/img/docs/surfaces/offset-corner.png)
+
+<ExplainedCode code={offsetCorner} fileName="block.part.js" />
+
+Faces of different bodies, or faces of one body that do not touch, give one surface each.
+
+## What a click takes
+
+| You click | The row takes | Written as |
+|-----------|---------------|------------|
+| A face of a surface, in the viewport | The whole surface | Its variable, `s` |
+| The timeline row of a surface | The surface | Its variable |
+| A face of a solid | That face | A selector, such as `block.sideFaces(face().…)` |
+
+On a face of a solid, **double-click** to take the whole group it belongs to, such as every side face of an extrude, or **right-click** for a menu of its groups (its tangent faces, the faces of the feature that made it); hover an item to preview it, click it to add it. Each pick is an argument of its own: `offset(2, s, block.endFaces())`. A solid's timeline row is not taken: pick its faces.
+
+The dialog takes a surface whole. To offset only some faces of a surface, write them in the code: `offset(2, s.sideFaces(1))`.
+
+## What becomes of the faces
+
+Nothing: the solid or the surface you offset stays as it is, in the model and on screen, and later statements read it as before. The offset is a new surface beside it.
+
+## Thicken an offset
+
+An offset surface is a surface like any other: [thicken](/docs/surfaces/thicken) it into a solid, intersect or project curves on it, export it. The side faces of a block, offset 1 and thickened 2 outward, make a collar that slides over the block with 1 of clearance:
+
+![A collar 2 thick standing 1 clear of the walls of a block](/img/docs/surfaces/offset-thicken.png)
+
+<ExplainedCode code={offsetThicken} fileName="block.part.js" />
+
+## Editing
+
+Double-click the **Offset Surface** row in the timeline. The view rolls back to just before the statement and the dialog reopens: one chip per face argument, as written, and the **Distance** as written. A statement that names no faces, and so offsets the [`select(…)`](/docs/3d-operations/selection-and-filters) written before it, opens on a **Current: last selection** chip, the selection lit in the viewport.
+
+A chip's ✕ takes an argument off and a pick adds one after the others; the arguments you leave are written back exactly as they were. On **Current: last selection**, a pick starts from the selected faces: it adds a face to them or takes one off, and the faces are then written into the statement. **Apply** rewrites only what you changed: a new distance leaves the faces as written. A statement written in a form the dialog cannot hold opens no dialog: a message says why, and you edit it in the source.
+
+## In code
+
+```js
+import { offset } from 'fluidcad/core';
+
+offset(2, block.sideFaces());              // 2 outward from the walls of a solid
+offset(-1, select(face().cylinder()));     // 1 into a solid, from its round faces
+offset(0, block.endFaces());               // a copy of the top and bottom, as a surface
+offset(3, s);                              // a whole surface, 3 to its own side
+offset(2, block.endFaces(), s);            // several arguments, each its own pick
+offset(2, [a, b]);                         // or one list
+```
+
+| Argument | Takes |
+|----------|-------|
+| `distance` | A length or an expression. Positive goes along the faces' normals, negative against them, 0 copies the faces. |
+| `...faces` | Faces of solids or of surfaces (`block.sideFaces()`, `select(face()…)`), whole surfaces, whole solids (all their faces), or lists of those. |
+
+With no faces given, the `select(…)` written just before the statement is offset. The tool has no options and no chained methods.
+
+`offset` has three meanings; where and how the call is written decides which:
+
+| Written | Meaning |
+|---------|---------|
+| inside a `sketch()` callback | the [sketch offset](/docs/sketching/tools/offset) of sketch geometry |
+| outside a sketch, with `{ on }` | an [offset curve](/docs/curves/offset) along faces |
+| outside a sketch, without `{ on }` | an offset surface, this page |
+
+The result names its faces and its open rim:
+
+```js
+const os = offset(2, block.sideFaces());
+
+os.faces()            // every face of the result
+os.boundaryEdges()    // the open rim: the edges that bound one face only
+```
+
+Each takes an index or a filter: `os.faces(0)`, `os.boundaryEdges(edge().line())`.
+
+## Errors
+
+| Situation | Message |
+|-----------|---------|
+| Edges, a curve or a sketch given as the faces | `offset: these are edges.` Hint: *To offset a curve along faces write offset(d, edges, { on: faces }).* |
+| The distance reaches past the faces' tightest bend on the side it goes to | `offset: the distance is larger than the faces' tightest bend allows on this side.` |
+| The kernel cannot offset the faces soundly, such as walls moved inward past each other | `offset: could not offset these faces (…what went wrong…).` |
+| No faces given, and no `select(…)` just before | `offset: outside a sketch, give the faces to offset.` |
+| The faces argument matches no face | `offset: the faces argument holds no faces.` |
+| The distance is not a number | `offset: the distance must be a number; got '2'.` |
+
+The dialog refuses an empty or unreadable distance before it asks the engine: *Enter a distance.* The other refusals show in the dialog in place of the preview, in the words above.
+
+## Offsetting faces before this version
+
+Outside a sketch, `offset(distance, faces)` used to trace the **outline** of flat faces, offset in their plane, as edges to extrude:
+
+```js
+// The old meaning: the top face's outline, grown by 3, raised 5.
+const rim = offset(3, body.endFaces());
+extrude(5, rim);
+```
+
+It now makes the offset surface this page describes. So that a model written for the old meaning does not quietly turn into something else, an **extrude**, **cut**, **revolve** or **sweep** of an offset of flat, coplanar faces is refused for now, whether it names the offset (`extrude(5, rim)`) or, written without a profile, follows it (`offset(3, body.endFaces()); extrude(5);`). The error shows on the extrude's row:
+
+> `offset(distance, faces) now makes an offset surface, not an outline to extrude.`
+> Hint: *For the old result, sketch on the face and offset its projection, kept out of the profile: sketch(face, () => { offset(d, project(face).guide()) }), then extrude.*
+
+The old outline is the face's projection, offset in a sketch on the face. Mark the projection `.guide()` so that only the offset makes the profile:
+
+```js
+sketch(body.endFaces(), () => {
+  offset(3, project(body.endFaces()).guide());
+});
+extrude(5);
+```
+
+The old call also shrank the face's **holes** as it grew its outline, where a sketch offset grows every loop it is given. For a face with holes the hint gives the outer loop and the holes as two offsets, by `d` and by `-d`:
+
+> Hint: *For the old result, sketch on the face and offset the projections of its outer loop by d and of its holes by -d, kept out of the profile: const outer = select(edge().outerOf(face)), holes = select(edge().holeOf(face)); sketch(face, () => { offset(d, project(outer).guide()); offset(-d, project(holes).guide()) }), then extrude.*
+
+A plate with a hole, its outline grown by 3 and its hole shrunk by 3, raised 5, as the old call gave it:
+
+![A plate with a hole and a raised rim 3 wider all round, its hole 3 narrower](/img/docs/surfaces/offset-before-holes.png)
+
+<ExplainedCode code={offsetBeforeHoles} fileName="plate.part.js" />
+
+The check looks only at offsets of flat faces lying in one plane, the shape the old idiom always had: an offset of curved faces is not refused.

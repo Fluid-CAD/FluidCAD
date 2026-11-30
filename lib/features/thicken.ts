@@ -9,7 +9,7 @@ import { cutWithSceneObjects } from "../helpers/scene-helpers.js";
 import { SheetOps } from "../oc/sheet-ops.js";
 import { ThickenOps, type ThickenResult } from "../oc/thicken-ops.js";
 import { IThicken } from "../core/interfaces.js";
-import { ClassifiedFaces, ExtrudeBase } from "./extrude-base.js";
+import { ClassifiedFaces, ExtrudeBase, type SolidOnlyCall } from "./extrude-base.js";
 import { disposeBuildTemporaries } from "./build-temporaries.js";
 import { WrittenCalls } from "./written-calls.js";
 
@@ -38,7 +38,7 @@ export class Thicken extends ExtrudeBase implements IThicken {
   static readonly TOOL = 'thicken';
 
   /** The chained calls of a profile's solid that a thickened surface has no use for. */
-  private static readonly REFUSED_CALLS = [...WrittenCalls.SHAPING, 'endOffset'] as const;
+  private static readonly REFUSED_CALLS: readonly SolidOnlyCall[] = [...WrittenCalls.SHAPING, 'endOffset'];
 
   private readonly surfaces: SceneObject[];
 

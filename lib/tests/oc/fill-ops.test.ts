@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it } from "vitest";
-import type { GeomAbs_Shape, Geom_Surface } from "ocjs-fluidcad";
 import { setupOC } from "../setup.js";
 import { getOC } from "../../oc/init.js";
 import { FillOps, type FillOrder, type FillRequest, type FillResult } from "../../oc/fill-ops.js";
@@ -15,6 +14,7 @@ import { Face } from "../../common/face.js";
 import type { Sheet } from "../../common/sheet.js";
 import { Point } from "../../math/point.js";
 import { Vector3d } from "../../math/vector3d.js";
+import { continuityAt } from "../helpers/continuity.js";
 import { TestSheets, cylinderWall } from "../helpers/sheets.js";
 
 const owned: { dispose(): void }[] = [];
@@ -73,43 +73,6 @@ const TOLERANCE = 1e-3;
 /** The rim edge of `sheet` lying at height `z`. */
 const rimAt = (sheet: Sheet, z: number) => sheet.getBoundaryEdges()
   .find(edge => Math.abs(edge.getFirstPoint().z - z) < 1e-9 && Math.abs(edge.getLastPoint().z - z) < 1e-9)!;
-
-/** The surface under a face, as the face holds it. */
-function surfaceOf(face: Face): Geom_Surface {
-  const oc = getOC();
-  const raw = oc.TopoDS.Face(face.getShape());
-  try {
-    return oc.BRep_Tool.Surface(raw);
-  } finally {
-    raw.delete();
-  }
-}
-
-/**
- * How two faces meet at a point both pass through, as the kernel's local
- * analysis measures it with its own tolerances: the angle between their
- * normals and the gap between their curvatures, with its verdicts.
- */
-function continuityAt(a: Face, b: Face, point: Point): { g1: boolean; g2: boolean; angle: number; curvatureGap: number } {
-  const oc = getOC();
-  const [first, second] = [surfaceOf(a), surfaceOf(b)];
-  const [onFirst, onSecond] = [new oc.ShapeAnalysis_Surface(first), new oc.ShapeAnalysis_Surface(second)];
-  const at = new oc.gp_Pnt(point.x, point.y, point.z);
-  const [uv1, uv2] = [onFirst.ValueOfUV(at, 1e-6), onSecond.ValueOfUV(at, 1e-6)];
-  // EpsNul is passed on purpose: with seven arguments the call dispatches
-  // to the tolerance-only constructor and every verdict is meaningless.
-  const analysis = new oc.LocalAnalysis_SurfaceContinuity(
-    first, uv1.X(), uv1.Y(), second, uv2.X(), uv2.Y(), oc.GeomAbs_Shape.GeomAbs_G2 as GeomAbs_Shape, 0.001,
-  );
-  try {
-    expect(analysis.IsDone()).toBe(true);
-    return { g1: analysis.IsG1(), g2: analysis.IsG2(), angle: analysis.G1Angle(), curvatureGap: analysis.G2CurvatureGap() };
-  } finally {
-    analysis.delete();
-    uv1.delete(); uv2.delete(); at.delete();
-    onFirst.delete(); onSecond.delete();
-  }
-}
 
 /**
  * A gap in a pipe of radius 10: two walls through `sweep`, one up to

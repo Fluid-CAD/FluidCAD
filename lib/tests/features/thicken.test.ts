@@ -1,0 +1,448 @@
+import { describe, it, expect } from "vitest";
+import { setupOC, render, addToScene } from "../setup.js";
+import sketch from "../../core/sketch.js";
+import extrude from "../../core/extrude.js";
+import thicken from "../../core/thicken.js";
+import select from "../../core/select.js";
+import repeat from "../../core/repeat.js";
+import color from "../../core/color.js";
+import { face } from "../../filters/index.js";
+import { Thicken } from "../../features/thicken.js";
+import { ExtrudeBase } from "../../features/extrude-base.js";
+import { RepeatBase } from "../../features/repeat-base.js";
+import { liveOperandShapes } from "../../helpers/live-solids.js";
+import { SceneObject } from "../../common/scene-object.js";
+import { Edge } from "../../common/edge.js";
+import { Face } from "../../common/face.js";
+import { Shape } from "../../common/shape.js";
+import { Sheet } from "../../common/sheet.js";
+import { Solid } from "../../common/solid.js";
+import { Explorer } from "../../oc/explorer.js";
+import { ShapeProps } from "../../oc/props.js";
+import { DEFAULT_MESH_CONFIG } from "../../oc/mesh.js";
+import { buildFeatureGhost, type GhostOperandRef } from "../../rendering/feature-ghost.js";
+import type { Scene } from "../../rendering/scene.js";
+import { synthesizeApplyFeature } from "../../selection/explain.js";
+import { resolveFeatureSources } from "../../selection/feature-sources.js";
+import { nameHintFor } from "../../selection/types.js";
+import { SceneTypes } from "../../common/scene-types.js";
+import { expectOptionsCarried } from "../helpers/option-contract.js";
+import { testRect } from "../helpers/profiles.js";
+import { TestSheets } from "../helpers/sheets.js";
+import { loadShapes, useLoadedBodies } from "../helpers/loaded-bodies.js";
+import {
+  asObject, boxOf, bucket, errorOf, ghostBox, locatedIn, refusal, round, segs, type Chain,
+} from "../helpers/swept-surfaces.js";
+
+const FILE = "/tmp/thicken-test.fluid.js";
+const located = <T>(value: T, line: number) => locatedIn(FILE, value, line);
+
+/** The scene's objects, every removal applied. */
+const shownIn = (scene: Scene) => new Set(scene.getAllSceneObjects());
+const solidsOf = (feature: unknown) => asObject(feature).getShapes().filter((shape): shape is Solid => shape instanceof Solid);
+const volumeOf = (shapes: Shape[]) => round(shapes.reduce((sum, shape) => sum + ShapeProps.getProperties(shape.getShape()).volumeMm3, 0));
+const heights = (faces: Face[]) => [...new Set(faces.map(f => round(f.center().z)))].sort((a, b) => a - b);
+const ys = (faces: Face[]) => [...new Set(faces.map(f => round(f.center().y)))].sort((a, b) => a - b);
+
+/** A 20 × 10 surface standing on the XY plane along y = `y`, from x = 0 to 20; its normal points to +y. */
+const wall = (y = 0) => extrude(10, segs([[[0, y], [20, y]]])).surface();
+
+/** A 40 × 20 × `height` block on the XY plane, x 0…40, y 0…20. */
+function block(height = 10): ExtrudeBase {
+  sketch("xy", () => {
+    testRect(40, 20);
+  });
+  return extrude(height) as unknown as ExtrudeBase;
+}
+
+describe("thicken", () => {
+  setupOC();
+  useLoadedBodies();
+
+  describe("a whole surface", () => {
+    it("becomes a solid: the surface is gone, and its variable names the solid", () => {
+      const s = wall();
+      const t = thicken(2, s);
+      const scene = render();
+
+      expect(errorOf(t)).toBeNull();
+      const [solid, ...rest] = solidsOf(t);
+      expect(rest).toHaveLength(0);
+      expect(boxOf([solid])).toEqual({ x: [0, 20], y: [0, 2], z: [0, 10] });
+      expect(volumeOf([solid])).toBe(400);
+      expect(asObject(s).getShapes(undefined, undefined, shownIn(scene))).toHaveLength(0);
+      expect(scene.getAllSceneObjects().flatMap(obj => obj.getShapes(undefined, undefined, shownIn(scene)))
+        .some(shape => shape instanceof Sheet)).toBe(false);
+      expect(liveOperandShapes(asObject(s)).map(held => held.shape)).toEqual([solid]);
+    });
+
+    it("goes against the normal for a negative thickness", () => {
+      const t = thicken(-2, wall());
+      render();
+      expect(boxOf(solidsOf(t))).toEqual({ x: [0, 20], y: [-2, 0], z: [0, 10] });
+    });
+
+    it("thickens half to each side with .symmetric(), its start faces half behind the surface", () => {
+      const t = thicken(3, wall()).symmetric();
+      render();
+      expect(boxOf(solidsOf(t))).toEqual({ x: [0, 20], y: [-1.5, 1.5], z: [0, 10] });
+      expect(ys(bucket<Face>(t, "start-faces"))).toEqual([-1.5]);
+      expect(ys(bucket<Face>(t, "end-faces"))).toEqual([1.5]);
+    });
+
+    it("thickens a surface with a sharp edge, its corner mitred", () => {
+      const s = extrude(5, segs([[[0, 0], [10, 0]], [[10, 0], [10, 10]]])).surface();
+      const t = thicken(-2, s);
+      render();
+      expect(errorOf(t)).toBeNull();
+      expect(boxOf(solidsOf(t))).toEqual({ x: [0, 12], y: [-2, 10], z: [0, 5] });
+      expect(volumeOf(solidsOf(t))).toBe((12 * 2 + 10 * 2) * 5);
+    });
+  });
+
+  describe("the operation", () => {
+    it("keeps the solid apart with .new()", () => {
+      const b = block();
+      const t = thicken(2, wall(20)).new();
+      const scene = render();
+      expect(solidsOf(t)).toHaveLength(1);
+      expect(boxOf(solidsOf(t))).toEqual({ x: [0, 20], y: [20, 22], z: [0, 10] });
+      expect(asObject(b).getShapes(undefined, undefined, shownIn(scene))).toHaveLength(1);
+    });
+
+    it("fuses with a solid it touches by default", () => {
+      const b = block();
+      const t = thicken(2, wall(20));
+      const scene = render();
+      expect(errorOf(t)).toBeNull();
+      expect(asObject(b).getShapes(undefined, undefined, shownIn(scene))).toHaveLength(0);
+      expect(solidsOf(t)).toHaveLength(1);
+      expect(volumeOf(solidsOf(t))).toBe(40 * 20 * 10 + 20 * 2 * 10);
+    });
+
+    it("cuts the thick shape out of a solid it passes through with .remove(), and leaves no body of its own", () => {
+      const b = block();
+      const s = wall(5);
+      const t = thicken(2, s).remove();
+      const scene = render();
+      expect(errorOf(t)).toBeNull();
+      const shown = scene.getAllSceneObjects().flatMap(obj => obj.getShapes(undefined, undefined, shownIn(scene)));
+      expect(shown.filter(shape => shape instanceof Sheet)).toHaveLength(0);
+      const solids = shown.filter((shape): shape is Solid => shape instanceof Solid);
+      expect(solids).toHaveLength(1);
+      expect(volumeOf(solids)).toBe(40 * 20 * 10 - 20 * 2 * 10);
+      expect(asObject(b).getShapes(undefined, undefined, shownIn(scene))).toHaveLength(0);
+      expect(liveOperandShapes(asObject(s))).toEqual([]);
+    });
+
+    it("limits the boolean to the solids .scope() names", () => {
+      const b = block();
+      const other = extrude(10, sketch("xy", () => {
+        testRect(10, 10, { at: [0, 22] });
+      }));
+      const t = thicken(2, wall(20)).scope(b);
+      const scene = render();
+      expect(errorOf(t)).toBeNull();
+      expect(asObject(b).getShapes(undefined, undefined, shownIn(scene))).toHaveLength(0);
+      expect(asObject(other).getShapes(undefined, undefined, shownIn(scene))).toHaveLength(1);
+      expect(volumeOf(solidsOf(t))).toBe(40 * 20 * 10 + 20 * 2 * 10);
+    });
+  });
+
+  describe("faces that are left as they are", () => {
+    it("gives the side faces of a solid an outward shell, and leaves the solid as it was, with .new()", () => {
+      const b = block();
+      const t = thicken(1, b.sideFaces()).new();
+      const scene = render();
+      expect(errorOf(t)).toBeNull();
+      expect(asObject(b).getShapes(undefined, undefined, shownIn(scene))).toHaveLength(1);
+      expect(volumeOf(solidsOf(b))).toBe(8000);
+      expect(boxOf(solidsOf(t))).toEqual({ x: [-1, 41], y: [-1, 21], z: [0, 10] });
+      expect(volumeOf(solidsOf(t))).toBe((42 * 22 - 40 * 20) * 10);
+      // Built on a copy: no face of the shell is a face of the block.
+      const blockFaces = solidsOf(b)[0].getFaces();
+      expect(solidsOf(t)[0].getFaces().some(f => blockFaces.some(g => g.getShape().IsSame(f.getShape())))).toBe(false);
+    });
+
+    it("thickens some faces of a surface, and the surface stays", () => {
+      const s = extrude(5, segs([[[0, 0], [10, 0]], [[10, 0], [10, 10]]])).surface();
+      const one = located(select(face().onPlane("xz")), 3);
+      const t = thicken(1, one).new();
+      const scene = render();
+      expect(errorOf(t)).toBeNull();
+      expect(asObject(s).getShapes(undefined, undefined, shownIn(scene)).filter(shape => shape instanceof Sheet)).toHaveLength(1);
+      expect(boxOf(solidsOf(t))).toEqual({ x: [0, 10], y: [0, 1], z: [0, 5] });
+    });
+
+    it("makes one solid of each surface in a list", () => {
+      const t = thicken(1, [wall(0), wall(30)]).new();
+      render();
+      expect(errorOf(t)).toBeNull();
+      expect(solidsOf(t).map(solid => boxOf([solid]).y)).toEqual([[0, 1], [30, 31]]);
+    });
+  });
+
+  describe("buckets", () => {
+    it("holds the start, end and side faces and their edges as built", () => {
+      const t = thicken(2, wall()) as unknown as Thicken;
+      render();
+      expect(ys(bucket<Face>(t, "start-faces"))).toEqual([0]);
+      expect(ys(bucket<Face>(t, "end-faces"))).toEqual([2]);
+      expect(bucket<Face>(t, "side-faces")).toHaveLength(4);
+      expect(bucket<Edge>(t, "start-edges")).toHaveLength(4);
+      expect(bucket<Edge>(t, "end-edges")).toHaveLength(4);
+      expect(bucket<Edge>(t, "side-edges")).toHaveLength(4);
+      const solidFaces = solidsOf(t)[0].getFaces();
+      for (const f of [...bucket<Face>(t, "start-faces"), ...bucket<Face>(t, "end-faces"), ...bucket<Face>(t, "side-faces")]) {
+        expect(solidFaces.some(g => g.getShape().IsSame(f.getShape()))).toBe(true);
+      }
+    });
+
+    it("carries them across a fuse, the start face merged into the solid it lay on", () => {
+      block();
+      const t = thicken(2, wall(20)) as unknown as Thicken;
+      const top = asObject(t.endFaces());
+      const sides = asObject(t.sideEdges());
+      addToScene(top);
+      addToScene(sides);
+      render();
+      expect(errorOf(t)).toBeNull();
+      expect(ys(bucket<Face>(t, "end-faces"))).toEqual([22]);
+      expect(ys(top.getShapes() as Face[])).toEqual([22]);
+      // The start face lies on the block's back wall and merges into it.
+      expect(ys(bucket<Face>(t, "start-faces"))).toEqual([20]);
+      expect(sides.getShapes().length).toBeGreaterThan(0);
+      const fused = solidsOf(t)[0];
+      for (const f of bucket<Face>(t, "end-faces")) {
+        expect(fused.getFaces().some(g => g.getShape().IsSame(f.getShape()))).toBe(true);
+      }
+    });
+  });
+
+  describe("colours", () => {
+    it("keeps a painted face's colour on the start face of a solid kept apart", () => {
+      const s = wall();
+      color("#ff0000", asObject(s));
+      const t = thicken(2, s).new() as unknown as Thicken;
+      render();
+      const [solid] = solidsOf(t);
+      const [start] = bucket<Face>(t, "start-faces");
+      expect(asObject(t).faceColorOf(solid, start)).toBe("#ff0000");
+      for (const other of [...bucket<Face>(t, "end-faces"), ...bucket<Face>(t, "side-faces")]) {
+        expect(asObject(t).faceColorOf(solid, other)).toBeUndefined();
+      }
+    });
+  });
+
+  describe("refusals", () => {
+    const refusalOf = (t: unknown) => (render(), errorOf(t));
+
+    it("refuses a zero thickness", () => {
+      expect(refusalOf(thicken(0, wall()))).toBe(refusal("thicken: the thickness is zero.", "Give a thickness, positive or negative."));
+    });
+
+    it("refuses a thickness past the surface's tightest bend on that side", () => {
+      const pipe = loadShapes([TestSheets.halfPipe(10, 20)]);
+      expect(refusalOf(thicken(-12, pipe))).toBe(refusal(
+        "thicken: the thickness is larger than the surface's tightest bend allows on this side.",
+        "Use a smaller thickness, the other side, or .symmetric().",
+      ));
+    });
+
+    it("refuses a closed surface", () => {
+      const closed = loadShapes([TestSheets.closedBox(10, 10, 10)]);
+      expect(refusalOf(thicken(1, closed))).toBe(refusal(
+        "thicken: the surface is closed, so thickening it would enclose a void.",
+        "To make it a solid body, this needs a tool that is not available yet.",
+      ));
+    });
+
+    it("refuses a whole solid", () => {
+      expect(refusalOf(thicken(1, block()))).toBe(refusal(
+        "thicken: a whole solid has no open rim to thicken from.",
+        "Give some of its faces, for example b.sideFaces(), or a surface.",
+      ));
+    });
+
+    it("refuses edges and a curve, as the face reader does", () => {
+      const b = block();
+      expect(refusalOf(thicken(1, b.endEdges()))).toMatch(/^thicken is an edge selection; it needs faces\./);
+      expect(refusalOf(thicken(1, segs([[[0, 0], [5, 0]]])))).toMatch(/^thicken is a sketch; it needs faces\./);
+    });
+
+    it.each(["thin", "draft", "drill", "region", "endOffset"] as const)("refuses .%s(), which does not apply", call => {
+      const t = thicken(2, wall()) as Chain;
+      const args: Record<string, unknown[]> = { thin: [1], draft: [5], drill: [false], region: ["a"], endOffset: [1] };
+      t[call](...args[call]);
+      expect(refusalOf(t)).toBe(refusal(`thicken: .${call}() does not apply.`, `Take .${call}() out.`));
+    });
+
+    it("refuses .surface(), which it has no mode for", () => {
+      const t = (thicken(2, wall()) as Chain).surface();
+      expect(refusalOf(t)).toBe("thicken: .surface() is not supported.");
+    });
+  });
+
+  describe("the statement", () => {
+    it("carries its thickness, surfaces, symmetric, operation and scope through the four methods", () => {
+      const s = asObject(wall());
+      const other = asObject(extrude(12, segs([[[0, 30], [20, 30]]])).surface());
+      const b = asObject(block());
+      const make = () => new Thicken(2, [s]);
+      expectOptionsCarried<Thicken>(make, {
+        thickness: tool => { tool.thickness = 3; },
+        surfaces: tool => { (tool as unknown as { surfaces: SceneObject[] }).surfaces[0] = other; },
+        symmetric: tool => { tool.symmetric(); },
+        new: tool => { tool.new(); },
+        remove: tool => { tool.remove(); },
+        scope: tool => { tool.scope(b); },
+      });
+      expect(make().getDependencies()).toEqual([s]);
+      expect(make().getType()).toBe("thicken");
+      expect(make().getDisplayType()).toBe("Thicken");
+      expect(Object.keys(make().serialize())).toEqual(["thickness", "surfaces", "symmetric", "operationMode", "scope"]);
+      expect(SceneTypes.isEngineType("thicken")).toBe(true);
+      expect(nameHintFor("thicken")).toBe("th");
+    });
+
+    it("refuses a call without the two arguments, or with a thickness that is no number", () => {
+      expect(() => (thicken as Chain)(2)).toThrow("thicken: takes the thickness and the surfaces, thicken(2, s); got 1 argument.");
+      expect(() => (thicken as Chain)("2", wall())).toThrow("thicken: the thickness must be a number or a parameter; got '2'.");
+      expect(() => (thicken as Chain)(2, [])).toThrow("thicken: the surfaces argument is an empty list; give it the surfaces to thicken.");
+    });
+
+    it("is refused inside a sketch", () => {
+      expect(() => sketch("xy", () => {
+        (thicken as Chain)(2, wall());
+      })).toThrow("thicken: is written outside a sketch; it thickens surfaces and faces of solids.");
+    });
+  });
+
+  describe("repeat()", () => {
+    it("repeats the thickened surface", () => {
+      const t = thicken(2, wall()).new();
+      const r = repeat("linear", "z", { count: 2, offset: 50 }, t) as unknown as RepeatBase;
+      const scene = render();
+      expect(errorOf(t)).toBeNull();
+      const [copy] = r.getInstanceRoots(1);
+      expect(copy).toBeInstanceOf(Thicken);
+      expect(copy.getError()).toBeNull();
+      expect(boxOf(solidsOf(copy))).toEqual({ x: [0, 20], y: [0, 2], z: [50, 60] });
+      expect(heights(bucket<Face>(copy, "end-faces"))).toEqual([55]);
+      const solids = new Set(scene.getAllSceneObjects().flatMap(obj => obj.getShapes(undefined, undefined, shownIn(scene)))
+        .filter(shape => shape instanceof Solid));
+      expect(solids.size).toBe(2);
+    });
+  });
+
+  describe("the preview", () => {
+    const ref = (line: number): GhostOperandRef => ({ kind: "statement", filePath: FILE, line });
+
+    it("draws the solid in the add colour, or the remove colour for .remove()", () => {
+      located(wall(), 2);
+      const scene = render();
+      const added = buildFeatureGhost(scene, {
+        feature: "thicken", op: "add", thickness: 2, symmetric: false, surfaces: [ref(2)],
+      }, DEFAULT_MESH_CONFIG);
+      expect(added).toMatchObject({ ok: true, solids: [{ kind: "add" }] });
+      expect(ghostBox(added).y).toEqual([0, 2]);
+
+      const removed = buildFeatureGhost(scene, {
+        feature: "thicken", op: "remove", thickness: 2, symmetric: true, surfaces: [ref(2)],
+      }, DEFAULT_MESH_CONFIG);
+      expect(removed).toMatchObject({ ok: true, solids: [{ kind: "remove" }] });
+      expect(ghostBox(removed).y).toEqual([-1, 1]);
+
+      const kept = buildFeatureGhost(scene, {
+        feature: "thicken", op: "new", thickness: -2, symmetric: false, surfaces: [ref(2)],
+      }, DEFAULT_MESH_CONFIG);
+      expect(kept).toMatchObject({ ok: true, solids: [{ kind: "add" }] });
+      expect(ghostBox(kept).y).toEqual([-2, 0]);
+    });
+
+    it("draws picked faces of a solid thickened outward", () => {
+      const b = located(block(), 2);
+      const scene = render();
+      const solid = asObject(b).getShapes()[0];
+      const faces = Explorer.findFacesWrapped(solid);
+      const top = faces.findIndex(f => Math.abs(f.center().z - 10) < 1e-6);
+      faces.forEach(f => f.dispose());
+      const result = buildFeatureGhost(scene, {
+        feature: "thicken", op: "new", thickness: 3, symmetric: false, surfaces: [{ kind: "face", shapeId: solid.id, index: top }],
+      }, DEFAULT_MESH_CONFIG);
+      expect(result).toMatchObject({ ok: true, solids: [{ kind: "add" }] });
+      expect(ghostBox(result)).toEqual({ x: [0, 40], y: [0, 20], z: [10, 13] });
+    });
+
+    it("says why the build refuses, and shows nothing for a pick the scene no longer holds", () => {
+      located(wall(), 2);
+      const scene = render();
+      const zero = buildFeatureGhost(scene, {
+        feature: "thicken", op: "add", thickness: 0, symmetric: false, surfaces: [ref(2)],
+      }, DEFAULT_MESH_CONFIG);
+      expect(zero).toEqual({ ok: false, surface: true, reason: "thicken: the thickness is zero." });
+      const missing = buildFeatureGhost(scene, {
+        feature: "thicken", op: "add", thickness: 2, symmetric: false, surfaces: [ref(9)],
+      }, DEFAULT_MESH_CONFIG);
+      expect(missing.ok).toBe(false);
+    });
+
+    it("reads the surface the edited statement consumed as it was before it", () => {
+      const s = located(wall(), 2);
+      located(thicken(2, s), 3);
+      const scene = render();
+      const plain = buildFeatureGhost(scene, {
+        feature: "thicken", op: "add", thickness: 4, symmetric: false, surfaces: [ref(2)],
+      }, DEFAULT_MESH_CONFIG);
+      expect(plain).toMatchObject({ ok: false, reason: "thicken: a whole solid has no open rim to thicken from." });
+      const edited = buildFeatureGhost(scene, {
+        feature: "thicken", op: "add", thickness: 4, symmetric: false, surfaces: [ref(2)],
+        exclude: { filePath: FILE, line: 3 },
+      }, DEFAULT_MESH_CONFIG);
+      expect(edited).toMatchObject({ ok: true, solids: [{ kind: "add" }] });
+      expect(ghostBox(edited).y).toEqual([0, 4]);
+    });
+  });
+
+  describe("its edit dialog's sources", () => {
+    it("resolves the surfaces, a statement by call site and a selection as entities, and the scope", () => {
+      const b = located(block(), 2);
+      const s = located(wall(30), 4);
+      const sides = located(select(face().onPlane("xz")), 5);
+      const t = located(thicken(1, [s, sides]).scope(b), 7);
+      const scene = render();
+      expect(errorOf(t)).toBeNull();
+
+      const index = scene.getAllSceneObjects().indexOf(asObject(t));
+      const result = resolveFeatureSources(scene, { index, type: "thicken", line: 7, column: 0 });
+      expect(result.ok).toBe(true);
+      if (result.ok && result.feature === "thicken") {
+        expect(result.surfaces).toHaveLength(2);
+        expect(result.surfaces[0]).toEqual({ kind: "sketch", filePath: FILE, line: 4, column: 0 });
+        expect(result.surfaces[1]).toMatchObject({ kind: "entities" });
+        expect(result.scope).toEqual([{ kind: "sketch", filePath: FILE, line: 2, column: 0 }]);
+      }
+    });
+  });
+
+  describe("picks", () => {
+    it("synthesizes face picks as thicken(...) arguments, and refuses an edge", () => {
+      const b = located(block(), 2);
+      const scene = render();
+      const solid = asObject(b).getShapes()[0];
+      const faces = Explorer.findFacesWrapped(solid);
+      const top = faces.findIndex(f => Math.abs(f.center().z - 10) < 1e-6);
+      faces.forEach(f => f.dispose());
+
+      const picked = synthesizeApplyFeature(scene, [{ shapeId: solid.id, sub: { type: "face", index: top } }], "thicken");
+      expect(picked.ok).toBe(true);
+      if (picked.ok) {
+        expect(picked.preview).toBe(`thicken(${picked.args})`);
+        expect(picked.spec.feature).toBe("thicken");
+        expect(picked.spec.value).toBeUndefined();
+      }
+      const edge = synthesizeApplyFeature(scene, [{ shapeId: solid.id, sub: { type: "edge", index: 0 } }], "thicken");
+      expect(edge).toMatchObject({ ok: false, reason: "thicken takes faces — pick faces only" });
+    });
+  });
+});

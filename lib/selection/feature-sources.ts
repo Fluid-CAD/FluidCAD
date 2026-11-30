@@ -116,6 +116,12 @@ export type FeatureSources =
    */
   | { feature: 'hole'; placements: SourceSlot[]; scope: SourceSlot[] }
   | { feature: 'sweep'; profile: SourceSlot; profiles?: SourceSlot[]; path: SourceSlot }
+  /**
+   * A loft: its profiles in argument order — a sketch or a curve by its
+   * call site, faces as entities; in surface mode each read as curves, the
+   * edges of an edge selection as entities on the solids and surfaces — its
+   * guides, and its connections as the built world points.
+   */
   | { feature: 'loft'; profiles: SourceSlot[]; guides: SourceSlot[]; connections: [number, number, number][][] }
   /**
    * A revolve: its profile — a sketch by its call site; in surface mode a
@@ -364,7 +370,7 @@ export function resolveFeatureSources(
       return {
         ok: true,
         feature: 'loft',
-        profiles: feature.profiles.map(p => resolver.mixedSlot(p)),
+        profiles: feature.profiles.map(p => feature.isSurface() ? resolver.curveOperandSlot(p) : resolver.mixedSlot(p)),
         guides: feature.guideObjects.map(g => resolver.wireSlot(g)),
         connections: feature.getConnectionPoints().map(connection => connection.map(point => [point.x, point.y, point.z])),
       };

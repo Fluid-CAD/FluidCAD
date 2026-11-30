@@ -22,6 +22,8 @@ import { LazyVertex } from "./lazy-vertex.js";
 import { PointResolver } from "./point-resolver.js";
 import { SelectSceneObject } from "./select.js";
 import { disposeBuildTemporaries } from "./build-temporaries.js";
+import { LoftSurface } from "./loft-surface.js";
+import { UnfillableProfile } from "./unfillable-profile.js";
 
 export class Loft extends ExtrudeBase implements ILoft {
   private _profiles: SceneObject[] = [];
@@ -153,6 +155,12 @@ export class Loft extends ExtrudeBase implements ILoft {
     // replaces — freed once the state is final; whatever it kept stays.
     const scratch: Shape[] = [];
     try {
+      if (this.isSurface()) {
+        p.record('Loft surface', () => LoftSurface.build(this, scratch));
+        this.consumeConnectionAnchors();
+        this.setFinalShapes(this.getShapes());
+        return;
+      }
       this.buildLoft(context, scratch);
     } finally {
       disposeBuildTemporaries(this, scratch);
@@ -161,7 +169,7 @@ export class Loft extends ExtrudeBase implements ILoft {
 
   private buildLoft(context: BuildSceneObjectContext, scratch: Shape[]) {
     const p = context.getProfiler();
-    const options = p.record('Resolve loft options', () => this.resolveLoftOptions(scratch));
+    const options = p.record('Resolve loft options', () => this.loftOptions(scratch));
     let newShapes: Shape[];
 
     if (this.isThin()) {
@@ -176,6 +184,9 @@ export class Loft extends ExtrudeBase implements ILoft {
           if (this._connections.length > 0) {
             throw new Error(`Loft connections require closed, planar profiles with exactly one region per profile; profile ${i + 1} has no closed region.`);
           }
+          if (profile.isExtrudable()) {
+            UnfillableProfile.refuseOpen([], (profile as unknown as Extrudable).getGeometries(), LoftSurface.NAME, i);
+          }
           throw new Error("Could not extract wire from profile.");
         }
         // Each profile contributes one section; extra regions are not
@@ -187,6 +198,9 @@ export class Loft extends ExtrudeBase implements ILoft {
           throw new Error(`Loft requires exactly one region per profile; profile ${i + 1} has ${wires.length}. Use a single closed outline; mark helper lines as construction geometry with .guide().`);
         }
 
+        if (this._connections.length === 0 && !wires[0].isClosed()) {
+          throw UnfillableProfile.open(LoftSurface.NAME, i);
+        }
         allWires.push(wires[0]);
       }
 
@@ -200,13 +214,7 @@ export class Loft extends ExtrudeBase implements ILoft {
     for (const guide of this._guides) {
       guide.removeShapes(this);
     }
-    // Connection points were resolved with the options above; the selections
-    // they are anchored to (`sel.end()`) served only to locate them.
-    for (const point of this._connections.flat()) {
-      if (point instanceof AnchoredLazyVertex) {
-        point.consumeFor(this);
-      }
-    }
+    this.consumeConnectionAnchors();
 
     // Classify faces into start/end/side using profile planes
     const firstPlane = this.getProfilePlane(this.profiles[0]);
@@ -277,12 +285,24 @@ export class Loft extends ExtrudeBase implements ILoft {
   }
 
   /**
-   * The options for `LoftOps.makeLoft`, with guide objects resolved to wires.
-   * A single guide argument may carry several separate curves (e.g. a sketch
-   * with a curve and its mirror) — each connected chain counts as one guide.
-   * Returns undefined for a plain loft.
+   * Connection points were resolved with the options; the selections they
+   * are anchored to (`sel.end()`) served only to locate them.
    */
-  private resolveLoftOptions(scratch: Shape[]): LoftOptions | undefined {
+  private consumeConnectionAnchors(): void {
+    for (const point of this._connections.flat()) {
+      if (point instanceof AnchoredLazyVertex) {
+        point.consumeFor(this);
+      }
+    }
+  }
+
+  /**
+   * The options for `LoftOps`, with guide objects resolved to wires, which
+   * join `scratch`. A single guide argument may carry several separate
+   * curves (e.g. a sketch with a curve and its mirror) — each connected
+   * chain counts as one guide. Returns undefined for a plain loft.
+   */
+  loftOptions(scratch: Shape[]): LoftOptions | undefined {
     if (this._guides.length === 0 && !this.hasConditions() && this._connections.length === 0) {
       return undefined;
     }
@@ -431,6 +451,10 @@ export class Loft extends ExtrudeBase implements ILoft {
     return [];
   }
 
+  protected override hasSurfaceMode(): boolean {
+    return true;
+  }
+
   override getDependencies(): SceneObject[] {
     return [...new Set([
       ...this._profiles, ...this._guides,
@@ -535,6 +559,7 @@ export class Loft extends ExtrudeBase implements ILoft {
       endCondition: this._endCondition,
       operationMode: this._operationMode !== 'add' ? this._operationMode : undefined,
       thin: this._thin,
+      ...this.serializeResultKind(),
     }
   }
 }

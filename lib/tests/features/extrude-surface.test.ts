@@ -6,7 +6,7 @@ import cut from "../../core/cut.js";
 import plane from "../../core/plane.js";
 import select from "../../core/select.js";
 import repeat from "../../core/repeat.js";
-import loft from "../../core/loft.js";
+import rib from "../../core/rib.js";
 import helix from "../../core/helix.js";
 import curve from "../../core/curve.js";
 import { arc, circle, line, spline } from "../../core/2d/index.js";
@@ -780,16 +780,14 @@ describe("extrude(…).surface()", () => {
     });
 
     it("is refused by a feature that has no surface mode", () => {
-      const lower = sketch("xy", () => {
-        circle([0, 0], 5);
+      block(10);
+      sketch("xz", () => {
+        line([-20, 5], [20, 5]);
       });
-      const upper = sketch(plane("xy", { offset: 30 }), () => {
-        circle([0, 0], 8);
-      });
-      const lofted = (loft(lower as never, upper as never) as Chain).surface();
+      const ribbed = (rib(2) as Chain).surface();
       render();
 
-      expect(errorOf(lofted)).toBe("loft: .surface() is not supported.");
+      expect(errorOf(ribbed)).toBe("rib: .surface() is not supported.");
     });
   });
 

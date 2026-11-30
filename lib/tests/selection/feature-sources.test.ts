@@ -105,7 +105,7 @@ describe("feature sources (edit-dialog seeding)", () => {
     }
   });
 
-  it("resolves a face offset's target faces onto the pre-offset solid", () => {
+  it("resolves an offset surface's faces onto the pre-offset solid", () => {
     sketch("xy", () => {
         testRect(100, 100);
       });
@@ -116,12 +116,13 @@ describe("feature sources (edit-dialog seeding)", () => {
 
     const scene = render();
     const box = solidOf(scene, "extrude");
-    const result = resolveFeatureSources(scene, boundaryFor(scene, "offset", 6));
+    const result = resolveFeatureSources(scene, boundaryFor(scene, "offset-surface", 6));
 
     expect(result.ok).toBe(true);
-    if (result.ok && result.feature === "offset") {
+    expect(result.ok && result.feature).toBe("offset-surface");
+    if (result.ok && result.feature === "offset-surface") {
       const topFace = faceRefsWhere(box, m => Math.abs(m.z - 50) < 1e-6);
-      expect(result.selection).toEqual({ kind: "entities", entities: topFace });
+      expect(result.faces).toEqual([{ kind: "entities", entities: topFace }]);
     }
   });
 

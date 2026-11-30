@@ -1,12 +1,13 @@
 import { SceneObject } from "../../common/scene-object.js";
 import { Offset } from "../../features/2d/offset.js";
 import { OffsetCurve } from "../../features/offset-curve.js";
+import { OffsetSurface } from "../../features/offset-surface.js";
 import { EdgeTargetArg } from "../../features/2d/geometry.js";
 import { Sketch } from "../../features/2d/sketch.js";
 import { EdgeFilterBuilder } from "../../filters/edge/edge-filter.js";
 import { FilterBuilderBase } from "../../filters/filter-builder-base.js";
 import { registerBuilder, SceneParserContext } from "../../index.js";
-import { IOffset, IOffsetCurve, ISceneObject } from "../interfaces.js";
+import { IGeometry, IOffset, IOffsetCurve, IOffsetSurface, ISceneObject } from "../interfaces.js";
 import { OperandArguments, type OperandArgument } from "../operand-arguments.js";
 import { type NumberParam, isNumberParam, isBooleanParam, resolveParam } from "../param.js";
 import { addTargetObjects, sketchLastSelection } from "../target-utils.js";
@@ -35,23 +36,38 @@ interface OffsetFunction {
   (distance: NumberParam, edges: ISceneObject | ISceneObject[], options: { on: ISceneObject | ISceneObject[] }): IOffsetCurve;
 
   /**
-   * Offsets sketch geometry by the given distance. With no targets, offsets
-   * the whole sketch (or the last `select(...)` result if one precedes it).
-   *
-   * Outside a sketch, targets may be one or more coplanar faces (a
-   * `select(face()...)` result or a solid op's face accessor like
-   * `body.endFaces()`); with no targets the preceding `select(...)` is used.
-   * The offset outlines are created on the face plane — a positive distance
-   * offsets outward and shrinks holes — and the result is extrudable like
-   * any sketch. Outside a sketch with a trailing `{ on: faces }`,
-   * `offset(distance, edges, { on: faces })` is the offset curve instead: a
-   * curve beside the edges, lying on the faces.
-   * @param distance - The offset distance (defaults to 1)
-   * @param targets - Optional geometries, edge accessors (`r.edge('top')`),
-   *   edge filters (`edge().arc()`), or (outside a sketch) coplanar face
-   *   selections to offset instead of the whole sketch
+   * [2D] Offsets sketch geometry, written inside a `sketch(…)` callback: each
+   * chain of the targets is offset on the sketch plane by `distance`, a
+   * closed loop outward for a positive distance and inward for a negative
+   * one, an open chain to its left or right. With no targets, offsets the
+   * whole sketch, or the `select(…)` written just before it in the sketch.
+   * The result is sketch geometry: mark the sources `.guide()` to keep them
+   * out of the profile, chain `.close()` to cap an open offset.
+   * @param distance - The offset distance (defaults to 1): positive grows a closed loop, negative shrinks it.
+   * @param targets - Optional geometries to offset instead of the whole sketch — statements, projections (`project(face)`), edge accessors (`l.edge(0)`) — or edge filters (`edge().arc()`).
    */
-  (distance?: NumberParam, ...targets: (ISceneObject | EdgeFilterBuilder)[]): IOffset;
+  (distance?: NumberParam, ...targets: (IGeometry | EdgeFilterBuilder)[]): IOffset;
+
+  /**
+   * [3D] Offsets faces, written outside a sketch: a surface at `distance`
+   * from the faces along their normals — out of a solid's material, or to a
+   * surface's own side, for a positive distance; the other way for a
+   * negative one. A distance of 0 copies the faces where they are.
+   *
+   * Faces of one body that share edges make one surface, their offsets
+   * extended or trimmed to meet again where the faces meet at a sharp edge;
+   * faces of different bodies, or that do not touch, make one surface each.
+   * `faces()` and `boundaryEdges()` read the result. With no faces given,
+   * the `select(…)` written just before it is used. The faces are read, not
+   * used up; a selection's highlight leaves the display.
+   *
+   * Before, this form traced the outline of coplanar faces as edges to
+   * extrude. That outline is now drawn in a sketch on the face:
+   * `sketch(face, () => { offset(d, project(face).guide()) })`.
+   * @param distance - The distance: positive along the faces' normals, negative against them, 0 for a copy.
+   * @param faces - Faces of solids or of surfaces (a face selection, `b.sideFaces()`), whole surfaces, whole solids, or lists of those.
+   */
+  (distance: NumberParam, ...faces: (ISceneObject | ISceneObject[])[]): IOffsetSurface;
 }
 
 /** The edges argument of `offset(distance, edges, { on: faces })`, as its refusals name it. */
@@ -60,6 +76,14 @@ const OFFSET_CURVE_EDGES: OperandArgument & { callee: string; name: string } = {
   name: 'edges',
   takes: 'curves — a selection of edges, a curve, a sketch —',
   wants: 'the curves to offset',
+};
+
+/** The faces argument of `offset(distance, ...faces)`, as its refusals name it. */
+const OFFSET_SURFACE_FACES: OperandArgument & { callee: string; name: string } = {
+  callee: OffsetSurface.TOOL,
+  name: 'faces',
+  takes: 'faces, a surface or a solid',
+  wants: 'the faces to offset',
 };
 
 /**
@@ -119,6 +143,35 @@ export function partOffsetCurveArgs(args: readonly unknown[]): { distance: numbe
   return { distance: resolveParam(distance), edges: listed, on: on as SceneObject[] };
 }
 
+/**
+ * The arguments of `offset(distance, ...faces)` outside a sketch without
+ * `{ on }`: the distance (a number or a parameter, read now) and the faces,
+ * each argument one scene object or a non-empty list of them. Given no
+ * faces, the `select(…)` written just before the call is the faces, as a
+ * 3D operation takes it; with none, the call is refused. A distance that is
+ * not a number, an empty list or an item that is not a scene object is
+ * refused. Whether the faces are faces at all is the surface's to say, when
+ * it builds.
+ */
+export function partOffsetSurfaceArgs(
+  args: readonly unknown[],
+  context: Pick<SceneParserContext, 'getLastSelection'>,
+): { distance: number; faces: SceneObject[] } {
+  const [distance, ...rest] = args;
+  if (!isNumberParam(distance)) {
+    throw new Error(`offset: the distance must be a number; got ${OperandArguments.describe(distance)}.`);
+  }
+  const faces = rest.flatMap(arg => OperandArguments.list(arg, OFFSET_SURFACE_FACES));
+  if (faces.length === 0) {
+    const lastSelection = context.getLastSelection();
+    if (!lastSelection) {
+      throw new Error("offset: outside a sketch, give the faces to offset.");
+    }
+    faces.push(lastSelection);
+  }
+  return { distance: resolveParam(distance), faces };
+}
+
 /** The distance an offset's first argument gives (1 when it is left out), and the removeOriginal flag it no longer takes. */
 function offsetDistance(args: unknown[]): number {
   const distance = isNumberParam(args[0]) ? resolveParam(args[0] as NumberParam) : 1;
@@ -135,39 +188,20 @@ function outlineTargets(args: unknown[]): EdgeTargetArg[] {
   );
 }
 
-/** Adds the outline offset of `targets` (null when there are none) after them. */
-function addOutline(context: SceneParserContext, distance: number, targets: EdgeTargetArg[]): Offset {
-  addTargetObjects(targets, context);
-  const off = new Offset(distance, targets.length > 0 ? targets : null);
-  context.addSceneObject(off);
-  return off;
-}
-
-/** Inside a sketch: the sketch tool, offsetting its targets or, given none, the whole sketch or its last selection. */
+/**
+ * Inside a sketch: the sketch tool, offsetting its targets or, given none,
+ * the whole sketch (null targets) or its last selection, added after them.
+ */
 function sketchOffset(context: SceneParserContext, args: unknown[], activeSketch: Sketch): Offset {
   const distance = offsetDistance(args);
   let targets = outlineTargets(args);
   if (targets.length === 0) {
     targets = sketchLastSelection(context, activeSketch);
   }
-  return addOutline(context, distance, targets);
-}
-
-/**
- * Outside a sketch without `{ on }`: the outline of coplanar faces offset on
- * their plane, as extrudable edges. Given no targets, a preceding
- * `select(face()...)` is the target, as the 3D operations take it.
- */
-function legacyFaceOffset(context: SceneParserContext, args: unknown[]): Offset {
-  const distance = offsetDistance(args);
-  let targets = outlineTargets(args);
-  if (targets.length === 0) {
-    const lastSelection = context.getLastSelection();
-    if (lastSelection) {
-      targets = [lastSelection];
-    }
-  }
-  return addOutline(context, distance, targets);
+  addTargetObjects(targets, context);
+  const off = new Offset(distance, targets.length > 0 ? targets : null);
+  context.addSceneObject(off);
+  return off;
 }
 
 function build(context: SceneParserContext): OffsetFunction {
@@ -180,7 +214,8 @@ function build(context: SceneParserContext): OffsetFunction {
       const { distance, edges, on } = partOffsetCurveArgs(args);
       return OperandArguments.addTool(context, [...edges, ...on], () => new OffsetCurve(distance, edges, on));
     }
-    return legacyFaceOffset(context, args);
+    const { distance, faces } = partOffsetSurfaceArgs(args, context);
+    return OperandArguments.addTool(context, faces, () => new OffsetSurface(distance, faces));
   } as OffsetFunction;
 }
 

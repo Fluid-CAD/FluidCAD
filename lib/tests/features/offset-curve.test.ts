@@ -29,6 +29,7 @@ import { Point } from "../../math/point.js";
 import { Vector3d } from "../../math/vector3d.js";
 import { CurveOperand } from "../../helpers/curve-operand.js";
 import { OffsetCurve } from "../../features/offset-curve.js";
+import { OffsetSurface } from "../../features/offset-surface.js";
 import { Offset } from "../../features/2d/offset.js";
 import { Extrude } from "../../features/extrude.js";
 import { Fillet } from "../../features/fillet.js";
@@ -1051,17 +1052,16 @@ describe("offset(distance, edges, { on }) outside a sketch", () => {
       expect(getCurrentScene().getAllSceneObjects().some(obj => obj instanceof OffsetCurve)).toBe(false);
     });
 
-    it("still offsets a face's outline on its plane outside a sketch without { on }", () => {
+    it("offsets faces into a surface outside a sketch without { on }", () => {
       const box = block(40, 20);
-      const outline = offset(3, box.endFaces()) as unknown as Offset;
+      const surface = offset(3, box.endFaces()) as unknown as OffsetSurface;
       render();
 
-      expect(outline).toBeInstanceOf(Offset);
-      expect(outline).not.toBeInstanceOf(OffsetCurve);
-      expect(outline.getError()).toBeNull();
-      const edges = outline.getShapes().filter(shape => shape instanceof Edge) as Edge[];
-      expect(edges.length).toBeGreaterThan(0);
-      expect(edges.every(e => Math.abs(EdgeOps.getEdgeMidPoint(e).z - 5) < 1e-6)).toBe(true);
+      expect(surface).toBeInstanceOf(OffsetSurface);
+      expect(surface.getError()).toBeNull();
+      const sheets = surface.getShapes().filter(shape => shape instanceof Sheet) as Sheet[];
+      expect(sheets).toHaveLength(1);
+      expect(sheets[0].getFaces().every(f => Math.abs(f.center().z - 8) < 1e-6)).toBe(true);
     });
   });
 });

@@ -6,6 +6,7 @@ import { BuildSceneObjectContext, SceneObject } from "../common/scene-object.js"
 import { LazySelectionSceneObject } from "./lazy-scene-object.js";
 import { BucketSelection, EdgeBucketArgs, FaceBucketArgs } from "./bucket-selection.js";
 import { SurfaceObject } from "./surface-object.js";
+import { refuseOffsetOutline } from "./offset-outline-guard.js";
 import { Extrudable } from "../helpers/types.js";
 import { BuildError } from "../common/build-error.js";
 import { IExtrude, ISceneObject } from "../core/interfaces.js";
@@ -185,9 +186,11 @@ export abstract class ExtrudeBase extends SceneObject implements IExtrude {
    * A solid is filled from a sketch's regions or swept from faces. A source
    * given in place of a sketch that holds no face (a curve, an edge
    * selection) has nothing to fill or sweep: refused, where it used to fail
-   * on its missing plane.
+   * on its missing plane. So is the offset of coplanar faces a model
+   * written for `offset`'s old meaning extrudes (see `refuseOffsetOutline`).
    */
   protected requireFillableSource(): void {
+    refuseOffsetOutline(this._faceSource, this.getType());
     if (this._faceSource && this.getSourceFaces().length === 0) {
       throw UnfillableProfile.noFace(this.getType());
     }
@@ -196,12 +199,15 @@ export abstract class ExtrudeBase extends SceneObject implements IExtrude {
   /**
    * For a feature whose solid fills only a sketch's regions (a revolve, a
    * sweep): a curve, an edge selection, faces or a body given as the source
-   * are refused, the curves pointing to `.surface()`.
+   * are refused, the curves pointing to `.surface()` — and the offset of
+   * coplanar faces in the words of `offset`'s old meaning
+   * (`refuseOffsetOutline`).
    */
   protected requireSketchSource(): void {
     if (!this._faceSource) {
       return;
     }
+    refuseOffsetOutline(this._faceSource, this.getType());
     throw this.getSourceFaces().length === 0
       ? UnfillableProfile.noFace(this.getType(), false)
       : UnfillableProfile.notASketch(this.getType());

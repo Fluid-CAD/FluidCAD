@@ -537,8 +537,14 @@ export function renderEditedStatement(
   if (parsed.feature === 'loft') {
     const opts = spec.edit?.loft;
     if (!opts || !validEditOp(opts.op) || !validEditThin(opts.thin)
+      || (opts.surface !== undefined && typeof opts.surface !== 'boolean')
       || !validEditCondition(opts.startCondition, kept) || !validEditCondition(opts.endCondition, kept)) {
       return { error: 'malformed loft edit spec' };
+    }
+    const surface = opts.surface === true;
+    const shape = SurfaceProfiles.shapeError({ surface, curvesProfile: false, scoped: (opts.scope?.length ?? 0) > 0 });
+    if (shape) {
+      return { error: `malformed loft edit spec: ${shape}` };
     }
     const sources = resolveLoftSources(parsed, spec, varFor);
     if ('error' in sources) {
@@ -549,17 +555,19 @@ export function renderEditedStatement(
       return connections;
     }
     // The guides⊕thin exclusion holds for the statement being WRITTEN — the
-    // edited guide list when one rides the spec, not the stale parsed one.
-    if (sources.guideExprs.length > 0 && opts.thin) {
+    // edited guide list when one rides the spec, not the stale parsed one; a
+    // surface writes no thin walls.
+    if (sources.guideExprs.length > 0 && opts.thin && !surface) {
       return { error: 'loft guides cannot be combined with thin walls' };
     }
-    const scope = resolveEditedScopeExprs(spec, 'loft', opts.scope, parsed.scopeTexts, varFor);
+    // A surface writes no scope: the statement's own goes with the solid it was.
+    const scope = surface ? { exprs: [] } : resolveEditedScopeExprs(spec, 'loft', opts.scope, parsed.scopeTexts, varFor);
     if ('error' in scope) {
       return scope;
     }
     return {
       statement: renderLoftStatement(
-        { op: opts.op, thin: opts.thin, startCondition: opts.startCondition, endCondition: opts.endCondition },
+        { op: opts.op, thin: opts.thin, surface, startCondition: opts.startCondition, endCondition: opts.endCondition },
         sources.profileExprs,
         sources.guideExprs,
         scope.exprs,

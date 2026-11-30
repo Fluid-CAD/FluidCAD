@@ -747,10 +747,23 @@ export type FeatureStatementEditTarget = {
   };
   loft?: {
     op: 'add' | 'remove' | 'new';
+    /**
+     * `.surface()`: the statement is rewritten as a surface's — `.surface()`
+     * last, after the guides, the connections and the conditions, and none
+     * of the chains a surface cannot carry, whatever the statement had
+     * (`.thin()`, `.remove()`, `.new()`, `.scope()`). Absent or false writes
+     * a solid's statement, without `.surface()`.
+     */
+    surface?: boolean;
     thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
     startCondition?: LoftConditionSpec;
     endCondition?: LoftConditionSpec;
-    /** Full replacement profile list; absent keeps all statement profiles. */
+    /**
+     * Full replacement profile list, one argument each: a profile of the
+     * statement kept as written, a bound sketch, a selector part — a
+     * solid's face, a surface's edges — or, a surface's alone, a bound
+     * curve or one entity of a sketch. Absent keeps all statement profiles.
+     */
     profiles?: EditLoftProfile[];
     /**
      * Full replacement guide list; absent keeps the statement's guides,

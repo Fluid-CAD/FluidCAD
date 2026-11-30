@@ -8,7 +8,7 @@ import { renderCopyAxisExpr, renderCopyCenterExpr, renderCopyStatement } from '.
 import { extrudeCallee, renderCreatedExtrude } from '../features/extrude.ts';
 import { renderHelixSourceExpr, renderHelixStatement } from '../features/helix.ts';
 import { INTERSECTION_CURVE_CALLEE, renderIntersectionCurveStatement } from '../features/intersection-curve.ts';
-import { renderLoftConnections, renderLoftStatement } from '../features/loft.ts';
+import { renderCreatedLoft } from '../features/loft.ts';
 import { renderMirrorAxisExpr, renderMirrorStatement } from '../features/mirror.ts';
 import { renderOffsetStatement } from '../features/offset.ts';
 import { renderPlaneBaseExprs, renderPlaneStatement } from '../features/plane.ts';
@@ -189,19 +189,11 @@ export function buildStatement(
   }
   if (spec.feature === 'loft') {
     const lo = spec.loft!;
-    const profileExprs = lo.profiles.map(profile => {
-      if (profile.kind === 'sketch') {
-        return bindings[profile.producer].varName!;
-      }
-      const part = spec.parts[profile.part];
-      return renderSelectorPartExpr(part, part.producer === null ? null : bindings[part.producer].varName, i => bindings[i].varName);
-    });
-    const guideExprs = (lo.guides ?? []).map(guide => bindings[guide.producer].varName!);
-    const connections = renderLoftConnections(lo.connections, profileExprs.length, i => bindings[i]?.varName ?? null);
-    if ('error' in connections) {
-      throw new Error(connections.error);
+    const rendered = renderCreatedLoft(lo, spec.parts, i => bindings[i]?.varName ?? null, scopeVarNames(lo.scope));
+    if ('error' in rendered) {
+      throw new Error(rendered.error);
     }
-    return renderLoftStatement(lo, profileExprs, guideExprs, scopeVarNames(lo.scope), connections.args);
+    return rendered.statement;
   }
   if (spec.feature === 'plane') {
     const pl = spec.plane!;

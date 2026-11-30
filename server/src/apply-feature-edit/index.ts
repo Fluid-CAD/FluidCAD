@@ -214,6 +214,8 @@ export {
   type SketchTargetDescriptor,
 } from './features/offset.ts';
 export {
+  LoftProfiles,
+  renderCreatedLoft,
   renderLoftConnections,
   renderLoftStatement,
   type EditLoftGuide,
@@ -223,6 +225,7 @@ export {
   type LoftConnectionSpec,
   type LoftEditOptions,
   type LoftPointSpec,
+  type LoftProfileSpec,
 } from './features/loft.ts';
 export {
   renderPlaneBaseExpr,

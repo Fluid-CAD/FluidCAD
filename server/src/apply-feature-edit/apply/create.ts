@@ -26,7 +26,7 @@ import { projectedCurveCreateError } from '../features/projected-curve.ts';
 import { offsetCurveCreateError } from '../features/offset-curve.ts';
 import { bridgeCreateError } from '../features/bridge.ts';
 import { COMPOSITE_CURVE_FEATURE, compositeCurveCreateError } from '../features/composite-curve.ts';
-import { renderLoftConnections, validEditCondition } from '../features/loft.ts';
+import { loftCreateError } from '../features/loft.ts';
 import { revolveCreateError } from '../features/revolve.ts';
 import { sweepCreateError } from '../features/sweep.ts';
 import type { MirrorAxisSpec } from '../features/mirror.ts';
@@ -210,35 +210,12 @@ export async function applyCreateEdit(
       return { newCode: code, error: 'malformed chamfer edit spec' };
     }
   } else if (spec.feature === 'loft') {
-    const lo = spec.loft;
-    const selectorParts = lo?.profiles
-      ?.filter((p): p is { kind: 'selector'; part: number } => p?.kind === 'selector')
-      .map(p => p.part) ?? [];
-    const guides = lo?.guides ?? [];
-    const valid = lo !== undefined
-      && spec.producers.length > 0
-      && Array.isArray(lo.profiles) && lo.profiles.length >= 2
-      && lo.profiles.every(p => p?.kind === 'sketch'
-        ? isSketchProducer(spec, p.producer)
-        : p?.kind === 'selector' && Number.isInteger(p.part) && p.part >= 0 && p.part < spec.parts.length)
-      // Every selector part belongs to exactly one profile.
-      && selectorParts.length === spec.parts.length
-      && new Set(selectorParts).size === selectorParts.length
-      && Array.isArray(guides) && guides.length <= 2
-      // A guide is any wire source (a sketch or a helix).
-      && guides.every(g => g?.kind === 'sketch' && isWireProducer(spec, g.producer))
-      && (lo.scope ?? []).every(p => isScopeTargetProducer(spec, p))
-      // A condition's type is a literal or an expression, like an edit's.
-      && [lo.startCondition, lo.endCondition].every(c => validEditCondition(c));
-    if (!valid) {
-      return { newCode: code, error: 'malformed loft edit spec' };
-    }
-    const connections = renderLoftConnections(lo.connections, lo.profiles.length, i => spec.producers[i]?.bind ? 'producer' : null);
-    if ('error' in connections) {
-      return { newCode: code, error: connections.error };
-    }
-    if (guides.length > 0 && lo.thin) {
-      return { newCode: code, error: 'loft guides cannot be combined with thin walls' };
+    // Profiles one argument each — a solid's sketches and faces, a
+    // surface's curves, entities and edges too — guides, the scope, the
+    // conditions and a connection row per profile.
+    const refusal = loftCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
     }
   } else if (spec.feature === 'plane') {
     const pl = spec.plane;

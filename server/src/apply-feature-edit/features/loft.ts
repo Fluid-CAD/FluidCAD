@@ -5,23 +5,36 @@ import type { SolvedEmissionTarget } from '../../../../lib/dist/selection/sketch
 import { anyValueArg } from '../ast/args.ts';
 import type { ChainSegment } from '../ast/chain.ts';
 import type { ParsedFeatureStatement } from '../parse/parsed-statement.ts';
+import { isScopeTargetProducer, isSketchProducer, isWireProducer } from '../producers/predicates.ts';
 import { renderOpChains } from '../render/chains.ts';
 import { editSourceVar } from '../render/edit-sources.ts';
 import { renderSelectorPartExpr } from '../render/selectors.ts';
 import type { ApplyFeatureEditSpec, EditRenderSpec } from '../spec.ts';
 import { formatValue, validValueExpr, type ValueExpr } from '../value-expr.ts';
 import { ValueSlots, type ChoiceSlot } from '../value-slots.ts';
+import { OperandPicks, type KeptOperand } from './operand-picks.ts';
+import { SurfaceProfiles, type ProfilePick } from './surface-profile.ts';
 
 /**
- * One profile of an edited loft, in argument order: an untouched profile by
- * its position in the statement's own argument list (`verbatim` — re-read at
- * apply time, never stale text from dialog-open), a re-picked sketch, or a
- * re-picked face rendered from `parts`.
+ * One profile of a loft, in argument order — each argument is one profile.
+ * A solid's: a sketch bound by its statement (`sketch`), or a picked face
+ * rendered from `parts` (`selector`). A surface's: a curve operand's pick
+ * that is one argument ({@link ProfilePick}) — a sketch or a curve bound by
+ * its statement (`producer`), edges of a body as one selector (`selector`),
+ * or one entity of a sketch, named through the sketch's return value once
+ * its export is staged — or a sketch bound as a solid's.
  */
-export type EditLoftProfile =
-  | { kind: 'verbatim'; sourceIndex: number }
-  | { kind: 'sketch'; producer: number }
-  | { kind: 'selector'; part: number };
+export type LoftProfileSpec = LoftSketchProfile | ProfilePick;
+
+/** A sketch taken whole as a loft's profile, bound by its statement: what a solid writes, and a surface reads as the sketch's curves. */
+type LoftSketchProfile = { kind: 'sketch'; producer: number; target?: never };
+
+/**
+ * One profile of an edited loft, in argument order: a new one, or an
+ * untouched profile by its position in the statement's own argument list
+ * (`verbatim` — re-read at apply time, never stale text from dialog-open).
+ */
+export type EditLoftProfile = LoftProfileSpec | KeptOperand;
 
 /** One guide of an edited loft — like profiles, but never a selector. */
 export type EditLoftGuide =
@@ -42,20 +55,32 @@ export type LoftConnectionSpec =
 
 /**
  * How a loft statement is rendered and placed: `loft(<profile>, <profile>, …)`
- * plus `.guides(…)` / `.startCondition(…)` / `.endCondition(…)` /
- * `.thin(…)` / `.remove()` / `.new()` chains. Profiles are ordered —
- * their order IS the argument order. Every profile is explicit (loft never
- * consumes the last sketch): a sketch profile binds its producer to a
- * variable; a selector profile renders one entry of `parts` (a picked face).
- * Guides are always bound sketch producers, at most two — the kernel takes
- * no more — and exclude thin mode (`Loft.validate` throws on the combination).
- * The statement always inserts at end of scope, where picked faces are known
- * to resolve.
+ * plus `.guides(…)` / `.connect(…)` / `.startCondition(…)` /
+ * `.endCondition(…)` / `.thin(…)` / `.remove()` / `.new()` chains, or the
+ * same up to the conditions and `.surface()`. Profiles are ordered — their
+ * order IS the argument order. Every profile is explicit (loft never
+ * consumes the last sketch): a sketch or a curve binds its producer to a
+ * variable; a selector profile renders one entry of `parts` (a picked face,
+ * or picked edges of a surface's profile); a sketch entity renders the
+ * expression its staged export wrote ({@link LoftProfileSpec}). Guides are
+ * always bound sketch producers, at most two — the kernel takes no more —
+ * and exclude thin mode (`Loft.validate` throws on the combination). The
+ * statement always inserts at end of scope, where picked faces are known to
+ * resolve.
  */
 export type LoftEditOptions = {
+  /** The operation; a surface is always a body of its own, so `surface` writes none. */
   op: 'add' | 'remove' | 'new';
+  /**
+   * `.surface()`: a surface skinned through the profiles' curves, open at
+   * both ends. Written last, after the guides, the connections and the
+   * conditions, and in place of the chains a surface cannot carry: with it
+   * no `.thin()`, `.remove()`, `.new()` or `.scope()` is written, whatever
+   * the other options hold. Absent or false is a solid.
+   */
+  surface?: boolean;
   thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
-  profiles: ({ kind: 'sketch'; producer: number } | { kind: 'selector'; part: number })[];
+  profiles: LoftProfileSpec[];
   /** Guide-curve sketches the loft surface must follow, in argument order. */
   guides?: { kind: 'sketch'; producer: number }[];
   /** Takeoff constraint at the first profile; absent renders no chain. */
@@ -86,13 +111,16 @@ export type LoftConditionSpec = {
 
 /**
  * Render a loft statement from its ordered profile expressions: `loft(s, s2)`
- * plus `.guides(g)`, `.startCondition('normal')` / `.endCondition('tangent',
- * 2)` (the default magnitude 1 is omitted), and the `.thin(…)` / `.remove()`
- * / `.new()` chains. Shared with the route's preview so the previewed text is
- * exactly what the transform writes.
+ * plus `.guides(g)`, `.connect(…)`, `.startCondition('normal')` /
+ * `.endCondition('tangent', 2)` (the default magnitude 1 is omitted), and the
+ * `.thin(…)` / `.remove()` / `.new()` chains. A surface — `loft(s, c).surface()`,
+ * `loft(a, b).guides(g).startCondition('normal').surface()` — keeps the
+ * profiles, the guides, the connections and the conditions, and ends with
+ * `.surface()` in place of every other chain. Shared with the route's preview
+ * so the previewed text is exactly what the transform writes.
  */
 export function renderLoftStatement(
-  lo: Pick<LoftEditOptions, 'op' | 'thin' | 'startCondition' | 'endCondition'>,
+  lo: Pick<LoftEditOptions, 'op' | 'thin' | 'surface' | 'startCondition' | 'endCondition'>,
   profileExprs: string[],
   guideExprs: string[] = [],
   scopeExprs: string[] = [],
@@ -164,10 +192,173 @@ export function validEditCondition(condition: LoftConditionSpec | undefined, kep
 }
 
 /**
+ * A loft's profiles, one argument each ({@link EditLoftProfile}): checked
+ * against the spec that carries them, and written. The transform, the edit
+ * and the route's preview read them here alike.
+ */
+export class LoftProfiles {
+  /**
+   * Why `profiles` cannot be written, or null: each is one the result kind
+   * takes — a sketch or a face for a solid; for a surface also a curve, an
+   * entity of a sketch whose export is staged, or edges — a kept one (an
+   * edit's) names an argument of `kept`, the statement's own, at most once,
+   * and every selector part of `spec` belongs to exactly one profile.
+   */
+  static error(
+    profiles: readonly EditLoftProfile[],
+    spec: Pick<ApplyFeatureEditSpec, 'producers' | 'parts'>,
+    surface: boolean,
+    kept: string[] = [],
+  ): string | null {
+    const used = new Set<string>();
+    for (const profile of profiles) {
+      const refusal = LoftProfiles.profileError(profile, spec, surface, kept);
+      if (refusal) {
+        return refusal;
+      }
+      const key = profile.kind === 'verbatim' ? `kept:${profile.sourceIndex}`
+        : profile.kind === 'selector' ? `part:${profile.part}` : null;
+      if (key !== null && used.has(key)) {
+        return profile.kind === 'verbatim' ? KEPT_DRIFT : BAD_SELECTOR;
+      }
+      if (key !== null) {
+        used.add(key);
+      }
+    }
+    if (profiles.filter(profile => profile.kind === 'selector').length !== spec.parts.length) {
+      return 'a selector part belongs to no profile';
+    }
+    return SurfaceProfiles.unstaged(profiles);
+  }
+
+  /** Why one profile is none the result kind takes, or null; what the list says of them together is {@link error}'s. */
+  private static profileError(
+    profile: EditLoftProfile | null | undefined,
+    spec: Pick<ApplyFeatureEditSpec, 'producers' | 'parts'>,
+    surface: boolean,
+    kept: string[],
+  ): string | null {
+    if (profile?.kind === 'verbatim') {
+      return OperandPicks.keeps(profile, kept) ? null : KEPT_DRIFT;
+    }
+    if (LoftProfiles.isSketch(profile)) {
+      return isSketchProducer(spec as ApplyFeatureEditSpec, profile.producer) ? null : 'a sketch profile references no sketch statement';
+    }
+    if (profile?.kind === 'selector') {
+      if (!Number.isInteger(profile.part) || profile.part < 0 || profile.part >= spec.parts.length) {
+        return BAD_SELECTOR;
+      }
+      // A solid's picked face; a surface's edges are checked as a curve operand's.
+      if (!surface) {
+        return null;
+      }
+    }
+    const pick = SurfaceProfiles.pick(profile, spec);
+    if ('error' in pick) {
+      return pick.error;
+    }
+    return surface ? null : SurfaceProfiles.shapeError({ surface, curvesProfile: true, scoped: false });
+  }
+
+  /** Whether `profile` is a sketch taken whole, not one entity of it. */
+  private static isSketch(profile: EditLoftProfile | null | undefined): profile is LoftSketchProfile {
+    return profile?.kind === 'sketch' && !('target' in profile);
+  }
+
+  /**
+   * The expression each profile writes, in order: a sketch's or a curve's
+   * variable (`s` where `varFor` has none), a selector, a staged sketch
+   * entity's export, an argument of the statement kept as written (`kept`,
+   * an edit's). {@link error} is the check.
+   */
+  static render(
+    profiles: readonly EditLoftProfile[],
+    parts: ApplyFeatureEditSpec['parts'],
+    varFor: (producer: number) => string | null,
+    kept: string[] = [],
+  ): string[] {
+    return profiles.map(profile => LoftProfiles.isSketch(profile)
+      ? varFor(profile.producer) ?? 's'
+      : SurfaceProfiles.render([profile], parts, varFor, kept));
+  }
+}
+
+/** The refusal of a kept profile the statement no longer has where the dialog read it. */
+const KEPT_DRIFT = 'a kept profile no longer matches the statement';
+
+/** The refusal of a selector profile with no part of its own. */
+const BAD_SELECTOR = 'bad selector profile';
+
+/**
+ * Render a create spec's loft statement, its arguments read off the spec:
+ * the profiles one argument each, the guides and the connection rows, each
+ * producer under `varFor`'s variable. Shared by the transform, which passes
+ * its bindings' names, and the route's preview, which passes its namer's.
+ * The refusal is a connection row's.
+ */
+export function renderCreatedLoft(
+  lo: LoftEditOptions,
+  parts: ApplyFeatureEditSpec['parts'],
+  varFor: (producer: number) => string | null,
+  scopeExprs: string[],
+): { statement: string } | { error: string } {
+  const connections = renderLoftConnections(lo.connections, lo.profiles.length, varFor);
+  if ('error' in connections) {
+    return connections;
+  }
+  const guideExprs = (lo.guides ?? []).map(guide => varFor(guide.producer) ?? 'g');
+  return { statement: renderLoftStatement(lo, LoftProfiles.render(lo.profiles, parts, varFor), guideExprs, scopeExprs, connections.args) };
+}
+
+/**
+ * Why a create spec's loft cannot be written, or null. Two profiles or
+ * more ({@link LoftProfiles.error}), at most two guides — each any wire
+ * source, bound — scope targets that are bound feature producers, the
+ * conditions a dialog may write, a connection row per profile. What a
+ * surface cannot be written with is refused here by its shape; the chains
+ * its statement leaves out are the renderer's to leave out.
+ */
+export function loftCreateError(spec: ApplyFeatureEditSpec): string | null {
+  const malformed = 'malformed loft edit spec';
+  const lo = spec.loft;
+  if (lo === undefined || !Array.isArray(lo.profiles) || lo.profiles.length < 2
+    || (lo.surface !== undefined && typeof lo.surface !== 'boolean')) {
+    return malformed;
+  }
+  const surface = lo.surface === true;
+  const profiles = LoftProfiles.error(lo.profiles, spec, surface);
+  if (profiles) {
+    return `${malformed}: ${profiles}`;
+  }
+  const guides = lo.guides ?? [];
+  const scope = lo.scope ?? [];
+  const valid = spec.producers.length > 0
+    && Array.isArray(guides) && guides.length <= 2
+    && guides.every(guide => guide?.kind === 'sketch' && isWireProducer(spec, guide.producer))
+    && scope.every(producer => isScopeTargetProducer(spec, producer))
+    // A condition's type is a literal or an expression, like an edit's.
+    && [lo.startCondition, lo.endCondition].every(condition => validEditCondition(condition));
+  if (!valid) {
+    return malformed;
+  }
+  const shape = SurfaceProfiles.shapeError({ surface, curvesProfile: false, scoped: scope.length > 0 });
+  if (shape) {
+    return `${malformed}: ${shape}`;
+  }
+  const connections = renderLoftConnections(lo.connections, lo.profiles.length, i => spec.producers[i]?.bind ? 'producer' : null);
+  if ('error' in connections) {
+    return connections.error;
+  }
+  // A surface writes no thin walls.
+  return guides.length > 0 && lo.thin && !surface ? 'loft guides cannot be combined with thin walls' : null;
+}
+
+/**
  * Resolve an edited loft's profile/guide expressions: `verbatim` entries
  * re-read the statement's own argument texts by position, re-picked entries
- * render from producers/parts. Selector parts must be covered exactly once
- * across the profiles — never dropped, never duplicated.
+ * render from producers/parts ({@link LoftProfiles}). Selector parts must be
+ * covered exactly once across the profiles — never dropped, never
+ * duplicated.
  */
 export function resolveLoftSources(
   parsed: Extract<ParsedFeatureStatement, { feature: 'loft' }>,
@@ -181,39 +372,11 @@ export function resolveLoftSources(
     if (!Array.isArray(opts.profiles) || opts.profiles.length < 2) {
       return { error: 'a loft needs at least two profiles' };
     }
-    const usedVerbatim = new Set<number>();
-    const usedParts = new Set<number>();
-    const exprs: string[] = [];
-    for (const profile of opts.profiles) {
-      if (profile?.kind === 'verbatim') {
-        if (!Number.isInteger(profile.sourceIndex) || profile.sourceIndex < 0
-          || profile.sourceIndex >= parsed.profileTexts.length || usedVerbatim.has(profile.sourceIndex)) {
-          return { error: 'malformed loft edit spec: a kept profile no longer matches the statement' };
-        }
-        usedVerbatim.add(profile.sourceIndex);
-        exprs.push(parsed.profileTexts[profile.sourceIndex]);
-      } else if (profile?.kind === 'sketch') {
-        const varName = editSourceVar(spec, profile.producer, varFor);
-        if (typeof varName !== 'string') {
-          return varName;
-        }
-        exprs.push(varName);
-      } else if (profile?.kind === 'selector') {
-        if (!Number.isInteger(profile.part) || profile.part < 0
-          || profile.part >= spec.parts.length || usedParts.has(profile.part)) {
-          return { error: 'malformed loft edit spec: bad selector profile' };
-        }
-        usedParts.add(profile.part);
-        const part = spec.parts[profile.part];
-        exprs.push(renderSelectorPartExpr(part, part.producer === null ? null : varFor(part.producer), varFor));
-      } else {
-        return { error: 'malformed loft edit spec: unknown profile kind' };
-      }
+    const refusal = LoftProfiles.error(opts.profiles, spec, opts.surface === true, parsed.profileTexts);
+    if (refusal) {
+      return { error: `malformed loft edit spec: ${refusal}` };
     }
-    if (usedParts.size !== spec.parts.length) {
-      return { error: 'malformed loft edit spec: a selector part belongs to no profile' };
-    }
-    profileExprs = exprs;
+    profileExprs = LoftProfiles.render(opts.profiles, spec.parts, OperandPicks.editNamer(spec, varFor), parsed.profileTexts);
   } else if (spec.parts.length > 0) {
     return { error: 'malformed loft edit spec: selector parts without a profile list' };
   }

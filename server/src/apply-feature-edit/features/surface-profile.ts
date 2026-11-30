@@ -5,6 +5,7 @@ import { isExpressionText } from '../../code-editor/index.ts';
 import { isSketchProducer } from '../producers/predicates.ts';
 import { SketchExports } from '../sketch-exports.ts';
 import type { ApplyFeatureEditSpec } from '../spec.ts';
+import type { EditLoftProfile, LoftProfileSpec } from './loft.ts';
 import { OperandPicks, type KeptOperand, type OperandPick } from './operand-picks.ts';
 
 /**
@@ -30,7 +31,11 @@ export type ProfileEditPick = ProfilePick | KeptOperand;
 /** The profile slot as a refusal names it. */
 export const PROFILE_SLOT = 'the profile';
 
-/** The features with a surface mode, each carrying its options under its own name in a spec. */
+/**
+ * The features with a surface mode whose profile is one list of picks, each
+ * carrying its options under its own name in a spec. A loft's profiles are
+ * one pick each, its own list.
+ */
 const PROFILE_FEATURES = ['extrude', 'revolve', 'sweep'] as const;
 type ProfileFeature = typeof PROFILE_FEATURES[number];
 
@@ -39,18 +44,18 @@ type ProfileSpec = Pick<ApplyFeatureEditSpec, 'producers' | 'parts'>;
 
 /**
  * The profile of a feature in surface mode when it is no one sketch —
- * extrude, revolve and sweep, and loft as it gains the mode — and what
- * its spec gets wrong about a surface by its shape. The profile is a
- * `curves` one: the picks of a curve operand (`profilePicks`), each a
- * sketch or a curve bound by its statement or a selector part of edges of
- * a body, or one entity of a sketch on its own ({@link ProfilePick}),
- * written one argument each after the feature's own
+ * extrude, revolve and sweep — and what its spec gets wrong about a surface
+ * by its shape. The profile is a `curves` one: the picks of a curve operand
+ * (`profilePicks`), each a sketch or a curve bound by its statement or a
+ * selector part of edges of a body, or one entity of a sketch on its own
+ * ({@link ProfilePick}), written one argument each after the feature's own
  * (`extrude(25, c).surface()`, `revolve('z', 90, s, c,
  * e.endEdges()).surface()`, `sweep(p, s.geometries.l1,
  * s.geometries.sp1).surface()`); the engine reads the curves of them all
- * as one profile. An edit names, among them, the arguments of the statement it
- * keeps as written. The transform, the edit and the routes' previews read
- * it here alike.
+ * as one profile. A loft's profiles are such picks one each, every one a
+ * profile of its own (`loft(s, c, e.endEdges()).surface()`). An edit names,
+ * among them, the arguments of the statement it keeps as written. The
+ * transform, the edit and the routes' previews read it here alike.
  */
 export class SurfaceProfiles {
   /**
@@ -81,7 +86,7 @@ export class SurfaceProfiles {
    * layer checks it, an entity of a sketch by its sketch producer and its
    * target, a staged one by its expression.
    */
-  private static pick(pick: unknown, spec: ProfileSpec): ProfilePick | { error: string } {
+  static pick(pick: unknown, spec: ProfileSpec): ProfilePick | { error: string } {
     const raw = pick as { kind?: unknown; producer?: unknown; target?: unknown; expression?: unknown } | null;
     if (raw?.kind === 'sketch') {
       const producer = raw.producer as number;
@@ -166,10 +171,10 @@ export class SurfaceProfiles {
   /**
    * The refusal of picks that name a sketch entity whose export is not
    * staged, or null: such a pick has no name until {@link prepare} writes
-   * its export.
+   * its export. A sketch taken whole (a loft's profile) is no such pick.
    */
-  private static unstaged(picks: readonly ProfileEditPick[]): string | null {
-    return picks.some(pick => pick.kind === 'sketch')
+  static unstaged(picks: readonly EditLoftProfile[]): string | null {
+    return picks.some(SurfaceProfiles.isEntity)
       ? `${PROFILE_SLOT} names a sketch entity whose export was not staged`
       : null;
   }
@@ -207,28 +212,74 @@ export class SurfaceProfiles {
     return PROFILE_FEATURES.find(feature => feature === spec.feature) ?? null;
   }
 
-  /** The profile picks a create or an edit spec of a profile feature carries; none for any other spec. */
-  private static picksOf(spec: ApplyFeatureEditSpec): readonly ProfileEditPick[] {
-    const feature = SurfaceProfiles.featureOf(spec);
-    if (feature === null) {
-      return [];
+  /**
+   * The profile picks a create or an edit spec of a feature with a surface
+   * mode carries: the one profile's of an extrude, a revolve or a sweep, a
+   * loft's profiles one each; none for any other spec.
+   */
+  private static picksOf(spec: ApplyFeatureEditSpec): readonly EditLoftProfile[] {
+    let picks: unknown;
+    if (spec.feature === 'loft') {
+      picks = spec.edit ? spec.edit.loft?.profiles : spec.loft?.profiles;
+    } else {
+      const feature = SurfaceProfiles.featureOf(spec);
+      if (feature === null) {
+        return [];
+      }
+      const edited = spec.edit ? spec.edit[feature]?.profile : undefined;
+      picks = spec.edit
+        ? (edited?.kind === 'curves' ? edited.picks : [])
+        : spec[feature]?.profilePicks;
     }
-    const edited = spec.edit ? spec.edit[feature]?.profile : undefined;
-    const picks = spec.edit
-      ? (edited?.kind === 'curves' ? edited.picks : [])
-      : spec[feature]?.profilePicks;
     // A spec that is no list of picks is the spec check's to refuse.
     return Array.isArray(picks) ? picks : [];
   }
 
   /** A pick that names a sketch entity by a target the export can read; a malformed one is the spec check's to refuse. */
-  private static isEntity(pick: ProfileEditPick | null | undefined): pick is Extract<ProfilePick, { kind: 'sketch' }> {
-    return pick?.kind === 'sketch' && typeof pick.target === 'object' && pick.target !== null;
+  private static isEntity(pick: EditLoftProfile | null | undefined): pick is Extract<ProfilePick, { kind: 'sketch' }> {
+    return pick?.kind === 'sketch' && 'target' in pick && typeof pick.target === 'object' && pick.target !== null;
   }
 
   /** Whether the spec's profile names a sketch entity its sketch must export first. */
   static needsStaging(spec: ApplyFeatureEditSpec): boolean {
     return SurfaceProfiles.picksOf(spec).some(SurfaceProfiles.isEntity);
+  }
+
+  /**
+   * The export each sketch entity the spec's profile names needs, in pick
+   * order — the requests {@link prepare} stages, which a feature staging
+   * other exports beside them (a loft's connection points) adds to its own
+   * pass — or the refusal of an entity without its sketch.
+   */
+  static exportRequests(spec: ApplyFeatureEditSpec): SketchExportRequest[] | { error: string } {
+    const refs: SketchExportRequest[] = [];
+    for (const pick of SurfaceProfiles.picksOf(spec)) {
+      if (!SurfaceProfiles.isEntity(pick)) {
+        continue;
+      }
+      if (!isSketchProducer(spec, pick.producer)) {
+        return { error: 'a sketch entity of the profile needs its sketch producer' };
+      }
+      const producer = spec.producers[pick.producer];
+      // A profile takes the whole curve: a bezier or a spline as well as a solver entity.
+      refs.push({
+        sketch: { filePath: spec.filePath, line: producer.line, column: producer.column },
+        target: pick.target,
+        entities: 'geometry',
+      });
+    }
+    return refs;
+  }
+
+  /** `spec` with each sketch entity of its profile, in pick order, named by the expression its export wrote (`s.geometries.l1`). */
+  static named(spec: ApplyFeatureEditSpec, expressions: readonly string[]): ApplyFeatureEditSpec {
+    if (!SurfaceProfiles.needsStaging(spec)) {
+      return spec;
+    }
+    let expression = 0;
+    return SurfaceProfiles.withPicks(spec, SurfaceProfiles.picksOf(spec).map(pick => SurfaceProfiles.isEntity(pick)
+      ? { kind: 'expression', expression: expressions[expression++] }
+      : pick));
   }
 
   /**
@@ -244,60 +295,43 @@ export class SurfaceProfiles {
     code: string,
     spec: ApplyFeatureEditSpec,
   ): Promise<{ code: string; spec: ApplyFeatureEditSpec } | { error: string }> {
-    const picks = SurfaceProfiles.picksOf(spec);
-    const refs: SketchExportRequest[] = [];
-    for (const pick of picks) {
-      if (!SurfaceProfiles.isEntity(pick)) {
-        continue;
-      }
-      if (!isSketchProducer(spec, pick.producer)) {
-        return { error: 'a sketch entity of the profile needs its sketch producer' };
-      }
-      const producer = spec.producers[pick.producer];
-      // A profile takes the whole curve: a bezier or a spline as well as a solver entity.
-      refs.push({
-        sketch: { filePath: spec.filePath, line: producer.line, column: producer.column },
-        target: pick.target,
-        entities: 'geometry',
-      });
+    const refs = SurfaceProfiles.exportRequests(spec);
+    if ('error' in refs) {
+      return refs;
     }
     if (refs.length === 0) {
       return { code, spec };
     }
-    const tracked = [
-      ...spec.producers.map(producer => producer.line),
-      ...(spec.edit ? [spec.edit.line] : []),
-      ...(spec.activePart ? [spec.activePart.line] : []),
-    ];
-    const staged = await SketchExports.applyCreates(code, refs, tracked);
+    const staged = await SketchExports.applyCreates(code, refs, SketchExports.trackedLines(spec));
     if ('error' in staged) {
       return staged;
     }
-    let expression = 0;
-    const named = picks.map((pick): ProfileEditPick => SurfaceProfiles.isEntity(pick)
-      ? { kind: 'expression', expression: staged.expressions[expression++] }
-      : pick);
-    let anchor = 0;
-    const producers = spec.producers.map(producer => ({ ...producer, line: staged.anchors[anchor++] }));
-    const edit = spec.edit ? { ...spec.edit, line: staged.anchors[anchor++] } : undefined;
-    const activePart = spec.activePart ? { ...spec.activePart, line: staged.anchors[anchor++] } : undefined;
-    return { code: staged.code, spec: SurfaceProfiles.withPicks({ ...spec, producers, edit, activePart }, named) };
+    return { code: staged.code, spec: SurfaceProfiles.named(SketchExports.relocated(spec, staged.anchors), staged.expressions) };
   }
 
   /** `spec` with its profile's picks replaced by `picks`, wherever it carries them. */
-  private static withPicks(spec: ApplyFeatureEditSpec, picks: ProfileEditPick[]): ApplyFeatureEditSpec {
+  private static withPicks(spec: ApplyFeatureEditSpec, picks: EditLoftProfile[]): ApplyFeatureEditSpec {
+    if (spec.feature === 'loft') {
+      if (spec.edit) {
+        return spec.edit.loft ? { ...spec, edit: { ...spec.edit, loft: { ...spec.edit.loft, profiles: picks } } } : spec;
+      }
+      // A create keeps no argument of a statement.
+      return spec.loft ? { ...spec, loft: { ...spec.loft, profiles: picks as LoftProfileSpec[] } } : spec;
+    }
     const feature = SurfaceProfiles.featureOf(spec);
     if (feature === null) {
       return spec;
     }
+    // A profile feature's list holds no sketch taken whole: that is a loft's profile alone.
+    const curves = picks as ProfileEditPick[];
     if (spec.edit) {
       const edited = spec.edit[feature];
       return edited
-        ? { ...spec, edit: { ...spec.edit, [feature]: { ...edited, profile: { kind: 'curves', picks } } } }
+        ? { ...spec, edit: { ...spec.edit, [feature]: { ...edited, profile: { kind: 'curves', picks: curves } } } }
         : spec;
     }
     const created = spec[feature];
-    return created ? { ...spec, [feature]: { ...created, profilePicks: picks as ProfilePick[] } } : spec;
+    return created ? { ...spec, [feature]: { ...created, profilePicks: curves as ProfilePick[] } } : spec;
   }
 
   /**

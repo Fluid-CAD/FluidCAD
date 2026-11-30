@@ -87,7 +87,7 @@ const SWEEP_SOLID_ONLY_MEMBERS: readonly string[] = ['endOffset'];
 
 /**
  * The `.surface()` chain of a profile feature's statement — extrude,
- * revolve and sweep, and loft as it gains it. It takes no arguments, and a
+ * revolve, sweep and loft. It takes no arguments, and a
  * statement that chains it beside a call a surface cannot carry — one of
  * {@link SOLID_ONLY_MEMBERS}, or of `alsoRefused`, the calls this feature
  * takes for a solid alone (a sweep's `.endOffset()`) — is not one a dialog
@@ -796,7 +796,8 @@ export function parseFeatureChain(
     };
   }
 
-  // Loft: every root argument is a profile expression, in order.
+  // Loft: every root argument is a profile expression, in order — a
+  // surface's as a solid's, each one profile.
   if (args.length < 2) {
     return { error: 'the loft has fewer than two profiles' };
   }
@@ -815,10 +816,14 @@ export function parseFeatureChain(
   if ('error' in endParse) {
     return endParse;
   }
+  const surfaceParse = parseSurfaceSegment(chain, recognized);
+  if ('error' in surfaceParse) {
+    return surfaceParse;
+  }
   return {
     parsed: {
       feature: 'loft',
-      op,
+      op: resultOp(op, surfaceParse),
       thin,
       profileTexts: args.map(a => a.text),
       connectionTexts: connections.map(connection => connection.args.map(arg => arg.text)),
@@ -827,6 +832,7 @@ export function parseFeatureChain(
       startCondition: startParse.condition,
       endCondition: endParse.condition,
       ...parseScopeSegment(recognized, start),
+      ...surfaceParse,
     },
     start,
     end,

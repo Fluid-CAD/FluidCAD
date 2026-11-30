@@ -4,9 +4,7 @@ import type { Request, Response } from 'express';
 import {
   extractNumericParams,
   LoftConnections,
-  renderLoftConnections,
-  renderLoftStatement,
-  renderSelectorPartExpr,
+  renderCreatedLoft,
   resolveParamValues,
   type ApplyFeatureEditSpec,
   type LoftEditOptions,
@@ -169,26 +167,16 @@ export async function handleLoft(ctx: ApplyFeatureRequestContext, req: Request, 
       return;
     }
     const producerVars = await allocateProducerVars(staged.spec.producers, staged.code, await ctx.currentCallees());
-    const profileExprs = profiles.map(profile => {
-      if (profile.kind === 'sketch') {
-        return producerVars[profile.producer] ?? 's';
-      }
-      const part = parts[profile.part];
-      return renderSelectorPartExpr(part,
-        part.producer === null ? null : producerVars[part.producer], i => producerVars[i] ?? null);
-    });
-    const connections = renderLoftConnections(staged.spec.loft?.connections, profiles.length, i => producerVars[i] ?? null);
-    if ('error' in connections) {
-      res.status(422).json({ success: false, reason: connections.error });
+    const rendered = renderCreatedLoft(staged.spec.loft!, staged.spec.parts, i => producerVars[i] ?? null, scope.map(index => producerVars[index] ?? 'f'));
+    if ('error' in rendered) {
+      res.status(422).json({ success: false, reason: rendered.error });
       return;
     }
-    const statement = renderLoftStatement(options, profileExprs,
-      guides.map(guide => producerVars[guide.producer] ?? 'g'), scope.map(index => producerVars[index] ?? 'f'), connections.args);
     if (preview === true) {
-      res.json({ success: true, preview: statement });
+      res.json({ success: true, preview: rendered.statement });
       return;
     }
-    await dispatcher.dispatch(res, spec, { success: true, preview: statement });
+    await dispatcher.dispatch(res, spec, { success: true, preview: rendered.statement });
   } catch (err: any) {
     res.status(500).json({ success: false, reason: err?.message ?? String(err) });
   }

@@ -275,8 +275,9 @@ export type ParsedFeatureStatement =
     /** The `.endMagnitude(…)` argument as written, or null when absent. */
     endMagnitudeArg: string | null;
   }
-  | (ParsedScopeChain & {
+  | (ParsedScopeChain & ParsedSurfaceChain & {
     feature: 'loft';
+    /** The operation; `new` for a surface, which is always a body of its own. */
     op: 'add' | 'remove' | 'new';
     thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
     profileTexts: string[];
@@ -861,7 +862,8 @@ export const OPTION_MEMBERS: Record<EditableFeatureKind, Set<string>> = {
   // like loft's `.connect()` instead of refusing the repeat.
   // `.surface()` as on extrude: last, in place of the chains a surface cannot carry.
   sweep: new Set(['region', 'extend', 'thin', 'remove', 'new', 'scope', 'surface']),
-  loft: new Set(['connect', 'guides', 'startCondition', 'endCondition', 'thin', 'remove', 'new', 'scope']),
+  // `.surface()` as on extrude: last, in place of the chains a surface cannot carry.
+  loft: new Set(['connect', 'guides', 'startCondition', 'endCondition', 'thin', 'remove', 'new', 'scope', 'surface']),
   shell: new Set(['join']),
   fillet: new Set(),
   chamfer: new Set(),

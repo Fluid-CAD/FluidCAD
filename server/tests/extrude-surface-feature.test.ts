@@ -374,19 +374,19 @@ describe('reading a surface extrude back', () => {
     expect(result).toEqual({ newCode: WRITTEN, error: 'a surface extrude() cannot chain .thin() — edit it in the source' });
   });
 
-  it('gives loft no surface reading yet: .surface() stays a call the dialog does not edit', async () => {
+  it('gives rib no surface reading: .surface() stays a call the dialog does not edit', async () => {
     const code = src(
-      `import { sketch, circle, loft } from 'fluidcad/core'`,
-      `const a = sketch('xy', () => { circle([30, 0], 5) })`,
-      `loft(a, a).surface()`,
-      `loft(a, a).surface().thin(1)`,
+      `import { sketch, line, rib } from 'fluidcad/core'`,
+      `const a = sketch('xy', () => { line([0, 0], [30, 0]) })`,
+      `rib(2, a).surface()`,
+      `rib(2, a).surface().remove()`,
     );
     const parsed = await parseFeatureStatement(code, 3);
-    expect(parsed).toMatchObject({ ok: true, statement: 'loft(a, a)' });
+    expect(parsed).toMatchObject({ ok: true, statement: 'rib(2, a)' });
     expect(parsed.ok && 'surface' in parsed.parsed).toBe(false);
     expect(await parseFeatureStatement(code, 4)).toEqual({
       ok: false,
-      reason: 'a .thin() chain follows other calls the dialog cannot edit — edit the statement in the source instead',
+      reason: 'a .remove() chain follows other calls the dialog cannot edit — edit the statement in the source instead',
     });
   });
 });

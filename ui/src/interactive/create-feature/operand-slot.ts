@@ -577,7 +577,8 @@ export class OperandSlotControl {
    * argument. A list the user emptied stays empty: what they cleared is
    * not filled in again behind them. With `dropped` — a render took the
    * picks, not the user — a list goes back to the statement's own too; an
-   * ordered one never does.
+   * ordered one that keeps the statement's elements by their place never
+   * does.
    */
   private settle(dropped = false): void {
     const restores = dropped ? !this.byPlace : !this.multiple;

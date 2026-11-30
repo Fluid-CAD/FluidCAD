@@ -102,11 +102,12 @@ const PICKED: Record<OperandKind, string> = { curve: 'edges', surface: 'faces' }
 /**
  * The service of an operand-row dialog: a tool whose statement takes rows
  * of curve and surface picks ({@link OperandRowPanel}), with options of its
- * own, that previews its result — a curve, or a solid in the colour of the
- * material it adds or removes — and is edited back from its timeline row.
- * Curves › Intersect, Project and Offset are three; Curves › Bridge has no
- * operand rows, only its two ends beside them; Surfaces › Thicken has its
- * scope beside its one row.
+ * own, that previews its result — a curve, a surface, or a solid in the
+ * colour of the material it adds or removes — and is edited back from its
+ * timeline row. Curves › Intersect, Project and Offset are three; Curves ›
+ * Bridge has no operand rows, only its two ends beside them; Surfaces ›
+ * Thicken has its scope beside its one row, and Surfaces › Offset one row
+ * alone.
  *
  * It owns what every such dialog does alike:
  *

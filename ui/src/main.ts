@@ -2121,11 +2121,11 @@ function isMirror2DRow(obj: SceneObjectRender): boolean {
 
 /**
  * Timeline rows edited outside the registry's dialogs: the modify tools'
- * (shell, fillet, chamfer), and the 2D ops that
- * sit under their sketch and re-open over it there (offset, 2D fillet,
- * projection; an intersect row parses as the project feature and shares its
- * dialog). Slot rows are deliberately absent — the slot edit dialog was
- * removed; a slot statement is edited in code or redrawn.
+ * (shell, fillet, chamfer), and the 2D ops that sit under their sketch and
+ * re-open over it there (offset, 2D fillet, projection; an intersect row
+ * parses as the project feature and shares its dialog). Slot rows are
+ * deliberately absent — the slot edit dialog was removed; a slot statement
+ * is edited in code or redrawn.
  */
 const OTHER_EDITABLE_ROW_TYPES = new Set([
   'shell', 'fillet', 'chamfer',

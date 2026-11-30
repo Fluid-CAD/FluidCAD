@@ -158,8 +158,7 @@ export class SweepPanel extends FeaturePanel {
       opTabsHost: this.role('tabs'),
       thin: this.thin,
       scope: this.scopeSlot,
-      // One edge selected alone may be meant as the path.
-      loneEdgeIsProfile: false,
+      openSelectionIsPath: true,
     });
     this.kind.onChange = () => {
       this.syncControls();
@@ -171,19 +170,28 @@ export class SweepPanel extends FeaturePanel {
   }
 
   /**
-   * Open for a new statement, on Solid — or on Surface with `preselection`,
-   * the selection made before the tool was opened, in its Profile row when
-   * that selection is the profile of a surface (a curve, edges of a body —
-   * but one edge alone, which may be meant as the path; see {@link
-   * ProfileKindControl.open}). The surface's profile slot must have the
-   * scene already.
+   * Open for a new statement over `preselection`, the selection made before
+   * the tool was opened, sorted by whether it is open ({@link
+   * ProfileKindControl.open}): what is closed — a closed curve, a loop of
+   * edges of a body — opens the dialog on Surface with it in the Profile
+   * row; what is open — a helix, an open curve, edges of a body in one open
+   * chain — is the path, answered for the service to take as clicks in the
+   * path slot would, the dialog staying on its usual kind when nothing
+   * closed came with it. The slot the selection did not fill is armed: the
+   * path, or — the path selected — the profile. The surface's profile slot
+   * must have the scene already.
    */
-  show(options: SketchProfileOption[], allowEdgePicking: boolean, opts: { preselection?: readonly SelectedEntity[] } = {}): void {
+  show(
+    options: SketchProfileOption[],
+    allowEdgePicking: boolean,
+    opts: { preselection?: readonly SelectedEntity[] } = {},
+  ): SelectedEntity[] {
     // A fresh arming starts from defaults — the previous session's slot
     // choices would otherwise be revived by source-line matching. The
     // profile opens on the first offered sketch (the active one, in sketch
     // mode), or on the selection a surface opened on; the path on another
-    // wire source when one exists, else on the pick prompt.
+    // wire source when one exists, else on the pick prompt, until the
+    // service puts a selected path in.
     this.pathState = null;
     this.pathEdgeChips = [];
     this.editMode = false;
@@ -194,14 +202,16 @@ export class SweepPanel extends FeaturePanel {
     this.options = options;
     this.allowEdgePicking = allowEdgePicking;
     this.profileSlot.reset(profileOptions(options));
-    this.kind.open(opts.preselection);
+    const path = this.kind.open(opts.preselection);
     this.pathState = this.defaultPath();
     this.scopeSlot.setChips([]);
     this.syncControls();
     this.renderPath();
-    // The profile pre-fills and the path is the explicit next step.
-    this.armSlot('path');
+    // The profile pre-fills and the path is the explicit next step — unless
+    // the path was selected, and the profile is.
+    this.armSlot(path.length > 0 ? 'profile' : 'path');
     this.shell.show();
+    return path;
   }
 
   /**

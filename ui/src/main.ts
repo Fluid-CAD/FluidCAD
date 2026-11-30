@@ -1897,8 +1897,9 @@ const revolveService = new RevolveFeatureService(container, viewer, navbar, {
   onResumeSketchUI: resumeSketchForFeature,
 });
 const sweepService = new SweepFeatureService(container, viewer, navbar, {
-  // The current selection seeds the dialog: a curve or edges of a body open
-  // it on Surface as the profile. enterPartDialog captures it before its
+  // The current selection seeds the dialog: a closed curve or a loop of
+  // edges opens it on Surface as the profile, a helix, an open curve or an
+  // open chain of edges is the path. enterPartDialog captures it before its
   // exits clear it.
   onEnter: () => {
     const { selection } = enterPartDialog('sweep');

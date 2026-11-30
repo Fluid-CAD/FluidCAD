@@ -1,6 +1,7 @@
 import {
   fetchSketchNames, gotoSource, isNameLookupCallee, type ExtrudeSketchProfileRef, type NameLookupCallee,
 } from '../../api';
+import { shapeEdgeLines, type EdgeLine } from '../../helpers/edge-chains';
 import { SceneIndex } from '../../helpers/scene-index';
 import { findActiveSketch, isCurveObject, isTopLevel } from '../../helpers/scene-utils';
 import { SceneObjectPart, SceneObjectRender } from '../../types';
@@ -390,6 +391,19 @@ export function sketchWireShapeIds(
   sceneObjects: SceneObjectRender[],
 ): string[] {
   return wireShapeParts(option, sceneObjects).map(s => s.shapeId!);
+}
+
+/**
+ * Every edge the wires of a sketch or a curve render, as the scene draws
+ * it — what tells whether the source is open or closed; null when one of
+ * its wires carries no line to read.
+ */
+export function wireEdgeLines(
+  option: { filePath: string; line: number },
+  sceneObjects: SceneObjectRender[],
+): EdgeLine[] | null {
+  const lines = wireShapeParts(option, sceneObjects).map(shapeEdgeLines);
+  return lines.every((wire): wire is EdgeLine[] => wire !== null) ? lines.flat() : null;
 }
 
 /**

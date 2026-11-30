@@ -19,10 +19,18 @@ export type ProfileKindParts = ConstructorParameters<typeof ResultKindEffect>[0]
   /**
    * Whether one edge of a body selected alone before the tool was opened is
    * the profile of a surface (the default), or may be meant for another slot
-   * of the dialog — a revolve's axis, a sweep's path — and so opens it as
-   * usual.
+   * of the dialog — a revolve's axis — and so opens it as usual.
    */
   loneEdgeIsProfile?: boolean;
+  /**
+   * Whether what was selected before the tool was opened is sorted by
+   * whether it is open, for a dialog with a path slot (a sweep's): what is
+   * open — a helix, an open curve, edges of a body in one open chain, a lone
+   * edge — is the path, which {@link ProfileKindControl.open} hands back for
+   * that slot, and what is closed the profile. Off (the default), the whole
+   * selection is the profile.
+   */
+  openSelectionIsPath?: boolean;
 };
 
 /**
@@ -64,14 +72,16 @@ export class ProfileKindControl {
   private readonly sketches: SketchSlotControl;
   private readonly opTabs: OpTabs;
   private readonly loneEdgeIsProfile: boolean;
+  private readonly openSelectionIsPath: boolean;
   /** Edit mode: what the statement's own profile is, once the engine resolved it; null while not known. */
   private kept: KeptProfileKind = null;
 
   constructor(parts: ProfileKindParts) {
-    const { tabsHost, slotHost, sketches, opTabs, loneEdgeIsProfile, ...effect } = parts;
+    const { tabsHost, slotHost, sketches, opTabs, loneEdgeIsProfile, openSelectionIsPath, ...effect } = parts;
     this.sketches = sketches;
     this.opTabs = opTabs;
     this.loneEdgeIsProfile = loneEdgeIsProfile ?? true;
+    this.openSelectionIsPath = openSelectionIsPath === true;
     this.slot = new SurfaceProfileSlot(slotHost, sketches);
     this.control = new ResultKindControl(tabsHost, effect);
     this.control.onChange = () => this.onChange?.();
@@ -95,11 +105,21 @@ export class ProfileKindControl {
    * the surface's slot holding nothing. Nothing is taken from what the
    * scene merely contains. The surface's slot must have the scene already.
    * No change event fires.
+   *
+   * With {@link ProfileKindParts.openSelectionIsPath} the selection is
+   * sorted first: what is closed is the profile, as above, and the one open
+   * chain it may hold is answered, for the dialog's path slot to take as
+   * clicks there would — the kind stays Solid when nothing closed came with
+   * it. A selection with more than one open chain is not taken at all.
+   * Answers what is left for the path: nothing without the option.
    */
-  open(preselection: readonly SelectedEntity[] = []): void {
+  open(preselection: readonly SelectedEntity[] = []): SelectedEntity[] {
     this.kept = null;
-    const kind = this.slot.open(preselection, { loneEdge: this.loneEdgeIsProfile });
+    const { kind, left } = this.slot.open(preselection, {
+      loneEdge: this.loneEdgeIsProfile, leaveOpenChain: this.openSelectionIsPath,
+    });
     this.control.reset(kind === 'surface');
+    return left;
   }
 
   /**

@@ -1,4 +1,5 @@
 import { fetchSketchNames, gotoSource, type SelectionBoundaryRef, type SourceSlotRef } from '../../api';
+import { curveClosure, edgeChains, entityEdgeLine, type EdgeLine } from '../../helpers/edge-chains';
 import { sameEntity } from '../../helpers/entities';
 import { holdsSurface, modelShapeIdsOf } from '../../helpers/scene-utils';
 import type { SceneObjectRender, SubSelection } from '../../types';
@@ -10,7 +11,7 @@ import { consumedReveal } from './consumed-reveal';
 import { NO_CHANNELS, type PickChannels, type PickOutcome } from './schema/schema-pickers';
 import {
   collectWireSources, keepChip, labelWithSketchNames, resolveWireByShapeId, resolveWireRow, sketchWireShapeIds,
-  sourceChip, type SketchProfileOption,
+  sourceChip, wireEdgeLines, type SketchProfileOption,
 } from './sketch-profiles';
 
 /** What an operand slot collects: curves, or surfaces. */
@@ -77,6 +78,16 @@ type Clicked =
   /** One entity of a sketch on its own, while the row picks entities. */
   | { kind: 'entity-object'; option: OperandOption }
   | { kind: 'entity'; entity: SelectedEntity };
+
+/** One pick a selection made before the dialog opened was read as, and the entities of it that named the pick. */
+type SelectionPick = { pick: ScenePick; from: SelectedEntity[] };
+
+/**
+ * What {@link OperandSlotControl.takeSelection} made of a selection:
+ * whether the slot holds any of it, and the entities it left for another
+ * slot of its dialog — one open chain, with `leaveOpenChain`.
+ */
+export type SelectionTaken = { held: boolean; left: SelectedEntity[] };
 
 /** What the slot holds, in order: a pick, or — an ordered list's edit — element `sourceIndex` of the statement's own argument, kept as written. */
 type OperandPick = ScenePick | { kind: 'kept'; sourceIndex: number };
@@ -323,35 +334,40 @@ export class OperandSlotControl {
    * object it cannot use, or more than a single slot holds; nor, with
    * `loneEntity` false, a lone edge or
    * face taken as itself, which the dialog may mean for another slot of its
-   * own (a revolve's axis); nor, with `sketches` false, a sketch's wire. No
-   * events fire. Answers whether it was taken.
+   * own (a revolve's axis); nor, with `sketches` false, a sketch's wire.
+   *
+   * With `leaveOpenChain`, for a dialog whose path slot takes what is open
+   * (a sweep's), the selection is sorted by whether it closes, as the scene
+   * draws it ({@link sortByClosure}): a curve object whose curves are all
+   * loops and edges of bodies that close a loop are taken; one open chain —
+   * a helix, an open curve, edges of bodies in one open run, a lone edge
+   * among them — is left, for the path slot to take. More than one open
+   * chain takes nothing.
+   *
+   * No events fire. Answers whether the slot holds any of the selection and
+   * what it left, or null when nothing was taken.
    */
-  takeSelection(entities: readonly SelectedEntity[], opts: { loneEntity?: boolean; sketches?: boolean } = {}): boolean {
-    const picks: ScenePick[] = [];
-    for (const entity of entities) {
-      const clicked = entity.sub.type === 'vertex' ? null : this.clicked(entity.shapeId, entity.sub);
-      if (!clicked || (clicked.kind === 'object' && opts.sketches === false && clicked.row.type === 'sketch')) {
-        return false;
-      }
-      const pick: ScenePick | { message: string } = clicked.kind === 'object'
-        ? this.objectPick(clicked.row, clicked.loc)
-        : clicked.kind === 'entity-object' ? { kind: 'object', option: clicked.option } : clicked;
-      if ('message' in pick) {
-        return false;
-      }
-      if (!picks.some(held => OperandSlotControl.same(held, pick))) {
-        picks.push(pick);
-      }
+  takeSelection(
+    entities: readonly SelectedEntity[],
+    opts: { loneEntity?: boolean; sketches?: boolean; leaveOpenChain?: boolean } = {},
+  ): SelectionTaken | null {
+    const read = this.readSelection(entities, opts.sketches !== false);
+    const sorted = read && (opts.leaveOpenChain ? this.sortByClosure(read) : { closed: read, open: [] });
+    if (!sorted) {
+      return null;
     }
-    const fits = this.multiple || picks.length === 1;
+    const picks = sorted.closed.map(item => item.pick);
+    const fits = this.multiple || picks.length <= 1;
     const lone = picks.length === 1 && picks[0].kind === 'entity';
-    if (picks.length === 0 || !fits || (lone && opts.loneEntity === false)) {
-      return false;
+    if ((picks.length === 0 && sorted.open.length === 0) || !fits || (lone && opts.loneEntity === false)) {
+      return null;
     }
-    this.keeping = false;
-    this.picked = picks;
-    this.render();
-    return true;
+    if (picks.length > 0) {
+      this.keeping = false;
+      this.picked = picks;
+      this.render();
+    }
+    return { held: picks.length > 0, left: sorted.open.flatMap(item => item.from) };
   }
 
   /**
@@ -533,6 +549,82 @@ export class OperandSlotControl {
       return { kind: 'object', row: holder, loc: holder.sourceLocation };
     }
     return { kind: 'entity', entity: { shapeId, sub } };
+  }
+
+  /**
+   * A selection as clicks on it would be taken, each pick once with the
+   * entities that named it; null when one of them is nothing the row takes,
+   * or an object it cannot use — a sketch's wire too, unless `sketches`.
+   */
+  private readSelection(entities: readonly SelectedEntity[], sketches: boolean): SelectionPick[] | null {
+    const read: SelectionPick[] = [];
+    for (const entity of entities) {
+      const clicked = entity.sub.type === 'vertex' ? null : this.clicked(entity.shapeId, entity.sub);
+      if (!clicked || (clicked.kind === 'object' && !sketches && clicked.row.type === 'sketch')) {
+        return null;
+      }
+      const pick: ScenePick | { message: string } = clicked.kind === 'object'
+        ? this.objectPick(clicked.row, clicked.loc)
+        : clicked.kind === 'entity-object' ? { kind: 'object', option: clicked.option } : clicked;
+      if ('message' in pick) {
+        return null;
+      }
+      const known = read.find(item => OperandSlotControl.same(item.pick, pick));
+      if (known) {
+        known.from.push(entity);
+      } else {
+        read.push({ pick, from: [entity] });
+      }
+    }
+    return read;
+  }
+
+  /**
+   * A selection's picks sorted by whether each closes, as the scene draws
+   * it: a whole object by all its curves — closed when every run of them is
+   * a loop, open when they are one open run ({@link curveClosure}) — and
+   * edges taken as themselves run by run, chained among each other
+   * ({@link edgeChains}). Null when that cannot be told or the open part is
+   * no single chain: an object of several runs not all loops, a fork, a line
+   * the scene does not carry, more than one open run in all.
+   */
+  private sortByClosure(read: readonly SelectionPick[]): { closed: SelectionPick[]; open: SelectionPick[] } | null {
+    const closed = new Set<SelectionPick>();
+    const open: SelectionPick[][] = [];
+    const loose: SelectionPick[] = [];
+    const lines: (EdgeLine | null)[] = [];
+    for (const item of read) {
+      if (item.pick.kind === 'entity') {
+        loose.push(item);
+        lines.push(entityEdgeLine(item.pick.entity, this.scene));
+        continue;
+      }
+      const curves = wireEdgeLines(item.pick.option, this.scene);
+      const closure = curves && curveClosure(curves);
+      if (!closure) {
+        return null;
+      }
+      if (closure === 'closed') {
+        closed.add(item);
+      } else {
+        open.push([item]);
+      }
+    }
+    if (!lines.every((line): line is EdgeLine => line !== null)) {
+      return null;
+    }
+    for (const chain of edgeChains(lines)) {
+      if (chain.shape === 'forked') {
+        return null;
+      }
+      const members = chain.members.map(index => loose[index]);
+      if (chain.shape === 'closed') {
+        members.forEach(member => closed.add(member));
+      } else {
+        open.push(members);
+      }
+    }
+    return open.length <= 1 ? { closed: read.filter(item => closed.has(item)), open: open[0] ?? [] } : null;
   }
 
   /** A whole object as a pick, by the statement that made it — refused when the slot cannot name it. */

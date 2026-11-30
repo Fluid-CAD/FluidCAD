@@ -180,15 +180,24 @@ export class SurfaceProfileSlot {
    * leaves them. A sketch is left to the sketch slot, and so is anything
    * beside the curves (a face, a vertex). With `loneEdge` false a single
    * edge of a body is not taken either: the dialog may mean it for a slot
-   * of its own (a revolve's axis). Answers the kind on show.
+   * of its own (a revolve's axis). With `leaveOpenChain` only what closes is
+   * taken, and the one open chain the selection may hold is left for the
+   * dialog's path slot ({@link OperandSlotControl.takeSelection}); the slot
+   * shows if it took anything. Answers the kind on show and what was left.
    */
-  open(selection: readonly SelectedEntity[], opts: { loneEdge?: boolean } = {}): ResultKind {
+  open(
+    selection: readonly SelectedEntity[],
+    opts: { loneEdge?: boolean; leaveOpenChain?: boolean } = {},
+  ): { kind: ResultKind; left: SelectedEntity[] } {
     this.reset('solid');
-    if (this.curves.takeSelection(selection, { loneEntity: opts.loneEdge, sketches: false })) {
+    const taken = this.curves.takeSelection(selection, {
+      loneEntity: opts.loneEdge, sketches: false, leaveOpenChain: opts.leaveOpenChain,
+    });
+    if (taken?.held) {
       this.shown = 'surface';
       this.paint();
     }
-    return this.shown;
+    return { kind: this.shown, left: taken?.left ?? [] };
   }
 
   /**

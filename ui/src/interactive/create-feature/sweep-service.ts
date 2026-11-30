@@ -54,10 +54,10 @@ import { hasSolid, hasSurface } from '../../helpers/scene-utils';
  * carry the flag, the extend amounts, the path and the profile and nothing
  * a surface refuses. The path slot is the same for both kinds; edge clicks,
  * sketch wires and timeline rows go to whichever of the path and the
- * profile slot is armed. A curve, or edges of a body, selected before the
- * tool was opened open the dialog on Surface with them as its profile — but
- * one edge alone, which may be meant as the path and opens the dialog as
- * usual.
+ * profile slot is armed. What was selected before the tool was opened is
+ * sorted by whether it is open: a closed curve, or edges of a body that
+ * close a loop, open the dialog on Surface with them as its profile; a
+ * helix, an open curve, or edges of a body in one open chain are its path.
  */
 export class SweepFeatureService {
   private panel: SweepPanel;
@@ -106,7 +106,7 @@ export class SweepFeatureService {
     private viewer: Viewer,
     private navbar: Navbar,
     private hooks: {
-      /** May return the current selection — a curve or edges of a body seed the profile of a surface. */
+      /** May return the current selection — what closes seeds the profile of a surface, an open chain the path. */
       onEnter?: () => ProfileDialogSeed | void;
       /** Armed or disarmed — lets the Sketch button owner re-check `isActive`. */
       onActiveChange?: () => void;
@@ -506,11 +506,13 @@ export class SweepFeatureService {
     this.viewer.pickSketchWires = true;
     this.syncButton();
     void this.refreshScopeVariables();
-    // A curve or edges of a body selected when the tool arms open the
-    // dialog on Surface with them in its Profile row; the slot reads them
-    // against the scene, which it takes first.
+    // What was selected when the tool arms is sorted by whether it is open:
+    // what closes opens the dialog on Surface with it in its Profile row,
+    // the open chain is the path. The slot reads the selection against the
+    // scene, which it takes first.
     this.panel.surfaceProfile.setScene(this.sceneObjects, { dropEntities: true });
-    this.panel.show(this.profiles, this.hasBody, { preselection: seeded ? seeded.seed : [] });
+    const path = this.panel.show(this.profiles, this.hasBody, { preselection: seeded ? seeded.seed : [] });
+    this.takePathSelection(path);
     this.syncPickFilter();
     void this.relabeler.refresh(this.profiles);
     this.refreshPathChips();
@@ -592,23 +594,35 @@ export class SweepFeatureService {
       return;
     }
     this.hideContextMenu();
-    // A curve object's wire renders as regular edges — clicking one selects
-    // the object as the named path source (`sweep(profile, spring)`), not a
-    // raw edge pick. One not among the options (it has no statement to name)
-    // falls through to edge picking.
-    const owner = resolveCurveObjectByShapeId(shapeId, this.sceneObjects);
-    if (owner?.sourceLocation) {
-      const loc = owner.sourceLocation;
-      if (this.panel.selectSketch('path', loc.filePath, loc.line)) {
-        this.panel.setMessage(null);
-        this.refreshHighlight();
-        this.runner.schedulePreview();
-        return;
-      }
+    if (this.pickPathCurve(shapeId)) {
+      this.panel.setMessage(null);
+      this.refreshHighlight();
+      this.runner.schedulePreview();
+      return;
     }
     this.panel.setMessage(null);
     this.ensureEdgesSeed();
     this.toggleEntity({ shapeId, sub });
+  }
+
+  /**
+   * A curve object's wire renders as regular edges — clicking one selects
+   * the object as the named path source (`sweep(profile, spring)`), not a
+   * raw edge pick. Answers whether it did: one not among the options (it
+   * has no statement to name) is left to edge picking.
+   */
+  private pickPathCurve(shapeId: string): boolean {
+    const loc = resolveCurveObjectByShapeId(shapeId, this.sceneObjects)?.sourceLocation;
+    return loc !== undefined && this.panel.selectSketch('path', loc.filePath, loc.line);
+  }
+
+  /**
+   * The path selected before the tool was opened, taken as clicks in the
+   * path slot take it: an edge of a curve as the curve whole, an edge of a
+   * body as itself, joining the picked edges.
+   */
+  private takePathSelection(entities: readonly SelectedEntity[]): void {
+    this.picks.merge(entities.filter(entity => !this.pickPathCurve(entity.shapeId)));
   }
 
   /**

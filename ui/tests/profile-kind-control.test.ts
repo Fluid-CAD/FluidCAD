@@ -6,6 +6,7 @@ import { collectSketchProfiles } from '../src/interactive/create-feature/sketch-
 import { SketchSlotControl } from '../src/interactive/create-feature/sketch-slot';
 import { CURVE_PROFILE_KEPT, FACE_PROFILE_KEPT } from '../src/interactive/create-feature/surface-profile-picker';
 import type { SceneObjectRender } from '../src/types';
+import { HELIX, SQUARE_LOOP } from './fixtures/edge-lines';
 
 // The result kind of a dialog that sweeps one profile — extrude, revolve,
 // sweep — whole: the Solid / Surface row with what each kind shows, the
@@ -56,9 +57,10 @@ function host(): HTMLDivElement {
 /**
  * A dialog's profile rows, operation row, thin walls and scope around the
  * kind, in the order the panels build them, over a sketch — and, `curve`, a
- * bridge (a curve of its own) — with `loneEdgeIsProfile` as the dialog sets it.
+ * bridge (a curve of its own) — with `loneEdgeIsProfile` and
+ * `openSelectionIsPath` as the dialog sets them.
  */
-function dialog(opts: { loneEdgeIsProfile?: boolean; curve?: boolean } = {}) {
+function dialog(opts: { loneEdgeIsProfile?: boolean; openSelectionIsPath?: boolean; curve?: boolean } = {}) {
   const tabsHost = host();
   const opTabsHost = host();
   const sketchHost = host();
@@ -73,7 +75,8 @@ function dialog(opts: { loneEdgeIsProfile?: boolean; curve?: boolean } = {}) {
   const sketches = new SketchSlotControl(sketchHost, { regions: true });
   sketches.reset(collectSketchProfiles(rows(...SKETCH)));
   const kind = new ProfileKindControl({
-    tabsHost, slotHost, sketches, opTabs, opTabsHost, thin, scope, loneEdgeIsProfile: opts.loneEdgeIsProfile,
+    tabsHost, slotHost, sketches, opTabs, opTabsHost, thin, scope,
+    loneEdgeIsProfile: opts.loneEdgeIsProfile, openSelectionIsPath: opts.openSelectionIsPath,
   });
   // The service hands the slot the scene, whose sketch and curve rows it holds whole.
   kind.slot.setScene(opts.curve ? rows(...SKETCH, BRIDGE) : rows(...SKETCH), { dropEntities: true });
@@ -151,6 +154,35 @@ describe('ProfileKindControl — the kinds', () => {
     expect(revolve.kind.surface).toBe(true);
     revolve.kind.open([BRIDGE_EDGE]);
     expect(revolve.kind.surface).toBe(true);
+  });
+
+  it('sorts the selection by whether it is open where the dialog has a path slot: what closes is the profile, the open chain is answered', () => {
+    const RING: Row = {
+      id: 'ring', type: 'curve', name: 'Ring 1', ownShapes: [], sourceLocation: at(9),
+      sceneShapes: [{ shapeId: 'ring-wire', shapeType: 'wire', meshes: SQUARE_LOOP }],
+    };
+    const COIL: Row = {
+      id: 'coil', type: 'helix', name: 'Helix 1', ownShapes: [], sourceLocation: at(10),
+      sceneShapes: [{ shapeId: 'coil-edge', shapeType: 'edge', meshes: [HELIX] }],
+    };
+    const ring = { shapeId: 'ring-wire', sub: { type: 'edge' as const, index: 2 } };
+    const coil = { shapeId: 'coil-edge', sub: { type: 'edge' as const, index: 0 } };
+    const sweep = dialog({ openSelectionIsPath: true });
+    sweep.kind.slot.setScene(rows(...SKETCH, RING, COIL), { dropEntities: true });
+
+    expect(sweep.kind.open([ring, coil])).toEqual([coil]);
+    expect(sweep.kind.surface).toBe(true);
+    expect(sweep.kind.slot.held()).toMatchObject({ kind: 'object', row: { id: 'ring' } });
+    // The path alone leaves the kind as a new dialog has it.
+    expect(sweep.kind.open([coil])).toEqual([coil]);
+    expect(sweep.kind.surface).toBe(false);
+    expect(sweep.kind.slot.held()).toEqual({ kind: 'empty' });
+    // Without the option the whole selection is the profile, and nothing is answered.
+    const extrude = dialog();
+    extrude.kind.slot.setScene(rows(...SKETCH, RING, COIL), { dropEntities: true });
+    expect(extrude.kind.open([ring, coil])).toEqual([]);
+    expect(extrude.kind.surface).toBe(true);
+    expect(extrude.chips()).toEqual(['Ring 1', 'Helix 1']);
   });
 });
 

@@ -9,6 +9,7 @@ import { PICKED_EDGES_RESET } from '../src/interactive/create-feature/surface-pr
 import { Navbar } from '../src/ui/navbar';
 import type { SceneObjectRender } from '../src/types';
 import type { SelectedEntity } from '../src/viewer';
+import { BOX_EDGES, HELIX, OPEN_CURVE, SQUARE_LOOP } from './fixtures/edge-lines';
 import { FakeSelectionServer } from './fixtures/fake-selection-server';
 import {
   clicker, dialogDom, edge, expectNone, face, marked, previewed, sentBodies, stubResizeObserver, stubViewer, SURFACE_BODY,
@@ -86,13 +87,24 @@ const SKETCH: Row[] = [
     sceneShapes: [{ shapeId: 'tail-wire', shapeType: 'edge', meshes: MESH }],
   },
 ];
+/** A box, drawn with its edges: 0–3 round its top, 4–7 the uprights, 8 a round rim on the top (see BOX_EDGES). */
 const BOX: Row = {
   id: 'box', type: 'extrude', name: 'Extrude 1', ownShapes: [], sourceLocation: at(5),
-  sceneShapes: [{ shapeId: 'box-solid', shapeType: 'solid', meshes: MESH }],
+  sceneShapes: [{ shapeId: 'box-solid', shapeType: 'solid', meshes: [...MESH, ...BOX_EDGES] }],
 };
+/** An open curve of its own. */
 const BRIDGE: Row = {
   id: 'br', type: 'bridge', name: 'Bridge 1', ownShapes: [], sourceLocation: at(7, 11),
-  sceneShapes: [{ shapeId: 'br-wire', shapeType: 'wire', meshes: MESH }],
+  sceneShapes: [{ shapeId: 'br-wire', shapeType: 'wire', meshes: OPEN_CURVE }],
+};
+const COIL: Row = {
+  id: 'coil', type: 'helix', name: 'Helix 1', ownShapes: [], sourceLocation: at(8),
+  sceneShapes: [{ shapeId: 'coil-edge', shapeType: 'edge', meshes: [HELIX] }],
+};
+/** A closed curve of its own: a composite square. */
+const RING: Row = {
+  id: 'ring', type: 'curve', name: 'Ring 1', ownShapes: [], sourceLocation: at(11, 13),
+  sceneShapes: [{ shapeId: 'ring-wire', shapeType: 'wire', meshes: SQUARE_LOOP }],
 };
 /** The last statement of the file: an open arc, drawn — or, `empty`, with nothing in it yet. */
 const lastSketch = (empty = false): Row[] => [
@@ -578,95 +590,166 @@ describe('Sweep — switching kinds', () => {
 });
 
 describe('Sweep — what was selected before the tool was opened', () => {
-  it('opens on Surface over a selected curve, in the Profile row with the path armed next on another wire source, previews it at once, and writes it', async () => {
+  /** The scene with a helix and a closed curve beside the open bridge. */
+  const curves = () => rows(...PATH_SKETCH, ...SKETCH, BOX, BRIDGE, COIL, RING, ...lastSketch());
+  const ring = edge(2, 'ring-wire');
+  const coil = edge(0, 'coil-edge');
+  /** The four edges round the box's top: a loop. */
+  const loop = [edge(0), edge(1), edge(2), edge(3)];
+  const loopPicks = loop.map(({ shapeId, sub }) => ({ kind: 'edge', shapeId, index: sub.index }));
+  const RING_PROFILE = { mode: 'curves', picks: [{ kind: 'statement', ...at(11, 13) }] };
+  const COIL_PATH = { kind: 'sketch', ...at(8) };
+
+  it('opens on Surface over a closed curve, in the Profile row with the path armed next on another wire source, previews it at once, and writes it', async () => {
     server.routes.set('api/feature-ghost', () => SURFACE_BODY);
-    const rig = mount(scene(), [edge(0, 'br-wire')]);
+    const rig = mount(curves(), [ring]);
     rig.service.enter();
     expect(rig.kind()).toBe('surface');
-    expect(rig.chips('surface-profile-slot')).toEqual(['Bridge 1']);
+    expect(rig.chips('surface-profile-slot')).toEqual(['Ring 1']);
     // The path is the first wire source the profile does not hold: the last sketch, which a solid would have taken.
     expect(rig.chips('path-slot')).toEqual(['Last Sketch']);
     expect(rig.armed('path-slot')).toBe(true);
     expect(rig.armed('surface-profile-slot')).toBe(false);
-    expect(rig.highlights.at(-1)?.wireIds).toContain('br-wire');
+    expect(rig.highlights.at(-1)?.wireIds).toContain('ring-wire');
     await previewed();
-    const profile = { mode: 'curves', picks: [{ kind: 'statement', ...at(7, 11) }] };
     const path = { kind: 'sketch', ...at(9, 4) };
-    expect(lastPreview()).toEqual({ ...SURFACE_VALUES, profile, path, preview: true });
-    expect(lastGhost()).toEqual({ ...SURFACE_VALUES, profile: { filePath: FILE, line: 7 }, path: { kind: 'wire', filePath: FILE, line: 9 } });
+    expect(lastPreview()).toEqual({ ...SURFACE_VALUES, profile: RING_PROFILE, path, preview: true });
+    expect(lastGhost()).toEqual({ ...SURFACE_VALUES, profile: { filePath: FILE, line: 11 }, path: { kind: 'wire', filePath: FILE, line: 9 } });
     expectNone(lastGhost(), SOLID_FIELDS);
 
     rig.apply();
     await vi.advanceTimersByTimeAsync(0);
-    expect(applies()).toEqual([{ ...SURFACE_VALUES, profile, path }]);
+    expect(applies()).toEqual([{ ...SURFACE_VALUES, profile: RING_PROFILE, path }]);
   });
 
   it('never opens the path on the curve the profile took', async () => {
-    const COIL: Row = {
-      id: 'coil', type: 'helix', name: 'Helix 1', ownShapes: [], sourceLocation: at(8),
-      sceneShapes: [{ shapeId: 'coil-edge', shapeType: 'edge', meshes: MESH }],
-    };
-    const rig = mount(rows(BOX, BRIDGE, COIL), [edge(0, 'br-wire')]);
+    const rig = mount(rows(BOX, RING, COIL), [ring]);
     rig.service.enter();
-    expect(rig.chips('surface-profile-slot')).toEqual(['Bridge 1']);
+    expect(rig.chips('surface-profile-slot')).toEqual(['Ring 1']);
     expect(rig.chips('path-slot')).toEqual(['Helix 1']);
     await previewed();
-    expect(lastPreview()).toMatchObject({ path: { kind: 'sketch', ...at(8) }, profile: { mode: 'curves', picks: [{ kind: 'statement', line: 7 }] } });
+    expect(lastPreview()).toMatchObject({ path: COIL_PATH, profile: RING_PROFILE });
   });
 
-  it('opens on Surface over several selected edges of a body, and an edge click then lands in the path', async () => {
+  it('opens on Surface over edges of a body that close a loop, and an edge click then lands in the path', async () => {
     server.routes.set('api/feature-ghost', () => SURFACE_BODY);
-    const rig = mount(scene(), [edge(4), edge(6)]);
+    const rig = mount(curves(), loop);
     rig.service.enter();
     expect(rig.kind()).toBe('surface');
-    expect(rig.chips('surface-profile-slot')).toEqual(['Picked edge', 'Picked edge']);
-    rig.click(edge(1));
+    expect(rig.chips('surface-profile-slot')).toEqual(['Picked edge', 'Picked edge', 'Picked edge', 'Picked edge']);
+    expect(rig.armed('path-slot')).toBe(true);
+    rig.click(edge(4));
     expect(rig.chips('path-slot')).toEqual(['Edge']);
-    expect(rig.chips('surface-profile-slot')).toEqual(['Picked edge', 'Picked edge']);
+    expect(rig.chips('surface-profile-slot')).toHaveLength(4);
     await previewed();
-    const picks = [{ kind: 'edge', shapeId: 'box-solid', index: 4 }, { kind: 'edge', shapeId: 'box-solid', index: 6 }];
-    const path = { kind: 'edges', entities: [edge(1)], chains: [] };
-    expect(lastPreview()).toEqual({ ...SURFACE_VALUES, profile: { mode: 'curves', picks }, path, preview: true });
+    const path = { kind: 'edges', entities: [edge(4)], chains: [] };
+    expect(lastPreview()).toEqual({ ...SURFACE_VALUES, profile: { mode: 'curves', picks: loopPicks }, path, preview: true });
     expect(lastGhost()).toMatchObject({
       surface: true,
-      profile: { kind: 'edges', edges: [{ shapeId: 'box-solid', index: 4 }, { shapeId: 'box-solid', index: 6 }] },
+      profile: { kind: 'edges', edges: loop.map(({ shapeId, sub }) => ({ shapeId, index: sub.index })) },
     });
     rig.apply();
     await vi.advanceTimersByTimeAsync(0);
-    expect(applies()).toEqual([{ ...SURFACE_VALUES, profile: { mode: 'curves', picks }, path }]);
+    expect(applies()).toEqual([{ ...SURFACE_VALUES, profile: { mode: 'curves', picks: loopPicks }, path }]);
   });
 
-  it('opens as before over one edge of a body selected alone, which may be meant as the path: Solid, nothing taken', async () => {
-    const rig = mount(scene(), [edge(1)]);
+  it('opens on Surface over one closed edge of a body alone, a loop of its own', async () => {
+    const rig = mount(curves(), [edge(8)]);
+    rig.service.enter();
+    expect(rig.kind()).toBe('surface');
+    expect(rig.chips('surface-profile-slot')).toEqual(['Picked edge']);
+    expect(rig.chips('path-slot')).toEqual(['Last Sketch']);
+  });
+
+  it('opens on Surface over a closed curve and a loop of edges selected together, both in the profile and the path armed next', async () => {
+    const rig = mount(curves(), [ring, ...loop]);
+    rig.service.enter();
+    expect(rig.kind()).toBe('surface');
+    expect(rig.chips('surface-profile-slot')).toEqual(['Ring 1', 'Picked edge', 'Picked edge', 'Picked edge', 'Picked edge']);
+    expect(rig.armed('path-slot')).toBe(true);
+    await previewed();
+    expect(lastPreview().profile).toEqual({ mode: 'curves', picks: [{ kind: 'statement', ...at(11, 13) }, ...loopPicks] });
+  });
+
+  it('fills the path with a helix selected alone, opening on Solid with its usual profile and that profile armed next', async () => {
+    server.routes.set('api/feature-ghost', () => ({ success: true, solids: [] }));
+    const rig = mount(curves(), [coil]);
     rig.service.enter();
     expect(rig.kind()).toBe('solid');
     expect(rig.chips('profile-slot')).toEqual(['Last Sketch']);
-    expect(rig.chips('path-slot')).toEqual(['Sketch']);
-    expect(rig.armed('path-slot')).toBe(true);
+    expect(rig.chips('path-slot')).toEqual(['Helix 1']);
+    expect(rig.armed('profile-slot')).toBe(true);
+    expect(rig.armed('path-slot')).toBe(false);
+    expect(rig.highlights.at(-1)?.wireIds).toContain('coil-edge');
     await previewed();
-    expect(lastPreview()).toMatchObject({ op: 'add', profile: { mode: 'active', line: 9 }, path: PATH });
+    expect(lastPreview()).toMatchObject({ op: 'add', profile: { mode: 'active', line: 9 }, path: COIL_PATH });
     expect('surface' in lastPreview()).toBe(false);
+    expect(lastGhost()).toMatchObject({ path: { kind: 'wire', filePath: FILE, line: 8 } });
   });
 
-  it('opens on Surface over a curve and an edge selected together, both in the profile and the path armed next', async () => {
-    const rig = mount(scene(), [edge(0, 'br-wire'), edge(4)]);
+  it('fills the path with an open curve selected alone', async () => {
+    const rig = mount(curves(), [edge(0, 'br-wire')]);
     rig.service.enter();
-    expect(rig.kind()).toBe('surface');
-    expect(rig.chips('surface-profile-slot')).toEqual(['Bridge 1', 'Picked edge']);
-    expect(rig.armed('path-slot')).toBe(true);
+    expect(rig.kind()).toBe('solid');
+    expect(rig.chips('path-slot')).toEqual(['Bridge 1']);
+    expect(rig.armed('profile-slot')).toBe(true);
     await previewed();
-    expect(lastPreview().profile).toEqual({
-      mode: 'curves', picks: [{ kind: 'statement', ...at(7, 11) }, { kind: 'edge', shapeId: 'box-solid', index: 4 }],
-    });
+    expect(lastPreview()).toMatchObject({ profile: { mode: 'active', line: 9 }, path: { kind: 'sketch', ...at(7, 11) } });
   });
 
-  it('opens as usual, taking nothing, over a sketch\'s wire, a face, or a selection that is no profile of curves', () => {
-    const vertex = { shapeId: 'box-solid', sub: { type: 'vertex' as const, index: 0 } };
-    for (const seed of [[edge(0, 'tail-wire')], [face(2)], [edge(0, 'br-wire'), face(2)], [edge(4), edge(5), vertex]]) {
-      const rig = mount(scene(), seed as SelectedEntity[]);
+  it('fills the path with one edge of a body selected alone, or with edges of a body in one open chain, as picked edges', async () => {
+    for (const seed of [[edge(4)], [edge(0), edge(1)]]) {
+      const rig = mount(curves(), seed);
       rig.service.enter();
       expect(rig.kind(), JSON.stringify(seed)).toBe('solid');
       expect(rig.chips('profile-slot')).toEqual(['Last Sketch']);
+      expect(rig.chips('path-slot')).toEqual(seed.map(() => 'Edge'));
+      expect(rig.armed('profile-slot')).toBe(true);
+      await previewed();
+      expect(lastPreview()).toMatchObject({ op: 'add', path: { kind: 'edges', entities: seed, chains: [] } });
+      expect(lastGhost()).toMatchObject({ path: { kind: 'edges', entities: seed.map(({ shapeId, sub }) => ({ shapeId, index: sub.index })) } });
+      rig.service.exit();
+    }
+  });
+
+  it('sweeps a closed curve along a helix selected together: the curve the profile on Surface, the helix the path, the profile armed next', async () => {
+    server.routes.set('api/feature-ghost', () => SURFACE_BODY);
+    const rig = mount(curves(), [coil, ring]);
+    rig.service.enter();
+    expect(rig.kind()).toBe('surface');
+    expect(rig.chips('surface-profile-slot')).toEqual(['Ring 1']);
+    expect(rig.chips('path-slot')).toEqual(['Helix 1']);
+    expect(rig.armed('surface-profile-slot')).toBe(true);
+    expect(rig.service.isCurveProfilePicking).toBe(true);
+    await previewed();
+    expect(lastPreview()).toEqual({ ...SURFACE_VALUES, profile: RING_PROFILE, path: COIL_PATH, preview: true });
+    expect(lastGhost()).toEqual({ ...SURFACE_VALUES, profile: { filePath: FILE, line: 11 }, path: { kind: 'wire', filePath: FILE, line: 8 } });
+
+    rig.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applies()).toEqual([{ ...SURFACE_VALUES, profile: RING_PROFILE, path: COIL_PATH }]);
+  });
+
+  it('takes nothing over more than one open chain or a fork, and opens as usual: two open curves, two open runs of edges', () => {
+    for (const seed of [[edge(0, 'br-wire'), coil], [edge(4), edge(6)], [ring, coil, edge(4)], [edge(0), edge(1), edge(5)]]) {
+      const rig = mount(curves(), seed);
+      rig.service.enter();
+      expect(rig.kind(), JSON.stringify(seed)).toBe('solid');
+      expect(rig.chips('profile-slot')).toEqual(['Last Sketch']);
+      expect(rig.chips('path-slot')).toEqual(['Sketch']);
+      expect(rig.armed('path-slot')).toBe(true);
+      rig.service.exit();
+    }
+  });
+
+  it('opens as usual, taking nothing, over a sketch\'s wire, a face, or a selection that holds something neither slot takes', () => {
+    const vertex = { shapeId: 'box-solid', sub: { type: 'vertex' as const, index: 0 } };
+    for (const seed of [[edge(0, 'tail-wire')], [face(2)], [ring, face(2)], [coil, face(2)], [...loop, vertex]]) {
+      const rig = mount(curves(), seed as SelectedEntity[]);
+      rig.service.enter();
+      expect(rig.kind(), JSON.stringify(seed)).toBe('solid');
+      expect(rig.chips('profile-slot')).toEqual(['Last Sketch']);
+      expect(rig.chips('path-slot')).toEqual(['Sketch']);
       rig.surface();
       expect(rig.chips('surface-profile-slot')).toEqual(['Last Sketch']);
       rig.service.exit();

@@ -13,6 +13,7 @@ import {
 } from '../src/interactive/create-feature/surface-profile-slot';
 import type { SceneObjectRender } from '../src/types';
 import type { SelectedEntity, Viewer } from '../src/viewer';
+import { BOX_EDGES, HELIX, SQUARE_LOOP } from './fixtures/edge-lines';
 import { FakeSelectionServer } from './fixtures/fake-selection-server';
 
 // The profile of a surface, as the profile dialogs share it. A solid fills
@@ -148,7 +149,7 @@ describe('SurfaceProfileSlot — the selection made before the tool was opened',
 
   it('opens on Surface with a curve selected by any of its edges, whole', () => {
     const r = rig();
-    expect(r.slot.open([edge(0, 'br-wire'), edge(1, 'br-wire')])).toBe('surface');
+    expect(r.slot.open([edge(0, 'br-wire'), edge(1, 'br-wire')]).kind).toBe('surface');
     expect(r.shown()).toEqual({ sketch: false, surface: true });
     expect(r.slot.held()).toEqual({ kind: 'object', row: rowOf('br') });
     expect(r.chips()).toEqual(['Bridge 1']);
@@ -156,23 +157,23 @@ describe('SurfaceProfileSlot — the selection made before the tool was opened',
 
   it('opens on Surface with edges of a body as themselves, each once', () => {
     const r = rig();
-    expect(r.slot.open([edge(4), edge(6), edge(4)])).toBe('surface');
+    expect(r.slot.open([edge(4), edge(6), edge(4)]).kind).toBe('surface');
     expect(r.slot.held()).toEqual({ kind: 'edges', entities: [edge(4), edge(6)] });
     expect(r.chips()).toEqual(['Picked edge', 'Picked edge']);
     // One edge alone is a profile too — unless the dialog may mean it for a slot of its own.
-    expect(r.slot.open([edge(4)])).toBe('surface');
+    expect(r.slot.open([edge(4)]).kind).toBe('surface');
     expect(r.slot.held()).toEqual({ kind: 'edges', entities: [edge(4)] });
-    expect(r.slot.open([edge(4)], { loneEdge: false })).toBe('solid');
+    expect(r.slot.open([edge(4)], { loneEdge: false }).kind).toBe('solid');
     expect(r.slot.held()).toEqual({ kind: 'empty' });
-    expect(r.slot.open([edge(4), edge(6)], { loneEdge: false })).toBe('surface');
-    expect(r.slot.open([edge(0, 'br-wire')], { loneEdge: false })).toBe('surface');
+    expect(r.slot.open([edge(4), edge(6)], { loneEdge: false }).kind).toBe('surface');
+    expect(r.slot.open([edge(0, 'br-wire')], { loneEdge: false }).kind).toBe('surface');
   });
 
   it('opens on Surface over several profiles selected together: a curve beside edges, two curves', () => {
     const r = rig();
-    expect(r.slot.open([edge(0, 'br-wire'), edge(4)])).toBe('surface');
+    expect(r.slot.open([edge(0, 'br-wire'), edge(4)]).kind).toBe('surface');
     expect(r.slot.held()).toEqual(several(rowOf('br'), edge(4)));
-    expect(r.slot.open([edge(4), edge(0, 'br-wire'), edge(5)], { loneEdge: false })).toBe('surface');
+    expect(r.slot.open([edge(4), edge(0, 'br-wire'), edge(5)], { loneEdge: false }).kind).toBe('surface');
     expect(r.slot.held()).toEqual(several(edge(4), rowOf('br'), edge(5)));
   });
 
@@ -188,10 +189,52 @@ describe('SurfaceProfileSlot — the selection made before the tool was opened',
       [edge(4), vertex],
     ]) {
       r.slot.open([edge(4)]);
-      expect(r.slot.open(selection), JSON.stringify(selection)).toBe('solid');
+      expect(r.slot.open(selection).kind, JSON.stringify(selection)).toBe('solid');
       expect(r.shown()).toEqual({ sketch: true, surface: false });
       expect(r.slot.held()).toEqual({ kind: 'empty' });
     }
+  });
+
+  describe('sorted by whether it is open, for a dialog with a path slot', () => {
+    /** A box drawn with its edges, a closed curve (a square) and a helix. */
+    const drawn = () => [
+      ...scene().filter(row => row.id !== 'box'),
+      { id: 'box', type: 'extrude', ownShapes: [], sourceLocation: at(5), sceneShapes: [{ shapeId: 'box-solid', shapeType: 'solid', meshes: [...MESH, ...BOX_EDGES] }] },
+      { id: 'ring', type: 'curve', name: 'Ring 1', ownShapes: [], sourceLocation: at(11), sceneShapes: [{ shapeId: 'ring-wire', shapeType: 'wire', meshes: SQUARE_LOOP }] },
+      { id: 'coil', type: 'helix', name: 'Helix 1', ownShapes: [], sourceLocation: at(12), sceneShapes: [{ shapeId: 'coil-edge', shapeType: 'edge', meshes: [HELIX] }] },
+    ] as unknown as SceneObjectRender[];
+    const ring = edge(0, 'ring-wire');
+    const coil = edge(0, 'coil-edge');
+    const loop = [edge(0), edge(1), edge(2), edge(3)];
+    const open = (selection: SelectedEntity[], r = rig(drawn())) => r.slot.open(selection, { leaveOpenChain: true });
+
+    it('takes what closes and leaves the one open chain: a closed curve beside a helix, the helix left', () => {
+      const r = rig(drawn());
+      expect(open([ring, coil], r)).toEqual({ kind: 'surface', left: [coil] });
+      expect(r.slot.held()).toMatchObject({ kind: 'object', row: { id: 'ring' } });
+      expect(open([...loop, edge(8)], r)).toEqual({ kind: 'surface', left: [] });
+      expect(r.slot.held()).toEqual({ kind: 'edges', entities: [...loop, edge(8)] });
+    });
+
+    it('leaves an open chain alone, holding nothing: a helix, a lone edge, edges in one open run', () => {
+      const r = rig(drawn());
+      for (const selection of [[coil], [edge(4)], [edge(0), edge(1)]]) {
+        expect(open(selection, r), JSON.stringify(selection)).toEqual({ kind: 'solid', left: selection });
+        expect(r.slot.held()).toEqual({ kind: 'empty' });
+      }
+    });
+
+    it('takes nothing over two open chains, a fork, or what neither slot takes', () => {
+      const r = rig(drawn());
+      for (const selection of [[coil, edge(4)], [edge(4), edge(6)], [edge(0), edge(1), edge(5)], [coil, face(2)], [ring, vertex]]) {
+        expect(open(selection, r), JSON.stringify(selection)).toEqual({ kind: 'solid', left: [] });
+        expect(r.slot.held()).toEqual({ kind: 'empty' });
+      }
+    });
+
+    it('takes nothing when the scene draws no line to tell by', () => {
+      expect(open([edge(4)], rig())).toEqual({ kind: 'solid', left: [] });
+    });
   });
 });
 

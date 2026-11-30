@@ -220,7 +220,7 @@ export class Thicken extends ExtrudeBase implements IThicken {
   }
 
   getType(): string {
-    return Thicken.TOOL;
+    return 'thicken';
   }
 
   serialize() {

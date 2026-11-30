@@ -2780,7 +2780,7 @@ function copyTargetShapes(
   exclude: { filePath: string; line: number } | undefined,
 ): Shape[] {
   const blocked = builtFrom(scene, exclude);
-  const live = liveBodiesIn(targets, readBefore(scene, exclude));
+  const live = liveBodiesIn(targets, readBefore(blocked));
   const bodies = live.length > 0
     ? live.map(held => held.body)
     : targets.flatMap(target => target.getShapes(undefined, undefined, new Set<SceneObject>()).filter(shape => shape.isBody()));
@@ -2814,7 +2814,7 @@ function copyTargetSolids(
   targets: SceneObject[],
   exclude: { filePath: string; line: number } | undefined,
 ): Shape[] {
-  const live = liveSolidsIn(targets, readBefore(scene, exclude));
+  const live = liveSolidsIn(targets, readBefore(builtFrom(scene, exclude)));
   if (live.length > 0) {
     return [...new Set(live.map(held => held.solid))];
   }
@@ -2827,11 +2827,11 @@ function copyTargetSolids(
 
 /**
  * How a ghost follows its operands' bodies: through every removal, or —
- * re-authoring the statement at `exclude` — through none made by it or by
- * anything built after it, so the operands read as of just before it.
+ * re-authoring a statement, with `blocked` that statement and everything
+ * built after it ({@link builtFrom}) — through none of theirs, so the
+ * operands read as of just before it.
  */
-function readBefore(scene: Scene, exclude: { filePath: string; line: number } | undefined): LiveSolidOptions {
-  const blocked = builtFrom(scene, exclude);
+function readBefore(blocked: Set<SceneObject> | null): LiveSolidOptions {
   return blocked ? { through: remover => !blocked.has(remover) } : {};
 }
 
@@ -4321,7 +4321,7 @@ function resolveThickenSheets(
   }
   const sheets: Sheet[] = [];
   if (holders.length > 0) {
-    const groups = FaceOperand.byBody(holders, allObjects(scene), Thicken.TOOL, readBefore(scene, exclude));
+    const groups = FaceOperand.byBody(holders, allObjects(scene), Thicken.TOOL, readBefore(builtFrom(scene, exclude)));
     for (const { sheet, holder } of Thicken.sheetsOf(groups)) {
       sheets.push(sheet);
       if (holder === null) {

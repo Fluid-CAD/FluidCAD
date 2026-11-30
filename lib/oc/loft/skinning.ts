@@ -31,6 +31,18 @@ export interface LoftSurfaceBasis {
   creases?: number[];
 }
 
+/**
+ * A skinned loft wall, before it is cut into faces: the section basis in u,
+ * the pole grid, the column basis in v. A solid caps it, a surface keeps it
+ * open.
+ */
+export interface LoftWall {
+  uBasis: LoftSurfaceBasis;
+  /** Surface poles, indexed [uIndex][vIndex]. */
+  grid: number[][][];
+  vBasis: BSplineCurveData;
+}
+
 export interface SkinnedGrid {
   /** Surface poles, indexed [uIndex][vIndex] — u runs around the sections, v along the loft. */
   grid: number[][][];

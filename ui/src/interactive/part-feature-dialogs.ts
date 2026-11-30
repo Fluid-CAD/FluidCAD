@@ -207,8 +207,15 @@ export class PartFeatureDialogs {
       toolbarButton: s.loft.toolbarButton,
       pinsSketchToolbar: true,
       picking: (d) => d.isFacePicking,
-      // Face profiles, scoped vertex connections and solid scope picks.
-      claims: { click: (d) => d.isFacePicking },
+      // Face profiles, scoped vertex connections and solid scope picks. On
+      // the Surface tab an edge click is a curve of the profiles, and an
+      // edge of a body grows them by the right-click menu's groups or a
+      // double-click's rim loop or bucket while their list is armed.
+      claims: {
+        click: (d) => d.isFacePicking,
+        contextMenu: (d) => d.isCurveProfilePicking,
+        doubleClick: (d) => d.isCurveProfilePicking,
+      },
       timelinePicks: true,
       sketchPicks: true,
     }));

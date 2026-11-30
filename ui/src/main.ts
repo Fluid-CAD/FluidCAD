@@ -1910,8 +1910,12 @@ const sweepService = new SweepFeatureService(container, viewer, navbar, {
   onResumeSketchUI: resumeSketchForFeature,
 });
 const loftService = new LoftFeatureService(container, viewer, navbar, {
+  // The current selection seeds the dialog: two or more curves or chains of
+  // edges open it on Surface as its profiles, two or more faces on Solid.
+  // enterPartDialog captures it before its exits clear it.
   onEnter: () => {
-    enterPartDialog('loft');
+    const { selection } = enterPartDialog('loft');
+    return { seed: selection };
   },
   onActiveChange: syncSketchButtonBlocked,
   onSuspendSketchUI: suspendSketchForFeature,

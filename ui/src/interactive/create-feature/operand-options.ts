@@ -1,4 +1,5 @@
 import { fetchSketchNames, type SourceSlotRef } from '../../api';
+import { shapeEdgeLines, type EdgeLine } from '../../helpers/edge-chains';
 import { sameEntity } from '../../helpers/entities';
 import { holdsSurface, modelShapeIdsOf } from '../../helpers/scene-utils';
 import type { SceneObjectRender, SubSelection } from '../../types';
@@ -6,7 +7,7 @@ import type { SelectedEntity } from '../../viewer';
 import { consumedLabel, consumerName } from './consumed-option';
 import {
   collectWireSources, labelWithSketchNames, resolveWireByShapeId, resolveWireRow, sketchWireShapeIds,
-  type SketchProfileOption,
+  wireEdgeLines, type SketchProfileOption,
 } from './sketch-profiles';
 
 /** What an operand row collects: curves, or surfaces. */
@@ -257,6 +258,22 @@ export class OperandOptions {
     } else {
       lit.shapeIds.push(...this.rowsAt(pick.option).flatMap(row => modelShapeIdsOf(row, this.scene)));
     }
+  }
+
+  /**
+   * Every edge a whole object's curves render, as the scene draws them — a
+   * sketch's or a curve's wires, one entity's own — what tells whether it is
+   * open or closed; null when one of them carries no line to read.
+   */
+  edgeLines(option: OperandOption): EdgeLine[] | null {
+    if (!option.sketch) {
+      return wireEdgeLines(option, this.scene);
+    }
+    const ids = new Set(OperandOptions.drawnShapeIds(option.row));
+    const lines = [...(option.row.sceneShapes ?? []), ...(option.row.hiddenShapes ?? [])]
+      .filter(shape => shape.shapeId !== undefined && ids.has(shape.shapeId))
+      .map(shapeEdgeLines);
+    return lines.length > 0 && lines.every((line): line is EdgeLine[] => line !== null) ? lines.flat() : null;
   }
 
   /** The same object or entity, taken the same way. */

@@ -60,21 +60,42 @@ export const AXIS_CROSSING_HINT = 'Keep it on one side; it may touch the axis.';
 /** What the dialog adds to a sweep's refusal of a surface along a path with a sharp corner: the engine's own hint, which this wire drops. */
 export const SHARP_CORNER_HINT = 'Round the corner in the path, or sweep each straight run separately.';
 
-/** The engine's refusals of a solid from a profile that encloses nothing, by the statement's callee. */
-const OPEN_PROFILE = /^(\w+): the profile is open, so it encloses nothing to (?:fill|cut with)\.$/;
+/** What the dialog adds to a loft's refusal of open and closed profiles together. */
+export const MIXED_PROFILES_HINT = 'Give profiles that are all closed or all open.';
+
+/** What the dialog adds to a loft's refusal of a guide, a connection or a tangent takeoff beside open profiles. */
+export const CLOSED_ONLY_HINT = 'Open profiles take no guides, connections or tangent takeoff yet: take them out, or close the profiles.';
+
+/** What the dialog adds to a loft's refusal of a normal takeoff from a profile that lies in no one plane. */
+export const NO_TAKEOFF_PLANE_HINT = 'Set that condition to None, or give a flat profile that is not a straight line.';
+
+/** What the dialog adds to a loft's refusal of a surface profile of several separate curves. */
+export const SEPARATE_CURVES_HINT = 'Each profile is one connected curve: pick the pieces as profiles of their own, or join them into a curve first.';
+
+/** The engine's refusals of a solid from a profile that encloses nothing — the profile, or one of several — by the statement's callee. */
+const OPEN_PROFILE = /^(\w+): (?:the profile|profile \d+) is open, so it encloses nothing to (?:fill|cut with)\.$/;
 const NO_FACE = /^(\w+): the source has no face to \w+(?: with)?\.$/;
 /** A revolve's refusal of a profile — a surface's curves, a solid's region or thin wall — that crosses its axis. */
 const AXIS_CROSSING = /^\w+: the profile crosses the axis\.$/;
 /** A sweep's refusal of a surface along a path with a sharp corner. */
 const SHARP_CORNER = /^\w+: a surface cannot be swept around a sharp corner yet\.$/;
+/** A loft's refusals of what its open profiles do not take. */
+const MIXED_PROFILES = /^\w+: profiles \d+ and \d+ differ: one is open, the other closed\.$/;
+const CLOSED_ONLY = /^\w+: \.(?:guides|connect|startCondition|endCondition)\((?:'tangent')?\) needs closed profiles\.$/;
+const NO_TAKEOFF_PLANE = /^\w+: profile \d+ (?:is a straight line, which lies in many planes|does not lie in a plane), so \.\w+\('normal'\) has no plane to leave\.$/;
+const SEPARATE_CURVES = /^loft: profile \d+ is \d+ separate curves, not one connected curve\b/;
 /** The engine's refusals whose hint this wire drops, each with the hint the dialog gives back. */
 const DROPPED_HINTS: readonly (readonly [RegExp, string])[] = [
   [AXIS_CROSSING, AXIS_CROSSING_HINT],
   [SHARP_CORNER, SHARP_CORNER_HINT],
+  [MIXED_PROFILES, MIXED_PROFILES_HINT],
+  [CLOSED_ONLY, CLOSED_ONLY_HINT],
+  [NO_TAKEOFF_PLANE, NO_TAKEOFF_PLANE_HINT],
+  [SEPARATE_CURVES, SEPARATE_CURVES_HINT],
 ];
 
 /** The features whose solid takes faces of a body as its profile, beside a sketch. */
-const FACE_PROFILE_FEATURES: ReadonlySet<string> = new Set(['extrude']);
+const FACE_PROFILE_FEATURES: ReadonlySet<string> = new Set(['extrude', 'loft']);
 
 /** What the dialog's service gives the picker. */
 export type SurfaceProfileHooks = CurvePickHooks;
@@ -387,8 +408,9 @@ export class SurfaceProfilePicker extends CurvePickGestures {
    * adds what its controls offer: the Thin walls toggle and the Surface
    * tab, and a face beside a closed sketch where the feature's solid takes
    * one. A cut is offered no surface. A profile that crosses a revolve's
-   * axis and a sweep's path with a sharp corner get the engine's own hint
-   * back. Any other reason reads as it came.
+   * axis, a sweep's path with a sharp corner and what a loft's open
+   * profiles do not take get a hint of what to do back. Any other reason
+   * reads as it came.
    */
   static explain(reason: string): string {
     const open = OPEN_PROFILE.exec(reason);

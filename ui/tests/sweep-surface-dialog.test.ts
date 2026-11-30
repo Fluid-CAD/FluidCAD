@@ -712,15 +712,16 @@ describe('Sweep — what was selected before the tool was opened', () => {
     }
   });
 
-  it('sweeps a closed curve along a helix selected together: the curve the profile on Surface, the helix the path, the profile armed next', async () => {
+  it('sweeps a closed curve along a helix selected together: the curve the profile on Surface, the helix the path, the path, the second slot, left armed', async () => {
     server.routes.set('api/feature-ghost', () => SURFACE_BODY);
     const rig = mount(curves(), [coil, ring]);
     rig.service.enter();
     expect(rig.kind()).toBe('surface');
     expect(rig.chips('surface-profile-slot')).toEqual(['Ring 1']);
     expect(rig.chips('path-slot')).toEqual(['Helix 1']);
-    expect(rig.armed('surface-profile-slot')).toBe(true);
-    expect(rig.service.isCurveProfilePicking).toBe(true);
+    expect(rig.armed('path-slot')).toBe(true);
+    expect(rig.armed('surface-profile-slot')).toBe(false);
+    expect(rig.service.isCurveProfilePicking).toBe(false);
     await previewed();
     expect(lastPreview()).toEqual({ ...SURFACE_VALUES, profile: RING_PROFILE, path: COIL_PATH, preview: true });
     expect(lastGhost()).toEqual({ ...SURFACE_VALUES, profile: { filePath: FILE, line: 11 }, path: { kind: 'wire', filePath: FILE, line: 8 } });

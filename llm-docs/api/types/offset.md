@@ -1,7 +1,7 @@
 ---
 id: api/types/offset
 title: Offset
-summary: "The Offset type. Extends ExtrudableGeometry; adds 2 methods."
+summary: "Sketch geometry offset by a distance: `offset(distance, ...targets)` written inside a `sketch(…)` callback."
 tags: [api, type, interface]
 symbols: [Offset, IOffset]
 seeAlso: [api/offset, api/types/extrudable-geometry]
@@ -14,6 +14,10 @@ interface Offset extends ExtrudableGeometry {
   edge(index: number): OffsetEdge;
 }
 ```
+
+Sketch geometry offset by a distance: `offset(distance, ...targets)`
+written inside a `sketch(…)` callback. Its edges are sketch geometry like
+any other, part of the sketch's profile unless marked `.guide()`.
 
 Extends [[api/types/extrudable-geometry]].
 

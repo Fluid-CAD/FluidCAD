@@ -1,10 +1,10 @@
 ---
 id: api/offset
-title: offset(distance?, ...targets?)
-summary: "Offsets sketch geometry (or a coplanar face outline) outward (positive) or inward (negative); outside a sketch with `{ on: faces }`, a curve beside edges at a distance, lying on faces. Use `.close()` to cap an open offset; mark sources `.guide()` to keep them out of the profile."
-tags: [api, 2d, 3d, modifier, curve]
+title: offset(distance, ...)
+summary: "Inside a sketch, offsets sketch geometry outward (positive) or inward (negative); `.close()` caps an open offset, `.guide()` on the sources keeps them out of the profile. Outside a sketch, offsets faces into a surface at a distance along their normals (0 copies them); with a trailing `{ on: faces }`, a curve beside edges at a distance, lying on faces."
+tags: [api, 2d, 3d, modifier, curve, surface]
 symbols: [offset]
-seeAlso: [api/sketch, api/extrude, api/project-intersect, api/projected-curve, api/intersection-curve, api/sweep, api/types/offset-curve]
+seeAlso: [api/sketch, api/extrude, api/thicken, api/project-intersect, api/projected-curve, api/intersection-curve, api/sweep, api/types/offset-curve]
 ---
 
 # offset
@@ -15,19 +15,20 @@ call is written decides which:
 | Written | Meaning |
 |---|---|
 | inside a `sketch(…)` callback | 2D offset of sketch geometry (below) |
+| outside a sketch, without `{ on }` | an **offset surface**: faces moved along their normals, as a surface (see "Offsetting faces into a surface") |
 | outside a sketch, with a trailing `{ on: faces }` | an **offset curve**: a curve beside edges at a distance, lying on the faces (see "Offsetting a curve along faces") |
-| outside a sketch, without `{ on }` | the outline of coplanar faces, offset on their plane (see "Offsetting faces") |
 
 ```ts
-offset(distance?)                      // whole sketch (or preceding select(...))
-offset(distance, ...targets)           // geometries, accessors, or edge filters
-offset(distance, ...faceSelections)    // outside a sketch: coplanar face targets
+offset(distance?)                      // in a sketch: whole sketch (or preceding select(...))
+offset(distance, ...targets)           // in a sketch: geometries, accessors, or edge filters
+offset(distance, ...faces)             // outside a sketch: an offset surface
 offset(distance, edges, { on: faces }) // outside a sketch: an offset curve on the faces
 ```
 
-Returns `Offset`. Default distance is `1`. Chain `.close()` to cap an
-open offset into a closed wire ready for extrusion. Positive distances
-push outward (relative to wire winding); negative pushes inward.
+Inside a sketch it returns `Offset`. Default distance is `1`. Chain
+`.close()` to cap an open offset into a closed wire ready for extrusion.
+Positive distances push a closed loop outward, negative inward; an open
+chain goes to its left or right.
 
 With no targets, the whole sketch is offset — unless a sketch-scoped
 `select(...)` precedes it, which is consumed as the implicit target.
@@ -51,16 +52,41 @@ sketch("xy", () => {
 extrude(4);
 ```
 
-## Offsetting faces (outside a sketch)
+## Offsetting faces into a surface (outside a sketch)
 
-Called at top level with face targets — a `select(face()...)` result or a
-solid op's face accessor like `body.endFaces()` — `offset` creates the
-offset outline on the face's own plane. All wires of each face offset
-together with region semantics: a positive distance grows the outline
-outward and shrinks holes; negative shrinks the outline and grows holes.
-Multiple faces must be coplanar. With no explicit target, the preceding
-top-level `select(...)` is used. `.close()` is not valid for face
-targets. The result is extrudable like any sketch.
+Called outside a sketch without `{ on }`, `offset` moves faces along their
+normals by `distance` and leaves the result as a **surface**: a skin a set
+distance off a body, a parallel copy of a surface, or — with a distance of
+`0` — a copy of the faces where they are.
+
+```ts
+offset(distance: number, ...faces: Faces[]): IOffsetSurface
+```
+
+| Argument | Accepts |
+|---|---|
+| `distance` | A length or a parameter. Positive goes along the faces' normals, negative against them, `0` copies the faces. |
+| `...faces` | Faces of solids or of surfaces (`select(face()…)`, `body.sideFaces()`), whole surfaces, whole solids (every face), or lists of those. Several arguments or one list, as you like: `offset(2, a, b)`, `offset(2, [a, b])`. |
+
+With no faces given, the `select(…)` written just before the call is used.
+
+**The side.** Positive goes the way the faces' normals point: for faces of
+a solid, **out of the material**; for a surface, to its own side (shown by
+the preview). Negative goes the other way.
+
+**Joins.** Faces of one body that share edges make **one surface**. Where
+they meet smoothly each face simply moves; where they meet at a sharp edge
+the moved faces are extended or trimmed until they meet again, so the
+surface has no gaps or overlaps. Faces of different bodies, or faces that
+do not touch, make one surface each.
+
+The faces are **read, not used up**: solids and surfaces stay in the model,
+and a selection's highlight leaves the display while what it selects stays
+readable. The result is a body of its own (a surface, see
+[[api/thicken]] to turn it into a solid). It has no options.
+
+- `os.faces()` — every face of the result, surface after surface; by index or filter: `os.faces(0)`, `os.faces(face().planar())`.
+- `os.boundaryEdges()` — the open rim: every edge that bounds one face only.
 
 ```fluid.js
 import { circle, extrude, offset, origin, sketch } from "fluidcad/core";
@@ -73,8 +99,116 @@ sketch("xy", () => {
 });
 const body = extrude(20);
 
-const rim = offset(3, body.endFaces());  // outline 3mm outside the top face
-extrude(5, rim);                          // extrude it like a sketch
+const skin = offset(2, body.sideFaces());   // a cylinder wall of radius 32 round the body
+const lid = offset(5, body.endFaces());     // a disc 5 above the top
+const top = offset(0, body.endFaces());     // the top face itself, as a surface of its own
+```
+
+### Example: faces meeting at a sharp edge
+
+```fluid.js
+import { sketch, line, extrude, offset, thicken, origin } from "fluidcad/core";
+import { coincident, distance, horizontal, vertical } from "fluidcad/constraints";
+
+sketch("xy", () => {
+  const b = line([0, 0], [60, 0]);
+  const r = line([60, 0], [60, 40]);
+  const t = line([60, 40], [0, 40]);
+  const l = line([0, 40], [0, 0]);
+  coincident(b.start(), origin());
+  coincident(b.end(), r.start());
+  coincident(r.end(), t.start());
+  coincident(t.end(), l.start());
+  coincident(l.end(), b.start());
+  horizontal(b);
+  vertical(r);
+  horizontal(t);
+  vertical(l);
+  distance(b.start(), b.end(), 60);
+  distance(r.start(), r.end(), 40);
+});
+const plate = extrude(10);
+
+// The top and the four walls, 3 out: one surface, its faces meeting at
+// the edges again — a lid 66 × 46, 13 tall, open at the bottom.
+const cover = offset(3, plate.endFaces(), plate.sideFaces());
+
+// Given a thickness of 2 outward, it is a solid cover.
+thicken(2, cover).new();
+```
+
+### Errors
+
+| Situation | Message |
+|---|---|
+| The faces are edges, a curve or a sketch | `offset: these are edges.` Hint: `To offset a curve along faces write offset(d, edges, { on: faces }).` |
+| The distance reaches a bend of the faces on that side (the surface would fold over itself): inward on a cylinder of radius 10, from 10 on | `offset: the distance is larger than the faces' tightest bend allows on this side.` Hint: `Use a smaller distance, or the other side.` |
+| The kernel cannot offset the faces soundly: walls moved inward past each other, faces that shrink to nothing | `offset: could not offset these faces (…).` with what the check found. Hint: `Try a smaller distance, or offset the faces in smaller groups.` |
+| No faces given, and no `select(…)` just before | `offset: outside a sketch, give the faces to offset.` |
+| The faces match nothing | `offset: the faces argument holds no faces.` |
+| The distance is not a number; an empty list; an argument that is not a scene object | `offset: the distance must be a number; got '2'.`, `offset: the faces argument is an empty list; give it the faces to offset.`, `offset: the faces argument must be faces, a surface or a solid or a list of them; got 3.` |
+
+### What this form did before
+
+This form used to trace the **outline** of coplanar faces, offset on
+their plane, as edges to extrude (`extrude(5, offset(3, body.endFaces()))`
+grew the top face's outline by 3 and extruded it). It now makes the offset
+surface above. For one release, an `extrude`, `cut`, `revolve` or `sweep`
+of an offset of flat, coplanar faces is refused, so such a model does not
+quietly change:
+
+`offset(distance, faces) now makes an offset surface, not an outline to extrude.`
+Hint: `For the old result, sketch on the face and offset its projection, kept out of the profile: sketch(face, () => { offset(d, project(face).guide()) }), then extrude.`
+
+The old outline is the projection of the face, offset in a sketch on it.
+Mark the projection `.guide()`, or the profile is the band between the two:
+
+```fluid.js
+import { circle, extrude, offset, origin, project, sketch } from "fluidcad/core";
+import { coincident, diameter } from "fluidcad/constraints";
+
+sketch("xy", () => {
+  const c = circle([0, 0], 60);
+  coincident(c.center(), origin());
+  diameter(c, 60);
+});
+const body = extrude(20);
+
+// Was: const rim = offset(3, body.endFaces()); extrude(5, rim);
+sketch(body.endFaces(), () => {
+  offset(3, project(body.endFaces()).guide());
+});
+extrude(5);
+```
+
+The old call also shrank the face's **holes** as it grew its outline,
+where a sketch offset grows every loop it is given. For a face with holes
+the hint gives the outer loop and the holes as two offsets, by `d` and
+`-d`:
+
+```fluid.js
+import { circle, extrude, offset, origin, project, select, sketch } from "fluidcad/core";
+import { coincident, diameter } from "fluidcad/constraints";
+import { edge } from "fluidcad/filters";
+
+sketch("xy", () => {
+  const rim = circle([0, 0], 60);
+  const bore = circle([0, 0], 20);
+  coincident(rim.center(), origin());
+  coincident(bore.center(), origin());
+  diameter(rim, 60);
+  diameter(bore, 20);
+});
+const body = extrude(20);
+
+// Was: extrude(5, offset(3, body.endFaces())) — the rim 3 out, the bore 3 in.
+const outer = select(edge().outerOf(body.endFaces()));
+const holes = select(edge().holeOf(body.endFaces()));
+sketch(body.endFaces(), () => {
+  offset(3, project(outer).guide());
+  offset(-3, project(holes).guide());
+});
+extrude(5);
 ```
 
 ## Offsetting a curve along faces

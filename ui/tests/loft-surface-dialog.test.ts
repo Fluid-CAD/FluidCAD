@@ -494,6 +494,23 @@ describe('Loft — open profiles take no guides, connections or tangent takeoff'
     expect(lastPreview()).toMatchObject({ guides: [{ ...at(11, 11) }] });
   });
 
+  it('offers the corners at the ends of an edges profile\'s edges as its connection vertices, with closed profiles', async () => {
+    const corners = [0, 0, 10, 10, 0, 10, 10, 10, 10, 0, 10, 10, 0, 0, 0, 10, 0, 0, 10, 10, 0, 0, 10, 0];
+    const box = { ...BOX, sceneShapes: [{ shapeId: 'box-solid', shapeType: 'solid', meshes: BOX_EDGES, vertices: corners }] };
+    const rig = mount(rows(...CLOSED_1, box, RING));
+    rig.service.enter();
+    rig.surface();
+    server.loop = () => ({ rim: true, members: [edge(0), edge(1), edge(2), edge(3)] });
+    await rig.service.handleDoubleClick('box-solid', edge(0).sub);
+    rig.row('ring');
+    const scope = vi.fn();
+    rig.channels.setVertexPickScope = scope;
+    rig.arm('connections');
+    expect(rig.armed('connections-slot')).toBe(true);
+    expect(rig.channels.pickFilter).toBe('vertex');
+    expect(scope.mock.lastCall![0]).toEqual([0, 1, 2, 3].map(index => ({ shapeId: 'box-solid', indices: [index] })));
+  });
+
   it('sets a tangent takeoff to None when an open profile blocks it, and keeps a normal one', async () => {
     const rig = await opened();
     rig.surface();

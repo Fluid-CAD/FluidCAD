@@ -4,7 +4,7 @@ title: offset(distance, ...)
 summary: "Inside a sketch, offsets sketch geometry outward (positive) or inward (negative); `.close()` caps an open offset, `.guide()` on the sources keeps them out of the profile. Outside a sketch, offsets faces into a surface at a distance along their normals (0 copies them); with a trailing `{ on: faces }`, a curve beside edges at a distance, lying on faces."
 tags: [api, 2d, 3d, modifier, curve, surface]
 symbols: [offset]
-seeAlso: [api/sketch, api/extrude, api/thicken, api/project-intersect, api/projected-curve, api/intersection-curve, api/sweep, api/types/offset-curve]
+seeAlso: [api/sketch, api/extrude, api/thicken, api/project-intersect, api/projected-curve, api/intersection-curve, api/sweep, api/types/offset-curve, api/types/offset-surface]
 ---
 
 # offset

@@ -698,6 +698,7 @@ export type FeatureGhostRequest =
   | BridgeGhostRequest
   | CompositeCurveGhostRequest
   | ThickenGhostRequest
+  | OffsetSurfaceGhostRequest
   | RepeatGhostRequest
   | CopyGhostRequest
   | MirrorGhostRequest
@@ -1160,6 +1161,31 @@ export type ThickenGhostRequest = {
   thickness: ValueExpr;
   symmetric: boolean;
   surfaces: GhostOperandRef[];
+  exclude?: { filePath: string; line: number };
+};
+
+/**
+ * The offset surface dialog on the ghost wire — `offset(distance,
+ * ...faces)` outside a sketch. A surface: no op; its distance — a number or
+ * an expression the server resolves where the statement sits, its sign the
+ * side (positive along the faces' normals), zero a copy of the faces — and
+ * the faces row's picks in pick order (a surface whole by statement, a face
+ * of a surface or of a solid by viewport address). An edit sends the edited
+ * statement's call site (`exclude`), so the faces are read as they were just
+ * before it.
+ *
+ * The server refuses a malformed request (400 "Invalid offset distance",
+ * "Invalid offset faces" — no pick, or an edge among them —, "Invalid
+ * exclude reference"), picks the rendered scene no longer holds (422,
+ * unmarked) and a value it cannot evaluate (200, `success: false`); the
+ * engine's refusals — a distance past the faces' tightest bend, an offset
+ * it could not make — come back as `surface` refusals. A success draws the
+ * offset as `surface` bodies.
+ */
+export type OffsetSurfaceGhostRequest = {
+  feature: 'offset-surface';
+  distance: ValueExpr;
+  faces: GhostOperandRef[];
   exclude?: { filePath: string; line: number };
 };
 
@@ -3829,6 +3855,40 @@ export async function applyThicken(options: ThickenApplyOptions): Promise<ApplyF
   }, options.signal);
 }
 
+export type OffsetSurfaceApplyOptions = {
+  /**
+   * The distance: a number or an expression, its sign the side (positive
+   * along the faces' normals); zero copies the faces.
+   */
+  distance: ValueExpr;
+  /** The faces row's picks, in pick order: surfaces whole by statement, faces of a surface or a solid by viewport address. */
+  faces: OperandInputRef[];
+  /** Declarations the distance's expression field committed (`myVar = 50`). */
+  newVariables?: NewVariable[];
+  /** Render the statement preview without applying. */
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Ask the server to write (or, with `preview`, just render) an offset
+ * surface — `offset(distance, ...faces)` outside a sketch, named `Offset
+ * Surface n`: each pick an argument of its own, a surface whole by its
+ * statement's variable (an unnamed one gains a `const`), the faces picked
+ * on one body together by a selector. Same endpoint and response shape as
+ * {@link applyFeature}; a face the synthesis cannot name is refused (422)
+ * in its words.
+ */
+export async function applyOffsetSurface(options: OffsetSurfaceApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'offset-surface',
+    distance: options.distance,
+    faces: options.faces,
+    newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
 /** The sweep options the dialog edits, shared by create and edit applies. */
 export type SweepOptionValues = {
   op: 'add' | 'remove' | 'new';
@@ -4513,6 +4573,15 @@ export type FeatureSourcesResult =
    * are read off the parsed statement.
    */
   | { ok: true; feature: 'thicken'; surfaces: SourceSlotRef[]; scope: SourceSlotRef[] }
+  /**
+   * An offset surface: one slot per face operand, in the order written — a
+   * surface by the statement that built it, a face selection as entities on
+   * the pre-statement solids and surfaces — the order of the parsed
+   * `facesTexts`. A statement of no faces (the `select(…)` before it) has
+   * one slot, the selection, and empty parsed lists. The distance is read
+   * off the parsed statement.
+   */
+  | { ok: true; feature: 'offset-surface'; faces: SourceSlotRef[] }
   | { ok: true; feature: 'shell' | 'fillet' | 'chamfer' | 'offset'; selection: SourceSlotRef }
   /**
    * A colour: the faces it paints, as entities on the pre-statement solids
@@ -4881,6 +4950,24 @@ export type ParsedFeatureStatement =
       /** The surfaces argument as written — what a kept row writes back. */
       surfacesArg: string;
     })
+  | {
+      /** The offset surface, `offset(distance, ...faces)` outside a sketch. */
+      feature: 'offset-surface';
+      /** The distance — a number, or the expression computing it; its sign picks the side (positive along the faces' normals), zero a copy. */
+      distance: ValueExpr;
+      /** The distance argument as written. */
+      distanceArg: string;
+      /**
+       * The faces, verbatim: each argument after the distance, a list's
+       * elements; none for a statement that offsets the `select(…)`
+       * written before it.
+       */
+      facesTexts: string[];
+      /** The statement each face operand names, by call site, or null (same length). */
+      facesRefs: ({ line: number; column: number } | null)[];
+      /** The arguments after the distance as written, empty for none — what a kept row writes back. */
+      facesArg: string;
+    }
   | {
       feature: 'bridge';
       /** The from end, verbatim: an edge's or a curve's `.start()` / `.end()`, or a point. */
@@ -5778,6 +5865,39 @@ export async function applyThickenEdit(
     symmetric: options.symmetric,
     surfaces: options.surfaces,
     scope: options.scope,
+    newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type OffsetSurfaceEditOptions = EditSessionFields & {
+  /** The new distance; omitted keeps the statement's own as written. Zero is taken: a copy. */
+  distance?: ValueExpr;
+  /**
+   * The whole new list of faces, in its new order: the statement's own
+   * operands kept by their place (`verbatim`) mixed with new picks;
+   * omitted keeps the statement's own arguments — a statement of none
+   * keeps offsetting the selection before it. A face needs `before`.
+   */
+  faces?: OperandEditRef[];
+  /** Declarations the distance's expression field committed (`myVar = 50`). */
+  newVariables?: NewVariable[];
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/** Rewrite the offset surface statement at `edit` in place; what the edit leaves out stays as written, a trailing `.name(…)` too. */
+export async function applyOffsetSurfaceEdit(
+  edit: FeatureEditTarget,
+  options: OffsetSurfaceEditOptions,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'offset-surface',
+    edit,
+    expectedStatement: options.expectedStatement,
+    before: options.before,
+    distance: options.distance,
+    faces: options.faces,
     newVariables: options.newVariables,
     preview: options.preview,
   }, options.signal);

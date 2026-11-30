@@ -108,7 +108,7 @@ describe('ExtrudePanel — the Solid / Surface tabs', () => {
     // Thin walls stay in sight, blocked, with the reason.
     const thin = role<HTMLInputElement>('thin');
     expect(thin.disabled).toBe(true);
-    expect(thin.closest('label')!.title).toBe('A surface has no walls to thicken');
+    expect(thin.closest('label')!.title).toBe('A surface has no walls — thicken it afterwards with Surfaces › Thicken');
     // The distance, the direction and the end offset are a surface's too.
     for (const name of ['direction', 'distance-wrap', 'end-offset']) {
       expect(shows(name), name).toBe(true);

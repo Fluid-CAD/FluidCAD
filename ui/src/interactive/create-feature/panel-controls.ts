@@ -295,7 +295,7 @@ export class ResultKindTabs extends ChoiceTabs<ResultKind> {
 }
 
 /** Why a surface's thin-wall toggle is blocked. */
-const SURFACE_THIN_REASON = 'A surface has no walls to thicken';
+const SURFACE_THIN_REASON = 'A surface has no walls — thicken it afterwards with Surfaces › Thicken';
 
 /**
  * What a profile dialog shows for each result kind. A surface is a standalone

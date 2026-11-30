@@ -99,7 +99,7 @@ describe('RevolvePanel — the Solid / Surface tabs', () => {
     expect(role('surface-profile-slot').textContent).toContain('Pick a sketch, a curve, or edges of a body');
     const thin = role<HTMLInputElement>('thin');
     expect(thin.disabled).toBe(true);
-    expect(thin.closest('label')!.title).toBe('A surface has no walls to thicken');
+    expect(thin.closest('label')!.title).toBe('A surface has no walls — thicken it afterwards with Surfaces › Thicken');
   });
 
   it('keep the axis slot armed on Surface, and arm the surface\'s profile slot when it is clicked', () => {

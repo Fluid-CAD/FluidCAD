@@ -87,7 +87,7 @@ describe('ResultKindEffect', () => {
     sync('surface');
     expect(checkbox.disabled).toBe(true);
     expect(checkbox.checked).toBe(false);
-    expect(toggle.title).toBe('A surface has no walls to thicken');
+    expect(toggle.title).toBe('A surface has no walls — thicken it afterwards with Surfaces › Thicken');
     sync('solid');
     expect(checkbox.disabled).toBe(false);
     expect(toggle.title).toBe('');
@@ -108,7 +108,7 @@ describe('ResultKindEffect', () => {
     effect.apply('surface');
     thin.setBlocked(false, '');
     expect(checkbox.disabled).toBe(true);
-    expect(toggle.title).toBe('A surface has no walls to thicken');
+    expect(toggle.title).toBe('A surface has no walls — thicken it afterwards with Surfaces › Thicken');
     effect.apply('solid');
     expect(checkbox.disabled).toBe(false);
 

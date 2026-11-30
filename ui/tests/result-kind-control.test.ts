@@ -68,7 +68,7 @@ describe('ResultKindControl', () => {
     expect(d.scope.visible).toBe(false);
     expect(d.thinCheckbox.disabled).toBe(true);
     expect(d.thinCheckbox.checked).toBe(false);
-    expect(d.thinCheckbox.closest('label')!.title).toBe('A surface has no walls to thicken');
+    expect(d.thinCheckbox.closest('label')!.title).toBe('A surface has no walls — thicken it afterwards with Surfaces › Thicken');
 
     // Back on Solid they return, the dialog's own rules standing.
     d.tab('Solid').click();

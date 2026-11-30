@@ -62,8 +62,9 @@ interface OffsetFunction {
    * used up; a selection's highlight leaves the display.
    *
    * Before, this form traced the outline of coplanar faces as edges to
-   * extrude. That outline is now drawn in a sketch on the face:
-   * `sketch(face, () => { offset(d, project(face).guide()) })`.
+   * extrude. That outline is now drawn in a sketch on the face,
+   * `sketch(face, () => { offset(d, project(face).guide()) })`, the face's
+   * holes, if any, projected and offset apart by `-d`.
    * @param distance - The distance: positive along the faces' normals, negative against them, 0 for a copy.
    * @param faces - Faces of solids or of surfaces (a face selection, `b.sideFaces()`), whole surfaces, whole solids, or lists of those.
    */

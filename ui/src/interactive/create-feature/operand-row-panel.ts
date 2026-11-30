@@ -6,8 +6,20 @@ import { FeaturePanel } from './feature-panel';
 import { OperandSlotControl, type OperandKind } from './operand-slot';
 import type { DialogWidth } from './panel-controls';
 
-/** One operand row of a dialog, as its panel declares it. */
-export type OperandRowSpec<R extends string> = {
+/**
+ * One operand row of a dialog, as its panel declares it: a row the
+ * statement needs says what an Apply without it is told (`empty`), and an
+ * `optional` one may stay empty (a fill's guides) — Apply and the preview go
+ * without it, an edit that empties it takes its operands out of the
+ * statement, and no pick hands it the armed border; a click on it does.
+ */
+export type OperandRowSpec<R extends string> = OperandRowLook<R> & (
+  | { optional?: false; /** What an Apply with the row empty is told. */ empty: string }
+  | { optional: true }
+);
+
+/** What every operand row declares, needed or optional. */
+type OperandRowLook<R extends string> = {
   /**
    * The row's name: it renders in the body's `data-role="<row>-slot"`
    * element, and every request carries its picks under it.
@@ -17,8 +29,6 @@ export type OperandRowSpec<R extends string> = {
   label: string;
   /** What the row asks for while it holds nothing — a list keeps it under its chips. */
   prompt: string;
-  /** What an Apply with the row empty is told. */
-  empty: string;
   /**
    * The row's picks are each a piece of their own, kept one by one (a
    * composite curve's pieces, in an order that matters; a thicken's
@@ -34,6 +44,10 @@ export type OperandRowSpec<R extends string> = {
    * ✕ ({@link OperandSlotControl}).
    */
   lastSelection?: boolean;
+  /** A curve row that takes a vertex too, as the point it lies at (a fill's guides). */
+  vertices?: boolean;
+  /** A surface row that takes every face as that face, a surface's too, and no surface whole (the faces a fill is continuous with). */
+  facesOnly?: boolean;
 };
 
 /**
@@ -70,14 +84,17 @@ export type HandingControl = ArmableControl & {
 
 /**
  * The panel of an operand-row dialog (Curves › Intersect, Project, Offset,
- * Bridge, Composite; Surfaces › Thicken, Offset): a {@link FeaturePanel}
+ * Bridge, Composite; Surfaces › Thicken, Offset, Fill): a {@link FeaturePanel}
  * whose rows of curve or surface picks ({@link OperandSlotControl}) are
  * built from their declarations, with the armed border kept across them
  * and the rows a subclass adds beside them ({@link armable}). One row is
  * armed at a time — the primary border, where viewport and timeline picks
  * land; a click on a row arms it. The dialog opens with the first operand
  * row armed, and a pick in an operand row hands the border to the next one
- * while that one is empty ({@link advanceFrom}). A row beside them is
+ * the statement needs while that one is empty ({@link advanceFrom}); an
+ * optional row is never handed it. An option of the subclass may take a row
+ * off show ({@link setRowShown}): it then takes no part in the requests. A
+ * row beside them is
  * armed only by a click on it, unless it joins the hand-on
  * (`{ handsOn: true }`): then it follows the operand rows in that order — a
  * dialog may have no operand rows at all, and opens on the first such row
@@ -100,6 +117,8 @@ export abstract class OperandRowPanel<R extends string, X extends string = never
   private readonly extras = new Map<X, ArmableControl>();
   /** The rows beside the operand rows that join the hand-on, in the order they were added. */
   private readonly handing = new Map<X, HandingControl>();
+  /** The operand rows an option of the subclass took off show. */
+  private readonly offShow = new Set<R>();
   private readonly valueFields: ExpressionField[] = [];
   private readonly editTitle: string;
   private armed: R | X;
@@ -137,6 +156,8 @@ export abstract class OperandRowPanel<R extends string, X extends string = never
         multiple: true,
         ordered: spec.ordered,
         lastSelection: spec.lastSelection,
+        vertices: spec.vertices,
+        facesOnly: spec.facesOnly,
       });
       control.onArm = () => this.armRow(spec.row);
       control.onChange = () => this.onChange?.();
@@ -177,9 +198,20 @@ export abstract class OperandRowPanel<R extends string, X extends string = never
     return this.rows.some(operand => operand === row);
   }
 
-  /** What an Apply with the operand row empty is told. */
+  /** What an Apply with the operand row empty is told; nothing for a row that may stay empty. */
   emptyMessage(row: R): string {
-    return this.specs.get(row).empty;
+    const spec = this.specs.get(row);
+    return 'empty' in spec ? spec.empty : '';
+  }
+
+  /** The operand row may stay empty. */
+  isOptional(row: R): boolean {
+    return this.specs.get(row).optional === true;
+  }
+
+  /** The operand row is on show: it takes part in the requests. */
+  isRowShown(row: R): boolean {
+    return !this.offShow.has(row);
   }
 
   /** Create mode: every row empty, the options at their defaults, the first row armed. */
@@ -261,6 +293,25 @@ export abstract class OperandRowPanel<R extends string, X extends string = never
     return rows.map(spec => `<div data-role="${spec.row}-slot"></div>`).join('');
   }
 
+  /**
+   * Put an operand row on or off show, as an option of the subclass decides
+   * (a fill's adjacent faces, which position continuity has no use for):
+   * `element` is what hides — the row's slot, or the group the body wraps it
+   * in. A row off show keeps what it holds, takes no part in the requests,
+   * and hands the armed border back to the first row if it wore it.
+   */
+  protected setRowShown(row: R, shown: boolean, element: HTMLElement = this.role(`${row}-slot`)): void {
+    element.classList.toggle('hidden', !shown);
+    if (shown) {
+      this.offShow.delete(row);
+      return;
+    }
+    this.offShow.add(row);
+    if (this.armed === row) {
+      this.armRow(this.firstRow());
+    }
+  }
+
   /** Create mode, after the rows emptied: the subclass's options back to their defaults. */
   protected resetOptions(): void {}
 
@@ -315,14 +366,14 @@ export abstract class OperandRowPanel<R extends string, X extends string = never
     return control;
   }
 
-  /** The rows a pick hands the border along, in order: the operand rows, then the rows beside them that joined. */
+  /** The rows a pick hands the border along, in order: the operand rows the statement needs, then the rows beside them that joined. */
   private handOn(): (R | X)[] {
-    return [...this.rows, ...this.handing.keys()];
+    return [...this.rows.filter(row => !this.isOptional(row)), ...this.handing.keys()];
   }
 
-  /** The row the dialog opens on: the first of the hand-on, else the first row beside the operand rows. */
+  /** The row the dialog opens on: the first of the hand-on, else the first operand row, else the first row beside them. */
   private firstRow(): R | X {
-    return this.handOn()[0] ?? this.extraRows[0];
+    return this.handOn()[0] ?? this.rows[0] ?? this.extraRows[0];
   }
 
   private rowHolds(row: R | X): boolean {

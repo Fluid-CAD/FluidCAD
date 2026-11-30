@@ -1,8 +1,8 @@
 import {
   featureGhostScope, fetchFeatureGhostResult, fetchFeatureSources, getScopeVariables,
   type ApplyFeatureResponse, type EditSessionFields, type FeatureEditTarget, type FeatureGhostRequest,
-  type FeatureSourcesResult, type GhostOperandRef, type GhostSolid, type OperandEditRef, type OperandInputRef,
-  type ParsedFeatureStatement, type SourceSlotRef,
+  type FeatureSourcesResult, type GhostGuideRef, type GhostOperandRef, type GhostSolid, type GuideEditRef,
+  type GuideInputRef, type OperandEditRef, type OperandInputRef, type ParsedFeatureStatement, type SourceSlotRef,
 } from '../../api';
 import { mergeUniqueEntities } from '../../helpers/entities';
 import type { SceneObjectRender, SubSelection } from '../../types';
@@ -15,7 +15,7 @@ import type { ExtraPickRow } from './extra-pick-row';
 import type { FeatureLauncher } from './feature-button';
 import { FeatureGhostOverlay } from './feature-ghost';
 import type { OperandRowPanel } from './operand-row-panel';
-import type { OperandKind } from './operand-slot';
+import type { OperandKind, OperandSlotControl } from './operand-slot';
 import { RecentClicks, type ClickedPick } from './recent-clicks';
 import { applyPickChannels, type PickOutcome } from './schema/schema-pickers';
 import { collectSketchProfiles } from './sketch-profiles';
@@ -25,12 +25,25 @@ import { SketchUISuspender } from './sketch-suspender';
 export type RowLists<R extends string, T> = Record<R, T[]>;
 
 /**
+ * The rows' picks as the apply route takes them: an operand row's whole
+ * objects, edges and faces, and — in the rows that take vertices (`G`, a
+ * fill's guides) — vertices too.
+ */
+export type RowPicks<R extends string, G extends R = never> =
+  RowLists<Exclude<R, G>, OperandInputRef> & RowLists<G, GuideInputRef>;
+
+/**
  * An edit's operand rows: a changed row's whole new list — its picks, and in
  * an ordered row the statement's own elements it still holds, each kept by
  * its place (`verbatim`) — and nothing for a row that keeps the statement's
- * own argument.
+ * own argument. An optional row the user emptied sends an empty list.
  */
-export type RowEdits<R extends string> = Partial<RowLists<R, OperandEditRef>>;
+export type RowEdits<R extends string, G extends R = never> =
+  Partial<RowLists<Exclude<R, G>, OperandEditRef> & RowLists<G, GuideEditRef>>;
+
+/** The rows' picks on the preview wire, each row's as {@link RowPicks} carries them. */
+export type RowGhosts<R extends string, G extends R = never> =
+  RowLists<Exclude<R, G>, GhostOperandRef> & RowLists<G, GhostGuideRef>;
 
 /**
  * What a tool answers in place of a request its own values keep from being
@@ -43,14 +56,15 @@ export type Blocked = { error: string };
  * The wire types of an operand-row tool, each carrying a row under its name
  * as the server's operand rows write and read them: the statement an edit
  * opens over (`firstTexts`), what the engine resolves its operands to
- * (`first`), and the create, edit and preview requests (`first`).
+ * (`first`), and the create, edit and preview requests (`first`). `G` names
+ * the rows that take vertices among their picks.
  */
-export type OperandRowWires<R extends string> = {
+export type OperandRowWires<R extends string, G extends R = never> = {
   parsed: ParsedFeatureStatement & Record<`${R}Texts`, string[]>;
   sources: Extract<FeatureSourcesResult, { ok: true }> & RowLists<R, SourceSlotRef>;
-  create: RowLists<R, OperandInputRef>;
-  edit: EditSessionFields & RowEdits<R>;
-  ghost: FeatureGhostRequest & RowLists<R, GhostOperandRef>;
+  create: RowPicks<R, G>;
+  edit: EditSessionFields & RowEdits<R, G>;
+  ghost: FeatureGhostRequest & RowGhosts<R, G>;
 };
 
 /** The selection made before the dialog opened, as the page hands it over (`seed`). */
@@ -72,7 +86,7 @@ export type OperandRowHooks = {
 };
 
 /** What an operand-row tool says once, beside its panel and its requests. */
-export type OperandRowTool<R extends string, X extends string, T extends OperandRowWires<R>> = {
+export type OperandRowTool<R extends string, X extends string, T extends OperandRowWires<R, G>, G extends R = never> = {
   /** The statement kind: an edit opens over it and the engine's sources answer for it. */
   kind: T['sources']['feature'];
   /** What a failed Apply names: "Could not apply the intersection curve." */
@@ -90,11 +104,8 @@ type OperandRowRequest<Create, Edit> =
   | { kind: 'create'; request: Create }
   | { kind: 'edit'; target: FeatureEditTarget; request: Edit };
 
-/** What a timeline row an operand row takes nothing from is told, after the row's name. */
-const ROW_REFUSAL: Record<OperandKind, string> = {
-  curve: 'holds no curve — pick a sketch\'s or a curve\'s row, or edges in the viewport.',
-  surface: 'holds no surface — pick a surface\'s row, or faces in the viewport.',
-};
+/** The edited row's own warnings are on show until the first preview answers. */
+const NO_WARNINGS: readonly string[] = [];
 
 /** What a row of each kind picks one by one, for the message that says they were reset. */
 const PICKED: Record<OperandKind, string> = { curve: 'edges', surface: 'faces' };
@@ -106,8 +117,8 @@ const PICKED: Record<OperandKind, string> = { curve: 'edges', surface: 'faces' }
  * colour of the material it adds or removes — and is edited back from its
  * timeline row. Curves › Intersect, Project and Offset are three; Curves ›
  * Bridge has no operand rows, only its two ends beside them; Surfaces ›
- * Thicken has its scope beside its one row, and Surfaces › Offset one row
- * alone.
+ * Thicken has its scope beside its one row, Surfaces › Offset one row
+ * alone, and Surfaces › Fill three, two of them optional.
  *
  * It owns what every such dialog does alike:
  *
@@ -129,7 +140,11 @@ const PICKED: Record<OperandKind, string> = { curve: 'edges', surface: 'faces' }
  *   a kept row standing in the preview as what the engine resolved it to.
  *   An ordered row's edit sends its whole list in the chips' order, the
  *   statement's own elements by their place, and nothing while it holds
- *   them all as written.
+ *   them all as written. An optional row may be empty, and a row its panel
+ *   took off show is left out.
+ * - **The warnings**: what the preview says the build would warn of shows
+ *   in the dialog beside it, and an edit opens on the warnings its row
+ *   carries until the first preview answers.
  * - **Every render**, the highlight of what the rows hold, the viewer's
  *   channels for the armed row and the launcher's state.
  *
@@ -146,8 +161,10 @@ const PICKED: Record<OperandKind, string> = { curve: 'edges', surface: 'faces' }
 export abstract class OperandRowService<
   R extends string,
   X extends string,
-  T extends OperandRowWires<R>,
+  T extends OperandRowWires<R, G>,
   P extends OperandRowPanel<R, X> = OperandRowPanel<R, X>,
+  /** The rows that take vertices among their picks. */
+  G extends R = never,
 > {
   private readonly launcher: FeatureLauncher;
   private readonly sketchUI: SketchUISuspender;
@@ -172,6 +189,10 @@ export abstract class OperandRowService<
   private editSceneStale = false;
   /** The last two viewport clicks into an operand row: the two a double-click arrives after. */
   private readonly recentClicks = new RecentClicks<R>();
+  /** What the build of the preview on show would warn of. */
+  private ghostWarnings: readonly string[] = NO_WARNINGS;
+  /** Edit mode: the warnings the edited row carries, on show until the first preview answers. */
+  private rowWarnings: readonly string[] = NO_WARNINGS;
 
   protected constructor(
     container: HTMLElement,
@@ -179,7 +200,7 @@ export abstract class OperandRowService<
     launcher: FeatureLauncher,
     private readonly hooks: OperandRowHooks,
     protected readonly panel: P,
-    private readonly tool: OperandRowTool<R, X, T>,
+    private readonly tool: OperandRowTool<R, X, T, G>,
   ) {
     this.launcher = launcher;
     this.launcher.onClick = () => {
@@ -284,17 +305,17 @@ export abstract class OperandRowService<
    * the rows, then the tool's options — or {@link Blocked} while one of its
    * values does not read.
    */
-  protected abstract createRequest(rows: RowLists<R, OperandInputRef>): T['create'] | Blocked;
+  protected abstract createRequest(rows: RowPicks<R, G>): T['create'] | Blocked;
 
   /**
    * The edit request: the re-picked rows (a row left out keeps the
    * statement's own argument), what changed of the tool's options, and
    * {@link editSession} — or {@link Blocked}, as for {@link createRequest}.
    */
-  protected abstract editRequest(rows: RowEdits<R>, parsed: T['parsed']): T['edit'] | Blocked;
+  protected abstract editRequest(rows: RowEdits<R, G>, parsed: T['parsed']): T['edit'] | Blocked;
 
   /** The preview request from the rows as the preview addresses them, or null while something it needs is not known yet. */
-  protected abstract ghostRequest(rows: RowLists<R, GhostOperandRef>): T['ghost'] | null;
+  protected abstract ghostRequest(rows: RowGhosts<R, G>): T['ghost'] | null;
 
   /** Edit mode, once the operand rows hold the statement's own arguments: the options as written, and the extra rows' own. */
   protected seedEdit(_parsed: T['parsed']): void {}
@@ -326,14 +347,16 @@ export abstract class OperandRowService<
 
   /**
    * The edit session's fields every edit request carries: the statement it
-   * expects, and — when a re-picked row names an edge or a face, or the
-   * tool's own fields do (`picksEntities`: a picked direction edge) — the
-   * boundary the selector is synthesized against. An element kept by its
+   * expects, and — when a re-picked row names an edge, a face or a vertex,
+   * or the tool's own fields do (`picksEntities`: a picked direction edge) —
+   * the boundary the selector is synthesized against. An element kept by its
    * place is written back as it was and needs none.
    */
-  protected editSession(rows: RowEdits<R>, picksEntities = false): EditSessionFields {
+  protected editSession(rows: RowEdits<R, G>, picksEntities = false): EditSessionFields {
+    // Every row's elements, the vertex rows' (`G`) among them, read alike.
+    const sent = rows as Partial<RowLists<R, GuideEditRef>>;
     const picks = picksEntities
-      || this.panel.rows.some(row => rows[row]?.some(input => input.kind === 'edge' || input.kind === 'face'));
+      || this.panel.rows.some(row => sent[row]?.some(input => input.kind !== 'statement' && input.kind !== 'verbatim'));
     return {
       expectedStatement: this.session.expectedStatement,
       before: picks ? this.session.boundary ?? undefined : undefined,
@@ -432,6 +455,7 @@ export abstract class OperandRowService<
     this.editTarget = null;
     this.parsed = null;
     this.sources = null;
+    this.rowWarnings = NO_WARNINGS;
     this.recentClicks.forget();
     // Composing a curve means looking at the whole scene, not down the
     // active sketch plane (resumed on cancel; an apply's re-render takes over).
@@ -470,12 +494,14 @@ export abstract class OperandRowService<
     this.sources = null;
     this.beforeBoundary = true;
     this.editSceneStale = false;
+    this.rowWarnings = this.warningsAt(target);
     this.recentClicks.forget();
     this.syncLauncher();
     this.sketchUI.suspend();
     this.session.begin({ ...info, target });
     this.panel.showEdit();
     this.panel.setMessage(null);
+    this.panel.setWarnings(this.rowWarnings);
     for (const row of this.panel.rows) {
       this.panel.slot(row).seedKeep(this.rowTexts(parsed, row));
     }
@@ -508,6 +534,7 @@ export abstract class OperandRowService<
     this.sources = null;
     this.beforeBoundary = false;
     this.editSceneStale = false;
+    this.rowWarnings = NO_WARNINGS;
     this.recentClicks.forget();
     this.syncLauncher();
     this.runner.cancelPreview();
@@ -681,7 +708,7 @@ export abstract class OperandRowService<
     const slot = this.panel.slot(row);
     const outcome = slot.takeRow(obj);
     if (outcome === 'ignored') {
-      this.panel.setMessage(`${obj.name || 'That row'} ${ROW_REFUSAL[slot.kind]}`);
+      this.panel.setMessage(`${obj.name || 'That row'} ${slot.rowRefusal}`);
       return true;
     }
     this.land(row, outcome);
@@ -793,18 +820,25 @@ export abstract class OperandRowService<
   // Requests
   // -------------------------------------------------------------------------
 
-  /** The create request: every row's picks and the tool's options, or the message of the first empty row or of what the tool blocks. */
+  /**
+   * The create request: every row's picks and the tool's options, or the
+   * message of the first empty row the statement needs or of what the tool
+   * blocks. An optional row may be empty, and a row off show is.
+   */
   private buildCreateRequest(): OperandRowRequest<T['create'], T['edit']> | Blocked {
-    const rows = {} as RowLists<R, OperandInputRef>;
+    const rows = {} as RowLists<R, GuideInputRef>;
     for (const row of this.panel.rows) {
       // A new statement has no element of its own to keep: every chip is a pick.
-      const inputs = this.rowInputs(row)?.filter((input): input is OperandInputRef => input.kind !== 'verbatim');
-      if (!inputs || inputs.length === 0) {
+      const inputs = this.panel.isRowShown(row)
+        ? this.rowInputs(row)?.filter((input): input is GuideInputRef => input.kind !== 'verbatim') ?? []
+        : [];
+      if (inputs.length === 0 && !this.panel.isOptional(row)) {
         return { error: this.panel.emptyMessage(row) };
       }
       rows[row] = inputs;
     }
-    const request = this.createRequest(rows);
+    // Only a row declared to take vertices holds one (`G`).
+    const request = this.createRequest(rows as RowPicks<R, G>);
     return isBlocked(request) ? request : { kind: 'create', request };
   }
 
@@ -813,20 +847,23 @@ export abstract class OperandRowService<
    * the statement's own argument is written back byte for byte; a re-picked
    * row ships its picks, edges and faces synthesized against the session
    * boundary. An ordered row that changed ships its whole list in the
-   * chips' order, the statement's own elements by their place.
+   * chips' order, the statement's own elements by their place. An optional
+   * row the user emptied ships an empty list, and a row off show nothing:
+   * what becomes of its argument is the tool's option to say.
    */
   private buildEditRequest(target: FeatureEditTarget): OperandRowRequest<T['create'], T['edit']> | Blocked {
-    const rows: RowEdits<R> = {};
+    const rows: Partial<RowLists<R, GuideEditRef>> = {};
     for (const row of this.panel.rows) {
-      const inputs = this.rowInputs(row);
-      if (inputs && inputs.length === 0) {
+      const inputs = this.panel.isRowShown(row) ? this.rowInputs(row) : null;
+      if (inputs && inputs.length === 0 && !this.panel.isOptional(row)) {
         return { error: this.panel.emptyMessage(row) };
       }
       if (inputs) {
         rows[row] = inputs;
       }
     }
-    const request = this.editRequest(rows, this.parsed);
+    // Only a row declared to take vertices holds one (`G`).
+    const request = this.editRequest(rows as RowEdits<R, G>, this.parsed);
     return isBlocked(request) ? request : { kind: 'edit', target, request };
   }
 
@@ -835,12 +872,12 @@ export abstract class OperandRowService<
    * of the edited statement's own argument an ordered row still holds, by
    * its place; null while the row keeps the statement's own argument.
    */
-  private rowInputs(row: R): OperandEditRef[] | null {
+  private rowInputs(row: R): GuideEditRef[] | null {
     const held = this.panel.slot(row).picks();
     if ('keep' in held) {
       return null;
     }
-    return held.picks.flatMap((pick): OperandEditRef[] => {
+    return held.picks.flatMap((pick): GuideEditRef[] => {
       if (pick.kind === 'kept') {
         return [{ kind: 'verbatim', sourceIndex: pick.sourceIndex }];
       }
@@ -848,34 +885,47 @@ export abstract class OperandRowService<
         const loc = pick.row.sourceLocation;
         return loc ? [{ kind: 'statement', filePath: loc.filePath, line: loc.line, column: loc.column }] : [];
       }
-      const sub = pick.entity.sub;
-      return sub?.type === 'face' || sub?.type === 'edge'
-        ? [{ kind: sub.type, shapeId: pick.entity.shapeId, index: sub.index }]
-        : [];
+      return OperandRowService.entityRefs(pick.entity);
     });
   }
 
+  /** An edge, a face or a vertex picked as itself, by its viewport address — as the apply route and the preview both take it. */
+  private static entityRefs(entity: SelectedEntity): Extract<GhostGuideRef, { shapeId: string }>[] {
+    const sub = entity.sub;
+    return sub?.type === 'face' || sub?.type === 'edge' || sub?.type === 'vertex'
+      ? [{ kind: sub.type, shapeId: entity.shapeId, index: sub.index }]
+      : [];
+  }
+
   /**
-   * What the rows describe, once every row holds something the preview can
-   * address and the tool's request is complete. An engine refusal the
-   * server marks as worth saying shows in the dialog.
+   * What the rows describe, once every row on show holds something the
+   * preview can address and the tool's request is complete. An engine
+   * refusal the server marks as worth saying shows in the dialog, and what
+   * the build would warn of is kept for {@link drawGhost} to show beside
+   * the preview.
    */
   private async fetchGhost(signal: AbortSignal): Promise<GhostSolid[] | null> {
-    const rows = {} as RowLists<R, GhostOperandRef>;
+    const rows = {} as RowLists<R, GhostGuideRef>;
     for (const row of this.panel.rows) {
-      const refs = this.ghostRow(row);
+      const refs = this.panel.isRowShown(row) ? this.ghostRow(row) : [];
       if (!refs) {
         return null;
       }
       rows[row] = refs;
     }
-    const request = this.ghostRequest(rows);
+    // Only a row declared to take vertices holds one (`G`).
+    const request = this.ghostRequest(rows as RowGhosts<R, G>);
     if (!request) {
       return null;
     }
     const result = await fetchFeatureGhostResult(request, featureGhostScope(this.editTarget), signal);
-    if (result.notice && !signal.aborted && this.armed) {
-      this.panel.setMessage(result.notice);
+    if (!signal.aborted && this.armed) {
+      if (result.notice) {
+        this.panel.setMessage(result.notice);
+      }
+      // The engine answered for the values on show: the edited row's own warnings are of its old ones.
+      this.rowWarnings = NO_WARNINGS;
+      this.ghostWarnings = result.warnings ?? NO_WARNINGS;
     }
     return result.solids;
   }
@@ -886,17 +936,18 @@ export abstract class OperandRowService<
    * still holds among its picks — stands as what the engine resolved it to:
    * a statement by call site, a selection as its edges (curve row) or faces
    * (surface row), together in its place. Null while that is not known or
-   * an operand has no such form (an expression).
+   * an operand has no such form (an expression, a guide's point) — and for
+   * an empty row, unless it is optional.
    */
-  private ghostRow(row: R): GhostOperandRef[] | null {
+  private ghostRow(row: R): GhostGuideRef[] | null {
     const slot = this.panel.slot(row);
-    const wanted = slot.kind === 'curve' ? 'edge' : 'face';
     const held = slot.picks();
-    const refs: GhostOperandRef[] = [];
+    const refs: GhostGuideRef[] = [];
+    const orNone = () => refs.length > 0 || this.panel.isOptional(row) ? refs : null;
     if (!('keep' in held)) {
       for (const pick of held.picks) {
         if (pick.kind === 'kept') {
-          const kept = OperandRowService.keptGhostRefs(pick.ref, wanted);
+          const kept = OperandRowService.keptGhostRefs(pick.ref, slot);
           if (!kept) {
             return null;
           }
@@ -907,37 +958,41 @@ export abstract class OperandRowService<
             refs.push({ kind: 'statement', filePath: loc.filePath, line: loc.line });
           }
         } else {
-          const sub = pick.entity.sub;
-          if (sub?.type === 'face' || sub?.type === 'edge') {
-            refs.push({ kind: sub.type, shapeId: pick.entity.shapeId, index: sub.index });
-          }
+          refs.push(...OperandRowService.entityRefs(pick.entity));
         }
       }
-      return refs.length > 0 ? refs : null;
+      return orNone();
     }
     const kept = this.sources?.[row];
-    if (!kept || kept.length === 0) {
+    if (!kept) {
       return null;
     }
     for (const ref of kept) {
-      const own = OperandRowService.keptGhostRefs(ref, wanted);
+      const own = OperandRowService.keptGhostRefs(ref, slot);
       if (!own) {
         return null;
       }
       refs.push(...own);
     }
-    return refs;
+    return orNone();
   }
 
   /** What the engine resolved one element of the statement's argument to, on the preview wire; null when it has no form there. */
-  private static keptGhostRefs(ref: SourceSlotRef | null, wanted: 'edge' | 'face'): GhostOperandRef[] | null {
+  private static keptGhostRefs(ref: SourceSlotRef | null, slot: OperandSlotControl): GhostGuideRef[] | null {
     if (ref?.kind === 'sketch') {
       return [{ kind: 'statement', filePath: ref.filePath, line: ref.line }];
     }
-    if (ref?.kind === 'entities' && ref.entities.length > 0 && ref.entities.every(e => e.sub.type === wanted)) {
-      return ref.entities.map((e): GhostOperandRef => ({ kind: wanted, shapeId: e.shapeId, index: e.sub.index }));
+    if (ref?.kind === 'entities' && ref.entities.length > 0 && ref.entities.every(e => slot.takes(e.sub.type))) {
+      return ref.entities.map((e): GhostGuideRef => ({ kind: e.sub.type, shapeId: e.shapeId, index: e.sub.index }));
     }
     return null;
+  }
+
+  /** The warnings the row of the statement at `target` carries in the scene on show; none when it built clean or is not there. */
+  private warningsAt(target: FeatureEditTarget): readonly string[] {
+    const row = this.sceneObjects.find(obj => obj.sourceLocation?.filePath === target.filePath && obj.sourceLocation.line === target.line);
+    const own: unknown = row?.object?.warnings;
+    return Array.isArray(own) ? own.filter((warning): warning is string => typeof warning === 'string') : NO_WARNINGS;
   }
 
   /** The statement's own operand texts for `row`. */
@@ -1055,14 +1110,17 @@ export abstract class OperandRowService<
    * Draw what the preview answered — curves in the blue an applied curve
    * wears, a body that names its own kind (a thicken's solid, added or
    * removed material) as that kind — or clear it, and tell the tool what is
-   * on show.
+   * on show. What its build would warn of shows beside it; with no preview
+   * on show, an edit that has had no answer yet keeps its row's own.
    */
   private drawGhost(solids: GhostSolid[] | null): void {
     if (solids) {
       this.ghost.set(solids, 'wire');
     } else {
       this.ghost.clear();
+      this.ghostWarnings = NO_WARNINGS;
     }
+    this.panel.setWarnings(solids ? this.ghostWarnings : this.rowWarnings);
     this.previewDrawn(solids);
   }
 

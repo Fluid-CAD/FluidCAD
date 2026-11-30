@@ -699,6 +699,7 @@ export type FeatureGhostRequest =
   | CompositeCurveGhostRequest
   | ThickenGhostRequest
   | OffsetSurfaceGhostRequest
+  | FillGhostRequest
   | RepeatGhostRequest
   | CopyGhostRequest
   | MirrorGhostRequest
@@ -1188,6 +1189,46 @@ export type OffsetSurfaceGhostRequest = {
   faces: GhostOperandRef[];
   exclude?: { filePath: string; line: number };
 };
+
+/**
+ * The fill dialog on the ghost wire — `fill(...boundary)`. A surface: no
+ * op; the boundary row's picks in pick order, each one piece of the loop (a
+ * sketch, a curve or an edge selection by its statement, an edge by its
+ * viewport address); how the fill meets the faces beside it; the faces to
+ * be continuous with — none matches the faces along a surface's rim, as the
+ * build does — and the guides, curves as the boundary's and vertices. An
+ * edit sends the edited statement's call site (`exclude`), so the bodies
+ * beside the boundary are read as they were just before it.
+ *
+ * The server refuses a malformed request (400 "Invalid fill picks" — no
+ * boundary, or a pick of a kind its row does not take —, "Invalid fill
+ * continuity", "Invalid exclude reference") and picks the rendered scene no
+ * longer holds (422, unmarked); the engine's refusals — an open boundary
+ * with its two open ends, several loops, a surface it could not fit — come
+ * back as `surface` refusals. A success draws the fill as a `surface` body
+ * and carries what the build would warn of
+ * ({@link fetchFeatureGhostResult}'s `warnings`).
+ */
+export type FillGhostRequest = {
+  feature: 'fill';
+  boundary: GhostOperandRef[];
+  continuity: FillContinuity;
+  adjacent: GhostOperandRef[];
+  guides: GhostGuideRef[];
+  exclude?: { filePath: string; line: number };
+};
+
+/** How a fill meets the faces beside its boundary: position (the default), tangent or curvature. */
+export type FillContinuity = 'g0' | 'g1' | 'g2';
+
+/**
+ * One guide of a fill on the ghost wire: a curve as a pick of a curve row is
+ * ({@link GhostOperandRef}), or a vertex by its viewport address, read as
+ * the point it lies at.
+ */
+export type GhostGuideRef =
+  | GhostOperandRef
+  | { kind: 'vertex'; shapeId: string; index: number };
 
 /**
  * A direction slot on the ghost wire, flat like every ref on that wire: the
@@ -1746,12 +1787,19 @@ export async function fetchFeatureGhostResult(
   paused?: string;
   /** A custom feature's values its `derive()` fixed from the picks, by name — the dialog locks their rows. Absent when it fixed none. */
   derived?: Record<string, FeatureScalarValue>;
+  /** What the build of these values would warn of (a fill that could not reach the continuity asked), for the dialog to say beside the preview. Absent when there is nothing. */
+  warnings?: string[];
 }> {
   const answer = await postFeatureGhost(request, valueScope, signal);
   if ('body' in answer) {
     const body = answer.body;
     const derived = body.derived && typeof body.derived === 'object' && !Array.isArray(body.derived) ? body.derived as Record<string, FeatureScalarValue> : undefined;
-    return { solids: body.solids ?? [], frames: body.frames ?? [], notice: null, ...(derived ? { derived } : {}) };
+    const warnings = Array.isArray(body.warnings) ? (body.warnings as unknown[]).filter((warning): warning is string => typeof warning === 'string') : [];
+    return {
+      solids: body.solids ?? [], frames: body.frames ?? [], notice: null,
+      ...(derived ? { derived } : {}),
+      ...(warnings.length > 0 ? { warnings } : {}),
+    };
   }
   if ('paused' in answer) {
     return { solids: null, frames: [], notice: null, paused: answer.paused };
@@ -3615,6 +3663,23 @@ export type OperandEditRef =
   | { kind: 'verbatim'; sourceIndex: number }
   | OperandInputRef;
 
+/**
+ * One pick of a guide row as the apply route takes it: a curve as a pick of
+ * a curve row is, or a vertex by its viewport address — the ghost's
+ * {@link GhostGuideRef} with a statement's column. A vertex is written as
+ * the point it names: a solid's corner as the end of the edge that names it
+ * (`e.endEdges(0).start()`), a sketch's vertex as its sketch point
+ * (`s.geometries.p1`), exported from the sketch first.
+ */
+export type GuideInputRef =
+  | OperandInputRef
+  | { kind: 'vertex'; shapeId: string; index: number };
+
+/** One element of a guide row an edit replaces: a new pick, or one of the statement's own guides kept as written, by its place. */
+export type GuideEditRef =
+  | { kind: 'verbatim'; sourceIndex: number }
+  | GuideInputRef;
+
 export type IntersectionCurveApplyOptions = {
   /** The first row's picks, in pick order: surfaces by statement, faces by viewport address. */
   first: OperandInputRef[];
@@ -3879,6 +3944,42 @@ export async function applyOffsetSurface(options: OffsetSurfaceApplyOptions): Pr
     distance: options.distance,
     faces: options.faces,
     newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type FillApplyOptions = {
+  /** The boundary row's picks: sketches and curves whole by statement, edges of a surface or a solid by viewport address. At least one. */
+  boundary: OperandInputRef[];
+  /** How the fill meets the faces beside its boundary; position when omitted. */
+  continuity?: FillContinuity;
+  /** The faces to be continuous with: surfaces and solids whole by statement, faces by viewport address. Not written at position continuity. */
+  adjacent?: OperandInputRef[];
+  /** The guides, in pick order: sketches and curves whole by statement, edges and vertices by viewport address. */
+  guides?: GuideInputRef[];
+  /** Render the statement preview without applying. */
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Ask the server to write (or, with `preview`, just render) a fill —
+ * `fill(...boundary)`, named `Fill n`, then `.continuity('g1' | 'g2')`,
+ * `.adjacent(...faces)` and `.guides(...guides)`, each only when set, the
+ * adjacent faces never at position continuity. A sketch or a curve picked
+ * whole is written by its statement's variable (an unnamed one gains a
+ * `const`), the edges or the faces picked on one body together by a
+ * selector, each guide on its own. Same endpoint and response shape as
+ * {@link applyFeature}; a pick the synthesis cannot name is refused (422)
+ * in its words.
+ */
+export async function applyFill(options: FillApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'fill',
+    boundary: options.boundary,
+    continuity: options.continuity,
+    adjacent: options.adjacent,
+    guides: options.guides,
     preview: options.preview,
   }, options.signal);
 }
@@ -4576,6 +4677,16 @@ export type FeatureSourcesResult =
    * off the parsed statement.
    */
   | { ok: true; feature: 'offset-surface'; faces: SourceSlotRef[] }
+  /**
+   * A fill: one slot per piece of its boundary, per `.adjacent(…)` operand
+   * and per `.guides(…)` operand, each in the order written — the order of
+   * the parsed `boundaryTexts`, `adjacentTexts` and `guidesTexts`: a sketch,
+   * a curve or a surface by the statement that built it, an edge or a face
+   * selection as entities on the pre-statement bodies, a guide point
+   * `opaque` (kept as written). The continuity is read off the parsed
+   * statement.
+   */
+  | { ok: true; feature: 'fill'; boundary: SourceSlotRef[]; adjacent: SourceSlotRef[]; guides: SourceSlotRef[] }
   | { ok: true; feature: 'shell' | 'fillet' | 'chamfer'; selection: SourceSlotRef }
   /**
    * A colour: the faces it paints, as entities on the pre-statement solids
@@ -4961,6 +5072,30 @@ export type ParsedFeatureStatement =
       facesRefs: ({ line: number; column: number } | null)[];
       /** The arguments after the distance as written, empty for none — what a kept row writes back. */
       facesArg: string;
+    }
+  | {
+      /** The fill, `fill(...boundary)`. */
+      feature: 'fill';
+      /** How the fill meets the faces beside its boundary: 'g0' when `.continuity()` is absent. */
+      continuity: FillContinuity;
+      /** The boundary's pieces, verbatim: each argument, a list's elements. */
+      boundaryTexts: string[];
+      /** The statement each boundary piece names, by call site, or null (same length). */
+      boundaryRefs: ({ line: number; column: number } | null)[];
+      /** The arguments as written, from the first piece to the last — what a kept row writes back. */
+      boundaryArg: string;
+      /** The `.adjacent(…)` faces, verbatim: each argument, a list's elements; none when the chain is absent. */
+      adjacentTexts: string[];
+      /** The statement each adjacent operand names, by call site, or null (same length). */
+      adjacentRefs: ({ line: number; column: number } | null)[];
+      /** The `.adjacent(…)` arguments as written, empty when the chain is absent. */
+      adjacentArg: string;
+      /** The `.guides(…)` points and curves, verbatim, in the order written; none when the chain is absent. */
+      guidesTexts: string[];
+      /** The statement each guide names, by call site, or null (same length). */
+      guidesRefs: ({ line: number; column: number } | null)[];
+      /** The `.guides(…)` arguments as written, empty when the chain is absent. */
+      guidesArg: string;
     }
   | {
       feature: 'bridge';
@@ -5893,6 +6028,53 @@ export async function applyOffsetSurfaceEdit(
     distance: options.distance,
     faces: options.faces,
     newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type FillEditOptions = EditSessionFields & {
+  /**
+   * The whole new list of boundary pieces: the statement's own operands kept
+   * by their place (`verbatim`) mixed with new picks; omitted keeps the
+   * statement's own arguments. An edge needs `before`.
+   */
+  boundary?: OperandEditRef[];
+  /**
+   * The new continuity; omitted keeps the statement's own. Position removes
+   * `.continuity()` and `.adjacent()` from the statement and leaves
+   * `.guides()` as written.
+   */
+  continuity?: FillContinuity;
+  /**
+   * The whole new list of adjacent faces, as `boundary`; an empty list
+   * removes `.adjacent()`; omitted keeps the statement's own. A face needs
+   * `before`. Not written when the edit sets position continuity.
+   */
+  adjacent?: OperandEditRef[];
+  /**
+   * The whole new list of guides, in its new order, as `boundary`; an empty
+   * list removes `.guides()`; omitted keeps the statement's own. An edge or
+   * a vertex needs `before`.
+   */
+  guides?: GuideEditRef[];
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/** Rewrite the fill statement at `edit` in place; what the edit leaves out stays as written, a trailing `.name(…)` too. */
+export async function applyFillEdit(
+  edit: FeatureEditTarget,
+  options: FillEditOptions,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'fill',
+    edit,
+    expectedStatement: options.expectedStatement,
+    before: options.before,
+    boundary: options.boundary,
+    continuity: options.continuity,
+    adjacent: options.adjacent,
+    guides: options.guides,
     preview: options.preview,
   }, options.signal);
 }

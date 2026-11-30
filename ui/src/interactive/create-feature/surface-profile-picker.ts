@@ -59,11 +59,21 @@ export const NO_FACE_SKETCH_HINT = 'Pick a closed sketch, or choose Surface to m
 /** What the dialog adds to a revolve's refusal of a profile that crosses its axis: the engine's own hint, which this wire drops. */
 export const AXIS_CROSSING_HINT = 'Keep it on one side; it may touch the axis.';
 
+/** What the dialog adds to a sweep's refusal of a surface along a path with a sharp corner: the engine's own hint, which this wire drops. */
+export const SHARP_CORNER_HINT = 'Round the corner in the path, or sweep each straight run separately.';
+
 /** The engine's refusals of a solid from a profile that encloses nothing, by the statement's callee. */
 const OPEN_PROFILE = /^(\w+): the profile is open, so it encloses nothing to (?:fill|cut with)\.$/;
 const NO_FACE = /^(\w+): the source has no face to \w+(?: with)?\.$/;
 /** A revolve's refusal of a profile — a surface's curves, a solid's region or thin wall — that crosses its axis. */
 const AXIS_CROSSING = /^\w+: the profile crosses the axis\.$/;
+/** A sweep's refusal of a surface along a path with a sharp corner. */
+const SHARP_CORNER = /^\w+: a surface cannot be swept around a sharp corner yet\.$/;
+/** The engine's refusals whose hint this wire drops, each with the hint the dialog gives back. */
+const DROPPED_HINTS: readonly (readonly [RegExp, string])[] = [
+  [AXIS_CROSSING, AXIS_CROSSING_HINT],
+  [SHARP_CORNER, SHARP_CORNER_HINT],
+];
 
 /** The features whose solid takes faces of a body as its profile, beside a sketch. */
 const FACE_PROFILE_FEATURES: ReadonlySet<string> = new Set(['extrude']);
@@ -442,7 +452,8 @@ export class SurfaceProfilePicker {
   /**
    * What an edited statement's own profile is, from what the engine
    * resolved it to (`source`) in the scene before the statement: a
-   * statement the dialog offers as a sketch is one, any other that holds
+   * statement the dialog offers as a sketch is one — a curve among the
+   * options (a sweep offers wire sources) is not — any other that holds
    * only curves is curves, and a selection is faces or edges by what it
    * selects. Several profiles (`source` a list) are curves — the profile
    * of a surface alone — once each of them is known to be a sketch or
@@ -480,7 +491,7 @@ export class SurfaceProfilePicker {
     if (source?.kind !== 'sketch') {
       return null;
     }
-    if (sketches.some(option => sameStatement(option, source))) {
+    if (sketches.some(option => option.feature !== 'curve' && sameStatement(option, source))) {
       return 'sketch';
     }
     const rows = sceneObjects.filter(row => row.sourceLocation && sameStatement(row.sourceLocation, source));
@@ -507,7 +518,8 @@ export class SurfaceProfilePicker {
    * adds what its controls offer: the Thin walls toggle and the Surface
    * tab, and a face beside a closed sketch where the feature's solid takes
    * one. A cut is offered no surface. A profile that crosses a revolve's
-   * axis gets the engine's own hint. Any other reason reads as it came.
+   * axis and a sweep's path with a sharp corner get the engine's own hint
+   * back. Any other reason reads as it came.
    */
   static explain(reason: string): string {
     const open = OPEN_PROFILE.exec(reason);
@@ -521,7 +533,8 @@ export class SurfaceProfilePicker {
       }
       return `${reason} ${FACE_PROFILE_FEATURES.has(noFace[1]) ? NO_FACE_HINT : NO_FACE_SKETCH_HINT}`;
     }
-    return AXIS_CROSSING.test(reason) ? `${reason} ${AXIS_CROSSING_HINT}` : reason;
+    const dropped = DROPPED_HINTS.find(([refusal]) => refusal.test(reason));
+    return dropped ? `${reason} ${dropped[1]}` : reason;
   }
 }
 

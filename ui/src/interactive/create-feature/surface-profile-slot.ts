@@ -1,5 +1,5 @@
 import type { SelectionBoundaryRef, SourceSlotRef } from '../../api';
-import type { SceneObjectRender, SubSelection } from '../../types';
+import type { SceneObjectRender, SourceLocation, SubSelection } from '../../types';
 import type { SelectedEntity } from '../../viewer';
 import { OperandSlotControl, type OperandSlotHighlight } from './operand-slot';
 import type { ResultKind } from './panel-controls';
@@ -304,6 +304,16 @@ export class SurfaceProfileSlot {
     return this.shown === 'surface' ? this.curves.highlight() : { entities: [], wireIds: [], shapeIds: [] };
   }
 
+  /**
+   * The statements the slot holds, in pick order: each whole object's, and
+   * the sketch of an edge of a sketch picked on its own — what another slot
+   * of the dialog may not name as well (a sweep's path). Arguments kept as
+   * written are not among them.
+   */
+  statements(): SourceLocation[] {
+    return this.heldObjects().flatMap(row => row.sourceLocation ? [row.sourceLocation] : []);
+  }
+
   /** The sketch on show moves to the slot that just took its place, unless that one holds what only its kind takes. */
   private carrySketch(): void {
     if (this.shown === 'surface') {
@@ -316,7 +326,7 @@ export class SurfaceProfileSlot {
     // A solid takes one sketch: the first the slot holds that the sketch slot
     // offers — whole, or through one of its edges. A curve object is no
     // profile of a solid, and the sketch slot keeps what it holds.
-    const loc = this.heldObjects().map(row => row.sourceLocation).find(at => at !== undefined && this.offersSketch(at));
+    const loc = this.statements().find(at => this.offersSketch(at));
     if (loc && this.sketches.profileSelection()?.kind !== 'face') {
       this.sketches.selectByLocation(loc.filePath, loc.line);
     }

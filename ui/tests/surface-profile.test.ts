@@ -2,11 +2,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SelectionGroup, SourceSlotRef } from '../src/api';
 import { EditSession } from '../src/interactive/edit-session';
-import { collectExtrudeProfiles } from '../src/interactive/create-feature/sketch-profiles';
+import { collectExtrudeProfiles, collectWireSources } from '../src/interactive/create-feature/sketch-profiles';
 import { SketchSlotControl } from '../src/interactive/create-feature/sketch-slot';
 import {
   AXIS_CROSSING_HINT, CURVE_PROFILE_KEPT, FACE_PROFILE_KEPT, NO_FACE_HINT, NO_FACE_SKETCH_HINT, OPEN_CUT_HINT,
-  OPEN_PROFILE_HINT, SURFACE_PROFILE_EMPTY, SurfaceProfilePicker,
+  OPEN_PROFILE_HINT, SHARP_CORNER_HINT, SURFACE_PROFILE_EMPTY, SurfaceProfilePicker,
 } from '../src/interactive/create-feature/surface-profile-picker';
 import {
   PICK_SKETCH_EDGES, PICK_SKETCH_EDGES_DONE, SURFACE_PROFILE_PROMPT, SurfaceProfileSlot,
@@ -888,6 +888,14 @@ describe('SurfaceProfilePicker — what a kept profile is, and what each kind sa
     expect(kind({ kind: 'entities', entities: [] })).toBeNull();
   });
 
+  it('reads a curve among the options of a dialog that offers wire sources (a sweep) as curves, not as a sketch', () => {
+    const objects = scene();
+    const sources = collectWireSources(objects);
+    expect(sources.some(option => option.feature === 'curve' && option.line === 7)).toBe(true);
+    expect(SurfaceProfilePicker.keptKind({ kind: 'sketch', ...at(7, 11) }, sources, objects)).toBe('curves');
+    expect(SurfaceProfilePicker.keptKind({ kind: 'sketch', ...at(2) }, sources, objects)).toBe('sketch');
+  });
+
   it('refuses a surface from a kept face and a solid from kept curves, and leaves the rest to the engine', () => {
     expect(SurfaceProfilePicker.keptRefusal(true, 'face')).toBe(FACE_PROFILE_KEPT);
     expect(SurfaceProfilePicker.keptRefusal(false, 'curves')).toBe(CURVE_PROFILE_KEPT);
@@ -1014,5 +1022,26 @@ describe('SurfaceProfilePicker — what every profile dialog shares', () => {
     expect(SurfaceProfilePicker.explain(crossing)).toBe(`${crossing} ${AXIS_CROSSING_HINT}`);
     const onAxis = 'revolve: the profile lies on the axis, so turning it makes nothing.';
     expect(SurfaceProfilePicker.explain(onAxis)).toBe(onAxis);
+  });
+
+  it('offers a sweep\'s solid of curves a closed sketch, and gives a surface along a path with a sharp corner the engine\'s hint', () => {
+    const noFace = 'sweep: the source has no face to sweep.';
+    expect(SurfaceProfilePicker.explain(noFace)).toBe(`${noFace} ${NO_FACE_SKETCH_HINT}`);
+    const corner = 'sweep: a surface cannot be swept around a sharp corner yet.';
+    expect(SurfaceProfilePicker.explain(corner)).toBe(`${corner} ${SHARP_CORNER_HINT}`);
+    const fork = 'sweep path branches at (-40, 0, 30); a curve cannot fork.';
+    expect(SurfaceProfilePicker.explain(fork)).toBe(fork);
+  });
+
+  it('names the statements it holds, a sketch of an edge picked on its own among them, for another slot of the dialog to stay off', () => {
+    const r = rig();
+    r.slot.showKind('surface');
+    r.picker.handleTimelinePick(rowOf('sk2'));
+    r.picker.handleClick('br-wire', edge(0, 'br-wire').sub);
+    r.picker.handleClick('box-solid', edge(4).sub);
+    expect(r.slot.statements()).toEqual([at(7, 11)]);
+    r.slot.setEdgePicking(true);
+    r.picker.handleSketchPick('tail-wire');
+    expect(r.slot.statements()).toEqual([at(7, 11), at(2)]);
   });
 });

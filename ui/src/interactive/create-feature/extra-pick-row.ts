@@ -7,13 +7,16 @@ export type ExtraRowHighlight = {
   entities: SelectedEntity[];
   wireIds: string[];
   planeQuadIds: string[];
+  /** Bodies lit whole (a scope row's solids). */
+  shapeIds?: string[];
 };
 
 /**
  * A row beside an operand-row dialog's operand rows that takes picks of its
  * own (Project's Direction, a {@link DirectionRow}; Bridge's From and To, an
- * {@link EndRow}) — the extension point of {@link OperandRowService}. While
- * it holds the armed border the service points the viewer at its channels
+ * {@link EndRow}; Thicken's Scope, a {@link ScopeRow}) — the extension point
+ * of {@link OperandRowService}. While it holds the armed border the service
+ * points the viewer at its channels
  * and routes a viewport click, a timeline row and — when the row floats
  * something under the cursor ({@link hover}) — the hover into it, and what
  * it answers lands as an operand row's pick does. It hands the border on

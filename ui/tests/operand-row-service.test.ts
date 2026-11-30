@@ -10,7 +10,9 @@ import type {
 import type { ExtraPickRow, ExtraRowHighlight } from '../src/interactive/create-feature/extra-pick-row';
 import type { FeatureLauncher } from '../src/interactive/create-feature/feature-button';
 import { OperandRowPanel, type ArmableControl, type HandingControl } from '../src/interactive/create-feature/operand-row-panel';
-import { OperandRowService, type Blocked, type RowEdits, type RowLists } from '../src/interactive/create-feature/operand-row-service';
+import {
+  OperandRowService, type Blocked, type OperandRowHooks, type RowEdits, type RowLists,
+} from '../src/interactive/create-feature/operand-row-service';
 import { RecentClicks, type ClickedPick } from '../src/interactive/create-feature/recent-clicks';
 import { NO_CHANNELS, type PickChannels, type PickOutcome } from '../src/interactive/create-feature/schema/schema-pickers';
 import type { ParsedFeatureOf } from '../src/interactive/feature-dialog-registry';
@@ -106,6 +108,8 @@ class StubExtraRow implements ExtraPickRow {
   readonly calls: string[] = [];
   clickAnswer: PickOutcome = 'taken';
   rowAnswer: PickOutcome = 'ignored';
+  /** The bodies the row lights whole. */
+  litBodies: string[] = [];
 
   channels(): PickChannels {
     return { ...NO_CHANNELS, pickFilter: 'vertex', vertices: true };
@@ -131,7 +135,7 @@ class StubExtraRow implements ExtraPickRow {
   }
 
   paint(): ExtraRowHighlight {
-    return { entities: [], wireIds: [], planeQuadIds: ['extra-quad'] };
+    return { entities: [], wireIds: [], planeQuadIds: ['extra-quad'], shapeIds: this.litBodies };
   }
 
   close(): void {
@@ -203,10 +207,10 @@ class FixtureService extends OperandRowService<FixtureRow, 'extra', FixtureWires
   /** The tool's preview request is complete. */
   previewReady = true;
 
-  constructor(container: HTMLElement, viewer: Viewer, launcher: FeatureLauncher, withValue: boolean) {
+  constructor(container: HTMLElement, viewer: Viewer, launcher: FeatureLauncher, withValue: boolean, hooks: OperandRowHooks = {}) {
     const sent: Sent[] = [];
     const extraRow = new StubExtraRow();
-    super(container, viewer, launcher, {}, new FixturePanel(container, withValue), {
+    super(container, viewer, launcher, hooks, new FixturePanel(container, withValue), {
       kind: 'intersection-curve',
       noun: 'fixture curve',
       create: async request => {
@@ -299,7 +303,7 @@ function stubViewer() {
   return { viewer, highlights, channels: base };
 }
 
-function mount(opts: { withValue?: boolean } = {}) {
+function mount(opts: { withValue?: boolean; hooks?: OperandRowHooks } = {}) {
   unmount();
   const container = document.createElement('div');
   document.body.appendChild(container);
@@ -314,7 +318,7 @@ function mount(opts: { withValue?: boolean } = {}) {
     remove: () => {},
   };
   const { viewer, highlights, channels } = stubViewer();
-  const service = new FixtureService(container, viewer, launcher, opts.withValue ?? false);
+  const service = new FixtureService(container, viewer, launcher, opts.withValue ?? false, opts.hooks);
   services.push(service);
   service.update(scene());
   const panel = () => document.getElementById('fluidcad-fixture-tool-panel')!;
@@ -404,6 +408,34 @@ describe('the operand-row panel and service — arming', () => {
   });
 });
 
+describe('the operand-row service — the selection made before it opened', () => {
+  it('lands in the first operand row as clicks on it would, handing the border on', async () => {
+    const rig = mount({ hooks: { onEnter: () => ({ seed: [edge(4), edge(5)] }) } });
+    rig.service.enter();
+    expect(rig.chips('first')).toEqual(['Picked edge', 'Picked edge']);
+    expect(rig.dialog.armedRow).toBe('second');
+    expect(rig.highlights.at(-1)!.entities).toEqual([edge(4), edge(5)]);
+    rig.click(face(2));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(rig.service.sent.at(-1)!.request).toMatchObject({
+      first: [4, 5].map(index => ({ kind: 'edge', shapeId: 'block-solid', index })),
+    });
+  });
+
+  it('is taken whole or not at all, and a page that hands nothing over opens the dialog empty', () => {
+    // A face is nothing the curve row takes: neither edge lands either.
+    const mixed = mount({ hooks: { onEnter: () => ({ seed: [edge(4), face(2)] }) } });
+    mixed.service.enter();
+    expect(mixed.chips('first')).toEqual([]);
+    expect(mixed.dialog.armedRow).toBe('first');
+
+    const none = mount({ hooks: { onEnter: () => {} } });
+    none.service.enter();
+    expect(none.chips('first')).toEqual([]);
+    expect(none.dialog.armedRow).toBe('first');
+  });
+});
+
 describe('the operand-row service — gestures into the armed row', () => {
   it('takes a sketch\'s wire only into a curve row, and a timeline row of the armed row\'s kind, refusing any other in the row\'s words', () => {
     const rig = mount();
@@ -452,8 +484,11 @@ describe('the operand-row service — gestures into the armed row', () => {
     expect(rig.message()).toBe('That gizmo is no connector.');
     rig.extra.onPick!('taken');
     expect(rig.message()).toBe('');
-    // Its share of the highlight joins the rows'.
+    // Its share of the highlight joins the rows', the bodies it lights whole too.
     expect(rig.highlights.at(-1)!.planeQuadIds).toEqual(['extra-quad']);
+    rig.extra.litBodies = ['wing-surface'];
+    rig.extra.onPick!('taken');
+    expect(rig.highlights.at(-1)!.shapeIds).toEqual(['wing-surface']);
   });
 
   it('grows the row a double-click started in from its first click, taking the echo back out of the next row', async () => {

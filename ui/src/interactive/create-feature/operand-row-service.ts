@@ -53,10 +53,18 @@ export type OperandRowWires<R extends string> = {
   ghost: FeatureGhostRequest & RowLists<R, GhostOperandRef>;
 };
 
+/** The selection made before the dialog opened, as the page hands it over (`seed`). */
+export type OperandRowSeed = { seed: readonly SelectedEntity[] };
+
 /** What the page hears from a dialog. */
 export type OperandRowHooks = {
-  /** The dialog is about to arm — the page closes every other one. */
-  onEnter?: () => void;
+  /**
+   * The dialog is about to arm — the page closes every other one. A page
+   * that answers the selection made before it ({@link OperandRowSeed}) has
+   * the first operand row take it, all of it or none, as clicks on it would
+   * be taken.
+   */
+  onEnter?: () => void | OperandRowSeed;
   /** Armed or disarmed — lets the Sketch button owner re-check `isActive`. */
   onActiveChange?: () => void;
   onSuspendSketchUI?: () => void;
@@ -94,9 +102,11 @@ const PICKED: Record<OperandKind, string> = { curve: 'edges', surface: 'faces' }
 /**
  * The service of an operand-row dialog: a tool whose statement takes rows
  * of curve and surface picks ({@link OperandRowPanel}), with options of its
- * own, that previews its result as a curve and is edited back from its
- * timeline row. Curves › Intersect, Project and Offset are three; Curves ›
- * Bridge has no operand rows, only its two ends beside them.
+ * own, that previews its result — a curve, or a solid in the colour of the
+ * material it adds or removes — and is edited back from its timeline row.
+ * Curves › Intersect, Project and Offset are three; Curves › Bridge has no
+ * operand rows, only its two ends beside them; Surfaces › Thicken has its
+ * scope beside its one row.
  *
  * It owns what every such dialog does alike:
  *
@@ -303,6 +313,16 @@ export abstract class OperandRowService<
    */
   protected previewDrawn(_solids: GhostSolid[] | null): void {}
 
+  /** The statement an edit opened over, or null in create mode. */
+  protected get editedStatement(): FeatureEditTarget | null {
+    return this.editTarget;
+  }
+
+  /** The scene the rows resolve against: the last render, or the edit's pre-statement view once it is reached. */
+  protected get scene(): SceneObjectRender[] {
+    return this.sceneObjects;
+  }
+
   /**
    * The edit session's fields every edit request carries: the statement it
    * expects, and — when a re-picked row names an edge or a face, or the
@@ -406,7 +426,7 @@ export abstract class OperandRowService<
       return;
     }
     this.session.end('continue');
-    this.hooks.onEnter?.();
+    const seeded = this.hooks.onEnter?.();
     this.armed = true;
     this.editTarget = null;
     this.parsed = null;
@@ -422,6 +442,9 @@ export abstract class OperandRowService<
     this.panel.setMessage(null);
     void this.loadScopeVariables();
     this.setRowScenes({ dropEntities: true });
+    if (seeded) {
+      this.takeSeed(seeded.seed);
+    }
     this.syncChannels();
     this.refreshHighlight();
     this.runner.schedulePreview();
@@ -685,6 +708,18 @@ export abstract class OperandRowService<
   private armedExtra(): ExtraPickRow | null {
     const row = this.armedExtraRow();
     return row === null ? null : this.tool.extraRows[row];
+  }
+
+  /**
+   * The selection made before the dialog opened lands in the first operand
+   * row, handing the border on as a pick there does; a selection the row
+   * cannot take whole leaves it empty.
+   */
+  private takeSeed(seed: readonly SelectedEntity[]): void {
+    const row = this.panel.rows[0];
+    if (row !== undefined && seed.length > 0 && this.panel.slot(row).takeSelection(seed)?.held) {
+      this.panel.advanceFrom(row);
+    }
   }
 
   /** Keep the click for a double-click that may follow it. */
@@ -1005,6 +1040,7 @@ export abstract class OperandRowService<
       entities.push(...lit.entities);
       wireIds.push(...lit.wireIds);
       planeQuadIds.push(...lit.planeQuadIds);
+      shapeIds.push(...lit.shapeIds ?? []);
     }
     const all = mergeUniqueEntities(entities, preview);
     if (all.length === 0 && wireIds.length === 0 && shapeIds.length === 0 && planeQuadIds.length === 0) {
@@ -1014,7 +1050,12 @@ export abstract class OperandRowService<
     this.viewer.highlightEntities(all, wireIds, shapeIds, planeQuadIds);
   }
 
-  /** Draw the curves the preview answered, in the blue an applied curve wears, or clear them — and tell the tool what is on show. */
+  /**
+   * Draw what the preview answered — curves in the blue an applied curve
+   * wears, a body that names its own kind (a thicken's solid, added or
+   * removed material) as that kind — or clear it, and tell the tool what is
+   * on show.
+   */
   private drawGhost(solids: GhostSolid[] | null): void {
     if (solids) {
       this.ghost.set(solids, 'wire');

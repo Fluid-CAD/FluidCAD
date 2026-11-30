@@ -82,9 +82,10 @@ export class Fill extends SurfaceObject implements IFill {
 
   /**
    * The largest difference of curvature a fill may have from a face it is
-   * to match before the row says so, as a share of one turn over the size
-   * of the boundary: the difference times that size, so the same shape
-   * answers the same at any scale and in any unit.
+   * to match before the row says so, as the angle, in radians, that
+   * difference turns through over the size of the boundary: the
+   * difference times that size, so the same shape answers the same at any
+   * scale and in any unit.
    */
   private static readonly CURVATURE_TOLERANCE = 0.05;
 

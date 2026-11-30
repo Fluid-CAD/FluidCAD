@@ -5,6 +5,7 @@ export { isExpressionText } from '../code-editor/index.ts';
 export {
   exprShaped,
   refShaped,
+  SignedValue,
   validCountValue,
   validExpr,
   validRef,
@@ -131,8 +132,8 @@ export {
 } from './features/projected-curve.ts';
 export {
   OFFSET_CURVE_CALLEE,
+  OFFSET_CURVE_DISTANCE,
   OFFSET_CURVE_ROWS,
-  offsetCurveDistanceError,
   renderOffsetCurveStatement,
   ZERO_OFFSET_DISTANCE,
   type OffsetCurveEdit,
@@ -273,6 +274,7 @@ export {
   type RowPicks,
 } from './features/operand-rows.ts';
 export { WordOption } from './features/word-option.ts';
+export { FlagOption, SYMMETRIC } from './features/flag-option.ts';
 export { Directions, type DirectionEdit, type DirectionSpec } from './features/direction.ts';
 export { TypedInKinds, type TypedInExpr, type TypedInKind, type TypedInRef, type TypedInSource, type TypedInSpec, type TypedInValue } from './features/typed-in-kinds.ts';
 export {

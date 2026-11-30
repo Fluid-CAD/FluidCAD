@@ -144,6 +144,33 @@ export function validValueExpr(
   return isExpressionText(value);
 }
 
+/**
+ * A signed value slot whose literal zero the engine refuses — an offset
+ * curve's distance, a thicken's thickness: the sign picks the side, and
+ * zero has none. The routes, the transform and the edit refuse that zero
+ * as the build would, in its words (`zero`); an expression is left to the
+ * build, which reports what it comes to.
+ */
+export class SignedValue {
+  /** `field` names the slot in a refusal of its shape; `zero` is the engine's refusal of a zero. */
+  constructor(readonly field: string, readonly zero: string) {}
+
+  /** Why `value` cannot be written, or null: a number or an expression, and no literal zero. */
+  error(value: unknown): string | null {
+    if (!validValueExpr(value)) {
+      return `${this.field} must be a number or expression`;
+    }
+    const text = String(value).trim();
+    return text !== '' && Number(text) === 0 ? this.zero : null;
+  }
+
+  /** {@link error} as a spec's refusal: the engine's words for a zero, else `malformed` with what is wrong. */
+  specError(value: unknown, malformed: (detail: string) => string): string | null {
+    const error = this.error(value);
+    return error === null || error === this.zero ? error : malformed(error);
+  }
+}
+
 export function formatNumber(value: number | undefined): string {
   return Number.isFinite(value) ? String(value) : '1';
 }

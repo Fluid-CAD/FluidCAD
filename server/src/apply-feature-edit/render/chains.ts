@@ -83,3 +83,20 @@ export function renderOpChains(opts: ResultChains, scopeExprs: string[] = [], re
   }
   return chains + renderScopeChain(scopeExprs);
 }
+
+/** The operations a statement's chains can name, the default first. */
+const OPERATIONS = ['add', 'remove', 'new'] as const;
+
+/**
+ * The operation a statement's recognized chains name, as {@link renderOpChains}
+ * writes it back: `.remove()` or `.new()`, else an add — `.add()`, the
+ * default, read as written or left out. A statement naming two is not one
+ * the dialog can show, so it is refused.
+ */
+export function readOperation(recognized: ReadonlyMap<string, unknown>): { op: ResultChains['op'] } | { error: string } {
+  const named = OPERATIONS.filter(op => recognized.has(op));
+  if (named.length > 1) {
+    return { error: 'the statement chains more than one operation — edit it in the source' };
+  }
+  return { op: named[0] ?? 'add' };
+}

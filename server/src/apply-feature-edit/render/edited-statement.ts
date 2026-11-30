@@ -31,7 +31,7 @@ import { renderEditedProjectedCurve } from '../features/projected-curve.ts';
 import { renderEditedOffsetCurve } from '../features/offset-curve.ts';
 import { renderEditedBridge } from '../features/bridge.ts';
 import { COMPOSITE_CURVE_FEATURE, renderEditedCompositeCurve } from '../features/composite-curve.ts';
-import { renderEditedRepeat, type RepeatEditTargetSource } from '../features/repeat.ts';
+import { renderEditedRepeat } from '../features/repeat.ts';
 import { renderRevolveAxisExpr, renderRevolveStatement } from '../features/revolve.ts';
 import { renderRibStatement } from '../features/rib.ts';
 import { renderHolePlacementExprs, renderHoleStatement, validHoleFasten, validHoleOptions, type HoleFastenSpec } from '../features/hole.ts';
@@ -46,8 +46,8 @@ import { renderTextStatement, textLiteralBlank, textOptionsNeedPath, validTextSt
 import { renderWrapStatement } from '../features/wrap.ts';
 import { CustomFeatureStatement } from '../features/custom.ts';
 import { profileArguments, type ParsedFeatureStatement } from '../parse/parsed-statement.ts';
-import { isAxisProducer, isPlaneProducer, isScopeTargetProducer } from '../producers/predicates.ts';
-import { editedSelectorArgs, editSourceVar } from './edit-sources.ts';
+import { isAxisProducer, isPlaneProducer } from '../producers/predicates.ts';
+import { editedSelectorArgs, editSourceVar, resolveEditedScopeExprs } from './edit-sources.ts';
 import { renderSelectorPartExpr } from './selectors.ts';
 import { validEditOp, type ApplyFeatureEditSpec, type EditRenderSpec } from '../spec.ts';
 import {
@@ -62,23 +62,6 @@ import {
 import { ValueSlots } from '../value-slots.ts';
 
 /**
- * Render the statement `spec`'s dialog options produce over the parsed
- * statement, keeping the expressions the dialog doesn't edit verbatim.
- * Re-sourced slots (a re-picked profile/path/selection) render from
- * `producers`/`parts` through `varFor` — the transform passes its bindings'
- * names, the route's preview passes its namer's, so both emit identical
- * text. Shared with the route's preview so the previewed text is exactly
- * what the transform writes.
- */
-/**
- * Resolve an edited statement's replacement `.scope(…)` list into rendered
- * expressions: `verbatim` keeps re-read the statement's own argument texts
- * by position, re-picked solids render their bound producers' variables. An
- * absent list keeps the statement's own texts; an EMPTY list is legal — it
- * drops the chain (whole-scene fusion). Shared by every feature that writes
- * the chain (rib, extrude, sweep, loft, revolve).
- */
-/**
  * The `.region(…)` list an edit writes: the dialog's full replacement when
  * it sent one (an empty list drops the chain), else the statement's own
  * picks, kept verbatim.
@@ -87,41 +70,15 @@ function editedRegions(edited: RegionName[] | undefined, parsed: RegionName[]): 
   return edited ?? parsed;
 }
 
-function resolveEditedScopeExprs(
-  spec: EditRenderSpec,
-  feature: string,
-  scope: RepeatEditTargetSource[] | undefined,
-  scopeTexts: string[],
-  varFor: (producer: number) => string | null,
-): { exprs: string[] } | { error: string } {
-  if (scope === undefined) {
-    return { exprs: scopeTexts };
-  }
-  if (!Array.isArray(scope)) {
-    return { error: `malformed ${feature} edit spec` };
-  }
-  const usedVerbatim = new Set<number>();
-  const exprs: string[] = [];
-  for (const target of scope) {
-    if (target?.kind === 'verbatim') {
-      if (!Number.isInteger(target.sourceIndex) || target.sourceIndex < 0
-        || target.sourceIndex >= scopeTexts.length || usedVerbatim.has(target.sourceIndex)) {
-        return { error: `malformed ${feature} edit spec: a kept scope target no longer matches the statement` };
-      }
-      usedVerbatim.add(target.sourceIndex);
-      exprs.push(scopeTexts[target.sourceIndex]);
-    } else if (target?.kind === 'feature') {
-      if (!isScopeTargetProducer(spec as ApplyFeatureEditSpec, target.producer)) {
-        return { error: `malformed ${feature} edit spec: a scope target references a non-feature producer` };
-      }
-      exprs.push(varFor(target.producer) ?? spec.producers[target.producer].nameHint ?? 'f');
-    } else {
-      return { error: `malformed ${feature} edit spec: unknown scope target kind` };
-    }
-  }
-  return { exprs };
-}
-
+/**
+ * Render the statement `spec`'s dialog options produce over the parsed
+ * statement, keeping the expressions the dialog doesn't edit verbatim.
+ * Re-sourced slots (a re-picked profile/path/selection) render from
+ * `producers`/`parts` through `varFor` — the transform passes its bindings'
+ * names, the route's preview passes its namer's, so both emit identical
+ * text. Shared with the route's preview so the previewed text is exactly
+ * what the transform writes.
+ */
 export function renderEditedStatement(
   parsed: ParsedFeatureStatement,
   spec: EditRenderSpec,

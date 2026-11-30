@@ -29,6 +29,7 @@ import { parseRotateChain } from '../features/rotate.ts';
 import { parseTranslateChain } from '../features/translate.ts';
 import { parseSplitChain } from '../features/split.ts';
 import { parseJoinSegment } from '../features/shell.ts';
+import { SYMMETRIC } from '../features/flag-option.ts';
 import { parseSweepExtendSegments } from '../features/sweep.ts';
 import { parseTextChain } from '../features/text.ts';
 import { parseHoleChain } from '../features/hole.ts';
@@ -480,11 +481,11 @@ export function parseFeatureChain(
       };
     }
 
-    const symmetricSeg = recognized.get('symmetric');
-    if (symmetricSeg && symmetricSeg.args.length > 0) {
-      return { error: 'the .symmetric() chain has arguments the dialog cannot edit' };
+    const symmetricRead = SYMMETRIC.read(recognized.get('symmetric'));
+    if ('error' in symmetricRead) {
+      return symmetricRead;
     }
-    const symmetric = symmetricSeg !== undefined;
+    const symmetric = symmetricRead.value;
     if (symmetric && distance2 !== null) {
       return { error: `a two-distance ${chain.root.name}() cannot chain .symmetric() — edit it in the source` };
     }
@@ -702,11 +703,10 @@ export function parseFeatureChain(
       return { error: 'the revolve has more arguments than the dialog understands' };
     }
     const profileTexts = rest.map(arg => arg.text);
-    const symmetricSeg = recognized.get('symmetric');
-    if (symmetricSeg && symmetricSeg.args.length > 0) {
-      return { error: 'the .symmetric() chain has arguments the dialog cannot edit' };
+    const symmetric = SYMMETRIC.read(recognized.get('symmetric'));
+    if ('error' in symmetric) {
+      return symmetric;
     }
-    const symmetric = symmetricSeg !== undefined;
     const surfaceParse = parseSurfaceSegment(chain, recognized);
     if ('error' in surfaceParse) {
       return surfaceParse;
@@ -717,7 +717,7 @@ export function parseFeatureChain(
     }
     return {
       parsed: {
-        feature, op: resultOp(op, surfaceParse), angle, symmetric, thin, axisText,
+        feature, op: resultOp(op, surfaceParse), angle, symmetric: symmetric.value, thin, axisText,
         ...profileReading(profileTexts),
         ...parseScopeSegment(recognized, start),
         ...regionParse,

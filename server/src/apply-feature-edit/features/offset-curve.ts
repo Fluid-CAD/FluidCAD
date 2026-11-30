@@ -5,7 +5,7 @@ import { anyValueArg } from '../ast/args.ts';
 import type { ChainParse, ParsedFeatureStatement } from '../parse/parsed-statement.ts';
 import { OperandRows, type RowEdits, type RowPicks } from './operand-rows.ts';
 import type { ApplyFeatureEditSpec, EditRenderSpec } from '../spec.ts';
-import { formatValue, validValueExpr, type ValueExpr } from '../value-expr.ts';
+import { formatValue, SignedValue, type ValueExpr } from '../value-expr.ts';
 
 /**
  * The callee an offset curve's statement calls. Inside a sketch the same
@@ -69,16 +69,10 @@ export type OffsetCurveEdit = RowEdits<OffsetCurveRow> & {
 type ParsedOffsetCurve = Extract<ParsedFeatureStatement, { feature: 'offset-curve' }>;
 
 /**
- * Why a distance cannot be written, or null: a number or an expression
- * (`d`, `h / 2`) — and not a literal zero, refused in the engine's words.
+ * The distance: a number or an expression (`d`, `h / 2`), its sign the
+ * side, and not a literal zero, refused in the engine's words.
  */
-export function offsetCurveDistanceError(distance: unknown): string | null {
-  if (!validValueExpr(distance)) {
-    return 'distance must be a number or expression';
-  }
-  const text = String(distance).trim();
-  return text !== '' && Number(text) === 0 ? ZERO_OFFSET_DISTANCE : null;
-}
+export const OFFSET_CURVE_DISTANCE = new SignedValue('distance', ZERO_OFFSET_DISTANCE);
 
 /**
  * Render an offset curve statement from its distance and its rows' picks,
@@ -127,9 +121,9 @@ export function offsetCurveCreateError(spec: ApplyFeatureEditSpec): string | nul
   if (!oc) {
     return OFFSET_CURVE_ROWS.malformed();
   }
-  const distance = offsetCurveDistanceError(oc.distance);
+  const distance = OFFSET_CURVE_DISTANCE.specError(oc.distance, detail => OFFSET_CURVE_ROWS.malformed(detail));
   if (distance !== null) {
-    return distance === ZERO_OFFSET_DISTANCE ? distance : OFFSET_CURVE_ROWS.malformed(distance);
+    return distance;
   }
   const rows = OFFSET_CURVE_ROWS.check(oc, spec);
   return 'error' in rows ? rows.error : OFFSET_CURVE_ROWS.partsError(rows.parts, spec);
@@ -148,9 +142,9 @@ export function renderEditedOffsetCurve(
   varFor: (producer: number) => string | null,
 ): { statement: string } | { error: string } {
   const edit: OffsetCurveEdit = spec.edit?.offsetCurve ?? {};
-  const distance = offsetCurveDistanceError(edit.distance ?? parsed.distance);
+  const distance = OFFSET_CURVE_DISTANCE.specError(edit.distance ?? parsed.distance, detail => OFFSET_CURVE_ROWS.malformed(detail));
   if (distance !== null) {
-    return { error: distance === ZERO_OFFSET_DISTANCE ? distance : OFFSET_CURVE_ROWS.malformed(distance) };
+    return { error: distance };
   }
   const rows = OFFSET_CURVE_ROWS.edited(edit, parsed, spec, varFor);
   if ('error' in rows) {

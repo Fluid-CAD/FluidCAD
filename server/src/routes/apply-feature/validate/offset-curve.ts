@@ -1,8 +1,8 @@
 // offset curve request validation.
 
 import {
+  OFFSET_CURVE_DISTANCE,
   OFFSET_CURVE_ROWS,
-  offsetCurveDistanceError,
   type OffsetCurveRow,
   type ValueExpr,
 } from '../../../apply-feature-edit/index.ts';
@@ -34,7 +34,7 @@ export function validateOffsetCurve(body: unknown): OffsetCurveRequest | { error
     return rows;
   }
   const distance = (body as DistanceField)?.distance;
-  const refusal = offsetCurveDistanceError(distance);
+  const refusal = OFFSET_CURVE_DISTANCE.error(distance);
   return refusal !== null ? { error: refusal } : { rows, distance: distance as ValueExpr };
 }
 
@@ -53,6 +53,6 @@ export function validateOffsetCurveEdit(body: unknown): OffsetCurveEditRequest |
   if (distance === undefined || distance === null) {
     return { rows };
   }
-  const refusal = offsetCurveDistanceError(distance);
+  const refusal = OFFSET_CURVE_DISTANCE.error(distance);
   return refusal !== null ? { error: refusal } : { rows, distance: distance as ValueExpr };
 }

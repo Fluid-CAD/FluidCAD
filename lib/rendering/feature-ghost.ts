@@ -19,7 +19,7 @@ import {
 } from "../features/copy-ghost.js";
 import { buildExtrudeGhostSolids, ghostExtent, type ExtrudeGhostTarget } from "../features/extrude-ghost.js";
 import { ExtrudeSurface } from "../features/extrude-surface.js";
-import type { SurfaceProfile } from "../features/surface-mode.js";
+import { SurfaceMode, type SurfaceProfile } from "../features/surface-mode.js";
 import { RevolveSurface, RevolveTurn } from "../features/revolve-surface.js";
 import { UnfillableProfile } from "../features/unfillable-profile.js";
 import { buildRibGhostSolids } from "../features/rib-ghost.js";
@@ -49,7 +49,8 @@ import { describeError } from "../common/describe-error.js";
 import {
   HelixSourceKind, resolveHelixEdgeSource, resolveHelixFaceSource,
 } from "../features/helix-geometry.js";
-import { buildLoftGhostSolids, loftMatchLines, LoftGhostProfile } from "../features/loft-ghost.js";
+import { buildLoftGhostSolids, buildLoftGhostSurfaces, loftMatchLines, LoftGhostOptions, LoftGhostProfile } from "../features/loft-ghost.js";
+import { LoftSurface } from "../features/loft-surface.js";
 import { buildOffsetGhostWires } from "../features/2d/offset-ghost.js";
 import { buildFillet2DGhostArcs } from "../features/fillet2d-ghost.js";
 import { Sketch } from "../features/2d/sketch.js";
@@ -368,16 +369,35 @@ export type LoftGhostRequest = {
   endCondition: GhostLoftCondition | null;
   /** World-space points, one per profile in each connection. */
   connections?: [number, number, number][][];
+  /**
+   * Surface mode — `loft(…).surface()`: the answer is the surface skinned
+   * through the profiles' curves, as a body of kind `surface`, built by the
+   * call the feature's build makes. Each section is a statement read as
+   * curves — a sketch, a curve, one entity of a sketch by its own line — or
+   * picked edges, one profile each; `guides`, `connections` and the
+   * conditions are read as for a solid. `op` is not read: a surface is
+   * always a body of its own. What the build refuses is refused here in its
+   * words: thin offsets, a face as a profile, a profile with no curve, one
+   * of several chains or one that forks, open and closed profiles mixed.
+   *
+   * (This flag asks for a surface. The `surface` field of a refused answer
+   * is another thing: it marks a reason worth showing to the user.)
+   */
+  surface?: boolean;
 };
 
 /**
  * One loft section on the wire: a sketch by call site, or faces picked in the
  * viewport. A chip holds a single pick, but an edit dialog's kept argument
- * resolves to whatever faces its `select()` named — hence the list.
+ * resolves to whatever faces its `select()` named — hence the list. In
+ * surface mode, the statement is any that holds curves (a sketch, a curve,
+ * one entity of a sketch by its own line), and the edges picked in the
+ * viewport are one profile.
  */
 export type GhostSectionRef =
   | { kind: 'sketch'; filePath: string; line: number }
-  | { kind: 'faces'; entities: { shapeId: string; index: number }[] };
+  | { kind: 'faces'; entities: { shapeId: string; index: number }[] }
+  | { kind: 'edges'; entities: { shapeId: string; index: number }[] };
 
 /** A takeoff condition as the dialog states it (`.startCondition(type, mag)`). */
 export type GhostLoftCondition = { type: 'normal' | 'tangent'; magnitude: number };
@@ -1062,6 +1082,9 @@ function buildFeatureGhostInUnit(
   }
   if (request.feature === 'sweep' && request.surface) {
     return buildSweepSurfaceGhost(scene, request, meshConfig);
+  }
+  if (request.feature === 'loft' && request.surface) {
+    return buildLoftSurfaceGhost(scene, request, meshConfig);
   }
   if (request.feature === 'extrude' || request.feature === 'revolve') {
     return meshGhostBodies(buildProfileGhost(scene, request), meshConfig);
@@ -3734,6 +3757,10 @@ function sayingRefusal<T>(resolve: () => T): { answer: T } | { reason: string; s
  * freed on the spot when the answer is a refusal.
  */
 function buildLoftGhost(scene: Scene, request: LoftGhostRequest): GhostBuild {
+  if (request.profiles.some(ref => ref.kind === 'edges')) {
+    // Edges are a surface's profile: a solid has no face to loft from them.
+    return { reason: UnfillableProfile.noFace(LoftSurface.NAME).diagnostic, surface: true };
+  }
   const scratch: Shape[] = [];
   let solids: Shape[] | null = null;
   try {
@@ -3749,15 +3776,11 @@ function buildLoftGhost(scene: Scene, request: LoftGhostRequest): GhostBuild {
     if (!guides) {
       return { reason: 'That guide is not in the rendered scene.' };
     }
-    const built = buildLoftGhostSolids(profiles, {
-      op: request.op,
-      thin: request.thin,
-      guides,
-      connections: request.connections?.map(connection => connection.map(point => new Point(...point))),
-      startCondition: toEndCondition(request.startCondition),
-      endCondition: toEndCondition(request.endCondition),
-    });
+    const built = buildLoftGhostSolids(profiles, loftGhostOptions(request, guides));
     scratch.push(...built.scratch);
+    if (built.refusal) {
+      return { reason: built.refusal, surface: true };
+    }
     solids = built.solids;
     return { solids, scratch, matchLines: solid => solid instanceof Solid
       ? loftMatchLines(solid, profiles[0], profiles[profiles.length - 1]) : [] };
@@ -3777,7 +3800,75 @@ function buildLoftGhost(scene: Scene, request: LoftGhostRequest): GhostBuild {
   }
 }
 
-/** The loft's sections, in argument order — null if any is no longer there. */
+/**
+ * The loft's preview in surface mode: each section read as the build reads
+ * a profile — a statement's curves, or the picked edges — and skinned with
+ * the dialog's guides, connections and conditions by the call the build
+ * makes (`LoftSurface`). A section or a guide naming what the scene no
+ * longer holds shows nothing, and so does a dialog still short of two
+ * profiles; what the build refuses — an option a surface cannot carry, a
+ * face as a profile, a profile that is no one curve, open and closed
+ * profiles mixed, a guide or a connection with open profiles — is said,
+ * since changing a pick or an option is what the user can do about it.
+ */
+function buildLoftSurfaceGhost(
+  scene: Scene,
+  request: LoftGhostRequest,
+  meshConfig: MeshSettings,
+): FeatureGhostResult {
+  return ghostOfPickedSheets(meshConfig, scratch => {
+    LoftSurface.refuseSolidValues({ thin: request.thin !== null });
+    const profiles = resolveSurfaceSections(scene, request.profiles, scratch);
+    if (!profiles) {
+      return null;
+    }
+    const guides = resolveGuideWires(scene, request.guides, scratch);
+    return guides ? buildLoftGhostSurfaces(profiles, loftGhostOptions(request, guides)) : null;
+  });
+}
+
+/** The dialog's loft values with its rails resolved, as the ghost builders take them. */
+function loftGhostOptions(request: LoftGhostRequest, guides: Wire[]): LoftGhostOptions {
+  return {
+    op: request.op,
+    thin: request.thin,
+    guides,
+    connections: request.connections?.map(connection => connection.map(point => new Point(...point))),
+    startCondition: toEndCondition(request.startCondition),
+    endCondition: toEndCondition(request.endCondition),
+  };
+}
+
+/**
+ * The loft's sections in surface mode, in argument order, each one profile
+ * read as curves: a statement's, or the picked edges (whose wrappers join
+ * `scratch`). Faces are refused as the build refuses them. Null if any
+ * names what the scene no longer holds.
+ */
+function resolveSurfaceSections(scene: Scene, refs: GhostSectionRef[], scratch: Shape[]): SurfaceProfile[] | null {
+  const profiles: SurfaceProfile[] = [];
+  for (const [k, ref] of refs.entries()) {
+    if (ref.kind === 'faces') {
+      throw SurfaceMode.faceProfileRefusal(LoftSurface.NAME, k);
+    }
+    if (ref.kind === 'sketch') {
+      const source = curveRowHolder(scene, ref);
+      if (!source) {
+        return null;
+      }
+      profiles.push({ sources: [source] });
+      continue;
+    }
+    const picked = resolvePickedEdges(scene, ref.entities, scratch);
+    if (!picked) {
+      return null;
+    }
+    profiles.push({ sources: [], picked });
+  }
+  return profiles;
+}
+
+/** The loft's sections, in argument order — null if any is no longer there. Picked edges are refused before. */
 function resolveSections(
   scene: Scene,
   refs: GhostSectionRef[],
@@ -3785,6 +3876,9 @@ function resolveSections(
 ): LoftGhostProfile[] | null {
   const profiles: LoftGhostProfile[] = [];
   for (const ref of refs) {
+    if (ref.kind === 'edges') {
+      return null;
+    }
     if (ref.kind === 'sketch') {
       const profile = findProfile(scene, ref);
       const plane = profile?.getPlane();

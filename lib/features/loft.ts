@@ -186,6 +186,8 @@ export class Loft extends ExtrudeBase implements ILoft {
           }
           if (profile.isExtrudable()) {
             UnfillableProfile.refuseOpen([], (profile as unknown as Extrudable).getGeometries(), LoftSurface.NAME, i);
+          } else if (profile.getShapes().some(shape => shape.isEdge())) {
+            throw UnfillableProfile.noFace(LoftSurface.NAME);
           }
           throw new Error("Could not extract wire from profile.");
         }

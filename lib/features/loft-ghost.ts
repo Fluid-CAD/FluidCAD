@@ -12,6 +12,10 @@ import { EdgeQuery } from "../oc/edge-query.js";
 import { FaceOps } from "../oc/face-ops.js";
 import { Mesh, MeshConfig } from "../oc/mesh.js";
 import { getOC } from "../oc/init.js";
+import { Sheet } from "../common/sheet.js";
+import { LoftSurface } from "./loft-surface.js";
+import type { SurfaceProfile } from "./surface-mode.js";
+import { UnfillableProfile } from "./unfillable-profile.js";
 
 /**
  * One resolved profile of a ghost loft — the two things a dialog chip can be:
@@ -43,6 +47,12 @@ export type LoftGhostSolids = {
   solids: Shape[];
   /** Everything built on the way there; dispose it alongside `solids`. */
   scratch: Shape[];
+  /**
+   * Why there is nothing to loft, where the apply would fail the same way
+   * and the dialog should say so: a sketch profile that is open. A profile
+   * with no curve yet is not one: it is only not drawn.
+   */
+  refusal?: string;
 };
 
 /**
@@ -70,8 +80,8 @@ export function buildLoftGhostSolids(
   const scratch: Shape[] = [];
   const solids: Shape[] = [];
   try {
-    collectSolids(profiles, options, solids, scratch);
-    return { solids, scratch };
+    const refusal = collectSolids(profiles, options, solids, scratch);
+    return refusal ? { solids, scratch, refusal } : { solids, scratch };
   } catch (err) {
     // A throw strands everything built so far out of the caller's reach —
     // free it here so a failed ghost costs nothing.
@@ -82,32 +92,34 @@ export function buildLoftGhostSolids(
   }
 }
 
+/** Lofts the profiles into `solids`; answers why there is nothing to loft, when the build would refuse it. */
 function collectSolids(
   profiles: LoftGhostProfile[],
   options: LoftGhostOptions,
   solids: Shape[],
   scratch: Shape[],
-): void {
-  // A loft needs two sections, and rails come in ones and twos
-  // (loft.ts:131) — the dialog reaches both states while composing.
-  if (profiles.length < 2 || options.guides.length > 2) {
-    return;
+): string | undefined {
+  if (!lofts(profiles, options)) {
+    return undefined;
   }
   const loftOptions = resolveLoftOptions(options);
 
   if (options.thin) {
     if (options.guides.length > 0) {
-      return;
+      return undefined;
     }
     collectThinSolids(profiles, options.thin, loftOptions, solids, scratch);
-    return;
+    return undefined;
   }
 
   const wires: Wire[] = [];
-  for (const profile of profiles) {
+  for (const [k, profile] of profiles.entries()) {
     const sections = sectionWires(profile, scratch);
     if (sections.length === 0) {
-      return;
+      // A sketch whose curves enclose no region is open: the build refuses
+      // it, in these words — unless connections, which say it their way.
+      const open = profile.kind === 'sketch' && profile.geometries.length > 0 && !options.connections?.length;
+      return open ? UnfillableProfile.open(LoftSurface.NAME, k).diagnostic : undefined;
     }
     // The skin carries exactly one section per profile (loft.ts:164).
     if (sections.length !== 1) {
@@ -119,6 +131,31 @@ function collectSolids(
     wires.push(sections[0]);
   }
   solids.push(...LoftOps.makeLoft(wires, loftOptions));
+  return undefined;
+}
+
+/**
+ * The ghost surface of a loft in surface mode: the profiles, each read as
+ * the build reads one (`LoftSurface`), skinned with the dialog's guides,
+ * connections and conditions by the call the build makes. Shows nothing
+ * while the dialog has fewer than two profiles or more than two rails;
+ * what the build refuses is thrown, in its words. The caller frees the
+ * sheets.
+ */
+export function buildLoftGhostSurfaces(profiles: readonly SurfaceProfile[], options: LoftGhostOptions): Sheet[] {
+  if (!lofts(profiles, options)) {
+    return [];
+  }
+  return LoftSurface.of(profiles, resolveLoftOptions(options)).sheets;
+}
+
+/**
+ * Whether there is anything to loft yet: a loft needs two sections, and
+ * rails come in ones and twos (loft.ts) — the dialog reaches both states
+ * while composing.
+ */
+function lofts(profiles: readonly unknown[], options: LoftGhostOptions): boolean {
+  return profiles.length >= 2 && options.guides.length <= 2;
 }
 
 /** Undefined for a plain loft. */

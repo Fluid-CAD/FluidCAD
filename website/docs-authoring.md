@@ -332,7 +332,7 @@ Dialog fields:
   **Pick sketch edges** / **Done** (hint *Click edges of a sketch*) makes a
   click on a sketch's wire or on an entity's timeline row that one edge
   (chip *Spline · s*, written `s.geometries.sp1`) instead of the whole
-  sketch; Revolve's Profile row has the same link.
+  sketch; Revolve's and Sweep's Profile rows have the same link.
 - **Revolve**: tabs **Solid / Surface**, then **Add / Remove / New**; the
   **Sketch** slot with **Pick regions** under it; **Axis** slot (a world
   axis clicked in 3D, an `axis()` line or row, a straight edge, a
@@ -349,9 +349,25 @@ Dialog fields:
   clicking Revolve open it on Surface with them in the Profile row and the
   Axis still armed. One edge selected alone is not taken (it may be the
   axis).
-- **Sweep**: tabs; **Profile**; **Path** (a sketch, a helix or any other
-  curve, or picked edges). A path that forks shows the refusal with its
-  point in the dialog; so does a Rib spine that forks.
+- **Sweep**: tabs **Solid / Surface**, then **Add / Remove / New**; the
+  **Sketch** slot with **Pick regions** under it; **Path** (a sketch, a
+  helix or any other curve, or picked edges); **Extend** with **Start** /
+  **End**; **Thin walls**; **Scope**. On **Surface** the Add / Remove / New
+  row and Scope leave the dialog, Thin walls is greyed out, and the Sketch
+  slot gives way to the **Profile** row of Extrude's Surface tab (with
+  **Pick sketch edges**); the Path and Extend stay. Edge clicks, sketch
+  wires and timeline rows go to whichever of Path and Profile is armed. An
+  open sketch under Solid shows *sweep: the profile is open, so it encloses
+  nothing to fill. Close it, turn on Thin walls, or choose Surface to make a
+  surface from it.*; a path with a sharp corner under Surface *sweep: a
+  surface cannot be swept around a sharp corner yet. Round the corner in
+  the path, or sweep each straight run separately.* It opens on Solid with
+  the Path armed; a curve, or two or more edges of a body, selected before
+  clicking Sweep open it on Surface with them in the Profile row and the
+  Path still armed, on a source the profile does not hold. One edge
+  selected alone is not taken (it may be the path). A path that forks
+  shows the refusal with its point in the dialog; so does a Rib spine that
+  forks.
 - **Loft**: tabs; **Sketches — in loft order** (reorderable); **Guides —
   optional, up to 2**; start / end condition (none / normal / tangent) with a
   magnitude; **Thin**.

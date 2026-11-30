@@ -1,7 +1,7 @@
 ---
 id: api/types/loft
 title: Loft
-summary: "The Loft type. Extends BooleanOperation; adds 15 methods."
+summary: "The Loft type. Extends BooleanOperation; adds 16 methods."
 tags: [api, type, interface]
 symbols: [Loft, ILoft]
 seeAlso: [api/loft, api/types/boolean-operation]
@@ -26,6 +26,7 @@ interface Loft extends BooleanOperation {
   internalEdges(...args: (number | EdgeFilter)[]): ISelection;
   capFaces(...args: (number | FaceFilter)[]): ISelection;
   capEdges(...args: (number | EdgeFilter)[]): ISelection;
+  surface(): SweptSurface;
 }
 ```
 
@@ -195,6 +196,24 @@ Selects edges on the cap faces of a thin-walled loft from open profiles.
 | Parameter | Type | Description |
 | --- | --- | --- |
 | `...args` | (`number` \| `EdgeFilter`)[] | Numeric indices or EdgeFilterBuilder instances to filter the selection. *(optional)* |
+
+### `surface()`
+
+Makes a surface instead of a solid: the surface is skinned through the
+profiles' curves, in order, on the solid loft's own skin, and left open
+at both ends — closed profiles give a tube with no caps, open ones a
+sheet whose rim is the first and last profile and the two sides
+between their ends. Each argument is one profile, read as one
+connected curve: a sketch, one entity of a sketch (`s.geometries.c1`),
+a curve, or a selection of edges; all open or all closed. Open
+profiles are turned to run the same way. Always a body of its own.
+With closed profiles it works with `.guides()`, `.connect()`,
+`.startCondition()` and `.endCondition()`; open profiles take a
+`'normal'` condition from a flat profile, and no guides, connections
+or `'tangent'` condition. `.thin()`, `.add()`, `.remove()` and
+`.scope()` are refused with it, as is a face profile.
+
+**Returns**: [[api/types/swept-surface]].
 
 ## Inherited
 

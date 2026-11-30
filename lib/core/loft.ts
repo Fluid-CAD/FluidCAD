@@ -5,8 +5,10 @@ import { ILoft, ISceneObject } from "./interfaces.js";
 
 interface LoftFunction {
   /**
-   * Creates a loft between two or more profiles.
-   * @param profiles - The profiles to loft between (minimum 2)
+   * Creates a loft between two or more profiles. Chain `.surface()` to skin
+   * a surface through the profiles' curves without capping it, so open
+   * profiles work.
+   * @param profiles - The profiles to loft between (minimum 2): sketches or faces; with `.surface()`, each one connected curve — a sketch, one entity of a sketch (`s.geometries.c1`), a curve or a selection of edges — all open or all closed
    */
   (...profiles: ISceneObject[]): ILoft;
 }

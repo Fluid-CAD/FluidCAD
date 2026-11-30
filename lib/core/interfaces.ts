@@ -1330,12 +1330,17 @@ export interface ILoft extends IBooleanOperation {
   /**
    * Makes a surface instead of a solid: the surface is skinned through the
    * profiles' curves, in order, on the solid loft's own skin, and left open
-   * at both ends — closed profiles give a tube with no caps. Each argument
-   * is one profile, read as one connected curve: a sketch, one entity of a
-   * sketch (`s.geometries.c1`), a curve, or a selection of edges. Always a
-   * body of its own. Works with `.guides()`, `.connect()`,
-   * `.startCondition()` and `.endCondition()`; `.thin()`, `.add()`,
-   * `.remove()` and `.scope()` are refused with it, as is a face profile.
+   * at both ends — closed profiles give a tube with no caps, open ones a
+   * sheet whose rim is the first and last profile and the two sides
+   * between their ends. Each argument is one profile, read as one
+   * connected curve: a sketch, one entity of a sketch (`s.geometries.c1`),
+   * a curve, or a selection of edges; all open or all closed. Open
+   * profiles are turned to run the same way. Always a body of its own.
+   * With closed profiles it works with `.guides()`, `.connect()`,
+   * `.startCondition()` and `.endCondition()`; open profiles take a
+   * `'normal'` condition from a flat profile, and no guides, connections
+   * or `'tangent'` condition. `.thin()`, `.add()`, `.remove()` and
+   * `.scope()` are refused with it, as is a face profile.
    */
   surface(): ISweptSurface;
 }

@@ -678,7 +678,7 @@ function stockOf(scope: SceneObject[] | HeldSolid[]): HeldSolid[] {
 export function cutWithSceneObjects(
   scope: SceneObject[] | HeldSolid[],
   toolShapes: Shape[],
-  plane: Plane,
+  plane: Plane | null,
   distance: number,
   caller: SceneObject,
   options?: {

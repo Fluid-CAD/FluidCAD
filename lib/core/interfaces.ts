@@ -1945,6 +1945,55 @@ export interface IWrap extends IBooleanOperation {
   region(...names: string[]): this;
 }
 
+/**
+ * A surface given a thickness: the solid `thicken()` makes, added to the
+ * model, cut out of it or kept apart like an extrude's.
+ */
+export interface IThicken extends IBooleanOperation {
+  /**
+   * Thickens half the thickness to each side of the surface. The sign of
+   * the thickness no longer matters.
+   */
+  symmetric(): this;
+
+  /**
+   * Selects the faces on the side the thickening starts from: the surface's
+   * own faces, or with `.symmetric()` the faces half the thickness behind it.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  startFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the faces on the offset side, the thickness away from the start faces.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  endFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the wall round the rim, between the start and the end faces.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  sideFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the edges of the start faces.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  startEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the edges of the end faces.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  endEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the edges of the wall that are not on the start or end faces.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  sideEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+}
+
 export type ShellJoinType = 'arc' | 'intersection' | 'tangent';
 
 export interface IShell extends ISceneObject {

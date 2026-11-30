@@ -1170,6 +1170,15 @@ export abstract class SceneObject implements Comparable<SceneObject>, Serializab
     return this._fusionScope || 'all';
   }
 
+  /** The objects `.scope(…)` names, in the order written: none for the default scope or a `.new()`. */
+  scopeObjects(): SceneObject[] {
+    const scope = this.getFusionScope();
+    if (scope instanceof SceneObject) {
+      return [scope];
+    }
+    return Array.isArray(scope) ? scope : [];
+  }
+
   getOperationMode(): OperationMode {
     return this._operationMode;
   }
@@ -1179,15 +1188,7 @@ export abstract class SceneObject implements Comparable<SceneObject>, Serializab
   }
 
   resolveFusionScope(sceneObjects: SceneObject[]): SceneObject[] {
-    const scope = this.getFusionScope();
-    if (scope === 'none') {
-      return [];
-    } else if (scope instanceof SceneObject) {
-      return [scope];
-    } else if (Array.isArray(scope)) {
-      return scope;
-    }
-    return sceneObjects;
+    return this.getFusionScope() === 'all' ? sceneObjects : this.scopeObjects();
   }
 
   /**

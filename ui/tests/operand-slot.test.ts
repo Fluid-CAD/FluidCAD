@@ -51,7 +51,7 @@ const rowOf = (id: string, objects = scene()) => objects.find(o => o.id === id)!
 const edge = (index = 0): SubSelection => ({ type: 'edge', index });
 const face = (index = 0): SubSelection => ({ type: 'face', index });
 
-function mount(kind: OperandKind, multiple = true, ordered = false) {
+function mount(kind: OperandKind, multiple = true, ordered = false, lastSelection = false) {
   const host = document.createElement('div');
   document.body.appendChild(host);
   const control = new OperandSlotControl(host, {
@@ -60,6 +60,7 @@ function mount(kind: OperandKind, multiple = true, ordered = false) {
     prompt: kind === 'curve' ? 'Pick curves or edges' : 'Pick surfaces or faces',
     multiple,
     ordered,
+    lastSelection,
   });
   control.setScene(scene());
   const chips = () => [...host.querySelectorAll<HTMLElement>('span.truncate[title]')].map(el => el.textContent);
@@ -485,5 +486,66 @@ describe('OperandSlotControl — an ordered list', () => {
     expect(control.setScene(scene('-2'))).toBe(true);
     expect(chips()).toEqual(TEXTS);
     expect(sent()).toBe('keep');
+  });
+});
+
+describe('OperandSlotControl — a statement that names none of the row\'s operands', () => {
+  const blockFace = (index: number) => ({ shapeId: 'block-solid', sub: { type: 'face' as const, index } });
+  /** The selection the statement takes, as the engine resolved it: two faces of the block. */
+  const SELECTION = { kind: 'entities' as const, entities: [blockFace(1), blockFace(2)] };
+  const offsetFaces = () => mount('surface', true, true, true);
+
+  it('opens on "Current: last selection", kept, lit as the selection once the engine answers', () => {
+    const { control, chips, sent, host } = offsetFaces();
+    control.seedKeep([]);
+    expect(chips()).toEqual(['Current: last selection']);
+    expect(host.querySelector('span.truncate[title]')!.getAttribute('title')).toContain('Not written in the statement');
+    expect(sent()).toBe('keep');
+    expect(control.highlight()).toEqual({ entities: [], wireIds: [], shapeIds: [] });
+    control.setKeepRefs([SELECTION]);
+    expect(control.highlight().entities).toEqual([blockFace(1), blockFace(2)]);
+    expect(sent()).toBe('keep');
+  });
+
+  it('starts a pick from the selection, adding to it or taking a face of it off, each a face of its own', () => {
+    const { control, chips, sent } = offsetFaces();
+    control.seedKeep([], [SELECTION]);
+    control.takeClick('block-solid', face(3));
+    expect(chips()).toEqual(['Picked face', 'Picked face', 'Picked face']);
+    expect(sent()).toEqual([blockFace(1), blockFace(2), blockFace(3)]);
+
+    control.seedKeep([], [SELECTION]);
+    control.takeClick('block-solid', face(1));
+    expect(sent()).toEqual([blockFace(2)]);
+    // Picked again, the face is a pick, not an element of the statement put back.
+    control.takeClick('block-solid', face(1));
+    expect(sent()).toEqual([blockFace(2), blockFace(1)]);
+  });
+
+  it('empties on its ✕, and goes back to the selection when a render drops the picks', () => {
+    const { control, chips, remove, sent } = offsetFaces();
+    control.seedKeep([], [SELECTION]);
+    remove(0);
+    expect(chips()).toEqual([]);
+    expect(sent()).toEqual([]);
+
+    control.seedKeep([], [SELECTION]);
+    control.takeClick('block-solid', face(3));
+    expect(control.setScene(scene('-2'))).toBe(true);
+    expect(chips()).toEqual(['Current: last selection']);
+    expect(sent()).toBe('keep');
+  });
+
+  it('keeps the elements of a statement that names them by their place, and a row without it shows nothing for none', () => {
+    const named = offsetFaces();
+    named.control.seedKeep(['block.sideFaces()'], [SELECTION]);
+    expect(named.chips()).toEqual(['block.sideFaces()']);
+    named.control.takeClick('block-solid', face(3));
+    expect(named.sent()).toEqual(['kept:0', blockFace(3)]);
+
+    const plain = mount('surface', true, true);
+    plain.control.seedKeep([]);
+    expect(plain.chips()).toEqual([]);
+    expect(plain.sent()).toBe('keep');
   });
 });

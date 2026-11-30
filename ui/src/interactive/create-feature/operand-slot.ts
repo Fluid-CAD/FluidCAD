@@ -57,6 +57,16 @@ type OperandPick = ScenePick | { kind: 'kept'; sourceIndex: number };
 type OperandKeep = { text: string; ref: SourceSlotRef | null };
 
 /**
+ * The chip of a statement that names none of a `lastSelection` row's
+ * operands: its feature takes the `select(…)` written before it.
+ */
+const LAST_SELECTION_CHIP: PickSlotChip = {
+  label: 'Current: last selection',
+  title: 'Not written in the statement: it takes the selection made before it',
+  removable: true,
+};
+
+/**
  * A dialog row that collects curve picks or surface picks. What a click
  * means is the same in every tool that takes one, so it is decided here:
  *
@@ -85,7 +95,10 @@ type OperandKeep = { text: string; ref: SourceSlotRef | null };
  * list slot whose elements all resolved starts from them, so a pick adds to
  * what the statement has. A single slot emptied goes back to the
  * statement's own; a list the user emptied, kept chips included (each has
- * its ✕), stays empty.
+ * its ✕), stays empty. A row whose statement may name none of its operands
+ * (`lastSelection`: the feature then takes the `select(…)` before it) opens
+ * an edit of one on a "Current: last selection" chip, kept the same way —
+ * lit as the selection, and the start a pick adds to.
  *
  * An **ordered** list is one whose picks are each a piece of their own, kept
  * one by one — in an order that matters (a composite curve's pieces: the
@@ -125,6 +138,8 @@ export class OperandSlotControl {
   private readonly multiple: boolean;
   /** An ordered list: an edit keeps the statement's elements one by one, by their place. */
   private readonly ordered: boolean;
+  /** A statement may name none of the row's operands: its feature takes the selection before it. */
+  private readonly lastSelection: boolean;
   /** The row takes one entity of a sketch on its own while {@link entityPicking} is on. */
   private readonly sketchEntities: boolean;
   /** A click on a sketch's wire is the entity clicked, not the sketch. */
@@ -136,6 +151,8 @@ export class OperandSlotControl {
   private keeps: OperandKeep[] | null = null;
   /** Edit mode: the slot still holds the statement's own argument, untouched. */
   private keeping = false;
+  /** Edit mode: the statement names none of the row's operands, and the one keep is the selection before it. */
+  private keepsSelection = false;
   /** One consumed-reveal owner per chip position. */
   private readonly revealOwners: object[] = [];
 
@@ -147,11 +164,14 @@ export class OperandSlotControl {
       ordered?: boolean;
       /** A curve row that can take one entity of a sketch on its own (see {@link setEntityPicking}). */
       sketchEntities?: boolean;
+      /** A statement may name none of the row's operands, its feature taking the `select(…)` before it. */
+      lastSelection?: boolean;
     },
   ) {
     this.kind = opts.kind;
     this.prompt = opts.prompt;
     this.ordered = opts.ordered === true;
+    this.lastSelection = opts.lastSelection === true;
     this.multiple = opts.multiple || this.ordered;
     this.sketchEntities = opts.sketchEntities === true && opts.kind === 'curve';
     this.catalogue = new OperandOptions(opts.kind, { label: opts.label, sketchEntities: this.sketchEntities });
@@ -180,6 +200,7 @@ export class OperandSlotControl {
   reset(): void {
     this.keeps = null;
     this.keeping = false;
+    this.keepsSelection = false;
     this.picked = [];
     this.entityPicking = false;
     this.render();
@@ -209,13 +230,18 @@ export class OperandSlotControl {
    * element text, with what the engine resolved each to (`refs`, in the same
    * order) — what the kept chips light up, and what a list slot's first pick
    * starts from. An ordered list holds each element as a kept chip of its
-   * own from the start.
+   * own from the start. A `lastSelection` row over a statement of no texts
+   * keeps the selection before it, as one chip (`refs[0]` what it resolved
+   * to) a pick starts from.
    */
   seedKeep(texts: string[], refs: (SourceSlotRef | null | undefined)[] = []): void {
-    this.keeps = texts.map((text, index) => ({ text, ref: refs[index] ?? null }));
+    this.keepsSelection = this.lastSelection && texts.length === 0;
+    this.keeps = this.keepsSelection
+      ? [{ text: '', ref: refs[0] ?? null }]
+      : texts.map((text, index) => ({ text, ref: refs[index] ?? null }));
     this.entityPicking = false;
-    this.keeping = !this.ordered;
-    this.picked = this.ordered ? texts.map((_, sourceIndex): OperandPick => ({ kind: 'kept', sourceIndex })) : [];
+    this.keeping = !this.byPlace;
+    this.picked = this.byPlace ? texts.map((_, sourceIndex): OperandPick => ({ kind: 'kept', sourceIndex })) : [];
     this.render();
   }
 
@@ -554,15 +580,23 @@ export class OperandSlotControl {
    * ordered one never does.
    */
   private settle(dropped = false): void {
-    const restores = dropped ? !this.ordered : !this.multiple;
+    const restores = dropped ? !this.byPlace : !this.multiple;
     if (this.keeps !== null && this.picked.length === 0 && restores) {
       this.keeping = true;
     }
   }
 
+  /**
+   * An edit keeps the statement's elements one by one, by their place: an
+   * ordered list over a statement that names them.
+   */
+  private get byPlace(): boolean {
+    return this.ordered && this.keeps !== null && !this.keepsSelection;
+  }
+
   /** An ordered list's edit holds every element of the statement's argument, kept, in the statement's order: nothing to rewrite. */
   private untouched(): boolean {
-    return this.ordered && this.keeps !== null && this.picked.length === this.keeps.length
+    return this.byPlace && this.picked.length === this.keeps!.length
       && this.picked.every((pick, index) => pick.kind === 'kept' && pick.sourceIndex === index);
   }
 
@@ -577,10 +611,10 @@ export class OperandSlotControl {
    * for exactly this one thing, put back as written.
    */
   private asHeld(pick: ScenePick): OperandPick {
-    if (!this.ordered || this.keeps === null) {
+    if (!this.byPlace) {
       return pick;
     }
-    const sourceIndex = this.keeps.findIndex((keep, index) => {
+    const sourceIndex = this.keeps!.findIndex((keep, index) => {
       if (this.picked.some(held => held.kind === 'kept' && held.sourceIndex === index)) {
         return false;
       }
@@ -648,9 +682,9 @@ export class OperandSlotControl {
 
   private render(): void {
     const chips = this.keeping
-      ? (this.keeps ?? []).map((keep): PickSlotChip => this.multiple
-        ? { label: `Current: ${keep.text}`, title: keep.text, removable: true }
-        : keepChip(keep.text))
+      ? (this.keeps ?? []).map((keep): PickSlotChip => this.keepsSelection ? LAST_SELECTION_CHIP
+        : this.multiple ? { label: `Current: ${keep.text}`, title: keep.text, removable: true }
+          : keepChip(keep.text))
       : this.picked.map(pick => this.chipFor(pick));
     this.slot.setChips(chips);
     // A list keeps its prompt under the chips: it always takes one more.

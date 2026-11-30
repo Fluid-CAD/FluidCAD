@@ -27,6 +27,13 @@ export type OperandRowSpec<R extends string> = {
    * the new picks after them ({@link OperandSlotControl}).
    */
   ordered?: boolean;
+  /**
+   * A statement may name none of the row's operands, its feature taking the
+   * `select(…)` written before it (an offset surface's faces): an edit of
+   * one opens on a "Current: last selection" chip, kept until a pick or its
+   * ✕ ({@link OperandSlotControl}).
+   */
+  lastSelection?: boolean;
 };
 
 /**
@@ -129,6 +136,7 @@ export abstract class OperandRowPanel<R extends string, X extends string = never
         prompt: spec.prompt,
         multiple: true,
         ordered: spec.ordered,
+        lastSelection: spec.lastSelection,
       });
       control.onArm = () => this.armRow(spec.row);
       control.onChange = () => this.onChange?.();

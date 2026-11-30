@@ -69,6 +69,8 @@ export type SceneParserContext = {
   addSceneObject(obj: SceneObject): void;
   addSceneObjects(objs: SceneObject[]): void;
   getLastExtrudable(): Extrudable | null;
+  /** The last statement of the scope being written that `test` accepts (see `Scene.getLastStatement`). */
+  getLastStatement(test: (object: SceneObject) => boolean): SceneObject | null;
   getLastSelection(): SelectSceneObject | null;
   getLastSelections(): SelectSceneObject[] | null;
   startProgressiveContainer(obj: SceneObject): void;
@@ -142,6 +144,9 @@ export function registerBuilder<T extends Function>(
       },
       getLastExtrudable() {
         return scene.getLastExtrudable();
+      },
+      getLastStatement(test) {
+        return scene.getLastStatement(test);
       },
       getLastSelection() {
         return scene.getLastSelection();

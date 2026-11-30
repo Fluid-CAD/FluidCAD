@@ -7,6 +7,7 @@ import revolve from "../../../core/revolve.js";
 import sweep from "../../../core/sweep.js";
 import select from "../../../core/select.js";
 import thicken from "../../../core/thicken.js";
+import cylinder from "../../../core/cylinder.js";
 import { circle, line, offset, project } from "../../../core/2d/index.js";
 import { edge, face } from "../../../filters/index.js";
 import { ExtrudeBase } from "../../../features/extrude-base.js";
@@ -104,6 +105,39 @@ describe("offset(distance, faces): the migration from the face outline", () => {
       render();
       expect(errorOf(e)).toBe(refusal(MESSAGE, holesHint("extrude")));
     });
+
+    describe.each([
+      { face: "a plain face", hole: false, hintFor: hint },
+      { face: "a face with a hole", hole: true, hintFor: holesHint },
+    ])("written without a profile, after the offset of $face", ({ hole, hintFor }) => {
+      // What the old meaning made the last profile, and so what each of
+      // these took: the offset written after the last sketch.
+      const STATEMENTS: Record<string, (path: unknown) => unknown> = {
+        extrude: () => extrude(5),
+        cut: () => cut(5),
+        revolve: () => revolve("x"),
+        sweep: path => sweep(path as Chain),
+      };
+
+      it.each(Object.keys(STATEMENTS))("is refused in %s", callee => {
+        const body = block(hole);
+        const path = sketch("xz", () => {
+          line([0, 50], [0, 80]);
+        });
+        offset(3, body.endFaces());
+        const feature = STATEMENTS[callee](path);
+        render();
+        expect(errorOf(feature)).toBe(refusal(MESSAGE, hintFor(callee)));
+      });
+    });
+
+    it("is refused written without a profile where no sketch comes before the offset", () => {
+      cylinder(20, 10);
+      offset(3, select(face().onPlane("xy", 10)));
+      const e = extrude(5);
+      render();
+      expect(errorOf(e)).toBe(refusal(MESSAGE, hint("extrude")));
+    });
   });
 
   describe("the replacement gives the profile the old call gave", () => {
@@ -186,6 +220,28 @@ describe("offset(distance, faces): the migration from the face outline", () => {
       const e = extrude(5, offset(3, body.endFaces(), body.sideFaces(0)));
       render();
       expect(errorOf(e) ?? "").not.toContain(MESSAGE);
+    });
+
+    it("lets a statement written without a profile take the sketch written after the offset", () => {
+      const body = block();
+      offset(3, body.endFaces());
+      sketch("xy", () => {
+        testRect(10, 10, { at: [200, 0] });
+      });
+      const { volume, box } = profileOf((extrude(5) as Chain).new());
+      expect(volume).toBeCloseTo(500, 6);
+      expect(box).toEqual({ x: [200, 210], y: [0, 10], z: [0, 5] });
+    });
+
+    it("lets a statement written without a profile after the offset of curved faces take the last sketch", () => {
+      sketch("xy", () => {
+        circle([0, 0], 40);
+      });
+      const body = extrude(50) as unknown as ExtrudeBase;
+      offset(3, body.sideFaces());
+      const { volume, box } = profileOf((extrude(5) as Chain).new());
+      expect(volume).toBeCloseTo(Math.PI * 20 ** 2 * 5, 6);
+      expect(box).toEqual({ x: [-20, 20], y: [-20, 20], z: [0, 5] });
     });
 
     it("lets the offset of a face be used as a surface: thickened, it is a solid", () => {

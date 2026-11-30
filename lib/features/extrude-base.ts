@@ -6,7 +6,8 @@ import { BuildSceneObjectContext, SceneObject } from "../common/scene-object.js"
 import { LazySelectionSceneObject } from "./lazy-scene-object.js";
 import { BucketSelection, EdgeBucketArgs, FaceBucketArgs } from "./bucket-selection.js";
 import { SurfaceObject } from "./surface-object.js";
-import { refuseOffsetOutline } from "./offset-outline-guard.js";
+import { ImplicitProfile, refuseOffsetOutline } from "./offset-outline-guard.js";
+import { Operands } from "../common/operands.js";
 import { Extrudable } from "../helpers/types.js";
 import { BuildError } from "../common/build-error.js";
 import { IExtrude, ISceneObject } from "../core/interfaces.js";
@@ -48,15 +49,22 @@ export type SolidOnlyCall = 'thin' | 'draft' | 'drill' | 'region' | 'endOffset' 
 /**
  * The profile a feature is built over: one object, or several given one
  * after the other (`extrude(25, s, c).surface()`), which a surface reads
- * as one profile and a solid refuses.
+ * as one profile and a solid refuses; or, written without one, the last
+ * sketch with the offset surface written after it (`ImplicitProfile`).
  */
-export type ProfileSource = Extrudable | SceneObject | readonly SceneObject[];
+export type ProfileSource = Extrudable | SceneObject | readonly SceneObject[] | ImplicitProfile;
 
 export abstract class ExtrudeBase extends SceneObject implements IExtrude {
   protected _extrudable: Extrudable | null = null;
   protected _faceSource: SceneObject | null = null;
   /** The profiles given after the first, in the order written. */
   private _moreSources: readonly SceneObject[] = [];
+  /**
+   * For a statement written without a profile: the offset surface written
+   * after the sketch it takes, which the old meaning of `offset` made its
+   * profile instead (see `refuseOffsetOutline`). Null otherwise.
+   */
+  private _implicitOutline: SceneObject | null = null;
   protected _draft?: number | [number, number];
   protected _endOffset?: number;
   protected _drill?: boolean = true;
@@ -74,6 +82,10 @@ export abstract class ExtrudeBase extends SceneObject implements IExtrude {
 
   constructor(profile?: ProfileSource) {
     super();
+    if (profile instanceof ImplicitProfile) {
+      this._implicitOutline = profile.outline;
+      profile = profile.extrudable ?? undefined;
+    }
     const [source, ...more] = ExtrudeBase.sourcesOf(profile);
     if (source) {
       if (source.isExtrudable()) {
@@ -85,7 +97,7 @@ export abstract class ExtrudeBase extends SceneObject implements IExtrude {
     this._moreSources = more;
   }
 
-  private static sourcesOf(profile: ProfileSource | undefined): readonly SceneObject[] {
+  private static sourcesOf(profile: Exclude<ProfileSource, ImplicitProfile> | undefined): readonly SceneObject[] {
     if (!profile) {
       return [];
     }
@@ -187,10 +199,10 @@ export abstract class ExtrudeBase extends SceneObject implements IExtrude {
    * given in place of a sketch that holds no face (a curve, an edge
    * selection) has nothing to fill or sweep: refused, where it used to fail
    * on its missing plane. So is the offset of coplanar faces a model
-   * written for `offset`'s old meaning extrudes (see `refuseOffsetOutline`).
+   * written for `offset`'s old meaning extrudes ({@link refuseOldOutline}).
    */
   protected requireFillableSource(): void {
-    refuseOffsetOutline(this._faceSource, this.getType());
+    this.refuseOldOutline();
     if (this._faceSource && this.getSourceFaces().length === 0) {
       throw UnfillableProfile.noFace(this.getType());
     }
@@ -201,16 +213,25 @@ export abstract class ExtrudeBase extends SceneObject implements IExtrude {
    * sweep): a curve, an edge selection, faces or a body given as the source
    * are refused, the curves pointing to `.surface()` — and the offset of
    * coplanar faces in the words of `offset`'s old meaning
-   * (`refuseOffsetOutline`).
+   * ({@link refuseOldOutline}).
    */
   protected requireSketchSource(): void {
+    this.refuseOldOutline();
     if (!this._faceSource) {
       return;
     }
-    refuseOffsetOutline(this._faceSource, this.getType());
     throw this.getSourceFaces().length === 0
       ? UnfillableProfile.noFace(this.getType(), false)
       : UnfillableProfile.notASketch(this.getType());
+  }
+
+  /**
+   * Refuses what `offset`'s old meaning would have had this statement build
+   * on: its face source, or — written without a profile — the offset
+   * surface written after the sketch it takes (`refuseOffsetOutline`).
+   */
+  private refuseOldOutline(): void {
+    refuseOffsetOutline(this._faceSource ?? this._implicitOutline, this.getType());
   }
 
   getSourceFaces(): Face[] {
@@ -778,6 +799,7 @@ export abstract class ExtrudeBase extends SceneObject implements IExtrude {
     this._drill = other._drill;
     this._surface = other._surface;
     this._cut = other._cut;
+    this._implicitOutline = other._implicitOutline;
     other._solidCalls.forEach(call => this._solidCalls.add(call));
     return this;
   }
@@ -856,6 +878,7 @@ export abstract class ExtrudeBase extends SceneObject implements IExtrude {
     // that gained or lost one must rebuild even where the state is the same.
     if (this._surface !== other._surface
       || this._cut !== other._cut
+      || !Operands.sameOne(this._implicitOutline, other._implicitOutline)
       || this._solidCalls.size !== other._solidCalls.size
       || [...this._solidCalls].some(call => !other._solidCalls.has(call))) {
       return false;

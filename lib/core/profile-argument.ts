@@ -3,6 +3,7 @@ import { SelectSceneObject } from "../features/select.js";
 import type { ProfileSource } from "../features/extrude-base.js";
 import type { Extrudable } from "../helpers/types.js";
 import type { SceneParserContext } from "../index.js";
+import { implicitProfile } from "../features/offset-outline-guard.js";
 
 /**
  * How a profile feature's builder (extrude, revolve, sweep) reads the profile
@@ -22,6 +23,8 @@ import type { SceneParserContext } from "../index.js";
  * axis, a sketch line among them (`revolve(l, s)`), are never taken for a
  * profile. A feature whose first argument is its own even when it is a
  * sketch standing alone (a sweep's path, `sweep(s)`) says so with `own`.
+ * With no profile written, the feature takes the last sketch, and for one
+ * release the offset surface written after it (`implicitProfile`).
  */
 export class ProfileArgument {
 
@@ -40,7 +43,7 @@ export class ProfileArgument {
       profiles.unshift(source);
     }
     if (profiles.length === 0) {
-      return context.getLastExtrudable() || undefined;
+      return implicitProfile(context);
     }
     return profiles.length === 1 ? profiles[0] : profiles;
   }

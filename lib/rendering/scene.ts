@@ -733,28 +733,23 @@ export class Scene {
   }
 
   getLastExtrudable(): Extrudable | null {
+    return this.getLastStatement(object => object.isExtrudable()) as Extrudable | null;
+  }
+
+  /**
+   * The last statement of the scope being written that `test` accepts:
+   * inside a part, among the part's direct children; outside every part,
+   * among the top-level objects. Null when none does.
+   */
+  getLastStatement(test: (object: SceneObject) => boolean): SceneObject | null {
     const activePart = this.getActivePart();
-    let count = this.sceneObjects.length;
-
-    while (count--) {
-      const object = this.sceneObjects[count];
-      if (!object.isExtrudable()) {
-        continue;
-      }
-
-      if (activePart) {
-        // Inside a Part: find extrudables that are direct children of this Part
-        if (object.getParent() === activePart) {
-          return object as Extrudable;
-        }
-      } else {
-        // Outside any Part: original behavior (top-level only)
-        if (!object.parentId) {
-          return object as Extrudable;
-        }
+    for (let i = this.sceneObjects.length - 1; i >= 0; i--) {
+      const object = this.sceneObjects[i];
+      const inScope = activePart ? object.getParent() === activePart : !object.parentId;
+      if (inScope && test(object)) {
+        return object;
       }
     }
-
     return null;
   }
 

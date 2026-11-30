@@ -12,7 +12,6 @@ import { OperandOptions, type OperandHighlight, type OperandOption, type ScenePi
 import type { ResultKind } from './panel-controls';
 import type { PickOutcome } from './schema/schema-pickers';
 import { sourceChip } from './sketch-profiles';
-import type { KeptProfileKind } from './surface-profile-picker';
 
 /**
  * One profile of an ordered list, one argument of the statement each: a
@@ -29,6 +28,16 @@ type ProfileRow =
 
 /** Whether a profile is a closed loop, one open curve, or neither as far as the scene can tell. */
 export type ProfileClosure = 'closed' | 'open' | null;
+
+/**
+ * What a profile is, for the result kinds: faces of a body, which only a
+ * solid takes; a statement whole that both take — a sketch, or a curve
+ * object an edited statement already has, which the engine reads by its
+ * wire; or curves only a surface takes — a curve object picked, which a
+ * solid is not written from, one entity of a sketch, edges of a body. Null
+ * while that is not known.
+ */
+export type ProfileKind = 'faces' | 'whole' | 'curves' | null;
 
 /**
  * What the profile rows tell their dialog: the rows moved (`order[i]` is
@@ -48,9 +57,9 @@ const KEPT_IN_CREATE = 'A kept profile only exists while editing a statement.';
  * The ordered profiles of a statement that takes them one argument each (a
  * loft's), for both result kinds. A solid fills each profile, so it takes
  * sketches and faces of bodies; a surface skins through each profile's
- * curves, so it takes sketches, curve objects, single edges of a sketch
- * and edges of bodies. The list is the same for both kinds: a row the kind
- * on show cannot take stays in its place and the dialog says so
+ * curves, so it takes sketches, curve objects, single edges of a sketch and
+ * edges of bodies. The list is the same for both kinds: a row the kind on
+ * show cannot take stays in its place and the dialog says so
  * ({@link kindRefusal}), so a change of kind never reorders the profiles
  * nor loses one.
  *
@@ -381,33 +390,34 @@ export class ProfileRows implements CurvePickTarget {
   }
 
   /**
-   * What the profile at `index` is, as far as the scene and the engine
-   * tell: a sketch, which both kinds take; a face, a solid's alone; curves —
-   * a curve object, an entity of a sketch, edges — a surface's alone; null
-   * while a kept argument is not resolved, which is left to the engine.
+   * What the profile at `index` is ({@link ProfileKind}), as far as the
+   * scene and the engine tell; null while a kept argument is not resolved,
+   * which is left to the engine.
    */
-  kindAt(index: number): KeptProfileKind {
+  kindAt(index: number): ProfileKind {
     const picks = this.picksOf(this.rows[index]);
     if (!picks || picks.length === 0) {
       return null;
     }
     if (picks.every(pick => pick.kind === 'entity' && pick.entity.sub.type === 'face')) {
-      return 'face';
+      return 'faces';
     }
-    if (picks.length === 1 && picks[0].kind === 'object' && picks[0].option.row.type === 'sketch' && !picks[0].option.sketch) {
-      return 'sketch';
+    if (picks.length === 1 && picks[0].kind === 'object' && !picks[0].option.sketch) {
+      return this.rows[index].kind === 'kept' || picks[0].option.row.type === 'sketch' ? 'whole' : 'curves';
     }
     return picks.every(pick => pick.kind === 'object' || pick.entity.sub.type === 'edge') ? 'curves' : null;
   }
 
   /**
    * Why the result kind on show cannot be made from the rows, or null: the
-   * first profile that is a face for a surface, or curves for a solid.
+   * first profile that is faces for a surface, or curves for a solid.
+   * Whether a statement held whole encloses anything a solid fills is the
+   * engine's to say.
    */
   kindRefusal(kind: ResultKind): string | null {
     for (const index of this.rows.keys()) {
       const what = this.kindAt(index);
-      if (kind === 'surface' && what === 'face') {
+      if (kind === 'surface' && what === 'faces') {
         return `Profile ${index + 1} is a face, and a surface is made from curves. Take it off, or choose Solid.`;
       }
       if (kind === 'solid' && what === 'curves') {

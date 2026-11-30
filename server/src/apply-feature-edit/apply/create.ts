@@ -26,6 +26,7 @@ import { projectedCurveCreateError } from '../features/projected-curve.ts';
 import { offsetCurveCreateError } from '../features/offset-curve.ts';
 import { bridgeCreateError } from '../features/bridge.ts';
 import { COMPOSITE_CURVE_FEATURE, compositeCurveCreateError } from '../features/composite-curve.ts';
+import { thickenCreateError } from '../features/thicken.ts';
 import { loftCreateError } from '../features/loft.ts';
 import { revolveCreateError } from '../features/revolve.ts';
 import { sweepCreateError } from '../features/sweep.ts';
@@ -202,6 +203,14 @@ export async function applyCreateEdit(
     // The pieces hold curve picks, each a bound producer or an edge
     // selector part of its own; none, or a face among them, is refused.
     const refusal = compositeCurveCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
+    }
+  } else if (spec.feature === 'thicken') {
+    // The surfaces hold surface picks, each a bound producer or a face
+    // selector part, the scope bound solid producers; a literal zero
+    // thickness is refused as the engine refuses it.
+    const refusal = thickenCreateError(spec);
     if (refusal) {
       return { newCode: code, error: refusal };
     }

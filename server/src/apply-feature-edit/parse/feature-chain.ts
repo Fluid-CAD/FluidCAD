@@ -32,6 +32,7 @@ import { parseJoinSegment } from '../features/shell.ts';
 import { SYMMETRIC } from '../features/flag-option.ts';
 import { parseSweepExtendSegments } from '../features/sweep.ts';
 import { parseTextChain } from '../features/text.ts';
+import { parseThickenChain } from '../features/thicken.ts';
 import { parseHoleChain } from '../features/hole.ts';
 import { CustomFeatureStatement } from '../features/custom.ts';
 import { FeatureCallees } from '../producers/callees.ts';
@@ -376,6 +377,10 @@ export function parseFeatureChain(
 
   if (feature === COMPOSITE_CURVE_FEATURE) {
     return parseCompositeCurveChain(args, start, end);
+  }
+
+  if (feature === 'thicken') {
+    return parseThickenChain(args, recognized, start, end, parseScopeSegment(recognized, start));
   }
 
   const isCut = chain.root.name === 'cut';

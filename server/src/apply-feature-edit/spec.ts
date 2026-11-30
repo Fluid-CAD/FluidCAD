@@ -70,6 +70,7 @@ import type { TranslateEditOptions, TranslationSpec } from './features/translate
 import type { ShellEditOptions, ShellJoinSlot } from './features/shell.ts';
 import type { SweepEditOptions } from './features/sweep.ts';
 import type { TextStatementOptions } from './features/text.ts';
+import type { ThickenEdit, ThickenEditOptions } from './features/thicken.ts';
 import type { WrapEditOptions } from './features/wrap.ts';
 import type { HoleFastenSpec, HolePlacementSpec, HoleValueOptions } from './features/hole.ts';
 import type { HoleEditOptions } from './features/hole.ts';
@@ -83,7 +84,7 @@ import type { BooleanSlot, TextSlot } from './value-slots.ts';
  * here so the transform stays a dependency-free string function.
  */
 export type ApplyFeatureEditSpec = {
-  feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'text' | 'wrap' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'project' | 'offset' | 'rib' | 'connector' | 'expose' | 'part' | 'section' | 'hole' | 'split' | 'color' | 'custom' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve';
+  feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'text' | 'wrap' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'project' | 'offset' | 'rib' | 'connector' | 'expose' | 'part' | 'section' | 'hole' | 'split' | 'color' | 'custom' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken';
   /** Numeric parameter (radius/distance/thickness); absent for sketch. */
   value?: ValueExpr;
   /**
@@ -173,6 +174,12 @@ export type ApplyFeatureEditSpec = {
    * edge selector parts, each written as an argument of its own.
    */
   compositeCurve?: CompositeCurveEditOptions;
+  /**
+   * Thicken-only payload: its thickness, the picks of its surfaces (bound
+   * surface producers or face selector parts), `.symmetric()`, the
+   * operation and the `.scope(…)` targets (bound solid producers).
+   */
+  thicken?: ThickenEditOptions;
   /** Repeat-only payload; `parts` (if any) render the axis/plane selector. */
   repeat?: RepeatEditOptions;
   /** Copy-only payload; `parts` (if any) render the axis selector. */
@@ -869,6 +876,14 @@ export type FeatureStatementEditTarget = {
    * pick.
    */
   compositeCurve?: CompositeCurveEdit;
+  /**
+   * Thicken: the surfaces `keep` (or absent) re-emit the statement's own
+   * argument verbatim, `picks` writes the re-picked surfaces and faces; the
+   * thickness, the operation and `.symmetric()` replace the statement's when
+   * given, else stay as written; the scope is the shared full-replacement
+   * list (absent keeps, `[]` drops the chain).
+   */
+  thicken?: ThickenEdit;
   /**
    * Sketch retarget (the sketch dialog's re-pick): rewrite the statement's
    * target argument — an origin-plane literal, a bound `plane(…)` producer,

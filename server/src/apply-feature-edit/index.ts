@@ -28,6 +28,7 @@ export type {
   FeatureStatementEditTarget,
   SketchClosedEditSpec,
 } from './spec.ts';
+export { validEditOp } from './spec.ts';
 export {
   renderConnectorAnchorSuffix,
   renderConnectorChain,
@@ -163,6 +164,15 @@ export {
   type CompositeCurveEditOptions,
   type CompositeCurveRow,
 } from './features/composite-curve.ts';
+export {
+  renderThickenStatement,
+  THICKEN_CALLEE,
+  THICKEN_ROWS,
+  THICKEN_THICKNESS,
+  type ThickenEdit,
+  type ThickenEditOptions,
+  type ThickenRow,
+} from './features/thicken.ts';
 export {
   renderRepeatAxisExpr,
   renderRepeatPlaneExpr,

@@ -28,6 +28,7 @@ import { renderSplitPlaneExpr, renderSplitStatement } from '../features/split.ts
 import { renderShellJoinChain } from '../features/shell.ts';
 import { renderCreatedSweep } from '../features/sweep.ts';
 import { renderTextStatement } from '../features/text.ts';
+import { renderThickenStatement } from '../features/thicken.ts';
 import { renderWrapStatement } from '../features/wrap.ts';
 import type { ProducerBinding } from '../producers/bindings.ts';
 import { renderSelectorArgs, renderSelectorPartExpr } from './selectors.ts';
@@ -125,6 +126,9 @@ export function buildStatement(
   }
   if (spec.feature === COMPOSITE_CURVE_FEATURE) {
     return renderCompositeCurveStatement(spec.compositeCurve!, spec.parts, i => bindings[i].varName);
+  }
+  if (spec.feature === 'thicken') {
+    return renderThickenStatement(spec.thicken!, spec.parts, i => bindings[i].varName);
   }
   if (spec.feature === 'repeat') {
     const rp = spec.repeat!;

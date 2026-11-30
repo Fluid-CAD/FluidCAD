@@ -13,7 +13,7 @@ import { curveCallees, hasPartTool, placementOf, readsAsCurve } from '../parse/p
  * would produce broken code, so we refuse instead.
  */
 const PRODUCER_CALLEES = new Set([
-  'extrude', 'cut', 'revolve', 'sweep', 'loft', 'rib', 'wrap', 'shell', 'hole',
+  'extrude', 'cut', 'revolve', 'sweep', 'loft', 'rib', 'wrap', 'shell', 'hole', 'thicken',
 ]);
 
 /**

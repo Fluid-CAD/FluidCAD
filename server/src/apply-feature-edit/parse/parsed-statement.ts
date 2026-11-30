@@ -20,15 +20,15 @@ import type { RegionName, ValueExpr } from '../value-expr.ts';
 import type { BooleanSlot, ChoiceSlot, TextSlot } from '../value-slots.ts';
 
 /** Feature kinds whose statements the edit dialogs can rewrite in place. */
-export type EditableFeatureKind = 'extrude' | 'sweep' | 'loft' | 'shell' | 'fillet' | 'chamfer' | 'revolve' | 'text' | 'wrap' | 'sketch' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'plane' | 'offset' | 'project' | 'rib' | 'connector' | 'hole' | 'split' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve';
+export type EditableFeatureKind = 'extrude' | 'sweep' | 'loft' | 'shell' | 'fillet' | 'chamfer' | 'revolve' | 'text' | 'wrap' | 'sketch' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'plane' | 'offset' | 'project' | 'rib' | 'connector' | 'hole' | 'split' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken';
 
 /**
  * A statement's parsed `.scope(…)` chain, shared by every feature that
- * writes one (rib, extrude, sweep, loft, revolve). `scopeTexts` carries the
- * argument expressions verbatim; `scopeRefs` (same length) carries the
- * source location of the feature statement each argument references — a
- * plain identifier's bound call — or null when it names none; it lets the
- * edit dialog seed scope chips as their solid rows.
+ * writes one (rib, extrude, sweep, loft, revolve, thicken). `scopeTexts`
+ * carries the argument expressions verbatim; `scopeRefs` (same length)
+ * carries the source location of the feature statement each argument
+ * references — a plain identifier's bound call — or null when it names
+ * none; it lets the edit dialog seed scope chips as their solid rows.
  */
 export type ParsedScopeChain = {
   /** `.scope(…)` argument texts, verbatim; empty when the chain is absent. */
@@ -242,6 +242,23 @@ export type ParsedFeatureStatement =
     /** The `on` option's value as written (`on` for the shorthand). */
     onArg: string;
   }
+  | (ParsedScopeChain & {
+    feature: 'thicken';
+    /** The operation its chains name; an add when neither `.remove()` nor `.new()` (`.add()` reads as it). */
+    op: 'add' | 'remove' | 'new';
+    /** The thickness — a number, or the expression computing it; its sign picks the side (positive along the faces' normals). */
+    thickness: ValueExpr;
+    /** The thickness argument as written — what an edit that leaves the thickness writes back. */
+    thicknessArg: string;
+    /** `.symmetric()` chained on the statement: half the thickness to each side. */
+    symmetric: boolean;
+    /** The surfaces argument's operands, verbatim: a list's elements, or the bare expression. */
+    surfacesTexts: string[];
+    /** The statement each surfaces operand names, by call site, or null (same length as `surfacesTexts`). */
+    surfacesRefs: ({ line: number; column: number } | null)[];
+    /** The surfaces argument as written — what a kept row writes back. */
+    surfacesArg: string;
+  })
   | {
     /** The composite curve, `curve(...parts)` — not an operand row's kind. */
     feature: 'curve';
@@ -644,6 +661,7 @@ const EDITABLE_CALLEES: Record<string, EditableFeatureKind> = {
   connector: 'connector',
   bridge: 'bridge',
   curve: 'curve',
+  thicken: 'thicken',
 };
 
 /** A call chain as {@link editableKindOf} reads it: the root call and its chained members. */
@@ -824,6 +842,7 @@ export const DISPLAY_TYPE_BY_CALLEE: Record<string, string> = {
   offset: 'Offset Curve',
   bridge: 'Bridge',
   curve: 'Composite Curve',
+  thicken: 'Thicken',
   plane: 'Plane',
   axis: 'Axis',
 };
@@ -924,6 +943,12 @@ export const OPTION_MEMBERS: Record<EditableFeatureKind, Set<string>> = {
   // tool has no chained options; `.name()` and friends are unrecognized
   // members and survive verbatim.
   curve: new Set(),
+  // The thickness and the surfaces are the root call's arguments; half to
+  // each side, the operation and the scope are the chains, read in any
+  // order and written in this one. `.add()` is the default operation, read
+  // as written and never written. `.name()` and friends are unrecognized
+  // members and survive verbatim.
+  thicken: new Set(['symmetric', 'add', 'remove', 'new', 'scope']),
   // The bases and the transform options are all root-call arguments; `.name()`
   // and friends are unrecognized members and survive verbatim.
   plane: new Set(),

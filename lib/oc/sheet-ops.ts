@@ -289,18 +289,60 @@ export class SheetOps {
 
   /** A sheet of the same faces built on geometry of its own: nothing of it `IsSame` the input, which is left as it was. */
   static copy(sheet: Sheet): Sheet {
+    return SheetOps.tracedCopy(sheet).copy;
+  }
+
+  /**
+   * {@link copy}, with what each face and rim edge of the input became in
+   * the copy ({@link images}).
+   */
+  static tracedCopy(sheet: Sheet): { copy: Sheet; imageOf: (source: Face | Edge) => Shape[] } {
     const oc = getOC();
     const copier = new oc.BRepBuilderAPI_Copy(sheet.getShape(), true, false);
     try {
       const copied = copier.Shape();
+      let copy: Sheet;
       try {
-        return Sheet.fromTopoDSShell(oc.TopoDS.Shell(copied));
+        copy = Sheet.fromTopoDSShell(oc.TopoDS.Shell(copied));
       } finally {
         copied.delete();
+      }
+      try {
+        return { copy, imageOf: SheetOps.images(sheet, [copy], raw => ShapeOps.shapeListToArray(copier.Modified(raw))) };
+      } catch (error) {
+        copy.dispose();
+        throw error;
       }
     } finally {
       copier.delete();
     }
+  }
+
+  /**
+   * What each face and rim edge of `source` became in `made`, as `made`'s
+   * own face and edge wrappers: the shapes among them that `IsSame` what
+   * `history` answers for the source shape — the raw shapes an operation
+   * generated or modified from it, which `history` hands over and this
+   * frees. Read here, while the operation lives; the answer is a lookup,
+   * empty for any other shape.
+   */
+  static images(source: Sheet, made: Sheet[], history: (raw: TopoDS_Shape) => TopoDS_Shape[]): (shape: Face | Edge) => Shape[] {
+    const faces = made.flatMap(sheet => sheet.getFaces());
+    const edges = made.flatMap(sheet => sheet.getEdges());
+    const traced = new Map<Shape, Shape[]>();
+    for (const shape of [...source.getFaces(), ...source.getBoundaryEdges()]) {
+      const among: Shape[] = shape.isFace() ? faces : edges;
+      const raws = history(shape.getShape());
+      try {
+        traced.set(shape, among.filter(candidate => raws.some(raw => raw.IsSame(candidate.getShape()))));
+      } finally {
+        for (const raw of raws) raw.delete();
+      }
+    }
+    return (shape: Face | Edge) => {
+      const key = [...traced.keys()].find(known => known === shape || known.getShape().IsSame(shape.getShape()));
+      return key ? traced.get(key)! : [];
+    };
   }
 
   /** The one or two faces of the sheet that `edge` bounds, as the sheet's own face wrappers. */

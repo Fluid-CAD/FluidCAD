@@ -96,18 +96,16 @@ export const TestSheets = {
    * edge.
    */
   tangentStrip(height: number): Sheet {
-    const wire = TestCurves.lineIntoArc();
-    try {
-      const swept = ExtrudeOps.makePrism(wire, new Vector3d(0, 0, 1), height);
-      if (!(swept instanceof Sheet)) {
-        const type = swept.getType();
-        swept.dispose();
-        throw new Error(`TestSheets.tangentStrip: the prism of an open profile came back as a ${type}`);
-      }
-      return swept;
-    } finally {
-      wire.dispose();
-    }
+    return prismOf(TestCurves.lineIntoArc(), height);
+  },
+
+  /**
+   * {@link TestCurves.lineArcLine} extruded `height` along +Z: a flat face,
+   * a quarter of a cylinder wall of radius 10 about (10, 10) and a flat
+   * face, each meeting the next tangentially.
+   */
+  tangentChannel(height: number): Sheet {
+    return prismOf(TestCurves.lineArcLine(), height);
   },
 
   /** A box's shell with its top face left out: five faces and one rectangular rim. */
@@ -126,6 +124,26 @@ export const TestSheets = {
   /** Half a cylinder wall of radius `r` around Z, `length` tall: one curved face, no seam. */
   halfPipe(r: number, length: number): Sheet {
     return cylinderWall(r, length, Math.PI);
+  },
+
+  /**
+   * The three faces of an `x` × `y` × `z` box from the origin that meet at
+   * its far corner (x, y, z), their normals pointing out of the box: one
+   * sheet, sharp along its three inner edges.
+   */
+  boxCorner(x: number, y: number, z: number): Sheet {
+    const box = boxSolid(x, y, z);
+    try {
+      const far = box.getFaces().filter(face => {
+        const c = face.center();
+        return Math.abs(c.x - x) < 1e-9 || Math.abs(c.y - y) < 1e-9 || Math.abs(c.z - z) < 1e-9;
+      });
+      const [sheet, ...rest] = SheetOps.fromFaces(far);
+      for (const extra of rest) extra.dispose();
+      return sheet;
+    } finally {
+      box.dispose();
+    }
   },
 
   /** A box's full shell — closed, but a surface, not a solid. */
@@ -162,6 +180,21 @@ export function cylinderWall(r: number, length: number, sweep: number): Sheet {
     maker.delete();
     cylinder.delete();
     axes.delete();
+  }
+}
+
+/** An open profile extruded `height` along +Z, as the sheet the caller owns; the wire is freed. */
+function prismOf(wire: Wire, height: number): Sheet {
+  try {
+    const swept = ExtrudeOps.makePrism(wire, new Vector3d(0, 0, 1), height);
+    if (!(swept instanceof Sheet)) {
+      const type = swept.getType();
+      swept.dispose();
+      throw new Error(`TestSheets: the prism of an open profile came back as a ${type}`);
+    }
+    return swept;
+  } finally {
+    wire.dispose();
   }
 }
 

@@ -1,4 +1,3 @@
-import type { BRepOffsetAPI_MakeOffsetShape } from "ocjs-fluidcad";
 import { getOC } from "./init.js";
 import { KernelTraps } from "./kernel-traps.js";
 import { ShapeOps } from "./shape-ops.js";
@@ -16,8 +15,7 @@ export type OffsetSheetResult = {
   sheets: Sheet[];
   /**
    * What a face or a rim edge of the source became: the offset's own face
-   * or edge wrappers the kernel generated from it. Empty for any other
-   * shape.
+   * or edge wrappers the kernel made from it. Empty for any other shape.
    */
   imageOf(source: Face | Edge): Shape[];
 };
@@ -27,28 +25,31 @@ type OffsetRoute = 'simple' | 'joined';
 
 /**
  * Offsets surfaces: every face moved along its normal by a distance,
- * positive the way the normal points, negative against it. A smooth sheet
- * is offset face by face; where faces meet at a sharp edge, the offset
- * faces are extended or trimmed to meet again (an intersection join), so
- * the result is one surface without gaps or overlaps.
+ * positive the way the normal points, negative against it; a distance of
+ * zero copies them where they are. A smooth sheet is offset face by face;
+ * where faces meet at a sharp edge, the offset faces are extended or
+ * trimmed to meet again (an intersection join), so the result is one
+ * surface without gaps or overlaps.
  */
 export class OffsetOps {
 
   /**
-   * The sheet offset by `distance` (not zero). The simple route
-   * (`PerformBySimple`) serves a smooth sheet ({@link SheetOps.isSmooth});
-   * the joined route (`PerformByJoin`, intersection join) a sheet with a
-   * sharp edge, and a smooth one whose simple offset is not sound. The
+   * The sheet offset by `distance`. The simple route (`PerformBySimple`)
+   * serves a smooth sheet ({@link SheetOps.isSmooth}); the joined route
+   * (`PerformByJoin`, intersection join) a sheet with a sharp edge, and a
+   * smooth one whose simple offset is not sound. A zero distance gives a
+   * copy of the sheet on geometry of its own ({@link SheetOps.copy}). The
    * source is left as it was.
    *
    * How far the sheet bends is not checked here: past its tightest bend
-   * ({@link SheetOps.tightestBend}) the offset folds over itself, which a
-   * caller refuses in its own words before asking. A result the kernel
-   * cannot make, or makes unsound, throws.
+   * ({@link SheetOps.folds}) the offset folds over itself, which a caller
+   * refuses in its own words before asking. A result the kernel cannot
+   * make, or makes unsound, throws.
    */
   static offsetSheet(sheet: Sheet, distance: number): OffsetSheetResult {
     if (distance === 0) {
-      throw new Error("OffsetOps.offsetSheet: the distance is zero.");
+      const { copy, imageOf } = SheetOps.tracedCopy(sheet);
+      return { sheets: [copy], imageOf };
     }
     if (SheetOps.isSmooth(sheet)) {
       try {
@@ -94,7 +95,7 @@ export class OffsetOps {
         for (const offset of sheets) {
           requireValidSheet(offset.getShape(), `${route} offset`);
         }
-        return { sheets, imageOf: OffsetOps.images(maker, sheet, sheets) };
+        return { sheets, imageOf: SheetOps.images(sheet, sheets, raw => ShapeOps.shapeListToArray(maker.Generated(raw))) };
       } catch (error) {
         for (const offset of sheets) offset.dispose();
         throw error;
@@ -102,28 +103,5 @@ export class OffsetOps {
     } finally {
       maker.delete();
     }
-  }
-
-  /**
-   * Each face and rim edge of `source`, with what the maker generated from
-   * it, as the offset sheets' own wrappers — read while the maker lives.
-   */
-  private static images(maker: BRepOffsetAPI_MakeOffsetShape, source: Sheet, sheets: Sheet[]): (shape: Face | Edge) => Shape[] {
-    const faces = sheets.flatMap(offset => offset.getFaces());
-    const edges = sheets.flatMap(offset => offset.getEdges());
-    const generated = new Map<Shape, Shape[]>();
-    for (const shape of [...source.getFaces(), ...source.getBoundaryEdges()]) {
-      const among: Shape[] = shape.isFace() ? faces : edges;
-      const raws = ShapeOps.shapeListToArray(maker.Generated(shape.getShape()));
-      try {
-        generated.set(shape, among.filter(candidate => raws.some(raw => raw.IsSame(candidate.getShape()))));
-      } finally {
-        for (const raw of raws) raw.delete();
-      }
-    }
-    return (shape: Face | Edge) => {
-      const key = [...generated.keys()].find(known => known === shape || known.getShape().IsSame(shape.getShape()));
-      return key ? generated.get(key)! : [];
-    };
   }
 }

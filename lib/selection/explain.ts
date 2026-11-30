@@ -196,6 +196,15 @@ export function synthesizeApplyFeature(
       return { ok: false, reason: 'curve takes edges — pick edges only', pick: face };
     }
   }
+  if (feature === 'thicken') {
+    // The picks are the faces of a solid to thicken. A face of a surface is
+    // a whole-object pick, written as the surface's variable, and never
+    // comes through here.
+    const edge = pickOutsideRow([...refs, ...chains.flatMap(c => c.members)], ['face']);
+    if (edge) {
+      return { ok: false, reason: 'thicken takes faces — pick faces only', pick: edge };
+    }
+  }
   if (feature === 'bridge') {
     // The pick is one end of the bridge: the start or the end of a single
     // edge, its accessor the anchor the dialog took. A vertex is written by
@@ -474,7 +483,7 @@ export function synthesizeApplyFeature(
         || feature === 'plane' || feature === 'revolve' || feature === 'wrap' || feature === 'helix'
         || feature === 'project' || feature === 'connector' || feature === 'expose' || feature === 'hole'
         || feature === 'color' || feature === 'intersection-curve' || feature === 'projected-curve'
-        || feature === 'offset-curve' || feature === 'bridge' || feature === 'curve'
+        || feature === 'offset-curve' || feature === 'bridge' || feature === 'curve' || feature === 'thicken'
         ? {} : { value }),
       ...(connectorPayload ? { connector: connectorPayload } : {}),
       ...(exposePayload ? { expose: exposePayload } : {}),
@@ -807,6 +816,11 @@ function renderPreview(
     // The args are the selectors of the picks synthesized together; the
     // route composes the statement from every piece, in pick order.
     return `curve(${args})`;
+  }
+  if (feature === 'thicken') {
+    // The args are the face selectors; the route composes the statement
+    // from them and the thickness.
+    return `thicken(${args})`;
   }
   return `${feature}(${value}, ${args})`;
 }

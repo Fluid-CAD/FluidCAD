@@ -24,7 +24,7 @@ import { RevolveSurface, RevolveTurn } from "../features/revolve-surface.js";
 import { UnfillableProfile } from "../features/unfillable-profile.js";
 import { buildRibGhostSolids } from "../features/rib-ghost.js";
 import { buildHoleTool, fastenedAxis, resolveHoleDimensions, type HoleDimensions } from "../features/hole/hole-profile.js";
-import { liveBodiesIn, liveSolidsIn } from "../helpers/live-solids.js";
+import { liveBodiesIn, liveSolidsIn, type LiveSolidOptions } from "../helpers/live-solids.js";
 import { offSolidPart, offSolidRefusal, type SolidReshaper } from "../common/operand-check.js";
 import { Vector3d } from "../math/vector3d.js";
 import { buildFilletGhostBands } from "../features/fillet-ghost.js";
@@ -37,6 +37,7 @@ import { buildProjectedWires, naturalDirection } from "../features/projected-cur
 import { buildOffsetCurveWires } from "../features/offset-curve-geometry.js";
 import { Bridge } from "../features/bridge.js";
 import { CompositeCurve } from "../features/composite-curve.js";
+import { Thicken } from "../features/thicken.js";
 import { CurveObject } from "../features/curve-object.js";
 import { CurveEndVertex, type CurveEnds as RecordedCurveEnds } from "../features/curve-end-vertex.js";
 import { CurveEnds, type CurveEnd } from "../helpers/curve-end.js";
@@ -83,6 +84,7 @@ import type { LoftEndCondition } from "../oc/loft-ops.js";
 import type { MeshSettings } from "../oc/mesh.js";
 import { ShapeProps } from "../oc/props.js";
 import { ShapeOps } from "../oc/shape-ops.js";
+import { SheetOps } from "../oc/sheet-ops.js";
 import { SplitOps, type SplitCutter } from "../oc/split-ops.js";
 import { FaceOps } from "../oc/face-ops.js";
 import { CurveOperand } from "../helpers/curve-operand.js";
@@ -118,6 +120,7 @@ export type FeatureGhostRequest =
   | OffsetCurveGhostRequest
   | BridgeGhostRequest
   | CompositeCurveGhostRequest
+  | ThickenGhostRequest
   | RepeatGhostRequest
   | CopyGhostRequest
   | MirrorGhostRequest
@@ -594,6 +597,33 @@ export type GhostDirectionRef =
 export type GhostOperandRef =
   | { kind: 'statement'; filePath: string; line: number }
   | { kind: 'edge' | 'face'; shapeId: string; index: number };
+
+/**
+ * The thicken — `thicken(thickness, surfaces)`: the surfaces row's picks
+ * given the thickness, built by the call the feature's build makes. A
+ * statement pick stands for the faces the build reads off it (a whole
+ * surface, a face selection, the faces of a solid), a picked face for that
+ * face; picked faces that meet are thickened as one. The solid comes back
+ * drawn as removed material for `op` 'remove', as added material for 'add'
+ * and 'new'. A refusal of the build — a zero thickness, a closed surface, a
+ * thickness past a bend — is said.
+ */
+export type ThickenGhostRequest = {
+  feature: 'thicken';
+  op: 'add' | 'remove' | 'new';
+  /** Signed: positive along the faces' normals, negative against them. */
+  thickness: number;
+  /** Half the thickness to each side. */
+  symmetric: boolean;
+  /** The surfaces row's picks, in pick order. */
+  surfaces: GhostOperandRef[];
+  /**
+   * Edit mode: the edited statement's own call site. The surfaces are read
+   * as of just before it, so a surface the applied statement consumed is
+   * read as the surface it was.
+   */
+  exclude?: { filePath: string; line: number };
+};
 
 /**
  * The repeat. Alone among the features it builds nothing: the instances it
@@ -1118,6 +1148,9 @@ function buildFeatureGhostInUnit(
   }
   if (request.feature === 'curve') {
     return buildCompositeCurveGhost(scene, request, meshConfig);
+  }
+  if (request.feature === 'thicken') {
+    return buildThickenGhost(scene, request, meshConfig);
   }
   if (request.feature === 'repeat') {
     return buildRepeatGhost(scene, request, meshConfig);
@@ -2747,7 +2780,7 @@ function copyTargetShapes(
   exclude: { filePath: string; line: number } | undefined,
 ): Shape[] {
   const blocked = builtFrom(scene, exclude);
-  const live = liveBodiesIn(targets, blocked ? { through: remover => !blocked.has(remover) } : {});
+  const live = liveBodiesIn(targets, readBefore(scene, exclude));
   const bodies = live.length > 0
     ? live.map(held => held.body)
     : targets.flatMap(target => target.getShapes(undefined, undefined, new Set<SceneObject>()).filter(shape => shape.isBody()));
@@ -2781,8 +2814,7 @@ function copyTargetSolids(
   targets: SceneObject[],
   exclude: { filePath: string; line: number } | undefined,
 ): Shape[] {
-  const blocked = builtFrom(scene, exclude);
-  const live = liveSolidsIn(targets, blocked ? { through: remover => !blocked.has(remover) } : {});
+  const live = liveSolidsIn(targets, readBefore(scene, exclude));
   if (live.length > 0) {
     return [...new Set(live.map(held => held.solid))];
   }
@@ -2791,6 +2823,16 @@ function copyTargetSolids(
     solids.push(...target.getShapes(undefined, 'solid', new Set<SceneObject>()));
   }
   return [...new Set(solids)];
+}
+
+/**
+ * How a ghost follows its operands' bodies: through every removal, or —
+ * re-authoring the statement at `exclude` — through none made by it or by
+ * anything built after it, so the operands read as of just before it.
+ */
+function readBefore(scene: Scene, exclude: { filePath: string; line: number } | undefined): LiveSolidOptions {
+  const blocked = builtFrom(scene, exclude);
+  return blocked ? { through: remover => !blocked.has(remover) } : {};
 }
 
 /**
@@ -4216,6 +4258,80 @@ function buildCompositeCurveGhost(
     const pieces = resolveCurvePieces(scene, request.parts, CompositeCurve.TOOL, scratch);
     return pieces ? CurveOperand.chainAsGiven(pieces, CompositeCurve.TOOL) : null;
   });
+}
+
+/**
+ * The thicken's preview: the surfaces row read as the build reads its
+ * argument, then the solids the feature would build, in the operation's
+ * colour. A pick naming what the scene no longer holds shows nothing; a
+ * refusal of the build is said, since changing the thickness, its side or a
+ * pick is what the user can do about it.
+ */
+function buildThickenGhost(
+  scene: Scene,
+  request: ThickenGhostRequest,
+  meshConfig: MeshSettings,
+): FeatureGhostResult {
+  const kind = request.op === 'remove' ? 'remove' : 'add';
+  return ghostOfPicked(
+    meshConfig,
+    scratch => {
+      const sheets = resolveThickenSheets(scene, request.surfaces, request.exclude, scratch);
+      return sheets ? Thicken.thickenAll(sheets, request.thickness, request.symmetric).map(result => result.solid) : null;
+    },
+    (solids, config, scratch) => meshGhostBodies({ solids, scratch, kind }, config),
+  );
+}
+
+/**
+ * The sheets the thicken dialog's surfaces row stands for: its statements'
+ * faces read by body as the build reads them (`Thicken.sheetsOf`), as of
+ * just before the statement `exclude` names, then the picked faces, one
+ * sheet per connected set. Every sheet made here joins the scratch. Null
+ * when a pick names nothing the scene holds, or is no face.
+ */
+function resolveThickenSheets(
+  scene: Scene,
+  refs: GhostOperandRef[],
+  exclude: { filePath: string; line: number } | undefined,
+  scratch: Shape[],
+): Sheet[] | null {
+  if (refs.length === 0) {
+    return null;
+  }
+  const holders: SceneObject[] = [];
+  const picked: Face[] = [];
+  for (const ref of refs) {
+    if (ref.kind === 'statement') {
+      const holder = findByLocation(scene, ref, obj => !obj.isContainer() && !(obj instanceof PlaneObjectBase)
+        && obj.getShapes(undefined, undefined, new Set<SceneObject>()).some(shape => shape.isBody() || shape.isFace()));
+      if (!holder) {
+        return null;
+      }
+      holders.push(holder);
+    } else if (ref.kind === 'face') {
+      const face = resolvePickedFace(scene, ref, scratch);
+      if (!face) {
+        return null;
+      }
+      picked.push(face);
+    } else {
+      return null;
+    }
+  }
+  const sheets: Sheet[] = [];
+  if (holders.length > 0) {
+    const groups = FaceOperand.byBody(holders, allObjects(scene), Thicken.TOOL, readBefore(scene, exclude));
+    for (const { sheet, holder } of Thicken.sheetsOf(groups)) {
+      sheets.push(sheet);
+      if (holder === null) {
+        scratch.push(sheet);
+      }
+    }
+  }
+  const made = SheetOps.fromFaces(picked);
+  scratch.push(...made);
+  return [...sheets, ...made];
 }
 
 /**

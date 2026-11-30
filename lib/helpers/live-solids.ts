@@ -38,14 +38,15 @@ export type LiveSolidOptions = {
  * neighbour is that neighbour's merged body. A `type` of `'solid'` or
  * `'surface'` follows only bodies of that type; any other type reads what
  * `obj` holds and follows nothing, curves and faces having no lineage.
+ * `options` say which removals are followed (see {@link LiveSolidOptions}).
  */
-export function liveOperandShapes(obj: SceneObject, filter?: ShapeFilter, type?: ShapeType): HeldShape[] {
+export function liveOperandShapes(obj: SceneObject, filter?: ShapeFilter, type?: ShapeType, options?: LiveSolidOptions): HeldShape[] {
   const out: HeldShape[] = obj.getShapes(filter, type).map(shape => ({ holder: obj, shape }));
   if (type !== undefined && type !== 'solid' && type !== 'surface') {
     return out;
   }
   const seen = new Set(out.map(entry => entry.shape));
-  for (const { holder, body } of liveBodiesOf(obj)) {
+  for (const { holder, body } of liveBodiesOf(obj, options)) {
     if (!seen.has(body) && (type === undefined || body.getType() === type)) {
       seen.add(body);
       out.push({ holder, shape: body });

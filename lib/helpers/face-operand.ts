@@ -4,7 +4,7 @@ import type { Face } from "../common/face.js";
 import type { BodyShape } from "../common/body-shape.js";
 import { Sheet } from "../common/sheet.js";
 import { BuildError } from "../common/build-error.js";
-import { heldBodiesOf, liveOperandShapes, type HeldBody } from "./live-solids.js";
+import { heldBodiesOf, liveBodiesIn, liveOperandShapes, type HeldBody, type LiveSolidOptions } from "./live-solids.js";
 
 /** A face with the body that owns it now and the object holding that body. */
 export type HeldFace = { face: Face; body: BodyShape | null; holder: SceneObject | null };
@@ -30,11 +30,17 @@ export type BodyFaces = { body: BodyShape; holder: SceneObject; faces: Face[]; w
  * Meta shapes (a plane datum's quad) never count.
  */
 export class FaceOperand {
-  /** Every face the argument stands for, each with its owner, in argument order and each face once. */
-  static faces(source: FaceSource, scope: SceneObject[], label: string): HeldFace[] {
+  /**
+   * Every face the argument stands for, each with its owner, in argument
+   * order and each face once. `options` read the argument and the bodies in
+   * scope as of an earlier point: a removal they refuse to follow leaves
+   * the body with its holder (see `LiveSolidOptions`), as a preview reads a
+   * statement it re-authors.
+   */
+  static faces(source: FaceSource, scope: SceneObject[], label: string, options?: LiveSolidOptions): HeldFace[] {
     let held: HeldBody[] | null = null;
     const owned = (face: Face): HeldBody | undefined => {
-      held ??= heldBodiesOf(scope);
+      held ??= options?.through ? liveBodiesIn(scope, options) : heldBodiesOf(scope);
       return held.find(({ body }) => (body as BodyShape).hasFace(face.getShape()));
     };
 
@@ -48,7 +54,7 @@ export class FaceOperand {
     };
 
     for (const obj of FaceOperand.objectsOf(source)) {
-      for (const { holder, shape } of liveOperandShapes(obj)) {
+      for (const { holder, shape } of liveOperandShapes(obj, undefined, undefined, options)) {
         if (shape.isBody()) {
           const body = shape as BodyShape;
           for (const face of body.getFaces()) {
@@ -73,10 +79,11 @@ export class FaceOperand {
    * holders' order, then each body's place in its holder). `whole` is true
    * when the argument names every face of the body — the body itself, or a
    * selection of all its faces. A face no body in scope owns is an error.
+   * `options` as {@link faces} takes them.
    */
-  static byBody(source: FaceSource, scope: SceneObject[], label: string): BodyFaces[] {
+  static byBody(source: FaceSource, scope: SceneObject[], label: string, options?: LiveSolidOptions): BodyFaces[] {
     const groups = new Map<BodyShape, BodyFaces>();
-    for (const { face, body, holder } of FaceOperand.faces(source, scope, label)) {
+    for (const { face, body, holder } of FaceOperand.faces(source, scope, label, options)) {
       if (!body || !holder) {
         throw new BuildError(
           `${label}: no solid or surface in scope holds a selected face.`,

@@ -12,6 +12,7 @@ import { ExtrudeBase } from "../features/extrude-base.js";
 import { ExtrudeToFace } from "../features/extrude-to-face.js";
 import { Revolve } from "../features/revolve.js";
 import { Wrap } from "../features/wrap.js";
+import { Thicken } from "../features/thicken.js";
 import { Helix } from "../features/helix.js";
 import { AxisObjectBase } from "../features/axis-renderable-base.js";
 import { AxisFromEdge } from "../features/axis-from-edge.js";
@@ -195,6 +196,15 @@ export type FeatureSources =
    */
   | { feature: 'curve'; parts: SourceSlot[] }
   /**
+   * A thicken — `thicken(thickness, surfaces)`: one slot per operand of the
+   * surfaces argument, in its order, resolved as an intersection curve's
+   * side is (a face selection as viewport entities on the pre-statement
+   * solids and surfaces, a surface or a solid by the statement that built
+   * it), plus the solid statements its `.scope(…)` names. The thickness,
+   * symmetric and the operation are read off the statement.
+   */
+  | { feature: 'thicken'; surfaces: SourceSlot[]; scope: SourceSlot[] }
+  /**
    * A repeat: the features it replays, by call site, plus what it replays them
    * along — an axis per linear direction (one for circular and rotate), or the
    * mirror plane. A world-axis or origin-plane literal is `opaque`: it names no
@@ -376,28 +386,29 @@ export function resolveFeatureSources(
       };
     }
     if (feature instanceof Hole) {
-      const fusionScope = feature.getFusionScope();
-      const scopeObjects = fusionScope instanceof SceneObject
-        ? [fusionScope]
-        : Array.isArray(fusionScope) ? fusionScope : [];
       return {
         ok: true,
         feature: 'hole',
         placements: feature.placements.map(placement => resolver.placementSlot(placement)),
-        scope: resolver.statementSlots(scopeObjects),
+        scope: resolver.statementSlots(feature.scopeObjects()),
       };
     }
     // Rib extends ExtrudeBase — its case must come first.
     if (feature instanceof Rib) {
-      const fusionScope = feature.getFusionScope();
-      const scopeObjects = fusionScope instanceof SceneObject
-        ? [fusionScope]
-        : Array.isArray(fusionScope) ? fusionScope : [];
       return {
         ok: true,
         feature: 'rib',
         spine: resolver.sketchSlot(feature.spine instanceof Sketch ? feature.spine : null),
-        scope: resolver.statementSlots(scopeObjects),
+        scope: resolver.statementSlots(feature.scopeObjects()),
+      };
+    }
+    // Thicken extends ExtrudeBase — its case must come first.
+    if (feature instanceof Thicken) {
+      return {
+        ok: true,
+        feature: 'thicken',
+        surfaces: feature.surfaceOperands.map(operand => resolver.faceOperandSlot(operand)),
+        scope: resolver.statementSlots(feature.scopeObjects()),
       };
     }
     // Wrap extends ExtrudeBase — its case must come first.

@@ -13,6 +13,7 @@ import type { IntersectionCurveFeatureService } from './create-feature/intersect
 import type { LoftFeatureService } from './create-feature/loft-service';
 import type { MirrorFeatureService } from './create-feature/mirror-service';
 import type { OffsetCurveFeatureService } from './create-feature/offset-curve-service';
+import type { OffsetSurfaceFeatureService } from './create-feature/offset-surface-service';
 import type { PlaneFeatureService } from './create-feature/plane-service';
 import type { ProjectedCurveFeatureService } from './create-feature/projected-curve-service';
 import type { RepeatFeatureService } from './create-feature/repeat-service';
@@ -46,6 +47,7 @@ export type PartDialogServices = {
   bridge: BridgeFeatureService;
   compositeCurve: CompositeCurveFeatureService;
   thicken: ThickenFeatureService;
+  offsetSurface: OffsetSurfaceFeatureService;
   repeat: RepeatFeatureService;
   copy: CopyFeatureService;
   mirror: MirrorFeatureService;
@@ -272,8 +274,8 @@ export class PartFeatureDialogs {
     }));
     registry.register(new ServiceDialog('offset-curve', s.offsetCurve, {
       // Only the curve form of `offset(…)` (outside a sketch, with `{ on }`)
-      // makes an offset-curve row; the sketch tool's and the face Offset's
-      // `offset` rows keep their own dialogs.
+      // makes an offset-curve row; the sketch tool's `offset` rows keep
+      // their own dialog, and the surface form opens Surfaces › Offset.
       edit: {
         rowTypes: ['offset-curve'],
         kind: 'offset-curve',
@@ -334,6 +336,25 @@ export class PartFeatureDialogs {
       // that face — grown by the right-click menu's groups or a
       // double-click's bucket — and with Scope armed a face or an edge its
       // solid; a row of the timeline lands in the armed row too.
+      claims: {
+        click: (d) => d.isPicking,
+        contextMenu: (d) => d.isPicking,
+        doubleClick: (d) => d.isPicking,
+      },
+      timelinePicks: true,
+    }));
+    registry.register(new ServiceDialog('offset-surface', s.offsetSurface, {
+      // The surface form of `offset(…)`: outside a sketch, with no `{ on }`.
+      edit: {
+        rowTypes: ['offset-surface'],
+        kind: 'offset-surface',
+        open: (t, p, i) => s.offsetSurface.enterEdit(t, p, i),
+      },
+      picking: (d) => d.isPicking,
+      // One surface row. A click lands in it: a face of a surface takes the
+      // surface whole, a face of a solid that face — grown by the
+      // right-click menu's groups or a double-click's bucket —; a row of
+      // the timeline lands there too.
       claims: {
         click: (d) => d.isPicking,
         contextMenu: (d) => d.isPicking,

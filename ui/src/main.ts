@@ -54,6 +54,7 @@ import { HelixFeatureService } from './interactive/create-feature/helix-service'
 import { IntersectionCurveFeatureService } from './interactive/create-feature/intersection-curve-service';
 import { ProjectedCurveFeatureService } from './interactive/create-feature/projected-curve-service';
 import { OffsetCurveFeatureService } from './interactive/create-feature/offset-curve-service';
+import { OffsetSurfaceFeatureService } from './interactive/create-feature/offset-surface-service';
 import { BridgeFeatureService } from './interactive/create-feature/bridge-service';
 import { RepeatFeatureService } from './interactive/create-feature/repeat-service';
 import { CopyFeatureService } from './interactive/create-feature/copy-service';
@@ -2877,8 +2878,8 @@ const offsetCurveService = new OffsetCurveFeatureService(container, viewer, navb
     id: 'offset-curve',
     label: 'Offset',
     iconSrc: iconUrl('offset-curve'),
-    // The sketch's Offset and the face Offset keep their own tips: this one
-    // runs a curve beside edges, along the faces they lie on.
+    // The sketch's Offset and Surfaces › Offset keep their own tips: this
+    // one runs a curve beside edges, along the faces they lie on.
     tip: 'Offset a curve along faces',
     order: 30,
   }),
@@ -2936,6 +2937,28 @@ const thickenService = new ThickenFeatureService(container, viewer, navbar,
     // captures it before its exits clear it.
     onEnter: () => {
       const { selection } = enterPartDialog('thicken');
+      return { seed: selection };
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+  });
+const offsetSurfaceService = new OffsetSurfaceFeatureService(container, viewer, navbar,
+  surfacesMenu.add({
+    id: 'offset-surface',
+    label: 'Offset',
+    iconSrc: iconUrl('offset-surface'),
+    // The sketch's Offset and Curves › Offset keep their own tips: this one
+    // lays a surface beside faces.
+    tip: 'Offset faces into a new surface',
+    order: 20,
+  }),
+  {
+    // The current selection seeds the dialog: faces of solids and surfaces
+    // selected before it opens fill its Faces row. enterPartDialog captures
+    // it before its exits clear it.
+    onEnter: () => {
+      const { selection } = enterPartDialog('offset-surface');
       return { seed: selection };
     },
     onActiveChange: syncSketchButtonBlocked,
@@ -3005,6 +3028,7 @@ PartFeatureDialogs.register(featureDialogs, {
   bridge: bridgeService,
   compositeCurve: compositeCurveService,
   thicken: thickenService,
+  offsetSurface: offsetSurfaceService,
   repeat: repeatService,
   copy: copyService,
   mirror: mirrorService,

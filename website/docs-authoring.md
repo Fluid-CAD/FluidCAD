@@ -390,9 +390,11 @@ Dialog fields:
   (their chips kept, not written) and Tangent is disabled (*A tangent
   takeoff needs closed profiles: …*). An open sketch under Solid shows
   *loft: profile 1 is open, so it encloses nothing to fill. Close it, turn
-  on Thin walls, or choose Surface to make a surface from it.*; a curve
-  among the profiles under Solid *Profile 2 is a curve, and a solid fills
-  what its profiles enclose. Take it off, or choose Surface.*; a face under
+  on Thin walls, or choose Surface to make a surface from it.*; a curve, a
+  sketch edge or body edges picked among the profiles under Solid *Profile
+  2 is a curve, and a solid fills what its profiles enclose. Take it off,
+  or choose Surface.* (a curve the edited statement has is left to the
+  engine); a face under
   Surface *Profile 1 is a face, and a surface is made from curves. Take it
   off, or choose Solid.* It opens on Solid; two or more curves or chains of
   edges selected before clicking Loft open it on Surface with each a

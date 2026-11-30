@@ -475,7 +475,7 @@ describe('the kind, name and binding of a thicken', () => {
     expect(FeatureNames.chainFor(tree, 'thicken', undefined, 'thicken')).toBe(`.name('Thicken 10')`);
   });
 
-  it('binds as a solid producer, a repeat, move or scope target, and a surface where the scene says it holds one', async () => {
+  it('binds as a solid producer and a repeat, move or scope target, never as a curve', async () => {
     const callees = FeatureCallees.BUILT_IN;
     expect(callees.produces('thicken', 'thicken')).toBe(true);
     expect(callees.produces('feature', 'thicken')).toBe(true);

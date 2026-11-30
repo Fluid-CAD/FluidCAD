@@ -1186,17 +1186,19 @@ export class LoftFeatureService {
     if (section.kind === 'faces') {
       return section.entities.map(entity => ({ shapeId: entity.shapeId, indices: shapes.get(entity.shapeId)?.faceVertices?.[entity.index] ?? [] }));
     }
-    const ends = new Map<string, ScenePoint[]>();
+    // Each end with how near a vertex must lie to be it: a share of its edge's size, as the edges chain.
+    const ends = new Map<string, { at: ScenePoint; within: number }[]>();
     for (const entity of section.entities) {
       const line = entityEdgeLine({ shapeId: entity.shapeId, sub: { type: 'edge', index: entity.index } }, this.sceneObjects);
       if (line) {
-        ends.set(entity.shapeId, [...(ends.get(entity.shapeId) ?? []), line.start, line.end]);
+        const within = Math.max(worldFromMm(1e-6), line.size * 1e-3);
+        ends.set(entity.shapeId, [...(ends.get(entity.shapeId) ?? []), { at: line.start, within }, { at: line.end, within }]);
       }
     }
     return [...ends].map(([shapeId, points]) => {
       const positions = shapes.get(shapeId)?.vertices ?? [];
-      const indices = Array.from({ length: positions.length / 3 }, (_, i) => i).filter(i => points.some(point =>
-        Math.hypot(positions[i * 3] - point[0], positions[i * 3 + 1] - point[1], positions[i * 3 + 2] - point[2]) <= worldFromMm(1e-3)));
+      const indices = Array.from({ length: positions.length / 3 }, (_, i) => i).filter(i => points.some(({ at, within }) =>
+        Math.hypot(positions[i * 3] - at[0], positions[i * 3 + 1] - at[1], positions[i * 3 + 2] - at[2]) <= within));
       return { shapeId, indices };
     });
   }

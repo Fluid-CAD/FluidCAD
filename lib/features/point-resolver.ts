@@ -22,8 +22,7 @@ export class PointResolver {
   private static resolve(point: PointLike | LazyVertex, asVector: boolean): Point {
     let resolved: Point;
     if (point instanceof SketchPointVertex) {
-      // Solver-backed points live on their sketch's plane; an offset edge
-      // point carries its owner's plane (a face-target offset has no sketch).
+      // Solver-backed points, and an offset edge's, live on their sketch's plane.
       const plane = point.getPlane();
       if (!plane) {
         throw new Error("Sketch point reference has no built sketch plane.");

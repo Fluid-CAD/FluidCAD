@@ -12,9 +12,8 @@ import { mmTol } from "../../units/tolerance.js";
 import { SheetOps } from "../sheet-ops.js";
 import { EdgeOps } from "../edge-ops.js";
 import { SweptSurface, type SweptEdgePlace, type SweptSurfaceParts } from "../swept-surface.js";
-import { closestCurveParameter, evaluateBSplinePoint, type EvaluableBSpline } from "./curve-eval.js";
 import type { Edge } from "../../common/edge.js";
-import type { Point } from "../../math/point.js";
+import { Point } from "../../math/point.js";
 
 /** How a loft leaves (or arrives at) an end profile. */
 export type LoftConditionKind = "normal" | "tangent";
@@ -82,8 +81,6 @@ export class Skinning {
   private static get SECTION_TOLERANCE(): number {
     return mmTol(1e-5);
   }
-  /** Samples bracketing the closest point on a section before refining it. */
-  private static readonly SECTION_SAMPLES = 64;
   /** How many times a span may be halved for a tangent condition's takeoff field. */
   private static readonly TAKEOFF_REFINEMENTS = 6;
 
@@ -319,47 +316,78 @@ export class Skinning {
     vBasis: BSplineCurveData,
   ): SweptSurfaceParts {
     ({ uBasis, grid } = Skinning.relaxSmoothKnots(uBasis, grid, vBasis));
-    const faces = Skinning.sideFaces(uBasis, grid, vBasis);
-    let sewn: TopoDS_Shape;
+    const section = (column: number) => CurveData.build({ ...uBasis, poles: grid.map(row => row[column]) });
+    const first = section(0);
+    const last = section(grid[0].length - 1);
     try {
-      sewn = SheetOps.sewRaw(faces, Skinning.SEWING_TOLERANCE).sewn;
+      const faces = Skinning.sideFaces(uBasis, grid, vBasis);
+      let sewn: TopoDS_Shape;
+      try {
+        sewn = SheetOps.sewRaw(faces, Skinning.SEWING_TOLERANCE).sewn;
+      } finally {
+        Explorer.deleteAll(faces);
+      }
+      return SweptSurface.placed(sewn, Skinning.placeOnWall(first, last));
     } finally {
-      Explorer.deleteAll(faces);
+      first.delete();
+      last.delete();
     }
-    const section = (column: number): EvaluableBSpline => ({ ...uBasis, poles: grid.map(row => row[column]) });
-    return SweptSurface.placed(sewn, Skinning.placeOnWall(section(0), section(grid[0].length - 1)));
   }
 
   /**
    * Where an edge of a lofted wall lies, read off the wall's first and
    * last sections: along one of them, at the parameter of its middle, or
    * running between them from where it leaves the first. On a closed
-   * section the parameter of the seam is 0, not 1.
+   * section the parameter of the seam is 0, not 1. The sections stay the
+   * caller's.
    */
-  private static placeOnWall(first: EvaluableBSpline, last: EvaluableBSpline): (edge: Edge) => SweptEdgePlace {
+  private static placeOnWall(first: Geom_BSplineCurve, last: Geom_BSplineCurve): (edge: Edge) => SweptEdgePlace {
     const tolerance = Skinning.SECTION_TOLERANCE;
-    const nearest = (section: EvaluableBSpline, point: Point) => {
-      const target = [point.x, point.y, point.z];
-      const t = closestCurveParameter(u => evaluateBSplinePoint(section, u), target, 0, 1, Skinning.SECTION_SAMPLES);
-      const at = evaluateBSplinePoint(section, t);
-      return { t, distance: Math.hypot(at[0] - target[0], at[1] - target[1], at[2] - target[2]) };
-    };
-    const closed = Math.hypot(...first.poles[0].map((value, d) => value - first.poles[first.poles.length - 1][d])) <= tolerance;
+    const closed = Skinning.pointOn(first, 0).distanceTo(Skinning.pointOn(first, 1)) <= tolerance;
     const along = (t: number) => (closed && t > 1 - Skinning.KNOT_TOLERANCE ? 0 : t);
 
     return edge => {
       const middle = EdgeOps.getEdgeMidPoint(edge);
-      const onFirst = nearest(first, middle);
+      const onFirst = Skinning.nearestOn(first, middle);
       if (onFirst.distance <= tolerance) {
         return { at: 'start', rank: along(onFirst.t) };
       }
-      const onLast = nearest(last, middle);
+      const onLast = Skinning.nearestOn(last, middle);
       if (onLast.distance <= tolerance) {
         return { at: 'end', rank: along(onLast.t) };
       }
-      const [a, b] = [edge.getFirstPoint(), edge.getLastPoint()].map(end => nearest(first, end));
+      const [a, b] = [edge.getFirstPoint(), edge.getLastPoint()].map(end => Skinning.nearestOn(first, end));
       return { at: 'side', rank: along((a.distance <= b.distance ? a : b).t) };
     };
+  }
+
+  /** The point of a section nearest `point`, by its parameter, and how far it is: the feet of the perpendiculars, and the section's ends. */
+  private static nearestOn(section: Geom_BSplineCurve, point: Point): { t: number; distance: number } {
+    const oc = getOC();
+    let nearest = [0, 1]
+      .map(t => ({ t, distance: Skinning.pointOn(section, t).distanceTo(point) }))
+      .reduce((a, b) => (b.distance < a.distance ? b : a));
+    const target = new oc.gp_Pnt(point.x, point.y, point.z);
+    const projection = new oc.GeomAPI_ProjectPointOnCurve(target, section, 0, 1);
+    try {
+      if (projection.NbPoints() > 0 && projection.LowerDistance() < nearest.distance) {
+        nearest = { t: projection.LowerDistanceParameter(), distance: projection.LowerDistance() };
+      }
+      return nearest;
+    } finally {
+      projection.delete();
+      target.delete();
+    }
+  }
+
+  /** The point of a section at parameter `t`. */
+  private static pointOn(section: Geom_BSplineCurve, t: number): Point {
+    const point = section.Value(t);
+    try {
+      return new Point(point.X(), point.Y(), point.Z());
+    } finally {
+      point.delete();
+    }
   }
 
   /** The wall surface of a skinned grid: the section basis in u, the column basis in v. */

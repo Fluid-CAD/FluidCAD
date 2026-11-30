@@ -45,8 +45,9 @@ The faces to be continuous with. Left out, the fill is matched to the
 face beside every rim edge of a surface. Given, a boundary edge is
 matched only to a face beside it that is listed — which is how an
 edge of a solid is matched at all: list the one of its two faces to
-continue. Listing both is refused. It has no effect with position
-continuity.
+continue. Listing both is refused. A listed face that lies beside no
+edge of the boundary is told as a warning. It has no effect with
+position continuity.
 
 | Parameter | Type | Description |
 | --- | --- | --- |

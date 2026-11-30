@@ -87,9 +87,9 @@ type OperandKeep = { text: string; ref: SourceSlotRef | null };
  * statement's own; a list the user emptied, kept chips included (each has
  * its ✕), stays empty.
  *
- * An **ordered** list is one whose picks are each a piece of their own, in
- * an order that matters (a composite curve's pieces: the order it is walked
- * in). Its edit opens on one chip per element of the statement's argument,
+ * An **ordered** list is one whose picks are each a piece of their own, kept
+ * one by one — in an order that matters (a composite curve's pieces: the
+ * order it is walked in), or not (a thicken's surfaces). Its edit opens on one chip per element of the statement's argument,
  * in the order written, each showing the element as written and kept that
  * way by its place ({@link OperandSlotPick} `kept`) until its ✕ — or a
  * click on what it resolved to — takes it out: a kept element is never

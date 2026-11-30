@@ -1,3 +1,4 @@
+import type { NewVariable, ValueExpr } from '../../api';
 import type { VariableInfo } from '../../ui/expression-core';
 import type { ExpressionField } from '../../ui/expression-field';
 import { iconUrl } from '../../ui/icon-url';
@@ -19,13 +20,21 @@ export type OperandRowSpec<R extends string> = {
   /** What an Apply with the row empty is told. */
   empty: string;
   /**
-   * The row's picks are each a piece of their own, in an order that matters
-   * (a composite curve's pieces): an edit opens on one chip per element of
-   * the statement's argument, each kept as written by its place until it is
-   * taken out, with the new picks after them ({@link OperandSlotControl}).
+   * The row's picks are each a piece of their own, kept one by one (a
+   * composite curve's pieces, in an order that matters; a thicken's
+   * surfaces): an edit opens on one chip per element of the statement's
+   * argument, each kept as written by its place until it is taken out, with
+   * the new picks after them ({@link OperandSlotControl}).
    */
   ordered?: boolean;
 };
+
+/**
+ * A signed value typed in a field, as the requests carry it — a number, or
+ * an expression with the declaration a new name commits — or why it can't
+ * be sent: an empty or unreadable field, or zero.
+ */
+export type SignedRead = { value: ValueExpr; newVariables?: NewVariable[] } | { error: string };
 
 /**
  * A control beside the operand rows that takes the armed border too
@@ -54,7 +63,7 @@ export type HandingControl = ArmableControl & {
 
 /**
  * The panel of an operand-row dialog (Curves › Intersect, Project, Offset,
- * Bridge): a {@link FeaturePanel} whose rows of curve or surface picks
+ * Bridge, Composite; Surfaces › Thicken): a {@link FeaturePanel} whose rows of curve or surface picks
  * ({@link OperandSlotControl}) are built from their declarations, with the
  * armed border kept across them and the rows a subclass adds beside them
  * ({@link armable}). One row is armed at a time — the primary border, where
@@ -251,6 +260,22 @@ export abstract class OperandRowPanel<R extends string, X extends string = never
     const field = this.enhance(role);
     this.valueFields.push(field);
     return field;
+  }
+
+  /**
+   * A value field whose sign picks the side (Offset's distance, Thicken's
+   * thickness), read for the requests: what it holds, or the message keeping
+   * them back — `noun` names the value in it.
+   */
+  protected readSigned(field: ExpressionField, noun: string): SignedRead {
+    const read = field.read();
+    if ('error' in read && read.error !== 'empty') {
+      return { error: `Enter a valid ${noun} — ${read.error}.` };
+    }
+    if ('error' in read || read.value === 0) {
+      return { error: `Enter a ${noun} other than zero: a negative one goes to the other side.` };
+    }
+    return { value: read.value, ...(read.newVariable ? { newVariables: [read.newVariable] } : {}) };
   }
 
   /**

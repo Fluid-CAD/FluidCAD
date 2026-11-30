@@ -80,14 +80,12 @@ export class OffsetCurvePanel extends OperandRowPanel<OffsetCurveRow> {
    * unreadable field, or zero.
    */
   readDistance(): DistanceRead {
-    const read = this.distanceField.read();
-    if ('error' in read && read.error !== 'empty') {
-      return { error: `Enter a valid distance — ${read.error}.` };
+    const read = this.readSigned(this.distanceField, 'distance');
+    if ('error' in read) {
+      return read;
     }
-    if ('error' in read || read.value === 0) {
-      return { error: 'Enter a distance other than zero: a negative one goes to the other side.' };
-    }
-    return { distance: read.value, ...(read.newVariable ? { newVariables: [read.newVariable] } : {}) };
+    const { value, ...declared } = read;
+    return { distance: value, ...declared };
   }
 
   /** Edit mode: the statement's own distance — a number, or the expression as written. */

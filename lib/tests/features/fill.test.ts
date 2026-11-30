@@ -92,6 +92,15 @@ function drilled() {
   };
 }
 
+/** A cylinder of diameter 10 and height 10 standing apart at (100, 0), with the rim and the wall of its top. */
+function drilledApart() {
+  sketch("xy", () => {
+    circle([100, 0], 10);
+  });
+  const post = extrude(10).surface();
+  return { rim: post.endEdges(), wall: post };
+}
+
 /** A quarter arc of radius 10 about the Z axis, from the X axis to the Y axis, at height `z`. */
 const quarter = (z = 0) => sketch(z === 0 ? "xy" : plane("xy", z), () => {
   arc([10, 0], [0, 10], [0, 0]);
@@ -393,6 +402,20 @@ describe("fill", () => {
       expect(warningsOf(curved)).toEqual(["fill: the surface does not match the curvature of its adjacent faces."]);
       // It is tangent to both walls all the same.
       expect(gap.tangent(curved)).toBe(true);
+    });
+
+    it("refuses the end of a square tube held tangent to its four walls, saying the faces meet at corners of the boundary", () => {
+      sketch("xy", () => {
+        testRect(20, 10);
+      });
+      const tube = extrude(8).surface();
+      const fl = fill(tube.endEdges()).continuity("g1");
+      const hole = drilledApart();
+      const round = fill(hole.rim).continuity("g1").adjacent(hole.wall);
+      render();
+      expect(errorOf(fl)).toMatch(/^fill: could not fit a surface to this boundary \(.+\)\.\nHint: The adjacent faces meet at an angle at a corner of the boundary: one surface cannot be tangent to both\. Leave one of them out of \.adjacent\(\), or use position continuity\.$/);
+      // One wall all round has no corner: it is capped.
+      expect(errorOf(round)).toBeNull();
     });
 
     it("refuses a value that is no continuity where the statement is written", () => {
@@ -789,8 +812,58 @@ describe("fill", () => {
         expect(result.boundary[0]).toMatchObject({ kind: "entities", entities: [{ sub: { type: "edge" } }] });
         expect(result.adjacent).toHaveLength(1);
         expect(result.adjacent[0]).toMatchObject({ kind: "entities", entities: [{ sub: { type: "face" } }] });
-        expect(result.guides).toEqual([{ kind: "sketch", filePath: FILE, line: 6, column: 0 }, { kind: "opaque" }]);
+        expect(result.guides).toHaveLength(2);
+        expect(result.guides[0]).toEqual({ kind: "sketch", filePath: FILE, line: 6, column: 0 });
+        // The sketch point is the vertex of the sketch lying at it.
+        expect(result.guides[1]).toMatchObject({ kind: "entities", entities: [{ sub: { type: "vertex" } }] });
       }
+    });
+
+    it("resolves a guide point to a vertex the preview takes: a sketch point, the end of a sketch line, a corner of a solid; a point no vertex lies at stays opaque", () => {
+      const outline = located(sketch("xy", () => {
+        testRect(20, 10);
+      }), 2);
+      const marks = sketch(plane("xy", 3), () => ({ p: point([10, 5]), l: line([4, 2], [8, 2]) }));
+      const post = sketch(plane("xy", -20), () => {
+        testRect(2, 2, { at: [14, 6] });
+      });
+      const pin = extrude(22, post).new() as unknown as ExtrudeBase;
+      const guides = [
+        marks.geometries.p,
+        marks.geometries.l.start(),
+        (pin.endEdges(0) as Chain).start(),
+        (pin.endFaces() as Chain).center(),
+      ];
+      const fl = located(fill(outline).guides(...guides), 9);
+      const scene = render();
+      expect(errorOf(fl)).toBeNull();
+
+      const index = scene.getAllSceneObjects().indexOf(asObject(fl));
+      const result = resolveFeatureSources(scene, { index, type: "fill", line: 9, column: 0 });
+      if (!result.ok || result.feature !== "fill") {
+        throw new Error("expected the fill's sources");
+      }
+      expect(result.guides.map(slot => slot.kind)).toEqual(["entities", "entities", "entities", "opaque"]);
+
+      // Each vertex slot, sent back as the dialog's kept chip sends it, lies where the guide does...
+      const refs = result.guides.flatMap(slot => slot.kind === "entities"
+        ? slot.entities.map(entity => ({ kind: "vertex" as const, shapeId: entity.shapeId, index: entity.sub.index }))
+        : []);
+      const at = refs.map(ref => {
+        const shape = scene.getAllSceneObjects().flatMap(obj => obj.getAddedShapes()).find(candidate => candidate.id === ref.shapeId)!;
+        const vertex = Explorer.findVerticesWrapped(shape)[ref.index].toPoint();
+        return [round(vertex.x), round(vertex.y), round(vertex.z)];
+      });
+      expect(at[0]).toEqual([10, 5, 3]);
+      expect(at[1]).toEqual([4, 2, 3]);
+      expect(at[2][2]).toBe(2);
+      // ...and the preview through them rises to the guides, 3 above the sketch.
+      const ghost = buildFeatureGhost(scene, {
+        feature: "fill", boundary: [{ kind: "statement", filePath: FILE, line: 2 }], continuity: "g0", adjacent: [], guides: refs,
+        exclude: { filePath: FILE, line: 9 },
+      }, DEFAULT_MESH_CONFIG);
+      expect(ghost).toMatchObject({ ok: true, solids: [{ kind: "surface" }] });
+      expect(ghostBox(ghost).z[1]).toBeGreaterThan(2.9);
     });
   });
 

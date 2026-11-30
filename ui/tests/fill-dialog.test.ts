@@ -658,6 +658,20 @@ describe('editing a fill', () => {
     expect(applies().at(-1)).toEqual({ ...EDIT, continuity: 'g2' });
   });
 
+  it('previews a kept guide point the engine resolved to a vertex, as a picked vertex, and applies the statement untouched', async () => {
+    const resolved = { ...SOURCES, guides: [{ kind: 'entities', entities: [{ shapeId: 'block-solid', sub: { type: 'vertex', index: 3 } }] }, { kind: 'sketch', ...at(2) }] };
+    const rig = await openEdit({}, resolved);
+    expect(rig.chips('guides')).toEqual(['block.endEdges(0).start()', 'sk']);
+    expect(server.bodies('api/feature-ghost').at(-1)).toMatchObject({
+      feature: 'fill',
+      guides: [{ kind: 'vertex', shapeId: 'block-solid', index: 3 }, { kind: 'statement', filePath: FILE, line: 2 }],
+      exclude: EXCLUDE,
+    });
+    rig.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applies().at(-1)).toEqual(EDIT);
+  });
+
   it('switched to Position, sends the continuity alone: the statement drops its adjacent faces, and the guides stay', async () => {
     const rig = await openEdit({}, SOURCES);
     expect(rig.chips('guides')).toEqual(['block.endEdges(0).start()', 'sk']);

@@ -26,7 +26,7 @@ website/docs/
                      composite
   surfaces/          introduction (what a surface is, the Solid / Surface tabs, the surface tools: one
                      table row per tool as it lands; a tool that is a tab of a 3D operation is
-                     documented on that operation's page, under a "Surface" heading), thicken, offset
+                     documented on that operation's page, under a "Surface" heading), thicken, offset, fill
   booleans/          introduction, fuse, common, subtract
   transforms/        introduction, translate, rotate, mirror
   patterns/          copy, repeat
@@ -289,7 +289,7 @@ document unit / mm / in / *Same as project*.
 create tools **Extrude**, **Revolve**, **Sweep**, **Loft**, **Wrap**,
 **Rib**, the pick tools **Fillet**, **Chamfer**, **Shell**, then
 **Plane**, **Repeat**, **Copy**, the
-**Curves** menu (**Helix**, **Intersect**, **Project**, **Offset**, **Bridge**, **Composite**) and the **Surfaces** menu (**Thicken**, **Offset**), **Mirror**,
+**Curves** menu (**Helix**, **Intersect**, **Project**, **Offset**, **Bridge**, **Composite**) and the **Surfaces** menu (**Thicken**, **Offset**, **Fill**), **Mirror**,
 **Rotate**, **Boolean** (Fuse / Subtract / Common), and the structure tools
 **Part** (appends `part('Part N', () => {})`) and **Connector**. The pick
 tools show a small panel with one value (**Radius** / **Distance** /
@@ -472,6 +472,25 @@ Dialog fields:
   per face argument as written, or *Current: last selection* for a
   statement that names none (it offsets the `select(…)` before it). There
   is no toolbar Offset button any more: the old face-outline tool is gone.
+- **Fill** (Surfaces menu, third; tip *Fill a closed loop of edges with a
+  surface*; dialog title **Fill**, edit title **Edit fill**; timeline row
+  *Fill n*): **Boundary** (several picks: an edge of a solid or a surface
+  as that edge, a curve or a sketch whole; double-click a surface's rim
+  edge for its loop, right-click for loops and tangent chains; prompt *Pick
+  edges, curves or sketches forming one closed loop*); **Continuity** tabs
+  **Position** (default) / **Tangent** / **Curvature**; **Adjacent faces**
+  (optional, single faces only, a surface's too; hidden on Position; hint
+  *Empty: the faces along a surface's rim*); **Guides** (optional: what
+  Boundary takes, and vertices). No operation, no scope. Opens with
+  Boundary armed and stays there: click Adjacent faces or Guides to arm
+  them. Edges selected before clicking Fill go into Boundary, all or none.
+  The preview is the surface in green; while the loop is open the red
+  message gives the open ends. Warnings (an edge of a solid matched by
+  position only, a continuity not reached) show in an orange box under the
+  statement preview and do not stop Apply; the applied row carries a
+  warning mark. An edit opens Boundary and Adjacent faces on *Current: …*
+  chips and Guides on one chip per guide as written; with a guide written
+  as a point the edit shows no preview.
 - **Plane**: type **Offset / Mid plane / From edge**, **Base** slot (a face,
   an origin plane quad in the viewport, or a plane row in the timeline),
   **Distance**, edge position 0–1, per-axis rotation.

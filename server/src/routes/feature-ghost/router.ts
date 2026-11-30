@@ -34,6 +34,7 @@ import {
   parseDirection,
   parseEndRef,
   parseEntityRefs,
+  parseExclude,
   parseExtrudeTarget,
   parseFaceRefs,
   parseHelixSource,
@@ -70,7 +71,7 @@ import { ValueScope } from './value-scope.ts';
 import type { GlobalParamCatalog } from '../../global-params/catalog.ts';
 import { isThin, isValueExpr, isValueExprOrNull, type ValueExpr } from './values.ts';
 import {
-  BAND_FEATURES, BRIDGE_CONTINUITIES, FEATURES, OPS, PLANE_TYPES, PROFILE_FEATURES, PROJECTION_KEEPS, PROJECTION_MODES, SHELL_JOINS, SURFACE_FEATURES,
+  BAND_FEATURES, BRIDGE_CONTINUITIES, EXCLUDING_FEATURES, FEATURES, OPS, PLANE_TYPES, PROFILE_FEATURES, PROJECTION_KEEPS, PROJECTION_MODES, SHELL_JOINS, SURFACE_FEATURES,
   SPLIT_KEEPS, type GhostBody,
 } from './vocabulary.ts';
 
@@ -278,7 +279,6 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
     const isRib = body.feature === 'rib';
     let spineRef: { filePath: string; line: number } | null = null;
     let ribScope: { filePath: string; line: number }[] = [];
-    let ribExclude: { filePath: string; line: number } | undefined;
     if (isRib) {
       const spine = body.spine;
       if (typeof spine?.filePath !== 'string' || typeof spine?.line !== 'number') {
@@ -292,17 +292,9 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         return;
       }
       ribScope = scope;
-      if (body.exclude !== undefined && body.exclude !== null) {
-        if (typeof body.exclude.filePath !== 'string' || typeof body.exclude.line !== 'number') {
-          res.status(400).json({ success: false, reason: 'Invalid exclude reference' });
-          return;
-        }
-        ribExclude = { filePath: body.exclude.filePath, line: body.exclude.line };
-      }
     }
     let holeFrames: HoleGhostRequest['frames'] = [];
     let holeScope: { filePath: string; line: number }[] = [];
-    let holeExclude: { filePath: string; line: number } | undefined;
     // `.fasten(…)`: the next solid along each axis takes a tap-drill bore.
     const holeFasten = isHole && body.fasten !== undefined && body.fasten !== null;
     if (isHole) {
@@ -318,13 +310,6 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         return;
       }
       holeScope = scope;
-      if (body.exclude !== undefined && body.exclude !== null) {
-        if (typeof body.exclude.filePath !== 'string' || typeof body.exclude.line !== 'number') {
-          res.status(400).json({ success: false, reason: 'Invalid exclude reference' });
-          return;
-        }
-        holeExclude = { filePath: body.exclude.filePath, line: body.exclude.line };
-      }
     }
     const helixSource = isHelix ? parseHelixSource(body.source) : null;
     if (isHelix && !helixSource) {
@@ -455,15 +440,16 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
       }
       repeat = parsed;
     }
-    // The transforms' edit mode: the edited statement's call site, so the
-    // kernel reads its targets as of just before it (see copyTargetSolids).
-    let transformExclude: { filePath: string; line: number } | undefined;
-    if ((isCopy || isMirror || isRotate || isTranslate || isSplit) && body.exclude !== undefined && body.exclude !== null) {
-      if (typeof body.exclude.filePath !== 'string' || typeof body.exclude.line !== 'number') {
+    // An edit's preview: the edited statement's call site, so the kernel
+    // reads its inputs as of just before it (see copyTargetSolids).
+    let exclude: { filePath: string; line: number } | undefined;
+    if (EXCLUDING_FEATURES.includes(body.feature)) {
+      const parsed = parseExclude(body.exclude);
+      if (parsed === null) {
         res.status(400).json({ success: false, reason: 'Invalid exclude reference' });
         return;
       }
-      transformExclude = { filePath: body.exclude.filePath, line: body.exclude.line };
+      exclude = parsed;
     }
     let copy: RawCopy | null = null;
     if (isCopy) {
@@ -770,7 +756,7 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         sweep: copy!.sweep ? { mode: copy!.sweep.mode, value: sweepValue! } : null,
         skip: copy!.skip,
         ...(copy!.pattern ? { pattern: copy!.pattern } : {}),
-        exclude: transformExclude,
+        exclude,
       };
     } else if (isMirror) {
       request = {
@@ -778,7 +764,7 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         op: body.op as 'add' | 'remove' | 'new',
         targets: mirror!.targets,
         plane: mirror!.plane,
-        exclude: transformExclude,
+        exclude,
       };
     } else if (isSplit) {
       const keep = slots.choice(split!.keep, SPLIT_KEEPS as readonly ('both' | 'front' | 'back')[], 'Keep');
@@ -791,7 +777,7 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         keep: keep.value,
         targets: split!.targets,
         plane: split!.plane,
-        exclude: transformExclude,
+        exclude,
       };
     } else if (isRotate) {
       if (angle === null) {
@@ -803,7 +789,7 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         targets: rotate!.targets,
         axis: rotate!.axis,
         angle,
-        exclude: transformExclude,
+        exclude,
       };
     } else if (isTranslate) {
       request = {
@@ -811,7 +797,7 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         targets: translate!.targets,
         // Every value resolved above, or the request never reached here.
         translation: translation as [number, number, number],
-        exclude: transformExclude,
+        exclude,
       };
     } else if (isMirror2D) {
       request = {
@@ -908,7 +894,7 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         counterbore: holeCounterbore as { diameter: number; depth: number } | null,
         countersink: holeCountersink as { diameter: number; angle: number } | null,
         scope: holeScope,
-        exclude: holeExclude,
+        exclude,
         fasten: holeFasten
           ? {
             diameter: holeFastenDiameter as number, depth: holeFastenDepth,
@@ -930,7 +916,7 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         draft,
         spine: spineRef!,
         scope: ribScope,
-        exclude: ribExclude,
+        exclude,
       };
     } else if (isOffset) {
       // A zero distance never leaves the dialog (its sign check refuses it);

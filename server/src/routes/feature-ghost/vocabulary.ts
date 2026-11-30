@@ -122,6 +122,15 @@ export const PROJECTION_KEEPS = ['nearest', 'all'] as const;
 /** The split's keep choices. */
 export const SPLIT_KEEPS = ['both', 'front', 'back'];
 
+/**
+ * The features whose edit preview names its own statement — `exclude` — so
+ * the kernel reads the scene as of just before it: the moves and copies,
+ * whose targets the applied statement already moved, the rib and the hole,
+ * which read the solids they cut or fuse, and the thicken, whose surface the
+ * applied statement consumed.
+ */
+export const EXCLUDING_FEATURES = ['rib', 'hole', 'copy', 'mirror', 'rotate', 'translate', 'split', 'thicken'];
+
 /** The features that modify edges of an existing solid rather than sweep a profile. */
 export const BAND_FEATURES = ['fillet', 'chamfer'];
 

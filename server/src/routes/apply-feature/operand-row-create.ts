@@ -8,10 +8,10 @@ import {
   type ApplyFeatureEditSpec,
   type RowPicks,
 } from '../../apply-feature-edit/index.ts';
-import type { SketchLoc } from './locations.ts';
+import { scopeCrossFileError, type SketchLoc } from './locations.ts';
 import { OperandInputs, type RowInputs, type RowKinds } from './operand-inputs.ts';
 import type { Pick as EntityPick } from './picks.ts';
-import { allocateProducerVars, makeProducerMerger } from './synthesis.ts';
+import { allocateProducerVars, makeProducerMerger, mergeScopeProducers } from './synthesis.ts';
 import type { ApplyFeatureRequestContext } from './context.ts';
 
 /**
@@ -39,6 +39,8 @@ export type RowSynthesis = {
   synthesize: (picks: EntityPick[]) => Promise<number[] | null>;
   /** Refuses the request (422) with `reason`. */
   refuse: (reason: string) => void;
+  /** The `.scope(…)` targets the request names ({@link OperandRowCreation.scope}), as producers: their indices, in pick order. */
+  scope: number[];
 };
 
 /**
@@ -57,6 +59,13 @@ export type OperandRowCreation<R extends string, P> = {
   rows: RowInputs<R>;
   /** The call sites the request names besides its rows (a direction's statement), for the same-file check. */
   sites?: SketchLoc[];
+  /**
+   * The solid statements the request's `.scope(…)` names, by call site:
+   * folded into the producers after the rows (a solid a picked face
+   * already reads is that one producer), and checked to be in the
+   * statement's own file. None when absent.
+   */
+  scope?: SketchLoc[];
   /** The refusal when the picks come from more than one file. */
   differentFiles: string;
   /**
@@ -81,9 +90,10 @@ type Synthesis =
  * Runs an operand-row tool's create request: each row resolved in argument
  * order — a whole object bound as a producer, a row's edges or faces
  * synthesized together into selectors, an ordered row's each on its own —
- * then the tool's payload; the
- * picks, the statements and `sites` checked to come from one file; the
- * statement rendered under the variables the transform will allocate; then
+ * then the scope's solids, then the tool's payload; the picks, the
+ * statements and `sites` checked to come from one file, and the scope to
+ * come from that file too; the statement rendered under the variables the
+ * transform will allocate; then
  * the preview answered, or the spec dispatched to the transform. The
  * synthesis setup (namer, parameters) is built on the first pick that needs
  * it, so a request of whole objects and literals runs none. Every refusal
@@ -146,6 +156,7 @@ export async function createFromOperandRows<R extends string, P>(
       refuse: reason => {
         res.status(422).json({ success: false, reason });
       },
+      scope: mergeScopeProducers(merger.producers, creation.scope ?? [], merger.merge),
     });
     if (payload === null) {
       return;
@@ -157,6 +168,11 @@ export async function createFromOperandRows<R extends string, P>(
     const filePath = files[0] ?? fluidCadServer.getCurrentFileName();
     if (!filePath) {
       res.status(404).json({ success: false, reason: 'No rendered scene' });
+      return;
+    }
+    const scopeElsewhere = scopeCrossFileError(creation.scope ?? [], filePath);
+    if (scopeElsewhere) {
+      res.status(422).json({ success: false, reason: scopeElsewhere });
       return;
     }
 

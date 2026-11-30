@@ -358,6 +358,21 @@ export function parseSourceRefs(value: unknown): { filePath: string; line: numbe
 }
 
 /**
+ * An edit preview's own statement, by call site: the kernel reads the
+ * scene as of just before it, so what the applied statement already did to
+ * its inputs does not show (a target it moved, a surface it consumed).
+ * Undefined when absent — a create — and null when malformed.
+ */
+export function parseExclude(value: GhostBody['exclude'] | null): { filePath: string; line: number } | undefined | null {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  return typeof value.filePath === 'string' && typeof value.line === 'number'
+    ? { filePath: value.filePath, line: value.line }
+    : null;
+}
+
+/**
  * The mirror dialog's plane slot, narrowed to the three forms the kernel
  * resolves — the plane sibling of {@link parseAxis}. Anything else, a keep
  * chip the client failed to resolve included, is a bad request rather than a

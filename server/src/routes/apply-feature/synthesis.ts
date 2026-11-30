@@ -51,24 +51,22 @@ export function makeProducerMerger(): {
  * with its featureType intact (the transform's scope check accepts any
  * bound solid-bearing producer); the rest append as bound `feature`
  * producers. Matching is by LINE, the statement key everywhere else — a
- * duplicate producer for one statement would bind `const` twice. Shared by
- * the extrude, sweep, revolve and loft arms (rib's merger-based arm folds
- * its own).
+ * duplicate producer for one statement would bind `const` twice. A new
+ * entry goes in through `merge` — an arm's producer merger, so a statement
+ * merged after it by call site finds it — or is appended. Shared by the
+ * extrude, sweep, revolve, loft and operand-row arms (rib's merger-based
+ * arm folds its own).
  */
 export function mergeScopeProducers(
   producers: ApplyFeatureEditSpec['producers'],
   scope: SketchLoc[],
+  merge: (producer: ApplyFeatureEditSpec['producers'][number]) => number = producer => producers.push(producer) - 1,
 ): number[] {
   return scope.map(loc => {
     const existing = producers.findIndex(p => p.line === loc.line);
-    if (existing >= 0) {
-      return existing;
-    }
-    producers.push({
-      line: loc.line, column: loc.column,
-      featureType: 'feature', nameHint: 'f', bind: true,
-    });
-    return producers.length - 1;
+    return existing >= 0
+      ? existing
+      : merge({ line: loc.line, column: loc.column, featureType: 'feature', nameHint: 'f', bind: true });
   });
 }
 

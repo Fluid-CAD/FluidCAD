@@ -25,7 +25,7 @@ import { validateRegionEdits } from '../regions.ts';
 import { normalizePath } from '../../../normalize-path.ts';
 import { validateBooleanEdit } from './boolean.ts';
 import { validateColorEdit } from './color.ts';
-import { isKeepSlot, validateProfileFeature, validateThinOffsets } from './common.ts';
+import { isKeepSlot, validateProfileFeature } from './common.ts';
 import { validateCopyEdit, type CopyEditAxisInput } from './copy.ts';
 import {
   extrudeKindRefusal,
@@ -44,10 +44,12 @@ import { DirectionInputs } from '../direction-inputs.ts';
 import { CurveProfile, type ProfileEditInput } from '../curve-profile.ts';
 import { OperandInputs, type OperandInput } from '../operand-inputs.ts';
 import {
+  loftKindRefusal,
+  loftProfilesPickGeometry,
   validateEditLoftGuides,
-  validateEditLoftProfiles,
-  validateLoftCondition,
   validateLoftConnections,
+  validateLoftOptions,
+  validateLoftProfiles,
   type EditLoftGuideInput,
   type EditLoftProfileInput,
   type LoftConnectionInput,
@@ -99,11 +101,11 @@ export type StatementEditRequest = {
   extrudeProfileFace?: Pick;
   /**
    * A surface's re-picked profile when it is no sketch, for every profile
-   * feature with a surface mode (extrude, revolve, sweep): the picks of a
-   * curve operand's row — one curve by its statement, or edges of a body
-   * (`extrude(d, <curves>).surface()`, `revolve(a, n, <curves>).surface()`,
-   * `sweep(p, <curves>).surface()`);
-   * excludes the feature's other re-sourced profile slots.
+   * feature whose surface takes one profile (extrude, revolve, sweep): the
+   * picks of a curve operand's row — one curve by its statement, or edges
+   * of a body (`extrude(d, <curves>).surface()`, `revolve(a, n,
+   * <curves>).surface()`, `sweep(p, <curves>).surface()`); excludes the
+   * feature's other re-sourced profile slots.
    */
   profileCurves?: ProfileEditInput[];
   /** Re-picked extrude up-to-face target; the keep case rides the edit target. */
@@ -145,7 +147,11 @@ export type StatementEditRequest = {
   bridge?: { from?: EndInput; to?: EndInput };
   /** The composite curve's new list of pieces, kept ones by their place; absent keeps the statement's argument list. */
   compositeCurve?: CompositeCurveEditRequest;
-  /** Full replacement loft profile list; absent keeps the statement's. */
+  /**
+   * Full replacement loft profile list, one argument each — kept, a sketch,
+   * a face, or a surface's curves (`loft(a, b, …).surface()`); absent keeps
+   * the statement's.
+   */
   loftProfiles?: EditLoftProfileInput[];
   /** Full replacement loft guide list; absent keeps the statement's. */
   loftGuides?: EditLoftGuideInput[];
@@ -241,9 +247,9 @@ export type StatementEditRequest = {
 
 /**
  * What the edit of every profile feature with a surface mode reads alike —
- * extrude, revolve and sweep, and loft as it gains the mode: how the
- * profile is re-sourced, the scope and the region picks an edit writes, a
- * re-picked curves profile.
+ * extrude, revolve and sweep: how the profile is re-sourced, the scope and
+ * the region picks an edit writes, a re-picked curves profile. A loft's
+ * profiles are its own list, one argument each.
  */
 const SurfaceEdits = {
   /**
@@ -759,42 +765,37 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
   }
 
   if (feature === 'loft') {
-    const { op } = body ?? {};
-    if (op !== 'add' && op !== 'remove' && op !== 'new') {
-      return { error: 'op must be "add", "remove" or "new"' };
-    }
-    const thin = validateThinOffsets(body?.thin);
-    if ('error' in thin) {
-      return thin;
-    }
-    const startResult = validateLoftCondition('startCondition', body?.startCondition);
-    if ('error' in startResult) {
-      return startResult;
-    }
-    const endResult = validateLoftCondition('endCondition', body?.endCondition);
-    if ('error' in endResult) {
-      return endResult;
+    const options = validateLoftOptions(body);
+    if ('error' in options) {
+      return options;
     }
     edit.loft = {
-      op,
-      thin: thin.offsets,
-      startCondition: startResult.condition ?? undefined,
-      endCondition: endResult.condition ?? undefined,
+      op: options.op,
+      ...(options.surface ? { surface: true } : {}),
+      thin: options.thin,
+      startCondition: options.startCondition ?? undefined,
+      endCondition: options.endCondition ?? undefined,
     };
     const result: StatementEditRequest = base;
+    if (body?.profiles !== undefined && body?.profiles !== null) {
+      const parsed = validateLoftProfiles(body.profiles, options.surface === true, true);
+      if ('error' in parsed) {
+        return parsed;
+      }
+      result.loftProfiles = parsed.profiles;
+      result.needsPicks ||= loftProfilesPickGeometry(parsed.profiles);
+    }
+    // The result kind against the rest of the request, as a create's is
+    // checked. A kept profile is the statement's own, which the build reads.
+    const kindRefusal = loftKindRefusal(options, { scope: SurfaceRequests.picked(body).scope, profiles: result.loftProfiles ?? [] });
+    if (kindRefusal) {
+      return { error: kindRefusal };
+    }
     const scopeResult = validateScopeEdits(body);
     if ('error' in scopeResult) {
       return scopeResult;
     }
     result.scope = scopeResult.scope;
-    if (body?.profiles !== undefined && body?.profiles !== null) {
-      const parsed = validateEditLoftProfiles(body.profiles);
-      if ('error' in parsed) {
-        return parsed;
-      }
-      result.loftProfiles = parsed.profiles;
-      result.needsPicks ||= parsed.profiles.some(p => p.kind === 'face');
-    }
     if (body?.guides !== undefined && body?.guides !== null) {
       const parsed = validateEditLoftGuides(body.guides, result.loftProfiles);
       if ('error' in parsed) {

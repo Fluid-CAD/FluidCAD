@@ -38,13 +38,16 @@ import { EndInputs } from '../end-inputs.ts';
 import { OperandInputs } from '../operand-inputs.ts';
 import type { OperandRowFeature } from '../operand-row-create.ts';
 import type { CopyEditAxisInput } from '../validate/copy.ts';
-import { loftProfileOwners, synthesizeLoftConnections } from '../validate/loft.ts';
+import { LOFT_PROFILE_SELECTION, loftProfileOwners, loftProfileStatements, synthesizeLoftConnections } from '../validate/loft.ts';
 import { projectSketchRefusal } from '../validate/project.ts';
 import type { RepeatEditAxisInput } from '../validate/repeat.ts';
 import { validateStatementEdit } from '../validate/statement-edit.ts';
 import { resolveHolePlacements } from './hole.ts';
 import { handleCustomFeatureEdit } from './custom-feature.ts';
 import type { ApplyFeatureRequestContext } from '../context.ts';
+
+/** The refusal of a surface profile's re-picked edge that the edited statement's file does not hold. */
+const REPICKED_EDGE_CROSS_FILE = 'a re-picked edge lives in a different file than the edited statement';
 
 // In-place statement edit (timeline double-click → edit dialog): the
 // statement at the location is re-parsed from the live buffer and its
@@ -93,7 +96,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       ...(request.revolveProfile ? [request.revolveProfile] : []),
       ...(request.revolveAxis?.kind === 'axis' || request.revolveAxis?.kind === 'connector' ? [request.revolveAxis.loc] : []),
       ...(request.helixSource?.kind === 'axis' || request.helixSource?.kind === 'connector' ? [request.helixSource.loc] : []),
-      ...(request.loftProfiles ?? []).filter((p): p is { kind: 'sketch' } & SketchLoc => p.kind === 'sketch'),
+      ...loftProfileStatements(request.loftProfiles ?? []),
       ...(request.loftGuides ?? []).filter((g): g is { kind: 'sketch' } & SketchLoc => g.kind === 'sketch'),
       ...(request.sketchTarget?.kind === 'planeRef' ? [request.sketchTarget.loc] : []),
       ...(request.repeatDirections ?? []).flatMap(d => d.axis.kind === 'axis' || d.axis.kind === 'connector' ? [d.axis.loc] : []),
@@ -205,12 +208,18 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
      * (an ordered row's, one at a time), against the pre-statement scene,
      * folded into the spec; the indices of
      * the parts it added. A pick in another file than the edited statement
-     * is refused with `crossFile`.
+     * is refused with `crossFile`. `one` asks for picks that are one
+     * argument (a loft's profile), with the tangent-chain groups they were
+     * picked in: more than one selector part is refused with `one.multi`.
      */
-    const synthesizeRepickedRow = (kind: OperandRowFeature, crossFile: string) =>
+    const synthesizeRepickedRow = (kind: OperandRowFeature, crossFile: string, one?: { multi: string; chains: PickChain[] }) =>
       (entities: Pick[]): number[] | null => {
-        const synthesis = synthesizeSlot(entities, kind, undefined, []);
+        const synthesis = synthesizeSlot(entities, kind, undefined, one?.chains ?? []);
         if (!synthesis) {
+          return null;
+        }
+        if (one && synthesis.spec.parts.length !== 1) {
+          res.status(422).json({ success: false, reason: one.multi });
           return null;
         }
         if (normalizePath(synthesis.spec.filePath) !== normalizePath(request.target.filePath)) {
@@ -382,7 +391,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       const picks = await CurveProfile.resolve(
         request.profileCurves,
         { producers, merge: mergeProducer },
-        synthesizeRepickedRow(CurveProfile.SYNTHESIS, 'a re-picked edge lives in a different file than the edited statement'),
+        synthesizeRepickedRow(CurveProfile.SYNTHESIS, REPICKED_EDGE_CROSS_FILE),
       );
       if (picks === null) {
         return;
@@ -422,6 +431,20 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
         }
         if (profile.kind === 'sketch') {
           profiles.push({ kind: 'sketch', producer: sketchRef(profile, 's') });
+          continue;
+        }
+        if (profile.kind === 'curves') {
+          // A surface's profile: one curve or entity bound by its
+          // statement, or edges synthesized into one selector of their own.
+          const picks = await CurveProfile.resolve(
+            profile.picks,
+            { producers, merge: mergeProducer },
+            synthesizeRepickedRow(CurveProfile.SYNTHESIS, REPICKED_EDGE_CROSS_FILE, { multi: LOFT_PROFILE_SELECTION, chains: profile.chains }),
+          );
+          if (picks === null) {
+            return;
+          }
+          profiles.push(picks[0]);
           continue;
         }
         // Face picks synthesize ONE AT A TIME — the kernel groups picks

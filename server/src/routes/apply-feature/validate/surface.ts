@@ -16,8 +16,8 @@ type SolidOptions = {
 };
 
 /**
- * The `surface` flag of a profile feature's request — extrude, revolve and
- * sweep, and loft as it gains it — and what it cannot be sent with. A
+ * The `surface` flag of a profile feature's request — extrude, revolve,
+ * sweep and loft — and what it cannot be sent with. A
  * request that would write `.surface()` beside a call the engine refuses is
  * refused before a statement is written, in the engine's own words: its
  * refusals are run here (`SurfaceMode`), never copied.

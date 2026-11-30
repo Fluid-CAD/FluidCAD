@@ -6,7 +6,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { FeatureNames } from '../src/feature-names.ts';
-import { DISPLAY_TYPE_BY_CALLEE } from '../src/apply-feature-edit/parse/parsed-statement.ts';
+import { DISPLAY_TYPE_BY_CALLEE, displayTypeOf, PLACED_CALLEES } from '../src/apply-feature-edit/parse/parsed-statement.ts';
 import { getJavaScriptParser, splitLines } from '../src/code-editor/index.ts';
 import { applyFeatureEdit, type ApplyFeatureEditSpec } from '../src/apply-feature-edit/index.ts';
 import { applyInsertPartEdit } from '../src/part-catalog/insert-edit.ts';
@@ -113,16 +113,6 @@ describe('DISPLAY_TYPE_BY_CALLEE', () => {
       subtract: [{ cls: Subtract }],
       common: [{ cls: Common }],
       helix: [{ cls: Helix }],
-      // Outside a sketch the intersection curve. Inside one it is the sketch
-      // tool, which is never named and keeps its own "Intersect".
-      intersect: [{ cls: IntersectionCurve }],
-      // Outside a sketch the projected curve. Inside one it is the sketch
-      // tool, which is never named and keeps its own "Projection".
-      project: [{ cls: ProjectedCurve }],
-      // Outside a sketch with { on } the offset curve. The sketch tool and
-      // the face outline outside a sketch are never named (`displayTypeOf`
-      // reads the kind) and keep their own "Offset".
-      offset: [{ cls: OffsetCurve }],
       bridge: [{ cls: Bridge }],
       curve: [{ cls: CompositeCurve }],
       thicken: [{ cls: Thicken }],
@@ -134,6 +124,27 @@ describe('DISPLAY_TYPE_BY_CALLEE', () => {
       for (const { cls, fields } of list) {
         expect(libDisplayType(cls, fields), callee).toBe(DISPLAY_TYPE_BY_CALLEE[callee]);
       }
+    }
+  });
+
+  it("matches the lib getDisplayType() of each part-scope tool a callee shares with a sketch tool, by the tool's kind", () => {
+    // The class each form builds outside a sketch. Inside one the callee is
+    // the sketch tool, which is never named and keeps its own type
+    // ("Intersect", "Projection", "Offset").
+    const classes: Record<string, Record<string, { prototype: unknown }>> = {
+      intersect: { 'intersection-curve': IntersectionCurve },
+      project: { 'projected-curve': ProjectedCurve },
+      offset: { 'offset-curve': OffsetCurve },
+    };
+    expect(Object.keys(classes).sort()).toEqual(Object.keys(PLACED_CALLEES).sort());
+    for (const [callee, placed] of Object.entries(PLACED_CALLEES)) {
+      expect(placed.part.map(form => form.kind).sort(), callee).toEqual(Object.keys(classes[callee]).sort());
+      for (const form of placed.part) {
+        expect(libDisplayType(classes[callee][form.kind]), form.kind).toBe(form.displayType);
+        expect(displayTypeOf(callee, form.kind), form.kind).toBe(form.displayType);
+      }
+      expect(displayTypeOf(callee, placed.sketch), `${callee} in a sketch`).toBeUndefined();
+      expect(displayTypeOf(callee), callee).toBeUndefined();
     }
   });
 });

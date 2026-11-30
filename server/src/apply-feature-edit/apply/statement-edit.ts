@@ -18,10 +18,8 @@ import { SelectHoist } from '../../select-hoist.ts';
 import { enclosingScope, enclosingSketchStatement, enclosingStatement, sameNode } from '../ast/nodes.ts';
 import { declarationsBefore } from '../insertion.ts';
 import { extrudeCallee } from '../features/extrude.ts';
-import { INTERSECTION_CURVE_CALLEE } from '../features/intersection-curve.ts';
-import { PROJECTED_CURVE_CALLEE } from '../features/projected-curve.ts';
-import { OFFSET_CURVE_CALLEE } from '../features/offset-curve.ts';
 import { parseFeatureChain } from '../parse/feature-chain.ts';
+import { partToolCallee } from '../parse/parsed-statement.ts';
 import { allocateNames, resolveProducerBindings, type ProducerBinding } from '../producers/bindings.ts';
 import { FeatureCallees } from '../producers/callees.ts';
 import { renderEditedStatement } from '../render/edited-statement.ts';
@@ -223,13 +221,7 @@ export async function applyStatementEdit(
         ? edit.boolean!.kind
         : chain.parsed.feature === 'project'
           ? chain.parsed.op
-          : chain.parsed.feature === 'intersection-curve'
-            ? INTERSECTION_CURVE_CALLEE
-            : chain.parsed.feature === 'projected-curve'
-              ? PROJECTED_CURVE_CALLEE
-              : chain.parsed.feature === 'offset-curve'
-                ? OFFSET_CURVE_CALLEE
-                : spec.feature;
+          : partToolCallee(chain.parsed.feature) ?? spec.feature;
     result = await ensureSymbolImport(result, callee);
   }
   const imports = new Set(spec.imports ?? []);

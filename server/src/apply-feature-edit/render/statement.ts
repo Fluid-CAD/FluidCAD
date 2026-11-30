@@ -7,13 +7,13 @@ import { renderConnectorAnchorSuffix, renderConnectorChain } from '../features/c
 import { renderCopyAxisExpr, renderCopyCenterExpr, renderCopyStatement } from '../features/copy.ts';
 import { extrudeCallee, renderCreatedExtrude } from '../features/extrude.ts';
 import { renderHelixSourceExpr, renderHelixStatement } from '../features/helix.ts';
-import { INTERSECTION_CURVE_CALLEE, renderIntersectionCurveStatement } from '../features/intersection-curve.ts';
+import { renderIntersectionCurveStatement } from '../features/intersection-curve.ts';
 import { renderCreatedLoft } from '../features/loft.ts';
 import { renderMirrorAxisExpr, renderMirrorStatement } from '../features/mirror.ts';
 import { renderOffsetStatement } from '../features/offset.ts';
 import { renderPlaneBaseExprs, renderPlaneStatement } from '../features/plane.ts';
-import { PROJECTED_CURVE_CALLEE, renderProjectedCurveStatement } from '../features/projected-curve.ts';
-import { OFFSET_CURVE_CALLEE, renderOffsetCurveStatement } from '../features/offset-curve.ts';
+import { renderProjectedCurveStatement } from '../features/projected-curve.ts';
+import { renderOffsetCurveStatement } from '../features/offset-curve.ts';
 import { renderBridgeStatement } from '../features/bridge.ts';
 import { COMPOSITE_CURVE_FEATURE, renderCompositeCurveStatement } from '../features/composite-curve.ts';
 import { projectionCallee } from '../features/projection.ts';
@@ -30,12 +30,13 @@ import { renderCreatedSweep } from '../features/sweep.ts';
 import { renderTextStatement } from '../features/text.ts';
 import { renderThickenStatement } from '../features/thicken.ts';
 import { renderWrapStatement } from '../features/wrap.ts';
+import { partToolCallee } from '../parse/parsed-statement.ts';
 import type { ProducerBinding } from '../producers/bindings.ts';
 import { renderSelectorArgs, renderSelectorPartExpr } from './selectors.ts';
 import type { ApplyFeatureEditSpec } from '../spec.ts';
 import { formatValue } from '../value-expr.ts';
 
-/** The function the rendered statement calls — extrude's remove op is `cut()`. */
+/** The function the rendered statement calls — extrude's remove op is `cut()`, a part-scope tool's the callee it shares (`offset`). */
 export function statementCallee(spec: ApplyFeatureEditSpec): string {
   if (spec.feature === 'extrude') {
     return extrudeCallee(spec.extrude!);
@@ -46,16 +47,7 @@ export function statementCallee(spec: ApplyFeatureEditSpec): string {
   if (spec.feature === 'project') {
     return projectionCallee(spec);
   }
-  if (spec.feature === 'intersection-curve') {
-    return INTERSECTION_CURVE_CALLEE;
-  }
-  if (spec.feature === 'projected-curve') {
-    return PROJECTED_CURVE_CALLEE;
-  }
-  if (spec.feature === 'offset-curve') {
-    return OFFSET_CURVE_CALLEE;
-  }
-  return spec.feature;
+  return partToolCallee(spec.feature) ?? spec.feature;
 }
 
 /**

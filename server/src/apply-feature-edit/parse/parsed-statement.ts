@@ -667,41 +667,68 @@ const EDITABLE_CALLEES: Record<string, EditableFeatureKind> = {
 /** A call chain as {@link editableKindOf} reads it: the root call and its chained members. */
 type KindChain = { root: ChainSegment; members: ChainSegment[] };
 
-/** The form of a placed callee outside a sketch that a part-scope tool's dialog edits. */
-type PartForm = {
-  /** The tool's kind. */
+/** A form of a placed callee outside a sketch that a part-scope tool's dialog edits. */
+export type PartForm = {
+  /** The tool's kind, the `getType()` of what it builds. */
   kind: EditableFeatureKind;
+  /** The lib's `getDisplayType()` of what it builds: the first half of the name the create path writes (see {@link DISPLAY_TYPE_BY_CALLEE}). */
+  displayType: string;
   /**
    * Whether a call outside a sketch is the tool, read off its chain; every
-   * such call is when absent. A call it is not keeps the kind its callee
-   * names.
+   * such call is when absent.
    */
   reads?: (chain: KindChain) => boolean;
 };
 
+/** A callee that means one thing in the body callback of a `sketch(…)` and another outside it. */
+export type PlacedCallee = {
+  /** The kind of the form inside a sketch. */
+  sketch: EditableFeatureKind;
+  /**
+   * The part-scope tools outside one, the first whose form a call reads as
+   * taken; a call none reads keeps the kind its callee names.
+   */
+  part: readonly PartForm[];
+};
+
 /**
  * The callees that mean one thing in the body callback of a `sketch(…)` and
- * another outside it. `sketch` is the kind of the form inside a sketch;
- * `part` is the part-scope tool outside one — for `offset`, only a call
- * whose last argument is an object literal (`{ on: faces }`, or any other:
- * the dialog then says why it cannot edit it), the way the engine tells its
- * offset curve from the face outline. `part` is absent until that form has
- * a dialog: the call then keeps the kind its callee names.
+ * another outside it: for `offset` outside a sketch, the offset curve is
+ * only a call whose last argument is an object literal (`{ on: faces }`, or
+ * any other: the dialog then says why it cannot edit it), the way the
+ * engine tells its offset curve from the face outline.
  */
-const PLACED_CALLEES: Record<string, { sketch: EditableFeatureKind; part?: PartForm }> = {
-  offset: { sketch: 'offset', part: { kind: 'offset-curve', reads: chain => chain.root.args.at(-1)?.type === 'object' } },
-  project: { sketch: 'project', part: { kind: 'projected-curve' } },
-  intersect: { sketch: 'project', part: { kind: 'intersection-curve' } },
+export const PLACED_CALLEES: Readonly<Record<string, PlacedCallee>> = {
+  offset: {
+    sketch: 'offset',
+    part: [{ kind: 'offset-curve', displayType: 'Offset Curve', reads: chain => chain.root.args.at(-1)?.type === 'object' }],
+  },
+  project: { sketch: 'project', part: [{ kind: 'projected-curve', displayType: 'Projected Curve' }] },
+  intersect: { sketch: 'project', part: [{ kind: 'intersection-curve', displayType: 'Intersection Curve' }] },
 };
 
 /** The placed callee `callee` names, or undefined. A table row is an own property: `constructor(…)` names no callee. */
-function placedCallee(callee: string): { sketch: EditableFeatureKind; part?: PartForm } | undefined {
+function placedCallee(callee: string): PlacedCallee | undefined {
   return Object.hasOwn(PLACED_CALLEES, callee) ? PLACED_CALLEES[callee] : undefined;
 }
 
-/** The part-scope tool's kind a call outside a sketch is, or null when it is not that form. */
-function partKindOf(part: PartForm | undefined, chain: KindChain): EditableFeatureKind | null {
-  return part && (part.reads?.(chain) ?? true) ? part.kind : null;
+/** The part-scope tool's kind a call outside a sketch is, or null when it is none of its callee's forms. */
+function partKindOf(placed: PlacedCallee, chain: KindChain): EditableFeatureKind | null {
+  return placed.part.find(form => form.reads?.(chain) ?? true)?.kind ?? null;
+}
+
+/** The form `kind` names among the part-scope tools of `callee`, or undefined. */
+function partForm(callee: string, kind: string | undefined): PartForm | undefined {
+  return placedCallee(callee)?.part.find(form => form.kind === kind);
+}
+
+/**
+ * The callee a part-scope tool's statement calls, by the tool's kind —
+ * `intersect` for an intersection curve, `offset` for an offset curve —
+ * or undefined for every other kind, whose callee is not its tool's.
+ */
+export function partToolCallee(kind: string): string | undefined {
+  return Object.keys(PLACED_CALLEES).find(callee => partForm(callee, kind) !== undefined);
 }
 
 /**
@@ -710,7 +737,7 @@ function partKindOf(part: PartForm | undefined, chain: KindChain): EditableFeatu
  * name for that tool alone.
  */
 export function hasPartTool(callee: string): boolean {
-  return placedCallee(callee)?.part !== undefined;
+  return (placedCallee(callee)?.part.length ?? 0) > 0;
 }
 
 /**
@@ -725,13 +752,13 @@ export function hasPartTool(callee: string): boolean {
  */
 export function placementOf(chain: KindChain, call: TSNode): 'sketch' | 'part' | null {
   const placed = placedCallee(chain.root.name);
-  if (!placed?.part) {
+  if (!placed) {
     return null;
   }
   if (insideSketchCallback(call)) {
     return 'sketch';
   }
-  return partKindOf(placed.part, chain) !== null ? 'part' : null;
+  return partKindOf(placed, chain) !== null ? 'part' : null;
 }
 
 /**
@@ -745,7 +772,7 @@ export function editableKindOf(chain: KindChain, call: TSNode): EditableFeatureK
   const callee = chain.root.name;
   const placed = placedCallee(callee);
   if (placed) {
-    const kind = insideSketchCallback(call) ? placed.sketch : partKindOf(placed.part, chain);
+    const kind = insideSketchCallback(call) ? placed.sketch : partKindOf(placed, chain);
     if (kind !== null) {
       return kind;
     }
@@ -804,13 +831,14 @@ export function curveCallees(): string[] {
  * exposure and a section name themselves by their first argument; a
  * `select()`, a region, a constraint and a sketch entity keep their bare
  * type in the timeline. A callee whose form outside a sketch is a
- * part-scope tool is listed by that tool's type, and only a statement of
- * the tool's kind is named by it ({@link displayTypeOf}): `intersect`,
- * `project` and `offset` with `{ on }` draw an intersection curve, a
- * projected curve and an offset curve; inside a sketch they are the sketch
- * tools, and nothing in a sketch body is named (`FeatureNames.chainFor`);
- * an `offset(…)` outside a sketch with no trailing object, the face
- * outline, keeps its bare type too.
+ * part-scope tool is not listed: each tool's form carries its type
+ * ({@link PLACED_CALLEES}), and only a statement of the tool's kind is
+ * named by it ({@link displayTypeOf}) — `intersect`, `project` and `offset`
+ * with `{ on }` draw an intersection curve, a projected curve and an
+ * offset curve; inside a sketch they are the sketch tools, and nothing in a
+ * sketch body is named (`FeatureNames.chainFor`); an `offset(…)` outside a
+ * sketch with no trailing object, the face outline, keeps its bare type
+ * too.
  */
 export const DISPLAY_TYPE_BY_CALLEE: Record<string, string> = {
   extrude: 'Extrude',
@@ -837,9 +865,6 @@ export const DISPLAY_TYPE_BY_CALLEE: Record<string, string> = {
   subtract: 'Subtract',
   common: 'Common',
   helix: 'Helix',
-  intersect: 'Intersection Curve',
-  project: 'Projected Curve',
-  offset: 'Offset Curve',
   bridge: 'Bridge',
   curve: 'Composite Curve',
   thicken: 'Thicken',
@@ -850,17 +875,17 @@ export const DISPLAY_TYPE_BY_CALLEE: Record<string, string> = {
 /**
  * The display type a statement the create path writes is named by (see
  * {@link DISPLAY_TYPE_BY_CALLEE}), from its callee and its kind — the
- * spec's feature. Undefined for a callee the table has no type for, and for
- * a callee listed by its part-scope tool when the statement is not that
- * tool's kind (the sketch tool, the face outline `offset(…)` draws with no
- * trailing object), or names no kind at all.
+ * spec's feature: for a callee with part-scope tools, the type of the tool
+ * of that kind. Undefined for a callee the table has no type for, and for
+ * a callee with part-scope tools when the statement is none of their kinds
+ * (the sketch tool, the face outline `offset(…)` draws with no trailing
+ * object), or names no kind at all.
  */
 export function displayTypeOf(callee: string, kind?: string): string | undefined {
-  if (!Object.hasOwn(DISPLAY_TYPE_BY_CALLEE, callee)) {
-    return undefined;
+  if (placedCallee(callee)) {
+    return partForm(callee, kind)?.displayType;
   }
-  const tool = placedCallee(callee)?.part?.kind;
-  return tool !== undefined && kind !== tool ? undefined : DISPLAY_TYPE_BY_CALLEE[callee];
+  return Object.hasOwn(DISPLAY_TYPE_BY_CALLEE, callee) ? DISPLAY_TYPE_BY_CALLEE[callee] : undefined;
 }
 
 /**

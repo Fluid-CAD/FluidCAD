@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { ThickenOps, type ThickenResult } from "../../oc/thicken-ops.js";
 import { ShapeOps } from "../../oc/shape-ops.js";
+import { SheetOps } from "../../oc/sheet-ops.js";
 import { ShapeProps } from "../../oc/props.js";
 import { getOC } from "../../oc/init.js";
 import { requireValidSolid } from "../../oc/solid-validation.js";
@@ -117,6 +118,7 @@ describe("ThickenOps.thicken", () => {
   describe("a smooth two-face sheet", () => {
     it("makes one solid, the shared edge's images on both sides", () => {
       const strip = keep(TestSheets.tangentStrip(10));
+      expect(SheetOps.isSmooth(strip)).toBe(true);
       const result = thicken(strip, -2);
       expect(requireValidSolid(result.solid.getShape(), "strip", 1).solids).toBe(1);
       expect(result.startFaces).toHaveLength(2);
@@ -136,7 +138,9 @@ describe("ThickenOps.thicken", () => {
     const ell = () => keep(TestSheets.strip([[0, 0], [10, 0], [10, 10]], 5));
 
     it("thickens an L outside its corner with a mitred corner", () => {
-      const result = thicken(ell(), -2);
+      const strip = ell();
+      expect(SheetOps.isSmooth(strip)).toBe(false);
+      const result = thicken(strip, -2);
       expect(requireValidSolid(result.solid.getShape(), "L outside", 1).solids).toBe(1);
       expect(extent(result.solid)).toEqual([0, -2, 0, 12, 10, 5]);
       // The legs and the 2 × 2 corner square they meet in.

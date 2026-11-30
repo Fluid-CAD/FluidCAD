@@ -131,7 +131,7 @@ export function requireShapes(
 }
 
 /** The fix a boolean's surface refusal offers. */
-export const BOOLEAN_SURFACE_HINT = "Booleans work on solids: a surface has no volume to add, keep or remove. Pass the solid to combine.";
+export const BOOLEAN_SURFACE_HINT = "Booleans work on solids: a surface has no volume to add, keep or remove. Pass the solid to combine, or make a solid of the surface with thicken(t, s).";
 
 /**
  * Refuse a named operand of a solid-only tool (a boolean, a split) that
@@ -165,7 +165,7 @@ const SOLID_RESHAPERS = {
   chamfer: { selection: 'edge selection', hint: SOLID_EDGES_HINT },
   shell: {
     selection: 'face selection',
-    hint: "shell hollows a solid; a surface has no inside to hollow. Select faces of a solid.",
+    hint: "shell hollows a solid; a surface has no inside to hollow. Select faces of a solid, or give the surface a wall with thicken(t, s).",
   },
   draft: { selection: 'selection', hint: "draft tilts the faces of a solid. Select faces of a solid." },
 } as const;

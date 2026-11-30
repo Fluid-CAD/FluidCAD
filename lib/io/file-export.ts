@@ -78,7 +78,7 @@ export class FileExport {
       const format = options.format.toUpperCase();
       throw new BuildError(
         `${format} cannot hold a surface: a surface encloses no volume.`,
-        'Export surfaces as STEP.',
+        'Export surfaces as STEP, or make solids of them with thicken(t, s).',
       );
     }
     const result: ExportResult = FileExport.isDrawing(options)

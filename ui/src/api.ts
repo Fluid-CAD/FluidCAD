@@ -886,7 +886,11 @@ export type SweepGhostRequest = {
   feature: 'sweep';
   op: 'add' | 'remove' | 'new';
   thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
-  profile: { filePath: string; line: number };
+  /**
+   * The sketch a solid sweeps by its producing statement — or, for a
+   * surface, its curves ({@link GhostCurveProfileRef}).
+   */
+  profile: GhostCurveProfileRef;
   path: GhostPathRef;
   /** `.extend('start', …)` lead-in before the path, or null. */
   extendStart?: ValueExpr | null;
@@ -894,10 +898,12 @@ export type SweepGhostRequest = {
   extendEnd?: ValueExpr | null;
   /**
    * The dialog's region picks — the regions to build. Absent builds every
-   * region; an empty list is the bare `.region()`, which builds nothing.
+   * region; an empty list is the bare `.region()`, which builds nothing. A
+   * surface's request leaves the field out: its presence alone, empty or
+   * not, reads as `.region()`, which a surface refuses.
    */
   regions?: RegionPick[];
-};
+} & SurfaceRequestFlag;
 
 /**
  * The sweep dialog's path slot on the ghost wire — the apply request's own
@@ -3742,7 +3748,8 @@ export async function applyCompositeCurve(options: CompositeCurveApplyOptions): 
   }, options.signal);
 }
 
-export type SweepApplyOptions = {
+/** The sweep options the dialog edits, shared by create and edit applies. */
+export type SweepOptionValues = {
   op: 'add' | 'remove' | 'new';
   /** `.thin()` offsets, or null for a plain sweep. */
   thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
@@ -3752,11 +3759,21 @@ export type SweepApplyOptions = {
   extendEnd: ValueExpr | null;
   /** Declarations the dialog's expression fields committed (`myVar = 50`). */
   newVariables?: NewVariable[];
-  profile: ExtrudeSketchProfileRef;
-  /** The path: another sketch, or picked edges to synthesize a selector from. */
-  path:
-    | ({ kind: 'sketch' } & SketchSourceRef)
-    | { kind: 'edges'; entities: ApplyFeatureEntity[]; chains?: ApplyFeatureChain[] };
+} & SurfaceRequestFlag;
+
+/** A sweep's path as an apply request names it: a wire statement (a sketch, a curve object), or picked edges to synthesize a selector from. */
+export type SweepPathRef =
+  | ({ kind: 'sketch' } & SketchSourceRef)
+  | { kind: 'edges'; entities: ApplyFeatureEntity[]; chains?: ApplyFeatureChain[] };
+
+export type SweepApplyOptions = SweepOptionValues & {
+  /**
+   * The sketch to sweep — or, for a surface alone, its curves: curve
+   * objects, single entities of a sketch or edges of a body, written after
+   * the path.
+   */
+  profile: ExtrudeSketchProfileRef | CurvesProfileRef;
+  path: SweepPathRef;
   /** The solid statements the `.scope(…)` chain names; empty writes no chain. */
   scope?: SketchSourceRef[];
   /** The picked profile regions — declared in the sketch and named in `.region(…)`; empty writes no chain. */
@@ -3778,6 +3795,7 @@ export async function applySweep(options: SweepApplyOptions): Promise<ApplyFeatu
     thin: options.thin,
     extendStart: options.extendStart,
     extendEnd: options.extendEnd,
+    surface: options.surface,
     newVariables: options.newVariables,
     profile: options.profile,
     path: options.path,
@@ -4358,7 +4376,7 @@ export type FeatureSourcesResult =
    * anything else opaque — plus the solid statements its `.scope(…)` names.
    */
   | { ok: true; feature: 'hole'; placements: SourceSlotRef[]; scope: SourceSlotRef[] }
-  | { ok: true; feature: 'sweep'; profile: SourceSlotRef; path: SourceSlotRef }
+  | { ok: true; feature: 'sweep'; profile: SourceSlotRef; profiles?: SourceSlotRef[]; path: SourceSlotRef }
   | { ok: true; feature: 'wrap'; sketch: SourceSlotRef; face: SourceSlotRef }
   | { ok: true; feature: 'loft'; profiles: SourceSlotRef[]; guides: SourceSlotRef[]; connections: [number, number, number][][] }
   | { ok: true; feature: 'revolve'; profile: SourceSlotRef; profiles?: SourceSlotRef[]; axis: SourceSlotRef }
@@ -4616,8 +4634,22 @@ export type ParsedFeatureStatement =
       extendStart: ValueExpr | null;
       /** `.extend('end', …)` run-out, or null when the chain is absent. */
       extendEnd: ValueExpr | null;
+      /**
+       * `.surface()`: the statement makes a surface. Present, and true, only
+       * on a surface — a solid's reading carries no such field.
+       */
+      surface?: true;
       pathText: string;
+      /**
+       * The profile argument as written — a sketch's or a curve's variable,
+       * a sketch's entity (`s.geometries.l1`) or a selection of edges (a
+       * surface) — or null for the last sketch, taken implicitly. Of a
+       * surface given several profiles, all of them as the statement writes
+       * them.
+       */
       profileText: string | null;
+      /** Of a surface given several profiles, the arguments one by one, in the order written; absent for one profile or none. */
+      profileTexts?: string[];
     })
   | (ParsedRegionChain & {
       feature: 'wrap';
@@ -5220,20 +5252,18 @@ export async function applyRibEdit(
   }, options.signal);
 }
 
-export type SweepEditOptions = EditSessionFields & {
-  op: FeatureOpKind;
-  thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
-  /** `.extend('start', …)` lead-in before the path, or null for none. */
-  extendStart: ValueExpr | null;
-  /** `.extend('end', …)` run-out past the path, or null for none. */
-  extendEnd: ValueExpr | null;
-  /** Declarations the dialog's expression fields committed (`myVar = 50`). */
-  newVariables?: NewVariable[];
-  /** Re-sourced path; omitted keeps the statement's own. */
-  path?: ({ kind: 'sketch' } & SketchSourceRef)
-    | { kind: 'edges'; entities: ApplyFeatureEntity[]; chains: ApplyFeatureChain[] };
-  /** Re-sourced profile sketch; omitted keeps the statement's own. */
-  profile?: { kind: 'sketch' } & SketchSourceRef;
+export type SweepEditOptions = SweepOptionValues & EditSessionFields & {
+  /**
+   * Re-sourced path; omitted keeps the statement's own. The extend amounts
+   * are always sent: an edit that leaves them out drops the chains.
+   */
+  path?: SweepPathRef;
+  /**
+   * Re-sourced profile — a sketch by call site, or a surface's curves
+   * (`before` carries the boundary picked edges resolve against); omitted,
+   * or `keep`, keeps the statement's own argument as written.
+   */
+  profile?: ({ kind: 'sketch' } & SketchSourceRef) | BoundSketchProfileRef | CurvesProfileRef | KeptProfileRef;
   /**
    * Full replacement scope list; omitted keeps the statement's own chain,
    * an empty list drops it (back to whole-scene fusion).
@@ -5265,6 +5295,7 @@ export async function applySweepEdit(
     thin: options.thin,
     extendStart: options.extendStart,
     extendEnd: options.extendEnd,
+    surface: options.surface,
     newVariables: options.newVariables,
     path: options.path,
     profile: options.profile,

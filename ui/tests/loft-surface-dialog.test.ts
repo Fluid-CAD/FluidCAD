@@ -554,11 +554,11 @@ describe('Loft — switching kinds', () => {
     expect('surface' in lastPreview()).toBe(false);
   });
 
-  it('refuses a solid from a curve or edges among the profiles, at the switch and on Apply, until it is taken off', async () => {
+  it('refuses a solid from edges, a sketch edge or a curve among the profiles, at the switch and on Apply, until it is taken off', async () => {
     const rig = await opened();
     rig.surface();
     rig.row('c1');
-    rig.row('ring');
+    rig.click(edge(8));
     rig.solid();
     const refusal = 'Profile 2 is a curve, and a solid fills what its profiles enclose. Take it off, or choose Surface.';
     expect(rig.message()).toBe(refusal);
@@ -574,6 +574,19 @@ describe('Loft — switching kinds', () => {
     rig.row('c2');
     await previewed();
     expect(lastPreview()).toMatchObject({ op: 'add', profiles: [sketchRef(6), sketchRef(8)] });
+
+    // One edge of a sketch, or a curve picked whole, is no more a solid's than edges of a body are.
+    rig.surface();
+    rig.link().click();
+    rig.service.handleSketchPick('a-wire');
+    rig.solid();
+    expect(rig.message()).toBe('Profile 3 is a curve, and a solid fills what its profiles enclose. Take it off, or choose Surface.');
+    rig.surface();
+    rig.remove('profiles', 2);
+    rig.link().click();
+    rig.row('ring');
+    rig.solid();
+    expect(rig.message()).toBe('Profile 3 is a curve, and a solid fills what its profiles enclose. Take it off, or choose Surface.');
   });
 
   it('refuses a surface from a face among the profiles, with Solid as the way out', async () => {
@@ -766,15 +779,31 @@ describe('Loft — editing', () => {
     expect('surface' in lastPreview()).toBe(false);
   });
 
-  it('refuses a solid from a kept curve until it is taken off', async () => {
+  it('refuses a solid from kept edges until they are taken off', async () => {
     const rig = await openEdit(
-      parsed({ surface: true, profileTexts: ['c1', 'ring'] }), 'loft(c1, ring).surface()', sourcesOf([AT(6), AT(12, 13)]),
+      parsed({ surface: true, profileTexts: ['c1', 'box.endEdges(8)'] }), 'loft(c1, box.endEdges(8)).surface()',
+      sourcesOf([AT(6), { kind: 'entities', entities: [edge(8)] }]),
     );
     rig.solid();
     expect(rig.message()).toBe('Profile 2 is a curve, and a solid fills what its profiles enclose. Take it off, or choose Surface.');
     rig.apply();
     await vi.advanceTimersByTimeAsync(0);
     expect(applies()).toEqual([]);
+    rig.remove('profiles', 1);
+    rig.row('c2');
+    await previewed();
+    expect(lastPreview()).toMatchObject({ op: 'add', profiles: [{ kind: 'verbatim', sourceIndex: 0 }, sketchRef(8)] });
+  });
+
+  it('leaves a curve the statement has to the engine under Solid: it lofts a closed one by its wire', async () => {
+    const rig = await openEdit(
+      parsed({ surface: true, profileTexts: ['c1', 'ring'] }), 'loft(c1, ring).surface()', sourcesOf([AT(6), AT(12, 13)]),
+    );
+    rig.solid();
+    expect(rig.message()).toBe('');
+    await previewed();
+    expect(lastPreview()).toMatchObject({ ...EDIT, op: 'add', thin: null, scope: [] });
+    expect('profiles' in lastPreview()).toBe(false);
   });
 
   it('drops the statement\'s guides when an open profile parks them, and resets re-picked edges when the code changes', async () => {

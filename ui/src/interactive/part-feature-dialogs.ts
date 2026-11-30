@@ -13,6 +13,7 @@ import type { IntersectionCurveFeatureService } from './create-feature/intersect
 import type { LoftFeatureService } from './create-feature/loft-service';
 import type { MirrorFeatureService } from './create-feature/mirror-service';
 import type { OffsetCurveFeatureService } from './create-feature/offset-curve-service';
+import type { FillFeatureService } from './create-feature/fill-service';
 import type { OffsetSurfaceFeatureService } from './create-feature/offset-surface-service';
 import type { PlaneFeatureService } from './create-feature/plane-service';
 import type { ProjectedCurveFeatureService } from './create-feature/projected-curve-service';
@@ -48,6 +49,7 @@ export type PartDialogServices = {
   compositeCurve: CompositeCurveFeatureService;
   thicken: ThickenFeatureService;
   offsetSurface: OffsetSurfaceFeatureService;
+  fill: FillFeatureService;
   repeat: RepeatFeatureService;
   copy: CopyFeatureService;
   mirror: MirrorFeatureService;
@@ -361,6 +363,24 @@ export class PartFeatureDialogs {
         doubleClick: (d) => d.isPicking,
       },
       timelinePicks: true,
+    }));
+    registry.register(new ServiceDialog('fill', s.fill, {
+      edit: { rowTypes: ['fill'], kind: 'fill', open: (t, p, i) => s.fill.enterEdit(t, p, i) },
+      picking: (d) => d.isPicking,
+      // Three rows. A click lands in the armed one. Boundary: an edge of a
+      // body as that edge, a curve or a sketch — by its wire — whole; an
+      // edge grows it by a double-click's rim loop or chain, or by the
+      // right-click menu's groups. Adjacent faces: a face as that face, of
+      // a surface too, grown the same ways. Guides: as Boundary, and a
+      // vertex as the point it lies at. A row of the timeline lands in a
+      // curve row.
+      claims: {
+        click: (d) => d.isPicking,
+        contextMenu: (d) => d.isPicking,
+        doubleClick: (d) => d.isPicking,
+      },
+      timelinePicks: true,
+      sketchPicks: true,
     }));
     registry.register(new ServiceDialog('repeat', s.repeat, {
       // `repeat('mirror'|'rotate', …)` rows carry the mirror and rotate

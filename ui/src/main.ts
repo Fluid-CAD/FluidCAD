@@ -54,6 +54,7 @@ import { HelixFeatureService } from './interactive/create-feature/helix-service'
 import { IntersectionCurveFeatureService } from './interactive/create-feature/intersection-curve-service';
 import { ProjectedCurveFeatureService } from './interactive/create-feature/projected-curve-service';
 import { OffsetCurveFeatureService } from './interactive/create-feature/offset-curve-service';
+import { FillFeatureService } from './interactive/create-feature/fill-service';
 import { OffsetSurfaceFeatureService } from './interactive/create-feature/offset-surface-service';
 import { BridgeFeatureService } from './interactive/create-feature/bridge-service';
 import { RepeatFeatureService } from './interactive/create-feature/repeat-service';
@@ -2956,6 +2957,26 @@ const offsetSurfaceService = new OffsetSurfaceFeatureService(container, viewer, 
     onSuspendSketchUI: suspendSketchForFeature,
     onResumeSketchUI: resumeSketchForFeature,
   });
+const fillService = new FillFeatureService(container, viewer, navbar,
+  surfacesMenu.add({
+    id: 'fill',
+    label: 'Fill',
+    iconSrc: iconUrl('fill'),
+    tip: 'Fill a closed loop of edges with a surface',
+    order: 30,
+  }),
+  {
+    // The current selection seeds the dialog: edges selected before it
+    // opens fill its Boundary row. enterPartDialog captures it before its
+    // exits clear it.
+    onEnter: () => {
+      const { selection } = enterPartDialog('fill');
+      return { seed: selection };
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+  });
 // Constructed after the transform services so its own navbar group registers
 // after theirs (…, | Mirror, Translate, Rotate, Split, | separator |, Boolean).
 const booleanService = new BooleanFeatureService(container, viewer, navbar, {
@@ -3016,6 +3037,7 @@ PartFeatureDialogs.register(featureDialogs, {
   compositeCurve: compositeCurveService,
   thicken: thickenService,
   offsetSurface: offsetSurfaceService,
+  fill: fillService,
   repeat: repeatService,
   copy: copyService,
   mirror: mirrorService,

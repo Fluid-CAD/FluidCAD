@@ -34,6 +34,16 @@ type OffsetRoute = 'simple' | 'joined';
 export class OffsetOps {
 
   /**
+   * How far past the source's box an offset may reach, in distances and on
+   * top of the box's own size, before it is taken for the kernel
+   * "succeeding" on faces it could not offset: where faces collapse to
+   * nothing it can hand back unbounded planes. An offset face lies the
+   * distance from its source, and one extended to meet a neighbour at a
+   * sharp edge farther the sharper the edge, so the bound is generous.
+   */
+  private static readonly REACH_FACTOR = 10;
+
+  /**
    * The sheet offset by `distance`. The simple route (`PerformBySimple`)
    * serves a smooth sheet ({@link SheetOps.isSmooth}); the joined route
    * (`PerformByJoin`, intersection join) a sheet with a sharp edge, and a
@@ -44,7 +54,8 @@ export class OffsetOps {
    * How far the sheet bends is not checked here: past its tightest bend
    * ({@link SheetOps.folds}) the offset folds over itself, which a caller
    * refuses in its own words before asking. A result the kernel cannot
-   * make, or makes unsound, throws.
+   * make, makes unsound or makes reaching far beyond the source
+   * ({@link REACH_FACTOR}) throws, saying which.
    */
   static offsetSheet(sheet: Sheet, distance: number): OffsetSheetResult {
     if (distance === 0) {
@@ -83,18 +94,19 @@ export class OffsetOps {
         }
       }
       if (!maker.IsDone()) {
-        throw new Error(`OffsetOps.offsetSheet: the ${route} offset failed.`);
+        throw new Error(`the ${route} offset failed`);
       }
       const bodies = ShapeFactory.adoptAll(maker.Shape());
       if (bodies.length === 0 || bodies.some(body => !body.isSheet())) {
         for (const body of bodies) body.dispose();
-        throw new Error(`OffsetOps.offsetSheet: the ${route} offset made no surface.`);
+        throw new Error(`the ${route} offset made no surface`);
       }
       const sheets = bodies as Sheet[];
       try {
         for (const offset of sheets) {
           requireValidSheet(offset.getShape(), `${route} offset`);
         }
+        OffsetOps.requireNear(sheet, sheets, distance, route);
         return { sheets, imageOf: SheetOps.images(sheet, sheets, raw => ShapeOps.shapeListToArray(maker.Generated(raw))) };
       } catch (error) {
         for (const offset of sheets) offset.dispose();
@@ -102,6 +114,21 @@ export class OffsetOps {
       }
     } finally {
       maker.delete();
+    }
+  }
+
+  /** Throws when an offset reaches farther past the source's box than {@link REACH_FACTOR} allows. */
+  private static requireNear(source: Sheet, made: Sheet[], distance: number, route: OffsetRoute): void {
+    const box = ShapeOps.getBoundingBox(source);
+    const size = Math.hypot(box.maxX - box.minX, box.maxY - box.minY, box.maxZ - box.minZ);
+    const reach = OffsetOps.REACH_FACTOR * Math.abs(distance) + size;
+    const far = made.some(sheet => {
+      const b = ShapeOps.getBoundingBox(sheet);
+      return b.minX < box.minX - reach || b.minY < box.minY - reach || b.minZ < box.minZ - reach
+        || b.maxX > box.maxX + reach || b.maxY > box.maxY + reach || b.maxZ > box.maxZ + reach;
+    });
+    if (far) {
+      throw new Error(`the ${route} offset reaches far beyond the faces`);
     }
   }
 }

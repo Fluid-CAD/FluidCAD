@@ -120,6 +120,15 @@ describe("OffsetOps.offsetSheet", () => {
     }
   });
 
+  it("throws where the kernel hands back a corner collapsed to nothing as unbounded planes, or cannot offset it", () => {
+    const corner = keep(TestSheets.boxCorner(10, 10, 10));
+    // Just short of the collapse, the corner is a tiny one; at it, the
+    // kernel answers three planes that reach out of sight; past it, nothing sound.
+    expect(extent(offset(corner, -9.99).sheets[0])).toEqual([0, 0, 0, 0.01, 0.01, 0.01]);
+    expect(() => OffsetOps.offsetSheet(corner, -10)).toThrow("the joined offset reaches far beyond the faces");
+    expect(() => OffsetOps.offsetSheet(corner, -11)).toThrow(/^joined offset validation failed: invalidTopology/);
+  });
+
   it("copies the sheet where it is at distance zero, onto geometry of its own", () => {
     for (const sheet of [keep(TestSheets.plate(10, 5)), keep(TestSheets.boxCorner(10, 10, 10))]) {
       const { sheets } = offset(sheet, 0);

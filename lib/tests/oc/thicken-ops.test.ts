@@ -1,0 +1,166 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { ThickenOps, type ThickenResult } from "../../oc/thicken-ops.js";
+import { ShapeOps } from "../../oc/shape-ops.js";
+import { ShapeProps } from "../../oc/props.js";
+import { getOC } from "../../oc/init.js";
+import { requireValidSolid } from "../../oc/solid-validation.js";
+import { BuildError } from "../../common/build-error.js";
+import type { Face } from "../../common/face.js";
+import { Sheet } from "../../common/sheet.js";
+import { TestSheets } from "../helpers/sheets.js";
+
+const owned: { dispose(): void }[] = [];
+function keep<T extends { dispose(): void }>(item: T): T {
+  owned.push(item);
+  return item;
+}
+afterEach(() => {
+  for (const item of owned.reverse()) item.dispose();
+  owned.length = 0;
+});
+
+function thicken(sheet: Sheet, thickness: number, symmetric = false): ThickenResult {
+  const result = ThickenOps.thicken(sheet, thickness, symmetric);
+  keep(result.solid);
+  return result;
+}
+
+const round = (value: number) => +value.toFixed(6) + 0;
+const volumeOf = (result: ThickenResult) => ShapeProps.getProperties(result.solid.getShape()).volumeMm3;
+const extent = (shape: Parameters<typeof ShapeOps.getBoundingBox>[0]) => {
+  const box = ShapeOps.getBoundingBox(shape);
+  return [box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ].map(round);
+};
+const heights = (faces: Face[]) => [...new Set(faces.map(face => round(face.center().z)))].sort((a, b) => a - b);
+const refusalOf = (run: () => unknown) => {
+  try {
+    run();
+  } catch (error) {
+    return error instanceof BuildError ? error.diagnostic : `not a BuildError: ${error}`;
+  }
+  return "no refusal";
+};
+
+/** A half cylinder wall of radius r, `length` tall, thickened by t, has this volume. */
+const halfTube = (r: number, t: number, length: number) => Math.PI / 2 * length * Math.abs((r + t) ** 2 - r ** 2);
+
+describe("ThickenOps.thicken", () => {
+  describe("a plate", () => {
+    it("+2 makes a box 2 along its normal: the start faces on the plate, the end faces 2 above", () => {
+      const result = thicken(keep(TestSheets.plate(10, 5)), 2);
+      expect(requireValidSolid(result.solid.getShape(), "plate", 1).solids).toBe(1);
+      expect(extent(result.solid)).toEqual([0, 0, 0, 10, 5, 2]);
+      expect(volumeOf(result)).toBeCloseTo(100, 6);
+      expect(heights(result.startFaces)).toEqual([0]);
+      expect(heights(result.endFaces)).toEqual([2]);
+      expect(result.sideFaces).toHaveLength(4);
+      expect(heights(result.sideFaces)).toEqual([1]);
+    });
+
+    it("−2 makes the same box on the other side", () => {
+      const result = thicken(keep(TestSheets.plate(10, 5)), -2);
+      expect(extent(result.solid)).toEqual([0, 0, -2, 10, 5, 0]);
+      expect(volumeOf(result)).toBeCloseTo(100, 6);
+      expect(heights(result.startFaces)).toEqual([0]);
+      expect(heights(result.endFaces)).toEqual([-2]);
+    });
+
+    it("answers the solid's own faces, the plate's face among them", () => {
+      const plate = keep(TestSheets.plate(10, 5));
+      const result = thicken(plate, 2);
+      const faces = result.solid.getFaces();
+      expect(faces).toHaveLength(6);
+      for (const face of [...result.startFaces, ...result.endFaces, ...result.sideFaces]) {
+        expect(faces).toContain(face);
+      }
+      expect(result.startFaces[0].getShape().IsSame(plate.getFaces()[0].getShape())).toBe(true);
+    });
+
+    it("symmetric 3 spans −1.5 … +1.5, the start faces at −1.5", () => {
+      const result = thicken(keep(TestSheets.plate(10, 5)), 3, true);
+      expect(extent(result.solid)).toEqual([0, 0, -1.5, 10, 5, 1.5]);
+      expect(volumeOf(result)).toBeCloseTo(150, 6);
+      expect(heights(result.startFaces)).toEqual([-1.5]);
+      expect(heights(result.endFaces)).toEqual([1.5]);
+    });
+  });
+
+  describe("half a cylinder wall", () => {
+    it("+t grows the outer radius by t", () => {
+      const result = thicken(keep(TestSheets.halfPipe(10, 20)), 3);
+      expect(volumeOf(result)).toBeCloseTo(halfTube(10, 3, 20), 3);
+      expect(extent(result.solid).slice(0, 2)).toEqual([-13, 0]);
+    });
+
+    it("−t takes the inner radius in by t", () => {
+      const result = thicken(keep(TestSheets.halfPipe(10, 20)), -3);
+      expect(volumeOf(result)).toBeCloseTo(halfTube(10, -3, 20), 3);
+      expect(extent(result.solid).slice(0, 2)).toEqual([-10, 0]);
+    });
+
+    it("refuses a thickness past the radius on the inside, and builds it outside", () => {
+      const pipe = keep(TestSheets.halfPipe(10, 20));
+      expect(refusalOf(() => thicken(pipe, -12)))
+        .toBe("thicken: the thickness is larger than the surface's tightest bend allows on this side.");
+      expect(refusalOf(() => thicken(pipe, -10)))
+        .toBe("thicken: the thickness is larger than the surface's tightest bend allows on this side.");
+      expect(refusalOf(() => thicken(pipe, 24, true)))
+        .toBe("thicken: the thickness is larger than the surface's tightest bend allows on this side.");
+      expect(volumeOf(thicken(pipe, 12))).toBeCloseTo(halfTube(10, 12, 20), 3);
+    });
+
+    it("thickens past twice its radius outward", () => {
+      expect(volumeOf(thicken(keep(TestSheets.halfPipe(10, 20)), 30))).toBeCloseTo(halfTube(10, 30, 20), 2);
+    });
+  });
+
+  describe("a smooth two-face sheet", () => {
+    it("makes one solid, the shared edge's images on both sides", () => {
+      const strip = keep(TestSheets.tangentStrip(10));
+      const result = thicken(strip, -2);
+      expect(requireValidSolid(result.solid.getShape(), "strip", 1).solids).toBe(1);
+      expect(result.startFaces).toHaveLength(2);
+      expect(result.endFaces).toHaveLength(2);
+      expect(result.sideFaces).toHaveLength(6);
+      const shared = (faces: Face[]) => faces[0].getEdges().filter(edge =>
+        faces[1].getEdges().some(other => other.getShape().IsSame(edge.getShape())));
+      expect(shared(result.startFaces)).toHaveLength(1);
+      expect(shared(result.endFaces)).toHaveLength(1);
+      // A straight run of 10 and a quarter arc of radius 10, thickened 2 toward the arc's outside.
+      expect(volumeOf(result)).toBeCloseTo((10 * 2 + Math.PI / 4 * (12 ** 2 - 10 ** 2)) * 10, 3);
+    });
+  });
+
+  describe("refusals", () => {
+    it("refuses a zero thickness", () => {
+      expect(refusalOf(() => thicken(keep(TestSheets.plate(10, 5)), 0))).toBe("thicken: the thickness is zero.");
+    });
+
+    it("refuses a closed sheet", () => {
+      expect(refusalOf(() => thicken(keep(TestSheets.closedBox(10, 10, 10)), 1)))
+        .toBe("thicken: the surface is closed, so thickening it would enclose a void.");
+    });
+
+    it("refuses a sheet with a sharp edge", () => {
+      expect(refusalOf(() => thicken(keep(TestSheets.strip([[0, 0], [10, 0], [10, 10]], 5)), 2)))
+        .toBe("thicken: this surface has sharp edges; thicken its smooth parts separately.");
+    });
+
+    it("leaves the sheet as it was", () => {
+      const plate = keep(TestSheets.plate(10, 5));
+      const before = plate.getFaces()[0].getShape();
+      thicken(plate, 2);
+      expect(plate.getFaces()).toHaveLength(1);
+      expect(plate.getFaces()[0].getShape().IsSame(before)).toBe(true);
+      expect(extent(plate)).toEqual([0, 0, 0, 10, 5, 0]);
+    });
+
+    it("thickens a sheet whose faces are turned over to the other side", () => {
+      const plate = keep(TestSheets.plate(10, 5));
+      const turned = plate.getShape().Reversed();
+      const under = keep(Sheet.fromTopoDSShell(getOC().TopoDS.Shell(turned)));
+      turned.delete();
+      expect(extent(thicken(under, 2).solid)).toEqual([0, 0, -2, 10, 5, 0]);
+    });
+  });
+});

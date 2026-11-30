@@ -12,7 +12,7 @@ import {
 import { normalizePath } from '../../normalize-path.ts';
 import { validateSketchLoc, type SketchLoc } from './locations.ts';
 import { OperandInputs, type OperandEditInput, type OperandInput } from './operand-inputs.ts';
-import type { Pick } from './picks.ts';
+import type { Pick, PickChain } from './picks.ts';
 import { allocateProducerVars, type makeSelectorSynthesizer } from './synthesis.ts';
 
 /** The producer list an arm builds and the merge that folds a statement into it once (see `makeProducerMerger`). */
@@ -49,14 +49,14 @@ export type ProfileRequest =
  * The profile of a surface when it is no one sketch: curves picked whole —
  * a sketch among them — single entities of a sketch, and edges of bodies,
  * as many as the dialog's row holds: what a profile feature in surface mode
- * sweeps without filling (extrude, revolve and sweep, and loft as it
- * gains the mode). On the wire it is the picks of a curve operand's row, read
- * and resolved by the layer every tool that takes curves shares
- * (`OperandInputs`), with a sketch's entities beside them
- * ({@link SketchEntityInput}); in the statement each whole curve and each
- * entity is an argument of its own and the edges are the selectors the
- * engine writes them as, after the feature's own arguments. The engine
- * reads the curves of them all as one profile.
+ * sweeps without filling (extrude, revolve and sweep). On the wire it is
+ * the picks of a curve operand's row, read and resolved by the layer every
+ * tool that takes curves shares (`OperandInputs`), with a sketch's entities
+ * beside them ({@link SketchEntityInput}); in the statement each whole
+ * curve and each entity is an argument of its own and the edges are the
+ * selectors the engine writes them as, after the feature's own arguments.
+ * The engine reads the curves of them all as one profile. Each profile of
+ * a loft's surface is such picks that come to one argument.
  */
 export class CurveProfile {
   /**
@@ -101,11 +101,11 @@ export class CurveProfile {
    * Reads `raw` as the profile's picks: a non-empty list, each a sketch or
    * a curve whole by its statement's call site, an entity of a sketch by
    * its sketch's and its own, or an edge of a body by its viewport address.
-   * The refusal names {@link FIELD}.
+   * The refusal names `field`, the request's field they travel in.
    */
-  static validate(raw: unknown): ProfileInput[] | { error: string } {
+  static validate(raw: unknown, field: string = CurveProfile.FIELD): ProfileInput[] | { error: string } {
     // No kept argument is read, so none comes out.
-    return CurveProfile.read(raw, false) as ProfileInput[] | { error: string };
+    return CurveProfile.read(raw, false, field) as ProfileInput[] | { error: string };
   }
 
   /**
@@ -114,13 +114,13 @@ export class CurveProfile {
    * each in the place it is to stand.
    */
   static validateEdit(raw: unknown): ProfileEditInput[] | { error: string } {
-    return CurveProfile.read(raw, true);
+    return CurveProfile.read(raw, true, CurveProfile.FIELD);
   }
 
-  private static read(raw: unknown, edit: boolean): ProfileEditInput[] | { error: string } {
+  private static read(raw: unknown, edit: boolean, field: string): ProfileEditInput[] | { error: string } {
     if (!Array.isArray(raw) || raw.length === 0) {
       // The curve operand layer's own words for a row that is no list, or an empty one.
-      return OperandInputs.validate(raw, 'curve', CurveProfile.FIELD);
+      return OperandInputs.validate(raw, 'curve', field);
     }
     const inputs: ProfileEditInput[] = [];
     for (const pick of raw as { kind?: unknown; sketch?: unknown; entity?: unknown }[]) {
@@ -128,17 +128,17 @@ export class CurveProfile {
         const sketch = CurveProfile.loc(pick.sketch);
         const entity = CurveProfile.loc(pick.entity);
         if (!sketch || !entity) {
-          return { error: `${CurveProfile.FIELD} holds a sketch entity pick without its {sketch, entity} call sites` };
+          return { error: `${field} holds a sketch entity pick without its {sketch, entity} call sites` };
         }
         if (normalizePath(sketch.filePath) !== normalizePath(entity.filePath)) {
-          return { error: `${CurveProfile.FIELD} holds a sketch entity that is not in its sketch's file` };
+          return { error: `${field} holds a sketch entity that is not in its sketch's file` };
         }
         inputs.push({ kind: 'sketch-entity', sketch, entity });
         continue;
       }
       const one = edit
-        ? OperandInputs.validateEdit([pick], 'curve', CurveProfile.FIELD)
-        : OperandInputs.validate([pick], 'curve', CurveProfile.FIELD);
+        ? OperandInputs.validateEdit([pick], 'curve', field)
+        : OperandInputs.validate([pick], 'curve', field);
       if ('error' in one) {
         return one;
       }
@@ -226,18 +226,23 @@ export class CurveProfile {
   /**
    * A create arm's profile picks resolved ({@link resolve}): the edges
    * synthesized together by the arm's `synthesis`, which they must share a
-   * file with ({@link CROSS_FILE}). Null once the request is refused.
+   * file with ({@link CROSS_FILE}), with the tangent-chain groups they were
+   * picked in. `multi` refuses edges that come to more than one selector:
+   * picks that must be one argument (a loft's profile). Null once the
+   * request is refused.
    */
   static async resolveCreated(
     inputs: ProfileInput[],
     merger: ProducerMerger,
     synthesis: ReturnType<typeof makeSelectorSynthesizer>,
+    options: { multi?: string; chains?: PickChain[] } = {},
   ): Promise<ProfilePick[] | null> {
+    const errors = { crossFile: CurveProfile.CROSS_FILE, ...(options.multi !== undefined ? { multi: options.multi } : {}) };
     // No kept argument goes in, so none comes out.
     return await CurveProfile.resolve(
       inputs,
       merger,
-      async edges => (await synthesis.synthesize(edges, CurveProfile.SYNTHESIS, { crossFile: CurveProfile.CROSS_FILE }))?.parts ?? null,
+      async edges => (await synthesis.synthesize(edges, CurveProfile.SYNTHESIS, errors, options.chains))?.parts ?? null,
     ) as ProfilePick[] | null;
   }
 
@@ -249,20 +254,23 @@ export class CurveProfile {
    * stay consistent across every input. Answers the staged spec — the one
    * to render; the transform stages the arm's own again — and the variable
    * of each producer: `varFor` for an argument, `scopeVars` for the
-   * `.scope(…)` targets. Null once the export is refused, which is answered
-   * here.
+   * `.scope(…)` targets. `prepare` is the transform's staging of the arm's
+   * exports: the profile's entities, and beside them whatever else the
+   * feature exports in the same pass (a loft's connection points). Null
+   * once the export is refused, which is answered here.
    */
   static async stageCreated(
     res: Response,
     code: string | null,
     spec: ApplyFeatureEditSpec,
     callees: () => Promise<FeatureCallees>,
+    prepare: typeof SurfaceProfiles.prepare = SurfaceProfiles.prepare,
   ): Promise<{
     spec: ApplyFeatureEditSpec;
     varFor: (producer: number) => string | null;
     scopeVars: (scope: number[]) => string[];
   } | null> {
-    const staged = code ? await SurfaceProfiles.prepare(code, spec) : { code, spec };
+    const staged = code ? await prepare(code, spec) : { code, spec };
     if ('error' in staged) {
       res.status(422).json({ success: false, reason: staged.error });
       return null;

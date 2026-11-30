@@ -28,6 +28,10 @@ import {
 import { relocateCallLines } from './call-site-relocation.ts';
 import { sameNode } from './ast/nodes.ts';
 import { resolveStatement } from './producers/bindings.ts';
+import type { ApplyFeatureEditSpec } from './spec.ts';
+
+/** The lines of a spec a staging pass follows across its export edit. */
+type SpecLines = Pick<ApplyFeatureEditSpec, 'producers' | 'edit' | 'activePart'>;
 
 type SketchExportEdit = { start: number; end?: number; text: string };
 
@@ -115,6 +119,28 @@ export class SketchExports {
     } catch (error) {
       return { error: error instanceof Error ? error.message : String(error) };
     }
+  }
+
+  /**
+   * The lines a spec's consumer reads by, as {@link applyCreates} takes
+   * them to follow: every producer's, then the edited statement's and the
+   * active part's where the spec has them.
+   */
+  static trackedLines(spec: SpecLines): number[] {
+    return [
+      ...spec.producers.map(producer => producer.line),
+      ...(spec.edit ? [spec.edit.line] : []),
+      ...(spec.activePart ? [spec.activePart.line] : []),
+    ];
+  }
+
+  /** `spec` with the lines {@link trackedLines} names moved to `anchors`, where the export edit left them, in the same order. */
+  static relocated<S extends SpecLines>(spec: S, anchors: readonly number[]): S {
+    let anchor = 0;
+    const producers = spec.producers.map(producer => ({ ...producer, line: anchors[anchor++] }));
+    const edit = spec.edit ? { ...spec.edit, line: anchors[anchor++] } : undefined;
+    const activePart = spec.activePart ? { ...spec.activePart, line: anchors[anchor++] } : undefined;
+    return { ...spec, producers, edit, activePart };
   }
 
   /** The sketch statement at `line`, validated and bound once per session. Throws the refusal. */

@@ -31,6 +31,8 @@ Sweep moves a profile along a path to make a solid: pipes, rails, handles, cable
 2. Fill in the dialog — both slots are usually filled for you from the two most recent sketches.
 3. Click **Apply**.
 
+To choose the path first, select it before you click **Sweep**: a helix, another open curve, or edges of a body in one open chain (<kbd>Ctrl</kbd>-click) fill the **Path** slot, and the **Sketch** slot is armed for the profile. A closed curve or a loop of edges selected with it becomes the profile of a surface — see [On the Surface tab](#on-the-surface-tab).
+
 <UiFigure
   src="/img/docs/ui/sweep-dialog.png"
   alt="The Sweep dialog on the Solid and Add tabs with a profile sketch and a path sketch picked"
@@ -222,7 +224,12 @@ Round the corner with a tangent arc in the path's sketch, or sweep each straight
 3. Set the **Path** and **Extend** as for a solid. The surface previews in the viewport, and the statement under the dialog ends in `.surface()`.
 4. Click **Apply**. The timeline gains a Sweep row, and the Shapes panel lists the result as a **Surface**.
 
-Select first to skip the first two steps. Click a curve, or two or more edges of a solid or a surface (<kbd>Ctrl</kbd>-click), then click **Sweep**: the dialog opens on the **Surface** tab with them in the **Profile** row and the **Path** slot armed, on a sketch or curve the profile does not hold. One edge selected alone is not taken, since it may be the path you mean: the dialog opens on **Solid** as usual, and you click the edge again with the **Path** slot armed. Curves and edges selected together are taken together. With nothing selected the dialog opens on **Solid**, whatever the scene holds. A selection that holds a face or a vertex is not taken either.
+Select first to skip the first two steps. What you select before you click **Sweep** is sorted by whether it is closed or open:
+
+- **Closed** — a curve that closes on itself (a composite curve that comes back to its start, the offset of a closed sketch) or edges of a solid or a surface that close a loop (<kbd>Ctrl</kbd>-click; one round edge alone is a loop too) — goes into the **Profile** row, and the dialog opens on the **Surface** tab with the **Path** slot armed, on a sketch or curve the profile does not hold.
+- **Open** — a helix, an open curve, one edge, or edges in one open chain — goes into the **Path** slot, as if you had clicked it there.
+
+So a closed curve and a helix selected together fill both: the curve is the profile on the **Surface** tab, the helix is the path, and the **Profile** row is armed. A path selected on its own leaves the dialog on **Solid** with its usual sketch, the **Sketch** slot armed for the profile. A selection with more than one open curve or chain, or one that holds a face, a vertex or a sketch, is not taken: the dialog opens as usual. With nothing selected the dialog opens on **Solid**, whatever the scene holds.
 
 <UiFigure
   src="/img/docs/ui/sweep-surface-dialog.png"

@@ -362,10 +362,15 @@ Dialog fields:
   surface from it.*; a path with a sharp corner under Surface *sweep: a
   surface cannot be swept around a sharp corner yet. Round the corner in
   the path, or sweep each straight run separately.* It opens on Solid with
-  the Path armed; a curve, or two or more edges of a body, selected before
-  clicking Sweep open it on Surface with them in the Profile row and the
-  Path still armed, on a source the profile does not hold. One edge
-  selected alone is not taken (it may be the path). A path that forks
+  the Path armed. What is selected before clicking Sweep is sorted by
+  whether it is closed: a closed curve, or edges of a body closing a loop
+  (one round edge alone among them), open it on Surface with them in the
+  Profile row and the Path still armed, on a source the profile does not
+  hold; a helix, an open curve, one edge or an open chain of edges fill
+  the Path as clicks there would, and the Profile row (or, with nothing
+  closed selected, the Sketch slot on Solid) is armed. More than one open
+  curve or chain, a fork, a face, a vertex or a sketch take nothing. A
+  path that forks
   shows the refusal with its point in the dialog; so does a Rib spine that
   forks.
 - **Loft**: tabs; **Sketches — in loft order** (reorderable); **Guides —

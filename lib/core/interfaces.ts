@@ -438,8 +438,9 @@ export interface IFill extends ISurfaceResult {
    * face beside every rim edge of a surface. Given, a boundary edge is
    * matched only to a face beside it that is listed — which is how an
    * edge of a solid is matched at all: list the one of its two faces to
-   * continue. Listing both is refused. It has no effect with position
-   * continuity.
+   * continue. Listing both is refused. A listed face that lies beside no
+   * edge of the boundary is told as a warning. It has no effect with
+   * position continuity.
    * @param faces - Selections of faces, or a surface or a solid for all of its faces; lists of those are taken too.
    */
   adjacent(...faces: (ISceneObject | ISceneObject[])[]): this;

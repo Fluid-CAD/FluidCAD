@@ -39,8 +39,12 @@ export type FillInput = FillGuides & {
   continuity: FillContinuity;
   /** The bodies whose faces lie beside the boundary's edges. */
   bodies: readonly BodyShape[];
-  /** The faces `.adjacent()` lists; null where it is left out. */
-  adjacent: readonly Face[] | null;
+  /**
+   * The faces `.adjacent()` lists, null where it is left out: one list per
+   * thing listed — a face on its own, or the faces of a surface or a solid
+   * given whole, of which one beside the boundary is enough.
+   */
+  adjacent: readonly (readonly Face[])[] | null;
 };
 
 /** A fill's surface, and what there is to tell about it though it built. */
@@ -146,12 +150,21 @@ export class Fill extends SurfaceObject implements IFill {
       continuity: this._continuity,
       bodies: FaceOperand.bodiesIn(scope).map(held => held.body as BodyShape),
       adjacent: this._adjacent.length > 0
-        ? FaceOperand.faces(this._adjacent, scope, Fill.ADJACENT).map(held => held.face)
+        ? this._adjacent.flatMap(operand => Fill.listed(operand, FaceOperand.faces(operand, scope, Fill.ADJACENT).map(held => held.face)))
         : null,
       ...Fill.guidesOf(this._guides),
     });
     this.setWarnings(warnings);
     return [sheet];
+  }
+
+  /**
+   * The faces one operand of `.adjacent()` stands for, as the fill counts
+   * what was listed: each face of a selection on its own, the faces of a
+   * surface or a solid given whole as one.
+   */
+  static listed(operand: SceneObject, faces: Face[]): Face[][] {
+    return operand.isSelection() || operand.isLazy() ? faces.map(face => [face]) : [faces];
   }
 
   /** How a refusal names guide `index` of the guides: `fill: guide 2`. */
@@ -173,7 +186,11 @@ export class Fill extends SurfaceObject implements IFill {
   /** Reads guide `index` into `read`, as {@link guidesOf} reads each. */
   static readGuide(guide: SceneObject, index: number, read: FillGuides): void {
     if (guide instanceof LazyVertex) {
-      read.guidePoints.push(PointResolver.toWorld(guide));
+      // A vertex taken on a selection that matches nothing has no point to read.
+      read.guidePoints.push(Fill.attempt(() => PointResolver.toWorld(guide), () => new BuildError(
+        `${Fill.guideLabel(index)} names no point.`,
+        `Check what the point is taken on: a selection that matches nothing has no start or end.`,
+      )));
       return;
     }
     const shapes = guide.getShapes();
@@ -223,9 +240,14 @@ export class Fill extends SurfaceObject implements IFill {
       }
       return loop.steps;
     }
-    return loop.steps.map((step, i) => {
+    const reached = new Set<readonly Face[]>();
+    const edges = loop.steps.map((step, i) => {
       const beside = Fill.facesBeside(step.edge, input.bodies);
-      const candidates = adjacent ? beside.filter(face => adjacent.some(listed => listed.isSame(face))) : beside;
+      const candidates = adjacent ? beside.filter(face => {
+        const lists = adjacent.filter(list => list.some(listed => listed.isSame(face)));
+        lists.forEach(list => reached.add(list));
+        return lists.length > 0;
+      }) : beside;
       if (adjacent && candidates.length > 1) {
         throw new BuildError(
           `${Fill.TOOL}: both faces beside edge ${i + 1} are in .adjacent(); list the one to be continuous with.`,
@@ -240,6 +262,13 @@ export class Fill extends SurfaceObject implements IFill {
       }
       return step;
     });
+    const stray = adjacent ? adjacent.length - reached.size : 0;
+    if (stray > 0) {
+      warnings.push(stray === 1
+        ? `${Fill.TOOL}: a face in .adjacent() is not beside the boundary.`
+        : `${Fill.TOOL}: ${stray} faces in .adjacent() are not beside the boundary.`);
+    }
+    return edges;
   }
 
   /** The faces of the bodies that `edge` bounds, each once: none for a free curve, one for a rim edge, two for an edge of a solid. */

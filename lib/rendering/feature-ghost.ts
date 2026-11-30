@@ -4406,7 +4406,10 @@ function buildFillGhost(
     }
     const scope = allObjects(scene);
     const before = readBefore(builtFrom(scene, request.exclude));
-    const adjacent = [...FaceOperand.faces(row.holders, scope, Fill.ADJACENT, before).map(held => held.face), ...row.picked];
+    const adjacent = [
+      ...row.holders.flatMap(holder => Fill.listed(holder, FaceOperand.faces(holder, scope, Fill.ADJACENT, before).map(held => held.face))),
+      ...row.picked.map(face => [face]),
+    ];
     const outcome = Fill.sheetOf({
       loop: CurveOperand.loopEdgesAsGiven(pieces, Fill.TOOL),
       continuity: request.continuity,

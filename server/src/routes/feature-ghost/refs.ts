@@ -238,9 +238,12 @@ export function parsePath(value: unknown): GhostPathRef | null {
 }
 
 /**
- * The loft's ordered sections: sketches by call site and face picks by
- * `{shapeId, index}`. The client resolves its kept chips to one of the two
- * before asking, so an unrecognized entry is a malformed request.
+ * The loft's ordered sections: sketches by call site — for a surface, any
+ * statement holding curves — and face picks by `{shapeId, index}`, or for
+ * a surface the edges picked as one profile. The client resolves its kept
+ * chips to one of these before asking, so an unrecognized entry, or picks
+ * that name nothing, is a malformed request. Whether the result kind takes
+ * a section is the engine's to say.
  */
 export function parseSections(value: unknown): GhostSectionRef[] | null {
   if (!Array.isArray(value)) {
@@ -259,7 +262,7 @@ export function parseSections(value: unknown): GhostSectionRef[] | null {
       sections.push({ kind: 'sketch', filePath: section.filePath, line: section.line });
       continue;
     }
-    if (section.kind !== 'faces' || !Array.isArray(section.entities) || section.entities.length === 0) {
+    if ((section.kind !== 'faces' && section.kind !== 'edges') || !Array.isArray(section.entities) || section.entities.length === 0) {
       return null;
     }
     const entities: { shapeId: string; index: number }[] = [];
@@ -270,7 +273,7 @@ export function parseSections(value: unknown): GhostSectionRef[] | null {
       }
       entities.push({ shapeId: entity.shapeId, index: entity.index });
     }
-    sections.push({ kind: 'faces', entities });
+    sections.push({ kind: section.kind, entities });
   }
   return sections;
 }

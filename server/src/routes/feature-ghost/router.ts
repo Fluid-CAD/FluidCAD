@@ -862,6 +862,7 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         connections,
         startCondition: conditions[0],
         endCondition: conditions[1],
+        ...(asksSurface ? { surface: true } : {}),
       };
     } else if (body.feature === 'sweep') {
       request = {

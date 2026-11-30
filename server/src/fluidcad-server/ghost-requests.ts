@@ -278,16 +278,35 @@ export type LoftGhostRequest = {
   endCondition: GhostLoftCondition | null;
   /** World-space points, one per profile in each connection. */
   connections?: [number, number, number][][];
+  /**
+   * Surface mode — `loft(…).surface()`: the answer is the surface skinned
+   * through the sections' curves, as a body of kind `surface`. Each section
+   * is one profile: a statement read as its curves, or picked edges;
+   * `guides`, `connections` and the conditions are read as for a solid.
+   * `op` is not read. What the build refuses — thin offsets, a face as a
+   * profile, a profile that is no one curve, open and closed profiles
+   * mixed, a guide, a connection or a tangent takeoff with open profiles —
+   * the kernel refuses in the build's words, as a reason marked for the
+   * user. Absent asks for a solid.
+   *
+   * This is the REQUEST's flag, as {@link ExtrudeGhostRequest.surface} is;
+   * not {@link FeatureGhostOutcome.surface}, the mark on a refused ANSWER.
+   */
+  surface?: boolean;
 };
 
 /**
  * One loft section on the wire: a sketch by call site, or faces picked in the
  * viewport. A chip holds a single pick, but an edit dialog's kept argument
- * resolves to whatever faces its `select()` named — hence the list.
+ * resolves to whatever faces its `select()` named — hence the list. In
+ * surface mode, the statement is any that holds curves (a sketch, a curve,
+ * one entity of a sketch by its own line), and the edges picked in the
+ * viewport are one profile.
  */
 export type GhostSectionRef =
   | { kind: 'sketch'; filePath: string; line: number }
-  | { kind: 'faces'; entities: { shapeId: string; index: number }[] };
+  | { kind: 'faces'; entities: { shapeId: string; index: number }[] }
+  | { kind: 'edges'; entities: { shapeId: string; index: number }[] };
 
 /** A takeoff condition as the dialog states it (`.startCondition(type, mag)`). */
 export type GhostLoftCondition = { type: 'normal' | 'tangent'; magnitude: number };
@@ -899,7 +918,7 @@ export type FeatureGhostOutcome = {
    * "Surface" as in "bring to the surface": the mark says nothing of the
    * kind of body asked for. The request's flag that asks for a surface body
    * is {@link ExtrudeGhostRequest.surface} / {@link RevolveGhostRequest.surface} /
-   * {@link SweepGhostRequest.surface};
+   * {@link SweepGhostRequest.surface} / {@link LoftGhostRequest.surface};
    * a refused solid preview is marked by this field too.
    */
   surface?: boolean;

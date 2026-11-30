@@ -134,9 +134,10 @@ export const PROFILE_FEATURES = ['extrude', 'revolve', 'sweep'];
 /**
  * The profile features with a surface mode — `.surface()`: their preview
  * takes the `surface` flag, which asks for the surfaces the profile's curves
- * sweep, and picked edges as the profile (`{kind: "edges", edges}`).
+ * sweep, and picked edges as the profile (`{kind: "edges", edges}`; a
+ * loft's, as one of its sections).
  */
-export const SURFACE_FEATURES = ['extrude', 'revolve', 'sweep'];
+export const SURFACE_FEATURES = ['extrude', 'revolve', 'sweep', 'loft'];
 
 export const OPS = ['add', 'remove', 'new'];
 

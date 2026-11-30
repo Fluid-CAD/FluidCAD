@@ -55,7 +55,7 @@ export class ThickenOps {
    */
   static thicken(sheet: Sheet, thickness: number, symmetric: boolean): ThickenResult {
     if (thickness === 0) {
-      throw new BuildError("thicken: the thickness is zero.", "Give a thickness, positive or negative.");
+      throw ThickenOps.zeroRefusal();
     }
     if (sheet.isClosed()) {
       throw new BuildError(
@@ -76,6 +76,15 @@ export class ThickenOps {
     } finally {
       for (const half of offset.sheets) half.dispose();
     }
+  }
+
+  /**
+   * The refusal of a zero thickness, which has no side to grow to: what the
+   * build says, and what the editor says of a dialog's literal zero before
+   * it is written.
+   */
+  static zeroRefusal(): BuildError {
+    return new BuildError("thicken: the thickness is zero.", "Give a thickness, positive or negative.");
   }
 
   /**

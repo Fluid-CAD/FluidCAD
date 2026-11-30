@@ -31,7 +31,7 @@ A surface is a body made of faces only: a skin with no thickness and nothing ins
 The tools that sweep a profile make either kind. Their dialogs start with two tabs, **Solid** and **Surface**:
 
 - **Solid** fills the profile and shows the dialog as it always was.
-- **Surface** sweeps the profile's curves without filling them. The dialog then shows only what a surface has. The **Add / Remove / New** row, the **Scope** slot and **Thin walls** do not apply, because a surface is a body of its own and has no walls to thicken.
+- **Surface** sweeps the profile's curves without filling them. The dialog then shows only what a surface has. The **Add / Remove / New** row, the **Scope** slot and **Thin walls** do not apply, because a surface is a body of its own with no walls. To give a surface a thickness, [thicken](/docs/surfaces/thicken) it afterwards.
 
 The statement written on the Surface tab ends in `.surface()`:
 
@@ -50,8 +50,18 @@ A dialog opens on **Solid**, whatever the scene holds. To open it on **Surface**
 | [Revolve](/docs/3d-operations/revolve#surface) | **Revolve** › **Surface** tab | A profile's curves turned about an axis: a vase wall from an open sketch, the hollow skin of a ring from a closed one, a bowl closed to a point where the profile touches the axis, a band from a curve or from the edges of a body |
 | [Sweep](/docs/3d-operations/sweep#surface) | **Sweep** › **Surface** tab | A profile's curves carried along a smooth path: a gutter from an open sketch, a tube wall with open ends from a closed one, a helicoid from a line along a helix, a wall from a curve or from the edges of a body. A path with a sharp corner is refused for now |
 | [Loft](/docs/3d-operations/loft#surface) | **Loft** › **Surface** tab | A skin through two or more profiles in order, each one argument: a sheet with a four-sided rim through open curves, a tube wall with open ends through closed ones, from sketches, single sketch edges, curves or edges of a body. Guides, connections and a tangent takeoff need closed profiles for now |
+| [Thicken](/docs/surfaces/thicken) | **Surfaces** › **Thicken** | A solid from a surface given a thickness, to one side or to both, fused with the model, cut out of it or kept apart. Faces of a solid thicken too, into a skin on them |
 
-The toolbar's **Surfaces** menu is for the tools that work on surfaces. It has no tools yet.
+The toolbar's **Surfaces** menu holds the tools that work on surfaces; **Thicken** is the first.
+
+## From a surface to a solid
+
+A surface is often a step on the way to a part: shape the skin with the tools above, then [thicken](/docs/surfaces/thicken) it. The solid takes the surface's place, and from there on it is a solid like any other: it fuses, cuts, fillets, shells and exports to STL.
+
+```js
+const ribbon = extrude(25, profile).surface()   // the skin
+thicken(2, ribbon)                              // a 2 mm wall: ribbon now names the solid
+```
 
 ## In the viewport
 
@@ -63,10 +73,11 @@ Its faces and edges are hovered and picked like a solid's, from either side, and
 
 - The [curve tools](/docs/curves/introduction) read surfaces: [Intersect](/docs/curves/intersect) finds the curve where a surface meets other faces, [Project](/docs/curves/project) lays curves onto it and [Offset](/docs/curves/offset) runs a curve along it. A click on a face of a surface takes the whole surface.
 - A surface's edges are edges like any other: a [sweep](/docs/3d-operations/sweep) path, a piece of a [composite curve](/docs/curves/composite), the profile of another surface or one profile of a [loft](/docs/3d-operations/loft#what-a-profile-can-be).
+- [Thicken](/docs/surfaces/thicken) turns it into a solid.
 - [Translate, rotate and mirror](/docs/transforms/introduction) move it, [repeat](/docs/patterns/repeat) repeats the feature that made it, and [color](/docs/appearance/color) paints it.
 - [Export](/docs/import-export/export) writes it to STEP, and [Import](/docs/import-export/import) brings the surfaces of a STEP file in.
 
-Fillet, chamfer, shell, draft, split and the booleans work on solids only, and report an error when handed a surface.
+Fillet, chamfer, shell, draft, split and the booleans work on solids only, and report an error when handed a surface. [Thicken](/docs/surfaces/thicken) the surface first, and they take the solid it becomes.
 
 ## Reading a surface in code
 

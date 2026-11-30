@@ -26,7 +26,7 @@ website/docs/
                      composite
   surfaces/          introduction (what a surface is, the Solid / Surface tabs, the surface tools: one
                      table row per tool as it lands; a tool that is a tab of a 3D operation is
-                     documented on that operation's page, under a "Surface" heading)
+                     documented on that operation's page, under a "Surface" heading), thicken
   booleans/          introduction, fuse, common, subtract
   transforms/        introduction, translate, rotate, mirror
   patterns/          copy, repeat
@@ -289,7 +289,7 @@ document unit / mm / in / *Same as project*.
 create tools **Extrude**, **Revolve**, **Sweep**, **Loft**, **Wrap**,
 **Rib**, the pick tools **Fillet**, **Chamfer**, **Shell**,
 **Offset** (face outline), then **Plane**, **Repeat**, **Copy**, the
-**Curves** menu (**Helix**, **Intersect**, **Project**, **Offset**, **Bridge**, **Composite**) and the **Surfaces** menu (no tools yet), **Mirror**,
+**Curves** menu (**Helix**, **Intersect**, **Project**, **Offset**, **Bridge**, **Composite**) and the **Surfaces** menu (**Thicken**), **Mirror**,
 **Rotate**, **Boolean** (Fuse / Subtract / Common), and the structure tools
 **Part** (appends `part('Part N', () => {})`) and **Connector**. The pick
 tools show a small panel with one value (**Radius** / **Distance** /
@@ -443,6 +443,21 @@ Dialog fields:
   with the point. An edit opens on one chip per piece as written, each
   with its ✕; a piece taken out and picked again goes back at the end as
   it was written.
+- **Thicken** (Surfaces menu, first; tip *Give a surface a thickness: make
+  a solid of it*; dialog title **Thicken**, edit title **Edit thicken**;
+  timeline row *Thicken n*): **Add / Remove / New** tabs; **Surfaces**
+  (several picks: a face of a surface or a surface's timeline row takes the
+  whole surface, a face of a solid that face; double-click / right-click
+  grow the faces of a solid; prompt *Pick surfaces, or faces of a solid*);
+  **Thickness** (a number or an expression, never zero, hint *A negative
+  thickness goes to the other side.*); **Symmetric** toggle; **Scope**
+  (hidden on New). Opens on Add with Surfaces armed; surfaces or faces
+  selected before clicking Thicken fill the row, all or none. The preview
+  is the solid in the add or remove colour; a refusal (a thickness past the
+  surface's tightest bend, a closed surface) shows in place of it. An edit
+  opens on one chip per surface as written. On the Surface tab of Extrude,
+  Revolve, Sweep and Loft, the greyed Thin walls toggle's tooltip reads *A
+  surface has no walls — thicken it afterwards with Surfaces › Thicken*.
 - **Plane**: type **Offset / Mid plane / From edge**, **Base** slot (a face,
   an origin plane quad in the viewport, or a plane row in the timeline),
   **Distance**, edge position 0–1, per-axis rotation.

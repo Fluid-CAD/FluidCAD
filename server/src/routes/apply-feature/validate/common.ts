@@ -43,14 +43,11 @@ export function validateNewVariables(
 }
 
 /**
- * The extrude profile's callee: a sketch (the default), or a top-level face
- * offset — extrudable exactly like a sketch, bound with its own hint.
+ * Whether an extrude profile's callee is a sketch — `'sketch'`, or left
+ * out: the one statement a profile is read from by its call site.
  */
-export function validateProfileFeature(raw: unknown): 'sketch' | 'offset' | null {
-  if (raw === undefined || raw === null || raw === 'sketch') {
-    return 'sketch';
-  }
-  return raw === 'offset' ? 'offset' : null;
+export function isSketchProfileFeature(raw: unknown): boolean {
+  return raw === undefined || raw === null || raw === 'sketch';
 }
 
 /** A `keep`-or-absent slot value: true when the field re-sources nothing. */

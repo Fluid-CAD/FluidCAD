@@ -37,17 +37,15 @@ export async function handleExtrude(ctx: ApplyFeatureRequestContext, req: Reques
     const code = fluidCadServer.getCurrentCode();
     // A sketch profile stays producers[0] — the transform's extrude
     // contract; the face selectors' producers follow it, merged by call
-    // site (a face profile and the target can sit on the same solid). An
-    // offset profile binds under its own callee guard and hint.
+    // site (a face profile and the target can sit on the same solid).
     const merger = makeProducerMerger();
     const { producers, merge: mergeProducer } = merger;
-    const profileHint = sketchProfile?.feature === 'offset' ? 'o' : 's';
     if (sketchProfile) {
       mergeProducer({
         line: sketchProfile.line,
         column: sketchProfile.column,
-        featureType: sketchProfile.feature,
-        nameHint: profileHint,
+        featureType: 'sketch',
+        nameHint: 's',
         bind: sketchProfile.mode === 'bound',
       });
     }

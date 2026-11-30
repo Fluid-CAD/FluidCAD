@@ -265,32 +265,6 @@ describe('apply-feature route validation', () => {
     expect(body.error).toContain('nonzero');
   });
 
-  it('accepts a negative offset distance (the offset-inward idiom)', async () => {
-    const { status } = await post({ feature: 'offset', value: -5, entities: [PICK], preview: true });
-    expect(status).toBe(200);
-    expect(synthesizeCalls).toEqual([{ feature: 'offset', value: -5 }]);
-  });
-
-  it('rejects a zero offset distance', async () => {
-    const { status, body } = await post({ feature: 'offset', value: 0, entities: [PICK] });
-    expect(status).toBe(400);
-    expect(body.error).toContain('nonzero');
-  });
-
-  it('relays a face-picked offset spec to the extension', async () => {
-    currentSynthesis = {
-      ...fakeSynthesis,
-      spec: { ...fakeSynthesis.spec, feature: 'offset', value: 5 },
-      preview: 'offset(5, e.endFaces())',
-      args: 'e.endFaces()',
-    };
-    const { status, body } = await post({ feature: 'offset', value: 5, entities: [PICK] });
-    expect(status).toBe(200);
-    expect(body.preview).toBe('offset(5, e.endFaces())');
-    expect(relayed).toHaveLength(1);
-    expect(relayed[0].spec.feature).toBe('offset');
-  });
-
   it('rejects an unknown shell join type', async () => {
     const { status, body } = await post({ feature: 'shell', value: -2, entities: [PICK], joinType: 'bevel' });
     expect(status).toBe(400);

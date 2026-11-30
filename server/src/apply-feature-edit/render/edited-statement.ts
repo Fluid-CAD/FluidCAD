@@ -209,7 +209,7 @@ export function renderEditedStatement(
     } else if (curvesPicks !== null) {
       profileText = SurfaceProfiles.render(curvesPicks, spec.parts, OperandPicks.editNamer(spec, varFor), profileArguments(parsed));
     } else if (opts.profile !== undefined && opts.profile.kind === 'sketch') {
-      const varName = editSourceVar(spec, opts.profile.producer, varFor, true);
+      const varName = editSourceVar(spec, opts.profile.producer, varFor);
       if (typeof varName !== 'string') {
         return varName;
       }

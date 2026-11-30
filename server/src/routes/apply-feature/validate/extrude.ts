@@ -17,7 +17,7 @@ import { validateScopeLocs, validateSketchLoc, type SketchLoc } from '../locatio
 import { CurveProfile, type ProfileInput } from '../curve-profile.ts';
 import { validatePick, type Pick } from '../picks.ts';
 import { validateRegionPicks } from '../regions.ts';
-import { validateProfileFeature, validateThinOffsets } from './common.ts';
+import { isSketchProfileFeature, validateThinOffsets } from './common.ts';
 import { SurfaceRequests } from './surface.ts';
 
 /** The dialog-editable extrude options, shared by the create and edit paths. */
@@ -48,7 +48,7 @@ type ExtrudeOptionSet = {
  */
 type ExtrudeRequest = ExtrudeOptionSet & {
   profile:
-    | ({ mode: 'active' | 'bound'; feature: 'sketch' | 'offset' } & SketchLoc)
+    | ({ mode: 'active' | 'bound' } & SketchLoc)
     | { mode: 'face'; pick: Pick }
     | { mode: 'curves'; picks: ProfileInput[] };
   toFace?: Pick | ExtrudeFaceTarget;
@@ -195,14 +195,10 @@ export function validateExtrude(body: any): ExtrudeRequest | { error: string } {
     profile = { mode, picks };
   } else {
     const loc = validateSketchLoc(body?.profile);
-    const profileFeature = validateProfileFeature(body?.profile?.feature);
-    if ((mode !== 'active' && mode !== 'bound') || !loc || !profileFeature) {
-      return { error: 'profile must be {mode: "active"|"bound", filePath, line} of the sketch or offset, {mode: "face", entity} of a picked face, or {mode: "curves", picks} of a surface\'s curve or edges' };
+    if ((mode !== 'active' && mode !== 'bound') || !loc || !isSketchProfileFeature(body?.profile?.feature)) {
+      return { error: 'profile must be {mode: "active"|"bound", filePath, line} of the sketch, {mode: "face", entity} of a picked face, or {mode: "curves", picks} of a surface\'s curve or edges' };
     }
-    if (profileFeature === 'offset' && mode !== 'bound') {
-      return { error: 'an offset profile is always bound to a variable' };
-    }
-    profile = { mode, feature: profileFeature, ...loc };
+    profile = { mode, ...loc };
   }
   // Said before the scope and the regions are read: a surface's refusal of
   // them is the engine's, not the solid's rule about a separate body.

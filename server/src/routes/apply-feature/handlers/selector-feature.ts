@@ -1,4 +1,4 @@
-// POST /apply-feature, selector features: fillet, chamfer, shell, offset and sketch-on-face from 3D picks.
+// POST /apply-feature, selector features: fillet, chamfer, shell and sketch-on-face from 3D picks.
 
 import type { Request, Response } from 'express';
 import {
@@ -75,16 +75,14 @@ export async function handleSelectorFeature(ctx: ApplyFeatureRequestContext, req
     }
   }
 
-  if (feature !== 'fillet' && feature !== 'chamfer' && feature !== 'shell' && feature !== 'sketch'
-    && feature !== 'offset') {
-    res.status(400).json({ error: 'feature must be "fillet", "chamfer", "shell", "sketch", "offset", "extrude", "rib", "sweep", "wrap", "loft", "revolve", "plane", "project", "repeat", "copy" or "boolean"' });
+  if (feature !== 'fillet' && feature !== 'chamfer' && feature !== 'shell' && feature !== 'sketch') {
+    res.status(400).json({ error: 'feature must be "fillet", "chamfer", "shell", "sketch", "extrude", "rib", "sweep", "wrap", "loft", "revolve", "plane", "project", "repeat", "copy" or "boolean"' });
     return;
   }
   // Per-feature numeric parameter: fillet/chamfer need a positive radius or
   // distance (chamfer optionally a second distance or angle); shell needs a
   // nonzero thickness (negative is the idiom — shell(-2, …) hollows inward)
-  // plus its join type; the face-target offset needs a nonzero distance
-  // (negative offsets inward); sketch has no numeric parameter at all.
+  // plus its join type; sketch has no numeric parameter at all.
   let shellJoin: ShellJoinSlot = 'arc';
   let chamferOptions: ChamferEditOptions | undefined;
   if (feature === 'shell') {
@@ -98,11 +96,6 @@ export async function handleSelectorFeature(ctx: ApplyFeatureRequestContext, req
       return;
     }
     shellJoin = join.joinType;
-  } else if (feature === 'offset') {
-    if (!validValueExpr(value, { nonzero: true })) {
-      res.status(400).json({ error: 'value must be a nonzero number or expression (negative offsets inward)' });
-      return;
-    }
   } else if (feature !== 'sketch') {
     if (!validValueExpr(value, { positive: true })) {
       res.status(400).json({ error: 'value must be a positive number or expression' });

@@ -174,7 +174,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
     /** Synthesize one re-picked slot against the pre-statement scene. */
     const synthesizeSlot = (
       picks: Pick[],
-      kind: 'extrude' | 'sweep' | 'loft' | 'revolve' | 'fillet' | 'chamfer' | 'shell' | 'wrap' | 'sketch' | 'plane' | 'helix' | 'project' | 'offset' | 'connector' | 'color' | OperandRowFeature,
+      kind: 'extrude' | 'sweep' | 'loft' | 'revolve' | 'fillet' | 'chamfer' | 'shell' | 'wrap' | 'sketch' | 'plane' | 'helix' | 'project' | 'connector' | 'color' | OperandRowFeature,
       value: ValueExpr | undefined,
       chains: PickChain[],
       extra?: { connector?: { anchor?: ConnectorAnchorSpec } },
@@ -244,13 +244,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
 
     const edit = request.edit;
     if (request.extrudeProfile) {
-      // An offset profile binds under its own callee guard and hint.
-      const producer = request.extrudeProfile.feature === 'offset'
-        ? mergeProducer({
-          line: request.extrudeProfile.line, column: request.extrudeProfile.column,
-          featureType: 'offset', nameHint: 'o', bind: true,
-        })
-        : sketchRef(request.extrudeProfile, 's');
+      const producer = sketchRef(request.extrudeProfile, 's');
       edit.extrude!.profile = { kind: 'sketch', producer };
       edit.extrude!.regionSketch = { line: request.extrudeProfile.line, column: request.extrudeProfile.column };
     }
@@ -557,7 +551,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       // the re-picked source reads exactly like a freshly created one.
       const synthesis = synthesizeSlot(
         request.picks,
-        request.feature as 'fillet' | 'chamfer' | 'shell' | 'project' | 'offset' | 'connector' | 'color',
+        request.feature as 'fillet' | 'chamfer' | 'shell' | 'project' | 'connector' | 'color',
         request.feature === 'connector' ? edit.connector!.name : request.value,
         request.chains ?? [],
         request.feature === 'connector' ? { connector: { anchor: request.connectorAnchor } } : undefined,

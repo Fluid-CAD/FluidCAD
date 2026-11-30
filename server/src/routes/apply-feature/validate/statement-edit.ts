@@ -25,7 +25,7 @@ import { validateRegionEdits } from '../regions.ts';
 import { normalizePath } from '../../../normalize-path.ts';
 import { validateBooleanEdit } from './boolean.ts';
 import { validateColorEdit } from './color.ts';
-import { isKeepSlot, validateProfileFeature } from './common.ts';
+import { isKeepSlot, isSketchProfileFeature } from './common.ts';
 import { validateCopyEdit, type CopyEditAxisInput } from './copy.ts';
 import {
   extrudeKindRefusal,
@@ -98,7 +98,7 @@ export type StatementEditRequest = {
   /** Re-picked sketch edges for a 2D offset; absent keeps the args. */
   sketchPicks?: { shapeId: string }[];
   /** Re-sourced extrude profile sketch; absent keeps the statement's. */
-  extrudeProfile?: SketchLoc & { feature: 'sketch' | 'offset' };
+  extrudeProfile?: SketchLoc;
   /** Re-picked extrude profile face (`extrude(d, <face>)`); excludes `extrudeProfile`. */
   extrudeProfileFace?: Pick;
   /**
@@ -434,11 +434,10 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
       return SurfaceEdits.curves(body.profile, result);
     }
     const loc = validateSketchLoc(body.profile);
-    const profileFeature = validateProfileFeature(body.profile?.feature);
-    if (body.profile?.mode !== 'bound' || !loc || !profileFeature) {
-      return { error: 'an edited profile must be {mode: "bound", filePath, line} of the sketch or offset, {mode: "face", entity} of a picked face, or {mode: "curves", picks} of a surface\'s curve or edges' };
+    if (body.profile?.mode !== 'bound' || !loc || !isSketchProfileFeature(body.profile?.feature)) {
+      return { error: 'an edited profile must be {mode: "bound", filePath, line} of the sketch, {mode: "face", entity} of a picked face, or {mode: "curves", picks} of a surface\'s curve or edges' };
     }
-    return { ...result, extrudeProfile: { ...loc, feature: profileFeature } };
+    return { ...result, extrudeProfile: loc };
   }
 
   if (feature === 'rib') {
@@ -1010,12 +1009,11 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
     return result;
   }
 
-  // Offset: the distance, both toggles, and either an edited target list
-  // (the expression row) or a re-picked selection. A sketch offset re-picks
-  // sketch edges (`sketchEntities` — no boundary: the double-click paused the
-  // build at the edited statement, so the rendered sketch already IS the
-  // world it sees); a top-level face offset re-picks 3D faces (`entities`),
-  // synthesized boundary-scoped like the fillet/shell edit dialogs'.
+  // Offset (2D): the distance, the toggle, and either an edited target list
+  // (the expression row) or a re-picked set of sketch edges
+  // (`sketchEntities` — no boundary: the double-click paused the build at
+  // the edited statement, so the rendered sketch already IS the world it
+  // sees).
   if (feature === 'offset') {
     const { value } = body ?? {};
     if (!validValueExpr(value, { nonzero: true })) {
@@ -1041,18 +1039,6 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
         return { error: 'sketchEntities must be a non-empty array of {shapeId} picks' };
       }
       result.sketchPicks = picks;
-    } else if (body?.entities !== undefined && body?.entities !== null) {
-      const picks = validatePicks(body.entities);
-      if (!picks) {
-        return { error: 'entities must be a non-empty array of {shapeId, sub:{type, index}} picks' };
-      }
-      const chains = validateChains(body?.chains);
-      if (!chains) {
-        return { error: 'chains must be {seed, members} pick groups' };
-      }
-      result.picks = picks;
-      result.chains = chains;
-      result.needsPicks = true;
     }
     return result;
   }

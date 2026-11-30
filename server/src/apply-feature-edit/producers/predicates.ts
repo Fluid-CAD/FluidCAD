@@ -62,8 +62,8 @@ export function isFeatureProducer(spec: ApplyFeatureEditSpec, i: number): boolea
  * producer of a solid-bearing statement — the dedicated `feature` type, or a
  * selector part's own producer (whose featureType is the producing feature,
  * e.g. 'extrude') doubling as the scope target when both reference the same
- * statement. The identity-referenced kinds (sketch/plane/axis/wire, and the
- * extrude profile's 'offset') never bear solids, so they never qualify.
+ * statement. The identity-referenced kinds (sketch/plane/axis/wire/surface)
+ * and sketch geometry never bear solids, so they never qualify.
  */
 export function isScopeTargetProducer(spec: ApplyFeatureEditSpec, i: number): boolean {
   if (!Number.isInteger(i) || i < 0 || i >= spec.producers.length) {
@@ -72,14 +72,13 @@ export function isScopeTargetProducer(spec: ApplyFeatureEditSpec, i: number): bo
   const producer = spec.producers[i];
   return producer.bind !== false
     && !namesWholeStatement(producer.featureType)
-    && producer.featureType !== 'offset'
     && producer.featureType !== 'connector'
     && SKETCH_PRODUCER_CALLEES[producer.featureType] === undefined;
 }
 
 /**
  * Whether producer index `i` is an identity input: a bound sketch, plane,
- * axis, wire or offset profile filling an input slot whole — the statement
+ * axis, wire or surface filling an input slot whole — the statement
  * names its variable and the kernel takes that very object, never resolving
  * it against the scope the statement runs in. A selector part's producer
  * never qualifies: its selection reads topology through the scope it runs in.
@@ -90,7 +89,7 @@ export function isIdentityInput(spec: ApplyFeatureEditSpec, i: number): boolean 
   }
   const producer = spec.producers[i];
   return producer.bind
-    && (namesWholeStatement(producer.featureType) || producer.featureType === 'offset')
+    && namesWholeStatement(producer.featureType)
     && !spec.parts.some(part => part.producer === i || (part.refs ?? []).includes(i));
 }
 

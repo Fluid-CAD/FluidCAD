@@ -918,9 +918,11 @@ export type GhostPathRef =
 
 /**
  * The loft dialog's chips on the ghost wire. Both lists are already resolved:
- * a kept (verbatim) chip travels as the sketch or the faces its argument
- * currently names, so "keep" itself never reaches the server — the same
- * create/edit unification the other ghosts use for their single profile.
+ * a kept (verbatim) chip travels as the sketch, the faces or the edges its
+ * argument currently names, so "keep" itself never reaches the server — the
+ * same create/edit unification the other ghosts use for their single
+ * profile. `surface` asks for the surface skinned through the sections'
+ * curves (`loft(…).surface()`); `op` is then not read.
  */
 export type LoftGhostRequest = {
   feature: 'loft';
@@ -934,12 +936,17 @@ export type LoftGhostRequest = {
   endCondition: LoftConditionRef | null;
   /** World-space points, one per profile in each connection. */
   connections?: [number, number, number][][];
-};
+} & SurfaceRequestFlag;
 
-/** One loft section: a sketch by call site, or faces picked in the viewport. */
+/**
+ * One loft section: a statement by call site — a sketch, or for a surface a
+ * curve or one entity of a sketch by its own line — faces picked in the
+ * viewport, or for a surface edges picked as one profile.
+ */
 export type GhostSectionRef =
   | { kind: 'sketch'; filePath: string; line: number }
-  | { kind: 'faces'; entities: { shapeId: string; index: number }[] };
+  | { kind: 'faces'; entities: { shapeId: string; index: number }[] }
+  | { kind: 'edges'; entities: { shapeId: string; index: number }[] };
 
 /**
  * The fillet/chamfer dialog on the ghost wire. These features modify a solid
@@ -3844,10 +3851,18 @@ export async function applyWrap(options: WrapApplyOptions): Promise<ApplyFeature
   }, options.signal);
 }
 
-/** One ordered loft profile: a sketch, or a face picked in the 3D view. */
+/**
+ * One ordered loft profile, one argument of the statement: a sketch (for a
+ * surface, any statement holding curves: a curve object too), or a face
+ * picked in the 3D view — a solid's — or a surface's single entity of a
+ * sketch, written through the sketch, or edges of bodies picked as one
+ * profile, written as one selector.
+ */
 export type LoftProfileRef =
   | ({ kind: 'sketch' } & SketchSourceRef)
-  | { kind: 'face'; entity: ApplyFeatureEntity };
+  | { kind: 'face'; entity: ApplyFeatureEntity }
+  | { kind: 'sketch-entity'; sketch: SketchSourceRef; entity: SketchSourceRef }
+  | { kind: 'edges'; entities: ApplyFeatureEntity[] };
 
 /**
  * A `.startCondition()`/`.endCondition()` takeoff constraint; null = none.
@@ -3865,7 +3880,7 @@ export type LoftConnectionRef =
   | { kind: 'verbatim'; sourceIndex: number }
   | { kind: 'points'; points: LoftConnectionPointRef[] };
 
-export type LoftApplyOptions = {
+export type LoftApplyOptions = SurfaceRequestFlag & {
   op: 'add' | 'remove' | 'new';
   /** `.thin()` offsets, or null for a plain loft. */
   thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
@@ -3895,6 +3910,7 @@ export async function applyLoft(options: LoftApplyOptions): Promise<ApplyFeature
   return postApplyFeature({
     feature: 'loft',
     op: options.op,
+    surface: options.surface,
     thin: options.thin,
     newVariables: options.newVariables,
     profiles: options.profiles,
@@ -4791,6 +4807,8 @@ export type ParsedFeatureStatement =
   | (ParsedScopeChain & {
       feature: 'loft';
       op: FeatureOpKind;
+      /** `.surface()` ends the statement; absent on a solid. */
+      surface?: boolean;
       thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
       profileTexts: string[];
       guideTexts: string[];
@@ -5615,18 +5633,15 @@ export async function applyCompositeCurveEdit(
   }, options.signal);
 }
 
-/** One profile of an edited loft, in argument order. */
-export type LoftEditProfileRef =
-  | { kind: 'verbatim'; sourceIndex: number }
-  | ({ kind: 'sketch' } & SketchSourceRef)
-  | { kind: 'face'; entity: ApplyFeatureEntity };
+/** One profile of an edited loft, in argument order: one of the statement's kept as written, or a new one. */
+export type LoftEditProfileRef = { kind: 'verbatim'; sourceIndex: number } | LoftProfileRef;
 
 /** One guide of an edited loft — like profiles, but never a face. */
 export type LoftEditGuideRef =
   | { kind: 'verbatim'; sourceIndex: number }
   | ({ kind: 'sketch' } & SketchSourceRef);
 
-export type LoftEditOptions = EditSessionFields & {
+export type LoftEditOptions = EditSessionFields & SurfaceRequestFlag & {
   op: FeatureOpKind;
   thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
   /** Declarations the dialog's expression fields committed (`myVar = 50`). */
@@ -5659,6 +5674,7 @@ export async function applyLoftEdit(
     expectedStatement: options.expectedStatement,
     before: options.before,
     op: options.op,
+    surface: options.surface,
     thin: options.thin,
     newVariables: options.newVariables,
     startCondition: options.startCondition,

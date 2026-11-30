@@ -697,6 +697,7 @@ export type FeatureGhostRequest =
   | OffsetCurveGhostRequest
   | BridgeGhostRequest
   | CompositeCurveGhostRequest
+  | ThickenGhostRequest
   | RepeatGhostRequest
   | CopyGhostRequest
   | MirrorGhostRequest
@@ -1131,6 +1132,35 @@ export type BridgeGhostRequest = {
 export type CompositeCurveGhostRequest = {
   feature: 'curve';
   parts: GhostOperandRef[];
+};
+
+/**
+ * The thicken dialog on the ghost wire — `thicken(thickness, surfaces)`.
+ * The surfaces row's picks in pick order (a surface whole by statement, a
+ * face of a surface or of a solid by viewport address), the thickness — a
+ * number or an expression the server resolves where the statement sits, its
+ * sign the side (positive along the faces' normals) — whether it goes half to
+ * each side, and the operation: the solid comes back drawn as removed
+ * material for `'remove'`, as added material for `'add'` and `'new'`. No
+ * scope: the preview draws the thick shape, not the boolean. An edit sends
+ * the edited statement's call site (`exclude`), so the surface the applied
+ * statement consumed is read as the surface it was.
+ *
+ * The server refuses a malformed request (400 "Invalid thickness", "Invalid
+ * thicken surfaces" — an edge among the picks —, "Invalid op", "Invalid
+ * exclude reference"), picks the rendered scene no longer holds (422,
+ * unmarked) and a value it cannot evaluate (200, `success: false`); the
+ * engine's refusals — a zero thickness, a thickness past the surface's
+ * tightest bend, a closed surface, a whole solid, a solid it could not
+ * build — come back as `surface` refusals.
+ */
+export type ThickenGhostRequest = {
+  feature: 'thicken';
+  op: FeatureOpKind;
+  thickness: ValueExpr;
+  symmetric: boolean;
+  surfaces: GhostOperandRef[];
+  exclude?: { filePath: string; line: number };
 };
 
 /**
@@ -3755,6 +3785,50 @@ export async function applyCompositeCurve(options: CompositeCurveApplyOptions): 
   }, options.signal);
 }
 
+export type ThickenApplyOptions = {
+  /** The operation: fused with what it touches, cut out of the model, or kept as a body of its own. */
+  op: FeatureOpKind;
+  /**
+   * The thickness: a number or an expression, its sign the side (positive
+   * along the faces' normals). A literal zero is refused (400) in the
+   * engine's words, "thicken: the thickness is zero.".
+   */
+  thickness: ValueExpr;
+  /** `.symmetric()`: half the thickness to each side. */
+  symmetric: boolean;
+  /** The surfaces row's picks, in pick order: surfaces whole by statement, faces of a surface or a solid by viewport address. */
+  surfaces: OperandInputRef[];
+  /** The `.scope(…)` solids by statement, 0–16 of them, each once; none for `'new'` (refused, 400). */
+  scope?: SketchSourceRef[];
+  /** Declarations the thickness's expression field committed (`myVar = 50`). */
+  newVariables?: NewVariable[];
+  /** Render the statement preview without applying. */
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Ask the server to write (or, with `preview`, just render) a thicken —
+ * `thicken(thickness, surfaces)`, one pick bare and several as a list, then
+ * `.symmetric()`, `.remove()` / `.new()` and `.scope(…)`, each only when set,
+ * named `Thicken n`: a surface whole by its statement's variable (an unnamed
+ * one gains a `const`), faces by a selector. Same endpoint and response
+ * shape as {@link applyFeature}; a face the synthesis cannot name is refused
+ * (422) in its words.
+ */
+export async function applyThicken(options: ThickenApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'thicken',
+    op: options.op,
+    thickness: options.thickness,
+    symmetric: options.symmetric,
+    surfaces: options.surfaces,
+    scope: options.scope,
+    newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
 /** The sweep options the dialog edits, shared by create and edit applies. */
 export type SweepOptionValues = {
   op: 'add' | 'remove' | 'new';
@@ -4431,6 +4505,14 @@ export type FeatureSourcesResult =
    * entities on the pre-statement solids and surfaces.
    */
   | { ok: true; feature: 'curve'; parts: SourceSlotRef[] }
+  /**
+   * A thicken: one slot per operand of its surfaces argument, in the order
+   * written — a surface by the statement that built it, a face selection as
+   * entities on the pre-statement solids and surfaces — and one per
+   * `.scope(…)` argument. The thickness, the operation and `.symmetric()`
+   * are read off the parsed statement.
+   */
+  | { ok: true; feature: 'thicken'; surfaces: SourceSlotRef[]; scope: SourceSlotRef[] }
   | { ok: true; feature: 'shell' | 'fillet' | 'chamfer' | 'offset'; selection: SourceSlotRef }
   /**
    * A colour: the faces it paints, as entities on the pre-statement solids
@@ -4781,6 +4863,24 @@ export type ParsedFeatureStatement =
       /** The argument list as written, from the first piece to the last — what an edit that keeps the pieces writes back. */
       partsArg: string;
     }
+  | (ParsedScopeChain & {
+      /** The thicken, `thicken(thickness, surfaces)`. */
+      feature: 'thicken';
+      /** The operation its chains name; an add when neither `.remove()` nor `.new()` (`.add()` reads as it). */
+      op: FeatureOpKind;
+      /** The thickness — a number, or the expression computing it; its sign picks the side (positive along the faces' normals). */
+      thickness: ValueExpr;
+      /** The thickness argument as written. */
+      thicknessArg: string;
+      /** `.symmetric()` chained on the statement: half the thickness to each side. */
+      symmetric: boolean;
+      /** The surfaces argument's operands, verbatim: a list's elements, or the bare expression. */
+      surfacesTexts: string[];
+      /** The statement each surfaces operand names, by call site, or null (same length). */
+      surfacesRefs: ({ line: number; column: number } | null)[];
+      /** The surfaces argument as written — what a kept row writes back. */
+      surfacesArg: string;
+    })
   | {
       feature: 'bridge';
       /** The from end, verbatim: an edge's or a curve's `.start()` / `.end()`, or a point. */
@@ -5629,6 +5729,56 @@ export async function applyCompositeCurveEdit(
     expectedStatement: options.expectedStatement,
     before: options.before,
     parts: options.parts,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type ThickenEditOptions = EditSessionFields & {
+  /** The new thickness; omitted keeps the statement's own as written. A literal zero is refused (400) in the engine's words. */
+  thickness?: ValueExpr;
+  /** The new operation; omitted keeps the statement's own. */
+  op?: FeatureOpKind;
+  /** `.symmetric()` on or off; omitted keeps the statement's own. Off takes out that chain alone. */
+  symmetric?: boolean;
+  /**
+   * The whole new list of surfaces, in its new order: the statement's own
+   * operands kept by their place (`verbatim`) mixed with new picks;
+   * omitted keeps the statement's own argument. A face needs `before`.
+   */
+  surfaces?: OperandEditRef[];
+  /**
+   * The `.scope(…)` chain's full replacement list: kept targets by their
+   * place, re-picked solids by statement; omitted keeps the chain as
+   * written, `[]` drops it — what a switch to `'new'` sends, which this
+   * route does not check.
+   */
+  scope?: ScopeTargetRef[];
+  /** Declarations the thickness's expression field committed (`myVar = 50`). */
+  newVariables?: NewVariable[];
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Rewrite the thicken statement at `edit` in place: its chains in canonical
+ * order, each only when set; what the edit leaves out stays as written, a
+ * trailing `.name(…)` too.
+ */
+export async function applyThickenEdit(
+  edit: FeatureEditTarget,
+  options: ThickenEditOptions,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'thicken',
+    edit,
+    expectedStatement: options.expectedStatement,
+    before: options.before,
+    thickness: options.thickness,
+    op: options.op,
+    symmetric: options.symmetric,
+    surfaces: options.surfaces,
+    scope: options.scope,
+    newVariables: options.newVariables,
     preview: options.preview,
   }, options.signal);
 }

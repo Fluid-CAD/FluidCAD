@@ -406,6 +406,15 @@ export interface ISurfaceResult extends ISceneObject {
 }
 
 /**
+ * A surface at a constant distance from faces: `offset(distance, ...faces)`
+ * written outside a sketch, or with a distance of 0 a copy of the faces.
+ * One surface per set of faces of one body that share edges, so its
+ * `faces()` and `boundaryEdges()` read every surface it made. It has no
+ * options beyond its arguments.
+ */
+export interface IOffsetSurface extends ISurfaceResult {}
+
+/**
  * A surface swept from a profile's curves: what `.surface()` answers on the
  * features that sweep a profile (`extrude(20).surface()`,
  * `revolve("z", 180).surface()`, `sweep(path).surface()`) and on a loft
@@ -891,6 +900,11 @@ export interface IOffsetEdge extends ISelect {
   center(): LazyVertex;
 }
 
+/**
+ * Sketch geometry offset by a distance: `offset(distance, ...targets)`
+ * written inside a `sketch(…)` callback. Its edges are sketch geometry like
+ * any other, part of the sketch's profile unless marked `.guide()`.
+ */
 export interface IOffset extends IExtrudableGeometry {
   /**
    * Closes an open offset by joining it back to the source wire with

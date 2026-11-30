@@ -1,14 +1,21 @@
+import type { TopoDS_Face } from "ocjs-fluidcad";
 import { afterEach, describe, expect, it } from "vitest";
 import { ThickenOps, type ThickenResult } from "../../oc/thicken-ops.js";
+import { BooleanOps } from "../../oc/boolean-ops.js";
+import { FaceOps } from "../../oc/face-ops.js";
 import { ShapeOps } from "../../oc/shape-ops.js";
 import { SheetOps } from "../../oc/sheet-ops.js";
 import { ShapeProps } from "../../oc/props.js";
 import { getOC } from "../../oc/init.js";
 import { requireValidSolid } from "../../oc/solid-validation.js";
 import { BuildError } from "../../common/build-error.js";
+import { ShapeFactory } from "../../common/shape-factory.js";
 import type { Face } from "../../common/face.js";
+import type { Shape } from "../../common/shape.js";
 import { Sheet } from "../../common/sheet.js";
 import { TestSheets } from "../helpers/sheets.js";
+import { expectSoundSolid } from "../helpers/sound-solids.js";
+import { THICKEN_SIDES } from "../helpers/thicken-sides.js";
 
 const owned: { dispose(): void }[] = [];
 function keep<T extends { dispose(): void }>(item: T): T {
@@ -44,6 +51,18 @@ const refusalOf = (run: () => unknown) => {
 
 /** A half cylinder wall of radius r, `length` tall, thickened by t, has this volume. */
 const halfTube = (r: number, t: number, length: number) => Math.PI / 2 * length * Math.abs((r + t) ** 2 - r ** 2);
+
+/** `solid` with the box between the corners `min` and `max` cut out of it. */
+function cutBox(solid: Shape, min: number[], max: number[]): Shape {
+  const oc = getOC();
+  const [p, q] = [min, max].map(([x, y, z]) => new oc.gp_Pnt(x, y, z));
+  const maker = new oc.BRepPrimAPI_MakeBox(p, q);
+  const box = keep(ShapeFactory.adopt(maker.Shape()));
+  maker.delete();
+  p.delete();
+  q.delete();
+  return keep(BooleanOps.cutShapes(solid, box));
+}
 
 describe("ThickenOps.thicken", () => {
   describe("a plate", () => {
@@ -191,6 +210,41 @@ describe("ThickenOps.thicken", () => {
       const result = thicken(ell(), 2, true);
       expect(extent(result.solid)).toEqual([0, -1, 0, 11, 10, 5]);
       expect(volumeOf(result)).toBeCloseTo((11 * 2 + 9 * 2) * 5, 6);
+    });
+  });
+
+  describe("a solid later features build on", () => {
+    /** Each route's sheet, its solid's volume by side, and the corners of a box notched into every side's solid, with what it takes out. */
+    const ROUTES = [
+      {
+        route: "a plate (the simple route)",
+        sheet: () => TestSheets.plate(10, 5),
+        volume: [100, 100, 100],
+        notch: [[2, -1, -5], [4, 2, 5]],
+        removed: 8,
+      },
+      {
+        route: "an L (the joined route)",
+        sheet: () => TestSheets.strip([[0, 0], [10, 0], [10, 10]], 5),
+        volume: [180, 220, 200],
+        notch: [[2, -5, 3], [4, 5, 10]],
+        removed: 8,
+      },
+    ];
+
+    describe.each(ROUTES)("$route", ({ sheet, volume, notch: [min, max], removed }) => {
+      it.each(THICKEN_SIDES)("$side: is a sound solid, and stays one with a notch cut into it", ({ thickness, symmetric, index }) => {
+        const result = thicken(keep(sheet()), thickness, symmetric);
+        expectSoundSolid(result.solid, volume[index], 6);
+        expectSoundSolid(cutBox(result.solid, min, max), volume[index] - removed, 6);
+      });
+    });
+
+    it.each(THICKEN_SIDES)("$side: turns the start and end faces out of the material", ({ thickness, symmetric }) => {
+      const result = thicken(keep(TestSheets.plate(10, 5)), thickness, symmetric);
+      const outward = (faces: Face[]) => faces.map(face => round(FaceOps.meanOutwardNormalRaw(face.getShape() as TopoDS_Face)!.z));
+      expect(outward(result.startFaces)).toEqual([-Math.sign(thickness)]);
+      expect(outward(result.endFaces)).toEqual([Math.sign(thickness)]);
     });
   });
 

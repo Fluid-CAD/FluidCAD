@@ -6,6 +6,8 @@ import thicken from "../../core/thicken.js";
 import select from "../../core/select.js";
 import repeat from "../../core/repeat.js";
 import color from "../../core/color.js";
+import fillet from "../../core/fillet.js";
+import plane from "../../core/plane.js";
 import { face } from "../../filters/index.js";
 import { Thicken } from "../../features/thicken.js";
 import { ExtrudeBase } from "../../features/extrude-base.js";
@@ -30,8 +32,10 @@ import { expectOptionsCarried } from "../helpers/option-contract.js";
 import { testRect } from "../helpers/profiles.js";
 import { TestSheets } from "../helpers/sheets.js";
 import { loadShapes, useLoadedBodies } from "../helpers/loaded-bodies.js";
+import { expectSoundSolid, filletLoss } from "../helpers/sound-solids.js";
+import { THICKEN_SIDES, type ThickenSide } from "../helpers/thicken-sides.js";
 import {
-  asObject, boxOf, bucket, errorOf, ghostBox, locatedIn, refusal, round, segs, type Chain,
+  asObject, boxOf, bucket, errorOf, ghostBox, locatedIn, refusal, round, segs, type Chain, type Xy,
 } from "../helpers/swept-surfaces.js";
 
 const FILE = "/tmp/thicken-test.fluid.js";
@@ -54,6 +58,15 @@ function block(height = 10): ExtrudeBase {
   });
   return extrude(height) as unknown as ExtrudeBase;
 }
+
+/**
+ * A `dx` × `dy` rectangle from (x, y) on the plane parallel to XY at `z`,
+ * extruded `depth`: up from the plane when added, down from it with
+ * `.remove()`.
+ */
+const boxOn = (z: number, [x, y]: Xy, [dx, dy]: Xy, depth: number) => extrude(depth, sketch(plane("xy", { offset: z }), () => {
+  testRect(dx, dy, { at: [x, y] });
+})) as Chain;
 
 describe("thicken", () => {
   setupOC();
@@ -179,6 +192,83 @@ describe("thicken", () => {
       render();
       expect(errorOf(t)).toBeNull();
       expect(solidsOf(t).map(solid => boxOf([solid]).y)).toEqual([[0, 1], [30, 31]]);
+    });
+  });
+
+  describe("a later feature on the solid", () => {
+    /**
+     * Each route's thicken, and by side what its solid measures and the
+     * edge length a 0.5 fillet of its end edges rounds (an inside corner
+     * counted against the rest); a box notched into it from above and what
+     * that takes out; a box touching it and the box's volume. A whole
+     * surface is added; faces of a solid are kept apart from it, and every
+     * box is scoped to the thickened solid.
+     */
+    const ROUTES = [
+      {
+        route: "the simple route",
+        build: (side: ThickenSide) => thicken(side.thickness, wall()) as Chain,
+        volume: [400, 400, 400],
+        rounded: [60, 60, 60],
+        cutter: () => boxOn(20, [5, -10], [5, 20], 15).remove(),
+        cut: 50,
+        touching: () => boxOn(0, [20, -5], [10, 10], 10),
+        touchingVolume: 1000,
+      },
+      {
+        route: "the joined route",
+        build: (side: ThickenSide) => thicken(side.thickness, extrude(5, segs([[[0, 0], [10, 0]], [[10, 0], [10, 10]]])).surface()) as Chain,
+        volume: [180, 220, 200],
+        rounded: [37, 63, 41],
+        cutter: () => boxOn(10, [2, -10], [2, 20], 8).remove(),
+        cut: 12,
+        touching: () => boxOn(0, [-10, -5], [10, 10], 5),
+        touchingVolume: 500,
+      },
+      {
+        route: "faces of a solid",
+        build: (side: ThickenSide) => thicken(side.thickness, block().sideFaces()).new() as Chain,
+        volume: [2560, 2240, 2400],
+        rounded: [312, 168, 296],
+        cutter: () => boxOn(20, [5, -10], [5, 40], 15).remove(),
+        cut: 100,
+        touching: () => boxOn(10, [-5, -5], [50, 30], 5),
+        touchingVolume: 7500,
+      },
+    ];
+
+    describe.each(ROUTES)("$route", ({ build, volume, rounded, cutter, cut, touching, touchingVolume }) => {
+      const thickened = (side: ThickenSide) => {
+        const t = build(side);
+        return side.symmetric ? t.symmetric() : t;
+      };
+      /** The one solid `feature` holds once the scene is rendered. */
+      const builtBy = (feature: unknown) => {
+        render();
+        expect(errorOf(feature)).toBeNull();
+        const solids = solidsOf(feature);
+        expect(solids).toHaveLength(1);
+        return solids[0];
+      };
+
+      it.each(THICKEN_SIDES)("$side: is a sound solid", side => {
+        expectSoundSolid(builtBy(thickened(side)), volume[side.index]);
+      });
+
+      it.each(THICKEN_SIDES)("$side: takes a fillet on its end edges", side => {
+        const f = fillet(0.5, thickened(side).endEdges());
+        expectSoundSolid(builtBy(f), volume[side.index] - filletLoss(0.5, rounded[side.index]));
+      });
+
+      it.each(THICKEN_SIDES)("$side: has a notch cut into it", side => {
+        const t = thickened(side);
+        expectSoundSolid(builtBy(cutter().scope(t)), volume[side.index] - cut);
+      });
+
+      it.each(THICKEN_SIDES)("$side: fuses with a box it touches", side => {
+        const t = thickened(side);
+        expectSoundSolid(builtBy(touching().scope(t)), volume[side.index] + touchingVolume);
+      });
     });
   });
 

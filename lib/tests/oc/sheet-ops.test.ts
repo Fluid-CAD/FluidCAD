@@ -12,6 +12,7 @@ import { Sheet } from "../../common/sheet.js";
 import { Solid } from "../../common/solid.js";
 import type { Shape } from "../../common/shape.js";
 import { TestSheets, cylinderWall } from "../helpers/sheets.js";
+import { expectSoundSolid } from "../helpers/sound-solids.js";
 
 const owned: { dispose(): void }[] = [];
 function keep<T extends { dispose(): void }>(item: T): T {
@@ -150,6 +151,18 @@ describe("SheetOps", () => {
     const solid = keep(SheetOps.solidFromClosed(keep(TestSheets.closedBox(10, 20, 30))));
     expect(solid).toBeInstanceOf(Solid);
     expect(ShapeProps.getProperties(solid.getShape()).volumeMm3).toBeCloseTo(6000, 6);
+  });
+
+  it("closes a sheet whose faces point inward into a forward solid, turning its shell rather than the solid", () => {
+    const outward = keep(TestSheets.closedBox(10, 20, 30));
+    const turned = outward.getShape().Reversed();
+    const inward = keep(Sheet.fromTopoDSShell(getOC().TopoDS.Shell(turned)));
+    turned.delete();
+    const solid = keep(SheetOps.solidFromClosed(inward));
+    expectSoundSolid(solid, 6000, 6);
+    for (const face of inward.getFaces()) {
+      expect(solid.getFaces().some(own => own.getShape().IsSame(face.getShape()))).toBe(true);
+    }
   });
 
   it("refuses to close a sheet with a rim, naming the opening", () => {

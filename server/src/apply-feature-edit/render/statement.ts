@@ -26,7 +26,7 @@ import { renderHolePlacementExprs, renderHoleStatement } from '../features/hole.
 import { renderRotateStatement } from '../features/rotate.ts';
 import { renderTranslateStatement } from '../features/translate.ts';
 import { renderSectionPlaneExpr, renderSectionStatement } from '../features/section.ts';
-import { renderSplitPlaneExpr, renderSplitStatement } from '../features/split.ts';
+import { renderSplitCutExpr, renderSplitStatement } from '../features/split.ts';
 import { renderShellJoinChain } from '../features/shell.ts';
 import { renderCreatedSweep } from '../features/sweep.ts';
 import { renderTextStatement } from '../features/text.ts';
@@ -166,7 +166,7 @@ export function buildStatement(
   if (spec.feature === 'split') {
     const so = spec.split!;
     const varFor = (i: number): string | null => bindings[i].varName;
-    return renderSplitStatement(so, renderSplitPlaneExpr(so.plane, spec.parts, varFor),
+    return renderSplitStatement(so, renderSplitCutExpr(so, spec.parts, varFor),
       so.targets.map(t => bindings[t.producer].varName!));
   }
   if (spec.feature === 'rotate') {

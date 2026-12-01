@@ -8,6 +8,7 @@ import type { ChainParse, ParsedFeatureStatement } from '../parse/parsed-stateme
 import { isCopyTargetProducer, isPlaneProducer, isSketchProducer } from '../producers/predicates.ts';
 import type { ApplyFeatureEditSpec, EditRenderSpec } from '../spec.ts';
 import { ValueSlots, type ChoiceSlot } from '../value-slots.ts';
+import { OperandPicks, type OperandPick } from './operand-picks.ts';
 
 export type SplitKeep = 'both' | 'front' | 'back';
 export const SPLIT_KEEPS: readonly SplitKeep[] = ['both', 'front', 'back'];
@@ -16,13 +17,14 @@ export const SPLIT_KEEPS: readonly SplitKeep[] = ['both', 'front', 'back'];
 export type SplitKeepSlot = ChoiceSlot<SplitKeep>;
 
 /**
- * The cut a split statement names. The three plane shapes are the repeat
- * mirror's (origin literal / plane statement / picked face as
- * `plane(<selector>)`); a sketched edge adds two more: the seed as the
- * line's statement inside a sketch producer — staged into a sketch export
- * before the statement renders (`SplitSeeds`), exactly as a hole's sketch
- * point placement is — and the staged result, an expression rendered
- * verbatim (`s.geometries.l`).
+ * The cut a split statement names when it is a plane or a sketched edge (a
+ * surface or a curve is an operand pick: {@link SplitEditOptions.cut}).
+ * The three plane shapes are the repeat mirror's (origin literal / plane
+ * statement / picked face as `plane(<selector>)`); a sketched edge adds
+ * two more: the seed as the line's statement inside a sketch producer —
+ * staged into a sketch export before the statement renders
+ * (`SplitSeeds`), exactly as a hole's sketch point placement is — and the
+ * staged result, an expression rendered verbatim (`s.geometries.l`).
  */
 export type SplitPlaneSpec =
   | RepeatPlaneSpec
@@ -35,14 +37,23 @@ export type SplitEditPlane = { kind: 'keep' } | SplitPlaneSpec;
 /**
  * How a split statement is rendered and placed:
  * `split(<cut>[, { keep }], …targets)` — the default `both` renders no
- * options object. Targets are the solid-bearing feature
- * statements being cut, each bound to a variable (featureType `feature`
- * producers); an empty list is the implicit split of every solid in scope.
- * The statement lands at the end of its producers' scope — at the end of
- * the file (or the active part) when it names no statement at all.
+ * options object. The cut is named once: `plane` for a plane or a sketched
+ * edge, `cut` for a surface or a curve. Targets are the statements whose
+ * solids and surfaces are cut, each bound to a variable (featureType
+ * `feature` producers); an empty list is the implicit split of every solid
+ * in scope. The statement lands at the end of its producers' scope — at the
+ * end of the file (or the active part) when it names no statement at all.
  */
 export type SplitEditOptions = {
-  plane: SplitPlaneSpec;
+  /** The cut when it is a plane or a sketched edge; absent when {@link cut} names it. */
+  plane?: SplitPlaneSpec;
+  /**
+   * The cut when it is a surface or a curve — what the engine reads by what
+   * it holds once built: one whole object by its variable (a surface, a
+   * curve, a sketch), or the faces or the edges of one body by their one
+   * selector. Absent when {@link plane} names it.
+   */
+  cut?: OperandPick;
   /** The pieces the split keeps, or an expression computing the side — written bare, `{ keep: side }`. */
   keep: SplitKeepSlot;
   /** The features being split, in argument order — bound producers; empty splits every solid. */
@@ -93,6 +104,27 @@ export function renderSplitPlaneExpr(
   return renderRepeatPlaneExpr(plane, parts, varFor);
 }
 
+/**
+ * Render a split's cut argument, whichever field names it: a surface or a
+ * curve as its pick is written — its variable, or its selector
+ * (`b.sideFaces(0, 2)`, `select(edge()…)`, a root argument, so it runs
+ * before the split) — a plane or a sketched edge as
+ * {@link renderSplitPlaneExpr} writes it.
+ */
+export function renderSplitCutExpr(
+  so: Pick<SplitEditOptions, 'plane' | 'cut'>,
+  parts: ApplyFeatureEditSpec['parts'],
+  varFor: (producer: number) => string | null,
+): string {
+  if (so.cut !== undefined) {
+    return OperandPicks.render([so.cut], parts, varFor)[0];
+  }
+  if (so.plane === undefined) {
+    throw new Error('a split names its cut in plane or in cut');
+  }
+  return renderSplitPlaneExpr(so.plane, parts, varFor);
+}
+
 export function validSplitKeep(keep: unknown): keep is SplitKeep {
   return typeof keep === 'string' && (SPLIT_KEEPS as readonly string[]).includes(keep);
 }
@@ -126,6 +158,44 @@ export function validSplitPlane(
       && Number.isInteger(plane.target.line) && (plane.target.line as number) >= 1;
   }
   return plane.kind === 'expression' && typeof plane.expression === 'string' && plane.expression.trim() !== '';
+}
+
+/** What a surface or curve cut may be: the operand kinds the engine reads a cut argument as. */
+const OPERAND_CUT_KINDS = ['surface', 'curve'] as const;
+
+/**
+ * Whether a surface or curve cut is well formed against its spec: a bound
+ * surface or curve producer, or a selector part in range naming faces or
+ * edges — one whose part does not say what it names is let through, the
+ * engine deciding at build ({@link OperandPicks.validate}). `claimPart`
+ * records the selector part it uses.
+ */
+export function validSplitOperand(
+  spec: Pick<ApplyFeatureEditSpec, 'producers' | 'parts'>,
+  cut: OperandPick | undefined,
+  claimPart: (part: number) => boolean,
+): boolean {
+  if (cut === undefined || cut === null) {
+    return false;
+  }
+  const fits = OPERAND_CUT_KINDS.some(kind => !('error' in OperandPicks.validate(kind, [cut], 'the cut', spec)));
+  return fits && (cut.kind !== 'selector' || claimPart(cut.part));
+}
+
+/**
+ * Whether a create-mode split names its cut once, and well: a plane or a
+ * sketched edge in `plane` ({@link validSplitPlane}), or a surface or a
+ * curve in `cut` ({@link validSplitOperand}) — never both.
+ */
+export function validSplitCut(
+  spec: Pick<ApplyFeatureEditSpec, 'producers' | 'parts'>,
+  so: Pick<SplitEditOptions, 'plane' | 'cut'>,
+  claimPart: (part: number) => boolean,
+): boolean {
+  if (so.cut !== undefined) {
+    return so.plane === undefined && validSplitOperand(spec, so.cut, claimPart);
+  }
+  return validSplitPlane(spec, so.plane, claimPart);
 }
 
 /**
@@ -193,12 +263,13 @@ export function parseSplitChain(
  * Render an edited split statement: resolve the cut — a keep entry re-reads
  * the statement's own argument text, a re-sourced one renders from
  * producers/parts like create mode (a seed edge already staged into its
- * expression) — and the target list (`verbatim` keeps by position,
- * re-picked features by bound producer; an absent list keeps every
- * statement target, an empty one makes the split implicit). The options
- * object is rewritten wholesale from `keep`. Selector parts
- * must be covered exactly once — for a split the cut is the only input
- * that can claim one.
+ * expression), a re-picked surface or curve as its pick — and the target
+ * list (`verbatim` keeps by position, re-picked features by bound producer;
+ * an absent list keeps every statement target, an empty one makes the
+ * split implicit). The options object is rewritten from `keep`, the
+ * statement's own when the edit leaves it out. Selector parts must be
+ * covered exactly once — for a split the cut is the only input that can
+ * claim one.
  */
 export function renderEditedSplit(
   parsed: Extract<ParsedFeatureStatement, { feature: 'split' }>,
@@ -209,7 +280,8 @@ export function renderEditedSplit(
   // The expressions the statement already holds: a Keep row left alone
   // sends its own back, which the write takes whatever the text.
   const kept = ValueSlots.kept(parsed);
-  if (!opts || !validSplitOptions({ keep: opts.keep }, kept)) {
+  const keep = opts?.keep ?? parsed.keep;
+  if (!opts || !validSplitOptions({ keep }, kept)) {
     return { error: 'malformed split edit spec' };
   }
   const usedParts = new Set<number>();
@@ -223,7 +295,15 @@ export function renderEditedSplit(
 
   const plane = opts.plane ?? { kind: 'keep' };
   let planeExpr: string;
-  if (plane.kind === 'keep') {
+  if (opts.cut !== undefined) {
+    if (plane.kind !== 'keep') {
+      return { error: 'malformed split edit spec: the cut is named as a plane and as a surface or curve' };
+    }
+    if (!validSplitOperand(spec, opts.cut, claimPart)) {
+      return { error: 'malformed split edit spec: bad cut' };
+    }
+    planeExpr = renderSplitCutExpr({ cut: opts.cut }, spec.parts, OperandPicks.editNamer(spec, varFor));
+  } else if (plane.kind === 'keep') {
     planeExpr = parsed.planeText;
   } else {
     if (plane.kind === 'sketchEdge') {
@@ -265,5 +345,5 @@ export function renderEditedSplit(
     return { error: 'malformed split edit spec: a selector part belongs to no input' };
   }
 
-  return { statement: renderSplitStatement(opts, planeExpr, targetExprs) };
+  return { statement: renderSplitStatement({ keep }, planeExpr, targetExprs) };
 }

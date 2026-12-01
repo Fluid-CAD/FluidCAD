@@ -225,8 +225,10 @@ export type StatementEditRequest = {
   mirrorSketchTargets?: { shapeId: string }[];
   /** The 2D mirror's line pick — exactly one for a sketch-edge axis. */
   mirrorAxisPicks?: { shapeId: string }[];
-  /** Edited split's cut; keep stays the statement's own text. */
+  /** Edited split's cut as a plane or a sketched edge; keep stays the statement's own text. */
   splitPlane?: { kind: 'keep' } | SplitPlaneInput;
+  /** Edited split's cut re-picked as a surface or a curve: the cut row's picks; absent leaves `splitPlane` to say. */
+  splitCut?: OperandInput[];
   /** Full replacement split target list; absent keeps the statement's, empty makes the split implicit. */
   splitTargets?: ({ kind: 'verbatim'; sourceIndex: number } | { kind: 'feature'; loc: SketchLoc })[];
   /** Edited rotate's axis; keep stays the statement's own text. */

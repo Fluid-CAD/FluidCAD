@@ -43,6 +43,7 @@ import { DirectionInputs } from '../direction-inputs.ts';
 import { EndInputs, type PointSynthesisContext } from '../end-inputs.ts';
 import { OperandInputs } from '../operand-inputs.ts';
 import type { OperandRowFeature } from '../operand-row-create.ts';
+import { SplitCutInputs } from '../split-cut-inputs.ts';
 import type { CopyEditAxisInput } from '../validate/copy.ts';
 import { LOFT_PROFILE_SELECTION, loftProfileOwners, loftProfileStatements, synthesizeLoftConnections } from '../validate/loft.ts';
 import { projectSketchRefusal } from '../validate/project.ts';
@@ -118,6 +119,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       ...(request.splitPlane?.kind === 'plane' ? [request.splitPlane.loc] : []),
       ...(request.splitPlane?.kind === 'sketchEdge' ? [request.splitPlane.sketch, request.splitPlane.line] : []),
       ...(request.splitTargets ?? []).flatMap(t => t.kind === 'feature' ? [t.loc] : []),
+      ...OperandInputs.statements(request.splitCut ?? []),
       ...(request.rotateAxis?.kind === 'axis' || request.rotateAxis?.kind === 'connector' ? [request.rotateAxis.loc] : []),
       ...(request.rotateTargets ?? []).flatMap(t => t.kind === 'feature' ? [t.loc] : []),
       ...(request.translateTargets ?? []).flatMap(t => t.kind === 'feature' ? [t.loc] : []),
@@ -931,6 +933,27 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
           importSet.add('plane');
           so.plane = { kind: 'selector', part };
         }
+      }
+      if (request.splitCut) {
+        // A surface or a curve: whole by call site, or its faces or edges
+        // synthesized together against the pre-statement scene into the
+        // one selector the cut argument is.
+        const inputs = request.splitCut;
+        const picks = await OperandInputs.resolve(
+          inputs, SplitCutInputs.kindOf(inputs, await ctx.currentCallees()), { producers, merge: mergeProducer },
+          synthesizeRepickedRow('split', 'a re-picked cut lives in a different file than the edited statement', {
+            multi: SplitCutInputs.NOT_ONE, chains: [],
+          }),
+        );
+        if (!picks) {
+          return;
+        }
+        const cut = SplitCutInputs.one(picks);
+        if ('error' in cut) {
+          res.status(422).json({ success: false, reason: cut.error });
+          return;
+        }
+        so.cut = cut;
       }
       if (request.splitTargets) {
         so.targets = request.splitTargets.map(target => target.kind === 'verbatim'

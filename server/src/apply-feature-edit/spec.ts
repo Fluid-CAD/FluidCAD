@@ -203,7 +203,7 @@ export type ApplyFeatureEditSpec = {
   mirror?: MirrorEditOptions;
   /** Section-only payload; `parts` (if any) render the plane selector. */
   section?: SectionEditOptions;
-  /** Split-only payload; `parts` (if any) render the plane selector, a seed line is staged into an expression first. */
+  /** Split-only payload; `parts` (if any) render the plane's or the cut's selector, a seed line is staged into an expression first. */
   split?: SplitEditOptions;
   /** Rotate-only payload; `parts` (if any) render the axis-edge selector. */
   rotate?: RotateEditOptions;
@@ -1018,16 +1018,19 @@ export type FeatureStatementEditTarget = {
    * Split options. The cut slot carries a keep entry that re-reads the
    * statement's own cut text at apply time; a re-sourced cut renders from
    * producers/parts like create mode, a seed line staged into its sketch
-   * export first. The target list mixes `verbatim` keeps with re-picked
-   * feature statements; an absent list keeps every statement target, an
-   * empty one makes the split implicit. `keep` rewrites the options object
-   * wholesale.
+   * export first, a surface or a curve re-picked in `cut`. The target list
+   * mixes `verbatim` keeps with re-picked feature statements; an absent
+   * list keeps every statement target, an empty one makes the split
+   * implicit. `keep` rewrites the options object wholesale, the statement's
+   * own when absent.
    */
   split?: {
-    /** The cut; `keep` re-emits the statement's own expression. */
+    /** The cut as a plane or a sketched edge; `keep` (or absent) re-emits the statement's own expression. */
     plane?: SplitEditPlane;
-    /** The pieces kept — a side, or an expression computing it (`{ keep: side }`). */
-    keep: SplitEditOptions['keep'];
+    /** The cut re-picked as a surface or a curve, in place of the statement's own; never beside a re-sourced `plane`. */
+    cut?: SplitEditOptions['cut'];
+    /** The pieces kept — a side, or an expression computing it (`{ keep: side }`); absent keeps the statement's own. */
+    keep?: SplitEditOptions['keep'];
     /** Full replacement target list; absent keeps the statement's targets. */
     targets?: RepeatEditTargetSource[];
   };

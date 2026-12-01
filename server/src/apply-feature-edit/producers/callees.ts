@@ -269,6 +269,15 @@ export class FeatureCallees {
   }
 
   /**
+   * What the rendered scene says the statement at `site` left — the answer
+   * the binding gate reads ({@link binds}). Null without one: callees not
+   * read over a scene, or a site the scene built nothing at.
+   */
+  product(site: { line: number; column?: number }): StatementProduct | null {
+    return this.scene?.at(site) ?? null;
+  }
+
+  /**
    * The producer-binding gate by callee: whether the call whose chain root
    * is `callee` may be bound as a producer of `featureType`. Sketch, plane
    * and axis inputs name their own call ({@link requiredChainRoots});

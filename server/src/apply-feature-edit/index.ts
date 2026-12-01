@@ -77,12 +77,12 @@ export { HolePlacements } from './hole-placements.ts';
 export { CustomFeaturePoints } from './custom-feature-points.ts';
 export { SplitSeeds } from './split-seeds.ts';
 export {
+  renderSplitCutExpr,
   renderSplitOptionsArg,
-  renderSplitPlaneExpr,
   renderSplitStatement,
+  validSplitCut,
   validSplitKeep,
   validSplitOptions,
-  validSplitPlane,
   SPLIT_KEEPS,
   type SplitEditOptions,
   type SplitEditPlane,

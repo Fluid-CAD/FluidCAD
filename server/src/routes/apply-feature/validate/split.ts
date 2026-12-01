@@ -7,7 +7,9 @@ import {
   type SplitKeepSlot,
 } from '../../../apply-feature-edit/index.ts';
 import { validateSketchLoc, type SketchLoc } from '../locations.ts';
+import { OperandInputs, type OperandInput } from '../operand-inputs.ts';
 import { validatePick } from '../picks.ts';
+import { SplitCutInputs } from '../split-cut-inputs.ts';
 import type { RepeatPlaneInput } from './repeat.ts';
 import type { StatementEditRequest } from './statement-edit.ts';
 
@@ -21,15 +23,23 @@ export type SplitPlaneInput =
   | RepeatPlaneInput
   | { kind: 'sketchEdge'; sketch: SketchLoc; line: SketchLoc };
 
-export type SplitRequest = {
-  /** The feature statements being split, in argument order; empty splits every solid in scope. */
+export type SplitRequest = SplitCutRequest & {
+  /** The feature statements being split — solids and surfaces — in argument order; empty splits every solid in scope. */
   targets: SketchLoc[];
-  plane: SplitPlaneInput;
   /** The pieces kept — a side, or an expression computing it. */
   keep: SplitKeepSlot;
   /** The file the statement lands in — required for a standard plane with no targets, which pins no scope. */
   filePath: string;
 };
+
+/**
+ * The cut a split request names, once: in `plane` a plane or a sketched
+ * edge; in `cut` a surface or a curve, the cut row's picks
+ * ({@link SplitCutInputs}).
+ */
+export type SplitCutRequest =
+  | { plane: SplitPlaneInput; cut?: undefined }
+  | { cut: OperandInput[]; plane?: undefined };
 
 export const MAX_SPLIT_TARGETS = 16;
 
@@ -71,23 +81,52 @@ function validatePlaneInput(raw: any, filePath: string, label: string): SplitPla
     }
     return { kind: 'sketchEdge', sketch, line };
   }
-  return { error: 'plane must be {kind: "standard"|"plane"|"face"|"sketchEdge", …}' };
+  return { error: 'plane must be {kind: "standard"|"plane"|"face"|"sketchEdge", …} — or cut the picks of a surface or a curve' };
 }
 
-/** The keep slot's shape: a side, or an expression — whether its text may be written is the transform's to say. */
-function validateOptions(body: any): { keep: SplitKeepSlot } | { error: string } {
+/** The refusal of a request naming the cut in both fields. */
+const CUT_TWICE = 'a split names its cut once: plane for a plane or a sketched edge, or cut for a surface or a curve';
+
+/** Whether a request field is given: present and not null. */
+const given = (value: unknown): boolean => value !== undefined && value !== null;
+
+/**
+ * The cut row of a surface or curve cut ({@link SplitCutInputs.validate}),
+ * its whole objects in `filePath`, the file the statement is written in.
+ */
+function validateCutInput(raw: unknown, filePath: string): OperandInput[] | { error: string } {
+  const cut = SplitCutInputs.validate(raw);
+  if ('error' in cut) {
+    return cut;
+  }
+  if (OperandInputs.statements(cut).some(loc => loc.filePath !== filePath)) {
+    return { error: 'the split cut and the statement live in different files' };
+  }
+  return cut;
+}
+
+/**
+ * The keep slot's shape: a side, or an expression — whether its text may be
+ * written is the transform's to say. Undefined when the request leaves it
+ * out: a create's `both`, an edit's the statement's own.
+ */
+function validateKeep(body: any): { keep?: SplitKeepSlot } | { error: string } {
   const { keep } = body ?? {};
-  if (keep !== undefined && keep !== null && !ValueSlots.shaped(keep, validSplitKeep)) {
+  if (!given(keep)) {
+    return {};
+  }
+  if (!ValueSlots.shaped(keep, validSplitKeep)) {
     return { error: 'keep must be "both", "front" or "back", or an expression' };
   }
-  return { keep: keep ?? 'both' };
+  return { keep };
 }
 
 /**
  * The split request's shape: zero or more target feature statements by
- * source location (none for every solid in scope), the cut (a standard
- * origin plane, an existing plane feature, a picked face, or a sketched
- * line) and the side to keep.
+ * source location (none for every solid in scope), the cut — in `plane` a
+ * standard origin plane, an existing plane feature, a picked face, or a
+ * sketched line; in `cut` a surface or a curve, whole or as faces or edges
+ * of one body; never both — and the side to keep.
  */
 export function validateSplit(body: any): SplitRequest | { error: string } {
   const { targets, filePath } = body ?? {};
@@ -116,40 +155,65 @@ export function validateSplit(body: any): SplitRequest | { error: string } {
       targetLocs.push(loc);
     }
   }
-  const plane = validatePlaneInput(body?.plane, filePath, 'split');
-  if ('error' in plane) {
-    return plane;
+  let cut: SplitCutRequest;
+  if (given(body?.cut)) {
+    if (given(body?.plane)) {
+      return { error: CUT_TWICE };
+    }
+    const picks = validateCutInput(body.cut, filePath);
+    if ('error' in picks) {
+      return picks;
+    }
+    cut = { cut: picks };
+  } else {
+    const plane = validatePlaneInput(body?.plane, filePath, 'split');
+    if ('error' in plane) {
+      return plane;
+    }
+    cut = { plane };
   }
-  const options = validateOptions(body);
+  const options = validateKeep(body);
   if ('error' in options) {
     return options;
   }
-  return { targets: targetLocs, plane, ...options, filePath };
+  return { targets: targetLocs, ...cut, keep: options.keep ?? 'both', filePath };
 }
 
 /**
- * The split edit request's shape: keep (the dialog owns the options object
- * outright), the cut — keep, or any create-mode input, a
- * picked face flipping `needsPicks` — and the optional target list mixing
- * `verbatim` keeps with re-picked features; an absent list keeps every
- * statement target, an empty one makes the split implicit.
+ * The split edit request's shape: keep, absent for the statement's own; the
+ * cut — keep, any create-mode plane input, or a surface or curve cut row in
+ * `cut` (never beside a re-sourced plane), a picked face or edge flipping
+ * `needsPicks` — and the optional target list mixing `verbatim` keeps with
+ * re-picked features; an absent list keeps every statement target, an
+ * empty one makes the split implicit.
  */
 export function validateSplitEdit(
   body: any,
   base: StatementEditRequest,
   edit: FeatureStatementEditTarget,
 ): StatementEditRequest | { error: string } {
-  const options = validateOptions(body);
+  const options = validateKeep(body);
   if ('error' in options) {
     return options;
   }
   const result: StatementEditRequest = base;
   // The cut defaults to keep; the resolution pass rewrites it (and fills
   // the targets) from the request fields below once producers exist.
-  edit.split = { plane: { kind: 'keep' }, keep: options.keep };
+  edit.split = { plane: { kind: 'keep' }, ...options };
 
   const raw = body?.plane;
-  if (raw === undefined || raw === null || raw?.kind === 'keep') {
+  const keepsPlane = !given(raw) || raw?.kind === 'keep';
+  if (given(body?.cut)) {
+    if (!keepsPlane) {
+      return { error: CUT_TWICE };
+    }
+    const cut = validateCutInput(body.cut, base.target.filePath);
+    if ('error' in cut) {
+      return cut;
+    }
+    result.splitCut = cut;
+    result.needsPicks = OperandInputs.picksGeometry(cut);
+  } else if (keepsPlane) {
     result.splitPlane = { kind: 'keep' };
   } else {
     const plane = validatePlaneInput(raw, base.target.filePath, 'split');

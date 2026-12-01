@@ -39,3 +39,56 @@ The cut plane as built (origin, normal, x-direction); null when the cut is no pl
 
 **Returns**: [`Plane`](/docs/api/types/plane)
 
+---
+
+### front()
+
+```ts
+front(...args: (number | FaceFilter)[]): ISelection
+```
+
+The faces of the pieces kept on the front side of the cut — the side
+the plane's normal, a sketched edge's or a curve's right, or a cutting
+surface's normals point to. With no argument, every face of every
+such piece; none when `keep` dropped that side.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| FaceFilter)[] | Face indices into the side's faces, or face filters to narrow them by. *(optional)* |
+
+---
+
+### back()
+
+```ts
+back(...args: (number | FaceFilter)[]): ISelection
+```
+
+The faces of the pieces kept on the back side of the cut, as `front()`
+reads the front.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| FaceFilter)[] | Face indices into the side's faces, or face filters to narrow them by. *(optional)* |
+
+---
+
+### faces()
+
+```ts
+faces(...args: (number | FaceFilter)[]): ISelection
+```
+
+The faces of every piece the split kept, the front side's first. With
+no argument, all of them.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| FaceFilter)[] | Face indices, or face filters to narrow the faces by. *(optional)* |
+

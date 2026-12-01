@@ -65,6 +65,7 @@ export const TOOL_SYNONYMS: Readonly<Record<string, readonly string[]>> = Object
   'part:thicken': ['thickness', 'solidify', 'surface to solid', 'wall'],
   'part:offset-surface': ['offset face', 'copy face', 'parallel surface', 'extract surface'],
   'part:fill': ['patch', 'cap', 'close hole', 'n-sided'],
+  'part:trim-surface': ['trim', 'cut surface', 'split surface'],
   'part:rib': ['web', 'stiffener'],
   'part:hole': ['drill', 'bore', 'counterbore', 'countersink', 'tap'],
   'part:shell': ['hollow', 'thickness', 'thin'],

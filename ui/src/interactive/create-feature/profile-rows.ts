@@ -224,6 +224,10 @@ export class ProfileRows implements CurvePickTarget {
     if (pick.kind === 'object') {
       return this.toggleObject(pick.option);
     }
+    // A curve catalogue names no surface piece.
+    if (pick.kind !== 'entity') {
+      return 'ignored';
+    }
     const holder = this.rows.findIndex(row => row.kind === 'edges' && row.entities.some(held => sameEntity(held, pick.entity)));
     if (holder >= 0) {
       this.dropEdge(holder, pick.entity);
@@ -308,7 +312,7 @@ export class ProfileRows implements CurvePickTarget {
       }
       if (pick.kind === 'entity') {
         loose.push({ at, entity: pick.entity });
-      } else if (!placed.some(({ row }) => row.kind === 'object' && OperandOptions.sameOption(row.option, pick.option))) {
+      } else if (pick.kind === 'object' && !placed.some(({ row }) => row.kind === 'object' && OperandOptions.sameOption(row.option, pick.option))) {
         placed.push({ at, row: { kind: 'object', option: pick.option } });
       }
     }
@@ -405,7 +409,7 @@ export class ProfileRows implements CurvePickTarget {
     if (picks.length === 1 && picks[0].kind === 'object' && !picks[0].option.sketch) {
       return this.rows[index].kind === 'kept' || picks[0].option.row.type === 'sketch' ? 'whole' : 'curves';
     }
-    return picks.every(pick => pick.kind === 'object' || pick.entity.sub.type === 'edge') ? 'curves' : null;
+    return picks.every(pick => pick.kind === 'object' || (pick.kind === 'entity' && pick.entity.sub.type === 'edge')) ? 'curves' : null;
   }
 
   /**
@@ -443,7 +447,8 @@ export class ProfileRows implements CurvePickTarget {
     }
     const lines: EdgeLine[] = [];
     for (const pick of picks) {
-      const own = pick.kind === 'object' ? this.catalogue.edgeLines(pick.option) : [entityEdgeLine(pick.entity, this.catalogue.sceneObjects)];
+      const own = pick.kind === 'object' ? this.catalogue.edgeLines(pick.option)
+        : pick.kind === 'entity' ? [entityEdgeLine(pick.entity, this.catalogue.sceneObjects)] : null;
       if (!own || !own.every((line): line is EdgeLine => line !== null)) {
         return null;
       }

@@ -306,6 +306,23 @@ export function modelShapesOf(
 }
 
 /**
+ * How many faces a drawn body has: its topology's faces, or — where the
+ * payload carries none — the faces its meshes map triangles to.
+ */
+export function faceCountOf(shape: SceneObjectPart): number {
+  if (shape.faceVertices) {
+    return shape.faceVertices.length;
+  }
+  let highest = -1;
+  for (const mesh of shape.meshes) {
+    for (const face of mesh.faceMapping ?? []) {
+      highest = Math.max(highest, face);
+    }
+  }
+  return highest + 1;
+}
+
+/**
  * The shape ids of everything of `kinds` the row holds — every body and
  * curve by default: what lights up while a dialog holds the row as a whole
  * object.

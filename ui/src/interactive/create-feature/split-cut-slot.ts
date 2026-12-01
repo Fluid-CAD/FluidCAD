@@ -3,6 +3,7 @@ import type {
   SplitGhostCut,
 } from '../../api';
 import type { SceneObjectRender, SubSelection } from '../../types';
+import type { SelectedEntity } from '../../viewer';
 import type { PickSlotChip } from '../pick-slot';
 import { consumedReveal } from './consumed-reveal';
 import type { ArmableControl } from './operand-row-panel';
@@ -60,8 +61,10 @@ type Blocked = { error: string };
  *   sketch, by its wire or its timeline row — the sheet it sweeps out of its
  *   sketch, a line's plane.
  * - **A surface**: a click on a face of a surface takes the surface whole,
- *   as its timeline row does; a click on a face of a solid takes that face,
- *   and further faces of the same solid join it.
+ *   as its timeline row does — or, where its statement holds several (the
+ *   pieces of an earlier split), the one piece it lies on, sent as its
+ *   faces; a click on a face of a solid takes that face, and further faces
+ *   of the same solid join it.
  * - **A curve** lying on the surface it cuts: a click on a curve takes it
  *   whole (a projected curve, an intersection curve), as its timeline row
  *   does; a click on an edge of a solid or a surface takes that edge, and
@@ -116,7 +119,7 @@ export class SplitCutSlotControl implements ArmableControl {
 
   /** The row holds faces or edges picked as themselves: an edit writes them against the session boundary. */
   get picksGeometry(): boolean {
-    return this.mode === 'picks' && this.picks.some(held => held.pick.kind === 'entity');
+    return this.mode === 'picks' && this.picks.some(held => held.pick.kind !== 'object');
   }
 
   setArmed(armed: boolean): void {
@@ -209,6 +212,11 @@ export class SplitCutSlotControl implements ArmableControl {
     return row.type === 'plane' || this.seedShapeOf(row) !== null || this.rowPick(row) !== null;
   }
 
+  /** What a hover over a face lights where a click takes more than it: a surface whole, or its piece. */
+  hoverBodies(shapeId: string, sub: SubSelection): string[] | null {
+    return this.catalogues.surface.hoverBodies(shapeId, sub);
+  }
+
   /** A `plane()` quad clicked while the row is armed. */
   takePlaneQuad(shapeId: string): PickOutcome {
     const option = planeOptionForShape(shapeId, this.sceneObjects, this.planes);
@@ -244,7 +252,8 @@ export class SplitCutSlotControl implements ArmableControl {
     this.refindSeed();
     const before = this.picks.length;
     this.picks = this.picks.flatMap((held): CutPick[] => {
-      if (held.pick.kind === 'entity') {
+      // Faces and pieces are addressed by the ids the render re-minted.
+      if (held.pick.kind !== 'object') {
         return opts.dropEntities ? [] : [held];
       }
       const pick = this.catalogues[held.catalogue].pickLike(held.pick);
@@ -292,7 +301,7 @@ export class SplitCutSlotControl implements ArmableControl {
           ? { plane: { kind: 'sketchEdge', sketch: this.seed.sketch, line: this.seed.line } }
           : { error: 'Pick the sketch line first.' };
       case 'picks':
-        return { cut: this.picks.map(held => SplitCutSlotControl.inputRef(held.pick)) };
+        return { cut: this.picks.flatMap(held => SplitCutSlotControl.inputRefs(held.pick)) };
       default:
         return { error: EMPTY_CUT };
     }
@@ -330,7 +339,7 @@ export class SplitCutSlotControl implements ArmableControl {
           ? { plane: { kind: 'sketchEdge', filePath: this.seed.line.filePath, line: this.seed.line.line, column: this.seed.line.column } }
           : null;
       case 'picks':
-        return { cut: this.picks.map(held => SplitCutSlotControl.ghostRef(held.pick)) };
+        return { cut: this.picks.flatMap(held => SplitCutSlotControl.ghostRefs(held.pick)) };
       case 'keep':
         return this.keptGhost();
       default:
@@ -551,25 +560,33 @@ export class SplitCutSlotControl implements ArmableControl {
   }
 
   private static chipOf(pick: ScenePick): PickSlotChip {
-    return pick.kind === 'object'
-      ? sourceChip(pick.option, { removable: true })
-      : { label: ENTITY_CHIP[pick.entity.sub.type], removable: true };
+    if (pick.kind === 'object') {
+      return sourceChip(pick.option, { removable: true });
+    }
+    return { label: pick.kind === 'piece' ? pick.piece.label : ENTITY_CHIP[pick.entity.sub.type], removable: true };
   }
 
-  /** A pick as the apply route takes it: an object by its statement's call site, a face or an edge by its viewport address. */
-  private static inputRef(pick: ScenePick): OperandInputRef {
+  /** The faces and edges a pick is on the wire: itself, or a piece's every face. */
+  private static entitiesOf(pick: ScenePick): SelectedEntity[] {
+    return pick.kind === 'entity' ? [pick.entity] : OperandOptions.pieceFaces(pick);
+  }
+
+  /** A pick as the apply route takes it: an object by its statement's call site, faces or an edge by their viewport address. */
+  private static inputRefs(pick: ScenePick): OperandInputRef[] {
     if (pick.kind === 'object') {
       const { filePath, line, column } = pick.option;
-      return { kind: 'statement', filePath, line, column };
+      return [{ kind: 'statement', filePath, line, column }];
     }
-    return { kind: pick.entity.sub.type === 'face' ? 'face' : 'edge', shapeId: pick.entity.shapeId, index: pick.entity.sub.index };
+    return SplitCutSlotControl.entitiesOf(pick)
+      .map(entity => ({ kind: entity.sub.type === 'face' ? 'face' : 'edge', shapeId: entity.shapeId, index: entity.sub.index }));
   }
 
   /** A pick on the preview wire. */
-  private static ghostRef(pick: ScenePick): GhostOperandRef {
+  private static ghostRefs(pick: ScenePick): GhostOperandRef[] {
     if (pick.kind === 'object') {
-      return { kind: 'statement', filePath: pick.option.filePath, line: pick.option.line };
+      return [{ kind: 'statement', filePath: pick.option.filePath, line: pick.option.line }];
     }
-    return { kind: pick.entity.sub.type === 'face' ? 'face' : 'edge', shapeId: pick.entity.shapeId, index: pick.entity.sub.index };
+    return SplitCutSlotControl.entitiesOf(pick)
+      .map(entity => ({ kind: entity.sub.type === 'face' ? 'face' : 'edge', shapeId: entity.shapeId, index: entity.sub.index }));
   }
 }

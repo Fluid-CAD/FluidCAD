@@ -58,7 +58,7 @@ function setup() {
     const ray = new Raycaster(); ray.setFromCamera(new Vector2(x, y), camera); return ray;
   } };
   const occlusion = new SightLineOcclusion(ctx);
-  const picker = new VertexPicking(ctx, () => [], occlusion);
+  const picker = new VertexPicking(ctx, occlusion);
   disposers.push(() => picker.dispose());
   return { scene, camera, renderer, picker, ctx, occlusion };
 }

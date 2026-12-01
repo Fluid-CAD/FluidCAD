@@ -625,6 +625,8 @@ describe('OperandSlotControl — a row of sketch edges', () => {
     drawn('b', 4, [20, 0], [20, 10]),
     drawn('c', 5, [20, 10], [0, 10]),
     drawn('apart', 6, [40, 0], [50, 0]),
+    // A rectangle: one statement of four edges, none of which the sketch can name on its own.
+    row({ id: 'frame', type: 'rect', name: 'Rect', parentId: 'outline', sceneShapes: [shape('frame-wire', 'wire')] }, 7),
     row({ id: 'block', type: 'extrude', name: 'Extrude 1', sceneShapes: [shape('block-solid', 'solid')] }, 8),
   ];
 
@@ -659,6 +661,14 @@ describe('OperandSlotControl — a row of sketch edges', () => {
     expect(held()).toEqual(['outline']);
     expect(control.takeRow(objects[4])).toBe('taken');
     expect(held()).toEqual(['apart of outline']);
+  });
+
+  it('takes the sketch whole for a click on a shape no single statement of a curve draws: a side of a rectangle', () => {
+    const { control, held } = edges();
+    control.takeClick('a-wire', wire);
+    expect(control.takeClick('frame-wire', wire)).toBe('taken');
+    // The whole sketch takes the place of its line held on its own.
+    expect(held()).toEqual(['outline']);
   });
 
   it('takes the chain a line is drawn in on a double-click, the lines it holds staying where they are', async () => {

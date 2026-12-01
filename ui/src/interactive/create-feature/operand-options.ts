@@ -10,6 +10,16 @@ import {
   wireEdgeLines, type SketchProfileOption,
 } from './sketch-profiles';
 
+/**
+ * The entities of a sketch that can stand as a curve of their own: the
+ * statements the server names through the sketch's return value
+ * (`s.geometries.l1`). A shape drawn by one statement as several edges — a
+ * rectangle, a slot, a polygon — has no such name for one of its sides, and
+ * neither has the outcome of an operation (an offset, a projection): a
+ * click on one of those stands for its sketch.
+ */
+const ENTITY_TYPES: ReadonlySet<string> = new Set(['line', 'arc', 'circle', 'ellipse', 'eArc', 'bezier', 'spline']);
+
 /** What an operand row collects: curves, or surfaces. */
 export type OperandKind = 'curve' | 'surface';
 
@@ -417,7 +427,9 @@ export class OperandOptions {
   /**
    * The entities of the sketches on offer that draw a curve of their own,
    * each by its own statement: what a click takes while a row picks
-   * entities. Construction geometry draws no curve a profile could use.
+   * entities. Construction geometry draws no curve a profile could use,
+   * and a statement that is no single curve ({@link ENTITY_TYPES}) has no
+   * name of its own.
    */
   private collectEntityOptions(): OperandOption[] {
     if (this.opts.sketchEntities !== true || this.kind !== 'curve') {
@@ -430,7 +442,7 @@ export class OperandOptions {
       }
       for (const row of this.scene) {
         const loc = row.sourceLocation;
-        if (row.parentId !== sketch.row.id || !loc || OperandOptions.drawnShapeIds(row).length === 0) {
+        if (row.parentId !== sketch.row.id || !loc || !ENTITY_TYPES.has(row.type) || OperandOptions.drawnShapeIds(row).length === 0) {
           continue;
         }
         options.push({

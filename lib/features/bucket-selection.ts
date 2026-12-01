@@ -9,6 +9,7 @@ import { FilterBuilderBase } from "../filters/filter-builder-base.js";
 import { ShapeFilter } from "../filters/filter.js";
 import { applyBucketFilters } from "../filters/bucket-scope.js";
 import { LazySelectionSceneObject } from "./lazy-scene-object.js";
+import type { SubShapeKind } from "../common/bucket-defs.js";
 
 /** What a face bucket's accessor takes: indices into the bucket, or filters over it. */
 export type FaceBucketArgs = (number | FaceFilterBuilder)[];
@@ -31,13 +32,13 @@ export class BucketSelection {
 
   /** The selection over `owner`'s face bucket at state `key`. `name` is the selection's unique name. */
   static faces(owner: SceneObject, name: string, key: string, args: FaceBucketArgs): LazySelectionSceneObject {
-    return BucketSelection.over<Face>(owner, name, key, args, (index, members, original) =>
+    return BucketSelection.over<Face>(owner, name, key, 'face', args, (index, members, original) =>
       new FaceFilterBuilder().atIndex(index, members, original ?? undefined));
   }
 
   /** The selection over `owner`'s edge bucket at state `key`. `name` is the selection's unique name. */
   static edges(owner: SceneObject, name: string, key: string, args: EdgeBucketArgs): LazySelectionSceneObject {
-    return BucketSelection.over<Edge>(owner, name, key, args, (index, members, original) =>
+    return BucketSelection.over<Edge>(owner, name, key, 'edge', args, (index, members, original) =>
       new EdgeFilterBuilder().atIndex(index, members, original ?? undefined));
   }
 
@@ -49,13 +50,19 @@ export class BucketSelection {
     return `${key}-${args.map(arg => (typeof arg === 'number' ? arg : 'f')).join('-')}`;
   }
 
+  /**
+   * The selection over the bucket at `key`, flagged as naming whole bodies
+   * when `owner` declares that bucket so (`BucketDef.bodies`).
+   */
   private static over<T extends Shape>(
     owner: SceneObject,
     name: string,
     key: string,
+    kind: SubShapeKind,
     args: (number | FilterBuilderBase<T>)[],
     atIndex: (index: number, members: T[], original: T[] | null) => FilterBuilderBase<T>,
   ): LazySelectionSceneObject {
+    const wholeBodies = owner.bucketDefs(kind).some(def => def.key === key && def.bodies === true);
     return new LazySelectionSceneObject(name, parent => {
       const members = (parent.getState(key) as T[] | undefined) ?? [];
       const transform = parent.getTransform();
@@ -70,7 +77,7 @@ export class BucketSelection {
       }
       const builders = moved(args.filter((arg): arg is FilterBuilderBase<T> => typeof arg !== 'number'));
       return applyBucketFilters(members, builders, parent);
-    }, owner, args as (number | FilterBuilderBase<Shape>)[]);
+    }, owner, args as (number | FilterBuilderBase<Shape>)[], wholeBodies);
   }
 
   private static moved<T extends Shape>(builders: FilterBuilderBase<T>[], transform: Matrix4 | null): FilterBuilderBase<T>[] {

@@ -18,6 +18,7 @@ import { SplitOps, type SplitCutter } from "../oc/split-ops.js";
 import { mmTol } from "../units/tolerance.js";
 import { CutterFromSketchEdge, type SketchEdgeCutter } from "./cutter-from-sketch-edge.js";
 import { PlaneObjectBase } from "./plane-renderable-base.js";
+import { LazySelectionSceneObject } from "./lazy-scene-object.js";
 
 /** What a split's first argument turned out to be, once the scene is built: the cutter the kernel cuts with ({@link SplitCutter}). */
 export type ResolvedCut = SplitCutter;
@@ -44,7 +45,7 @@ export type NamedBody = { shape: Shape; name: string };
  * |---|---|
  * | a plane datum, or only planar selected faces on one plane | `plane` |
  * | a sketched edge | `sheet`: the sheet it sweeps out of its sketch |
- * | a surface, or selected faces not all flat on one plane | `surface` |
+ * | a surface, a split's pieces (`sp.front()`, flat or not), or selected faces not all flat on one plane | `surface` |
  * | only edges (a curve, a sketch, an edge selection) | `curve` |
  *
  * Anything else — a solid, faces and edges together — is refused. Shared
@@ -107,7 +108,8 @@ export class SplitCutSource {
    *   curve, the objects' edges in statement order then the picked ones;
    * - only faces of selections and picked faces, all flat on one plane:
    *   that plane, the first face's (a planar face selection keeps meaning
-   *   an infinite plane);
+   *   an infinite plane) — unless they name whole surfaces
+   *   ({@link namesSurfaces});
    * - faces and surfaces otherwise: those faces, as they are;
    * - anything else: refused ({@link NOT_A_CUT}).
    *
@@ -133,7 +135,9 @@ export class SplitCutSource {
         ...FaceOperand.faces(objects, scope, SplitCutSource.LABEL, options).map(held => held.face),
         ...(picked as Face[]),
       ];
-      const plane = held.every(shape => shape.isFace()) ? SplitCutSource.commonPlane(faces) : null;
+      const plane = held.every(shape => shape.isFace()) && !SplitCutSource.namesSurfaces(objects, picked as Face[], scope, options)
+        ? SplitCutSource.commonPlane(faces)
+        : null;
       return plane
         ? { kind: 'plane', plane }
         : { kind: 'surface', faces: faces.map(face => face.getShape() as TopoDS_Face) };
@@ -227,8 +231,36 @@ export class SplitCutSource {
     return shape instanceof Wire ? shape.getEdges() : [];
   }
 
+  /**
+   * Whether the faces name whole surfaces, which stand for themselves —
+   * finite, as a surface object does — however flat they are: a selection
+   * reading a bucket of whole bodies (`sp.front()`, a split's pieces), or
+   * picks that are every face of each surface they lie on (a click on a
+   * piece). Any other face selection names faces, whose plane a flat set
+   * stands for.
+   */
+  static namesSurfaces(
+    objects: readonly SceneObject[],
+    picked: readonly Face[],
+    scope: SceneObject[],
+    options?: LiveSolidOptions,
+  ): boolean {
+    if (objects.some(obj => obj instanceof LazySelectionSceneObject && obj.namesWholeBodies)) {
+      return true;
+    }
+    if (picked.length === 0) {
+      return false;
+    }
+    const bodies = FaceOperand.bodiesIn(scope, options).map(({ body }) => body as BodyShape);
+    const covered = (face: Face) => picked.some(pick => pick.getShape().IsSame(face.getShape()));
+    return picked.every(pick => {
+      const owner = bodies.find(body => body.hasFace(pick.getShape() as TopoDS_Face));
+      return !!owner && owner.isSheet() && owner.getFaces().every(covered);
+    });
+  }
+
   /** The plane every face lies flat on — the first face's — or null when one is not flat, or not on it. */
-  private static commonPlane(faces: readonly Face[]): Plane | null {
+  static commonPlane(faces: readonly Face[]): Plane | null {
     const [first, ...rest] = faces.map(face => FaceOps.tryGetPlane(face));
     if (!first || rest.some(plane => !plane || !first.isCoplanarWith(plane, mmTol(1e-6), 1e-9))) {
       return null;

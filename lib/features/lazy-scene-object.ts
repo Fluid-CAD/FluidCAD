@@ -10,11 +10,18 @@ export class LazySelectionSceneObject extends AnchorableSelection {
 
   private _originalParent: SceneObject | null = null;
 
+  /**
+   * @param namesWholeBodies - The selection reads a bucket of whole bodies
+   *   (`BucketDef.bodies`, a split's pieces): it stands for those bodies as
+   *   they are — a split's cut reads such faces as the surfaces they make,
+   *   never as the plane they may lie on.
+   */
   constructor(
     private uniqueName: string,
     private getShapesFn: (parent: SceneObject) => Shape[],
     private sourceParent: SceneObject,
-    private selectionArgs: LazySelectionArg[] = []
+    private selectionArgs: LazySelectionArg[] = [],
+    readonly namesWholeBodies = false,
   ) {
     super();
     // A withChain() builder with no seed is refused where the accessor is written.
@@ -70,7 +77,7 @@ export class LazySelectionSceneObject extends AnchorableSelection {
 
   override createCopy(remap: Map<SceneObject, SceneObject>): SceneObject {
     const remappedParent = remap.get(this.sourceParent) || this.sourceParent;
-    const copy = new LazySelectionSceneObject(this.uniqueName, this.getShapesFn, remappedParent, this.selectionArgs);
+    const copy = new LazySelectionSceneObject(this.uniqueName, this.getShapesFn, remappedParent, this.selectionArgs, this.namesWholeBodies);
     if (remappedParent !== this.sourceParent) {
       copy._originalParent = this._originalParent || this.sourceParent;
     }

@@ -28,13 +28,13 @@ export class SplitCutInputs {
    * seed (`{kind: "sketchEdge"}`).
    */
   static validate(raw: unknown): OperandInput[] | { error: string } {
-    const edges = Array.isArray(raw) && raw.some(pick => (pick as { kind?: unknown } | null)?.kind === 'edge');
-    const inputs = OperandInputs.validate(raw, edges ? 'curve' : 'surface', SLOT);
+    const kinds = Array.isArray(raw) ? raw.map(pick => (pick as { kind?: unknown } | null)?.kind) : [];
+    if (kinds.includes('sketch-entity')) {
+      return { error: `${SLOT} takes a surface or a curve, or faces or edges — a sketched edge is the plane {kind: "sketchEdge"}` };
+    }
+    const inputs = OperandInputs.validate(raw, kinds.includes('edge') ? 'curve' : 'surface', SLOT);
     if ('error' in inputs) {
       return inputs;
-    }
-    if (inputs.some(input => input.kind === 'sketch-entity')) {
-      return { error: `${SLOT} takes a surface or a curve, or faces or edges — a sketched edge is the plane {kind: "sketchEdge"}` };
     }
     if (inputs.length > 1 && inputs.some(input => input.kind === 'statement')) {
       return { error: `${SLOT} holds one surface or curve whole, or faces or edges of one body — not several objects` };

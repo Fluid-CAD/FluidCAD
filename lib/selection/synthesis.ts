@@ -13,7 +13,7 @@ import { EdgeFilterBuilder } from "../filters/edge/edge-filter.js";
 import { FaceFilterBuilder } from "../filters/face/face-filter.js";
 import { MirrorIndex } from "../filters/mirror-index.js";
 import { SelectionIndex, BucketRecord, SubShapeKind } from "./selection-index.js";
-import { PickAttribution } from "./attribution.js";
+import { PickAttribution, inPartScope, pickPartScope } from "./attribution.js";
 import { ParameterLink, EdgeSource, FaceSource, FromSource, kindFilterName } from "./atoms.js";
 import { PickChainKind, PickRef, SelectionScene } from "./types.js";
 import {
@@ -174,7 +174,7 @@ export function synthesizeSelectors(
   // through the curve object, never a bare select().
   const curvePools = new Map<SceneObject, PickAttribution[]>();
 
-  for (const attr of ExactFill.apply(index, attributions)) {
+  for (const attr of ExactFill.apply(index, WholeBodies.apply(scene, index, attributions, stmtBindable))) {
     if (isCurveEdgePick(attr)) {
       const list = curvePools.get(attr.solidOwner!) ?? [];
       list.push(attr);
@@ -573,6 +573,64 @@ export function producerBinding(feature: SceneObject): ProducerBinding {
 
 function callAccessor(target: object, accessor: string, args: unknown[]): SceneObject {
   return (target as unknown as Record<string, (...a: unknown[]) => SceneObject>)[accessor](...args);
+}
+
+/**
+ * The whole-body rule: picks that are every face of one body a bucket lists
+ * whole (`BucketDef.bodies` — a split's pieces) are named through that
+ * bucket, whatever bucket each face would take on its own. A split leaves
+ * the faces its cut did not reach with the feature that made them, whose
+ * bucket attribution prefers, so a whole piece would otherwise be written
+ * partly through that feature and partly through the split. The first such
+ * bucket in index order wins — the latest feature, then its preference
+ * order: a side before every piece — among those of the pick's own part()
+ * scope whose feature the emitted code can bind. {@link ExactFill} then
+ * names the picks by the bucket alone when they are all of it; otherwise
+ * the bucket's tiers narrow it to them.
+ */
+class WholeBodies {
+
+  /** `attributions` with each whole body's face picks re-attributed to the bucket that lists it. */
+  static apply(
+    scene: SelectionScene,
+    index: SelectionIndex,
+    attributions: PickAttribution[],
+    stmtBindable?: StatementBindable,
+  ): PickAttribution[] {
+    const byBody = new Map<Shape, PickAttribution[]>();
+    for (const attr of attributions) {
+      if (attr.ref.sub.type !== 'face' || attr.pickedKey === null || !attr.solidShape?.isBody()) {
+        continue;
+      }
+      const list = byBody.get(attr.solidShape) ?? [];
+      list.push(attr);
+      byBody.set(attr.solidShape, list);
+    }
+
+    const moved = new Map<PickAttribution, PickAttribution>();
+    for (const [body, attrs] of byBody) {
+      const picked = new Set(attrs.map(attr => attr.pickedKey!));
+      const faceKeys = (body as BodyShape).getFaces().map(face => index.keyOf(face));
+      if (!faceKeys.every(key => picked.has(key))) {
+        continue;
+      }
+      const scope = pickPartScope(scene, attrs[0].solidOwner);
+      const hit = index.findHits(attrs[0].pickedKey!, 'face').find(({ bucket }) =>
+        bucket.def.bodies === true
+        && faceKeys.every(key => bucket.memberKeys.includes(key))
+        && inPartScope(scene, bucket.feature, scope)
+        && canBindProducer(index, bucket.feature, stmtBindable));
+      if (!hit) {
+        continue;
+      }
+      for (const attr of attrs) {
+        if (attr.producer?.bucket !== hit.bucket) {
+          moved.set(attr, { ...attr, producer: { bucket: hit.bucket, index: hit.bucket.memberKeys.indexOf(attr.pickedKey!) } });
+        }
+      }
+    }
+    return attributions.map(attr => moved.get(attr) ?? attr);
+  }
 }
 
 /**

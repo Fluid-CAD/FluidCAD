@@ -458,6 +458,8 @@ export function nameHintFor(featureType: string): string {
     case 'thicken': return 'th';
     case 'offset-surface': return 'os';
     case 'fill': return 'fl';
+    // A split, bound when a pick names one of its pieces (`sp.back()`).
+    case 'split': return 'sp';
     case 'plane': return 'p';
     case 'sketch': return 's';
     case 'axis': return 'a';

@@ -151,6 +151,24 @@ describe("split of surfaces", () => {
       expect(normal.x > 0 ? back : front).toEqual([-20, 0]);
     });
 
+    it("trims two crossing surfaces to each other in two steps, the second cut by the first's trimmed piece", () => {
+      const a = wall();
+      const b = crossWall();
+      const first = split(b, { keep: 'back' }, a) as unknown as Split;
+      // `a` now leads to its trimmed piece, which ends on `b`.
+      const second = split(a, { keep: 'back' }, b) as unknown as Split;
+
+      const scene = render();
+
+      expect(errorOf(first)).toBeNull();
+      expect(errorOf(second)).toBeNull();
+      expect(sheetsOf(first)).toHaveLength(1);
+      expect(sheetsOf(second)).toHaveLength(1);
+      expect(area(sheetsOf(first)[0])).toBeCloseTo(400, 6);
+      expect(area(sheetsOf(second)[0])).toBeCloseTo(400, 6);
+      expect(surfacesIn(scene)).toHaveLength(2);
+    });
+
     it("reads a selection of faces not flat on one plane as the surface they make", () => {
       // A rod of radius 10 standing through the plate: its wall crosses the
       // plate on a quarter circle from (10, 0) to (0, 10).

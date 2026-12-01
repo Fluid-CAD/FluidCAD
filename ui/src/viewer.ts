@@ -318,6 +318,14 @@ export class Viewer {
    */
   pickPlanes = false;
   /**
+   * While an armed dialog row takes a face as more than itself — a surface
+   * whole, or the one piece of a split it belongs to — what the hover over
+   * that face lights: the bodies a click would take, every face of each.
+   * Null (or a null answer) lights the face under the cursor alone. The
+   * dialog that sets it clears it when it closes.
+   */
+  hoverBodies: ((shapeId: string, sub: SubSelection) => string[] | null) | null = null;
+  /**
    * Makes connector gizmos pickable, independent of `pickFilter` — an armed
    * mate dialog enables it in an assembly, a part dialog's connector slot
    * through {@link setConnectorPicking}. Connector hits resolve by screen
@@ -2485,7 +2493,10 @@ export class Viewer {
     this.ctx.renderer.domElement.style.cursor = 'pointer';
 
     if (result.sub?.type === 'face') {
-      this.applyHoverFace(result.shapeId, result.sub.index, result.instanceId ?? null);
+      const bodies = this.hoverBodies?.(result.shapeId, result.sub) ?? null;
+      for (const [shapeId, faceIndex] of bodies ? bodies.map(id => [id, null] as const) : [[result.shapeId, result.sub.index] as const]) {
+        this.applyHoverFace(shapeId, faceIndex, result.instanceId ?? null);
+      }
     } else if (result.sub?.type === 'edge') {
       this.applyHoverEdge(result.shapeId, result.sub.index, result.instanceId ?? null);
     } else if (result.sub?.type === 'vertex') {
@@ -2519,7 +2530,8 @@ export class Viewer {
     this.ctx.requestRender();
   }
 
-  private applyHoverFace(shapeId: string, faceIndex: number, instanceId: string | null): void {
+  /** Tint the face `faceIndex` of `shapeId` as hovered — every face of it, with null. */
+  private applyHoverFace(shapeId: string, faceIndex: number | null, instanceId: string | null): void {
     const scope = this.resolveScope(instanceId);
     if (!scope) return;
     scope.traverse((obj) => {
@@ -2556,7 +2568,7 @@ export class Viewer {
       const newPositions: number[] = [];
 
       for (let tri = 0; tri < mapping.length; tri++) {
-        if (mapping[tri] === faceIndex) {
+        if (faceIndex === null || mapping[tri] === faceIndex) {
           const i0 = (indices[tri * 3] as number) * 3;
           const i1 = (indices[tri * 3 + 1] as number) * 3;
           const i2 = (indices[tri * 3 + 2] as number) * 3;

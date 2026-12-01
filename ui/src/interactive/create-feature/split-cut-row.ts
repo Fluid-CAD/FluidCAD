@@ -44,6 +44,10 @@ export class SplitCutRow implements ExtraPickRow {
     return this.control.takeRow(row);
   }
 
+  hoverBodies(shapeId: string, sub: SubSelection): string[] | null {
+    return this.control.hoverBodies(shapeId, sub);
+  }
+
   setScene(sceneObjects: SceneObjectRender[], opts: { dropEntities: boolean }): boolean {
     return this.control.setScene(sceneObjects, opts);
   }

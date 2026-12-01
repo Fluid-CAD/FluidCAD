@@ -144,7 +144,11 @@ const PICKED: Record<OperandKind, string> = { curve: 'edges', surface: 'faces' }
  *   took off show is left out.
  * - **The warnings**: what the preview says the build would warn of shows
  *   in the dialog beside it, and an edit opens on the warnings its row
- *   carries until the first preview answers.
+ *   carries until the first preview answers. A preview the engine marks
+ *   approximate — a stand-in for what the build refuses, such as a fill's
+ *   boundary still open — is drawn all the same, with the refusal as a
+ *   warning beside it, and Apply answers that refusal until the rows
+ *   change.
  * - **Every render**, the highlight of what the rows hold, the viewer's
  *   channels for the armed row and the launcher's state.
  *
@@ -193,6 +197,12 @@ export abstract class OperandRowService<
   private ghostWarnings: readonly string[] = NO_WARNINGS;
   /** Edit mode: the warnings the edited row carries, on show until the first preview answers. */
   private rowWarnings: readonly string[] = NO_WARNINGS;
+  /**
+   * Why the preview on show is a stand-in — the refusal the build would
+   * give of what the rows hold (a boundary still open) — or null: Apply is
+   * held back by it until the rows change.
+   */
+  private approximate: string | null = null;
 
   protected constructor(
     container: HTMLElement,
@@ -244,6 +254,8 @@ export abstract class OperandRowService<
       session: this.session,
       isArmed: () => this.armed,
       build: () => this.editTarget ? this.buildEditRequest(this.editTarget) : this.buildCreateRequest(),
+      // What the engine said it would refuse of these very picks is not sent to be refused.
+      validateApply: () => this.approximate === null ? null : { error: this.approximate },
       send: (built, extras) => built.kind === 'edit'
         ? this.tool.edit(built.target, { ...built.request, ...extras })
         : this.tool.create({ ...built.request, ...extras }),
@@ -356,7 +368,7 @@ export abstract class OperandRowService<
     // Every row's elements, the vertex rows' (`G`) among them, read alike.
     const sent = rows as Partial<RowLists<R, GuideEditRef>>;
     const picks = picksEntities
-      || this.panel.rows.some(row => sent[row]?.some(input => input.kind !== 'statement' && input.kind !== 'verbatim'));
+      || this.panel.rows.some(row => sent[row]?.some(input => input.kind === 'edge' || input.kind === 'face' || input.kind === 'vertex'));
     return {
       expectedStatement: this.session.expectedStatement,
       before: picks ? this.session.boundary ?? undefined : undefined,
@@ -809,8 +821,14 @@ export abstract class OperandRowService<
     return true;
   }
 
-  /** What the rows hold changed: the message clears, the highlight and the preview follow. */
+  /**
+   * What the rows hold changed: the message clears, the highlight and the
+   * preview follow. The preview on show stays until the engine answers for
+   * the new picks, but no longer speaks for them: Apply is not held back by
+   * what it said of the old ones.
+   */
   private changed(): void {
+    this.approximate = null;
     this.panel.setMessage(null);
     this.refreshHighlight();
     this.runner.schedulePreview();
@@ -883,10 +901,22 @@ export abstract class OperandRowService<
       }
       if (pick.kind === 'object') {
         const loc = pick.row.sourceLocation;
-        return loc ? [{ kind: 'statement', filePath: loc.filePath, line: loc.line, column: loc.column }] : [];
+        const sketch = pick.sketch?.sourceLocation;
+        if (!loc) {
+          return [];
+        }
+        // One entity of a sketch on its own is written through its sketch.
+        return sketch
+          ? [{ kind: 'sketch-entity', sketch: OperandRowService.at(sketch), entity: OperandRowService.at(loc) }]
+          : [{ kind: 'statement', ...OperandRowService.at(loc) }];
       }
       return OperandRowService.entityRefs(pick.entity);
     });
+  }
+
+  /** A statement's call site, as the apply route takes it. */
+  private static at(loc: { filePath: string; line: number; column: number }): { filePath: string; line: number; column: number } {
+    return { filePath: loc.filePath, line: loc.line, column: loc.column };
   }
 
   /** An edge, a face or a vertex picked as itself, by its viewport address — as the apply route and the preview both take it. */
@@ -925,7 +955,9 @@ export abstract class OperandRowService<
       }
       // The engine answered for the values on show: the edited row's own warnings are of its old ones.
       this.rowWarnings = NO_WARNINGS;
-      this.ghostWarnings = result.warnings ?? NO_WARNINGS;
+      this.approximate = result.solids ? result.approximate ?? null : null;
+      // A stand-in says, as a warning beside it, what the build refuses.
+      this.ghostWarnings = this.approximate === null ? result.warnings ?? NO_WARNINGS : [this.approximate];
     }
     return result.solids;
   }
@@ -1119,6 +1151,7 @@ export abstract class OperandRowService<
     } else {
       this.ghost.clear();
       this.ghostWarnings = NO_WARNINGS;
+      this.approximate = null;
     }
     this.panel.setWarnings(solids ? this.ghostWarnings : this.rowWarnings);
     this.previewDrawn(solids);

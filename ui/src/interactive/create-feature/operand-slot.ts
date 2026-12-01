@@ -138,6 +138,12 @@ const LAST_SELECTION_CHIP: PickSlotChip = {
  * of its sketch held whole, and a sketch picked whole the place of its
  * entities: the sketch is narrowed to the entities, or widened back.
  *
+ * A row of **sketch edges** (`sketchEdges`: a fill's boundary and guides)
+ * always picks that way: a click on a sketch's wire is the one entity drawn
+ * there, never the sketch, and a double-click on it takes the chain or the
+ * closed loop it is drawn in ({@link takeDoubleClick}). The sketch's own
+ * timeline row is still the whole sketch: a pick that says so.
+ *
  * The panel owns arming and the service routes clicks in and repaints from
  * {@link highlight}; this control calls no viewer.
  */
@@ -158,8 +164,10 @@ export class OperandSlotControl {
   private readonly lastSelection: boolean;
   /** The row takes one entity of a sketch on its own while {@link entityPicking} is on. */
   private readonly sketchEntities: boolean;
-  /** A click on a sketch's wire is the entity clicked, not the sketch. */
-  private entityPicking = false;
+  /** The row picks entities of sketches always, whatever {@link setEntityPicking} is told. */
+  private readonly alwaysEntities: boolean;
+  /** A click on a sketch's wire is the entity clicked, not the sketch — while the row does not always pick so. */
+  private entityToggle = false;
   /** The whole objects the scene offers, and what a click stands for among them. */
   private readonly catalogue: OperandOptions;
   private picked: OperandPick[] = [];
@@ -186,6 +194,8 @@ export class OperandSlotControl {
       vertices?: boolean;
       /** A surface row that takes every face as that face, and no surface whole. */
       facesOnly?: boolean;
+      /** A curve row where a click on a sketch's wire is always the one entity drawn there, never the sketch. */
+      sketchEdges?: boolean;
     },
   ) {
     this.kind = opts.kind;
@@ -193,7 +203,8 @@ export class OperandSlotControl {
     this.ordered = opts.ordered === true;
     this.lastSelection = opts.lastSelection === true;
     this.multiple = opts.multiple || this.ordered;
-    this.sketchEntities = opts.sketchEntities === true && opts.kind === 'curve';
+    this.alwaysEntities = opts.sketchEdges === true && opts.kind === 'curve';
+    this.sketchEntities = (opts.sketchEntities === true && opts.kind === 'curve') || this.alwaysEntities;
     this.catalogue = new OperandOptions(opts.kind, {
       label: opts.label, sketchEntities: this.sketchEntities, vertices: opts.vertices, facesOnly: opts.facesOnly,
     });
@@ -234,8 +245,13 @@ export class OperandSlotControl {
     this.keeping = false;
     this.keepsSelection = false;
     this.picked = [];
-    this.entityPicking = false;
+    this.entityToggle = false;
     this.render();
+  }
+
+  /** A click on a sketch's wire is the entity clicked, not the sketch. */
+  private get entityPicking(): boolean {
+    return this.alwaysEntities || this.entityToggle;
   }
 
   /**
@@ -244,7 +260,7 @@ export class OperandSlotControl {
    * built with `sketchEntities` can be switched on.
    */
   setEntityPicking(on: boolean): void {
-    this.entityPicking = on && this.sketchEntities;
+    this.entityToggle = on && this.sketchEntities;
   }
 
   /** A click on a sketch's wire is the entity clicked, not the sketch. */
@@ -271,7 +287,7 @@ export class OperandSlotControl {
     this.keeps = this.keepsSelection
       ? [{ text: '', ref: refs[0] ?? null }]
       : texts.map((text, index) => ({ text, ref: refs[index] ?? null }));
-    this.entityPicking = false;
+    this.entityToggle = false;
     this.keeping = !this.byPlace;
     this.picked = this.byPlace ? texts.map((_, sourceIndex): OperandPick => ({ kind: 'kept', sourceIndex })) : [];
     this.render();
@@ -392,9 +408,15 @@ export class OperandSlotControl {
    * its classified bucket ({@link expandDoubleClick}) — and the members join
    * the picks, so the seed ends up picked either way. `before` is an edit
    * session's boundary. A render that lands meanwhile drops the answer: its
-   * ids are stale.
+   * ids are stale. An entity of a sketch, where the row picks them, takes
+   * the chain or the closed loop it is drawn in the same way, read off the
+   * scene.
    */
   async takeDoubleClick(shapeId: string, sub: SubSelection, before?: SelectionBoundaryRef): Promise<PickOutcome> {
+    const entity = this.multiple && this.entityPicking ? this.catalogue.pickOfClick(shapeId, sub, true) : null;
+    if (entity && !('message' in entity) && entity.kind === 'object' && entity.option.sketch) {
+      return this.takeChain(entity.option);
+    }
     if (!sub || (sub.type !== 'edge' && sub.type !== 'face') || !this.expands(shapeId, sub)) {
       return 'ignored';
     }
@@ -421,6 +443,20 @@ export class OperandSlotControl {
     for (const entity of fresh) {
       const pick: ScenePick = { kind: 'entity', entity };
       this.picked = [...this.picked, this.asHeld(pick)];
+    }
+    this.settle();
+    this.render();
+    return fresh.length > 0 ? 'taken' : 'ignored';
+  }
+
+  /** The entities of a sketch that run on from `option` join the picks, the ones the slot holds staying where they are. */
+  private takeChain(option: OperandOption): PickOutcome {
+    this.startPicking();
+    const fresh = this.catalogue.entityChain(option)
+      .map((member): ScenePick => ({ kind: 'object', option: member }))
+      .filter(pick => !this.picked.some(held => this.holds(held, pick)));
+    for (const pick of fresh) {
+      this.picked = [...this.picked.filter(held => held.kind === 'kept' || !OperandOptions.supersedes(pick, held)), this.asHeld(pick)];
     }
     this.settle();
     this.render();

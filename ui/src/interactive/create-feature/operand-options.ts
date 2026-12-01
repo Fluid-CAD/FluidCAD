@@ -1,5 +1,5 @@
 import { fetchSketchNames, type SourceSlotRef } from '../../api';
-import { shapeEdgeLines, type EdgeLine } from '../../helpers/edge-chains';
+import { edgeChains, shapeEdgeLines, type EdgeLine } from '../../helpers/edge-chains';
 import { sameEntity } from '../../helpers/entities';
 import { holdsSurface, modelShapeIdsOf } from '../../helpers/scene-utils';
 import type { SceneObjectRender, SubSelection } from '../../types';
@@ -295,6 +295,28 @@ export class OperandOptions {
       .filter(shape => shape.shapeId !== undefined && ids.has(shape.shapeId))
       .map(shapeEdgeLines);
     return lines.length > 0 && lines.every((line): line is EdgeLine[] => line !== null) ? lines.flat() : null;
+  }
+
+  /**
+   * The entities of a sketch that run on from `option`, one of them, end to
+   * end — the chain or the closed loop it is drawn in, itself included, in
+   * the order the sketch draws them. Only itself when its line cannot be
+   * read, or where the chain it lies in forks.
+   */
+  entityChain(option: OperandOption): OperandOption[] {
+    const siblings = this.entityOptions.filter(other => other.sketch !== undefined && option.sketch !== undefined
+      && OperandOptions.sameOption(other.sketch, option.sketch));
+    const own = siblings.findIndex(other => OperandOptions.sameOption(other, option));
+    const lines = siblings.map(sibling => this.edgeLines(sibling));
+    if (own < 0 || lines.some(line => line === null)) {
+      return [option];
+    }
+    // An entity of several edges (a rectangle) stands in the chain by each of them.
+    const owners = lines.flatMap((line, sibling) => line!.map(() => sibling));
+    const chain = edgeChains(lines.flatMap(line => line!)).find(candidate => candidate.members.some(member => owners[member] === own));
+    return chain && chain.shape !== 'forked'
+      ? [...new Set(chain.members.map(member => owners[member]))].sort((a, b) => a - b).map(sibling => siblings[sibling])
+      : [option];
   }
 
   /** The same object or entity, taken the same way. */

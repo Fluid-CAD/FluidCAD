@@ -15,9 +15,9 @@ export const ADJACENT_HINT = "Empty: the faces along a surface's rim";
  * The Fill dialog of the Surfaces menu — `fill(...boundary)`, a surface
  * inside one closed loop of edges and curves. Its rows:
  *
- * - **Boundary**, a curve row taking several picks: an edge of a solid or a
- *   surface as that edge, a curve or a sketch whole
- *   ({@link OperandSlotControl});
+ * - **Boundary**, a curve row taking several picks, side by side: an edge
+ *   of a solid or a surface as that edge, a line or an arc of a sketch as
+ *   that entity, a curve whole ({@link OperandSlotControl});
  * - **Continuity**: *Position* (the default), *Tangent* or *Curvature* —
  *   how the fill meets the faces beside its boundary;
  * - **Adjacent faces**, a row of single faces, optional: the faces to be
@@ -44,8 +44,10 @@ export class FillPanel extends OperandRowPanel<FillRow> {
           row: 'boundary',
           kind: 'curve',
           label: 'Boundary',
-          prompt: 'Pick edges, curves or sketches forming one closed loop',
-          empty: 'Pick the boundary: edges, curves or sketches forming one closed loop.',
+          prompt: 'Pick the edges and curves that form one closed loop',
+          empty: 'Pick the boundary: the edges and curves that form one closed loop.',
+          // A boundary is picked side by side: a line of a sketch is that line, not its sketch.
+          sketchEdges: true,
         },
         {
           row: 'adjacent',
@@ -62,6 +64,7 @@ export class FillPanel extends OperandRowPanel<FillRow> {
           prompt: 'Pick points or curves the fill passes through',
           optional: true,
           vertices: true,
+          sketchEdges: true,
           // An edit keeps each guide as written until it is taken out: a point has no pick to stand for it.
           ordered: true,
         },

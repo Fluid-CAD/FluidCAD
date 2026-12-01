@@ -1789,6 +1789,13 @@ export async function fetchFeatureGhostResult(
   derived?: Record<string, FeatureScalarValue>;
   /** What the build of these values would warn of (a fill that could not reach the continuity asked), for the dialog to say beside the preview. Absent when there is nothing. */
   warnings?: string[];
+  /**
+   * The bodies are a stand-in for what the build refuses, in these words (a
+   * fill's boundary still open, drawn closed by straight sides): the dialog
+   * draws them as feedback, says the refusal beside them, and holds Apply
+   * back. Absent for a true preview.
+   */
+  approximate?: string;
 }> {
   const answer = await postFeatureGhost(request, valueScope, signal);
   if ('body' in answer) {
@@ -1799,6 +1806,7 @@ export async function fetchFeatureGhostResult(
       solids: body.solids ?? [], frames: body.frames ?? [], notice: null,
       ...(derived ? { derived } : {}),
       ...(warnings.length > 0 ? { warnings } : {}),
+      ...(typeof body.approximate === 'string' ? { approximate: body.approximate } : {}),
     };
   }
   if ('paused' in answer) {
@@ -3238,9 +3246,7 @@ export type CurvesProfileRef = { mode: 'curves'; picks: (ProfilePickRef | { kind
  * own statement's. The server exports the entity through the sketch
  * callback's return value and names it there (`s.geometries.l1`).
  */
-export type ProfilePickRef =
-  | OperandInputRef
-  | { kind: 'sketch-entity'; sketch: SketchSourceRef; entity: SketchSourceRef };
+export type ProfilePickRef = OperandInputRef;
 
 /** A sketch profile, addressed by its source location. */
 export type ExtrudeSketchProfileRef = {
@@ -3649,7 +3655,17 @@ export async function applyHelix(options: HelixApplyOptions): Promise<ApplyFeatu
  */
 export type OperandInputRef =
   | { kind: 'statement'; filePath: string; line: number; column: number }
-  | { kind: 'edge' | 'face'; shapeId: string; index: number };
+  | { kind: 'edge' | 'face'; shapeId: string; index: number }
+  | SketchEntityRef;
+
+/**
+ * One entity of a sketch picked on its own in a curve row — a line, an arc,
+ * a spline where its sketch was not taken whole: its sketch's call site and
+ * its own statement's. The server exports the entity through the sketch
+ * callback's return value and names it there (`s.geometries.l1`). On the
+ * ghost wire the same pick is a statement ref at the entity's own line.
+ */
+export type SketchEntityRef = { kind: 'sketch-entity'; sketch: SketchSourceRef; entity: SketchSourceRef };
 
 /**
  * One element of an operand row an edit replaces, in the order the statement
@@ -4090,7 +4106,7 @@ export async function applyWrap(options: WrapApplyOptions): Promise<ApplyFeature
 export type LoftProfileRef =
   | ({ kind: 'sketch' } & SketchSourceRef)
   | { kind: 'face'; entity: ApplyFeatureEntity }
-  | { kind: 'sketch-entity'; sketch: SketchSourceRef; entity: SketchSourceRef }
+  | SketchEntityRef
   | { kind: 'edges'; entities: ApplyFeatureEntity[] };
 
 /**

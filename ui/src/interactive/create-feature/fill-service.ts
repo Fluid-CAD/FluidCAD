@@ -28,16 +28,23 @@ type FillWires = {
 /**
  * The Fill dialog, opened from the Surfaces menu: `fill(...boundary)`, a
  * surface inside one closed loop. Its rows ({@link FillPanel}) collect the
- * boundary — a click on an edge of a solid or a surface takes that edge, a
- * double-click on a surface's rim edge its whole loop, a right-click offers
- * the loops and tangent chains, and a curve or a sketch is taken whole —,
- * the faces the fill is continuous with, each a single face, and the guides,
- * curves as the boundary's and vertices. Edges selected before the dialog
- * opened fill Boundary when the row can take all of the selection.
+ * boundary side by side — a click on an edge of a solid or a surface takes
+ * that edge, a click on a line or an arc of a sketch that entity, written
+ * through its sketch (`s.geometries.l1`); a double-click takes a surface's
+ * rim loop or the chain a sketch's entity is drawn in, a right-click offers
+ * an edge's loops and tangent chains; a curve object is taken whole, and so
+ * is a sketch by its row in the timeline —, the faces the fill is
+ * continuous with, each a single face, and the guides, picked as the
+ * boundary is, and vertices. Edges selected before the dialog opened fill
+ * Boundary when the row can take all of the selection.
  *
- * Once the boundary closes, the fill previews as a surface; until then the
- * engine's refusal shows in the dialog and names the two open ends. What
- * the build would warn of — an edge of a solid met at position only because
+ * The fill previews as a surface from the first picks on. While the
+ * boundary is still open the engine closes it with a straight side across
+ * each gap and draws the surface over that — a stand-in, there to show
+ * where the fill is going — with its refusal, which names the open ends, as
+ * a warning beside it; Apply answers that refusal until the loop closes.
+ * Picks that close into nothing with an area (one straight edge) show the
+ * refusal alone. What the build would warn of — an edge of a solid met at position only because
  * neither face beside it is listed, a continuity the fit fell short of —
  * shows beside the preview and holds nothing back. Apply writes the
  * statement: the boundary, then `.continuity(…)`, `.adjacent(…)` and

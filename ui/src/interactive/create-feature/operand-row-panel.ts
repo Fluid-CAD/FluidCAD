@@ -48,6 +48,12 @@ type OperandRowLook<R extends string> = {
   vertices?: boolean;
   /** A surface row that takes every face as that face, a surface's too, and no surface whole (the faces a fill is continuous with). */
   facesOnly?: boolean;
+  /**
+   * A curve row where a click on a sketch's wire is the one entity drawn
+   * there — a line, an arc —, never the whole sketch (a fill's boundary,
+   * picked side by side); the sketch's timeline row still takes it whole.
+   */
+  sketchEdges?: boolean;
 };
 
 /**
@@ -158,6 +164,7 @@ export abstract class OperandRowPanel<R extends string, X extends string = never
         lastSelection: spec.lastSelection,
         vertices: spec.vertices,
         facesOnly: spec.facesOnly,
+        sketchEdges: spec.sketchEdges,
       });
       control.onArm = () => this.armRow(spec.row);
       control.onChange = () => this.onChange?.();

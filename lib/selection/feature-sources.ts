@@ -18,7 +18,7 @@ import { AxisObjectBase } from "../features/axis-renderable-base.js";
 import { AxisFromEdge } from "../features/axis-from-edge.js";
 import { MirrorFeature } from "../features/mirror-feature.js";
 import { MirrorShape } from "../features/mirror-shape.js";
-import { Split } from "../features/split.js";
+import { Split, type SplitCut, type SplitCutKind } from "../features/split.js";
 import { CutterFromSketchEdge } from "../features/cutter-from-sketch-edge.js";
 import { Rotate } from "../features/rotate.js";
 import { Translate } from "../features/translate.js";
@@ -257,12 +257,16 @@ export type FeatureSources =
    */
   | { feature: 'mirror'; targets: SourceSlot[]; plane: SourceSlot }
   /**
-   * A `split(plane | line, …)`: the solids it cuts, by call site — empty for
-   * an implicit split of every solid in scope — plus the cut: a plane the way
-   * a mirror's resolves, or the sketched line seeding it, by the line's call
-   * site.
+   * A `split(cut, …)`: the bodies it cuts — solids and surfaces — by call
+   * site, empty for an implicit split of every solid in scope; the cut in
+   * `plane` — a plane the way a mirror's resolves, the sketched edge seeding
+   * it by the edge's call site, a surface or a curve by the statement that
+   * built it, a face or an edge selection as viewport entities on the
+   * pre-statement solids and surfaces — and what the cut was built as
+   * (`cutKind`): a `plane` or a sketched edge's `sheet` is the dialog's
+   * plane slot, a `surface` or a `curve` its operand picks.
    */
-  | { feature: 'split'; targets: SourceSlot[]; plane: SourceSlot }
+  | { feature: 'split'; targets: SourceSlot[]; plane: SourceSlot; cutKind: SplitCutKind }
   /**
    * A standalone `rotate(axis, angle, …)`: the solids it turns, by call site,
    * plus the axis it turns them around. A world-axis literal is `opaque` as
@@ -532,7 +536,8 @@ export function resolveFeatureSources(
         ok: true,
         feature: 'split',
         targets: resolver.statementSlots(feature.targetObjects),
-        plane: resolver.splitPlaneSlot(feature.cut),
+        plane: resolver.splitCutSlot(feature.cut),
+        cutKind: feature.getCutKind(),
       };
     }
     // The standalone rotate — `rotate(axis, angle, …)`, the transform, not
@@ -765,13 +770,18 @@ class SourceResolver {
   /**
    * A split's cut: a sketched edge seeding it — a line's plane, a curve's
    * sheet — resolves to the edge's own statement inside the sketch, by call
-   * site; any other plane resolves as a mirror's does.
+   * site; a plane datum as a mirror's plane does; anything else — a surface,
+   * a curve, a face or edge selection — as the operand a surface or curve
+   * tool reads ({@link curveOperandSlot}).
    */
-  splitPlaneSlot(obj: PlaneObjectBase | CutterFromSketchEdge): SourceSlot {
+  splitCutSlot(obj: SplitCut): SourceSlot {
     if (obj instanceof CutterFromSketchEdge) {
       return this.callSiteSlot(obj.geometry);
     }
-    return this.planeSlot(obj);
+    if (obj instanceof PlaneObjectBase) {
+      return this.planeSlot(obj);
+    }
+    return this.curveOperandSlot(obj);
   }
 
   /**

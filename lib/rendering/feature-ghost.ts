@@ -1,4 +1,5 @@
 import type { FeatureScalar } from "../sdk/feature-inputs.js";
+import type { TopoDS_Face } from "ocjs-fluidcad";
 import type { BodyShape } from "../common/body-shape.js";
 import { Edge } from "../common/edge.js";
 import { Face } from "../common/face.js";
@@ -61,6 +62,8 @@ import { Sketch } from "../features/2d/sketch.js";
 import { buildPlaneGhostQuad, PlaneGhostBase, PlaneGhostSource } from "../features/plane-ghost.js";
 import { PlaneObjectBase } from "../features/plane-renderable-base.js";
 import { sketchEdgeCutter } from "../features/cutter-from-sketch-edge.js";
+import { SplitCutSource, type NamedBody, type ResolvedCut } from "../features/split-cutter.js";
+import { Split } from "../features/split.js";
 import {
   buildCircularGhostMatrices, buildLinearGhostMatrices, buildMirrorGhostMatrices,
   buildRotateGhostMatrices, linearGhostInstanceCount, RepeatGhostDirection, RepeatGhostSweep,
@@ -88,7 +91,7 @@ import type { MeshSettings } from "../oc/mesh.js";
 import { ShapeProps } from "../oc/props.js";
 import { ShapeOps } from "../oc/shape-ops.js";
 import { SheetOps } from "../oc/sheet-ops.js";
-import { SplitOps, type SplitCutter } from "../oc/split-ops.js";
+import { SplitOps } from "../oc/split-ops.js";
 import { FaceOps } from "../oc/face-ops.js";
 import { CurveOperand } from "../helpers/curve-operand.js";
 import { Producers } from "../selection/producers.js";
@@ -823,20 +826,37 @@ export type MirrorGhostRequest = {
 };
 
 /**
- * The split — the modifier that parts bodies at a plane. Its ghost is the
- * cut itself: the plane quad `split()` would cut along, sized to the bodies
- * it reaches, plus — when one side is dropped — the pieces that go, in the
- * cut's red. The kept pieces are never drawn: they are the geometry already
- * on screen, cap faces aside.
+ * The split — the modifier that parts bodies along a cut. Its ghost is the
+ * cut itself, with its front marked (the `plane` frame's normal points to
+ * the front side): the plane quad `split()` would cut along or a sketched
+ * curve's sheet, sized to the bodies it reaches; a cutting surface's faces;
+ * a curve's edges, drawn as lines (`wire`). Then the pieces: of a solid,
+ * when one side is dropped, the pieces that go, in the cut's red — the kept
+ * pieces are never drawn, they are the geometry already on screen, cap
+ * faces aside; of a surface, every piece, the kept ones as surface previews
+ * (`surface`) and the dropped ones red. A refusal of the build — a surface
+ * or a curve given a solid, a curve given no surface or one it does not lie
+ * on, a surface cutting itself — is said. When the targets hold a surface
+ * and the cut divides none of them, the build's warning comes back beside
+ * the cut (`warnings`).
  */
 export type SplitGhostRequest = {
   feature: 'split';
   /** The pieces the split keeps. */
   keep: 'both' | 'front' | 'back';
-  /** The solid-bearing statements being split, by call site; empty for every solid in the scene. */
+  /** The statements whose bodies — solids and surfaces — are being split, by call site; empty for every solid in the scene. */
   targets: { filePath: string; line: number }[];
-  /** The plane to cut along, or the sketched line seeding it. */
-  plane: GhostPlaneRef;
+  /** The plane to cut along, or the sketched edge seeding the cut. Absent when `cut` names the cut. */
+  plane?: GhostPlaneRef;
+  /**
+   * The cut row's picks, when the cut is a surface or a curve — read as the
+   * build reads its cut argument (`SplitCutSource`): a statement as what it
+   * holds (a surface, a curve, a sketch, a face or an edge selection), a
+   * picked face or edge as itself. Faces of selections and picked faces all
+   * flat on one plane stand for that plane, as a planar face selection
+   * does. Absent when `plane` names the cut.
+   */
+  cut?: GhostOperandRef[];
   /**
    * Edit mode: the edited statement's own call site. Its targets are read as
    * of just before it — a body it (or anything after it) took from a target
@@ -3001,34 +3021,77 @@ function resolveSketchEdgeCutter(
 }
 
 /**
- * What a split ghost cuts with: a sketched edge's plane or sheet, else the
- * plane the slot names, resolved as a mirror's is.
+ * What a split ghost cuts with: the cut row's picks read as the build reads
+ * its cut argument ({@link resolveSplitCutPicks}); else a sketched edge's
+ * plane or sheet, or the plane the slot names, resolved as a mirror's is.
+ * Null when the scene no longer holds what the request names.
  */
-function resolveSplitCutter(scene: Scene, ref: GhostPlaneRef, scratch: Shape[]): SplitCutter | null {
+function resolveSplitCutter(scene: Scene, request: SplitGhostRequest, scratch: Shape[]): ResolvedCut | null {
+  if (request.cut) {
+    return resolveSplitCutPicks(scene, request.cut, request.exclude, scratch);
+  }
+  const ref = request.plane;
+  if (!ref) {
+    return null;
+  }
   if (ref.kind === 'sketchEdge') {
     const cutter = resolveSketchEdgeCutter(scene, ref);
-    if (!cutter) {
-      return null;
-    }
-    return cutter.kind === 'plane'
-      ? { kind: 'plane', plane: cutter.plane }
-      : { kind: 'surface', edges: cutter.edges.map(edge => edge.getShape()), normal: cutter.normal };
+    return cutter ? SplitCutSource.ofSketchEdge(cutter) : null;
   }
   const plane = resolveGhostPlane(scene, ref, scratch);
   return plane ? { kind: 'plane', plane } : null;
 }
 
 /**
- * The split branch. The cut resolves the way a mirror's plane does — plus
- * the seed edge's own forms, a line's plane and a curve's sheet; the targets read
- * through {@link copyTargetSolids} (every solid of the scene when the
- * statement names none), so the body a later feature took is read as that
- * feature left it, and in the edit dialog `exclude` keeps the applied split —
- * which CONSUMES its targets' bodies for its pieces — from handing the ghost
- * its own pieces. The quad spans the bounds of the bodies the plane crosses
- * (all the targets, when it crosses none, so the user sees where it is). A
- * dropped side runs the real splitter on each body, so what the ghost paints
- * red is exactly what the apply removes.
+ * The cut row's picks as the build reads its cut argument
+ * (`SplitCutSource.ofOperands`): each statement as the object at its call
+ * site that holds a curve, faces or a body — read as of just before the
+ * statement `exclude` names — and the faces and edges picked one by one.
+ * Null when a pick names nothing the scene holds.
+ */
+function resolveSplitCutPicks(
+  scene: Scene,
+  refs: GhostOperandRef[],
+  exclude: { filePath: string; line: number } | undefined,
+  scratch: Shape[],
+): ResolvedCut | null {
+  if (refs.length === 0) {
+    return null;
+  }
+  const objects: SceneObject[] = [];
+  const picked: Shape[] = [];
+  for (const ref of refs) {
+    const pick = ref.kind === 'statement'
+      ? curveRowHolder(scene, ref) ?? findByLocation(scene, ref, obj => !obj.isContainer() && !(obj instanceof PlaneObjectBase)
+        && obj.getShapes(undefined, undefined, new Set<SceneObject>()).some(shape => shape.isBody() || shape.isFace()))
+      : ref.kind === 'face'
+        ? resolvePickedFace(scene, ref, scratch)
+        : resolvePickedEdge(scene, ref, scratch);
+    if (!pick) {
+      return null;
+    }
+    if (pick instanceof SceneObject) {
+      objects.push(pick);
+    } else {
+      picked.push(pick);
+    }
+  }
+  return SplitCutSource.ofOperands(objects, picked, allObjects(scene), readBefore(builtFrom(scene, exclude)));
+}
+
+/**
+ * The split branch. The cut resolves the way the build reads its argument
+ * ({@link resolveSplitCutter}); the targets read through
+ * {@link copyTargetShapes} — their solids and surfaces, or every solid of
+ * the scene when the statement names none — so the body a later feature
+ * took is read as that feature left it, and in the edit dialog `exclude`
+ * keeps the applied split — which CONSUMES its targets' bodies for its
+ * pieces — from handing the ghost its own pieces. The build's refusals
+ * come first (`SplitCutSource.refuse`). Each body runs the real splitter,
+ * so what the ghost paints is exactly what the apply makes: a solid's
+ * dropped pieces in red, a surface's pieces as surface previews (the
+ * dropped ones red). The cut is drawn over the bodies it divides (all the
+ * targets, when it divides none, so the user sees where it is).
  */
 function buildSplitGhost(
   scene: Scene,
@@ -3037,55 +3100,55 @@ function buildSplitGhost(
 ): FeatureGhostResult {
   const scratch: Shape[] = [];
   try {
-    const cutter = resolveSplitCutter(scene, request.plane, scratch);
+    const cutter = resolveSplitCutter(scene, request, scratch);
     if (!cutter) {
       return { ok: false, reason: 'That cut is not in the rendered scene.' };
     }
-
-    let solids: Shape[];
-    if (request.targets.length === 0) {
-      solids = copyTargetSolids(scene, allObjects(scene).filter(obj => !obj.isContainer()), request.exclude);
-    } else {
-      const targets = targetObjectsAt(scene, request.targets);
-      if (targets.length === 0) {
-        return { ok: false, reason: 'That solid is not in the rendered scene.' };
-      }
-      solids = copyTargetSolids(scene, targets, request.exclude);
+    const bodies = splitGhostBodies(scene, request);
+    if (!bodies) {
+      return { ok: false, reason: 'That target is not in the rendered scene.' };
     }
-    solids = solids.filter(shape => shape.isSolid());
-    if (solids.length === 0) {
+    SplitCutSource.refuse(cutter, bodies, request.targets.length > 0);
+    if (bodies.length === 0) {
       return { ok: false, reason: 'That statement has no solid to split.' };
     }
 
     const builder = new MeshBuilder(meshConfig);
     const out: GhostSolid[] = [];
-    const crossed: Shape[] = [];
-    for (const solid of solids) {
-      const { pieces } = SplitOps.splitSolid(ColorTransfer.plain(solid), cutter);
+    const divided: Shape[] = [];
+    for (const { shape, name } of bodies) {
+      const { pieces } = shape.isSolid()
+        ? SplitOps.splitSolid(ColorTransfer.plain(shape), cutter)
+        : SplitOps.splitSheet(ColorTransfer.plain(shape), cutter, name);
       if (pieces.length === 0) {
         continue;
       }
-      crossed.push(solid);
+      divided.push(shape);
       for (const piece of pieces) {
-        scratch.push(piece.solid);
-        if (request.keep !== 'both' && piece.side !== request.keep) {
-          const meshes = builder.build(piece.solid);
-          if (meshes) {
-            out.push({ meshes, kind: 'remove' });
-          }
+        scratch.push(piece.body);
+        const dropped = request.keep !== 'both' && piece.side !== request.keep;
+        const meshes = dropped || !piece.body.isSolid() ? builder.build(piece.body) : null;
+        if (meshes) {
+          out.push({ meshes, kind: dropped ? 'remove' : 'surface' });
         }
       }
     }
 
-    const tool = splitGhostTool(cutter, crossed.length > 0 ? crossed : solids);
-    scratch.push(tool.shape);
-    const meshes = builder.build(tool.shape);
-    if (meshes) {
-      out.unshift({ meshes, plane: { normal: toVector3Wire(tool.normal), center: toVector3Wire(tool.center) } });
+    const tool = splitGhostTool(cutter, divided.length > 0 ? divided : bodies.map(body => body.shape), scratch);
+    const meshes = tool.shapes.flatMap(shape => builder.build(shape) ?? []);
+    if (meshes.length > 0) {
+      out.unshift({
+        meshes,
+        ...(tool.kind ? { kind: tool.kind } : {}),
+        plane: { normal: toVector3Wire(tool.normal), center: toVector3Wire(tool.center) },
+      });
     }
-    return { ok: true, solids: out };
+    const undivided = divided.length === 0 && bodies.some(({ shape }) => !shape.isSolid());
+    return { ok: true, solids: out, ...(undivided ? { warnings: [Split.NOT_DIVIDED] } : {}) };
   } catch (error) {
-    return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+    return error instanceof BuildError
+      ? { ok: false, reason: error.diagnostic, surface: true }
+      : { ok: false, reason: error instanceof Error ? error.message : String(error) };
   } finally {
     for (const shape of scratch) {
       shape.dispose();
@@ -3094,34 +3157,88 @@ function buildSplitGhost(
 }
 
 /**
- * The tool a split ghost draws, with the frame its normal arrow stands on
- * (the arrow points at the front side). A plane draws as a square centred
- * on the projection of the bodies' joint bounds centre, reaching a little
- * past their farthest corner so the cut reads as going all the way
- * through; a sheet draws as the very sheet the split cuts with, sized to
- * the same bounds, its arrow on the curve nearest that centre.
+ * The bodies a split ghost cuts, named as the build's refusals name them:
+ * each target statement's solids and surfaces, read through
+ * {@link copyTargetShapes}; without targets, every solid of the scene. Null
+ * when a target names nothing the scene holds.
  */
-function splitGhostTool(cutter: SplitCutter, solids: Shape[]): { shape: Shape; normal: Vector3d; center: Point } {
-  const bbox = ShapeOps.unionBoundingBoxes(solids.map(solid => ShapeOps.getBoundingBox(solid)));
+function splitGhostBodies(scene: Scene, request: SplitGhostRequest): NamedBody[] | null {
+  if (request.targets.length === 0) {
+    return copyTargetSolids(scene, allObjects(scene).filter(obj => !obj.isContainer()), request.exclude)
+      .filter(shape => shape.isSolid())
+      .map(shape => ({ shape, name: SplitCutSource.nameOf(null) }));
+  }
+  const bodies: NamedBody[] = [];
+  const seen = new Set<Shape>();
+  for (const [i, ref] of request.targets.entries()) {
+    const targets = targetObjectsAt(scene, [ref]);
+    if (targets.length === 0) {
+      return null;
+    }
+    for (const shape of copyTargetShapes(scene, targets, request.exclude)) {
+      if (shape.isBody() && !seen.has(shape)) {
+        seen.add(shape);
+        bodies.push({ shape, name: SplitCutSource.nameOf(i) });
+      }
+    }
+  }
+  return bodies;
+}
+
+/**
+ * The cut a split ghost draws — the shapes, which join `scratch`, and the
+ * frame its front arrow stands on (the arrow points at the front side). A
+ * plane draws as a square centred on the projection of the bodies' joint
+ * bounds centre, reaching a little past their farthest corner so the cut
+ * reads as going all the way through; a sheet draws as the very sheet the
+ * split cuts with, sized to the same bounds, its arrow on the curve nearest
+ * that centre. A cutting surface draws as its faces, its arrow along the
+ * normal of the face nearest that centre; a curve as its edges (`wire`),
+ * its arrow across the curve on the surface it cuts.
+ */
+function splitGhostTool(
+  cutter: ResolvedCut,
+  bodies: Shape[],
+  scratch: Shape[],
+): { shapes: Shape[]; normal: Vector3d; center: Point; kind?: 'wire' } {
+  const bbox = ShapeOps.unionBoundingBoxes(bodies.map(body => ShapeOps.getBoundingBox(body)));
   const middle = new Point(
     (bbox.minX + bbox.maxX) / 2,
     (bbox.minY + bbox.maxY) / 2,
     (bbox.minZ + bbox.maxZ) / 2,
   );
-  if (cutter.kind === 'surface') {
-    const shape = ShapeFactory.fromShape(SplitOps.makeSheetTool(cutter, bbox));
+  const drawn = <S extends Shape>(shapes: S[]): S[] => {
+    scratch.push(...shapes);
+    return shapes;
+  };
+  if (cutter.kind === 'sheet') {
+    const [shape] = drawn([ShapeFactory.adopt(SplitOps.makeSheetTool(cutter, bbox))]);
     const { foot, front } = SplitOps.sheetFrontAt(middle, cutter);
     // The arrow sits on the sheet at the height of the bounds' centre.
     const lift = middle.subtract(foot).toVector3d().dot(cutter.normal);
-    return { shape, normal: front, center: foot.add(cutter.normal.multiply(lift)) };
+    return { shapes: [shape], normal: front, center: foot.add(cutter.normal.multiply(lift)) };
+  }
+  if (cutter.kind === 'surface') {
+    const faces = drawn(cutter.faces.map(face => Face.fromTopoDSFace(Explorer.toFace(face))));
+    const near = FaceOps.nearestOnSurfaceRaw(FaceOps.nearest(middle, cutter.faces)!, middle);
+    return { shapes: drawn(SheetOps.fromFaces(faces)), normal: near?.normal ?? new Vector3d(0, 0, 1), center: near?.point ?? middle };
+  }
+  if (cutter.kind === 'curve') {
+    const edges = drawn(cutter.edges.map(edge => Edge.fromTopoDSEdge(Explorer.toEdge(edge))));
+    const surfaceFaces = bodies.flatMap(body => body.isBody() ? (body as BodyShape).getFaces() : []);
+    const { foot } = SplitOps.nearestOnCurve(middle, cutter.edges);
+    const face = FaceOps.nearest(foot, surfaceFaces);
+    const normal = (face ? FaceOps.nearestOnSurfaceRaw(face.getShape() as TopoDS_Face, foot)?.normal : null) ?? new Vector3d(0, 0, 1);
+    const { front } = SplitOps.curveFrontAt(middle, cutter.edges, normal);
+    return { shapes: edges, normal: front, center: foot, kind: 'wire' };
   }
   const plane = cutter.plane;
   const center = plane.projectPoint(middle);
   const reach = Math.max(...ShapeOps.boundingBoxCorners(bbox).map(corner => corner.distanceTo(center)));
   const halfSize = (Number.isFinite(reach) && reach > 0 ? reach : mmTol(50)) * 1.1;
   const quadPlane = new Plane(center, plane.xDirection, plane.normal);
-  const face = Face.fromTopoDSFace(FaceOps.makeSquareFace(quadPlane, halfSize));
-  return { shape: face, normal: plane.normal, center };
+  const [face] = drawn([Face.fromTopoDSFace(FaceOps.makeSquareFace(quadPlane, halfSize))]);
+  return { shapes: [face], normal: plane.normal, center };
 }
 
 /**

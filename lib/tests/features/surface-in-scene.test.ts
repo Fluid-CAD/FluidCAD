@@ -372,12 +372,16 @@ describe("surfaces and curves in an existing model", () => {
     expect(d.getError()).toContain("draft: selection 1 holds a surface face; draft works on solids.");
   });
 
-  it("split refuses a surface target", () => {
+  it("split cuts a surface target into the surfaces either side", () => {
     const l = plate();
-    const s = asObject(split("yz", l));
-    render();
+    const s = asObject(split(plane("yz", 4), l));
+    const scene = render();
 
-    expect(s.getError()).toContain("split: target 1 is a surface; split works on solids.");
+    expect(s.getError()).toBeNull();
+    expect(s.getShapes().every(shape => shape instanceof Sheet)).toBe(true);
+    expect(s.getShapes()).toHaveLength(2);
+    expect(surfacesIn(scene)).toHaveLength(2);
+    expect(l.getShapes()).toHaveLength(0);
   });
 
   describe("references read a surface's faces and edges and a curve's edges", () => {

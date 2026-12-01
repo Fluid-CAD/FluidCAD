@@ -204,12 +204,14 @@ export interface ISection extends ISceneObject {
 }
 
 /**
- * A split — what `split()` returns. The pieces it made of the solids the
- * plane crossed are its shapes; a feature naming the split as a target
- * reads all of them.
+ * A split — what `split()` returns. The pieces it made of the bodies its
+ * cut divided — solids, and surfaces it was given as targets — are its
+ * shapes (only the side `keep` keeps); a feature naming the split as a
+ * target reads all of them. The cut is a plane, the sheet a sketched edge
+ * sweeps, a surface, or a curve lying on the surfaces it cuts.
  */
 export interface ISplit extends ISceneObject {
-  /** The cut plane as built (origin, normal, x-direction); null when the cut is the curved surface a sketched curve sweeps, which has no plane. */
+  /** The cut plane as built (origin, normal, x-direction); null when the cut is no plane — the curved sheet a sketched curve sweeps, a surface, or a curve. */
   getPlane(): Plane | null;
 }
 

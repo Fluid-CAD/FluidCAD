@@ -103,7 +103,12 @@ export class ProfileFeatureRoutes {
       featureGhost: async (ghost: any) => {
         const result = getSceneManager()!.buildFeatureGhost(scene, ghost);
         return result.ok
-          ? { status: 200, solids: result.solids, ...(result.warnings?.length ? { warnings: result.warnings } : {}) }
+          ? {
+            status: 200,
+            solids: result.solids,
+            ...(result.warnings?.length ? { warnings: result.warnings } : {}),
+            ...(typeof result.approximate === 'string' ? { approximate: result.approximate } : {}),
+          }
           : { status: 422, reason: result.reason, surface: result.surface === true || undefined };
       },
       featureSources: (before: any) => getSceneManager()!.resolveFeatureSources(scene, before),

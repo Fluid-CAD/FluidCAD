@@ -654,6 +654,12 @@ describe('the routes', () => {
       expect(await post(`${base}/feature-ghost`, ghost())).toEqual({ status: 200, body: { success: true, solids: [], warnings } });
     });
 
+    it('answers a stand-in for a boundary still open marked approximate, with the refusal the build gives', async () => {
+      const approximate = 'fill: the boundary is not closed: it has open ends at (0, 0, 10) and (0, 20, 10).';
+      const base = await serve({ ...fakeServer, featureGhost: async () => ({ status: 200, solids: [], approximate }) });
+      expect(await post(`${base}/feature-ghost`, ghost())).toEqual({ status: 200, body: { success: true, solids: [], approximate } });
+    });
+
     it('refuses a preview with no boundary, a pick of the wrong kind, a bad continuity or a malformed exclude', async () => {
       const base = await serve(fakeServer);
       for (const [body, reason] of [
@@ -850,6 +856,129 @@ describe('through the real engine', () => {
       .toMatch(/^fill\(w\.endEdges\(\)\)\.guides\(b\.\w+\(.*\)\.(start|end)\(\)\)$/);
   });
 
+  describe('single edges of a sketch', () => {
+    /** A sketch of a 40 × 20 rectangle drawn a line to a line (lines 4 to 7 of a sketch on line 3), one of them bound, and a ridge 6 above it (line 10). */
+    const DRAWN = [
+      `import { sketch, line, plane } from 'fluidcad/core'`,
+      ``,
+      `sketch('xy', () => {`,
+      `  line([0, 0], [40, 0])`,
+      `  line([40, 0], [40, 20])`,
+      `  const far = line([40, 20], [0, 20])`,
+      `  line([0, 20], [0, 0])`,
+      `})`,
+      `const marks = sketch(plane('xy', 6), () => {`,
+      `  line([10, 10], [30, 10])`,
+      `})`,
+    ];
+    const COLUMNS = [2, 2, 14, 2];
+    const side = (index: number) => ({ kind: 'sketch-entity', sketch: at(3, 0), entity: at(4 + index, COLUMNS[index]) });
+    const ridge = { kind: 'sketch-entity', sketch: at(9, 14), entity: at(10, 2) };
+    const sideGhost = (index: number) => ({ kind: 'statement', filePath: FILE, line: 4 + index });
+
+    /** Builds {@link DRAWN}, every statement on its line. */
+    function drawn() {
+      located(sketch('xy', () => {
+        located(line([0, 0], [40, 0]), 4, 2);
+        located(line([40, 0], [40, 20]), 5, 2);
+        located(line([40, 20], [0, 20]), 6, 14);
+        located(line([0, 20], [0, 0]), 7, 2);
+      }), 3, 0);
+      located(sketch(plane('xy', 6), () => {
+        located(line([10, 10], [30, 10]), 10, 2);
+      }), 9, 14);
+      const scene = render();
+      expect(scene.getAllSceneObjects().map(obj => obj.getError()).filter(Boolean)).toEqual([]);
+      return { scene, code: src(...DRAWN) };
+    }
+
+    it('writes each picked edge through its sketch, bound and exported first, and fills the loop they close', async () => {
+      const { scene, code } = drawn();
+      const base = await serve(engineHost(scene, code));
+
+      const { text, newCode, sheet } = await create(base, code, { feature: 'fill', boundary: [0, 1, 2, 3].map(side) });
+      expect(text).toBe('fill(s.geometries.l1, s.geometries.l2, s.geometries.far, s.geometries.l3)');
+      expect(newCode).toContain(`const s = sketch('xy', () => {\n  const l1 = line([0, 0], [40, 0])\n  const l2 = line([40, 0], [40, 20])\n  const far = line([40, 20], [0, 20])\n  const l3 = line([0, 20], [0, 0])\n  return { l1, l2, far, l3 };\n})`);
+      expect(areaOf(sheet)).toBe(800);
+      // Nothing was synthesized: an edge of a sketch is no selector.
+      expect(routes.synthesized).toEqual([]);
+    });
+
+    it('takes one as a guide beside a vertex, and mixes them with a sketch taken whole', async () => {
+      const { scene, code } = drawn();
+      const base = await serve(engineHost(scene, code));
+      const byGuide = await create(base, code, { feature: 'fill', boundary: [statement(3, 0)], guides: [ridge] });
+      expect(byGuide.text).toBe('fill(c).guides(marks.geometries.l1)');
+      expect(distanceTo(byGuide.sheet, [20, 10, 6])).toBeLessThan(1e-3);
+    });
+
+    it('refuses a sketch entity among the adjacent faces, one without its call sites and one drawn in another file', async () => {
+      const { scene, code } = drawn();
+      const base = await serve(engineHost(scene, code));
+      const refused = async (body: Record<string, unknown>) => (await post(`${base}/apply-feature`, { feature: 'fill', ...body })).body.error;
+      expect(await refused({ boundary: [side(0)], continuity: 'g1', adjacent: [side(1)] }))
+        .toBe('adjacent takes surfaces and faces, not an entity of a sketch');
+      expect(await refused({ boundary: [{ kind: 'sketch-entity', sketch: at(3, 0) }] }))
+        .toBe('boundary holds a sketch entity pick without its {sketch, entity} call sites');
+      expect(await refused({ boundary: [{ kind: 'sketch-entity', sketch: at(3, 0), entity: { filePath: '/ws/other.fluid.js', line: 4, column: 2 } }] }))
+        .toBe("boundary holds a sketch entity that is not in its sketch's file");
+    });
+
+    it('reads the applied fill back one chip an edge, gives each its own statement, and re-picks one beside the ones kept', async () => {
+      const applied = [
+        `import { fill, sketch, line, plane } from 'fluidcad/core'`,
+        ``,
+        `const s = sketch('xy', () => {`,
+        `  const l1 = line([0, 0], [40, 0])`,
+        `  const l2 = line([40, 0], [40, 20])`,
+        `  const far = line([40, 20], [0, 20])`,
+        `  const l3 = line([0, 20], [0, 0])`,
+        `  return { l1, l2, far, l3 };`,
+        `})`,
+        `fill(s.geometries.l1, s.geometries.l2, s.geometries.far).name('Fill 1')`,
+      ];
+      const lines: unknown[] = [];
+      const s = located(sketch('xy', () => {
+        lines.push(located(line([0, 0], [40, 0]), 4, 13));
+        lines.push(located(line([40, 0], [40, 20]), 5, 13));
+        lines.push(located(line([40, 20], [0, 20]), 6, 14));
+        lines.push(located(line([0, 20], [0, 0]), 7, 13));
+      }), 3, 10);
+      void s;
+      const fl = located(fill(...lines.slice(0, 3) as SceneObject[]) as unknown as SceneObject, 10, 0);
+      const scene = render();
+      const code = src(...applied);
+      const base = await serve(engineHost(scene, code));
+      const before = { index: scene.getTimelineObjects().indexOf(fl), type: 'fill', line: 10, column: 0 };
+
+      const parsed = await post(`${base}/feature/parse`, { line: 10, filePath: FILE });
+      expect(parsed.body.parsed).toMatchObject({
+        boundaryTexts: ['s.geometries.l1', 's.geometries.l2', 's.geometries.far'],
+        boundaryArg: 's.geometries.l1, s.geometries.l2, s.geometries.far',
+      });
+      const sources = await post(`${base}/feature/sources`, { before });
+      expect(sources.body.boundary).toEqual([4, 5, 6].map((at, i) => ({ kind: 'sketch', filePath: FILE, line: at, column: [13, 13, 14][i] })));
+
+      // The open statement previews approximately from its own edges, and exactly once the fourth is picked.
+      const ghostOf = (sides: number[]) => post(`${base}/feature-ghost`, {
+        feature: 'fill', boundary: sides.map(sideGhost), exclude: { filePath: FILE, line: 10 },
+      });
+      expect((await ghostOf([0, 1, 2])).body).toMatchObject({ success: true, approximate: expect.stringContaining('not closed') });
+      expect((await ghostOf([0, 1, 2, 3])).body).not.toHaveProperty('approximate');
+
+      // The fourth side picked beside the three kept: only it is written, already bound.
+      const edit = {
+        feature: 'fill', edit: at(10, 0),
+        boundary: [kept(0), kept(1), kept(2), { kind: 'sketch-entity', sketch: at(3, 10), entity: at(7, 13) }],
+      };
+      expect(await routes.previewed(base, edit)).toBe('fill(s.geometries.l1, s.geometries.l2, s.geometries.far, s.geometries.l3)');
+      expect((await post(`${base}/apply-feature`, edit)).status).toBe(200);
+      const newCode = await routes.written(base, code);
+      expect(newCode).toBe(code.replace('s.geometries.far)', 's.geometries.far, s.geometries.l3)'));
+      expect(built(newCode).fills[0].getShapes().every(shape => shape.isSheet())).toBe(true);
+    });
+  });
+
   it('reads an applied fill back with its sources, then switches it to position: the chains go, the guide stays', async () => {
     const { scene, code, fl } = stage(true);
     expect(fl!.getError()).toBeNull();
@@ -919,14 +1048,22 @@ describe('through the real engine', () => {
       expect(matched.body).not.toHaveProperty('warnings');
     });
 
-    it('says why the build refuses an open boundary, and draws nothing for a pick the scene no longer holds', async () => {
+    it('draws a boundary still open closed by a straight side, marked approximate with the open ends; one edge alone is the refusal; a pick the scene no longer holds draws nothing', async () => {
       const { scene, code, tube } = stage();
       const base = await serve(engineHost(scene, code));
 
       const open = await post(`${base}/feature-ghost`, ghost({ boundary: rimPicks(tube).slice(0, 3) }));
-      expect(open).toEqual({
+      expect(open.status).toBe(200);
+      expect(open.body).toMatchObject({
+        success: true,
+        solids: [{ kind: 'surface' }],
+        approximate: 'fill: the boundary is not closed: it has open ends at (0, 0, 10) and (0, 20, 10).',
+      });
+
+      const one = await post(`${base}/feature-ghost`, ghost({ boundary: rimPicks(tube).slice(0, 1) }));
+      expect(one).toEqual({
         status: 422,
-        body: { success: false, surface: true, reason: 'fill: the boundary is not closed: it has open ends at (0, 0, 10) and (0, 20, 10).' },
+        body: { success: false, surface: true, reason: 'fill: the boundary is not closed: it has open ends at (0, 0, 10) and (40, 0, 10).' },
       });
 
       const stale = await post(`${base}/feature-ghost`, ghost({ boundary: [edgePick(0, 'gone')] }));

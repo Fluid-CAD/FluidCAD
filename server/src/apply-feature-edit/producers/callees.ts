@@ -17,19 +17,21 @@ const PRODUCER_CALLEES = new Set([
 ]);
 
 /**
- * Chain-root callees per curve or surface tool type. A curve binds for its
- * `edges()` bucket (`h.edges(0)`), a surface for its `faces()` and
- * `boundaryEdges()` (`os.faces(0)`), the first route to a pick on them, and
- * neither has the accessors the {@link PRODUCER_CALLEES} share
- * (`endEdges()`, `sideFaces()`), as they have none of theirs: a helix
- * produces only for a helix, so a stale line that lands on the other kind of
- * call is refused, not bound to an accessor the call does not have. An
- * intersection curve is an `intersect(…)`, a projected curve a `project(…)`,
- * an offset curve an `offset(…, { on })` and an offset surface any other
- * `offset(…)`, each outside a sketch: inside one the callee is the sketch
- * tool, and of the two offsets {@link FeatureCallees.binds} takes the form
- * the producer's type names. A bridge is a `bridge(…)`, a composite curve
- * a `curve(…)` and a fill a `fill(…)`, each of one form.
+ * Chain-root callees per tool type whose result has accessors of its own. A
+ * curve binds for its `edges()` bucket (`h.edges(0)`), a surface for its
+ * `faces()` and `boundaryEdges()` (`os.faces(0)`), a split for the pieces
+ * it kept, by side (`sp.front()`, `sp.back(face()…)`, `sp.faces()`) — the
+ * first route to a pick on them — and none has the accessors the
+ * {@link PRODUCER_CALLEES} share (`endEdges()`, `sideFaces()`), as they
+ * have none of theirs: a helix produces only for a helix, so a stale line
+ * that lands on another kind of call is refused, not bound to an accessor
+ * the call does not have. An intersection curve is an `intersect(…)`, a
+ * projected curve a `project(…)`, an offset curve an `offset(…, { on })`
+ * and an offset surface any other `offset(…)`, each outside a sketch:
+ * inside one the callee is the sketch tool, and of the two offsets
+ * {@link FeatureCallees.binds} takes the form the producer's type names. A
+ * bridge is a `bridge(…)`, a composite curve a `curve(…)`, a fill a
+ * `fill(…)` and a split a `split(…)`, each of one form.
  */
 const RESULT_PRODUCER_CALLEES: Record<string, string[]> = {
   helix: ['helix'],
@@ -40,6 +42,7 @@ const RESULT_PRODUCER_CALLEES: Record<string, string[]> = {
   fill: ['fill'],
   bridge: ['bridge'],
   curve: ['curve'],
+  split: ['split'],
 };
 
 /**

@@ -15,9 +15,6 @@ import { CurveLineMaterial } from './curve-line';
  */
 const SMOOTH_EDGE_BLEND = 0.75;
 
-/** How much wider than a model edge a surface's open rim draws. */
-const BOUNDARY_EXTRA_WIDTH = 1;
-
 const DEFAULTS: Required<EdgeMeshOptions> = {
   color: '',
   lineWidth: 1,
@@ -38,14 +35,13 @@ export class EdgeMesh extends Group {
         ? meshCache.geometryOf(meshData, () => EdgeMesh.buildGeometry(meshData))
         : EdgeMesh.buildGeometry(meshData);
 
-      // A surface's open rim draws in the plain edge colour, a step wider:
-      // the width alone marks it, since a colour of its own would read as a
-      // selection. An explicit colour (a highlight, a ghost) restyles every
-      // line alike.
-      const rim = meshData.boundary === true && !opts.color;
+      // A surface's open rim draws as a model edge of a solid does, in the
+      // plain edge colour at the same width: it is never dimmed as a tangent
+      // junction, and a colour of its own would read as a selection.
+      const smooth = meshData.smooth === true && meshData.boundary !== true;
       const parameters = {
-        color: rim ? EdgeMesh.lineColor(false, opts.color) : EdgeMesh.lineColor(meshData.smooth === true, opts.color),
-        linewidth: rim ? opts.lineWidth + BOUNDARY_EXTRA_WIDTH : opts.lineWidth,
+        color: EdgeMesh.lineColor(smooth, opts.color),
+        linewidth: opts.lineWidth,
         transparent: opts.transparent || opts.opacity < 1,
         opacity: opts.opacity,
         side: DoubleSide,

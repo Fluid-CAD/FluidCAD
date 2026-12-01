@@ -12,8 +12,9 @@ import type { SceneObjectMesh, SceneObjectPart, SceneObjectRender, ShapeType } f
  * A surface arrives as shape type `surface` with the meshes a solid sends —
  * `solid-faces` with a face mapping, `solid-edges` with edge indices — and
  * its open rim flagged `boundary`. It draws as a body that says it is a
- * surface (not a solid), its rim in the edge colour a step wider; its faces and edges pick
- * like a solid's, from either side; a whole-shape highlight tints its faces.
+ * surface (not a solid), every edge of it, the rim included, in the colour and at the width of a
+ * solid's edges; its faces and edges pick like a solid's, from either side; a whole-shape
+ * highlight tints its faces.
  */
 
 const NO_CHANNELS: PickChannels = { sketchWires: false, axes: false, planes: false };
@@ -138,19 +139,20 @@ describe('a surface body in the viewport', () => {
     expect(colorOf(faces)).toBe(themeColors.surfaceFace.getHex());
   });
 
-  it('draws the rim in the edge colour a step wider, and the shared edge as a model edge', () => {
+  it("draws the rim and the shared edge in the edge colour, at the width of a solid's edges", () => {
+    const solidWidths = new Set(linesOf(new ShapeGroup(rowOf(bodyPart('solid')), false)).map(widthOf));
+    expect(solidWidths.size).toBe(1);
+    const [solidWidth] = solidWidths;
+
     const lines = linesOf(new ShapeGroup(rowOf(bodyPart('surface')), false));
     expect(lines).toHaveLength(7);
     const rim = lines.filter(line => line.userData.boundaryEdge);
     expect(rim.map(line => line.userData.edgeIndex)).toEqual([0, 1, 2, 4, 5, 6]);
-    for (const line of rim) {
+    expect(lines.find(line => line.userData.edgeIndex === 3)!.userData.boundaryEdge).toBeUndefined();
+    for (const line of lines) {
       expect(colorOf(line)).toBe(themeColors.edgeColor.getHex());
-      expect(widthOf(line)).toBe(2);
+      expect(widthOf(line)).toBe(solidWidth);
     }
-    const shared = lines.find(line => line.userData.edgeIndex === 3)!;
-    expect(shared.userData.boundaryEdge).toBeUndefined();
-    expect(colorOf(shared)).toBe(themeColors.edgeColor.getHex());
-    expect(widthOf(shared)).toBe(1);
   });
 
   it('leaves a solid as it was: isSolid, the solid face colour', () => {
@@ -222,6 +224,6 @@ describe('a surface body in the viewport', () => {
     expect(colorOf(faceMeshesOf(group)[0])).toBe(themeColors.highlightColor.getHex());
     const rim = linesOf(group).find(line => line.userData.boundaryEdge)!;
     expect(colorOf(rim)).toBe(themeColors.edgeColor.getHex());
-    expect(widthOf(rim)).toBe(2);
+    expect(widthOf(rim)).toBe(widthOf(linesOf(group).find(line => !line.userData.boundaryEdge)!));
   });
 });

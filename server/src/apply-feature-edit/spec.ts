@@ -44,7 +44,6 @@ import type { OffsetSurfaceEdit, OffsetSurfaceEditOptions } from './features/off
 import type { BridgeEdit, BridgeEditOptions } from './features/bridge.ts';
 import type { FillEdit, FillEditOptions } from './features/fill.ts';
 import type { CompositeCurveEdit, CompositeCurveEditOptions } from './features/composite-curve.ts';
-import type { OperandPick } from './features/operand-picks.ts';
 import type { ProfileEditPick } from './features/surface-profile.ts';
 import type {
   EditLoftGuide,

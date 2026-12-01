@@ -659,9 +659,12 @@ export type OffsetSurfaceGhostRequest = {
  * curves the build reads off it (a sketch, a curve, an edge selection), a
  * picked edge for that edge. `adjacent` is the faces to be continuous with,
  * empty where the row is: the faces along a surface's rim are then matched
- * as the build matches them. A refusal of the build — an open boundary,
- * several loops, a surface the kernel cannot fit — is said. What the build
- * would warn of comes back beside the surface, as `warnings`.
+ * as the build matches them. A refusal of the build — several loops, a
+ * surface the kernel cannot fit — is said. What the build would warn of
+ * comes back beside the surface, as `warnings`. A boundary still open is
+ * drawn closed by a straight segment across each gap, as feedback while it
+ * is picked, with the build's refusal beside it (`approximate`); where no
+ * such stand-in can be fitted, the refusal alone.
  */
 export type FillGhostRequest = {
   feature: 'fill';
@@ -1115,6 +1118,13 @@ export type FeatureGhostResult =
     derived?: Record<string, FeatureScalar>;
     /** What the build of these values would warn of (`SceneObject.getWarnings`), for the dialog to show beside the preview. Absent when there is nothing. */
     warnings?: string[];
+    /**
+     * The bodies are a stand-in, not what the build would make: the build
+     * refuses these values, in these words (a fill's boundary still open,
+     * drawn closed by straight segments). The dialog shows the bodies as
+     * feedback and the refusal beside them. Absent for a true preview.
+     */
+    approximate?: string;
   }
   | {
     ok: false;
@@ -4389,7 +4399,11 @@ function buildOffsetSurfaceGhost(
  * read off their rows, then the surface the feature would build, with the
  * warnings its row would carry. A pick naming what the scene no longer
  * holds shows nothing; a refusal of the build is said, since changing a
- * pick or the continuity is what the user can do about it.
+ * pick or the continuity is what the user can do about it. A boundary the
+ * picks leave open is closed for the preview alone
+ * (`CurveOperand.loopOrStandIn`): the surface over that stand-in comes back
+ * marked `approximate` with the build's refusal, and a stand-in nothing
+ * fits is that refusal.
  */
 function buildFillGhost(
   scene: Scene,
@@ -4397,6 +4411,7 @@ function buildFillGhost(
   meshConfig: MeshSettings,
 ): FeatureGhostResult {
   let warnings: string[] = [];
+  let open: BuildError | null = null;
   const ghost = ghostOfPickedSheets(meshConfig, scratch => {
     const pieces = resolveCurvePieces(scene, request.boundary, Fill.TOOL, scratch);
     const guides = resolveFillGuides(scene, request.guides, scratch);
@@ -4410,17 +4425,35 @@ function buildFillGhost(
       ...row.holders.flatMap(holder => Fill.listed(holder, FaceOperand.faces(holder, scope, Fill.ADJACENT, before).map(held => held.face))),
       ...row.picked.map(face => [face]),
     ];
-    const outcome = Fill.sheetOf({
-      loop: CurveOperand.loopEdgesAsGiven(pieces, Fill.TOOL),
+    const boundary = CurveOperand.loopOrStandIn(pieces, Fill.TOOL, scratch);
+    open = boundary.open;
+    const input = {
+      loop: boundary.loop,
       continuity: request.continuity,
       bodies: FaceOperand.bodiesIn(scope, before).map(held => held.body as BodyShape),
       adjacent: adjacent.length > 0 ? adjacent : null,
       ...guides,
-    });
-    warnings = outcome.warnings;
-    return [outcome.sheet];
+    };
+    if (!open) {
+      const outcome = Fill.sheetOf(input);
+      warnings = outcome.warnings;
+      return [outcome.sheet];
+    }
+    try {
+      // What a stand-in misses is no news: its warnings are left out.
+      return [Fill.sheetOf(input).sheet];
+    } catch {
+      throw open;
+    }
   });
-  return ghost.ok && warnings.length > 0 ? { ...ghost, warnings } : ghost;
+  if (!ghost.ok) {
+    return ghost;
+  }
+  return {
+    ...ghost,
+    ...(warnings.length > 0 ? { warnings } : {}),
+    ...(open ? { approximate: (open as BuildError).diagnostic } : {}),
+  };
 }
 
 /**

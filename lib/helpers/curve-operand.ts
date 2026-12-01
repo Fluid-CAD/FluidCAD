@@ -7,7 +7,8 @@ import { Explorer } from "../oc/explorer.js";
 import { WireOps, type WalkStep } from "../oc/wire-ops.js";
 import { EdgeQuery } from "../oc/edge-query.js";
 import { mmTol } from "../units/tolerance.js";
-import { CurveWalk } from "./curve-walk.js";
+import { EdgeOps } from "../oc/edge-ops.js";
+import { CurveWalk, type CurveRun } from "./curve-walk.js";
 import { Plane } from "../math/plane.js";
 import { Point } from "../math/point.js";
 import { getActiveUnit } from "../units/registry.js";
@@ -147,6 +148,61 @@ export class CurveOperand {
    * from picks: `pieces[i]` holds piece `i`'s edges in its own order.
    */
   static loopEdgesAsGiven(pieces: readonly (readonly Edge[])[], tool: string): CurveLoop {
+    const read = CurveOperand.boundaryRuns(pieces, tool);
+    if (read.open) {
+      throw read.open;
+    }
+    return CurveOperand.oneLoop(read, tool);
+  }
+
+  /**
+   * For a preview alone, never a build: the loop the pieces close into,
+   * or — while they leave it open — the loop they would close into with a
+   * straight segment across each gap, with the refusal the build gives
+   * (`open`), so that picking a boundary side by side shows where the
+   * surface is going. One open run has its two free ends joined; several
+   * are strung together, each free end to the nearest free end of a run
+   * not yet reached, and the last back to the first. The segments are free
+   * curves of the loop, which {@link loopEdgesAsGiven} then walks as it
+   * walks any pieces: the joining is its own.
+   *
+   * Pieces that close into a loop no straight segment can stand in for —
+   * one straight edge, whose stand-in lies on it; a closed loop beside an
+   * open run; a segment that would fork — are refused as the build refuses
+   * them. The segments are kept in `scratch`, the caller's to free.
+   */
+  static loopOrStandIn(
+    pieces: readonly (readonly Edge[])[],
+    tool: string,
+    scratch: Shape[],
+  ): { loop: CurveLoop; open: BuildError | null } {
+    const read = CurveOperand.boundaryRuns(pieces, tool);
+    if (!read.open) {
+      return { loop: CurveOperand.oneLoop(read, tool), open: null };
+    }
+    const gaps = CurveOperand.gapsOf(read);
+    if (!gaps) {
+      throw read.open;
+    }
+    try {
+      const segments = gaps.map(([from, to]) => {
+        const segment = EdgeOps.makeLineEdge(from, to);
+        scratch.push(segment);
+        return segment;
+      });
+      return { loop: CurveOperand.loopEdgesAsGiven([...pieces, ...segments.map(segment => [segment])], tool), open: read.open };
+    } catch {
+      // The stand-in is no loop either: what the user has to hear is that the boundary is open.
+      throw read.open;
+    }
+  }
+
+  /**
+   * The pieces of a boundary joined into runs (`CurveWalk`), with the
+   * refusal of the ones that leave it open, null when every run closes.
+   * Two pieces lying on one another and a fork are refused here.
+   */
+  private static boundaryRuns(pieces: readonly (readonly Edge[])[], tool: string): { runs: CurveRun[]; tolerance: number; open: BuildError | null } {
     const boundary = `${tool}: the boundary`;
     const overlap = CurveWalk.overlap(pieces);
     if (overlap) {
@@ -159,21 +215,56 @@ export class CurveOperand {
     if ('fork' in joined) {
       throw CurveOperand.forkRefusal(boundary, joined.fork);
     }
-    const open = joined.runs.filter(run => !run.closed)
+    const ends = joined.runs.filter(run => !run.closed)
       .flatMap(run => CurveOperand.freeEnds(run.steps.map(step => step.edge), joined.tolerance));
-    if (open.length > 0) {
+    return {
+      ...joined,
+      open: ends.length > 0
+        ? new BuildError(
+          `${boundary} is not closed: it has open ends at ${CurveOperand.listed(ends.map(CurveOperand.formatPoint))}.`,
+          `Add the missing side, or bridge the gap.`,
+        )
+        : null,
+    };
+  }
+
+  /** The one loop of runs that all close, or the refusal of several. */
+  private static oneLoop(read: { runs: CurveRun[]; tolerance: number }, tool: string): CurveLoop {
+    if (read.runs.length !== 1) {
       throw new BuildError(
-        `${boundary} is not closed: it has open ends at ${CurveOperand.listed(open.map(CurveOperand.formatPoint))}.`,
-        `Add the missing side, or bridge the gap.`,
-      );
-    }
-    if (joined.runs.length !== 1) {
-      throw new BuildError(
-        `${boundary} is ${joined.runs.length} separate loops; a ${tool} takes one.`,
+        `${tool}: the boundary is ${read.runs.length} separate loops; a ${tool} takes one.`,
         `Give the edges of one loop.`,
       );
     }
-    return { steps: joined.runs[0].steps, tolerance: joined.tolerance };
+    return { steps: read.runs[0].steps, tolerance: read.tolerance };
+  }
+
+  /**
+   * The gaps straight segments would close open runs across, each from one
+   * free end to another: the runs strung in the order given, each leaving
+   * by its other free end for the nearest free end of a run not yet
+   * reached, the last back to where the first started. Null when a run
+   * already closes or has no two free ends: nothing there to string.
+   */
+  private static gapsOf(read: { runs: CurveRun[]; tolerance: number }): [Point, Point][] | null {
+    const ends = read.runs.map(run => run.closed ? [] : CurveOperand.freeEnds(run.steps.map(step => step.edge), read.tolerance));
+    if (ends.some(pair => pair.length !== 2)) {
+      return null;
+    }
+    const [[start, first], ...waiting] = ends;
+    const gaps: [Point, Point][] = [];
+    let from = first;
+    while (waiting.length > 0) {
+      // The free end nearest to where the walk stands, among the runs it has not reached.
+      const next = waiting
+        .flatMap((pair, run) => pair.map((point, side) => ({ run, side, distance: from.distanceTo(point) })))
+        .reduce((nearest, candidate) => candidate.distance < nearest.distance ? candidate : nearest);
+      const [pair] = waiting.splice(next.run, 1);
+      gaps.push([from, pair[next.side]]);
+      from = pair[1 - next.side];
+    }
+    gaps.push([from, start]);
+    return gaps;
   }
 
   /** How a refusal names piece `index` of the pieces a tool was given: `curve: piece 2`. */

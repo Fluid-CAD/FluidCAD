@@ -536,6 +536,101 @@ describe("fill", () => {
     });
   });
 
+  describe("single edges of a sketch", () => {
+    /** A 20 by 10 rectangle drawn line by line with a fifth line apart from it, and a point 4 above its middle, each exported. */
+    const drawn = () => {
+      const outline = sketch("xy", () => ({
+        a: line([0, 0], [20, 0]),
+        b: line([20, 0], [20, 10]),
+        c: line([20, 10], [0, 10]),
+        d: line([0, 10], [0, 0]),
+        spare: line([30, 0], [40, 0]),
+      }));
+      const marks = sketch(plane("xy", 4), () => ({ ridge: line([5, 5], [15, 5]), far: line([5, 8], [15, 8]) }));
+      return { outline, marks };
+    };
+
+    it("fills the loop its boundary names edge by edge, hiding the edges it read and leaving the sketch's others on screen", () => {
+      const { outline } = drawn();
+      const g = outline.geometries;
+      const fl = fill(g.a, g.b, g.c, g.d);
+      const scene = render();
+
+      expect(errorOf(fl)).toBeNull();
+      expect(surfaceOf(fl)).toBe("plane");
+      expect(area(sheetOf(fl))).toBeCloseTo(200, 9);
+      for (const used of [g.a, g.b, g.c, g.d]) {
+        expectDisplayConsumed(scene, asObject(used));
+      }
+      // The line the fill did not name is still drawn: a sketch is hidden only as far as it was used.
+      expect(asObject(g.spare).getShapes(undefined, undefined, shownIn(scene))).toHaveLength(1);
+    });
+
+    it("mixes them with edges of a body, and refuses the ones that leave the loop open by its two ends", () => {
+      const wall = extrude(10, segs([[[0, 0], [20, 0]]])).surface() as unknown as ExtrudeBase;
+      const rest = sketch(plane("xy", 10), () => ({
+        up: line([20, 0], [20, 10]),
+        back: line([20, 10], [0, 10]),
+        down: line([0, 10], [0, 0]),
+      }));
+      const closed = fill(wall.endEdges(), rest.geometries.up, rest.geometries.back, rest.geometries.down);
+      const open = fill(wall.endEdges(), rest.geometries.up, rest.geometries.back);
+      render();
+      expect(errorOf(closed)).toBeNull();
+      expect(area(sheetOf(closed))).toBeCloseTo(200, 9);
+      expect(errorOf(open)).toBe(refusal("fill: the boundary is not closed: it has open ends at (0, 0, 10) and (0, 10, 10).", OPEN_HINT));
+    });
+
+    it("takes one as a guide, the surface rising to it, and hides that edge alone", () => {
+      const { outline, marks } = drawn();
+      const g = outline.geometries;
+      const fl = fill(g.a, g.b, g.c, g.d).guides(marks.geometries.ridge);
+      const scene = render();
+      expect(errorOf(fl)).toBeNull();
+      expect(boxOf([sheetOf(fl)]).z[1]).toBeGreaterThan(3.9);
+      expectDisplayConsumed(scene, asObject(marks.geometries.ridge));
+      expect(asObject(marks.geometries.far).getShapes(undefined, undefined, shownIn(scene))).toHaveLength(1);
+    });
+
+    it("gives each edge back to its edit dialog by its own statement, which the preview reads the same edge from", () => {
+      const outline = located(sketch("xy", () => ({
+        a: located(line([0, 0], [20, 0]), 3),
+        b: located(line([20, 0], [20, 10]), 4),
+        c: located(line([20, 10], [0, 10]), 5),
+        d: located(line([0, 10], [0, 0]), 6),
+      })), 2);
+      const g = outline.geometries;
+      const fl = located(fill(g.a, g.b, g.c, g.d), 9);
+      const scene = render();
+      const index = scene.getAllSceneObjects().indexOf(asObject(fl));
+      const result = resolveFeatureSources(scene, { index, type: "fill", line: 9, column: 0 });
+      if (!result.ok || result.feature !== "fill") {
+        throw new Error("expected the fill's sources");
+      }
+      expect(result.boundary).toEqual([3, 4, 5, 6].map(at => ({ kind: "sketch", filePath: FILE, line: at, column: 0 })));
+      const ghost = buildFeatureGhost(scene, {
+        feature: "fill",
+        boundary: result.boundary.flatMap(slot => slot.kind === "sketch" ? [{ kind: "statement" as const, filePath: slot.filePath, line: slot.line }] : []),
+        continuity: "g0", adjacent: [], guides: [], exclude: { filePath: FILE, line: 9 },
+      }, DEFAULT_MESH_CONFIG);
+      expect(ghost).toMatchObject({ ok: true, solids: [{ kind: "surface" }] });
+      expect(ghost).not.toHaveProperty("approximate");
+      expect(ghostBox(ghost)).toEqual({ x: [0, 20], y: [0, 10], z: [0, 0] });
+    });
+
+    it("types a sketch's exported edges as boundary pieces and guides", () => {
+      const check = CheckJs.check({
+        "model.fluid.js": [
+          `import { sketch, line, fill } from "fluidcad/core";`,
+          `const s = sketch("xy", () => { const a = line([0, 0], [20, 0]); const b = line([20, 0], [0, 10]); const c = line([0, 10], [0, 0]); return { a, b, c }; });`,
+          `const fl = fill(s.geometries.a, s.geometries.b, s.geometries.c).guides(s.geometries.a);`,
+        ].join("\n"),
+      });
+      expect(check.diagnostics()).toEqual([]);
+      expect(check.typeOf("model.fluid.js", "fl")).toBe("IFill");
+    });
+  });
+
   describe("what it reads", () => {
     it("leaves the bodies beside it unchanged, and is a body of its own", () => {
       const b = block();
@@ -770,15 +865,92 @@ describe("fill", () => {
     });
 
     it("says why the build refuses, and shows nothing for a pick the scene no longer holds or an empty boundary", () => {
-      located(segs([[[0, 0], [20, 0]], [[20, 0], [20, 10]], [[20, 10], [0, 10]]]), 2);
+      located(sketch("xy", () => {
+        testRect(20, 10);
+        circle([50, 0], 10);
+      }), 2);
       const scene = render();
       expect(preview(scene, { boundary: [ref(2)] })).toEqual({
-        ok: false, surface: true, reason: "fill: the boundary is not closed: it has open ends at (0, 0, 0) and (0, 10, 0).",
+        ok: false, surface: true, reason: "fill: the boundary is 2 separate loops; a fill takes one.",
       });
       const missing = preview(scene, { boundary: [ref(9)] });
       expect(missing.ok).toBe(false);
       expect(missing).not.toHaveProperty("surface");
       expect(preview(scene, {}).ok).toBe(false);
+    });
+
+    describe("of a boundary still open", () => {
+      const OPEN = "fill: the boundary is not closed: it has open ends at (0, 0, 0) and (0, 10, 0).";
+      /** Four lines of a 20 by 10 rectangle and a line apart from them, each on its own line of the file, 3 to 7. */
+      const lines = () => located(sketch("xy", () => {
+        located(line([0, 0], [20, 0]), 3);
+        located(line([20, 0], [20, 10]), 4);
+        located(line([20, 10], [0, 10]), 5);
+        located(line([0, 10], [0, 0]), 6);
+        located(line([0, 0], [20, 10]), 7);
+      }), 2);
+
+      it("draws the surface over the pieces closed by a straight segment across the one gap, marked approximate with the build's refusal", () => {
+        lines();
+        const scene = render();
+        const three = preview(scene, { boundary: [ref(3), ref(4), ref(5)] });
+        expect(three).toMatchObject({ ok: true, solids: [{ kind: "surface" }], approximate: OPEN });
+        expect(three).not.toHaveProperty("warnings");
+        expect(ghostBox(three)).toEqual({ x: [0, 20], y: [0, 10], z: [0, 0] });
+        // Two sides are a triangle once closed.
+        const two = preview(scene, { boundary: [ref(3), ref(4)] });
+        expect(two).toMatchObject({ ok: true, approximate: "fill: the boundary is not closed: it has open ends at (0, 0, 0) and (20, 10, 0)." });
+        expect(ghostBox(two)).toEqual({ x: [0, 20], y: [0, 10], z: [0, 0] });
+        // Closed, the preview is the build's own: nothing approximate about it.
+        expect(preview(scene, { boundary: [ref(3), ref(4), ref(5), ref(6)] })).not.toHaveProperty("approximate");
+      });
+
+      it("strings two runs that do not touch into one loop, each free end to the nearest", () => {
+        lines();
+        const scene = render();
+        const opposite = preview(scene, { boundary: [ref(3), ref(5)] });
+        expect(opposite).toMatchObject({
+          ok: true,
+          solids: [{ kind: "surface" }],
+          approximate: "fill: the boundary is not closed: it has open ends at (0, 0, 0), (20, 0, 0), (20, 10, 0) and (0, 10, 0).",
+        });
+        expect(ghostBox(opposite)).toEqual({ x: [0, 20], y: [0, 10], z: [0, 0] });
+      });
+
+      it("keeps the continuity asked along the real edges, the closing segment a free curve", () => {
+        const wall = located(extrude(10, quarter()).surface(), 3);
+        const scene = render();
+        const rim = edgeAt(wall, [10, 0, 10], [0, 10, 10]);
+        const side = edgeAt(wall, [10, 0, 0], [10, 0, 10]);
+        const open = preview(scene, {
+          boundary: [{ kind: "edge", ...rim }, { kind: "edge", ...side }], continuity: "g1",
+        });
+        expect(open).toMatchObject({ ok: true, solids: [{ kind: "surface" }] });
+        expect(open).toHaveProperty("approximate");
+      });
+
+      it("shows nothing but the refusal where no stand-in has an area: one straight edge, two in a line", () => {
+        lines();
+        located(segs([[[0, 30], [10, 30]], [[10, 30], [20, 30]]]), 12);
+        const scene = render();
+        expect(preview(scene, { boundary: [ref(3)] })).toEqual({
+          ok: false, surface: true, reason: "fill: the boundary is not closed: it has open ends at (0, 0, 0) and (20, 0, 0).",
+        });
+        expect(preview(scene, { boundary: [ref(12)] })).toEqual({
+          ok: false, surface: true, reason: "fill: the boundary is not closed: it has open ends at (0, 30, 0) and (20, 30, 0).",
+        });
+      });
+
+      it("still refuses a fork in its own words, and leaves the build refusing an open boundary", () => {
+        lines();
+        const fl = located(fill(segs([[[0, 40], [20, 40]], [[20, 40], [20, 50]], [[20, 50], [0, 50]]])), 14);
+        const scene = render();
+        const forked = preview(scene, { boundary: [ref(3), ref(4), ref(7), ref(6)] });
+        expect(forked).toMatchObject({ ok: false, surface: true });
+        expect((forked as { reason: string }).reason).toContain("a curve cannot fork");
+        expect(errorOf(fl)).toBe(refusal("fill: the boundary is not closed: it has open ends at (0, 40, 0) and (0, 50, 0).", OPEN_HINT));
+        expect(sheetsOf(fl)).toEqual([]);
+      });
     });
 
     it("reads the bodies beside the boundary as they were before the edited statement", () => {

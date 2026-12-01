@@ -554,9 +554,18 @@ export class EdgeOps {
    * containment can match it.
    */
   static edgeLiesOnEdges(part: Edge, wholes: Edge[], tol: number): boolean {
+    return EdgeOps.edgeLiesOnRaw(part.getShape() as TopoDS_Edge, wholes.map(whole => whole.getShape()), tol);
+  }
+
+  /**
+   * {@link edgeLiesOnEdges} for raw shapes, and for any shape the edge may
+   * lie on — edges, faces, a surface: every interior sample of `part` is
+   * within `tol` of some shape of `wholes`.
+   */
+  static edgeLiesOnRaw(part: TopoDS_Edge, wholes: readonly TopoDS_Shape[], tol: number): boolean {
     let params: { first: number; last: number };
     try {
-      params = EdgeQuery.getEdgeCurveParams(part);
+      params = EdgeQuery.getEdgeCurveParamsRaw(part);
     } catch {
       return false;
     }
@@ -564,11 +573,11 @@ export class EdgeOps {
     for (const t of [0.25, 0.5, 0.75]) {
       let point: Point;
       try {
-        point = EdgeQuery.sampleEdgeCurvePoint(part, params.first + (params.last - params.first) * t);
+        point = EdgeQuery.sampleEdgeCurvePointRaw(part, params.first + (params.last - params.first) * t);
       } catch {
         return false;
       }
-      if (!wholes.some(whole => EdgeOps.distancePointToEdge(point, whole) <= tol)) {
+      if (!wholes.some(whole => EdgeOps.distancePointToShapeRaw(point, whole) <= tol)) {
         return false;
       }
     }

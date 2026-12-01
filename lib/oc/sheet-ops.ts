@@ -60,13 +60,27 @@ export class SheetOps {
     } finally {
       seen.delete();
     }
-    if (distinct.length === 0) {
+    return SheetOps.connectedSets(distinct)
+      .map(group => Sheet.fromTopoDSShell(SheetOps.makeShellRaw(group.map(face => face.getShape()))));
+  }
+
+  /**
+   * Distinct `faces` in the sets their shared edges join: two faces are in
+   * one set when a chain of shared edges (the same edge, not two that
+   * coincide) leads from one to the other. `joins`, when given, is asked
+   * once for each edge two or more of the faces share, with the faces it
+   * bounds, and only the edges it accepts join them — how a surface split
+   * along a cut falls apart into the pieces on either side. The edge handle
+   * is the caller's for the call only. Sets come in the order of their
+   * first face, each face in the order given.
+   */
+  static connectedSets(faces: Face[], joins?: (edge: TopoDS_Shape, bounding: Face[]) => boolean): Face[][] {
+    if (faces.length === 0) {
       return [];
     }
-
-    const compound = ShapeOps.makeCompoundRaw(distinct.map(f => f.getShape()));
+    const compound = ShapeOps.makeCompoundRaw(faces.map(f => f.getShape()));
     const index = TopologyIndex.buildEdgeToFaces(compound);
-    const parent = distinct.map((_, i) => i);
+    const parent = faces.map((_, i) => i);
     const root = (i: number): number => {
       while (parent[i] !== i) {
         parent[i] = parent[parent[i]];
@@ -75,8 +89,11 @@ export class SheetOps {
       return i;
     };
     try {
-      const position = new Map(distinct.map((face, i) => [face, i]));
-      for (const sharing of TopologyIndex.groupFacesByEdgeSlot(index, distinct).values()) {
+      const position = new Map(faces.map((face, i) => [face, i]));
+      for (const [slot, sharing] of TopologyIndex.groupFacesByEdgeSlot(index, faces)) {
+        if (sharing.length < 2 || (joins && !SheetOps.joinsAt(index, slot, sharing, joins))) {
+          continue;
+        }
         for (let k = 1; k < sharing.length; k++) {
           const a = root(position.get(sharing[0])!);
           const b = root(position.get(sharing[k])!);
@@ -90,15 +107,30 @@ export class SheetOps {
       compound.delete();
     }
 
-    const groups = new Map<number, TopoDS_Shape[]>();
-    distinct.forEach((face, i) => {
+    const groups = new Map<number, Face[]>();
+    faces.forEach((face, i) => {
       const group = root(i);
       if (!groups.has(group)) {
         groups.set(group, []);
       }
-      groups.get(group)!.push(face.getShape());
+      groups.get(group)!.push(face);
     });
-    return [...groups.values()].map(group => Sheet.fromTopoDSShell(SheetOps.makeShellRaw(group)));
+    return [...groups.values()];
+  }
+
+  /** {@link connectedSets}' question for the edge at `slot` of the index, its handle freed after. */
+  private static joinsAt(
+    index: ReturnType<typeof TopologyIndex.buildEdgeToFaces>,
+    slot: number,
+    bounding: Face[],
+    joins: (edge: TopoDS_Shape, bounding: Face[]) => boolean,
+  ): boolean {
+    const edge = index.FindKey(slot);
+    try {
+      return joins(edge, bounding);
+    } finally {
+      edge.delete();
+    }
   }
 
   /**

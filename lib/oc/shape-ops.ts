@@ -81,6 +81,25 @@ export class ShapeOps {
   }
 
   /**
+   * A raw shape moved by `matrix`, as a new handle the caller owns: the
+   * geometry alone, with nothing {@link transform} carries. The shape keeps
+   * its orientation; a mirroring move turns a face so its outward normal is
+   * the image of the original's.
+   */
+  static transformRaw(shape: TopoDS_Shape, matrix: Matrix4): TopoDS_Shape {
+    const oc = getOC();
+    const [trsf, disposeTrsf] = Convert.toGpTrsf(matrix);
+    const transformer = new oc.BRepBuilderAPI_Transform(trsf);
+    try {
+      transformer.Perform(shape, true);
+      return transformer.Shape();
+    } finally {
+      transformer.delete();
+      disposeTrsf();
+    }
+  }
+
+  /**
    * {@link transform}, also answering where each of `subShapes` (faces and
    * edges of `shape`) went: its image in the moved shape, parallel to
    * `subShapes`, or null for one `shape` does not hold.

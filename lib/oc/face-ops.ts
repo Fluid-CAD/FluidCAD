@@ -10,6 +10,7 @@ import { Edge } from "../common/edge.js";
 import { Wire } from "../common/wire.js";
 import { mmTol } from "../units/tolerance.js";
 import { SurfaceClass, SurfaceClassifier } from "./surface-classifier.js";
+import { EdgeOps } from "./edge-ops.js";
 
 export class FaceOps {
   /**
@@ -307,6 +308,46 @@ export class FaceOps {
     } finally {
       adaptor.delete();
       rawFace.delete();
+    }
+  }
+
+  /** The one of `faces` nearest `point` (the first of equals); null when there are none, or the kernel measures none. */
+  static nearest<F extends Face | TopoDS_Face>(point: Point, faces: readonly F[]): F | null {
+    let best: F | null = null;
+    let bestDistance = Infinity;
+    for (const face of faces) {
+      const distance = EdgeOps.distancePointToShapeRaw(point, FaceOps.rawOf(face));
+      if (distance < bestDistance) {
+        best = face;
+        bestDistance = distance;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * The point of the face's surface nearest `point`, with the face's
+   * OUTWARD normal there ({@link outwardNormalRaw}, so the face must carry
+   * its orientation in its body). The surface is read untrimmed: for a point
+   * near the face, its foot on the face. Null when the projection finds no
+   * point or the normal is undefined there.
+   */
+  static nearestOnSurfaceRaw(face: TopoDS_Face, point: Point): { point: Point; normal: Vector3d } | null {
+    const oc = getOC();
+    const surface = oc.BRep_Tool.Surface(face);
+    const at = new oc.gp_Pnt(point.x, point.y, point.z);
+    const projection = new oc.GeomAPI_ProjectPointOnSurf(at, surface, oc.Extrema_ExtAlgo.Extrema_ExtAlgo_Grad);
+    try {
+      if (!projection.IsDone() || projection.NbPoints() === 0) {
+        return null;
+      }
+      const { U, V } = projection.LowerDistanceParameters();
+      const normal = FaceOps.outwardNormalRaw(face, { u: U, v: V });
+      return normal ? { point: Convert.toPoint(projection.NearestPoint(), true), normal } : null;
+    } finally {
+      projection.delete();
+      at.delete();
+      surface.delete();
     }
   }
 

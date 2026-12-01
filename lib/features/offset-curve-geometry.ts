@@ -224,7 +224,7 @@ function sideOf(
   let votes = 0;
   for (const edge of chain.getEdges()) {
     const raw = edge.getShape() as TopoDS_Edge;
-    const face = lookup.faceOf(edge) ?? nearestFace(EdgeOps.getEdgeMidPoint(edge), faces);
+    const face = lookup.faceOf(edge) ?? FaceOps.nearest(EdgeOps.getEdgeMidPoint(edge), faces);
     if (!face) {
       continue;
     }
@@ -238,7 +238,7 @@ function sideOf(
         const point = new Point(value.X(), value.Y(), value.Z());
         value.delete();
         const normal = FaceOps.outwardNormalOnEdge(face.getShape() as TopoDS_Face, raw, fraction)
-          ?? normalNear(face, point);
+          ?? FaceOps.nearestOnSurfaceRaw(face.getShape() as TopoDS_Face, point)?.normal;
         if (!normal) {
           continue;
         }
@@ -308,40 +308,6 @@ function nearestSample(samples: readonly Sample[], point: Point): number {
     }
   });
   return best;
-}
-
-/** The face nearest `point`, for an edge the section did not say the face of. */
-function nearestFace(point: Point, faces: readonly Face[]): Face | null {
-  let best: Face | null = null;
-  let bestDistance = Infinity;
-  for (const face of faces) {
-    const distance = EdgeOps.distancePointToShapeRaw(point, face.getShape());
-    if (distance < bestDistance) {
-      best = face;
-      bestDistance = distance;
-    }
-  }
-  return best;
-}
-
-/** The face's outward normal at the point of its surface nearest `point`; null where it has none. */
-function normalNear(face: Face, point: Point): Vector3d | null {
-  const oc = getOC();
-  const raw = face.getShape() as TopoDS_Face;
-  const surface = oc.BRep_Tool.Surface(raw);
-  const at = new oc.gp_Pnt(point.x, point.y, point.z);
-  const projection = new oc.GeomAPI_ProjectPointOnSurf(at, surface, oc.Extrema_ExtAlgo.Extrema_ExtAlgo_Grad);
-  try {
-    if (!projection.IsDone() || projection.NbPoints() === 0) {
-      return null;
-    }
-    const { U, V } = projection.LowerDistanceParameters();
-    return FaceOps.outwardNormalRaw(raw, { u: U, v: V });
-  } finally {
-    projection.delete();
-    at.delete();
-    surface.delete();
-  }
 }
 
 /** Which support face the section cut each of its edges on, by an `IsSame` key, so a chain's edges find theirs. */

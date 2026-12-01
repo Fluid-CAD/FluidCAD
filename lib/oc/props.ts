@@ -76,6 +76,11 @@ export class ShapeProps {
     return { kind: 'vertex', centroid: centre, boundingBox };
   }
 
+  /** The area of every face of `shape`, in mm². */
+  static surfaceArea(shape: TopoDS_Shape): number {
+    return ShapeProps.massOf(shape, 'surface').mass;
+  }
+
   private static massOf(shape: TopoDS_Shape, measure: 'surface' | 'linear'): { mass: number; centroid: { x: number; y: number; z: number } } {
     const oc = getOC();
     const props = new oc.GProp_GProps();

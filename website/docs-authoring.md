@@ -474,18 +474,24 @@ Dialog fields:
   is no toolbar Offset button any more: the old face-outline tool is gone.
 - **Fill** (Surfaces menu, third; tip *Fill a closed loop of edges with a
   surface*; dialog title **Fill**, edit title **Edit fill**; timeline row
-  *Fill n*): **Boundary** (several picks: an edge of a solid or a surface
-  as that edge, a curve or a sketch whole; double-click a surface's rim
-  edge for its loop, right-click for loops and tangent chains; prompt *Pick
-  edges, curves or sketches forming one closed loop*); **Continuity** tabs
+  *Fill n*): **Boundary** (several picks, side by side: an edge of a solid
+  or a surface as that edge, a line / arc / circle / ellipse / spline of a
+  sketch as that one curve (chip *Line · Sketch*, written
+  `s.geometries.l1`), a curve object whole; a side of a rect or another
+  one-statement shape takes its sketch, and so does a sketch's timeline
+  row; double-click a surface's rim edge for its loop or a sketch line for
+  its chain, right-click an edge of a body for loops and tangent chains;
+  prompt *Pick the edges and curves that form one closed loop*); **Continuity** tabs
   **Position** (default) / **Tangent** / **Curvature**; **Adjacent faces**
   (optional, single faces only, a surface's too; hidden on Position; hint
   *Empty: the faces along a surface's rim*); **Guides** (optional: what
   Boundary takes, and vertices). No operation, no scope. Opens with
   Boundary armed and stays there: click Adjacent faces or Guides to arm
   them. Edges selected before clicking Fill go into Boundary, all or none.
-  The preview is the surface in green; while the loop is open the red
-  message gives the open ends. Warnings (an edge of a solid matched by
+  The preview is the surface in green; while the loop is open it is a
+  stand-in closed by straight sides, with the open ends in an orange line
+  under the statement preview, and Apply repeats that message instead of
+  writing; a single straight edge shows the message alone, in red. Warnings (an edge of a solid matched by
   position only, a continuity not reached) show in an orange box under the
   statement preview and do not stop Apply; the applied row carries a
   warning mark. An edit opens Boundary and Adjacent faces on *Current: …*

@@ -25,8 +25,8 @@ The fill can meet the faces next to its boundary at an angle, tangent to them or
 ## In the viewport
 
 1. Open the **Surfaces** menu on the toolbar and click **Fill**. The **Fill** dialog opens with the **Boundary** row armed (blue border).
-2. Pick the boundary: the edges and curves that go round the loop, in any order. **Double-click** a rim edge of a surface to take its whole loop.
-3. As soon as the loop closes, the fill previews in green. Until then the dialog says where the loop is still open.
+2. Pick the boundary side by side: the edges and curves that go round the loop, in any order. A click takes one edge: an edge of a body, or one line or arc of a sketch. **Double-click** takes the whole loop a rim edge of a surface lies on, or the whole chain a sketch line is drawn in.
+3. The fill previews in green from the second or third pick on. While the loop is still open the preview is a stand-in (see [While the boundary is open](#while-the-boundary-is-open)); once it closes, it is the surface **Apply** will make.
 4. Choose a **Continuity**, and for **Tangent** or **Curvature** the **Adjacent faces** if the fill needs them (see [Continuity](#continuity)).
 5. Click **Apply**. The timeline gains a **Fill** row, and in the **Shapes** panel a **Surface** appears.
 
@@ -34,7 +34,7 @@ The fill can meet the faces next to its boundary at an angle, tangent to them or
   src="/img/docs/ui/fill-dialog.png"
   alt="The Fill dialog with the top rim of a post picked, Tangent chosen and the post's wall picked as the adjacent face"
   markers={[
-    {n: 1, x: 44, y: 19, label: 'Boundary', description: 'The closed loop to fill. Takes several picks: edges of solids and surfaces, curves and sketches. Click a chip’s ✕ to drop it.'},
+    {n: 1, x: 44, y: 19, label: 'Boundary', description: 'The closed loop to fill. Takes several picks: edges of solids and surfaces, single lines and arcs of sketches, and curves. Click a chip’s ✕ to drop it.'},
     {n: 2, x: 44, y: 36.6, label: 'Continuity', description: 'How the fill meets the faces beside its boundary: Position, Tangent or Curvature.'},
     {n: 3, x: 44, y: 50.6, label: 'Adjacent faces', description: 'The faces to be continuous with. Optional; shown for Tangent and Curvature. Left empty, the fill follows the faces along a surface’s rim.'},
     {n: 4, x: 44, y: 74.5, label: 'Guides', description: 'Points and curves the fill passes through. Optional.'},
@@ -44,6 +44,16 @@ The fill can meet the faces next to its boundary at an angle, tangent to them or
 />
 
 Edges selected before you click **Fill** go into the **Boundary** row. The selection goes in whole or not at all: with a face or a vertex among it, the row opens empty.
+
+## While the boundary is open
+
+A boundary is picked one side at a time, so for most of the picking it is not closed yet. The dialog previews all the same: it closes the picks with a straight side across each gap and draws the surface over that. Three lines of a rectangle picked, the fourth still missing:
+
+![Three sides of a rectangle picked in the Fill dialog, the surface previewed across the open side, and an orange line naming the two open ends](/img/docs/ui/fill-open-boundary.png)
+
+This preview is only feedback. It shows where the fill is going, not the surface you will get: the straight sides are a guess at what you have not picked yet. The orange line under the dialog says so and names the open ends. While it shows, **Apply** writes nothing and repeats the message; pick the missing side, and the preview becomes the real one.
+
+Picks that cannot enclose anything, such as one straight edge, show the message alone. In code there is no stand-in: `fill()` of an open boundary fails with the same message.
 
 ## Capping an opening
 
@@ -59,7 +69,7 @@ A loop that lies in a plane, with **Position** continuity and no guides, is fill
 
 ## A face from a ring of curves
 
-The boundary may mix edges of bodies with curves and sketches, as long as together they close one loop. Here two walls of a quarter pipe leave a gap. The top rim of one, the bottom rim of the other and two sketch lines go round it:
+The boundary may mix edges of bodies with curves and lines of sketches, as long as together they close one loop. Here two walls of a quarter pipe leave a gap. The top rim of one, the bottom rim of the other and two sketch lines go round it:
 
 ![Two walls of a quarter pipe with the gap between them closed by a patch](/img/docs/surfaces/fill-patch.png)
 
@@ -69,7 +79,7 @@ A side that is missing is usually a line in a sketch, or a [bridge](/docs/curves
 
 ## A flat face in a closed sketch
 
-Click a closed sketch into **Boundary** and the fill is the flat face inside it:
+Pick the lines of a closed sketch into **Boundary**, or double-click one of them to take them all, and the fill is the flat face inside them. To take a sketch whole, whatever it holds, click its row in the timeline:
 
 ![A flat face with one round end](/img/docs/surfaces/fill-sketch.png)
 
@@ -82,10 +92,14 @@ This is the surface an extrude of the same sketch would start from. [Thicken](/d
 | You click | The row takes | Written as |
 |-----------|---------------|------------|
 | An edge of a solid or a surface | That edge | A selector, such as `tube.endEdges()` |
+| A line, an arc, a circle, an ellipse or a spline of a sketch | That one curve | Through its sketch: `s.geometries.l1` |
+| A side of a rectangle, a slot or another shape one statement draws | The whole sketch | Its variable |
+| The timeline row of a sketch | The whole sketch | Its variable |
 | A curve (a bridge, a composite, a projected curve) or its timeline row | The whole curve | Its variable |
-| A sketch, by one of its lines or by its timeline row | The whole sketch | Its variable |
 
-On an edge of a body, **double-click** takes the loop it lies on when it is a rim edge of a surface, and otherwise the group it belongs to, such as the end edges of an extrude. **Right-click** opens a menu of the edge's loops, tangent chains and other groups; hover an item to preview it, click it to add it.
+A sketch line picked on its own is named through its sketch. The dialog gives the sketch a variable and the line a name if they have none, and returns the line from the sketch: `const s = sketch(…, () => { const l1 = line(…); return { l1 }; })`. Only the lines the fill names are hidden afterwards; the rest of the sketch stays on screen. A rectangle is one statement that draws four sides, so its sides have no names of their own: a click on one takes the sketch.
+
+On an edge of a body, **double-click** takes the loop it lies on when it is a rim edge of a surface, and otherwise the group it belongs to, such as the end edges of an extrude. On a sketch line, double-click takes the lines that run on from it end to end: the chain, or the closed loop. **Right-click** on an edge of a body opens a menu of its loops, tangent chains and other groups; hover an item to preview it, click it to add it.
 
 The **Adjacent faces** row takes single faces: a click on a face takes that face, on a solid and on a surface alike, and never a whole surface. The **Guides** row takes what **Boundary** takes, and vertices too.
 
@@ -147,7 +161,7 @@ A fill that builds is never refused for missing its continuity. It builds, and t
 
 ## Guides
 
-A guide is a point or a curve inside the loop that the fill must pass through. Click the **Guides** row, then a vertex, an edge, a curve or a sketch. A rectangle, and a point 12 above its middle:
+A guide is a point or a curve inside the loop that the fill must pass through. Click the **Guides** row, then a vertex, an edge, a curve or a line of a sketch. A rectangle, and a point 12 above its middle:
 
 ![A rectangular sheet rising to a rounded peak in its middle](/img/docs/surfaces/fill-guides.png)
 
@@ -184,6 +198,7 @@ import { fill } from 'fluidcad/core';
 fill(tube.endEdges());                            // a flat lid on a rim
 fill(a, b, c, d);                                 // four curves round a loop
 fill(outline);                                    // the face inside a closed sketch
+fill(wall.endEdges(), s.geometries.l1, s.geometries.l2);  // an edge of a body and two lines of a sketch
 fill(rim).continuity('g1');                       // tangent to the faces along a surface's rim
 fill(rim).continuity('g2').adjacent(wall);        // curvature, continuing the faces given
 fill(outline).guides(marks.geometries.p, crown);  // through a point and a curve
@@ -191,7 +206,7 @@ fill(outline).guides(marks.geometries.p, crown);  // through a point and a curve
 
 | Argument | Takes |
 |----------|-------|
-| `...boundary` | Curves forming one closed loop: selections of edges (`s.endEdges()`, `select(edge()…)`), curves, sketches, or lists of those. |
+| `...boundary` | Curves forming one closed loop: selections of edges (`s.endEdges()`, `select(edge()…)`), curves, sketches, single lines or arcs of a sketch returned from it (`s.geometries.l1`), or lists of those. |
 
 | Chained method | Meaning |
 |----------------|---------|
@@ -226,7 +241,7 @@ A refusal shows in the dialog in place of the preview, and on the row in the tim
 | No surface fits | `fill: could not fit a surface to this boundary (…what went wrong…).` Try **Position**, fewer guides, or simpler patches. |
 | A guide point taken on a selection that matches nothing | `fill: guide 1 names no point.` |
 
-The dialog shows the open-boundary message while you are still picking the loop; it goes when the loop closes.
+While you are still picking the loop, the dialog shows the open-boundary message in orange beside a stand-in preview (see [While the boundary is open](#while-the-boundary-is-open)); it goes when the loop closes.
 
 A warning does not stop the fill. It shows under the dialog in orange, and afterwards as a mark on the timeline row:
 

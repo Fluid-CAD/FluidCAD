@@ -45,7 +45,7 @@ const base = fill(tube.startEdges());       // and one on its bottom rim
 
 | Argument | Accepts |
 |---|---|
-| `...boundary` | Curves forming **one closed loop**: selections of edges of solids or surfaces (`s.endEdges()`, `select(edge()…)`), curve objects (a `bridge`, a `curve`, a projected or intersection curve), sketches and sketch statements. One or more, in any order; a list is taken too: `fill([a, b], c)`. |
+| `...boundary` | Curves forming **one closed loop**: selections of edges of solids or surfaces (`s.endEdges()`, `select(edge()…)`), curve objects (a `bridge`, a `curve`, a projected or intersection curve), sketches, and single lines, arcs or splines of a sketch named through its return value (`sk.geometries.l1`). One or more, in any order; a list is taken too: `fill([a, b], c)`. |
 
 - The pieces must join end to end and close. Ends that nearly meet are
   joined; an edge given twice counts once.
@@ -55,6 +55,9 @@ const base = fill(tube.startEdges());       // and one on its bottom rim
   loop that holds rim edge 0.
 - A missing side is usually a `bridge()` between two ends, or a line in a
   sketch.
+- A side that is one line of a larger sketch is given on its own: return
+  it from the sketch and name it, `fill(body.endEdges(0), sk.geometries.l1,
+  sk.geometries.l2)`. The other curves of that sketch take no part.
 - A boundary with a hole in it (an inner loop) is not supported.
 
 A loop that **lies in a plane**, with no face to match and no guide, is
@@ -238,7 +241,9 @@ thickness or `.symmetric()` gives the other or both.
 
 The boundary and the guides are **read, not used up**: a sketch or a
 curve is hidden and stays readable, an edge of a body leaves the body as
-it is, and the highlight of a `select(…)` leaves the display.
+it is, and the highlight of a `select(…)` leaves the display. Of a sketch
+given edge by edge (`sk.geometries.l1`), only the edges named are hidden:
+the rest of the sketch stays on screen.
 
 ```fluid.js
 import { sketch, circle, extrude, fill, thicken, origin } from "fluidcad/core";

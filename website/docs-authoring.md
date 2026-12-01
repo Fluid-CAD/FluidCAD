@@ -26,7 +26,8 @@ website/docs/
                      composite
   surfaces/          introduction (what a surface is, the Solid / Surface tabs, the surface tools: one
                      table row per tool as it lands; a tool that is a tab of a 3D operation is
-                     documented on that operation's page, under a "Surface" heading), thicken, offset, fill
+                     documented on that operation's page, under a "Surface" heading), thicken, offset, fill,
+                     trim (the split dialog's surface workflow; split itself stays in 3d-operations/)
   booleans/          introduction, fuse, common, subtract
   transforms/        introduction, translate, rotate, mirror
   patterns/          copy, repeat
@@ -289,7 +290,7 @@ document unit / mm / in / *Same as project*.
 create tools **Extrude**, **Revolve**, **Sweep**, **Loft**, **Wrap**,
 **Rib**, the pick tools **Fillet**, **Chamfer**, **Shell**, then
 **Plane**, **Repeat**, **Copy**, the
-**Curves** menu (**Helix**, **Intersect**, **Project**, **Offset**, **Bridge**, **Composite**) and the **Surfaces** menu (**Thicken**, **Offset**, **Fill**), **Mirror**,
+**Curves** menu (**Helix**, **Intersect**, **Project**, **Offset**, **Bridge**, **Composite**) and the **Surfaces** menu (**Thicken**, **Offset**, **Fill**, **Trim**), **Mirror**,
 **Rotate**, **Boolean** (Fuse / Subtract / Common), and the structure tools
 **Part** (appends `part('Part N', () => {})`) and **Connector**. The pick
 tools show a small panel with one value (**Radius** / **Distance** /
@@ -512,12 +513,27 @@ Dialog fields:
   feature it repeated). Repeat refuses connectors and points to Copy.
 - **Rotate**: tabs **Move** (turn in place) / **Copy** (keep originals, add
   turned copies); **Solids** slot; **Axis** slot; **Angle**.
-- **Split**: **Cut** slot (origin plane, plane feature, planar face, or a
-  sketch edge — a line cuts flat, a curve along its swept surface); **Solids**
-  slot (empty = all solids in scope); **Keep** dropdown last (**Both sides /
-  Front side / Back side**). No offset field — offset the plane itself. Click
-  a slot before picking in the viewport. The preview shows removed pieces in
-  red.
+- **Split** (toolbar button, tip *Split solids and surfaces*; also Surfaces
+  menu, fourth, as **Trim** — tip *Cut a surface and keep one side*, same
+  dialog opened on Front side; dialog title **Split**, edit title **Edit
+  split**; timeline row *Split n*): **Cut** row (prompt *Pick a plane, a
+  sketch line, a surface or a curve*: an origin plane quad, a `plane()` quad
+  or row, a sketch line / arc / circle / ellipse / spline by its wire or row
+  (chip *Sketch line — line n*), a face of a surface or a surface's row
+  (the whole surface), a curve's edge or row (the whole curve), faces of a
+  solid or edges of a body one by one — one kind at a time, a pick of
+  another kind replaces it; the origin planes show while it is armed);
+  **Targets** row (solids and surfaces whole, numbered; empty = all solids
+  in scope, prompt *All solids — or pick the solids and surfaces to split*);
+  **Keep** dropdown last (**Both sides / Front side / Back side**). No offset
+  field — offset the plane itself. Opens with Cut armed; a timeline row the
+  armed row cannot take lands in the other one. A selection made before it
+  opens fills Targets, a clicked plane fills Cut. The preview draws the cut
+  (a curve as a line) and the pieces: removed ones red, a surface's kept
+  ones green. *split: the cut does not divide any of the targets.* shows in
+  the orange warnings box; a refusal (a surface or a curve given a solid)
+  in red, and Apply repeats it instead of writing. An edit opens Cut on a
+  *Current: …* chip whatever the cut is.
 - **Boolean**: **Fuse / Subtract / Common**, **Target** and **Tool** solids.
 - **Connector**: **Source** slot (hover faces/edges to see anchor candidates
   — face centre, edge centre / start / end — as a translucent frame; click to

@@ -34,14 +34,16 @@ pieces.
 |---|---|---|---|
 | `'xy'`, `'xz'`, `'yz'`, a `plane()` statement, a planar face selection | an infinite plane | yes | yes |
 | A sketched edge | the sheet it sweeps out of its sketch, both ways | yes | yes |
-| A surface (an object that built one), or a selection of faces not all flat on one plane | those faces as they are (finite) | no | yes |
+| A surface (an object that built one), a split's pieces (`sp.front()`, `sp.back()`, `sp.faces()`, flat or not), or a selection of faces not all flat on one plane | those faces as they are (finite) | no | yes |
 | A curve lying on the target: a projected or intersection curve, an edge selection | the curve itself | no | yes |
 
 - **Plane**: read exactly as `mirror(plane, …)` reads one. A selection of
   planar faces on one plane means that whole plane, past the faces' own
-  edges; to cut with a finite flat surface, pass the surface object. The
-  plane is consumed for display only: its quad leaves the screen from the
-  split on, and a later feature may take it again.
+  edges; to cut with a finite flat surface, pass the surface object — or,
+  for one piece of a split, its side accessor (`sp.front()`), which always
+  stands for the piece as it is. The plane is consumed for display only:
+  its quad leaves the screen from the split on, and a later feature may
+  take it again.
 - **Sketched edge**: an edge of a sketch — a `line()`, `arc()`, `circle()`,
   `ellipse()` or spline, usually a construction edge (`.guide()`). The cut
   is what the edge would sweep if it were extruded out of the sketch both

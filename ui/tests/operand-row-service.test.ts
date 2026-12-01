@@ -656,6 +656,41 @@ describe('the operand-row service — requests', () => {
     }]);
   });
 
+  it('holds Apply back by the refusal the preview gave of the rows on show, until they change or the scene does', async () => {
+    const REFUSED = 'intersect: the faces do not meet.';
+    server.routes.set('api/feature-ghost', () => ({ success: false, surface: true, reason: REFUSED }));
+    const rig = mount();
+    rig.service.enter();
+    rig.click(edge(4));
+    rig.click(face(2));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(rig.message()).toBe(REFUSED);
+    // Apply answers the refusal: nothing is written for the engine to refuse.
+    rig.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rig.message()).toBe(REFUSED);
+    expect(applied(rig.service)).toEqual([]);
+
+    // A render: what was refused was of another scene, whose picks it dropped — Apply asks for them again.
+    server.routes.set('api/feature-ghost', () => new Promise(() => {}));
+    rig.service.update(scene());
+    rig.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rig.message()).toBe('Pick the curves.');
+
+    // A change of the rows frees it too.
+    server.routes.set('api/feature-ghost', () => ({ success: false, surface: true, reason: REFUSED }));
+    const again = mount();
+    again.service.enter();
+    again.click(edge(4));
+    again.click(face(2));
+    await vi.advanceTimersByTimeAsync(300);
+    again.click(face(3));
+    again.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applied(again.service)).toHaveLength(1);
+  });
+
   it('previews a kept row as what the engine resolved it to, an edge in a curve row and a face in a surface row only', async () => {
     server.routes.set('api/feature-ghost', () => ({ success: true, solids: [] }));
     const TARGET: FeatureEditTarget = at(8);

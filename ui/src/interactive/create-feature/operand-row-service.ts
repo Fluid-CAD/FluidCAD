@@ -13,7 +13,7 @@ import { SelectionContextMenu } from '../selection-menu';
 import { ApplyRunner } from './apply-runner';
 import type { ExtraPickRow } from './extra-pick-row';
 import type { FeatureLauncher } from './feature-button';
-import { FeatureGhostOverlay } from './feature-ghost';
+import { FeatureGhostOverlay, type GhostKind } from './feature-ghost';
 import type { OperandRowPanel } from './operand-row-panel';
 import type { OperandKind, OperandSlotControl } from './operand-slot';
 import { RecentClicks, type ClickedPick } from './recent-clicks';
@@ -67,8 +67,12 @@ export type OperandRowWires<R extends string, G extends R = never> = {
   ghost: FeatureGhostRequest & RowGhosts<R, G>;
 };
 
-/** The selection made before the dialog opened, as the page hands it over (`seed`). */
-export type OperandRowSeed = { seed: readonly SelectedEntity[] };
+/**
+ * The selection made before the dialog opened, as the page hands it over
+ * (`seed`), and the plane feature clicked before it (`pendingPlaneShapeId`,
+ * its quad), for a tool that takes planes.
+ */
+export type OperandRowSeed = { seed: readonly SelectedEntity[]; pendingPlaneShapeId?: string | null };
 
 /** What the page hears from a dialog. */
 export type OperandRowHooks = {
@@ -97,6 +101,12 @@ export type OperandRowTool<R extends string, X extends string, T extends Operand
   edit(target: FeatureEditTarget, request: T['edit']): Promise<ApplyFeatureResponse>;
   /** The rows beside the operand rows, under the names the panel arms them by. */
   extraRows: Record<X, ExtraPickRow>;
+  /**
+   * What the preview draws a body as when it names no kind of its own:
+   * `wire` (the default) for a curve tool's result, `plane` for a split's
+   * cut.
+   */
+  ghostKind?: GhostKind;
 };
 
 /** What Apply and the statement preview send: a new statement, or an edit of the one the dialog opened over. */
@@ -142,13 +152,14 @@ const PICKED: Record<OperandKind, string> = { curve: 'edges', surface: 'faces' }
  *   statement's own elements by their place, and nothing while it holds
  *   them all as written. An optional row may be empty, and a row its panel
  *   took off show is left out.
- * - **The warnings**: what the preview says the build would warn of shows
- *   in the dialog beside it, and an edit opens on the warnings its row
- *   carries until the first preview answers. A preview the engine marks
- *   approximate — a stand-in for what the build refuses, such as a fill's
- *   boundary still open — is drawn all the same, with the refusal as a
- *   warning beside it, and Apply answers that refusal until the rows
- *   change.
+ * - **The warnings and refusals**: what the preview says the build would
+ *   warn of shows in the dialog beside it, and an edit opens on the
+ *   warnings its row carries until the first preview answers. A preview the
+ *   engine marks approximate — a stand-in for what the build refuses, such
+ *   as a fill's boundary still open — is drawn all the same, with the
+ *   refusal as a warning beside it; a refusal with nothing to draw reads as
+ *   the dialog's message. Either way Apply answers that refusal, writing
+ *   nothing, until the rows change.
  * - **Every render**, the highlight of what the rows hold, the viewer's
  *   channels for the armed row and the launcher's state.
  *
@@ -203,6 +214,12 @@ export abstract class OperandRowService<
    * held back by it until the rows change.
    */
   private approximate: string | null = null;
+  /**
+   * The refusal the engine gave of the values on show, with nothing to draw
+   * (a surface cut given a solid), or null: Apply is held back by it, as by
+   * a stand-in's, until the rows change or the scene does.
+   */
+  private refusal: string | null = null;
 
   protected constructor(
     container: HTMLElement,
@@ -255,7 +272,10 @@ export abstract class OperandRowService<
       isArmed: () => this.armed,
       build: () => this.editTarget ? this.buildEditRequest(this.editTarget) : this.buildCreateRequest(),
       // What the engine said it would refuse of these very picks is not sent to be refused.
-      validateApply: () => this.approximate === null ? null : { error: this.approximate },
+      validateApply: () => {
+        const held = this.approximate ?? this.refusal;
+        return held === null ? null : { error: held };
+      },
       send: (built, extras) => built.kind === 'edit'
         ? this.tool.edit(built.target, { ...built.request, ...extras })
         : this.tool.create({ ...built.request, ...extras }),
@@ -401,14 +421,14 @@ export abstract class OperandRowService<
     if (state === 'waiting') {
       // Mid-flight to the boundary — whatever the ghost was drawn against
       // is already gone from the view.
-      this.drawGhost(null);
+      this.dropPreview();
       if (!isRollback) {
         this.editSceneStale = true;
       }
       return;
     }
     // At the boundary: the rows re-resolve against the pre-statement scene.
-    this.drawGhost(null);
+    this.dropPreview();
     this.sceneObjects = sceneObjects;
     const stale = this.editSceneStale || this.beforeBoundary;
     const dropped = this.setRowScenes({ dropEntities: stale });
@@ -443,7 +463,7 @@ export abstract class OperandRowService<
     }
     // The geometry under the ghost just changed — drop it now and let the
     // debounce redraw it.
-    this.drawGhost(null);
+    this.dropPreview();
     // A render can put a sketch back in front (live editing) — the armed
     // dialog keeps the free 3D view.
     if (this.sceneSketchActive) {
@@ -480,7 +500,7 @@ export abstract class OperandRowService<
     void this.loadScopeVariables();
     this.setRowScenes({ dropEntities: true });
     if (seeded) {
-      this.takeSeed(seeded.seed);
+      this.takeSeed(seeded);
     }
     this.syncChannels();
     this.refreshHighlight();
@@ -550,7 +570,7 @@ export abstract class OperandRowService<
     this.recentClicks.forget();
     this.syncLauncher();
     this.runner.cancelPreview();
-    this.drawGhost(null);
+    this.dropPreview();
     this.selectionMenu.hide();
     this.closeExtras();
     // The rows let go of what they hold, a consumed object they kept drawn among it.
@@ -753,9 +773,10 @@ export abstract class OperandRowService<
   /**
    * The selection made before the dialog opened lands in the first operand
    * row, handing the border on as a pick there does; a selection the row
-   * cannot take whole leaves it empty.
+   * cannot take whole leaves it empty. A tool whose rows take it otherwise
+   * (a split's plane and bodies) says so here.
    */
-  private takeSeed(seed: readonly SelectedEntity[]): void {
+  protected takeSeed({ seed }: OperandRowSeed): void {
     const row = this.panel.rows[0];
     if (row !== undefined && seed.length > 0 && this.panel.slot(row).takeSelection(seed)?.held) {
       this.panel.advanceFrom(row);
@@ -829,6 +850,7 @@ export abstract class OperandRowService<
    */
   private changed(): void {
     this.approximate = null;
+    this.refusal = null;
     this.panel.setMessage(null);
     this.refreshHighlight();
     this.runner.schedulePreview();
@@ -956,6 +978,7 @@ export abstract class OperandRowService<
       // The engine answered for the values on show: the edited row's own warnings are of its old ones.
       this.rowWarnings = NO_WARNINGS;
       this.approximate = result.solids ? result.approximate ?? null : null;
+      this.refusal = result.notice;
       // A stand-in says, as a warning beside it, what the build refuses.
       this.ghostWarnings = this.approximate === null ? result.warnings ?? NO_WARNINGS : [this.approximate];
     }
@@ -1147,7 +1170,7 @@ export abstract class OperandRowService<
    */
   private drawGhost(solids: GhostSolid[] | null): void {
     if (solids) {
-      this.ghost.set(solids, 'wire');
+      this.ghost.set(solids, this.tool.ghostKind ?? 'wire');
     } else {
       this.ghost.clear();
       this.ghostWarnings = NO_WARNINGS;
@@ -1155,6 +1178,16 @@ export abstract class OperandRowService<
     }
     this.panel.setWarnings(solids ? this.ghostWarnings : this.rowWarnings);
     this.previewDrawn(solids);
+  }
+
+  /**
+   * The preview stops speaking for the rows — the scene under it changed,
+   * or the dialog closed: it clears, and what the engine refused of it no
+   * longer holds Apply back.
+   */
+  private dropPreview(): void {
+    this.refusal = null;
+    this.drawGhost(null);
   }
 
   /** Close what the extra rows opened over the viewport. */

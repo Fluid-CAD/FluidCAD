@@ -34,6 +34,7 @@ import {
   renderConnectorAnchorSuffix,
 } from "./types.js";
 import { Part } from "../features/part.js";
+import { SplitCutSource } from "../features/split-cutter.js";
 import { mmTol } from "../units/tolerance.js";
 
 /**
@@ -387,6 +388,10 @@ export function synthesizeApplyFeature(
     }
 
     const winners = synthesis.groups.map(g => g.winner);
+    const flatSurface = feature === 'split' ? flatSurfaceCutRefusal(scene, attributions, winners) : null;
+    if (flatSurface) {
+      return flatSurface;
+    }
     const featureTypeOf = (producer: SceneObject) => producerFeatureType(producer, winners);
     const names = allocateNames(synthesis.producers, options.namer, featureTypeOf);
     const renderParts = (parts: SelectorPart[]) =>
@@ -859,6 +864,35 @@ function renderPreview(
  * "assume bindable", the same contract as a namer failure; a feature without
  * a source location is already unbindable structurally (`checkBindable`).
  */
+/**
+ * A split's cut picked as whole flat surfaces — every face of each, a
+ * piece of a split clicked in the Cut row — that the synthesis could only
+ * write as a selection of their faces, not through an accessor naming
+ * whole bodies (`sp.front()`): a split reads such a selection as the
+ * infinite plane the faces lie on, where the pick meant the surfaces as
+ * they are (`SplitCutSource.namesSurfaces`). Refused rather than written to
+ * cut something else; null for any other pick.
+ */
+function flatSurfaceCutRefusal(
+  scene: SelectionScene,
+  attributions: PickAttribution[],
+  winners: SelectorPart[],
+): { ok: false; reason: string; pick: PickRef } | null {
+  const faces = attributions.map(attr => attr.picked);
+  if (faces.length === 0 || !faces.every((face): face is Face => face instanceof Face)
+    || winners.every(winner => winner.bodies)
+    || !SplitCutSource.namesSurfaces([], faces, scene.getAllSceneObjects())
+    || !SplitCutSource.commonPlane(faces)) {
+    return null;
+  }
+  return {
+    ok: false,
+    reason: 'split: that flat surface can only be written here as a selection of its faces, which a split reads as the whole plane '
+      + 'they lie on — cut with the surface by its own statement, or with its split\'s front() or back()',
+    pick: attributions[0].ref,
+  };
+}
+
 export function makeStatementBindable(
   bindable?: ProducerBindable,
 ): StatementBindable | undefined {

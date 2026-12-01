@@ -47,6 +47,8 @@ export type SelectorPart = {
   wholeRefs?: SceneObject[];
   /** Geometry constants the filter bakes that no user parameter tracks (filter forms). */
   bakedConstants?: number;
+  /** The accessor reads a bucket of whole bodies (`BucketDef.bodies`, a split's pieces). */
+  bodies?: boolean;
   tier: 0 | 1 | 2 | 3 | 4;
 };
 
@@ -937,12 +939,13 @@ function synthesizeBucketCandidates(
   const accessor = `${accessorPrefix}${bucket.def.accessor}`;
   const args = BucketArguments.of(index, bucket);
   const candidates: SelectorPart[] = [];
+  const bodies = bucket.def.bodies === true ? { bodies: true } : {};
 
   const wholeBucket = bucket.memberKeys.length === pickKeys.size
     && bucket.memberKeys.every(k => pickKeys.has(k));
   if (wholeBucket && resolvesExactly(index, new ShapeFilter(bucket.members).apply(), pickKeys)) {
     candidates.push({
-      producer: feature, accessor, indices: null, filterArgs: null, tier: 0,
+      producer: feature, accessor, indices: null, filterArgs: null, tier: 0, ...bodies,
     });
   }
 
@@ -959,6 +962,7 @@ function synthesizeBucketCandidates(
         indices: null,
         filterArgs: induced.filterArgs,
         tier: induced.constants === 0 ? 1 : 2,
+        ...bodies,
       };
       part.bakedConstants = induced.bakedConstants;
       candidates.push(part);
@@ -968,7 +972,7 @@ function synthesizeBucketCandidates(
   const indices = args.indicesFor(groupAttrs, pickKeys);
   if (indices) {
     candidates.push({
-      producer: feature, accessor, indices, filterArgs: null, tier: 4,
+      producer: feature, accessor, indices, filterArgs: null, tier: 4, ...bodies,
     });
   }
 
@@ -1152,12 +1156,13 @@ function bucketChainForms(
   const { producer: feature, accessorPrefix } = producerBinding(bucket.feature);
   const accessor = `${accessorPrefix}${bucket.def.accessor}`;
   const args = BucketArguments.of(index, bucket);
+  const bodies = bucket.def.bodies === true ? { bodies: true } : {};
 
   const wholeBucket = bucket.memberKeys.length === memberKeys.size
     && bucket.memberKeys.every(k => memberKeys.has(k));
   if (wholeBucket && resolvesExactly(index, new ShapeFilter(bucket.members).apply(), memberKeys)) {
     candidates.push({
-      producer: feature, accessor, indices: null, filterArgs: null, tier: 0,
+      producer: feature, accessor, indices: null, filterArgs: null, tier: 0, ...bodies,
     });
   }
 
@@ -1174,6 +1179,7 @@ function bucketChainForms(
         indices: null,
         filterArgs: `${seedInduced.filterArgs}.withTangents()`,
         tier: seedInduced.constants === 0 ? 1 : 2,
+        ...bodies,
       });
     }
   }
@@ -1187,6 +1193,7 @@ function bucketChainForms(
         indices: null,
         filterArgs: plain.filterArgs,
         tier: plain.constants === 0 ? 1 : 2,
+        ...bodies,
       });
     }
   }
@@ -1194,7 +1201,7 @@ function bucketChainForms(
   const indices = args.indicesFor(members, memberKeys);
   if (indices) {
     candidates.push({
-      producer: feature, accessor, indices, filterArgs: null, tier: 4,
+      producer: feature, accessor, indices, filterArgs: null, tier: 4, ...bodies,
     });
   }
   return candidates;

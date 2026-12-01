@@ -45,3 +45,40 @@ describe('viewer hover move', () => {
     ]);
   });
 });
+
+describe('viewer hover over a face an armed row takes as more than itself', () => {
+  /** A stand-in hovering nothing yet, the cursor over face 2 of `piece`, with `hoverBodies` as an armed row sets it. */
+  function hoveringFace(hoverBodies: ((shapeId: string) => string[] | null) | null) {
+    const tinted: [string, number | null][] = [];
+    const viewer = {
+      selectionHandler: () => {},
+      isMouseDown: false,
+      hoverSuppressed: () => false,
+      pickAt: () => ({ shapeId: 'piece', sub: { type: 'face', index: 2 } }),
+      standardPlanes: { setHover: () => false },
+      standardAxes: { setHover: () => false },
+      assemblyController: null,
+      hoverSuppressForInstance: null,
+      hoverState: null,
+      highlightedEntities: [],
+      highlightedSketchWires: [],
+      ctx: { renderer: { domElement: { style: { cursor: '' } } } },
+      clearHover: () => {},
+      hoverHandler: null,
+      hoverBodies,
+      applyHoverFace: (shapeId: string, faceIndex: number | null) => tinted.push([shapeId, faceIndex]),
+    };
+    (Viewer.prototype as unknown as { updateHover(this: unknown, x: number, y: number): void }).updateHover.call(viewer, 10, 10);
+    return tinted;
+  }
+
+  it('tints every face of each body the row would take — a piece, a surface whole', () => {
+    expect(hoveringFace(() => ['piece'])).toEqual([['piece', null]]);
+    expect(hoveringFace(() => ['wall', 'rim'])).toEqual([['wall', null], ['rim', null]]);
+  });
+
+  it('tints the face under the cursor alone where the row takes the face, or no row says', () => {
+    expect(hoveringFace(() => null)).toEqual([['piece', 2]]);
+    expect(hoveringFace(null)).toEqual([['piece', 2]]);
+  });
+});

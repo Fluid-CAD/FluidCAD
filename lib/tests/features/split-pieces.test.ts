@@ -17,7 +17,12 @@ import type { Shape } from "../../common/shape.js";
 import type { BodyShape } from "../../common/body-shape.js";
 import { testRect } from "../helpers/profiles.js";
 import { expectSoundSolid } from "../helpers/sound-solids.js";
-import { area, asObject, boxOf, errorOf, segs } from "../helpers/swept-surfaces.js";
+import { area, asObject, boxOf, errorOf, ghostBox, locatedIn, segs } from "../helpers/swept-surfaces.js";
+import select from "../../core/select.js";
+import { buildFeatureGhost } from "../../rendering/feature-ghost.js";
+import { DEFAULT_MESH_CONFIG } from "../../oc/mesh.js";
+
+const FILE = "/tmp/split-pieces-test.fluid.js";
 
 /** A 60 × 30 wall standing on XY along y = `y`, x from -30 to 30. */
 const wall = (y = 0) => asObject(extrude(30, segs([[[-30, y], [30, y]]])).surface());
@@ -151,6 +156,66 @@ describe("a split's pieces, by side", () => {
       expect(errorOf(rest)).toBeNull();
       expect(totalArea(rest.getShapes())).toBeCloseTo(60 * 30 - DISC, 3);
       expect(sp.getShapes()).toHaveLength(1);
+    });
+  });
+
+  describe("as the cut of a later split", () => {
+    /**
+     * A flat panel on x from -30 to 30 in the plane y = 0, split at x = 0,
+     * and two walls standing across that plane: one at x = 15, where the
+     * front piece reaches, one at x = -15, where only the back piece does.
+     */
+    function panelAndWalls() {
+      const panel = wall();
+      const sp = split("yz", panel) as unknown as Split;
+      const near = asObject(extrude(20, segs([[[15, -20], [15, 20]]])).surface());
+      const far = asObject(extrude(20, segs([[[-15, -20], [-15, 20]]])).surface());
+      return { sp, near, far };
+    }
+
+    it("cuts with a flat piece as it is, only where it reaches", () => {
+      const { sp, near, far } = panelAndWalls();
+      const cut = split(sp.front(), near, far) as unknown as Split;
+
+      render();
+
+      expect(errorOf(cut)).toBeNull();
+      expect(cut.getCutKind()).toBe('surface');
+      expect(cut.getShapes()).toHaveLength(2);
+      expect(cut.getShapes().map(piece => boxOf([piece]).x)).toEqual([[15, 15], [15, 15]]);
+      // The wall the piece does not reach is untouched.
+      expect(far.getShapes()).toHaveLength(1);
+    });
+
+    it("keeps reading a selection of the same flat faces as their whole plane", () => {
+      const { far } = panelAndWalls();
+      const cut = split(select(face().onPlane("xz")), far) as unknown as Split;
+
+      render();
+
+      expect(errorOf(cut)).toBeNull();
+      expect(cut.getCutKind()).toBe('plane');
+      expect(cut.getShapes()).toHaveLength(2);
+    });
+
+    it("previews a pick of a whole flat piece as that piece, not its plane", () => {
+      const { sp, near, far } = panelAndWalls();
+      locatedIn(FILE, near, 7);
+      locatedIn(FILE, far, 8);
+      const scene = render();
+      const piece = sp.getShapes()[0];
+      const pick = { kind: 'face' as const, shapeId: piece.id, index: 0 };
+
+      const result = buildFeatureGhost(scene, {
+        feature: 'split', keep: 'both', targets: [{ filePath: FILE, line: 7 }, { filePath: FILE, line: 8 }], cut: [pick],
+      }, DEFAULT_MESH_CONFIG);
+
+      expect(result.ok).toBe(true);
+      if (result.ok) {
+        // The cut drawn (the piece itself), then the near wall's two pieces; the far wall is not divided.
+        expect(result.solids.map(solid => solid.kind)).toEqual([undefined, 'surface', 'surface']);
+        expect(ghostBox({ ok: true, solids: [result.solids[0]] })).toEqual({ x: [0, 30], y: [0, 0], z: [0, 30] });
+      }
     });
   });
 

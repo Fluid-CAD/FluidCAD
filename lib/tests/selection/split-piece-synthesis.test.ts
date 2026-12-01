@@ -5,7 +5,7 @@ import extrude from "../../core/extrude.js";
 import plane from "../../core/plane.js";
 import split from "../../core/split.js";
 import thicken from "../../core/thicken.js";
-import { circle, project } from "../../core/2d/index.js";
+import { arc, circle, project } from "../../core/2d/index.js";
 import { SceneObject } from "../../common/scene-object.js";
 import type { Shape } from "../../common/shape.js";
 import type { BodyShape } from "../../common/body-shape.js";
@@ -96,6 +96,51 @@ describe("a pick of one piece of a split", () => {
     const [plusX, minusX] = sp.getShapes();
     expect(argsFor(scene, picksOf(plusX), "offset-surface")).toBe("sp.front()");
     expect(argsFor(scene, picksOf(minusX), "offset-surface")).toBe("sp.back()");
+  });
+
+  describe("as a split's cut", () => {
+    /** A flat panel split at x = 0 (line 3), and an arc wall split at x = 0 (line 5). */
+    function pieces() {
+      const panel = located(asObject(extrude(30, segs([[[-30, 0], [30, 0]]])).surface()), 2);
+      const flat = located(split("yz", panel) as unknown as Split, 3);
+      const arcWall = located(asObject(extrude(30, sketch("xy", () => {
+        arc([20, 40], [-20, 40], [0, 40]);
+      })).surface()), 4);
+      const curved = located(split("yz", arcWall) as unknown as Split, 5);
+      return { flat, curved };
+    }
+    /** A synthesis whose producer probe refuses to bind a split statement. */
+    const noSplits = { bindable: ({ featureType }: { featureType: string }) => featureType !== 'split' };
+
+    it("writes a whole flat piece through its side", () => {
+      const { flat } = pieces();
+      const scene = render();
+
+      const result = synthesizeApplyFeature(scene, picksOf(flat.getShapes()[0]), "split");
+      expect(result.ok && result.args).toBe("sp.front()");
+    });
+
+    it("refuses a whole flat piece it could only write as a selection of its faces, which would cut with their plane", () => {
+      const { flat } = pieces();
+      const scene = render();
+      const picks = picksOf(flat.getShapes()[0]);
+
+      const result = synthesizeApplyFeature(scene, picks, "split", undefined, [], noSplits);
+      expect(result).toEqual({
+        ok: false,
+        reason: "split: that flat surface can only be written here as a selection of its faces, which a split reads as the whole plane "
+          + "they lie on — cut with the surface by its own statement, or with its split's front() or back()",
+        pick: picks[0],
+      });
+    });
+
+    it("writes a curved piece as a selection when it must: its faces are no plane", () => {
+      const { curved } = pieces();
+      const scene = render();
+
+      const result = synthesizeApplyFeature(scene, picksOf(curved.getShapes()[0]), "split", undefined, [], noSplits);
+      expect(result.ok && result.args).toMatch(/^select\(face\(\)/);
+    });
   });
 
   it("is reopened by the edit dialog's sources as the piece's faces, on the piece", () => {

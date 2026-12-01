@@ -786,3 +786,76 @@ describe('editing a split', () => {
     expect(rig.chips('targets')).toEqual(['Sheet', 'Block']);
   });
 });
+
+describe('the Split dialog — one piece of a split as the cut', () => {
+  /** The scene of the other tests, and an earlier split that left two flat pieces of a panel. */
+  function pieceScene(): SceneObjectRender[] {
+    return [
+      ...scene(),
+      {
+        id: 'halves', type: 'split', name: 'Split 1', ownShapes: [], sourceLocation: at(11),
+        sceneShapes: [
+          { shapeId: 'left-half', shapeType: 'surface', meshes: MESH, faceVertices: [[0]] },
+          { shapeId: 'right-half', shapeType: 'surface', meshes: MESH, faceVertices: [[0]] },
+        ],
+      },
+    ] as unknown as SceneObjectRender[];
+  }
+  const LEFT = [{ kind: 'face', shapeId: 'left-half', index: 0 }];
+  // The Shapes panel numbers the surfaces in timeline order: the sheet's, the wall's, then the two halves.
+  const LEFT_CHIP = 'Surface 3 · Split 1';
+  const FLAT = 'split: this piece is flat and can only be written as a selection, which reads as its plane — name the split it comes from.';
+
+  it('takes a click on one half as that half, hovered and lit alone, written as its faces', async () => {
+    const rig = mount(pieceScene());
+    rig.service.enter();
+    const hoverBodies = rig.channels.hoverBodies as (shapeId: string, sub: SelectedEntity['sub']) => string[] | null;
+    expect(hoverBodies('left-half', face(0, 'left-half').sub)).toEqual(['left-half']);
+    expect(hoverBodies('wall-surface', face(0, 'wall-surface').sub)).toEqual(['wall-surface']);
+    expect(hoverBodies('left-half', edge(0, 'left-half').sub)).toBeNull();
+
+    rig.click(face(0, 'left-half'));
+    await settle();
+    expect(rig.chips('cut')).toEqual([LEFT_CHIP]);
+    expect(rig.highlights.at(-1)).toMatchObject({ shapeIds: ['left-half'] });
+    // A second click takes it back off.
+    rig.click(face(0, 'left-half'));
+    await settle();
+    expect(rig.chips('cut')).toEqual([]);
+
+    rig.click(face(0, 'left-half'));
+    rig.arm('targets');
+    rig.click(face(0, 'wall-surface'));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(sent('api/feature-ghost').at(-1)).toMatchObject({ cut: LEFT, targets: [targetGhost(9)] });
+    rig.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applies().at(-1)).toEqual({ feature: 'split', targets: [target(9)], cut: LEFT, keep: 'both', filePath: FILE });
+  });
+
+  it('shows the server\'s refusal of a piece it cannot name, and holds Apply until the cut changes', async () => {
+    server.routes.set('api/apply-feature', body => body.preview && body.cut?.[0]?.shapeId === 'left-half'
+      ? { success: false, reason: FLAT, pick: { kind: 'face', shapeId: 'left-half', index: 0 } }
+      : { success: true, preview: 'split(…)' });
+    const rig = mount(pieceScene());
+    rig.service.enter();
+    rig.click(face(0, 'left-half'));
+    rig.arm('targets');
+    rig.click(face(0, 'wall-surface'));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(rig.message()).toBe(FLAT);
+    rig.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applies()).toEqual([]);
+    expect(rig.message()).toBe(FLAT);
+
+    // The cut changed: the refusal no longer holds, and Apply writes.
+    rig.arm('cut');
+    rig.click(face(0, 'sheet-surface'));
+    await settle();
+    expect(rig.message()).toBe('');
+    rig.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applies().at(-1)).toMatchObject({ cut: [statement(8)], targets: [target(9)] });
+  });
+});

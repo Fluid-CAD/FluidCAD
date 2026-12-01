@@ -750,3 +750,96 @@ describe('editing a thicken', () => {
     expect(await parseFeatureAt(TARGET)).toEqual({ ok: false, reason: REASON });
   });
 });
+
+describe('Thicken on one piece of a split', () => {
+  /** The scene of the other tests, and a split of a wall into a disc (one face) and the wall with a hole (two). */
+  function pieceScene(withThicken = false): SceneObjectRender[] {
+    const split = {
+      id: 'sp', type: 'split', name: 'Split 2', ownShapes: [], sourceLocation: at(8),
+      sceneShapes: [
+        { shapeId: 'disc', shapeType: 'surface', meshes: MESH, faceVertices: [[0]] },
+        { shapeId: 'holed', shapeType: 'surface', meshes: MESH, faceVertices: [[0], [1]] },
+      ],
+    };
+    const base = scene(withThicken);
+    return [...base.slice(0, 4), split, ...base.slice(4)] as unknown as SceneObjectRender[];
+  }
+  const DISC = [{ kind: 'face', shapeId: 'disc', index: 0 }];
+  const HOLED = [0, 1].map(index => ({ kind: 'face', shapeId: 'holed', index }));
+  // The Shapes panel numbers the surfaces in timeline order: the sheet's, the wing's, then the split's two.
+  const DISC_CHIP = 'Surface 3 · Split 2';
+  const HOLED_CHIP = 'Surface 4 · Split 2';
+
+  it('takes a click on the disc as the disc alone, lit alone, hovered alone, previewed and applied as its faces', async () => {
+    server.routes.set('api/feature-ghost', () => solid('add'));
+    const rig = mount(pieceScene());
+    rig.service.enter();
+    // What a hover lights follows the armed row: the piece, a surface whole, a solid's face itself.
+    const hoverBodies = rig.channels.hoverBodies as (shapeId: string, sub: SelectedEntity['sub']) => string[] | null;
+    expect(hoverBodies('disc', face(0, 'disc').sub)).toEqual(['disc']);
+    expect(hoverBodies('sheet-surface', face(0, 'sheet-surface').sub)).toEqual(['sheet-surface']);
+    expect(hoverBodies('block-solid', face(2).sub)).toBeNull();
+
+    rig.click(face(0, 'disc'));
+    expect(rig.chips('surfaces')).toEqual([DISC_CHIP]);
+    expect(rig.highlights.at(-1)).toMatchObject({ entities: [], shapeIds: ['disc'] });
+    await vi.advanceTimersByTimeAsync(300);
+    expect(sent('api/feature-ghost').at(-1)).toMatchObject({ surfaces: DISC });
+    rig.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applies().at(-1)).toEqual({ feature: 'thicken', op: 'add', thickness: 1, symmetric: false, surfaces: DISC, scope: [] });
+    // Closed, the dialog takes its hover rule with it.
+    expect(rig.channels.hoverBodies).toBeNull();
+  });
+
+  it('takes the split\'s timeline row as both pieces, the statement written whole', async () => {
+    const rig = mount(pieceScene());
+    rig.service.enter();
+    rig.service.handleTimelinePick(pieceScene().find(o => o.id === 'sp')!);
+    expect(rig.chips('surfaces')).toEqual(['Split 2']);
+    rig.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applies().at(-1)).toMatchObject({ surfaces: [{ kind: 'statement', ...at(8) }] });
+  });
+
+  it('reopens `thicken(2, sp.front())` on the disc\'s chip, applies it untouched as nothing, and the holed wall in its place', async () => {
+    const TARGET: FeatureEditTarget = at(10);
+    const PARSED = {
+      feature: 'thicken', op: 'add', thickness: 2, thicknessArg: '2', symmetric: false,
+      surfacesTexts: ['sp.front()'], surfacesRefs: [null], surfacesArg: 'sp.front()', scopeTexts: [], scopeRefs: [],
+    } as unknown as ParsedFeatureOf<'thicken'>;
+    // What the engine answers for `sp.front()`: every face of the disc.
+    server.routes.set('api/feature/sources', () => ({
+      ok: true, feature: 'thicken', surfaces: [{ kind: 'entities', entities: [face(0, 'disc')] }], scope: [],
+    }));
+    server.routes.set('api/feature-ghost', () => solid('add'));
+    const objects = pieceScene(true).map(o => o.id === 'th' ? { ...o, sourceLocation: at(10) } : o) as SceneObjectRender[];
+    const INFO = { index: 5, type: 'thicken', expectedStatement: "thicken(2, sp.front()).name('Thicken 1')" };
+    const EDIT = { feature: 'thicken', edit: TARGET, expectedStatement: INFO.expectedStatement };
+    const open = async () => {
+      const rig = mount(objects);
+      rig.service.enterEdit(TARGET, PARSED, INFO);
+      await vi.advanceTimersByTimeAsync(0);
+      rig.service.handleSceneRendered(objects, 4, true);
+      await vi.advanceTimersByTimeAsync(300);
+      return rig;
+    };
+
+    const untouched = await open();
+    expect(untouched.chips('surfaces')).toEqual([DISC_CHIP]);
+    expect(untouched.highlights.at(-1)).toMatchObject({ shapeIds: ['disc'] });
+    expect(sent('api/feature-ghost').at(-1)).toMatchObject({ surfaces: DISC });
+    untouched.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applies().at(-1)).toEqual(EDIT);
+
+    // The disc taken off, the holed wall picked: only that argument is rewritten, against the boundary.
+    const other = await open();
+    other.remove('surfaces', 0);
+    other.click(face(1, 'holed'));
+    expect(other.chips('surfaces')).toEqual([HOLED_CHIP]);
+    other.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applies().at(-1)).toEqual({ ...EDIT, before: { index: 5, type: 'thicken', line: 10, column: 0 }, surfaces: HOLED });
+  });
+});

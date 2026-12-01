@@ -2771,22 +2771,6 @@ const rotateService = new RotateFeatureService(container, viewer, navbar, {
   onSuspendSketchUI: suspendSketchForFeature,
   onResumeSketchUI: resumeSketchForFeature,
 });
-// Constructed after the rotate service so the transform tools sit together
-// in one group (…, Repeat, Copy, | Mirror, Translate, Rotate, Split).
-const splitService = new SplitFeatureService(container, viewer, navbar, {
-  // The current selection seeds the dialog: every selected face/edge
-  // resolves to its owning solid, opening as a target chip, and a pending
-  // plane fills the cut slot. enterPartDialog captures both before its exits
-  // clear them.
-  onEnter: () => {
-    const { selection, pendingPlane } = enterPartDialog('split', { clearPendingPlane: true });
-    return { seed: selection, pendingPlaneShapeId: pendingPlane };
-  },
-  onActiveChange: syncSketchButtonBlocked,
-  onSuspendSketchUI: suspendSketchForFeature,
-  onResumeSketchUI: resumeSketchForFeature,
-  filePath: () => currentSceneAbsPath,
-});
 // The Curves and Surfaces dropdowns sit after the repeat group, ahead of the
 // transform group (`… Repeat, Copy | Curves ▾ | Surfaces ▾ | Mirror …`).
 // Constructed after the transform services so `before: 'transform'` finds
@@ -2976,6 +2960,33 @@ const fillService = new FillFeatureService(container, viewer, navbar,
     onActiveChange: syncSketchButtonBlocked,
     onSuspendSketchUI: suspendSketchForFeature,
     onResumeSketchUI: resumeSketchForFeature,
+  });
+// The Split button closes the transform group (…, Repeat, Copy, | Mirror,
+// Translate, Rotate, Split) — the menus above add groups of their own ahead
+// of it, nothing to it — and the same dialog opens from Surfaces › Trim with
+// Front kept: constructed after the Surfaces menu's other tools so the Trim
+// cell is written among theirs.
+const splitService = new SplitFeatureService(container, viewer, navbar,
+  surfacesMenu.add({
+    id: 'trim-surface',
+    label: 'Trim',
+    iconSrc: iconUrl('split'),
+    tip: 'Cut a surface and keep one side',
+    order: 40,
+  }),
+  {
+    // The current selection seeds the dialog: every selected face/edge
+    // resolves to its owning solid or surface, opening as a target chip, and
+    // a pending plane fills the cut slot. enterPartDialog captures both
+    // before its exits clear them.
+    onEnter: () => {
+      const { selection, pendingPlane } = enterPartDialog('split', { clearPendingPlane: true });
+      return { seed: selection, pendingPlaneShapeId: pendingPlane };
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+    filePath: () => currentSceneAbsPath,
   });
 // Constructed after the transform services so its own navbar group registers
 // after theirs (…, | Mirror, Translate, Rotate, Split, | separator |, Boolean).

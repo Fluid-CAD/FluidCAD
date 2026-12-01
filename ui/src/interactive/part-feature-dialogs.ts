@@ -451,10 +451,12 @@ export class PartFeatureDialogs {
     registry.register(new ServiceDialog('split', s.split, {
       edit: { rowTypes: ['split'], kind: 'split', open: (t, p, i) => s.split.enterEdit(t, p, i) },
       picking: (d) => d.isPicking,
-      // A face or edge selects its whole solid as a target, or (cut slot
-      // armed) a face or a plane quad is the cut plane; the cut slot also
-      // takes one sketched line as the seed of the plane it sweeps out of
-      // its sketch.
+      // Two rows beside no operand row. A click lands in the armed one: in
+      // Targets a face or an edge takes its solid or surface whole; in Cut a
+      // face of a surface or an edge of a curve takes it whole, a face or an
+      // edge of a body that face or edge, a sketch's wire seeds the cut and a
+      // plane quad is the cut plane. A row of the timeline lands in the row
+      // that takes it.
       claims: { click: (d) => d.isPicking, plane: (d) => d.isPlanePicking },
       timelinePicks: true,
       sketchPicks: true,

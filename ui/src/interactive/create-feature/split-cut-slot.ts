@@ -1,0 +1,584 @@
+import type {
+  GhostOperandRef, OperandInputRef, SketchSourceRef, SourceSlotRef, SplitCutKind, SplitCutRef, SplitEditCutRef,
+  SplitGhostCut,
+} from '../../api';
+import type { SceneObjectRender, SubSelection } from '../../types';
+import type { PickSlotChip } from '../pick-slot';
+import { consumedReveal } from './consumed-reveal';
+import type { ArmableControl } from './operand-row-panel';
+import { OperandOptions, type OperandHighlight, type OperandKind, type ScenePick } from './operand-options';
+import {
+  collectPlaneOptions, labelWithPlaneNames, planeOptionForLocation, planeOptionForShape, planeQuadShapeIds,
+  standardPlaneFromText, type PlaneOption,
+} from './plane-bases';
+import { PlaneSlotControl, type StandardPlane } from './plane-slot';
+import type { PickOutcome } from './schema/schema-pickers';
+import { resolveSketchRow, sourceChip } from './sketch-profiles';
+
+/** What the Cut row asks for while it holds nothing: the four kinds of cut. */
+export const CUT_PROMPT = 'Pick a plane, a sketch line, a surface or a curve';
+
+/** What an Apply with the Cut row empty is told. */
+export const EMPTY_CUT = 'Pick the cut: a plane, a sketch line, a surface or a curve.';
+
+/** What a click on a `plane()` the dialog cannot name is told. */
+const PLANE_UNAVAILABLE = 'That plane cannot be referenced — only plane() features can cut.';
+
+/**
+ * The sketch statements a split seed may be: the entity kinds the server
+ * exports through the sketch callback's return value. A line seeds a plane;
+ * any curve seeds the sheet it sweeps out of the sketch.
+ */
+const SEED_TYPES: ReadonlySet<string> = new Set(['line', 'arc', 'circle', 'ellipse', 'eArc', 'spline', 'bezier']);
+
+/** How a chip names an edge or a face picked as itself. */
+const ENTITY_CHIP = { edge: 'Picked edge', face: 'Picked face', vertex: 'Picked vertex' } as const;
+
+/** A sketched edge picked as the cut's seed: its statement and its sketch's, by call site. */
+type SeedEdge = {
+  shapeId: string;
+  line: SketchSourceRef;
+  sketch: SketchSourceRef;
+  label: string;
+};
+
+/** One pick of a surface or a curve cut, and the catalogue that read it: faces and surfaces, or edges and curves. */
+type CutPick = { pick: ScenePick; catalogue: OperandKind };
+
+/** The edited statement's own cut: its text, and — once the engine answers — what it resolved to and was built as. */
+type KeptCut = { text: string; ref: SourceSlotRef | null; kind: SplitCutKind | null };
+
+/** What the Cut row lights in the viewport: picked faces and edges, wires, bodies whole, a `plane()`'s quad. */
+export type CutHighlight = OperandHighlight & { planeQuadIds: string[] };
+
+/** An edit's cut: what the request carries (nothing while the statement's own is kept), and whether it names faces or edges. */
+export type CutEdit = { value: SplitEditCutRef; picksGeometry: boolean };
+
+/** The cut is held back from the requests: the message saying why. */
+type Blocked = { error: string };
+
+/**
+ * The Cut row of the Split dialog: what the statement cuts its targets
+ * with, one of four kinds, each a pick of its own.
+ *
+ * - **A plane**: an origin plane (its quad, shown while the row is armed), a
+ *   `plane()` (its quad or its timeline row) — the infinite plane through
+ *   it. Faces of a solid that all lie flat on one plane are that plane too:
+ *   the engine reads them so.
+ * - **A sketch line**: a line, an arc, a circle, an ellipse or a spline of a
+ *   sketch, by its wire or its timeline row — the sheet it sweeps out of its
+ *   sketch, a line's plane.
+ * - **A surface**: a click on a face of a surface takes the surface whole,
+ *   as its timeline row does; a click on a face of a solid takes that face,
+ *   and further faces of the same solid join it.
+ * - **A curve** lying on the surface it cuts: a click on a curve takes it
+ *   whole (a projected curve, an intersection curve), as its timeline row
+ *   does; a click on an edge of a solid or a surface takes that edge, and
+ *   further edges of the same body join it.
+ *
+ * What a click on a face or an edge stands for is the shared operand
+ * catalogues' to say ({@link OperandOptions}), the rule every surface and
+ * curve row follows. A split names one cut, so a pick of another kind —
+ * another object, faces after edges, a face of another body — takes the
+ * place of what the row held, and a click on what it holds takes it back
+ * off. An edit opens on the statement's own cut as a "Current: …" chip (an
+ * origin-plane literal as that plane), kept as written until a pick
+ * replaces it; its ✕ goes back to it.
+ *
+ * The control holds the row's state over its {@link PlaneSlotControl},
+ * which draws the chips, and answers the cut as each request carries it:
+ * {@link createValue}, {@link editValue}, {@link ghost}. The dialog's
+ * {@link SplitCutRow} routes the viewer's picks in.
+ */
+export class SplitCutSlotControl implements ArmableControl {
+  onArm?: () => void;
+  onChange?: () => void;
+
+  private readonly slot: PlaneSlotControl;
+  /** What a click on a face (surfaces) or an edge (curves) stands for. */
+  private readonly catalogues: Record<OperandKind, OperandOptions> = {
+    surface: new OperandOptions('surface', { label: 'Cut' }),
+    curve: new OperandOptions('curve', { label: 'Cut' }),
+  };
+  private sceneObjects: SceneObjectRender[] = [];
+  private planes: PlaneOption[] = [];
+  /** The picked seed edge (the `sketchEdge` mode), or null. */
+  private seed: SeedEdge | null = null;
+  /** The surface or curve picks (the `picks` mode): one object, or faces or edges of one body. */
+  private picks: CutPick[] = [];
+  /** Edit mode: the statement's own cut; null in create mode. */
+  private kept: KeptCut | null = null;
+
+  constructor(private readonly host: HTMLElement) {
+    this.slot = new PlaneSlotControl(host, { label: 'Cut', prompt: CUT_PROMPT });
+    this.slot.onArm = () => this.onArm?.();
+    this.slot.onChange = () => this.onChange?.();
+    // A single chip's ✕ — the seed's, a plane's — goes back to the statement's own cut, or the prompt.
+    this.slot.onModeChange = () => {
+      this.seed = null;
+    };
+    this.slot.onRemovePick = (index) => {
+      this.picks.splice(index, 1);
+      this.renderPicks();
+    };
+  }
+
+  /** The row holds faces or edges picked as themselves: an edit writes them against the session boundary. */
+  get picksGeometry(): boolean {
+    return this.mode === 'picks' && this.picks.some(held => held.pick.kind === 'entity');
+  }
+
+  setArmed(armed: boolean): void {
+    this.slot.setArmed(armed);
+  }
+
+  /** Create mode: nothing picked, no statement of its own. */
+  reset(): void {
+    this.seed = null;
+    this.picks = [];
+    this.kept = null;
+    this.slot.reset();
+    this.renderPicks();
+  }
+
+  /**
+   * Edit mode: the statement's own cut as a "Current: …" chip — an
+   * origin-plane literal (`'xz'`) as that plane itself — kept as written
+   * until a pick replaces it.
+   */
+  seedKeep(text: string): void {
+    this.seed = null;
+    this.picks = [];
+    this.kept = { text, ref: null, kind: null };
+    this.slot.seedKeep(text);
+    this.renderPicks();
+  }
+
+  /** What the engine resolved the statement's own cut to (`ref`), and what it built it as (`kind`). */
+  setKeptSource(ref: SourceSlotRef | null, kind: SplitCutKind | null): void {
+    if (this.kept) {
+      this.kept = { text: this.kept.text, ref, kind };
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Picks
+  // -------------------------------------------------------------------------
+
+  /**
+   * A viewport click: a sketch's wire seeds the cut, a face reads as a
+   * surface pick and an edge as a curve pick; `ignored` for anything else.
+   */
+  takeClick(shapeId: string, sub: NonNullable<SubSelection>): PickOutcome {
+    if (sub.type === 'sketch') {
+      const owner = this.sceneObjects.find(obj => obj.sceneShapes?.some(shape => shape.shapeId === shapeId)
+        || obj.hiddenShapes?.some(shape => shape.shapeId === shapeId));
+      return owner ? this.takeSeed(owner, shapeId) : 'ignored';
+    }
+    if (sub.type !== 'face' && sub.type !== 'edge') {
+      return 'ignored';
+    }
+    const catalogue: OperandKind = sub.type === 'face' ? 'surface' : 'curve';
+    const pick = this.catalogues[catalogue].pickOfClick(shapeId, sub, false);
+    if (!pick) {
+      return 'ignored';
+    }
+    if ('message' in pick) {
+      return pick;
+    }
+    // A sketch's edge reached as an edge is still the line drawn there: a seed.
+    return pick.kind === 'object' && pick.option.row.type === 'sketch'
+      ? this.takeClick(shapeId, { type: 'sketch', index: 0 })
+      : this.take({ pick, catalogue });
+  }
+
+  /**
+   * A timeline row: a `plane()`'s is that plane, a sketched line's (or
+   * arc's…) seeds the cut, a surface's or a curve's is that object whole;
+   * `ignored` for any other row — a solid's, a sketch's.
+   */
+  takeRow(row: SceneObjectRender): PickOutcome {
+    if (row.type === 'plane') {
+      const option = row.sourceLocation ? planeOptionForLocation(this.planes, row.sourceLocation) : undefined;
+      return option ? this.takePlane(option) : { message: PLANE_UNAVAILABLE };
+    }
+    const seedShape = this.seedShapeOf(row);
+    if (seedShape) {
+      return this.takeSeed(row, seedShape);
+    }
+    const read = this.rowPick(row);
+    if (!read) {
+      return 'ignored';
+    }
+    return 'message' in read ? read : this.take(read);
+  }
+
+  /** Whether the row would take a timeline row ({@link takeRow}), asked without taking it. */
+  offers(row: SceneObjectRender): boolean {
+    return row.type === 'plane' || this.seedShapeOf(row) !== null || this.rowPick(row) !== null;
+  }
+
+  /** A `plane()` quad clicked while the row is armed. */
+  takePlaneQuad(shapeId: string): PickOutcome {
+    const option = planeOptionForShape(shapeId, this.sceneObjects, this.planes);
+    return option ? this.takePlane(option) : { message: PLANE_UNAVAILABLE };
+  }
+
+  /** An origin plane's quad clicked while the row is armed. */
+  takeStandard(plane: StandardPlane): PickOutcome {
+    this.clearPicks();
+    this.slot.selectStandard(plane);
+    return 'taken';
+  }
+
+  /** The `plane()` whose quad was clicked before the dialog opened, when the scene offers it; no events fire. */
+  holdPlane(shapeId: string): boolean {
+    return this.takePlaneQuad(shapeId) === 'taken';
+  }
+
+  /**
+   * A new scene: the planes and the objects on offer rebuild, a picked
+   * plane, seed or object re-finds its statement (and drops when it is
+   * gone), and — when `dropEntities` — picked faces and edges drop, since
+   * the render minted new ids. Answers whether a pick the user made was
+   * dropped.
+   */
+  setScene(sceneObjects: SceneObjectRender[], opts: { dropEntities: boolean }): boolean {
+    this.sceneObjects = sceneObjects;
+    for (const catalogue of Object.values(this.catalogues)) {
+      catalogue.setScene(sceneObjects);
+    }
+    this.planes = collectPlaneOptions(sceneObjects);
+    this.slot.setOptions(this.planes);
+    this.refindSeed();
+    const before = this.picks.length;
+    this.picks = this.picks.flatMap((held): CutPick[] => {
+      if (held.pick.kind === 'entity') {
+        return opts.dropEntities ? [] : [held];
+      }
+      const pick = this.catalogues[held.catalogue].pickLike(held.pick);
+      return pick ? [{ pick, catalogue: held.catalogue }] : [];
+    });
+    this.renderPicks();
+    void this.relabel();
+    return this.picks.length < before;
+  }
+
+  /** Everything the row holds, for the viewport highlight: what it picked, or what the statement's own cut resolved to. */
+  highlight(): CutHighlight {
+    const lit: CutHighlight = { entities: [], wireIds: [], shapeIds: [], planeQuadIds: [] };
+    const selection = this.slot.selection;
+    if (selection?.kind === 'plane') {
+      lit.planeQuadIds.push(...planeQuadShapeIds(selection.option, this.sceneObjects));
+    } else if (selection?.kind === 'sketchEdge' && this.seed) {
+      lit.wireIds.push(this.seed.shapeId);
+    } else if (selection?.kind === 'picks') {
+      for (const held of this.picks) {
+        this.catalogues[held.catalogue].light(held.pick, lit);
+      }
+    } else if (selection?.kind === 'keep') {
+      this.lightKept(lit);
+    }
+    return lit;
+  }
+
+  // -------------------------------------------------------------------------
+  // Requests
+  // -------------------------------------------------------------------------
+
+  /** The create request's cut: in `plane` a plane or a seed, in `cut` a surface or a curve — or why there is none. */
+  createValue(): SplitCutRef | Blocked {
+    const selection = this.slot.selection;
+    switch (selection?.kind) {
+      case 'standard':
+        return { plane: { kind: 'standard', plane: selection.plane } };
+      case 'plane': {
+        const { filePath, line, column } = selection.option;
+        return { plane: { kind: 'plane', filePath, line, column } };
+      }
+      case 'sketchEdge':
+        return this.seed
+          ? { plane: { kind: 'sketchEdge', sketch: this.seed.sketch, line: this.seed.line } }
+          : { error: 'Pick the sketch line first.' };
+      case 'picks':
+        return { cut: this.picks.map(held => SplitCutSlotControl.inputRef(held.pick)) };
+      default:
+        return { error: EMPTY_CUT };
+    }
+  }
+
+  /**
+   * An edit's cut: nothing while the row keeps the statement's own — an
+   * origin-plane literal read back as that very plane among it — else the
+   * new one, as {@link createValue} gives it.
+   */
+  editValue(): CutEdit | Blocked {
+    const selection = this.slot.selection;
+    if (selection?.kind === 'keep' || (selection?.kind === 'standard' && this.writtenAs(selection.plane))) {
+      return { value: {}, picksGeometry: false };
+    }
+    const value = this.createValue();
+    return 'error' in value ? value : { value, picksGeometry: this.picksGeometry };
+  }
+
+  /**
+   * The cut on the preview wire: the row's pick, or the statement's own cut
+   * as the engine resolved it — a surface or a curve by its statement or
+   * its faces or edges in `cut`, never in `plane`. Null while that is not
+   * known (the answer still in flight, an expression it could not place).
+   */
+  ghost(): SplitGhostCut | null {
+    const selection = this.slot.selection;
+    switch (selection?.kind) {
+      case 'standard':
+        return { plane: { kind: 'standard', plane: selection.plane } };
+      case 'plane':
+        return { plane: { kind: 'plane', filePath: selection.option.filePath, line: selection.option.line } };
+      case 'sketchEdge':
+        return this.seed
+          ? { plane: { kind: 'sketchEdge', filePath: this.seed.line.filePath, line: this.seed.line.line, column: this.seed.line.column } }
+          : null;
+      case 'picks':
+        return { cut: this.picks.map(held => SplitCutSlotControl.ghostRef(held.pick)) };
+      case 'keep':
+        return this.keptGhost();
+      default:
+        return null;
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Internals
+  // -------------------------------------------------------------------------
+
+  /** Which kind of cut the row shows. */
+  private get mode(): string | undefined {
+    return this.slot.selection?.kind;
+  }
+
+  /**
+   * Take one surface or curve pick. A click on what the row holds takes it
+   * back off; a face or an edge joins the faces or the edges of the same
+   * body the row holds; anything else takes the place of what it held.
+   */
+  private take(cut: CutPick): PickOutcome {
+    const held = this.mode === 'picks' ? this.picks : [];
+    const at = held.findIndex(other => OperandOptions.same(other.pick, cut.pick));
+    if (at >= 0) {
+      this.picks = held.filter((_, index) => index !== at);
+    } else if (held.length > 0 && held.every(other => SplitCutSlotControl.joins(other.pick, cut.pick))) {
+      this.picks = [...held, cut];
+    } else {
+      this.picks = [cut];
+    }
+    this.seed = null;
+    this.renderPicks();
+    return 'taken';
+  }
+
+  /** A `plane()` as the cut. */
+  private takePlane(option: PlaneOption): PickOutcome {
+    this.clearPicks();
+    this.slot.selectOption(option);
+    return 'taken';
+  }
+
+  /**
+   * A sketched edge seeds the cut — what it sweeps out of its sketch, a
+   * line's plane or a curve's sheet. Only an entity statement that is a
+   * direct child of a sketch qualifies ({@link SEED_TYPES}): the server
+   * exports it through the sketch callback's return value. Picking the seed
+   * the row holds takes it back off.
+   */
+  private takeSeed(owner: SceneObjectRender, shapeId: string): PickOutcome {
+    const sketch = resolveSketchRow(owner, this.sceneObjects);
+    if (!sketch || sketch === owner) {
+      return { message: 'Pick a single sketch edge — the cut follows what that edge sweeps out of its sketch.' };
+    }
+    if (!SEED_TYPES.has(owner.type as string) || !owner.sourceLocation || !sketch.sourceLocation) {
+      return { message: 'Only a sketched line, arc, circle, ellipse, elliptical arc or spline seeds a split — pick one of the sketch.' };
+    }
+    if (owner.sourceLocation.filePath !== sketch.sourceLocation.filePath) {
+      return { message: 'The seed line and its sketch live in different files.' };
+    }
+    const held = this.mode === 'sketchEdge' ? this.seed : null;
+    if (held && held.line.line === owner.sourceLocation.line && held.line.column === owner.sourceLocation.column) {
+      this.seed = null;
+      this.slot.setSketchEdgeChip(null);
+      return 'taken';
+    }
+    this.clearPicks();
+    this.seed = {
+      shapeId,
+      line: { ...owner.sourceLocation },
+      sketch: { ...sketch.sourceLocation },
+      label: `Sketch ${owner.type} — line ${owner.sourceLocation.line}`,
+    };
+    this.slot.setSketchEdgeChip(this.seed.label);
+    return 'taken';
+  }
+
+  /** The shape a sketched entity's row draws, when the row is one a seed can be; null for any other row. */
+  private seedShapeOf(row: SceneObjectRender): string | null {
+    const sketch = resolveSketchRow(row, this.sceneObjects);
+    return sketch && sketch !== row && SEED_TYPES.has(row.type as string)
+      ? OperandOptions.drawnShapeIds(row)[0] ?? null
+      : null;
+  }
+
+  /**
+   * What a surface's or a curve's timeline row stands for, by the shared
+   * catalogues; null for a row of neither — a sketch whole is no cut, its
+   * lines are.
+   */
+  private rowPick(row: SceneObjectRender): CutPick | { message: string } | null {
+    if (resolveSketchRow(row, this.sceneObjects)) {
+      return null;
+    }
+    for (const catalogue of ['surface', 'curve'] as const) {
+      const pick = this.catalogues[catalogue].pickOfRow(row, false);
+      if (pick) {
+        return 'message' in pick ? pick : { pick, catalogue };
+      }
+    }
+    return null;
+  }
+
+  /** The row leaves its surface or curve picks for another kind of cut. */
+  private clearPicks(): void {
+    this.seed = null;
+    this.picks = [];
+    this.renderPicks();
+  }
+
+  /** The seed edge re-finds its statement, which still draws an edge, by call site; it drops when it is gone. */
+  private refindSeed(): void {
+    const seed = this.seed;
+    if (!seed) {
+      return;
+    }
+    const owner = this.sceneObjects.find(o => o.sourceLocation?.filePath === seed.line.filePath
+      && o.sourceLocation.line === seed.line.line && o.sourceLocation.column === seed.line.column && SEED_TYPES.has(o.type as string));
+    const shapeId = owner?.sceneShapes?.[0]?.shapeId ?? owner?.hiddenShapes?.[0]?.shapeId;
+    if (shapeId) {
+      this.seed = { ...seed, shapeId };
+    } else {
+      this.seed = null;
+      this.slot.setSketchEdgeChip(null);
+    }
+  }
+
+  /** The picks' chips, and the hidden curve or surface a pick holds drawn for as long as the row shows it. */
+  private renderPicks(): void {
+    this.slot.setPickChips(this.picks.length > 0 ? this.picks.map(held => SplitCutSlotControl.chipOf(held.pick)) : null);
+    const option = this.mode === 'picks'
+      ? this.picks.flatMap(held => held.pick.kind === 'object' && held.pick.option.consumer ? [held.pick.option] : [])[0]
+      : undefined;
+    consumedReveal.set(this, this.host, option ? { filePath: option.filePath, line: option.line, column: option.column } : null);
+  }
+
+  /** What the statement's own cut resolved to, lit as a pick of it would be. */
+  private lightKept(lit: CutHighlight): void {
+    const { ref, kind } = this.kept ?? { ref: null, kind: null };
+    if (ref?.kind === 'sketch' && kind === 'plane') {
+      lit.planeQuadIds.push(...planeQuadShapeIds(ref, this.sceneObjects));
+      return;
+    }
+    if (ref?.kind === 'sketch' && kind === 'sheet') {
+      const row = this.sceneObjects.find(obj => obj.sourceLocation?.filePath === ref.filePath
+        && obj.sourceLocation.line === ref.line && obj.sourceLocation.column === ref.column);
+      lit.wireIds.push(...(row ? OperandOptions.drawnShapeIds(row) : []));
+      return;
+    }
+    const catalogue = this.catalogues[kind === 'curve' ? 'curve' : 'surface'];
+    for (const pick of catalogue.resolve(ref) ?? []) {
+      catalogue.light(pick, lit);
+    }
+  }
+
+  /** The statement's own cut on the preview wire, as the engine resolved it and built it. */
+  private keptGhost(): SplitGhostCut | null {
+    const { text, ref, kind } = this.kept ?? { text: '', ref: null, kind: null };
+    if (ref?.kind === 'sketch' && kind !== null) {
+      if (kind === 'sheet') {
+        return { plane: { kind: 'sketchEdge', filePath: ref.filePath, line: ref.line, column: ref.column } };
+      }
+      return kind === 'plane'
+        ? { plane: { kind: 'plane', filePath: ref.filePath, line: ref.line } }
+        : { cut: [{ kind: 'statement', filePath: ref.filePath, line: ref.line }] };
+    }
+    if (ref?.kind === 'entities' && kind !== null) {
+      const refs = ref.entities.flatMap((entity): GhostOperandRef[] => entity.sub.type === 'face' || entity.sub.type === 'edge'
+        ? [{ kind: entity.sub.type, shapeId: entity.shapeId, index: entity.sub.index }]
+        : []);
+      if (refs.length > 0) {
+        return { cut: refs };
+      }
+    }
+    const standard = standardPlaneFromText(text);
+    return standard ? { plane: { kind: 'standard', plane: standard } } : null;
+  }
+
+  /** The statement's own cut is this origin plane, written as its literal. */
+  private writtenAs(plane: StandardPlane): boolean {
+    return this.kept?.text.trim().match(/^['"](xy|xz|yz)['"]$/)?.[1] === plane;
+  }
+
+  /** Name the planes and the objects on offer after their variables; the chips repaint. */
+  private async relabel(): Promise<void> {
+    await Promise.all([this.relabelPlanes(), this.relabelPicks('surface'), this.relabelPicks('curve')]);
+  }
+
+  /** The planes under their variables' names, unless the scene moved on meanwhile. */
+  private async relabelPlanes(): Promise<void> {
+    const planes = this.planes;
+    if (planes.length === 0) {
+      return;
+    }
+    const labeled = await labelWithPlaneNames(planes);
+    if (this.planes === planes) {
+      this.planes = labeled;
+      this.slot.setOptions(labeled);
+    }
+  }
+
+  /** One catalogue's objects under their variables' names: the picks it read re-find theirs. */
+  private async relabelPicks(catalogue: OperandKind): Promise<void> {
+    if (!await this.catalogues[catalogue].relabel()) {
+      return;
+    }
+    this.picks = this.picks.map(held => held.catalogue === catalogue
+      ? { catalogue, pick: this.catalogues[catalogue].pickLike(held.pick) ?? held.pick }
+      : held);
+    this.renderPicks();
+  }
+
+  /** Whether a pick joins the picks the row holds: an edge or a face of the same body as the one held. */
+  private static joins(held: ScenePick, pick: ScenePick): boolean {
+    return held.kind === 'entity' && pick.kind === 'entity'
+      && held.entity.shapeId === pick.entity.shapeId && held.entity.sub.type === pick.entity.sub.type;
+  }
+
+  private static chipOf(pick: ScenePick): PickSlotChip {
+    return pick.kind === 'object'
+      ? sourceChip(pick.option, { removable: true })
+      : { label: ENTITY_CHIP[pick.entity.sub.type], removable: true };
+  }
+
+  /** A pick as the apply route takes it: an object by its statement's call site, a face or an edge by its viewport address. */
+  private static inputRef(pick: ScenePick): OperandInputRef {
+    if (pick.kind === 'object') {
+      const { filePath, line, column } = pick.option;
+      return { kind: 'statement', filePath, line, column };
+    }
+    return { kind: pick.entity.sub.type === 'face' ? 'face' : 'edge', shapeId: pick.entity.shapeId, index: pick.entity.sub.index };
+  }
+
+  /** A pick on the preview wire. */
+  private static ghostRef(pick: ScenePick): GhostOperandRef {
+    if (pick.kind === 'object') {
+      return { kind: 'statement', filePath: pick.option.filePath, line: pick.option.line };
+    }
+    return { kind: pick.entity.sub.type === 'face' ? 'face' : 'edge', shapeId: pick.entity.shapeId, index: pick.entity.sub.index };
+  }
+}

@@ -89,6 +89,26 @@ side. Only bodies the cut actually divides lose pieces.
 | Surface | the side the cutting surface's normals point to |
 | Curve on the target | to the right of the curve travelled the way it runs, seen from the target's outer side (tangent × the target's normal) — for a closed curve running counter-clockwise on a surface facing you, the outside |
 
+## Naming one piece
+
+The split's own accessors name its pieces, relative to the statement:
+
+| Accessor | Reads |
+|---|---|
+| `sp.front(...args?)` | every face of each piece kept on the front side |
+| `sp.back(...args?)` | every face of each piece kept on the back side |
+| `sp.faces(...args?)` | every face of every piece, front side first |
+
+A feature given one of them reads whole pieces: `thicken(2, sp.front())`
+uses up the front piece alone, and the others stay with the split. When a
+side holds several pieces, narrow it with face filters or indices, as any
+bucket accessor takes them: `sp.back(face().farthest('x'))`, `sp.back(0)`.
+A side `keep` dropped reads nothing. Through a repeat, `r.instance(k).back()`
+names that instance's pieces. The accessors read the pieces as the split made
+them: once a later feature reshapes or moves a piece, name it through that
+feature. Picking every face of one piece in the app writes these forms, not
+a scene-wide `select()`.
+
 There is no offset option: to cut away from a plane, offset the plane
 itself — `split(plane('xy', 12))`, `split(plane(select(face()…), -8))`.
 
@@ -108,6 +128,7 @@ split(ring, { keep: 'front' });                   // outside a counter-clockwise
 split('xz', s);                                   // a surface: two surfaces
 split(other, { keep: 'back' }, s);                // s cut where the surface `other` crosses it
 split(project(sk, s), { keep: 'front' }, s);      // trim s along a curve laid on it
+thicken(2, sp.back());                            // one side's pieces, named through the split
 ```
 
 ## Example
@@ -180,6 +201,33 @@ const cutLine = sketch(plane("xz", -40), () => {
 });
 const onWall = project(cutLine, lower);
 const trimmed = split(onWall, { keep: "back" }, lower);
+```
+
+A window cut out of a wall along a ring laid on it, then the disc thickened
+on its own: the ring runs counter-clockwise seen from the wall's front, so
+its inside is the front side.
+
+```fluid.js
+import { circle, extrude, line, plane, project, sketch, split, thicken } from "fluidcad/core";
+import { diameter, fix } from "fluidcad/constraints";
+
+const base = sketch("xy", () => {
+  const l = line([-30, 0], [30, 0]);
+  fix(l.start(), [-30, 0]);
+  fix(l.end(), [30, 0]);
+});
+const wall = extrude(30, base).surface();
+
+// A ring drawn in front of the wall, laid onto it.
+const ring = sketch(plane("xz", -20), () => {
+  const c = circle([0, 15], 24);
+  fix(c.center(), [0, 15]);
+  diameter(c, 24);
+});
+const opened = split(project(ring, wall), wall);   // a disc and the wall with a hole
+
+// The disc alone becomes a 2 thick plug; the wall with the hole stays the split's.
+const plug = thicken(2, opened.front());
 ```
 
 `split()` returns a [[api/types/split]].

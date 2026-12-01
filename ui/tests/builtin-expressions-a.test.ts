@@ -77,15 +77,21 @@ describe('the split dialog\'s Keep dropdown', () => {
     const row = rowOf(container, 'keep');
     const select = () => row.q<HTMLSelectElement>('keep');
     const keep = () => {
-      const values = panel.values();
-      return 'error' in values ? values : values.keep;
+      const read = panel.readKeep();
+      return 'error' in read ? read : read.value;
     };
-    return { panel, changes, applies, select, keep, ...row };
+    /** Open over a statement keeping `side`, cut at the XY plane, as the service seeds an edit. */
+    const edit = (side: Parameters<SplitPanel['setKeep']>[0]) => {
+      panel.showEdit();
+      panel.setKeep(side);
+      panel.cut.seedKeep("'xy'");
+    };
+    return { panel, changes, applies, select, keep, edit, ...row };
   }
 
   it('opens a statement\'s expression in expression mode with the option it comes to, and reads it back verbatim', () => {
-    const { panel, pressed, input, select, resolved, shown, keep, changes } = openPanel();
-    panel.showEdit({ keep: { expr: "flag ? 'back' : 'front'" }, planeLabel: "'xy'" });
+    const { edit, pressed, input, select, resolved, shown, keep, changes } = openPanel();
+    edit({ expr: "flag ? 'back' : 'front'" });
     expect(pressed()).toBe(true);
     expect(input().value).toBe("flag ? 'back' : 'front'");
     expect(shown(input())).toBe(true);
@@ -97,8 +103,8 @@ describe('the split dialog\'s Keep dropdown', () => {
   });
 
   it('seeds a reference as the expression of its name, and warns of a value that is no option\'s', () => {
-    const { panel, input, resolved, keep, type } = openPanel();
-    panel.showEdit({ keep: { ref: 'side' }, planeLabel: "'xy'" });
+    const { edit, input, resolved, keep, type } = openPanel();
+    edit({ ref: 'side' });
     expect(input().value).toBe('side');
     expect(resolved()).toEqual({ text: 'Front side', warning: undefined });
     expect(keep()).toEqual({ expr: 'side' });
@@ -108,8 +114,8 @@ describe('the split dialog\'s Keep dropdown', () => {
   });
 
   it('ƒ off lands the dropdown on the resolved option, as a change; ƒ on seeds the chosen option as source', () => {
-    const { panel, toggle, input, select, shown, keep, changes } = openPanel();
-    panel.showEdit({ keep: { expr: "flag ? 'back' : 'front'" }, planeLabel: "'xy'" });
+    const { edit, toggle, input, select, shown, keep, changes } = openPanel();
+    edit({ expr: "flag ? 'back' : 'front'" });
     toggle().click();
     expect(shown(select())).toBe(true);
     expect(keep()).toBe('front');

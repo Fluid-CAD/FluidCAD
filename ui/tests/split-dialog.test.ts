@@ -7,7 +7,6 @@ import type { OperandRowSeed } from '../src/interactive/create-feature/operand-r
 import { CUT_PROMPT, EMPTY_CUT } from '../src/interactive/create-feature/split-cut-slot';
 import { SplitFeatureService } from '../src/interactive/create-feature/split-service';
 import { ALL_SOLIDS } from '../src/interactive/create-feature/split-targets-row';
-import { ToolMenu } from '../src/interactive/create-feature/tool-menu';
 import { FeatureDialogRegistry, type ParsedFeatureOf } from '../src/interactive/feature-dialog-registry';
 import { PartFeatureDialogs, type PartDialogServices } from '../src/interactive/part-feature-dialogs';
 import { Navbar } from '../src/ui/navbar';
@@ -18,8 +17,7 @@ import type { SelectedEntity, Viewer } from '../src/viewer';
 import { FakeSelectionServer } from './fixtures/fake-selection-server';
 
 // The Split dialog — `split(cut, { keep }, ...targets)` — opened from the
-// Split button closing the transform group and, with Front kept, from
-// Surfaces › Trim. Cut takes a plane (an origin plane, a `plane()`), a
+// Split button closing the transform group. Cut takes a plane (an origin plane, a `plane()`), a
 // sketch line (the sheet it sweeps out of its sketch), a surface (a face of
 // a surface takes it whole; faces of a solid one by one) or a curve (a curve
 // whole; edges of a body one by one), one kind at a time. Targets takes
@@ -43,7 +41,6 @@ if (typeof ResizeObserver === 'undefined') {
 }
 
 let server: FakeSelectionServer;
-const menus: ToolMenu[] = [];
 const services: SplitFeatureService[] = [];
 
 beforeEach(() => {
@@ -56,9 +53,6 @@ function unmount(): void {
   for (const service of services.splice(0)) {
     service.exit();
     service.update([]);
-  }
-  for (const menu of menus.splice(0)) {
-    menu.close();
   }
   document.body.innerHTML = '';
 }
@@ -169,11 +163,7 @@ function stubViewer(sceneIsEmpty = false) {
 
 type Row = 'cut' | 'targets';
 
-/**
- * The bar as main.ts builds it: the transform group the Split button joins,
- * the Surfaces menu — Thicken, Offset, Fill, and Trim — the dialog opened
- * from either.
- */
+/** The bar as main.ts builds it: the transform group the Split button closes, the dialog opened from it. */
 function mount(objects: SceneObjectRender[] = scene(), opts: { onEnter?: () => OperandRowSeed | void; sceneIsEmpty?: boolean } = {}) {
   unmount();
   const container = document.createElement('div');
@@ -181,27 +171,11 @@ function mount(objects: SceneObjectRender[] = scene(), opts: { onEnter?: () => O
   const navbar = new Navbar(container);
   navbar.addGroup('create', { immune: true });
   navbar.addGroup('transform');
-  const surfaces = new ToolMenu(navbar, {
-    group: 'surfaces', before: 'transform', label: 'Surfaces', icon: 'surfaces', tip: 'Surfaces tools', tool: 'surfaces',
-    bench: 'Surfaces', quickFindPrefix: 'part', emptyText: 'No tools yet',
-  });
-  menus.push(surfaces);
-  surfaces.add({ id: 'thicken', label: 'Thicken', iconSrc: 'icons/thicken.png', tip: 'Give a surface a thickness', order: 10 });
-  surfaces.add({ id: 'offset-surface', label: 'Offset', iconSrc: 'icons/offset-surface.png', tip: 'Offset faces into a new surface', order: 20 });
-  surfaces.add({ id: 'fill', label: 'Fill', iconSrc: 'icons/fill.png', tip: 'Fill a closed loop of edges with a surface', order: 30 });
-  const trim = surfaces.add({ id: 'trim-surface', label: 'Trim', iconSrc: 'icons/split.png', tip: 'Cut a surface and keep one side', order: 40 });
   const { viewer, highlights, channels, shown } = stubViewer(opts.sceneIsEmpty);
-  const service = new SplitFeatureService(container, viewer, navbar, trim, { onEnter: opts.onEnter, filePath: () => FILE });
+  const service = new SplitFeatureService(container, viewer, navbar, { onEnter: opts.onEnter, filePath: () => FILE });
   services.push(service);
   service.update(objects);
 
-  const menuButton = container.querySelector<HTMLElement>('[data-tool="surfaces"] button')!;
-  const trimButton = () => {
-    if (!surfaces.isOpen) {
-      menuButton.click();
-    }
-    return document.querySelector<HTMLButtonElement>('[data-role="surfaces-menu"] [data-tool="trim-surface"] button')!;
-  };
   const splitButton = () => container.querySelector<HTMLButtonElement>('button[aria-label^="Split solids and surfaces"]')!;
   const panel = () => document.getElementById('fluidcad-split-panel')!;
   const chips = (row: Row) =>
@@ -230,7 +204,7 @@ function mount(objects: SceneObjectRender[] = scene(), opts: { onEnter?: () => O
   /** A shown origin plane clicked. */
   const originPlane = (name: 'xy' | 'xz' | 'yz') => shown.onPick!(name);
   return {
-    container, navbar, surfaces, trim, service, highlights, channels, shown, menuButton, trimButton, splitButton, panel, chips,
+    container, navbar, service, highlights, channels, shown, splitButton, panel, chips,
     badges, prompt, label, remove, message, warnings, keepSelect, keep, arm, apply, click, originPlane,
   };
 }
@@ -275,93 +249,55 @@ const target = (line: number) => at(line);
 const settle = () => vi.advanceTimersByTimeAsync(0);
 const targetGhost = (line: number) => ({ filePath: FILE, line });
 
-describe('Split on the bar and Trim in the Surfaces menu', () => {
+describe('Split on the bar', () => {
   it('shows the Split button in the transform group once the scene holds a solid or a surface, and opens the dialog from it', () => {
-    const { service, splitButton, trim, navbar, panel, chips, label } = mount([]);
-    expect(splitButton().closest('.tooltip')!.classList.contains('hidden')).toBe(true);
-    expect(trim.disabled).toBe(true);
+    const { service, splitButton, navbar, panel, chips, label, keepSelect } = mount([]);
+    const hidden = () => splitButton().closest('.tooltip')!.classList.contains('hidden');
+    expect(hidden()).toBe(true);
     for (const ids of [['block'], ['sheet']]) {
       service.update(scene().filter(o => ids.includes(o.id!)));
-      expect(splitButton().closest('.tooltip')!.classList.contains('hidden'), ids.join()).toBe(false);
-      expect(trim.disabled).toBe(false);
+      expect(hidden(), ids.join()).toBe(false);
       service.update([]);
     }
     // A curve alone is nothing to split.
     service.update(scene().filter(o => o.id === 'pc'));
-    expect(trim.disabled).toBe(true);
+    expect(hidden()).toBe(true);
     expect(navbar.getGroup('transform')).toBeTruthy();
 
     service.update(scene());
     splitButton().click();
     expect(service.isActive).toBe(true);
     expect(splitButton().className).toBe(TOOLBAR_BTN_ACTIVE);
-    expect(trim.active).toBe(false);
     expect(panel().classList.contains('hidden')).toBe(false);
     expect(panel().textContent).toContain('Split');
     expect(label('cut')).toBe('Cut');
     expect(label('targets')).toBe('Targets');
     expect(chips('cut')).toEqual([]);
+    expect(keepSelect().value).toBe('both');
     expect(service.dialogPanel.armedRow).toBe('cut');
     splitButton().click();
     expect(service.isActive).toBe(false);
+    expect(splitButton().className).toBe(TOOLBAR_BTN_BASE);
   });
 
   it('offers the button on a blank document too', () => {
-    const { splitButton, trim } = mount([], { sceneIsEmpty: true });
+    const { splitButton } = mount([], { sceneIsEmpty: true });
     expect(splitButton().closest('.tooltip')!.classList.contains('hidden')).toBe(false);
-    expect(trim.disabled).toBe(false);
   });
 
-  it('lists Trim as the Surfaces menu\'s fourth cell, which opens the dialog with Front kept and reads as armed while it is open', () => {
-    const { surfaces, trim, service, menuButton, trimButton, splitButton, keepSelect } = mount();
-    menuButton.click();
-    expect([...document.querySelectorAll<HTMLElement>('[data-role="surfaces-menu"] [data-tool]')]
-      .map(el => el.dataset.tool)).toEqual(['thicken', 'offset-surface', 'fill', 'trim-surface']);
-    expect(trimButton().textContent).toBe('Trim');
-
-    trimButton().click();
-    expect(service.isActive).toBe(true);
-    expect(surfaces.isOpen).toBe(false);
-    expect(trim.active).toBe(true);
-    expect(menuButton.className).toBe(TOOLBAR_BTN_ACTIVE);
-    expect(splitButton().className).toBe(TOOLBAR_BTN_BASE);
-    expect(keepSelect().value).toBe('front');
-
-    trimButton().click();
-    expect(service.isActive).toBe(false);
-    expect(menuButton.className).toBe(TOOLBAR_BTN_BASE);
-
-    // The Split button opens it on Both, as it always did.
-    splitButton().click();
-    expect(keepSelect().value).toBe('both');
-    // Trim pressed while Split opened it reopens it from Trim, and Split from Trim back again.
-    trimButton().click();
-    expect(service.isActive).toBe(true);
-    expect(trim.active).toBe(true);
-    expect(keepSelect().value).toBe('front');
-    splitButton().click();
-    expect(service.isActive).toBe(true);
-    expect(trim.active).toBe(false);
-    expect(keepSelect().value).toBe('both');
-  });
-
-  it('is found by Quick Find as part:trim-surface under Surfaces — by trim, cut surface and split surface — beside part:split', () => {
-    const { service, keepSelect } = mount();
-    const entry = toolIndex.get('part:trim-surface')!;
-    expect(entry.bench).toBe('Surfaces');
-    expect(entry.label).toBe('Trim');
-    expect(entry.tip).toBe('Cut a surface and keep one side');
-    expect(entry.iconSrc).toBe('icons/split.png');
-    for (const word of ['trim', 'cut surface', 'split surface']) {
-      expect(toolIndex.search(word).map(match => match.tool.id), word).toContain('part:trim-surface');
+  it('is run by Quick Find as part:split, found by trim, cut surface and split surface as well as its own words', () => {
+    const { service } = mount();
+    const entry = toolIndex.get('part:split')!;
+    expect(entry.label).toBe('Split');
+    expect(entry.tip).toBe('Split solids and surfaces');
+    expect(entry.iconSrc).toContain('split');
+    for (const word of ['split', 'cut', 'divide', 'slice', 'trim', 'cut surface', 'split surface']) {
+      expect(toolIndex.search(word).map(match => match.tool.id), word).toContain('part:split');
     }
-    const split = toolIndex.get('part:split')!;
-    expect(split.tip).toBe('Split solids and surfaces');
+    expect(toolIndex.get('part:trim-surface')).toBeNull();
     entry.run();
     expect(service.isActive).toBe(true);
     expect(entry.isActive!()).toBe(true);
-    expect(split.isActive!()).toBe(false);
-    expect(keepSelect().value).toBe('front');
   });
 });
 
@@ -573,9 +509,10 @@ describe('the Split dialog — requests', () => {
     }
   });
 
-  it('applies Trim\'s Front', async () => {
+  it('trims a surface along a curve, keeping the front', async () => {
     const rig = mount();
-    rig.trimButton().click();
+    rig.splitButton().click();
+    rig.keep('front');
     rig.click(edge(0, 'pc-wire'));
     rig.arm('targets');
     rig.click(face(0, 'sheet-surface'));

@@ -18,7 +18,7 @@ const CUT_TIP = 'An origin plane, a plane() or a flat face cuts along its plane;
 
 /**
  * The Split dialog — `split(cut, { keep }, ...targets)`, opened from the
- * Split button and from Surfaces › Trim. Its rows:
+ * Split button. Its rows:
  *
  * - **Cut** ({@link SplitCutSlotControl}): a plane, a sketch line, a
  *   surface or a curve;
@@ -84,7 +84,7 @@ export class SplitPanel extends OperandRowPanel<never, SplitRow> {
     return this.keep.read();
   }
 
-  /** Set the side to keep — the statement's own (a side, or the reference or expression it holds), or Trim's Front; no change fires. */
+  /** Set the side to keep — the statement's own: a side, or the reference or expression it holds; no change fires. */
   setKeep(keep: SplitKeepSide | FeatureRefValue | FeatureExprValue): void {
     this.keep.setValue(choiceSeed(keep));
   }

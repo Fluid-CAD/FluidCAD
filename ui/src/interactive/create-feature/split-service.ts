@@ -33,63 +33,29 @@ export type SplitHooks = OperandRowHooks & {
   filePath: () => string | null;
 };
 
-/** The two entries the dialog opens from. */
-type SplitEntry = 'split' | 'trim';
-
 /**
- * The Split dialog's two entries, as one launcher to the operand-row base:
- * the Split button closing the transform group, on the bar while there is
- * something to split, and Surfaces › Trim, which opens the dialog with
- * Front kept. The entry the open dialog came from reads as armed; a press
- * on the other one reopens the dialog from it.
+ * The Split button closing the transform group, as the operand-row base
+ * drives its launcher: with nothing to split it leaves the bar, and the
+ * transform group with it, rather than greying as a menu cell does.
  */
-class SplitEntries implements FeatureLauncher {
+class SplitButton implements FeatureLauncher {
   onClick?: () => void;
-  /** The entry the open dialog came from — the Split button, unless Trim opened it. */
-  opener: SplitEntry = 'split';
-  private active = false;
 
-  constructor(
-    private readonly button: FeatureButton,
-    private readonly trim: FeatureLauncher,
-    private readonly navbar: Navbar,
-  ) {
-    button.onClick = () => this.press('split');
-    trim.onClick = () => this.press('trim');
+  constructor(private readonly button: FeatureButton, private readonly navbar: Navbar) {
+    button.onClick = () => this.onClick?.();
   }
 
   setActive(active: boolean): void {
-    this.active = active;
-    this.button.setActive(active && this.opener === 'split');
-    this.trim.setActive(active && this.opener === 'trim');
-    if (!active) {
-      this.opener = 'split';
-    }
+    this.button.setActive(active);
   }
 
-  /** With nothing to split the button leaves the bar (and its group with it), and the Trim cell greys. */
   setDisabled(disabled: boolean): void {
     this.navbar.setGroupVisible('transform', !disabled, 'split');
     this.button.setVisible(!disabled);
-    this.trim.setDisabled(disabled);
   }
 
   remove(): void {
     this.button.remove();
-    this.trim.remove();
-  }
-
-  /** A press closes the dialog it opened, or opens it from `entry` — after closing it when the other entry had. */
-  private press(entry: SplitEntry): void {
-    if (this.active) {
-      const from = this.opener;
-      this.onClick?.();
-      if (from === entry) {
-        return;
-      }
-    }
-    this.opener = entry;
-    this.onClick?.();
   }
 }
 
@@ -99,9 +65,9 @@ class SplitEntries implements FeatureLauncher {
  * the cut — a plane, a sketch line, a surface or a curve, picked in the
  * viewport or by its timeline row ({@link SplitCutSlotControl}) — the
  * solids and surfaces it cuts, taken whole, or none for every solid in
- * scope, and the side kept. It opens from the Split button and, with Front
- * kept, from Surfaces › Trim. A selection made before it opens names its
- * targets, and a `plane()` clicked before it its cut.
+ * scope, and the side kept — Front or Back to trim one side off. A
+ * selection made before it opens names its targets, and a `plane()` clicked
+ * before it its cut.
  *
  * The preview draws the cut through the bodies it reaches — a plane or a
  * sheet as a plane does, with its front arrow, a surface as its faces, a
@@ -122,15 +88,12 @@ class SplitEntries implements FeatureLauncher {
  */
 export class SplitFeatureService extends OperandRowService<never, SplitRow, SplitWires, SplitPanel> {
   private readonly cut: SplitCutRow;
-  private readonly entries: SplitEntries;
   private readonly filePath: () => string | null;
 
   constructor(
     container: HTMLElement,
     viewer: Viewer,
     navbar: Navbar,
-    /** The Surfaces menu's Trim cell. */
-    trim: FeatureLauncher,
     hooks: SplitHooks,
   ) {
     // Split joins the transform group — the tools that reposition, reflect
@@ -144,10 +107,9 @@ export class SplitFeatureService extends OperandRowService<never, SplitRow, Spli
       ariaLabel: 'Split solids and surfaces at a plane, along a sketch line, by a surface or along a curve',
       hidden: true,
     });
-    const entries = new SplitEntries(button, trim, navbar);
     const panel = new SplitPanel(container);
     const cut = new SplitCutRow(panel.cut, viewer);
-    super(container, viewer, entries, hooks, panel, {
+    super(container, viewer, new SplitButton(button, navbar), hooks, panel, {
       kind: 'split',
       noun: 'split',
       create: applySplit,
@@ -157,7 +119,6 @@ export class SplitFeatureService extends OperandRowService<never, SplitRow, Spli
       ghostKind: 'plane',
     });
     this.cut = cut;
-    this.entries = entries;
     this.filePath = hooks.filePath;
   }
 
@@ -170,14 +131,6 @@ export class SplitFeatureService extends OperandRowService<never, SplitRow, Spli
   handlePlanePick(shapeId: string): void {
     if (this.isPlanePicking) {
       this.cut.pickPlaneQuad(shapeId);
-    }
-  }
-
-  /** Opened from Surfaces › Trim, the dialog keeps the front side. */
-  override enter(): void {
-    super.enter();
-    if (this.isActive && this.entries.opener === 'trim') {
-      this.panel.setKeep('front');
     }
   }
 

@@ -981,6 +981,8 @@ export type FeatureGhostOutcome = {
   derived?: Record<string, number | string | boolean>;
   /** What the build of these values would warn of, for the dialog to show beside the preview. Absent when there is nothing. */
   warnings?: string[];
+  /** The bodies are a stand-in for what the build refuses, in these words (a fill's boundary still open): the dialog shows both. */
+  approximate?: string;
   reason?: string;
   /**
    * The reason is worth putting in front of the user — a limit they can act

@@ -1085,6 +1085,9 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
       // What the build of these values would warn of: the dialog says it
       // beside the preview.
       ...(result.warnings ? { warnings: result.warnings } : {}),
+      // The bodies stand in for what the build refuses, in these words: the
+      // dialog draws them as feedback and says the refusal beside them.
+      ...(result.approximate ? { approximate: result.approximate } : {}),
       // A translate's distances as the statement will read them: the dialog
       // stands its gizmo on these, a value it cannot evaluate itself included.
       ...(isTranslate ? { translation } : {}),

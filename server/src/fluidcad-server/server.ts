@@ -1985,6 +1985,7 @@ export class FluidCadServer {
             ...(result.frames?.length ? { frames: result.frames as GhostFrame[] } : {}),
             ...(result.derived && Object.keys(result.derived).length ? { derived: { ...result.derived } } : {}),
             ...(result.warnings?.length ? { warnings: [...result.warnings] as string[] } : {}),
+            ...(typeof result.approximate === 'string' ? { approximate: result.approximate } : {}),
           };
         }
         if (result?.paused === true) {

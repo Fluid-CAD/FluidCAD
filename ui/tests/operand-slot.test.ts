@@ -610,3 +610,69 @@ describe('OperandSlotControl — a row of guides and a row of faces only', () =>
     expect(mount('curve').control.rowRefusal).toContain('holds no curve');
   });
 });
+
+describe('OperandSlotControl — a row of sketch edges', () => {
+  /** A line of a sketch as the scene draws it, from `a` to `b`. */
+  const drawn = (id: string, line: number, a: [number, number], b: [number, number], name = 'Line'): SceneObjectRender => row({
+    id, type: 'line', name, parentId: 'outline',
+    sceneShapes: [{ shapeId: `${id}-wire`, shapeType: 'edge', meshes: [{ vertices: [a[0], a[1], 0, b[0], b[1], 0], normals: [], indices: [0, 1] }] }],
+  }, line);
+
+  /** A sketch of three lines end to end, a fourth apart from them, and a block. */
+  const sketched = (): SceneObjectRender[] => [
+    row({ id: 'outline', type: 'sketch', name: 'Sketch 1', isContainer: true }, 2),
+    drawn('a', 3, [0, 0], [20, 0]),
+    drawn('b', 4, [20, 0], [20, 10]),
+    drawn('c', 5, [20, 10], [0, 10]),
+    drawn('apart', 6, [40, 0], [50, 0]),
+    row({ id: 'block', type: 'extrude', name: 'Extrude 1', sceneShapes: [shape('block-solid', 'solid')] }, 8),
+  ];
+
+  function edges() {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const control = new OperandSlotControl(host, { kind: 'curve', label: 'Boundary', prompt: 'Pick', multiple: true, sketchEdges: true });
+    const objects = sketched();
+    control.setScene(objects);
+    const held = () => {
+      const picks = control.picks();
+      return 'keep' in picks ? 'keep' : picks.picks.map(pick => pick.kind === 'object' ? `${pick.row.id}${pick.sketch ? ` of ${pick.sketch.id}` : ''}` : pick.kind);
+    };
+    return { control, objects, held };
+  }
+  const wire: SubSelection = { type: 'sketch', index: 0 };
+
+  it('takes a click on a sketch\'s wire as the one line drawn there, always, and the sketch whole only by its row', () => {
+    const { control, objects, held } = edges();
+    expect(control.picksEntities).toBe(true);
+    expect(control.takeClick('a-wire', wire)).toBe('taken');
+    expect(control.takeClick('c-wire', wire)).toBe('taken');
+    expect(control.takeClick('block-solid', edge(2))).toBe('taken');
+    expect(held()).toEqual(['a of outline', 'c of outline', 'entity']);
+    // It stays so across a reset and an edit's seed, which a row that only can pick them does not.
+    control.reset();
+    expect(control.picksEntities).toBe(true);
+    control.takeClick('b-wire', wire);
+    expect(held()).toEqual(['b of outline']);
+    // The sketch's row is the whole sketch, which takes its line's place; a line's row is that line.
+    expect(control.takeRow(objects[0])).toBe('taken');
+    expect(held()).toEqual(['outline']);
+    expect(control.takeRow(objects[4])).toBe('taken');
+    expect(held()).toEqual(['apart of outline']);
+  });
+
+  it('takes the chain a line is drawn in on a double-click, the lines it holds staying where they are', async () => {
+    const { control, held } = edges();
+    control.takeClick('c-wire', wire);
+    // The double-click's two clicks on `a` toggle it; the chain joins either way.
+    control.takeClick('a-wire', wire);
+    control.takeClick('a-wire', wire);
+    expect(await control.takeDoubleClick('a-wire', wire)).toBe('taken');
+    expect(held()).toEqual(['c of outline', 'a of outline', 'b of outline']);
+    // Nothing left to add: the gesture is no change.
+    expect(await control.takeDoubleClick('b-wire', wire)).toBe('ignored');
+    // A line with nothing at its ends is its own chain.
+    expect(await control.takeDoubleClick('apart-wire', wire)).toBe('taken');
+    expect(held()).toEqual(['c of outline', 'a of outline', 'b of outline', 'apart of outline']);
+  });
+});

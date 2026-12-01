@@ -17,14 +17,18 @@ import type { SelectedEntity, Viewer } from '../src/viewer';
 import { FakeSelectionServer } from './fixtures/fake-selection-server';
 
 // The Fill dialog of the Surfaces menu: `fill(...boundary)`, a surface
-// inside one closed loop of edges and curves. Boundary is a curve row: an
-// edge of a body as that edge, a curve or a sketch whole. Continuity is
+// inside one closed loop of edges and curves. Boundary is a curve row,
+// picked side by side: an edge of a body as that edge, a line of a sketch
+// as that line — written through its sketch —, a curve whole; a sketch is
+// whole only by its row in the timeline. Continuity is
 // Position, Tangent or Curvature. Adjacent faces is a row of single faces —
 // a surface's face too, never the surface — that may stay empty and is off
 // show at Position. Guides is a curve row that takes vertices and may stay
-// empty. The fill previews as a surface; the engine's refusal (an open
-// boundary, with its ends) reads in the dialog as a message, and what the
-// build would warn of as warnings beside the preview. A timeline
+// empty. The fill previews as a surface — over a boundary still open as a
+// stand-in the engine closes with straight sides, its refusal a warning
+// beside it that holds Apply back; a refusal with nothing to draw reads as
+// a message, and what the build would warn of as warnings beside the
+// preview. A timeline
 // double-click on a fill's row reopens it on the statement, and Apply sends
 // only what changed. The dialog talks to a stubbed network
 // (FakeSelectionServer): the shared worker would bind it to another test
@@ -221,9 +225,12 @@ const PATCH: GhostSolid['meshes'] = [
 /** The ghost route's answer: the fill, as a surface. */
 const SURFACE = { success: true, solids: [{ kind: 'surface', meshes: PATCH }] };
 
-/** The sketch on every wire, picked whole — never one of its edges by viewport address. */
+/** The sketch taken whole, by its row in the timeline. */
 const SKETCH_PICK = { kind: 'statement', ...at(2) };
 const SKETCH_GHOST = { kind: 'statement', filePath: FILE, line: 2 };
+/** The sketch's one line picked in the viewport: written through its sketch, previewed by its own statement — never by a viewport address. */
+const LINE_PICK = { kind: 'sketch-entity', sketch: at(2), entity: at(3) };
+const LINE_GHOST = { kind: 'statement', filePath: FILE, line: 3 };
 const BRIDGE_PICK = { kind: 'statement', ...at(7) };
 const tubeEdges = (...indexes: number[]) => indexes.map(index => ({ kind: 'edge', shapeId: 'tube-surface', index }));
 const blockEdges = (...indexes: number[]) => indexes.map(index => ({ kind: 'edge', shapeId: 'block-solid', index }));
@@ -290,7 +297,7 @@ describe('Fill in the Surfaces menu', () => {
 });
 
 describe('the Fill dialog — picks', () => {
-  it('opens with Boundary armed, taking an edge of a body as that edge and a sketch or a curve whole', () => {
+  it('opens with Boundary armed, taking an edge of a body as that edge, a line of a sketch as that line and a curve whole', () => {
     const { service, channels, chips, click } = mount();
     service.enter();
     const panel = service.dialogPanel;
@@ -302,7 +309,7 @@ describe('the Fill dialog — picks', () => {
     click(edge(4));
     expect(service.handleSketchPick('outline-wire')).toBe(true);
     click(edge(0, 'br-wire'));
-    expect(chips('boundary')).toEqual(['Picked edge', 'Picked edge', 'Sketch', 'Bridge 1']);
+    expect(chips('boundary')).toEqual(['Picked edge', 'Picked edge', 'Line · Sketch', 'Bridge 1']);
     // A face and a vertex are no boundary piece.
     click(face(2));
     click(vertex(1));
@@ -311,14 +318,17 @@ describe('the Fill dialog — picks', () => {
     expect(panel.armedRow).toBe('boundary');
     // A click on what it holds takes it back off.
     click(edge(4));
-    expect(chips('boundary')).toEqual(['Picked edge', 'Sketch', 'Bridge 1']);
+    expect(chips('boundary')).toEqual(['Picked edge', 'Line · Sketch', 'Bridge 1']);
   });
 
-  it('takes a sketch\'s or a curve\'s timeline row in Boundary, and refuses a solid\'s in the row\'s words', () => {
+  it('takes a sketch whole by its timeline row, the line picked before giving way to it, a curve\'s row, and refuses a solid\'s in the row\'s words', () => {
     const { service, chips, message } = mount();
     service.enter();
     expect(service.handleTimelinePick(rowOf('block'))).toBe(true);
     expect(message()).toContain('Extrude 2 holds no curve');
+    // A line's own row is that line; its sketch's row the whole sketch, which takes the line's place.
+    expect(service.handleTimelinePick(rowOf('outline'))).toBe(true);
+    expect(chips('boundary')).toEqual(['Line · Sketch']);
     expect(service.handleTimelinePick(rowOf('sk'))).toBe(true);
     expect(service.handleTimelinePick(rowOf('br'))).toBe(true);
     expect(chips('boundary')).toEqual(['Sketch', 'Bridge 1']);
@@ -403,29 +413,37 @@ describe('the Fill dialog — picks', () => {
     click(edge(0, 'br-wire'));
     click(edge(7));
     service.handleSketchPick('outline-wire');
-    expect(chips('guides')).toEqual(['Picked vertex', 'Bridge 1', 'Picked edge', 'Sketch']);
+    expect(chips('guides')).toEqual(['Picked vertex', 'Bridge 1', 'Picked edge', 'Line · Sketch']);
     // A face is no guide; a click on a guide it holds takes it back off.
     click(face(1));
     click(vertex(3));
-    expect(chips('guides')).toEqual(['Bridge 1', 'Picked edge', 'Sketch']);
+    expect(chips('guides')).toEqual(['Bridge 1', 'Picked edge', 'Line · Sketch']);
   });
 });
 
 describe('the Fill dialog — requests', () => {
-  it('refuses an Apply with no boundary, and applies a sketch whole at Position with no adjacent faces and no guides', async () => {
+  it('refuses an Apply with no boundary, and applies a line of a sketch through its sketch, at Position with no adjacent faces and no guides', async () => {
     const rig = mount();
     rig.service.enter();
     rig.apply();
     await vi.advanceTimersByTimeAsync(0);
-    expect(rig.message()).toBe('Pick the boundary: edges, curves or sketches forming one closed loop.');
+    expect(rig.message()).toBe('Pick the boundary: the edges and curves that form one closed loop.');
     expect(applies()).toEqual([]);
 
-    // A sketch is sent as its statement: an edge of it by viewport address is refused on apply.
+    // A line of a sketch is sent by its sketch's statement and its own: the server names it through the sketch.
     rig.service.handleSketchPick('outline-wire');
     rig.apply();
     await vi.advanceTimersByTimeAsync(0);
-    expect(applies()).toEqual([{ feature: 'fill', boundary: [SKETCH_PICK], continuity: 'g0', adjacent: [], guides: [] }]);
+    expect(applies()).toEqual([{ feature: 'fill', boundary: [LINE_PICK], continuity: 'g0', adjacent: [], guides: [] }]);
     expect(rig.service.isActive).toBe(false);
+
+    // The sketch's row in the timeline is the whole sketch, by its statement.
+    const whole = mount();
+    whole.service.enter();
+    whole.service.handleTimelinePick(rowOf('sk'));
+    whole.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applies().at(-1)).toEqual({ feature: 'fill', boundary: [SKETCH_PICK], continuity: 'g0', adjacent: [], guides: [] });
   });
 
   it('applies a mixed boundary with a continuity, the adjacent faces and the guides, a vertex among them', async () => {
@@ -447,7 +465,7 @@ describe('the Fill dialog — requests', () => {
       boundary: [...blockEdges(4, 5), BRIDGE_PICK],
       continuity: 'g2',
       adjacent: blockFaces(2),
-      guides: [{ kind: 'vertex', shapeId: 'block-solid', index: 3 }, SKETCH_PICK],
+      guides: [{ kind: 'vertex', shapeId: 'block-solid', index: 3 }, LINE_PICK],
     });
   });
 
@@ -494,11 +512,61 @@ describe('the Fill dialog — preview, refusals and warnings', () => {
       boundary: tubeEdges(0),
       continuity: 'g1',
       adjacent: [{ kind: 'face', shapeId: 'tube-surface', index: 0 }],
-      guides: [{ kind: 'vertex', shapeId: 'block-solid', index: 2 }, SKETCH_GHOST],
+      guides: [{ kind: 'vertex', shapeId: 'block-solid', index: 2 }, LINE_GHOST],
     });
   });
 
-  it('shows the open ends while the boundary is open, with no preview, and clears once it closes', async () => {
+  it('draws the stand-in of a boundary still open with its open ends as a warning, keeps it across the next pick, and holds Apply back until the loop closes', async () => {
+    server.routes.set('api/feature-ghost', () => ({ ...SURFACE, approximate: OPEN }));
+    const set = vi.spyOn(FeatureGhostOverlay.prototype, 'set');
+    const clear = vi.spyOn(FeatureGhostOverlay.prototype, 'clear');
+    const rig = mount();
+    rig.service.enter();
+    rig.click(edge(4));
+    rig.click(edge(5));
+    await vi.advanceTimersByTimeAsync(300);
+    // The surface over the picks closed by a straight side is drawn; what the build refuses reads beside it, not as a blocking message.
+    expect(set).toHaveBeenLastCalledWith(SURFACE.solids, 'wire');
+    expect(rig.warnings()).toEqual([OPEN]);
+    expect(rig.message()).toBe('');
+
+    // Apply answers the refusal instead of writing a statement that fails.
+    rig.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rig.message()).toBe(OPEN);
+    expect(applies()).toEqual([]);
+    expect(rig.service.isActive).toBe(true);
+
+    // The next pick clears the message and leaves the stand-in and its warning on show until the engine answers: no flicker.
+    server.routes.set('api/feature-ghost', () => SURFACE);
+    clear.mockClear();
+    rig.click(edge(6));
+    expect(rig.message()).toBe('');
+    expect(rig.warnings()).toEqual([OPEN]);
+    expect(clear).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(300);
+    // Closed: the true preview, nothing to warn of, and Apply goes through.
+    expect(rig.warnings()).toEqual([]);
+    rig.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applies().at(-1)).toMatchObject({ feature: 'fill', boundary: blockEdges(4, 5, 6) });
+    expect(rig.service.isActive).toBe(false);
+  });
+
+  it('does not hold an Apply back by what the engine said of picks that have changed since', async () => {
+    server.routes.set('api/feature-ghost', () => ({ ...SURFACE, approximate: OPEN }));
+    const rig = mount();
+    rig.service.enter();
+    rig.click(edge(4));
+    await vi.advanceTimersByTimeAsync(300);
+    // The loop's last side, and Apply before the preview has answered for it.
+    rig.click(edge(5));
+    rig.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applies().at(-1)).toMatchObject({ feature: 'fill', boundary: blockEdges(4, 5) });
+  });
+
+  it('shows the refusal alone where the picks have nothing to draw: one straight edge', async () => {
     server.routes.set('api/feature-ghost', () => ({ success: false, surface: true, reason: OPEN }));
     const set = vi.spyOn(FeatureGhostOverlay.prototype, 'set');
     const rig = mount();
@@ -508,14 +576,6 @@ describe('the Fill dialog — preview, refusals and warnings', () => {
     expect(rig.message()).toBe(OPEN);
     expect(rig.warnings()).toEqual([]);
     expect(set).not.toHaveBeenCalled();
-
-    // The next pick clears the message; the engine's next answer is the fill.
-    server.routes.set('api/feature-ghost', () => SURFACE);
-    rig.click(edge(5));
-    expect(rig.message()).toBe('');
-    await vi.advanceTimersByTimeAsync(300);
-    expect(rig.message()).toBe('');
-    expect(set).toHaveBeenLastCalledWith(SURFACE.solids, 'wire');
   });
 
   it('shows what the build would warn of beside the preview, apart from a refusal, and holds Apply back for none of it', async () => {
@@ -724,7 +784,7 @@ describe('editing a fill', () => {
     none.remove('boundary', 0);
     none.apply();
     await vi.advanceTimersByTimeAsync(0);
-    expect(none.message()).toBe('Pick the boundary: edges, curves or sketches forming one closed loop.');
+    expect(none.message()).toBe('Pick the boundary: the edges and curves that form one closed loop.');
   });
 
   it('keeps each guide as written by its place, a point among them, adding a vertex after them and taking one out', async () => {

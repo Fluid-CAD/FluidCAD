@@ -138,6 +138,19 @@ describe('a surface row over a statement holding several surfaces', () => {
     expect(mount({ facesOnly: true }).control.hoverBodies('disc', face())).toBeNull();
   });
 
+  it('takes the statement whole for a body whose faces the render does not list', () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const control = new OperandSlotControl(host, { kind: 'surface', label: 'Surfaces', prompt: 'Pick', multiple: true });
+    const blind = scene().map(r => r.id === 'sp'
+      ? { ...r, sceneShapes: r.sceneShapes.map(({ faceVertices: _f, ...shape }) => ({ ...shape, meshes: MESH })) }
+      : r);
+    control.setScene(blind);
+    control.takeClick('disc', face());
+    const picks = control.picks();
+    expect('keep' in picks ? 'keep' : picks.picks.map(pick => pick.kind === 'object' ? pick.row.id : pick.kind)).toEqual(['sp']);
+  });
+
   it('drops a piece with the render that re-minted its ids', () => {
     const { control, chips } = mount();
     control.takeClick('disc', face());

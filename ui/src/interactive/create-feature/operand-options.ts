@@ -493,7 +493,9 @@ export class OperandOptions {
   /**
    * The surface bodies of each statement holding more than one — the
    * pieces a split leaves —, each named after its Shapes-panel label and
-   * its statement. A statement holding one surface is taken whole.
+   * its statement. A statement holding one surface is taken whole, and so
+   * is a body whose faces the render does not list: it could not be sent
+   * as its faces.
    */
   private collectPieces(): PieceOption[] {
     if (this.kind !== 'surface' || this.takesFacesOnly) {
@@ -505,12 +507,15 @@ export class OperandOptions {
       if (bodies.length < 2) {
         return [];
       }
-      return bodies.flatMap((body): PieceOption[] => body.shapeId ? [{
-        shapeId: body.shapeId,
-        faces: faceCountOf(body),
-        label: `${labels.get(body.shapeId)?.label ?? 'Surface'} · ${owner.row.name || owner.label}`,
-        owner,
-      }] : []);
+      return bodies.flatMap((body): PieceOption[] => {
+        const faces = faceCountOf(body);
+        return body.shapeId && faces > 0 ? [{
+          shapeId: body.shapeId,
+          faces,
+          label: `${labels.get(body.shapeId)?.label ?? 'Surface'} · ${owner.row.name || owner.label}`,
+          owner,
+        }] : [];
+      });
     });
   }
 

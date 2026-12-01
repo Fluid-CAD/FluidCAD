@@ -209,10 +209,43 @@ export interface ISection extends ISceneObject {
  * shapes (only the side `keep` keeps); a feature naming the split as a
  * target reads all of them. The cut is a plane, the sheet a sketched edge
  * sweeps, a surface, or a curve lying on the surfaces it cuts.
+ *
+ * One piece is named through its side: `front()` and `back()` are the
+ * faces of the pieces on each side of the cut, `faces()` those of every
+ * piece — every face of each piece, so a feature given one of them reads
+ * whole pieces (`thicken(2, sp.back())` uses up the back piece alone, the
+ * front one stays with the split). An index or a face filter narrows a
+ * side to the piece meant when it holds several
+ * (`sp.front(face().smallest())`). They read the pieces as the split made
+ * them: a piece a later feature reshapes or moves is that feature's to
+ * name.
  */
 export interface ISplit extends ISceneObject {
   /** The cut plane as built (origin, normal, x-direction); null when the cut is no plane — the curved sheet a sketched curve sweeps, a surface, or a curve. */
   getPlane(): Plane | null;
+
+  /**
+   * The faces of the pieces kept on the front side of the cut — the side
+   * the plane's normal, a sketched edge's or a curve's right, or a cutting
+   * surface's normals point to. With no argument, every face of every
+   * such piece; none when `keep` dropped that side.
+   * @param args - Face indices into the side's faces, or face filters to narrow them by.
+   */
+  front(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * The faces of the pieces kept on the back side of the cut, as `front()`
+   * reads the front.
+   * @param args - Face indices into the side's faces, or face filters to narrow them by.
+   */
+  back(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * The faces of every piece the split kept, the front side's first. With
+   * no argument, all of them.
+   * @param args - Face indices, or face filters to narrow the faces by.
+   */
+  faces(...args: (number | FaceFilterBuilder)[]): ISelection;
 }
 
 /**

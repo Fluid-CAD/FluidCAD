@@ -12,7 +12,10 @@ import { ColorTransfer, type CarriedColor } from "../oc/color-transfer.js";
 import { heldSolidsOf, liveOperandShapes, type HeldShape } from "../helpers/live-solids.js";
 import { recordModifierHistory, trackReplaced } from "../helpers/scene-helpers.js";
 import { ShapeOps, type CleanShapeLineage } from "../oc/shape-ops.js";
-import { ISplit } from "../core/interfaces.js";
+import { ISelection, ISplit } from "../core/interfaces.js";
+import { BucketDefs, type BucketDef, type SubShapeKind } from "../common/bucket-defs.js";
+import type { BodyShape } from "../common/body-shape.js";
+import { BucketSelection, type FaceBucketArgs } from "./bucket-selection.js";
 import { PlaneObjectBase } from "./plane-renderable-base.js";
 import { CutterFromSketchEdge } from "./cutter-from-sketch-edge.js";
 import { SplitCutSource, type ResolvedCut, type SplitCut, type SplitCutKind } from "./split-cutter.js";
@@ -36,6 +39,9 @@ export const SPLIT_KEEP_VALUES: readonly SplitKeep[] = ['both', 'front', 'back']
 /** A body the split may cut, with its holder and the name its refusals give it. */
 type StockBody = HeldShape & { name: string };
 
+/** A piece the split kept, as it holds it, with the side of the cut it lies on. */
+type KeptPiece = { body: Shape; side: SplitSide };
+
 /**
  * Splits solids and surfaces. A plane or a sketched curve's sheet cuts
  * both; a surface, or a curve lying on the surface it cuts, cuts surfaces
@@ -57,10 +63,35 @@ type StockBody = HeldShape & { name: string };
  * `keep` drops the pieces on one side. A dropped piece is never added, so
  * the split's removal record for the source body lists only the kept
  * pieces as successors and a reference to the source follows them alone.
+ *
+ * The kept pieces are named through the split: `front()` and `back()` read
+ * every face of the pieces on each side, `faces()` those of every piece —
+ * buckets of whole bodies, as the split made them, which the selection
+ * synthesis names a picked piece by.
  */
 export class Split extends SceneObject implements ISplit {
   /** What a split reports when the targets hold a surface and its cut divides none of them. */
   static readonly NOT_DIVIDED = "split: the cut does not divide any of the targets.";
+
+  /** State key of the faces of the pieces kept on the front side, the bucket `front()` reads. */
+  static readonly FRONT_KEY = 'front-faces';
+
+  /** State key of the faces of the pieces kept on the back side, the bucket `back()` reads. */
+  static readonly BACK_KEY = 'back-faces';
+
+  /** State key of the faces of every kept piece, the bucket `faces()` reads. */
+  static readonly FACES_KEY = 'faces';
+
+  /**
+   * The split's face buckets, in the editor's preference order: a side
+   * before every piece. Each lists whole pieces, so a pick of every face of
+   * one piece is named through the split (`BucketDef.bodies`).
+   */
+  private static readonly FACE_BUCKETS: readonly BucketDef[] = [
+    { key: Split.FRONT_KEY, accessor: 'front', kind: 'face', label: 'Front', deriveFromFaceKey: null, bodies: true },
+    { key: Split.BACK_KEY, accessor: 'back', kind: 'face', label: 'Back', deriveFromFaceKey: null, bodies: true },
+    { key: Split.FACES_KEY, accessor: 'faces', kind: 'face', label: 'Faces', deriveFromFaceKey: null, bodies: true },
+  ];
 
   /**
    * @param movesCut - Whether the split is a repeat's copy that reads its
@@ -109,11 +140,15 @@ export class Split extends SceneObject implements ISplit {
       this.consumeCut(cut.kind);
 
       let divided = 0;
+      const kept: KeptPiece[] = [];
       for (const body of stock) {
-        if (this.splitBody(body, cut)) {
+        const pieces = this.splitBody(body, cut);
+        if (pieces) {
           divided++;
+          kept.push(...pieces);
         }
       }
+      this.recordPieces(kept);
       if (divided === 0) {
         this.reportUndivided(cut.kind, stock);
       }
@@ -199,10 +234,10 @@ export class Split extends SceneObject implements ISplit {
 
   /**
    * Cuts one body — the body's kind alone picks the kernel call — and, when
-   * the cut divides it, replaces it in its holder with the kept pieces.
-   * Whether the cut divided it.
+   * the cut divides it, replaces it in its holder with the kept pieces:
+   * those pieces, each with its side; null when the cut does not divide it.
    */
-  private splitBody({ holder, shape, name }: StockBody, cut: ResolvedCut): boolean {
+  private splitBody({ holder, shape, name }: StockBody, cut: ResolvedCut): KeptPiece[] | null {
     const colors = holder.getFaceColors(shape);
     let result: SplitResult;
     try {
@@ -213,21 +248,20 @@ export class Split extends SceneObject implements ISplit {
       colors.delete();
     }
     if (result.pieces.length === 0) {
-      return false;
+      return null;
     }
-    this.replace(holder, shape, result);
-    return true;
+    return this.replace(holder, shape, result);
   }
 
   /**
    * Replaces `shape` in its holder with the pieces `keep` keeps: the
    * holder's removal record names them, the split holds them, and the
    * colours and the history the splitter carried are recorded on them.
+   * The kept pieces as the split holds them, each with its side.
    */
-  private replace(holder: SceneObject, shape: Shape, { pieces, history, colors: carried }: SplitResult): void {
-    const kept = pieces
-      .filter(piece => this.keep === 'both' || piece.side === this.keep)
-      .map(piece => piece.body);
+  private replace(holder: SceneObject, shape: Shape, { pieces, history, colors: carried }: SplitResult): KeptPiece[] {
+    const keeps = pieces.filter(piece => this.keep === 'both' || piece.side === this.keep);
+    const kept = keeps.map(piece => piece.body);
 
     // A periodic face the cut crosses at its own seam comes out of the
     // splitter in two pieces (a revolved sphere's band and caps, cut at
@@ -280,6 +314,46 @@ export class Split extends SceneObject implements ISplit {
     for (const piece of pieces) {
       piece.body.dispose();
     }
+    return cleaned.map((body, i) => ({ body, side: keeps[i].side }));
+  }
+
+  /**
+   * Writes the buckets the piece accessors read: the faces of the kept
+   * pieces on each side, and of every kept piece, piece after piece in the
+   * order the split made them.
+   */
+  private recordPieces(kept: readonly KeptPiece[]): void {
+    const facesOf = (pieces: readonly KeptPiece[]) => pieces.flatMap(piece => (piece.body as BodyShape).getFaces());
+    this.setState(Split.FRONT_KEY, facesOf(kept.filter(piece => piece.side === 'front')));
+    this.setState(Split.BACK_KEY, facesOf(kept.filter(piece => piece.side === 'back')));
+    this.setState(Split.FACES_KEY, facesOf(kept));
+  }
+
+  /**
+   * The faces of the pieces kept on the front side of the cut — every face
+   * of each — as the split made them. With no argument, all of them.
+   */
+  front(...args: FaceBucketArgs): ISelection {
+    return this.pieceSelection(Split.FRONT_KEY, args);
+  }
+
+  /** The faces of the pieces kept on the back side of the cut, as {@link front} reads the front. */
+  back(...args: FaceBucketArgs): ISelection {
+    return this.pieceSelection(Split.BACK_KEY, args);
+  }
+
+  /** The faces of every piece the split kept, front side first. */
+  faces(...args: FaceBucketArgs): ISelection {
+    return this.pieceSelection(Split.FACES_KEY, args);
+  }
+
+  private pieceSelection(key: string, args: FaceBucketArgs): ISelection {
+    return BucketSelection.faces(this, this.generateUniqueName(BucketSelection.suffix(key, args)), key, args);
+  }
+
+  /** Its pieces through `front()`, `back()` and `faces()`; no edge buckets. */
+  override bucketDefs(kind: SubShapeKind): BucketDef[] {
+    return kind === 'face' ? BucketDefs.answeredBy(this, Split.FACE_BUCKETS) : super.bucketDefs(kind);
   }
 
   /**

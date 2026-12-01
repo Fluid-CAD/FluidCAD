@@ -13,6 +13,13 @@ export type BucketDef = {
    * was never written (`ExtrudeBase.getClassifiedEdges` fallback).
    */
   deriveFromFaceKey: string | null;
+  /**
+   * The bucket lists whole bodies — every face of each (a split's pieces):
+   * a pick of every face of one of them is named through it, whatever
+   * bucket each face would take on its own. Absent for a bucket of a
+   * body's parts.
+   */
+  bodies?: boolean;
 };
 
 /**

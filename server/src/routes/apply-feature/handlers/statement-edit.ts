@@ -9,7 +9,7 @@ import {
   enclosingSketchLine,
   extractNumericParams,
   FILL_ROWS,
-  FillGuidePoints,
+  FILL_EXPORTS,
   HolePlacements,
   INTERSECTION_CURVE_ROWS,
   LoftConnections,
@@ -1313,7 +1313,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
             : spec.feature === 'bridge'
               ? await BridgeEnds.prepare(code, spec)
               : spec.feature === 'fill'
-                ? await FillGuidePoints.prepare(code, spec)
+                ? await FILL_EXPORTS.prepare(code, spec)
                 : SurfaceProfiles.needsStaging(spec)
                 ? await SurfaceProfiles.prepare(code, spec)
                 : { code, spec };

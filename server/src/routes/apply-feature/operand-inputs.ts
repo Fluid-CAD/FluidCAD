@@ -21,14 +21,28 @@ import type { Pick, VertexPick } from './picks.ts';
  * row holds it (`OperandSlotControl.picks()`): a whole object by its
  * statement's call site — a surface in a surface row, a sketch or a curve in
  * a curve row — or an edge (a curve row) or a face (a surface row) of a body
- * by its viewport address; in a guide row, an edge or a vertex. The preview
- * takes the same list (`GhostOperandRef`, `GhostGuideRef`, the column
- * aside), so a dialog sends one list to both.
+ * by its viewport address; in a guide row, an edge or a vertex; in a curve
+ * or a guide row, one entity of a sketch on its own
+ * ({@link SketchEntityInput}). The preview takes the same list
+ * (`GhostOperandRef`, `GhostGuideRef`, the column aside — a sketch entity
+ * there by its own statement), so a dialog sends one list to both.
  */
 export type OperandInput =
   | { kind: 'statement'; filePath: string; line: number; column: number }
   | { kind: 'edge' | 'face'; shapeId: string; index: number }
-  | { kind: 'vertex'; shapeId: string; index: number };
+  | { kind: 'vertex'; shapeId: string; index: number }
+  | SketchEntityInput;
+
+/** A statement by its call site. */
+type StatementLoc = { filePath: string; line: number; column: number };
+
+/**
+ * One entity of a sketch picked on its own, on the wire: the sketch
+ * statement it is drawn in and the entity's own statement, each by call
+ * site. It is written through the sketch's return value
+ * (`s.geometries.l1`), which the transform exports first.
+ */
+export type SketchEntityInput = { kind: 'sketch-entity'; sketch: StatementLoc; entity: StatementLoc };
 
 /**
  * One element of a row an edit replaces, on the wire: a new pick, or one of
@@ -48,7 +62,10 @@ export type RowInputs<R extends string> = Record<R, OperandInput[]>;
 export type RowEditInputs<R extends string> = Partial<Record<R, OperandEditInput[]>>;
 
 /** One element of a request's row, as sent. */
-type RawInput = { kind?: unknown; filePath?: unknown; line?: unknown; column?: unknown; shapeId?: unknown; index?: unknown; sourceIndex?: unknown };
+type RawInput = {
+  kind?: unknown; filePath?: unknown; line?: unknown; column?: unknown; shapeId?: unknown; index?: unknown; sourceIndex?: unknown;
+  sketch?: unknown; entity?: unknown;
+};
 
 /** What each kind of row takes, as a refusal says it. */
 const TAKES = { curve: 'curves and edges', surface: 'surfaces and faces', guide: 'curves, edges and points' } as const;
@@ -135,15 +152,25 @@ export class OperandInputs {
     return `${slot} must be a ${optional ? '' : 'non-empty '}list of picks: {kind: "statement", filePath, line, column} or {kind: ${entities}, shapeId, index}`;
   }
 
-  /** One pick of the row `slot`: a statement by call site or an entity of the row's kind. */
+  /** One pick of the row `slot`: a statement by call site, an entity of the row's kind, or — in a curve or a guide row — one entity of a sketch. */
   private static read(pick: RawInput | null | undefined, kind: OperandRowKind, slot: string): OperandInput | { error: string } {
     if (pick?.kind === 'statement') {
-      if (typeof pick.filePath !== 'string' || pick.filePath.length === 0
-        || !Number.isInteger(pick.line) || (pick.line as number) < 1) {
-        return { error: `${slot} holds a statement pick without its {filePath, line, column}` };
+      const loc = OperandInputs.loc(pick);
+      return loc ? { kind: 'statement', ...loc } : { error: `${slot} holds a statement pick without its {filePath, line, column}` };
+    }
+    if (pick?.kind === 'sketch-entity') {
+      if (kind === 'surface') {
+        return { error: `${slot} takes ${TAKES[kind]}, not an entity of a sketch` };
       }
-      const column = Number.isInteger(pick.column) && (pick.column as number) >= 0 ? pick.column as number : 0;
-      return { kind: 'statement', filePath: pick.filePath, line: pick.line as number, column };
+      const sketch = OperandInputs.loc(pick.sketch);
+      const entity = OperandInputs.loc(pick.entity);
+      if (!sketch || !entity) {
+        return { error: `${slot} holds a sketch entity pick without its {sketch, entity} call sites` };
+      }
+      if (normalizePath(sketch.filePath) !== normalizePath(entity.filePath)) {
+        return { error: `${slot} holds a sketch entity that is not in its sketch's file` };
+      }
+      return { kind: 'sketch-entity', sketch, entity };
     }
     if (pick?.kind === 'edge' || pick?.kind === 'face' || pick?.kind === 'vertex') {
       if (!(ENTITIES[kind] as readonly string[]).includes(pick.kind)) {
@@ -156,6 +183,16 @@ export class OperandInputs {
       return { kind: pick.kind, shapeId: pick.shapeId, index: pick.index as number } as OperandInput;
     }
     return { error: `${slot} holds a pick of an unknown kind` };
+  }
+
+  /** `raw` as a statement's call site, the column 0 when it carries none; null when it names no file and line. */
+  private static loc(raw: unknown): StatementLoc | null {
+    const loc = raw as { filePath?: unknown; line?: unknown; column?: unknown } | null | undefined;
+    if (typeof loc?.filePath !== 'string' || loc.filePath.length === 0 || !Number.isInteger(loc.line) || (loc.line as number) < 1) {
+      return null;
+    }
+    const column = Number.isInteger(loc.column) && (loc.column as number) >= 0 ? loc.column as number : 0;
+    return { filePath: loc.filePath, line: loc.line as number, column };
   }
 
   /**
@@ -269,14 +306,20 @@ export class OperandInputs {
 
   /** Whether any of the inputs is an edge, a face or a vertex — what needs synthesis (and, in an edit, a boundary). */
   static picksGeometry(inputs: OperandEditInput[]): boolean {
-    return inputs.some(input => input.kind !== 'statement' && input.kind !== 'verbatim');
+    return inputs.some(input => input.kind === 'edge' || input.kind === 'face' || input.kind === 'vertex');
   }
 
-  /** The call sites of the whole objects among the inputs, in pick order. */
-  static statements(inputs: OperandEditInput[]): { filePath: string; line: number; column: number }[] {
-    return inputs.flatMap(input => input.kind === 'statement'
-      ? [{ filePath: input.filePath, line: input.line, column: input.column }]
-      : []);
+  /**
+   * The call sites of the statements the inputs name, in pick order: the
+   * whole objects, and the sketches the picked entities are drawn in.
+   */
+  static statements(inputs: OperandEditInput[]): StatementLoc[] {
+    return inputs.flatMap((input): StatementLoc[] => {
+      if (input.kind === 'sketch-entity') {
+        return [input.sketch];
+      }
+      return input.kind === 'statement' ? [{ filePath: input.filePath, line: input.line, column: input.column }] : [];
+    });
   }
 
   /**
@@ -288,8 +331,11 @@ export class OperandInputs {
    * picks are each an argument of their own — every edge is synthesized on
    * its own (together, the picks of one body merge into one selector) and
    * stands where it was picked, and a pick given twice counts once, where
-   * it is first given. `synthesize` answers the indices of the parts it
-   * added, or null once it has refused the request; null is passed on.
+   * it is first given. An entity of a sketch stands where it was picked,
+   * by its sketch — bound as a producer — and its own line, for the
+   * transform's staging to export. `synthesize` answers the indices of the
+   * parts it added, or null once it has refused the request; null is
+   * passed on.
    */
   static async resolve(
     inputs: OperandInput[],
@@ -374,6 +420,14 @@ export class OperandInputs {
         // whole, it is a curve or a surface, and binds as one.
         merger.producers[producer] = { ...merger.producers[producer], featureType, bind: true };
         picks.push({ kind: 'producer', producer });
+      } else if (input.kind === 'sketch-entity') {
+        const producer = merger.merge({
+          line: input.sketch.line, column: input.sketch.column, featureType: 'sketch', nameHint: 's', bind: true,
+        });
+        // A sketch a whole pick also names keeps one entry: its entity is
+        // read through its return value, so it is a sketch, and bound.
+        merger.producers[producer] = { ...merger.producers[producer], featureType: 'sketch', bind: true };
+        picks.push({ kind: 'sketch', producer, target: { line: input.entity.line } });
       } else if (input.kind === 'verbatim') {
         picks.push({ kind: 'verbatim', sourceIndex: input.sourceIndex });
       } else if (input.kind === 'vertex') {
@@ -404,7 +458,9 @@ export class OperandInputs {
         ? `statement:${normalizePath(input.filePath)}:${input.line}:${input.column}`
         : input.kind === 'verbatim'
           ? `verbatim:${input.sourceIndex}`
-          : `${input.kind}:${input.shapeId}:${input.index}`;
+          : input.kind === 'sketch-entity'
+            ? `sketch-entity:${normalizePath(input.entity.filePath)}:${input.entity.line}:${input.entity.column}`
+            : `${input.kind}:${input.shapeId}:${input.index}`;
       if (seen.has(key)) {
         return false;
       }

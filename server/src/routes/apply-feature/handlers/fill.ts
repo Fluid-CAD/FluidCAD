@@ -3,7 +3,7 @@
 import type { Request, Response } from 'express';
 import {
   FILL_ROWS,
-  FillGuidePoints,
+  FILL_EXPORTS,
   renderFillStatement,
   type FillEditOptions,
   type FillGuideRow,
@@ -38,7 +38,7 @@ export async function handleFill(ctx: ApplyFeatureRequestContext, req: Request, 
     statement: renderFillStatement,
     spec: fill => ({ fill }),
     stage: async (code, spec) => {
-      const staged = await FillGuidePoints.prepare(code, spec);
+      const staged = await FILL_EXPORTS.prepare(code, spec);
       return 'error' in staged ? staged : { ...staged, payload: staged.spec.fill! };
     },
   });

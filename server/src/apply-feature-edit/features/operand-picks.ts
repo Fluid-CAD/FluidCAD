@@ -1,8 +1,9 @@
 // Curve and surface operands: the picks an operand slot holds, their rendering, read-back and check.
 
-import type { TSNode } from '../../code-editor/index.ts';
+import type { SolvedEmissionTarget } from '../../../../lib/dist/selection/sketch-target.js';
+import { isExpressionText, type TSNode } from '../../code-editor/index.ts';
 import { resolveRepeatTargetRef, type OperandList } from '../ast/args.ts';
-import { isSurfaceProducer, isWireProducer } from '../producers/predicates.ts';
+import { isSketchProducer, isSurfaceProducer, isWireProducer } from '../producers/predicates.ts';
 import { renderSelectorPartExpr } from '../render/selectors.ts';
 import type { ApplyFeatureEditSpec } from '../spec.ts';
 
@@ -17,6 +18,23 @@ export type OperandPick =
   | { kind: 'producer'; producer: number }
   /** An edge or a face of a body: the selector rendered from `parts[part]`. */
   | { kind: 'selector'; part: number };
+
+/**
+ * One entity of a sketch as a curve operand of its own — a line, an arc, a
+ * spline picked where its sketch was not: an entity statement of the sketch
+ * `producers[producer]`, by its `target` (the line it is drawn on). It is
+ * named through the sketch's return value (`s.geometries.l1`), which may
+ * not exist yet, so the export staging authors it first
+ * (`OperandRowExports`, `SurfaceProfiles.prepare`) and the pick is written
+ * as a {@link StagedPick}.
+ */
+export type SketchEntityPick = { kind: 'sketch'; producer: number; target: SolvedEmissionTarget };
+
+/** A sketch entity once staged: the expression its export wrote. Only the staging produces it. */
+export type StagedPick = { kind: 'expression'; expression: string };
+
+/** One pick of a curve operand: a whole curve, edges of a body, or one entity of a sketch on its own. */
+export type CurvePick = OperandPick | SketchEntityPick | StagedPick;
 
 /**
  * One of the statement's own operands kept by an edit, as written: the
@@ -129,17 +147,21 @@ export class OperandPicks {
    * The elements of a slot with each named once, the first time it is
    * given: the same whole object, the same selector part, the same kept
    * operand or — in a guide row — the same point a second time is the same
-   * piece of geometry, and writes nothing. An element of no known kind
-   * stays, for the check to refuse.
+   * piece of geometry, and so is the same entity of a sketch; it writes
+   * nothing. An element of no known kind stays, for the check to refuse.
    */
   static distinct<P>(picks: P[]): P[] {
     const seen = new Set<string>();
     return picks.filter(raw => {
-      const pick = raw as { kind?: unknown; producer?: unknown; part?: unknown; sourceIndex?: unknown; point?: unknown } | null;
+      const pick = raw as {
+        kind?: unknown; producer?: unknown; part?: unknown; sourceIndex?: unknown; point?: unknown; target?: unknown; expression?: unknown;
+      } | null;
       const named = pick?.kind === 'producer' ? pick.producer
         : pick?.kind === 'selector' ? pick.part
           : pick?.kind === 'verbatim' ? pick.sourceIndex
-            : pick?.kind === 'point' && pick.point ? JSON.stringify(pick.point) : undefined;
+            : pick?.kind === 'point' && pick.point ? JSON.stringify(pick.point)
+              : pick?.kind === 'sketch' && pick.target ? JSON.stringify([pick.producer, pick.target])
+                : pick?.kind === 'expression' ? pick.expression : undefined;
       if (typeof named !== 'number' && typeof named !== 'string') {
         return true;
       }
@@ -219,6 +241,35 @@ export class OperandPicks {
       valid.push({ kind: 'selector', part });
     }
     return valid;
+  }
+
+  /**
+   * Reads `pick` as one pick of the curve operand `slot`: a whole curve or
+   * edges of a body as {@link validate} reads them, an entity of a sketch
+   * by its sketch producer and its target, a staged one by its expression.
+   */
+  static validateCurve(pick: unknown, slot: string, spec: OperandSpec): CurvePick | { error: string } {
+    const raw = pick as { kind?: unknown; producer?: unknown; target?: unknown; expression?: unknown } | null;
+    if (raw?.kind === 'sketch') {
+      const producer = raw.producer as number;
+      if (!isSketchProducer(spec as ApplyFeatureEditSpec, producer) || typeof raw.target !== 'object' || raw.target === null) {
+        return { error: `${slot} names a sketch entity without its sketch or its target` };
+      }
+      return { kind: 'sketch', producer, target: raw.target as SolvedEmissionTarget };
+    }
+    if (raw?.kind === 'expression') {
+      return isExpressionText(raw.expression)
+        ? { kind: 'expression', expression: raw.expression }
+        : { error: `${slot} has an empty expression` };
+    }
+    const valid = OperandPicks.validate('curve', [pick], slot, spec);
+    return 'error' in valid ? valid : valid[0];
+  }
+
+  /** A pick that names a sketch entity by a target the export can read: one not staged yet. A malformed one is the spec check's to refuse. */
+  static isSketchEntity(pick: { kind?: unknown } | null | undefined): pick is SketchEntityPick {
+    const raw = pick as { kind?: unknown; target?: unknown } | null | undefined;
+    return raw?.kind === 'sketch' && typeof raw.target === 'object' && raw.target !== null;
   }
 
   /**

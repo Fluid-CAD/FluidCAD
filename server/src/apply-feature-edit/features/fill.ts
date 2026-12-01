@@ -1,12 +1,11 @@
-// fill(...boundary): option types, statement rendering, chain parsing, the edit renderer and the staging of its guides that are sketch points.
+// fill(...boundary): option types, statement rendering, chain parsing, the edit renderer and the staging of its picks that are sketch entities and sketch points.
 
 import type { TSNode } from '../../code-editor/index.ts';
 import type { ChainSegment } from '../ast/chain.ts';
 import type { ChainParse, ParsedFeatureStatement } from '../parse/parsed-statement.ts';
 import type { ApplyFeatureEditSpec, EditRenderSpec } from '../spec.ts';
-import { EndSpecs } from './end.ts';
-import type { KeptOperand } from './operand-picks.ts';
-import { OperandRows, type RowEdits, type RowPick, type RowPicks } from './operand-rows.ts';
+import { OperandRowExports } from './operand-row-exports.ts';
+import { OperandRows, type RowEdits, type RowPicks } from './operand-rows.ts';
 import { WordOption } from './word-option.ts';
 
 /** The callee a fill's statement calls. It has one form. */
@@ -183,46 +182,16 @@ export function renderEditedFill(
 }
 
 /**
- * A fill's guides that are sketch points are named through their sketches'
- * return values (`s.geometries.p1`), which may not exist yet: the exports
- * are authored first, in one pass against the original buffer — as a
- * bridge's sketch point ends are — and the spec then names each by its
- * expression, so an Apply is one write and a refusal never leaves a
- * half-edited file.
+ * The picks of a fill that are named through a sketch's return value — a
+ * boundary side or a guide that is one entity of a sketch
+ * (`s.geometries.l1`), a guide that is a sketch point (`s.geometries.p1`) —
+ * exported from their sketches before the statement is written
+ * ({@link OperandRowExports}).
  */
-export class FillGuidePoints {
-  /** The guides a create or an edit spec carries: the new list of an edit, none for a kept row. */
-  private static guides(spec: ApplyFeatureEditSpec): (RowPick | KeptOperand)[] {
-    if (!spec.edit) {
-      return spec.fill?.guides ?? [];
-    }
-    const guides = spec.edit.fill?.guides;
-    return guides?.kind === 'picks' ? guides.picks : [];
-  }
-
-  /** Whether the spec's fill has a guide a sketch must export first. */
-  static needsStaging(spec: ApplyFeatureEditSpec): boolean {
-    return spec.feature === 'fill'
-      && FillGuidePoints.guides(spec).some(guide => guide.kind === 'point' && EndSpecs.isSketchPoint(guide.point));
-  }
-
-  /** Author every export the spec's sketch point guides need; the spec comes back naming each by its expression. */
-  static async prepare(code: string, spec: ApplyFeatureEditSpec): Promise<{ code: string; spec: ApplyFeatureEditSpec } | { error: string }> {
-    if (!FillGuidePoints.needsStaging(spec)) {
-      return { code, spec };
-    }
-    const guides = FillGuidePoints.guides(spec);
-    const staged = await EndSpecs.stage(code, spec, guides.map(guide => guide.kind === 'point' ? guide.point : undefined));
-    if ('error' in staged) {
-      return staged;
-    }
-    const named = guides.map((guide, i) => guide.kind === 'point' ? { kind: 'point' as const, point: staged.ends[i]! } : guide);
-    const next = staged.spec;
-    return {
-      code: staged.code,
-      spec: next.edit
-        ? { ...next, edit: { ...next.edit, fill: { ...next.edit.fill, guides: { kind: 'picks', picks: named } } } }
-        : { ...next, fill: { ...next.fill!, guides: named as RowPick[] } },
-    };
-  }
-}
+export const FILL_EXPORTS = new OperandRowExports<FillRow, FillGuideRow>(FILL_ROWS, {
+  feature: 'fill',
+  created: spec => spec.fill,
+  withCreated: (spec, rows) => ({ ...spec, fill: { ...spec.fill!, ...rows } }),
+  edited: spec => spec.edit?.fill,
+  withEdited: (spec, rows) => ({ ...spec, edit: { ...spec.edit!, fill: { ...spec.edit!.fill, ...rows } } }),
+});

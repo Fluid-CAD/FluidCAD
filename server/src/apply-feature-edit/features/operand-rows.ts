@@ -5,7 +5,7 @@ import { objectLiteralEntries } from '../ast/args.ts';
 import type { ChainSegment } from '../ast/chain.ts';
 import type { ApplyFeatureEditSpec, EditRenderSpec } from '../spec.ts';
 import { EndSpecs, type EndSpec } from './end.ts';
-import { OperandPicks, type KeptOperand, type OperandEdit, type OperandPick } from './operand-picks.ts';
+import { OperandPicks, type CurvePick, type KeptOperand } from './operand-picks.ts';
 
 /**
  * What a row's picks are: curves and edges, or surfaces and faces (see
@@ -22,11 +22,17 @@ export type OperandRowKind = 'curve' | 'surface' | 'guide';
  */
 export type PointPick = { kind: 'point'; point: EndSpec };
 
-/** One pick of a row: an operand, or — in a guide row — a point. */
-export type RowPick = OperandPick | PointPick;
+/**
+ * One pick of a row: an operand — in a curve or a guide row, one entity of
+ * a sketch on its own too ({@link CurvePick}) — or, in a guide row, a point.
+ */
+export type RowPick = CurvePick | PointPick;
 
-/** A row in an edit: kept as written, or its elements in their new order ({@link OperandEdit}, a guide row's with its points). */
+/** A row in an edit: kept as written, or its elements in their new order (`OperandEdit`, a guide row's with its points). */
 export type RowEdit = { kind: 'keep' } | { kind: 'picks'; picks: (RowPick | KeptOperand)[] };
+
+/** {@link RowEdit} for a row that takes no point. */
+export type OperandRowEdit = { kind: 'keep' } | { kind: 'picks'; picks: (CurvePick | KeptOperand)[] };
 
 /** One argument of an operand-row statement: the dialog row it is written from. */
 export type OperandRow = {
@@ -94,10 +100,10 @@ export type RestRow = {
 };
 
 /** Each row's picks, by row, as a create spec carries them; `G` names the guide rows, whose picks may be points. */
-export type RowPicks<R extends string, G extends R = never> = Record<Exclude<R, G>, OperandPick[]> & Record<G, RowPick[]>;
+export type RowPicks<R extends string, G extends R = never> = Record<Exclude<R, G>, CurvePick[]> & Record<G, RowPick[]>;
 
 /** Each row of an edit, by row: the statement's own argument kept as written (an absent row too), or re-picked; `G` names the guide rows. */
-export type RowEdits<R extends string, G extends R = never> = Partial<Record<Exclude<R, G>, OperandEdit> & Record<G, RowEdit>>;
+export type RowEdits<R extends string, G extends R = never> = Partial<Record<Exclude<R, G>, OperandRowEdit> & Record<G, RowEdit>>;
 
 /** The statement a bare variable names, by its call site; null for any other expression. */
 type OperandRef = { line: number; column: number } | null;
@@ -469,7 +475,7 @@ export class OperandRows<R extends string, G extends R = never> {
     spec: Pick<ApplyFeatureEditSpec, 'producers' | 'parts'>,
   ): RowPick[] | { error: string } {
     const { kind, label, wants } = this.statement.rows[row];
-    const valid = kind === 'guide' ? OperandRows.guidePicks(picks, label, spec) : OperandPicks.validate(kind, picks, label, spec);
+    const valid = kind === 'surface' ? OperandPicks.validate(kind, picks, label, spec) : OperandRows.curvePicks(picks, label, spec, kind === 'guide');
     if ('error' in valid) {
       return { error: this.malformed(valid.error) };
     }
@@ -480,26 +486,32 @@ export class OperandRows<R extends string, G extends R = never> {
   }
 
   /**
-   * Reads `picks` as the picks of the guide row `slot`: each a curve pick,
-   * as a curve row's, or a point the spec holds ({@link EndSpecs.validate})
-   * — a sketch point already staged into its expression.
+   * Reads `picks` as the picks of the curve or guide row `slot`: each a
+   * curve pick ({@link OperandPicks.validateCurve}) — an entity of a sketch
+   * already staged into its expression — or, where the row takes `points`,
+   * a point the spec holds ({@link EndSpecs.validate}), a sketch point
+   * staged likewise.
    */
-  private static guidePicks(
+  private static curvePicks(
     picks: unknown,
     slot: string,
     spec: Pick<ApplyFeatureEditSpec, 'producers' | 'parts'>,
+    points: boolean,
   ): RowPick[] | { error: string } {
     if (!Array.isArray(picks)) {
       return OperandPicks.validate('curve', picks, slot, spec);
     }
     const valid: RowPick[] = [];
     for (const pick of picks as ({ kind?: unknown; point?: unknown } | null)[]) {
-      if (pick?.kind !== 'point') {
-        const curve = OperandPicks.validate('curve', [pick], slot, spec);
+      if (pick?.kind !== 'point' || !points) {
+        const curve = OperandPicks.validateCurve(pick, slot, spec);
         if ('error' in curve) {
           return curve;
         }
-        valid.push(...curve);
+        if (OperandPicks.isSketchEntity(curve)) {
+          return { error: `${slot} names a sketch entity whose export was not staged` };
+        }
+        valid.push(curve);
         continue;
       }
       const point = EndSpecs.validate(pick.point, spec, `a point of ${slot}`);
@@ -517,7 +529,8 @@ export class OperandRows<R extends string, G extends R = never> {
   /**
    * One expression per pick, in pick order: an operand's as
    * {@link OperandPicks.render} writes it, a point's as an end slot writes
-   * one ({@link EndSpecs.render}); a sketch point reaches here staged.
+   * one ({@link EndSpecs.render}); an entity of a sketch as the expression
+   * its export wrote. A sketch point and a sketch entity reach here staged.
    */
   private static render(
     picks: RowPick[],
@@ -525,6 +538,12 @@ export class OperandRows<R extends string, G extends R = never> {
     varFor: (producer: number) => string | null,
   ): string[] {
     return picks.flatMap(pick => {
+      if (pick.kind === 'expression') {
+        return [pick.expression];
+      }
+      if (pick.kind === 'sketch') {
+        throw new Error('a sketch entity was not staged before the statement was rendered');
+      }
       if (pick.kind !== 'point') {
         return OperandPicks.render([pick], parts, varFor);
       }

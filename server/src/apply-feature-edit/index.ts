@@ -169,7 +169,7 @@ export {
   FILL_CONTINUITIES,
   FILL_CONTINUITY,
   FILL_ROWS,
-  FillGuidePoints,
+  FILL_EXPORTS,
   renderFillStatement,
   type FillContinuity,
   type FillEdit,
@@ -293,7 +293,10 @@ export {
   type CustomValueSource,
   type ParsedCustomFeature,
 } from './features/custom.ts';
-export { OperandPicks, type KeptOperand, type OperandEdit, type OperandEditPick, type OperandPick } from './features/operand-picks.ts';
+export {
+  OperandPicks, type CurvePick, type KeptOperand, type OperandEdit, type OperandEditPick, type OperandPick, type SketchEntityPick, type StagedPick,
+} from './features/operand-picks.ts';
+export { OperandRowExports, type RowsHost } from './features/operand-row-exports.ts';
 export { SurfaceProfiles, type ProfileEditPick, type ProfilePick } from './features/surface-profile.ts';
 export {
   OperandRows,

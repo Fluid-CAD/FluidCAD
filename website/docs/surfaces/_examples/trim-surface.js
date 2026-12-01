@@ -16,7 +16,7 @@ const bLine = sketch('xy', () => {
 });
 const b = extrude(50, bLine).surface();
 
-// Surfaces › Trim: b cuts a where it crosses it. A cutting surface's front
+// Split: b cuts a where it crosses it. A cutting surface's front
 // is the side its normal points to; Back keeps the part of a behind b. The
 // cutter is a body of its own: it stays, whole, for the next step.
 // highlight-next-line

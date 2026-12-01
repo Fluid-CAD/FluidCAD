@@ -11,7 +11,7 @@ const profile = sketch('xy', () => {
 });
 const wall = extrude(30, profile).surface();
 
-// Surfaces › Trim: the cut is a plane 20 above XY, the target the wall.
+// Split: the cut is a plane 20 above XY, the target the wall.
 // A plane's front is the side its normal points to, here up; Back keeps
 // what lies below the plane. The wall is replaced by the piece kept, which
 // the split statement now holds.

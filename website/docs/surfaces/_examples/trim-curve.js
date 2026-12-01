@@ -20,7 +20,7 @@ const slant = sketch(plane('xz', -60), () => {
 });
 const onWall = project(slant, wall);
 
-// Surfaces › Trim: the cut is the curve, the target the wall. Front is to
+// Split: the cut is the curve, the target the wall. Front is to
 // the right of the curve travelled the way it runs, seen from the wall's
 // outer side: here the part below the slant. The curve leaves the screen
 // once it has cut, and stays readable.

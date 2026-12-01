@@ -19,7 +19,7 @@ const ring = sketch(plane('xz', -60), () => {
 });
 const onWall = project(ring, wall);
 
-// Surfaces › Trim: a closed curve divides the wall into the disc inside it
+// Split: a closed curve divides the wall into the disc inside it
 // and the wall around it. Front keeps the wall with a window in it, Back
 // the disc; the preview shows which is which.
 // highlight-next-line

@@ -1,6 +1,6 @@
 ---
 sidebar_position: 5
-title: "Trim"
+title: "Trim a surface"
 ---
 
 import {ExplainedCode} from '@site/src/components/docs/ExplainedCode';
@@ -13,33 +13,33 @@ import trimSurface from '!!raw-loader!./_examples/trim-surface.js';
 import trimMutual from '!!raw-loader!./_examples/trim-mutual.js';
 import trimWindow from '!!raw-loader!./_examples/trim-window.js';
 
-# Trim
+# Trim a surface
 
-Trim cuts a surface and keeps one side: the top of a wall cut off at a height, a skin cut back along a curve laid on it, two surfaces cut back to the line where they cross, a window cut out of a panel. The cut can be a plane, a sketch line, another surface, or a curve lying on the surface.
+Trimming a surface cuts it and keeps one side: the top of a wall cut off at a height, a skin cut back along a curve laid on it, two surfaces cut back to the line where they cross, a window cut out of a panel. The cut can be a plane, a sketch line, another surface, or a curve lying on the surface.
 
-Trim is the [Split](/docs/3d-operations/split) tool, opened from the **Surfaces** menu with **Keep** on **Front side**. It writes the same statement, `split(cut, { keep }, surface)`, and its row in the timeline is a **Split** row. The surface is replaced by the piece kept. With **Both sides** kept, the surface becomes two surfaces.
+You trim with the [Split](/docs/3d-operations/split) tool (Transform › **Split** on the toolbar), keeping the **Front side** or the **Back side**. It writes `split(cut, { keep }, surface)`, and its row in the timeline is a **Split** row. The surface is replaced by the piece kept. With **Both sides** kept, the surface becomes two surfaces.
 
 ## In the viewport
 
-1. Open the **Surfaces** menu on the toolbar and click **Trim**. The **Split** dialog opens with the **Cut** row armed (blue border) and **Keep** on **Front side**.
+1. Click **Split** on the toolbar, among the transform tools (**Mirror**, **Translate**, **Rotate**, **Split**). The **Split** dialog opens with the **Cut** row armed (blue border).
 2. Pick the cut: an origin plane or a `plane()`, a line or a curve of a sketch, a surface, or a curve lying on the surface. A click on a face of a surface takes the whole surface, and a click on a curve takes the whole curve. Their rows in the timeline work too.
 3. Click the **Targets** row, then click the surface to trim. A click on any face of it takes it whole.
-4. Check the preview: the piece that stays is green, the piece that goes is red. Switch **Keep** to **Back side** to keep the other side.
+4. Set **Keep** to **Front side** or **Back side**, and check the preview: the piece that stays is green, the piece that goes is red. Switch to the other side to keep the other piece.
 5. Click **Apply**. The timeline gains a **Split** row, and the **Shapes** panel lists the piece kept as a **Surface**.
 
 <UiFigure
   src="/img/docs/ui/trim-dialog.png"
-  alt="The Split dialog opened from Surfaces › Trim, with a projected curve as the cut and a curved wall as the target"
+  alt="The Split dialog with a projected curve as the cut, a curved wall as the target and Front side kept"
   markers={[
     {n: 1, x: 8, y: 15, label: 'Cut', description: 'What cuts: a plane, a sketch line, a surface or a curve. One cut at a time; a new pick takes the place of the last one. Click its ✕ to clear it.'},
     {n: 2, x: 8, y: 31.6, label: 'Targets', description: 'The surfaces to cut, each taken whole, numbered in the order the statement lists them. Solids can be split here too.'},
-    {n: 3, x: 8, y: 51, label: 'Keep', description: 'Front side, Back side or Both sides. Trim opens on Front side; the preview shows which piece that is.'},
+    {n: 3, x: 8, y: 51, label: 'Keep', description: 'Front side or Back side keeps one piece; the preview shows which piece that is. Both sides, the default, keeps both as two surfaces.'},
     {n: 4, x: 8, y: 73, label: 'Apply', description: 'Writes split(cut, { keep }, surface). Exit closes the dialog without writing anything.'},
     {n: 5, x: 8, y: 85, label: 'Statement', description: 'The statement Apply will write, updated as you pick.'},
   ]}
 />
 
-The toolbar's **Split** button opens the same dialog with **Keep** on **Both sides**. Surfaces or solids selected before you open it go into the **Targets** row.
+Surfaces or solids selected before you click **Split** go into the **Targets** row.
 
 ## Trim at a plane
 

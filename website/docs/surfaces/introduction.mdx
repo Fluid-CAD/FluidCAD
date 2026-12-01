@@ -53,9 +53,9 @@ A dialog opens on **Solid**, whatever the scene holds. To open it on **Surface**
 | [Thicken](/docs/surfaces/thicken) | **Surfaces** › **Thicken** | A solid from a surface given a thickness, to one side or to both, fused with the model, cut out of it or kept apart. Faces of a solid thicken too, into a skin on them |
 | [Offset](/docs/surfaces/offset) | **Surfaces** › **Offset** | A surface at a constant distance from faces of a solid or from a surface: a skin standing clear of a body, a parallel wall, a copy of the faces at distance 0 |
 | [Fill](/docs/surfaces/fill) | **Surfaces** › **Fill** | A surface inside a closed loop of edges and curves: a cap on an opening, a patch between curves, the flat face inside a closed sketch. It can be tangent to the faces beside it or match their curvature, and pass through guide points and curves |
-| [Trim](/docs/surfaces/trim) | **Surfaces** › **Trim**, or **Split** | A surface cut and one side kept, or both as two surfaces: at a plane or a sketch line, where another surface crosses it, or along a curve lying on it. A closed curve cuts a window |
+| [Split](/docs/surfaces/trim) | Transform › **Split**, **Keep** **Front side** or **Back side** | A surface trimmed: cut and one side kept, or both as two surfaces. At a plane or a sketch line, where another surface crosses it, or along a curve lying on it; a closed curve cuts a window |
 
-The toolbar's **Surfaces** menu holds the tools that work on surfaces: **Thicken**, **Offset**, **Fill** and **Trim**.
+The toolbar's **Surfaces** menu holds the tools that work on surfaces only: **Thicken**, **Offset** and **Fill**. Surfaces are trimmed with **Split**, which cuts solids too.
 
 ## From a surface to a solid
 
@@ -76,7 +76,7 @@ Its faces and edges are hovered and picked like a solid's, from either side, and
 
 - The [curve tools](/docs/curves/introduction) read surfaces: [Intersect](/docs/curves/intersect) finds the curve where a surface meets other faces, [Project](/docs/curves/project) lays curves onto it and [Offset](/docs/curves/offset) runs a curve along it. A click on a face of a surface takes the whole surface.
 - A surface's edges are edges like any other: a [sweep](/docs/3d-operations/sweep) path, a piece of a [composite curve](/docs/curves/composite), the profile of another surface or one profile of a [loft](/docs/3d-operations/loft#what-a-profile-can-be).
-- [Thicken](/docs/surfaces/thicken) turns it into a solid, [Offset](/docs/surfaces/offset) makes a parallel surface from it, [Fill](/docs/surfaces/fill) closes an opening in it with a surface of its own, and [Trim](/docs/surfaces/trim) cuts it, the [split](/docs/3d-operations/split) that solids use too, with a surface or a curve as the cut besides.
+- [Thicken](/docs/surfaces/thicken) turns it into a solid, [Offset](/docs/surfaces/offset) makes a parallel surface from it, [Fill](/docs/surfaces/fill) closes an opening in it with a surface of its own, and [Split](/docs/surfaces/trim) trims it: the [split](/docs/3d-operations/split) that solids use too, with a surface or a curve as the cut besides.
 - [Translate, rotate and mirror](/docs/transforms/introduction) move it, [repeat](/docs/patterns/repeat) repeats the feature that made it, and [color](/docs/appearance/color) paints it.
 - [Export](/docs/import-export/export) writes it to STEP, and [Import](/docs/import-export/import) brings the surfaces of a STEP file in.
 

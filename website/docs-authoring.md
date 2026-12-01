@@ -27,7 +27,7 @@ website/docs/
   surfaces/          introduction (what a surface is, the Solid / Surface tabs, the surface tools: one
                      table row per tool as it lands; a tool that is a tab of a 3D operation is
                      documented on that operation's page, under a "Surface" heading), thicken, offset, fill,
-                     trim (the split dialog's surface workflow; split itself stays in 3d-operations/)
+                     trim (trimming a surface with Split, Keep Front / Back; split itself stays in 3d-operations/)
   booleans/          introduction, fuse, common, subtract
   transforms/        introduction, translate, rotate, mirror
   patterns/          copy, repeat
@@ -290,7 +290,7 @@ document unit / mm / in / *Same as project*.
 create tools **Extrude**, **Revolve**, **Sweep**, **Loft**, **Wrap**,
 **Rib**, the pick tools **Fillet**, **Chamfer**, **Shell**, then
 **Plane**, **Repeat**, **Copy**, the
-**Curves** menu (**Helix**, **Intersect**, **Project**, **Offset**, **Bridge**, **Composite**) and the **Surfaces** menu (**Thicken**, **Offset**, **Fill**, **Trim**), **Mirror**,
+**Curves** menu (**Helix**, **Intersect**, **Project**, **Offset**, **Bridge**, **Composite**) and the **Surfaces** menu (**Thicken**, **Offset**, **Fill**), **Mirror**,
 **Rotate**, **Boolean** (Fuse / Subtract / Common), and the structure tools
 **Part** (appends `part('Part N', () => {})`) and **Connector**. The pick
 tools show a small panel with one value (**Radius** / **Distance** /
@@ -513,10 +513,10 @@ Dialog fields:
   feature it repeated). Repeat refuses connectors and points to Copy.
 - **Rotate**: tabs **Move** (turn in place) / **Copy** (keep originals, add
   turned copies); **Solids** slot; **Axis** slot; **Angle**.
-- **Split** (toolbar button, tip *Split solids and surfaces*; also Surfaces
-  menu, fourth, as **Trim** — tip *Cut a surface and keep one side*, same
-  dialog opened on Front side; dialog title **Split**, edit title **Edit
-  split**; timeline row *Split n*): **Cut** row (prompt *Pick a plane, a
+- **Split** (toolbar button in the transform group, tip *Split solids and
+  surfaces*, Quick Find also by *trim*, *cut surface*, *split surface*; no
+  Surfaces menu cell — surfaces are trimmed here with Keep Front / Back;
+  dialog title **Split**, edit title **Edit split**; timeline row *Split n*): **Cut** row (prompt *Pick a plane, a
   sketch line, a surface or a curve*: an origin plane quad, a `plane()` quad
   or row, a sketch line / arc / circle / ellipse / spline by its wire or row
   (chip *Sketch line — line n*), a face of a surface or a surface's row

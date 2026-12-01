@@ -21,7 +21,7 @@ This is the **Surfaces** menu's Offset. The **Curves** menu's [Offset](/docs/cur
 ## In the viewport
 
 1. Open the **Surfaces** menu on the toolbar and click **Offset**. The **Offset surface** dialog opens with the **Faces** row armed (blue border).
-2. Click the faces to offset. A face of a solid is taken as that face; a face of a surface takes the whole surface. A surface's row in the timeline works too.
+2. Click the faces to offset. A face of a solid is taken as that face; a face of a surface takes the whole surface, or, on a surface a split divided, the piece you click. A surface's row in the timeline works too.
 3. Set the **Distance**. As soon as the row holds a pick, the surface previews in green on the side it goes to.
 4. Click **Apply**. The timeline gains an **Offset Surface** row, and in the **Shapes** panel a **Surface** appears beside the body you offset.
 
@@ -90,12 +90,15 @@ Faces of different bodies, or faces of one body that do not touch, give one surf
 | You click | The row takes | Written as |
 |-----------|---------------|------------|
 | A face of a surface, in the viewport | The whole surface | Its variable, `s` |
+| A face of one piece of a surface a split divided | That piece | `sp.front()` or `sp.back()` |
 | The timeline row of a surface | The surface | Its variable |
 | A face of a solid | That face | A selector, such as `block.sideFaces(face().…)` |
 
 On a face of a solid, **double-click** to take the whole group it belongs to, such as every side face of an extrude, or **right-click** for a menu of its groups (its tangent faces, the faces of the feature that made it); hover an item to preview it, click it to add it. Each pick is an argument of its own: `offset(2, s, block.endFaces())`. A solid's timeline row is not taken: pick its faces.
 
 The dialog takes a surface whole. To offset only some faces of a surface, write them in the code: `offset(2, s.sideFaces(1))`.
+
+A [split](/docs/3d-operations/split) that leaves a surface in more than one piece holds them all in one statement; a click on one piece takes that piece alone, lit and chipped on its own, such as **Surface 7 · Split 1**, and written through the split: `offset(8, sp2.back())`. The dialog binds the split to a variable when it has none. The split's timeline row takes every piece.
 
 ## What becomes of the faces
 

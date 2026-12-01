@@ -74,7 +74,7 @@ Its faces and edges are hovered and picked like a solid's, from either side, and
 
 ## What takes a surface
 
-- The [curve tools](/docs/curves/introduction) read surfaces: [Intersect](/docs/curves/intersect) finds the curve where a surface meets other faces, [Project](/docs/curves/project) lays curves onto it and [Offset](/docs/curves/offset) runs a curve along it. A click on a face of a surface takes the whole surface.
+- The [curve tools](/docs/curves/introduction) read surfaces: [Intersect](/docs/curves/intersect) finds the curve where a surface meets other faces, [Project](/docs/curves/project) lays curves onto it and [Offset](/docs/curves/offset) runs a curve along it. A click on a face of a surface takes the whole surface; on a surface a split divided, it takes the piece you click, written `sp.front()` or `sp.back()`. Thicken and Offset take pieces the same way.
 - A surface's edges are edges like any other: a [sweep](/docs/3d-operations/sweep) path, a piece of a [composite curve](/docs/curves/composite), the profile of another surface or one profile of a [loft](/docs/3d-operations/loft#what-a-profile-can-be).
 - [Thicken](/docs/surfaces/thicken) turns it into a solid, [Offset](/docs/surfaces/offset) makes a parallel surface from it, [Fill](/docs/surfaces/fill) closes an opening in it with a surface of its own, and [Split](/docs/surfaces/trim) trims it: the [split](/docs/3d-operations/split) that solids use too, with a surface or a curve as the cut besides.
 - [Translate, rotate and mirror](/docs/transforms/introduction) move it, [repeat](/docs/patterns/repeat) repeats the feature that made it, and [color](/docs/appearance/color) paints it.

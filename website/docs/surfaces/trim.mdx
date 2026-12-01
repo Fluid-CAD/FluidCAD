@@ -22,7 +22,7 @@ You trim with the [Split](/docs/3d-operations/split) tool (Transform › **Split
 ## In the viewport
 
 1. Click **Split** on the toolbar, among the transform tools (**Mirror**, **Translate**, **Rotate**, **Split**). The **Split** dialog opens with the **Cut** row armed (blue border).
-2. Pick the cut: an origin plane or a `plane()`, a line or a curve of a sketch, a surface, or a curve lying on the surface. A click on a face of a surface takes the whole surface, and a click on a curve takes the whole curve. Their rows in the timeline work too.
+2. Pick the cut: an origin plane or a `plane()`, a line or a curve of a sketch, a surface, or a curve lying on the surface. A click on a face of a surface takes the whole surface, or, on a surface an earlier split divided, the piece you click; a click on a curve takes the whole curve. Their rows in the timeline work too.
 3. Click the **Targets** row, then click the surface to trim. A click on any face of it takes it whole.
 4. Set **Keep** to **Front side** or **Back side**, and check the preview: the piece that stays is green, the piece that goes is red. Switch to the other side to keep the other piece.
 5. Click **Apply**. The timeline gains a **Split** row, and the **Shapes** panel lists the piece kept as a **Surface**.
@@ -114,12 +114,15 @@ Keep the other side, and the piece inside the curve is what stays: a disc shaped
 | Cut | A `plane()`'s quad, or its row | The plane | Its variable |
 | Cut | A line, an arc, a circle, an ellipse or a spline of a sketch, or its row | What it sweeps out of its sketch | `s.geometries.l1` |
 | Cut | A face of a surface, or its row | The whole surface | Its variable |
+| Cut | A face of one piece of a surface a split divided | That piece | `sp.front()` or `sp.back()` |
 | Cut | An edge of a curve, or its row | The whole curve | Its variable |
 | Cut | Faces of a solid | Those faces: a flat face, or several on one plane, is that plane; others cut as they are | A selector, such as `block.endFaces()` |
 | Cut | Edges of a solid or a surface | Those edges, a curve | A selector |
 | Targets | A face or an edge of a surface or a solid, or its row | The whole body | Its variable |
 
-Further faces, or further edges, of the same body join the cut; a pick of another kind takes the place of what the row held, and a click on what it holds takes it back off. A sketch's own row is no cut: pick one of its lines. While **Cut** is armed, the origin planes are shown so that you can pick them, and they take clicks in front of the faces behind them: turn the view to pick those faces.
+Further faces, or further edges, of the same body join the cut; a pick of another kind takes the place of what the row held, and a click on what it holds takes it back off. A sketch's own row is no cut: pick one of its lines. While **Cut** is armed, the origin planes are shown so that you can pick them; a face, an edge or a curve under the cursor comes first, so click a plane where nothing else lies behind it.
+
+A piece of an earlier split cuts as far as it reaches, as any surface does, even a flat one: it is written through its split, `split(sp2.front(), s)`, never as the plane it lies on. A flat piece the dialog cannot write that way is refused with the reason, and **Apply** waits for another cut.
 
 A row of the timeline goes to the armed row. A row only the other one takes goes there instead and arms it: a solid's row while **Cut** is armed lands in **Targets**, a `plane()`'s row while **Targets** is armed lands in **Cut**.
 

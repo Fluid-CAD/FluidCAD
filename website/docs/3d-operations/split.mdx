@@ -21,7 +21,7 @@ Split divides a solid or a surface along a plane, or along the surface a sketch 
 2. Choose the cut in the **Cut** row, which is armed when the dialog opens. Its prompt names the four kinds:
    - **a plane**: an origin plane, a plane feature in the viewport or timeline, or a planar face of a solid;
    - **a sketch line**: a straight line cuts along the plane it defines, and an arc, circle, ellipse, elliptical arc or spline along the curved surface it sweeps;
-   - **a surface**: a click on a face of a surface takes the whole surface; faces of a solid that are not all on one plane cut as they are;
+   - **a surface**: a click on a face of a surface takes the whole surface, or, on a surface an earlier split divided, the piece you click, written `sp.front()` or `sp.back()` and cutting as far as that piece reaches; faces of a solid that are not all on one plane cut as they are;
    - **a curve** lying on the surface it cuts: a click on a curve takes the whole curve; edges of a body are taken one by one.
 3. To limit the operation, click the **Targets** row, then click a face or edge of a target solid or surface, or its feature row in the timeline. Leave **Targets** empty to use all solids in the current scope. Inside a part, that means the solids in that part. Surfaces are split only when you pick them.
 4. In the **Keep** dropdown, choose **Both sides**, **Front side**, or **Back side** to set which pieces to keep. The cut is at the selected plane itself; to cut somewhere else, create an offset plane with the **Plane** tool first and pick that.

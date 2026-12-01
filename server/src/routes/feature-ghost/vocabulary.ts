@@ -100,6 +100,8 @@ export type GhostBody = {
   skip?: unknown;
   /** Split: the side kept — a literal, or an expression resolved at the statement. The projected curve: which images stay. */
   keep?: unknown;
+  /** Split: the picks of a surface or a curve to cut with, in place of `plane`. */
+  cut?: unknown;
   /** The copy's "Along a repeat" kind: the `repeat()` it follows, by call site. */
   pattern?: unknown;
   close?: unknown;

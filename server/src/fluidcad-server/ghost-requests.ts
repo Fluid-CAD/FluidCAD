@@ -637,20 +637,29 @@ export type MirrorGhostRequest = {
 };
 
 /**
- * The split — the cut plane `split()` would part the bodies along, sized to
- * them, plus the pieces a dropped side loses, in the cut's red.
+ * The split — the cut `split()` would part the bodies along, sized to them,
+ * then the pieces: a solid's dropped side in the cut's red; a surface's
+ * kept pieces as surfaces, its dropped ones red. A build that would divide
+ * no surface target answers its warning.
  */
-export type SplitGhostRequest = {
+export type SplitGhostRequest = SplitGhostCut & {
   feature: 'split';
   /** The pieces the split keeps. */
   keep: 'both' | 'front' | 'back';
-  /** The solid-bearing statements being split, by call site; empty for every solid in the scene. */
+  /** The statements whose solids and surfaces are being split, by call site; empty for every solid in the scene. */
   targets: { filePath: string; line: number }[];
-  /** The plane to cut along, or the sketched edge seeding the cut. */
-  plane: GhostPlaneRef;
   /** Edit mode: the edited statement's own call site — its targets read as of just before it. */
   exclude?: { filePath: string; line: number };
 };
+
+/**
+ * The cut of a split preview, named once: `plane`, the plane to cut along or
+ * the sketched edge seeding the cut; or `cut`, the cut row's picks of a
+ * surface or a curve — read as the build reads its cut argument.
+ */
+export type SplitGhostCut =
+  | { plane: GhostPlaneRef; cut?: undefined }
+  | { cut: GhostOperandRef[]; plane?: undefined };
 
 /**
  * The rotate — the transform sibling of the mirror: the target solids' own

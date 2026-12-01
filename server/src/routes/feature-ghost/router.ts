@@ -859,7 +859,7 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         feature: 'split',
         keep: keep.value,
         targets: split!.targets,
-        plane: split!.plane,
+        ...split!.cut,
         exclude,
       };
     } else if (isRotate) {

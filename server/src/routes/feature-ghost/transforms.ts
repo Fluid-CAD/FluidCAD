@@ -1,6 +1,6 @@
 // Parsing the repeat, copy, mirror, rotate and translate ghost requests (3D and in-sketch).
 
-import type { GhostAxisRef, GhostPlaneRef, GhostSketchAxisRef } from '../../fluidcad-server/index.ts';
+import type { GhostAxisRef, GhostPlaneRef, GhostSketchAxisRef, SplitGhostCut } from '../../fluidcad-server/index.ts';
 import {
   MAX_COPY_TARGETS,
   MAX_MIRROR_TARGETS,
@@ -12,6 +12,7 @@ import {
 import {
   parseAxes,
   parseAxis,
+  parseOperandRefs,
   parsePlane,
   parseSketchAxes,
   parseSketchEntityRefs,
@@ -302,30 +303,46 @@ export function parseMirror(body: GhostBody): RawMirror | string {
 /** A split request's slots. */
 export type RawSplit = {
   targets: { filePath: string; line: number }[];
-  plane: GhostPlaneRef;
+  /** The cut, named once: in `plane` or in `cut`, as the request carries it on. */
+  cut: SplitGhostCut;
   /** The side kept, or the expression computing it — resolved by the router. */
   keep: ChoiceSlot<'both' | 'front' | 'back'>;
 };
 
 /**
  * The split dialog's slots: target statements (none for every solid), the
- * cut to part them along — a plane or a seed line — and the side to keep.
+ * cut to part them along — in `plane` a plane or a seed line, in `cut` the
+ * picks of a surface or a curve (a statement, faces alone or edges alone),
+ * never both — and the side to keep.
  */
 export function parseSplit(body: GhostBody): RawSplit | string {
   const targets = body.targets === undefined || body.targets === null ? [] : parseSourceRefs(body.targets);
   if (!targets || targets.length > MAX_SPLIT_TARGETS) {
     return 'Invalid split targets';
   }
-  const plane = parsePlane(body.plane);
-  if (!plane) {
-    return 'Invalid split plane';
+  const cut = parseSplitCut(body);
+  if (typeof cut === 'string') {
+    return cut;
   }
   // A side, or an expression the router resolves once the scope is open.
   const keep = body.keep ?? 'both';
   if (!GhostSlots.shaped(keep, literal => typeof literal === 'string' && SPLIT_KEEPS.includes(literal))) {
     return 'Invalid split keep';
   }
-  return { targets, plane, keep: keep as RawSplit['keep'] };
+  return { targets, cut, keep: keep as RawSplit['keep'] };
+}
+
+/** The split's cut, from whichever field names it: a surface's or a curve's picks in `cut`, else the plane in `plane`. */
+function parseSplitCut(body: GhostBody): SplitGhostCut | string {
+  if (body.cut === undefined || body.cut === null) {
+    const plane = parsePlane(body.plane);
+    return plane ? { plane } : 'Invalid split plane';
+  }
+  if (body.plane !== undefined && body.plane !== null) {
+    return 'Invalid split cut: a plane or a cut, not both';
+  }
+  const cut = parseOperandRefs(body.cut, 'surface') ?? parseOperandRefs(body.cut, 'curve');
+  return cut && cut.length > 0 ? { cut } : 'Invalid split cut';
 }
 
 /** A rotate request's slots, before its angle is resolved. */

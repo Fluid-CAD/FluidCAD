@@ -769,7 +769,7 @@ describe('PartFeatureDialogs', () => {
     expect(existsSync(fileURLToPath(new URL('../public/icons/thicken.png', import.meta.url)))).toBe(true);
     // Its cell is the Surfaces menu's first.
     const orders = [...main.matchAll(/surfacesMenu\.add\(\{[^}]*?order: (\d+),/g)].map(match => Number(match[1]));
-    expect(orders).toEqual([10, 20, 30]);
+    expect(orders).toEqual([10, 20, 30, 40]);
 
     // Armed, a click lands in the armed row, a face of a solid grows the
     // surface row by the right-click menu or a double-click, and a timeline
@@ -841,9 +841,9 @@ describe('PartFeatureDialogs', () => {
     expect(dialog.toolbarButton).toBeNull();
     const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
     expect(main).toMatch(/new FillFeatureService\(container, viewer, navbar,\s*surfacesMenu\.add\(\{\s*id: 'fill',\s*label: 'Fill',\s*iconSrc: iconUrl\('fill'\),\s*tip: 'Fill a closed loop of edges with a surface',\s*order: 30,/);
-    // The three cells of the menu, in the order it shows them.
+    // The cells of the menu, in the order it shows them: Fill third, Trim after it.
     expect([...main.matchAll(/surfacesMenu\.add\(\{\s*id: '([a-z-]+)'[^}]*order: (\d+),/g)].map(match => [match[1], Number(match[2])]))
-      .toEqual([['thicken', 10], ['offset-surface', 20], ['fill', 30]]);
+      .toEqual([['thicken', 10], ['offset-surface', 20], ['fill', 30], ['trim-surface', 40]]);
     expect(existsSync(fileURLToPath(new URL('../public/icons/fill.png', import.meta.url)))).toBe(true);
 
     // Armed, a click lands in its armed row, an edge or a face grows it by
@@ -866,6 +866,41 @@ describe('PartFeatureDialogs', () => {
     expect(registry.routeConnectorPick('c1', {})).toBe(false);
     expect(registry.routeHover('s1', FACE, 1, 2)).toBe(false);
     expect(takers('click')).toEqual(['fill']);
+    // Nor does it pin the sketch toolbar: it finishes no sketch.
+    service.suspended = true;
+    expect(registry.pinsSketchToolbar).toBe(false);
+  });
+
+  it('registers Split for split rows, opened from its own button and fourth from the Surfaces menu as Trim, with the claims of a cut and targets', () => {
+    const dialog = registry.get('split')!;
+    expect(dialog.editRowTypes).toEqual(['split']);
+    expect(registry.forParsedFeature('split')).toBe(dialog);
+    // The Surfaces menu's Trim cell opens the same dialog, with the split's icon.
+    const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
+    expect(main).toMatch(/new SplitFeatureService\(container, viewer, navbar,\s*surfacesMenu\.add\(\{\s*id: 'trim-surface',\s*label: 'Trim',\s*iconSrc: iconUrl\('split'\),\s*tip: 'Cut a surface and keep one side',\s*order: 40,/);
+    expect(existsSync(fileURLToPath(new URL('../public/icons/split.png', import.meta.url)))).toBe(true);
+
+    // Armed, a click lands in the armed row, a timeline row lands in the row
+    // that takes it, Cut takes a sketch's wire, and a plane quad while Cut is
+    // armed. Neither row grows by a double-click or the right-click menu.
+    expect(dialog.isPicking).toBe(false);
+    expect(registry.routeClick('s1', FACE)).toBe(false);
+    const service = arm('split');
+    expect(dialog.isPicking).toBe(true);
+    expect(registry.routeClick('s1', FACE)).toBe(true);
+    expect(registry.routeContextMenu('s1', FACE, 1, 2)).toBe(false);
+    expect(registry.routeDoubleClick('s1', FACE)).toBe(false);
+    expect(registry.routeTimelinePick(ROW)).toBe(true);
+    expect(registry.routeSketchPick('w1')).toBe(true);
+    expect(registry.routePlanePick('q1')).toBe(false);
+    service.planePicking = true;
+    expect(registry.routePlanePick('q1')).toBe(true);
+    // No axis, connector or hover.
+    Object.assign(service, { axisPicking: true, connectorPicking: true, directionPicking: true, hoverPicking: true });
+    expect(registry.routeAxisPick('a1', AXIS)).toBe(false);
+    expect(registry.routeConnectorPick('c1', {})).toBe(false);
+    expect(registry.routeHover('s1', FACE, 1, 2)).toBe(false);
+    expect(takers('click')).toEqual(['split']);
     // Nor does it pin the sketch toolbar: it finishes no sketch.
     service.suspended = true;
     expect(registry.pinsSketchToolbar).toBe(false);

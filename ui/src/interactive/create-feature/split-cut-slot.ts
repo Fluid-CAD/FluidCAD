@@ -6,7 +6,8 @@ import type { SceneObjectRender, SubSelection } from '../../types';
 import type { PickSlotChip } from '../pick-slot';
 import { consumedReveal } from './consumed-reveal';
 import type { ArmableControl } from './operand-row-panel';
-import { OperandOptions, type OperandHighlight, type OperandKind, type ScenePick } from './operand-options';
+import { ENTITY_TYPES, OperandOptions, type OperandHighlight, type OperandKind, type ScenePick } from './operand-options';
+import { ENTITY_CHIP } from './operand-slot';
 import {
   collectPlaneOptions, labelWithPlaneNames, planeOptionForLocation, planeOptionForShape, planeQuadShapeIds,
   standardPlaneFromText, type PlaneOption,
@@ -23,16 +24,6 @@ export const EMPTY_CUT = 'Pick the cut: a plane, a sketch line, a surface or a c
 
 /** What a click on a `plane()` the dialog cannot name is told. */
 const PLANE_UNAVAILABLE = 'That plane cannot be referenced — only plane() features can cut.';
-
-/**
- * The sketch statements a split seed may be: the entity kinds the server
- * exports through the sketch callback's return value. A line seeds a plane;
- * any curve seeds the sheet it sweeps out of the sketch.
- */
-const SEED_TYPES: ReadonlySet<string> = new Set(['line', 'arc', 'circle', 'ellipse', 'eArc', 'spline', 'bezier']);
-
-/** How a chip names an edge or a face picked as itself. */
-const ENTITY_CHIP = { edge: 'Picked edge', face: 'Picked face', vertex: 'Picked vertex' } as const;
 
 /** A sketched edge picked as the cut's seed: its statement and its sketch's, by call site. */
 type SeedEdge = {
@@ -386,7 +377,7 @@ export class SplitCutSlotControl implements ArmableControl {
   /**
    * A sketched edge seeds the cut — what it sweeps out of its sketch, a
    * line's plane or a curve's sheet. Only an entity statement that is a
-   * direct child of a sketch qualifies ({@link SEED_TYPES}): the server
+   * direct child of a sketch qualifies ({@link ENTITY_TYPES}): the server
    * exports it through the sketch callback's return value. Picking the seed
    * the row holds takes it back off.
    */
@@ -395,7 +386,7 @@ export class SplitCutSlotControl implements ArmableControl {
     if (!sketch || sketch === owner) {
       return { message: 'Pick a single sketch edge — the cut follows what that edge sweeps out of its sketch.' };
     }
-    if (!SEED_TYPES.has(owner.type as string) || !owner.sourceLocation || !sketch.sourceLocation) {
+    if (!ENTITY_TYPES.has(owner.type as string) || !owner.sourceLocation || !sketch.sourceLocation) {
       return { message: 'Only a sketched line, arc, circle, ellipse, elliptical arc or spline seeds a split — pick one of the sketch.' };
     }
     if (owner.sourceLocation.filePath !== sketch.sourceLocation.filePath) {
@@ -421,7 +412,7 @@ export class SplitCutSlotControl implements ArmableControl {
   /** The shape a sketched entity's row draws, when the row is one a seed can be; null for any other row. */
   private seedShapeOf(row: SceneObjectRender): string | null {
     const sketch = resolveSketchRow(row, this.sceneObjects);
-    return sketch && sketch !== row && SEED_TYPES.has(row.type as string)
+    return sketch && sketch !== row && ENTITY_TYPES.has(row.type as string)
       ? OperandOptions.drawnShapeIds(row)[0] ?? null
       : null;
   }
@@ -458,7 +449,7 @@ export class SplitCutSlotControl implements ArmableControl {
       return;
     }
     const owner = this.sceneObjects.find(o => o.sourceLocation?.filePath === seed.line.filePath
-      && o.sourceLocation.line === seed.line.line && o.sourceLocation.column === seed.line.column && SEED_TYPES.has(o.type as string));
+      && o.sourceLocation.line === seed.line.line && o.sourceLocation.column === seed.line.column && ENTITY_TYPES.has(o.type as string));
     const shapeId = owner?.sceneShapes?.[0]?.shapeId ?? owner?.hiddenShapes?.[0]?.shapeId;
     if (shapeId) {
       this.seed = { ...seed, shapeId };

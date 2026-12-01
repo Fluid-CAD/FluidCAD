@@ -69,7 +69,7 @@ const ROW_REFUSAL = {
 } as const;
 
 /** How a chip names an edge, a face or a vertex picked as itself. */
-const ENTITY_CHIP = { edge: 'Picked edge', face: 'Picked face', vertex: 'Picked vertex' } as const;
+export const ENTITY_CHIP = { edge: 'Picked edge', face: 'Picked face', vertex: 'Picked vertex' } as const;
 
 const LAST_SELECTION_CHIP: PickSlotChip = {
   label: 'Current: last selection',

@@ -16,9 +16,10 @@ import {
  * (`s.geometries.l1`). A shape drawn by one statement as several edges — a
  * rectangle, a slot, a polygon — has no such name for one of its sides, and
  * neither has the outcome of an operation (an offset, a projection): a
- * click on one of those stands for its sketch.
+ * click on one of those stands for its sketch. A split's cut takes the same
+ * entities as the edges it sweeps out of their sketch.
  */
-const ENTITY_TYPES: ReadonlySet<string> = new Set(['line', 'arc', 'circle', 'ellipse', 'eArc', 'bezier', 'spline']);
+export const ENTITY_TYPES: ReadonlySet<string> = new Set(['line', 'arc', 'circle', 'ellipse', 'eArc', 'bezier', 'spline']);
 
 /** What an operand row collects: curves, or surfaces. */
 export type OperandKind = 'curve' | 'surface';

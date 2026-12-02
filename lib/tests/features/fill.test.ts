@@ -413,7 +413,8 @@ describe("fill", () => {
       const hole = drilledApart();
       const round = fill(hole.rim).continuity("g1").adjacent(hole.wall);
       render();
-      expect(errorOf(fl)).toMatch(/^fill: could not fit a surface to this boundary \(.+\)\.\nHint: The adjacent faces meet at an angle at a corner of the boundary: one surface cannot be tangent to both\. Leave one of them out of \.adjacent\(\), or use position continuity\.$/);
+      // Refused before any fit: the first corner of the walk is named.
+      expect(errorOf(fl)).toMatch(/^fill: the faces beside the boundary meet at an angle at \((0|20), (0|10), 8\): one surface cannot be tangent to both\.\nHint: Use position continuity, leave one of them out of \.adjacent\(\), or round the corner first \(a fillet on the edge between the two faces\)\.$/);
       // One wall all round has no corner: it is capped.
       expect(errorOf(round)).toBeNull();
     });

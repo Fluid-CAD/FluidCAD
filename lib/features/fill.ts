@@ -68,6 +68,9 @@ export type FillOutcome = { sheet: Sheet; warnings: string[] };
  *
  * `.guides()` gives points and curves the surface passes through. The
  * result is a body of its own: it is not joined to the surfaces round it.
+ * Where its boundary runs along a surface's rim, it faces as the faces
+ * beside it do (`FillOps.continuing`), whatever order the rim came in;
+ * elsewhere its side follows the boundary's walk.
  * A loop that lies in a plane, with no face to match and no guide, is
  * filled with that plane exactly.
  *
@@ -211,20 +214,33 @@ export class Fill extends SurfaceObject implements IFill {
   static sheetOf(input: FillInput): FillOutcome {
     const warnings: string[] = [];
     const edges = Fill.matched(input, warnings);
+    const corner = Fill.corner(edges);
+    if (corner) {
+      // Asked anyway, the kernel either finds nothing or a surface blown out
+      // round the corners: the end of a 40 × 20 box held to its four walls
+      // rose 42 over its rim, dipped 2 under it and bulged 4 past the walls.
+      throw new BuildError(
+        `${Fill.TOOL}: the faces beside the boundary meet at an angle at ${CurveOperand.formatPoint(corner)}: one surface cannot be tangent to both.`,
+        `Use position continuity, leave one of them out of .adjacent(), or round the corner first (a fillet on the edge between the two faces).`,
+      );
+    }
     const result = Fill.attempt(
       () => FillOps.fill({ edges, tolerance: input.loop.tolerance, guidePoints: input.guidePoints, guideCurves: input.guideCurves }),
       detail => new BuildError(
         `${Fill.TOOL}: could not fit a surface to this boundary (${detail}).`,
-        Fill.cornered(edges)
-          ? `The adjacent faces meet at an angle at a corner of the boundary: one surface cannot be tangent to both. Leave one of them out of .adjacent(), or use position continuity.`
-          : `Try position continuity, fewer guides, or split the boundary into simpler patches.`,
+        `Try position continuity, fewer guides, or split the boundary into simpler patches.`,
       ),
     );
+    // Facing as the faces round the opening do, whichever order its edges came in.
+    const face = FillOps.continuing(result.face, input.loop.steps.flatMap(({ edge }) => {
+      const beside = Fill.facesBeside(edge, input.bodies);
+      return beside.length === 1 ? [{ edge, neighbour: beside[0] }] : [];
+    }));
     try {
       warnings.push(...Fill.missed(result, input.loop));
-      return { sheet: SheetOps.fromFace(result.face), warnings };
+      return { sheet: SheetOps.fromFace(face), warnings };
     } finally {
-      result.face.dispose();
+      face.dispose();
     }
   }
 
@@ -275,22 +291,29 @@ export class Fill extends SurfaceObject implements IFill {
   }
 
   /**
-   * Whether two faces the fill is to continue meet at an angle at a corner
-   * of the boundary: two edges in a row, each matched to a face, whose
-   * faces' normals differ where the edges meet. No one surface is tangent
-   * to both there — the end of a square tube held to its four walls.
+   * Where two faces the fill is to continue meet at an angle at a corner
+   * of the boundary, the first such corner in the boundary's walk: two
+   * edges in a row, each matched to a face, whose faces' normals differ
+   * where the edges meet. No one surface is tangent to both there — the
+   * end of a square tube held to its four walls. Null where there is none.
    */
-  private static cornered(edges: readonly FillBoundaryEdge[]): boolean {
-    return edges.length > 1 && edges.some((step, i) => {
+  private static corner(edges: readonly FillBoundaryEdge[]): Point | null {
+    if (edges.length < 2) {
+      return null;
+    }
+    for (const [i, step] of edges.entries()) {
       const next = edges[(i + 1) % edges.length];
       if (!step.support || !next.support || step.support.face.isSame(next.support.face)) {
-        return false;
+        continue;
       }
       // Where the walk leaves one edge and enters the next, along each edge's own curve.
       const leaving = FaceOps.outwardNormalOnEdge(step.support.face, step.edge, step.forward ? 1 : 0);
       const entering = FaceOps.outwardNormalOnEdge(next.support.face, next.edge, next.forward ? 0 : 1);
-      return !!leaving && !!entering && leaving.cross(entering).length() > Math.sin(Fill.TANGENT_TOLERANCE);
-    });
+      if (leaving && entering && leaving.cross(entering).length() > Math.sin(Fill.TANGENT_TOLERANCE)) {
+        return step.forward ? step.edge.getLastPoint() : step.edge.getFirstPoint();
+      }
+    }
+    return null;
   }
 
   /** The faces of the bodies that `edge` bounds, each once: none for a free curve, one for a rim edge, two for an edge of a solid. */

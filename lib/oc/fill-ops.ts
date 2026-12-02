@@ -268,6 +268,84 @@ export class FillOps {
   }
 
   /**
+   * `face` turned, where need be, to go on from the faces beside its
+   * boundary as the faces of one shell do: each walks the edge it shares
+   * with the next the other way, so their normals keep to one side. A fill
+   * is new geometry whose side the kernel picks from the order its edges
+   * come in — the same rim read in another order gave the other side — so
+   * a surface that closes an opening is turned to face as the faces round
+   * the opening do: out of the solid the opening was cut in. Each pair is
+   * a boundary edge and the one face of a body beside it (a rim edge); the
+   * pairs vote, and a face they mostly find running the same way as its
+   * neighbours is handed back reversed, `face` freed. `face` itself where
+   * it already runs right, or where no pair can be read.
+   */
+  static continuing(face: Face, pairs: readonly { edge: Edge; neighbour: Face }[]): Face {
+    const oc = getOC();
+    let vote = 0;
+    const found = Explorer.findShapes(face.getShape(), oc.TopAbs_ShapeEnum.TopAbs_EDGE as TopAbs_ShapeEnum);
+    const own = found.map(raw => oc.TopoDS.Edge(raw));
+    try {
+      for (const { edge, neighbour } of pairs) {
+        FillOps.withRaw(edge, raw => {
+          const across = oc.TopoDS.Face(neighbour.getShape());
+          try {
+            const sense = FillOps.senseIn(raw, across);
+            if (sense === 0) {
+              return;
+            }
+            const mid = EdgeOps.getEdgeMidPointRaw(raw);
+            // The face's own edge along this one: the fill's edges are its
+            // own, made along the boundary, so they are found by place.
+            const along = own.find(candidate => EdgeOps.getEdgeMidPointRaw(candidate).distanceTo(mid) < FillOps.ALONG_TOLERANCE * Math.max(1, EdgeOps.getEdgeLengthRaw(raw)));
+            if (!along) {
+              return;
+            }
+            const theirs = FillOps.midTangent(raw).multiply(sense);
+            const ours = FillOps.midTangent(along).multiply(along.Orientation() === oc.TopAbs_Orientation.TopAbs_REVERSED ? -1 : 1);
+            vote += ours.dot(theirs) < 0 ? 1 : -1;
+          } finally {
+            across.delete();
+          }
+        });
+      }
+    } finally {
+      own.forEach(edge => edge.delete());
+      found.forEach(raw => raw.delete());
+    }
+    if (vote >= 0) {
+      return face;
+    }
+    const flipped = face.getShape().Reversed();
+    try {
+      const reversed = Face.fromTopoDSFace(oc.TopoDS.Face(flipped));
+      face.dispose();
+      return reversed;
+    } finally {
+      flipped.delete();
+    }
+  }
+
+  /** How close, as a share of the boundary edge's length (or of one unit for a short edge), a face's edge's middle must lie to a boundary edge's to be taken as running along it. */
+  private static readonly ALONG_TOLERANCE = 1e-3;
+
+  /** The edge's unit tangent at its mid-parameter, along its curve. */
+  private static midTangent(edge: TopoDS_Edge): Vector3d {
+    const oc = getOC();
+    const adaptor = new oc.BRepAdaptor_Curve(edge);
+    const at = new oc.gp_Pnt();
+    const along = new oc.gp_Vec();
+    try {
+      adaptor.D1((adaptor.FirstParameter() + adaptor.LastParameter()) / 2, at, along);
+      return new Vector3d(along.X(), along.Y(), along.Z()).normalize();
+    } finally {
+      along.delete();
+      at.delete();
+      adaptor.delete();
+    }
+  }
+
+  /**
    * Which way an edge runs in a face's own boundary against the way its
    * curve runs: 1 the same way, -1 against it, 0 where the edge is not an
    * edge of the face.

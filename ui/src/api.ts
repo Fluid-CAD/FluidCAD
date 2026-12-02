@@ -1192,8 +1192,10 @@ export type OffsetSurfaceGhostRequest = {
 };
 
 /**
- * The fill dialog on the ghost wire — `fill(...boundary)`. A surface: no
- * op; the boundary row's picks in pick order, each one piece of the loop (a
+ * The fill dialog on the ghost wire — `fill(...boundary)`. Its operation —
+ * joined to the surfaces whose rim it runs along (`'add'`, the default when
+ * omitted) or kept a surface of its own (`'new'`, which checks no join);
+ * the boundary row's picks in pick order, each one piece of the loop (a
  * sketch, a curve or an edge selection by its statement, an edge by its
  * viewport address); how the fill meets the faces beside it; the faces to
  * be continuous with — none matches the faces along a surface's rim, as the
@@ -1203,15 +1205,17 @@ export type OffsetSurfaceGhostRequest = {
  *
  * The server refuses a malformed request (400 "Invalid fill picks" — no
  * boundary, or a pick of a kind its row does not take —, "Invalid fill
- * continuity", "Invalid exclude reference") and picks the rendered scene no
- * longer holds (422, unmarked); the engine's refusals — an open boundary
- * with its two open ends, several loops, a surface it could not fit — come
- * back as `surface` refusals. A success draws the fill as a `surface` body
- * and carries what the build would warn of
- * ({@link fetchFeatureGhostResult}'s `warnings`).
+ * continuity", "Invalid op", "Invalid exclude reference") and picks the
+ * rendered scene no longer holds (422, unmarked); the engine's refusals —
+ * an open boundary with its two open ends, several loops, a surface it
+ * could not fit — come back as `surface` refusals. A success draws the fill
+ * alone as a `surface` body, joined or not, and carries what the build
+ * would warn of ({@link fetchFeatureGhostResult}'s `warnings`); a join the
+ * build would refuse comes back with it in `approximate`.
  */
 export type FillGhostRequest = {
   feature: 'fill';
+  op?: FillOpKind;
   boundary: GhostOperandRef[];
   continuity: FillContinuity;
   adjacent: GhostOperandRef[];
@@ -1221,6 +1225,14 @@ export type FillGhostRequest = {
 
 /** How a fill meets the faces beside its boundary: position (the default), tangent or curvature. */
 export type FillContinuity = 'g0' | 'g1' | 'g2';
+
+/**
+ * What a fill does beside the surfaces whose rim it runs along: joins them
+ * (`'add'`, the default, which writes no chain) — one surface, a solid once
+ * that closes them — or keeps a surface of its own (`'new'`, `.new()`). A
+ * fill removes nothing.
+ */
+export type FillOpKind = Extract<FeatureOpKind, 'add' | 'new'>;
 
 /**
  * What happens to the gap a delete face leaves: the faces around it grown
@@ -4065,6 +4077,8 @@ export type FillApplyOptions = {
   adjacent?: OperandInputRef[];
   /** The guides, in pick order: sketches and curves whole by statement, edges and vertices by viewport address. */
   guides?: GuideInputRef[];
+  /** Joined to the surfaces whose rim it runs along when omitted (`'add'`, no chain); `'new'` writes `.new()`. Anything else is refused (400). */
+  op?: FillOpKind;
   /** Render the statement preview without applying. */
   preview?: boolean;
   signal?: AbortSignal;
@@ -4073,10 +4087,10 @@ export type FillApplyOptions = {
 /**
  * Ask the server to write (or, with `preview`, just render) a fill —
  * `fill(...boundary)`, named `Fill n`, then `.continuity('g1' | 'g2')`,
- * `.adjacent(...faces)` and `.guides(...guides)`, each only when set, the
- * adjacent faces never at position continuity. A sketch or a curve picked
- * whole is written by its statement's variable (an unnamed one gains a
- * `const`), the edges or the faces picked on one body together by a
+ * `.adjacent(...faces)`, `.guides(...guides)` and `.new()`, each only when
+ * set, the adjacent faces never at position continuity. A sketch or a
+ * curve picked whole is written by its statement's variable (an unnamed one
+ * gains a `const`), the edges or the faces picked on one body together by a
  * selector, each guide on its own. Same endpoint and response shape as
  * {@link applyFeature}; a pick the synthesis cannot name is refused (422)
  * in its words.
@@ -4088,6 +4102,7 @@ export async function applyFill(options: FillApplyOptions): Promise<ApplyFeature
     continuity: options.continuity,
     adjacent: options.adjacent,
     guides: options.guides,
+    op: options.op,
     preview: options.preview,
   }, options.signal);
 }
@@ -5260,6 +5275,8 @@ export type ParsedFeatureStatement =
       feature: 'fill';
       /** How the fill meets the faces beside its boundary: 'g0' when `.continuity()` is absent. */
       continuity: FillContinuity;
+      /** 'new' when it chains `.new()` (a surface of its own), else 'add' (joined to the surfaces whose rim it runs along). */
+      op: FillOpKind;
       /** The boundary's pieces, verbatim: each argument, a list's elements. */
       boundaryTexts: string[];
       /** The statement each boundary piece names, by call site, or null (same length). */
@@ -6275,6 +6292,8 @@ export type FillEditOptions = EditSessionFields & {
    * a vertex needs `before`.
    */
   guides?: GuideEditRef[];
+  /** The new operation; omitted keeps the statement's own. `'new'` adds `.new()`, `'add'` takes it out, the rest of the statement as written. */
+  op?: FillOpKind;
   preview?: boolean;
   signal?: AbortSignal;
 };
@@ -6293,6 +6312,7 @@ export async function applyFillEdit(
     continuity: options.continuity,
     adjacent: options.adjacent,
     guides: options.guides,
+    op: options.op,
     preview: options.preview,
   }, options.signal);
 }

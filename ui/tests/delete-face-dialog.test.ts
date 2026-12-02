@@ -552,12 +552,15 @@ describe('editing a delete face', () => {
     const rig = await openEdit();
     rig.click(face(4));
     await vi.advanceTimersByTimeAsync(300);
+    const KEPT_AND_PICKED = [{ kind: 'verbatim', sourceIndex: 0 }, { kind: 'face', shapeId: 'box-solid', index: 4 }];
+    // The preview reads the bodies as of before the statement, and its
+    // statement is written with the face resolved at that boundary.
     expect(sent('api/feature-ghost').at(-1)).toMatchObject({ faces: boxFaces(1, 4), exclude: EXCLUDE });
+    expect(sent('api/apply-feature').filter(body => body.preview).at(-1))
+      .toEqual({ ...EDIT, before: BOUNDARY, faces: KEPT_AND_PICKED, preview: true });
     rig.apply();
     await vi.advanceTimersByTimeAsync(0);
-    expect(applies().at(-1)).toEqual({
-      ...EDIT, before: BOUNDARY, faces: [{ kind: 'verbatim', sourceIndex: 0 }, { kind: 'face', shapeId: 'box-solid', index: 4 }],
-    });
+    expect(applies().at(-1)).toEqual({ ...EDIT, before: BOUNDARY, faces: KEPT_AND_PICKED });
 
     const replaced = await openEdit();
     replaced.remove(0);

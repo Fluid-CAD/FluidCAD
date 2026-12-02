@@ -171,6 +171,7 @@ export {
   FILL_CALLEE,
   FILL_CONTINUITIES,
   FILL_CONTINUITY,
+  FILL_OPERATION,
   FILL_ROWS,
   FILL_EXPORTS,
   renderFillStatement,
@@ -178,6 +179,7 @@ export {
   type FillEdit,
   type FillEditOptions,
   type FillGuideRow,
+  type FillOp,
   type FillRow,
 } from './features/fill.ts';
 export {

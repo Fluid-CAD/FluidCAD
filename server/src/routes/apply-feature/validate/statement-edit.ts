@@ -156,8 +156,8 @@ export type StatementEditRequest = {
   thicken?: { rows: ThickenEditRequest['rows'] };
   /** The offset surface's new list of faces; absent keeps the statement's arguments. The distance rides the edit target itself. */
   offsetSurface?: Omit<OffsetSurfaceEditRequest, 'distance'>;
-  /** The fill's re-picked rows; an absent row keeps the statement's arguments. The continuity rides the edit target itself. */
-  fill?: Omit<FillEditRequest, 'continuity'>;
+  /** The fill's re-picked rows; an absent row keeps the statement's arguments. The continuity and the operation ride the edit target itself. */
+  fill?: { rows: FillEditRequest['rows'] };
   /** The delete face's new list of faces; absent keeps the statement's arguments. The mode rides the edit target itself. */
   deleteFace?: Omit<DeleteFaceEditRequest, 'mode'>;
   /**
@@ -719,14 +719,14 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
 
   if (feature === 'fill') {
     // Each row kept or given anew, a chained one emptied by an empty list;
-    // the continuity replaced when sent.
+    // the continuity and the operation replaced when sent.
     const request = validateFillEdit(body);
     if ('error' in request) {
       return request;
     }
-    const { continuity, ...slots } = request;
-    edit.fill = continuity !== undefined ? { continuity } : {};
-    return { ...base, fill: slots, needsPicks: OperandInputs.rowsPickGeometry(slots.rows) };
+    const { rows, ...options } = request;
+    edit.fill = options;
+    return { ...base, fill: { rows }, needsPicks: OperandInputs.rowsPickGeometry(rows) };
   }
 
   if (feature === 'delete-face') {

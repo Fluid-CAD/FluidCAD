@@ -5,7 +5,7 @@ import { decomposeChain, type ChainSegment } from '../ast/chain.ts';
 import { insideSketchCallback } from '../ast/nodes.ts';
 import type { BooleanKind } from '../features/boolean.ts';
 import type { BridgeContinuity } from '../features/bridge.ts';
-import type { FillContinuity } from '../features/fill.ts';
+import type { FillContinuity, FillOp } from '../features/fill.ts';
 import type { DeleteFaceMode } from '../features/delete-face.ts';
 import type { ConnectorOffsetSpec, ConnectorRotateSpec } from '../features/connector.ts';
 import type { ExtrudeTargetKind } from '../features/extrude.ts';
@@ -282,6 +282,8 @@ export type ParsedFeatureStatement =
     feature: 'fill';
     /** How the fill meets the faces beside its boundary: 'g0' when `.continuity()` is absent. */
     continuity: FillContinuity;
+    /** 'new' when it chains `.new()` (a surface of its own), else 'add' (joined to the surfaces whose rim it runs along). */
+    op: FillOp;
     /** The boundary's pieces, verbatim: each argument, a list's elements. */
     boundaryTexts: string[];
     /** The statement each boundary piece names, by call site, or null (same length as `boundaryTexts`). */
@@ -1037,10 +1039,11 @@ export const OPTION_MEMBERS: Record<EditableFeatureKind, Set<string>> = {
   // members and survive verbatim.
   thicken: new Set(['symmetric', 'add', 'remove', 'new', 'scope']),
   // The boundary is the root call's arguments; the continuity, the faces
-  // to be continuous with and the guides are chained options, read in any
-  // order and written in this one. `.name()` and friends are unrecognized
-  // members and survive verbatim.
-  fill: new Set(['continuity', 'adjacent', 'guides']),
+  // to be continuous with, the guides and `.new()` — the one operation a
+  // fill chains, the join being the default — are chained options, read in
+  // any order and written in this one. `.name()` and friends are
+  // unrecognized members and survive verbatim.
+  fill: new Set(['continuity', 'adjacent', 'guides', 'new']),
   // The faces are the root call's arguments; what happens to the gap is the
   // one chained option. `.name()` and friends are unrecognized members and
   // survive verbatim, and a `.mode()` after them is refused.

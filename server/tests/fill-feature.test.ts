@@ -1,12 +1,14 @@
 // The fill — `fill(...boundary)` — written, read back and edited by the
-// server: the statement from its boundary row, its continuity and its two
-// chained rows, the faces to be continuous with and the guides, each chain
-// written only when set; its parse into the dialog's values; an edit of any
-// of them with everything else kept as written, the switch to position
-// continuity that drops `.continuity()` and `.adjacent()` included; the
-// refusals; its kind, name and binding; and the preview request with the
-// warnings it answers. The transform is exercised on code alone; the routes
-// on a fake server, then on a scene the real engine built.
+// server: the statement from its boundary row, its continuity, its two
+// chained rows, the faces to be continuous with and the guides, and its
+// operation — `.new()` for a fill kept apart from the surfaces whose rim it
+// runs along — each chain written only when set; its parse into the
+// dialog's values; an edit of any of them with everything else kept as
+// written, the switch to position continuity that drops `.continuity()` and
+// `.adjacent()` included; the refusals; its kind, name and binding; and the
+// preview request with the warnings it answers. The transform is exercised
+// on code alone; the routes on a fake server, then on a scene the real
+// engine built.
 
 import { describe, it, expect, beforeEach, afterAll } from 'vitest';
 import { setupOC, render } from '../../lib/tests/setup.js';
@@ -87,7 +89,7 @@ function createSpec(fill: Partial<FillOptions>, producers: Producer[] = [body(4,
   return {
     feature: 'fill',
     filePath: FILE,
-    fill: { boundary: [selector(0)], continuity: 'g0', adjacent: [], guides: [], ...fill },
+    fill: { boundary: [selector(0)], continuity: 'g0', op: 'add', adjacent: [], guides: [], ...fill },
     producers,
     parts,
     imports: [],
@@ -139,6 +141,12 @@ describe('writing a fill', () => {
       .toBe(`fill(e.endEdges()).continuity('g1').adjacent(e.sideFaces(0, 2)).name('Fill 1')`);
   });
 
+  it('writes .new() for a fill kept apart, after every other chain', async () => {
+    expect(await writes(createSpec({ op: 'new' }))).toBe(`fill(e.endEdges()).new().name('Fill 1')`);
+    expect(await writes({ ...FULL, fill: { ...FULL.fill!, op: 'new' } }))
+      .toBe(`fill(br, s).continuity('g1').adjacent(e.sideFaces()).guides(p).new().name('Fill 1')`);
+  });
+
   it('writes no .adjacent() for position continuity, whatever the row holds', async () => {
     const spec = createSpec({ adjacent: [selector(1)] }, [body(4, 10)], [bucket(0, 'endEdges'), bucket(0, 'sideFaces')]);
     expect(await writes(spec)).toBe(`fill(e.endEdges()).name('Fill 1')`);
@@ -173,7 +181,7 @@ describe('writing a fill', () => {
     expect(result.newCode).toContain(`\nfill(e.endEdges()).name('Fill 5')\n`);
   });
 
-  it('refuses an empty boundary, a face in it, an edge among the adjacent faces, a face among the guides, a bad point, a bad continuity and a part no pick writes', async () => {
+  it('refuses an empty boundary, a face in it, an edge among the adjacent faces, a face among the guides, a bad point, a bad continuity, a removal and a part no pick writes', async () => {
     const faces = [bucket(0, 'endEdges'), bucket(0, 'sideFaces')];
     const refusals: [ApplyFeatureEditSpec, string][] = [
       [createSpec({ boundary: [] }, [], []), 'fill: the boundary row is empty — pick the edges of one closed loop for it'],
@@ -185,6 +193,8 @@ describe('writing a fill', () => {
         'malformed fill edit spec: the guides row takes curves and edges, not a face'],
       [createSpec({ guides: [corner(4)] }), 'malformed fill edit spec: a point of the guides row references no selector part'],
       [createSpec({ continuity: 'g3' as never }), 'malformed fill edit spec'],
+      [createSpec({ op: 'remove' as never }), 'malformed fill edit spec'],
+      [createSpec({ op: undefined as never }), 'malformed fill edit spec'],
       [createSpec({}, [body(4, 10)], faces), 'malformed fill edit spec: every selector part belongs to exactly one pick'],
       [{ ...createSpec({}), fill: undefined }, 'malformed fill edit spec'],
     ];
@@ -215,7 +225,10 @@ describe('writing a fill', () => {
  * {@link CODE} with fills from line 8 on: the rim alone, named (8); every
  * chain, named (9); the chains in another order over lists (10); a fill
  * left at position with adjacent faces written by hand (11); a chain the
- * dialog does not edit (12); and the forms no dialog shows (13 to 16).
+ * dialog does not edit (12); the forms no dialog shows (13 to 16); a fill
+ * kept apart (17), the same with every chain, named and coloured (18) and
+ * with `.new()` before the others (19); and two `.new()` forms no dialog
+ * shows (20, 21).
  */
 const WRITTEN = src(
   IMPORTS,
@@ -229,12 +242,18 @@ const WRITTEN = src(
   `fill(e.endEdges()).guides(...peaks)`,
   `fill(e.endEdges()).continuity(level)`,
   `fill(e.endEdges(), [])`,
+  `fill(e.endEdges()).new()`,
+  `const lid = fill(br, s).continuity('g1').adjacent(e.sideFaces()).guides(p).new().name('Lid').color('red')`,
+  `fill(e.endEdges()).new().guides(p)`,
+  `fill(e.endEdges()).new().new()`,
+  `fill(e.endEdges()).color('red').new()`,
 );
 
 /** The parsed fill of the rim alone, with `fields` over it. */
 const parsedFill = (fields: Record<string, unknown>) => ({
   feature: 'fill',
   continuity: 'g0',
+  op: 'add',
   boundaryTexts: ['e.endEdges()'], boundaryRefs: [null], boundaryArg: 'e.endEdges()',
   adjacentTexts: [], adjacentRefs: [], adjacentArg: '',
   guidesTexts: [], guidesRefs: [], guidesArg: '',
@@ -282,6 +301,26 @@ describe('reading a fill back', () => {
     });
   });
 
+  it('reads .new() as a fill kept apart, before or after the other chains, the members after it kept', async () => {
+    expect(await parseFeatureStatement(WRITTEN, 17)).toEqual({ ok: true, parsed: parsedFill({ op: 'new' }), statement: 'fill(e.endEdges()).new()' });
+    expect(await parseFeatureStatement(WRITTEN, 18)).toEqual({
+      ok: true,
+      parsed: parsedFill({
+        op: 'new',
+        continuity: 'g1',
+        boundaryTexts: ['br', 's'], boundaryRefs: [{ line: 6, column: 11 }, { line: 5, column: 10 }], boundaryArg: 'br, s',
+        adjacentTexts: ['e.sideFaces()'], adjacentRefs: [null], adjacentArg: 'e.sideFaces()',
+        guidesTexts: ['p'], guidesRefs: [{ line: 7, column: 10 }], guidesArg: 'p',
+      }),
+      statement: `fill(br, s).continuity('g1').adjacent(e.sideFaces()).guides(p).new()`,
+    });
+    expect(await parseFeatureStatement(WRITTEN, 19)).toMatchObject({
+      ok: true,
+      parsed: parsedFill({ op: 'new', guidesTexts: ['p'], guidesRefs: [{ line: 7, column: 10 }], guidesArg: 'p' }),
+      statement: 'fill(e.endEdges()).new().guides(p)',
+    });
+  });
+
   it('reads back the statement the create path writes', async () => {
     const written = await applyFeatureEdit(CODE, FULL);
     expect(written.error).toBeUndefined();
@@ -289,12 +328,14 @@ describe('reading a fill back', () => {
     expect(await parseFeatureStatement(written.newCode, 8)).toMatchObject({ ok: true, parsed });
   });
 
-  it('refuses a spread in a row, a continuity that is no literal word and an empty list', async () => {
+  it('refuses a spread in a row, a continuity that is no literal word, an empty list, .new() twice and .new() after a chain it does not edit', async () => {
     const refusals: [number, string][] = [
       [13, 'fill() spreads a list into its boundary pieces, so they cannot be shown one by one — edit it in the source'],
       [14, '.guides() spreads a list into its guides, so they cannot be shown one by one — edit it in the source'],
       [15, `the .continuity() argument is not 'g0' or 'g1' or 'g2' — edit it in the source`],
       [16, 'fill() is given an empty list among its picks — edit it in the source'],
+      [20, 'the statement chains .new() twice'],
+      [21, 'a .new() chain follows other calls the dialog cannot edit — edit the statement in the source instead'],
     ];
     for (const [line, reason] of refusals) {
       expect(await parseFeatureStatement(WRITTEN, line), `line ${line}`).toEqual({ ok: false, reason });
@@ -332,6 +373,24 @@ describe('editing a fill', () => {
     expect((await applyFeatureEdit(WRITTEN, same)).newCode).toBe(WRITTEN);
   });
 
+  it('adds .new() last, every row and chain left as written, and takes it off again', async () => {
+    expect(await edited(9, editSpec(9, { op: 'new' })))
+      .toBe(`const fl = fill(br, s).continuity('g1').adjacent(e.sideFaces()).guides(p).new().name('Fill 2')`);
+    expect(await edited(8, editSpec(8, { op: 'new' }))).toBe(`fill(e.endEdges()).new().name('Fill 1')`);
+
+    expect(await edited(17, editSpec(17, { op: 'add' }))).toBe('fill(e.endEdges())');
+    expect(await edited(18, editSpec(18, { op: 'add' })))
+      .toBe(`const lid = fill(br, s).continuity('g1').adjacent(e.sideFaces()).guides(p).name('Lid').color('red')`);
+  });
+
+  it('keeps .new() through an edit of the rest, and writes nothing new for one that leaves it', async () => {
+    expect(await edited(17, editSpec(17, { continuity: 'g1' }))).toBe(`fill(e.endEdges()).continuity('g1').new()`);
+    expect((await applyFeatureEdit(WRITTEN, editSpec(18, {}))).newCode).toBe(WRITTEN);
+    expect((await applyFeatureEdit(WRITTEN, editSpec(17, { op: 'new' }))).newCode).toBe(WRITTEN);
+    // Written before the other chains, it is written back last, where the dialog writes it.
+    expect(await edited(19, editSpec(19, {}))).toBe('fill(e.endEdges()).guides(p).new()');
+  });
+
   it('writes the chains in their order when it rewrites a statement that has them in another', async () => {
     expect(await edited(10, editSpec(10, { continuity: 'g1' })))
       .toBe(`fill([br, s], e.endEdges(0)).continuity('g1').adjacent([e.sideFaces(0)], e.sideFaces(2)).guides([p, s], br)`);
@@ -367,11 +426,12 @@ describe('editing a fill', () => {
     expect(await edited(11, editSpec(11, { continuity: 'g1' }))).toBe(`fill(e.endEdges()).continuity('g1').adjacent(e.sideFaces()).guides(p)`);
   });
 
-  it('refuses an emptied boundary, a kept operand the statement does not have, a bad continuity and a statement the dialog cannot show', async () => {
+  it('refuses an emptied boundary, a kept operand the statement does not have, a bad continuity, a removal and a statement the dialog cannot show', async () => {
     const refusals: [ApplyFeatureEditSpec, string][] = [
       [editSpec(9, { boundary: { kind: 'picks', picks: [] } }), 'fill: the boundary row is empty — pick the edges of one closed loop for it'],
       [editSpec(9, { guides: { kind: 'picks', picks: [kept(3)] } }), 'malformed fill edit spec: the guides row keeps an operand the statement does not have'],
       [editSpec(9, { continuity: 'smooth' as never }), 'malformed fill edit spec: bad continuity'],
+      [editSpec(9, { op: 'remove' as never }), 'malformed fill edit spec: bad operation'],
       [editSpec(13, { continuity: 'g1' }), 'fill() spreads a list into its boundary pieces, so they cannot be shown one by one — edit it in the source'],
     ];
     for (const [spec, error] of refusals) {
@@ -389,10 +449,10 @@ describe('the fill among the tools', () => {
     return findEditableCallAt(tree, splitLines(WRITTEN), line)!;
   }
 
-  it('is the fill kind, edits its three chains and is named Fill n', async () => {
+  it('is the fill kind, edits its three chains and .new() and is named Fill n', async () => {
     const call = await callAt(9);
     expect(editableKindOf(decomposeChain(call)!, call)).toBe('fill');
-    expect([...OPTION_MEMBERS.fill]).toEqual(['continuity', 'adjacent', 'guides']);
+    expect([...OPTION_MEMBERS.fill]).toEqual(['continuity', 'adjacent', 'guides', 'new']);
     expect(displayTypeOf('fill', 'fill')).toBe('Fill');
     const tree = (await getJavaScriptParser()).parse(WRITTEN);
     expect(FeatureNames.chainFor(tree, 'fill', undefined, 'fill')).toBe(`.name('Fill 3')`);
@@ -504,9 +564,20 @@ describe('the routes', () => {
     expect(routes.relayed[0].spec.fill).toEqual({
       boundary: [{ kind: 'selector', part: 0 }],
       continuity: 'g1',
+      op: 'add',
       adjacent: [{ kind: 'selector', part: 1 }],
       guides: [{ kind: 'producer', producer: 1 }, { kind: 'selector', part: 2 }, { kind: 'selector', part: 3 }],
     });
+  });
+
+  it("writes .new() for the operation 'new', and nothing for a join, the default", async () => {
+    const base = await serve(fakeServer);
+    expect(await routes.previewed(base, request({ op: 'new' }))).toBe('fill(br, s).new()');
+    expect(await routes.previewed(base, request({ op: 'add' }))).toBe('fill(br, s)');
+
+    expect((await post(`${base}/apply-feature`, request({ op: 'new', guides: [statement(7, 10)] }))).status).toBe(200);
+    expect(routes.relayed[0].spec.fill).toMatchObject({ op: 'new' });
+    expect(await routes.written(base, CODE)).toContain(`\nfill(br, s).guides(p).new().name('Fill 1')\n`);
   });
 
   it('leaves the adjacent faces out at position, with nothing synthesized for them', async () => {
@@ -524,6 +595,8 @@ describe('the routes', () => {
       [request({ boundary: [facePick(0)] }), 'boundary takes curves and edges, not a face'],
       [request({ boundary: [vertexPick(0)] }), 'boundary takes curves and edges, not a vertex'],
       [request({ continuity: 'smooth' }), 'continuity must be "g0" or "g1" or "g2"'],
+      [request({ op: 'remove' }), 'op must be "add" or "new"'],
+      [request({ op: true }), 'op must be "add" or "new"'],
       [request({ continuity: 'g1', adjacent: [edgePick(0)] }), 'adjacent takes surfaces and faces, not an edge'],
       [request({ continuity: 'g1', adjacent: 'all' }), 'adjacent must be a list of picks: {kind: "statement", filePath, line, column} or {kind: "face", shapeId, index}'],
       [request({ guides: [facePick(0)] }), 'guides takes curves, edges and points, not a face'],
@@ -583,6 +656,21 @@ describe('the routes', () => {
         .toBe(`fill(br, s).continuity('g1').adjacent(e.sideFaces())`);
     });
 
+    it('adds .new() alone and takes it off alone, sending only the operation', async () => {
+      const base = await serve(fakeServer);
+      const added = edit(9, { op: 'new' });
+      expect(await routes.previewed(base, added)).toBe(`fill(br, s).continuity('g1').adjacent(e.sideFaces()).guides(p).new()`);
+      expect((await post(`${base}/apply-feature`, added)).status).toBe(200);
+      expect(routes.relayed[0].spec.edit.fill).toEqual({ op: 'new' });
+      expect(await routes.written(base, WRITTEN))
+        .toBe(withLine(9, `const fl = fill(br, s).continuity('g1').adjacent(e.sideFaces()).guides(p).new().name('Fill 2')`));
+
+      routes.reset(WRITTEN);
+      expect((await post(`${base}/apply-feature`, edit(18, { op: 'add' }))).status).toBe(200);
+      expect(await routes.written(base, WRITTEN))
+        .toBe(withLine(18, `const lid = fill(br, s).continuity('g1').adjacent(e.sideFaces()).guides(p).name('Lid').color('red')`));
+    });
+
     it('re-picks edges, faces and vertices against the scene before the statement, which asks a boundary', async () => {
       const base = await serve(fakeServer);
       for (const fields of [{ boundary: [edgePick(3)] }, { adjacent: [facePick(3)] }, { guides: [vertexPick(0)] }]) {
@@ -596,10 +684,12 @@ describe('the routes', () => {
       expect(routes.synthesized.map(call => [call.feature, call.before])).toEqual([['fill', before], ['fill', before]]);
     });
 
-    it('refuses a bad continuity, a pick of the wrong kind, an emptied boundary and a statement the dialog cannot show', async () => {
+    it('refuses a bad continuity, a removal, a pick of the wrong kind, an emptied boundary and a statement the dialog cannot show', async () => {
       const base = await serve(fakeServer);
       expect(await post(`${base}/apply-feature`, edit(9, { continuity: 'g3' })))
         .toEqual({ status: 400, body: { error: 'continuity must be "g0" or "g1" or "g2"' } });
+      expect(await post(`${base}/apply-feature`, edit(9, { op: 'remove' })))
+        .toEqual({ status: 400, body: { error: 'op must be "add" or "new"' } });
       expect(await post(`${base}/apply-feature`, edit(9, { adjacent: [edgePick(0)] })))
         .toEqual({ status: 400, body: { error: 'adjacent takes surfaces and faces, not an edge' } });
       expect((await post(`${base}/apply-feature`, edit(9, { boundary: [] }))).body.error).toMatch(/^boundary must be a non-empty list of picks/);
@@ -794,7 +884,11 @@ describe('through the real engine', () => {
     return { scene, fills: objects.filter((obj): obj is Fill => obj instanceof Fill) };
   }
 
-  /** Creates through the routes and writes the code: the statement written, previewed first, and the fill it builds with its scene. */
+  /**
+   * Creates through the routes and writes the code: the statement written,
+   * previewed first, and the fill it builds with its scene — what it holds
+   * (`sheet`, the surfaces it joined too) and its own faces (`lid`).
+   */
   async function create(base: string, code: string, body: Record<string, unknown>) {
     routes.relayed = [];
     const text = await routes.previewed(base, body);
@@ -804,19 +898,36 @@ describe('through the real engine', () => {
     const { scene, fills } = built(newCode);
     expect(fills).toHaveLength(1);
     expect(fills[0].getName()).toBe('Fill 1');
-    return { text, newCode, scene, fill: fills[0], sheet: fills[0].getShapes() };
+    const lid = (fills[0].getState(Fill.FACES_KEY) ?? []) as Shape[];
+    return { text, newCode, scene, fill: fills[0], sheet: fills[0].getShapes(), lid };
   }
 
-  it("caps the rim loop of a surface, its four edges picked one by one, with a flat face", async () => {
+  it("caps the rim loop of a surface, its four edges picked one by one, with a flat face joined to it", async () => {
     const { scene, code, tube } = stage();
     const base = await serve(engineHost(scene, code));
 
-    const { text, fill: fl, sheet } = await create(base, code, { feature: 'fill', boundary: rimPicks(tube) });
+    const { text, fill: fl, sheet, lid } = await create(base, code, { feature: 'fill', boundary: rimPicks(tube) });
     expect(text).toBe('fill(w.endEdges())');
+    // One surface: the four walls and the cap, open at the bottom.
+    expect(sheet).toHaveLength(1);
+    expect(sheet[0].isSheet()).toBe(true);
+    expect(areaOf(sheet)).toBe(2000);
+    expect([reach(sheet, 'X'), reach(sheet, 'Y'), reach(sheet, 'Z')]).toEqual([[0, 40], [0, 20], [0, 10]]);
+    expect(areaOf(lid)).toBe(800);
+    expect([reach(lid, 'X'), reach(lid, 'Y'), reach(lid, 'Z')]).toEqual([[0, 40], [0, 20], [10, 10]]);
+    expect(fl.getWarnings()).toEqual([]);
+  });
+
+  it("keeps the cap a surface of its own with the operation 'new', written .new()", async () => {
+    const { scene, code, tube } = stage();
+    const base = await serve(engineHost(scene, code));
+
+    const { text, sheet, lid } = await create(base, code, { feature: 'fill', boundary: rimPicks(tube), op: 'new' });
+    expect(text).toBe('fill(w.endEdges()).new()');
     expect(sheet.every(shape => shape.isSheet())).toBe(true);
     expect(areaOf(sheet)).toBe(800);
     expect([reach(sheet, 'X'), reach(sheet, 'Y'), reach(sheet, 'Z')]).toEqual([[0, 40], [0, 20], [10, 10]]);
-    expect(fl.getWarnings()).toEqual([]);
+    expect(areaOf(lid)).toBe(800);
   });
 
   it('fills a loop of edges of a solid tangent to the adjacent face picked, and warns on its row when none is', async () => {
@@ -845,7 +956,9 @@ describe('through the real engine', () => {
     expect(byPoint.text).toBe('fill(w.endEdges()).guides(s.geometries.p1)');
     expect(byPoint.newCode).toContain(`  const p1 = point([20, 10])\n  return { p1 };\n`);
     expect(distanceTo(byPoint.sheet, [20, 10, 13])).toBeLessThan(1e-6);
-    expect(reach(byPoint.sheet, 'Z')).toEqual([10, 13]);
+    // The fill's own face rises from the rim to the point; it is joined to the walls below.
+    expect(reach(byPoint.lid, 'Z')).toEqual([10, 13]);
+    expect(reach(byPoint.sheet, 'Z')).toEqual([0, 13]);
 
     const byCurve = await create(base, code, { feature: 'fill', boundary, guides: [statement(10, 14)] });
     expect(byCurve.text).toBe('fill(w.endEdges()).guides(crown)');

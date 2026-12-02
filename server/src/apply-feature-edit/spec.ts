@@ -180,7 +180,8 @@ export type ApplyFeatureEditSpec = {
    * Fill-only payload: the picks of its boundary (bound curve producers or
    * edge selector parts), of its adjacent faces (bound surface producers or
    * face selector parts) and of its guides (curve picks, and points — a
-   * sketch point is staged into its export first), and its continuity.
+   * sketch point is staged into its export first), its continuity and its
+   * operation (`'new'` writes `.new()`).
    */
   fill?: FillEditOptions;
   /**
@@ -901,8 +902,8 @@ export type FeatureStatementEditTarget = {
   /**
    * Fill: each row `keep` (or absent) re-emits the statement's own
    * arguments verbatim, `picks` writes the new list, kept operands by their
-   * place — an empty one removes a chained row; the continuity replaces the
-   * statement's when given, else stays as written.
+   * place — an empty one removes a chained row; the continuity and the
+   * operation replace the statement's when given, else stay as written.
    */
   fill?: FillEdit;
   /**

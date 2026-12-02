@@ -17,11 +17,12 @@ import type { ApplyFeatureRequestContext } from '../context.ts';
 // (a sketch or a curve whole, bound to its variable, or edges of bodies
 // synthesized together into selectors); how it meets the faces beside it;
 // the faces to be continuous with, a row of surface picks written as
-// `.adjacent(…)`; and its guides, written as `.guides(…)` in pick order —
+// `.adjacent(…)`; its guides, written as `.guides(…)` in pick order —
 // curves as the boundary's, each edge a selector of its own, and vertices
 // named by the point synthesis (a solid's corner as an edge's end, a
 // sketch's vertex as its sketch point, exported from the sketch by the
-// transform).
+// transform); and its operation, `.new()` for a fill kept apart from the
+// surfaces whose rim it runs along.
 export async function handleFill(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
   const request = validateFill(req.body);
   if ('error' in request) {
@@ -34,7 +35,7 @@ export async function handleFill(ctx: ApplyFeatureRequestContext, req: Request, 
     ordered: FILL_ROWS.ordered,
     rows: request.rows,
     differentFiles: 'the boundary, the adjacent faces and the guides come from different files',
-    payload: rows => ({ ...rows, continuity: request.continuity }),
+    payload: rows => ({ ...rows, continuity: request.continuity, op: request.op }),
     statement: renderFillStatement,
     spec: fill => ({ fill }),
     stage: async (code, spec) => {

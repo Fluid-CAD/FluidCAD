@@ -24,6 +24,9 @@ import { Solid } from "../../common/solid.js";
 import { Explorer } from "../../oc/explorer.js";
 import { DEFAULT_MESH_CONFIG } from "../../oc/mesh.js";
 import { SurfaceClassifier } from "../../oc/surface-classifier.js";
+import { FaceOps } from "../../oc/face-ops.js";
+import { ShapeProps } from "../../oc/props.js";
+import { ShapeValidator } from "../../oc/shape-validator.js";
 import { buildFeatureGhost, type DeleteFaceGhostRequest, type GhostOperandRef } from "../../rendering/feature-ghost.js";
 import type { Scene } from "../../rendering/scene.js";
 import { synthesizeApplyFeature } from "../../selection/explain.js";
@@ -32,7 +35,7 @@ import { nameHintFor } from "../../selection/types.js";
 import { expectOptionsCarried } from "../helpers/option-contract.js";
 import { testRect } from "../helpers/profiles.js";
 import { expectSoundSolid } from "../helpers/sound-solids.js";
-import { asObject, boxOf, bucket, errorOf, locatedIn, refusal, sheetsOf } from "../helpers/swept-surfaces.js";
+import { asObject, boxOf, bucket, errorOf, locatedIn, refusal, round, sheetsOf } from "../helpers/swept-surfaces.js";
 import { runFluid } from "../helpers/run-fluid.js";
 import { getSceneManager } from "../../scene-manager.js";
 import { faceColorsOf } from "../utils.js";
@@ -151,6 +154,64 @@ describe("deleteFace", () => {
       // Tangent to the vertical wall, the lid rises above the rim it closes.
       expect(boxOf([dome]).z[1]).toBeGreaterThan(10);
       expect(sheetsOf(df)).toHaveLength(1);
+    });
+  });
+
+  describe("open, filled and thickened again", () => {
+    /** The 40 × 20 × 10 block opened at its top, the rim filled through `rim`, and the two thickened by `thickness` (not at all for null), as a file builds them, in a fresh scene. */
+    const closedAgain = (rim: string, thickness: number | null, lid = "") => fresh() && runFluid<{ e: ExtrudeBase; s: Df; lid: SceneObject; t: SceneObject }>(`
+      const e = extrude(10, sketch("xy", () => { testRect(40, 20); }));
+      const s = deleteFace(e.endFaces()).mode("open");
+      const marks = sketch(plane("xy", 18), () => { const p = point([20, 10]); fix(p, [20, 10]); return { p }; });
+      const lid = fill(${rim})${lid};
+      const t = ${thickness === null ? "null" : `thicken(${thickness}, [s, lid])`};
+      return { e, s, lid, t };
+    `, { testRect });
+    const volumes = (feature: SceneObject) => solidsOf(feature).map(solid => round(ShapeProps.getProperties(solid.getShape()).volumeMm3));
+    /** Which way the lid the fill made faces; the thicken took it up, so it is read where it was made. */
+    const facing = (lid: SceneObject) => {
+      const [sheet] = asObject(lid).getAddedShapes() as Sheet[];
+      const n = FaceOps.meanOutwardNormalRaw(facesOf(sheet)[0].getShape())!;
+      return [round(n.x), round(n.y), round(n.z)];
+    };
+
+    it("writes the rim picked as the extrude's end edges, and fills it the same as through boundaryEdges(): the lid facing out, as the walls do", () => {
+      const { s } = closedAgain("s.boundaryEdges()", null);
+      const scene = render();
+      const [sheet] = sheetsOf(s);
+      const edges = Explorer.findEdgesWrapped(sheet);
+      const rim = edges.flatMap((e, index) => near(e.getFirstPoint().z, 10) && near(e.getLastPoint().z, 10) ? [index] : []);
+      edges.forEach(e => e.dispose());
+      expect(rim).toHaveLength(4);
+      const picked = synthesizeApplyFeature(scene, rim.map(index => ({ shapeId: sheet.id, sub: { type: "edge" as const, index } })), "fill");
+      expect(picked.ok && picked.args).toBe("e.endEdges()");
+
+      // The two spellings hand the fill the same four edges in another
+      // order; the lid faces out of the box either way, and thickens alike.
+      const outcomes = ["e.endEdges()", "s.boundaryEdges()"].map(rimText => {
+        const built = closedAgain(rimText, -1);
+        render();
+        expect([errorOf(built.lid), errorOf(built.t)]).toEqual([null, null]);
+        return { facing: facing(built.lid), volumes: volumes(built.t) };
+      });
+      expect(outcomes).toEqual(Array(2).fill({ facing: [0, 0, 1], volumes: [2528] }));
+    });
+
+    it("thickens the walls and a lid domed by a guide point inward into one solid", () => {
+      const built = closedAgain("s.boundaryEdges()", -1, ".guides(marks.geometries.p)");
+      render();
+      expect([errorOf(built.lid), errorOf(built.t)]).toEqual([null, null]);
+      expect(facing(built.lid)[2]).toBeGreaterThan(0.9);
+      expect(volumes(built.t)).toHaveLength(1);
+      expect(volumes(built.t)[0]).toBeCloseTo(2686.46, 1);
+      const [solid] = solidsOf(built.t);
+      expect(ShapeValidator.validate(solid.getShape()).findings).toEqual([]);
+    });
+
+    it("refuses a lid held tangent to the four walls, naming the corner where two of them meet", () => {
+      const built = closedAgain("s.boundaryEdges()", -1, ".continuity('g1')");
+      render();
+      expect(errorOf(built.lid)).toMatch(/^fill: the faces beside the boundary meet at an angle at \((0|40), (0|20), 10\): one surface cannot be tangent to both\.\nHint: /);
     });
   });
 

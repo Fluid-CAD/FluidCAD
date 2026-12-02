@@ -1397,16 +1397,17 @@ export type MirrorGhostRequest = {
  * center}`), a curve as `kind: 'wire'` — then the pieces: a solid's dropped
  * side in the cut's red (its kept pieces are the geometry already on
  * screen); a surface's kept pieces as `kind: 'surface'`, its dropped ones
- * red. A cut that would divide none of the surface targets answers the
- * build's warning (`warnings`); a surface or a curve given a solid is a
- * refusal the dialog says.
+ * red (`remove`); a solid's faces divided in place as the cut's edges on
+ * them, `kind: 'wire'`. A cut that would divide none of the faces answers
+ * the build's warning (`warnings`). What the build refuses is a refusal
+ * the dialog says (`surface: true`): a surface or a curve given a solid,
+ * a side kept on a solid's faces, and a statement of the other tab's kind
+ * (a solid in the Face tab, a surface in the Solid tab).
  */
-export type SplitGhostRequest = SplitGhostCut & {
+export type SplitGhostRequest = SplitGhostCut & SplitGhostTargets & {
   feature: 'split';
   /** The pieces the split keeps — a side, or a reference or an expression the preview resolves to one. */
   keep: SplitKeepSide | FeatureRefValue | FeatureExprValue;
-  /** The statements whose solids and surfaces are being split, by call site; empty for every solid in the scene. */
-  targets: { filePath: string; line: number }[];
   /**
    * Edit mode: the edited statement's own call site. The scene holds the
    * applied statement mid-edit; the kernel reads the targets as of just
@@ -1425,6 +1426,17 @@ export type SplitGhostRequest = SplitGhostCut & {
 export type SplitGhostCut =
   | { plane: GhostPlaneRef; cut?: undefined }
   | { cut: GhostOperandRef[]; plane?: undefined };
+
+/**
+ * A split preview's targets, in the dialog's tab (`mode`): the Solid tab's
+ * solid statements by call site — empty for every solid in the scene, the
+ * mode left out reading as solid; the Face tab's surface-row picks — a
+ * surface or a face selection by statement, faces of solids and surfaces
+ * by viewport address — at least one.
+ */
+export type SplitGhostTargets =
+  | { mode?: 'solid'; targets: { filePath: string; line: number }[] }
+  | { mode: 'face'; targets: GhostOperandRef[] };
 
 /**
  * The rotate on the ghost wire — the transform sibling of the mirror: the
@@ -4433,13 +4445,33 @@ export type SplitCutRef =
 
 export type SplitKeepSide = 'both' | 'front' | 'back';
 
+/** What a split does, as its dialog's tab says (the edit sources' `mode`): cut solids, or divide faces. */
+export type SplitMode = 'solid' | 'face';
+
+/**
+ * A split request's targets, in the dialog's tab (`mode`, solid when left
+ * out): the Solid tab's solid statements (whole-body picks) in order,
+ * empty for every solid in scope; or the Face tab's surface-row picks —
+ * a surface by statement (written as its variable), faces of solids and
+ * surfaces by viewport address (synthesized together into the selectors
+ * the engine names them by: `b.endFaces()`, `sp.front()`,
+ * `select(face()…)`) — at least one. A statement of the other tab's kind
+ * is refused (422) before anything is written; so is an edge in the Face
+ * tab and a face in the Solid tab (400).
+ */
+export type SplitApplyTargets =
+  | { mode?: 'solid'; targets: SketchSourceRef[] }
+  | { mode: 'face'; targets: OperandInputRef[] };
+
 /** What a split's cut was built as (the edit sources' `cutKind`): a plane, a sketched edge's sheet, a surface or a curve. */
 export type SplitCutKind = 'plane' | 'sheet' | 'surface' | 'curve';
 
-export type SplitApplyOptions = SplitCutRef & {
-  /** The statements whose solids and surfaces are split (whole-body picks), in order; empty splits every solid in scope. */
-  targets: SketchSourceRef[];
-  /** The pieces the split keeps — a side, or an expression the statement writes bare in its place. */
+export type SplitApplyOptions = SplitCutRef & SplitApplyTargets & {
+  /**
+   * The pieces the split keeps — a side, or an expression the statement
+   * writes bare in its place — written `.keep(side)`, nothing for `both`.
+   * A kept side on a solid's faces is the build's refusal.
+   */
   keep: SplitKeepSide | FeatureRefValue | FeatureExprValue;
   /** The file the statement lands in. */
   filePath: string;
@@ -4450,14 +4482,16 @@ export type SplitApplyOptions = SplitCutRef & {
 
 /**
  * Ask the server to write (or, with `preview`, just render) a split
- * statement parting the target solids and surfaces at a plane, a sketched
- * edge's sweep, a surface or a curve. Same endpoint and response shape as
- * {@link applyFeature}; a surface or a curve given a solid target is
- * written, and its build refuses it.
+ * statement — `split(cut, …targets).keep(side)` — cutting the target
+ * solids, or dividing the target faces and surfaces, at a plane, a
+ * sketched edge's sweep, a surface or a curve. Same endpoint and response
+ * shape as {@link applyFeature}; a surface or a curve given a solid target
+ * is written, and its build refuses it.
  */
 export async function applySplit(options: SplitApplyOptions): Promise<ApplyFeatureResponse> {
   return postApplyFeature({
     feature: 'split',
+    mode: options.mode,
     targets: options.targets,
     plane: options.plane,
     cut: options.cut,
@@ -4775,16 +4809,21 @@ export type FeatureSourcesResult =
    */
   | { ok: true; feature: 'mirror'; targets: SourceSlotRef[]; plane: SourceSlotRef }
   /**
-   * A split: the solids and surfaces it cuts, by call site — empty for an
-   * implicit split of every solid in scope — plus the cut, in `plane`
-   * whatever it is: a plane the way a mirror's resolves, the sketched edge
-   * seeding it by the edge's call site, a surface or a curve by the
-   * statement that built it, a face or an edge selection as viewport
-   * entities; and what the cut was built as (`cutKind`): a `plane` or a
-   * sketched edge's `sheet` is the dialog's plane slot, sent back as
-   * `plane`; a `surface` or a `curve` its operand picks, sent back as `cut`.
+   * A split: what it does (`mode`, the dialog's tab) — `solid`, its targets
+   * the solids it cuts by call site (empty for an implicit split of every
+   * solid in scope); `face`, its targets the faces it divides as a surface
+   * row's picks resolve (a surface by the statement that built it, a face
+   * selection as viewport entities on the pre-statement solids and
+   * surfaces) — plus the cut, in `plane` whatever it is: a plane the way a
+   * mirror's resolves, the sketched edge seeding it by the edge's call
+   * site, a surface or a curve by the statement that built it, a face or an
+   * edge selection as viewport entities; what the cut was built as
+   * (`cutKind`): a `plane` or a sketched edge's `sheet` is the dialog's
+   * plane slot, sent back as `plane`; a `surface` or a `curve` its operand
+   * picks, sent back as `cut`; and the side kept (`keep`), whichever form
+   * wrote it (`.keep()` or the deprecated `{ keep }` object).
    */
-  | { ok: true; feature: 'split'; targets: SourceSlotRef[]; plane: SourceSlotRef; cutKind: SplitCutKind }
+  | { ok: true; feature: 'split'; mode: SplitMode; targets: SourceSlotRef[]; plane: SourceSlotRef; cutKind: SplitCutKind; keep: SplitKeepSide }
   /**
    * A standalone rotate: the solids it turns, by call site, plus the axis it
    * turns them around. A world-axis literal is `opaque` as it is for a
@@ -5360,9 +5399,14 @@ export type ParsedFeatureStatement =
       feature: 'split';
       /** The cut argument text — a plane, a seed edge, a surface or a curve — verbatim; what it is, the sources' `cutKind` says. */
       planeText: string;
-      /** The pieces the statement keeps — a side, or the reference or expression computing it; `both` when the option is absent. */
+      /**
+       * The pieces the statement keeps — a side, or the reference or
+       * expression computing it — from its `.keep()` chain or the
+       * deprecated `{ keep }` object (an edit rewrites it as the chain);
+       * `both` when it names none.
+       */
       keep: SplitKeepSide | FeatureRefValue | FeatureExprValue;
-      /** Trailing target texts, verbatim; empty splits every solid in scope. */
+      /** Trailing target texts, verbatim — solids, or faces and surfaces (the sources' `mode` says which); empty splits every solid in scope. */
       targetTexts: string[];
       /**
        * Per-target source location of the statement a plain-identifier target
@@ -6399,15 +6443,32 @@ export type SplitEditCutRef =
   | { plane?: SplitEditPlaneRef; cut?: undefined }
   | { cut: OperandInputRef[]; plane?: undefined };
 
+/** One solid target of an edited split (the Solid tab): one of the statement's own by its place, or a solid statement re-picked. */
 export type SplitEditTargetRef =
   | { kind: 'verbatim'; sourceIndex: number }
   | ({ kind: 'feature' } & SketchSourceRef);
 
-export type SplitEditOptions = EditSessionFields & SplitEditCutRef & {
-  /** The pieces the split keeps — a side, or an expression the statement writes bare in its place; omitted keeps the statement's own. */
+/**
+ * The full replacement target list of an edited split, read in the
+ * dialog's tab (`mode`, solid when left out); omitted keeps the
+ * statement's own. The Solid tab's: kept targets and re-picked solid
+ * statements, empty making the split implicit. The Face tab's: kept
+ * targets and surface-row picks (a surface by statement, faces by viewport
+ * address — those need `before`), at least one. A re-picked statement of
+ * the other tab's kind is refused (422).
+ */
+export type SplitEditTargets =
+  | { mode?: 'solid'; targets?: SplitEditTargetRef[] }
+  | { mode: 'face'; targets?: OperandEditRef[] };
+
+export type SplitEditOptions = EditSessionFields & SplitEditCutRef & SplitEditTargets & {
+  /**
+   * The pieces the split keeps — a side, or an expression the statement
+   * writes bare in its place; omitted keeps the statement's own. Either
+   * way the side is written as the `.keep()` chain, a deprecated
+   * `{ keep }` object rewritten, nothing for `both`.
+   */
   keep?: SplitKeepSide | FeatureRefValue | FeatureExprValue;
-  /** Full replacement target list; omitted keeps the statement's own, empty makes the split implicit. */
-  targets?: SplitEditTargetRef[];
   preview?: boolean;
   signal?: AbortSignal;
 };
@@ -6425,6 +6486,7 @@ export async function applySplitEdit(
     plane: options.plane,
     cut: options.cut,
     keep: options.keep,
+    mode: options.mode,
     targets: options.targets,
     preview: options.preview,
   }, options.signal);

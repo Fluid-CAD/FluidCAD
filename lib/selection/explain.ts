@@ -207,6 +207,15 @@ export function synthesizeApplyFeature(
       return { ok: false, reason: 'offset takes faces — pick faces only', pick: edge };
     }
   }
+  if (feature === 'delete-face') {
+    // The picks are the faces to delete, one by one: never a whole surface
+    // (deleting every face of a body is refused), so a face of a surface
+    // comes through here as a face.
+    const edge = pickOutsideRow([...refs, ...chains.flatMap(c => c.members)], ['face']);
+    if (edge) {
+      return { ok: false, reason: 'deleteFace takes faces — pick faces only', pick: edge };
+    }
+  }
   if (feature === 'fill') {
     // The picks are one row of the fill: the edges of its boundary or of
     // its guides, or the faces to be continuous with — one kind per row. A
@@ -505,7 +514,7 @@ export function synthesizeApplyFeature(
         || feature === 'project' || feature === 'connector' || feature === 'expose' || feature === 'hole'
         || feature === 'color' || feature === 'intersection-curve' || feature === 'projected-curve'
         || feature === 'offset-curve' || feature === 'bridge' || feature === 'curve' || feature === 'thicken'
-        || feature === 'offset-surface' || feature === 'fill'
+        || feature === 'offset-surface' || feature === 'fill' || feature === 'delete-face'
         ? {} : { value }),
       ...(connectorPayload ? { connector: connectorPayload } : {}),
       ...(exposePayload ? { expose: exposePayload } : {}),
@@ -832,6 +841,11 @@ function renderPreview(
     // The args are the face selectors, one per pick; the route composes the
     // statement from them, as separate arguments, and the distance.
     return `offset(${args})`;
+  }
+  if (feature === 'delete-face') {
+    // The args are the faces' selectors; the route composes the statement
+    // from them, as separate arguments, and the mode.
+    return `deleteFace(${args})`;
   }
   if (feature === 'fill') {
     // The args are one row's selectors (the boundary's edges, the adjacent

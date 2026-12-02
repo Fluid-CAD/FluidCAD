@@ -49,6 +49,7 @@ import { IntersectionCurve } from "../features/intersection-curve.js";
 import { ProjectedCurve } from "../features/projected-curve.js";
 import { OffsetCurve } from "../features/offset-curve.js";
 import { OffsetSurface } from "../features/offset-surface.js";
+import { DeleteFace } from "../features/delete-face.js";
 import { Fill, type FillGuides } from "../features/fill.js";
 import { Bridge } from "../features/bridge.js";
 import { CompositeCurve } from "../features/composite-curve.js";
@@ -197,6 +198,15 @@ export type FeatureSources =
    * read off the statement.
    */
   | { feature: 'offset-surface'; faces: SourceSlot[] }
+  /**
+   * A delete face — `deleteFace(...faces)`: one slot per operand of the
+   * faces, in the order written, resolved as an offset surface's are (a
+   * face selection as viewport entities on the pre-statement solids and
+   * surfaces). A statement that names no faces deletes the `select(…)`
+   * written before it, which is its one slot. The mode is read off the
+   * statement.
+   */
+  | { feature: 'delete-face'; faces: SourceSlot[] }
   /**
    * A fill — `fill(...boundary)`: one slot per piece of the boundary, in
    * the order written, each resolved as a composite curve's part is (a
@@ -388,6 +398,13 @@ export function resolveFeatureSources(
       return {
         ok: true,
         feature: 'offset-surface',
+        faces: feature.faceOperands.map(operand => resolver.faceOperandSlot(operand)),
+      };
+    }
+    if (feature instanceof DeleteFace) {
+      return {
+        ok: true,
+        feature: 'delete-face',
         faces: feature.faceOperands.map(operand => resolver.faceOperandSlot(operand)),
       };
     }

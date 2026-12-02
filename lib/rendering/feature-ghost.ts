@@ -41,6 +41,9 @@ import { Bridge } from "../features/bridge.js";
 import { CompositeCurve } from "../features/composite-curve.js";
 import { Thicken } from "../features/thicken.js";
 import { OffsetSurface } from "../features/offset-surface.js";
+import { DeleteFace, type DeleteFaceGroup } from "../features/delete-face.js";
+import { buildDeleteFaceGhostParts } from "../features/delete-face-ghost.js";
+import type { DeleteFaceMode } from "../oc/delete-face-ops.js";
 import { Fill, type FillGuides } from "../features/fill.js";
 import { CurveObject } from "../features/curve-object.js";
 import { CurveEndVertex, type CurveEnds as RecordedCurveEnds } from "../features/curve-end-vertex.js";
@@ -131,6 +134,7 @@ export type FeatureGhostRequest =
   | ThickenGhostRequest
   | OffsetSurfaceGhostRequest
   | FillGhostRequest
+  | DeleteFaceGhostRequest
   | RepeatGhostRequest
   | CopyGhostRequest
   | MirrorGhostRequest
@@ -683,6 +687,32 @@ export type FillGhostRequest = {
   /**
    * Edit mode: the edited statement's own call site. The bodies beside the
    * boundary are read as of just before it.
+   */
+  exclude?: { filePath: string; line: number };
+};
+
+/**
+ * The delete face — `deleteFace(...faces).mode(mode)`: the faces row's
+ * picks deleted from the bodies that own them, built by the call the
+ * feature's build makes. A statement pick stands for the faces the build
+ * reads off it (a face selection, an accessor such as `e.endFaces()`), a
+ * picked face for that face. What comes back: the faces to delete, kind
+ * `remove`; in cap mode the faces that would close the openings, kind
+ * `surface`; in open mode the rim left open, kind `wire`. No picks is an
+ * empty preview. A refusal of the build — a feature that will not heal
+ * because some of its faces are left out, an opening no face fits, every
+ * face of a body — comes back as the faces alone, with the refusal as
+ * `approximate`.
+ */
+export type DeleteFaceGhostRequest = {
+  feature: 'delete-face';
+  /** The faces row's picks, in pick order. */
+  faces: GhostOperandRef[];
+  mode: DeleteFaceMode;
+  /**
+   * Edit mode: the edited statement's own call site. The bodies are read
+   * as of just before it, so a body the applied statement changed is read
+   * as the body it changes.
    */
   exclude?: { filePath: string; line: number };
 };
@@ -1271,6 +1301,9 @@ function buildFeatureGhostInUnit(
   }
   if (request.feature === 'fill') {
     return buildFillGhost(scene, request, meshConfig);
+  }
+  if (request.feature === 'delete-face') {
+    return buildDeleteFaceGhost(scene, request, meshConfig);
   }
   if (request.feature === 'repeat') {
     return buildRepeatGhost(scene, request, meshConfig);
@@ -4666,6 +4699,90 @@ function buildFillGhost(
     ...(warnings.length > 0 ? { warnings } : {}),
     ...(open ? { approximate: (open as BuildError).diagnostic } : {}),
   };
+}
+
+/**
+ * The delete face's preview: the faces row read by body as the build reads
+ * it, as of just before the statement `exclude` names, then what the build
+ * would make of it ({@link buildDeleteFaceGhostParts}). A pick naming what
+ * the scene no longer holds shows nothing; a refusal of how the row reads —
+ * an edge among the faces — is said.
+ */
+function buildDeleteFaceGhost(
+  scene: Scene,
+  request: DeleteFaceGhostRequest,
+  meshConfig: MeshSettings,
+): FeatureGhostResult {
+  if (request.faces.length === 0) {
+    return { ok: true, solids: [] };
+  }
+  const scratch: Shape[] = [];
+  try {
+    const groups = resolveDeleteFaceGroups(scene, request, scratch);
+    if (!groups) {
+      return { ok: false, reason: 'Those picks are not in the rendered scene.' };
+    }
+    const parts = buildDeleteFaceGhostParts(groups, request.mode);
+    scratch.push(...parts.scratch);
+    const builder = new MeshBuilder(meshConfig);
+    const solids: GhostSolid[] = [];
+    const patch = (face: Face, kind: 'remove' | 'surface') => {
+      const meshes = renderFacePatch(face, builder.resolveConfig(face));
+      if (meshes.length > 0) {
+        solids.push({ meshes, kind });
+      }
+    };
+    parts.removed.forEach(face => patch(face, 'remove'));
+    parts.caps.forEach(face => patch(face, 'surface'));
+    for (const edge of parts.rim) {
+      const meshes = builder.build(edge);
+      if (meshes) {
+        solids.push({ meshes, kind: 'wire' });
+      }
+    }
+    return { ok: true, solids, ...(parts.refusal ? { approximate: parts.refusal.diagnostic } : {}) };
+  } catch (error) {
+    return error instanceof BuildError
+      ? { ok: false, reason: error.diagnostic, surface: true }
+      : { ok: false, reason: describeError(error) };
+  } finally {
+    scratch.forEach(shape => shape.dispose());
+  }
+}
+
+/**
+ * The faces row of the delete face dialog grouped by the body owning each,
+ * as the build groups its argument: a statement's faces read by
+ * `FaceOperand.byBody` as of just before the statement `exclude` names, a
+ * picked face matched to the body in scope that has it. A face picked
+ * twice counts once. Null when a pick names nothing the scene holds.
+ */
+function resolveDeleteFaceGroups(scene: Scene, request: DeleteFaceGhostRequest, scratch: Shape[]): DeleteFaceGroup[] | null {
+  const row = resolveFaceRowPicks(scene, request.faces, scratch);
+  if (!row) {
+    return null;
+  }
+  const scope = allObjects(scene);
+  const before = readBefore(builtFrom(scene, request.exclude));
+  const groups: DeleteFaceGroup[] = row.holders.length > 0
+    ? FaceOperand.byBody(row.holders, scope, DeleteFace.TOOL, before).map(({ body, holder, faces }) => ({ body, holder, faces }))
+    : [];
+  const bodies = FaceOperand.bodiesIn(scope, before);
+  for (const face of row.picked) {
+    const owner = bodies.find(({ body }) => (body as BodyShape).hasFace(face.getShape() as TopoDS_Face));
+    if (!owner) {
+      return null;
+    }
+    let group = groups.find(entry => entry.body === owner.body);
+    if (!group) {
+      group = { body: owner.body as BodyShape, holder: owner.holder, faces: [] };
+      groups.push(group);
+    }
+    if (!group.faces.some(known => known.getShape().IsSame(face.getShape()))) {
+      group.faces.push(face);
+    }
+  }
+  return groups;
 }
 
 /**

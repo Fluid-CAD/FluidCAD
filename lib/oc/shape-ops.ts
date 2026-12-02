@@ -515,10 +515,13 @@ export class ShapeOps {
    * to their side edge) are untouched. Opt-in because callers that match
    * result faces by IsSame instead of through this lineage would see more
    * rebuilt faces.
+   *
+   * `keep` names sub-shapes of `shape` the merge leaves as they are: no
+   * face is merged across a kept edge (see `SameDomainMergeOptions.keep`).
    */
   static cleanShapeWithLineage(
     shape: Shape,
-    opts?: { skipSimplify?: boolean; unifyEdges?: boolean; requireLineage?: boolean },
+    opts?: { skipSimplify?: boolean; unifyEdges?: boolean; requireLineage?: boolean; keep?: readonly TopoDS_Shape[] },
   ): CleanShapeLineage {
     const oc = getOC();
     const FACE = oc.TopAbs_ShapeEnum.TopAbs_FACE as TopAbs_ShapeEnum;
@@ -541,11 +544,23 @@ export class ShapeOps {
     // of merging entirely.
     // Strict callers may reuse validation only for an identical returned
     // shape (including orientation). Make copying of changed input explicit.
-    const merge = SameDomainMerge.run(shape.getShape(), {
-      unifyEdges: opts?.skipSimplify ? false : (opts?.unifyEdges ?? false),
-      unifyFaces: !opts?.skipSimplify,
-      safeInput: opts?.requireLineage ? true : undefined,
-    });
+    // Kept sub-shapes are named on the input; a rebuild hands its own.
+    const kept = (opts?.keep ?? []).map(raw => ({ raw, mapped: through(raw) }));
+    let merge: ReturnType<typeof SameDomainMerge.run>;
+    try {
+      merge = SameDomainMerge.run(shape.getShape(), {
+        unifyEdges: opts?.skipSimplify ? false : (opts?.unifyEdges ?? false),
+        unifyFaces: !opts?.skipSimplify,
+        safeInput: opts?.requireLineage ? true : undefined,
+        ...(kept.length > 0 ? { keep: kept.flatMap(({ mapped }) => (mapped ? [mapped] : [])) } : {}),
+      });
+    } finally {
+      kept.forEach(({ raw, mapped }) => {
+        if (mapped && mapped !== raw) {
+          mapped.delete();
+        }
+      });
+    }
     const cleanedRaw = merge.shape;
 
     // Pre-compute which faces/edges this cleanup saw so the remap can

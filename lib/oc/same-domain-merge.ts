@@ -24,6 +24,13 @@ export type SameDomainMergeOptions = {
   /** Forwarded to `SetAngularTolerance` when given; the kernel default otherwise. */
   angularTolerance?: number;
   /**
+   * Sub-shapes of the input the unifier must leave as they are
+   * (`KeepShape`): no face is merged across a kept edge. A merge given any
+   * makes no retry — a retry runs on a copy, which the kept shapes are not
+   * part of.
+   */
+  keep?: readonly TopoDS_Shape[];
+  /**
    * Skip the BRepCheck of a merge that had no periodic group to give up on,
    * and report it valid — what the boolean builders' own `SimplifyResult`
    * does for every merge.
@@ -110,7 +117,7 @@ export class SameDomainMerge {
     // Only a group on a periodic surface can make the kernel give up, and a
     // pass that gives up can leave its input damaged. When the input holds
     // such a group, keep a pristine copy to retry from.
-    const risky = options.unifyFaces && SameDomainMerge.hasStuckGroups(shape, options);
+    const risky = options.unifyFaces && !options.keep?.length && SameDomainMerge.hasStuckGroups(shape, options);
     const backup = risky ? new oc.BRepBuilderAPI_Copy(shape, false, false) : null;
 
     let first: Pass;
@@ -253,6 +260,9 @@ export class SameDomainMerge {
     }
     if (options.allowInternalEdges !== undefined) {
       unify.AllowInternalEdges(options.allowInternalEdges);
+    }
+    for (const kept of options.keep ?? []) {
+      unify.KeepShape(kept);
     }
     unify.Build();
     const result = unify.Shape();

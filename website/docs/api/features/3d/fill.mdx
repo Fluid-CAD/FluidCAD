@@ -25,10 +25,15 @@ say which faces to be continuous with, and `.guides(…)` for points
 and curves the surface must pass through. A flat loop with none of
 these is filled with its plane exactly.
 
-The fill is a surface of its own: it is not joined to the surfaces
-round it. It does not use up what it reads: a sketch or a curve of
-the boundary is hidden and stays readable, an edge of a body leaves
-the body as it is.
+Where the boundary runs along the rim of a surface — the opening
+`deleteFace(…).mode('open')` leaves, the end of a tube — the fill is
+joined to that surface: one body, still a surface while it has a rim,
+a solid once none is left. Every surface with a rim edge in the
+boundary is joined; an edge between two faces of a surface, an edge
+of a solid and a free curve join nothing. Chain `.new()` to keep the
+fill a surface of its own. A sketch or a curve of the boundary is
+hidden and stays readable, a solid whose edges it runs along stays as
+it is: the fill is never fused with a solid.
 
 **Returns**: [**`Fill`**](/docs/api/types/fill)
 
@@ -61,10 +66,15 @@ say which faces to be continuous with, and `.guides(…)` for points
 and curves the surface must pass through. A flat loop with none of
 these is filled with its plane exactly.
 
-The fill is a surface of its own: it is not joined to the surfaces
-round it. It does not use up what it reads: a sketch or a curve of
-the boundary is hidden and stays readable, an edge of a body leaves
-the body as it is.
+Where the boundary runs along the rim of a surface — the opening
+`deleteFace(…).mode('open')` leaves, the end of a tube — the fill is
+joined to that surface: one body, still a surface while it has a rim,
+a solid once none is left. Every surface with a rim edge in the
+boundary is joined; an edge between two faces of a surface, an edge
+of a solid and a free curve join nothing. Chain `.new()` to keep the
+fill a surface of its own. A sketch or a curve of the boundary is
+hidden and stays readable, a solid whose edges it runs along stays as
+it is: the fill is never fused with a solid.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|

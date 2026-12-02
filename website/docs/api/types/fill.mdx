@@ -121,3 +121,14 @@ peak, a crown line.
 |-----------|------|-------------|
 | `...guides` | ([SceneObject](/docs/api/types/scene-object) \| SceneObject[])[] | Vertices and sketch points; sketches, curves and selections of edges; lists of those are taken too. *(optional)* |
 
+---
+
+### 'new'()
+
+```ts
+'new'(): this
+```
+
+Keeps the fill a surface of its own: it is not joined to the surfaces
+whose rim its boundary runs along, which stay as they are.
+

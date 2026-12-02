@@ -9,6 +9,7 @@ import color from "../../core/color.js";
 import repeat from "../../core/repeat.js";
 import deleteFace from "../../core/delete-face.js";
 import { circle } from "../../core/2d/index.js";
+import plane from "../../core/plane.js";
 import { edge, face } from "../../filters/index.js";
 import { DeleteFace } from "../../features/delete-face.js";
 import { ExtrudeBase } from "../../features/extrude-base.js";
@@ -32,11 +33,20 @@ import { expectOptionsCarried } from "../helpers/option-contract.js";
 import { testRect } from "../helpers/profiles.js";
 import { expectSoundSolid } from "../helpers/sound-solids.js";
 import { asObject, boxOf, bucket, errorOf, locatedIn, refusal, sheetsOf } from "../helpers/swept-surfaces.js";
+import { runFluid } from "../helpers/run-fluid.js";
+import { getSceneManager } from "../../scene-manager.js";
 import { faceColorsOf } from "../utils.js";
 
 const FILE = "/tmp/delete-face-test.fluid.js";
 const located = <T>(value: T, line: number) => locatedIn(FILE, value, line);
 const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+type Xyz = { x: number; y: number; z: number };
+/** A new, empty scene, as a test starts with: true, to chain. */
+const fresh = () => {
+  getSceneManager().startScene();
+  getSceneManager().setCurrentFile("");
+  return true;
+};
 
 type Df = DeleteFace;
 const solidsOf = (feature: unknown) => asObject(feature).getShapes().filter((shape): shape is Solid => shape instanceof Solid);
@@ -232,6 +242,27 @@ describe("deleteFace", () => {
       const [body] = asObject(df).getShapes();
       expect([...faceColorsOf(scene, body).values()]).toEqual(Array(4).fill("#ff0000"));
     });
+
+    it("keeps the colours of the faces heal rebuilds, the faces it grows to close the gap included (heal)", () => {
+      const b = block();
+      color("red", b.sideFaces());
+      color("blue", b.endFaces());
+      fillet(2, select(edge().onPlane("xy", 10)));
+      const df = deleteFace(select(face().notPlanar())) as unknown as Df;
+      const scene = render();
+
+      expect(errorOf(df)).toBeNull();
+      const [solid] = solidsOf(df);
+      expectSoundSolid(solid, 8000, 6);
+      const painted = [...faceColorsOf(scene, solid)].map(([f, colour]) => ({ at: f.center(), colour }));
+      const colourAt = (at: (centre: { x: number; y: number; z: number }) => boolean) =>
+        painted.filter(entry => at(entry.at)).map(entry => entry.colour);
+      // The sides and the top were cut back by the fillet (8 high, 36 × 16)
+      // and grow back to the block's (10 high, 40 × 20), every one rebuilt.
+      expect(colourAt(at => near(at.x, 0) || near(at.x, 40) || near(at.y, 0) || near(at.y, 20))).toEqual(Array(4).fill("#ff0000"));
+      expect(colourAt(at => near(at.z, 10))).toEqual(["#0000ff"]);
+      expect(colourAt(at => near(at.z, 0))).toEqual([]);
+    });
   });
 
   describe("picks", () => {
@@ -255,6 +286,78 @@ describe("deleteFace", () => {
       // The rim edges are the extrude's own, kept as they were: written
       // through the bucket that made them, as a face that stayed is.
       expect(rim.ok && rim.args).toMatch(/^e\.endEdges\(/);
+    });
+
+    it("writes a pick on a face heal rebuilt as it writes one after a fillet, never through the delete face, and the written pick lands back on that face", () => {
+      // Each program is a file of its own, built in a fresh scene.
+      const program = (heal: boolean, statement = "") => fresh() && runFluid<{ e: ExtrudeBase; last: SceneObject }>(`
+        const e = extrude(10, sketch("xy", () => { testRect(40, 20); }));
+        let last = fillet(2, select(edge().onPlane("xy", 10)));
+        ${heal ? `last = deleteFace(select(face().notPlanar()));` : ""}
+        ${statement}
+        return { e, last };
+      `, { testRect });
+      /** What synthesis writes for the side face at y = 0 and the top face at z = 10 of `holder`'s solid. */
+      const written = (scene: Scene, holder: SceneObject) => {
+        const [solid] = solidsOf(holder);
+        const faces = Explorer.findFacesWrapped(solid);
+        const indices = [faces.findIndex(f => near(f.center().y, 0)), faces.findIndex(f => near(f.center().z, 10))];
+        faces.forEach(f => f.dispose());
+        return indices.map(index => {
+          const picked = synthesizeApplyFeature(scene, [{ shapeId: solid.id, sub: { type: "face", index } }], "delete-face");
+          expect(picked).toMatchObject({ ok: true });
+          return picked.ok ? picked.args : "";
+        });
+      };
+
+      const filleted = program(false);
+      const afterFillet = written(render(), filleted.last);
+      const healed = program(true);
+      const scene = render();
+      expect(errorOf(healed.last)).toBeNull();
+      const [side, grown] = written(scene, healed.last);
+
+      // Heal rebuilds every face, the side kept and the top it grew alike, as
+      // a fillet rebuilds the faces it trims. A modified face is never written
+      // through its ancestor's bucket, which reads the face as it was before
+      // the change (selection/attribution.ts), so both are written as
+      // select() stand-ins that read the solid as it is: so after the fillet,
+      // and so after the heal, never through the delete face, which made
+      // neither.
+      expect(afterFillet.map(args => /^select\(face\(\)/.test(args))).toEqual([true, true]);
+      expect([side, grown].map(args => /^select\(face\(\)/.test(args) && !args.includes("df."))).toEqual([true, true]);
+
+      // Written into the file after the heal, each pick reads back the face
+      // it was made from: as a statement colours it, and as the edit
+      // dialog's sources resolve it.
+      const centreOf = (solid: Shape, index: number) => {
+        const faces = Explorer.findFacesWrapped(solid);
+        const centre = faces[index].center();
+        faces.forEach(f => f.dispose());
+        return centre;
+      };
+      for (const [args, on] of [[side, (at: Xyz) => near(at.y, 0)], [grown, (at: Xyz) => near(at.z, 10)]] as const) {
+        const tinted = program(true, `color("green", ${args});`);
+        const tintedScene = render();
+        const green = [...faceColorsOf(tintedScene, solidsOf(tinted.last)[0])].filter(([, colour]) => colour === "#008000");
+        expect(green.map(([f]) => on(f.center()))).toEqual([true]);
+
+        const edited = program(true, `last = deleteFace(${args}).mode("cap");`);
+        const editedScene = render();
+        const lid = asObject(edited.last);
+        expect(errorOf(lid)).toBeNull();
+        const { line, column } = lid.getSourceLocation()!;
+        const sources = resolveFeatureSources(editedScene, { index: editedScene.getAllSceneObjects().indexOf(lid), type: "delete-face", line, column });
+        const slot = sources.ok && sources.feature === "delete-face" ? sources.faces[0] : null;
+        expect(slot?.kind).toBe("entities");
+        const [entity] = slot?.kind === "entities" ? slot.entities : [];
+        // The healed solid, as it stood before the lid took it.
+        const heal = editedScene.getAllSceneObjects().find(obj => obj instanceof DeleteFace && obj !== lid)!;
+        const [healedSolid] = heal.getAddedShapes().filter(shape => shape.isSolid());
+        expect(entity.sub.type).toBe("face");
+        expect(entity.shapeId).toBe(healedSolid.id);
+        expect(on(centreOf(healedSolid, entity.sub.index))).toBe(true);
+      }
     });
 
     it("writes a pick on a cap through capFaces()", () => {
@@ -303,6 +406,28 @@ describe("deleteFace", () => {
       const members = bucket<Shape>(copy, key);
       expect(members).toHaveLength(count);
       expect(boxOf(members).z).toEqual([60, 60]);
+    });
+  });
+
+  describe("repeat() of a heal", () => {
+    it("heals the boss of each instance, the copy's body the plain block", () => {
+      const b = block();
+      sketch(plane("xy", 10), () => {
+        circle([20, 10], 8);
+      });
+      const boss = extrude(5) as unknown as ExtrudeBase;
+      const df = deleteFace(boss.sideFaces(), boss.endFaces()) as unknown as Df;
+      const r = repeat("linear", "z", { count: 2, offset: 50 }, b, boss, df) as unknown as RepeatBase;
+      render();
+
+      expect(errorOf(df)).toBeNull();
+      expectSoundSolid(solidsOf(df)[0], 8000, 6);
+      const copy = r.getInstanceRoots(1).find(root => root instanceof DeleteFace) as DeleteFace;
+      expect(copy?.getError()).toBeNull();
+      const [solid] = solidsOf(copy);
+      expectSoundSolid(solid, 8000, 6);
+      expect(boxOf([solid]).z).toEqual([50, 60]);
+      expect([bucket(copy, DeleteFace.CAP_FACES_KEY), bucket(copy, DeleteFace.BOUNDARY_EDGES_KEY)]).toEqual([[], []]);
     });
   });
 

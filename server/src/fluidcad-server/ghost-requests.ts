@@ -26,6 +26,7 @@ export type FeatureGhostRequest =
   | ThickenGhostRequest
   | OffsetSurfaceGhostRequest
   | FillGhostRequest
+  | DeleteFaceGhostRequest
   | RepeatGhostRequest
   | CopyGhostRequest
   | MirrorGhostRequest
@@ -509,6 +510,26 @@ export type FillGhostRequest = {
   continuity: 'g0' | 'g1' | 'g2';
   adjacent: GhostOperandRef[];
   guides: GhostGuideRef[];
+  exclude?: { filePath: string; line: number };
+};
+
+/**
+ * The delete face — `deleteFace(...faces).mode(mode)`. A modifier: no
+ * `op`; the faces row's picks in pick order (a face by its viewport
+ * address, a statement naming faces by its call site) and what happens to
+ * the gap they leave. An edit's preview names its own statement in
+ * `exclude`, so the bodies are read as they were just before it. What
+ * comes back: the faces to delete (kind `remove`), the caps in cap mode
+ * (kind `surface`), the rim in open mode (kind `wire`); no picks is an
+ * empty preview. A refusal of the build — an incomplete heal, an opening
+ * no face fits, every face of a body — comes back as the faces alone with
+ * the refusal as `approximate`; a pick not in the scene, and any other
+ * refusal, as a failure (the latter to be said out loud).
+ */
+export type DeleteFaceGhostRequest = {
+  feature: 'delete-face';
+  faces: GhostOperandRef[];
+  mode: 'heal' | 'cap' | 'open';
   exclude?: { filePath: string; line: number };
 };
 

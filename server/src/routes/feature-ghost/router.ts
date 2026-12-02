@@ -4,6 +4,8 @@ import { Router } from 'express';
 import {
   COMPOSITE_CURVE_FEATURE,
   COMPOSITE_CURVE_ROWS,
+  DELETE_FACE_MODE,
+  DELETE_FACE_ROWS,
   FILL_CONTINUITY,
   FILL_ROWS,
   INTERSECTION_CURVE_ROWS,
@@ -13,6 +15,8 @@ import {
   THICKEN_ROWS,
   type ChoiceSlot,
   type CompositeCurveRow,
+  type DeleteFaceMode,
+  type DeleteFaceRow,
   type FillContinuity,
   type FillGuideRow,
   type FillRow,
@@ -150,6 +154,9 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
     // So is the fill: it reads its boundary row and leaves a surface of its
     // own inside it.
     const isFill = body.feature === 'fill';
+    // So is the delete face: it changes the bodies its faces belong to, in
+    // place, as its mode says.
+    const isDeleteFace = body.feature === 'delete-face';
     const isRepeat = body.feature === 'repeat';
     const isCopy = body.feature === 'copy';
     // The mirror is NOT exempt: its reflected bodies land the way its own op
@@ -169,7 +176,7 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
     const isMirror2D = body.feature === 'mirror2d';
     // A hole is always a removal — no op to declare.
     const isHole = body.feature === 'hole';
-    if (!isHole && !isBand && !isShell && !isHelix && !isIntersectionCurve && !isProjectedCurve && !isOffsetCurve && !isOffsetSurface && !isFill && !isBridge && !isCompositeCurve && !isRepeat && !isCopy && !isRotate && !isTranslate && !isSplit && !isPlane
+    if (!isHole && !isBand && !isShell && !isHelix && !isIntersectionCurve && !isProjectedCurve && !isOffsetCurve && !isOffsetSurface && !isFill && !isDeleteFace && !isBridge && !isCompositeCurve && !isRepeat && !isCopy && !isRotate && !isTranslate && !isSplit && !isPlane
       && !isOffset && !isFillet2D && !isCopy2D && !isMirror2D && (typeof body.op !== 'string' || !OPS.includes(body.op))) {
       res.status(400).json({ success: false, reason: 'Invalid op' });
       return;
@@ -439,6 +446,24 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
       // At position the statement writes no `.adjacent(…)`: the preview
       // reads none either, whatever the row still holds.
       fill = { rows: continuity.value === 'g0' ? { ...rows, adjacent: [] } : rows, continuity: continuity.value };
+    }
+    // The faces row's picks in pick order — none previews nothing — and what
+    // happens to the gap they leave, heal when absent. The engine resolves
+    // the picks and answers a build refusal with the faces and the refusal
+    // as `approximate`.
+    let deleteFace: { rows: Record<DeleteFaceRow, GhostOperandRef[]>; mode: DeleteFaceMode } | null = null;
+    if (isDeleteFace) {
+      const rows = parseOperandRows(body, DELETE_FACE_ROWS.kinds, DELETE_FACE_ROWS.names);
+      if (!rows) {
+        res.status(400).json({ success: false, reason: 'Invalid delete face picks' });
+        return;
+      }
+      const mode = DELETE_FACE_MODE.fromRequest(body.mode);
+      if ('error' in mode) {
+        res.status(400).json({ success: false, reason: 'Invalid delete face mode' });
+        return;
+      }
+      deleteFace = { rows, mode: mode.value };
     }
     // Each end as its row holds it, how the bridge meets each ('g1' when
     // left out), and each magnitude a value — 1 when left out — except at
@@ -793,6 +818,8 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
       request = { feature: 'offset-surface', distance, ...offsetSurfaceRows!, ...(exclude ? { exclude } : {}) };
     } else if (isFill) {
       request = { feature: 'fill', ...fill!.rows, continuity: fill!.continuity, ...(exclude ? { exclude } : {}) };
+    } else if (isDeleteFace) {
+      request = { feature: 'delete-face', ...deleteFace!.rows, mode: deleteFace!.mode, ...(exclude ? { exclude } : {}) };
     } else if (isBridge) {
       // Every magnitude resolved above, or the request never reached here.
       request = { feature: 'bridge', ...bridge!, startMagnitude: bridgeStartMagnitude!, endMagnitude: bridgeEndMagnitude! };

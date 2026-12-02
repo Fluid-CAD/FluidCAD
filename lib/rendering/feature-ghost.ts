@@ -673,10 +673,17 @@ export type OffsetSurfaceGhostRequest = {
  * comes back beside the surface, as `warnings`. A boundary still open is
  * drawn closed by a straight segment across each gap, as feedback while it
  * is picked, with the build's refusal beside it (`approximate`); where no
- * such stand-in can be fitted, the refusal alone.
+ * such stand-in can be fitted, the refusal alone. Joined to the surfaces
+ * whose rim the boundary runs along (`operation` `add`), the fill is still
+ * drawn alone, and a join the build would refuse is said the same way.
  */
 export type FillGhostRequest = {
   feature: 'fill';
+  /**
+   * `add` (the default): the fill is sewn into the surfaces whose rim it
+   * runs along, as the statement does; `new`: it stands apart (`.new()`).
+   */
+  operation?: 'add' | 'new';
   /** The boundary row's picks, in pick order. */
   boundary: GhostOperandRef[];
   continuity: 'g0' | 'g1' | 'g2';
@@ -4667,7 +4674,10 @@ function buildOffsetSurfaceGhost(
  * picks leave open is closed for the preview alone
  * (`CurveOperand.loopOrStandIn`): the surface over that stand-in comes back
  * marked `approximate` with the build's refusal, and a stand-in nothing
- * fits is that refusal.
+ * fits is that refusal. A closed boundary along the rim of surfaces is
+ * sewn into them as the build sews it (`Fill.refusalOfJoining`), unless the
+ * request keeps it apart: the surface is drawn alone either way, marked
+ * `approximate` with the refusal of a join the build would refuse.
  */
 function buildFillGhost(
   scene: Scene,
@@ -4676,6 +4686,7 @@ function buildFillGhost(
 ): FeatureGhostResult {
   let warnings: string[] = [];
   let open: BuildError | null = null;
+  let unjoined: BuildError | null = null;
   const ghost = ghostOfPickedSheets(meshConfig, scratch => {
     const pieces = resolveCurvePieces(scene, request.boundary, Fill.TOOL, scratch);
     const guides = resolveFillGuides(scene, request.guides, scratch);
@@ -4691,16 +4702,23 @@ function buildFillGhost(
     ];
     const boundary = CurveOperand.loopOrStandIn(pieces, Fill.TOOL, scratch);
     open = boundary.open;
+    const held = FaceOperand.bodiesIn(scope, before);
     const input = {
       loop: boundary.loop,
       continuity: request.continuity,
-      bodies: FaceOperand.bodiesIn(scope, before).map(held => held.body as BodyShape),
+      bodies: held.map(({ body }) => body as BodyShape),
       adjacent: adjacent.length > 0 ? adjacent : null,
       ...guides,
     };
     if (!open) {
       const outcome = Fill.sheetOf(input);
       warnings = outcome.warnings;
+      try {
+        unjoined = request.operation === 'new' ? null : Fill.refusalOfJoining(outcome, boundary.loop, held);
+      } catch (error) {
+        outcome.sheet.dispose();
+        throw error;
+      }
       return [outcome.sheet];
     }
     try {
@@ -4713,10 +4731,11 @@ function buildFillGhost(
   if (!ghost.ok) {
     return ghost;
   }
+  const refusal = open ?? unjoined;
   return {
     ...ghost,
     ...(warnings.length > 0 ? { warnings } : {}),
-    ...(open ? { approximate: (open as BuildError).diagnostic } : {}),
+    ...(refusal ? { approximate: (refusal as BuildError).diagnostic } : {}),
   };
 }
 

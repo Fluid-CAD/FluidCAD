@@ -1,7 +1,7 @@
 ---
 id: api/fill
 title: fill(...boundary)
-summary: A surface of one face inside a closed loop of edges and curves — a cap on an opening of a surface or of a solid's shell, a patch between curves no extrude, revolve, sweep or loft describes, a flat face inside a closed sketch. Meets the faces beside it in position (default), tangent or curvature with .continuity(), chooses them with .adjacent(), and passes through points and curves given to .guides(). The result is a surface of its own; thicken it for a solid.
+summary: A surface of one face inside a closed loop of edges and curves — a cap on an opening of a surface or of a solid's shell, a patch between curves no extrude, revolve, sweep or loft describes, a flat face inside a closed sketch. Meets the faces beside it in position (default), tangent or curvature with .continuity(), chooses them with .adjacent(), and passes through points and curves given to .guides(). Along the rim of a surface it is joined to that surface — one surface while openings remain, a solid once none is left; .new() keeps it a surface of its own.
 tags: [api, 3d, surface, patch, cap]
 symbols: [fill]
 seeAlso: [api/bridge, api/curve, api/thicken, api/offset, api/extrude, api/loft, api/select, api/edge-filter, api/types/fill]
@@ -16,12 +16,14 @@ fill(...boundary): IFill
   .continuity('g0' | 'g1' | 'g2')    // how it meets the faces beside it; default 'g0'
   .adjacent(...faces)                // the faces to be continuous with
   .guides(...guides)                 // points and curves it must pass through
+  .new()                             // a surface of its own, not joined to the surface whose rim it fills
 ```
 
 Three typical uses:
 
 - **Close an opening** of a surface, or of a solid's shell: give the
-  opening's rim.
+  opening's rim. The fill is joined to the surface, and closes it into a
+  solid once no opening is left.
 - **A patch between curves** that no extrude, revolve, sweep or loft
   describes: three sides, five sides, a wavy outline.
 - **A flat face inside a closed sketch**, as a surface.
@@ -37,8 +39,8 @@ const ring = sketch("xy", () => {
 });
 const tube = extrude(30, ring).surface();   // an open tube
 
-const lid = fill(tube.endEdges());          // a flat disc on its top rim
-const base = fill(tube.startEdges());       // and one on its bottom rim
+const cup = fill(tube.endEdges());          // a disc on its top rim, joined to the tube: a cup
+const can = fill(cup.boundaryEdges());      // the bottom rim, the last opening: the can is a solid
 ```
 
 ## The boundary
@@ -225,33 +227,86 @@ const sideX = side("xz");
 const sideY = side("yz");
 
 // The rims of the two walls are matched to the walls: the patch flows out
-// of both. The two sketch lines are free curves, met in position.
+// of both, and joins them into one surface from z = 0 to 70. The two
+// sketch lines are free curves, met in position.
 const patch = fill(low.endEdges(), sideX, high.startEdges(), sideY).continuity("g1");
+```
+
+## Joined to the surface whose rim it fills
+
+Where the boundary runs along the **rim** of a surface — the opening
+`deleteFace(…).mode('open')` leaves, the end of a tube, the edge of a
+wall — the fill is sewn into that surface along the rim: the two become
+**one body**, still a surface while it has an opening, a **solid** once
+none is left.
+
+| Boundary edge | Joins |
+|---|---|
+| A rim edge of a surface (one face beside it) | that surface |
+| An edge between two faces of a surface | nothing |
+| An edge of a solid | nothing: the fill is never fused with a solid |
+| A free curve (a sketch, a curve object) | nothing |
+
+- Every surface with at least one rim edge in the boundary is joined:
+  the two halves of a tube's end, the two walls either side of a gap.
+  Rims of the joined surfaces that meet are sewn together too.
+- Nothing to join (a sketch, edges of a solid, free curves) leaves the
+  fill a surface of its own, with no warning.
+- Each joined surface leaves the statement that made it: the fill holds
+  the body, and a variable naming the surface reaches it there
+  (`color("red", opened)` after the fill colours the whole solid). Colours
+  painted on the surface stay on its faces.
+- `.new()` keeps the fill a surface of its own, the surfaces round it as
+  they were: for a lid to [[api/thicken]] with the walls into a shell.
+
+```fluid.js
+import { sketch, line, extrude, deleteFace, fill, origin } from "fluidcad/core";
+import { coincident, distance, horizontal, vertical } from "fluidcad/constraints";
+
+const box = extrude(10, sketch("xy", () => {
+  const b = line([0, 0], [40, 0]);
+  const r = line([40, 0], [40, 20]);
+  const t = line([40, 20], [0, 20]);
+  const l = line([0, 20], [0, 0]);
+  coincident(b.start(), origin());
+  coincident(b.end(), r.start());
+  coincident(r.end(), t.start());
+  coincident(t.end(), l.start());
+  coincident(l.end(), b.start());
+  horizontal(b);
+  vertical(r);
+  horizontal(t);
+  vertical(l);
+  distance(b.start(), b.end(), 40);
+  distance(r.start(), r.end(), 20);
+}));
+const opened = deleteFace(box.endFaces()).mode("open");   // five faces, a surface
+const closed = fill(opened.boundaryEdges());              // the top again: one solid of 8000
 ```
 
 ## Result
 
-A surface with **one face**, a body of its own: it is **not** joined to
-the surfaces round it (there is no sew tool). Its edges are its own, not
-those of the boundary.
+What the fill holds: its face alone when nothing is joined, else the
+body it was sewn into — a surface, or a solid where no rim is left.
 
-- `fl.faces()` — its face.
-- `fl.boundaryEdges()` — the loop it fills.
+- `fl.faces()` — the fill's own face, in either case.
+- `fl.boundaryEdges()` — the rim the result still has: the loop it fills
+  when it stands apart, the openings left when joined, none for a solid.
 
 Which way its normal points: where the boundary runs along the rim of a
 surface, the fill faces as the faces beside it do, as the faces of one
 shell would — the lid on an opened box faces up and out, as the box's top
 did, whichever order the rim's edges are given in (`e.endEdges()` or
 `s.boundaryEdges()`). Elsewhere (a sketch, free curves, edges between two
-faces of a solid) it follows the boundary's walk. For `thicken(t, fl)` the
-preview shows the side, and a negative thickness or `.symmetric()` gives
-the other or both.
+faces of a solid) it follows the boundary's walk. For `thicken(t, fl)` of
+a fill standing apart the preview shows the side, and a negative thickness
+or `.symmetric()` gives the other or both.
 
-The boundary and the guides are **read, not used up**: a sketch or a
-curve is hidden and stays readable, an edge of a body leaves the body as
-it is, and the highlight of a `select(…)` leaves the display. Of a sketch
-given edge by edge (`sk.geometries.l1`), only the edges named are hidden:
-the rest of the sketch stays on screen.
+Apart from the surfaces it joins, the boundary and the guides are **read,
+not used up**: a sketch or a curve is hidden and stays readable, an edge
+of a solid leaves the solid as it is, and the highlight of a `select(…)`
+leaves the display. Of a sketch given edge by edge (`sk.geometries.l1`),
+only the edges named are hidden: the rest of the sketch stays on screen.
 
 ```fluid.js
 import { sketch, circle, extrude, fill, thicken, origin } from "fluidcad/core";
@@ -292,6 +347,8 @@ is marked, and the texts are:
 | A piece is a solid, a surface or a face selection | `fill: piece 1 is a solid; pick the edges to use.` / `fill: piece 1 is a face selection; pick its edges.` |
 | Tangent or curvature asked where two faces to continue meet at an angle at a corner of the boundary (the end of a square tube, the opened top of a box) | `fill: the faces beside the boundary meet at an angle at (0, 0, 10): one surface cannot be tangent to both.` Hint: `Use position continuity, leave one of them out of .adjacent(), or round the corner first (a fillet on the edge between the two faces).` |
 | Both faces beside an edge are in `.adjacent()` | `fill: both faces beside edge 1 are in .adjacent(); list the one to be continuous with.` Hint: `An edge of a solid lies between two faces: the fill can continue only one of them.` |
+| The sewing leaves the fill apart from a surface whose rim it runs along | `fill: the surface could not be joined to the surface from line 4 along its rim.` Hint: `Use .new() to keep the fill a surface of its own.` |
+| The joined body is not sound | `fill validation failed: …`, or for a solid `fill: the kernel could not make a solid from the closed surface.` and the other refusals of a closed surface made a solid |
 | No surface fits, or the fitted one is not sound | `fill: could not fit a surface to this boundary (the kernel found no surface).` — the detail in brackets says what went wrong, with the distance from the boundary the fit reached when there is one. Hint: `Try position continuity, fewer guides, or split the boundary into simpler patches.` |
 | A guide is a solid, a surface or a face selection | `fill: guide 1 is a solid; pick the edges to use.` |
 | A guide point taken on a selection that matches nothing | `fill: guide 1 names no point.` Hint: `Check what the point is taken on: a selection that matches nothing has no start or end.` |

@@ -108,8 +108,27 @@ it, or open it and close the gap with [[api/fill]] or [[api/loft]].
 Nothing replaces the faces. A solid becomes a surface of the faces left
 (one surface per connected set of them), with the faces exactly as they
 were; `boundaryEdges()` answers the rim. This is how a solid is opened to
-be worked on as a surface: fill the rim with another shape, then
-[[api/thicken]] it back into a solid.
+be worked on as a surface: fill the rim with another shape, and the fill
+is joined to the surface along the rim, closing it into a solid again once
+no opening is left.
+
+```fluid.js
+import { circle, deleteFace, extrude, fill, origin, sketch } from "fluidcad/core";
+import { coincident, diameter } from "fluidcad/constraints";
+
+const ring = sketch("xy", () => {
+  const c = circle([0, 0], 40);
+  coincident(c.center(), origin());
+  diameter(c, 40);
+});
+const can = extrude(30, ring);
+
+const opened = deleteFace(can.endFaces()).mode("open");        // the wall and the bottom, as a surface
+const domed = fill(opened.boundaryEdges()).continuity("g1");   // a dome tangent to the wall: a solid again
+```
+
+For a shell, keep the lid a surface of its own with `.new()` and
+[[api/thicken]] the walls and the lid together:
 
 ```fluid.js
 import { circle, deleteFace, extrude, fill, origin, sketch, thicken } from "fluidcad/core";
@@ -122,9 +141,9 @@ const ring = sketch("xy", () => {
 });
 const can = extrude(30, ring);
 
-const opened = deleteFace(can.endFaces()).mode("open");     // the wall and the bottom, as a surface
-const lid = fill(opened.boundaryEdges()).continuity("g1");  // a dome tangent to the wall
-thicken(2, [opened, lid]);                                  // a 2 mm shell again
+const opened = deleteFace(can.endFaces()).mode("open");              // the wall and the bottom, as a surface
+const lid = fill(opened.boundaryEdges()).continuity("g1").new();     // a dome tangent to the wall, apart
+thicken(2, [opened, lid]);                                           // a 2 mm shell
 ```
 
 On a surface, `'open'` takes faces away and may split it in several

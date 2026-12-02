@@ -259,16 +259,12 @@ export class HelixFeatureService {
     this.hasSketch = profiles.length > 0;
     this.hasSolid = hasSolid(sceneObjects);
     this.sceneSketchActive = profiles[0]?.kind === 'active';
-    // Offered whenever the scene has a solid (face mode + edge picks) or a
-    // sketch to sweep the helix with — like Revolve's availability signal —
-    // and on a blank document (see {@link Viewer.sceneIsEmpty}).
+    // The menu cell is live whenever the scene has a solid (face mode + edge
+    // picks) or a sketch to sweep the helix with, and on a blank document
+    // (see {@link Viewer.sceneIsEmpty}); otherwise it greys.
     this.available = this.hasSolid || this.hasSketch || this.viewer.sceneIsEmpty;
     this.syncLauncher();
     if (!this.armed) {
-      return;
-    }
-    if (!this.available) {
-      this.exit({ resume: 'lazy' });
       return;
     }
     // The geometry under the ghost just changed — drop it now and let the
@@ -772,7 +768,9 @@ export class HelixFeatureService {
 
   private syncLauncher(): void {
     this.launcher.setActive(this.armed);
-    this.launcher.setDisabled(!this.available);
+    // An open dialog stays when the scene loses what it works on; its
+    // launcher stays live to close it.
+    this.launcher.setDisabled(!this.available && !this.armed);
     this.hooks.onActiveChange?.();
   }
 }

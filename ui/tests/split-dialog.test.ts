@@ -306,6 +306,22 @@ describe('Split on the bar', () => {
     expect(splitButton().className).toBe(TOOLBAR_BTN_BASE);
   });
 
+  it('stays open when the scene loses what it splits, its button live to close it', async () => {
+    const { service, splitButton, panel, chips, click } = mount();
+    splitButton().click();
+    click(face(2));
+    await settle();
+    expect(chips('solids')).toEqual(['Block']);
+    service.update([]);
+    expect(service.isActive).toBe(true);
+    expect(panel().classList.contains('hidden')).toBe(false);
+    expect(chips('solids')).toEqual([]);
+    expect(splitButton().disabled).toBe(false);
+    splitButton().click();
+    expect(service.isActive).toBe(false);
+    expect(splitButton().disabled).toBe(true);
+  });
+
   it('is run by Quick Find as part:split, found by trim, cut surface and split surface as well as its own words', () => {
     const { service } = mount();
     const entry = toolIndex.get('part:split')!;

@@ -401,10 +401,15 @@ describe('the operand-row panel and service — arming', () => {
     expect(rig.dialog.option).toBe('default');
     expect(rig.dialog.armedRow).toBe('first');
 
-    // A scene with nothing to work on greys the launcher and closes the dialog.
+    // A scene with nothing to work on leaves the open dialog up, its rows
+    // emptied and its launcher live to close it; closed, the launcher greys.
+    rig.click(edge(4));
     rig.service.update([]);
+    expect(rig.service.isActive).toBe(true);
+    expect(rig.chips('first')).toEqual([]);
+    expect(rig.launcherState).toEqual({ active: true, disabled: false });
+    rig.service.exit();
     expect(rig.launcherState).toEqual({ active: false, disabled: true });
-    expect(rig.service.isActive).toBe(false);
   });
 });
 

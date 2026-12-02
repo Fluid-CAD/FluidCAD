@@ -344,7 +344,7 @@ export abstract class OperandRowService<
   // What a tool says
   // -------------------------------------------------------------------------
 
-  /** Whether the scene holds what the tool works on: without it the launcher greys out and an open dialog closes. */
+  /** Whether the scene holds what the tool works on: without it the launcher greys out while the dialog is closed. */
   protected abstract isAvailable(sceneObjects: SceneObjectRender[]): boolean;
 
   /**
@@ -477,10 +477,6 @@ export abstract class OperandRowService<
     this.available = this.isAvailable(sceneObjects);
     this.syncLauncher();
     if (!this.armed) {
-      return;
-    }
-    if (!this.available) {
-      this.exit({ resume: 'lazy' });
       return;
     }
     // The geometry under the ghost just changed — drop it now and let the
@@ -1237,7 +1233,9 @@ export abstract class OperandRowService<
 
   private syncLauncher(): void {
     this.launcher.setActive(this.armed);
-    this.launcher.setDisabled(!this.available);
+    // An open dialog stays when the scene loses what it works on, its rows
+    // emptied; its launcher stays live to close it.
+    this.launcher.setDisabled(!this.available && !this.armed);
     this.hooks.onActiveChange?.();
   }
 }

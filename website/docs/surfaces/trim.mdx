@@ -17,29 +17,30 @@ import trimWindow from '!!raw-loader!./_examples/trim-window.js';
 
 Trimming a surface cuts it and keeps one side: the top of a wall cut off at a height, a skin cut back along a curve laid on it, two surfaces cut back to the line where they cross, a window cut out of a panel. The cut can be a plane, a sketch line, another surface, or a curve lying on the surface.
 
-You trim with the [Split](/docs/3d-operations/split) tool (Transform › **Split** on the toolbar), keeping the **Front side** or the **Back side**. It writes `split(cut, { keep }, surface)`, and its row in the timeline is a **Split** row. The surface is replaced by the piece kept. With **Both sides** kept, the surface becomes two surfaces.
+You trim with the [Split](/docs/3d-operations/split) tool (Transform › **Split** on the toolbar) on its **Face** tab, keeping the **Front side** or the **Back side**. It writes `split(cut, surface).keep('front')`, and its row in the timeline is a **Split** row. The surface is replaced by the piece kept. With **Both sides** kept, the surface becomes two surfaces.
 
 ## In the viewport
 
-1. Click **Split** on the toolbar, among the transform tools (**Mirror**, **Translate**, **Rotate**, **Split**). The **Split** dialog opens with the **Cut** row armed (blue border).
-2. Pick the cut: an origin plane or a `plane()`, a line or a curve of a sketch, a surface, or a curve lying on the surface. A click on a face of a surface takes the whole surface, or, on a surface an earlier split divided, the piece you click; a click on a curve takes the whole curve. Their rows in the timeline work too.
-3. Click the **Targets** row, then click the surface to trim. A click on any face of it takes it whole.
+1. Click **Split** on the toolbar, among the transform tools (**Mirror**, **Translate**, **Rotate**, **Split**). The **Split** dialog opens on the **Solid** tab; click the **Face** tab. Its **Targets** row is armed (blue border).
+2. Click the surface to trim, or its row in the timeline. The row takes the whole surface; a click takes the face you click, which is the whole surface when it has one face, as an extruded line or arc has. On a surface of several faces, click its row to trim it whole, or click faces to trim only those.
+3. Click the **Cut** row, then pick the cut: an origin plane or a `plane()`, a line or a curve of a sketch, another surface, or a curve lying on the surface. A click on a curve takes the whole curve. Their rows in the timeline work too.
 4. Set **Keep** to **Front side** or **Back side**, and check the preview: the piece that stays is green, the piece that goes is red. Switch to the other side to keep the other piece.
 5. Click **Apply**. The timeline gains a **Split** row, and the **Shapes** panel lists the piece kept as a **Surface**.
 
 <UiFigure
   src="/img/docs/ui/trim-dialog.png"
-  alt="The Split dialog with a projected curve as the cut, a curved wall as the target and Front side kept"
+  alt="The Split dialog on the Face tab, a curved wall as the target, a projected curve as the cut and Front side kept"
   markers={[
-    {n: 1, x: 8, y: 15, label: 'Cut', description: 'What cuts: a plane, a sketch line, a surface or a curve. One cut at a time; a new pick takes the place of the last one. Click its ✕ to clear it.'},
-    {n: 2, x: 8, y: 31.6, label: 'Targets', description: 'The surfaces to cut, each taken whole, numbered in the order the statement lists them. Solids can be split here too.'},
-    {n: 3, x: 8, y: 51, label: 'Keep', description: 'Front side or Back side keeps one piece; the preview shows which piece that is. Both sides, the default, keeps both as two surfaces.'},
-    {n: 4, x: 8, y: 73, label: 'Apply', description: 'Writes split(cut, { keep }, surface). Exit closes the dialog without writing anything.'},
-    {n: 5, x: 8, y: 85, label: 'Statement', description: 'The statement Apply will write, updated as you pick.'},
+    {n: 1, x: 8, y: 13.6, label: 'Face', description: 'The tab that divides faces: a surface’s, which falls apart into surfaces, or a solid’s, divided in place. The Solid tab cuts solids.'},
+    {n: 2, x: 8, y: 27.9, label: 'Targets', description: 'The faces to trim, numbered in the order the statement lists them: a surface whole, here the wall, or faces of it. Click a chip’s ✕ to drop it.'},
+    {n: 3, x: 8, y: 51.6, label: 'Cut', description: 'What cuts: a plane, a sketch line, a surface or a curve. One cut at a time; a new pick takes the place of the last one. Click its ✕ to clear it.'},
+    {n: 4, x: 8, y: 65.8, label: 'Keep', description: 'Front side or Back side keeps one piece; the preview shows which piece that is. Both sides, the default, keeps both as two surfaces.'},
+    {n: 5, x: 8, y: 77.5, label: 'Apply', description: 'Writes split(cut, surface).keep(side). Exit closes the dialog without writing anything.'},
+    {n: 6, x: 8, y: 86.8, label: 'Statement', description: 'The statement Apply will write, updated as you pick.'},
   ]}
 />
 
-Surfaces or solids selected before you click **Split** go into the **Targets** row.
+Surfaces or faces selected before you click **Split** open the **Face** tab with them in **Targets**.
 
 ## Trim at a plane
 
@@ -68,8 +69,8 @@ In the dialog, pick the projected curve by clicking it or its row, **Projected C
 For a curve, **Front** is to the right of the curve as it runs, looking at the surface from its outer side. The curve runs the way its source was drawn. Rather than work it out, look at the preview: the side that goes is red.
 
 <ModeTable columns={[
-  {title: 'Front side', code: "split(onWall, { keep: 'front' }, wall)", image: '/img/docs/surfaces/trim-curve.png', description: 'Here, the part of the wall below the slant.'},
-  {title: 'Back side', code: "split(onWall, { keep: 'back' }, wall)", image: '/img/docs/surfaces/trim-curve-back.png', description: 'The part above it.'},
+  {title: 'Front side', code: "split(onWall, wall).keep('front')", image: '/img/docs/surfaces/trim-curve.png', description: 'Here, the part of the wall below the slant.'},
+  {title: 'Back side', code: "split(onWall, wall).keep('back')", image: '/img/docs/surfaces/trim-curve-back.png', description: 'The part above it.'},
 ]} />
 
 <ExplainedCode code={trimCurveBack} fileName="wall.part.js" title="Keep the back side" />
@@ -94,7 +95,7 @@ To cut both back to the line where they meet, trim the second sheet with what is
 
 <ExplainedCode code={trimMutual} fileName="sheets.part.js" />
 
-A surface does not cut itself, and it cuts surfaces only. Given a solid, it is refused (see [Errors](#errors)); cut a solid with a plane or a sketch line.
+A surface does not cut itself, and it parts no solid: given a solid as a target, it is refused (see [Errors](#errors)). Cut a solid with a plane or a sketch line on the **Solid** tab, or name its faces to divide them.
 
 ## A window
 
@@ -110,21 +111,22 @@ Keep the other side, and the piece inside the curve is what stays: a disc shaped
 
 | Row | You click | The row takes | Written as |
 |-----|-----------|---------------|------------|
+| Targets | The timeline row of a surface | The whole surface: every face, and every surface the statement holds | Its variable, `wall` |
+| Targets | The face of a surface that is a single face, such as an extruded line or arc | The whole surface | Its variable |
+| Targets | A face of a surface of several faces | That face | A selector naming it, such as `s.sideFaces(…)`; a piece of an earlier split through the split, `sp.back()` |
+| Targets | A face of a solid | That face, divided in place; **double-click** for its group, **right-click** for a menu of its groups | A selector, such as `block.endFaces()` |
 | Cut | An origin plane's quad | That plane | `'xy'`, `'xz'`, `'yz'` |
 | Cut | A `plane()`'s quad, or its row | The plane | Its variable |
 | Cut | A line, an arc, a circle, an ellipse or a spline of a sketch, or its row | What it sweeps out of its sketch | `s.geometries.l1` |
-| Cut | A face of a surface, or its row | The whole surface | Its variable |
-| Cut | A face of one piece of a surface a split divided | That piece | `sp.front()` or `sp.back()` |
-| Cut | An edge of a curve, or its row | The whole curve | Its variable |
+| Cut | The timeline row of a surface | The whole surface | Its variable |
+| Cut | A face of a surface | That face, the whole surface when it has one face | A selector, or its variable |
+| Cut | A curve, or its row | The whole curve | Its variable |
 | Cut | Faces of a solid | Those faces: a flat face, or several on one plane, is that plane; others cut as they are | A selector, such as `block.endFaces()` |
 | Cut | Edges of a solid or a surface | Those edges, a curve | A selector |
-| Targets | A face or an edge of a surface or a solid, or its row | The whole body | Its variable |
 
-Further faces, or further edges, of the same body join the cut; a pick of another kind takes the place of what the row held, and a click on what it holds takes it back off. A sketch's own row is no cut: pick one of its lines. While **Cut** is armed, the origin planes are shown so that you can pick them; a face, an edge or a curve under the cursor comes first, so click a plane where nothing else lies behind it.
+In **Targets**, a click on a face already there takes it back off. In **Cut**, further faces, or further edges, of the same body join the cut; a pick of another kind takes the place of what the row held, and a click on what it holds takes it back off. A sketch's own row is no cut: pick one of its lines. While **Cut** is armed, the origin planes are shown so that you can pick them; a face, an edge or a curve under the cursor comes first, so click a plane where nothing else lies behind it.
 
-A piece of an earlier split cuts as far as it reaches, as any surface does, even a flat one: it is written through its split, `split(sp2.front(), s)`, never as the plane it lies on. A flat piece the dialog cannot write that way is refused with the reason, and **Apply** waits for another cut.
-
-A row of the timeline goes to the armed row. A row only the other one takes goes there instead and arms it: a solid's row while **Cut** is armed lands in **Targets**, a `plane()`'s row while **Targets** is armed lands in **Cut**.
+A row of the timeline goes to the armed row. A row only the other one takes goes there instead and arms it: a `plane()`'s row while **Targets** is armed lands in **Cut**.
 
 ## When nothing is cut
 
@@ -134,8 +136,8 @@ A cut divides a surface only where it runs across it from rim to rim, or closes 
   src="/img/docs/ui/trim-dialog-warning.png"
   alt="The Split dialog with a projected curve that stops short of the rims, and the warning that the cut divides none of the targets"
   markers={[
-    {n: 1, x: 20, y: 22.5, label: 'Cut', description: 'A curve on the board that stops short of its rims.'},
-    {n: 2, x: 5, y: 95, label: 'Warning', description: 'The cut divides none of the surfaces it was given. A warning does not stop Apply: the statement would leave them as they are.'},
+    {n: 1, x: 22, y: 52.1, label: 'Cut', description: 'A curve on the board that stops short of its rims.'},
+    {n: 2, x: 5, y: 95.2, label: 'Warning', description: 'The cut divides none of the surfaces it was given. A warning does not stop Apply: the statement would leave them as they are.'},
   ]}
 />
 
@@ -143,7 +145,9 @@ Extend the curve so it runs off the surface before you project it, or pick anoth
 
 ## Editing
 
-Double-click the **Split** row in the timeline. The view rolls back to just before the statement and the dialog reopens: **Cut** on a **Current: …** chip holding the statement's own cut, whatever it is, **Targets** on its targets, **Keep** as written. A pick in **Cut** replaces the cut, and its ✕ goes back to the statement's own. **Apply** rewrites only what you changed: a new side leaves the cut and the targets as written.
+Double-click the **Split** row in the timeline. The view rolls back to just before the statement and the dialog reopens on the **Face** tab: **Targets** on the statement's targets as written, **Cut** on a **Current: …** chip holding its own cut, whatever it is, **Keep** as written. A pick in **Cut** replaces the cut, and its ✕ goes back to the statement's own. **Apply** rewrites only what you changed: a new side leaves the cut and the targets as written.
+
+A statement written with the options object of earlier versions, `split(onWall, { keep: 'front' }, wall)`, reopens on **Front side** as well. Choose **Back side** and **Apply** writes the side as the chain: `split(onWall, wall).keep('back')`.
 
 ## In code
 
@@ -151,9 +155,10 @@ Double-click the **Split** row in the timeline. The view rolls back to just befo
 import { split } from 'fluidcad/core';
 
 split('xz', s);                               // a surface at a plane: two surfaces
-split(plane('xy', 20), { keep: 'back' }, s);  // keep what lies below z = 20
-split(other, { keep: 'back' }, s);            // s cut where the surface other crosses it
-split(project(sk, s), { keep: 'front' }, s);  // trim s along a curve laid on it
+split(plane('xy', 20), s).keep('back');       // keep what lies below z = 20
+split(other, s).keep('back');                 // s cut where the surface other crosses it
+split(project(sk, s), s).keep('front');       // trim s along a curve laid on it
+split(onS, s.sideFaces(1)).keep('front');    // trim one face of s, leaving the rest as it is
 ```
 
 Surfaces are split only when they are named: `split('xz')` with no targets splits every solid in scope and leaves surfaces alone. See [Split](/docs/3d-operations/split#in-code) for every argument.
@@ -162,7 +167,8 @@ Surfaces are split only when they are named: `split('xz')` with no targets split
 
 | Situation | Message |
 |-----------|---------|
-| A surface or a curve given a solid as a target | `split: a surface cuts surfaces, not solids.` (or `a curve`) Hint: `Cut the solid with a plane or a sketched edge.` |
+| A surface or a curve given a solid as a target | `split: a surface cuts surfaces, not solids.` (or `a curve`) Hint: `Cut the solid with a plane or a sketched edge, or name its faces to divide them: split(cut, select(face()…)).` |
+| A surface and a solid as targets of one split | `split: the targets mix solids with faces or surfaces.` Hint: `A split cuts solids, or divides faces: split the solids and the faces in two split() statements.` |
 | A curve that does not lie on the surface | `split: the curve does not lie on target 1.` Hint: `Project it onto the surface first: project(curve, surface).` |
 | A curve with no target named | `split: name the surface the curve lies on: split(curve, surface).` |
 | A surface given as its own cut | `split: target 1 cannot cut itself.` |

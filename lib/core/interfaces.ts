@@ -2134,6 +2134,43 @@ export interface IShell extends ISceneObject {
 }
 
 /**
+ * What `deleteFace(...faces)` returns: the bodies it changed, in place in
+ * the model's history, and the faces and edges the deletion made.
+ */
+export interface IDeleteFace extends ISceneObject {
+  /**
+   * What happens to the gap the faces leave:
+   *
+   * - `'heal'` (the default): the faces around it are extended until they
+   *   close it, and the body is what it would have been without the
+   *   feature. Select the whole feature — every face of the fillet, hole,
+   *   boss or pocket — or the neighbours cannot meet and the statement is
+   *   refused, naming how many faces could not be removed. Solids only.
+   * - `'cap'`: each opening is closed with one new face through its rim:
+   *   its plane where the rim is flat, else a surface fitted to it. A solid
+   *   stays a solid, a surface a surface.
+   * - `'open'`: nothing replaces the faces. A solid becomes a surface; a
+   *   surface may fall into several.
+   * @param value - `'heal'`, `'cap'` or `'open'`.
+   */
+  mode(value: 'heal' | 'cap' | 'open'): this;
+
+  /**
+   * Selects the new faces closing the openings, one per opening, in
+   * `'cap'` mode; nothing in the other modes.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  capFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the rim the deleted faces leave, in `'open'` mode: every edge
+   * of the result that bounded a deleted face. Nothing in the other modes.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  boundaryEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+}
+
+/**
  * A 3D helix wire — a single edge that traces a helix curve on a cylindrical or
  * conical surface. Used as a path for `sweep()` to produce springs, threads, and
  * coils.

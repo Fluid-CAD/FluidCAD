@@ -14,7 +14,7 @@ import { PartFeatureDialogs, type PartDialogServices } from '../src/interactive/
 import { Navbar } from '../src/ui/navbar';
 import { toolIndex } from '../src/ui/quick-find/tool-index';
 import { TOOLBAR_BTN_ACTIVE, TOOLBAR_BTN_BASE } from '../src/ui/toolbar-styles';
-import type { SceneObjectRender } from '../src/types';
+import type { SceneObjectRender, SubSelection } from '../src/types';
 import type { SelectedEntity, Viewer } from '../src/viewer';
 import { FakeSelectionServer } from './fixtures/fake-selection-server';
 
@@ -73,8 +73,10 @@ afterEach(() => {
 const FILE = '/ws/box.part.js';
 const at = (line: number, column = 0) => ({ filePath: FILE, line, column });
 const MESH = [{ vertices: [0, 0, 0, 1, 0, 0], normals: [], indices: [0, 1] }];
-const face = (index: number, shapeId = 'box-solid'): SelectedEntity => ({ shapeId, sub: { type: 'face', index } });
-const edge = (index: number, shapeId = 'box-solid'): SelectedEntity => ({ shapeId, sub: { type: 'edge', index } });
+/** A face or an edge of a body: what a viewport click hands the dialog, and what the highlight lights. */
+type TopoPick = { shapeId: string; sub: Extract<SubSelection, { type: 'face' | 'edge' }> };
+const face = (index: number, shapeId = 'box-solid'): TopoPick => ({ shapeId, sub: { type: 'face', index } });
+const edge = (index: number, shapeId = 'box-solid'): TopoPick => ({ shapeId, sub: { type: 'edge', index } });
 
 /** A box, a surface of one face, a surface of three and, with `withDelete`, the delete face an edit opens over. */
 function scene(withDelete = false): SceneObjectRender[] {
@@ -185,7 +187,7 @@ function mount(objects: SceneObjectRender[] = scene(), hooks: OperandRowHooks = 
   const chosen = () => tabs().filter(tab => tab.className.includes('btn-primary')).map(tab => tab.textContent);
   const hint = () => panel().querySelector('[data-role="mode-hint"]')!.textContent;
   const apply = () => panel().querySelector<HTMLButtonElement>('[data-role="apply"]')!.click();
-  const click = (entity: SelectedEntity) => service.handleClick(entity.shapeId, entity.sub);
+  const click = (entity: TopoPick) => service.handleClick(entity.shapeId, entity.sub);
   return {
     container, surfaces, cell, service, highlights, channels, menuButton, cellButton, panel, chips, remove, message, warnings,
     tabs, mode, chosen, hint, apply, click,

@@ -90,13 +90,23 @@ const OPERATIONS = ['add', 'remove', 'new'] as const;
 /**
  * The operation a statement's recognized chains name, as {@link renderOpChains}
  * writes it back: `.remove()` or `.new()`, else an add — `.add()`, the
- * default, read as written or left out. A statement naming two is not one
+ * default, read as written or left out. `operations` narrows the reading to
+ * the ones a feature takes, the add first (a fill is joined or kept apart,
+ * never removed); every one by default. A statement naming two is not one
  * the dialog can show, so it is refused.
  */
-export function readOperation(recognized: ReadonlyMap<string, unknown>): { op: ResultChains['op'] } | { error: string } {
-  const named = OPERATIONS.filter(op => recognized.has(op));
+export function readOperation(recognized: ReadonlyMap<string, unknown>): { op: ResultChains['op'] } | { error: string };
+export function readOperation<Op extends ResultChains['op']>(
+  recognized: ReadonlyMap<string, unknown>,
+  operations: readonly Op[],
+): { op: Op } | { error: string };
+export function readOperation(
+  recognized: ReadonlyMap<string, unknown>,
+  operations: readonly ResultChains['op'][] = OPERATIONS,
+): { op: ResultChains['op'] } | { error: string } {
+  const named = operations.filter(op => recognized.has(op));
   if (named.length > 1) {
     return { error: 'the statement chains more than one operation — edit it in the source' };
   }
-  return { op: named[0] ?? 'add' };
+  return { op: named[0] ?? operations[0] };
 }

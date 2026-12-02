@@ -44,6 +44,45 @@ export class ShapeHistoryTracker {
   }
 
   /**
+   * A history collected over several inputs, split by input: for each, the
+   * records about its own faces and edges — what each became, or that it
+   * went — and, apart, what belongs to none of them: the additions. For an
+   * operation whose inputs have different owners, each of which records
+   * its own share of the lineage. The wrappers are the history's, shared.
+   */
+  static partition(history: ShapeHistory, inputs: readonly Shape[]): { parts: ShapeHistory[]; rest: ShapeHistory } {
+    const oc = getOC();
+    const empty = (): ShapeHistory => ({
+      addedFaces: [], modifiedFaces: [], generatedFaces: [], removedFaces: [],
+      addedEdges: [], modifiedEdges: [], generatedEdges: [], removedEdges: [],
+    });
+    const parts = inputs.map(empty);
+    const rest: ShapeHistory = { ...empty(), addedFaces: history.addedFaces, addedEdges: history.addedEdges };
+    const owned = inputs.map(input => {
+      const map = new oc.TopTools_MapOfShape();
+      for (const kind of [oc.TopAbs_ShapeEnum.TopAbs_FACE, oc.TopAbs_ShapeEnum.TopAbs_EDGE] as TopAbs_ShapeEnum[]) {
+        Explorer.withShapes(input.getShape(), kind, raws => raws.forEach(raw => map.Add(raw)));
+      }
+      return map;
+    });
+    try {
+      const ownerOf = (source: Shape): ShapeHistory => {
+        const at = owned.findIndex(map => map.Contains(source.getShape()));
+        return at < 0 ? rest : parts[at];
+      };
+      history.modifiedFaces.forEach(record => ownerOf(record.sources[0]).modifiedFaces.push(record));
+      history.generatedFaces.forEach(record => ownerOf(record.sources[0]).generatedFaces.push(record));
+      history.modifiedEdges.forEach(record => ownerOf(record.sources[0]).modifiedEdges.push(record));
+      history.generatedEdges.forEach(record => ownerOf(record.sources[0]).generatedEdges.push(record));
+      history.removedFaces.forEach(face => ownerOf(face).removedFaces.push(face));
+      history.removedEdges.forEach(edge => ownerOf(edge).removedEdges.push(edge));
+      return { parts, rest };
+    } finally {
+      owned.forEach(map => map.delete());
+    }
+  }
+
+  /**
    * Remap a list of pre-operation faces through a `ShapeHistory`'s
    * modifications. For each input face:
    *   - If it appears as a source in `modifiedFaces`, emit the corresponding

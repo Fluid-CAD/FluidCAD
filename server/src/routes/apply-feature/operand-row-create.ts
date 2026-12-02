@@ -21,9 +21,10 @@ import type { ApplyFeatureRequestContext } from './context.ts';
  * the kind of a row of curve picks; `'thicken'` the one tool among them that
  * makes a solid, `'offset-surface'` and `'fill'` the ones that make a
  * surface; `'split'` the one whose row is its cut alone, a surface or a
- * curve (its plane cuts are written by its own route).
+ * curve (its plane cuts are written by its own route); `'delete-face'` the
+ * one that changes the body its faces belong to.
  */
-export type OperandRowFeature = 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'split';
+export type OperandRowFeature = 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'split' | 'delete-face';
 
 /** A tool's payload under its own key on the spec. */
 export type OperandRowSpecPayload =
@@ -34,7 +35,8 @@ export type OperandRowSpecPayload =
   | Pick<ApplyFeatureEditSpec, 'thicken'>
   | Pick<ApplyFeatureEditSpec, 'offsetSurface'>
   | Pick<ApplyFeatureEditSpec, 'fill'>
-  | Pick<ApplyFeatureEditSpec, 'split'>;
+  | Pick<ApplyFeatureEditSpec, 'split'>
+  | Pick<ApplyFeatureEditSpec, 'deleteFace'>;
 
 /**
  * What a request picks besides its rows (a direction) is resolved through:

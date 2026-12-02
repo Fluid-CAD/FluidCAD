@@ -20,6 +20,7 @@ import { handleCompositeCurve } from './handlers/composite-curve.ts';
 import { handleThicken } from './handlers/thicken.ts';
 import { handleOffsetSurface } from './handlers/offset-surface.ts';
 import { handleFill } from './handlers/fill.ts';
+import { handleDeleteFace } from './handlers/delete-face.ts';
 import { handleLoft } from './handlers/loft.ts';
 import { handlePlane } from './handlers/plane.ts';
 import { handleRepeat } from './handlers/repeat.ts';
@@ -236,6 +237,14 @@ export function registerApplyFeatureEndpoint(router: Router, services: ApplyFeat
     // last two written as chains when they hold a pick.
     if (feature === 'fill') {
       await handleFill(ctx, req, res);
+      return;
+    }
+
+    // The delete face — `deleteFace(...faces)` — takes one row of face
+    // picks, synthesized together, every selector an argument of its own,
+    // then what happens to the gap they leave, `.mode()` at cap and open.
+    if (feature === 'delete-face') {
+      await handleDeleteFace(ctx, req, res);
       return;
     }
 

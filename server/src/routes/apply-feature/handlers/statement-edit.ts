@@ -16,6 +16,7 @@ import {
   makeProducerNamer,
   OFFSET_CURVE_ROWS,
   OFFSET_SURFACE_ROWS,
+  DELETE_FACE_ROWS,
   parseFeatureStatement,
   PROJECTED_CURVE_ROWS,
   renderEditedStatement,
@@ -135,6 +136,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       ...OperandInputs.rowStatements(request.thicken?.rows),
       ...OperandInputs.rowStatements(request.offsetSurface?.rows),
       ...OperandInputs.rowStatements(request.fill?.rows),
+      ...OperandInputs.rowStatements(request.deleteFace?.rows),
       ...(request.projectedCurve?.direction && request.projectedCurve.direction.kind !== 'cleared'
         ? [DirectionInputs.statement(request.projectedCurve.direction)].filter((loc): loc is SketchLoc => loc !== null)
         : []),
@@ -1226,6 +1228,20 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
         return;
       }
       Object.assign(edit.offsetSurface!, rows);
+    }
+    if (request.feature === 'delete-face' && request.deleteFace) {
+      // The new list of faces: the statement's own kept by their place,
+      // faces of bodies synthesized together under the tool's own kind
+      // against the pre-statement scene, a statement naming faces bound by
+      // call site.
+      const rows = await OperandInputs.resolveRowEdits(
+        request.deleteFace.rows, DELETE_FACE_ROWS.kinds, { producers, merge: mergeProducer },
+        synthesizeRepickedRow('delete-face', 'a re-picked face lives in a different file than the edited statement'),
+      );
+      if (!rows) {
+        return;
+      }
+      Object.assign(edit.deleteFace!, rows);
     }
     if (request.feature === COMPOSITE_CURVE_FEATURE && request.compositeCurve) {
       // The new list of pieces, in its order: a piece the statement keeps

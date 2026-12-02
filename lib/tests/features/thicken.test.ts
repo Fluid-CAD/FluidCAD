@@ -509,6 +509,44 @@ describe("thicken", () => {
       expect(ghostBox(result)).toEqual({ x: [0, 40], y: [0, 20], z: [10, 13] });
     });
 
+    it("draws surfaces an addition would refuse, meeting at a sharp edge and only touching along it, with that refusal beside them", () => {
+      located(wall(0), 2);
+      located(extrude(10, segs([[[20, 0], [20, 20]]])).surface(), 3);
+      const scene = render();
+      const ghost = (thickness: number, op: "add" | "new" = "add") => buildFeatureGhost(scene, {
+        feature: "thicken", op, thickness, symmetric: false, surfaces: [ref(2), ref(3)],
+      }, DEFAULT_MESH_CONFIG);
+      const apart = ghost(-1);
+      expect(apart).toMatchObject({
+        ok: true,
+        solids: [{ kind: "add" }, { kind: "add" }],
+        approximate: "thicken: the surfaces meet at a sharp edge; thickened inward they only touch along it.",
+      });
+      // Into the corner they overlap and join; kept apart, nothing joins them.
+      for (const joined of [ghost(1), ghost(-1, "new")]) {
+        expect(joined).toMatchObject({ ok: true });
+        expect(joined).not.toHaveProperty("approximate");
+      }
+    });
+
+    it("lets a solid of the scene both pieces reach join them, as the build's fuse does", () => {
+      const surfaces = [located(wall(0), 2), located(extrude(10, segs([[[20, 0], [20, 20]]])).surface(), 3)];
+      located(extrude(10, sketch("xy", () => {
+        testRect(4, 4, { at: [19, -3] });
+      })), 4);
+      const t = located(thicken(-1, surfaces), 5);
+      const scene = render();
+      expect(errorOf(t)).toBeNull();
+      expect(solidsOf(t)).toHaveLength(1);
+      // The statement reopened: the block before it joins the pieces in the preview too.
+      const result = buildFeatureGhost(scene, {
+        feature: "thicken", op: "add", thickness: -1, symmetric: false, surfaces: [ref(2), ref(3)],
+        exclude: { filePath: FILE, line: 5 },
+      }, DEFAULT_MESH_CONFIG);
+      expect(result).toMatchObject({ ok: true });
+      expect(result).not.toHaveProperty("approximate");
+    });
+
     it("says why the build refuses, and shows nothing for a pick the scene no longer holds", () => {
       located(wall(), 2);
       const scene = render();

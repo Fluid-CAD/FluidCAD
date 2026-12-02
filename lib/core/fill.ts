@@ -7,10 +7,9 @@ import { OperandArguments } from "./operand-arguments.js";
 interface FillFunction {
   /**
    * Makes a surface of one face inside a closed boundary of edges and
-   * curves: a cap on an opening of a surface or of a solid's shell, a
-   * patch between curves that no extrude, revolve, sweep or loft
-   * describes (three sides, five, a wavy outline), or a flat face inside
-   * a closed sketch.
+   * curves: a cap on an opening of a surface, a patch between curves
+   * that no extrude, revolve, sweep or loft describes (three sides, five,
+   * a wavy outline), or a flat face inside a closed sketch.
    *
    * The boundary is one closed loop: its pieces, in any order, must join
    * end to end and close. Ends that nearly meet are joined; an edge given

@@ -1,0 +1,416 @@
+import { describe, it, expect } from "vitest";
+import { setupOC, render } from "../setup.js";
+import sketch from "../../core/sketch.js";
+import extrude from "../../core/extrude.js";
+import plane from "../../core/plane.js";
+import select from "../../core/select.js";
+import split from "../../core/split.js";
+import color from "../../core/color.js";
+import { circle, project } from "../../core/2d/index.js";
+import { face } from "../../filters/index.js";
+import { Split } from "../../features/split.js";
+import { LazySelectionSceneObject } from "../../features/lazy-scene-object.js";
+import { SceneObject } from "../../common/scene-object.js";
+import { Sheet } from "../../common/sheet.js";
+import { Solid } from "../../common/solid.js";
+import type { Shape } from "../../common/shape.js";
+import { DEFAULT_MESH_CONFIG } from "../../oc/mesh.js";
+import { heldBodiesOf, liveBodiesOf } from "../../helpers/live-solids.js";
+import { buildFeatureGhost, type SplitGhostRequest } from "../../rendering/feature-ghost.js";
+import { resolveFeatureSources } from "../../selection/feature-sources.js";
+import type { Scene } from "../../rendering/scene.js";
+import type { IExtrude } from "../../core/interfaces.js";
+import { testRect } from "../helpers/profiles.js";
+import { expectSoundSolid } from "../helpers/sound-solids.js";
+import { area, asObject, boxOf, errorOf, locatedIn, refusal, segs } from "../helpers/swept-surfaces.js";
+import { faceColorsOf } from "../utils.js";
+
+const FILE = "/tmp/split-faces-test.fluid.js";
+const located = <T>(value: T, line: number) => locatedIn(FILE, value, line);
+
+/** A block: the extrude that built it, read as the object it is. */
+type Block = SceneObject & Pick<IExtrude, 'endFaces'>;
+
+/** A 40 × 30 × 10 box centred on the origin in x and y, its top (end) face at z = 10. */
+function box(): Block {
+  sketch("xy", () => {
+    testRect(40, 30, { at: [-20, -15] });
+  });
+  return extrude(10).new() as unknown as Block;
+}
+
+/** A 40 × 20 wall standing on XY along y = `y`, x from -20 to 20, 20 tall. */
+const wall = (y = 0) => asObject(extrude(20, segs([[[-20, y], [20, y]]])).surface());
+
+/** A 40 × 20 wall standing on XY along x = `x`, y from -20 to 20, 20 tall. */
+const crossWall = (x = 0) => asObject(extrude(20, segs([[[x, -20], [x, 20]]])).surface());
+
+/** An L of two walls 10 tall, standing from z = `z`: along y = 0 from x 0 to 20, then along x = 20 to y = 20. */
+const ell = (z = 0) => asObject(extrude(10, segs([[[0, 0], [20, 0]], [[20, 0], [20, 20]]], plane("xy", z))).surface());
+
+/** A U of three walls 10 tall: x = 0 and x = 30 from y 0 to 20, joined along y = 0. */
+const you = () => asObject(extrude(10, segs([[[0, 20], [0, 0]], [[0, 0], [30, 0]], [[30, 0], [30, 20]]])).surface());
+
+/** The faces a selection resolves to, read once the scene is built. */
+function facesOf(selection: unknown): Shape[] {
+  LazySelectionSceneObject.resolveReachable(asObject(selection));
+  return asObject(selection).getShapes();
+}
+const sheetsOf = (obj: unknown) => asObject(obj).getShapes().filter((shape): shape is Sheet => shape instanceof Sheet);
+const totalArea = (shapes: Shape[]) => shapes.reduce((sum, shape) => sum + area(shape), 0);
+const surfacesIn = (scene: Scene) => heldBodiesOf(scene.getSceneObjects()).map(({ body }) => body).filter(body => body instanceof Sheet);
+const ghost = (scene: Scene, request: Omit<SplitGhostRequest, 'feature'>) =>
+  buildFeatureGhost(scene, { feature: 'split', ...request }, DEFAULT_MESH_CONFIG);
+
+describe("split of faces", () => {
+  setupOC();
+
+  describe("of a solid", () => {
+    it("divides the named face in place: one sound solid with one face more, its colour on both pieces, a later selection reading both", () => {
+      const b = box();
+      color("red", b.endFaces());
+      const sp = split("yz", b.endFaces()) as unknown as Split;
+      const tops = select(face().onPlane("xy", 10));
+      const front = sp.front(), back = sp.back(), all = sp.faces();
+
+      const scene = render();
+
+      expect(errorOf(sp)).toBeNull();
+      expect(sp.getMode()).toBe('face');
+      expect(sp.getShapes()).toHaveLength(1);
+      const solid = sp.getShapes()[0] as Solid;
+      expectSoundSolid(solid, 40 * 30 * 10, 6);
+      expect(solid.getFaces()).toHaveLength(7);
+      // The extrude lost its solid to the split, and its variable leads there.
+      expect(b.getShapes()).toHaveLength(0);
+      expect(liveBodiesOf(b).map(({ body }) => body)).toEqual([solid]);
+      // Both pieces of the painted top are red; no other face is.
+      const painted = [...faceColorsOf(scene, solid).entries()];
+      expect(painted.map(([, value]) => value)).toEqual(["#ff0000", "#ff0000"]);
+      expect(boxOf(painted.map(([f]) => f)).z).toEqual([10, 10]);
+      expect(facesOf(tops)).toHaveLength(2);
+      // The front is the +x side, the YZ plane's normal.
+      expect(boxOf(facesOf(front))).toEqual({ x: [0, 20], y: [-15, 15], z: [10, 10] });
+      expect(boxOf(facesOf(back)).x).toEqual([-20, 0]);
+      expect(facesOf(all)).toHaveLength(2);
+    });
+
+    it("builds on the divided faces: a face of one side extruded adds over that half only", () => {
+      const b = box();
+      const sp = split("yz", b.endFaces()) as unknown as Split;
+      const boss = asObject(extrude(5, sp.front()));
+
+      render();
+
+      expect(errorOf(boss)).toBeNull();
+      const [solid] = heldBodiesOf([boss]).map(({ body }) => body);
+      expectSoundSolid(solid, 40 * 30 * 10 + 20 * 30 * 5, 4);
+    });
+
+    it("divides a face along a curve thrown onto it: a disc and the face round it, the solid one", () => {
+      const b = box();
+      const ring = sketch(plane("xy", 30), () => {
+        circle([0, 0], 10);
+      });
+      const pc = asObject(project(ring, b.endFaces()));
+      const sp = split(pc, b.endFaces()) as unknown as Split;
+
+      render();
+
+      expect(errorOf(sp)).toBeNull();
+      expect(sp.getCutKind()).toBe('curve');
+      const solid = sp.getShapes()[0] as Solid;
+      expectSoundSolid(solid, 40 * 30 * 10, 6);
+      expect(solid.getFaces()).toHaveLength(7);
+      const areas = facesOf(sp.faces()).map(area).sort((x, y) => x - y);
+      expect(areas[0]).toBeCloseTo(Math.PI * 25, 4);
+      expect(areas[1]).toBeCloseTo(1200 - Math.PI * 25, 4);
+      // The ring runs counter-clockwise seen from above, the top's outer side: the disc is behind it.
+      expect(facesOf(sp.front()).map(area)).toEqual([expect.closeTo(1200 - Math.PI * 25, 4)]);
+      expect(facesOf(sp.back()).map(area)).toEqual([expect.closeTo(Math.PI * 25, 4)]);
+    });
+
+    it("divides only the faces named with a surface crossing more of the solid, which stays on screen", () => {
+      const b = box();
+      const blade = crossWall(5);
+      const sp = split(blade, b.endFaces()) as unknown as Split;
+
+      const scene = render();
+
+      expect(errorOf(sp)).toBeNull();
+      expect(sp.getCutKind()).toBe('surface');
+      const solid = sp.getShapes()[0] as Solid;
+      // The blade crosses the top and the two long sides: only the top is divided.
+      expect(solid.getFaces()).toHaveLength(7);
+      expect(facesOf(sp.faces()).map(f => boxOf([f]).x).sort((p, q) => p[0] - q[0])).toEqual([[-20, 5], [5, 20]]);
+      expect(sheetsOf(blade)).toHaveLength(1);
+      expect(surfacesIn(scene)).toHaveLength(1);
+    });
+
+    it("refuses a side kept on a solid's faces, leaving the solid as it is", () => {
+      const b = box();
+      const sp = split("yz", b.endFaces()).keep('front') as unknown as Split;
+
+      render();
+
+      expect(errorOf(sp)).toBe(refusal(
+        "split: .keep('front') would remove faces of a solid, which would open it.",
+        "Leave .keep() out to divide the solid's faces in place, or split the solid itself — split(cut, solid).keep('front') — to cut it.",
+      ));
+      expect(b.getShapes()).toHaveLength(1);
+      expect((b.getShapes()[0] as Solid).getFaces()).toHaveLength(6);
+    });
+
+    it("warns, and leaves the solid as it is, when the cut misses the faces named", () => {
+      const b = box();
+      const sp = split(plane("yz", 100), b.endFaces()) as unknown as Split;
+
+      render();
+
+      expect(errorOf(sp)).toBeNull();
+      expect(sp.getWarnings()).toEqual([Split.NOT_DIVIDED]);
+      expect(b.getShapes()).toHaveLength(1);
+      expect(facesOf(sp.faces())).toEqual([]);
+    });
+  });
+
+  describe("of a surface", () => {
+    it("divides a surface named whole into the surfaces either side", () => {
+      const w = wall();
+      const sp = split("yz", w) as unknown as Split;
+
+      render();
+
+      expect(sp.getMode()).toBe('face');
+      expect(sheetsOf(sp).map(sheet => boxOf([sheet]).x)).toEqual([[0, 20], [-20, 0]]);
+    });
+
+    it("divides only the faces named: the U's left arm falls apart, its right arm stays whole", () => {
+      const u = you();
+      const sp = split(plane("xz", -10), select(face().onPlane("yz"))) as unknown as Split;
+
+      render();
+
+      expect(errorOf(sp)).toBeNull();
+      const pieces = sheetsOf(sp).slice().sort((p, q) => area(p) - area(q));
+      expect(pieces).toHaveLength(2);
+      // The arm's free end, alone; the rest — the bottom, the right arm whole, the arm's lower half.
+      expect(boxOf([pieces[0]])).toEqual({ x: [0, 0], y: [10, 20], z: [0, 10] });
+      expect(pieces[1].getFaces()).toHaveLength(3);
+      expect(boxOf([pieces[1]]).y).toEqual([0, 20]);
+      expect(totalArea(pieces)).toBeCloseTo(700, 6);
+      expect(u.getShapes()).toHaveLength(0);
+      // Only the arm's two pieces are named; the right arm is no piece of a target.
+      expect(facesOf(sp.faces())).toHaveLength(2);
+    });
+
+    it("stays one surface, its face divided, where the cut does not part it", () => {
+      const l = ell();
+      const sp = split(plane("xy", 5), select(face().onPlane("xz"))) as unknown as Split;
+
+      render();
+
+      expect(errorOf(sp)).toBeNull();
+      expect(sp.getWarnings()).toEqual([]);
+      const [sheet] = sheetsOf(sp);
+      expect(sheetsOf(sp)).toHaveLength(1);
+      expect(sheet.getFaces()).toHaveLength(3);
+      expect(area(sheet)).toBeCloseTo(400, 6);
+      expect(liveBodiesOf(l).map(({ body }) => body)).toEqual([sheet]);
+      // The front is above z = 5, the XY plane's normal side.
+      expect(boxOf(facesOf(sp.front()))).toEqual({ x: [0, 20], y: [0, 0], z: [5, 10] });
+      expect(boxOf(facesOf(sp.back())).z).toEqual([0, 5]);
+    });
+
+    it("trims: .keep('front') removes the target face's piece behind the cut, the rest staying one surface", () => {
+      ell();
+      const sp = split(plane("xy", 5), select(face().onPlane("xz"))).keep('front') as unknown as Split;
+
+      render();
+
+      expect(errorOf(sp)).toBeNull();
+      const [sheet] = sheetsOf(sp);
+      expect(sheetsOf(sp)).toHaveLength(1);
+      expect(sheet.getFaces()).toHaveLength(2);
+      expect(area(sheet)).toBeCloseTo(300, 6);
+      expect(boxOf(facesOf(sp.front())).z).toEqual([5, 10]);
+      expect(facesOf(sp.back())).toEqual([]);
+    });
+
+    it("trims where the division parts the surface: .keep('front') drops the arm's free end, .keep('back') its lower half", () => {
+      // The plane faces -y: the arm's lower half is its front.
+      you();
+      const front = split(plane("xz", -10), select(face().onPlane("yz"))).keep('front') as unknown as Split;
+
+      render();
+
+      expect(errorOf(front)).toBeNull();
+      expect(sheetsOf(front)).toHaveLength(1);
+      expect(sheetsOf(front)[0].getFaces()).toHaveLength(3);
+      expect(area(sheetsOf(front)[0])).toBeCloseTo(600, 6);
+      expect(boxOf(facesOf(front.front()))).toEqual({ x: [0, 0], y: [0, 10], z: [0, 10] });
+    });
+
+    it("regroups what a trim leaves: dropping the arm's lower half leaves its free end apart", () => {
+      you();
+      const back = split(plane("xz", -10), select(face().onPlane("yz"))).keep('back') as unknown as Split;
+
+      render();
+
+      expect(errorOf(back)).toBeNull();
+      const pieces = sheetsOf(back).slice().sort((p, q) => area(p) - area(q));
+      expect(pieces.map(area)).toEqual([100, 500].map(value => expect.closeTo(value, 6)));
+      expect(boxOf([pieces[0]])).toEqual({ x: [0, 0], y: [10, 20], z: [0, 10] });
+      expect(facesOf(back.back())).toHaveLength(1);
+    });
+  });
+
+  describe("keep", () => {
+    it("builds the same from .keep() and the deprecated options object", () => {
+      const chained = split("yz", wall(0)).keep('front') as unknown as Split;
+      const object = split("yz", { keep: 'front' }, wall(50)) as unknown as Split;
+      const both = split("yz", { keep: 'back' }, wall(100)).keep('back') as unknown as Split;
+
+      render();
+
+      expect(chained.getKeep()).toBe('front');
+      expect(object.getKeep()).toBe('front');
+      expect(sheetsOf(chained).map(sheet => boxOf([sheet]).x)).toEqual([[0, 20]]);
+      expect(sheetsOf(object).map(sheet => boxOf([sheet]).x)).toEqual([[0, 20]]);
+      expect(sheetsOf(both).map(sheet => boxOf([sheet]).x)).toEqual([[-20, 0]]);
+      expect(chained.serialize()).toMatchObject({ keep: 'front', mode: 'face' });
+    });
+
+    it("refuses two different sides through both forms, and a side outside the set", () => {
+      const w = wall();
+      expect(() => split("yz", { keep: 'front' }, w).keep('back')).toThrow(
+        "split: keep is given twice, { keep: 'front' } and .keep('back') — give it once, as .keep('back').",
+      );
+      expect(() => split("yz", w).keep('top' as never)).toThrow("split: .keep() takes 'both', 'front' or 'back' (got \"top\").");
+    });
+
+    it("keeps the solid's pieces on one side when it cuts solids", () => {
+      box();
+      const sp = split("yz").keep('back') as unknown as Split;
+
+      render();
+
+      expect(sp.getMode()).toBe('solid');
+      expect(sp.getShapes()).toHaveLength(1);
+      expect(boxOf(sp.getShapes()).x).toEqual([-20, 0]);
+    });
+  });
+
+  describe("targets", () => {
+    it("refuses solids mixed with faces or surfaces", () => {
+      const b = box();
+      const w = wall(50);
+      const sp = split("yz", b, w) as unknown as Split;
+
+      render();
+
+      expect(errorOf(sp)).toBe(refusal(
+        "split: the targets mix solids with faces or surfaces.",
+        "A split cuts solids, or divides faces: split the solids and the faces in two split() statements.",
+      ));
+      expect(b.getShapes()).toHaveLength(1);
+      expect(sheetsOf(w)).toHaveLength(1);
+    });
+
+    it("refuses a target holding neither a body nor a face", () => {
+      const w = wall();
+      const ring = sketch(plane("xz", -30), () => {
+        circle([0, 10], 8);
+      });
+      const pc = asObject(project(ring, w));
+      const sp = split("yz", pc) as unknown as Split;
+
+      render();
+
+      expect(errorOf(sp)).toBe(refusal("split: target 1 holds no solid, surface or face.", "Name the solids to cut, or the faces or surfaces to divide."));
+    });
+
+    it("reads a face selection of a surface and the surface whole alike", () => {
+      const w = wall();
+      const sp = split("yz", select(face().onPlane("xz"))) as unknown as Split;
+
+      render();
+
+      expect(errorOf(sp)).toBeNull();
+      expect(sheetsOf(sp)).toHaveLength(2);
+      expect(w.getShapes()).toHaveLength(0);
+    });
+  });
+
+  describe("its preview", () => {
+    it("draws the division on a solid's face, picked on the solid, as lines over the cut", () => {
+      const b = box();
+      const scene = render();
+      const solid = b.getShapes()[0] as Solid;
+      const top = solid.getFaces().findIndex(f => boxOf([f]).z[0] === 10);
+
+      const result = ghost(scene, { keep: 'both', targets: [{ kind: 'face', shapeId: solid.id, index: top }], plane: { kind: 'standard', plane: 'yz' } });
+
+      expect(result.ok).toBe(true);
+      if (result.ok) {
+        expect(result.solids.map(entry => entry.kind)).toEqual([undefined, 'wire']);
+        expect(result.solids[0].plane?.normal).toEqual({ x: 1, y: 0, z: 0 });
+        expect(result.warnings).toBeUndefined();
+      }
+    });
+
+    it("draws a trimmed surface's pieces, the dropped face red", () => {
+      located(ell(-5), 2);
+      located(select(face().onPlane("xz")), 3);
+      const scene = render();
+
+      const result = ghost(scene, { keep: 'front', targets: [{ filePath: FILE, line: 3 }], plane: { kind: 'standard', plane: 'xy' } });
+
+      expect(result.ok && result.solids.map(entry => entry.kind)).toEqual([undefined, 'surface', 'remove']);
+    });
+
+    it("says the build's refusals: a side kept on a solid's faces, solids mixed with faces", () => {
+      const b = located(box(), 3);
+      located(wall(50), 5);
+      const scene = render();
+      const solid = b.getShapes()[0] as Solid;
+
+      const kept = ghost(scene, { keep: 'back', targets: [{ kind: 'face', shapeId: solid.id, index: 0 }], plane: { kind: 'standard', plane: 'yz' } });
+      expect(kept).toEqual({ ok: false, surface: true, reason: "split: .keep('back') would remove faces of a solid, which would open it." });
+
+      const mixed = ghost(scene, { keep: 'both', targets: [{ filePath: FILE, line: 3 }, { filePath: FILE, line: 5 }], plane: { kind: 'standard', plane: 'yz' } });
+      expect(mixed).toEqual({ ok: false, surface: true, reason: "split: the targets mix solids with faces or surfaces." });
+    });
+
+    it("warns when the cut divides none of the faces", () => {
+      const b = box();
+      const scene = render();
+      const solid = b.getShapes()[0] as Solid;
+
+      const result = ghost(scene, { keep: 'both', targets: [{ kind: 'face', shapeId: solid.id, index: 0 }], plane: { kind: 'standard', plane: 'xy' } });
+
+      expect(result.ok && result.warnings).toEqual([Split.NOT_DIVIDED]);
+    });
+  });
+
+  describe("its edit dialog's sources", () => {
+    it("says the mode, names face targets as faces and surfaces as statements, and reads keep from either form", () => {
+      const b = located(box(), 2);
+      const top = b.endFaces();
+      located(top as unknown as SceneObject, 3);
+      const w = located(wall(50), 4);
+      const onFaces = located(split("yz", top), 5);
+      const onSurface = located(split("yz", { keep: 'back' }, w), 6);
+      const onSolids = located(split("xz").keep('front'), 7);
+      const scene = render();
+      expect([onFaces, onSurface, onSolids].map(errorOf)).toEqual([null, null, null]);
+
+      const sources = (feature: unknown, line: number) =>
+        resolveFeatureSources(scene, { index: scene.getAllSceneObjects().indexOf(asObject(feature)), type: "split", line, column: 0 });
+
+      expect(sources(onFaces, 5)).toMatchObject({ ok: true, feature: 'split', mode: 'face', targets: [{ kind: 'entities' }], cutKind: 'plane', keep: 'both' });
+      expect(sources(onSurface, 6)).toMatchObject({ ok: true, mode: 'face', targets: [{ kind: 'sketch', filePath: FILE, line: 4 }], keep: 'back' });
+      expect(sources(onSolids, 7)).toMatchObject({ ok: true, mode: 'solid', targets: [], keep: 'front' });
+    });
+  });
+});

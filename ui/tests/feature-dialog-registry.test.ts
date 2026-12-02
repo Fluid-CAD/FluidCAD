@@ -156,8 +156,8 @@ class FakeService {
 
 const PART_ORDER = [
   'extrude', 'rib', 'hole', 'revolve', 'sweep', 'wrap', 'loft', 'helix', 'intersection-curve', 'projected-curve',
-  'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'repeat', 'copy', 'mirror', 'translate', 'rotate', 'split',
-  'connector', 'boolean', 'color', 'plane', 'text',
+  'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'repeat', 'copy', 'mirror', 'translate',
+  'rotate', 'split', 'connector', 'boolean', 'color', 'plane', 'text',
 ] as const;
 type PartId = typeof PART_ORDER[number];
 
@@ -298,6 +298,7 @@ describe('PartFeatureDialogs', () => {
       offsetCurve: fakes['offset-curve'],
       compositeCurve: fakes.curve,
       offsetSurface: fakes['offset-surface'],
+      deleteFace: fakes['delete-face'],
     };
     PartFeatureDialogs.register(registry, services as unknown as PartDialogServices);
   });
@@ -534,7 +535,8 @@ describe('PartFeatureDialogs', () => {
   it('edits the rows each dialog owns, and opens the dialog for its parsed kind', () => {
     const rowTypes = [
       'extrude', 'cut', 'rib', 'hole', 'revolve', 'sweep', 'wrap', 'loft', 'helix', 'intersection-curve', 'projected-curve',
-      'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'repeat-linear', 'repeat-circular', 'repeat-matrix', 'copy-linear',
+      'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'repeat-linear', 'repeat-circular', 'repeat-matrix',
+      'copy-linear',
       'copy-circular', 'copy-pattern',
       'mirror', 'translate', 'rotate', 'split', 'connector', 'fuse', 'subtract', 'common', 'color', 'plane', 'text',
     ];
@@ -548,7 +550,7 @@ describe('PartFeatureDialogs', () => {
       ['extrude', 'extrude'], ['rib', 'rib'], ['hole', 'hole'], ['revolve', 'revolve'], ['sweep', 'sweep'],
       ['wrap', 'wrap'], ['loft', 'loft'], ['helix', 'helix'], ['intersection-curve', 'intersection-curve'],
       ['projected-curve', 'projected-curve'], ['offset-curve', 'offset-curve'], ['bridge', 'bridge'], ['curve', 'curve'],
-      ['thicken', 'thicken'], ['offset-surface', 'offset-surface'], ['fill', 'fill'], ['repeat', 'repeat'],
+      ['thicken', 'thicken'], ['offset-surface', 'offset-surface'], ['fill', 'fill'], ['delete-face', 'delete-face'], ['repeat', 'repeat'],
       ['copy', 'copy'],
       ['mirror', 'mirror'], ['translate', 'translate'], ['rotate', 'rotate'], ['split', 'split'], ['connector', 'connector'], ['boolean', 'boolean'],
       ['color', 'color'], ['plane', 'plane'], ['text', 'text'],
@@ -769,7 +771,7 @@ describe('PartFeatureDialogs', () => {
     expect(existsSync(fileURLToPath(new URL('../public/icons/thicken.png', import.meta.url)))).toBe(true);
     // Its cell is the Surfaces menu's first.
     const orders = [...main.matchAll(/surfacesMenu\.add\(\{[^}]*?order: (\d+),/g)].map(match => Number(match[1]));
-    expect(orders).toEqual([10, 20, 30]);
+    expect(orders).toEqual([10, 20, 30, 60]);
 
     // Armed, a click lands in the armed row, a face of a solid grows the
     // surface row by the right-click menu or a double-click, and a timeline
@@ -841,9 +843,9 @@ describe('PartFeatureDialogs', () => {
     expect(dialog.toolbarButton).toBeNull();
     const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
     expect(main).toMatch(/new FillFeatureService\(container, viewer, navbar,\s*surfacesMenu\.add\(\{\s*id: 'fill',\s*label: 'Fill',\s*iconSrc: iconUrl\('fill'\),\s*tip: 'Fill a closed loop of edges with a surface',\s*order: 30,/);
-    // The three cells of the menu, in the order it shows them.
+    // The cells of the menu, in the order it shows them.
     expect([...main.matchAll(/surfacesMenu\.add\(\{\s*id: '([a-z-]+)'[^}]*order: (\d+),/g)].map(match => [match[1], Number(match[2])]))
-      .toEqual([['thicken', 10], ['offset-surface', 20], ['fill', 30]]);
+      .toEqual([['thicken', 10], ['offset-surface', 20], ['fill', 30], ['delete-face', 60]]);
     expect(existsSync(fileURLToPath(new URL('../public/icons/fill.png', import.meta.url)))).toBe(true);
 
     // Armed, a click lands in its armed row, an edge or a face grows it by
@@ -866,6 +868,40 @@ describe('PartFeatureDialogs', () => {
     expect(registry.routeConnectorPick('c1', {})).toBe(false);
     expect(registry.routeHover('s1', FACE, 1, 2)).toBe(false);
     expect(takers('click')).toEqual(['fill']);
+    // Nor does it pin the sketch toolbar: it finishes no sketch.
+    service.suspended = true;
+    expect(registry.pinsSketchToolbar).toBe(false);
+  });
+
+  it('registers Delete face for delete-face rows, opened last from the Surfaces menu with its icon, with the claims of a row of single faces', () => {
+    const dialog = registry.get('delete-face')!;
+    expect(dialog.editRowTypes).toEqual(['delete-face']);
+    expect(registry.forParsedFeature('delete-face')).toBe(dialog);
+    // A surface tool has no create-group button: its cell in the Surfaces menu opens it.
+    expect(dialog.toolbarButton).toBeNull();
+    const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
+    expect(main).toMatch(/new DeleteFaceFeatureService\(container, viewer, navbar,\s*surfacesMenu\.add\(\{\s*id: 'delete-face',\s*label: 'Delete face',\s*iconSrc: iconUrl\('delete-face'\),\s*tip: 'Delete faces of a solid or a surface: heal the gap, cap it or leave it open',\s*order: 60,/);
+    expect(existsSync(fileURLToPath(new URL('../public/icons/delete-face.png', import.meta.url)))).toBe(true);
+
+    // Armed, a click lands in its row, a face grows it by the right-click
+    // menu or a double-click, and a timeline row is routed to it — to be
+    // refused there, a body being no face. It takes no sketch's wire.
+    expect(dialog.isPicking).toBe(false);
+    expect(registry.routeClick('s1', FACE)).toBe(false);
+    const service = arm('delete-face');
+    expect(dialog.isPicking).toBe(true);
+    expect(registry.routeClick('s1', FACE)).toBe(true);
+    expect(registry.routeContextMenu('s1', FACE, 1, 2)).toBe(true);
+    expect(registry.routeDoubleClick('s1', FACE)).toBe(true);
+    expect(registry.routeTimelinePick(ROW)).toBe(true);
+    expect(registry.routeSketchPick('w1')).toBe(false);
+    expect(service.calls).toEqual(['click', 'context', 'dblclick', 'timeline']);
+    Object.assign(service, { axisPicking: true, planePicking: true, connectorPicking: true, directionPicking: true, hoverPicking: true });
+    expect(registry.routeAxisPick('a1', AXIS)).toBe(false);
+    expect(registry.routePlanePick('q1')).toBe(false);
+    expect(registry.routeConnectorPick('c1', {})).toBe(false);
+    expect(registry.routeHover('s1', FACE, 1, 2)).toBe(false);
+    expect(takers('click')).toEqual(['delete-face']);
     // Nor does it pin the sketch toolbar: it finishes no sketch.
     service.suspended = true;
     expect(registry.pinsSketchToolbar).toBe(false);

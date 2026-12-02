@@ -55,6 +55,7 @@ import { IntersectionCurveFeatureService } from './interactive/create-feature/in
 import { ProjectedCurveFeatureService } from './interactive/create-feature/projected-curve-service';
 import { OffsetCurveFeatureService } from './interactive/create-feature/offset-curve-service';
 import { FillFeatureService } from './interactive/create-feature/fill-service';
+import { DeleteFaceFeatureService } from './interactive/create-feature/delete-face-service';
 import { OffsetSurfaceFeatureService } from './interactive/create-feature/offset-surface-service';
 import { BridgeFeatureService } from './interactive/create-feature/bridge-service';
 import { RepeatFeatureService } from './interactive/create-feature/repeat-service';
@@ -2989,6 +2990,26 @@ const fillService = new FillFeatureService(container, viewer, navbar,
     onSuspendSketchUI: suspendSketchForFeature,
     onResumeSketchUI: resumeSketchForFeature,
   });
+const deleteFaceService = new DeleteFaceFeatureService(container, viewer, navbar,
+  surfacesMenu.add({
+    id: 'delete-face',
+    label: 'Delete face',
+    iconSrc: iconUrl('delete-face'),
+    tip: 'Delete faces of a solid or a surface: heal the gap, cap it or leave it open',
+    order: 60,
+  }),
+  {
+    // The current selection seeds the dialog: faces selected before it
+    // opens fill its Faces row. enterPartDialog captures it before its
+    // exits clear it.
+    onEnter: () => {
+      const { selection } = enterPartDialog('delete-face');
+      return { seed: selection };
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+  });
 // Constructed after the transform services so its own navbar group registers
 // after theirs (…, | Mirror, Translate, Rotate, Split, | separator |, Boolean).
 const booleanService = new BooleanFeatureService(container, viewer, navbar, {
@@ -3050,6 +3071,7 @@ PartFeatureDialogs.register(featureDialogs, {
   thicken: thickenService,
   offsetSurface: offsetSurfaceService,
   fill: fillService,
+  deleteFace: deleteFaceService,
   repeat: repeatService,
   copy: copyService,
   mirror: mirrorService,

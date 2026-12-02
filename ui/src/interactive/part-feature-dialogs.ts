@@ -14,6 +14,7 @@ import type { LoftFeatureService } from './create-feature/loft-service';
 import type { MirrorFeatureService } from './create-feature/mirror-service';
 import type { OffsetCurveFeatureService } from './create-feature/offset-curve-service';
 import type { FillFeatureService } from './create-feature/fill-service';
+import type { DeleteFaceFeatureService } from './create-feature/delete-face-service';
 import type { OffsetSurfaceFeatureService } from './create-feature/offset-surface-service';
 import type { PlaneFeatureService } from './create-feature/plane-service';
 import type { ProjectedCurveFeatureService } from './create-feature/projected-curve-service';
@@ -50,6 +51,7 @@ export type PartDialogServices = {
   thicken: ThickenFeatureService;
   offsetSurface: OffsetSurfaceFeatureService;
   fill: FillFeatureService;
+  deleteFace: DeleteFaceFeatureService;
   repeat: RepeatFeatureService;
   copy: CopyFeatureService;
   mirror: MirrorFeatureService;
@@ -381,6 +383,24 @@ export class PartFeatureDialogs {
       },
       timelinePicks: true,
       sketchPicks: true,
+    }));
+    registry.register(new ServiceDialog('delete-face', s.deleteFace, {
+      edit: {
+        rowTypes: ['delete-face'],
+        kind: 'delete-face',
+        open: (t, p, i) => s.deleteFace.enterEdit(t, p, i),
+      },
+      picking: (d) => d.isPicking,
+      // One row of single faces. A click lands in it: a face takes that
+      // face, of a solid or a surface, never its body — grown by the
+      // right-click menu's groups or a double-click's bucket. A row of the
+      // timeline is refused in the dialog: a body is no face to delete.
+      claims: {
+        click: (d) => d.isPicking,
+        contextMenu: (d) => d.isPicking,
+        doubleClick: (d) => d.isPicking,
+      },
+      timelinePicks: true,
     }));
     registry.register(new ServiceDialog('repeat', s.repeat, {
       // `repeat('mirror'|'rotate', …)` rows carry the mirror and rotate

@@ -20,7 +20,9 @@ import { FakeSelectionServer } from './fixtures/fake-selection-server';
 // inside one closed loop of edges and curves. Boundary is a curve row,
 // picked side by side: an edge of a body as that edge, a line of a sketch
 // as that line — written through its sketch —, a curve whole; a sketch is
-// whole only by its row in the timeline. Continuity is
+// whole only by its row in the timeline. Join or New says whether the fill
+// joins the surfaces whose rim it runs along or stays a surface of its own
+// (`.new()`). Continuity is
 // Position, Tangent or Curvature. Adjacent faces is a row of single faces —
 // a surface's face too, never the surface — that may stay empty and is off
 // show at Position. Guides is a curve row that takes vertices and may stay
@@ -192,18 +194,20 @@ function mount(objects: SceneObjectRender[] = scene(), hooks: OperandRowHooks = 
     return box.classList.contains('hidden') ? [] : [...box.children].map(line => line.textContent);
   };
   const adjacentShown = () => !panel().querySelector<HTMLElement>('[data-role="adjacent-group"]')!.classList.contains('hidden');
+  /** The tabs of a row: the operation's (`tabs`) or the continuity's. */
+  const tabs = (role: 'tabs' | 'continuity') => [...panel().querySelectorAll<HTMLButtonElement>(`[data-role="${role}"] button`)];
   /** Choose a continuity as the user does: a click on its tab. */
-  const continuity = (label: 'Position' | 'Tangent' | 'Curvature') =>
-    [...panel().querySelectorAll<HTMLButtonElement>('[data-role="continuity"] button')].find(tab => tab.textContent === label)!.click();
-  const chosen = () =>
-    [...panel().querySelectorAll<HTMLButtonElement>('[data-role="continuity"] button')]
-      .filter(tab => tab.className.includes('btn-primary')).map(tab => tab.textContent);
+  const continuity = (label: 'Position' | 'Tangent' | 'Curvature') => tabs('continuity').find(tab => tab.textContent === label)!.click();
+  const chosen = () => tabs('continuity').filter(tab => tab.className.includes('btn-primary')).map(tab => tab.textContent);
+  /** Choose Join or New as the user does. */
+  const op = (label: 'Join' | 'New') => tabs('tabs').find(tab => tab.textContent === label)!.click();
+  const chosenOp = () => tabs('tabs').filter(tab => tab.className.includes('btn-primary')).map(tab => tab.textContent);
   const arm = (row: Row) => service.dialogPanel.armRow(row);
   const apply = () => panel().querySelector<HTMLButtonElement>('[data-role="apply"]')!.click();
   const click = (entity: SelectedEntity) => service.handleClick(entity.shapeId, entity.sub);
   return {
     container, surfaces, cell, service, highlights, channels, menuButton, cellButton, panel, chips, remove, message, warnings,
-    adjacentShown, continuity, chosen, arm, apply, click,
+    adjacentShown, tabs, continuity, chosen, op, chosenOp, arm, apply, click,
   };
 }
 
@@ -240,10 +244,11 @@ const BETWEEN = 'fill: edge 1 lies between two faces and was matched by position
 const OFF_TANGENT = 'fill: the surface is up to 0.7° off tangent to its adjacent faces.';
 const NO_CURVATURE = 'fill: the surface does not match the curvature of its adjacent faces.';
 const OPEN = 'fill: the boundary is not closed: it has open ends at (0, 0, 0) and (0, 10, 0).';
+const JOIN = 'fill: the surface could not be joined to the surface from line 5 along its rim.';
 
 describe('Fill in the Surfaces menu', () => {
   it('is the menu\'s third cell, opens the Fill dialog and reads as armed while it is open', () => {
-    const { surfaces, cell, service, menuButton, cellButton, panel, chosen, adjacentShown } = mount();
+    const { surfaces, cell, service, menuButton, cellButton, panel, tabs, chosen, chosenOp, adjacentShown } = mount();
     menuButton.click();
     expect([...document.querySelectorAll<HTMLElement>('[data-role="surfaces-menu"] [data-tool]')]
       .map(el => el.dataset.tool)).toEqual(['thicken', 'offset-surface', 'fill']);
@@ -255,11 +260,17 @@ describe('Fill in the Surfaces menu', () => {
     expect(cell.active).toBe(true);
     expect(menuButton.className).toBe(TOOLBAR_BTN_ACTIVE);
     expect(panel().classList.contains('hidden')).toBe(false);
-    for (const label of ['Fill', 'Boundary', 'Continuity', 'Position', 'Tangent', 'Curvature', 'Adjacent faces', ADJACENT_HINT, 'Guides']) {
+    for (const label of ['Fill', 'Join', 'New', 'Boundary', 'Continuity', 'Position', 'Tangent', 'Curvature', 'Adjacent faces', ADJACENT_HINT, 'Guides']) {
       expect(panel().textContent).toContain(label);
     }
     expect(ADJACENT_HINT).toBe("Empty: the faces along a surface's rim");
-    // Position is the statement's own default, and has no use for adjacent faces.
+    // Join or New, and no Remove: a fill takes nothing away.
+    expect(tabs('tabs').map(tab => [tab.textContent, tab.title])).toEqual([
+      ['Join', 'Join the surfaces whose rim the fill runs along; a solid once that closes them — fill()'],
+      ['New', 'Keep the fill a surface of its own — fill().new()'],
+    ]);
+    // Join and Position are the statement's own defaults; Position has no use for adjacent faces.
+    expect(chosenOp()).toEqual(['Join']);
     expect(chosen()).toEqual(['Position']);
     expect(adjacentShown()).toBe(false);
 
@@ -434,7 +445,7 @@ describe('the Fill dialog — requests', () => {
     rig.service.handleSketchPick('outline-wire');
     rig.apply();
     await vi.advanceTimersByTimeAsync(0);
-    expect(applies()).toEqual([{ feature: 'fill', boundary: [LINE_PICK], continuity: 'g0', adjacent: [], guides: [] }]);
+    expect(applies()).toEqual([{ feature: 'fill', boundary: [LINE_PICK], continuity: 'g0', adjacent: [], guides: [], op: 'add' }]);
     expect(rig.service.isActive).toBe(false);
 
     // The sketch's row in the timeline is the whole sketch, by its statement.
@@ -443,7 +454,7 @@ describe('the Fill dialog — requests', () => {
     whole.service.handleTimelinePick(rowOf('sk'));
     whole.apply();
     await vi.advanceTimersByTimeAsync(0);
-    expect(applies().at(-1)).toEqual({ feature: 'fill', boundary: [SKETCH_PICK], continuity: 'g0', adjacent: [], guides: [] });
+    expect(applies().at(-1)).toEqual({ feature: 'fill', boundary: [SKETCH_PICK], continuity: 'g0', adjacent: [], guides: [], op: 'add' });
   });
 
   it('applies a mixed boundary with a continuity, the adjacent faces and the guides, a vertex among them', async () => {
@@ -466,6 +477,7 @@ describe('the Fill dialog — requests', () => {
       continuity: 'g2',
       adjacent: blockFaces(2),
       guides: [{ kind: 'vertex', shapeId: 'block-solid', index: 3 }, LINE_PICK],
+      op: 'add',
     });
   });
 
@@ -479,7 +491,28 @@ describe('the Fill dialog — requests', () => {
     rig.continuity('Position');
     rig.apply();
     await vi.advanceTimersByTimeAsync(0);
-    expect(applies().at(-1)).toEqual({ feature: 'fill', boundary: blockEdges(4), continuity: 'g0', adjacent: [], guides: [] });
+    expect(applies().at(-1)).toEqual({ feature: 'fill', boundary: blockEdges(4), continuity: 'g0', adjacent: [], guides: [], op: 'add' });
+  });
+
+  it('applies Join, the statement\'s own default, as \'add\', which writes no .new(), and New as \'new\'; the next fill opens on Join', async () => {
+    const rig = mount();
+    rig.service.enter();
+    rig.click(edge(0, 'tube-surface'));
+    rig.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applies().at(-1)).toEqual({ feature: 'fill', boundary: tubeEdges(0), continuity: 'g0', adjacent: [], guides: [], op: 'add' });
+
+    rig.service.enter();
+    rig.click(edge(0, 'tube-surface'));
+    rig.op('New');
+    expect(rig.chosenOp()).toEqual(['New']);
+    rig.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applies().at(-1)).toEqual({ feature: 'fill', boundary: tubeEdges(0), continuity: 'g0', adjacent: [], guides: [], op: 'new' });
+
+    // New was that statement's choice: the next fill starts joined.
+    rig.service.enter();
+    expect(rig.chosenOp()).toEqual(['Join']);
   });
 });
 
@@ -495,9 +528,9 @@ describe('the Fill dialog — preview, refusals and warnings', () => {
     rig.click(edge(0, 'tube-surface'));
     await vi.advanceTimersByTimeAsync(300);
     expect(sent('api/apply-feature').at(-1)).toEqual({
-      feature: 'fill', boundary: tubeEdges(0), continuity: 'g0', adjacent: [], guides: [], preview: true,
+      feature: 'fill', boundary: tubeEdges(0), continuity: 'g0', adjacent: [], guides: [], op: 'add', preview: true,
     });
-    expect(sent('api/feature-ghost')).toEqual([{ feature: 'fill', boundary: tubeEdges(0), continuity: 'g0', adjacent: [], guides: [] }]);
+    expect(sent('api/feature-ghost')).toEqual([{ feature: 'fill', boundary: tubeEdges(0), continuity: 'g0', adjacent: [], guides: [], op: 'add' }]);
     expect(set).toHaveBeenLastCalledWith(SURFACE.solids, 'wire');
 
     rig.continuity('Tangent');
@@ -513,6 +546,7 @@ describe('the Fill dialog — preview, refusals and warnings', () => {
       continuity: 'g1',
       adjacent: [{ kind: 'face', shapeId: 'tube-surface', index: 0 }],
       guides: [{ kind: 'vertex', shapeId: 'block-solid', index: 2 }, LINE_GHOST],
+      op: 'add',
     });
   });
 
@@ -552,6 +586,38 @@ describe('the Fill dialog — preview, refusals and warnings', () => {
     rig.apply();
     await vi.advanceTimersByTimeAsync(0);
     expect(applies().at(-1)).toMatchObject({ feature: 'fill', boundary: blockEdges(4, 5, 6) });
+    expect(rig.service.isActive).toBe(false);
+  });
+
+  it('previews with the operation, and holds Apply on a join the build would refuse, said once beside the preview, until New', async () => {
+    server.routes.set('api/feature-ghost', (body) => (body.op === 'new' ? SURFACE : { ...SURFACE, approximate: JOIN }));
+    const set = vi.spyOn(FeatureGhostOverlay.prototype, 'set');
+    const rig = mount();
+    rig.service.enter();
+    rig.click(edge(0, 'tube-surface'));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(sent('api/feature-ghost').at(-1)).toMatchObject({ op: 'add' });
+    // The fill's own surface is drawn, joined or not; the refusal reads beside it.
+    expect(set).toHaveBeenLastCalledWith(SURFACE.solids, 'wire');
+    expect(rig.warnings()).toEqual([JOIN]);
+    expect(rig.message()).toBe('');
+
+    // Apply writes nothing, and does not say it a second time.
+    rig.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applies()).toEqual([]);
+    expect(rig.warnings()).toEqual([JOIN]);
+    expect(rig.message()).toBe('');
+    expect(rig.service.isActive).toBe(true);
+
+    // New keeps the fill apart: nothing to join, nothing refused, and Apply goes through.
+    rig.op('New');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(sent('api/feature-ghost').at(-1)).toMatchObject({ op: 'new' });
+    expect(rig.warnings()).toEqual([]);
+    rig.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applies().at(-1)).toMatchObject({ feature: 'fill', boundary: tubeEdges(0), op: 'new' });
     expect(rig.service.isActive).toBe(false);
   });
 
@@ -637,6 +703,7 @@ describe('editing a fill', () => {
   const PARSED = {
     feature: 'fill',
     continuity: 'g1',
+    op: 'add',
     boundaryTexts: ['block.endEdges()', 'br'],
     boundaryRefs: [null, { line: 7, column: 0 }],
     boundaryArg: 'block.endEdges(), br',
@@ -699,6 +766,7 @@ describe('editing a fill', () => {
       continuity: 'g1',
       adjacent: blockFaces(1, 3),
       guides: [],
+      op: 'add',
       exclude: EXCLUDE,
       valueScope: { kind: 'statement', ...TARGET },
     });
@@ -718,6 +786,37 @@ describe('editing a fill', () => {
     curvature.apply();
     await vi.advanceTimersByTimeAsync(0);
     expect(applies().at(-1)).toEqual({ ...EDIT, continuity: 'g2' });
+  });
+
+  it('reopens on Join or New as written, previewing with it, and sends the operation only when it changed', async () => {
+    const joined = await openEdit();
+    expect(joined.chosenOp()).toEqual(['Join']);
+    joined.op('New');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(sent('api/feature-ghost').at(-1)).toMatchObject({ op: 'new', exclude: EXCLUDE });
+    joined.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    // 'new' adds .new() to the statement, the rest as written.
+    expect(applies().at(-1)).toEqual({ ...EDIT, op: 'new' });
+
+    const apart = await openEdit({ ...NO_GUIDES, op: 'new' });
+    expect(apart.chosenOp()).toEqual(['New']);
+    expect(sent('api/feature-ghost').at(-1)).toMatchObject({ op: 'new', exclude: EXCLUDE });
+    apart.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    // Untouched, .new() stays as written.
+    expect(applies().at(-1)).toEqual(EDIT);
+
+    const rejoined = await openEdit({ ...NO_GUIDES, op: 'new' });
+    rejoined.op('Join');
+    rejoined.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    // 'add' takes .new() out.
+    expect(applies().at(-1)).toEqual({ ...EDIT, op: 'add' });
+
+    // The edited statement's New is not the next fill's: a new one opens on Join.
+    rejoined.service.enter();
+    expect(rejoined.chosenOp()).toEqual(['Join']);
   });
 
   it('previews a kept guide point the engine resolved to a vertex, as a picked vertex, and applies the statement untouched', async () => {

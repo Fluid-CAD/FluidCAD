@@ -27,7 +27,9 @@ type FillWires = {
 
 /**
  * The Fill dialog, opened from the Surfaces menu: `fill(...boundary)`, a
- * surface inside one closed loop. Its rows ({@link FillPanel}) collect the
+ * surface inside one closed loop, joined to the surfaces whose rim it runs
+ * along — a solid once that closes them — (Join) or kept a surface of its
+ * own, `.new()` (New). Its rows ({@link FillPanel}) collect the
  * boundary side by side — a click on an edge of a solid or a surface takes
  * that edge, a click on a line or an arc of a sketch that entity, written
  * through its sketch (`s.geometries.l1`); a double-click takes a surface's
@@ -44,17 +46,20 @@ type FillWires = {
  * where the fill is going — with its refusal, which names the open ends, as
  * a warning beside it; Apply answers that refusal until the loop closes.
  * Picks that close into nothing with an area (one straight edge) show the
- * refusal alone. What the build would warn of — an edge of a solid met at position only because
- * neither face beside it is listed, a continuity the fit fell short of —
- * shows beside the preview and holds nothing back. Apply writes the
- * statement: the boundary, then `.continuity(…)`, `.adjacent(…)` and
- * `.guides(…)`, each only when set.
+ * refusal alone. The preview draws the fill's own surface, joined or not;
+ * a join the build would refuse reads beside it as the open boundary does,
+ * and holds Apply back. What the build would warn of — an edge of a solid
+ * met at position only because neither face beside it is listed, a
+ * continuity the fit fell short of — shows beside the preview and holds
+ * nothing back. Apply writes the statement: the boundary, then
+ * `.continuity(…)`, `.adjacent(…)`, `.guides(…)` and `.new()`, each only
+ * when set.
  *
  * A timeline double-click on a fill's row reopens it over the statement:
  * the view rolls back to just before it, Boundary and Adjacent faces open
  * on "Current" chips a pick adds to, Guides on one chip per guide, each
- * kept as written until it is taken out, the continuity as written, and
- * Apply sends only what changed. Position takes `.continuity()` and
+ * kept as written until it is taken out, Join or New and the continuity as
+ * written, and Apply sends only what changed. Position takes `.continuity()` and
  * `.adjacent()` out of the statement and leaves its guides. The rows, the
  * gestures, editing, the preview and the warnings are the operand-row
  * dialogs' ({@link OperandRowService}).
@@ -81,35 +86,50 @@ export class FillFeatureService extends OperandRowService<FillRow, never, FillWi
     return hasSolid(sceneObjects) || hasSurface(sceneObjects) || hasCurve(sceneObjects) || hasSketchEdge(sceneObjects);
   }
 
-  /** The rows and the continuity; the adjacent faces are none at Position, where the row is off show. */
+  /**
+   * The rows, the continuity and the operation — Join sent as `'add'`,
+   * which writes no chain; the adjacent faces are none at Position, where
+   * the row is off show.
+   */
   protected createRequest(rows: RowPicks<FillRow, FillGuideRow>): FillWires['create'] {
-    return { ...rows, continuity: this.panel.continuity };
+    return { ...rows, continuity: this.panel.continuity, op: this.panel.op };
   }
 
   /**
    * Only what changed: the rows re-picked — an emptied Adjacent faces or
    * Guides as an empty list, which takes its chain out of the statement —
-   * and the continuity when it differs from the statement's own. At
-   * Position the adjacent faces are not sent: the statement drops them.
+   * and the continuity and the operation where they differ from the
+   * statement's own. At Position the adjacent faces are not sent: the
+   * statement drops them.
    */
   protected editRequest(rows: RowEdits<FillRow, FillGuideRow>, parsed: ParsedFill): FillEditOptions {
-    const continuity = this.panel.continuity;
-    return { ...rows, ...(continuity !== parsed.continuity ? { continuity } : {}), ...this.editSession(rows) };
+    const { continuity, op } = this.panel;
+    return {
+      ...rows,
+      ...(continuity !== parsed.continuity ? { continuity } : {}),
+      ...(op !== parsed.op ? { op } : {}),
+      ...this.editSession(rows),
+    };
   }
 
-  /** The rows and the continuity; an edit reads the bodies beside the boundary as of before its statement. */
+  /**
+   * The rows, the continuity and the operation, so that the preview runs
+   * the join Apply would; an edit reads the bodies beside the boundary as
+   * of before its statement.
+   */
   protected ghostRequest(rows: RowGhosts<FillRow, FillGuideRow>): FillGhostRequest {
     const edited = this.editedStatement;
     return {
       feature: 'fill',
       ...rows,
       continuity: this.panel.continuity,
+      op: this.panel.op,
       ...(edited ? { exclude: { filePath: edited.filePath, line: edited.line } } : {}),
     };
   }
 
-  /** The continuity as written, with Adjacent faces on show unless it is Position. */
+  /** Join or New and the continuity as written, with Adjacent faces on show unless it is Position. */
   protected override seedEdit(parsed: ParsedFill): void {
-    this.panel.seedContinuity(parsed.continuity);
+    this.panel.seedOptions(parsed);
   }
 }

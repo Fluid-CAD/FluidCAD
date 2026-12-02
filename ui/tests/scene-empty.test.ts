@@ -1,6 +1,6 @@
-// The signal behind the blank-document toolbar: with nothing modelled, every
-// feature service ORs `Viewer.sceneIsEmpty` into its own availability rule so
-// the bar shows all of its buttons instead of just Import / Sketch / Plane.
+// What counts as a blank document (`Viewer.sceneIsEmpty`, which keeps the
+// Curves menu's Helix cell live with nothing modelled), and the rule that no
+// part tool leaves the toolbar for what the scene holds.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { describe, it, expect } from 'vitest';
@@ -19,21 +19,20 @@ describe('isSceneEmpty', () => {
   });
 
   it('treats construction-only documents as empty', () => {
-    // Declaring a plane or an axis models nothing — the toolbar must not
-    // collapse back to three buttons the moment one is created.
+    // Declaring a plane or an axis models nothing.
     expect(isSceneEmpty([row('plane'), row('axis'), row('select')])).toBe(true);
   });
 
   it('treats a helix as construction geometry', () => {
     // A helix is a wire: you sweep a profile along it, so on its own there is
-    // still nothing to build from (and Sweep has to stay reachable to use it).
+    // still nothing to build from.
     expect(isSceneEmpty([row('helix', [{ shapeType: 'edge' }])])).toBe(true);
     expect(isSceneEmpty([row('axis'), row('helix', [{ shapeType: 'edge' }])])).toBe(true);
   });
 
   it('treats a sketch as an input, not modelled material', () => {
-    // A finished sketch with nothing built on it must keep the whole toolbar
-    // the blank document offered before it was drawn.
+    // A finished sketch with nothing built on it is a profile to build from,
+    // as blank a document as before it was drawn.
     expect(isSceneEmpty([row('plane'), row('sketch', [{ shapeType: 'wire' }])])).toBe(true);
   });
 
@@ -55,18 +54,17 @@ describe('isSceneEmpty', () => {
   });
 });
 
-describe('blank-document toolbar coverage', () => {
+describe('the toolbar never gates on the scene', () => {
   const SRC = resolve(import.meta.dirname, '../src');
 
-  // Visibility voters that never hide a tool for want of scene content, so a
-  // blank document has nothing to override.
-  const EXEMPT: Record<string, string> = {
+  // The only owners that take a toolbar group off the bar, none for what the
+  // scene holds: a tool works out in its own dialog what it is missing.
+  const OWNERS: Record<string, string> = {
     'ui/history-toolbar.ts': 'undo/redo availability, not a feature tool',
     'interactive/sketch-toolbar-service.ts': 'the sketch tools follow sketch mode',
-    'interactive/create-feature/plane-service.ts': 'always visible',
-    'interactive/create-feature/schema/schema-feature-service.ts': 'always visible',
-    'interactive/create-feature/schema/custom-features-menu.ts': 'follows installed packages, not the scene',
+    'interactive/modify-pick/modify-pick-service.ts': 'the modify group leaves the bar while a sketch is edited',
     'interactive/create-feature/tool-menu.ts': 'a toolbar dropdown follows sketch mode; its tools grey on the scene themselves',
+    'interactive/create-feature/schema/custom-features-menu.ts': 'pinned package groups follow the Custom dropdown',
   };
 
   function sourceFiles(dir: string): string[] {
@@ -79,14 +77,13 @@ describe('blank-document toolbar coverage', () => {
     });
   }
 
-  it('every tool that hides itself on scene content also shows on a blank document', () => {
-    // A tool added later that gates on solids alone drops off the empty
-    // scene's toolbar — the bug this rule exists to prevent.
-    const missing = sourceFiles(SRC)
+  it('leaves showing and hiding toolbar groups to sketch mode, the history and the custom features', () => {
+    // A tool added later that hides its group until the scene holds a solid
+    // would bring back the rule the toolbar dropped.
+    const owners = sourceFiles(SRC)
       .filter((file) => readFileSync(file, 'utf8').includes('navbar.setGroupVisible('))
       .map((file) => relative(SRC, file))
-      .filter((file) => !(file in EXEMPT))
-      .filter((file) => !readFileSync(join(SRC, file), 'utf8').includes('sceneIsEmpty'));
-    expect(missing).toEqual([]);
+      .sort();
+    expect(owners).toEqual(Object.keys(OWNERS).sort());
   });
 });

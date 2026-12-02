@@ -11,6 +11,7 @@ import { collectPlaneOptions, planeOptionForLocation, PlaneOption, resolvePlaneB
 import { SketchStartPanel } from '../create-feature/sketch-panel';
 import { FeatureGhostOverlay } from '../create-feature/feature-ghost';
 import { FeatureButton } from '../create-feature/feature-button';
+import { createGroup, modifyGroup } from '../create-feature/toolbar-groups';
 import { SketchUISuspender } from '../create-feature/sketch-suspender';
 import { refreshScopeVariables } from '../create-feature/option-relabeler';
 import { EditSession, EditSessionInfo } from '../edit-session';
@@ -249,17 +250,16 @@ export class ModifyPickService {
   ) {
     this.sketchUI = new SketchUISuspender(viewer, hooks);
     this.ghost = new FeatureGhostOverlay(viewer);
-    const group = navbar.addGroup('modify', { visible: false });
-    const createHost = navbar.getGroup('create') ?? navbar.addGroup('create', { visible: false, immune: true });
+    const group = modifyGroup(navbar);
+    const createHost = createGroup(navbar);
     for (const kind of FEATURE_ORDER) {
       const config = FEATURES[kind];
       const button = new FeatureButton(
         // Sketch sits ahead of the Extrude button, so the create group reads
         // Sketch first. Shell sits with the create tools, between Loft and
-        // Wrap: it keeps the modify group's activation condition, so it hides
-        // itself (see update()) rather than riding that group's visibility —
-        // hidden until the first render reports a solid, matching the modify
-        // group's own `visible: false` start.
+        // Wrap: it keeps the modify group's condition — off the bar while a
+        // sketch is edited — so it hides itself (see update()) rather than
+        // riding that group's visibility.
         kind === 'sketch' || kind === 'shell' ? createHost : group,
         {
           icon: iconUrl(kind),
@@ -267,9 +267,7 @@ export class ModifyPickService {
           tip: config.buttonTitle,
           ariaLabel: config.buttonTitle,
           prepend: kind === 'sketch',
-          ...(kind === 'shell'
-            ? { insertBefore: createHost.querySelector('[data-tool="wrap"]'), hidden: true }
-            : {}),
+          ...(kind === 'shell' ? { insertBefore: createHost.querySelector('[data-tool="wrap"]') } : {}),
         },
       );
       button.onClick = () => {
@@ -466,21 +464,17 @@ export class ModifyPickService {
   }
 
   /**
-   * Scene re-rendered: recompute toolbar visibility and drop the now-stale
-   * selection while keeping the mode armed. The modify group needs solids
-   * and no active sketch; the Sketch button (create group) is always offered
-   * — its mode picks a face (starting a new sketch from inside one is a
-   * supported flow) or one of the origin planes, which need no scene at all.
+   * Scene re-rendered: drop the now-stale selection while keeping the mode
+   * armed. Fillet, Chamfer and Shell show whatever the scene holds — with no
+   * solid an armed one waits for its picks — and stay out of the way while a
+   * sketch is being edited. The Sketch button (create group) is always on
+   * the bar — its mode picks a face (starting a new sketch from inside one is
+   * a supported flow) or one of the origin planes, which need no scene at all.
    */
   update(sceneObjects: SceneObjectRender[]): void {
     const solid = hasSolid(sceneObjects);
     const active = findActiveSketch(sceneObjects);
     const sketchMode = active !== undefined;
-    // Fillet/Chamfer/Shell need a solid to pick on, and stay out of the way
-    // while a sketch is being edited. A blank document is the exception: it
-    // shows the whole toolbar (see {@link Viewer.sceneIsEmpty}) and can't be
-    // in sketch mode anyway — an active sketch is scene content.
-    const modifyVisible = (solid || this.viewer.sceneIsEmpty) && !sketchMode;
 
     this.tooltip.clearCache();
     this.tooltip.hide();
@@ -514,17 +508,16 @@ export class ModifyPickService {
     } else if (active) {
       this.adoptActiveSketch(active);
     }
-    this.navbar.setGroupVisible('modify', modifyVisible);
+    this.navbar.setGroupVisible('modify', !sketchMode);
     // Shell rides the create group, so it can't inherit that visibility.
-    this.buttons.get('shell')!.setVisible(modifyVisible);
-    this.navbar.setGroupVisible('create', true, 'sketch');
+    this.buttons.get('shell')!.setVisible(!sketchMode);
     this.syncButtons();
     if (this.feature) {
       // Sketch stays armed regardless of the scene — the origin planes are
-      // always available targets; the pick features need their solids.
-      if (this.feature !== 'sketch' && !modifyVisible) {
-        // Scene-driven exit: the update that brought us here already rendered
-        // the right view, so any sketch-UI resume stays lazy.
+      // always available targets. A pick feature leaves with its button when
+      // a sketch comes to the front: the update that brought us here already
+      // rendered the right view, so any sketch-UI resume stays lazy.
+      if (this.feature !== 'sketch' && sketchMode) {
         this.exit({ resume: 'lazy' });
         return;
       }
@@ -2040,9 +2033,9 @@ export class ModifyPickService {
       btn.setActive(this.feature === kind
         || (kind === 'sketch' && this.sketchSession !== null));
     }
-    // The sketch button never hides (it votes its create group visible on
-    // every render); it disables while another feature dialog is up — an
-    // extrude/sweep/loft dialog, or this service's own fillet/chamfer/shell.
+    // The sketch button stays on the bar; it disables while another feature
+    // dialog is up — an extrude/sweep/loft dialog, or this service's own
+    // fillet/chamfer/shell.
     this.buttons.get('sketch')!.setDisabled(this.createDialogActive
       || (this.feature !== null && this.feature !== 'sketch'));
     // Every armed flip lands here — an opening edit session freezes the bar.

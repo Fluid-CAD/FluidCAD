@@ -23,6 +23,7 @@ import { ApplyRunner } from '../apply-runner';
 import { ConnectorGhostOverlay } from '../connector-ghost';
 import { ConnectorOptions } from '../connector-options';
 import { FeatureButton, type FeatureLauncher } from '../feature-button';
+import { createGroup, modifyGroup } from '../toolbar-groups';
 import { FeatureGhostOverlay } from '../feature-ghost';
 import { refreshScopeVariables } from '../option-relabeler';
 import { enclosingPartLocOf, scopePartLocation, ScopeTargetList } from '../scope-targets';
@@ -96,8 +97,6 @@ export class SchemaFeatureService implements FeatureDialogService {
 
   private readonly panel: SchemaFeaturePanel;
   private readonly launcher: FeatureLauncher;
-  /** Its own button sits in the create group, which it votes visible. */
-  private readonly votesCreateGroup: boolean;
   private readonly sketchUI: SketchUISuspender;
   private readonly runner: ApplyRunner<CreateRequest | EditRequest, SchemaGhost>;
   private readonly scope = new ScopeTargetList();
@@ -139,7 +138,7 @@ export class SchemaFeatureService implements FeatureDialogService {
   constructor(
     container: HTMLElement,
     private readonly viewer: Viewer,
-    private readonly navbar: Navbar,
+    navbar: Navbar,
     readonly schema: FeatureSchema,
     iconSrc: string,
     private readonly hooks: SchemaFeatureHooks = {},
@@ -156,11 +155,9 @@ export class SchemaFeatureService implements FeatureDialogService {
     if (launcher) {
       this.launcher = launcher;
       this.toolbarButton = null;
-      this.votesCreateGroup = false;
     } else {
-      const groupKey = schema.meta.group === 'modify' ? 'modify' : 'create';
-      const group = navbar.getGroup(groupKey)
-        ?? navbar.addGroup(groupKey, groupKey === 'create' ? { visible: false, immune: true } : { visible: false });
+      const inCreate = schema.meta.group !== 'modify';
+      const group = inCreate ? createGroup(navbar) : modifyGroup(navbar);
       const button = new FeatureButton(group, {
         icon: iconSrc,
         label: schema.label,
@@ -171,11 +168,7 @@ export class SchemaFeatureService implements FeatureDialogService {
       this.launcher = button;
       // Create-group buttons leave the bar while a sketch is up; the modify
       // group hides wholesale then.
-      this.toolbarButton = groupKey === 'create' ? button : null;
-      this.votesCreateGroup = groupKey === 'create';
-      if (this.votesCreateGroup) {
-        navbar.setGroupVisible('create', true, this.id);
-      }
+      this.toolbarButton = inCreate ? button : null;
     }
     this.launcher.onClick = () => {
       if (this.armed) {
@@ -450,9 +443,6 @@ export class SchemaFeatureService implements FeatureDialogService {
     this.exit({ resume: 'lazy' });
     this.ghost?.dispose();
     this.suggestions?.dispose();
-    if (this.votesCreateGroup) {
-      this.navbar.setGroupVisible('create', false, this.id);
-    }
     this.launcher.remove();
     this.panel.destroy();
   }

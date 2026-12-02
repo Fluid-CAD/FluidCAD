@@ -10,6 +10,7 @@ import { EditSession, EditSessionInfo } from '../edit-session';
 import { SolidPickSelection } from '../solid-pick';
 import { ExtrudePanel } from './extrude-panel';
 import { FeatureButton } from './feature-button';
+import { createGroup } from './toolbar-groups';
 import { ApplyRunner } from './apply-runner';
 import { FeatureGhostOverlay, GhostKind } from './feature-ghost';
 import { ExtrudeTargetSlot, type ExtrudeTargetState } from './extrude-target-slot';
@@ -23,7 +24,7 @@ import {
 } from './sketch-profiles';
 import { SurfaceProfilePicker } from './surface-profile-picker';
 import { PICKED_EDGES_RESET } from './surface-profile-slot';
-import { profileToolOffered, type ProfileDialogSeed } from './profile-kind';
+import type { ProfileDialogSeed } from './profile-kind';
 import { iconUrl } from '../../ui/icon-url';
 
 type ExtrudeApplyRequest = Parameters<typeof applyExtrude>[0];
@@ -59,7 +60,6 @@ export class ExtrudeFeatureService {
   private panel: ExtrudePanel;
   private button: FeatureButton;
   private armed = false;
-  private available = false;
   private options: SketchProfileOption[] = [];
   private sceneObjects: SceneObjectRender[] = [];
   private sceneSketchActive = false;
@@ -98,7 +98,7 @@ export class ExtrudeFeatureService {
   constructor(
     container: HTMLElement,
     private viewer: Viewer,
-    private navbar: Navbar,
+    navbar: Navbar,
     private hooks: {
       /**
        * May return the current selection — one selected face seeds the
@@ -114,7 +114,7 @@ export class ExtrudeFeatureService {
       onResumeSketchUI?: () => void;
     } = {},
   ) {
-    const group = navbar.addGroup('create', { visible: false, immune: true });
+    const group = createGroup(navbar);
     this.button = new FeatureButton(group, {
       icon: iconUrl('extrude'),
       label: 'Extrude',
@@ -367,23 +367,13 @@ export class ExtrudeFeatureService {
   }
 
   /**
-   * Scene re-rendered: recompute the offered profiles and button visibility.
-   * The dialog stays open across re-renders.
+   * Scene re-rendered: recompute the offered profiles. The dialog stays open
+   * across re-renders.
    */
   update(sceneObjects: SceneObjectRender[]): void {
     this.sceneObjects = sceneObjects;
     this.options = collectSketchProfiles(sceneObjects);
     this.sceneSketchActive = this.options[0]?.kind === 'active';
-    // Offered whenever the scene has anything to work from — like Loft — a
-    // curve or the edges of a surface among it, which can be extruded as a
-    // surface. With no unconsumed sketch the dialog opens on a placeholder
-    // dropdown, which is also what a blank document gets (see {@link
-    // Viewer.sceneIsEmpty}): there the whole toolbar shows rather than three
-    // buttons.
-    this.available = profileToolOffered(sceneObjects, this.options.length, this.viewer.sceneIsEmpty);
-    // The group is shared with the Sketch button — vote via our own slot and
-    // hide our own button; the group shows while either contributor needs it.
-    this.navbar.setGroupVisible('create', this.available, 'extrude');
     this.syncButton();
     if (!this.armed) {
       return;
@@ -391,10 +381,6 @@ export class ExtrudeFeatureService {
     // The geometry under the ghost just changed — drop it now and let the
     // debounce redraw it. Correctness over the flicker.
     this.ghost.clear();
-    if (!this.available) {
-      this.exit({ resume: 'lazy' });
-      return;
-    }
     // A render can put a sketch back in front (live editing) — the armed
     // dialog keeps the free 3D view.
     if (this.sceneSketchActive) {
@@ -713,7 +699,6 @@ export class ExtrudeFeatureService {
 
   private syncButton(): void {
     this.button.setActive(this.armed);
-    this.button.setVisible(this.available);
     // Every armed flip lands here — the Sketch button disables while a
     // create dialog is up.
     this.hooks.onActiveChange?.();

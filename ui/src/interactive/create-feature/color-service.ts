@@ -57,7 +57,6 @@ export class ColorFeatureService {
   private panel: ColorPanel;
   private button: FeatureButton;
   private armed = false;
-  private available = false;
   private targetOptions: SolidTargetOption[] = [];
   /** The Shape tab's chosen solids, in argument order. */
   private targets: ColorTargetChoice[] = [];
@@ -84,7 +83,7 @@ export class ColorFeatureService {
   constructor(
     container: HTMLElement,
     private viewer: Viewer,
-    private navbar: Navbar,
+    navbar: Navbar,
     private hooks: {
       /** May return the current selection state — it seeds the dialog. */
       onEnter?: () => ColorEnterSeed | void;
@@ -97,13 +96,12 @@ export class ColorFeatureService {
     // Color sits in its own group right after Boolean — appearance follows
     // the shape tools. Like Boolean the group is *not* `immune`: it hides
     // while the exclusive sketch toolbar owns the bar.
-    const group = navbar.addGroup('color', { visible: false });
+    const group = navbar.addGroup('color');
     this.button = new FeatureButton(group, {
       icon: iconUrl('color'),
       label: 'Color',
       tip: 'Colour solids or faces',
       ariaLabel: 'Colour whole solids or single faces',
-      hidden: true,
     });
     this.button.onClick = () => {
       if (this.armed) {
@@ -263,18 +261,9 @@ export class ColorFeatureService {
   update(sceneObjects: SceneObjectRender[]): void {
     this.targetOptions = collectSolidTargets(sceneObjects, BODY_KINDS);
     this.sceneSketchActive = collectSketchProfiles(sceneObjects)[0]?.kind === 'active';
-    // Visible from the first solid, like Boolean — which is also what a
-    // blank document gets (see {@link Viewer.sceneIsEmpty}).
-    this.available = this.targetOptions.length >= 1 || this.viewer.sceneIsEmpty;
-    this.navbar.setGroupVisible('color', this.available);
-    this.button.setVisible(this.available);
     this.selectionMenu.hide();
     this.syncButton();
     if (!this.armed) {
-      return;
-    }
-    if (!this.available) {
-      this.exit({ resume: 'lazy' });
       return;
     }
     // A render can put a sketch back in front (live editing) — the armed

@@ -12,13 +12,14 @@ import { ConnectorPickMenu } from '../../assembly-mate/connector-pick-menu';
 import { HolePanel } from './hole-panel';
 import { builtHoleFrames, HolePlacements } from './hole-placements';
 import { FeatureButton } from '../feature-button';
+import { createGroup } from '../toolbar-groups';
 import { ApplyRunner } from '../apply-runner';
 import { FeatureGhostOverlay } from '../feature-ghost';
 import { ConnectorGhostOverlay } from '../connector-ghost';
 import { AnchorSuggestions } from '../anchor-suggestions';
 import { SketchUISuspender } from '../sketch-suspender';
 import { refreshScopeVariables } from '../option-relabeler';
-import { collectSolidTargets, SolidTargetOption } from '../solid-targets';
+import type { SolidTargetOption } from '../solid-targets';
 import { collectSketchProfiles } from '../sketch-profiles';
 import { ConnectorOptions } from '../connector-options';
 import { enclosingPartLocOf, ScopeTargetList, scopePartLocation } from '../scope-targets';
@@ -41,9 +42,7 @@ export class HoleFeatureService {
   private panel: HolePanel;
   private button: FeatureButton;
   private armed = false;
-  private available = false;
   /** Scene-wide solid count — the button's availability. */
-  private targetOptions: SolidTargetOption[] = [];
   private placements = new HolePlacements();
   /** The `.scope(…)` targets, part-restricted whole-solid picks. */
   private scope = new ScopeTargetList();
@@ -71,7 +70,7 @@ export class HoleFeatureService {
   constructor(
     container: HTMLElement,
     private viewer: Viewer,
-    private navbar: Navbar,
+    navbar: Navbar,
     private hooks: {
       onEnter?: () => void;
       /** Armed or disarmed — lets the Sketch button owner re-check `isActive`. */
@@ -84,7 +83,7 @@ export class HoleFeatureService {
   ) {
     // Hole joins the create group as another contributor — constructed after
     // Rib in main.ts, so the button lands at the end of the row.
-    const group = navbar.getGroup('create') ?? navbar.addGroup('create', { visible: false, immune: true });
+    const group = createGroup(navbar);
     this.button = new FeatureButton(group, {
       icon: iconUrl('hole'),
       label: 'Hole',
@@ -217,7 +216,6 @@ export class HoleFeatureService {
     }
     this.ghost.clear();
     this.sceneObjects = sceneObjects;
-    this.targetOptions = collectSolidTargets(sceneObjects);
     // The edited hole's row sits past the stop, still carrying the frames its
     // build cut at — the kept arguments' ghost frames.
     const editedRow = sceneObjects[this.session.boundary?.index ?? -1];
@@ -233,25 +231,15 @@ export class HoleFeatureService {
   }
 
   /**
-   * Scene re-rendered: recompute the offered solids and button visibility.
-   * The dialog stays open across re-renders; picked vertices and anchors
-   * die with the old scene's shape ids and are dropped with a message.
+   * Scene re-rendered. The dialog stays open across re-renders; picked
+   * vertices and anchors die with the old scene's shape ids and are dropped
+   * with a message.
    */
   update(sceneObjects: SceneObjectRender[]): void {
     this.sceneObjects = sceneObjects;
-    this.targetOptions = collectSolidTargets(sceneObjects);
     this.sceneSketchActive = collectSketchProfiles(sceneObjects)[0]?.kind === 'active';
-    // A hole needs a solid to cut — no solids, no button, except on a blank
-    // document (see {@link Viewer.sceneIsEmpty}), where the dialog opens on
-    // its own empty prompt.
-    this.available = this.targetOptions.length > 0 || this.viewer.sceneIsEmpty;
-    this.navbar.setGroupVisible('create', this.available, 'hole');
     this.syncButton();
     if (!this.armed) {
-      return;
-    }
-    if (!this.available) {
-      this.exit({ resume: 'lazy' });
       return;
     }
     this.ghost.clear();
@@ -586,7 +574,6 @@ export class HoleFeatureService {
 
   private syncButton(): void {
     this.button.setActive(this.armed);
-    this.button.setVisible(this.available);
     this.hooks.onActiveChange?.();
   }
 

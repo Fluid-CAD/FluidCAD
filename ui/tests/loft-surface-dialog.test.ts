@@ -668,16 +668,21 @@ describe('Loft — what was selected before the tool was opened', () => {
     }
   });
 
-  it('is offered over a scene of curves alone or surfaces alone, and not over one sketch alone', () => {
+  it('is on the bar whatever the scene holds: curves alone, surfaces alone, one sketch, nothing', () => {
     const SHEET: Row = {
       id: 'sheet', type: 'extrude', name: 'Extrude 2', ownShapes: [], sourceLocation: at(13),
       sceneShapes: [{ shapeId: 'sheet-1', shapeType: 'surface', meshes: BOX_EDGES }],
     };
-    for (const objects of [rows(BRIDGE, RING), rows(SHEET)]) {
+    for (const objects of [rows(BRIDGE, RING), rows(SHEET), rows(...CLOSED_1), []]) {
       expect(mount(objects).service.toolbarButton.visible).toBe(true);
     }
-    expect(mount(rows(...CLOSED_1)).service.toolbarButton.visible).toBe(false);
-    expect(mount(rows(...CLOSED_1, ...CLOSED_2)).service.toolbarButton.visible).toBe(true);
+  });
+
+  it('opens over a scene with nothing to loft on its empty profile prompt', () => {
+    const rig = mount([]);
+    rig.service.toolbarButton.click();
+    expect(rig.service.isActive).toBe(true);
+    expect(rig.prompt('profiles')).toContain('Pick sketches or faces');
   });
 });
 

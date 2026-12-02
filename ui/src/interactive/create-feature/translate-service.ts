@@ -21,6 +21,7 @@ import {
   distanceValue, ghostDistance, isAtRest, TRANSLATE_AXES, TranslateAxis, TranslationStamp,
 } from './translate-distances';
 import { FeatureButton } from './feature-button';
+import { transformGroup } from './toolbar-groups';
 import { FeatureGhostOverlay } from './feature-ghost';
 import { ApplyRunner } from './apply-runner';
 import { SketchUISuspender } from './sketch-suspender';
@@ -81,7 +82,6 @@ export class TranslateFeatureService {
   private panel: TranslatePanel;
   private button: FeatureButton;
   private armed = false;
-  private available = false;
   private targetOptions: SolidTargetOption[] = [];
   /** The chosen targets, in pick order — the translate's argument order. */
   private targets: TranslateTargetChoice[] = [];
@@ -120,7 +120,7 @@ export class TranslateFeatureService {
   constructor(
     container: HTMLElement,
     private viewer: Viewer,
-    private navbar: Navbar,
+    navbar: Navbar,
     private hooks: {
       /** May return the current selection state — it seeds the dialog. */
       onEnter?: () => TranslateEnterSeed | void;
@@ -131,15 +131,14 @@ export class TranslateFeatureService {
     } = {},
   ) {
     // Translate joins the transform group beside Mirror and Rotate: the tools
-    // that reposition or reflect existing bodies. The group shows while any
-    // of them votes visible, and hides while the sketch toolbar owns the bar.
-    const group = navbar.getGroup('transform') ?? navbar.addGroup('transform', { visible: false });
+    // that reposition or reflect existing bodies. The group hides while the
+    // sketch toolbar owns the bar.
+    const group = transformGroup(navbar);
     this.button = new FeatureButton(group, {
       icon: iconUrl('translate'),
       label: 'Translate',
       tip: 'Translate solids',
       ariaLabel: 'Translate solids along the world axes',
-      hidden: true,
     });
     this.button.onClick = () => {
       if (this.armed) {
@@ -284,16 +283,8 @@ export class TranslateFeatureService {
   update(sceneObjects: SceneObjectRender[]): void {
     this.targetOptions = collectSolidTargets(sceneObjects, MODEL_KINDS);
     this.sceneSketchActive = collectSketchProfiles(sceneObjects)[0]?.kind === 'active';
-    // A blank document offers the button too (see {@link Viewer.sceneIsEmpty}).
-    this.available = this.targetOptions.length > 0 || this.viewer.sceneIsEmpty;
-    this.navbar.setGroupVisible('transform', this.available, 'translate');
-    this.button.setVisible(this.available);
     this.syncButton();
     if (!this.armed) {
-      return;
-    }
-    if (!this.available) {
-      this.exit({ resume: 'lazy' });
       return;
     }
     // The geometry under the ghost just changed, and so may the values its

@@ -13,6 +13,7 @@ import type { ConnectorPickDetail } from '../feature-dialog-registry';
 import { SolidPickSelection } from '../solid-pick';
 import { RevolvePanel } from './revolve-panel';
 import { FeatureButton } from './feature-button';
+import { createGroup } from './toolbar-groups';
 import { FeatureGhostOverlay, GhostKind } from './feature-ghost';
 import { ApplyRunner } from './apply-runner';
 import { ConnectorOption } from './connector-options';
@@ -31,7 +32,7 @@ import {
 } from './axis-options';
 import { SurfaceProfilePicker } from './surface-profile-picker';
 import { PICKED_EDGES_RESET } from './surface-profile-slot';
-import { profileToolOffered, type ProfileDialogSeed } from './profile-kind';
+import type { ProfileDialogSeed } from './profile-kind';
 import { iconUrl } from '../../ui/icon-url';
 
 /**
@@ -66,7 +67,6 @@ export class RevolveFeatureService {
   private panel: RevolvePanel;
   private button: FeatureButton;
   private armed = false;
-  private available = false;
   private profiles: SketchProfileOption[] = [];
   private axes: AxisOption[] = [];
   private sceneObjects: SceneObjectRender[] = [];
@@ -102,7 +102,7 @@ export class RevolveFeatureService {
   constructor(
     container: HTMLElement,
     private viewer: Viewer,
-    private navbar: Navbar,
+    navbar: Navbar,
     private hooks: {
       /** May return the current selection — a curve or edges of a body seed the profile of a surface. */
       onEnter?: () => ProfileDialogSeed | void;
@@ -112,7 +112,7 @@ export class RevolveFeatureService {
       onResumeSketchUI?: () => void;
     } = {},
   ) {
-    const group = navbar.getGroup('create') ?? navbar.addGroup('create', { visible: false, immune: true });
+    const group = createGroup(navbar);
     this.button = new FeatureButton(group, {
       icon: iconUrl('revolve'),
       label: 'Revolve',
@@ -343,12 +343,6 @@ export class RevolveFeatureService {
     this.axes = collectAxisOptions(sceneObjects);
     this.connectors.collect(sceneObjects);
     this.sceneSketchActive = this.profiles[0]?.kind === 'active';
-    // Offered whenever the scene has anything to work from — by the rule
-    // Extrude follows: a curve or a surface among it, whose curves and edges
-    // a surface is turned from — and on a blank document (see {@link
-    // Viewer.sceneIsEmpty}).
-    this.available = profileToolOffered(sceneObjects, this.profiles.length, this.viewer.sceneIsEmpty);
-    this.navbar.setGroupVisible('create', this.available, 'revolve');
     this.syncButton();
     if (!this.armed) {
       return;
@@ -356,10 +350,6 @@ export class RevolveFeatureService {
     // The geometry under the ghost just changed — drop it now and let the
     // debounce redraw it. Correctness over the flicker.
     this.ghost.clear();
-    if (!this.available) {
-      this.exit({ resume: 'lazy' });
-      return;
-    }
     // A render can put a sketch back in front (live editing) — the armed
     // dialog keeps the free 3D view.
     if (this.sceneSketchActive) {
@@ -1102,7 +1092,6 @@ export class RevolveFeatureService {
 
   private syncButton(): void {
     this.button.setActive(this.armed);
-    this.button.setVisible(this.available);
     // Every armed flip lands here — the Sketch button disables while a
     // create dialog is up.
     this.hooks.onActiveChange?.();

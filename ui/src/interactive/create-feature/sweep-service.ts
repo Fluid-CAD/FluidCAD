@@ -15,6 +15,7 @@ import { Navbar } from '../../ui/navbar';
 import { SolidPickSelection } from '../solid-pick';
 import { SweepPanel } from './sweep-panel';
 import { FeatureButton } from './feature-button';
+import { createGroup } from './toolbar-groups';
 import { FeatureGhostOverlay, GhostKind } from './feature-ghost';
 import { ApplyRunner } from './apply-runner';
 import { SketchUISuspender } from './sketch-suspender';
@@ -27,7 +28,7 @@ import {
 } from './sketch-profiles';
 import { SurfaceProfilePicker } from './surface-profile-picker';
 import { PICKED_EDGES_RESET } from './surface-profile-slot';
-import { profileToolOffered, type ProfileDialogSeed } from './profile-kind';
+import type { ProfileDialogSeed } from './profile-kind';
 import { iconUrl } from '../../ui/icon-url';
 import { hasSolid, hasSurface } from '../../helpers/scene-utils';
 
@@ -63,7 +64,6 @@ export class SweepFeatureService {
   private panel: SweepPanel;
   private button: FeatureButton;
   private armed = false;
-  private available = false;
   private profiles: SketchProfileOption[] = [];
   private sceneObjects: SceneObjectRender[] = [];
   /** The scene holds a solid or a surface, whose edges the path may be picked from. */
@@ -104,7 +104,7 @@ export class SweepFeatureService {
   constructor(
     container: HTMLElement,
     private viewer: Viewer,
-    private navbar: Navbar,
+    navbar: Navbar,
     private hooks: {
       /** May return the current selection — what closes seeds the profile of a surface, an open chain the path. */
       onEnter?: () => ProfileDialogSeed | void;
@@ -114,7 +114,7 @@ export class SweepFeatureService {
       onResumeSketchUI?: () => void;
     } = {},
   ) {
-    const group = navbar.getGroup('create') ?? navbar.addGroup('create', { visible: false, immune: true });
+    const group = createGroup(navbar);
     this.button = new FeatureButton(group, {
       icon: iconUrl('sweep'),
       label: 'Sweep',
@@ -354,20 +354,9 @@ export class SweepFeatureService {
     this.profiles = collectWireSources(sceneObjects);
     this.hasBody = hasSolid(sceneObjects) || hasSurface(sceneObjects);
     this.sceneSketchActive = this.profiles[0]?.kind === 'active';
-    // Offered whenever the scene has anything to work from — by the rule
-    // Extrude and Revolve follow: a curve or a surface among it, whose
-    // curves and edges a surface is swept from — and on a blank document
-    // (see {@link Viewer.sceneIsEmpty}). The dialog itself explains what's
-    // missing (a profile sketch, a path).
-    this.available = profileToolOffered(sceneObjects, this.profiles.length, this.viewer.sceneIsEmpty);
-    this.navbar.setGroupVisible('create', this.available, 'sweep');
     this.syncButton();
     this.hideContextMenu();
     if (!this.armed) {
-      return;
-    }
-    if (!this.available) {
-      this.exit({ resume: 'lazy' });
       return;
     }
     // The geometry under the ghost just changed — drop it now and let the
@@ -1233,7 +1222,6 @@ export class SweepFeatureService {
 
   private syncButton(): void {
     this.button.setActive(this.armed);
-    this.button.setVisible(this.available);
     // Every armed flip lands here — the Sketch button disables while a
     // create dialog is up.
     this.hooks.onActiveChange?.();

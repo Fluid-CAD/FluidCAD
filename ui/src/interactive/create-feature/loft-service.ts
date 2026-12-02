@@ -15,6 +15,7 @@ import { LoftPanel } from './loft-panel';
 import { LoftConnections, type ConnectionPoint } from './loft-connections';
 import { LoftConnectionsOverlay } from './loft-connections-overlay';
 import { FeatureButton } from './feature-button';
+import { createGroup } from './toolbar-groups';
 import { FeatureGhostOverlay, GhostKind } from './feature-ghost';
 import { ApplyRunner } from './apply-runner';
 import { SketchUISuspender } from './sketch-suspender';
@@ -26,7 +27,7 @@ import {
 } from './sketch-profiles';
 import { CurvePickGestures } from './curve-pick-gestures';
 import { ProfileRows } from './profile-rows';
-import { profileToolOffered, type ProfileDialogSeed } from './profile-kind';
+import type { ProfileDialogSeed } from './profile-kind';
 import { SurfaceProfilePicker } from './surface-profile-picker';
 import { PICKED_EDGES_RESET } from './surface-profile-slot';
 import { iconUrl } from '../../ui/icon-url';
@@ -82,7 +83,6 @@ export class LoftFeatureService {
   private panel: LoftPanel;
   private button: FeatureButton;
   private armed = false;
-  private available = false;
   /** The wire sources the guides can name: sketches and curves. */
   private profiles: SketchProfileOption[] = [];
   private sceneObjects: SceneObjectRender[] = [];
@@ -128,7 +128,7 @@ export class LoftFeatureService {
   constructor(
     container: HTMLElement,
     private viewer: Viewer,
-    private navbar: Navbar,
+    navbar: Navbar,
     private hooks: {
       /** May return the current selection — two or more curves, chains of edges or faces seed the profiles. */
       onEnter?: () => ProfileDialogSeed | void;
@@ -138,7 +138,7 @@ export class LoftFeatureService {
       onResumeSketchUI?: () => void;
     } = {},
   ) {
-    const group = navbar.getGroup('create') ?? navbar.addGroup('create', { visible: false, immune: true });
+    const group = createGroup(navbar);
     this.button = new FeatureButton(group, {
       icon: iconUrl('loft'),
       label: 'Loft',
@@ -384,13 +384,6 @@ export class LoftFeatureService {
     this.sceneObjects = sceneObjects;
     this.profiles = collectWireSources(sceneObjects);
     this.sceneSketchActive = this.profiles[0]?.kind === 'active';
-    // A loft needs two profile sources: two sketches, or what any profile
-    // tool works from beside a sketch — the faces of a solid, the curves and
-    // the edges of bodies a surface is lofted through. A blank document
-    // shows the button regardless (see {@link Viewer.sceneIsEmpty}).
-    const sketches = this.profiles.filter(o => o.feature === 'sketch').length;
-    this.available = sketches >= 2 || profileToolOffered(sceneObjects, 0, this.viewer.sceneIsEmpty);
-    this.navbar.setGroupVisible('create', this.available, 'loft');
     this.syncButton();
     if (!this.armed) {
       return;
@@ -401,10 +394,6 @@ export class LoftFeatureService {
     this.gestures.close();
     if (this.connections.invalidatePicks()) {
       this.panel.setMessage('The code changed. Pick the connection vertices again.');
-    }
-    if (!this.available) {
-      this.exit({ resume: 'lazy' });
-      return;
     }
     // A render can put a sketch back in front (live editing) — the armed
     // dialog keeps the free 3D view.
@@ -1291,7 +1280,6 @@ export class LoftFeatureService {
 
   private syncButton(): void {
     this.button.setActive(this.armed);
-    this.button.setVisible(this.available);
     // Every armed flip lands here — the Sketch button disables while a
     // create dialog is up.
     this.hooks.onActiveChange?.();

@@ -1860,10 +1860,9 @@ const syncSketchButtonBlocked = () => {
   syncEditFreeze();
 };
 // A feature edit session (timeline double-click) owns the view: it rolls the
-// model back to just before the edited statement, and at that rollback every
-// idle service hides its tools — a rolled-back model offers none to add. The
-// bar keeps the full model's tools instead, frozen and inert, until the
-// session ends and a full render lands (runSceneServices unfreezes there).
+// model back to just before the edited statement. The bar keeps the layout of
+// the last full render meanwhile, frozen and inert, until the session ends
+// and a full render lands (runSceneServices unfreezes there).
 // Only the freeze is driven from the services' armed flips; the unfreeze
 // waits for that render so the bar never flashes the rolled-back layout.
 const featureEditOpen = () => modifyService.isEditing || featureDialogs.isEditing;

@@ -9,6 +9,7 @@ import { SelectedEntity, Viewer } from '../../viewer';
 import { Navbar } from '../../ui/navbar';
 import { WrapPanel } from './wrap-panel';
 import { FeatureButton } from './feature-button';
+import { createGroup } from './toolbar-groups';
 import { ApplyRunner } from './apply-runner';
 import { SketchUISuspender } from './sketch-suspender';
 import { RegionPicker, RegionProfileRef } from './region-picker';
@@ -18,7 +19,6 @@ import {
   SketchProfileOption, sketchWireShapeIds,
 } from './sketch-profiles';
 import { iconUrl } from '../../ui/icon-url';
-import { hasSolid } from '../../helpers/scene-utils';
 
 type WrapApplyRequest = Parameters<typeof applyWrap>[0];
 
@@ -37,10 +37,8 @@ export class WrapFeatureService {
   private panel: WrapPanel;
   private button: FeatureButton;
   private armed = false;
-  private available = false;
   private options: SketchProfileOption[] = [];
   private sceneObjects: SceneObjectRender[] = [];
-  private hasSolid = false;
   private sceneSketchActive = false;
   private sketchUI: SketchUISuspender;
   /** The picked target face, or null while the slot wants a pick. */
@@ -61,7 +59,7 @@ export class WrapFeatureService {
   constructor(
     container: HTMLElement,
     private viewer: Viewer,
-    private navbar: Navbar,
+    navbar: Navbar,
     private hooks: {
       onEnter?: () => void;
       /** Armed or disarmed — lets the Sketch button owner re-check `isActive`. */
@@ -70,7 +68,7 @@ export class WrapFeatureService {
       onResumeSketchUI?: () => void;
     } = {},
   ) {
-    const group = navbar.getGroup('create') ?? navbar.addGroup('create', { visible: false, immune: true });
+    const group = createGroup(navbar);
     this.button = new FeatureButton(group, {
       icon: iconUrl('wrap'),
       label: 'Wrap',
@@ -224,18 +222,8 @@ export class WrapFeatureService {
     this.sceneObjects = sceneObjects;
     this.options = collectSketchProfiles(sceneObjects);
     this.sceneSketchActive = this.options[0]?.kind === 'active';
-    this.hasSolid = hasSolid(sceneObjects);
-    // Offered whenever the scene has a solid to wrap onto — the target face
-    // lives on one — and on a blank document (see {@link Viewer.sceneIsEmpty}).
-    // The dialog itself explains what else is missing.
-    this.available = this.hasSolid || this.viewer.sceneIsEmpty;
-    this.navbar.setGroupVisible('create', this.available, 'wrap');
     this.syncButton();
     if (!this.armed) {
-      return;
-    }
-    if (!this.available) {
-      this.exit({ resume: 'lazy' });
       return;
     }
     // A render can put a sketch back in front (live editing) — the armed
@@ -560,7 +548,6 @@ export class WrapFeatureService {
 
   private syncButton(): void {
     this.button.setActive(this.armed);
-    this.button.setVisible(this.available);
     // Every armed flip lands here — the Sketch button disables while a
     // create dialog is up.
     this.hooks.onActiveChange?.();

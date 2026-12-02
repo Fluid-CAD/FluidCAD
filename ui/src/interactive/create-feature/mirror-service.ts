@@ -12,6 +12,7 @@ import { EditSession, EditSessionInfo } from '../edit-session';
 import { SolidPickSelection } from '../solid-pick';
 import { MirrorPanel } from './mirror-panel';
 import { FeatureButton } from './feature-button';
+import { transformGroup } from './toolbar-groups';
 import { FeatureGhostOverlay } from './feature-ghost';
 import { ApplyRunner } from './apply-runner';
 import { SketchUISuspender } from './sketch-suspender';
@@ -73,7 +74,6 @@ export class MirrorFeatureService {
   private panel: MirrorPanel;
   private button: FeatureButton;
   private armed = false;
-  private available = false;
   private targetOptions: SolidTargetOption[] = [];
   /** The chosen targets, in pick order — the mirror's argument order. */
   private targets: MirrorTargetChoice[] = [];
@@ -107,7 +107,7 @@ export class MirrorFeatureService {
   constructor(
     container: HTMLElement,
     private viewer: Viewer,
-    private navbar: Navbar,
+    navbar: Navbar,
     private hooks: {
       /** May return the current selection state — it seeds the dialog. */
       onEnter?: () => MirrorEnterSeed | void;
@@ -120,13 +120,12 @@ export class MirrorFeatureService {
     // Mirror opens the transform group — the tools that reposition or
     // reflect existing bodies. Like the repeat group it is not `immune`: it
     // hides while the exclusive sketch toolbar owns the bar.
-    const group = navbar.getGroup('transform') ?? navbar.addGroup('transform', { visible: false });
+    const group = transformGroup(navbar);
     this.button = new FeatureButton(group, {
       icon: iconUrl('mirror'),
       label: 'Mirror',
       tip: 'Mirror solids',
       ariaLabel: 'Mirror solids across a plane',
-      hidden: true,
     });
     this.button.onClick = () => {
       if (this.armed) {
@@ -298,16 +297,8 @@ export class MirrorFeatureService {
     this.targetOptions = collectSolidTargets(sceneObjects, MODEL_KINDS);
     this.planes = collectPlaneOptions(sceneObjects);
     this.sceneSketchActive = collectSketchProfiles(sceneObjects)[0]?.kind === 'active';
-    // A blank document offers the button too (see {@link Viewer.sceneIsEmpty}).
-    this.available = this.targetOptions.length > 0 || this.viewer.sceneIsEmpty;
-    this.navbar.setGroupVisible('transform', this.available);
-    this.button.setVisible(this.available);
     this.syncButton();
     if (!this.armed) {
-      return;
-    }
-    if (!this.available) {
-      this.exit({ resume: 'lazy' });
       return;
     }
     // The geometry under the ghost just changed — drop it now and let the

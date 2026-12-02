@@ -11,6 +11,7 @@ import { Navbar } from '../../ui/navbar';
 import { EditSession, EditSessionInfo } from '../edit-session';
 import { PlanePanel, PlaneValues } from './plane-panel';
 import { FeatureButton } from './feature-button';
+import { createGroup } from './toolbar-groups';
 import { FeatureGhostOverlay } from './feature-ghost';
 import { ApplyRunner } from './apply-runner';
 import { SketchUISuspender } from './sketch-suspender';
@@ -102,7 +103,7 @@ export class PlaneFeatureService {
   constructor(
     container: HTMLElement,
     private viewer: Viewer,
-    private navbar: Navbar,
+    navbar: Navbar,
     private hooks: {
       /**
        * Returns the current neutral selection and/or the pending plane
@@ -116,7 +117,7 @@ export class PlaneFeatureService {
       onResumeSketchUI?: () => void;
     } = {},
   ) {
-    const group = navbar.getGroup('create') ?? navbar.addGroup('create', { visible: false, immune: true });
+    const group = createGroup(navbar);
     this.button = new FeatureButton(group, {
       icon: iconUrl('plane'),
       label: 'Plane',
@@ -133,9 +134,6 @@ export class PlaneFeatureService {
         this.enter();
       }
     };
-    // A plane can be made from standard planes alone, so the button is
-    // always offered (the sketch slot votes the group visible in any scene).
-    this.navbar.setGroupVisible('create', true, 'plane');
     this.sketchUI = new SketchUISuspender(viewer, hooks);
     this.ghost = new FeatureGhostOverlay(viewer);
 

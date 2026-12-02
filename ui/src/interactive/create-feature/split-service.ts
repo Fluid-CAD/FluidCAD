@@ -18,6 +18,7 @@ import {
 } from './operand-row-service';
 import { SplitCutRow } from './split-cut-row';
 import { KEEP_ON_SOLID_FACES, SplitPanel, type SplitKeep, type SplitOperandRow, type SplitRow } from './split-panel';
+import { transformGroup } from './toolbar-groups';
 
 /** The parsed statement the dialog edits. */
 type ParsedSplit = ParsedFeatureOf<'split'>;
@@ -92,7 +93,7 @@ export class SplitFeatureService extends OperandRowService<SplitOperandRow, Spli
     // or part existing bodies. Like the repeat group it is not `immune`: it
     // hides while the exclusive sketch toolbar owns the bar. With nothing to
     // split the button greys, as the operand-row tools' menu cells do.
-    const button = new FeatureButton(navbar.getGroup('transform') ?? navbar.addGroup('transform'), {
+    const button = new FeatureButton(transformGroup(navbar), {
       icon: iconUrl('split'),
       label: 'Split',
       tip: 'Split solids, or divide faces',

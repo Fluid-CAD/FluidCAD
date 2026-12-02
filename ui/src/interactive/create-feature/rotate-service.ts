@@ -13,6 +13,7 @@ import type { ConnectorPickDetail } from '../feature-dialog-registry';
 import { SolidPickSelection } from '../solid-pick';
 import { RotatePanel } from './rotate-panel';
 import { FeatureButton } from './feature-button';
+import { transformGroup } from './toolbar-groups';
 import { FeatureGhostOverlay } from './feature-ghost';
 import { ApplyRunner } from './apply-runner';
 import { ConnectorOption } from './connector-options';
@@ -74,7 +75,6 @@ export class RotateFeatureService {
   private panel: RotatePanel;
   private button: FeatureButton;
   private armed = false;
-  private available = false;
   private targetOptions: SolidTargetOption[] = [];
   /** The chosen targets, in pick order — the rotate's argument order. */
   private targets: RotateTargetChoice[] = [];
@@ -110,7 +110,7 @@ export class RotateFeatureService {
   constructor(
     container: HTMLElement,
     private viewer: Viewer,
-    private navbar: Navbar,
+    navbar: Navbar,
     private hooks: {
       /** May return the current selection state — it seeds the dialog. */
       onEnter?: () => RotateEnterSeed | void;
@@ -120,18 +120,16 @@ export class RotateFeatureService {
       onResumeSketchUI?: () => void;
     } = {},
   ) {
-    // Rotate joins the transform group as its second contributor: the tools
-    // that reposition or reflect existing bodies sit together (Mirror,
-    // Rotate) with no divider between them. The group shows while either
-    // service votes visible; like the repeat group it is not `immune` — it
+    // Rotate joins the transform group: the tools that reposition or reflect
+    // existing bodies sit together (Mirror, Translate, Rotate) with no
+    // divider between them. Like the repeat group it is not `immune` — it
     // hides while the exclusive sketch toolbar owns the bar.
-    const group = navbar.getGroup('transform') ?? navbar.addGroup('transform', { visible: false });
+    const group = transformGroup(navbar);
     this.button = new FeatureButton(group, {
       icon: iconUrl('rotate'),
       label: 'Rotate',
       tip: 'Rotate solids',
       ariaLabel: 'Rotate solids around an axis',
-      hidden: true,
     });
     this.button.onClick = () => {
       if (this.armed) {
@@ -311,16 +309,8 @@ export class RotateFeatureService {
     this.axes = collectAxisOptions(sceneObjects);
     this.connectors.collect(sceneObjects);
     this.sceneSketchActive = collectSketchProfiles(sceneObjects)[0]?.kind === 'active';
-    // A blank document offers the button too (see {@link Viewer.sceneIsEmpty}).
-    this.available = this.targetOptions.length > 0 || this.viewer.sceneIsEmpty;
-    this.navbar.setGroupVisible('transform', this.available, 'rotate');
-    this.button.setVisible(this.available);
     this.syncButton();
     if (!this.armed) {
-      return;
-    }
-    if (!this.available) {
-      this.exit({ resume: 'lazy' });
       return;
     }
     // The geometry under the ghost just changed — drop it now and let the

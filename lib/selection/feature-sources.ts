@@ -18,7 +18,7 @@ import { AxisObjectBase } from "../features/axis-renderable-base.js";
 import { AxisFromEdge } from "../features/axis-from-edge.js";
 import { MirrorFeature } from "../features/mirror-feature.js";
 import { MirrorShape } from "../features/mirror-shape.js";
-import { Split, type SplitCut, type SplitCutKind } from "../features/split.js";
+import { Split, type SplitCut, type SplitCutKind, type SplitKeep, type SplitMode } from "../features/split.js";
 import { CutterFromSketchEdge } from "../features/cutter-from-sketch-edge.js";
 import { Rotate } from "../features/rotate.js";
 import { Translate } from "../features/translate.js";
@@ -257,16 +257,21 @@ export type FeatureSources =
    */
   | { feature: 'mirror'; targets: SourceSlot[]; plane: SourceSlot }
   /**
-   * A `split(cut, …)`: the bodies it cuts — solids and surfaces — by call
-   * site, empty for an implicit split of every solid in scope; the cut in
-   * `plane` — a plane the way a mirror's resolves, the sketched edge seeding
-   * it by the edge's call site, a surface or a curve by the statement that
-   * built it, a face or an edge selection as viewport entities on the
-   * pre-statement solids and surfaces — and what the cut was built as
-   * (`cutKind`): a `plane` or a sketched edge's `sheet` is the dialog's
-   * plane slot, a `surface` or a `curve` its operand picks.
+   * A `split(cut, …)`: what it divides (`mode`) — `solid`, its targets the
+   * solids it cuts by call site (empty for an implicit split of every solid
+   * in scope); `face`, each target as a surface tool's face operand
+   * resolves (a face selection as viewport entities on the pre-statement
+   * solids and surfaces, a surface by the statement that built it). The cut
+   * in `plane` — a plane the way a mirror's resolves, the sketched edge
+   * seeding it by the edge's call site, a surface or a curve by the
+   * statement that built it, a face or an edge selection as viewport
+   * entities on the pre-statement solids and surfaces — and what the cut
+   * was built as (`cutKind`): a `plane` or a sketched edge's `sheet` is the
+   * dialog's plane slot, a `surface` or a `curve` its operand picks. `keep`
+   * is the side kept, whichever form wrote it (`.keep()` or the deprecated
+   * `{ keep }` object).
    */
-  | { feature: 'split'; targets: SourceSlot[]; plane: SourceSlot; cutKind: SplitCutKind }
+  | { feature: 'split'; mode: SplitMode; targets: SourceSlot[]; plane: SourceSlot; cutKind: SplitCutKind; keep: SplitKeep }
   /**
    * A standalone `rotate(axis, angle, …)`: the solids it turns, by call site,
    * plus the axis it turns them around. A world-axis literal is `opaque` as
@@ -532,12 +537,17 @@ export function resolveFeatureSources(
       };
     }
     if (feature instanceof Split) {
+      const mode = feature.getMode();
       return {
         ok: true,
         feature: 'split',
-        targets: resolver.statementSlots(feature.targetObjects),
+        mode,
+        targets: mode === 'face'
+          ? (feature.targetObjects ?? []).map(target => resolver.faceOperandSlot(target))
+          : resolver.statementSlots(feature.targetObjects),
         plane: resolver.splitCutSlot(feature.cut),
         cutKind: feature.getCutKind(),
+        keep: feature.getKeep(),
       };
     }
     // The standalone rotate — `rotate(axis, angle, …)`, the transform, not

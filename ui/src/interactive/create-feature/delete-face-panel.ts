@@ -80,6 +80,8 @@ export class DeleteFacePanel extends OperandRowPanel<DeleteFaceRow> {
       this.role('mode'),
       DELETE_FACE_MODES.map(key => ({ key, label: MODE_TABS[key].label, title: MODE_TABS[key].title })),
       DELETE_FACE_MODES[0],
+      // Sized to their labels, so "Leave open" keeps to one line.
+      { compact: true },
     );
     this.tabs.onChange = () => {
       this.showHint();

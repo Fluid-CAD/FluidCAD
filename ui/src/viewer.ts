@@ -567,14 +567,13 @@ export class Viewer {
 
   /**
    * The document is blank — nothing modelled, only construction geometry at
-   * most. Every feature service ORs this into its own availability rule, so an
-   * empty scene offers the *whole* toolbar (each dialog then opens on its own
-   * empty prompt) instead of collapsing to Import / Sketch / Plane and hiding
-   * what FluidCAD can do from someone starting out.
+   * most. The Curves menu's Helix cell, which greys while the scene offers
+   * nothing to build a helix on, stays live here: a blank document builds one
+   * around a world axis.
    *
    * A rolled-back view is never empty: the services are handed an empty list
-   * on rollbacks (see their `handleSceneRendered`) to hide their buttons, and
-   * that truncated scene must keep hiding them.
+   * on rollbacks (see their `handleSceneRendered`), and that truncated scene
+   * is no blank document.
    */
   get sceneIsEmpty(): boolean {
     return !this.lastRenderIsRollback && isSceneEmpty(this.sceneObjects);

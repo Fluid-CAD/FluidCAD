@@ -1,6 +1,4 @@
-import type { SceneObjectRender } from '../../types';
 import type { SelectedEntity } from '../../viewer';
-import { hasCurve, hasSolid, hasSurface } from '../../helpers/scene-utils';
 import { ResultKindControl, type FeatureOp, type OpTabs, type ResultKind, type ResultKindEffect } from './panel-controls';
 import type { SketchSlotControl } from './sketch-slot';
 import { SurfaceProfilePicker, type KeptProfileKind } from './surface-profile-picker';
@@ -190,22 +188,4 @@ export class ProfileKindControl {
   keptRefusal(): string | null {
     return SurfaceProfilePicker.keptRefusal(this.surface, this.keptOnShow());
   }
-}
-
-/**
- * Whether a profile dialog's tool is offered on a scene: whenever the scene
- * has anything to work from — a sketch option (`sketchOptions`, as many as
- * the dialog offers), a solid, a curve or a surface, whose curves and edges
- * a surface is swept from — and on a blank document (`sceneIsEmpty`, where
- * the whole toolbar shows). What the scene holds never chooses the kind the
- * dialog opens on: the selection made before does ({@link
- * ProfileKindControl.open}).
- */
-export function profileToolOffered(
-  sceneObjects: SceneObjectRender[],
-  sketchOptions: number,
-  sceneIsEmpty: boolean,
-): boolean {
-  return hasSolid(sceneObjects) || sketchOptions > 0 || hasCurve(sceneObjects) || hasSurface(sceneObjects)
-    || sceneIsEmpty;
 }

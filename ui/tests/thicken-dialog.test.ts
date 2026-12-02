@@ -113,7 +113,6 @@ function stubViewer() {
     pickAxes: false,
     pickPlanes: false,
     pickVertices: false,
-    sceneIsEmpty: false,
     missedSketchRender: false,
     isRegionPicking: false,
     sceneContext: { scene: graph, camera: new PerspectiveCamera(), requestRender: () => {} },

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
 import { OpTabs, ThinControl } from '../src/interactive/create-feature/panel-controls';
-import { ProfileKindControl, profileToolOffered } from '../src/interactive/create-feature/profile-kind';
+import { ProfileKindControl } from '../src/interactive/create-feature/profile-kind';
 import { collectSketchProfiles } from '../src/interactive/create-feature/sketch-profiles';
 import { SketchSlotControl } from '../src/interactive/create-feature/sketch-slot';
 import { CURVE_PROFILE_KEPT, FACE_PROFILE_KEPT } from '../src/interactive/create-feature/surface-profile-picker';
@@ -13,8 +13,7 @@ import { HELIX, SQUARE_LOOP } from './fixtures/edge-lines';
 // surface's own profile slot beside the sketch slot, the operation row an
 // edit opens on, what the statement's own profile is and which kind it
 // refuses, and the kind a create opens on: Surface over a curve or edges
-// selected before the tool was opened, Solid otherwise. And the one rule by
-// which such a tool is offered on a scene.
+// selected before the tool was opened, Solid otherwise.
 
 afterEach(() => {
   document.body.innerHTML = '';
@@ -32,17 +31,9 @@ const SKETCH: Row[] = [
     sceneShapes: [{ shapeId: 'tail-wire', shapeType: 'edge', meshes: MESH }],
   },
 ];
-const BOX: Row = {
-  id: 'box', type: 'extrude', name: 'Extrude 1', ownShapes: [], sourceLocation: at(5),
-  sceneShapes: [{ shapeId: 'box-solid', shapeType: 'solid', meshes: MESH }],
-};
 const BRIDGE: Row = {
   id: 'br', type: 'bridge', name: 'Bridge 1', ownShapes: [], sourceLocation: at(7, 11),
   sceneShapes: [{ shapeId: 'br-wire', shapeType: 'wire', meshes: MESH }],
-};
-const SHEET: Row = {
-  id: 'wing', type: 'load', name: 'Load 1', ownShapes: [], sourceLocation: at(8),
-  sceneShapes: [{ shapeId: 'wing-surface', shapeType: 'surface', meshes: MESH }],
 };
 const rows = (...list: Row[]) => list as unknown as SceneObjectRender[];
 /** An edge of the bridge, as the viewer's selection holds it. */
@@ -245,16 +236,5 @@ describe('ProfileKindControl — an edit', () => {
     d.kind.setKept('face');
     d.kind.openEdit({ op: 'add', profileText: 's' });
     expect(d.kind.keptKind).toBeNull();
-  });
-});
-
-describe('profileToolOffered — where a profile tool is offered', () => {
-  it('offers the tool over a sketch, a solid, a curve, a surface and a blank document, and nothing else', () => {
-    expect(profileToolOffered(rows(...SKETCH), 1, false)).toBe(true);
-    expect(profileToolOffered(rows(BOX), 0, false)).toBe(true);
-    expect(profileToolOffered(rows(SHEET), 0, false)).toBe(true);
-    expect(profileToolOffered(rows(BRIDGE), 0, false)).toBe(true);
-    expect(profileToolOffered([], 0, true)).toBe(true);
-    expect(profileToolOffered([], 0, false)).toBe(false);
   });
 });

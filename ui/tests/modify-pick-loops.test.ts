@@ -48,7 +48,6 @@ function stubViewer() {
     pickSketchWires: false,
     pickAxes: false,
     pickPlanes: false,
-    sceneIsEmpty: false,
     currentSceneObjects: [],
     sceneContext: {
       scene: new Scene(),

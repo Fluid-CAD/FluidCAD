@@ -63,7 +63,7 @@ function mount(scene = fixture()) {
   const container = document.createElement('div');
   document.body.append(container);
   const viewer = {
-    sceneIsEmpty: false, pickFilter: 'all', pickSketchWires: false,
+    pickFilter: 'all', pickSketchWires: false,
     sceneContext: { scene: new Scene(), requestRender: vi.fn() },
     suspendSketchEditing: vi.fn(), resumeSketchEditing: vi.fn(),
     highlightEntities: vi.fn(), clearHighlight: vi.fn(),

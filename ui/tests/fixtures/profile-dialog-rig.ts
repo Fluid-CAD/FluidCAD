@@ -33,7 +33,6 @@ export function stubViewer() {
     pickFilter: 'all',
     pickSketchWires: false,
     pickAxes: false,
-    sceneIsEmpty: false,
     missedSketchRender: false,
     isRegionPicking: false,
     sceneContext: { scene: new Scene(), camera: new PerspectiveCamera(), requestRender: () => {} },

@@ -369,7 +369,7 @@ export abstract class ToolMenuBase<S extends ToolMenuCellLook, C extends ToolMen
   }
 
   protected syncVisible(): void {
-    // One vote, so a sketch hides the group whole — no empty group behind a divider.
+    // A sketch hides the group whole — no empty group behind a divider.
     this.navbar.setGroupVisible(this.groupKey, this.isVisible);
     if (!this.isVisible) {
       this.close();

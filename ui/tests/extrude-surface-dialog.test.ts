@@ -114,7 +114,6 @@ function stubViewer() {
   const base: Record<string, unknown> = {
     pickFilter: 'all',
     pickSketchWires: false,
-    sceneIsEmpty: false,
     missedSketchRender: false,
     isRegionPicking: false,
     sceneContext: { scene: new Scene(), camera: new PerspectiveCamera(), requestRender: () => {} },

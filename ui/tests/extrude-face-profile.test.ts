@@ -81,7 +81,6 @@ function stubViewer() {
     pickAxes: false,
     pickPlanes: false,
     missedSketchRender: false,
-    sceneIsEmpty: false,
     sceneContext: { scene: new Scene(), camera: new PerspectiveCamera(), requestRender: () => {} },
     suspendSketchEditing: () => {},
     resumeSketchEditing: () => {},

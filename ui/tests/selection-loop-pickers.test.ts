@@ -81,7 +81,6 @@ function stubViewer(objects: SceneObjectRender[] = scene()) {
     pickAxes: false,
     pickPlanes: false,
     pickVertices: false,
-    sceneIsEmpty: false,
     missedSketchRender: false,
     isRegionPicking: false,
     isSketchMode: false,

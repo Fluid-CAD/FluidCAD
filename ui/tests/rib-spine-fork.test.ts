@@ -73,7 +73,6 @@ function stubViewer(): Viewer {
     pickFilter: 'all',
     pickSketchWires: false,
     missedSketchRender: false,
-    sceneIsEmpty: false,
     isRegionPicking: false,
     sceneContext: { scene: new Scene(), camera: new PerspectiveCamera(), requestRender: () => {} },
   };

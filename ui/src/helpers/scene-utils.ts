@@ -440,10 +440,7 @@ function hasBodyShape(obj: SceneObjectRender): boolean {
  * and no surfaces. Everything else a document can hold at this point is an
  * input: planes, axes, a `select()` overlay, a helix (a wire — you sweep a
  * profile along it), or a sketch (a profile — you extrude it). Those leave
- * the scene as empty as a blank file, so the toolbar treats them the same: a
- * document that holds only a finished (`.close()`d) sketch gets the same
- * whole toolbar the blank document offered before that sketch was drawn.
- * See {@link Viewer.sceneIsEmpty}.
+ * the scene as empty as a blank file. See {@link Viewer.sceneIsEmpty}.
  */
 export function isSceneEmpty(sceneObjects: SceneObjectRender[]): boolean {
   return !sceneObjects.some(hasBodyShape);

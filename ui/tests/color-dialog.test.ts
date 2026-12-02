@@ -73,7 +73,6 @@ function mount(seed: SelectedEntity[] = []) {
     pickFilter: 'all',
     pickSketchWires: false,
     pickAxes: false,
-    sceneIsEmpty: false,
     missedSketchRender: false,
     get currentSceneObjects() {
       return rows;

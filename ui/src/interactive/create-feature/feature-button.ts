@@ -45,7 +45,7 @@ export class FeatureButton implements FeatureLauncher {
   private readonly wrap: HTMLElement;
   private readonly icon: string;
   private readonly label: string;
-  private _visible: boolean;
+  private _visible = true;
   private _disabled = false;
   private _active = false;
   /** Takes the button out of the Quick Find index ({@link remove}). */
@@ -62,8 +62,6 @@ export class FeatureButton implements FeatureLauncher {
     prepend?: boolean;
     /** Insert before this element instead of appending (the Shell button). */
     insertBefore?: Element | null;
-    /** Start hidden (buttons gated on the first render's scene). */
-    hidden?: boolean;
   }) {
     this.icon = opts.icon;
     this.label = opts.label;
@@ -79,10 +77,6 @@ export class FeatureButton implements FeatureLauncher {
       this.wrap.dataset.tool = opts.datasetTool;
     }
     this.wrap.appendChild(this.button);
-    this._visible = !opts.hidden;
-    if (opts.hidden) {
-      this.wrap.classList.add('hidden');
-    }
     if (opts.prepend) {
       group.prepend(this.wrap);
     } else if (opts.insertBefore !== undefined) {

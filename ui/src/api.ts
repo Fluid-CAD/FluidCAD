@@ -700,6 +700,7 @@ export type FeatureGhostRequest =
   | ThickenGhostRequest
   | OffsetSurfaceGhostRequest
   | FillGhostRequest
+  | DeleteFaceGhostRequest
   | RepeatGhostRequest
   | CopyGhostRequest
   | MirrorGhostRequest
@@ -1220,6 +1221,43 @@ export type FillGhostRequest = {
 
 /** How a fill meets the faces beside its boundary: position (the default), tangent or curvature. */
 export type FillContinuity = 'g0' | 'g1' | 'g2';
+
+/**
+ * What happens to the gap a delete face leaves: the faces around it grown
+ * until they close it (heal, the default), one new face per opening (cap),
+ * or nothing (open). The order of the dialog's tabs.
+ */
+export type DeleteFaceMode = 'heal' | 'cap' | 'open';
+
+/** The delete face modes, in the order of the dialog's tabs; the first is the default, which the statement leaves out. */
+export const DELETE_FACE_MODES: readonly DeleteFaceMode[] = ['heal', 'cap', 'open'];
+
+/**
+ * The delete face dialog on the ghost wire — `deleteFace(...faces)`. A
+ * modifier: no op; the faces row's picks in pick order (a face of a solid
+ * or a surface by its viewport address, a statement naming faces by its
+ * call site) and the mode, heal when omitted. An edit sends the edited
+ * statement's call site (`exclude`), so the bodies are read as they were
+ * just before it.
+ *
+ * An empty row previews nothing (a success with no bodies). The server
+ * refuses a malformed request (400 "Invalid delete face picks" — an edge
+ * among them —, "Invalid delete face mode", "Invalid exclude reference")
+ * and picks the rendered scene no longer holds (422 "Those picks are not in
+ * the rendered scene.", unmarked); a build it cannot make otherwise comes
+ * back as a `surface` refusal. A success draws the faces to delete as
+ * `remove` bodies, the caps (cap) as `surface` bodies and the rim (open) as
+ * `wire` bodies. A build the engine refuses — a heal missing some faces of
+ * the feature, an opening no face fits, a band between two rims (cap),
+ * every face of a body — is still a success, the faces alone, with the
+ * refusal in `approximate` ({@link fetchFeatureGhostResult}).
+ */
+export type DeleteFaceGhostRequest = {
+  feature: 'delete-face';
+  faces: GhostOperandRef[];
+  mode: DeleteFaceMode;
+  exclude?: { filePath: string; line: number };
+};
 
 /**
  * One guide of a fill on the ghost wire: a curve as a pick of a curve row is
@@ -3989,6 +4027,35 @@ export async function applyOffsetSurface(options: OffsetSurfaceApplyOptions): Pr
   }, options.signal);
 }
 
+export type DeleteFaceApplyOptions = {
+  /** The faces row's picks, in pick order: faces of a solid or a surface by viewport address (a statement naming faces by call site). At least one. */
+  faces: OperandInputRef[];
+  /** What happens to the gap; heal when omitted, which writes no `.mode()`. */
+  mode?: DeleteFaceMode;
+  /** Render the statement preview without applying. */
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Ask the server to write (or, with `preview`, just render) a delete face —
+ * `deleteFace(...faces)`, named `Delete Face n`, then `.mode('cap')` or
+ * `.mode('open')`, nothing at heal. The faces picked on one body are
+ * written together by a selector, each selector an argument of its own.
+ * Same endpoint and response shape as {@link applyFeature}; a pick that is
+ * not a face is refused (400 for an edge, 422 "deleteFace takes faces —
+ * pick faces only" from the synthesis), and a face the synthesis cannot
+ * name (422) in its words.
+ */
+export async function applyDeleteFace(options: DeleteFaceApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'delete-face',
+    faces: options.faces,
+    mode: options.mode,
+    preview: options.preview,
+  }, options.signal);
+}
+
 export type FillApplyOptions = {
   /** The boundary row's picks: sketches and curves whole by statement, edges of a surface or a solid by viewport address. At least one. */
   boundary: OperandInputRef[];
@@ -4768,6 +4835,15 @@ export type FeatureSourcesResult =
    * statement.
    */
   | { ok: true; feature: 'fill'; boundary: SourceSlotRef[]; adjacent: SourceSlotRef[]; guides: SourceSlotRef[] }
+  /**
+   * A delete face: one slot per face operand, in the order written — a face
+   * selection as entities on the pre-statement solids and surfaces, a
+   * statement by the call that built it — the order of the parsed
+   * `facesTexts`. A statement of no faces (the `select(…)` before it) has
+   * one slot, the selection, and empty parsed lists: the row shows
+   * "Current: last selection". The mode is read off the parsed statement.
+   */
+  | { ok: true; feature: 'delete-face'; faces: SourceSlotRef[] }
   | { ok: true; feature: 'shell' | 'fillet' | 'chamfer'; selection: SourceSlotRef }
   /**
    * A colour: the faces it paints, as entities on the pre-statement solids
@@ -5162,6 +5238,21 @@ export type ParsedFeatureStatement =
       /** The statement each face operand names, by call site, or null (same length). */
       facesRefs: ({ line: number; column: number } | null)[];
       /** The arguments after the distance as written, empty for none — what a kept row writes back. */
+      facesArg: string;
+    }
+  | {
+      /** The delete face, `deleteFace(...faces)`. */
+      feature: 'delete-face';
+      /** What happens to the gap the faces leave: 'heal' when `.mode()` is absent. */
+      mode: DeleteFaceMode;
+      /**
+       * The faces, verbatim: each argument, a list's elements; none for a
+       * statement that deletes the `select(…)` written before it.
+       */
+      facesTexts: string[];
+      /** The statement each face operand names, by call site, or null (same length). */
+      facesRefs: ({ line: number; column: number } | null)[];
+      /** The arguments as written, empty for none — what a kept row writes back. */
       facesArg: string;
     }
   | {
@@ -6124,6 +6215,37 @@ export async function applyOffsetSurfaceEdit(
     distance: options.distance,
     faces: options.faces,
     newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type DeleteFaceEditOptions = EditSessionFields & {
+  /**
+   * The whole new list of faces, in its new order: the statement's own
+   * operands kept by their place (`verbatim`) mixed with new picks — at
+   * least one; omitted keeps the statement's own arguments, as written — a
+   * statement of none keeps deleting the selection before it. A face needs
+   * `before`.
+   */
+  faces?: OperandEditRef[];
+  /** The new mode; omitted keeps the statement's own. Heal removes `.mode()` from the statement and leaves the faces as written. */
+  mode?: DeleteFaceMode;
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/** Rewrite the delete face statement at `edit` in place; what the edit leaves out stays as written, a trailing `.name(…)` too. */
+export async function applyDeleteFaceEdit(
+  edit: FeatureEditTarget,
+  options: DeleteFaceEditOptions,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'delete-face',
+    edit,
+    expectedStatement: options.expectedStatement,
+    before: options.before,
+    faces: options.faces,
+    mode: options.mode,
     preview: options.preview,
   }, options.signal);
 }

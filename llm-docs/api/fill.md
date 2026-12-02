@@ -143,11 +143,14 @@ A different level on different edges of one fill is not available.
   out tangent only, with a warning.
 - With `'g2'` on a wall square to the opening the curvature is met and
   the tangent comes out about 0.7° off, with a warning.
-- **Corners.** Where two faces to continue meet at a corner of the
-  boundary, no smooth surface is tangent to both: the end of a square
-  tube held tangent to its four walls is refused, and a half pipe's end
-  closed by a straight line rises with the wall and still creases at the
-  two corners, with a warning.
+- **Corners.** Where two faces to continue meet at an angle at a corner
+  of the boundary, no surface is tangent to both: the end of a square
+  tube, or the opened top of a box, held tangent to its four walls is
+  refused before any fit, naming the corner. Round the corner first (a
+  fillet on the edge between the walls), or use position continuity. A
+  half pipe's end closed by a straight line has one face to continue, not
+  two: it rises with the wall and still creases at the two corners, with a
+  warning.
 
 A fill that builds is never refused for missing its continuity: read the
 warnings.
@@ -235,9 +238,14 @@ those of the boundary.
 - `fl.faces()` — its face.
 - `fl.boundaryEdges()` — the loop it fills.
 
-Which way its normal points follows the boundary's walk, not the faces
-beside it: for `thicken(t, fl)` the preview shows the side, and a negative
-thickness or `.symmetric()` gives the other or both.
+Which way its normal points: where the boundary runs along the rim of a
+surface, the fill faces as the faces beside it do, as the faces of one
+shell would — the lid on an opened box faces up and out, as the box's top
+did, whichever order the rim's edges are given in (`e.endEdges()` or
+`s.boundaryEdges()`). Elsewhere (a sketch, free curves, edges between two
+faces of a solid) it follows the boundary's walk. For `thicken(t, fl)` the
+preview shows the side, and a negative thickness or `.symmetric()` gives
+the other or both.
 
 The boundary and the guides are **read, not used up**: a sketch or a
 curve is hidden and stays readable, an edge of a body leaves the body as
@@ -282,6 +290,7 @@ is marked, and the texts are:
 | The boundary branches | `fill: the boundary branches at (20, 10, 0); a curve cannot fork.` Hint: `Remove one of the curves that meet there, or use each branch on its own.` |
 | A curve lies on another piece of the boundary (a sketch line drawn on a solid's edge that is given too) | `fill: two boundary pieces overlap at (20, 0, 0).` Hint: `Leave one of them out: an edge and a curve lying on it are one side of the boundary.` |
 | A piece is a solid, a surface or a face selection | `fill: piece 1 is a solid; pick the edges to use.` / `fill: piece 1 is a face selection; pick its edges.` |
+| Tangent or curvature asked where two faces to continue meet at an angle at a corner of the boundary (the end of a square tube, the opened top of a box) | `fill: the faces beside the boundary meet at an angle at (0, 0, 10): one surface cannot be tangent to both.` Hint: `Use position continuity, leave one of them out of .adjacent(), or round the corner first (a fillet on the edge between the two faces).` |
 | Both faces beside an edge are in `.adjacent()` | `fill: both faces beside edge 1 are in .adjacent(); list the one to be continuous with.` Hint: `An edge of a solid lies between two faces: the fill can continue only one of them.` |
 | No surface fits, or the fitted one is not sound | `fill: could not fit a surface to this boundary (the kernel found no surface).` — the detail in brackets says what went wrong, with the distance from the boundary the fit reached when there is one. Hint: `Try position continuity, fewer guides, or split the boundary into simpler patches.` |
 | A guide is a solid, a surface or a face selection | `fill: guide 1 is a solid; pick the edges to use.` |

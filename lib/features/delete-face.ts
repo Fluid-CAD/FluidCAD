@@ -5,12 +5,12 @@ import { requireShapes } from "../common/operand-check.js";
 import type { BodyShape } from "../common/body-shape.js";
 import type { Edge } from "../common/edge.js";
 import type { Face } from "../common/face.js";
-import { ShapeHistoryTracker } from "../common/shape-history-tracker.js";
 import { IDeleteFace, ISelection } from "../core/interfaces.js";
 import { FaceOperand } from "../helpers/face-operand.js";
 import { recordModifierHistory } from "../helpers/scene-helpers.js";
 import { ColorTransfer, type SourceColors } from "../oc/color-transfer.js";
 import { DeleteFaceOps, type DeleteFaceMode, type DeleteFaceResult } from "../oc/delete-face-ops.js";
+import { TracedSewing } from "../oc/traced-sewing.js";
 import { BucketSelection, EdgeBucketArgs, FaceBucketArgs } from "./bucket-selection.js";
 
 /** The faces to delete of one body, with the object holding it (none for a preview's picked face no statement names). */
@@ -156,11 +156,7 @@ export class DeleteFace extends SceneObject implements IDeleteFace {
 
   /** Frees everything `results` hold: what a preview drew, or results a later refusal left unused. */
   static release(results: readonly DeleteFaceResult[]): void {
-    for (const result of results) {
-      ShapeHistoryTracker.shapesOf(result.history).forEach(shape => shape.dispose());
-      ColorTransfer.disposeCarried(result.colors);
-      result.bodies.forEach(body => body.dispose());
-    }
+    results.forEach(result => TracedSewing.release(result));
   }
 
   private static deleteOne(source: SourceColors, faces: Face[], mode: DeleteFaceMode): DeleteFaceResult {

@@ -214,12 +214,18 @@ export class SheetOps {
   /**
    * A closed sheet as a solid, oriented outward and validated. A sheet with
    * a rim does not bound a volume, and is refused with the size of its gap.
+   * `tool`, when given, is the statement whose result the solid is: each
+   * refusal then leads with it, as the tool's own refusals do.
    */
-  static solidFromClosed(sheet: Sheet): Solid {
+  static solidFromClosed(sheet: Sheet, tool?: string): Solid {
     const oc = getOC();
+    const refusal = (diagnostic: string, hint: string) => new BuildError(
+      tool ? `${tool}: ${diagnostic.charAt(0).toLowerCase()}${diagnostic.slice(1)}` : diagnostic,
+      hint,
+    );
     if (!sheet.isClosed()) {
       const rim = sheet.getBoundaryEdges().length;
-      throw new BuildError(
+      throw refusal(
         `The surface is open along ${rim} edge${rim === 1 ? "" : "s"}, so it does not enclose a volume.`,
         "Close the opening, by adding the missing faces or filling the open rim, before making the surface a solid.",
       );
@@ -229,7 +235,7 @@ export class SheetOps {
     let outward: TopoDS_Solid | null;
     try {
       if (!maker.IsDone()) {
-        throw new BuildError(
+        throw refusal(
           "The kernel could not make a solid from the closed surface.",
           "Check the surface for faces that overlap or cross each other.",
         );
@@ -247,13 +253,13 @@ export class SheetOps {
     }
 
     if (!outward) {
-      throw new BuildError(
+      throw refusal(
         "The closed surface could not be oriented as a solid.",
         "Check the surface for faces that overlap or cross each other.",
       );
     }
     try {
-      requireValidSolid(outward, "Solid from closed surface", 1);
+      requireValidSolid(outward, tool ?? "Solid from closed surface", 1);
       return Solid.fromTopoDSSolid(outward);
     } catch (error) {
       outward.delete();

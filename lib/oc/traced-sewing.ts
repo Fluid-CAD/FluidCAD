@@ -48,10 +48,14 @@ class RecordedMaker implements ShapeMaker {
  *   where the new faces close it — a cap on a surface.
  * - `solid`: one solid, closed by the new faces; anything else is refused
  *   with `refusal` — a cap on a solid.
+ * - `closed-solids`: each surface the sewing left with no rim a solid,
+ *   oriented outward, the others surfaces — a fill joining the surface
+ *   whose rim it fills.
  */
 export type SewnClosing =
   | { kind: 'surfaces' }
-  | { kind: 'solid'; refusal: BuildError };
+  | { kind: 'solid'; refusal: BuildError }
+  | { kind: 'closed-solids' };
 
 /** New faces to sew into bodies, and what is traced through the sewing. */
 export type SewRequest = {
@@ -99,8 +103,8 @@ export type Sewn = {
 /**
  * Sews new faces into bodies and reads what the sewing did: the one place
  * a tool joins faces it made to bodies the scene holds — delete face's
- * caps — so the history, the colours and the closing into a solid are
- * read the same for each.
+ * caps, a fill along a surface's rim — so the history, the colours and the
+ * closing into a solid are read the same for each.
  */
 export class TracedSewing {
   /**
@@ -197,6 +201,7 @@ export class TracedSewing {
    */
   private static closed(sewn: TopoDS_Shape, freeEdges: number, { closing, tool }: SewRequest): BodyShape[] {
     const made = ShapeFactory.adoptAll(sewn) as BodyShape[];
+    const solids: BodyShape[] = [];
     try {
       if (made.some(shape => !shape.isSheet())) {
         throw new Error(`TracedSewing: sewing returned ${made.map(shape => shape.getType()).join(', ')}.`);
@@ -210,13 +215,27 @@ export class TracedSewing {
         sheets[0].dispose();
         return [solid];
       }
-      for (const sheet of sheets) {
+      const bodies = sheets.map(sheet => {
+        if (closing.kind === 'closed-solids' && sheet.isClosed()) {
+          const solid = SheetOps.solidFromClosed(sheet, tool);
+          solids.push(solid);
+          return solid;
+        }
         requireValidSheet(sheet.getShape(), tool, 1);
-      }
-      return sheets;
+        return sheet;
+      });
+      sheets.filter(sheet => !bodies.includes(sheet)).forEach(sheet => sheet.dispose());
+      return bodies;
     } catch (error) {
-      made.forEach(shape => shape.dispose());
+      [...made, ...solids].forEach(shape => shape.dispose());
       throw error;
     }
+  }
+
+  /** Frees everything a sewing made: what a preview only checked, or a result a later refusal left unused. */
+  static release(sewn: Pick<Sewn, 'bodies' | 'history' | 'colors'>): void {
+    ShapeHistoryTracker.shapesOf(sewn.history).forEach(shape => shape.dispose());
+    ColorTransfer.disposeCarried(sewn.colors);
+    sewn.bodies.forEach(body => body.dispose());
   }
 }

@@ -85,14 +85,9 @@ const LAST_SELECTION_CHIP: PickSlotChip = {
  *   result, a loaded curve) or a sketch's wire as the whole object, an edge
  *   of a solid or a surface as that edge, and the timeline row of a sketch
  *   or a curve object as that object;
- * - a **surface** row takes a face of a surface as the whole object holding
- *   it, a face of a solid as that face, and the timeline row of an object
- *   holding a surface as that object. Where the object holds several
- *   surface bodies — the pieces a split leaves — a face of one takes that
- *   body alone, a piece: its chip reads "Surface 9 · Split 2", it lights
- *   alone, and it is sent as its faces, which the server writes
- *   `sp.front()` / `sp.back()`; an edit's argument that resolved to every
- *   face of one piece reopens on that piece's chip.
+ * - a **surface** row takes a face as that face, of a solid or of a
+ *   surface — the statement itself where the face is the whole of it — and
+ *   the timeline row of an object holding a surface as that object.
  *
  * Two rows take something else beside: a curve row of **guides**
  * (`vertices`) takes a vertex as the point it lies at, and a row of **faces
@@ -239,11 +234,6 @@ export class OperandSlotControl {
     return this.catalogue.takes(type);
   }
 
-  /** What a hover over a sub-shape lights where a click takes more than it: the bodies taken whole ({@link OperandOptions.hoverBodies}). */
-  hoverBodies(shapeId: string, sub: SubSelection): string[] | null {
-    return this.catalogue.hoverBodies(shapeId, sub);
-  }
-
   /** Mark the slot as the live pick target (the primary border). */
   setArmed(armed: boolean): void {
     this.slot.setArmed(armed);
@@ -331,8 +321,7 @@ export class OperandSlotControl {
         // The statement's own element: it stays whatever the scene shows of it.
         return [pick];
       }
-      // A piece is its body's faces, which the render re-minted too.
-      if ((pick.kind === 'entity' || pick.kind === 'piece') && opts.dropEntities) {
+      if (pick.kind === 'entity' && opts.dropEntities) {
         return [];
       }
       const match = this.catalogue.pickLike(pick);
@@ -505,31 +494,24 @@ export class OperandSlotControl {
     return true;
   }
 
-  /**
-   * What Apply sends: the statement's own argument kept, or the picks — a
-   * piece as its faces, one face pick each, which the server names through
-   * the statement holding it (`sp.front()`).
-   */
+  /** What Apply sends: the statement's own argument kept, or the picks. */
   picks(): OperandSlotPicks {
     if (this.keeping || this.untouched()) {
       return { keep: true };
     }
     return {
-      picks: this.picked.flatMap((pick): OperandSlotPick[] => {
+      picks: this.picked.map((pick): OperandSlotPick => {
         if (pick.kind === 'kept') {
-          return [{ kind: 'kept', sourceIndex: pick.sourceIndex, ref: this.keepAt(pick).ref }];
+          return { kind: 'kept', sourceIndex: pick.sourceIndex, ref: this.keepAt(pick).ref };
         }
         if (pick.kind === 'entity') {
-          return [{ kind: 'entity', entity: pick.entity }];
-        }
-        if (pick.kind === 'piece') {
-          return OperandOptions.pieceFaces(pick).map(entity => ({ kind: 'entity', entity }));
+          return { kind: 'entity', entity: pick.entity };
         }
         const sketch = pick.option.sketch?.row;
-        return [sketch ? { kind: 'object', row: pick.option.row, sketch } : { kind: 'object', row: pick.option.row }];
+        return sketch ? { kind: 'object', row: pick.option.row, sketch } : { kind: 'object', row: pick.option.row };
       }),
       objects: this.picked.flatMap(pick => pick.kind === 'object' ? [pick.option.row] : []),
-      entities: this.picked.flatMap(pick => pick.kind === 'entity' ? [pick.entity] : pick.kind === 'piece' ? OperandOptions.pieceFaces(pick) : []),
+      entities: this.picked.flatMap(pick => pick.kind === 'entity' ? [pick.entity] : []),
     };
   }
 
@@ -594,10 +576,6 @@ export class OperandSlotControl {
         loose.push(item);
         lines.push(entityEdgeLine(item.pick.entity, this.catalogue.sceneObjects));
         continue;
-      }
-      // A surface piece has no curves to sort (a curve row never reads one).
-      if (item.pick.kind === 'piece') {
-        return null;
       }
       const curves = wireEdgeLines(item.pick.option, this.catalogue.sceneObjects);
       const closure = curves && curveClosure(curves);
@@ -759,34 +737,23 @@ export class OperandSlotControl {
   private chipFor(pick: OperandPick): PickSlotChip {
     const badge = this.multiple ? undefined : '●';
     if (pick.kind === 'kept') {
-      // The element as written — or the piece it names, by that piece's own label; one that names a statement jumps to it.
-      const keep = this.keepAt(pick);
-      const { ref } = keep;
-      const label = this.keptLabel(keep);
+      // The element as written; one that names a statement jumps to it.
+      const { text, ref } = this.keepAt(pick);
       return ref?.kind === 'sketch'
-        ? { label, title: keep.text, removable: true, line: ref.line, onGoto: () => gotoSource({ filePath: ref.filePath, line: ref.line, column: ref.column }) }
-        : { label, title: keep.text, removable: true };
+        ? { label: text, removable: true, line: ref.line, onGoto: () => gotoSource({ filePath: ref.filePath, line: ref.line, column: ref.column }) }
+        : { label: text, removable: true };
     }
     if (pick.kind === 'object') {
       return sourceChip(pick.option, { badge, removable: true });
     }
-    if (pick.kind === 'piece') {
-      return { label: pick.piece.label, badge, removable: true };
-    }
     return { label: ENTITY_CHIP[pick.entity.sub.type], badge, removable: true };
-  }
-
-  /** How a kept element reads on its chip: the piece it names (`sp.front()` reads "Surface 9 · Split 2"), else as written. */
-  private keptLabel(keep: OperandKeep): string {
-    const own = this.resolved(keep);
-    return own?.length === 1 && own[0].kind === 'piece' ? own[0].piece.label : keep.text;
   }
 
   private render(): void {
     const chips = this.keeping
       ? (this.keeps ?? []).map((keep): PickSlotChip => this.keepsSelection ? LAST_SELECTION_CHIP
-        : this.multiple ? { label: `Current: ${this.keptLabel(keep)}`, title: keep.text, removable: true }
-          : keepChip(this.keptLabel(keep)))
+        : this.multiple ? { label: `Current: ${keep.text}`, title: keep.text, removable: true }
+          : keepChip(keep.text))
       : this.picked.map(pick => this.chipFor(pick));
     this.slot.setChips(chips);
     // A list keeps its prompt under the chips: it always takes one more.

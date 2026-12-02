@@ -1,10 +1,9 @@
 import { fetchSketchNames, type SourceSlotRef } from '../../api';
 import { edgeChains, shapeEdgeLines, type EdgeLine } from '../../helpers/edge-chains';
 import { sameEntity } from '../../helpers/entities';
-import { faceCountOf, holdsSurface, modelShapeIdsOf, modelShapesOf } from '../../helpers/scene-utils';
+import { faceCountOf, holdsSurface, MODEL_KINDS, modelShapeIdsOf, modelShapesOf } from '../../helpers/scene-utils';
 import type { SceneObjectRender, SubSelection } from '../../types';
 import type { SelectedEntity } from '../../viewer';
-import { ShapeLabels } from '../../../../lib/rendering/shape-labels.js';
 import { consumedLabel, consumerName } from './consumed-option';
 import {
   collectWireSources, labelWithSketchNames, resolveWireByShapeId, resolveWireRow, sketchWireShapeIds,
@@ -41,32 +40,14 @@ export type OperandOption = {
   sketch?: OperandOption;
 };
 
-/**
- * One surface body of a statement that holds several — a piece a split
- * left — taken on its own. It is sent as its faces, one face pick each, and
- * the server names it through its statement (`sp.front()`, `sp.back()`).
- */
-export type PieceOption = {
-  /** The body's shape id in this render. */
-  shapeId: string;
-  /** How many faces the body has: a pick of it is one face pick per face. */
-  faces: number;
-  /** "Surface 9 · Split 2": the body's Shapes-panel label and its statement's name. */
-  label: string;
-  /** The statement holding it, as a whole object. */
-  owner: OperandOption;
-};
-
 /** A pick the user made, or what a kept element stands for in the scene. */
 export type ScenePick =
   | { kind: 'object'; option: OperandOption }
-  | { kind: 'entity'; entity: SelectedEntity }
-  | { kind: 'piece'; piece: PieceOption };
+  | { kind: 'entity'; entity: SelectedEntity };
 
-/** What a click on a sub-shape stands for: a whole object, by the statement that made it, one surface body of it, or the edge or face itself. */
+/** What a click on a sub-shape stands for: a whole object, by the statement that made it, or the edge or face itself. */
 type Clicked =
   | { kind: 'object'; row: SceneObjectRender; loc: { filePath: string; line: number } }
-  | { kind: 'piece'; piece: PieceOption }
   /** One entity of a sketch on its own, while entities are picked. */
   | { kind: 'entity-object'; option: OperandOption }
   | { kind: 'entity'; entity: SelectedEntity };
@@ -91,11 +72,11 @@ export type OperandHighlight = {
  *   result, a loaded curve) or a sketch's wire is the whole object, an edge
  *   of a solid or a surface is that edge, and the timeline row of a sketch
  *   or a curve object is that object;
- * - for **surfaces**, a face of a surface is the whole object holding it, a
- *   face of a solid is that face, and the timeline row of an object holding
- *   a surface is that object. Where the object holds several surface bodies
- *   — the pieces a split leaves — a face of one is that body alone, a
- *   {@link PieceOption}; the object's row is still all of them.
+ * - for **surfaces**, a face is that face — of a solid or of a surface —
+ *   and the timeline row of an object holding a surface is that object. A
+ *   face that is the whole of its statement (the statement holds that one
+ *   surface, and it has no other face) is the statement: the same faces,
+ *   written as its variable.
  *
  * Which rows are curve objects and which hold a surface is asked of what
  * the scene rows hold (`isCurveObject`, `holdsSurface`), so a tool that
@@ -118,8 +99,6 @@ export class OperandOptions {
   private options: OperandOption[] = [];
   /** The entities of the sketches on offer, each by its own statement; none unless the catalogue takes them. */
   private entityOptions: OperandOption[] = [];
-  /** The surface bodies of the statements holding several, each on its own; none for a curve catalogue. */
-  private pieces: PieceOption[] = [];
   /** A curve catalogue's options as the wire-source collector gave them, for the name lookup. */
   private wireSources: SketchProfileOption[] = [];
 
@@ -163,7 +142,6 @@ export class OperandOptions {
     this.scene = sceneObjects;
     this.options = this.collectOptions();
     this.entityOptions = this.collectEntityOptions();
-    this.pieces = this.collectPieces();
   }
 
   /**
@@ -204,9 +182,9 @@ export class OperandOptions {
     return held.sketch ? this.entityOptionAt(held) : this.optionAt(held);
   }
 
-  /** A pick as this scene offers it: a whole object re-found by its statement (undefined when gone), an entity or a piece as it is. */
+  /** A pick as this scene offers it: a whole object re-found by its statement (undefined when gone), an entity as it is. */
   pickLike(pick: ScenePick): ScenePick | undefined {
-    if (pick.kind !== 'object') {
+    if (pick.kind === 'entity') {
       return pick;
     }
     const match = this.optionLike(pick.option);
@@ -223,10 +201,9 @@ export class OperandOptions {
    * curves, an edge of a curve object or a sketch's wire stands for the
    * whole object — or, with `entityPicking`, a sketch's wire for the one
    * entity drawn there — and an edge that has no statement to name is the
-   * edge; for surfaces, a face of a surface stands for the whole object
-   * holding it — for its body alone where the object holds several, or for
-   * itself in a catalogue of faces only — and a face of a solid is the face.
-   * A vertex is itself where the catalogue takes them.
+   * edge; for surfaces, a face is the face — of a solid or of a surface —
+   * unless it is the whole of its statement ({@link wholeStatementOf}), which
+   * it then stands for. A vertex is itself where the catalogue takes them.
    * A whole object is refused when the scene cannot name it. Null for what
    * the kind does not take.
    */
@@ -261,8 +238,8 @@ export class OperandOptions {
 
   /**
    * Whether a click on this sub-shape is taken as the edge or the face
-   * itself — an edge of a solid or a surface for curves, a face of a solid
-   * (any face, in a catalogue of faces only) for surfaces — and so can be
+   * itself — an edge of a solid or a surface for curves, a face that is not
+   * the whole of its statement for surfaces — and so can be
    * grown by a double-click or a right-click group. A pick that stands for a
    * whole object is whole already, and a vertex grows nothing.
    */
@@ -273,25 +250,19 @@ export class OperandOptions {
     if (this.kind === 'curve') {
       return sub.type === 'edge' && !resolveWireByShapeId(shapeId, this.scene)?.sourceLocation;
     }
-    return sub.type === 'face' && (this.takesFacesOnly || !this.surfaceHolder(shapeId)?.sourceLocation);
+    return sub.type === 'face' && (this.takesFacesOnly || !this.wholeStatementOf(shapeId));
   }
 
   /**
    * What a kept element of a statement stands for in this scene, as picks:
-   * the statement it names — whole, or one entity of a sketch — the piece
-   * its faces make up when they are every face of one ({@link pieceOf}), or
-   * the edges, faces or vertices its selection resolved to. Null when
-   * nothing here can stand in for it (an expression, a statement the scene
-   * does not offer).
+   * the statement it names — whole, or one entity of a sketch — or the edges,
+   * faces or vertices its selection resolved to. Null when nothing here can stand in
+   * for it (an expression, a statement the scene does not offer).
    */
   resolve(ref: SourceSlotRef | null): ScenePick[] | null {
     if (ref?.kind === 'sketch') {
       const option = this.optionAt(ref) ?? this.entityOptionAt(ref);
       return option ? [{ kind: 'object', option }] : null;
-    }
-    const piece = ref?.kind === 'entities' ? this.pieceOf(ref.entities) : undefined;
-    if (piece) {
-      return [{ kind: 'piece', piece }];
     }
     if (ref?.kind === 'entities' && ref.entities.length > 0) {
       const picks: ScenePick[] = [];
@@ -314,8 +285,6 @@ export class OperandOptions {
   light(pick: ScenePick, lit: OperandHighlight): void {
     if (pick.kind === 'entity') {
       lit.entities.push(pick.entity);
-    } else if (pick.kind === 'piece') {
-      lit.shapeIds.push(pick.piece.shapeId);
     } else if (pick.option.sketch) {
       lit.wireIds.push(...OperandOptions.drawnShapeIds(pick.option.row));
     } else if (this.kind === 'curve') {
@@ -363,25 +332,12 @@ export class OperandOptions {
       : [option];
   }
 
-  /** The same object, piece or entity, taken the same way. */
+  /** The same object or entity, taken the same way. */
   static same(a: ScenePick, b: ScenePick): boolean {
     if (a.kind === 'entity' && b.kind === 'entity') {
       return sameEntity(a.entity, b.entity);
     }
-    if (a.kind === 'piece' && b.kind === 'piece') {
-      return a.piece.shapeId === b.piece.shapeId;
-    }
     return a.kind === 'object' && b.kind === 'object' && OperandOptions.sameOption(a.option, b.option);
-  }
-
-  /**
-   * The faces of a picked piece, one face pick each — how the requests
-   * carry it; nothing for any other pick.
-   */
-  static pieceFaces(pick: ScenePick): SelectedEntity[] {
-    return pick.kind === 'piece'
-      ? Array.from({ length: pick.piece.faces }, (_, index): SelectedEntity => ({ shapeId: pick.piece.shapeId, sub: { type: 'face', index } }))
-      : [];
   }
 
   /** The same statement, taken the same way: whole, or as one entity of its sketch. */
@@ -392,16 +348,9 @@ export class OperandOptions {
   /**
    * Whether a new pick takes the place of something held: an entity of a
    * sketch that of its sketch held whole, and a sketch that of its
-   * entities held one by one; a piece that of its statement held whole, and
-   * a statement that of its pieces.
+   * entities held one by one.
    */
   static supersedes(pick: ScenePick, held: ScenePick): boolean {
-    if (pick.kind === 'piece' && held.kind === 'object') {
-      return OperandOptions.sameOption(pick.piece.owner, held.option);
-    }
-    if (pick.kind === 'object' && held.kind === 'piece') {
-      return OperandOptions.sameOption(pick.option, held.piece.owner);
-    }
     if (pick.kind !== 'object' || held.kind !== 'object') {
       return false;
     }
@@ -443,80 +392,25 @@ export class OperandOptions {
     if (sub.type !== 'face') {
       return null;
     }
-    const holder = this.takesFacesOnly ? undefined : this.surfaceHolder(shapeId);
-    if (holder?.sourceLocation) {
-      const piece = this.pieceAt(shapeId);
-      return piece ? { kind: 'piece', piece } : { kind: 'object', row: holder, loc: holder.sourceLocation };
-    }
-    return { kind: 'entity', entity: { shapeId, sub } };
+    const whole = this.takesFacesOnly ? undefined : this.wholeStatementOf(shapeId);
+    return whole?.sourceLocation
+      ? { kind: 'object', row: whole, loc: whole.sourceLocation }
+      : { kind: 'entity', entity: { shapeId, sub } };
   }
 
   /**
-   * What a hover over a sub-shape lights, where a click takes more than the
-   * face under the cursor: the bodies a click on a face of a surface takes —
-   * its piece, or every body of the object holding it. Null where a click
-   * takes the face, the edge or the wire itself, which the hover lights as
-   * it always does.
+   * The statement a face of the surface `shapeId` is the whole of — it holds
+   * that one surface and nothing else, and the surface has that one face —
+   * or undefined: a click on the face then means the statement itself, the
+   * same faces written as its variable (`thicken(2, wall)`).
    */
-  hoverBodies(shapeId: string, sub: SubSelection): string[] | null {
-    if (this.kind !== 'surface' || sub?.type !== 'face') {
-      return null;
-    }
-    const clicked = this.clicked(shapeId, sub, false);
-    if (clicked?.kind === 'piece') {
-      return [clicked.piece.shapeId];
-    }
-    if (clicked?.kind === 'object') {
-      return this.rowsAt(clicked.loc).flatMap(row => modelShapeIdsOf(row, this.scene));
-    }
-    return null;
-  }
-
-  /** The piece a face of `shapeId` belongs to, when its statement holds several surface bodies. */
-  private pieceAt(shapeId: string): PieceOption | undefined {
-    return this.pieces.find(piece => piece.shapeId === shapeId);
-  }
-
-  /**
-   * The piece `entities` make up when they are every face of one, each
-   * once: how an argument naming a piece (`sp.front()`) resolves.
-   */
-  private pieceOf(entities: readonly { shapeId: string; sub: { type: string; index: number } }[]): PieceOption | undefined {
-    const piece = entities.length > 0 ? this.pieceAt(entities[0].shapeId) : undefined;
-    if (!piece || entities.length !== piece.faces) {
+  private wholeStatementOf(shapeId: string): SceneObjectRender | undefined {
+    const holder = this.surfaceHolder(shapeId);
+    if (!holder?.sourceLocation) {
       return undefined;
     }
-    const faces = new Set(entities.map(entity => entity.shapeId === piece.shapeId && entity.sub.type === 'face' ? entity.sub.index : -1));
-    return faces.size === piece.faces && [...faces].every(index => index >= 0 && index < piece.faces) ? piece : undefined;
-  }
-
-  /**
-   * The surface bodies of each statement holding more than one — the
-   * pieces a split leaves —, each named after its Shapes-panel label and
-   * its statement. A statement holding one surface is taken whole, and so
-   * is a body whose faces the render does not list: it could not be sent
-   * as its faces.
-   */
-  private collectPieces(): PieceOption[] {
-    if (this.kind !== 'surface' || this.takesFacesOnly) {
-      return [];
-    }
-    const labels = ShapeLabels.labelsFor(this.scene);
-    return this.options.flatMap(owner => {
-      const bodies = this.rowsAt(owner).flatMap(row => modelShapesOf(row, this.scene, ['surface']));
-      if (bodies.length < 2) {
-        return [];
-      }
-      return bodies.flatMap((body): PieceOption[] => {
-        const faces = faceCountOf(body);
-        return body.shapeId && faces > 0 ? [{
-          shapeId: body.shapeId,
-          faces,
-          label: `${labels.get(body.shapeId)?.label ?? 'Surface'} · ${owner.row.name || owner.label}`,
-          owner,
-        }] : [];
-      });
-    });
+    const held = this.rowsAt(holder.sourceLocation).flatMap(row => modelShapesOf(row, this.scene, MODEL_KINDS));
+    return held.length === 1 && held[0].shapeId === shapeId && faceCountOf(held[0]) === 1 ? holder : undefined;
   }
 
   /** A whole object as a pick, by the statement that made it — refused when the scene cannot name it. */

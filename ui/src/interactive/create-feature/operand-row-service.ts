@@ -217,8 +217,8 @@ export abstract class OperandRowService<
   /**
    * The refusal given of the values on show — by the engine's preview, with
    * nothing to draw (a surface cut given a solid), or by the statement
-   * preview (a pick the server cannot name, such as a flat piece of a split
-   * as a cut) — or null: Apply is held back by it, as by a stand-in's, until
+   * preview (a pick the server refuses, such as a statement of the other
+   * tab's kind among a split's targets) — or null: Apply is held back by it, as by a stand-in's, until
    * the rows change or the scene does.
    */
   private refusal: string | null = null;
@@ -584,7 +584,6 @@ export abstract class OperandRowService<
     this.viewer.pickFilter = 'all';
     this.viewer.pickSketchWires = false;
     this.viewer.pickAxes = false;
-    this.viewer.hoverBodies = null;
     for (const extra of this.extras) {
       extra.release();
     }
@@ -1127,10 +1126,6 @@ export abstract class OperandRowService<
     const row = this.armedOperandRow();
     const armedExtra = this.armedExtra();
     applyPickChannels(this.viewer, row === null ? armedExtra.channels() : this.panel.slot(row).channels());
-    // The hover lights what a click in the armed row takes: a surface whole, or its piece.
-    const slot = row === null ? null : this.panel.slot(row);
-    this.viewer.hoverBodies = slot ? (shapeId, sub) => slot.hoverBodies(shapeId, sub)
-      : armedExtra?.hoverBodies ? (shapeId, sub) => armedExtra.hoverBodies!(shapeId, sub) : null;
     for (const extra of this.extras) {
       extra.aim(extra === armedExtra);
     }

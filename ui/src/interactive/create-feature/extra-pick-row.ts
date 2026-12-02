@@ -51,8 +51,6 @@ export interface ExtraPickRow {
    * without it takes no hover.
    */
   hover?(shapeId: string | null, sub: SubSelection, clientX: number, clientY: number): void;
-  /** What a hover over a face lights while the row is armed, where a click takes more than the face (a surface whole, its piece); null for the face alone. */
-  hoverBodies?(shapeId: string, sub: SubSelection): string[] | null;
   /** A timeline row while armed: `ignored` when the row takes nothing from it. */
   takeRow(row: SceneObjectRender): PickOutcome;
   /**

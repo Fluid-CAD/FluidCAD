@@ -583,6 +583,21 @@ describe('the Split dialog — Face tab', () => {
     expect(chips('targets')).toEqual(['Picked face', 'Sheet', 'Skin']);
   });
 
+  it('grows Targets by a face\'s bucket on a double-click and by a right-click group, as plain faces; Cut grows by neither', async () => {
+    server.bucket = () => ({ members: [face(1), face(2), face(3), face(4)] });
+    const { service, tab, chips, click, arm } = mount();
+    service.enter();
+    tab('Face');
+    click(face(2));
+    await service.handleDoubleClick('block-solid', face(2).sub);
+    expect(chips('targets')).toHaveLength(4);
+    arm('cut');
+    click(face(1));
+    await settle();
+    await service.handleDoubleClick('block-solid', face(1).sub);
+    expect(chips('cut')).toEqual(['Picked face']);
+  });
+
   it('cuts with a plane, a sketch line, a surface — whole or as faces — or a curve — whole or as edges', async () => {
     const { service, tab, arm, chips, click, originPlane, highlights } = mount();
     service.enter();

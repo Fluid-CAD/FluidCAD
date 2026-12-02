@@ -871,7 +871,7 @@ describe('PartFeatureDialogs', () => {
     expect(registry.pinsSketchToolbar).toBe(false);
   });
 
-  it('registers Split for split rows, opened from its own button only, with the claims of a cut and targets', () => {
+  it('registers Split for split rows, opened from its own button only, with the claims of a cut and the targets of two tabs', () => {
     const dialog = registry.get('split')!;
     expect(dialog.editRowTypes).toEqual(['split']);
     expect(registry.forParsedFeature('split')).toBe(dialog);
@@ -883,14 +883,15 @@ describe('PartFeatureDialogs', () => {
 
     // Armed, a click lands in the armed row, a timeline row lands in the row
     // that takes it, Cut takes a sketch's wire, and a plane quad while Cut is
-    // armed. Neither row grows by a double-click or the right-click menu.
+    // armed. The Face tab's Targets, a surface row, grows by a double-click
+    // or the right-click menu.
     expect(dialog.isPicking).toBe(false);
     expect(registry.routeClick('s1', FACE)).toBe(false);
     const service = arm('split');
     expect(dialog.isPicking).toBe(true);
     expect(registry.routeClick('s1', FACE)).toBe(true);
-    expect(registry.routeContextMenu('s1', FACE, 1, 2)).toBe(false);
-    expect(registry.routeDoubleClick('s1', FACE)).toBe(false);
+    expect(registry.routeContextMenu('s1', FACE, 1, 2)).toBe(true);
+    expect(registry.routeDoubleClick('s1', FACE)).toBe(true);
     expect(registry.routeTimelinePick(ROW)).toBe(true);
     expect(registry.routeSketchPick('w1')).toBe(true);
     expect(registry.routePlanePick('q1')).toBe(false);

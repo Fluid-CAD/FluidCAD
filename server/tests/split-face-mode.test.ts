@@ -28,7 +28,6 @@ import type { Scene } from '../../lib/rendering/scene.js';
 import {
   applyFeatureEdit,
   FeatureCallees,
-  parseFeatureStatement,
   type ApplyFeatureEditSpec,
   type OperandPick,
 } from '../src/apply-feature-edit/index.ts';

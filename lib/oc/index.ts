@@ -21,6 +21,8 @@ export { ThickenOps } from "./thicken-ops.js";
 export type { ThickenResult } from "./thicken-ops.js";
 export { FillOps } from "./fill-ops.js";
 export type { FillBoundaryEdge, FillOrder, FillRequest, FillResult } from "./fill-ops.js";
+export { DeleteFaceOps } from "./delete-face-ops.js";
+export type { DeleteFaceMode, DeleteFaceResult } from "./delete-face-ops.js";
 export { EdgeQuery } from "./edge-query.js";
 export { FaceQuery } from "./face-query.js";
 export { ProjectionOps, ProjectionOps as Intersection } from "./projection-ops.js";

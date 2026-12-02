@@ -691,6 +691,30 @@ describe('the operand-row service — requests', () => {
     expect(applied(again.service)).toHaveLength(1);
   });
 
+  it('holds Apply on what a stand-in preview refuses without saying it twice: the warning stays beside it, the message as it was', async () => {
+    const OPEN = 'intersect: the faces only touch along an edge.';
+    server.routes.set('api/feature-ghost', () => ({ success: true, solids: [{ kind: 'wire', meshes: [] }], approximate: OPEN }));
+    const rig = mount();
+    rig.service.enter();
+    rig.click(edge(4));
+    rig.click(face(2));
+    await vi.advanceTimersByTimeAsync(300);
+    const warnings = () => {
+      const box = rig.panel().querySelector<HTMLElement>('[data-role="warnings"]')!;
+      return box.classList.contains('hidden') ? [] : [...box.children].map(line => line.textContent);
+    };
+    expect(warnings()).toEqual([OPEN]);
+    expect(rig.message()).toBe('');
+
+    rig.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applied(rig.service)).toEqual([]);
+    expect(rig.service.isActive).toBe(true);
+    // Said once, beside the preview; not again as the dialog's message.
+    expect(warnings()).toEqual([OPEN]);
+    expect(rig.message()).toBe('');
+  });
+
   it('previews a kept row as what the engine resolved it to, an edge in a curve row and a face in a surface row only', async () => {
     server.routes.set('api/feature-ghost', () => ({ success: true, solids: [] }));
     const TARGET: FeatureEditTarget = at(8);

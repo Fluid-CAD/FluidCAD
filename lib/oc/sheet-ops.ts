@@ -1,4 +1,4 @@
-import type { TopoDS_Edge, TopoDS_Face, TopoDS_Shape, TopoDS_Shell, TopoDS_Solid } from "ocjs-fluidcad";
+import type { BRepBuilderAPI_Sewing, TopoDS_Edge, TopoDS_Face, TopoDS_Shape, TopoDS_Shell, TopoDS_Solid } from "ocjs-fluidcad";
 import { getOC } from "./init.js";
 import { EdgeConvexityOps } from "./edge-convexity.js";
 import { FaceOps } from "./face-ops.js";
@@ -162,9 +162,15 @@ export class SheetOps {
    * (option 1), analyse degenerated shapes (2), cut free edges at their
    * intersections (3), manifold output only (4 off). Hands back the sewn
    * shape, which the caller owns, and how many free edges remain — a closed
-   * result has none.
+   * result has none. `trace`, when given, is called once the sewing is
+   * done and before it is freed, for a caller that reads what became of
+   * each face and edge sewn (`ModifiedSubShape`).
    */
-  static sewRaw(shapes: TopoDS_Shape[], tolerance: number): { sewn: TopoDS_Shape; freeEdges: number } {
+  static sewRaw(
+    shapes: TopoDS_Shape[],
+    tolerance: number,
+    trace?: (sewing: BRepBuilderAPI_Sewing) => void,
+  ): { sewn: TopoDS_Shape; freeEdges: number } {
     const oc = getOC();
     const sewing = new oc.BRepBuilderAPI_Sewing(tolerance, true, true, true, false);
     const progress = new oc.Message_ProgressRange();
@@ -173,6 +179,7 @@ export class SheetOps {
         sewing.Add(shape);
       }
       sewing.Perform(progress);
+      trace?.(sewing);
       return { sewn: sewing.SewedShape(), freeEdges: sewing.NbFreeEdges() };
     } finally {
       progress.delete();

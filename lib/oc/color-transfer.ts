@@ -7,6 +7,7 @@ import { Face } from "../common/face.js";
 import { FaceColorView } from "../common/face-color-view.js";
 import type { SceneObject } from "../common/scene-object.js";
 import type { CleanShapeLineage } from "./shape-ops.js";
+import type { ShapeMaker } from "../common/shape-history-tracker.js";
 
 /** A shape an operation consumes, with the colours its holder resolves for it. */
 export type SourceColors = { shape: Shape; colors: FaceColorView };
@@ -102,7 +103,8 @@ class ResultColors {
  * `SceneObject.getFaceColors`) and returned as `CarriedColor` records for
  * the feature holding the results to write; nothing here touches a shape.
  * Works for any `BRepBuilderAPI_MakeShape`-derived maker — fuse, cut,
- * fillet, chamfer, transform, etc.
+ * fillet, chamfer, transform, etc. — and any history read as one
+ * (`ShapeMaker`).
  */
 export class ColorTransfer {
   /** `shape` with no colours — for scratch inputs (ghosts, tests) the ops' signatures still ask for. */
@@ -135,7 +137,7 @@ export class ColorTransfer {
   static applyThroughMaker(
     sources: SourceColors[],
     results: Shape[],
-    maker: BRepBuilderAPI_MakeShape,
+    maker: ShapeMaker,
     remapFace?: (raw: TopoDS_Shape) => TopoDS_Shape[],
   ): CarriedColor[] {
     const oc = getOC();

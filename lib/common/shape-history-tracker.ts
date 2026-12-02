@@ -12,6 +12,14 @@ export type ShapeHistoryRecord<T> = {
   results: T[];
 };
 
+/**
+ * What the history and colour readers ask of an operation: its result, and
+ * what became of each face and edge of its input. A kernel maker answers
+ * it; so does a history recorded by hand over a finished result (see
+ * `DeleteFaceOps`), for an operation no single maker performs.
+ */
+export type ShapeMaker = Pick<BRepBuilderAPI_MakeShape, 'Shape' | 'Modified' | 'Generated' | 'IsDeleted'>;
+
 export type ShapeHistory = {
   addedFaces: Face[];
   modifiedFaces: ShapeHistoryRecord<Face>[];
@@ -90,7 +98,7 @@ export class ShapeHistoryTracker {
    * `opts.resultFaces` so the output is indexed once.
    */
   static collect(
-    maker: BRepBuilderAPI_MakeShape,
+    maker: ShapeMaker,
     inputs: Shape[],
     opts: { skipAdded?: boolean; resultFaces?: OrientedFaces } = {},
   ): ShapeHistory {
@@ -144,7 +152,7 @@ export class ShapeHistoryTracker {
   }
 
   private static collectForType<T extends Shape>(
-    maker: BRepBuilderAPI_MakeShape,
+    maker: ShapeMaker,
     inputs: Shape[],
     type: TopAbs_ShapeEnum,
     outputRaws: TopoDS_Shape[],

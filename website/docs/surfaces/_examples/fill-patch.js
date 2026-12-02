@@ -29,8 +29,11 @@ const sideY = sketch('yz', () => {
 // one and the two lines make one closed loop of four sides. Tangent
 // continuity makes the patch flow out of both walls: each rim has one face
 // beside it, and the fill follows that face. The two lines have no face
-// beside them and are met in position.
+// beside them and are met in position. The patch runs along a rim of each
+// wall, so it joins them: one surface from z = 0 to 75.
 // highlight-next-line
 const patch = fill(low.endEdges(), sideX, high.startEdges(), sideY).continuity('g1');
 
-color('#5b9bd5', patch);
+// patch.faces() is the patch's own face, painted so the picture tells it
+// from the walls.
+color('#5b9bd5', patch.faces());

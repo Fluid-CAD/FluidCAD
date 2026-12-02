@@ -16,11 +16,11 @@ import fillGuides from '!!raw-loader!./_examples/fill-guides.js';
 
 Fill makes a surface inside a closed loop of edges and curves. It has three typical uses:
 
-- **Capping an opening** of a surface, or of the shell of a solid: the end of a tube, a hole in a skin.
+- **Closing an opening** of a surface: the end of a tube, a hole in a skin, or the opening [Delete face](/docs/surfaces/delete-face#leave-open) leaves when it takes a face off a solid.
 - **A face from a ring of curves** that no extrude, revolve, sweep or loft describes: a patch with three sides, with five, with a wavy outline.
 - **A flat face inside a closed sketch**, as a surface.
 
-The fill can meet the faces next to its boundary at an angle, tangent to them or with the same curvature, and it can be pulled through points and curves inside the loop. The result is a [surface](/docs/surfaces/introduction) of one face, a body of its own.
+The fill can meet the faces next to its boundary at an angle, tangent to them or with the same curvature, and it can be pulled through points and curves inside the loop. It is a [surface](/docs/surfaces/introduction) of one face. Where its boundary runs along the rim of a surface, the fill joins that surface, and a surface with no opening left becomes a solid (see [Joining the surface it fills](#joining-the-surface-it-fills)). Elsewhere the fill is a body of its own.
 
 ## In the viewport
 
@@ -28,18 +28,20 @@ The fill can meet the faces next to its boundary at an angle, tangent to them or
 2. Pick the boundary side by side: the edges and curves that go round the loop, in any order. A click takes one edge: an edge of a body, or one line or arc of a sketch. **Double-click** takes the whole loop a rim edge of a surface lies on, or the whole chain a sketch line is drawn in.
 3. The fill previews in green from the second or third pick on. While the loop is still open the preview is a stand-in (see [While the boundary is open](#while-the-boundary-is-open)); once it closes, it is the surface **Apply** will make.
 4. Choose a **Continuity**, and for **Tangent** or **Curvature** the **Adjacent faces** if the fill needs them (see [Continuity](#continuity)).
-5. Click **Apply**. The timeline gains a **Fill** row, and in the **Shapes** panel a **Surface** appears.
+5. Leave **Join** chosen at the top of the dialog to join the fill to the surfaces whose rim it runs along, or choose **New** to keep it a surface of its own (see [Joining the surface it fills](#joining-the-surface-it-fills)).
+6. Click **Apply**. The timeline gains a **Fill** row. In the **Shapes** panel, a fill that joined a surface takes that surface's place: a **Surface** while an opening is left, a **Solid** once none is. A fill that joined nothing appears as a **Surface** of its own.
 
 <UiFigure
   src="/img/docs/ui/fill-dialog.png"
-  alt="The Fill dialog with the top rim of a post picked, Tangent chosen and the post's wall picked as the adjacent face"
+  alt="The Fill dialog with Join chosen, the top rim of a post picked, Tangent chosen and the post's wall picked as the adjacent face"
   markers={[
-    {n: 1, x: 44, y: 19, label: 'Boundary', description: 'The closed loop to fill. Takes several picks: edges of solids and surfaces, single lines and arcs of sketches, and curves. Click a chip’s ✕ to drop it.'},
-    {n: 2, x: 44, y: 36.6, label: 'Continuity', description: 'How the fill meets the faces beside its boundary: Position, Tangent or Curvature.'},
-    {n: 3, x: 44, y: 50.6, label: 'Adjacent faces', description: 'The faces to be continuous with. Optional; shown for Tangent and Curvature. Left empty, the fill follows the faces along a surface’s rim.'},
-    {n: 4, x: 44, y: 74.5, label: 'Guides', description: 'Points and curves the fill passes through. Optional.'},
-    {n: 5, x: 44, y: 87.9, label: 'Apply', description: 'Writes fill(boundary) with its options. Exit closes the dialog without writing anything.'},
-    {n: 6, x: 5, y: 96, label: 'Statement', description: 'The statement Apply will write, updated as you pick.'},
+    {n: 1, x: 44, y: 10.8, label: 'Join / New', description: 'With Join, the fill becomes one body with the surfaces whose rim it runs along, a solid once no opening is left. With New, it stays a surface of its own.'},
+    {n: 2, x: 44, y: 24.1, label: 'Boundary', description: 'The closed loop to fill. Takes several picks: edges of solids and surfaces, single lines and arcs of sketches, and curves. Click a chip’s ✕ to drop it.'},
+    {n: 3, x: 44, y: 40.8, label: 'Continuity', description: 'How the fill meets the faces beside its boundary: Position, Tangent or Curvature.'},
+    {n: 4, x: 44, y: 54.1, label: 'Adjacent faces', description: 'The faces to be continuous with. Optional; shown for Tangent and Curvature. Left empty, the fill follows the faces along a surface’s rim.'},
+    {n: 5, x: 44, y: 76.7, label: 'Guides', description: 'Points and curves the fill passes through. Optional.'},
+    {n: 6, x: 44, y: 89.4, label: 'Apply', description: 'Writes fill(boundary) with its options, and .new() for New. Exit closes the dialog without writing anything.'},
+    {n: 7, x: 5, y: 97.1, label: 'Statement', description: 'The statement Apply will write, updated as you pick.'},
   ]}
 />
 
@@ -51,11 +53,11 @@ A boundary is picked one side at a time, so for most of the picking it is not cl
 
 ![Three sides of a rectangle picked in the Fill dialog, the surface previewed across the open side, and an orange line naming the two open ends](/img/docs/ui/fill-open-boundary.png)
 
-This preview is only feedback. It shows where the fill is going, not the surface you will get: the straight sides are a guess at what you have not picked yet. The orange line under the dialog says so and names the open ends. While it shows, **Apply** writes nothing and repeats the message; pick the missing side, and the preview becomes the real one.
+This preview is only feedback. It shows where the fill is going, not the surface you will get: the straight sides are a guess at what you have not picked yet. The orange line under the dialog says so and names the open ends. While it shows, **Apply** writes nothing; pick the missing side, and the preview becomes the real one.
 
 Picks that cannot enclose anything, such as one straight edge, show the message alone. In code there is no stand-in: `fill()` of an open boundary fails with the same message.
 
-## Capping an opening
+## Closing an opening
 
 A circle extruded on the [Surface tab](/docs/3d-operations/extrude#surface) is a tube with no ends. Double-click its top rim in the **Boundary** row and apply:
 
@@ -67,6 +69,13 @@ The dialog names edges with a selector, here `tube.endEdges()`, and gives the tu
 
 A loop that lies in a plane, with **Position** continuity and no guides, is filled with that plane exactly: the lid is flat, not a fitted surface that happens to be flat.
 
+The lid joins the tube, and the two are one surface, open at the bottom. Fill the bottom rim as well and no opening is left: the tube becomes a solid.
+
+```js
+const cup = fill(tube.endEdges());       // the top: one surface, open at the bottom
+const can = fill(cup.boundaryEdges());   // the bottom, the last opening: a solid
+```
+
 ## A face from a ring of curves
 
 The boundary may mix edges of bodies with curves and lines of sketches, as long as together they close one loop. Here two walls of a quarter pipe leave a gap. The top rim of one, the bottom rim of the other and two sketch lines go round it:
@@ -74,6 +83,8 @@ The boundary may mix edges of bodies with curves and lines of sketches, as long 
 ![Two walls of a quarter pipe with the gap between them closed by a patch](/img/docs/surfaces/fill-patch.png)
 
 <ExplainedCode code={fillPatch} fileName="pipe.part.js" />
+
+The patch runs along a rim of each wall, so it joins both: the two walls and the patch become one surface.
 
 A side that is missing is usually a line in a sketch, or a [bridge](/docs/curves/bridge) between two ends. The loop may have any number of sides. A boundary with a hole in it (a second loop inside the first) is not supported.
 
@@ -154,7 +165,7 @@ The fill is a fitted surface, and some requests have no good answer. What to exp
 
 - **The end of a round tube, or a hole's rim with the hole's wall picked.** A tangent fill is a dome, about half as high as the opening is wide. It cannot be flat: flat would crease against the wall.
 - **Curvature on such an end** builds, and warns that it is a little off tangent (about 0.7°) and does not match the curvature. Use **Tangent** unless you need the fuller shape.
-- **Faces that meet at a corner of the boundary** cannot all be continued: no smooth surface is tangent to two walls at the corner where they meet. The end of a square tube with **Tangent** is refused; cap it with **Position**, or fill it in separate patches.
+- **Faces that meet at a corner of the boundary** cannot all be continued: no smooth surface is tangent to two walls at the corner where they meet. The end of a square tube, or the top of an opened box, with **Tangent** is refused, and the message names the corner. Cap it with **Position**, or round the corner first with a fillet on the edge between the two walls.
 - **A gap between two walls** is met tangent across a quarter of a pipe. With **Curvature** a wide gap may come out tangent only, with a warning.
 
 A fill that builds is never refused for missing its continuity. It builds, and the warnings say how far off it is.
@@ -171,31 +182,50 @@ A sketch point is named through the sketch's return value, so the dialog adds `r
 
 A guide curve is met closely along its middle and a little less closely at its two free ends. A guide the surface cannot reach, such as a point beside the loop instead of over it, gives a warning. Guides that fight each other or a tangent boundary are refused.
 
-## A surface of its own
+## Joining the surface it fills
 
-The fill is a separate surface. It is **not** joined to the surfaces around it: a tube and its lid are two bodies in the **Shapes** panel, lying edge to edge. There is no tool yet that sews them into one.
+Where the boundary runs along the rim of a surface, the fill is joined to that surface: the two are sewn together along the rim, share its edges and become one body. **Join**, chosen when the dialog opens, does this, and the statement is `fill(…)` with nothing more.
 
-The boundary is read, not used up. A sketch or a curve in it is hidden and stays readable, as after an extrude; an edge of a body leaves the body as it is.
+| Boundary edge | Joined |
+|---------------|--------|
+| A rim edge of a surface (one face of the surface beside it) | That surface |
+| An edge between two faces of a surface | Nothing |
+| An edge of a solid | Nothing |
+| A curve, a sketch, or a line of a sketch | Nothing |
 
-To get a solid, [thicken](/docs/surfaces/thicken) the fill. Which way its normal points follows the direction the boundary is walked in, not the faces beside it, so look at the thicken preview and use a negative thickness for the other side.
+- Every surface with a rim edge in the boundary is joined. Several surfaces and the fill become one body: the two walls of the patch above, or the two halves of a tube's end.
+- While the body still has an opening, it is a surface. Once no rim is left, it is a solid: the top of a box opened with [Delete face](/docs/surfaces/delete-face#back-to-a-solid), or the second end of a tube.
+- The fill is never fused with a solid, not even one whose edges it runs along. It takes the place of the surfaces it joins and of nothing else.
+- With nothing to join, as on a sketch, on curves or on edges of a solid, the fill is a surface of its own.
+
+The joined surfaces leave the **Shapes** panel: the fill's statement holds the body now. A variable that named one of them reaches the body, so `color('red', opened)` after the fill paints the whole of it, and colours painted on a surface before the fill stay on its faces.
+
+**New** keeps the fill a surface of its own and writes `fill(…).new()`. The surface and the fill then lie edge to edge as two bodies. A lid needs that when it is to be [thickened](/docs/surfaces/thicken) together with the walls into a hollow part (see [Delete face](/docs/surfaces/delete-face#back-to-a-solid)).
+
+The boundary is read, not used up, apart from the surfaces the fill joins. A sketch or a curve in it is hidden and stays readable, as after an extrude; an edge of a solid leaves the solid as it is.
+
+On the rim of a surface the fill faces as the faces beside it do, whatever order the rim's edges are given in: a lid on an opened box faces up, as the box's top did. Elsewhere, on a sketch, on curves or on edges of a solid, its side follows the direction the boundary is walked in. Before you [thicken](/docs/surfaces/thicken) such a fill, look at the thicken preview, and use a negative thickness for the other side.
 
 ## Editing
 
-Double-click the **Fill** row in the timeline. The view rolls back to just before the statement and the dialog reopens with the boundary, the adjacent faces and the guides on chips and the **Continuity** as written.
+Double-click the **Fill** row in the timeline. The view rolls back to just before the statement and the dialog reopens with **Join** or **New**, the boundary, the adjacent faces and the guides on chips, and the **Continuity**, as written.
 
 - In **Boundary** and **Adjacent faces**, a pick adds to what the statement has, and a chip's ✕ takes a piece off.
 - In **Guides**, each guide is a chip as written. A chip's ✕ takes it out; a pick adds one after the others.
 - Emptying **Adjacent faces** or **Guides** removes `.adjacent()` or `.guides()` from the statement.
 - Switching to **Position** removes `.continuity()` and `.adjacent()` and leaves the guides.
+- Switching to **New** adds `.new()`, and switching to **Join** takes it out.
 
-**Apply** rewrites only what you changed. While the statement keeps a guide written as a point, the dialog shows no preview: apply to see the result. A statement written in a form the dialog cannot hold opens no dialog: a message says why, and you edit it in the source.
+**Apply** rewrites only what you changed. A guide point that lies on a vertex, such as a point of a sketch or a corner of a body, previews as that vertex. A point no vertex lies at, such as the centre of a circle, has nothing in the viewport to stand for it: while its chip is kept the dialog shows no preview, so apply to see the result. A statement written in a form the dialog cannot hold opens no dialog: a message says why, and you edit it in the source.
 
 ## In code
 
 ```js
 import { fill } from 'fluidcad/core';
 
-fill(tube.endEdges());                            // a flat lid on a rim
+fill(tube.endEdges());                            // a flat lid on a rim, joined to the tube
+fill(opened.boundaryEdges());                     // the opening Delete face left: a solid again
+fill(opened.boundaryEdges()).new();               // a lid of its own beside the opened body
 fill(a, b, c, d);                                 // four curves round a loop
 fill(outline);                                    // the face inside a closed sketch
 fill(wall.endEdges(), s.geometries.l1, s.geometries.l2);  // an edge of a body and two lines of a sketch
@@ -213,19 +243,22 @@ fill(outline).guides(marks.geometries.p, crown);  // through a point and a curve
 | `.continuity('g0' \| 'g1' \| 'g2')` | Position (the default), tangent or curvature. |
 | `.adjacent(...faces)` | The faces to be continuous with: face selections, or a surface or a solid for all of its faces. |
 | `.guides(...guides)` | Points and curves the fill passes through: vertices (`e.endEdges(0).start()`), sketch points, curves, sketches, edge selections. |
+| `.new()` | The fill stays a surface of its own: it is not joined to the surfaces whose rim it runs along. |
 
 The methods chain in any order. A `select(…)` cannot be written inside `.adjacent(…)` or `.guides(…)`: declare it on a line before the fill.
 
 A loop is easiest to give with a filter: `select(edge().boundary().farthest('z').withChain())` is the rim loop at the top of a surface.
 
-The result names its face and its rim:
+The result names its own face and the rim it still has:
 
 ```js
 const fl = fill(tube.endEdges());
 
-fl.faces()            // its one face
-fl.boundaryEdges()    // the loop it fills
+fl.faces()            // the fill's own face, joined or not
+fl.boundaryEdges()    // the rim the result still has: here the tube's other end; none for a solid
 ```
+
+With `.new()`, or with nothing to join, `boundaryEdges()` is the loop the fill fills.
 
 ## Errors and warnings
 
@@ -238,10 +271,12 @@ A refusal shows in the dialog in place of the preview, and on the row in the tim
 | The boundary forks | `fill: the boundary branches at (20, 10, 0); a curve cannot fork.` |
 | A curve lies on an edge that is in the boundary too | `fill: two boundary pieces overlap at (20, 0, 0).` |
 | Both faces beside an edge are adjacent faces | `fill: both faces beside edge 1 are in .adjacent(); list the one to be continuous with.` |
+| **Tangent** or **Curvature** where two faces beside the boundary meet at an angle at a corner, such as the top of an opened box | `fill: the faces beside the boundary meet at an angle at (140, 0, 10): one surface cannot be tangent to both.` Use **Position**, leave one of the two faces out of **Adjacent faces**, or round the corner first (a fillet on the edge between the two faces). |
 | No surface fits | `fill: could not fit a surface to this boundary (…what went wrong…).` Try **Position**, fewer guides, or simpler patches. |
 | A guide point taken on a selection that matches nothing | `fill: guide 1 names no point.` |
+| The fill could not be joined to a surface along its rim | `fill: the surface could not be joined to the surface from line 4 along its rim.` Choose **New** to keep the fill a surface of its own. |
 
-While you are still picking the loop, the dialog shows the open-boundary message in orange beside a stand-in preview (see [While the boundary is open](#while-the-boundary-is-open)); it goes when the loop closes.
+While you are still picking the loop, the dialog shows the open-boundary message in orange beside a stand-in preview (see [While the boundary is open](#while-the-boundary-is-open)); it goes when the loop closes. A fill that could not be joined shows its message the same way, in orange beside the preview of the fill, and **Apply** writes nothing until you choose **New** or change the picks.
 
 A warning does not stop the fill. It shows under the dialog in orange, and afterwards as a mark on the timeline row:
 

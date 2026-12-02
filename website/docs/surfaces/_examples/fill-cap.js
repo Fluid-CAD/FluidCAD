@@ -12,10 +12,11 @@ const tube = extrude(30, ring).surface();
 
 // Surfaces › Fill with the tube's top rim double-clicked into Boundary. The
 // rim is one closed loop lying in a plane, and nothing else is asked, so the
-// fill is that plane exactly: a flat lid. The tube is not changed; the lid
-// is a surface of its own, lying on the rim.
+// fill is that plane exactly: a flat lid. The rim is the tube's, so the lid
+// joins the tube: one surface, a cup still open at the bottom.
 // highlight-next-line
 const lid = fill(tube.endEdges());
 
-// Painted only so the picture tells the lid from the tube.
-color('#5b9bd5', lid);
+// lid.faces() is the lid's own face, painted only so the picture tells it
+// from the tube.
+color('#5b9bd5', lid.faces());

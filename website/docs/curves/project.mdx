@@ -21,7 +21,7 @@ Project throws curves onto faces: a logo or a parting line drawn flat and laid o
 
 1. Open the **Curves** menu on the toolbar and click **Project**. The dialog opens with the **Curves** row armed (blue border).
 2. Click the curves to throw: a sketch's wire takes the whole sketch, an edge of a curve (a helix, an intersection curve) takes the whole curve, and an edge of a solid or a surface takes that edge. A sketch's or a curve's row in the timeline works too. Once **Curves** holds a pick, **Onto** is armed.
-3. Click the faces to land on. A face of a solid is taken as that face; a face of a surface takes the whole surface, or, on a surface a split divided, the piece you click (`sp.front()`, `sp.back()`). As soon as both rows hold a pick, the projected curve previews in blue.
+3. Click the faces to land on. A click on a face takes that face, of a solid or of a surface; a surface that is a single face, such as an extruded line, is taken whole, as its row in the timeline takes any surface. As soon as both rows hold a pick, the projected curve previews in blue.
 4. Click **Apply**. The timeline gains a **Projected Curve** row and the statement is written to the file.
 
 <UiFigure
@@ -29,7 +29,7 @@ Project throws curves onto faces: a logo or a parting line drawn flat and laid o
   alt="The Project dialog with a sketch, a face of a dome and the world Z axis picked"
   markers={[
     {n: 1, x: 5, y: 11, label: 'Curves', description: 'The curves to throw. Takes several picks: whole sketches and curves, edges of solids and surfaces. Click a chip’s ✕ to drop it.'},
-    {n: 2, x: 5, y: 34, label: 'Onto', description: 'The faces the curves land on: faces of solids, whole surfaces, or both. Click a row to arm it before picking for it.'},
+    {n: 2, x: 5, y: 34, label: 'Onto', description: 'The faces the curves land on: faces of solids and of surfaces, and whole surfaces. Click a row to arm it before picking for it.'},
     {n: 3, x: 5, y: 54, label: 'Mode', description: 'Along direction: every point travels along one line. Normal to surface: every point goes to the closest point of the faces.'},
     {n: 4, x: 5, y: 66, label: 'Direction', description: 'The line, for Along direction only. Empty, it is the normal of the plane the curves lie in. Click the row to arm it, then pick a world axis, an axis, a straight edge, a connector, a plane or a planar face.'},
     {n: 5, x: 5, y: 78, label: 'Keep', description: 'Which images of the curves stay: Nearest, what faces them; All, every image.'},

@@ -20,7 +20,7 @@ Thicken gives a surface a thickness and so turns it into a solid. It is the way 
 
 1. Make the surface: [Extrude](/docs/3d-operations/extrude#surface), [Revolve](/docs/3d-operations/revolve#surface), [Sweep](/docs/3d-operations/sweep#surface) or [Loft](/docs/3d-operations/loft#surface) on the **Surface** tab, or [import](/docs/import-export/import) one from a STEP file.
 2. Open the **Surfaces** menu on the toolbar and click **Thicken**. The **Thicken** dialog opens on **Add**, with the **Surfaces** row armed (blue border).
-3. Click the surface in the viewport, or its row in the timeline. A click on any face of a surface takes the whole surface; on a surface a split divided, it takes the piece you click.
+3. Click the surface's row in the timeline to take it whole, or click faces in the viewport: a click takes the face you click, which is the whole surface when the surface is a single face, as an extruded line or arc is.
 4. Set the **Thickness**. As soon as the row holds a surface, the solid previews in green on the side it grows to.
 5. Click **Apply**. The timeline gains a **Thicken** row, and in the **Shapes** panel a **Solid** takes the surface's place.
 
@@ -29,7 +29,7 @@ Thicken gives a surface a thickness and so turns it into a solid. It is the way 
   alt="The Thicken dialog with a surface picked, thickness 2"
   markers={[
     {n: 1, x: 10, y: 14, label: 'Add / Remove / New', description: 'How the solid meets the model: fused with the solids it touches, cut out of them, or kept as a body of its own.'},
-    {n: 2, x: 10, y: 28, label: 'Surfaces', description: 'What to thicken. Takes several picks: whole surfaces, and faces of solids. Click a chip’s ✕ to drop it.'},
+    {n: 2, x: 10, y: 28, label: 'Surfaces', description: 'What to thicken. Takes several picks: whole surfaces, and faces of surfaces and of solids. Click a chip’s ✕ to drop it.'},
     {n: 3, x: 10, y: 46, label: 'Thickness', description: 'A number or an expression, never zero. Positive grows along the surface’s normal, negative against it.'},
     {n: 4, x: 77, y: 60.5, label: 'Symmetric', description: 'Half the thickness to each side of the surface. The sign then makes no difference.'},
     {n: 5, x: 10, y: 72, label: 'Scope', description: 'The solids Add and Remove work on; empty means every solid the thick shape meets. Click the slot, then solids. Hidden for New.'},
@@ -68,25 +68,21 @@ A curved surface has a limit on its inside: a wall thicker than the tightest ben
 
 | You click | The row takes | Written as |
 |-----------|---------------|------------|
-| A face of a surface, in the viewport | The whole surface | Its variable, `s` |
-| A face of one piece of a surface a split divided | That piece | `sp.front()` or `sp.back()` |
-| The timeline row of a surface | The surface | Its variable |
+| A face of a surface, in the viewport | That face | A selector, such as `s.sideFaces(1)` |
+| The face of a surface that is a single face, such as an extruded line | The whole surface | Its variable, `s` |
+| The timeline row of a surface | The whole surface: every face, and every surface the statement holds | Its variable |
 | A face of a solid | That face | A selector, such as `box.sideFaces(face().…)` |
 
-On a face of a solid, **double-click** to take the whole group it belongs to, such as every side face of an extrude, or **right-click** for a menu of its groups (its tangent faces, the faces of the feature that made it); hover an item to preview it, click it to add it. Several picks are written as a list: `thicken(2, [s, wing])`. A solid's timeline row is not taken: a whole solid has no open rim to thicken from, so pick its faces.
+On a face, **double-click** to take the whole group it belongs to, such as every side face of an extrude, or **right-click** for a menu of its groups (its tangent faces, the faces of the feature that made it); hover an item to preview it, click it to add it. Several picks are written as a list: `thicken(2, [s, wing])`. A solid's timeline row is not taken: a whole solid has no open rim to thicken from, so pick its faces.
 
-The dialog takes a surface whole. To thicken only some faces of a surface, write them in the code: `thicken(2, s.sideFaces(1))`.
-
-### One piece of a split
-
-A [split](/docs/3d-operations/split) that leaves a surface in more than one piece holds them all in one statement. A click on a face of one piece takes that piece alone: the hover lights the piece before you click, its chip reads like its row in the **Shapes** panel followed by the split, such as **Surface 9 · Split 2**, and only that piece is lit and previewed. The split's row in the timeline still takes every piece. The statement names the piece through the split, which the dialog binds to a variable when it has none:
+A face of a surface a [split](/docs/3d-operations/split) cut in pieces is written through the split, which the dialog binds to a variable when it has none. A wall with a window cut out of it holds the disc and the holed wall in one statement; a click on the disc takes the disc alone, and the split's timeline row takes both:
 
 ```js
 const sp = split(c, wall3).name('Split 2');
 thicken(2, sp.back()).name('Thicken 1');
 ```
 
-`sp.front()` is the piece on the front of the cut, `sp.back()` the piece behind it.
+`sp.front()` names the pieces on the front of the cut, `sp.back()` those behind it.
 
 ## What becomes of the surface
 
@@ -131,7 +127,7 @@ A colour painted on a surface stays on the solid's start faces, the ones on the 
 
 ## Editing
 
-Double-click the **Thicken** row in the timeline. The view rolls back to just before the statement and the dialog reopens: one chip per surface the statement names, as written, and the tab, **Thickness**, **Symmetric** and **Scope** as written. The preview reads the surfaces as they were before the statement used them up. A piece of a split reopens on its own chip, such as **Surface 9 · Split 2**; take it off and click the other piece to thicken that one instead.
+Double-click the **Thicken** row in the timeline. The view rolls back to just before the statement and the dialog reopens: one chip per surface the statement names, as written, and the tab, **Thickness**, **Symmetric** and **Scope** as written. The preview reads the surfaces as they were before the statement used them up. A face written through a split, such as `sp.back()`, reopens on its chip as written; take it off and click a face of the other piece to thicken that one instead.
 
 A chip's ✕ takes a surface off and a pick adds one after the others; the surfaces you leave are written back exactly as they were. **Apply** rewrites only what you changed: turning **Symmetric** off takes `.symmetric()` out and leaves the rest of the statement alone, and switching to **New** drops the `.scope(…)` chain. A statement written in a form the dialog cannot hold, such as a thickness or surfaces that are not plain arguments, opens no dialog: a message says why, and you edit it in the source.
 

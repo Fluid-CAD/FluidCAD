@@ -5,11 +5,10 @@ import './dom-reset';
 
 // Who owns viewport clicks in the extrude dialog. A face click lands in the
 // armed slot: the profile (the face to extrude — the default), the
-// up-to-face target, or the scope list. Region picking suspends the viewer's
-// own picking, so while it is live the face and scope slots draw quiet, and
-// any path that arms one of them — a click on the slot, the direction
-// entering "Up to face" — must tell the service so it ends the region pick
-// and the face click lands on a face again.
+// up-to-face target, or the scope list. The service aims its pick channels
+// by that slot — the profile's regions answer the pointer only while the
+// profile slot holds the viewport — so any path that moves the armed border
+// (a click on a slot, the direction entering "Up to face") must tell it.
 
 const opened: ExtrudePanel[] = [];
 
@@ -104,12 +103,13 @@ describe('ExtrudePanel — viewport pick ownership', () => {
     expect(profileSlotArmed(container)).toBe(true);
   });
 
-  it('keeps a live region pick when the profile slot is clicked — the regions are the profile\'s own', () => {
-    const { panel, container, claims } = openPanel();
-    panel.setRegionPickLive(true);
-    expect(profileSlotArmed(container)).toBe(true);
+  it('reports nothing when the slot that already holds the viewport is clicked', () => {
+    const { container, claims } = openPanel();
     clickProfileSlot(container);
     expect(claims).toHaveLength(0);
+    setDirection(container, 'to-face');
+    clickFaceSlot(container);
+    expect(claims).toHaveLength(1);
   });
 
   it('does not claim it for the distance modes or the first/last-face literals', () => {
@@ -119,40 +119,6 @@ describe('ExtrudePanel — viewport pick ownership', () => {
     setDirection(container, 'last-face');
     setDirection(container, 'two');
     expect(claims).toHaveLength(0);
-  });
-
-  it('quiets the face slot while a region pick is live and re-arms it when it ends', () => {
-    const { panel, container } = openPanel();
-    setDirection(container, 'to-face');
-    expect(faceSlotArmed(container)).toBe(true);
-    panel.setRegionPickLive(true);
-    expect(faceSlotArmed(container)).toBe(false);
-    panel.setRegionPickLive(false);
-    expect(faceSlotArmed(container)).toBe(true);
-  });
-
-  it('claims the viewport back when the already-armed face slot is clicked during a region pick', () => {
-    const { panel, container, claims } = openPanel();
-    setDirection(container, 'to-face');
-    expect(claims).toHaveLength(1);
-    // The armed slot clicked again with nothing in the way is not a change.
-    clickFaceSlot(container);
-    expect(claims).toHaveLength(1);
-    panel.setRegionPickLive(true);
-    clickFaceSlot(container);
-    expect(claims).toHaveLength(2);
-    // The service ends the pick and reports it off; the slot is armed again.
-    panel.setRegionPickLive(false);
-    expect(faceSlotArmed(container)).toBe(true);
-  });
-
-  it('claims the viewport when "Up to face" is entered during a region pick', () => {
-    const { panel, container, claims } = openPanel();
-    panel.setRegionPickLive(true);
-    setDirection(container, 'to-face');
-    expect(claims).toHaveLength(1);
-    panel.setRegionPickLive(false);
-    expect(faceSlotArmed(container)).toBe(true);
   });
 
   it('keeps its own values() gate: no face means no apply', () => {

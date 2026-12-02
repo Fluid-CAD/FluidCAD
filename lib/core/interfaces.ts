@@ -826,7 +826,7 @@ export interface IExtrude extends IBooleanOperation {
    * Restricts the extrusion to particular regions of the sketch, by the
    * names their `region()` declarations gave them inside the sketch
    * callback — `region('r1', l1, l2, c1)` declares, `.region('r1')`
-   * selects. The Pick regions link of the dialog writes both.
+   * selects. Clicking a region in the dialog's viewport writes both.
    * @param names - Names of regions the sketch declares.
    */
   region(...names: string[]): this;

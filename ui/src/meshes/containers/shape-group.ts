@@ -4,7 +4,6 @@ import { EdgeMesh } from '../shape-meshes/edge-mesh';
 import { FaceMesh } from '../shape-meshes/face-mesh';
 import { SolidMesh } from '../shape-meshes/solid-mesh';
 import { MetaEdgeMesh, MetaEdgeOptions } from '../shape-meshes/meta-edge-mesh';
-import { RegionMetaFaceMesh } from '../shape-meshes/region-meta-face-mesh';
 import { PickEdgeMesh } from '../shape-meshes/pick-edge-mesh';
 
 const STANDALONE_EDGE_STYLE: EdgeMeshOptions = { color: '#2297ff', lineWidth: 2 };
@@ -20,17 +19,6 @@ export function createMetaEdgeMesh(shape: SceneObjectPart, options?: MetaEdgeOpt
   return factory ? factory(shape) : new MetaEdgeMesh(shape, options);
 }
 
-/** Map of metaType → factory function for face meta shapes. */
-const metaFaceFactories: Record<string, (shape: SceneObjectPart) => Group> = {
-  'pick-region': (shape) => new RegionMetaFaceMesh(shape, false),
-  'pick-region-selected': (shape) => new RegionMetaFaceMesh(shape, true),
-};
-
-export function createMetaFaceMesh(shape: SceneObjectPart): Group {
-  const factory = shape.metaType ? metaFaceFactories[shape.metaType] : undefined;
-  return factory ? factory(shape) : new FaceMesh(shape);
-}
-
 /**
  * Builds the Three.js geometry for a leaf scene object — one that has no
  * children and whose `sceneShapes` contain the actual vertex / index data.
@@ -41,7 +29,6 @@ export function createMetaFaceMesh(shape: SceneObjectPart): Group {
 export class ShapeGroup extends Group {
   constructor(
     sceneObject: SceneObjectRender,
-    isRegionPicking: boolean,
     options?: MeshRenderOptions,
   ) {
     super();
@@ -58,8 +45,9 @@ export class ShapeGroup extends Group {
     const PICK_META_TYPES = ['pick-region', 'pick-region-selected', 'pick-edge'];
 
     for (const shape of sceneObject.sceneShapes) {
-      // Skip pick-region meta shapes when not in region picking mode
-      if (!isRegionPicking && shape.isMetaShape && shape.metaType && PICK_META_TYPES.includes(shape.metaType)) {
+      // A region statement's own pick meta shapes are never drawn: the
+      // dialogs draw the regions they pick from their own overlay.
+      if (shape.isMetaShape && shape.metaType && PICK_META_TYPES.includes(shape.metaType)) {
         continue;
       }
 
@@ -72,7 +60,7 @@ export class ShapeGroup extends Group {
             mesh = createMetaEdgeMesh(shape);
             break;
           case 'face':
-            mesh = createMetaFaceMesh(shape);
+            mesh = new FaceMesh(shape);
             break;
         }
       } else {

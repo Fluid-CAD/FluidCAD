@@ -22,11 +22,11 @@ export type ProfileSlotSelection = SketchSlotSelection | { kind: 'face'; label: 
  * re-matching the choice after re-renders (by kind + source location — scene
  * ids change every render), seeding/reverting to the edited statement's own
  * profile, and wearing the shared empty-slot prompts. The panel owns arming
- * policy. `regions` adds the region row under the chip — the "Pick regions"
- * link and pick count the swept features carry (a rib's spine has no
- * regions to pick). `faces` lets the slot hold a picked face instead of a
- * sketch (extrude sweeps a face as it stands): the service owns the entity
- * and pushes its chip through {@link selectFace}.
+ * policy. `regions` adds the region row under the chip — the hint and pick
+ * count the swept features carry (a rib's spine has no regions to pick).
+ * `faces` lets the slot hold a picked face instead of a sketch (extrude
+ * sweeps a face as it stands): the service owns the entity and pushes its
+ * chip through {@link selectFace}.
  */
 export class SketchSlotControl {
   /** The slot was clicked — the panel arms it as the pick target. */

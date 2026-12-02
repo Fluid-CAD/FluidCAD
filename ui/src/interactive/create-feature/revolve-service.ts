@@ -132,10 +132,8 @@ export class RevolveFeatureService {
     };
     this.panel.onArmedSlotChange = () => {
       this.syncPickChannels();
-      // Another slot took the viewport — region picking hands it over.
-      if (this.panel.armedSlot !== 'profile') {
-        this.regions.stop();
-      }
+      // The scope slot picks solids by their faces — the regions step aside.
+      this.regions.sync();
     };
     this.panel.onRemoveScope = (index) => {
       this.scope.removeAt(index);
@@ -149,6 +147,9 @@ export class RevolveFeatureService {
         this.panel.setMessage(null);
         this.runner.schedulePreview();
       },
+      // Edge, wire and axis picks keep the pointer over a region on their
+      // own; only the scope slot's face clicks would lose it to one.
+      pickable: () => this.panel.armedSlot !== 'scope',
     });
 
     this.runner = new ApplyRunner({

@@ -41,11 +41,10 @@ export class ExtrudePanel extends FeaturePanel {
   /** The scope chip at `index` was removed — the service owns the choices. */
   onRemoveScope?: (index: number) => void;
   /**
-   * A slot took the viewport — the service re-aims its pick channels, and
-   * ends region picking unless it was the profile slot (the regions are the
-   * profile's own). Fires when a slot is clicked and when the direction
-   * enters the picked up-to-face mode, but only when that changes who owns
-   * the viewport (another slot, or region picking).
+   * A slot took the viewport — the service re-aims its pick channels, the
+   * profile's regions among them. Fires when a slot is clicked and when the
+   * direction enters the picked up-to-face mode, but only when that changes
+   * who owns the viewport.
    */
   onArmedPickChange?: () => void;
 
@@ -62,13 +61,6 @@ export class ExtrudePanel extends FeaturePanel {
    * resolved it) — the kept chip parks the same controls a picked face does.
    */
   private keptProfileIsFace = false;
-  /**
-   * Region picking holds the viewport (the service mirrors its picker's
-   * state here). The solid slots draw quiet until one of them claims the
-   * viewport back — a click, or the direction entering the picked
-   * up-to-face mode.
-   */
-  private regionPickLive = false;
 
   private tabs: OpTabs;
   private thin: ThinControl;
@@ -409,27 +401,13 @@ export class ExtrudePanel extends FeaturePanel {
   }
 
   /**
-   * Region picking turned on or off in the viewport. While it is on, the
-   * solid slots wear no armed border — their clicks would go nowhere.
-   */
-  setRegionPickLive(live: boolean): void {
-    if (this.regionPickLive === live) {
-      return;
-    }
-    this.regionPickLive = live;
-    this.syncControls();
-  }
-
-  /**
    * A slot claims the viewport (a click, or the direction entering the
    * picked up-to-face mode): move the armed border and tell the service to
    * re-aim its pick channels. Nothing fires when the slot already owns the
-   * viewport — the same slot, with no region pick in the way.
+   * viewport.
    */
   private armSolidSlot(slot: 'profile' | 'face' | 'scope'): void {
-    // Region picking belongs to the profile slot: a click there (the region
-    // row sits inside it) takes nothing back from a live region pick.
-    if (this.armedSolidSlot === slot && (slot === 'profile' || !this.regionPickLive)) {
+    if (this.armedSolidSlot === slot) {
       return;
     }
     this.armedSolidSlot = slot;
@@ -565,12 +543,9 @@ export class ExtrudePanel extends FeaturePanel {
     if (!toFace && this.armedSolidSlot === 'face') {
       this.armedSolidSlot = 'profile';
     }
-    // A live region pick owns the viewport — neither solid slot is armed,
-    // and the profile slot wears the border: the regions are its own.
-    const solidArmed = !this.regionPickLive;
-    this.profileSlot.setArmed(this.regionPickLive || this.armedSolidSlot === 'profile');
-    this.faceSlot.setArmed(solidArmed && toFace && this.armedSolidSlot === 'face');
-    this.scopeSlot.setArmed(solidArmed && this.scopeSlot.visible && this.armedSolidSlot === 'scope');
+    this.profileSlot.setArmed(this.armedSolidSlot === 'profile');
+    this.faceSlot.setArmed(toFace && this.armedSolidSlot === 'face');
+    this.scopeSlot.setArmed(this.scopeSlot.visible && this.armedSolidSlot === 'scope');
   }
 }
 

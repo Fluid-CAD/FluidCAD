@@ -147,7 +147,7 @@ The face is written as a selector after the distance, so it follows the model wh
 While **Up to face** is the direction, face clicks go to its target slot; click the **Sketch** slot first to pick the profile face instead.
 
 :::note
-A face is extruded as it stands, so **Drill holes**, **Thin walls**, **Pick regions** and **Through all** do not apply to it and leave the dialog while a face is picked. Only planar faces can be extruded.
+A face is extruded as it stands, so **Drill holes**, **Thin walls**, region picking and **Through all** do not apply to it and leave the dialog while a face is picked. Only planar faces can be extruded.
 :::
 
 ## Add, New and Remove
@@ -255,10 +255,12 @@ A sketch with overlapping shapes contains several closed regions. By default the
 
 ### Picking in the viewport
 
-1. Open the extrude dialog (or double-click an existing extrude in the timeline to edit it) and choose the sketch.
-2. Click **Pick regions** under the Sketch picker. Every region of the sketch shows in the viewport as a face you can click, and the ghost preview follows your picks.
-3. Click a region to add it; click a selected region again to remove it. The picker counts the picks (**2 regions**) and its **✕** clears them all.
-4. **Done** leaves the mode; the picks stay. **Apply** declares each picked region inside the sketch with `region()` and names them on the extrude with `.region(...)` — with nothing picked the extrude takes every region and nothing is written.
+1. Open the extrude dialog (or double-click an existing extrude in the timeline to edit it) and choose the sketch. The ghost preview shows the whole sketch extruded.
+2. Move the pointer over the sketch: the region under it lights up. Click it to extrude only that region — the ghost preview follows your picks.
+3. Click more regions to add them; click a picked region again to remove it. The line under the Sketch picker counts the picks (**2 regions**) and its **✕** goes back to the whole sketch.
+4. **Apply** declares each picked region inside the sketch with `region()` and names them on the extrude with `.region(...)` — with nothing picked, or every region picked, the extrude takes the whole sketch and nothing is written.
+
+Regions answer the pointer while the Sketch picker holds the viewport (its border is highlighted, the default). Clicking the **Up to face** or **Scope** picker hands the clicks to faces instead; click the Sketch picker to come back.
 
 Two concentric circles make two regions: the ring, and the disc inside the inner circle. Picking the ring writes a `region('r1', outer)` declaration into the sketch and `extrude(20, s).region('r1')`:
 

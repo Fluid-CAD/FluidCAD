@@ -409,7 +409,7 @@ describe('vertex picking channel', () => {
       shapeId: 'edge', shapeType: 'edge', vertices: [0, 0, 0, 1, 0, 0],
       meshes: [{ vertices: [0, 0, 0, 1, 0, 0], normals: [], indices: [0, 1] }],
     }] } as SceneObjectRender;
-    scene.add(new ShapeGroup(object, false));
+    scene.add(new ShapeGroup(object));
     const channels = { sketchWires: false, profileWires: false, axes: false, planes: false };
     expect(collectPickCandidates(scene, channels).vertices).toHaveLength(0);
     expect(collectPickCandidates(scene, { ...channels, vertices: true }).vertices).toHaveLength(2);

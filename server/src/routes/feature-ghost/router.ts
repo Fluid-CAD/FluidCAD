@@ -849,7 +849,7 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
   /**
    * The region picker's faces: every closed region of a profile, keyed and
    * meshed, with the dialog's current picks marked — what the feature dialogs
-   * draw over the sketch when the user clicks "Pick regions". Read-only, the
+   * lay over the sketch for as long as they hold a sketch profile. Read-only, the
    * ghost's sibling: nothing here writes code or scene state.
    */
   router.post('/sketch-regions', async (req, res) => {

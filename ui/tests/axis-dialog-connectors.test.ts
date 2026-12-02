@@ -124,6 +124,7 @@ function stubViewer() {
     missedSketchRender: false,
     sceneIsEmpty: false,
     sceneContext: { scene, camera: new PerspectiveCamera(), requestRender: () => {} },
+    setPickOverlay: () => {},
     suspendSketchEditing: () => {},
     resumeSketchEditing: () => {},
     highlightEntities: () => {},

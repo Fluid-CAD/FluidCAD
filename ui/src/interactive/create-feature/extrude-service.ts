@@ -143,12 +143,9 @@ export class ExtrudeFeatureService {
       this.runner.schedulePreview();
     };
     this.panel.onArmedPickChange = () => {
-      // A face or scope slot took the viewport — region picking hands it
-      // over (the panel re-arms the slot as the picker reports it off). The
-      // profile slot takes nothing from it: the regions are the profile's.
-      if (!this.panel.profilePickArmed) {
-        this.regions.stop();
-      }
+      // The regions answer the pointer only while the profile slot holds
+      // the viewport.
+      this.regions.sync();
       this.syncFacePickMode();
     };
     this.regions = new RegionPicker(viewer, this.panel.regionControl, {
@@ -157,11 +154,11 @@ export class ExtrudeFeatureService {
         this.panel.setMessage(null);
         this.runner.schedulePreview();
       },
-      // The extrude panel keeps its profile slot armed alongside the solid
-      // slots (sketch picks never compete with face picks), so region
-      // picking cannot quiet them by arming the profile slot the way the
-      // other swept dialogs do — it tells the panel outright.
-      onActiveChange: (active) => this.panel.setRegionPickLive(active),
+      // The target and scope slots pick faces — a region must not take the
+      // click meant for the face behind it. The profile slot's own face
+      // picks share the viewport with its regions: the region wins where
+      // the two overlap.
+      pickable: () => this.panel.profilePickArmed,
     });
 
     this.runner = new ApplyRunner({
@@ -239,11 +236,11 @@ export class ExtrudeFeatureService {
 
   /**
    * The profile slot holds the viewport — a face click sets the profile, the
-   * face the statement sweeps in place of a sketch. Region picking suspends
-   * it: those clicks pick regions of the sketch.
+   * face the statement sweeps in place of a sketch. A click on a region of
+   * the chosen sketch never arrives here: it picks the region.
    */
   get isProfileFacePicking(): boolean {
-    return this.armed && this.panel.profilePickArmed && !this.regions.isActive;
+    return this.armed && this.panel.profilePickArmed;
   }
 
   /** The scope slot is armed — face/edge clicks toggle whole scope solids. */

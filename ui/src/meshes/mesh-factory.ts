@@ -94,7 +94,6 @@ export function buildObjectMesh(
   allObjects: SceneObjectRender[],
   activeSketchId: string | null,
   camera: Camera,
-  isRegionPicking: boolean,
   inherited?: MeshRenderOptions,
   isRollback: boolean = false,
   shownIds: ReadonlySet<string> = NO_SHOWN_ROWS,
@@ -136,16 +135,16 @@ export function buildObjectMesh(
     // connectors draws its solid copies itself and each connector copy on
     // its own row. (Containers own none — their children carry the shapes.)
     if (obj.sceneShapes.length > 0) {
-      group.add(new ShapeGroup(obj, isRegionPicking, options));
+      group.add(new ShapeGroup(obj, options));
     }
     for (const child of children) {
-      group.add(buildObjectMesh(child, allObjects, activeSketchId, camera, isRegionPicking, options, isRollback, shownIds));
+      group.add(buildObjectMesh(child, allObjects, activeSketchId, camera, options, isRollback, shownIds));
 
     }
     result = group;
   } else {
     // Leaf node — build geometry from shape data
-    result = new ShapeGroup(obj, isRegionPicking, options);
+    result = new ShapeGroup(obj, options);
   }
 
   // A top-level offset's edges are extrudable profile wires: mark them for
@@ -170,7 +169,6 @@ export function buildSceneMesh(
   sceneObjects: SceneObjectRender[],
   activeSketchId: string | null,
   camera: Camera,
-  isRegionPicking: boolean = false,
   isRollback: boolean = false,
   shownIds: ReadonlySet<string> = NO_SHOWN_ROWS,
 ): Object3D {
@@ -180,7 +178,7 @@ export function buildSceneMesh(
   for (const obj of sceneObjects) {
     if (obj.parentId) continue;
     if (!isDrawn(obj, activeSketchId, shownIds.has(obj.id))) continue;
-    container.add(buildObjectMesh(obj, sceneObjects, activeSketchId, camera, isRegionPicking, undefined, isRollback, shownIds));
+    container.add(buildObjectMesh(obj, sceneObjects, activeSketchId, camera, undefined, isRollback, shownIds));
   }
 
 

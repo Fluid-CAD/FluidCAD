@@ -8,28 +8,27 @@ import {
 } from 'three';
 import { SceneObjectPart } from '../../types';
 
-const COLOR_UNSELECTED = '#2297ff';
-const COLOR_SELECTED = '#2297ff';
-const OPACITY_UNSELECTED = 0.15;
+const COLOR = '#2297ff';
+const OPACITY_HOVERED = 0.3;
 const OPACITY_SELECTED = 0.4;
+const OPACITY_SELECTED_HOVERED = 0.55;
 
 /**
- * Renders pick-region meta faces as semi-transparent colored surfaces.
- * Boundary edges and vertices are rendered separately as meta edge shapes
- * added by the build.
+ * One closed region of a sketch as a translucent face: tinted while it is
+ * picked or under the pointer, and not drawn at all otherwise — an unpicked
+ * region is still a pick target (raycasting does not ask whether a mesh is
+ * visible), it just leaves the sketch to read as it is until the pointer
+ * finds it.
  */
 export class RegionMetaFaceMesh extends Group {
-  constructor(shape: SceneObjectPart, isSelected: boolean) {
+  /** The region's label in its sketch's region list. */
+  readonly key: string | null;
+  private hovered = false;
+
+  constructor(shape: SceneObjectPart, private readonly selected: boolean) {
     super();
     this.userData.isMetaShape = true;
-    this.userData.isPickRegion = true;
-    this.userData.isPickRegionSelected = isSelected;
-    if (shape.metaData) {
-      this.userData.metaData = shape.metaData;
-    }
-
-    const color = isSelected ? COLOR_SELECTED : COLOR_UNSELECTED;
-    const opacity = isSelected ? OPACITY_SELECTED : OPACITY_UNSELECTED;
+    this.key = typeof shape.metaData?.key === 'string' ? shape.metaData.key : null;
 
     for (const meshData of shape.meshes) {
       const geometry = new BufferGeometry();
@@ -40,18 +39,45 @@ export class RegionMetaFaceMesh extends Group {
       geometry.computeBoundingBox();
 
       const material = new MeshBasicMaterial({
-        color,
+        color: COLOR,
         transparent: true,
-        opacity,
         side: DoubleSide,
+        // An overlay, like the feature ghost it is drawn over: a region is
+        // picked through whatever stands in front of it, so it shows there too.
+        depthTest: false,
         depthWrite: false,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-        polygonOffsetUnits: -1,
       });
 
-      const mesh = new Mesh(geometry, material);
-      this.add(mesh);
+      this.add(new Mesh(geometry, material));
+    }
+    this.applyTint();
+  }
+
+  /** The region is picked — a click on it removes it. */
+  get isSelected(): boolean {
+    return this.selected;
+  }
+
+  /** The faces to raycast. */
+  get faces(): Mesh[] {
+    return this.children as Mesh[];
+  }
+
+  setHovered(hovered: boolean): void {
+    if (this.hovered === hovered) {
+      return;
+    }
+    this.hovered = hovered;
+    this.applyTint();
+  }
+
+  private applyTint(): void {
+    const opacity = this.selected
+      ? (this.hovered ? OPACITY_SELECTED_HOVERED : OPACITY_SELECTED)
+      : (this.hovered ? OPACITY_HOVERED : 0);
+    for (const face of this.faces) {
+      face.visible = opacity > 0;
+      (face.material as MeshBasicMaterial).opacity = opacity;
     }
   }
 }

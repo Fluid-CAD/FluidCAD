@@ -80,7 +80,7 @@ describe('a sketch with guides', () => {
   });
 
   it('draws the guides again, pickable, when the consumed sketch is shown', () => {
-    const mesh = buildSceneMesh(sketchRows(true), null, camera, false, false, new Set(['sk']));
+    const mesh = buildSceneMesh(sketchRows(true), null, camera, false, new Set(['sk']));
     expect(guideLines(mesh)).toHaveLength(1);
     expect(guideEndpoints(mesh)).toEqual([
       [0, [-10, 5, 0]],

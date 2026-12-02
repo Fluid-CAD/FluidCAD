@@ -85,7 +85,7 @@ export class PartThumbnailRenderer {
       return null;
     }
     const camera = this.makeCamera();
-    const group = buildObjectMesh(root, objects, null, camera, false);
+    const group = buildObjectMesh(root, objects, null, camera);
     return this.renderGroup(group, camera);
   }
 
@@ -176,7 +176,7 @@ export class PartThumbnailRenderer {
       const group = new Group();
       group.position.set(inst.position.x, inst.position.y, inst.position.z);
       group.quaternion.set(inst.quaternion.x, inst.quaternion.y, inst.quaternion.z, inst.quaternion.w);
-      group.add(buildObjectMesh(template, objects, null, camera, false));
+      group.add(buildObjectMesh(template, objects, null, camera));
       container.add(group);
       groups.set(inst.instanceId, group);
     }

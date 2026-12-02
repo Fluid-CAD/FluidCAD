@@ -1,6 +1,5 @@
 import { fetchSketchRegions, RegionPick, SketchRegionEntry } from '../../api';
 import { Viewer } from '../../viewer';
-import { RegionPickMode } from '../region-pick-mode';
 import { RegionPickControl } from './region-pick-control';
 import { RegionPickOverlay } from './region-pick-overlay';
 
@@ -9,16 +8,20 @@ export type RegionProfileRef = { filePath: string; line: number };
 
 /**
  * The region picks of a swept-feature dialog (extrude, revolve, sweep,
- * wrap): the regions the statement will name, the viewport mode that picks
+ * wrap): the regions the statement will name, the viewport layer that picks
  * them, and the row under the profile slot that shows them.
  *
+ * With nothing picked the whole sketch builds. Picking needs no mode: for as
+ * long as the dialog holds a sketch profile, its regions lie over the sketch
+ * as an invisible layer ({@link RegionPickOverlay}) fetched from the
+ * server's side channel — the region under the pointer lights up, a click
+ * picks it, a click on a picked one drops it. The layer shares the viewport
+ * with the dialog's other picks (see `Viewer.setPickOverlay`); a dialog
+ * whose armed slot picks faces or solids takes it off through `pickable`,
+ * so a click meant for the face behind a region lands on that face.
+ *
  * The picks are dialog state like the scope chips — nothing is written
- * until Apply. "Pick regions" fetches every region of the chosen profile
- * from the server's side channel, draws them as a translucent overlay and
- * routes viewport clicks to it (the viewer's own picking is suspended for
- * the duration — a click on a region must not also land on the face behind
- * it); a click toggles the region, "Done" or arming another slot ends the
- * mode. A pick travels as the region's declared name when the sketch
+ * until Apply. A pick travels as the region's declared name when the sketch
  * already declares it, else as its boundary, which Apply declares. The
  * picks follow the profile: choosing a different sketch drops them (its
  * regions mean nothing there), and an edit session's seed — the statement's
@@ -27,17 +30,17 @@ export type RegionProfileRef = { filePath: string; line: number };
 export class RegionPicker {
   private picked: RegionPick[] = [];
   private profile: RegionProfileRef | null = null;
-  private active = false;
+  /** The regions answer the pointer: a profile is known and the dialog leaves them the viewport. */
+  private live = false;
   private regions: SketchRegionEntry[] = [];
   /** Edit mode: the statement's own picks, and the profile they belong to once known. */
   private seeded: { picks: RegionPick[]; profile: RegionProfileRef | null } | null = null;
   private overlay: RegionPickOverlay;
-  private mode: RegionPickMode | null = null;
   private abort: AbortController | null = null;
   private seq = 0;
 
   constructor(
-    private viewer: Viewer,
+    viewer: Viewer,
     private control: RegionPickControl,
     private hooks: {
       /** The profile the dialog currently consumes, or null while there is none to read. */
@@ -45,37 +48,35 @@ export class RegionPicker {
       /** The picks changed — the dialog re-previews. */
       onChange: () => void;
       /**
-       * Viewport region picking turned on or off. A dialog whose other slots
-       * also pick in 3D quiets them while it is on: the viewer's own picking
-       * is suspended, so their armed border would promise clicks that go
-       * nowhere.
+       * False while a slot that picks faces or solids holds the viewport — a
+       * region would take the click meant for the face behind it. Re-read on
+       * every {@link sync}; absent means always.
        */
-      onActiveChange?: (active: boolean) => void;
+      pickable?: () => boolean;
     },
   ) {
     this.overlay = new RegionPickOverlay(viewer);
-    this.control.onToggle = () => this.toggle();
+    this.overlay.onToggle = (key, picked) => this.togglePick(key, picked);
     this.control.onClear = () => this.clear();
   }
 
-  /** The picks, in pick order — what the apply writes; empty writes no chain. */
+  /**
+   * The picks, in pick order — what the apply writes; empty writes no chain.
+   * Every region picked is the whole sketch again, so it writes none either:
+   * the statement stays the plain one rather than naming all of its regions.
+   */
   get picks(): RegionPick[] {
-    return this.picked.map(pick => ({ ...pick, ...(pick.items ? { items: pick.items.map(item => ({ ...item })) } : {}) }));
+    return this.wholeSketchPicked() ? [] : this.heldPicks();
   }
 
   /**
-   * The picks for a ghost request. Absent while nothing is picked and the
-   * mode is off (every region builds — what Apply writes). While picking is
-   * live an empty list travels instead, so the ghost builds nothing until a
-   * region is clicked: the overlay is the thing to look at, and a full
-   * extrusion drawn over it would say the opposite of what the picks do.
+   * The picks for a ghost request: absent while they come to nothing —
+   * every region builds, which is what Apply writes — never the empty list,
+   * which would build nothing.
    */
   ghostPicks(): RegionPick[] | undefined {
-    return this.active || this.picked.length > 0 ? this.picks : undefined;
-  }
-
-  get isActive(): boolean {
-    return this.active;
+    const picks = this.picks;
+    return picks.length > 0 ? picks : undefined;
   }
 
   /**
@@ -91,79 +92,46 @@ export class RegionPicker {
   }
 
   /**
-   * Re-read the dialog's profile. A move from one sketch to another drops
-   * the picks (or restores the edit seed when the slot returns to its
-   * sketch); the first profile an edit session resolves adopts the seed.
-   * Live picking refetches for the new profile.
+   * Re-read the dialog: its profile, and whether the regions may take the
+   * pointer. A move from one sketch to another drops the picks (or restores
+   * the edit seed when the slot returns to its sketch); the first profile an
+   * edit session resolves adopts the seed. The layer goes up — or comes
+   * down — with the answer, and refetches for a new profile.
    */
   sync(): void {
     const next = this.hooks.profile();
     const prev = this.profile;
-    if (sameProfile(prev, next)) {
-      return;
-    }
-    this.profile = next;
-    if (this.seeded && this.seeded.profile === null && prev === null && next) {
-      this.seeded.profile = next;
-    } else if (prev && next) {
-      this.picked = this.seeded && sameProfile(this.seeded.profile, next) ? this.seeded.picks.map(pick => ({ ...pick })) : [];
-    }
-    this.regions = [];
-    if (this.active) {
-      if (next) {
-        void this.fetch();
-      } else {
-        this.stop();
+    const moved = !sameProfile(prev, next);
+    if (moved) {
+      this.profile = next;
+      if (this.seeded && this.seeded.profile === null && prev === null && next) {
+        this.seeded.profile = next;
+      } else if (prev && next) {
+        this.picked = this.seeded && sameProfile(this.seeded.profile, next) ? this.seeded.picks.map(pick => ({ ...pick })) : [];
       }
+      // The drawn regions are the old profile's.
+      this.regions = [];
+      this.overlay.set([]);
+    }
+    const live = next !== null && (this.hooks.pickable?.() ?? true);
+    const wentLive = live && !this.live;
+    this.setLive(live);
+    if (live && (moved || wentLive)) {
+      void this.fetch();
     }
     this.render();
   }
 
   /** The scene re-rendered under the dialog — the drawn regions may be stale. */
   refresh(): void {
-    if (this.active && this.profile) {
+    if (this.live) {
       void this.fetch();
     }
   }
 
-  /** Turn viewport region picking on: fetch the regions and draw them. */
-  start(): void {
-    if (this.active || !this.profile) {
-      return;
-    }
-    this.active = true;
-    this.viewer.isRegionPicking = true;
-    this.mode = new RegionPickMode(this.viewer.sceneContext, this.overlay.root, {
-      onPick: (key) => this.togglePick(key, true),
-      onRemove: (key) => this.togglePick(key, false),
-    });
-    this.mode.activate();
-    void this.fetch();
-    this.render();
-    this.hooks.onActiveChange?.(true);
-    // The ghost reads the mode too (see ghostPicks) — re-preview.
-    this.hooks.onChange();
-  }
-
-  /** Leave viewport region picking; the picks stay. */
-  stop(): void {
-    if (!this.active) {
-      return;
-    }
-    this.active = false;
-    this.cancelFetch();
-    this.mode?.deactivate();
-    this.mode = null;
-    this.overlay.clear();
-    this.viewer.isRegionPicking = false;
-    this.render();
-    this.hooks.onActiveChange?.(false);
-    this.hooks.onChange();
-  }
-
-  /** Back to nothing: no picks, no seed, no profile, no mode. */
+  /** Back to nothing: no picks, no seed, no profile, no layer. */
   reset(): void {
-    this.stop();
+    this.setLive(false);
     this.picked = [];
     this.seeded = null;
     this.profile = null;
@@ -171,11 +139,26 @@ export class RegionPicker {
     this.render();
   }
 
-  private toggle(): void {
-    if (this.active) {
-      this.stop();
+  /** The picks as the dialog holds them — the regions lit in the viewport. */
+  private heldPicks(): RegionPick[] {
+    return this.picked.map(pick => ({ ...pick, ...(pick.items ? { items: pick.items.map(item => ({ ...item })) } : {}) }));
+  }
+
+  /** Every region of the profile is picked. Unknown until the regions are read. */
+  private wholeSketchPicked(): boolean {
+    return this.regions.length > 0 && this.regions.every(region => region.selected);
+  }
+
+  private setLive(live: boolean): void {
+    if (this.live === live) {
+      return;
+    }
+    this.live = live;
+    if (live) {
+      this.overlay.attach();
     } else {
-      this.start();
+      this.cancelFetch();
+      this.overlay.detach();
     }
   }
 
@@ -203,11 +186,11 @@ export class RegionPicker {
   private togglePick(key: string, picked: boolean): void {
     for (const region of this.regions) {
       if (region.key === key) {
-        region.selected = picked;
+        region.selected = picked && (region.name !== null || region.items.length > 0);
       }
     }
     this.picked = this.regions
-      .filter(region => region.selected && (region.name !== null || region.items.length > 0))
+      .filter(region => region.selected)
       .map(region => ({
         ...(region.name !== null ? { name: region.name } : {}),
         ...(region.items.length > 0 ? { items: region.items } : {}),
@@ -228,11 +211,11 @@ export class RegionPicker {
     this.abort = abort;
     let regions: SketchRegionEntry[] | null;
     try {
-      regions = await fetchSketchRegions({ profile, picks: this.picks }, abort.signal);
+      regions = await fetchSketchRegions({ profile, picks: this.heldPicks() }, abort.signal);
     } catch {
       return; // aborted
     }
-    if (seq !== this.seq || !this.active) {
+    if (seq !== this.seq || !this.live) {
       return;
     }
     this.regions = regions ?? [];
@@ -246,21 +229,13 @@ export class RegionPicker {
   }
 
   private redraw(): void {
-    if (!this.active) {
-      return;
+    if (this.live) {
+      this.overlay.set(this.regions);
     }
-    // The tinted mesh is about to be replaced; the mode must not restore a
-    // color onto a disposed material.
-    this.mode?.forgetHighlight();
-    this.overlay.set(this.regions);
   }
 
   private render(): void {
-    this.control.setState({
-      count: this.picked.length,
-      active: this.active,
-      available: this.profile !== null,
-    });
+    this.control.setState({ count: this.picked.length, live: this.live });
   }
 }
 

@@ -116,7 +116,7 @@ Thin revolve works with partial revolutions and every tab.
 
 ## Region picking
 
-When the profile sketch has several regions, click **Pick regions** under the Sketch picker of the revolve dialog and click the regions to revolve in the viewport: each click adds the region (the picker counts them, its **✕** clears them), clicking a selected region removes it, and **Done** leaves the mode. **Apply** declares each pick inside the sketch with `region()` and names it on the revolve.
+When the profile sketch has several regions, click the regions to revolve in the viewport while the revolve dialog is open: the region under the pointer lights up, each click adds it (the line under the Sketch picker counts them, its **✕** goes back to the whole sketch), and clicking a picked region removes it. **Apply** declares each pick inside the sketch with `region()` and names it on the revolve.
 
 ```js
 const s = sketch("xz", () => {

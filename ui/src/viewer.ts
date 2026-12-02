@@ -31,6 +31,7 @@ import { STANDARD_PLANE_IDS, StandardPlaneId, StandardPlanes } from './scene/sta
 import { StandardAxes, StandardAxisId } from './scene/standard-axes';
 import { SectionClipper } from './scene/section-clipper';
 import { collectPickCandidates, pickInstanceId } from './interactive/pick-candidates';
+import type { PickOverlay } from './interactive/pick-overlay';
 import { VertexPicking, type VertexPickScope } from './interactive/vertex-picking';
 import { hitIsClipped, hitIsSectioned, pointIsVisible } from './interactive/pick-visibility';
 import { EntityGeometry } from './meshes/entity-geometry';
@@ -130,6 +131,15 @@ function isDatumPick(
   return isPlanePick(result) || isAxisPick(result);
 }
 
+/**
+ * A scene pick the pick overlay does not take the pointer from: anything
+ * finer than a face. A face — or nothing — under the pointer yields to an
+ * overlay target there.
+ */
+function outranksPickOverlay(result: PickResult | null): boolean {
+  return result !== null && (isDatumPick(result) || result.sub?.type !== 'face');
+}
+
 // Sketch-wire, axis, plane and connector picks route a dialog action and are
 // never held as a selection.
 export type SelectedEntity = {
@@ -210,7 +220,6 @@ export class Viewer {
   private fitPolicy: FitPolicy = { ...DEFAULT_FIT_POLICY };
   /** Set by the visitor's first camera gesture — see {@link FitPolicy.refit}. */
   private cameraIsTheVisitors = false;
-  isRegionPicking = false;
   isDrawing = false;
   /**
    * Restricts what pickAt() returns while a pick mode is active (e.g. edge-only
@@ -407,6 +416,10 @@ export class Viewer {
    */
   private readonly clickInterceptors = new Set<() => boolean>();
   private readonly hoverSuppressors = new Set<() => boolean>();
+  /** The layer of pick targets a dialog draws over the scene — see {@link setPickOverlay}. */
+  private pickOverlay: PickOverlay | null = null;
+  /** The pointer rests on a target of {@link pickOverlay}. */
+  private pickOverlayHovered = false;
   /**
    * Fired after every change to the scene's geometry tree — a render, a mesh
    * rebuild, a visibility or opacity change: what a layer built over the
@@ -906,7 +919,7 @@ export class Viewer {
       if (e.button !== 0) {
         return;
       }
-      if (!this.selectionHandler || this.isRegionPicking || this.sketchOwnsPointer) {
+      if (!this.selectionHandler || this.sketchOwnsPointer) {
         return;
       }
       // A gizmo gesture (drag, handle click, typed commit) owns this click
@@ -951,6 +964,10 @@ export class Viewer {
         clientY: e.clientY,
       };
       const result = this.pickAt(e.clientX, e.clientY);
+      if (this.pickOverlayHolds(result, e.clientX, e.clientY)) {
+        this.pickOverlay!.clickAt(e.clientX, e.clientY);
+        return;
+      }
       if (isPlanePick(result)) {
         this.standardPlanePickHandler?.(result.standardPlane);
         return;
@@ -973,7 +990,7 @@ export class Viewer {
     // fired by the time this arrives (DOM event order), so the handler sees
     // the selection as the clicks left it.
     canvas.addEventListener('dblclick', (e) => {
-      if (!this.doubleClickHandler || this.isRegionPicking || this.sketchOwnsPointer) {
+      if (!this.doubleClickHandler || this.sketchOwnsPointer) {
         return;
       }
       const dx = e.clientX - downX;
@@ -982,7 +999,9 @@ export class Viewer {
         return; // was a drag (> 8px)
       }
       const result = this.pickAt(e.clientX, e.clientY);
-      if (isDatumPick(result)) {
+      // The two clicks already went to the overlay — the shape behind it is
+      // not what was double-clicked.
+      if (isDatumPick(result) || this.pickOverlayHolds(result, e.clientX, e.clientY)) {
         return;
       }
       this.doubleClickHandler(result?.shapeId ?? null, result?.sub ?? null);
@@ -991,7 +1010,7 @@ export class Viewer {
     // Non-drag right-click. OrbitControls suppresses the browser menu on the
     // canvas; this hook adds pick-aware context actions on top.
     canvas.addEventListener('contextmenu', (e) => {
-      if (!this.contextMenuHandler || this.isRegionPicking || this.sketchOwnsPointer) {
+      if (!this.contextMenuHandler || this.sketchOwnsPointer) {
         return;
       }
       const dx = e.clientX - downX;
@@ -1001,7 +1020,7 @@ export class Viewer {
       }
       e.preventDefault();
       const result = this.pickAt(e.clientX, e.clientY);
-      if (isDatumPick(result)) {
+      if (isDatumPick(result) || this.pickOverlayHolds(result, e.clientX, e.clientY)) {
         return;
       }
       const instanceId = result?.instanceId ?? null;
@@ -1574,7 +1593,7 @@ export class Viewer {
     if (!isRollback) {
       const activeObject = findActiveSketch(sceneObjects);
 
-      // A disabled mode manager (suspendSketchEditing / region picking) makes
+      // A disabled mode manager (suspendSketchEditing) makes
       // a trailing sketch render like any other scene — no camera lock, no
       // ghosting — so faces stay pickable in the free 3D view. A trailing
       // sketch that carries `.close()` never enters (findActiveSketch).
@@ -1607,7 +1626,7 @@ export class Viewer {
         : null;
     }
 
-    const mesh = buildSceneMesh(sceneObjects, this.activeSketchId, this.ctx.camera, this.isRegionPicking, isRollback, this.shownIds());
+    const mesh = buildSceneMesh(sceneObjects, this.activeSketchId, this.ctx.camera, isRollback, this.shownIds());
     this.ctx.scene.add(mesh);
     this.syncReferenceImages(sceneObjects);
     this.applyShapeOverridesAndPrune(sceneObjects);
@@ -1632,7 +1651,7 @@ export class Viewer {
     // mode (skip if viewport barely changed).
     // Skip when in sketch mode on first render — positionCameraForSketch already centered on origin.
     const autoRefit = this.fitPolicy.refit === 'auto' && !this.cameraIsTheVisitors;
-    if (autoRefit || (!this.hasRendered && !this.modeManager.isSketchMode) || (this.modeManager.isSketchMode && !this.sketchCameraHeld && !isRollback && !this.isRegionPicking && !this.isDrawing)) {
+    if (autoRefit || (!this.hasRendered && !this.modeManager.isSketchMode) || (this.modeManager.isSketchMode && !this.sketchCameraHeld && !isRollback && !this.isDrawing)) {
       const parts = geometryPartsOf(mesh);
       const box = unionBox(parts);
       if (!box.isEmpty() && this.shouldAutoFit(box)) {
@@ -1718,6 +1737,53 @@ export class Viewer {
     return () => {
       this.hoverSuppressors.delete(fn);
     };
+  }
+
+  /**
+   * Install (or, with null, remove) the layer of pick targets a dialog draws
+   * over the scene. Its targets are see-through, so they share the pointer
+   * with the scene instead of suspending its picking: a target under the
+   * pointer takes the hover and the click ahead of the face behind it — or
+   * of nothing at all — while the finer scene picks (an edge, a vertex, a
+   * sketch wire, an axis, a datum) keep theirs. Everywhere else the scene
+   * picks as usual.
+   */
+  setPickOverlay(overlay: PickOverlay | null): void {
+    if (this.pickOverlay === overlay) {
+      return;
+    }
+    this.releasePickOverlayHover();
+    this.pickOverlay = overlay;
+  }
+
+  /** The overlay, not the scene pick `result`, owns the pointer at this position. */
+  private pickOverlayHolds(result: PickResult | null, clientX: number, clientY: number): boolean {
+    return this.pickOverlay !== null && !outranksPickOverlay(result) && this.pickOverlay.contains(clientX, clientY);
+  }
+
+  /** Move the overlay's hover to the pointer; true when the overlay holds it. */
+  private hoverPickOverlay(result: PickResult | null, clientX: number, clientY: number): boolean {
+    if (!this.pickOverlayHolds(result, clientX, clientY)) {
+      this.releasePickOverlayHover();
+      return false;
+    }
+    // Nothing of the scene stays lit under a pointer the overlay holds.
+    if (this.hoverState) {
+      this.clearSceneHover();
+    }
+    this.pickOverlay!.hoverAt(clientX, clientY);
+    this.pickOverlayHovered = true;
+    this.ctx.renderer.domElement.style.cursor = 'pointer';
+    return true;
+  }
+
+  private releasePickOverlayHover(): void {
+    if (!this.pickOverlayHovered) {
+      return;
+    }
+    this.pickOverlayHovered = false;
+    this.pickOverlay?.clearHover();
+    this.ctx.renderer.domElement.style.cursor = '';
   }
 
   private clickIntercepted(): boolean {
@@ -2331,7 +2397,7 @@ export class Viewer {
     });
 
     canvas.addEventListener('mousemove', (e) => {
-      if (this.isMouseDown || this.isRegionPicking || this.sketchOwnsPointer) {
+      if (this.isMouseDown || this.sketchOwnsPointer) {
         return;
       }
       // Authoritative drag-active gate. `isMouseDown` above is mouse-event
@@ -2374,7 +2440,7 @@ export class Viewer {
     // The pointer sits on a tool handle (gizmo) — part hover must not paint
     // underneath it.
     if (this.hoverSuppressed()) {
-      if (this.hoverState) {
+      if (this.hoverState || this.pickOverlayHovered) {
         this.clearHover();
       }
       return;
@@ -2411,6 +2477,10 @@ export class Viewer {
     if (this.standardAxes.setHover(null)) {
       this.ctx.renderer.domElement.style.cursor = '';
       this.ctx.requestRender();
+    }
+
+    if (this.hoverPickOverlay(result, clientX, clientY)) {
+      return;
     }
 
     // Track which instance the cursor is on. The controller reveals its
@@ -2492,6 +2562,12 @@ export class Viewer {
   }
 
   clearHover(): void {
+    this.releasePickOverlayHover();
+    this.clearSceneHover();
+  }
+
+  /** Drop the hover the scene's own shapes wear — the pick overlay keeps its own. */
+  private clearSceneHover(): void {
     this.vertexPicking?.setHover(null);
     this.removeHoverDecorations();
 
@@ -2852,7 +2928,7 @@ export class Viewer {
       return;
     }
     this.removeCompiledMesh();
-    const mesh = buildSceneMesh(this.sceneObjects, this.activeSketchId, this.ctx.camera, this.isRegionPicking, this.lastRenderIsRollback, this.shownIds());
+    const mesh = buildSceneMesh(this.sceneObjects, this.activeSketchId, this.ctx.camera, this.lastRenderIsRollback, this.shownIds());
     this.ctx.scene.add(mesh);
     this.syncReferenceImages(this.sceneObjects);
     this.applyShapeOverridesAndPrune(this.sceneObjects);

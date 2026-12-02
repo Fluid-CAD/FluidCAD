@@ -17,7 +17,7 @@ import type { Shape } from '../../../lib/common/shape.js';
 import type { ExtrudeBase } from '../../../lib/features/extrude-base.js';
 import type { Scene } from '../../../lib/rendering/scene.js';
 import type { ApplyFeatureEditSpec } from '../../src/apply-feature-edit/index.ts';
-import { createApplyFeatureRouter } from '../../src/routes/apply-feature/index.ts';
+import { createApplyFeatureRouter, type ApplyFeatureRouterOptions } from '../../src/routes/apply-feature/index.ts';
 import { createFeatureGhostRouter } from '../../src/routes/feature-ghost/index.ts';
 
 /** One pick as the routes hand it to the engine's synthesis. */
@@ -91,7 +91,8 @@ export class ProfileFeatureRoutes {
   /**
    * `fake` reading `scene` through the real engine — synthesis, the point
    * synthesis of a picked vertex, the preview with what the build would
-   * warn of, and the edit sources — while it serves `code`.
+   * warn of, the edit sources, and what a statement left in the scene —
+   * while it serves `code`.
    */
   engineHost(fake: RouteHost, scene: Scene, code: string): RouteHost {
     this.currentCode = code;
@@ -112,17 +113,22 @@ export class ProfileFeatureRoutes {
           : { status: 422, reason: result.reason, surface: result.surface === true || undefined };
       },
       featureSources: (before: any) => getSceneManager()!.resolveFeatureSources(scene, before),
+      statementProduct: (loc: any) => getSceneManager()!.resolveStatementProduct(scene, loc),
     };
   }
 
-  /** Mounts the apply and preview routes over `host`; answers the API base. Closes the routes served before. */
-  async serve(host: unknown): Promise<string> {
+  /**
+   * Mounts the apply and preview routes over `host` — the apply routes with
+   * `options` (callees read over the scene) — and answers the API base.
+   * Closes the routes served before.
+   */
+  async serve(host: unknown, options: ApplyFeatureRouterOptions = {}): Promise<string> {
     await this.close();
     const app = express();
     app.use(express.json());
     app.use('/api', createApplyFeatureRouter(host as never, (msg: any) => {
       this.relayed.push(msg);
-    }));
+    }, options));
     app.use('/api', createFeatureGhostRouter(host as never));
     const server = http.createServer(app);
     this.server = server;

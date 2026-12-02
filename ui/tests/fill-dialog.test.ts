@@ -530,10 +530,12 @@ describe('the Fill dialog — preview, refusals and warnings', () => {
     expect(rig.warnings()).toEqual([OPEN]);
     expect(rig.message()).toBe('');
 
-    // Apply answers the refusal instead of writing a statement that fails.
+    // Apply holds on the refusal instead of writing a statement that fails,
+    // without repeating it: it already reads beside the stand-in.
     rig.apply();
     await vi.advanceTimersByTimeAsync(0);
-    expect(rig.message()).toBe(OPEN);
+    expect(rig.warnings()).toEqual([OPEN]);
+    expect(rig.message()).toBe('');
     expect(applies()).toEqual([]);
     expect(rig.service.isActive).toBe(true);
 

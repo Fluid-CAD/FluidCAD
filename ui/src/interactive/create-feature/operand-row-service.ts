@@ -163,8 +163,9 @@ const PICKED: Record<OperandKind, string> = { curve: 'edges', surface: 'faces' }
  *   engine marks approximate — a stand-in for what the build refuses, such
  *   as a fill's boundary still open — is drawn all the same, with the
  *   refusal as a warning beside it; a refusal with nothing to draw reads as
- *   the dialog's message. Either way Apply answers that refusal, writing
- *   nothing, until the rows change.
+ *   the dialog's message. Either way Apply holds on that refusal, writing
+ *   nothing, until the rows change — without saying it a second time: the
+ *   warning stays where it is, and the message is left as it was.
  * - **Every render**, the highlight of what the rows hold, the viewer's
  *   channels for the armed row and the launcher's state.
  *
@@ -282,9 +283,13 @@ export abstract class OperandRowService<
       onPreviewRefused: (reason) => {
         this.refusal = reason;
       },
+      // A stand-in's refusal already reads beside the preview: Apply holds
+      // on it without repeating it as the message.
       validateApply: () => {
-        const held = this.approximate ?? this.refusal;
-        return held === null ? null : { error: held };
+        if (this.approximate !== null) {
+          return { error: this.approximate, shown: true };
+        }
+        return this.refusal === null ? null : { error: this.refusal };
       },
       send: (built, extras) => built.kind === 'edit'
         ? this.tool.edit(built.target, { ...built.request, ...extras })

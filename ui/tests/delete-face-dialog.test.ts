@@ -427,10 +427,12 @@ describe('the Delete face dialog — preview', () => {
     expect(set).toHaveBeenLastCalledWith(FACES_ONLY.solids, 'wire');
     expect(rig.warnings()).toEqual([HEAL_REFUSAL]);
 
-    // Apply answers the refusal instead of writing a statement that fails.
+    // Apply holds on the refusal instead of writing a statement that fails,
+    // without saying it a second time as the message.
     rig.apply();
     await vi.advanceTimersByTimeAsync(0);
-    expect(rig.message()).toBe(HEAL_REFUSAL);
+    expect(rig.warnings()).toEqual([HEAL_REFUSAL]);
+    expect(rig.message()).toBe('');
     expect(applies()).toEqual([]);
     expect(rig.service.isActive).toBe(true);
 
@@ -544,7 +546,8 @@ describe('editing a delete face', () => {
     expect(rig.warnings()).toEqual([HEAL_REFUSAL]);
     rig.apply();
     await vi.advanceTimersByTimeAsync(0);
-    expect(rig.message()).toBe(HEAL_REFUSAL);
+    expect(rig.warnings()).toEqual([HEAL_REFUSAL]);
+    expect(rig.message()).toBe('');
     expect(applies()).toEqual([]);
   });
 

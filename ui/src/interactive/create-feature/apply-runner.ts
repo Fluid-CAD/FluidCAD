@@ -50,8 +50,13 @@ export class ApplyRunner<R extends object, G = GhostSolid[]> {
     onApplied: () => void;
     /** The fallback failure message ("Could not apply the revolve."). */
     failMessage: () => string;
-    /** Extra apply-only gate after `build` (checks previews tolerate). */
-    validateApply?: () => { error: string } | null;
+    /**
+     * Extra apply-only gate after `build` (checks previews tolerate): why
+     * Apply is held, shown as the dialog's message — unless `shown`, when
+     * the dialog already says it elsewhere (beside the preview) and Apply
+     * holds without repeating it.
+     */
+    validateApply?: () => { error: string; shown?: boolean } | null;
     /**
      * Runs on every {@link schedulePreview} — the form changed. Pickers that
      * derive from the form re-sync here before the preview reads them (the
@@ -99,7 +104,9 @@ export class ApplyRunner<R extends object, G = GhostSolid[]> {
     }
     const blocked = this.opts.validateApply?.();
     if (blocked) {
-      panel.setMessage(blocked.error);
+      if (!blocked.shown) {
+        panel.setMessage(blocked.error);
+      }
       return;
     }
     this.applying = true;

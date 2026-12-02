@@ -8,6 +8,7 @@ import fill from "../../core/fill.js";
 import color from "../../core/color.js";
 import repeat from "../../core/repeat.js";
 import deleteFace from "../../core/delete-face.js";
+import thicken from "../../core/thicken.js";
 import { circle } from "../../core/2d/index.js";
 import plane from "../../core/plane.js";
 import { edge, face } from "../../filters/index.js";
@@ -203,10 +204,23 @@ describe("deleteFace", () => {
       expect([errorOf(built.lid), errorOf(built.t)]).toEqual([null, null]);
       expect(facing(built.lid)[2]).toBeGreaterThan(0.9);
       expect(volumes(built.t)).toHaveLength(1);
-      expect(volumes(built.t)[0]).toBeCloseTo(2686.46, 1);
+      expect(volumes(built.t)[0]).toBeCloseTo(2686.55, 1);
       const [solid] = solidsOf(built.t);
       expect(ShapeValidator.validate(solid.getShape()).findings).toEqual([]);
     });
+
+    it("thickens the can's walls and a lid tangent to them outward into one solid, in well under the test's time", () => {
+      fresh();
+      const df = (deleteFace(post().endFaces()) as unknown as Df).mode("open");
+      const lid = fill(df.boundaryEdges()).continuity("g1");
+      const t = asObject(thicken(1, [df, lid]));
+      render();
+      expect([errorOf(lid), errorOf(t)]).toEqual([null, null]);
+      expect(volumes(t)).toHaveLength(1);
+      expect(volumes(t)[0]).toBeCloseTo(1767.42, 1);
+      const [solid] = solidsOf(t);
+      expect(ShapeValidator.validate(solid.getShape()).findings).toEqual([]);
+    }, 15_000);
 
     it("refuses a lid held tangent to the four walls, naming the corner where two of them meet", () => {
       const built = closedAgain("s.boundaryEdges()", -1, ".continuity('g1')");

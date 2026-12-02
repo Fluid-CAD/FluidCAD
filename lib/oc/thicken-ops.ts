@@ -182,7 +182,16 @@ export class ThickenOps {
     }
   }
 
-  /** The face ruled between a rim edge and its image, the two run the same way so the face does not twist. */
+  /**
+   * The face ruled between a rim edge and its image, the two run the same
+   * way so the face does not twist. A wall that lies in one plane — a flat
+   * rim offset across or along its plane — is made a plane face on the
+   * same edges, not the ruled B-spline that describes it: what meets it in
+   * a later fuse is then cut against a plane, which the kernel does
+   * directly. Ruled, the band round a can's rim met the offset of a lid
+   * tangent to the wall in a face-to-face intersection that ran for
+   * minutes at the fuse's fuzzy tolerance.
+   */
   private static wall(edge: Edge, image: Edge): Face {
     const oc = getOC();
     const rim = oc.TopoDS.Edge(edge.getShape());
@@ -191,7 +200,19 @@ export class ThickenOps {
     const opposite = quarter.distanceTo(EdgeOps.pointAlongRaw(along, 0.25)) > quarter.distanceTo(EdgeOps.pointAlongRaw(along, 0.75));
     const parallel = opposite ? EdgeOps.reverseEdgeRaw(along) : along;
     try {
-      return Face.fromTopoDSFace(oc.BRepFill.Face(rim, parallel));
+      const ruled = oc.BRepFill.Face(rim, parallel);
+      const wire = oc.BRepTools.OuterWire(ruled);
+      const flat = new oc.BRepBuilderAPI_MakeFace(wire, true);
+      try {
+        if (flat.IsDone()) {
+          ruled.delete();
+          return Face.fromTopoDSFace(flat.Face());
+        }
+        return Face.fromTopoDSFace(ruled);
+      } finally {
+        flat.delete();
+        wire.delete();
+      }
     } finally {
       if (parallel !== along) {
         parallel.delete();

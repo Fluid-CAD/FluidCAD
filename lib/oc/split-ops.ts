@@ -7,6 +7,7 @@ import { FaceOps } from "./face-ops.js";
 import { ShapeOps } from "./shape-ops.js";
 import { BooleanBuilders } from "./boolean-builders.js";
 import { ShapeProps } from "./props.js";
+import { ShapeHasher } from "./shape-hash.js";
 import { ColorTransfer, type CarriedColor, type SourceColors } from "./color-transfer.js";
 import { RenderSeams } from "./render-seams.js";
 import { SheetOps } from "./sheet-ops.js";
@@ -14,6 +15,7 @@ import { requireValidSheet } from "./sheet-validation.js";
 import { BuildError } from "../common/build-error.js";
 import { Face } from "../common/face.js";
 import type { Shape } from "../common/shape.js";
+import type { BodyShape } from "../common/body-shape.js";
 import { Sheet } from "../common/sheet.js";
 import { Solid } from "../common/solid.js";
 import { ShapeHistory, ShapeHistoryTracker } from "../common/shape-history-tracker.js";
@@ -42,7 +44,8 @@ import { mmTol, mmTol2, mmTol3 } from "../units/tolerance.js";
  *   surface's normal) — the sheet's rule, with the surface's own normal in
  *   place of the sketch's.
  *
- * A surface and a curve cut surfaces only ({@link SplitOps.solidRefusal}).
+ * A surface and a curve cut faces and surfaces, never a solid whole
+ * ({@link SplitOps.solidRefusal}).
  */
 export type SplitCutter =
   | { kind: 'plane'; plane: Plane }
@@ -53,14 +56,19 @@ export type SplitCutter =
 /** A sheet cutter, for the callers that have already told the kinds apart. */
 export type SplitSheet = Extract<SplitCutter, { kind: 'sheet' }>;
 
+/** A side of the cut: `front` is where the cutter's front points (see {@link SplitCutter}). */
+export type SplitSide = 'front' | 'back';
+
+/** Which pieces a split keeps — both sides, or one of them. */
+export type SplitKeep = 'both' | SplitSide;
+
 /** What a split cuts: a solid, or a surface. */
 export type SplitBody = Solid | Sheet;
 
-/** One piece a split made of a body, with which side of the cut it lies on. */
+/** One piece a split made of a solid, with which side of the cut it lies on. */
 export type SplitPiece<B extends SplitBody = SplitBody> = {
   body: B;
-  /** `front` is the side the cutter's front points to (see {@link SplitCutter}). */
-  side: 'front' | 'back';
+  side: SplitSide;
 };
 
 export type SplitResult<B extends SplitBody = SplitBody> = {
@@ -78,8 +86,37 @@ export type SplitResult<B extends SplitBody = SplitBody> = {
 /** A solid's pieces, each side ordered by distance from the cut; cap faces take their neighbours' colours. */
 export type SplitSolidResult = SplitResult<Solid>;
 
-/** A surface's pieces, each side in the order the kernel returned them. */
-export type SplitSheetResult = SplitResult<Sheet>;
+/**
+ * The side of the cut a piece of a target face lies on: read beside the
+ * cut for a piece the cut bounds, and carried to the pieces joined to it
+ * across edges the cut did not make; `none` for a piece of a target region
+ * the cut never reached.
+ */
+export type FaceSide = SplitSide | 'none';
+
+/** A face of a divided body that is a piece of a target face, with its side. */
+export type SidedFace = { face: Face; side: FaceSide };
+
+/** A body a face split made, with its faces that are pieces of the target faces — the body's own face wrappers — each with its side. */
+export type DividedBody<B extends SplitBody = SplitBody> = { body: B; pieces: SidedFace[] };
+
+export type SplitFacesResult<B extends SplitBody = SplitBody> = {
+  /**
+   * What the body became: a solid, the one solid with its target faces
+   * divided in place; a surface, the surfaces it falls into where the cut
+   * parts it — one, its faces divided, where the cut does not — less the
+   * faces of the side `keep` drops. Surfaces lying on the front only come
+   * first, then those on the back. Empty when the cut divides no target
+   * face, or `keep` dropped every face.
+   */
+  bodies: DividedBody<B>[];
+  /** The faces `keep` dropped, as surfaces of their own: what a preview paints. The caller frees them. */
+  dropped: Sheet[];
+  /** Maker history against the input body. Null when the cut divides no target face. */
+  history: ShapeHistory | null;
+  /** The source's colours carried onto the bodies — the caller records them. */
+  colors: CarriedColor[];
+};
 
 type Sided = { side: 'front' | 'back'; distance: number };
 
@@ -105,16 +142,19 @@ export class SplitOps {
   }
 
   /**
-   * The refusal of a surface or a curve cutter given a solid: they cut
-   * surfaces only (surfaces as tools for solids are out of scope).
+   * The refusal of a surface or a curve cutter given a solid whole: they
+   * divide faces — of a surface, or a solid's own — never part a solid.
    */
   static solidRefusal(kind: 'surface' | 'curve'): BuildError {
-    return new BuildError(`split: a ${kind} cuts surfaces, not solids.`, "Cut the solid with a plane or a sketched edge.");
+    return new BuildError(
+      `split: a ${kind} cuts surfaces, not solids.`,
+      "Cut the solid with a plane or a sketched edge, or name its faces to divide them: split(cut, select(face()…)).",
+    );
   }
 
   /**
-   * The refusal of a curve that lies nowhere on the surface it is to cut;
-   * `name` names the surface.
+   * The refusal of a curve that lies nowhere on the faces it is to divide;
+   * `name` names them.
    */
   static offSurfaceRefusal(name: string): BuildError {
     return new BuildError(`split: the curve does not lie on ${name}.`, "Project it onto the surface first: project(curve, surface).");
@@ -140,7 +180,7 @@ export class SplitOps {
       throw SplitOps.solidRefusal(cutter.kind);
     }
     const solid = source.shape;
-    const split = SplitOps.withSplitter(solid, cutter, 'solid', (splitter, result, _tool, diagonal): SplitSolidResult => {
+    const split = SplitOps.withSplitter(solid.getShape(), cutter, 'solid', (splitter, result, _tool, diagonal): SplitSolidResult => {
       const oc = getOC();
       const SOLID = oc.TopAbs_ShapeEnum.TopAbs_SOLID as TopAbs_ShapeEnum;
       // The explorer copies of the result's solids: each wrapper below takes
@@ -154,7 +194,6 @@ export class SplitOps {
           return SplitOps.notDivided();
         }
 
-        const sourceVolume = ShapeProps.getVolumeAndCentroid(solid.getShape()).volume;
         let piecesVolume = 0;
         const pieces: SidedPiece[] = [];
         for (const raw of rawPieces) {
@@ -167,12 +206,11 @@ export class SplitOps {
             : SplitOps.sideOfSheet(SplitOps.interiorPoint(raw, probe, diagonal), cutter);
           pieces.push({ body: wrapped, ...sided });
         }
-
-        const budget = Math.max(mmTol3(1e-6), Math.abs(sourceVolume) * 1e-5);
-        if (!Number.isFinite(piecesVolume) || Math.abs(piecesVolume - sourceVolume) > budget) {
-          throw new Error(
-            `split: the pieces do not add up to the solid (${piecesVolume} vs ${sourceVolume}) — the kernel lost material at the cut.`,
-          );
+        try {
+          SplitOps.requireVolume(solid, piecesVolume);
+        } catch (error) {
+          pieces.forEach(piece => piece.body.dispose());
+          throw error;
         }
 
         pieces.sort((a, b) => {
@@ -181,7 +219,8 @@ export class SplitOps {
           }
           return Math.abs(a.distance) - Math.abs(b.distance);
         });
-        return SplitOps.resultOf(source, pieces.map(({ body, side }) => ({ body, side })), splitter);
+        const kept = pieces.map(({ body, side }) => ({ body, side }));
+        return { pieces: kept, ...SplitOps.resultOf(source, kept.map(piece => piece.body), splitter) };
       } finally {
         Explorer.deleteAll(rawPieces);
       }
@@ -190,87 +229,77 @@ export class SplitOps {
   }
 
   /**
-   * Splits a surface with the cutter: the surface's faces, divided where
-   * the cut crosses them, fall apart along the cut into the pieces on
-   * either side, each a surface of its own. The cut must run from rim to
-   * rim, or close on itself inside the surface: a cut that stops short, or
-   * that leaves the two sides joined through faces it never reached (a slit
-   * across one wall of a tube), does not divide the surface, and no pieces
-   * are reported, so the caller keeps the surface as it is.
+   * Divides faces of a body with the cutter — `targets`, faces of the body;
+   * null for every face of a surface. The cut divides the target faces
+   * alone, along where it crosses them; the rest of the body only takes the
+   * vertices where the cut meets their shared edges.
    *
-   * A plane and a sketched curve's sheet are sized past the surface's
-   * bounds, as for a solid; a surface cutter's faces and a curve's edges
-   * cut as they are. A curve cuts with the edges of it that lie on the
-   * surface (within the kernel's tolerance); one lying nowhere on it is
-   * refused ({@link offSurfaceRefusal}, naming the surface `name`).
+   * - A solid stays one solid, its target faces divided in place: the same
+   *   material, more faces (`keep` is for surfaces: removing faces would
+   *   open the solid, {@link keepRefusal}).
+   * - A surface falls apart into the surfaces either side wherever the cut
+   *   parts it — along edges the cut made, or existing edges lying on it (a
+   *   plane through a tube's seam). Where the cut divides faces without
+   *   parting the surface (a slit across one wall of a tube, a cut stopping
+   *   at an edge two divided faces still share), it stays one surface, its
+   *   faces divided. `keep` first removes the target faces' pieces on the
+   *   dropped side, then the rest regroups the same way: a trim.
    *
-   * Each piece's side is read beside the cut, a step into one of its faces
-   * from an edge the cut made — never from far away, where a finite cutter
-   * has no side to tell. The pieces are checked for sound faces, and their
-   * areas against the surface's: a splitter result that lost or doubled
-   * part of the surface is a kernel failure, refused here.
+   * A plane and a sketched curve's sheet are sized past the target faces'
+   * bounds; a surface cutter's faces and a curve's edges cut as they are. A
+   * curve cuts with the edges of it that lie on the target faces (within the
+   * kernel's tolerance); one lying nowhere on them is refused
+   * ({@link offSurfaceRefusal}, naming them `name`).
+   *
+   * Every face the division made is given its side, read beside the cut a
+   * small step into it ({@link probeBeside}) and carried across the edges
+   * the cut did not make (see {@link FaceSide}). The result is checked: one
+   * solid of the same volume, or sound surfaces whose areas, with the
+   * dropped faces', make the source's. A cut dividing no target face — one
+   * that misses them, stops short inside one, or runs along their edges —
+   * divides nothing: no bodies, no history.
    */
-  static splitSheet(source: SourceColors, cutter: SplitCutter, name = 'the surface'): SplitSheetResult {
-    const sheet = source.shape;
-    const cut: SplitCutter = cutter.kind === 'curve' ? { kind: 'curve', edges: SplitOps.curveOn(cutter.edges, sheet, name) } : cutter;
-    const split = SplitOps.withSplitter(sheet, cut, 'surface', (splitter, result, tool): SplitSheetResult => {
-      const oc = getOC();
-      const FACE = oc.TopAbs_ShapeEnum.TopAbs_FACE as TopAbs_ShapeEnum;
-      const faces = Explorer.findShapes(result, FACE).map(raw => {
-        const face = Face.fromTopoDSFace(Explorer.toFace(raw));
-        raw.delete();
-        return face;
-      });
-      const cuts: CutEdge[] = [];
-      try {
-        const sets = SplitOps.piecesAcross(sheet, faces, splitter, tool, cuts);
-        if (sets.length < 2) {
-          return SplitOps.notDivided();
-        }
-        const setOf = new Map<Face, number>();
-        sets.forEach((set, i) => set.forEach(face => setOf.set(face, i)));
-        const sides = sets.map((_, i) => SplitOps.sideOfPiece(i, cuts, setOf, cut));
-
-        const pieces: SplitPiece<Sheet>[] = [];
-        sets.forEach((set, i) => {
-          for (const body of SheetOps.fromFaces(set)) {
-            pieces.push({ body, side: sides[i] });
-          }
-        });
-        try {
-          for (const piece of pieces) {
-            requireValidSheet(piece.body.getShape(), 'split', 1);
-          }
-          const sourceArea = ShapeProps.surfaceArea(sheet.getShape());
-          const piecesArea = pieces.reduce((sum, piece) => sum + ShapeProps.surfaceArea(piece.body.getShape()), 0);
-          const budget = Math.max(mmTol2(1e-6), Math.abs(sourceArea) * 1e-5);
-          if (!Number.isFinite(piecesArea) || Math.abs(piecesArea - sourceArea) > budget) {
-            throw new Error(
-              `split: the pieces do not add up to the surface (${piecesArea} vs ${sourceArea}) — the kernel lost part of it at the cut.`,
-            );
-          }
-        } catch (error) {
-          pieces.forEach(piece => piece.body.dispose());
-          throw error;
-        }
-        // Front first; each side keeps the kernel's order.
-        pieces.sort((a, b) => (a.side === b.side ? 0 : a.side === 'front' ? -1 : 1));
-        return SplitOps.resultOf(source, pieces, splitter);
-      } finally {
-        cuts.forEach(({ edge }) => edge.delete());
-        faces.forEach(face => face.dispose());
-      }
-    });
-    return split ?? SplitOps.notDivided();
+  static splitFaces<B extends SplitBody = SplitBody>(
+    source: SourceColors,
+    targets: readonly TopoDS_Face[] | null,
+    cutter: SplitCutter,
+    options: { keep?: SplitKeep; name?: string } = {},
+  ): SplitFacesResult<B> {
+    const body = source.shape;
+    const keep = options.keep ?? 'both';
+    if (body.isSolid() && keep !== 'both') {
+      throw SplitOps.keepRefusal(keep);
+    }
+    const name = options.name ?? (body.isSolid() ? 'the faces' : 'the surface');
+    const onto = targets ?? [body.getShape()];
+    const cut: SplitCutter = cutter.kind === 'curve' ? { kind: 'curve', edges: SplitOps.curveOn(cutter.edges, onto, name) } : cutter;
+    const read = (splitter: BRepAlgoAPI_Splitter, result: TopoDS_Shape, tool: TopoDS_Shape) =>
+      SplitOps.dividedResult<B>(source, targets, cut, keep, splitter, result, tool);
+    const split = targets === null
+      ? SplitOps.withSplitter(body.getShape(), cut, 'surface', read)
+      : SplitOps.withImprint(body, targets, cut, read);
+    return split ?? SplitOps.notDividedFaces();
   }
 
   /**
-   * Of a curve's edges, those lying on `sheet` (every interior sample within
-   * the kernel's tolerance of it): what a curve cuts the sheet with. None is
-   * the "does not lie on" refusal, naming the sheet `name`.
+   * The refusal of `keep` on a solid's faces: the pieces on one side are
+   * faces, and taking them away would leave the solid open.
    */
-  static curveOn(edges: readonly TopoDS_Edge[], sheet: Shape, name: string): TopoDS_Edge[] {
-    const on = edges.filter(edge => EdgeOps.edgeLiesOnRaw(edge, [sheet.getShape()], SplitOps.onTolerance(edge)));
+  static keepRefusal(keep: SplitSide): BuildError {
+    return new BuildError(
+      `split: .keep('${keep}') would remove faces of a solid, which would open it.`,
+      "Leave .keep() out to divide the solid's faces in place, or split the solid itself — split(cut, solid).keep('" + keep + "') — to cut it.",
+    );
+  }
+
+  /**
+   * Of a curve's edges, those lying on `onto` — a surface, or faces — every
+   * interior sample within the kernel's tolerance of them: what a curve
+   * divides them with. None is the "does not lie on" refusal, naming them
+   * `name`.
+   */
+  static curveOn(edges: readonly TopoDS_Edge[], onto: readonly TopoDS_Shape[], name: string): TopoDS_Edge[] {
+    const on = edges.filter(edge => EdgeOps.edgeLiesOnRaw(edge, onto, SplitOps.onTolerance(edge)));
     if (on.length === 0) {
       throw SplitOps.offSurfaceRefusal(name);
     }
@@ -278,49 +307,285 @@ export class SplitOps {
   }
 
   /**
-   * The faces of a split surface in the sets the cut leaves apart: faces
-   * joined by any shared edge the cut did not make. An edge the cut made is
-   * one the splitter added — no image of an edge of the surface — or an
-   * edge of the surface lying on the cut tool (a cut along an existing
-   * edge, a plane through a tube's seam). Each such edge between two faces
-   * is handed to `cuts`, with its faces, for the caller to free.
+   * Divides `targets`, some faces of `body`, in place, and hands `read` the
+   * splitter of the body: the cut first splits the target faces alone, and
+   * the edges it made between two of their pieces are then imprinted on the
+   * whole body, so the faces sharing an edge with a target take the new
+   * vertices and the body stays whole (a solid stays one solid). Null when
+   * the cut divides none of the target faces.
    */
-  private static piecesAcross(
-    sheet: Shape,
-    faces: Face[],
-    splitter: BRepAlgoAPI_Splitter,
-    tool: TopoDS_Shape,
-    cuts: CutEdge[],
-  ): Face[][] {
-    const oc = getOC();
-    const images = SplitOps.edgeImages(sheet, splitter);
+  private static withImprint<R>(
+    body: Shape,
+    targets: readonly TopoDS_Face[],
+    cut: SplitCutter,
+    read: (splitter: BRepAlgoAPI_Splitter, result: TopoDS_Shape, tool: TopoDS_Shape) => R | null,
+  ): R | null {
+    const faces = ShapeOps.makeCompoundRaw([...targets]);
     try {
-      return SheetOps.connectedSets(faces, (shared, bounding) => {
-        const edge = oc.TopoDS.Edge(shared);
-        const cut = !images.Contains(edge) || EdgeOps.edgeLiesOnRaw(edge, [tool], SplitOps.onTolerance(edge));
-        if (!cut) {
-          edge.delete();
+      return SplitOps.withSplitter(faces, cut, 'faces', (first, firstResult, tool) => {
+        const edges = SplitOps.dividingEdges(faces, first, firstResult);
+        if (edges.length === 0) {
+          return null;
+        }
+        const imprint = ShapeOps.makeCompoundRaw(edges);
+        try {
+          const failure = `split: the kernel could not divide the faces of the ${body.isSolid() ? 'solid' : 'surface'} in place.`;
+          const divided = SplitOps.runSplitter(body.getShape(), imprint, failure, (splitter, result) => read(splitter, result, tool));
+          if (divided === null) {
+            throw new Error(failure);
+          }
+          return divided;
+        } finally {
+          imprint.delete();
+          edges.forEach(edge => edge.delete());
+        }
+      });
+    } finally {
+      faces.delete();
+    }
+  }
+
+  /**
+   * The edges a cut made between two pieces of the faces `split` divided —
+   * no image of an edge `faces` had — fresh handles the caller frees. An
+   * edge the cut left dangling inside a face (it stopped short) divides
+   * nothing and is left out.
+   */
+  private static dividingEdges(faces: TopoDS_Shape, splitter: BRepAlgoAPI_Splitter, result: TopoDS_Shape): TopoDS_Edge[] {
+    const oc = getOC();
+    const images = SplitOps.edgeImages(faces, splitter);
+    const pieces = SplitOps.facesOf(result);
+    const edges: TopoDS_Edge[] = [];
+    try {
+      SheetOps.connectedSets(pieces, (shared, bounding) => {
+        if (!images.Contains(shared) && new Set(bounding).size > 1) {
+          edges.push(oc.TopoDS.Edge(shared));
+        }
+        return true;
+      });
+      return edges;
+    } finally {
+      images.delete();
+      pieces.forEach(face => face.dispose());
+    }
+  }
+
+  /**
+   * What the splitter of a body made of its target faces (null: every face
+   * of a surface), read into the result {@link splitFaces} returns; null
+   * when no target face was divided. The cut edges are those bounding a
+   * piece of a target face that the cut made — no image of an edge of the
+   * body — or that lie on the cut tool; the sides are read beside them.
+   */
+  private static dividedResult<B extends SplitBody>(
+    source: SourceColors,
+    targets: readonly TopoDS_Face[] | null,
+    cutter: SplitCutter,
+    keep: SplitKeep,
+    splitter: BRepAlgoAPI_Splitter,
+    result: TopoDS_Shape,
+    tool: TopoDS_Shape,
+  ): SplitFacesResult<B> | null {
+    const oc = getOC();
+    const body = source.shape;
+    const faces = SplitOps.facesOf(result);
+    const images = SplitOps.edgeImages(body.getShape(), splitter);
+    const targetPieces = targets ? SplitOps.faceImages(targets, splitter) : null;
+    const isPiece = (face: Face) => !targetPieces || targetPieces.Contains(face.getShape());
+    const cutMap = new oc.TopTools_MapOfShape();
+    const cuts: CutEdge[] = [];
+    const links: Face[][] = [];
+    const hasher = new ShapeHasher();
+    try {
+      const pieces = faces.filter(isPiece);
+      const sourceFaces = targets ? targets.length : (body as BodyShape).getFaces().length;
+      if (pieces.length <= sourceFaces) {
+        return null;
+      }
+      SheetOps.connectedSets(faces, (shared, bounding) => {
+        if (!bounding.some(isPiece)) {
           return true;
         }
+        const edge = oc.TopoDS.Edge(shared);
+        if (images.Contains(edge) && !EdgeOps.edgeLiesOnRaw(edge, [tool], SplitOps.onTolerance(edge))) {
+          edge.delete();
+          links.push(bounding.filter(isPiece));
+          return true;
+        }
+        cutMap.Add(edge);
         cuts.push({ edge, faces: bounding });
         return false;
       });
+      const sides = SplitOps.sidesOf(pieces, cuts, links, cutter);
+      const sideOf = new Map<number, FaceSide>();
+      sides.forEach((side, face) => sideOf.set(hasher.key(face.getShape()), side));
+      const piecesOf = (divided: BodyShape): SidedFace[] => divided.getFaces().flatMap(face => {
+        const side = sideOf.get(hasher.key(face.getShape()));
+        return side ? [{ face, side }] : [];
+      });
+
+      if (body.isSolid()) {
+        const solid = SplitOps.onlySolid(result);
+        try {
+          SplitOps.requireVolume(body, ShapeProps.getVolumeAndCentroid(solid.getShape()).volume);
+        } catch (error) {
+          solid.dispose();
+          throw error;
+        }
+        const divided = [{ body: solid as B, pieces: piecesOf(solid) }];
+        return { bodies: divided, dropped: [], ...SplitOps.resultOf(source, [solid], splitter) };
+      }
+
+      const droppedSide = keep === 'front' ? 'back' : keep === 'back' ? 'front' : null;
+      const droppedFaces = faces.filter(face => droppedSide !== null && sides.get(face) === droppedSide);
+      const kept = faces.filter(face => !droppedFaces.includes(face));
+      const sheets = SheetOps.connectedSets(kept, shared => !cutMap.Contains(shared)).flatMap(set => SheetOps.fromFaces(set));
+      const dropped = SheetOps.fromFaces(droppedFaces);
+      try {
+        for (const sheet of sheets) {
+          requireValidSheet(sheet.getShape(), 'split', 1);
+        }
+        SplitOps.requireArea(body, [...sheets, ...dropped]);
+      } catch (error) {
+        [...sheets, ...dropped].forEach(sheet => sheet.dispose());
+        throw error;
+      }
+      const divided = sheets
+        .map(sheet => ({ body: sheet as B, pieces: piecesOf(sheet) }))
+        .sort((a, b) => SplitOps.sideRank(a.pieces) - SplitOps.sideRank(b.pieces));
+      return { bodies: divided, dropped, ...SplitOps.resultOf(source, sheets, splitter) };
     } finally {
+      hasher.delete();
+      cuts.forEach(({ edge }) => edge.delete());
+      cutMap.delete();
+      targetPieces?.delete();
       images.delete();
+      faces.forEach(face => face.dispose());
+    }
+  }
+
+  /**
+   * The side of each piece of a target face: read beside the first cut edge
+   * bounding it where a probe finds its own face ({@link probeBeside}), then
+   * carried, ring by ring, to the pieces `links` join to it — each link the
+   * pieces sharing an edge the cut did not make — so a piece takes the side
+   * of the nearest piece the cut bounds. A piece no chain of links leads to
+   * from the cut is `none`.
+   */
+  private static sidesOf(pieces: readonly Face[], cuts: readonly CutEdge[], links: readonly Face[][], cutter: SplitCutter): Map<Face, FaceSide> {
+    const sides = new Map<Face, FaceSide>();
+    const own = new Set(pieces);
+    for (const { edge, faces } of cuts) {
+      for (const face of faces) {
+        if (!own.has(face) || sides.has(face)) {
+          continue;
+        }
+        const probe = SplitOps.probeBeside(face.getShape() as TopoDS_Face, edge);
+        if (probe) {
+          sides.set(face, SplitOps.sideOf(probe.point, cutter, probe.normal).side);
+        }
+      }
+    }
+    for (let ring = new Map<Face, FaceSide>(); ; ring = new Map()) {
+      for (const link of links) {
+        const from = link.find(face => sides.has(face));
+        if (from) {
+          link.filter(face => !sides.has(face) && !ring.has(face)).forEach(face => ring.set(face, sides.get(from)!));
+        }
+      }
+      if (ring.size === 0) {
+        break;
+      }
+      ring.forEach((side, face) => sides.set(face, side));
+    }
+    for (const face of pieces) {
+      if (!sides.has(face)) {
+        sides.set(face, 'none');
+      }
+    }
+    return sides;
+  }
+
+  /** Where a divided body sorts: lying on the front only first, on the back only next, the rest after. */
+  private static sideRank(pieces: readonly SidedFace[]): number {
+    const sided = pieces.filter(piece => piece.side !== 'none');
+    if (sided.length > 0 && sided.every(piece => piece.side === 'front')) {
+      return 0;
+    }
+    return sided.length > 0 && sided.every(piece => piece.side === 'back') ? 1 : 2;
+  }
+
+  /** The one solid of a splitter result, its own wrapper; a result holding none or several is a kernel failure. */
+  private static onlySolid(result: TopoDS_Shape): Solid {
+    const oc = getOC();
+    const raws = Explorer.findShapes(result, oc.TopAbs_ShapeEnum.TopAbs_SOLID as TopAbs_ShapeEnum);
+    try {
+      if (raws.length !== 1) {
+        throw new Error(`split: dividing the solid's faces made ${raws.length} solids — the kernel parted it.`);
+      }
+      return Solid.fromTopoDSSolid(Explorer.toSolid(raws[0]));
+    } finally {
+      Explorer.deleteAll(raws);
+    }
+  }
+
+  /** The faces of a shape, each its own wrapper (the explorer copies go). */
+  private static facesOf(shape: TopoDS_Shape): Face[] {
+    const oc = getOC();
+    return Explorer.findShapes(shape, oc.TopAbs_ShapeEnum.TopAbs_FACE as TopAbs_ShapeEnum).map(raw => {
+      const face = Face.fromTopoDSFace(Explorer.toFace(raw));
+      raw.delete();
+      return face;
+    });
+  }
+
+  /**
+   * A splitter result that lost or doubled material is a kernel failure,
+   * never geometry a user asked for: `volume` must be the solid's.
+   */
+  private static requireVolume(solid: Shape, volume: number): void {
+    const sourceVolume = ShapeProps.getVolumeAndCentroid(solid.getShape()).volume;
+    const budget = Math.max(mmTol3(1e-6), Math.abs(sourceVolume) * 1e-5);
+    if (!Number.isFinite(volume) || Math.abs(volume - sourceVolume) > budget) {
+      throw new Error(`split: the pieces do not add up to the solid (${volume} vs ${sourceVolume}) — the kernel lost material at the cut.`);
+    }
+  }
+
+  /** {@link requireVolume} for a surface: the pieces' areas must make the surface's. */
+  private static requireArea(sheet: Shape, pieces: readonly Shape[]): void {
+    const sourceArea = ShapeProps.surfaceArea(sheet.getShape());
+    const piecesArea = pieces.reduce((sum, piece) => sum + ShapeProps.surfaceArea(piece.getShape()), 0);
+    const budget = Math.max(mmTol2(1e-6), Math.abs(sourceArea) * 1e-5);
+    if (!Number.isFinite(piecesArea) || Math.abs(piecesArea - sourceArea) > budget) {
+      throw new Error(`split: the pieces do not add up to the surface (${piecesArea} vs ${sourceArea}) — the kernel lost part of it at the cut.`);
     }
   }
 
   /** What became of the source's edges in the splitter's result: their pieces, or each itself where it was left whole. */
-  private static edgeImages(source: Shape, splitter: BRepAlgoAPI_Splitter): TopTools_MapOfShape {
+  private static edgeImages(source: TopoDS_Shape, splitter: BRepAlgoAPI_Splitter): TopTools_MapOfShape {
+    return SplitOps.imagesOf(source, getOC().TopAbs_ShapeEnum.TopAbs_EDGE as TopAbs_ShapeEnum, splitter);
+  }
+
+  /** What became of `faces` in the splitter's result: their pieces, or each itself where it was left whole. */
+  private static faceImages(faces: readonly TopoDS_Face[], splitter: BRepAlgoAPI_Splitter): TopTools_MapOfShape {
+    const compound = ShapeOps.makeCompoundRaw([...faces]);
+    try {
+      return SplitOps.imagesOf(compound, getOC().TopAbs_ShapeEnum.TopAbs_FACE as TopAbs_ShapeEnum, splitter);
+    } finally {
+      compound.delete();
+    }
+  }
+
+  /** The images, in the splitter's result, of the sub-shapes of `type` of `source`. */
+  private static imagesOf(source: TopoDS_Shape, type: TopAbs_ShapeEnum, splitter: BRepAlgoAPI_Splitter): TopTools_MapOfShape {
     const oc = getOC();
-    const EDGE = oc.TopAbs_ShapeEnum.TopAbs_EDGE as TopAbs_ShapeEnum;
     const images = new oc.TopTools_MapOfShape();
     // The map keeps its own references; the explorer copies and the lists' items go.
-    Explorer.withShapes(source.getShape(), EDGE, edges => {
-      for (const edge of edges) {
-        const modified = ShapeOps.shapeListToArray(splitter.Modified(edge));
-        if (modified.length === 0 && !splitter.IsDeleted(edge)) {
-          images.Add(edge);
+    Explorer.withShapes(source, type, shapes => {
+      for (const shape of shapes) {
+        const modified = ShapeOps.shapeListToArray(splitter.Modified(shape));
+        if (modified.length === 0 && !splitter.IsDeleted(shape)) {
+          images.Add(shape);
         }
         for (const image of modified) {
           images.Add(image);
@@ -329,30 +594,6 @@ export class SplitOps {
       }
     });
     return images;
-  }
-
-  /**
-   * The side of the cut piece `index` lies on: read at the first edge the
-   * cut made between one of its faces and a face of another piece, a step
-   * into its own face.
-   */
-  private static sideOfPiece(
-    index: number,
-    cuts: readonly CutEdge[],
-    setOf: ReadonlyMap<Face, number>,
-    cutter: SplitCutter,
-  ): 'front' | 'back' {
-    for (const { edge, faces } of cuts) {
-      const own = faces.find(face => setOf.get(face) === index);
-      if (!own || faces.every(face => setOf.get(face) === index)) {
-        continue;
-      }
-      const probe = SplitOps.probeBeside(own.getShape() as TopoDS_Face, edge);
-      if (probe) {
-        return SplitOps.sideOf(probe.point, cutter, probe.normal).side;
-      }
-    }
-    throw new Error("split: could not tell which side of the cut a piece of the surface lies on.");
   }
 
   /**
@@ -440,12 +681,12 @@ export class SplitOps {
    * for ({@link toolFor}) and hands `read` the splitter, its result, the
    * tool and the argument's diagonal while they live; every one of them is
    * freed after. Null when the cut cannot reach the argument. A kernel
-   * failure is an error naming the `body` and the cutter.
+   * failure is an error naming what the argument is (`body`) and the cutter.
    */
   private static withSplitter<R>(
-    argument: Shape,
+    argument: TopoDS_Shape,
     cutter: SplitCutter,
-    body: 'solid' | 'surface',
+    body: 'solid' | 'surface' | 'faces',
     read: (splitter: BRepAlgoAPI_Splitter, result: TopoDS_Shape, tool: TopoDS_Shape, diagonal: number) => R,
   ): R | null {
     const bbox = ShapeOps.getBoundingBox(argument);
@@ -457,7 +698,25 @@ export class SplitOps {
     if (!tool) {
       return null;
     }
+    try {
+      const failure = `split: the kernel could not split the ${body} with this ${SplitOps.CUT_WORDS[cutter.kind]}.`;
+      return SplitOps.runSplitter(argument, tool, failure, (splitter, result) => read(splitter, result, tool, diagonal));
+    } finally {
+      tool.delete();
+    }
+  }
 
+  /**
+   * The kernel's splitter of `argument` by `tool`, non-destructive and with
+   * the feature booleans' fuzzy value, handed to `read` with its result while
+   * they live; both are freed after. A kernel failure throws `failure`.
+   */
+  private static runSplitter<R>(
+    argument: TopoDS_Shape,
+    tool: TopoDS_Shape,
+    failure: string,
+    read: (splitter: BRepAlgoAPI_Splitter, result: TopoDS_Shape) => R,
+  ): R {
     const oc = getOC();
     const argumentList = new oc.TopTools_ListOfShape();
     const toolList = new oc.TopTools_ListOfShape();
@@ -466,7 +725,7 @@ export class SplitOps {
     let result: TopoDS_Shape | undefined;
     try {
       // The lists store their own copies; the references `Append` hands back are fresh handles to free.
-      argumentList.Append(argument.getShape()).delete();
+      argumentList.Append(argument).delete();
       toolList.Append(tool).delete();
       splitter.SetArguments(argumentList);
       splitter.SetTools(toolList);
@@ -476,20 +735,19 @@ export class SplitOps {
       splitter.Build(progress);
 
       if (!splitter.IsDone() || splitter.HasErrors()) {
-        throw new Error(`split: the kernel could not split the ${body} with this ${SplitOps.CUT_WORDS[cutter.kind]}.`);
+        throw new Error(failure);
       }
       result = splitter.Shape();
       if (result.IsNull()) {
         throw new Error("split: the kernel returned no shape for the split.");
       }
-      return read(splitter, result, tool, diagonal);
+      return read(splitter, result);
     } finally {
       result?.delete();
       BooleanBuilders.release(splitter);
       progress.delete();
       argumentList.delete();
       toolList.delete();
-      tool.delete();
     }
   }
 
@@ -530,22 +788,26 @@ export class SplitOps {
   }
 
   /**
-   * The pieces' own colours and history, read off the splitter: render
-   * seams carried through it, the source's colours carried onto the pieces
+   * The bodies' own colours and history, read off the splitter: render
+   * seams carried through it, the source's colours carried onto the bodies
    * (a cap face bled from its neighbours), and the maker history against
    * the source.
    */
-  private static resultOf<B extends SplitBody>(source: SourceColors, pieces: SplitPiece<B>[], splitter: BRepAlgoAPI_Splitter): SplitResult<B> {
-    const bodies = pieces.map(piece => piece.body);
+  private static resultOf(source: SourceColors, bodies: Shape[], splitter: BRepAlgoAPI_Splitter): { history: ShapeHistory; colors: CarriedColor[] } {
     bodies.forEach(target => RenderSeams.throughHistory(target, [source.shape], splitter));
     const colors = ColorTransfer.applyThroughMaker([source], bodies, splitter);
     colors.push(...ColorTransfer.applyBleeding([source], bodies, splitter, undefined, colors));
-    return { pieces, history: ShapeHistoryTracker.collect(splitter, [source.shape]), colors };
+    return { history: ShapeHistoryTracker.collect(splitter, [source.shape]), colors };
   }
 
   /** The answer for a body the cut does not divide. */
   private static notDivided<B extends SplitBody>(): SplitResult<B> {
     return { pieces: [], history: null, colors: [] };
+  }
+
+  /** {@link notDivided} for a face split. */
+  private static notDividedFaces<B extends SplitBody>(): SplitFacesResult<B> {
+    return { bodies: [], dropped: [], history: null, colors: [] };
   }
 
   /**

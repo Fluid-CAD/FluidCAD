@@ -204,20 +204,24 @@ export interface ISection extends ISceneObject {
 }
 
 /**
- * A split — what `split()` returns. The pieces it made of the bodies its
- * cut divided — solids, and surfaces it was given as targets — are its
- * shapes (only the side `keep` keeps); a feature naming the split as a
+ * A split — what `split()` returns. Its targets decide what it does:
+ * solids (or none, for every solid in scope) are cut into pieces; faces —
+ * a face selection, a surface — are divided, a solid's in place and a
+ * surface falling apart into surfaces where the cut parts it. What it made
+ * are its shapes — the solid pieces, the solid with its faces divided, the
+ * surfaces — less what `.keep()` dropped; a feature naming the split as a
  * target reads all of them. The cut is a plane, the sheet a sketched edge
- * sweeps, a surface, or a curve lying on the surfaces it cuts.
+ * sweeps, a surface, or a curve lying on the faces it divides.
  *
- * One piece is named through its side: `front()` and `back()` are the
- * faces of the pieces on each side of the cut, `faces()` those of every
- * piece — every face of each piece, so a feature given one of them reads
- * whole pieces (`thicken(2, sp.back())` uses up the back piece alone, the
- * front one stays with the split). An index or a face filter narrows a
- * side to the piece meant when it holds several
- * (`sp.front(face().smallest())`). They read the pieces as the split made
- * them: a piece a later feature reshapes or moves is that feature's to
+ * What it made is named by side: `front()` and `back()` are the faces on
+ * each side of the cut, `faces()` all of them. Splitting solids, that is
+ * every face of each piece, so a feature given one reads whole pieces;
+ * dividing faces, the pieces of the target faces — for a surface split
+ * whole, every face of each surface it fell into (`thicken(2, sp.back())`
+ * uses up the back piece alone, the front one stays with the split). An
+ * index or a face filter narrows a side to the face or piece meant
+ * (`sp.front(face().smallest())`). They read what the split made as it
+ * made it: a piece a later feature reshapes or moves is that feature's to
  * name.
  */
 export interface ISplit extends ISceneObject {
@@ -225,24 +229,44 @@ export interface ISplit extends ISceneObject {
   getPlane(): Plane | null;
 
   /**
-   * The faces of the pieces kept on the front side of the cut — the side
-   * the plane's normal, a sketched edge's or a curve's right, or a cutting
-   * surface's normals point to. With no argument, every face of every
-   * such piece; none when `keep` dropped that side.
+   * Which side of the cut stays: `'both'` (the default), `'front'` or
+   * `'back'`. Splitting solids, the pieces on the other side are dropped;
+   * dividing a surface's faces, the pieces of those faces on the other
+   * side are removed and the rest regroups — a trim. A solid's faces keep
+   * both sides: removing faces would open the solid, so a side kept there
+   * is refused. `front` is the side the plane's normal, a sketched edge's
+   * or a curve's right, or a cutting surface's normals point to.
+   *
+   *     split('yz', body).keep('front');
+   *     split(pc, s).keep('back');
+   *
+   * Replaces the deprecated `{ keep }` options object; naming two different
+   * sides through both is refused.
+   * @param value - `'both'`, `'front'` or `'back'`.
+   */
+  keep(value: 'both' | 'front' | 'back'): this;
+
+  /**
+   * The faces on the front side of the cut — the side the plane's normal, a
+   * sketched edge's or a curve's right, or a cutting surface's normals
+   * point to. Splitting solids, every face of each piece on the front;
+   * dividing faces, the pieces of the target faces on the front (a target
+   * face the cut never reached counts on the side of the pieces it joins).
+   * With no argument, all of them; none when `.keep()` dropped that side.
    * @param args - Face indices into the side's faces, or face filters to narrow them by.
    */
   front(...args: (number | FaceFilterBuilder)[]): ISelection;
 
   /**
-   * The faces of the pieces kept on the back side of the cut, as `front()`
-   * reads the front.
+   * The faces on the back side of the cut, as `front()` reads the front.
    * @param args - Face indices into the side's faces, or face filters to narrow them by.
    */
   back(...args: (number | FaceFilterBuilder)[]): ISelection;
 
   /**
-   * The faces of every piece the split kept, the front side's first. With
-   * no argument, all of them.
+   * Every face the split names, the front side's first: every face of
+   * every piece splitting solids; every piece of the target faces dividing
+   * faces, those the cut never reached last. With no argument, all of them.
    * @param args - Face indices, or face filters to narrow the faces by.
    */
   faces(...args: (number | FaceFilterBuilder)[]): ISelection;

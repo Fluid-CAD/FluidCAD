@@ -14,11 +14,12 @@ import { Plane } from "../math/plane.js";
 import { Explorer } from "../oc/explorer.js";
 import { FaceOps } from "../oc/face-ops.js";
 import { ShapeOps } from "../oc/shape-ops.js";
-import { SplitOps, type SplitCutter } from "../oc/split-ops.js";
+import { SplitOps, type SplitCutter, type SplitKeep } from "../oc/split-ops.js";
 import { mmTol } from "../units/tolerance.js";
 import { CutterFromSketchEdge, type SketchEdgeCutter } from "./cutter-from-sketch-edge.js";
 import { PlaneObjectBase } from "./plane-renderable-base.js";
 import { LazySelectionSceneObject } from "./lazy-scene-object.js";
+import type { SplitMode, StockBody } from "./split-stock.js";
 
 /** What a split's first argument turned out to be, once the scene is built: the cutter the kernel cuts with ({@link SplitCutter}). */
 export type ResolvedCut = SplitCutter;
@@ -33,9 +34,6 @@ export type SplitCutKind = ResolvedCut['kind'];
  * stands for what it holds once built.
  */
 export type SplitCut = PlaneObjectBase | CutterFromSketchEdge | SceneObject;
-
-/** A body a split may cut, with the name its refusals give it. */
-export type NamedBody = { shape: Shape; name: string };
 
 /**
  * How a split reads its first argument, at build time — when a selection
@@ -57,11 +55,6 @@ export class SplitCutSource {
 
   /** How the readers of the cut name it in a refusal. */
   private static readonly LABEL = "split: the cut";
-
-  /** The name a refusal gives a body of target `index` (0-based), or of the solids in scope when the statement names no target. */
-  static nameOf(index: number | null): string {
-    return index === null ? 'a solid in scope' : `target ${index + 1}`;
-  }
 
   /** Whether `cut` stands for what it holds once built, rather than for a plane datum or a sketched edge's cutter. */
   static isHeld(cut: SplitCut): boolean {
@@ -146,32 +139,42 @@ export class SplitCutSource {
   }
 
   /**
-   * Refuses what `cut` cannot cut, before any body is touched — the checks
-   * the build and the preview share. `named` is whether the statement names
-   * its targets; `bodies` are what it would cut.
+   * Refuses what `cut` cannot do to `bodies`, before any body is touched —
+   * the checks the build and the preview share. `named` is whether the
+   * statement names its targets; `keep` the side it keeps.
    *
-   * - A curve with no target: the surface it lies on is not known.
-   * - A surface or a curve and a solid among the bodies ({@link SplitOps.solidRefusal}).
-   * - A surface among the bodies that is the cutting surface itself.
-   * - A curve lying nowhere on one of the bodies ({@link SplitOps.offSurfaceRefusal}).
+   * - A curve with no target: the faces it lies on are not known.
+   * - A surface or a curve given solids to cut ({@link SplitOps.solidRefusal}):
+   *   they divide faces, never part a solid.
+   * - A side kept with a solid's faces among those divided
+   *   ({@link SplitOps.keepRefusal}): removing them would open the solid.
+   * - A surface cutting a body that holds it: it cannot cut itself.
+   * - A curve lying nowhere on the faces of a body it is to divide
+   *   ({@link SplitOps.offSurfaceRefusal}).
    */
-  static refuse(cut: ResolvedCut, bodies: readonly NamedBody[], named: boolean): void {
+  static refuse(
+    cut: ResolvedCut,
+    { mode, bodies, named, keep }: { mode: SplitMode; bodies: readonly StockBody[]; named: boolean; keep: SplitKeep },
+  ): void {
     if (cut.kind === 'curve' && !named) {
       throw new BuildError("split: name the surface the curve lies on: split(curve, surface).");
+    }
+    if (mode === 'face' && keep !== 'both' && bodies.some(({ shape }) => shape.isSolid())) {
+      throw SplitOps.keepRefusal(keep);
     }
     if (cut.kind !== 'surface' && cut.kind !== 'curve') {
       return;
     }
-    if (bodies.some(({ shape }) => shape.isSolid())) {
+    if (mode === 'solid') {
       throw SplitOps.solidRefusal(cut.kind);
     }
-    for (const { shape, name } of bodies) {
+    for (const { shape, faces, name } of bodies) {
       if (cut.kind === 'surface') {
         if (cut.faces.some(face => (shape as BodyShape).hasFace(face))) {
           throw new BuildError(`split: ${name} cannot cut itself.`);
         }
       } else {
-        SplitOps.curveOn(cut.edges, shape, name);
+        SplitOps.curveOn(cut.edges, (faces ?? [shape]).map(held => held.getShape()), name);
       }
     }
   }

@@ -313,20 +313,26 @@ describe("split of surfaces", () => {
 
       render();
 
-      expect(errorOf(s)).toBe(refusal("split: a surface cuts surfaces, not solids.", "Cut the solid with a plane or a sketched edge."));
+      expect(errorOf(s)).toBe(refusal(
+        "split: a surface cuts surfaces, not solids.",
+        "Cut the solid with a plane or a sketched edge, or name its faces to divide them: split(cut, select(face()…)).",
+      ));
       expect(b.getShapes()).toHaveLength(1);
     });
 
-    it("refuses a curve cutter given a solid among its targets", () => {
+    it("refuses a curve cutter given a solid to cut", () => {
       const b = box();
       const p = plate();
       const pc = droppedLine(p, 10, -5, 25);
-      const s = split(pc, p, b) as unknown as Split;
+      const s = split(pc, b) as unknown as Split;
 
       render();
 
-      expect(errorOf(s)).toBe(refusal("split: a curve cuts surfaces, not solids.", "Cut the solid with a plane or a sketched edge."));
-      expect(sheetsOf(p)).toHaveLength(1);
+      expect(errorOf(s)).toBe(refusal(
+        "split: a curve cuts surfaces, not solids.",
+        "Cut the solid with a plane or a sketched edge, or name its faces to divide them: split(cut, select(face()…)).",
+      ));
+      expect(b.getShapes()).toHaveLength(1);
     });
   });
 

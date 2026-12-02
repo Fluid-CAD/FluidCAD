@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { TopoDS_Edge, TopoDS_Face } from "ocjs-fluidcad";
 import { setupOC } from "../setup.js";
-import { SplitOps, type SplitCutter, type SplitSheetResult } from "../../oc/split-ops.js";
+import { SplitOps, type SplitCutter, type SplitFacesResult } from "../../oc/split-ops.js";
 import { ColorTransfer } from "../../oc/color-transfer.js";
 import { EdgeOps } from "../../oc/edge-ops.js";
 import { FaceOps } from "../../oc/face-ops.js";
@@ -30,11 +30,17 @@ function keep<T extends { dispose(): void }>(item: T): T {
 const area = (sheet: Sheet) => ShapeProps.surfaceArea(sheet.getShape());
 const centroid = (sheet: Sheet) => ShapeProps.measure(sheet).centroid;
 
-/** Splits `sheet` with no colours; the pieces are kept for disposal. */
-function split(sheet: Sheet, cutter: SplitCutter): SplitSheetResult {
-  const result = SplitOps.splitSheet(ColorTransfer.plain(sheet), cutter);
-  result.pieces.forEach(piece => keep(piece.body));
-  return result;
+/**
+ * Divides every face of `sheet` with no colours; what it made is kept for
+ * disposal. Each surface comes with the side its pieces lie on (`mixed`
+ * when it holds pieces of both).
+ */
+function split(sheet: Sheet, cutter: SplitCutter): SplitFacesResult<Sheet> & { pieces: { body: Sheet; side: string }[] } {
+  const result = SplitOps.splitFaces<Sheet>(ColorTransfer.plain(sheet), null, cutter);
+  result.bodies.forEach(({ body }) => keep(body));
+  result.dropped.forEach(keep);
+  const sideOf = (sides: string[]) => (new Set(sides).size === 1 ? sides[0] : 'mixed');
+  return { ...result, pieces: result.bodies.map(({ body, pieces }) => ({ body, side: sideOf(pieces.map(piece => piece.side)) })) };
 }
 
 /** The plane through `point` facing `normal`. */
@@ -58,7 +64,7 @@ function travel(edge: Edge): Vector3d {
   return EdgeOps.pointAlongRaw(raw, 1).subtract(EdgeOps.pointAlongRaw(raw, 0)).toVector3d().normalize();
 }
 
-describe("SplitOps.splitSheet", () => {
+describe("SplitOps.splitFaces of a whole surface", () => {
   setupOC();
   afterEach(() => {
     for (const item of owned.reverse()) item.dispose();
@@ -150,16 +156,20 @@ describe("SplitOps.splitSheet", () => {
       expect(pieces).toEqual([]);
     });
 
-    it("leaves a tube undivided by a surface that slits one side of it", () => {
-      // A slit from rim to rim on the +y side opens the tube; its two sides
-      // still meet round the other way.
+    it("keeps a tube one surface, its face divided, when a surface slits one side of it", () => {
+      // A slit from rim to rim on the +y side divides the tube's face at
+      // its seam and the slit; the two faces still meet along the seam.
       const tube = keep(cylinderWall(10, 20, 2 * Math.PI));
       const slit = keep(Face.fromTopoDSFace(FaceOps.makeSquareFace(
         new Plane(new Point(0, 10, 10), new Vector3d(0, 0, 1), new Vector3d(1, 0, 0)), 15,
       )));
-      const { pieces } = split(tube, { kind: 'surface', faces: [slit.getShape() as TopoDS_Face] });
+      const { pieces, history } = split(tube, { kind: 'surface', faces: [slit.getShape() as TopoDS_Face] });
 
-      expect(pieces).toEqual([]);
+      expect(pieces).toHaveLength(1);
+      expect(pieces[0].body.getFaces()).toHaveLength(2);
+      expect(area(pieces[0].body)).toBeCloseTo(area(tube), 6);
+      expect(() => requireValidSheet(pieces[0].body.getShape(), "piece", 1)).not.toThrow();
+      expect(history!.modifiedFaces[0].results).toHaveLength(2);
     });
   });
 
@@ -241,11 +251,11 @@ describe("SplitOps.splitSheet", () => {
     const author = { getOrder: () => 0 } as unknown as SceneObject;
     const colors = new FaceColorView([{ face: plate.getFaces()[0], color: "#ff0000", setBy: author }]);
     try {
-      const result = SplitOps.splitSheet({ shape: plate, colors }, planeAt(new Point(10, 0, 0), new Vector3d(1, 0, 0)));
-      result.pieces.forEach(piece => keep(piece.body));
+      const result = SplitOps.splitFaces<Sheet>({ shape: plate, colors }, null, planeAt(new Point(10, 0, 0), new Vector3d(1, 0, 0)));
+      result.bodies.forEach(({ body }) => keep(body));
       try {
-        expect(result.pieces).toHaveLength(2);
-        for (const piece of result.pieces) {
+        expect(result.bodies).toHaveLength(2);
+        for (const piece of result.bodies) {
           const painted = result.colors.filter(record => record.shape === piece.body);
           expect(painted.map(record => record.color)).toEqual(["#ff0000"]);
           expect(painted[0].setBy).toBe(author);

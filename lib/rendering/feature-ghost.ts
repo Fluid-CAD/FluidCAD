@@ -26,7 +26,7 @@ import { RevolveSurface, RevolveTurn } from "../features/revolve-surface.js";
 import { UnfillableProfile } from "../features/unfillable-profile.js";
 import { buildRibGhostSolids } from "../features/rib-ghost.js";
 import { buildHoleTool, fastenedAxis, resolveHoleDimensions, type HoleDimensions } from "../features/hole/hole-profile.js";
-import { liveBodiesIn, liveSolidsIn, type LiveSolidOptions } from "../helpers/live-solids.js";
+import { liveBodiesIn, liveOperandShapes, liveSolidsIn, type LiveSolidOptions } from "../helpers/live-solids.js";
 import { offSolidPart, offSolidRefusal, type SolidReshaper } from "../common/operand-check.js";
 import { Vector3d } from "../math/vector3d.js";
 import { buildFilletGhostBands } from "../features/fillet-ghost.js";
@@ -62,7 +62,8 @@ import { Sketch } from "../features/2d/sketch.js";
 import { buildPlaneGhostQuad, PlaneGhostBase, PlaneGhostSource } from "../features/plane-ghost.js";
 import { PlaneObjectBase } from "../features/plane-renderable-base.js";
 import { sketchEdgeCutter } from "../features/cutter-from-sketch-edge.js";
-import { SplitCutSource, type NamedBody, type ResolvedCut } from "../features/split-cutter.js";
+import { SplitCutSource, type ResolvedCut } from "../features/split-cutter.js";
+import { SplitStock, type SplitMode, type SplitTarget, type StockBody } from "../features/split-stock.js";
 import { Split } from "../features/split.js";
 import {
   buildCircularGhostMatrices, buildLinearGhostMatrices, buildMirrorGhostMatrices,
@@ -97,6 +98,7 @@ import { CurveOperand } from "../helpers/curve-operand.js";
 import { Producers } from "../selection/producers.js";
 import { MeshBuilder } from "./mesh-builder.js";
 import { ColorTransfer } from "../oc/color-transfer.js";
+import { ShapeHistoryTracker, type ShapeHistory } from "../common/shape-history-tracker.js";
 import { transformMeshes } from "./mesh-transform.js";
 import { MeshPieces } from "./mesh-pieces.js";
 import { renderFacePatch } from "./render-face.js";
@@ -826,26 +828,40 @@ export type MirrorGhostRequest = {
 };
 
 /**
- * The split — the modifier that parts bodies along a cut. Its ghost is the
- * cut itself, with its front marked (the `plane` frame's normal points to
- * the front side): the plane quad `split()` would cut along or a sketched
- * curve's sheet, sized to the bodies it reaches; a cutting surface's faces;
- * a curve's edges, drawn as lines (`wire`). Then the pieces: of a solid,
- * when one side is dropped, the pieces that go, in the cut's red — the kept
- * pieces are never drawn, they are the geometry already on screen, cap
- * faces aside; of a surface, every piece, the kept ones as surface previews
- * (`surface`) and the dropped ones red. A refusal of the build — a surface
- * or a curve given a solid, a curve given no surface or one it does not lie
- * on, a surface cutting itself — is said. When the targets hold a surface
- * and the cut divides none of them, the build's warning comes back beside
- * the cut (`warnings`).
+ * The split — the modifier that cuts solids or divides faces along a cut;
+ * the targets decide which (`SplitStock`). Its ghost is the cut itself,
+ * with its front marked (the `plane` frame's normal points to the front
+ * side): the plane quad `split()` would cut along or a sketched curve's
+ * sheet, sized to the bodies it reaches; a cutting surface's faces; a
+ * curve's edges, drawn as lines (`wire`). Then what the cut makes:
+ *
+ * - solids: when one side is dropped, the pieces that go, in the cut's red
+ *   — the kept pieces are never drawn, they are the geometry already on
+ *   screen;
+ * - a solid's faces: the division, the edges the cut draws on them, as
+ *   lines (`wire`) — the solid itself does not change;
+ * - a surface's faces: every surface it falls into (one, its faces
+ *   divided, where the cut does not part it), as surface previews
+ *   (`surface`), and the faces a kept side drops in red (`remove`).
+ *
+ * A refusal of the build — a surface or a curve given solids, solids mixed
+ * with faces, a side kept on a solid's faces, a curve given no faces or
+ * ones it does not lie on, a surface cutting itself — is said. When faces
+ * are divided and the cut divides none of them, the build's warning comes
+ * back beside the cut (`warnings`).
  */
 export type SplitGhostRequest = {
   feature: 'split';
   /** The pieces the split keeps. */
   keep: 'both' | 'front' | 'back';
-  /** The statements whose bodies — solids and surfaces — are being split, by call site; empty for every solid in the scene. */
-  targets: { filePath: string; line: number }[];
+  /**
+   * The targets, in the order written; empty for every solid in the scene.
+   * A statement by call site — written `{ filePath, line }` or `{ kind:
+   * 'statement', filePath, line }` — stands for what it holds: solids to
+   * cut, or a surface or a face selection to divide. A face picked on a
+   * body (`{ kind: 'face', shapeId, index }`) is a face to divide.
+   */
+  targets: SplitGhostTarget[];
   /** The plane to cut along, or the sketched edge seeding the cut. Absent when `cut` names the cut. */
   plane?: GhostPlaneRef;
   /**
@@ -865,6 +881,9 @@ export type SplitGhostRequest = {
    */
   exclude?: { filePath: string; line: number };
 };
+
+/** One target of a split preview: a statement by call site (bare, or as an operand ref), or a picked face. */
+export type SplitGhostTarget = { filePath: string; line: number } | GhostOperandRef;
 
 /**
  * The rotate — the transform sibling of the mirror, and like it a ghost that
@@ -3081,16 +3100,15 @@ function resolveSplitCutPicks(
 
 /**
  * The split branch. The cut resolves the way the build reads its argument
- * ({@link resolveSplitCutter}); the targets read through
- * {@link copyTargetShapes} — their solids and surfaces, or every solid of
- * the scene when the statement names none — so the body a later feature
- * took is read as that feature left it, and in the edit dialog `exclude`
- * keeps the applied split — which CONSUMES its targets' bodies for its
- * pieces — from handing the ghost its own pieces. The build's refusals
- * come first (`SplitCutSource.refuse`). Each body runs the real splitter,
- * so what the ghost paints is exactly what the apply makes: a solid's
- * dropped pieces in red, a surface's pieces as surface previews (the
- * dropped ones red). The cut is drawn over the bodies it divides (all the
+ * ({@link resolveSplitCutter}); the targets read as the build reads them
+ * (`SplitStock`, through {@link splitGhostStock}) — their solids, or the
+ * bodies owning the faces they name, or every solid of the scene when the
+ * statement names none — so the body a later feature took is read as that
+ * feature left it, and in the edit dialog `exclude` keeps the applied split
+ * — which CONSUMES its targets' bodies — from handing the ghost its own
+ * result. The build's refusals come first (`SplitCutSource.refuse`). Each
+ * body runs the real kernel call, so what the ghost paints is exactly what
+ * the apply makes. The cut is drawn over the bodies it divides (all the
  * targets, when it divides none, so the user sees where it is).
  */
 function buildSplitGhost(
@@ -3104,11 +3122,12 @@ function buildSplitGhost(
     if (!cutter) {
       return { ok: false, reason: 'That cut is not in the rendered scene.' };
     }
-    const bodies = splitGhostBodies(scene, request);
-    if (!bodies) {
+    const stock = splitGhostStock(scene, request, scratch);
+    if (!stock) {
       return { ok: false, reason: 'That target is not in the rendered scene.' };
     }
-    SplitCutSource.refuse(cutter, bodies, request.targets.length > 0);
+    const { mode, bodies } = stock;
+    SplitCutSource.refuse(cutter, { mode, bodies, named: request.targets.length > 0, keep: request.keep });
     if (bodies.length === 0) {
       return { ok: false, reason: 'That statement has no solid to split.' };
     }
@@ -3116,20 +3135,18 @@ function buildSplitGhost(
     const builder = new MeshBuilder(meshConfig);
     const out: GhostSolid[] = [];
     const divided: Shape[] = [];
-    for (const { shape, name } of bodies) {
-      const { pieces } = shape.isSolid()
-        ? SplitOps.splitSolid(ColorTransfer.plain(shape), cutter)
-        : SplitOps.splitSheet(ColorTransfer.plain(shape), cutter, name);
-      if (pieces.length === 0) {
+    for (const body of bodies) {
+      const pieces = mode === 'solid'
+        ? splitGhostSolid(body, cutter, request.keep, scratch)
+        : splitGhostFaces(body, cutter, request.keep, scratch);
+      if (!pieces) {
         continue;
       }
-      divided.push(shape);
-      for (const piece of pieces) {
-        scratch.push(piece.body);
-        const dropped = request.keep !== 'both' && piece.side !== request.keep;
-        const meshes = dropped || !piece.body.isSolid() ? builder.build(piece.body) : null;
-        if (meshes) {
-          out.push({ meshes, kind: dropped ? 'remove' : 'surface' });
+      divided.push(body.shape);
+      for (const { shapes, kind } of pieces) {
+        const meshes = shapes.flatMap(shape => builder.build(shape) ?? []);
+        if (meshes.length > 0) {
+          out.push({ meshes, kind });
         }
       }
     }
@@ -3143,7 +3160,7 @@ function buildSplitGhost(
         plane: { normal: toVector3Wire(tool.normal), center: toVector3Wire(tool.center) },
       });
     }
-    const undivided = divided.length === 0 && bodies.some(({ shape }) => !shape.isSolid());
+    const undivided = divided.length === 0 && mode === 'face';
     return { ok: true, solids: out, ...(undivided ? { warnings: [Split.NOT_DIVIDED] } : {}) };
   } catch (error) {
     return error instanceof BuildError
@@ -3156,33 +3173,101 @@ function buildSplitGhost(
   }
 }
 
+/** One thing a split ghost draws of a body — a piece, or a division's edges — meshed as one ghost solid of `kind`. */
+type SplitGhostPiece = { shapes: Shape[]; kind: 'remove' | 'surface' | 'wire' };
+
 /**
- * The bodies a split ghost cuts, named as the build's refusals name them:
- * each target statement's solids and surfaces, read through
- * {@link copyTargetShapes}; without targets, every solid of the scene. Null
- * when a target names nothing the scene holds.
+ * A solid cut in the ghost: when one side is dropped, the pieces that go
+ * (the kept ones are on screen already). Null when the cut does not divide
+ * it. Every shape made joins the scratch; the history and the colours the
+ * kernel call carried are freed here.
  */
-function splitGhostBodies(scene: Scene, request: SplitGhostRequest): NamedBody[] | null {
-  if (request.targets.length === 0) {
-    return copyTargetSolids(scene, allObjects(scene).filter(obj => !obj.isContainer()), request.exclude)
-      .filter(shape => shape.isSolid())
-      .map(shape => ({ shape, name: SplitCutSource.nameOf(null) }));
+function splitGhostSolid(body: StockBody, cutter: ResolvedCut, keep: SplitGhostRequest['keep'], scratch: Shape[]): SplitGhostPiece[] | null {
+  const { pieces, history, colors } = SplitOps.splitSolid(ColorTransfer.plain(body.shape), cutter);
+  scratch.push(...pieces.map(piece => piece.body));
+  releaseSplitRecords(history, colors);
+  if (pieces.length === 0) {
+    return null;
   }
-  const bodies: NamedBody[] = [];
-  const seen = new Set<Shape>();
-  for (const [i, ref] of request.targets.entries()) {
-    const targets = targetObjectsAt(scene, [ref]);
-    if (targets.length === 0) {
+  return pieces
+    .filter(piece => keep !== 'both' && piece.side !== keep)
+    .map(piece => ({ shapes: [piece.body], kind: 'remove' as const }));
+}
+
+/**
+ * A body's faces divided in the ghost: for a solid, the edges the cut drew
+ * on them (`wire`); for a surface, the surfaces it fell into (`surface`)
+ * and the faces a kept side dropped (`remove`). Null when the cut divides
+ * none of them. Every shape made joins the scratch; the history and the
+ * colours are freed here, the drawn edges copied out first.
+ */
+function splitGhostFaces(body: StockBody, cutter: ResolvedCut, keep: SplitGhostRequest['keep'], scratch: Shape[]): SplitGhostPiece[] | null {
+  const { shape, faces, whole, name } = body;
+  const targets = shape.isSheet() && whole ? null : faces!.map(face => face.getShape() as TopoDS_Face);
+  const result = SplitOps.splitFaces(ColorTransfer.plain(shape), targets, cutter, { keep, name });
+  const made = result.bodies.map(divided => divided.body);
+  scratch.push(...made, ...result.dropped);
+  try {
+    if (!result.history) {
       return null;
     }
-    for (const shape of copyTargetShapes(scene, targets, request.exclude)) {
-      if (shape.isBody() && !seen.has(shape)) {
-        seen.add(shape);
-        bodies.push({ shape, name: SplitCutSource.nameOf(i) });
-      }
+    if (shape.isSolid()) {
+      const division = result.history.addedEdges.map(edge => Edge.fromTopoDSEdge(Explorer.toEdge(edge.getShape())));
+      scratch.push(...division);
+      return [{ shapes: division, kind: 'wire' }];
+    }
+    return [
+      ...made.map(sheet => ({ shapes: [sheet], kind: 'surface' as const })),
+      ...result.dropped.map(sheet => ({ shapes: [sheet], kind: 'remove' as const })),
+    ];
+  } finally {
+    releaseSplitRecords(result.history, result.colors);
+  }
+}
+
+/** Frees what a split's kernel call recorded that a preview has no use for: its history's wrappers and the colours it carried. */
+function releaseSplitRecords(history: ShapeHistory | null, colors: Parameters<typeof ColorTransfer.disposeCarried>[0]): void {
+  if (history) {
+    for (const wrapper of ShapeHistoryTracker.shapesOf(history)) {
+      wrapper.dispose();
     }
   }
-  return bodies;
+  ColorTransfer.disposeCarried(colors);
+}
+
+/**
+ * The mode and the bodies a split ghost works on, read as the build reads
+ * its targets (`SplitStock`), as of just before the statement `exclude`
+ * names: each target statement — of the objects at its call site, those
+ * holding bodies or faces — or picked face; without targets, every solid of
+ * the scene. Null when a target names nothing the scene holds.
+ */
+function splitGhostStock(scene: Scene, request: SplitGhostRequest, scratch: Shape[]): { mode: SplitMode; bodies: StockBody[] } | null {
+  const options = readBefore(builtFrom(scene, request.exclude));
+  if (request.targets.length === 0) {
+    const objects = allObjects(scene).filter(obj => !obj.isContainer());
+    const seen = new Set<Shape>();
+    const solids = liveSolidsIn(objects, options).filter(({ solid }) => !seen.has(solid) && !!seen.add(solid));
+    return { mode: 'solid', bodies: SplitStock.inScope(solids) };
+  }
+  const targets: SplitTarget[] = [];
+  for (const ref of request.targets) {
+    if ('kind' in ref && ref.kind !== 'statement') {
+      const face = ref.kind === 'face' ? resolvePickedFace(scene, ref, scratch) : null;
+      if (!face) {
+        return null;
+      }
+      targets.push(face);
+      continue;
+    }
+    const objects = targetObjectsAt(scene, [ref]);
+    if (objects.length === 0) {
+      return null;
+    }
+    const holding = objects.filter(obj => liveOperandShapes(obj, undefined, undefined, options).some(({ shape }) => shape.isBody() || shape.isFace()));
+    targets.push(...(holding.length > 0 ? holding : objects));
+  }
+  return SplitStock.read(targets, allObjects(scene), options);
 }
 
 /**

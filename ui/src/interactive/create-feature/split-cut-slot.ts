@@ -1,6 +1,6 @@
 import type {
   GhostOperandRef, OperandInputRef, SketchSourceRef, SourceSlotRef, SplitCutKind, SplitCutRef, SplitEditCutRef,
-  SplitGhostCut,
+  SplitGhostCut, SplitMode,
 } from '../../api';
 import type { SceneObjectRender, SubSelection } from '../../types';
 import type { PickSlotChip } from '../pick-slot';
@@ -12,15 +12,24 @@ import {
   collectPlaneOptions, labelWithPlaneNames, planeOptionForLocation, planeOptionForShape, planeQuadShapeIds,
   standardPlaneFromText, type PlaneOption,
 } from './plane-bases';
-import { PlaneSlotControl, type StandardPlane } from './plane-slot';
+import { PlaneSlotControl, type PlaneSelection, type StandardPlane } from './plane-slot';
 import type { PickOutcome } from './schema/schema-pickers';
 import { resolveSketchRow, sourceChip } from './sketch-profiles';
 
-/** What the Cut row asks for while it holds nothing: the four kinds of cut. */
-export const CUT_PROMPT = 'Pick a plane, a sketch line, a surface or a curve';
+/** What the Cut row asks for while it holds nothing, in each tab: what cuts a solid, and what divides faces. */
+export const CUT_PROMPT: Record<SplitMode, string> = {
+  solid: 'Pick a plane, a flat face or a sketch line',
+  face: 'Pick a plane, a sketch line, a surface or a curve',
+};
 
-/** What an Apply with the Cut row empty is told. */
-export const EMPTY_CUT = 'Pick the cut: a plane, a sketch line, a surface or a curve.';
+/** What an Apply with the Cut row empty is told, in each tab. */
+export const EMPTY_CUT: Record<SplitMode, string> = {
+  solid: 'Pick the cut: a plane, a flat face or a sketch line.',
+  face: 'Pick the cut: a plane, a sketch line, a surface or a curve.',
+};
+
+/** What a surface or a curve offered as the cut of solids is told. */
+const PARTS_NO_SOLID = 'parts no solid — divide faces with it in the Face tab.';
 
 /** What a click on a `plane()` the dialog cannot name is told. */
 const PLANE_UNAVAILABLE = 'That plane cannot be referenced — only plane() features can cut.';
@@ -33,8 +42,14 @@ type SeedEdge = {
   label: string;
 };
 
-/** One pick of a surface or a curve cut, and the catalogue that read it: faces and surfaces, or edges and curves. */
-type CutPick = { pick: ScenePick; catalogue: OperandKind };
+/**
+ * The catalogues the Cut row reads a click with: faces and surfaces, edges
+ * and curves — and, for the cut of solids, faces alone.
+ */
+type CutCatalogue = OperandKind | 'faces';
+
+/** One pick of a surface or a curve cut, and the catalogue that read it. */
+type CutPick = { pick: ScenePick; catalogue: CutCatalogue };
 
 /** The edited statement's own cut: its text, and — once the engine answers — what it resolved to and was built as. */
 type KeptCut = { text: string; ref: SourceSlotRef | null; kind: SplitCutKind | null };
@@ -50,7 +65,10 @@ type Blocked = { error: string };
 
 /**
  * The Cut row of the Split dialog: what the statement cuts its targets
- * with, one of four kinds, each a pick of its own.
+ * with, one of four kinds, each a pick of its own. What the dialog's tab
+ * cuts decides which ({@link setMode}): solids are cut by a plane or a
+ * sketch line alone — a face clicked is that face, flat ones standing for
+ * their plane — and faces by any of the four.
  *
  * - **A plane**: an origin plane (its quad, shown while the row is armed), a
  *   `plane()` (its quad or its timeline row) — the infinite plane through
@@ -59,9 +77,9 @@ type Blocked = { error: string };
  * - **A sketch line**: a line, an arc, a circle, an ellipse or a spline of a
  *   sketch, by its wire or its timeline row — the sheet it sweeps out of its
  *   sketch, a line's plane.
- * - **A surface**: a click on a face of a surface takes the surface whole,
- *   as its timeline row does; a click on a face of a solid takes that face,
- *   and further faces of the same solid join it.
+ * - **A surface**: its timeline row takes it whole; a click on a face takes
+ *   that face — of a solid or of a surface, the surface's statement where
+ *   the face is all of it — and further faces of the same body join it.
  * - **A curve** lying on the surface it cuts: a click on a curve takes it
  *   whole (a projected curve, an intersection curve), as its timeline row
  *   does; a click on an edge of a solid or a surface takes that edge, and
@@ -86,11 +104,14 @@ export class SplitCutSlotControl implements ArmableControl {
   onChange?: () => void;
 
   private readonly slot: PlaneSlotControl;
-  /** What a click on a face (surfaces) or an edge (curves) stands for. */
-  private readonly catalogues: Record<OperandKind, OperandOptions> = {
+  /** What a click on a face (surfaces, or faces alone for solids) or an edge (curves) stands for. */
+  private readonly catalogues: Record<CutCatalogue, OperandOptions> = {
     surface: new OperandOptions('surface', { label: 'Cut' }),
     curve: new OperandOptions('curve', { label: 'Cut' }),
+    faces: new OperandOptions('surface', { label: 'Cut', facesOnly: true }),
   };
+  /** What the targets are, as the dialog's tab says: solids, or faces. */
+  private cuts: SplitMode = 'solid';
   private sceneObjects: SceneObjectRender[] = [];
   private planes: PlaneOption[] = [];
   /** The picked seed edge (the `sketchEdge` mode), or null. */
@@ -101,7 +122,7 @@ export class SplitCutSlotControl implements ArmableControl {
   private kept: KeptCut | null = null;
 
   constructor(private readonly host: HTMLElement) {
-    this.slot = new PlaneSlotControl(host, { label: 'Cut', prompt: CUT_PROMPT });
+    this.slot = new PlaneSlotControl(host, { label: 'Cut', prompt: CUT_PROMPT.solid });
     this.slot.onArm = () => this.onArm?.();
     this.slot.onChange = () => this.onChange?.();
     // A single chip's ✕ — the seed's, a plane's — goes back to the statement's own cut, or the prompt.
@@ -116,7 +137,26 @@ export class SplitCutSlotControl implements ArmableControl {
 
   /** The row holds faces or edges picked as themselves: an edit writes them against the session boundary. */
   get picksGeometry(): boolean {
-    return this.mode === 'picks' && this.picks.some(held => held.pick.kind === 'entity');
+    return this.heldKind === 'picks' && this.picks.some(held => held.pick.kind === 'entity');
+  }
+
+  /** What the targets are: solids, or faces. */
+  get mode(): SplitMode {
+    return this.cuts;
+  }
+
+  /**
+   * The dialog's tab changed what the targets are. The cut of solids is a
+   * plane or a sketch line: a surface or a curve the row held lets go, and
+   * faces stay — flat ones are their plane. No events fire.
+   */
+  setMode(mode: SplitMode): void {
+    this.cuts = mode;
+    this.slot.setPrompt(CUT_PROMPT[mode]);
+    if (mode === 'solid' && this.heldKind === 'picks'
+      && this.picks.some(held => held.pick.kind === 'object' || held.pick.entity.sub.type !== 'face')) {
+      this.clearPicks();
+    }
   }
 
   setArmed(armed: boolean): void {
@@ -158,7 +198,9 @@ export class SplitCutSlotControl implements ArmableControl {
 
   /**
    * A viewport click: a sketch's wire seeds the cut, a face reads as a
-   * surface pick and an edge as a curve pick; `ignored` for anything else.
+   * surface pick — as that face, for the cut of solids — and an edge as a
+   * curve pick, or as the sketch line it is; `ignored` for anything else. A
+   * curve given as the cut of solids is refused.
    */
   takeClick(shapeId: string, sub: NonNullable<SubSelection>): PickOutcome {
     if (sub.type === 'sketch') {
@@ -169,7 +211,7 @@ export class SplitCutSlotControl implements ArmableControl {
     if (sub.type !== 'face' && sub.type !== 'edge') {
       return 'ignored';
     }
-    const catalogue: OperandKind = sub.type === 'face' ? 'surface' : 'curve';
+    const catalogue: CutCatalogue = sub.type === 'edge' ? 'curve' : this.cuts === 'solid' ? 'faces' : 'surface';
     const pick = this.catalogues[catalogue].pickOfClick(shapeId, sub, false);
     if (!pick) {
       return 'ignored';
@@ -178,15 +220,17 @@ export class SplitCutSlotControl implements ArmableControl {
       return pick;
     }
     // A sketch's edge reached as an edge is still the line drawn there: a seed.
-    return pick.kind === 'object' && pick.option.row.type === 'sketch'
-      ? this.takeClick(shapeId, { type: 'sketch', index: 0 })
-      : this.take({ pick, catalogue });
+    if (pick.kind === 'object' && pick.option.row.type === 'sketch') {
+      return this.takeClick(shapeId, { type: 'sketch', index: 0 });
+    }
+    return catalogue === 'curve' && this.cuts === 'solid' ? { message: `A curve ${PARTS_NO_SOLID}` } : this.take({ pick, catalogue });
   }
 
   /**
    * A timeline row: a `plane()`'s is that plane, a sketched line's (or
-   * arc's…) seeds the cut, a surface's or a curve's is that object whole;
-   * `ignored` for any other row — a solid's, a sketch's.
+   * arc's…) seeds the cut, a surface's or a curve's is that object whole —
+   * refused as the cut of solids; `ignored` for any other row — a solid's,
+   * a sketch's.
    */
   takeRow(row: SceneObjectRender): PickOutcome {
     if (row.type === 'plane') {
@@ -201,12 +245,15 @@ export class SplitCutSlotControl implements ArmableControl {
     if (!read) {
       return 'ignored';
     }
-    return 'message' in read ? read : this.take(read);
+    if ('message' in read) {
+      return read;
+    }
+    return this.cuts === 'solid' ? { message: `${row.name || 'That row'} ${PARTS_NO_SOLID}` } : this.take(read);
   }
 
   /** Whether the row would take a timeline row ({@link takeRow}), asked without taking it. */
   offers(row: SceneObjectRender): boolean {
-    return row.type === 'plane' || this.seedShapeOf(row) !== null || this.rowPick(row) !== null;
+    return row.type === 'plane' || this.seedShapeOf(row) !== null || (this.cuts === 'face' && this.rowPick(row) !== null);
   }
 
   /** A `plane()` quad clicked while the row is armed. */
@@ -294,7 +341,7 @@ export class SplitCutSlotControl implements ArmableControl {
       case 'picks':
         return { cut: this.picks.map(held => SplitCutSlotControl.inputRef(held.pick)) };
       default:
-        return { error: EMPTY_CUT };
+        return { error: EMPTY_CUT[this.cuts] };
     }
   }
 
@@ -343,7 +390,7 @@ export class SplitCutSlotControl implements ArmableControl {
   // -------------------------------------------------------------------------
 
   /** Which kind of cut the row shows. */
-  private get mode(): string | undefined {
+  private get heldKind(): PlaneSelection['kind'] | undefined {
     return this.slot.selection?.kind;
   }
 
@@ -353,7 +400,7 @@ export class SplitCutSlotControl implements ArmableControl {
    * body the row holds; anything else takes the place of what it held.
    */
   private take(cut: CutPick): PickOutcome {
-    const held = this.mode === 'picks' ? this.picks : [];
+    const held = this.heldKind === 'picks' ? this.picks : [];
     const at = held.findIndex(other => OperandOptions.same(other.pick, cut.pick));
     if (at >= 0) {
       this.picks = held.filter((_, index) => index !== at);
@@ -392,7 +439,7 @@ export class SplitCutSlotControl implements ArmableControl {
     if (owner.sourceLocation.filePath !== sketch.sourceLocation.filePath) {
       return { message: 'The seed line and its sketch live in different files.' };
     }
-    const held = this.mode === 'sketchEdge' ? this.seed : null;
+    const held = this.heldKind === 'sketchEdge' ? this.seed : null;
     if (held && held.line.line === owner.sourceLocation.line && held.line.column === owner.sourceLocation.column) {
       this.seed = null;
       this.slot.setSketchEdgeChip(null);
@@ -462,7 +509,7 @@ export class SplitCutSlotControl implements ArmableControl {
   /** The picks' chips, and the hidden curve or surface a pick holds drawn for as long as the row shows it. */
   private renderPicks(): void {
     this.slot.setPickChips(this.picks.length > 0 ? this.picks.map(held => SplitCutSlotControl.chipOf(held.pick)) : null);
-    const option = this.mode === 'picks'
+    const option = this.heldKind === 'picks'
       ? this.picks.flatMap(held => held.pick.kind === 'object' && held.pick.option.consumer ? [held.pick.option] : [])[0]
       : undefined;
     consumedReveal.set(this, this.host, option ? { filePath: option.filePath, line: option.line, column: option.column } : null);

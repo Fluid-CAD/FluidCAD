@@ -1,5 +1,5 @@
 import type { SketchSourceRef, SourceSlotRef } from '../../api';
-import { BODY_KINDS } from '../../helpers/scene-utils';
+import { holdsSurface, modelShapeKindOf } from '../../helpers/scene-utils';
 import type { SceneObjectRender } from '../../types';
 import type { SelectedEntity } from '../../viewer';
 import { PickSlot } from '../pick-slot';
@@ -9,30 +9,36 @@ import { SCOPE_CHANNELS, type PickChannels, type PickOutcome } from './schema/sc
 import { collectSolidTargets } from './solid-targets';
 import { TargetList, type TargetEditRef } from './target-list';
 
-/** What the Targets row says while it names no body: a split of every solid. */
-export const ALL_SOLIDS = 'All solids — or pick the solids and surfaces to split';
+/** What the Solid tab's Targets row says while it names no solid: a split of every solid. */
+export const ALL_SOLIDS = 'All solids — or pick the solids to split';
+
+/** What a surface offered to the Solid tab is told: its faces are divided in the Face tab. */
+const SURFACE_IN_SOLID_TAB = 'is a surface — divide its faces in the Face tab.';
 
 /**
- * The Targets row of the Split dialog: the solids and surfaces the
- * statement cuts, each a body taken whole — a click on a face or an edge of
- * one, or its timeline row, toggles it — numbered in the order the
- * statement lists them. Left empty, the split cuts every solid in scope
- * (surfaces only when named). An edit opens on one kept chip per target of
- * the statement, each turning into its body once the scene offers it, and
- * writes the list only once it was changed.
+ * The Targets row of the Split dialog's Solid tab: the solids the
+ * statement cuts, each taken whole — a click on a face or an edge of one,
+ * or its timeline row, toggles it — numbered in the order the statement
+ * lists them. Left empty, the split cuts every solid in scope. A surface is
+ * refused, pointing to the Face tab, which divides faces. An edit opens on
+ * one kept chip per target of the statement, each turning into its solid
+ * once the scene offers it, and writes the list only once it was changed —
+ * or whole, when it never held the statement's own (a statement that
+ * divided faces, reopened on this tab).
  */
 export class SplitTargetsRow implements ArmableControl, ExtraPickRow {
   onArm?: () => void;
   onChange?: () => void;
   onPick?: (outcome: PickOutcome) => void;
-  readonly rowRefusal = 'holds no solid or surface to split — pick a body\'s row, or a solid or a surface in the viewport.';
+  readonly rowRefusal = 'holds no solid to split — pick a solid\'s row, or a solid in the viewport.';
 
   private readonly slot: PickSlot;
   private readonly targets = new TargetList();
+  private sceneObjects: SceneObjectRender[] = [];
   /** Edit mode: what the engine resolved the statement's own targets to, by their place. */
   private keptSources: readonly SourceSlotRef[] = [];
-  /** The user changed the list since the dialog opened: an edit writes it. */
-  private touched = false;
+  /** The list is the statement's own, as written: an edit leaves it out. */
+  private ownList = false;
 
   constructor(host: HTMLElement) {
     this.slot = new PickSlot(host, { label: 'Targets', multiple: true });
@@ -49,11 +55,11 @@ export class SplitTargetsRow implements ArmableControl, ExtraPickRow {
     this.slot.setArmed(armed);
   }
 
-  /** Create mode: no body named — every solid in scope. */
+  /** No solid named — every solid in scope; an edit writes the list whole. */
   reset(): void {
     this.targets.clear();
     this.keptSources = [];
-    this.touched = false;
+    this.ownList = false;
     this.render();
   }
 
@@ -61,7 +67,7 @@ export class SplitTargetsRow implements ArmableControl, ExtraPickRow {
   seedKeeps(texts: readonly string[], refs: readonly ({ line: number; column: number } | null)[], filePath: string): void {
     this.targets.seedArguments(texts, refs, filePath);
     this.keptSources = [];
-    this.touched = false;
+    this.ownList = true;
     this.render();
   }
 
@@ -71,8 +77,9 @@ export class SplitTargetsRow implements ArmableControl, ExtraPickRow {
   }
 
   /**
-   * The bodies selected before the dialog opened — each face or edge naming
-   * its solid or surface — join the list, each once. No events fire.
+   * The solids selected before the dialog opened — each face, edge or
+   * vertex naming its solid — join the list, each once; a surface's are
+   * passed over. No events fire.
    */
   takeSelection(entities: readonly SelectedEntity[]): void {
     for (const entity of entities) {
@@ -90,22 +97,24 @@ export class SplitTargetsRow implements ArmableControl, ExtraPickRow {
 
   aim(): void {}
 
-  /** A face or an edge of a solid or a surface toggles that body; anything else is refused. */
+  /** A face or an edge of a solid toggles that solid; a surface's points to the Face tab, anything else is refused. */
   async takeClick(shapeId: string): Promise<PickOutcome> {
     const option = this.targets.optionForShapeId(shapeId);
-    if (!option) {
-      return { message: 'That shape cannot be split — pick a solid or a surface.' };
+    if (option) {
+      this.targets.toggle(option);
+      this.changed();
+      return 'taken';
     }
-    this.targets.toggle(option);
-    this.changed();
-    return 'taken';
+    return modelShapeKindOf(shapeId, this.sceneObjects) === 'surface'
+      ? { message: `That ${SURFACE_IN_SOLID_TAB}` }
+      : { message: 'That shape cannot be split — pick a solid.' };
   }
 
-  /** A body's timeline row toggles that body; any other row is not the row's. */
+  /** A solid's timeline row toggles that solid; a surface's points to the Face tab, any other row is not the row's. */
   takeRow(row: SceneObjectRender): PickOutcome {
     const option = this.targets.optionForRow(row);
     if (!option) {
-      return 'ignored';
+      return holdsSurface(row) ? { message: `${row.name || 'That row'} ${SURFACE_IN_SOLID_TAB}` } : 'ignored';
     }
     this.targets.toggle(option);
     this.changed();
@@ -117,9 +126,10 @@ export class SplitTargetsRow implements ArmableControl, ExtraPickRow {
     return this.targets.optionForRow(row) !== undefined;
   }
 
-  /** The bodies on offer are the scene's solids and surfaces; a kept chip turns into its body once the scene offers it. */
+  /** The solids on offer are the scene's; a kept chip turns into its solid once the scene offers it. */
   setScene(sceneObjects: SceneObjectRender[]): boolean {
-    this.targets.offer(collectSolidTargets(sceneObjects, BODY_KINDS), { resolveKeeps: true });
+    this.sceneObjects = sceneObjects;
+    this.targets.offer(collectSolidTargets(sceneObjects), { resolveKeeps: true });
     this.render();
     return false;
   }
@@ -132,14 +142,14 @@ export class SplitTargetsRow implements ArmableControl, ExtraPickRow {
 
   release(): void {}
 
-  /** The create request's targets: the picked bodies, in order; none for every solid in scope. */
+  /** The create request's targets: the picked solids, in order; none for every solid in scope. */
   createRefs(): SketchSourceRef[] {
     return this.targets.createRefs();
   }
 
-  /** An edit's targets: left out while the list is as the statement has it, else the whole new list — kept targets by their place. */
+  /** An edit's targets: left out while the list is the statement's own as written, else the whole new list — kept targets by their place. */
   editRefs(): TargetEditRef[] | undefined {
-    return this.touched ? this.targets.editRefs() : undefined;
+    return this.ownList ? undefined : this.targets.editRefs();
   }
 
   /**
@@ -163,7 +173,7 @@ export class SplitTargetsRow implements ArmableControl, ExtraPickRow {
   }
 
   private changed(): void {
-    this.touched = true;
+    this.ownList = false;
     this.render();
   }
 

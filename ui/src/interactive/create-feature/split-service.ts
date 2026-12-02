@@ -1,26 +1,35 @@
 import {
   applySplit, applySplitEdit,
-  type FeatureExprValue, type FeatureRefValue, type FeatureSourcesResult, type SplitApplyOptions, type SplitEditOptions,
-  type SplitGhostRequest, type SplitKeepSide,
+  type FeatureEditTarget, type FeatureExprValue, type FeatureRefValue, type FeatureSourcesResult, type SplitApplyOptions,
+  type SplitApplyTargets, type SplitEditOptions, type SplitEditTargets, type SplitGhostRequest, type SplitGhostTargets,
+  type SplitKeepSide, type SplitMode,
 } from '../../api';
-import { hasSolid, hasSurface } from '../../helpers/scene-utils';
+import { hasSolid, hasSurface, holdsSurface, modelShapeKindOf } from '../../helpers/scene-utils';
 import type { SceneObjectRender } from '../../types';
 import type { Navbar } from '../../ui/navbar';
 import { iconUrl } from '../../ui/icon-url';
 import type { Viewer } from '../../viewer';
+import type { EditSessionInfo } from '../edit-session';
 import type { ParsedFeatureOf } from '../feature-dialog-registry';
 import { choiceSeed } from './expression-rows';
 import { FeatureButton, type FeatureLauncher } from './feature-button';
-import { OperandRowService, type Blocked, type OperandRowHooks, type OperandRowSeed } from './operand-row-service';
+import {
+  OperandRowService, type Blocked, type OperandRowHooks, type OperandRowSeed, type RowEdits, type RowGhosts, type RowPicks,
+} from './operand-row-service';
 import { SplitCutRow } from './split-cut-row';
-import { SplitPanel, type SplitKeep, type SplitRow } from './split-panel';
+import { KEEP_ON_SOLID_FACES, SplitPanel, type SplitKeep, type SplitOperandRow, type SplitRow } from './split-panel';
 
 /** The parsed statement the dialog edits. */
 type ParsedSplit = ParsedFeatureOf<'split'>;
 
-/** What the Split dialog reads and sends: no operand rows, its Cut and Targets beside them. */
+/**
+ * What the Split dialog reads and sends: its one operand row, the Face
+ * tab's Targets, reads the statement's targets (`targetTexts`, as
+ * `targetsTexts`) and what they resolve to (`targets`), and the requests
+ * carry the targets of either tab.
+ */
 type SplitWires = {
-  parsed: ParsedSplit;
+  parsed: ParsedSplit & { targetsTexts: string[] };
   sources: Extract<FeatureSourcesResult, { feature: 'split' }>;
   create: SplitApplyOptions;
   edit: SplitEditOptions;
@@ -60,35 +69,44 @@ class SplitButton implements FeatureLauncher {
 }
 
 /**
- * The Split dialog — the modifier that parts solids and surfaces along a
- * cut: `split(cut, { keep }, ...targets)`. Its rows ({@link SplitPanel}):
- * the cut — a plane, a sketch line, a surface or a curve, picked in the
- * viewport or by its timeline row ({@link SplitCutSlotControl}) — the
- * solids and surfaces it cuts, taken whole, or none for every solid in
- * scope, and the side kept — Front or Back to trim one side off. A
- * selection made before it opens names its targets, and a `plane()` clicked
- * before it its cut.
+ * The Split dialog — the modifier that cuts solids, or divides faces, along
+ * a cut: `split(cut, ...targets).keep(side)`. Its tabs ({@link SplitPanel})
+ * say which: the Solid tab cuts the solids it names — none for every solid
+ * in scope — at a plane, a flat face or a sketch line; the Face tab divides
+ * the faces it names — a click on a face takes that face, of a solid or a
+ * surface, a surface's timeline row the whole surface — along a plane, a
+ * sketch line, a surface or a curve. Keep trims one side off: the solids
+ * cut, a surface's divided faces — never a solid's faces, which it holds on
+ * Both, saying why. A selection of faces made before it opens names the
+ * Face tab's targets, any other selection the Solid tab's solids, and a
+ * `plane()` clicked before it the cut.
  *
- * The preview draws the cut through the bodies it reaches — a plane or a
- * sheet as a plane does, with its front arrow, a surface as its faces, a
- * curve as a wire — then the pieces: a solid's dropped side in red, a
- * surface's kept pieces as surfaces and its dropped ones red. A cut that
- * divides none of the surfaces it was given says so beside the preview; a
- * cut the engine refuses (a surface or a curve given a solid) reads as the
+ * The preview draws the cut through what it reaches — a plane or a sheet as
+ * a plane does, with its front arrow, a surface as its faces, a curve as a
+ * wire — then what the split makes: a solid's dropped side in red, a
+ * surface's kept pieces as surfaces and its dropped ones red, a solid's
+ * faces divided as the edges dividing them. A cut that divides none of the
+ * faces says so beside the preview; a cut the engine refuses reads as the
  * dialog's message, and Apply writes nothing until the rows change.
  *
- * A timeline double-click on a split's row reopens it over the statement:
- * the view rolls back to just before it, Cut opens on the statement's own
- * cut whatever its kind and Targets on its targets, Keep as written, and
- * Apply sends only what changed. A timeline row lands in the armed row, or
- * in the other one when only that one takes it (a solid's row while Cut is
- * armed, a `plane()`'s while Targets is). The arming, editing, the preview,
- * its warnings and refusals are the operand-row dialogs'
- * ({@link OperandRowService}), the two rows beside no operand rows.
+ * A timeline double-click on a split's row reopens it over the statement,
+ * on the tab of what it splits: the view rolls back to just before it, Cut
+ * opens on the statement's own cut whatever its kind and Targets on its
+ * targets, Keep as written — a deprecated `{ keep }` written back as the
+ * `.keep()` chain — and Apply sends only what changed; the other tab's
+ * Targets opens empty, and is sent whole. A timeline row lands in the armed
+ * row, or in the other one when only that one takes it (a target's row
+ * while Cut is armed, a `plane()`'s while Targets is). The arming, editing,
+ * the preview, its warnings and refusals are the operand-row dialogs'
+ * ({@link OperandRowService}).
  */
-export class SplitFeatureService extends OperandRowService<never, SplitRow, SplitWires, SplitPanel> {
+export class SplitFeatureService extends OperandRowService<SplitOperandRow, SplitRow, SplitWires, SplitPanel> {
   private readonly cut: SplitCutRow;
   private readonly filePath: () => string | null;
+  /** Edit mode: what the statement splits — guessed as it opens, then as the engine says — and its targets as written. */
+  private own: { mode: SplitMode; texts: string[]; refs: ParsedSplit['targetRefs'] } | null = null;
+  /** Edit mode: the user chose a tab, which the engine's answer leaves alone. */
+  private modeChosen = false;
 
   constructor(
     container: HTMLElement,
@@ -103,8 +121,8 @@ export class SplitFeatureService extends OperandRowService<never, SplitRow, Spli
     const button = new FeatureButton(group, {
       icon: iconUrl('split'),
       label: 'Split',
-      tip: 'Split solids and surfaces',
-      ariaLabel: 'Split solids and surfaces at a plane, along a sketch line, by a surface or along a curve',
+      tip: 'Split solids, or divide faces',
+      ariaLabel: 'Split solids, or divide faces of solids and surfaces, at a plane, along a sketch line, by a surface or along a curve',
       hidden: true,
     });
     const panel = new SplitPanel(container);
@@ -114,12 +132,15 @@ export class SplitFeatureService extends OperandRowService<never, SplitRow, Spli
       noun: 'split',
       create: applySplit,
       edit: applySplitEdit,
-      extraRows: { cut, targets: panel.targets },
+      extraRows: { solids: panel.solids, cut },
       // The cut draws as a plane, with its front arrow, unless the engine says it is a curve.
       ghostKind: 'plane',
     });
     this.cut = cut;
     this.filePath = hooks.filePath;
+    panel.onModeChange = () => {
+      this.modeChosen = true;
+    };
   }
 
   /** The Cut row is armed: a `plane()` quad is its pick. */
@@ -135,14 +156,22 @@ export class SplitFeatureService extends OperandRowService<never, SplitRow, Spli
   }
 
   /**
+   * Open over a split statement, its targets read by the Face tab's
+   * Targets as an operand row reads its argument.
+   */
+  override enterEdit(target: FeatureEditTarget, parsed: ParsedSplit, info: Omit<EditSessionInfo, 'target'>): void {
+    super.enterEdit(target, { ...parsed, targetsTexts: parsed.targetTexts }, info);
+  }
+
+  /**
    * A timeline row lands in the armed row — or, when only the other row
-   * takes it, in that one, which takes the border: a solid can only be cut,
-   * a `plane()` only cut with.
+   * takes it, in that one, which takes the border: a solid or a surface
+   * can only be split, a `plane()` only cut with.
    */
   override handleTimelinePick(obj: SceneObjectRender): boolean {
     if (this.isActive) {
       const armed = this.panel.armedRow;
-      const other: SplitRow = armed === 'cut' ? 'targets' : 'cut';
+      const other = armed === 'cut' ? this.panel.targetsRow : 'cut';
       if (!this.offers(armed, obj) && this.offers(other, obj)) {
         this.panel.armRow(other);
       }
@@ -155,8 +184,8 @@ export class SplitFeatureService extends OperandRowService<never, SplitRow, Spli
     return hasSolid(sceneObjects) || hasSurface(sceneObjects) || this.viewer.sceneIsEmpty;
   }
 
-  /** The cut, the targets in order, the side kept, and the file a split of every solid lands in. */
-  protected createRequest(): SplitApplyOptions | Blocked {
+  /** The cut, the tab's targets in order, the side kept, and the file a split of every solid lands in. */
+  protected createRequest(rows: RowPicks<SplitOperandRow>): SplitApplyOptions | Blocked {
     const keep = this.panel.readKeep();
     if ('error' in keep) {
       return keep;
@@ -169,15 +198,19 @@ export class SplitFeatureService extends OperandRowService<never, SplitRow, Spli
     if ('error' in cut) {
       return cut;
     }
-    return { ...cut, targets: this.panel.targets.createRefs(), keep: keep.value, filePath };
+    const targets: SplitApplyTargets = this.panel.mode === 'face'
+      ? { mode: 'face', targets: rows.targets }
+      : { targets: this.panel.solids.createRefs() };
+    return { ...cut, ...targets, keep: keep.value, filePath };
   }
 
   /**
    * Only what changed: a re-picked cut — faces or edges with the session
-   * boundary their selector is written against —, a changed target list,
-   * and the side kept when it differs from the statement's own.
+   * boundary their selector is written against —, a changed target list
+   * (the tab's, whole when the statement split the other kind), and the
+   * side kept when it differs from the statement's own.
    */
-  protected editRequest(_rows: object, parsed: ParsedSplit): SplitEditOptions | Blocked {
+  protected editRequest(rows: RowEdits<SplitOperandRow>, parsed: ParsedSplit): SplitEditOptions | Blocked {
     const keep = this.panel.readKeep();
     if ('error' in keep) {
       return keep;
@@ -186,20 +219,19 @@ export class SplitFeatureService extends OperandRowService<never, SplitRow, Spli
     if ('error' in cut) {
       return cut;
     }
-    const targets = this.panel.targets.editRefs();
     return {
       ...cut.value,
+      ...this.editTargets(rows),
       ...(SplitFeatureService.sameKeep(keep.value, parsed.keep) ? {} : { keep: keep.value }),
-      ...(targets ? { targets } : {}),
-      ...this.editSession({}, cut.picksGeometry),
+      ...this.editSession(rows, cut.picksGeometry),
     };
   }
 
   /** The cut, the targets and the side kept, once each reads; an edit reads the bodies as of before its statement. */
-  protected ghostRequest(): SplitGhostRequest | null {
+  protected ghostRequest(rows: RowGhosts<SplitOperandRow>): SplitGhostRequest | null {
     const keep = this.panel.readKeep();
-    const targets = this.panel.targets.ghostRefs();
     const cut = this.panel.cut.ghost();
+    const targets = this.ghostTargets(rows);
     if ('error' in keep || !targets || !cut) {
       return null;
     }
@@ -207,36 +239,145 @@ export class SplitFeatureService extends OperandRowService<never, SplitRow, Spli
     return {
       feature: 'split',
       ...cut,
+      ...targets,
       keep: keep.value,
-      targets,
       ...(edited ? { exclude: { filePath: edited.filePath, line: edited.line } } : {}),
     };
   }
 
-  /** The statement's own cut on a "Current" chip, its targets on chips of their own, and the side it keeps. */
-  protected override seedEdit(parsed: ParsedSplit): void {
+  /**
+   * The statement's own cut on a "Current" chip, its targets on the chips of
+   * the tab of what it splits — as far as the scene tells before the engine
+   * answers ({@link guessMode}) — and the side it keeps.
+   */
+  protected override seedEdit(parsed: SplitWires['parsed']): void {
+    this.modeChosen = false;
+    this.own = { mode: this.guessMode(parsed), texts: parsed.targetTexts, refs: parsed.targetRefs };
     this.panel.setKeep(parsed.keep);
     this.panel.cut.seedKeep(parsed.planeText);
-    this.panel.targets.seedKeeps(parsed.targetTexts, parsed.targetRefs, this.editedStatement?.filePath ?? '');
+    this.seedTargets(null);
+    this.panel.setMode(this.own.mode);
   }
 
-  /** What the statement's own cut and targets resolve to — and what the cut was built as — which the chips light and the preview stands on. */
+  /**
+   * What the statement's own cut and targets resolve to — and what the cut
+   * was built as — which the chips light and the preview stands on; the
+   * engine says what the statement splits, which the tab follows unless the
+   * user chose one.
+   */
   protected override seedSources(sources: SplitWires['sources'] | null): void {
     this.panel.cut.setKeptSource(sources?.plane ?? null, sources?.cutKind ?? null);
-    this.panel.targets.setKeptSources(sources?.targets ?? []);
+    if (!this.own) {
+      return;
+    }
+    const mode = sources?.mode ?? this.own.mode;
+    if (mode !== this.own.mode) {
+      this.own = { ...this.own, mode };
+      this.seedTargets(sources);
+      if (!this.modeChosen) {
+        this.panel.setMode(mode);
+      }
+    } else if (mode === 'solid') {
+      this.panel.solids.setKeptSources(sources?.targets ?? []);
+    }
   }
 
-  /** A `plane()` clicked before the dialog opened is its cut, and Targets takes the border; the bodies selected are its targets. */
+  /** Keep holds on Both while a target of the Face tab is a face of a solid: dropping a side would open it. */
+  protected override syncOptions(): void {
+    this.panel.setKeepLock(this.panel.mode === 'face' && this.targetsSolidFace() ? KEEP_ON_SOLID_FACES : null);
+  }
+
+  /**
+   * A `plane()` clicked before the dialog opened is its cut. A selection of
+   * faces opens the Face tab on them, taken as clicks on them would be —
+   * all of them or none; any other selection names the solids it is on in
+   * the Solid tab.
+   */
   protected override takeSeed({ seed, pendingPlaneShapeId }: OperandRowSeed): void {
-    if (pendingPlaneShapeId && this.panel.cut.holdPlane(pendingPlaneShapeId)) {
-      this.panel.armRow('targets');
+    if (pendingPlaneShapeId) {
+      this.panel.cut.holdPlane(pendingPlaneShapeId);
     }
-    this.panel.targets.takeSelection(seed);
+    if (seed.length > 0 && seed.every(entity => entity.sub.type === 'face')) {
+      this.panel.setMode('face');
+      this.panel.slot('targets').takeSelection(seed);
+    } else {
+      this.panel.solids.takeSelection(seed);
+    }
+  }
+
+  /**
+   * The statement's targets on the Targets of the tab of what it splits —
+   * lit as the engine resolved them (`sources`), once it answers — and the
+   * other tab's Targets empty, as a new statement's.
+   */
+  private seedTargets(sources: SplitWires['sources'] | null): void {
+    const own = this.own;
+    if (!own) {
+      return;
+    }
+    const faces = this.panel.slot('targets');
+    if (own.mode === 'face') {
+      faces.seedKeep(own.texts, sources?.targets ?? []);
+      this.panel.solids.reset();
+    } else {
+      faces.reset();
+      this.panel.solids.seedKeeps(own.texts, own.refs, this.editedStatement?.filePath ?? '');
+      this.panel.solids.setKeptSources(sources?.targets ?? []);
+    }
+  }
+
+  /**
+   * What the statement splits, as the scene tells before the engine
+   * answers: faces when a target is no plain name of a statement (a face
+   * selection, `sp.front()`) or names one holding a surface; solids
+   * otherwise — none named among them.
+   */
+  private guessMode(parsed: ParsedSplit): SplitMode {
+    const filePath = this.editedStatement?.filePath;
+    const holdsSurfaceAt = (ref: { line: number }) => this.scene.some(row => row.sourceLocation?.filePath === filePath
+      && row.sourceLocation.line === ref.line && holdsSurface(row));
+    return parsed.targetRefs.some(ref => ref === null || holdsSurfaceAt(ref)) ? 'face' : 'solid';
+  }
+
+  /**
+   * An edit's targets, in the tab on show: the Face tab's when its row was
+   * re-picked, the Solid tab's when changed — and either whole when the
+   * statement split the other kind, as its row opened empty. The tab rides
+   * with the list it reads.
+   */
+  private editTargets(rows: RowEdits<SplitOperandRow>): SplitEditTargets {
+    if (this.panel.mode === 'face') {
+      return rows.targets ? { mode: 'face', targets: rows.targets } : {};
+    }
+    const targets = this.panel.solids.editRefs();
+    return targets ? { targets } : {};
+  }
+
+  /** The tab's targets on the preview wire; null while a kept one stands for nothing it can read. */
+  private ghostTargets(rows: RowGhosts<SplitOperandRow>): SplitGhostTargets | null {
+    if (this.panel.mode === 'face') {
+      return { mode: 'face', targets: rows.targets };
+    }
+    const targets = this.panel.solids.ghostRefs();
+    return targets ? { targets } : null;
+  }
+
+  /** A target the Face tab holds — picked, or the statement's own as the engine resolved it — is a face of a solid. */
+  private targetsSolidFace(): boolean {
+    return this.panel.slot('targets').highlight().entities
+      .some(entity => entity.sub.type === 'face' && modelShapeKindOf(entity.shapeId, this.scene) === 'solid');
   }
 
   /** Whether `row` would take a timeline row. */
-  private offers(row: SplitRow, obj: SceneObjectRender): boolean {
-    return row === 'cut' ? this.panel.cut.offers(obj) : this.panel.targets.offers(obj);
+  private offers(row: SplitOperandRow | SplitRow, obj: SceneObjectRender): boolean {
+    switch (row) {
+      case 'cut':
+        return this.panel.cut.offers(obj);
+      case 'solids':
+        return this.panel.solids.offers(obj);
+      default:
+        return this.panel.slot(row).offers(obj);
+    }
   }
 
   /** The side kept is the statement's own: the same side, or the same expression (a name it refers to included). */

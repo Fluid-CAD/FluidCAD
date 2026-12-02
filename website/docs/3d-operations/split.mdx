@@ -5,6 +5,7 @@ title: "Split"
 
 import {ExplainedCode} from '@site/src/components/docs/ExplainedCode';
 import {ModeTable} from '@site/src/components/docs/ModeTable';
+import {UiFigure} from '@site/src/components/docs/UiFigure';
 import splitPlane from '!!raw-loader!./_examples/split-plane.js';
 import splitFront from '!!raw-loader!./_examples/split-front.js';
 import splitBack from '!!raw-loader!./_examples/split-back.js';
@@ -13,31 +14,52 @@ import splitCircle from '!!raw-loader!./_examples/split-circle.js';
 
 # Split
 
-Split divides a solid or a surface along a plane, or along the surface a sketch edge sweeps out of its sketch; a surface can also be cut by another surface, or along a curve lying on it. Keep both sides as separate bodies, or keep just one side to trim the model. Use it to divide a housing, separate a model into pieces for printing, or [trim a surface](/docs/surfaces/trim). Each new cut face closes the resulting solid; a surface is cut into surfaces.
+Split cuts solids into pieces, or divides faces. The dialog has a tab for each:
+
+- **Solid** cuts solids along a plane, or along the surface a sketch edge sweeps out of its sketch. Keep both sides as separate bodies, or keep just one side to trim the model. Use it to divide a housing or separate a model into pieces for printing. Each cut face closes the resulting solid.
+- **Face** divides faces, of a solid or of a surface. A solid's faces are divided in place: the solid stays one solid, with more faces. A surface falls apart into surfaces where the cut parts it, and keeping one side [trims the surface](/docs/surfaces/trim). Besides a plane and a sketch edge, a face can be cut by another surface, or along a curve lying on it.
 
 ## In the viewport
 
-1. Finish any open sketch, then click **Split** on the toolbar.
-2. Choose the cut in the **Cut** row, which is armed when the dialog opens. Its prompt names the four kinds:
-   - **a plane**: an origin plane, a plane feature in the viewport or timeline, or a planar face of a solid;
-   - **a sketch line**: a straight line cuts along the plane it defines, and an arc, circle, ellipse, elliptical arc or spline along the curved surface it sweeps;
-   - **a surface**: a click on a face of a surface takes the whole surface, or, on a surface an earlier split divided, the piece you click, written `sp.front()` or `sp.back()` and cutting as far as that piece reaches; faces of a solid that are not all on one plane cut as they are;
-   - **a curve** lying on the surface it cuts: a click on a curve takes the whole curve; edges of a body are taken one by one.
-3. To limit the operation, click the **Targets** row, then click a face or edge of a target solid or surface, or its feature row in the timeline. Leave **Targets** empty to use all solids in the current scope. Inside a part, that means the solids in that part. Surfaces are split only when you pick them.
-4. In the **Keep** dropdown, choose **Both sides**, **Front side**, or **Back side** to set which pieces to keep. The cut is at the selected plane itself; to cut somewhere else, create an offset plane with the **Plane** tool first and pick that.
-5. Check the preview, then click **Apply**. FluidCAD adds a Split feature to the timeline and writes the statement to your file.
+1. Finish any open sketch, then click **Split** on the toolbar. The dialog opens on the **Solid** tab, with the **Targets** row armed (blue border).
+2. Choose the tab: **Solid** to cut solids, **Face** to divide faces.
+3. Pick the targets in the **Targets** row, the first row:
+   - **Solid** tab: click a face or an edge of a solid, or its row in the timeline, to add that solid; click it again to take it back off. Leave the row empty to cut every solid in scope; inside a part, that means the solids of that part. A surface is refused here: divide its faces on the **Face** tab.
+   - **Face** tab: click the faces to divide. A click on a face takes that face, of a solid or of a surface; on a face of a solid, **double-click** to take the group it belongs to, or **right-click** for a menu of its groups. A surface's timeline row takes the whole surface, and so does a click on a surface that is a single face. The row needs at least one face.
+4. Click the **Cut** row, then pick the cut. Its prompt names the kinds the tab takes:
+   - **a plane**, on both tabs: an origin plane (shown while the row is armed), a plane feature by its quad or its timeline row, or a flat face of a solid, which stands for its whole plane;
+   - **a sketch line**, on both tabs: a straight line cuts along the plane it defines, and an arc, circle, ellipse, elliptical arc or spline along the curved surface it sweeps;
+   - **a surface**, on the **Face** tab only: its timeline row takes the whole surface; a click on a face takes that face, and further faces of the same body join it;
+   - **a curve** lying on the faces it divides, on the **Face** tab only: a click on a curve, or its row, takes the whole curve; edges of a body are taken one by one.
+5. In the **Keep** dropdown, choose **Both sides**, **Front side**, or **Back side** to set which pieces to keep. The cut is at the selected plane itself; to cut somewhere else, create an offset plane with the **Plane** tool first and pick that.
+6. Check the preview, then click **Apply**. FluidCAD adds a Split feature to the timeline and writes the statement to your file.
 
-The preview shows the cut: a plane, a sheet or a cutting surface translucent, a curve as a line. With **Front side** or **Back side** selected, pieces that will be removed appear red; a surface's pieces that stay appear green. Click the **Cut** or **Targets** row before picking in the viewport to choose what the next click selects. A timeline row that only the other row takes goes there: a solid's row while **Cut** is armed lands in **Targets**.
+<UiFigure
+  src="/img/docs/ui/split-dialog.png"
+  alt="The Split dialog on the Solid tab, a block as the target, a plane as the cut and Front side kept"
+  markers={[
+    {n: 1, x: 8, y: 15, label: 'Solid / Face', description: 'What the split does: cut solids into pieces, or divide faces of solids and surfaces. The rows below follow the tab.'},
+    {n: 2, x: 8, y: 30.8, label: 'Targets', description: 'On the Solid tab, the solids to cut, numbered in the order the statement lists them; empty cuts every solid in scope. On the Face tab, the faces to divide. Click a chip’s ✕ to drop it.'},
+    {n: 3, x: 8, y: 46.5, label: 'Cut', description: 'What cuts: a plane or a sketch line, and on the Face tab also a surface or a curve. One cut at a time; a new pick takes the place of the last one.'},
+    {n: 4, x: 8, y: 62.1, label: 'Keep', description: 'Both sides, the default, keeps every piece. Front side or Back side keeps one side; the preview paints the pieces that go red.'},
+    {n: 5, x: 8, y: 75.2, label: 'Apply', description: 'Writes split(cut, ...targets), with .keep(side) when one side is kept. Exit closes the dialog without writing anything.'},
+    {n: 6, x: 4, y: 85.5, label: 'Statement', description: 'The statement Apply will write, updated as you pick.'},
+  ]}
+/>
 
-Targets are selected by feature. If a feature produced several solids, selecting it can include all of those solids.
+On the **Face** tab, **Keep** stays on **Both sides** while a target is a face of a solid, and says why under the dropdown: removing a side would remove faces of the solid and leave it open. To cut a side off a solid, split the solid on the **Solid** tab.
 
-A surface or a curve cuts surfaces only. Picked with a solid as a target, the dialog shows the refusal in place of the preview, and **Apply** answers with it instead of writing the statement until you change the cut or the targets.
+The preview shows the cut: a plane, a sheet or a cutting surface translucent, a curve as a line, and the new edges a face division draws in blue. With **Front side** or **Back side** selected, pieces that will be removed appear red; a surface's pieces that stay appear green. A timeline row that only the other row takes goes there: on the **Solid** tab, a solid's row clicked while **Cut** is armed lands in **Targets**.
 
-To change an existing split, double-click its timeline row. The **Cut** row reopens on the statement's own cut, whatever its kind; you can replace it, change the targets, or adjust the keep side, and **Apply** rewrites only what you changed.
+Solids are selected by feature. If a feature produced several solids, selecting it can include all of those solids.
+
+Solids selected before you click **Split** open the **Solid** tab with them as its targets; faces open the **Face** tab with them. A refusal, such as a cut that does not lie on its targets, shows in place of the preview, and **Apply** answers with it instead of writing the statement until you change the cut or the targets.
+
+To change an existing split, double-click its timeline row. The dialog reopens on the tab of what the statement splits: **Targets** on its targets as written, **Cut** on the statement's own cut, whatever its kind, and **Keep** on its side. You can replace the cut, change the targets or the side, and **Apply** rewrites only what you changed.
 
 ## Split at an offset plane
 
-For this 80 × 60 × 20 block, first create a plane 10 units from **YZ** with the **Plane** tool, then pick that plane in the **Cut** slot and keep **Both**. The cut is at `x = 10`, leaving pieces that are 50 and 30 units wide. The plane feature is hidden once the split consumes it; its timeline eye shows it again.
+For this 80 × 60 × 20 block, first create a plane 10 units from **YZ** with the **Plane** tool, then, on the **Solid** tab, pick that plane in the **Cut** row and keep **Both**. The cut is at `x = 10`, leaving pieces that are 50 and 30 units wide. The plane feature is hidden once the split consumes it; its timeline eye shows it again.
 
 ![A block split at x = 10, with a seam across its top and front faces](/img/docs/3d-operations/split-plane.png)
 
@@ -73,8 +95,8 @@ A plane that only touches a solid splits nothing. Selecting an exterior face, fo
 Use a sketch edge when the cut is easier to draw than to define with a datum plane: a line for an angled flat cut, a curve for a curved one.
 
 1. Draw the edge across the intended cut in a sketch. Turn on **Guide** before drawing if the edge is only for construction.
-2. Finish the sketch, open **Split**, and pick the edge in the **Cut** slot.
-3. Choose the target solids and which side to keep, then click **Apply**.
+2. Finish the sketch and open **Split**. On the **Solid** tab, pick the target solids, or leave **Targets** empty for every solid.
+3. Click the **Cut** row and pick the edge, choose which side to keep, then click **Apply**.
 
 A straight line defines an infinite plane perpendicular to its sketch; the cut extends beyond the line's endpoints and through the full solid. An arc, circle, ellipse, elliptical arc or spline defines a curved surface perpendicular to its sketch instead, as if the curve were extruded out of the sketch both ways. That surface ends where the curve ends, so draw a curve all the way across the solid: a curve that stops inside a solid leaves it unchanged.
 
@@ -92,41 +114,66 @@ This example cores a cylinder out of a plate with a construction circle, keeping
 
 Applying the split hides the source sketch. Use its timeline eye to show it again; later features can still reference the edge. In code, return the edge from the sketch callback to access it as `s.geometries.seed`, as shown in the examples.
 
-## Split a surface
+## Divide faces
 
-A surface is split like a solid when you name it as a target: each surface the cut crosses becomes the pieces on either side, each a surface of its own. Two more cuts work on surfaces:
+On the **Face** tab, the cut divides the faces you name and nothing else. What happens to them depends on what they belong to:
+
+- **Faces of a solid** are divided in place. The solid stays one solid, with the same material and more faces; the faces round them only take the new vertices where the cut meets a shared edge. A later feature can then take one of the pieces: extrude the half of a top face, or give it a colour of its own. A block's top face divided at a plane through its middle leaves the block one solid with 7 faces.
+- **A surface** falls apart into the surfaces on either side, where the cut parts it. Where the cut does not part it (a slit across one wall of a tube), it stays one surface with its faces divided.
+
+Two more cuts divide faces:
 
 - **Another surface**, which cuts where it crosses. The cutting surface stays in the model, whole. Its **Front** is the side its normals point to.
-- **A curve lying on the surface**, which cuts along itself: a curve [projected](/docs/curves/project) onto the surface, or the [intersection](/docs/curves/intersect) of two surfaces. Its **Front** is to the right of the curve as it runs, looking at the surface from its outer side. The curve leaves the screen once it has cut.
+- **A curve lying on the faces**, which cuts along itself: a curve [projected](/docs/curves/project) onto them, or the [intersection](/docs/curves/intersect) of two surfaces. Its **Front** is to the right of the curve as it runs, looking at the faces from their outer side. The curve leaves the screen once it has cut.
+
+**Front side** or **Back side** removes the pieces on the other side, which on a surface is a trim. On a solid's faces it is refused, since it would open the solid: the dialog holds **Keep** on **Both sides**.
+
+<UiFigure
+  src="/img/docs/ui/split-dialog-solid-face.png"
+  alt="The Split dialog on the Face tab, the top face of a block as the target, Keep held on Both sides with the reason under it"
+  markers={[
+    {n: 1, x: 8, y: 23.9, label: 'Targets', description: 'A face of a solid, here the block’s top: Apply writes it as a selector, split(cutPlane, block.endFaces()).'},
+    {n: 2, x: 8, y: 56.4, label: 'Keep', description: 'Held on Both sides while a target is a face of a solid, greyed with its ƒ; the note under it says why. It comes back to the side you had once no face of a solid is left among the targets.'},
+    {n: 3, x: 8, y: 88.9, label: 'Statement', description: 'No .keep(): the block stays one solid, its top divided in two.'},
+  ]}
+/>
 
 [Trim a surface](/docs/surfaces/trim) walks through the surface workflow: trimming at a plane, along a curve, with another surface, and cutting a window.
 
 ## In code
 
+What the targets are decides what the statement does: solids, or none, are cut; faces and surfaces are divided.
+
 ```js
 split('xz');                               // All solids in scope, at the XZ plane.
-split(p, body);                             // Only body, at an existing plane p.
-split('yz', { keep: 'front' }, body);        // Keep the +X side of the cut.
-split(plane('xy', 12), body);               // Cut 12 units above the XY plane.
-split(s.geometries.seed, { keep: 'back' });  // Along a sketch line, keep the left side.
-split(s.geometries.ring, { keep: 'front' }); // Outside a counter-clockwise circle: core it out.
-split('xz', sheet);                         // A surface, at a plane: two surfaces.
-split(wall, { keep: 'back' }, sheet);       // sheet cut where the surface wall crosses it.
-split(project(sk, sheet), { keep: 'front' }, sheet); // Trim sheet along a curve laid on it.
+split(p, body);                            // Only body, at an existing plane p.
+split('yz', body).keep('front');           // Keep the +X side of the cut.
+split(plane('xy', 12), body);              // Cut 12 units above the XY plane.
+split(s.geometries.seed).keep('back');     // Along a sketch line, keep the left side.
+split(s.geometries.ring).keep('front');    // Outside a counter-clockwise circle: core it out.
+split('yz', block.endFaces());             // The block's top divided in place.
+split('xz', sheet);                        // A surface, at a plane: two surfaces.
+split(wall, sheet).keep('back');           // sheet cut where the surface wall crosses it.
+split(project(sk, sheet), sheet).keep('front'); // Trim sheet along a curve laid on it.
 ```
 
 | Argument | Accepted values |
 | --- | --- |
-| Cut | `'xy'`, `'xz'`, `'yz'`, a `plane()` feature, a planar face selection, or a sketch edge (line, arc, circle, ellipse, elliptical arc, spline); for surface targets also a surface, a selection of faces not all on one plane, a curve or an edge selection lying on the target |
-| Options | `keep`: `'both'` (default), `'front'`, or `'back'` |
-| Targets | One or more features holding solids or surfaces; omit to use all solids in scope |
+| Cut | `'xy'`, `'xz'`, `'yz'`, a `plane()` feature, a planar face selection, or a sketch edge (line, arc, circle, ellipse, elliptical arc, spline); when dividing faces also a surface, a selection of faces not all on one plane, a curve or an edge selection lying on the faces |
+| Targets | Features holding solids, to cut them; or faces (a face selection such as `block.endFaces()`, a surface whole), to divide them; omit to cut all solids in scope |
+| `.keep()` | `'both'` (default), `'front'`, or `'back'`; not on faces of a solid |
+
+The options object of earlier versions, `split(cut, { keep: 'front' }, ...targets)`, still builds but is deprecated: write `.keep('front')`. Reopened in the dialog, such a statement shows its side, and **Apply** writes it as `.keep()`.
 
 | Situation | Message |
 | --- | --- |
-| A surface or a curve given a solid as a target | `split: a surface cuts surfaces, not solids.` (or `a curve`) |
-| A curve that does not lie on the target | `split: the curve does not lie on target 1.` Project it onto the surface first. |
+| A surface or a curve given a solid as a target | `split: a surface cuts surfaces, not solids.` (or `a curve`) Name the solid's faces to divide them. |
+| Solids and faces in one split | `split: the targets mix solids with faces or surfaces.` Split them in two statements. |
+| `.keep('front')` or `.keep('back')` on faces of a solid | `split: .keep('front') would remove faces of a solid, which would open it.` Leave `.keep()` out, or split the solid itself. |
+| A curve that does not lie on the target | `split: the curve does not lie on target 1.` Project it onto the faces first. |
 | A curve with no target named | `split: name the surface the curve lies on: split(curve, surface).` |
 | A surface given as its own cut | `split: target 1 cannot cut itself.` |
+| The side given both ways | `split: keep is given twice, { keep: 'front' } and .keep('back') — give it once, as .keep('back').` |
 
 See the [API reference](/docs/api/features/3d/split) for the full signature.
 
@@ -139,7 +186,7 @@ const s = split(sk.geometries.seed, leg);   // cut the leg at the top corner
 repeat('mirror', midPlane, s);              // the same cut at the bottom corner
 ```
 
-The kept side follows the move: an instance of `{ keep: 'front' }` keeps the image of the side the original keeps.
+The kept side follows the move: an instance of `.keep('front')` keeps the image of the side the original keeps.
 
 ## If nothing is split
 
@@ -147,6 +194,6 @@ The cut must pass through the interior of a target solid. A plane that misses a 
 
 If no target is crossed, the original solids remain and the Split row reports **nothing was split**. Move the plane, choose a different cut, or check the **Targets** selection. If there are no solids in scope, create a solid first or place the split inside the part that contains it.
 
-A surface is divided only where the cut runs across it from rim to rim, or closes on itself inside it: a curve that stops short of a rim cuts nothing. When the cut divides none of the surfaces it was given, the dialog says so beside the preview, and the row carries the warning: `split: the cut does not divide any of the targets.`
+A face is divided only where the cut runs across it from rim to rim, or closes on itself inside it: a curve that stops short of a rim cuts nothing. When the cut divides none of the faces it was given, the dialog says so beside the preview, and the row carries the warning: `split: the cut does not divide any of the targets.`
 
 To divide a line or curve within a sketch, use the [sketch Split tool](/docs/sketching/tools/split).

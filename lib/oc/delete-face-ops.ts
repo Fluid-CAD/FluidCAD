@@ -7,7 +7,7 @@ import { FillOps } from "./fill-ops.js";
 import { KernelTraps } from "./kernel-traps.js";
 import { RenderSeams } from "./render-seams.js";
 import { SheetOps } from "./sheet-ops.js";
-import { ShapeOps } from "./shape-ops.js";
+import { TracedSewing } from "./traced-sewing.js";
 import { WireOps } from "./wire-ops.js";
 import { requireValidSheet } from "./sheet-validation.js";
 import { requireValidSolid } from "./solid-validation.js";
@@ -15,9 +15,7 @@ import { BuildError } from "../common/build-error.js";
 import type { BodyShape } from "../common/body-shape.js";
 import type { Edge } from "../common/edge.js";
 import type { Face } from "../common/face.js";
-import { ShapeFactory } from "../common/shape-factory.js";
-import { ShapeHistoryTracker, type ShapeHistory, type ShapeMaker } from "../common/shape-history-tracker.js";
-import type { Shape } from "../common/shape.js";
+import { ShapeHistoryTracker, type ShapeHistory } from "../common/shape-history-tracker.js";
 import type { Sheet } from "../common/sheet.js";
 import { Solid } from "../common/solid.js";
 import { CurveOperand, type CurveLoop } from "../helpers/curve-operand.js";
@@ -55,33 +53,6 @@ type Opening = {
   /** The deleted faces and the edges only they had, marked removed. */
   history: BRepTools_History;
 };
-
-/**
- * A finished operation read as a maker is read: its result, and what became
- * of each face and edge of the input, recorded by hand. For results no one
- * kernel maker builds (faces lifted out, then sewn to new ones), so the
- * history, colour and render-seam readers take them as they take any
- * maker.
- */
-class RecordedMaker implements ShapeMaker {
-  constructor(private readonly result: TopoDS_Shape, private readonly history: BRepTools_History) {}
-
-  Shape(): TopoDS_Shape {
-    return this.result.Oriented(this.result.Orientation());
-  }
-
-  Modified(shape: TopoDS_Shape) {
-    return this.history.Modified(shape);
-  }
-
-  Generated(shape: TopoDS_Shape) {
-    return this.history.Generated(shape);
-  }
-
-  IsDeleted(shape: TopoDS_Shape): boolean {
-    return this.history.IsRemoved(shape);
-  }
-}
 
 /**
  * Deletes faces of a body and closes the gap by growing the faces around it
@@ -166,7 +137,7 @@ export class DeleteFaceOps {
       for (const sheet of opening.sheets) {
         requireValidSheet(sheet.getShape(), DeleteFaceOps.TOOL, 1);
       }
-      return { ...DeleteFaceOps.recorded(source, opening.sheets, opening.history), capFaces: [], rimEdges: opening.rim };
+      return { ...TracedSewing.recorded([source], opening.sheets, opening.history), capFaces: [], rimEdges: opening.rim };
     } catch (error) {
       opening.sheets.forEach(sheet => sheet.dispose());
       throw error;
@@ -188,7 +159,6 @@ export class DeleteFaceOps {
     const body = source.shape as BodyShape;
     const opening = DeleteFaceOps.opening(body, faces);
     const caps: Face[] = [];
-    let bodies: BodyShape[] = [];
     try {
       let tolerance = SheetOps.SEWING_TOLERANCE;
       for (const loop of DeleteFaceOps.rimLoops(opening.rim, body)) {
@@ -196,43 +166,16 @@ export class DeleteFaceOps {
         caps.push(fill.face);
         tolerance = Math.max(tolerance, loop.tolerance, fill.positionError);
       }
-
-      // What sewing made of each face and edge kept, and of each cap, read
-      // while the sewing lives: a rim edge and the cap's copy of it become
-      // one edge, and the faces holding them are rebuilt round it.
-      const capImages: TopoDS_Shape[] = [];
-      const { sewn, freeEdges } = SheetOps.sewRaw(
-        [...opening.sheets.map(sheet => sheet.getShape()), ...caps.map(cap => cap.getShape())],
+      const sewn = TracedSewing.sew({
+        sources: [source],
+        pieces: opening.sheets,
+        added: caps,
         tolerance,
-        sewing => {
-          DeleteFaceOps.eachKept(body, opening.history, sub => {
-            if (sewing.IsModifiedSubShape(sub)) {
-              const image = sewing.ModifiedSubShape(sub);
-              try {
-                if (!image.IsSame(sub)) {
-                  opening.history.AddModified(sub, image);
-                }
-              } finally {
-                image.delete();
-              }
-            }
-          });
-          for (const cap of caps) {
-            capImages.push(sewing.IsModifiedSubShape(cap.getShape()) ? sewing.ModifiedSubShape(cap.getShape()) : cap.getShape().Oriented(cap.getShape().Orientation()));
-          }
-        },
-      );
-      try {
-        bodies = DeleteFaceOps.closed(sewn, freeEdges, body);
-        const recorded = DeleteFaceOps.recorded(source, bodies, opening.history);
-        const capFaces = bodies.flatMap(made => made.getFaces()).filter(face => capImages.some(image => image.IsSame(face.getShape())));
-        return { ...recorded, capFaces, rimEdges: [] };
-      } finally {
-        Explorer.deleteAll(capImages);
-      }
-    } catch (error) {
-      bodies.forEach(made => made.dispose());
-      throw error;
+        closing: body.isSolid() ? { kind: 'solid', refusal: DeleteFaceOps.unclosedRefusal() } : { kind: 'surfaces' },
+        tool: DeleteFaceOps.TOOL,
+        history: opening.history,
+      });
+      return { bodies: sewn.bodies, history: sewn.history, colors: sewn.colors, capFaces: sewn.added, rimEdges: [] };
     } finally {
       opening.sheets.forEach(sheet => sheet.dispose());
       caps.forEach(cap => cap.dispose());
@@ -296,40 +239,6 @@ export class DeleteFaceOps {
     }
   }
 
-  /** Calls `visit` with each face and edge of `body` that `history` does not mark removed, each handle freed after. */
-  private static eachKept(body: BodyShape, history: BRepTools_History, visit: (sub: TopoDS_Shape) => void): void {
-    const oc = getOC();
-    for (const kind of [oc.TopAbs_ShapeEnum.TopAbs_FACE, oc.TopAbs_ShapeEnum.TopAbs_EDGE] as TopAbs_ShapeEnum[]) {
-      Explorer.withShapes(body.getShape(), kind, subs => {
-        for (const sub of subs) {
-          if (!history.IsRemoved(sub)) {
-            visit(sub);
-          }
-        }
-      });
-    }
-  }
-
-  /**
-   * The history, colours and render seams of `bodies` against the source,
-   * read through `history`: what a face or edge became, or that it went.
-   * A face or edge it does not name is in `bodies` as it was.
-   */
-  private static recorded(source: SourceColors, bodies: Shape[], history: BRepTools_History): { bodies: BodyShape[]; history: ShapeHistory; colors: CarriedColor[] } {
-    const output = ShapeOps.makeCompoundRaw(bodies.map(body => body.getShape()));
-    const maker = new RecordedMaker(output, history);
-    try {
-      bodies.forEach(body => RenderSeams.throughHistory(body, [source.shape], maker));
-      return {
-        bodies: bodies as BodyShape[],
-        history: ShapeHistoryTracker.collect(maker, [source.shape]),
-        colors: ColorTransfer.applyThroughMaker([source], bodies, maker),
-      };
-    } finally {
-      output.delete();
-    }
-  }
-
   /**
    * The rim as the loops it closes into, one per opening. A surface's rim
    * that runs out to the surface's own edge closes no loop: there is no
@@ -368,35 +277,14 @@ export class DeleteFaceOps {
   }
 
   /**
-   * What the sewing made, as the body it must be: one solid when `body`
-   * was one, closed by its caps; else the surfaces sewing joined, each
-   * validated. `sewn` is freed here.
+   * The refusal of caps that, sewn to what is left of a solid, do not
+   * close it into one solid again.
    */
-  private static closed(sewn: TopoDS_Shape, freeEdges: number, body: BodyShape): BodyShape[] {
-    const made = ShapeFactory.adoptAll(sewn) as BodyShape[];
-    try {
-      if (made.some(shape => !shape.isSheet())) {
-        throw new Error(`DeleteFaceOps.cap: sewing returned ${made.map(shape => shape.getType()).join(', ')}.`);
-      }
-      if (!body.isSolid()) {
-        for (const sheet of made) {
-          requireValidSheet(sheet.getShape(), DeleteFaceOps.TOOL, 1);
-        }
-        return made;
-      }
-      if (made.length !== 1 || freeEdges > 0) {
-        throw new BuildError(
-          `${DeleteFaceOps.TOOL}: the caps do not close the solid again.`,
-          `Each rim the faces leave is closed on its own, and a band of faces between two rims (a round fillet) leaves no rim one face closes. Use .mode('heal'), or .mode('open') and close the gap with fill() or loft().`,
-        );
-      }
-      const solid = SheetOps.solidFromClosed(made[0] as Sheet);
-      made[0].dispose();
-      return [solid];
-    } catch (error) {
-      made.forEach(shape => shape.dispose());
-      throw error;
-    }
+  private static unclosedRefusal(): BuildError {
+    return new BuildError(
+      `${DeleteFaceOps.TOOL}: the caps do not close the solid again.`,
+      `Each rim the faces leave is closed on its own, and a band of faces between two rims (a round fillet) leaves no rim one face closes. Use .mode('heal'), or .mode('open') and close the gap with fill() or loft().`,
+    );
   }
 
   /**

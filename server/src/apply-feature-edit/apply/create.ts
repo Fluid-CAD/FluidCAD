@@ -27,6 +27,7 @@ import { offsetCurveCreateError } from '../features/offset-curve.ts';
 import { offsetSurfaceCreateError } from '../features/offset-surface.ts';
 import { bridgeCreateError } from '../features/bridge.ts';
 import { fillCreateError } from '../features/fill.ts';
+import { deleteFaceCreateError } from '../features/delete-face.ts';
 import { COMPOSITE_CURVE_FEATURE, compositeCurveCreateError } from '../features/composite-curve.ts';
 import { thickenCreateError } from '../features/thicken.ts';
 import { loftCreateError } from '../features/loft.ts';
@@ -197,6 +198,13 @@ export async function applyCreateEdit(
     // The faces hold surface picks, each a bound producer or a face
     // selector part; any distance is written, zero a copy.
     const refusal = offsetSurfaceCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
+    }
+  } else if (spec.feature === 'delete-face') {
+    // The faces hold surface picks, each a face selector part or a bound
+    // statement naming faces; the mode is one of the three.
+    const refusal = deleteFaceCreateError(spec);
     if (refusal) {
       return { newCode: code, error: refusal };
     }

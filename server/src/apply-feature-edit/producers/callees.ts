@@ -31,7 +31,9 @@ const PRODUCER_CALLEES = new Set([
  * inside one the callee is the sketch tool, and of the two offsets
  * {@link FeatureCallees.binds} takes the form the producer's type names. A
  * bridge is a `bridge(…)`, a composite curve a `curve(…)`, a fill a
- * `fill(…)` and a split a `split(…)`, each of one form.
+ * `fill(…)` and a split a `split(…)`, each of one form. A delete face is a
+ * `deleteFace(…)`, bound for the caps it made (`df.capFaces()`) and the rim
+ * it left open (`df.boundaryEdges()`).
  */
 const RESULT_PRODUCER_CALLEES: Record<string, string[]> = {
   helix: ['helix'],
@@ -43,6 +45,7 @@ const RESULT_PRODUCER_CALLEES: Record<string, string[]> = {
   bridge: ['bridge'],
   curve: ['curve'],
   split: ['split'],
+  'delete-face': ['deleteFace'],
 };
 
 /**
@@ -70,6 +73,9 @@ const REPEAT_TARGET_CALLEES = new Set([
   // painted solid and holds nothing itself, so a pick on a painted body
   // attributes to the feature that built it, never to the paint.
   'split',
+  // A delete face holds the body it changed, as a fillet does — a solid, or
+  // the surface an opened solid becomes.
+  'deleteFace',
 ]);
 
 /**

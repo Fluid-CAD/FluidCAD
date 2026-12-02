@@ -6,6 +6,7 @@ import { insideSketchCallback } from '../ast/nodes.ts';
 import type { BooleanKind } from '../features/boolean.ts';
 import type { BridgeContinuity } from '../features/bridge.ts';
 import type { FillContinuity } from '../features/fill.ts';
+import type { DeleteFaceMode } from '../features/delete-face.ts';
 import type { ConnectorOffsetSpec, ConnectorRotateSpec } from '../features/connector.ts';
 import type { ExtrudeTargetKind } from '../features/extrude.ts';
 import type { LoftConditionSpec } from '../features/loft.ts';
@@ -21,7 +22,7 @@ import type { RegionName, ValueExpr } from '../value-expr.ts';
 import type { BooleanSlot, ChoiceSlot, TextSlot } from '../value-slots.ts';
 
 /** Feature kinds whose statements the edit dialogs can rewrite in place. */
-export type EditableFeatureKind = 'extrude' | 'sweep' | 'loft' | 'shell' | 'fillet' | 'chamfer' | 'revolve' | 'text' | 'wrap' | 'sketch' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'plane' | 'offset' | 'project' | 'rib' | 'connector' | 'hole' | 'split' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill';
+export type EditableFeatureKind = 'extrude' | 'sweep' | 'loft' | 'shell' | 'fillet' | 'chamfer' | 'revolve' | 'text' | 'wrap' | 'sketch' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'plane' | 'offset' | 'project' | 'rib' | 'connector' | 'hole' | 'split' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face';
 
 /**
  * A statement's parsed `.scope(…)` chain, shared by every feature that
@@ -299,6 +300,20 @@ export type ParsedFeatureStatement =
     guidesRefs: ({ line: number; column: number } | null)[];
     /** The `.guides(…)` arguments as written, empty when the chain is absent. */
     guidesArg: string;
+  }
+  | {
+    feature: 'delete-face';
+    /** What happens to the gap the faces leave: 'heal' when `.mode()` is absent. */
+    mode: DeleteFaceMode;
+    /**
+     * The faces, verbatim: each argument, a list's elements; none for a
+     * statement that deletes the `select(…)` written before it.
+     */
+    facesTexts: string[];
+    /** The statement each face operand names, by call site, or null (same length as `facesTexts`). */
+    facesRefs: ({ line: number; column: number } | null)[];
+    /** The arguments as written, from the first to the last, empty for none — what a kept row writes back. */
+    facesArg: string;
   }
   | {
     /** The composite curve, `curve(...parts)` — not an operand row's kind. */
@@ -708,6 +723,7 @@ const EDITABLE_CALLEES: Record<string, EditableFeatureKind> = {
   curve: 'curve',
   thicken: 'thicken',
   fill: 'fill',
+  deleteFace: 'delete-face',
 };
 
 /** A call chain as {@link editableKindOf} reads it: the root call and its chained members. */
@@ -908,6 +924,7 @@ export const DISPLAY_TYPE_BY_CALLEE: Record<string, string> = {
   curve: 'Composite Curve',
   thicken: 'Thicken',
   fill: 'Fill',
+  deleteFace: 'Delete Face',
   plane: 'Plane',
   axis: 'Axis',
 };
@@ -1024,6 +1041,10 @@ export const OPTION_MEMBERS: Record<EditableFeatureKind, Set<string>> = {
   // order and written in this one. `.name()` and friends are unrecognized
   // members and survive verbatim.
   fill: new Set(['continuity', 'adjacent', 'guides']),
+  // The faces are the root call's arguments; what happens to the gap is the
+  // one chained option. `.name()` and friends are unrecognized members and
+  // survive verbatim, and a `.mode()` after them is refused.
+  'delete-face': new Set(['mode']),
   // The bases and the transform options are all root-call arguments; `.name()`
   // and friends are unrecognized members and survive verbatim.
   plane: new Set(),

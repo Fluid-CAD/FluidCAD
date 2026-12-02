@@ -17,6 +17,7 @@ import { renderOffsetCurveStatement } from '../features/offset-curve.ts';
 import { renderOffsetSurfaceStatement } from '../features/offset-surface.ts';
 import { renderBridgeStatement } from '../features/bridge.ts';
 import { renderFillStatement } from '../features/fill.ts';
+import { DELETE_FACE_CALLEE, renderDeleteFaceStatement } from '../features/delete-face.ts';
 import { COMPOSITE_CURVE_FEATURE, renderCompositeCurveStatement } from '../features/composite-curve.ts';
 import { projectionCallee } from '../features/projection.ts';
 import { renderRepeatAxisExpr, renderRepeatPlaneExpr, renderRepeatStatement } from '../features/repeat.ts';
@@ -38,7 +39,7 @@ import { renderSelectorArgs, renderSelectorPartExpr } from './selectors.ts';
 import type { ApplyFeatureEditSpec } from '../spec.ts';
 import { formatValue } from '../value-expr.ts';
 
-/** The function the rendered statement calls — extrude's remove op is `cut()`, a part-scope tool's the callee it shares (`offset`). */
+/** The function the rendered statement calls — extrude's remove op is `cut()`, a part-scope tool's the callee it shares (`offset`), the delete face's `deleteFace()`. */
 export function statementCallee(spec: ApplyFeatureEditSpec): string {
   if (spec.feature === 'extrude') {
     return extrudeCallee(spec.extrude!);
@@ -48,6 +49,9 @@ export function statementCallee(spec: ApplyFeatureEditSpec): string {
   }
   if (spec.feature === 'project') {
     return projectionCallee(spec);
+  }
+  if (spec.feature === 'delete-face') {
+    return DELETE_FACE_CALLEE;
   }
   return partToolCallee(spec.feature) ?? spec.feature;
 }
@@ -120,6 +124,9 @@ export function buildStatement(
   }
   if (spec.feature === 'fill') {
     return renderFillStatement(spec.fill!, spec.parts, i => bindings[i].varName);
+  }
+  if (spec.feature === 'delete-face') {
+    return renderDeleteFaceStatement(spec.deleteFace!, spec.parts, i => bindings[i].varName);
   }
   if (spec.feature === 'bridge') {
     return renderBridgeStatement(spec.bridge!, spec.parts, i => bindings[i].varName);

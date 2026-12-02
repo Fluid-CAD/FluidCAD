@@ -52,6 +52,7 @@ import { Bridge } from '../../lib/features/bridge.js';
 import { CompositeCurve } from '../../lib/features/composite-curve.js';
 import { Thicken } from '../../lib/features/thicken.js';
 import { Fill } from '../../lib/features/fill.js';
+import { DeleteFace } from '../../lib/features/delete-face.js';
 import { PlaneObject } from '../../lib/features/plane.js';
 import { AxisObject } from '../../lib/features/axis.js';
 
@@ -119,6 +120,7 @@ describe('DISPLAY_TYPE_BY_CALLEE', () => {
       curve: [{ cls: CompositeCurve }],
       thicken: [{ cls: Thicken }],
       fill: [{ cls: Fill }],
+      deleteFace: [{ cls: DeleteFace }],
       plane: [{ cls: PlaneObject }],
       axis: [{ cls: AxisObject }],
     };

@@ -43,6 +43,7 @@ import type { OffsetCurveEdit, OffsetCurveEditOptions } from './features/offset-
 import type { OffsetSurfaceEdit, OffsetSurfaceEditOptions } from './features/offset-surface.ts';
 import type { BridgeEdit, BridgeEditOptions } from './features/bridge.ts';
 import type { FillEdit, FillEditOptions } from './features/fill.ts';
+import type { DeleteFaceEdit, DeleteFaceEditOptions } from './features/delete-face.ts';
 import type { CompositeCurveEdit, CompositeCurveEditOptions } from './features/composite-curve.ts';
 import type { ProfileEditPick } from './features/surface-profile.ts';
 import type {
@@ -85,7 +86,7 @@ import type { BooleanSlot, TextSlot } from './value-slots.ts';
  * here so the transform stays a dependency-free string function.
  */
 export type ApplyFeatureEditSpec = {
-  feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'text' | 'wrap' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'project' | 'offset' | 'rib' | 'connector' | 'expose' | 'part' | 'section' | 'hole' | 'split' | 'color' | 'custom' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill';
+  feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'text' | 'wrap' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'project' | 'offset' | 'rib' | 'connector' | 'expose' | 'part' | 'section' | 'hole' | 'split' | 'color' | 'custom' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face';
   /** Numeric parameter (radius/distance/thickness); absent for sketch. */
   value?: ValueExpr;
   /**
@@ -182,6 +183,12 @@ export type ApplyFeatureEditSpec = {
    * sketch point is staged into its export first), and its continuity.
    */
   fill?: FillEditOptions;
+  /**
+   * Delete-face-only payload: the picks of its faces (face selector parts,
+   * or bound statements naming faces), each written as an argument of its
+   * own, and its mode — `.mode('cap' | 'open')`, nothing at heal.
+   */
+  deleteFace?: DeleteFaceEditOptions;
   /**
    * Composite-curve-only payload (the feature `'curve'`): the picks of its
    * pieces, in the order the curve is walked — bound curve producers or
@@ -898,6 +905,14 @@ export type FeatureStatementEditTarget = {
    * statement's when given, else stays as written.
    */
   fill?: FillEdit;
+  /**
+   * Delete face: the faces `keep` (or absent) re-emit the statement's own
+   * arguments verbatim — none stay none, the selection before the call —
+   * `picks` writes the new list, kept operands by their place among the
+   * re-picked faces; the mode replaces the statement's when given, else
+   * stays as written, and heal writes no `.mode()` chain.
+   */
+  deleteFace?: DeleteFaceEdit;
   /**
    * Composite curve: the pieces `keep` (or absent) re-emit the statement's
    * own argument list verbatim; else the whole new list in its new order,

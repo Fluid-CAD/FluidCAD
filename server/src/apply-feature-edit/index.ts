@@ -181,6 +181,17 @@ export {
   type FillRow,
 } from './features/fill.ts';
 export {
+  DELETE_FACE_CALLEE,
+  DELETE_FACE_MODE,
+  DELETE_FACE_MODES,
+  DELETE_FACE_ROWS,
+  renderDeleteFaceStatement,
+  type DeleteFaceEdit,
+  type DeleteFaceEditOptions,
+  type DeleteFaceMode,
+  type DeleteFaceRow,
+} from './features/delete-face.ts';
+export {
   COMPOSITE_CURVE_CALLEE,
   COMPOSITE_CURVE_FEATURE,
   COMPOSITE_CURVE_ROWS,

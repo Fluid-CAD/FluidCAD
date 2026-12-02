@@ -111,7 +111,17 @@ export class Wrap extends ExtrudeBase implements IWrap {
   }
 
   override getDependencies(): SceneObject[] {
-    return [...this.getSourceDependencies(), this.face];
+    return [...this.getSourceDependencies()];
+  }
+
+  // The target face is the surface the sketch develops onto — a face of a body
+  // that is NOT rebuilt per clone. It is copied (build consumes the original
+  // selection's shapes via removeShapes) so each instance re-resolves it, but
+  // as a boundary: following `e.sideFaces()` into its extrude would rebuild
+  // the base body once per repeat instance, over whatever was cut from it
+  // since (a shell, the earlier instances' pockets).
+  override getBoundaryDependencies(): SceneObject[] {
+    return [this.face];
   }
 
   override createCopy(remap: Map<SceneObject, SceneObject>): SceneObject {

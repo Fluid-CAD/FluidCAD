@@ -265,6 +265,12 @@ function scopeBodies(scene: SelectionScene, partScope: SceneObject | null): { bo
   const objects = scene.getAllSceneObjects();
   const scope = new Set(objects);
   for (const obj of objects) {
+    // A container re-exposes its children's shapes, every child — a part()
+    // that opens before an edit boundary would hand back the bodies of the
+    // statements past it. Its children are in the list themselves.
+    if (obj.isContainer()) {
+      continue;
+    }
     // A select() statement inserted inside a part() body only sees that
     // part's objects (getPartScopedObjectsUpTo); mirror it here so
     // verification runs over the same universe the emitted code will.

@@ -19,8 +19,10 @@ import type { ApplyFeatureRequestContext } from './context.ts';
  * The tools written from rows of operand picks: each the spec's feature and
  * its synthesis kind. `'curve'` is the composite curve, the feature — not
  * the kind of a row of curve picks; `'thicken'` the one tool among them that
- * makes a solid, `'offset-surface'` and `'fill'` the ones that make a
- * surface; `'split'` the one whose row is its cut alone, a surface or a
+ * makes a solid, `'offset-surface'` the one that makes a surface; `'fill'`
+ * the one that makes a surface and joins it to the surfaces whose rim it
+ * runs along — a solid once that closes them — unless `.new()` keeps it
+ * apart; `'split'` the one whose row is its cut alone, a surface or a
  * curve (its plane cuts are written by its own route); `'delete-face'` the
  * one that changes the body its faces belong to.
  */

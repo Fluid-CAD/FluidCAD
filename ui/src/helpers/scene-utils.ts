@@ -288,6 +288,17 @@ export function modelShapeKind(shape: SceneObjectPart): ModelShapeKind | null {
   }
 }
 
+/** The kind of the body or curve drawn as `shapeId` in the scene ({@link modelShapeKind}), or null when none draws it. */
+export function modelShapeKindOf(shapeId: string, sceneObjects: SceneObjectRender[]): ModelShapeKind | null {
+  for (const obj of sceneObjects) {
+    const shape = obj.sceneShapes?.find(own => own.shapeId === shapeId);
+    if (shape) {
+      return modelShapeKind(shape);
+    }
+  }
+  return null;
+}
+
 /**
  * The shapes of `obj` that are material of one of `kinds`. Lines count as a
  * curve only on a row that is one of its own (a helix, a loaded curve): a

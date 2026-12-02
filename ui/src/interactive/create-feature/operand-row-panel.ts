@@ -123,8 +123,8 @@ export abstract class OperandRowPanel<R extends string, X extends string = never
   private readonly extras = new Map<X, ArmableControl>();
   /** The rows beside the operand rows that join the hand-on, in the order they were added. */
   private readonly handing = new Map<X, HandingControl>();
-  /** The operand rows an option of the subclass took off show. */
-  private readonly offShow = new Set<R>();
+  /** The rows — operand rows and rows beside them — an option of the subclass took off show. */
+  private readonly offShow = new Set<R | X>();
   private readonly valueFields: ExpressionField[] = [];
   private readonly editTitle: string;
   private armed: R | X;
@@ -216,8 +216,8 @@ export abstract class OperandRowPanel<R extends string, X extends string = never
     return this.specs.get(row).optional === true;
   }
 
-  /** The operand row is on show: it takes part in the requests. */
-  isRowShown(row: R): boolean {
+  /** The row is on show: an operand row takes part in the requests, and any row may take the armed border. */
+  isRowShown(row: R | X): boolean {
     return !this.offShow.has(row);
   }
 
@@ -301,13 +301,15 @@ export abstract class OperandRowPanel<R extends string, X extends string = never
   }
 
   /**
-   * Put an operand row on or off show, as an option of the subclass decides
-   * (a fill's adjacent faces, which position continuity has no use for):
-   * `element` is what hides — the row's slot, or the group the body wraps it
-   * in. A row off show keeps what it holds, takes no part in the requests,
-   * and hands the armed border back to the first row if it wore it.
+   * Put a row on or off show, as an option of the subclass decides (a
+   * fill's adjacent faces, which position continuity has no use for; the
+   * Targets row of a split's other tab): `element` is what hides — the
+   * row's slot, or the group the body wraps it in. A row off show keeps what
+   * it holds, takes no part in the requests nor in the highlight, is never
+   * handed the armed border, and hands it back to the first row on show if
+   * it wore it.
    */
-  protected setRowShown(row: R, shown: boolean, element: HTMLElement = this.role(`${row}-slot`)): void {
+  protected setRowShown(row: R | X, shown: boolean, element: HTMLElement = this.role(`${row}-slot`)): void {
     element.classList.toggle('hidden', !shown);
     if (shown) {
       this.offShow.delete(row);
@@ -373,14 +375,14 @@ export abstract class OperandRowPanel<R extends string, X extends string = never
     return control;
   }
 
-  /** The rows a pick hands the border along, in order: the operand rows the statement needs, then the rows beside them that joined. */
+  /** The rows a pick hands the border along, in order: the operand rows the statement needs, then the rows beside them that joined — those on show. */
   private handOn(): (R | X)[] {
-    return [...this.rows.filter(row => !this.isOptional(row)), ...this.handing.keys()];
+    return [...this.rows.filter(row => !this.isOptional(row)), ...this.handing.keys()].filter(row => this.isRowShown(row));
   }
 
-  /** The row the dialog opens on: the first of the hand-on, else the first operand row, else the first row beside them. */
+  /** The row the dialog opens on: the first of the hand-on, else the first operand row on show, else the first row beside them on show. */
   private firstRow(): R | X {
-    return this.handOn()[0] ?? this.rows[0] ?? this.extraRows[0];
+    return this.handOn()[0] ?? this.rows.find(row => this.isRowShown(row)) ?? this.extraRows.find(row => this.isRowShown(row)) ?? this.rows[0];
   }
 
   private rowHolds(row: R | X): boolean {

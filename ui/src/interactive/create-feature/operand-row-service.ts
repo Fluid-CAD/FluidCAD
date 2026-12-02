@@ -56,15 +56,20 @@ export type Blocked = { error: string };
  * The wire types of an operand-row tool, each carrying a row under its name
  * as the server's operand rows write and read them: the statement an edit
  * opens over (`firstTexts`), what the engine resolves its operands to
- * (`first`), and the create, edit and preview requests (`first`). `G` names
- * the rows that take vertices among their picks.
+ * (`first`), and the create, edit and preview requests (`first`).
  */
-export type OperandRowWires<R extends string, G extends R = never> = {
+export type OperandRowWires<R extends string> = {
   parsed: ParsedFeatureStatement & Record<`${R}Texts`, string[]>;
   sources: Extract<FeatureSourcesResult, { ok: true }> & RowLists<R, SourceSlotRef>;
-  create: RowPicks<R, G>;
-  edit: EditSessionFields & RowEdits<R, G>;
-  ghost: FeatureGhostRequest & RowGhosts<R, G>;
+  /**
+   * The requests, each the tool's own: it writes the rows into them under
+   * their names ({@link RowPicks}, {@link RowEdits}, {@link RowGhosts}) —
+   * or, for a row off show, what stands in its place (a split's solids,
+   * under the same name as the faces of its other tab).
+   */
+  create: object;
+  edit: EditSessionFields;
+  ghost: FeatureGhostRequest;
 };
 
 /**
@@ -90,7 +95,7 @@ export type OperandRowHooks = {
 };
 
 /** What an operand-row tool says once, beside its panel and its requests. */
-export type OperandRowTool<R extends string, X extends string, T extends OperandRowWires<R, G>, G extends R = never> = {
+export type OperandRowTool<R extends string, X extends string, T extends OperandRowWires<R>> = {
   /** The statement kind: an edit opens over it and the engine's sources answer for it. */
   kind: T['sources']['feature'];
   /** What a failed Apply names: "Could not apply the intersection curve." */
@@ -176,7 +181,7 @@ const PICKED: Record<OperandKind, string> = { curve: 'edges', surface: 'faces' }
 export abstract class OperandRowService<
   R extends string,
   X extends string,
-  T extends OperandRowWires<R, G>,
+  T extends OperandRowWires<R>,
   P extends OperandRowPanel<R, X> = OperandRowPanel<R, X>,
   /** The rows that take vertices among their picks. */
   G extends R = never,
@@ -229,7 +234,7 @@ export abstract class OperandRowService<
     launcher: FeatureLauncher,
     private readonly hooks: OperandRowHooks,
     protected readonly panel: P,
-    private readonly tool: OperandRowTool<R, X, T, G>,
+    private readonly tool: OperandRowTool<R, X, T>,
   ) {
     this.launcher = launcher;
     this.launcher.onClick = () => {
@@ -362,6 +367,13 @@ export abstract class OperandRowService<
    * took theirs — null when it could not say: the extra rows' own.
    */
   protected seedSources(_sources: T['sources'] | null): void {}
+
+  /**
+   * What the rows hold may have changed — a pick, a chip's ✕, a render, the
+   * engine's answer for an edit: a tool whose options follow what the rows
+   * hold (a split's Keep, held on Both over a solid's faces) sets them here.
+   */
+  protected syncOptions(): void {}
 
   /**
    * The preview on show changed: the curves the rows describe as the engine
@@ -868,16 +880,18 @@ export abstract class OperandRowService<
   /**
    * The create request: every row's picks and the tool's options, or the
    * message of the first empty row the statement needs or of what the tool
-   * blocks. An optional row may be empty, and a row off show is.
+   * blocks. An optional row may be empty, and a row off show is — it is
+   * not needed while it is off show.
    */
   private buildCreateRequest(): OperandRowRequest<T['create'], T['edit']> | Blocked {
     const rows = {} as RowLists<R, GuideInputRef>;
     for (const row of this.panel.rows) {
       // A new statement has no element of its own to keep: every chip is a pick.
-      const inputs = this.panel.isRowShown(row)
+      const shown = this.panel.isRowShown(row);
+      const inputs = shown
         ? this.rowInputs(row)?.filter((input): input is GuideInputRef => input.kind !== 'verbatim') ?? []
         : [];
-      if (inputs.length === 0 && !this.panel.isOptional(row)) {
+      if (shown && inputs.length === 0 && !this.panel.isOptional(row)) {
         return { error: this.panel.emptyMessage(row) };
       }
       rows[row] = inputs;
@@ -1141,18 +1155,20 @@ export abstract class OperandRowService<
     if (!this.armed) {
       return;
     }
+    this.syncOptions();
     const entities: SelectedEntity[] = [];
     const wireIds: string[] = [];
     const shapeIds: string[] = [];
     const planeQuadIds: string[] = [];
-    for (const row of this.panel.rows) {
+    // A row off show keeps what it holds, unlit.
+    for (const row of this.panel.rows.filter(row => this.panel.isRowShown(row))) {
       const lit = this.panel.slot(row).highlight();
       entities.push(...lit.entities);
       wireIds.push(...lit.wireIds);
       shapeIds.push(...lit.shapeIds);
     }
-    for (const extra of this.extras) {
-      const lit = extra.paint();
+    for (const row of this.panel.extraRows.filter(row => this.panel.isRowShown(row))) {
+      const lit = this.tool.extraRows[row].paint();
       entities.push(...lit.entities);
       wireIds.push(...lit.wireIds);
       planeQuadIds.push(...lit.planeQuadIds);

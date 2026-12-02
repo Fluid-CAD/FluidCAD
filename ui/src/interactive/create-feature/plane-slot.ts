@@ -52,7 +52,7 @@ export class PlaneSlotControl {
   /** The pick chips the owner pushed (the `picks` mode). */
   private pickChips: PickSlotChip[] = [];
   /** The empty slot's prompt. */
-  private readonly prompt: string;
+  private prompt: string;
 
   constructor(private readonly slotHost: HTMLElement, opts: { label?: string; prompt?: string } = {}) {
     this.prompt = opts.prompt ?? 'Pick a plane or face';
@@ -78,6 +78,12 @@ export class PlaneSlotControl {
 
   get selection(): PlaneSelection | null {
     return this.state;
+  }
+
+  /** What the empty slot asks for, as its owner's option now says (the split's tab). */
+  setPrompt(prompt: string): void {
+    this.prompt = prompt;
+    this.render();
   }
 
   /** Fresh create-mode arming: no keep label, the empty pick prompt. */

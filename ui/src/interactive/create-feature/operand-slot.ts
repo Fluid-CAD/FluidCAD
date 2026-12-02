@@ -476,6 +476,12 @@ export class OperandSlotControl {
     return 'message' in pick ? pick : this.take(pick);
   }
 
+  /** Whether the row would take a timeline row ({@link takeRow}), asked without taking it. */
+  offers(row: SceneObjectRender): boolean {
+    const pick = this.catalogue.pickOfRow(row, this.entityPicking);
+    return pick !== null && !('message' in pick);
+  }
+
   /**
    * Hold the whole object made at `loc` in place of whatever the slot holds:
    * a choice made elsewhere that this slot shows too (the sketch a dialog

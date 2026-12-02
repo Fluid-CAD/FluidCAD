@@ -25,4 +25,4 @@ const onWall = project(slant, wall);
 // outer side: here the part below the slant. The curve leaves the screen
 // once it has cut, and stays readable.
 // highlight-next-line
-const trimmed = split(onWall, { keep: 'front' }, wall);
+const trimmed = split(onWall, wall).keep('front');

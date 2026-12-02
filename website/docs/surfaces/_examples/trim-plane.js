@@ -16,4 +16,4 @@ const wall = extrude(30, profile).surface();
 // what lies below the plane. The wall is replaced by the piece kept, which
 // the split statement now holds.
 // highlight-next-line
-const lower = split(plane('xy', 20), { keep: 'back' }, wall);
+const lower = split(plane('xy', 20), wall).keep('back');

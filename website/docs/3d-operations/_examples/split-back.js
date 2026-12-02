@@ -33,4 +33,4 @@ const cutPlane = plane("yz", cutOffset);
 
 // Keep the 50-wide piece on the -X side of the cut.
 // highlight-next-line
-split(cutPlane, { keep: "back" }, block);
+split(cutPlane, block).keep("back");

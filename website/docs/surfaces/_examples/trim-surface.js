@@ -20,7 +20,7 @@ const b = extrude(50, bLine).surface();
 // is the side its normal points to; Back keeps the part of a behind b. The
 // cutter is a body of its own: it stays, whole, for the next step.
 // highlight-next-line
-const aTrimmed = split(b, { keep: 'back' }, a);
+const aTrimmed = split(b, a).keep('back');
 
 // Painted only so the picture tells the cutter from the trimmed sheet.
 color('#5b9bd5', b);

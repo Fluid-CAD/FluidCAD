@@ -23,4 +23,4 @@ const onWall = project(ring, wall);
 // and the wall around it. Front keeps the wall with a window in it, Back
 // the disc; the preview shows which is which.
 // highlight-next-line
-const windowed = split(onWall, { keep: 'front' }, wall);
+const windowed = split(onWall, wall).keep('front');

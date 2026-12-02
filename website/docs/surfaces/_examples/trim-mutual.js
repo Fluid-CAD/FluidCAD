@@ -17,9 +17,9 @@ const bLine = sketch('xy', () => {
 const b = extrude(50, bLine).surface();
 
 // First step: b trims a.
-const aTrimmed = split(b, { keep: 'back' }, a);
+const aTrimmed = split(b, a).keep('back');
 
 // Second step: the trimmed a trims b the other way round. The two sheets
 // now meet along one edge, a corner with nothing sticking out.
 // highlight-next-line
-const bTrimmed = split(aTrimmed, { keep: 'front' }, b);
+const bTrimmed = split(aTrimmed, b).keep('front');

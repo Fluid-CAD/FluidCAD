@@ -22,4 +22,4 @@ const onWall = project(slant, wall);
 
 // The same trim keeping the Back side: the part above the slant.
 // highlight-next-line
-const trimmed = split(onWall, { keep: 'back' }, wall);
+const trimmed = split(onWall, wall).keep('back');

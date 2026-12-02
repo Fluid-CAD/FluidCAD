@@ -5,7 +5,7 @@ import { face } from 'fluidcad/filters';
 
 // The dome: a ball of radius 40 cut flat at XY, its top half kept.
 const ball = sphere(40);
-split('xy', { keep: 'front' }, ball);
+split('xy', ball).keep('front');
 const dome = select(face().sphere());
 
 // A rectangle drawn above the dome and laid onto it.

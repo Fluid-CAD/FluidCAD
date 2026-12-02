@@ -68,12 +68,17 @@ export class SplitStock {
     const kinds = targets.map((target, i) => SplitStock.kindOf(target, i, options));
     const mode: SplitMode = kinds.includes('face') ? 'face' : 'solid';
     if (mode === 'face' && kinds.includes('solid')) {
-      throw new BuildError(
-        "split: the targets mix solids with faces or surfaces.",
-        "A split cuts solids, or divides faces: split the solids and the faces in two split() statements.",
-      );
+      throw SplitStock.mixRefusal();
     }
     return { mode, bodies: mode === 'solid' ? SplitStock.solids(targets as SceneObject[], options) : SplitStock.faces(targets, scope, options) };
+  }
+
+  /** The refusal of solids and faces or surfaces among one split's targets. */
+  static mixRefusal(): BuildError {
+    return new BuildError(
+      "split: the targets mix solids with faces or surfaces.",
+      "A split cuts solids, or divides faces: split the solids and the faces in two split() statements.",
+    );
   }
 
   /** Whether a target stands for solids or for faces; a target holding neither is refused. */

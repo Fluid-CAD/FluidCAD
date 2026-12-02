@@ -24,8 +24,9 @@ type IntersectionWires = {
 /**
  * The Intersect dialog, opened from the Curves menu: `intersect(first,
  * second)` outside a sketch, the curve where two sets of faces meet. Its two
- * surface rows ({@link IntersectionCurvePanel}) collect the picks — a face of
- * a solid as that face, a surface whole — from the viewport and the
+ * surface rows ({@link IntersectionCurvePanel}) collect the picks — a face
+ * as that face, of a solid or a surface, a surface whole by its timeline
+ * row — from the viewport and the
  * timeline; a double-click on a face of a body grows the armed row by the
  * face's bucket, and the right-click menu's groups land in it as plain
  * faces. Once both rows hold a pick the curve previews, in the colour of an

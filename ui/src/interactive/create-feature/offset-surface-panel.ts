@@ -10,8 +10,9 @@ export const DISTANCE_HINT = 'A negative distance goes to the other side; zero c
  * The Offset dialog of the Surfaces menu — `offset(distance, ...faces)`
  * outside a sketch, a surface at a constant distance from faces. Its rows:
  *
- * - **Faces**, a surface row taking several picks: a surface whole, a face
- *   of a solid as that face ({@link OperandSlotControl}). A statement that
+ * - **Faces**, a surface row taking several picks: a face as that face, of
+ *   a solid or of a surface, and a surface whole by its timeline row — or
+ *   by its one face ({@link OperandSlotControl}). A statement that
  *   names none offsets the `select(…)` written before it, and reopens on
  *   "Current: last selection";
  * - **Distance** ({@link DistancePanel}), measured along the faces'

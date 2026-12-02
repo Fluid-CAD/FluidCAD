@@ -239,8 +239,8 @@ export class PartFeatureDialogs {
         open: (t, p, i) => s.intersectionCurve.enterEdit(t, p, i),
       },
       picking: (d) => d.isPicking,
-      // Two surface rows: a face is a face of a body or a whole surface for
-      // the armed row, and a face of a body grows it by the right-click
+      // Two surface rows: a face is that face for the armed row, of a solid
+      // or a surface, and grows it by the right-click
       // menu's groups or a double-click's bucket. A surface's row in the
       // timeline lands there too.
       claims: {
@@ -334,10 +334,10 @@ export class PartFeatureDialogs {
       edit: { rowTypes: ['thicken'], kind: 'thicken', open: (t, p, i) => s.thicken.enterEdit(t, p, i) },
       picking: (d) => d.isPicking,
       // One surface row and the scope beside it. A click lands in the armed
-      // row: a face of a surface takes the surface whole, a face of a solid
-      // that face — grown by the right-click menu's groups or a
-      // double-click's bucket — and with Scope armed a face or an edge its
-      // solid; a row of the timeline lands in the armed row too.
+      // row: a face takes that face, of a solid or a surface — grown by the
+      // right-click menu's groups or a double-click's bucket — and with
+      // Scope armed a face or an edge its solid; a row of the timeline lands
+      // in the armed row too.
       claims: {
         click: (d) => d.isPicking,
         contextMenu: (d) => d.isPicking,
@@ -353,10 +353,10 @@ export class PartFeatureDialogs {
         open: (t, p, i) => s.offsetSurface.enterEdit(t, p, i),
       },
       picking: (d) => d.isPicking,
-      // One surface row. A click lands in it: a face of a surface takes the
-      // surface whole, a face of a solid that face — grown by the
-      // right-click menu's groups or a double-click's bucket —; a row of
-      // the timeline lands there too.
+      // One surface row. A click lands in it: a face takes that face, of a
+      // solid or a surface — grown by the right-click menu's groups or a
+      // double-click's bucket —; a surface's row in the timeline lands there
+      // too, whole.
       claims: {
         click: (d) => d.isPicking,
         contextMenu: (d) => d.isPicking,
@@ -451,13 +451,20 @@ export class PartFeatureDialogs {
     registry.register(new ServiceDialog('split', s.split, {
       edit: { rowTypes: ['split'], kind: 'split', open: (t, p, i) => s.split.enterEdit(t, p, i) },
       picking: (d) => d.isPicking,
-      // Two rows beside no operand row. A click lands in the armed one: in
-      // Targets a face or an edge takes its solid or surface whole; in Cut a
-      // face of a surface or an edge of a curve takes it whole, a face or an
-      // edge of a body that face or edge, a sketch's wire seeds the cut and a
-      // plane quad is the cut plane. A row of the timeline lands in the row
-      // that takes it.
-      claims: { click: (d) => d.isPicking, plane: (d) => d.isPlanePicking },
+      // Two tabs, Targets and Cut in each. A click lands in the armed row: in
+      // the Solid tab's Targets a face or an edge takes its solid whole; in
+      // the Face tab's — a surface row — a face takes that face, grown by
+      // the right-click menu's groups or a double-click's bucket; in Cut a
+      // face or an edge of a body takes that face or edge (a curve whole, a
+      // surface by its one face, in the Face tab), a sketch's wire seeds the
+      // cut and a plane quad is the cut plane. A row of the timeline lands
+      // in the row that takes it.
+      claims: {
+        click: (d) => d.isPicking,
+        contextMenu: (d) => d.isPicking,
+        doubleClick: (d) => d.isPicking,
+        plane: (d) => d.isPlanePicking,
+      },
       timelinePicks: true,
       sketchPicks: true,
     }));

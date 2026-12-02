@@ -27,8 +27,9 @@ export type ThickenOptions = { op: FeatureOpKind; thickness: ValueExpr; symmetri
  *
  * - **Add / Remove / New** ({@link OpTabs}): the solid fused with what it
  *   touches, cut out of the model, or kept as a body of its own;
- * - **Surfaces**, a surface row taking several picks: a surface whole, a
- *   face of a solid as that face ({@link OperandSlotControl});
+ * - **Surfaces**, a surface row taking several picks: a face as that face,
+ *   of a solid or of a surface, and a surface whole by its timeline row — or
+ *   by its one face ({@link OperandSlotControl});
  * - **Thickness**, a length or an expression ({@link valueField}); its sign
  *   picks the side — along the faces' normals or against them — which the
  *   preview shows. Never zero;

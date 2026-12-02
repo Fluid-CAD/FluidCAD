@@ -15,8 +15,8 @@ export const DIRECTION_HINT = 'Empty: the normal of the plane the curves lie in.
  *
  * - **Curves**, a curve row taking several picks: a sketch or a curve object
  *   whole, an edge of a body as that edge ({@link OperandSlotControl});
- * - **Onto**, a surface row taking several: a surface whole, a face of a
- *   body as that face;
+ * - **Onto**, a surface row taking several: a face of a body as that face,
+ *   a surface whole by its timeline row;
  * - **Mode**, *Along direction* or *Normal to surface*;
  * - **Direction**, the line the curves travel along, both ways
  *   ({@link DirectionSlotControl}), shown for *Along direction* only. Empty

@@ -32,8 +32,11 @@ each side of the cut, `faces()` all of them. Splitting solids, that is
 every face of each piece, so a feature given one reads whole pieces;
 dividing faces, the pieces of the target faces — for a surface split
 whole, every face of each surface it fell into (`thicken(2, sp.back())`
-uses up the back piece alone, the front one stays with the split). An
-index or a face filter narrows a side to the face or piece meant
+uses up the back piece alone, the front one stays with the split). Only
+whole pieces stand for themselves as another split's cut; a solid's
+divided faces, or some faces of a surface, are faces, a flat set of them
+read as its plane like any planar face selection. An index or a face
+filter narrows a side to the face or piece meant
 (`sp.front(face().smallest())`). They read what the split made as it
 made it: a piece a later feature reshapes or moves is that feature's to
 name.

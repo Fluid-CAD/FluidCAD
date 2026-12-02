@@ -39,14 +39,18 @@ named a body before the split leads to what the split made of it.
 |---|---|---|---|
 | `'xy'`, `'xz'`, `'yz'`, a `plane()` statement, a planar face selection | an infinite plane | yes | yes |
 | A sketched edge | the sheet it sweeps out of its sketch, both ways | yes | yes |
-| A surface (an object that built one), a split's pieces (`sp.front()`, `sp.back()`, `sp.faces()`, flat or not), or a selection of faces not all flat on one plane | those faces as they are (finite) | no | yes |
+| A surface (an object that built one), a split's whole pieces (`sp.front()`, `sp.back()`, `sp.faces()` of a split that cut solids or divided a surface whole, flat or not), or a selection of faces not all flat on one plane | those faces as they are (finite) | no | yes |
 | A curve lying on the target faces: a projected or intersection curve, an edge selection | the curve itself | no | yes |
 
 - **Plane**: read exactly as `mirror(plane, …)` reads one. A selection of
   planar faces on one plane means that whole plane, past the faces' own
   edges; to cut with a finite flat surface, pass the surface object — or,
-  for one piece of a split, its side accessor (`sp.front()`), which always
-  stands for the piece as it is. The plane is consumed for display only:
+  for one piece of a split, its side accessor (`sp.front()`), which stands
+  for the piece as it is when the split made whole pieces (it cut solids,
+  or divided a surface whole). A split that divided a solid's faces, or
+  only some faces of a surface, names faces with its accessors: a flat set
+  of them is its plane, as any planar face selection. The plane is
+  consumed for display only:
   its quad leaves the screen from the split on, and a later feature may
   take it again.
 - **Sketched edge**: an edge of a sketch — a `line()`, `arc()`, `circle()`,

@@ -15,6 +15,7 @@ import { ShapeOps, type CleanShapeLineage } from "../oc/shape-ops.js";
 import { ISelection, ISplit } from "../core/interfaces.js";
 import { BucketDefs, type BucketDef, type SubShapeKind } from "../common/bucket-defs.js";
 import type { BodyShape } from "../common/body-shape.js";
+import type { Face } from "../common/face.js";
 import { BucketSelection, type FaceBucketArgs } from "./bucket-selection.js";
 import { PlaneObjectBase } from "./plane-renderable-base.js";
 import { CutterFromSketchEdge } from "./cutter-from-sketch-edge.js";
@@ -95,15 +96,19 @@ export class Split extends SceneObject implements ISplit {
 
   /**
    * The split's face buckets, in the editor's preference order: a side
-   * before every piece. A surface split whole lists whole pieces in each,
-   * so a pick of every face of one piece is named through the split
-   * (`BucketDef.bodies`).
+   * before every piece. Whether each lists whole bodies (`BucketDef.bodies`)
+   * is the build's to say ({@link bucketDefs}).
    */
   private static readonly FACE_BUCKETS: readonly BucketDef[] = [
-    { key: Split.FRONT_KEY, accessor: 'front', kind: 'face', label: 'Front', deriveFromFaceKey: null, bodies: true },
-    { key: Split.BACK_KEY, accessor: 'back', kind: 'face', label: 'Back', deriveFromFaceKey: null, bodies: true },
-    { key: Split.FACES_KEY, accessor: 'faces', kind: 'face', label: 'Faces', deriveFromFaceKey: null, bodies: true },
+    { key: Split.FRONT_KEY, accessor: 'front', kind: 'face', label: 'Front', deriveFromFaceKey: null },
+    { key: Split.BACK_KEY, accessor: 'back', kind: 'face', label: 'Back', deriveFromFaceKey: null },
+    { key: Split.FACES_KEY, accessor: 'faces', kind: 'face', label: 'Faces', deriveFromFaceKey: null },
   ];
+
+  /** State key of whether the bucket at `key` lists whole bodies, as the build found it. */
+  private static wholeKey(key: string): string {
+    return `${key}-whole`;
+  }
 
   /** The side `.keep()` named; null when it was not chained. */
   private chainedKeep: SplitKeep | null = null;
@@ -183,7 +188,7 @@ export class Split extends SceneObject implements ISplit {
       this.consumeTargets();
 
       const named = mode === 'solid' ? this.splitSolids(bodies, cut) : this.splitFaces(bodies, cut);
-      this.recordPieces(named ?? []);
+      this.recordPieces(mode, named ?? []);
       if (!named) {
         this.reportUndivided(mode, cut.kind);
       }
@@ -411,14 +416,44 @@ export class Split extends SceneObject implements ISplit {
   }
 
   /**
-   * Writes the buckets the accessors read: the faces on each side, and
-   * every face named, in the order given.
+   * Writes the buckets the accessors read — the faces on each side, and
+   * every face named, in the order given — and whether each lists whole
+   * bodies: always when cutting solids (every face of each piece); when
+   * dividing faces, only when its faces are every face of each surface they
+   * lie on (a surface split whole), never faces of a solid.
    */
-  private recordPieces(named: readonly SidedFace[]): void {
+  private recordPieces(mode: SplitMode, named: readonly SidedFace[]): void {
     const on = (side: SplitSide) => named.filter(piece => piece.side === side).map(piece => piece.face);
-    this.setState(Split.FRONT_KEY, on('front'));
-    this.setState(Split.BACK_KEY, on('back'));
-    this.setState(Split.FACES_KEY, named.map(piece => piece.face));
+    const buckets: [string, Face[]][] = [
+      [Split.FRONT_KEY, on('front')],
+      [Split.BACK_KEY, on('back')],
+      [Split.FACES_KEY, named.map(piece => piece.face)],
+    ];
+    for (const [key, faces] of buckets) {
+      this.setState(key, faces);
+      this.setState(Split.wholeKey(key), mode === 'solid' || this.listsWholeSurfaces(faces));
+    }
+  }
+
+  /** Whether `faces` are every face of each body of the split's they lie on, every such body a surface; false for none. */
+  private listsWholeSurfaces(faces: readonly Face[]): boolean {
+    const listed = (face: Face) => faces.some(named => named.getShape().IsSame(face.getShape()));
+    let touched = 0;
+    for (const body of this.getShapes()) {
+      if (!body.isBody()) {
+        continue;
+      }
+      const own = (body as BodyShape).getFaces();
+      const count = own.filter(listed).length;
+      if (count === 0) {
+        continue;
+      }
+      if (!body.isSheet() || count !== own.length) {
+        return false;
+      }
+      touched += count;
+    }
+    return touched > 0 && touched === faces.length;
   }
 
   /**
@@ -444,9 +479,18 @@ export class Split extends SceneObject implements ISplit {
     return BucketSelection.faces(this, this.generateUniqueName(BucketSelection.suffix(key, args)), key, args);
   }
 
-  /** Its pieces through `front()`, `back()` and `faces()`; no edge buckets. */
+  /**
+   * Its pieces through `front()`, `back()` and `faces()`; no edge buckets.
+   * A bucket lists whole bodies (`BucketDef.bodies`) as its build found —
+   * a solid's pieces, the surfaces a surface split whole fell into — and
+   * none before it builds.
+   */
   override bucketDefs(kind: SubShapeKind): BucketDef[] {
-    return kind === 'face' ? BucketDefs.answeredBy(this, Split.FACE_BUCKETS) : super.bucketDefs(kind);
+    if (kind !== 'face') {
+      return super.bucketDefs(kind);
+    }
+    const defs = Split.FACE_BUCKETS.map(def => ({ ...def, bodies: this.getState(Split.wholeKey(def.key)) === true }));
+    return BucketDefs.answeredBy(this, defs);
   }
 
   /**

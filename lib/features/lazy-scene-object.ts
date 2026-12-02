@@ -11,17 +11,17 @@ export class LazySelectionSceneObject extends AnchorableSelection {
   private _originalParent: SceneObject | null = null;
 
   /**
-   * @param namesWholeBodies - The selection reads a bucket of whole bodies
-   *   (`BucketDef.bodies`, a split's pieces): it stands for those bodies as
-   *   they are — a split's cut reads such faces as the surfaces they make,
-   *   never as the plane they may lie on.
+   * @param wholeBodies - Whether the selection reads a bucket of whole
+   *   bodies (`BucketDef.bodies`, a split's pieces) — or how to tell, asked
+   *   of the parent it reads (a repeat's copy, once remapped) when someone
+   *   asks: see {@link namesWholeBodies}.
    */
   constructor(
     private uniqueName: string,
     private getShapesFn: (parent: SceneObject) => Shape[],
     private sourceParent: SceneObject,
     private selectionArgs: LazySelectionArg[] = [],
-    readonly namesWholeBodies = false,
+    private readonly wholeBodies: boolean | ((parent: SceneObject) => boolean) = false,
   ) {
     super();
     // A withChain() builder with no seed is refused where the accessor is written.
@@ -44,6 +44,16 @@ export class LazySelectionSceneObject extends AnchorableSelection {
 
   override isLazy(): boolean {
     return true;
+  }
+
+  /**
+   * The selection reads a bucket of whole bodies (`BucketDef.bodies`, a
+   * split's pieces, as its parent built them): it stands for those bodies
+   * as they are — a split's cut reads such faces as the surfaces they make,
+   * never as the plane they may lie on.
+   */
+  get namesWholeBodies(): boolean {
+    return typeof this.wholeBodies === 'function' ? this.wholeBodies(this.sourceParent) : this.wholeBodies;
   }
 
   /**
@@ -77,7 +87,7 @@ export class LazySelectionSceneObject extends AnchorableSelection {
 
   override createCopy(remap: Map<SceneObject, SceneObject>): SceneObject {
     const remappedParent = remap.get(this.sourceParent) || this.sourceParent;
-    const copy = new LazySelectionSceneObject(this.uniqueName, this.getShapesFn, remappedParent, this.selectionArgs, this.namesWholeBodies);
+    const copy = new LazySelectionSceneObject(this.uniqueName, this.getShapesFn, remappedParent, this.selectionArgs, this.wholeBodies);
     if (remappedParent !== this.sourceParent) {
       copy._originalParent = this._originalParent || this.sourceParent;
     }

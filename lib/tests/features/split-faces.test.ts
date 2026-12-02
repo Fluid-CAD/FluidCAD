@@ -18,6 +18,7 @@ import { DEFAULT_MESH_CONFIG } from "../../oc/mesh.js";
 import { heldBodiesOf, liveBodiesOf } from "../../helpers/live-solids.js";
 import { buildFeatureGhost, type SplitGhostRequest } from "../../rendering/feature-ghost.js";
 import { resolveFeatureSources } from "../../selection/feature-sources.js";
+import { synthesizeApplyFeature } from "../../selection/explain.js";
 import type { Scene } from "../../rendering/scene.js";
 import type { IExtrude } from "../../core/interfaces.js";
 import { testRect } from "../helpers/profiles.js";
@@ -411,6 +412,83 @@ describe("split of faces", () => {
       expect(sources(onFaces, 5)).toMatchObject({ ok: true, feature: 'split', mode: 'face', targets: [{ kind: 'entities' }], cutKind: 'plane', keep: 'both' });
       expect(sources(onSurface, 6)).toMatchObject({ ok: true, mode: 'face', targets: [{ kind: 'sketch', filePath: FILE, line: 4 }], keep: 'back' });
       expect(sources(onSolids, 7)).toMatchObject({ ok: true, mode: 'solid', targets: [], keep: 'front' });
+    });
+  });
+
+  describe("whole bodies", () => {
+    /** Whether each of `sp`'s buckets — front, back, faces — lists whole bodies, as its accessors read them. */
+    const whole = (sp: Split) => [sp.front(), sp.back(), sp.faces()].map(sel => (sel as unknown as LazySelectionSceneObject).namesWholeBodies);
+
+    it("reads a divided face of a solid, given as a cut, as the plane it lies on, as any planar face selection of a solid", () => {
+      const b = box();
+      sketch("xy", () => {
+        testRect(20, 20, { at: [100, -10] });
+      });
+      const o = asObject(extrude(20).new());
+      const sp = split("yz", b.endFaces()) as unknown as Split;
+      const cut = split(sp.front(), o) as unknown as Split;
+
+      render();
+
+      expect(errorOf(cut)).toBeNull();
+      expect(cut.getCutKind()).toBe('plane');
+      expect(cut.getShapes().map(piece => boxOf([piece]).z)).toEqual([[10, 20], [0, 10]]);
+      expect(whole(sp)).toEqual([false, false, false]);
+      expect(sp.bucketDefs('face').map(def => def.bodies)).toEqual([false, false, false]);
+    });
+
+    it("still reads a piece of a surface split whole, given as a cut, as that piece as it is", () => {
+      const w = wall();
+      const sp = split("yz", w) as unknown as Split;
+      const blade = crossWall(10);
+      const cut = split(sp.front(), blade) as unknown as Split;
+
+      render();
+
+      expect(errorOf(cut)).toBeNull();
+      expect(cut.getCutKind()).toBe('surface');
+      expect(whole(sp)).toEqual([true, true, true]);
+    });
+
+    it("lists whole bodies only where its build made them: a solid's pieces, never some faces of a surface", () => {
+      box();
+      const solids = split("xz") as unknown as Split;
+      ell(100);
+      const ellFaces = split(plane("xy", 105), select(face().onPlane("xz"))) as unknown as Split;
+      you();
+      const uFaces = split(plane("xz", -10), select(face().onPlane("yz", 0))) as unknown as Split;
+
+      render();
+
+      expect([solids, ellFaces, uFaces].map(errorOf)).toEqual([null, null, null]);
+      expect(whole(solids)).toEqual([true, true, true]);
+      // The L stays one surface: none of its faces' pieces is a whole surface.
+      expect(whole(ellFaces)).toEqual([false, false, false]);
+      // The U's free end falls apart alone, behind the cut; its front is part of the rest.
+      expect(whole(uFaces)).toEqual([false, true, false]);
+    });
+
+    it("synthesizes a pick of a solid's divided face through its side, as a face it reads as its plane", () => {
+      const b = located(box(), 2);
+      const sp = located(split("yz", b.endFaces()) as unknown as Split, 3);
+      const scene = render();
+
+      const solid = sp.getShapes()[0] as Solid;
+      const plusX = solid.getFaces().findIndex(f => boxOf([f]).z[0] === 10 && boxOf([f]).x[0] === 0);
+      const result = synthesizeApplyFeature(scene, [{ shapeId: solid.id, sub: { type: 'face', index: plusX } }], "split");
+
+      expect(result.ok && result.args).toBe("sp.front()");
+    });
+
+    it("synthesizes a pick of a whole piece of a surface split whole through its side", () => {
+      const w = located(wall(), 2);
+      const sp = located(split("yz", w) as unknown as Split, 3);
+      const scene = render();
+
+      const [front, back] = sp.getShapes();
+      const pick = (piece: Shape) => synthesizeApplyFeature(scene, [{ shapeId: piece.id, sub: { type: 'face', index: 0 } }], "split");
+
+      expect([pick(front), pick(back)].map(result => result.ok && result.args)).toEqual(["sp.front()", "sp.back()"]);
     });
   });
 });

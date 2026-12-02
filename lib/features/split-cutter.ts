@@ -43,7 +43,7 @@ export type SplitCut = PlaneObjectBase | CutterFromSketchEdge | SceneObject;
  * |---|---|
  * | a plane datum, or only planar selected faces on one plane | `plane` |
  * | a sketched edge | `sheet`: the sheet it sweeps out of its sketch |
- * | a surface, a split's pieces (`sp.front()`, flat or not), or selected faces not all flat on one plane | `surface` |
+ * | a surface, a split's whole pieces (`sp.front()` of solids cut or a surface split whole, flat or not), or selected faces not all flat on one plane | `surface` |
  * | only edges (a curve, a sketch, an edge selection) | `curve` |
  *
  * Anything else — a solid, faces and edges together — is refused. Shared
@@ -237,10 +237,12 @@ export class SplitCutSource {
   /**
    * Whether the faces name whole surfaces, which stand for themselves —
    * finite, as a surface object does — however flat they are: a selection
-   * reading a bucket of whole bodies (`sp.front()`, a split's pieces), or
+   * reading a bucket of whole bodies (`sp.front()` where the split's build
+   * listed whole pieces: of solids cut, or of a surface split whole), or
    * picks that are every face of each surface they lie on (a click on a
-   * piece). Any other face selection names faces, whose plane a flat set
-   * stands for.
+   * piece). Any other face selection names faces — a split's divided faces
+   * of a solid or some faces of a surface among them — whose plane a flat
+   * set stands for.
    */
   static namesSurfaces(
     objects: readonly SceneObject[],

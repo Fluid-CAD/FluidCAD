@@ -51,8 +51,9 @@ export class BucketSelection {
   }
 
   /**
-   * The selection over the bucket at `key`, flagged as naming whole bodies
-   * when `owner` declares that bucket so (`BucketDef.bodies`).
+   * The selection over the bucket at `key`, naming whole bodies when the
+   * parent it reads declares that bucket so (`BucketDef.bodies`) — asked
+   * when read, since a split knows only once built.
    */
   private static over<T extends Shape>(
     owner: SceneObject,
@@ -62,7 +63,7 @@ export class BucketSelection {
     args: (number | FilterBuilderBase<T>)[],
     atIndex: (index: number, members: T[], original: T[] | null) => FilterBuilderBase<T>,
   ): LazySelectionSceneObject {
-    const wholeBodies = owner.bucketDefs(kind).some(def => def.key === key && def.bodies === true);
+    const wholeBodies = (parent: SceneObject) => parent.bucketDefs(kind).some(def => def.key === key && def.bodies === true);
     return new LazySelectionSceneObject(name, parent => {
       const members = (parent.getState(key) as T[] | undefined) ?? [];
       const transform = parent.getTransform();

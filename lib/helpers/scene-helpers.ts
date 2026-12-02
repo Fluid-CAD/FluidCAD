@@ -17,17 +17,25 @@ import { requireValidSolid } from "../oc/solid-validation.js";
 import { RenderSeams } from "../oc/render-seams.js";
 import { CutToolImages } from "../oc/cut-tool-images.js";
 import { heldSolidsOf, type HeldSolid } from "./live-solids.js";
-import { FuseAttribution } from "../oc/fuse-attribution.js";
+import { FuseAttribution, type FuseHistory } from "../oc/fuse-attribution.js";
+
+/**
+ * What a caller makes of a fuse's result solids before they are adopted —
+ * read with the fuse's lineage — given back as the error to refuse the fuse
+ * with, or null to go on.
+ */
+export type FuseRefusal = (result: readonly Shape<any>[], maker: FuseHistory) => Error | null;
 
 /**
  * Fuses `extrusions` into the scope's solids. Each consumed solid comes back
  * in `modifiedShapes` with the object holding it and, as `successors`, the
- * result it was fused into — for the caller's `removeShape`.
+ * result it was fused into — for the caller's `removeShape`. `refuse`, when
+ * given, may turn the fuse down before the scene is touched.
  */
 export function fuseWithSceneObjects(
   scope: SceneObject[] | HeldSolid[],
   extrusions: Shape<any>[],
-  opts?: { glue?: 'full' | 'shift'; recordHistoryFor?: SceneObject; profiler?: Profiler; skipSimplify?: boolean; validateResult?: boolean },
+  opts?: { glue?: 'full' | 'shift'; recordHistoryFor?: SceneObject; profiler?: Profiler; skipSimplify?: boolean; validateResult?: boolean; refuse?: FuseRefusal },
 ) {
   const p = opts?.profiler;
   const modified: { shape: Shape<any>, object: SceneObject, successors?: Shape<any>[] }[] = [];
@@ -59,6 +67,15 @@ export function fuseWithSceneObjects(
       + 'The new body is probably self-intersecting, inverted or only touches the '
       + 'existing solid along a sliver; the existing solids were left unchanged.',
     );
+  }
+
+  // The caller's own reading of what the fuse made, before anything is
+  // taken from the scene: a refusal leaves the stock where it was.
+  const refusal = opts?.refuse?.(result, maker);
+  if (refusal) {
+    dispose();
+    for (const shape of result) shape.dispose();
+    throw refusal;
   }
 
   if (newShapes.length === 0 && modifiedShapes.length === 0) {

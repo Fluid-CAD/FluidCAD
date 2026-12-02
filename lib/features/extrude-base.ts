@@ -26,7 +26,7 @@ import { type NumberParam, resolveParam } from "../core/param.js";
 import { ShapeHistory, ShapeHistoryTracker } from "../common/shape-history-tracker.js";
 import { ClassifiedBucketRemapper, ClassifiedBuckets, FusedEdgeBuckets } from "./classified-buckets.js";
 import { disposeBuildTemporaries } from "./build-temporaries.js";
-import { fuseWithSceneObjects } from "../helpers/scene-helpers.js";
+import { fuseWithSceneObjects, type FuseRefusal } from "../helpers/scene-helpers.js";
 import { mmTol } from "../units/tolerance.js";
 import { FaceMaker2 } from "../oc/face-maker2.js";
 import { UnfillableProfile } from "./unfillable-profile.js";
@@ -431,13 +431,14 @@ export abstract class ExtrudeBase extends SceneObject implements IExtrude {
    * the scene (recording history + remapping classification), and finalize
    * with edge classification. Caller is responsible for removing source
    * shapes (they vary across ops — Revolve also removes the axis, etc.)
-   * BEFORE calling this.
+   * BEFORE calling this — or after, when `fuseOpts.refuse` may turn the
+   * fuse down: a refusal is thrown before the scene is touched.
    */
   protected finalizeAndFuse(
     shapes: Shape[],
     classified: ClassifiedFaces,
     context: BuildSceneObjectContext,
-    fuseOpts?: { glue?: 'full' | 'shift'; skipSimplify?: boolean; validateResult?: boolean },
+    fuseOpts?: { glue?: 'full' | 'shift'; skipSimplify?: boolean; validateResult?: boolean; refuse?: FuseRefusal },
   ) {
     const p = context.getProfiler();
     const sceneObjects = this.resolveFusionScope(context.getSceneObjects());

@@ -23,7 +23,7 @@ export class FuseAttribution {
   private readonly faceMaps: TopTools_IndexedMapOfShape[];
   private readonly FACE: TopAbs_ShapeEnum;
 
-  constructor(results: readonly Shape[], private readonly maker: FuseHistory) {
+  constructor(private readonly results: readonly Shape[], private readonly maker: FuseHistory) {
     const oc = getOC();
     this.FACE = oc.TopAbs_ShapeEnum.TopAbs_FACE as TopAbs_ShapeEnum;
     this.faceMaps = results.map(result => {
@@ -70,6 +70,54 @@ export class FuseAttribution {
       }
     });
     return out;
+  }
+
+  /**
+   * Two of `inputs` the fuse left in different results that share an edge,
+   * by their indices into `inputs`: solids that meet only along a line,
+   * which a fuse cannot join and hands back side by side, the edge they
+   * touch along common to both. Null when every two inputs went into one
+   * result or do not touch.
+   */
+  touchingApart(inputs: readonly Shape[]): [number, number] | null {
+    const oc = getOC();
+    const EDGE = oc.TopAbs_ShapeEnum.TopAbs_EDGE as TopAbs_ShapeEnum;
+    const into = inputs.map(input => this.resultOf(input));
+    const edgeMaps = new Map<number, TopTools_IndexedMapOfShape>();
+    const edgesOf = (index: number): TopTools_IndexedMapOfShape => {
+      let map = edgeMaps.get(index);
+      if (!map) {
+        map = new oc.TopTools_IndexedMapOfShape();
+        oc.TopExp.MapShapes(this.results[index].getShape(), EDGE, map);
+        edgeMaps.set(index, map);
+      }
+      return map;
+    };
+    const share = (a: TopTools_IndexedMapOfShape, b: TopTools_IndexedMapOfShape): boolean => {
+      for (let slot = 1; slot <= a.Extent(); slot++) {
+        const edge = a.FindKey(slot);
+        try {
+          if (b.Contains(edge)) {
+            return true;
+          }
+        } finally {
+          edge.delete();
+        }
+      }
+      return false;
+    };
+    try {
+      for (let i = 0; i < inputs.length; i++) {
+        for (let j = i + 1; j < inputs.length; j++) {
+          if (into[i] >= 0 && into[j] >= 0 && into[i] !== into[j] && share(edgesOf(into[i]), edgesOf(into[j]))) {
+            return [i, j];
+          }
+        }
+      }
+      return null;
+    } finally {
+      for (const map of edgeMaps.values()) map.delete();
+    }
   }
 
   delete(): void {

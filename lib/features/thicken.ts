@@ -5,7 +5,8 @@ import { requireShapes } from "../common/operand-check.js";
 import { Sheet } from "../common/sheet.js";
 import type { Shape } from "../common/shape.js";
 import { FaceOperand, type BodyFaces } from "../helpers/face-operand.js";
-import { cutWithSceneObjects } from "../helpers/scene-helpers.js";
+import { cutWithSceneObjects, type FuseRefusal } from "../helpers/scene-helpers.js";
+import { FuseAttribution } from "../oc/fuse-attribution.js";
 import { SheetOps } from "../oc/sheet-ops.js";
 import { ThickenOps, type ThickenResult } from "../oc/thicken-ops.js";
 import { IThicken } from "../core/interfaces.js";
@@ -90,12 +91,15 @@ export class Thicken extends ExtrudeBase implements IThicken {
       capFaces: [],
     };
     try {
-      this.consumeSurfaces(sheets, results);
       if (this._operationMode === 'remove') {
         const stock = this.resolveFusionStock(context.getSceneObjects());
         cutWithSceneObjects(stock, solids, null, 0, this, { recordHistoryFor: this });
+        this.consumeSurfaces(sheets, results);
       } else {
-        this.finalizeAndFuse(solids, classified, context);
+        // The surfaces are taken once the fuse is through: a fuse it refuses
+        // leaves them on screen as they were.
+        this.finalizeAndFuse(solids, classified, context, { refuse: this.touchingRefusal(solids) });
+        this.consumeSurfaces(sheets, results);
         this.carryColors(sheets, results);
       }
       this.setFinalShapes(this.getShapes());
@@ -156,6 +160,35 @@ export class Thicken extends ExtrudeBase implements IThicken {
       for (const result of results) result.solid.dispose();
       throw error;
     }
+  }
+
+  /**
+   * The refusal of an addition whose solids the fuse could not join: two
+   * surfaces that meet at a sharp edge and, thickened to the side away from
+   * it, only touch along that edge, which the fuse hands back as two solids
+   * sharing it. Read from what the fuse made, so surfaces apart stay one
+   * solid each and surfaces meeting smoothly, which the fuse joins across
+   * their shared wall, are let through. One solid has nothing to meet.
+   */
+  private touchingRefusal(pieces: Shape[]): FuseRefusal | undefined {
+    if (pieces.length < 2) {
+      return undefined;
+    }
+    const outward = this.thickness > 0;
+    return (result, maker) => {
+      const attribution = new FuseAttribution(result, maker);
+      try {
+        if (!attribution.touchingApart(pieces)) {
+          return null;
+        }
+      } finally {
+        attribution.delete();
+      }
+      return new BuildError(
+        `${Thicken.TOOL}: the surfaces meet at a sharp edge; thickened ${outward ? 'outward' : 'inward'} they only touch along it.`,
+        `Thicken toward the ${outward ? 'inside (a negative thickness)' : 'outside (a positive thickness)'}, or thicken each surface in its own statement.`,
+      );
+    };
   }
 
   /**

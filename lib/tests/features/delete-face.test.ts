@@ -209,6 +209,21 @@ describe("deleteFace", () => {
       expect(ShapeValidator.validate(solid.getShape()).findings).toEqual([]);
     });
 
+    it("refuses the walls and a lid, flat or domed, thickened outward, where the two only touch along the rim, and leaves both surfaces", () => {
+      for (const lid of ["", ".guides(marks.geometries.p)"]) {
+        const built = closedAgain("s.boundaryEdges()", 1, lid);
+        const scene = render();
+        expect(errorOf(built.lid)).toBeNull();
+        expect(errorOf(built.t)).toBe(refusal(
+          "thicken: the surfaces meet at a sharp edge; thickened outward they only touch along it.",
+          "Thicken toward the inside (a negative thickness), or thicken each surface in its own statement.",
+        ));
+        expect(solidsOf(built.t)).toEqual([]);
+        const shown = new Set(scene.getAllSceneObjects());
+        expect([built.s, built.lid].map(f => asObject(f).getShapes(undefined, undefined, shown).filter(shape => shape instanceof Sheet).length)).toEqual([1, 1]);
+      }
+    });
+
     it("thickens the can's walls and a lid tangent to them outward into one solid, in well under the test's time", () => {
       fresh();
       const df = (deleteFace(post().endFaces()) as unknown as Df).mode("open");

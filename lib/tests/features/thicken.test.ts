@@ -160,6 +160,51 @@ describe("thicken", () => {
       expect(asObject(other).getShapes(undefined, undefined, shownIn(scene))).toHaveLength(1);
       expect(volumeOf(solidsOf(t))).toBe(40 * 20 * 10 + 20 * 2 * 10);
     });
+
+    it("adds surfaces apart as one solid each", () => {
+      const t = thicken(1, [wall(0), wall(30)]);
+      render();
+      expect(errorOf(t)).toBeNull();
+      expect(solidsOf(t).map(solid => boxOf([solid]).y)).toEqual([[0, 1], [30, 31]]);
+    });
+
+    describe("surfaces that meet at a sharp edge", () => {
+      /** Two 20 × 10 walls standing on the XY plane in an L cornered at (20, 0), along y = 0 and along x = 20, their normals pointing into the L. */
+      const corner = () => [wall(0), extrude(10, segs([[[20, 0], [20, 20]]])).surface()];
+
+      it("adds them as one solid thickened into the corner, where the two overlap", () => {
+        const t = thicken(1, corner());
+        render();
+        expect(errorOf(t)).toBeNull();
+        expect(solidsOf(t)).toHaveLength(1);
+        expect(boxOf(solidsOf(t))).toEqual({ x: [0, 20], y: [0, 20], z: [0, 10] });
+        expect(volumeOf(solidsOf(t))).toBe((20 + 20 - 1) * 10);
+      });
+
+      it("refuses them thickened away from the corner, where the two only touch along it, and leaves both surfaces", () => {
+        const surfaces = corner();
+        const t = thicken(-1, surfaces);
+        const scene = render();
+        expect(errorOf(t)).toBe(refusal(
+          "thicken: the surfaces meet at a sharp edge; thickened inward they only touch along it.",
+          "Thicken toward the outside (a positive thickness), or thicken each surface in its own statement.",
+        ));
+        expect(solidsOf(t)).toEqual([]);
+        expect(surfaces.map(s => asObject(s).getShapes(undefined, undefined, shownIn(scene)).filter(shape => shape instanceof Sheet))).toEqual([
+          [expect.any(Sheet)], [expect.any(Sheet)],
+        ]);
+      });
+
+      it("keeps them apart with .new(), one solid each", () => {
+        const t = thicken(-1, corner()).new();
+        render();
+        expect(errorOf(t)).toBeNull();
+        expect(solidsOf(t).map(solid => boxOf([solid]))).toEqual([
+          { x: [0, 20], y: [-1, 0], z: [0, 10] },
+          { x: [20, 21], y: [0, 20], z: [0, 10] },
+        ]);
+      });
+    });
   });
 
   describe("faces that are left as they are", () => {

@@ -58,7 +58,7 @@ A plate with a round boss and a hole, the boss's side and top picked:
 The dialog names faces of a solid with selectors, here the boss's `sideFaces()` and `endFaces()`, and gives the boss's statement a variable if it has none. It names the statement `Delete Face n`.
 </ExplainedCode>
 
-When the faces cannot be healed, the dialog says why in orange beside the preview, which still shows the faces in red. **Apply** writes nothing while it shows; it repeats the message. Add the missing faces, or choose another mode, and it goes:
+When the faces cannot be healed, the dialog says why in orange beside the preview, which still shows the faces in red. **Apply** writes nothing while it shows. Add the missing faces, or choose another mode, and it goes:
 
 ![The Delete face dialog with only the side of the boss picked under Heal, and an orange message saying the neighbouring faces cannot be extended to close the gap](/img/docs/ui/delete-face-refused.png)
 
@@ -98,13 +98,17 @@ A can, its top picked:
 
 ### Back to a solid: Fill and Thicken
 
-Leave open is how a solid is opened to be worked on as a surface. Fill the rim with a face of another shape, then [thicken](/docs/surfaces/thicken) the opened body and the fill together:
+Leave open is how a solid is opened to be worked on as a surface. Fill the rim with a face of another shape, then [thicken](/docs/surfaces/thicken) the opened body and the lid in one statement. A box this time, its top replaced by a dome:
 
-![A can closed again by a dome, thickened into a shell 1 thick](/img/docs/surfaces/delete-face-open-fill-thicken.png)
+![A box closed again by a domed lid, thickened 1 toward the inside](/img/docs/surfaces/delete-face-open-fill-thicken.png)
 
-<ExplainedCode code={deleteFaceOpenFillThicken} fileName="can.part.js">
-`fill(opened.boundaryEdges())` makes the lid on the rim the top left, tangent to the wall with `continuity('g1')`. `thicken(1, [opened, lid])` takes the two as a **list**, so they are thickened as one shell: a single solid, closed again.
+<ExplainedCode code={deleteFaceOpenFillThicken} fileName="box.part.js">
+`fill(opened.boundaryEdges())` makes the lid on the rim the top left, rising to the point with `.guides(…)`; without it the lid is flat. `thicken(-1, [opened, lid])` thickens each of the two on its own, then adds the solids together: one solid, closed again.
 </ExplainedCode>
+
+The thickness is negative, toward the inside. The opened box's faces still point out of it, as the solid's did, and the lid faces out as they do. The walls and the lid meet at a sharp edge, the rim: thickened inward, the walls grow into the box and the lid down into it, and the two overlap along the rim and fuse. Thickened outward, the walls grow out and the lid up, and their solids only touch along the rim, which makes no one solid: thicken refuses them (*thickened outward they only touch along it*). In the Thicken dialog the refusal shows in orange beside the preview, which still draws the two, and **Apply** writes nothing until you change the sign. See [Several surfaces](/docs/surfaces/thicken#several-surfaces).
+
+In the viewport, open **Fill**, right-click an edge of the rim and add **Boundary Loop**. The dialog writes the rim as the edges of the extrude, `fill(box.endEdges())`, which are the same four edges as `opened.boundaryEdges()`: the lid is the same either way, facing out of the box as its walls do.
 
 ## What a click takes
 

@@ -96,19 +96,28 @@ A can, its top picked:
 `boundaryEdges()` answers the rim: every edge of the result that bordered a deleted face.
 </ExplainedCode>
 
-### Back to a solid: Fill and Thicken
+### Back to a solid
 
-Leave open is how a solid is opened to be worked on as a surface. Fill the rim with a face of another shape, then [thicken](/docs/surfaces/thicken) the opened body and the lid in one statement. A box this time, its top replaced by a dome:
+Leave open is how a solid is opened to be worked on as a surface. [Fill](/docs/surfaces/fill) closes it again: fill the rim the deleted faces left, and the fill joins the opened body, which has no opening left and becomes a solid.
+
+```js
+const opened = deleteFace(box.endFaces()).mode('open');
+fill(opened.boundaryEdges());   // the box again: one solid
+```
+
+The new top need not be the face it replaces: a [guide](/docs/surfaces/fill#guides) point domes it, and on a round opening, such as the top of the can above, **Tangent** [continuity](/docs/surfaces/fill#continuity) makes it a dome that flows out of the wall.
+
+For a hollow part, keep the lid apart with `.new()` and [thicken](/docs/surfaces/thicken) the opened body and the lid in one statement. A box this time, its top replaced by a dome:
 
 ![A box closed again by a domed lid, thickened 1 toward the inside](/img/docs/surfaces/delete-face-open-fill-thicken.png)
 
 <ExplainedCode code={deleteFaceOpenFillThicken} fileName="box.part.js">
-`fill(opened.boundaryEdges())` makes the lid on the rim the top left, rising to the point with `.guides(…)`; without it the lid is flat. `thicken(-1, [opened, lid])` thickens each of the two on its own, then adds the solids together: one solid, closed again.
+`fill(opened.boundaryEdges())` makes the lid on the rim the top left, rising to the point with `.guides(…)`; without it the lid is flat. `.new()` keeps the lid a surface of its own: without it the lid would join the opened box into a solid, and there would be no surface left to thicken. `thicken(-1, [opened, lid])` thickens each of the two on its own, then adds the solids together: one solid, closed again.
 </ExplainedCode>
 
 The thickness is negative, toward the inside. The opened box's faces still point out of it, as the solid's did, and the lid faces out as they do. The walls and the lid meet at a sharp edge, the rim: thickened inward, the walls grow into the box and the lid down into it, and the two overlap along the rim and fuse. Thickened outward, the walls grow out and the lid up, and their solids only touch along the rim, which makes no one solid: thicken refuses them (*thickened outward they only touch along it*). In the Thicken dialog the refusal shows in orange beside the preview, which still draws the two, and **Apply** writes nothing until you change the sign. See [Several surfaces](/docs/surfaces/thicken#several-surfaces).
 
-In the viewport, open **Fill**, right-click an edge of the rim and add **Boundary Loop**. The dialog writes the rim as the edges of the extrude, `fill(box.endEdges())`, which are the same four edges as `opened.boundaryEdges()`: the lid is the same either way, facing out of the box as its walls do.
+In the viewport, open **Fill**, right-click an edge of the rim and add **Boundary Loop**. **Join** closes the box into a solid; choose **New** for a lid to thicken. The dialog writes the rim as the edges of the extrude, `fill(box.endEdges())`, which are the same four edges as `opened.boundaryEdges()`: the lid is the same either way, facing out of the box as its walls do.
 
 ## What a click takes
 

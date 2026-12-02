@@ -134,7 +134,7 @@ Two walls standing in an L, each a surface of its own, thickened into the corner
 Both walls point into the L, so a positive thickness grows them into the corner, where they overlap and fuse.
 </ExplainedCode>
 
-Where two surfaces meet at a sharp edge and are thickened away from it, as these walls are with `thicken(-2, [a, b])`, or a box's walls and a lid on its rim are when thickened outward, their solids only touch along that edge. That makes no one solid: the statement is refused (see [Errors](#errors)), and the surfaces stay as they were. The dialog says so in orange beside the preview, which still draws the solids, and **Apply** writes nothing until you change the thickness or the surfaces. Thicken toward the inside of the corner, thicken each surface in its own statement, or choose **New** to keep the solids apart. [Delete face](/docs/surfaces/delete-face#back-to-a-solid-fill-and-thicken) closes an opened box this way, its walls and its lid thickened inward.
+Where two surfaces meet at a sharp edge and are thickened away from it, as these walls are with `thicken(-2, [a, b])`, or a box's walls and a lid kept apart on its rim (`fill(…).new()`) are when thickened outward, their solids only touch along that edge. That makes no one solid: the statement is refused (see [Errors](#errors)), and the surfaces stay as they were. The dialog says so in orange beside the preview, which still draws the solids, and **Apply** writes nothing until you change the thickness or the surfaces. Thicken toward the inside of the corner, thicken each surface in its own statement, or choose **New** to keep the solids apart. [Delete face](/docs/surfaces/delete-face#back-to-a-solid) closes an opened box this way, its walls and its lid thickened inward.
 
 ## Colours
 

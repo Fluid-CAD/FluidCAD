@@ -17,12 +17,14 @@ const marks = sketch(plane('xy', 18), () => {
 });
 
 // Open the top, fill the rim with a lid domed up to the point, and thicken
-// the two 1 toward the inside. Each is thickened on its own, then the two
-// solids are added together: inward they overlap along the rim and fuse
-// into one, a closed box again. Outward (a positive thickness) they would
-// only touch along the rim, and thicken refuses them.
+// the two 1 toward the inside. .new() keeps the lid a surface of its own;
+// without it the lid would join the opened box into a solid, with nothing
+// left to thicken. Each is thickened on its own, then the two solids are
+// added together: inward they overlap along the rim and fuse into one, a
+// closed box again. Outward (a positive thickness) they would only touch
+// along the rim, and thicken refuses them.
 // highlight-start
 const opened = deleteFace(box.endFaces()).mode('open');
-const lid = fill(opened.boundaryEdges()).guides(marks.geometries.p);
+const lid = fill(opened.boundaryEdges()).guides(marks.geometries.p).new();
 thicken(-1, [opened, lid]);
 // highlight-end

@@ -67,7 +67,7 @@ const ribbon = extrude(25, profile).surface()   // the skin
 thicken(2, ribbon)                              // a 2 mm wall: ribbon now names the solid
 ```
 
-The other way, [Delete face](/docs/surfaces/delete-face#leave-open) opens a solid into a surface: leave a face open, fill the rim with another shape, and thicken the two back into a solid.
+The other way, [Delete face](/docs/surfaces/delete-face#leave-open) opens a solid into a surface: leave a face open, and [fill](/docs/surfaces/fill) the rim with another shape to close it into a solid again.
 
 ## In the viewport
 
@@ -79,7 +79,7 @@ Its faces and edges are hovered and picked like a solid's, from either side, and
 
 - The [curve tools](/docs/curves/introduction) read surfaces: [Intersect](/docs/curves/intersect) finds the curve where a surface meets other faces, [Project](/docs/curves/project) lays curves onto it and [Offset](/docs/curves/offset) runs a curve along it. A click on a face of a surface takes that face, and the surface's row in the timeline the whole surface; a surface that is a single face is taken whole either way. Thicken, Offset and Split take faces the same way.
 - A surface's edges are edges like any other: a [sweep](/docs/3d-operations/sweep) path, a piece of a [composite curve](/docs/curves/composite), the profile of another surface or one profile of a [loft](/docs/3d-operations/loft#what-a-profile-can-be).
-- [Thicken](/docs/surfaces/thicken) turns it into a solid, [Offset](/docs/surfaces/offset) makes a parallel surface from it, [Fill](/docs/surfaces/fill) closes an opening in it with a surface of its own, and [Split](/docs/surfaces/trim) trims it: the [split](/docs/3d-operations/split) that solids use too, with a surface or a curve as the cut besides.
+- [Thicken](/docs/surfaces/thicken) turns it into a solid, [Offset](/docs/surfaces/offset) makes a parallel surface from it, [Fill](/docs/surfaces/fill) closes an opening in it and joins it, a solid once no opening is left, and [Split](/docs/surfaces/trim) trims it: the [split](/docs/3d-operations/split) that solids use too, with a surface or a curve as the cut besides.
 - [Translate, rotate and mirror](/docs/transforms/introduction) move it, [repeat](/docs/patterns/repeat) repeats the feature that made it, and [color](/docs/appearance/color) paints it.
 - [Export](/docs/import-export/export) writes it to STEP, and [Import](/docs/import-export/import) brings the surfaces of a STEP file in.
 

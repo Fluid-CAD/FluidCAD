@@ -324,13 +324,47 @@ export class Split extends SceneObject implements ISplit {
         continue;
       }
       divided = true;
-      const kept = result.bodies.map(({ body }) => body);
-      this.adopt(holder, shape, kept, result.history, keep === 'both' ? null : kept);
-      this.recordCarriedColors(result.colors);
-      named.push(...result.bodies.flatMap(({ pieces }) => pieces));
+      named.push(...this.adoptDivided(holder, shape, result, keep));
     }
     const rank = { front: 0, back: 1, none: 2 };
     return divided ? named.sort((a, b) => rank[a.side] - rank[b.side]) : null;
+  }
+
+  /**
+   * Puts what a face split made of `shape` in its place, each body merged
+   * back where the splitter left a periodic target face in fragments
+   * ({@link SplitOps.mergeFragments}); the history and the colours are
+   * carried on through that cleanup. The pieces of the target faces, with
+   * their sides, on the bodies the scene holds.
+   */
+  private adoptDivided(holder: SceneObject, shape: Shape, result: SplitFacesResult, keep: SplitKeep): SidedFace[] {
+    const made = result.bodies.map(({ body }) => body);
+    const merges = result.bodies.map(divided => SplitOps.mergeFragments(divided));
+    const final = result.bodies.map((divided, i) => merges[i]?.divided ?? divided);
+    const cleanups = merges.flatMap(merge => (merge ? [merge.cleanup] : []));
+    const merged = new Set<Shape>(made.filter((_, i) => merges[i]));
+    const colors: CarriedColor[] = result.colors.filter(record => !merged.has(record.shape));
+    merges.forEach((merge, i) => {
+      if (!merge) {
+        return;
+      }
+      const view = ColorTransfer.viewOf(result.colors, made[i]);
+      try {
+        colors.push(...ColorTransfer.applyThroughCleanup({ shape: made[i], colors: view }, merge.cleanup));
+      } finally {
+        view.delete();
+      }
+    });
+
+    this.adopt(holder, shape, final.map(({ body }) => body), result.history, keep === 'both' ? null : made, cleanups);
+    this.recordCarriedColors(colors);
+    for (const cleanup of cleanups) {
+      cleanup.dispose();
+    }
+    // A merged body's pre-clean pass and its colours were read through and are done with.
+    ColorTransfer.disposeCarried(result.colors.filter(record => merged.has(record.shape)));
+    merged.forEach(body => body.dispose());
+    return final.flatMap(({ pieces }) => pieces);
   }
 
   /**

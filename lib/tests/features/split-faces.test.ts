@@ -6,7 +6,8 @@ import plane from "../../core/plane.js";
 import select from "../../core/select.js";
 import split from "../../core/split.js";
 import color from "../../core/color.js";
-import { circle, project } from "../../core/2d/index.js";
+import revolve from "../../core/revolve.js";
+import { circle, line, project } from "../../core/2d/index.js";
 import { face } from "../../filters/index.js";
 import { Split } from "../../features/split.js";
 import { LazySelectionSceneObject } from "../../features/lazy-scene-object.js";
@@ -39,6 +40,15 @@ function box(): Block {
   });
   return extrude(10).new() as unknown as Block;
 }
+
+/** A rod of radius 10 about (100, 0), 30 tall: its side one cylindrical face, its seam on the +x side. */
+function rod(): SceneObject & Pick<IExtrude, 'sideFaces'> {
+  sketch("xy", () => {
+    circle([100, 0], 20);
+  });
+  return extrude(30).new() as unknown as SceneObject & Pick<IExtrude, 'sideFaces'>;
+}
+const ROD = Math.PI * 100 * 30;
 
 /** A 40 × 20 wall standing on XY along y = `y`, x from -20 to 20, 20 tall. */
 const wall = (y = 0) => asObject(extrude(20, segs([[[-20, y], [20, y]]])).surface());
@@ -489,6 +499,90 @@ describe("split of faces", () => {
       const pick = (piece: Shape) => synthesizeApplyFeature(scene, [{ shapeId: piece.id, sub: { type: 'face', index: 0 } }], "split");
 
       expect([pick(front), pick(back)].map(result => result.ok && result.args)).toEqual(["sp.front()", "sp.back()"]);
+    });
+  });
+
+  describe("seam fragments", () => {
+    const faceCount = (shape: Shape) => (shape as Solid | Sheet).getFaces().length;
+
+    it("merges back what a cut through a rod's axis left of its side at the seam: four faces, sound, the colour on both halves", () => {
+      const r = rod();
+      color("red", r.sideFaces());
+      const sp = split(plane("yz", 100), r.sideFaces()) as unknown as Split;
+
+      const scene = render();
+
+      expect(errorOf(sp)).toBeNull();
+      const [solid] = sp.getShapes() as Solid[];
+      expectSoundSolid(solid, ROD, 6);
+      // Top, bottom and the two halves of the side — not the seam's fragments of the +x half.
+      expect(solid.getFaces()).toHaveLength(4);
+      expect([...faceColorsOf(scene, solid).values()]).toEqual(["#ff0000", "#ff0000"]);
+      expect([sp.front(), sp.back()].map(sel => facesOf(sel).length)).toEqual([1, 1]);
+      expect(boxOf(facesOf(sp.front())).x).toEqual([100, 110]);
+    });
+
+    it("leaves a division the faces already had: a rod's side in bands, then cut across, merges at the seam only", () => {
+      const r = rod();
+      const bands = split(plane("xy", 15), r.sideFaces()) as unknown as Split;
+      const sp = split(plane("yz", 100), bands.faces()) as unknown as Split;
+
+      render();
+
+      expect(errorOf(sp)).toBeNull();
+      const [solid] = sp.getShapes() as Solid[];
+      expectSoundSolid(solid, ROD, 6);
+      expect(solid.getFaces()).toHaveLength(6);
+      expect([sp.front(), sp.back()].map(sel => facesOf(sel).length)).toEqual([2, 2]);
+    });
+
+    it("has nothing to merge where the cut runs along the seam or across it", () => {
+      const along = rod();
+      const onSeam = split(plane("xz", 0), along.sideFaces()) as unknown as Split;
+      render();
+      expect(faceCount(onSeam.getShapes()[0])).toBe(4);
+    });
+
+    it("merges a tube split whole across its seam into one face a half, and what a trim keeps", () => {
+      const tube = () => asObject(extrude(20, sketch("xy", () => {
+        circle([0, 0], 20);
+      })).surface());
+      const both = split(plane("yz", 0), tube()) as unknown as Split;
+      const front = split(plane("yz", 0), tube()).keep('front') as unknown as Split;
+
+      render();
+
+      expect(sheetsOf(both).map(faceCount)).toEqual([1, 1]);
+      expect(sheetsOf(front).map(faceCount)).toEqual([1]);
+      expect(area(sheetsOf(front)[0])).toBeCloseTo(Math.PI * 20 * 20 / 2, 6);
+      expect(boxOf(sheetsOf(front)).x).toEqual([0, 10]);
+    });
+
+    it("merges the wall of a revolved cup named alone, its floor ring left as it is", () => {
+      sketch("xz", () => {
+        line([10, 0], [10, 20]);
+        line([10, 20], [20, 20]);
+      });
+      revolve("z").surface();
+      const sp = split(plane("yz", 0), select(face().cylinder())) as unknown as Split;
+
+      render();
+
+      expect(errorOf(sp)).toBeNull();
+      expect(sheetsOf(sp).map(faceCount)).toEqual([3]);
+      expect(area(sheetsOf(sp)[0])).toBeCloseTo(Math.PI * 20 * 20 + Math.PI * (400 - 100), 6);
+      expect([sp.front(), sp.back()].map(sel => facesOf(sel).length)).toEqual([1, 1]);
+    });
+
+    it("previews a surface merged as the apply makes it", () => {
+      located(asObject(extrude(20, sketch("xy", () => {
+        circle([0, 0], 20);
+      })).surface()), 2);
+      const scene = render();
+
+      const result = ghost(scene, { keep: 'front', targets: [{ filePath: FILE, line: 2 }], plane: { kind: 'standard', plane: 'yz' } });
+
+      expect(result.ok && result.solids.map(entry => entry.kind)).toEqual([undefined, 'surface', 'remove']);
     });
   });
 });

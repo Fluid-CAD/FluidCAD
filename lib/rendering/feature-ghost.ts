@@ -3216,8 +3216,18 @@ function splitGhostFaces(body: StockBody, cutter: ResolvedCut, keep: SplitGhostR
       scratch.push(...division);
       return [{ shapes: division, kind: 'wire' }];
     }
+    // What the apply holds: each surface merged back where the cut left a periodic face in fragments.
+    const surfaces = result.bodies.map(divided => {
+      const merge = SplitOps.mergeFragments(divided);
+      if (!merge) {
+        return divided.body;
+      }
+      merge.cleanup.dispose();
+      scratch.push(merge.divided.body);
+      return merge.divided.body;
+    });
     return [
-      ...made.map(sheet => ({ shapes: [sheet], kind: 'surface' as const })),
+      ...surfaces.map(sheet => ({ shapes: [sheet], kind: 'surface' as const })),
       ...result.dropped.map(sheet => ({ shapes: [sheet], kind: 'remove' as const })),
     ];
   } finally {

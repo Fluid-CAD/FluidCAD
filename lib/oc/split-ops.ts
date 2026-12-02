@@ -4,7 +4,7 @@ import { Convert } from "./convert.js";
 import { EdgeOps } from "./edge-ops.js";
 import { Explorer } from "./explorer.js";
 import { FaceOps } from "./face-ops.js";
-import { ShapeOps } from "./shape-ops.js";
+import { ShapeOps, type CleanShapeLineage } from "./shape-ops.js";
 import { BooleanBuilders } from "./boolean-builders.js";
 import { ShapeProps } from "./props.js";
 import { ShapeHasher } from "./shape-hash.js";
@@ -12,6 +12,7 @@ import { ColorTransfer, type CarriedColor, type SourceColors } from "./color-tra
 import { RenderSeams } from "./render-seams.js";
 import { SheetOps } from "./sheet-ops.js";
 import { requireValidSheet } from "./sheet-validation.js";
+import { ShapeValidator } from "./shape-validator.js";
 import { BuildError } from "../common/build-error.js";
 import { Face } from "../common/face.js";
 import type { Shape } from "../common/shape.js";
@@ -279,6 +280,122 @@ export class SplitOps {
       ? SplitOps.withSplitter(body.getShape(), cut, 'surface', read)
       : SplitOps.withImprint(body, targets, cut, read);
     return split ?? SplitOps.notDividedFaces();
+  }
+
+  /**
+   * Merges back what the splitter left of a periodic target face in
+   * fragments: two pieces on one side meeting along the face's own seam (a
+   * rod's side cut through its axis, the seam on one half). Every other
+   * edge of the body is kept (`KeepShape`), so the division stays, as does
+   * any division the body had before. The merged body with its pieces, the
+   * body's own face wrappers, and the cleanup the caller chains the history
+   * and the colours through and frees; null when the body holds no such
+   * fragments, or when the merge does not keep the body sound — the
+   * fragments are then left as they are.
+   */
+  static mergeFragments<B extends SplitBody>(divided: DividedBody<B>): { divided: DividedBody<B>; cleanup: CleanShapeLineage } | null {
+    const oc = getOC();
+    const EDGE = oc.TopAbs_ShapeEnum.TopAbs_EDGE as TopAbs_ShapeEnum;
+    const { body, pieces } = divided;
+    const sideOf = new Map(pieces.map(piece => [piece.face, piece.side]));
+    const seams = new oc.TopTools_MapOfShape();
+    const keep: TopoDS_Shape[] = [];
+    let cleanup: CleanShapeLineage | null = null;
+    try {
+      SheetOps.connectedSets(pieces.map(piece => piece.face), (shared, bounding) => {
+        if (bounding.length === 2 && sideOf.get(bounding[0]) === sideOf.get(bounding[1])) {
+          const edge = oc.TopoDS.Edge(shared);
+          const face = oc.TopoDS.Face(bounding[0].getShape());
+          try {
+            if (oc.BRep_Tool.IsClosed(edge, face)) {
+              seams.Add(shared);
+            }
+          } finally {
+            edge.delete();
+            face.delete();
+          }
+        }
+        return true;
+      });
+      if (seams.Extent() === 0) {
+        return null;
+      }
+      for (const raw of Explorer.findShapes(body.getShape(), EDGE)) {
+        if (seams.Contains(raw)) {
+          raw.delete();
+        } else {
+          keep.push(raw);
+        }
+      }
+      try {
+        cleanup = ShapeOps.cleanShapeWithLineage(body, { keep, requireLineage: true });
+      } catch {
+        return null;
+      }
+      const merged = cleanup.shape as BodyShape;
+      const sound = merged.getFaces().length < (body as BodyShape).getFaces().length
+        && (body.isSolid() ? SplitOps.keepsVolume(body, merged) : SplitOps.keepsArea(body, merged));
+      if (!sound) {
+        return null;
+      }
+      const result = { divided: { body: merged as unknown as B, pieces: SplitOps.remapPieces(pieces, merged, cleanup) }, cleanup };
+      cleanup = null;
+      return result;
+    } finally {
+      cleanup?.dispose();
+      Explorer.deleteAll(keep);
+      seams.delete();
+    }
+  }
+
+  /** `pieces` carried through `cleanup` onto `merged`'s own face wrappers, each image once, with its piece's side. */
+  private static remapPieces(pieces: readonly SidedFace[], merged: BodyShape, cleanup: CleanShapeLineage): SidedFace[] {
+    const hasher = new ShapeHasher();
+    try {
+      const sideOf = new Map<number, FaceSide>();
+      for (const { face, side } of pieces) {
+        const images = cleanup.remapFace(face) ?? [face];
+        for (const image of images) {
+          sideOf.set(hasher.key(image.getShape()), side);
+          if (image !== face) {
+            image.dispose();
+          }
+        }
+      }
+      return merged.getFaces().flatMap(face => {
+        const side = sideOf.get(hasher.key(face.getShape()));
+        return side ? [{ face, side }] : [];
+      });
+    } finally {
+      hasher.delete();
+    }
+  }
+
+  /** Whether `merged` is one sound solid holding `solid`'s volume. */
+  private static keepsVolume(solid: Shape, merged: Shape): boolean {
+    if (!merged.isSolid()) {
+      return false;
+    }
+    try {
+      SplitOps.requireVolume(solid, ShapeProps.getVolumeAndCentroid(merged.getShape()).volume);
+      return ShapeValidator.validate(merged.getShape()).findings.length === 0;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Whether `merged` is one sound surface holding `sheet`'s area. */
+  private static keepsArea(sheet: Shape, merged: Shape): boolean {
+    if (!merged.isSheet()) {
+      return false;
+    }
+    try {
+      requireValidSheet(merged.getShape(), 'split', 1);
+      SplitOps.requireArea(sheet, [merged]);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /**

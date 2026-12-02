@@ -11,6 +11,7 @@ import thickenOpAdd from '!!raw-loader!./_examples/thicken-op-add.js';
 import thickenOpNew from '!!raw-loader!./_examples/thicken-op-new.js';
 import thickenOpRemove from '!!raw-loader!./_examples/thicken-op-remove.js';
 import thickenFaces from '!!raw-loader!./_examples/thicken-faces.js';
+import thickenCorner from '!!raw-loader!./_examples/thicken-corner.js';
 
 # Thicken
 
@@ -73,7 +74,7 @@ A curved surface has a limit on its inside: a wall thicker than the tightest ben
 | The timeline row of a surface | The whole surface: every face, and every surface the statement holds | Its variable |
 | A face of a solid | That face | A selector, such as `box.sideFaces(face().…)` |
 
-On a face, **double-click** to take the whole group it belongs to, such as every side face of an extrude, or **right-click** for a menu of its groups (its tangent faces, the faces of the feature that made it); hover an item to preview it, click it to add it. Several picks are written as a list: `thicken(2, [s, wing])`. A solid's timeline row is not taken: a whole solid has no open rim to thicken from, so pick its faces.
+On a face, **double-click** to take the whole group it belongs to, such as every side face of an extrude, or **right-click** for a menu of its groups (its tangent faces, the faces of the feature that made it); hover an item to preview it, click it to add it. Several picks are written as a list: `thicken(2, [s, wing])` (see [Several surfaces](#several-surfaces)). A solid's timeline row is not taken: a whole solid has no open rim to thicken from, so pick its faces.
 
 A face of a surface a [split](/docs/3d-operations/split) cut in pieces is written through the split, which the dialog binds to a variable when it has none. A wall with a window cut out of it holds the disc and the holed wall in one statement; a click on the disc takes the disc alone, and the split's timeline row takes both:
 
@@ -121,6 +122,20 @@ Pick faces of a solid to grow a skin on them: a lining, a cover, a wall to build
 
 Faces that meet smoothly, as a line and an arc tangent to it do, are thickened face by face. Where faces meet at a sharp edge, offsetting each on its own would leave a gap outside the corner and an overlap inside it, so the thickened faces are extended or trimmed until they meet again: the corner is mitred. Outside a corner the two walls meet in a square corner, as the skin above does; inside a corner they are cut back where they meet.
 
+## Several surfaces
+
+Several surfaces in one statement, `thicken(2, [a, b])`, are not mitred as the faces of one surface are: each is thickened on its own, then the solids are added together. Where two meet smoothly, such as a lid tangent to the wall it closes, or overlap once thickened, they become one solid; surfaces apart stay one solid each.
+
+Two walls standing in an L, each a surface of its own, thickened into the corner they make:
+
+![Two walls in an L, each thickened 2 into the corner, fused into one solid](/img/docs/surfaces/thicken-corner.png)
+
+<ExplainedCode code={thickenCorner} fileName="corner.part.js">
+Both walls point into the L, so a positive thickness grows them into the corner, where they overlap and fuse.
+</ExplainedCode>
+
+Where two surfaces meet at a sharp edge and are thickened away from it, as these walls are with `thicken(-2, [a, b])`, or a box's walls and a lid on its rim are when thickened outward, their solids only touch along that edge. That makes no one solid: the statement is refused (see [Errors](#errors)), and the surfaces stay as they were. The dialog says so in orange beside the preview, which still draws the solids, and **Apply** writes nothing until you change the thickness or the surfaces. Thicken toward the inside of the corner, thicken each surface in its own statement, or choose **New** to keep the solids apart. [Delete face](/docs/surfaces/delete-face#back-to-a-solid-fill-and-thicken) closes an opened box this way, its walls and its lid thickened inward.
+
 ## Colours
 
 A colour painted on a surface stays on the solid's start faces, the ones on the surface's side, when a whole surface is thickened to one side into a body that stands on its own: on **New**, or on **Add** with nothing to fuse with. A solid fused with others, a symmetric one, or one built on some faces does not keep it; paint the solid instead.
@@ -142,7 +157,7 @@ thicken(3, s).symmetric();              // 1.5 to each side
 thicken(2, s).new();                    // a body of its own
 thicken(2, s).remove();                 // cut out of the model
 thicken(2, s).scope(block);             // fused with block only
-thicken(2, [s1, s2]);                   // several surfaces, one solid each
+thicken(2, [s1, s2]);                   // several surfaces, each thickened, then added together
 thicken(1, box.sideFaces()).new();      // faces of a solid, outward
 ```
 
@@ -183,9 +198,10 @@ Each takes an index or a filter: `th.endFaces(0)`, `th.sideEdges(edge().line())`
 | A closed surface, with no rim | `thicken: the surface is closed, so thickening it would enclose a void.` |
 | A whole solid | `thicken: a whole solid has no open rim to thicken from.` |
 | The surfaces argument names no faces | `thicken: the surfaces argument holds no faces.` |
+| Several surfaces meeting at a sharp edge, added, thickened away from it so that their solids only touch along it | `thicken: the surfaces meet at a sharp edge; thickened outward they only touch along it.` With a negative thickness it says *inward*: the word names the sign, along the faces' normals or against them. |
 | The kernel could not make a sound solid | `thicken: could not build a solid from this surface (…what went wrong…).` |
 | Edges, a curve or a sketch given as the surfaces | `thicken is an edge selection; it needs faces.` (or *a curve*, *a sketch*) |
 | `.thin()`, `.draft()`, `.drill()`, `.region()` or `.endOffset()` chained on it | `thicken: .thin() does not apply.` |
 | Remove with no solid in scope | `thicken has nothing to remove — no solid is in scope. …` |
 
-The dialog refuses a zero thickness before it asks the engine: *Enter a thickness other than zero: a negative one goes to the other side.* The other refusals show in the dialog in place of the preview, in the words above.
+The dialog refuses a zero thickness before it asks the engine: *Enter a thickness other than zero: a negative one goes to the other side.* The sharp-edge refusal shows beside the preview, which still draws the solids, and **Apply** holds until the thickness or the surfaces change. The other refusals show in the dialog in place of the preview, in the words above.

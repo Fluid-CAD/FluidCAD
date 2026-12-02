@@ -100,18 +100,23 @@ export class ChoiceTabs<T extends string> {
   }
 }
 
-/** The boolean-operation tab row (Add / Remove / New). */
-export class OpTabs extends ChoiceTabs<FeatureOp> {
-  constructor(host: HTMLElement, ops: { op: FeatureOp; label: string; title: string }[]) {
+/**
+ * The boolean-operation tab row (Add / Remove / New), or the part of it a
+ * feature takes: `OpTabs<'add' | 'new'>` for one that removes nothing, its
+ * value then never `'remove'`. Add, the operation a statement writes no
+ * chain for, is always among the tabs and is where the row opens.
+ */
+export class OpTabs<Op extends FeatureOp = FeatureOp> extends ChoiceTabs<'add' | Op> {
+  constructor(host: HTMLElement, ops: { op: 'add' | Op; label: string; title: string }[]) {
     super(host, ops.map(({ op, label, title }) => ({ key: op, label, title })), 'add');
   }
 
-  get op(): FeatureOp {
+  get op(): 'add' | Op {
     return this.value;
   }
 
   /** Programmatic tab choice (edit-mode prefill); no change event fires. */
-  setOp(op: FeatureOp): void {
+  setOp(op: 'add' | Op): void {
     this.setValue(op);
   }
 }

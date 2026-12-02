@@ -6,7 +6,8 @@ import { Sheet } from "../common/sheet.js";
 import type { Shape } from "../common/shape.js";
 import { FaceOperand, type BodyFaces } from "../helpers/face-operand.js";
 import { cutWithSceneObjects, type FuseRefusal } from "../helpers/scene-helpers.js";
-import { FuseAttribution } from "../oc/fuse-attribution.js";
+import { BooleanOps } from "../oc/boolean-ops.js";
+import { FuseAttribution, type FuseHistory } from "../oc/fuse-attribution.js";
 import { SheetOps } from "../oc/sheet-ops.js";
 import { ThickenOps, type ThickenResult } from "../oc/thicken-ops.js";
 import { IThicken } from "../core/interfaces.js";
@@ -174,21 +175,48 @@ export class Thicken extends ExtrudeBase implements IThicken {
     if (pieces.length < 2) {
       return undefined;
     }
-    const outward = this.thickness > 0;
-    return (result, maker) => {
-      const attribution = new FuseAttribution(result, maker);
-      try {
-        if (!attribution.touchingApart(pieces)) {
-          return null;
-        }
-      } finally {
-        attribution.delete();
+    return (result, maker) => Thicken.touchingRefusalOf(result, maker, pieces, this.thickness);
+  }
+
+  /**
+   * The refusal the build would give of adding `pieces`, thickened by
+   * `thickness`, to `stock` (see {@link touchingRefusal}), read from their
+   * fuse as the build reads it — for the preview, which draws the pieces
+   * without fusing them. Null when they join, or stand apart.
+   */
+  static refusalOfAdding(stock: Shape[], pieces: Shape[], thickness: number): BuildError | null {
+    if (pieces.length < 2) {
+      return null;
+    }
+    const { result, maker, dispose } = BooleanOps.fuseStockAndTools(stock, pieces);
+    try {
+      return Thicken.touchingRefusalOf(result, maker, pieces, thickness);
+    } finally {
+      for (const shape of result) shape.dispose();
+      dispose();
+    }
+  }
+
+  /** The refusal of `result`, a fuse that took `pieces`, when two of them only touch in it: see {@link touchingRefusal}. */
+  private static touchingRefusalOf(
+    result: readonly Shape[],
+    maker: FuseHistory,
+    pieces: readonly Shape[],
+    thickness: number,
+  ): BuildError | null {
+    const attribution = new FuseAttribution(result, maker);
+    try {
+      if (!attribution.touchingApart(pieces)) {
+        return null;
       }
-      return new BuildError(
-        `${Thicken.TOOL}: the surfaces meet at a sharp edge; thickened ${outward ? 'outward' : 'inward'} they only touch along it.`,
-        `Thicken toward the ${outward ? 'inside (a negative thickness)' : 'outside (a positive thickness)'}, or thicken each surface in its own statement.`,
-      );
-    };
+    } finally {
+      attribution.delete();
+    }
+    const outward = thickness > 0;
+    return new BuildError(
+      `${Thicken.TOOL}: the surfaces meet at a sharp edge; thickened ${outward ? 'outward' : 'inward'} they only touch along it.`,
+      `Thicken toward the ${outward ? 'inside (a negative thickness)' : 'outside (a positive thickness)'}, or thicken each surface in its own statement.`,
+    );
   }
 
   /**

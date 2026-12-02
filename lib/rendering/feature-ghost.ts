@@ -4591,7 +4591,12 @@ function buildCompositeCurveGhost(
  * argument, then the solids the feature would build, in the operation's
  * colour. A pick naming what the scene no longer holds shows nothing; a
  * refusal of the build is said, since changing the thickness, its side or a
- * pick is what the user can do about it.
+ * pick is what the user can do about it. Solids an addition would refuse to
+ * join — surfaces meeting at a sharp edge, thickened away from it, that
+ * only touch along it — are drawn all the same, marked `approximate` with
+ * that refusal. That is read from their fuse with every solid of the scene,
+ * which joins them wherever the build's narrower `.scope(…)` would: what is
+ * refused here, the build refuses too.
  */
 function buildThickenGhost(
   scene: Scene,
@@ -4599,7 +4604,8 @@ function buildThickenGhost(
   meshConfig: MeshSettings,
 ): FeatureGhostResult {
   const kind = request.op === 'remove' ? 'remove' : 'add';
-  return ghostOfPicked(
+  let refusal: BuildError | null = null;
+  const ghost = ghostOfPicked(
     meshConfig,
     scratch => {
       const sheets = resolveFaceRowSheets(scene, request.surfaces, Thicken.TOOL, request.exclude, scratch, (groups, made) =>
@@ -4609,10 +4615,23 @@ function buildThickenGhost(
           }
           return sheet;
         }));
-      return sheets ? Thicken.thickenAll(sheets, request.thickness, request.symmetric).map(result => result.solid) : null;
+      if (!sheets) {
+        return null;
+      }
+      const solids = Thicken.thickenAll(sheets, request.thickness, request.symmetric).map(result => result.solid);
+      if (request.op === 'add') {
+        const stock = ghostStockSolids(scene, [], request.exclude);
+        try {
+          refusal = Thicken.refusalOfAdding(Array.isArray(stock) ? stock : [], solids, request.thickness);
+        } catch {
+          // A fuse the preview cannot run says nothing: the build answers for it.
+        }
+      }
+      return solids;
     },
     (solids, config, scratch) => meshGhostBodies({ solids, scratch, kind }, config),
   );
+  return refusal && ghost.ok ? { ...ghost, approximate: (refusal as BuildError).diagnostic } : ghost;
 }
 
 /**

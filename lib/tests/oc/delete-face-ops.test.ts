@@ -312,6 +312,20 @@ describe("DeleteFaceOps", () => {
       expect(capFaces.map(face => [kind(face), round(face.center().z)]).sort()).toEqual([["plane", 0], ["plane", 5]]);
     });
 
+    it("refuses a round fillet's band, which leaves two rims no one face closes; heal takes it away", () => {
+      const body = filleted(cylinder([0, 0, 0], 20, 30), mid => near(mid.z, 30), 5);
+      const band = (face: Face) => !['plane', 'cylinder'].includes(kind(face));
+      expect(facesOf(body).filter(band)).toHaveLength(1);
+
+      expect(refusalOf(() => deleteFaces(body, 'cap', band))).toBe(
+        "deleteFace: the caps do not close the solid again.\nHint: Each rim the faces leave is closed on its own, and a band of faces "
+        + "between two rims (a round fillet) leaves no rim one face closes. Use .mode('heal'), or .mode('open') and close the gap with fill() or loft().",
+      );
+      const [healed] = deleteFaces(body, 'heal', band).bodies;
+      expectSoundSolid(healed, Math.PI * 400 * 30, 6);
+      expect(facesOf(healed)).toHaveLength(3);
+    });
+
     it("caps a face of a surface: the face replaced, still a surface", () => {
       const [shell] = deleteFaces(block(), 'open', top(10)).bodies;
 

@@ -387,7 +387,7 @@ export class DeleteFaceOps {
       if (made.length !== 1 || freeEdges > 0) {
         throw new BuildError(
           `${DeleteFaceOps.TOOL}: the caps do not close the solid again.`,
-          `Use .mode('open') and close the rim with fill(), or select fewer faces.`,
+          `Each rim the faces leave is closed on its own, and a band of faces between two rims (a round fillet) leaves no rim one face closes. Use .mode('heal'), or .mode('open') and close the gap with fill() or loft().`,
         );
       }
       const solid = SheetOps.solidFromClosed(made[0] as Sheet);

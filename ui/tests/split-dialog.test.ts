@@ -11,7 +11,7 @@ import { ALL_SOLIDS } from '../src/interactive/create-feature/split-targets-row'
 import { FeatureDialogRegistry, type ParsedFeatureOf } from '../src/interactive/feature-dialog-registry';
 import { PartFeatureDialogs, type PartDialogServices } from '../src/interactive/part-feature-dialogs';
 import { Navbar } from '../src/ui/navbar';
-import { toolIndex } from '../src/ui/quick-find/tool-index';
+import { isShownOnBar, toolIndex } from '../src/ui/quick-find/tool-index';
 import { TOOLBAR_BTN_ACTIVE, TOOLBAR_BTN_BASE } from '../src/ui/toolbar-styles';
 import type { SceneObjectRender } from '../src/types';
 import type { SelectedEntity, Viewer } from '../src/viewer';
@@ -132,7 +132,7 @@ function scene(split = false): SceneObjectRender[] {
 const rowOf = (id: string) => scene(true).find(o => o.id === id)!;
 
 /** A viewer that records the highlight, the pick channels and the origin planes it is told to show; every other call is a no-op. */
-function stubViewer(sceneIsEmpty = false) {
+function stubViewer() {
   const highlights: { entities: SelectedEntity[]; wireIds: string[]; shapeIds: string[]; planeQuadIds: string[] }[] = [];
   const shown = { planes: false, onPick: null as null | ((name: string) => void) };
   const base: Record<string, unknown> = {
@@ -141,7 +141,6 @@ function stubViewer(sceneIsEmpty = false) {
     pickAxes: false,
     pickPlanes: false,
     pickVertices: false,
-    sceneIsEmpty,
     missedSketchRender: false,
     isRegionPicking: false,
     currentSceneObjects: [],
@@ -176,14 +175,14 @@ type Row = 'cut' | 'targets' | 'solids';
 type Mode = 'Solid' | 'Face';
 
 /** The bar as main.ts builds it: the transform group the Split button closes, the dialog opened from it. */
-function mount(objects: SceneObjectRender[] = scene(), opts: { onEnter?: () => OperandRowSeed | void; sceneIsEmpty?: boolean } = {}) {
+function mount(objects: SceneObjectRender[] = scene(), opts: { onEnter?: () => OperandRowSeed | void } = {}) {
   unmount();
   const container = document.createElement('div');
   document.body.appendChild(container);
   const navbar = new Navbar(container);
   navbar.addGroup('create', { immune: true });
   navbar.addGroup('transform');
-  const { viewer, highlights, channels, shown } = stubViewer(opts.sceneIsEmpty);
+  const { viewer, highlights, channels, shown } = stubViewer();
   const service = new SplitFeatureService(container, viewer, navbar, { onEnter: opts.onEnter, filePath: () => FILE });
   services.push(service);
   service.update(objects);
@@ -279,19 +278,21 @@ const settle = () => vi.advanceTimersByTimeAsync(0);
 const targetGhost = (line: number) => ({ filePath: FILE, line });
 
 describe('Split on the bar', () => {
-  it('shows the Split button in the transform group once the scene holds a solid or a surface, and opens the dialog from it', () => {
-    const { service, splitButton, navbar, panel, keepSelect } = mount([]);
-    const hidden = () => splitButton().closest('.tooltip')!.classList.contains('hidden');
-    expect(hidden()).toBe(true);
+  it('stays in the transform group whatever the scene holds, greyed until it holds a solid or a surface, and opens the dialog from it', () => {
+    const { service, splitButton, panel, keepSelect } = mount([]);
+    const shown = () => isShownOnBar(splitButton());
+    expect(shown()).toBe(true);
+    expect(splitButton().disabled).toBe(true);
     for (const ids of [['block'], ['sheet']]) {
       service.update(scene().filter(o => ids.includes(o.id!)));
-      expect(hidden(), ids.join()).toBe(false);
+      expect(splitButton().disabled, ids.join()).toBe(false);
       service.update([]);
     }
     // A curve alone is nothing to split.
     service.update(scene().filter(o => o.id === 'pc'));
-    expect(hidden()).toBe(true);
-    expect(navbar.getGroup('transform')).toBeTruthy();
+    expect(shown()).toBe(true);
+    expect(splitButton().disabled).toBe(true);
+    expect(toolIndex.get('part:split')!.isDisabled!()).toBe(true);
 
     service.update(scene());
     splitButton().click();
@@ -303,11 +304,6 @@ describe('Split on the bar', () => {
     splitButton().click();
     expect(service.isActive).toBe(false);
     expect(splitButton().className).toBe(TOOLBAR_BTN_BASE);
-  });
-
-  it('offers the button on a blank document too', () => {
-    const { splitButton } = mount([], { sceneIsEmpty: true });
-    expect(splitButton().closest('.tooltip')!.classList.contains('hidden')).toBe(false);
   });
 
   it('is run by Quick Find as part:split, found by trim, cut surface and split surface as well as its own words', () => {

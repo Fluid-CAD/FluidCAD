@@ -12,7 +12,7 @@ import type { Viewer } from '../../viewer';
 import type { EditSessionInfo } from '../edit-session';
 import type { ParsedFeatureOf } from '../feature-dialog-registry';
 import { choiceSeed } from './expression-rows';
-import { FeatureButton, type FeatureLauncher } from './feature-button';
+import { FeatureButton } from './feature-button';
 import {
   OperandRowService, type Blocked, type OperandRowHooks, type OperandRowSeed, type RowEdits, type RowGhosts, type RowPicks,
 } from './operand-row-service';
@@ -41,32 +41,6 @@ export type SplitHooks = OperandRowHooks & {
   /** The open document. */
   filePath: () => string | null;
 };
-
-/**
- * The Split button closing the transform group, as the operand-row base
- * drives its launcher: with nothing to split it leaves the bar, and the
- * transform group with it, rather than greying as a menu cell does.
- */
-class SplitButton implements FeatureLauncher {
-  onClick?: () => void;
-
-  constructor(private readonly button: FeatureButton, private readonly navbar: Navbar) {
-    button.onClick = () => this.onClick?.();
-  }
-
-  setActive(active: boolean): void {
-    this.button.setActive(active);
-  }
-
-  setDisabled(disabled: boolean): void {
-    this.navbar.setGroupVisible('transform', !disabled, 'split');
-    this.button.setVisible(!disabled);
-  }
-
-  remove(): void {
-    this.button.remove();
-  }
-}
 
 /**
  * The Split dialog — the modifier that cuts solids, or divides faces, along
@@ -114,20 +88,19 @@ export class SplitFeatureService extends OperandRowService<SplitOperandRow, Spli
     navbar: Navbar,
     hooks: SplitHooks,
   ) {
-    // Split joins the transform group — the tools that reposition, reflect
+    // Split closes the transform group — the tools that reposition, reflect
     // or part existing bodies. Like the repeat group it is not `immune`: it
-    // hides while the exclusive sketch toolbar owns the bar.
-    const group = navbar.getGroup('transform') ?? navbar.addGroup('transform', { visible: false });
-    const button = new FeatureButton(group, {
+    // hides while the exclusive sketch toolbar owns the bar. With nothing to
+    // split the button greys, as the operand-row tools' menu cells do.
+    const button = new FeatureButton(navbar.getGroup('transform') ?? navbar.addGroup('transform'), {
       icon: iconUrl('split'),
       label: 'Split',
       tip: 'Split solids, or divide faces',
       ariaLabel: 'Split solids, or divide faces of solids and surfaces, at a plane, along a sketch line, by a surface or along a curve',
-      hidden: true,
     });
     const panel = new SplitPanel(container);
     const cut = new SplitCutRow(panel.cut, viewer);
-    super(container, viewer, new SplitButton(button, navbar), hooks, panel, {
+    super(container, viewer, button, hooks, panel, {
       kind: 'split',
       noun: 'split',
       create: applySplit,
@@ -179,9 +152,9 @@ export class SplitFeatureService extends OperandRowService<SplitOperandRow, Spli
     return super.handleTimelinePick(obj);
   }
 
-  /** Something to split: a solid or a surface — and a blank document offers the button too (see {@link Viewer.sceneIsEmpty}). */
+  /** Something to split: a solid or a surface. */
   protected isAvailable(sceneObjects: SceneObjectRender[]): boolean {
-    return hasSolid(sceneObjects) || hasSurface(sceneObjects) || this.viewer.sceneIsEmpty;
+    return hasSolid(sceneObjects) || hasSurface(sceneObjects);
   }
 
   /** The cut, the tab's targets in order, the side kept, and the file a split of every solid lands in. */

@@ -57,6 +57,8 @@ afterEach(() => {
 const FILE = '/ws/pipe.part.js';
 const at = (line: number, column = 0) => ({ filePath: FILE, line, column });
 const MESH = [{ vertices: [0, 0, 0, 1, 0, 0], normals: [], indices: [0, 1] }];
+/** A surface of one face: a click on it is its whole statement. */
+const ONE_FACE = [[0]];
 const face = (index: number, shapeId = 'block-solid'): SelectedEntity => ({ shapeId, sub: { type: 'face', index } });
 
 /** A sloped plane, a block, a loaded surface and, with `withCurve`, the curve an edit opens over. */
@@ -72,7 +74,7 @@ function scene(withCurve = false): SceneObjectRender[] {
     },
     {
       id: 'wing', type: 'load', name: 'Load 1', ownShapes: [], sourceLocation: at(6),
-      sceneShapes: [{ shapeId: 'wing-surface', shapeType: 'surface', meshes: MESH }],
+      sceneShapes: [{ shapeId: 'wing-surface', shapeType: 'surface', meshes: MESH, faceVertices: ONE_FACE }],
     },
     ...(withCurve ? [{
       id: 'ic', type: 'intersection-curve', name: 'Intersection Curve 1', ownShapes: [], sourceLocation: at(8),
@@ -256,6 +258,16 @@ describe('the Intersect dialog', () => {
     expect(service.handleTimelinePick(scene()[2])).toBe(true);
     expect(chips('second')).toEqual(['Load 1']);
     expect(message()).toBe('');
+  });
+
+  it('takes a face of a surface of several faces as that face, lit alone; the surface\'s row still takes it whole', () => {
+    const { service, chips, highlights, click } = mount(scene().map(o => o.id === 'wing' ? { ...o, sceneShapes: [{ ...o.sceneShapes[0], faceVertices: [[0], [1], [2]] }] } : o));
+    service.enter();
+    click(face(2, 'wing-surface'));
+    expect(chips('first')).toEqual(['Picked face']);
+    expect(highlights.at(-1)).toEqual({ entities: [face(2, 'wing-surface')], shapeIds: [] });
+    expect(service.handleTimelinePick(scene()[2])).toBe(true);
+    expect(chips('second')).toEqual(['Load 1']);
   });
 
   it('previews nothing until both rows hold a pick, then sends both rows, the curve drawn as a wire', async () => {

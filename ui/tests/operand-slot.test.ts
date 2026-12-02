@@ -38,7 +38,7 @@ function scene(mint = ''): SceneObjectRender[] {
     row({ id: 'block', type: 'extrude', name: 'Extrude 1', sceneShapes: [shape(id('block-solid'), 'solid')] }, 5),
     row({ id: 'coil', type: 'helix', name: 'Helix 1', sceneShapes: [shape(id('coil-edge'), 'edge')] }, 6),
     row({ id: 'rail', type: 'copy-linear', name: 'Copy 1', sceneShapes: [shape(id('rail-wire'), 'wire')] }, 7),
-    row({ id: 'skin', type: 'loft', name: 'Loft 1', sceneShapes: [shape(id('skin-surface'), 'surface')] }, 8),
+    row({ id: 'skin', type: 'loft', name: 'Loft 1', sceneShapes: [shape(id('skin-surface'), 'surface', { faceVertices: [[0]] })] }, 8),
     row({
       id: 'twin', type: 'mirror', name: 'Mirror 1',
       sceneShapes: [shape(id('twin-surface'), 'surface'), shape(id('twin-solid'), 'solid'), shape(id('twin-trace'), 'wire')],
@@ -163,7 +163,7 @@ describe('OperandSlotControl — a surface row', () => {
     expect(control.channels()).toMatchObject({ pickFilter: 'face', sketchWires: false });
   });
 
-  it('takes the whole surface for a click on its face, and the face for a click on a solid\'s', () => {
+  it('takes a surface whose one face is the whole of its statement as the statement, and a face of a solid as that face', () => {
     const { control, chips, sent } = mount('surface');
     expect(control.takeClick('skin-surface', face(2))).toBe('taken');
     expect(control.takeClick('block-solid', face(5))).toBe('taken');
@@ -172,11 +172,27 @@ describe('OperandSlotControl — a surface row', () => {
     expect(sent()).toEqual(['skin', { shapeId: 'block-solid', sub: { type: 'face', index: 5 } }]);
   });
 
-  it('tells a surface from a solid inside one object: its surface is the object, its solid\'s face a face', () => {
+  it('takes a face of an object holding more than that surface as the face, of its surface or of its solid', () => {
     const { control, sent } = mount('surface');
     expect(control.takeClick('twin-surface', face(0))).toBe('taken');
     expect(control.takeClick('twin-solid', face(1))).toBe('taken');
-    expect(sent()).toEqual(['twin', { shapeId: 'twin-solid', sub: { type: 'face', index: 1 } }]);
+    expect(sent()).toEqual([{ shapeId: 'twin-surface', sub: { type: 'face', index: 0 } }, { shapeId: 'twin-solid', sub: { type: 'face', index: 1 } }]);
+  });
+
+  it('takes a face of a surface of several faces as that face, which a double-click or a group grows', () => {
+    const { control, chips, sent } = mount('surface');
+    const tube = row({ id: 'tube', type: 'revolve', name: 'Revolve 1', sceneShapes: [shape('tube-surface', 'surface', { faceVertices: [[0], [1], [2]] })] }, 11);
+    control.setScene([...scene(), tube]);
+    expect(control.takeClick('tube-surface', face(1))).toBe('taken');
+    expect(chips()).toEqual(['Picked face']);
+    expect(sent()).toEqual([{ shapeId: 'tube-surface', sub: { type: 'face', index: 1 } }]);
+    expect(control.highlight()).toEqual({ entities: [{ shapeId: 'tube-surface', sub: { type: 'face', index: 1 } }], wireIds: [], shapeIds: [] });
+    expect(control.expands('tube-surface', face(1))).toBe(true);
+    // The surface whose face is all of it is whole already.
+    expect(control.expands('skin-surface', face(0))).toBe(false);
+    // Its timeline row is the whole surface.
+    expect(control.takeRow(tube)).toBe('taken');
+    expect(sent()).toEqual([{ shapeId: 'tube-surface', sub: { type: 'face', index: 1 } }, 'tube']);
   });
 
   it('takes the timeline row of an object holding a surface, and no other', () => {
@@ -206,8 +222,8 @@ describe('OperandSlotControl — a surface row', () => {
     await new Promise(resolve => setTimeout(resolve, 0));
 
     expect(asked).toEqual([{ route: 'api/sketch-names', body: { lines: [8, 9], callee: 'any' } }]);
-    control.takeClick('skin-surface', face(2));
-    control.takeClick('twin-surface', face(0));
+    control.takeClick('skin-surface', face(0));
+    control.takeRow(rowOf('twin'));
     // An unbound statement keeps its timeline name.
     expect(chips()).toEqual(['wing', 'Mirror 1']);
   });
@@ -307,11 +323,11 @@ describe('OperandSlotControl — an edit', () => {
     control.seedKeep(['skin'], [statement(8)]);
     expect(chips()).toEqual(['Current: skin']);
 
-    control.takeClick('twin-surface', face(0));
+    control.takeRow(rowOf('twin'));
     expect(chips()).toEqual(['Mirror 1']);
     expect(sent()).toEqual(['twin']);
     // Picking it again undoes the pick.
-    control.takeClick('twin-surface', face(0));
+    control.takeRow(rowOf('twin'));
     expect(sent()).toBe('keep');
   });
 
@@ -343,7 +359,7 @@ describe('OperandSlotControl — an edit', () => {
     expect(control.highlight()).toEqual({ entities: [blockFace], wireIds: [], shapeIds: ['skin-surface'] });
 
     // Every element resolved now: a pick adds to them.
-    control.takeClick('twin-surface', face(0));
+    control.takeRow(rowOf('twin'));
     expect(sent()).toEqual(['skin', blockFace, 'twin']);
 
     // A later answer leaves what the row holds alone.

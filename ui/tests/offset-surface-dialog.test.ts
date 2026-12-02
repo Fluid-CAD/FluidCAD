@@ -79,6 +79,8 @@ afterEach(() => {
 const FILE = '/ws/cover.part.js';
 const at = (line: number, column = 0) => ({ filePath: FILE, line, column });
 const MESH = [{ vertices: [0, 0, 0, 1, 0, 0], normals: [], indices: [0, 1] }];
+/** A surface of one face: a click on it is its whole statement. */
+const ONE_FACE = [[0]];
 const face = (index: number, shapeId = 'block-solid'): SelectedEntity => ({ shapeId, sub: { type: 'face', index } });
 const edge = (index: number, shapeId = 'block-solid'): SelectedEntity => ({ shapeId, sub: { type: 'edge', index } });
 
@@ -87,7 +89,7 @@ function scene(withOffset = false): SceneObjectRender[] {
   return [
     {
       id: 'sheet', type: 'extrude', name: 'Extrude 1', ownShapes: [], sourceLocation: at(3),
-      sceneShapes: [{ shapeId: 'sheet-surface', shapeType: 'surface', meshes: MESH }],
+      sceneShapes: [{ shapeId: 'sheet-surface', shapeType: 'surface', meshes: MESH, faceVertices: ONE_FACE }],
     },
     {
       id: 'block', type: 'extrude', name: 'Extrude 2', ownShapes: [], sourceLocation: at(5),
@@ -95,11 +97,11 @@ function scene(withOffset = false): SceneObjectRender[] {
     },
     {
       id: 'wing', type: 'load', name: 'Load 1', ownShapes: [], sourceLocation: at(6),
-      sceneShapes: [{ shapeId: 'wing-surface', shapeType: 'surface', meshes: MESH }],
+      sceneShapes: [{ shapeId: 'wing-surface', shapeType: 'surface', meshes: MESH, faceVertices: ONE_FACE }],
     },
     ...(withOffset ? [{
       id: 'os', type: 'offset-surface', name: 'Offset Surface 1', ownShapes: [], sourceLocation: at(9),
-      sceneShapes: [{ shapeId: 'os-surface', shapeType: 'surface', meshes: MESH }],
+      sceneShapes: [{ shapeId: 'os-surface', shapeType: 'surface', meshes: MESH, faceVertices: ONE_FACE }],
     }] : []),
   ] as unknown as SceneObjectRender[];
 }
@@ -344,6 +346,16 @@ describe('the Offset surface dialog — picks', () => {
     // A click on what it holds takes it back off.
     click(face(1, 'sheet-surface'));
     expect(chips()).toEqual(['Picked face']);
+  });
+
+  it('takes a face of a surface of several faces as that face, and sends it as a face', async () => {
+    const rig = mount(scene().map(o => o.id === 'wing' ? { ...o, sceneShapes: [{ ...o.sceneShapes[0], faceVertices: [[0], [1], [2]] }] } : o));
+    rig.service.enter();
+    rig.click(face(1, 'wing-surface'));
+    expect(rig.chips()).toEqual(['Picked face']);
+    rig.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applies().at(-1)).toMatchObject({ faces: [{ kind: 'face', shapeId: 'wing-surface', index: 1 }] });
   });
 
   it('takes a surface\'s timeline row, and refuses a solid\'s in the row\'s words', () => {

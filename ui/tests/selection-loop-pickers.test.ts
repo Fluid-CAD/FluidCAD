@@ -66,7 +66,8 @@ function scene(): SceneObjectRender[] {
     },
     {
       id: 'sheet', type: 'load', name: 'Load 1', ownShapes: [], sourceLocation: at(6),
-      sceneShapes: [{ shapeId: 'sheet', shapeType: 'surface', meshes: MESH }],
+      // One face: a click on it is the whole surface's statement.
+      sceneShapes: [{ shapeId: 'sheet', shapeType: 'surface', meshes: MESH, faceVertices: [[0]] }],
     },
   ] as unknown as SceneObjectRender[];
 }

@@ -72,6 +72,8 @@ afterEach(() => {
 const FILE = '/ws/dome.part.js';
 const at = (line: number, column = 0) => ({ filePath: FILE, line, column });
 const MESH = [{ vertices: [0, 0, 0, 1, 0, 0], normals: [], indices: [0, 1] }];
+/** A surface of one face: a click on it is its whole statement. */
+const ONE_FACE = [[0]];
 const face = (index: number, shapeId = 'dome-solid'): SelectedEntity => ({ shapeId, sub: { type: 'face', index } });
 const edge = (index: number, shapeId = 'dome-solid'): SelectedEntity => ({ shapeId, sub: { type: 'edge', index } });
 const SKETCH_WIRE: SubSelection = { type: 'sketch', index: 0 };
@@ -92,7 +94,7 @@ function scene(withCurve = false): SceneObjectRender[] {
     },
     {
       id: 'wing', type: 'load', name: 'Load 1', ownShapes: [], sourceLocation: at(6),
-      sceneShapes: [{ shapeId: 'wing-surface', shapeType: 'surface', meshes: MESH }],
+      sceneShapes: [{ shapeId: 'wing-surface', shapeType: 'surface', meshes: MESH, faceVertices: ONE_FACE }],
     },
     {
       id: 'ax', type: 'axis', name: 'Axis 1', ownShapes: [], sourceLocation: at(7),
@@ -496,6 +498,18 @@ describe('the Project dialog', () => {
       keep: 'all',
     }]);
     expect(rig.service.isActive).toBe(false);
+  });
+
+  it('lands the curves on a face of a surface of several faces, that face alone', async () => {
+    const rig = mount(scene().map(o => o.id === 'wing' ? { ...o, sceneShapes: [{ ...o.sceneShapes[0], faceVertices: [[0], [1], [2]] }] } : o));
+    rig.service.enter();
+    rig.service.handleSketchPick('ring-wire');
+    rig.click(face(2, 'wing-surface'));
+    expect(rig.chips('target')).toEqual(['Picked face']);
+    rig.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent('api/apply-feature').filter(body => !body.preview).at(-1))
+      .toMatchObject({ target: [{ kind: 'face', shapeId: 'wing-surface', index: 2 }] });
   });
 
   it('applies Normal to surface with no direction, whatever the hidden row holds', async () => {

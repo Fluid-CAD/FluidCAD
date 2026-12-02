@@ -4,21 +4,24 @@ import { Operands } from "../common/operands.js";
 import type { BodyShape } from "../common/body-shape.js";
 import type { Edge } from "../common/edge.js";
 import type { Face } from "../common/face.js";
-import type { Sheet } from "../common/sheet.js";
+import { Sheet } from "../common/sheet.js";
 import type { Vertex } from "../common/vertex.js";
 import { IFill } from "../core/interfaces.js";
 import { CurveOperand, type CurveLoop } from "../helpers/curve-operand.js";
 import { FaceOperand } from "../helpers/face-operand.js";
+import type { HeldBody } from "../helpers/live-solids.js";
 import type { Point } from "../math/point.js";
 import { FaceOps } from "../oc/face-ops.js";
 import { FillOps, type FillBoundaryEdge, type FillOrder, type FillResult } from "../oc/fill-ops.js";
+import { KernelTraps } from "../oc/kernel-traps.js";
 import { ShapeOps } from "../oc/shape-ops.js";
 import { SheetOps } from "../oc/sheet-ops.js";
+import { TracedSewing } from "../oc/traced-sewing.js";
 import { mmTol } from "../units/tolerance.js";
 import { AnchoredLazyVertex } from "./anchored-vertex.js";
 import { LazyVertex } from "./lazy-vertex.js";
 import { PointResolver } from "./point-resolver.js";
-import { SurfaceObject } from "./surface-object.js";
+import { SurfaceObject, type SurfaceBuild, type SurfaceJoin } from "./surface-object.js";
 
 /** How a fill meets the faces beside its boundary: position, tangent or curvature. */
 export type FillContinuity = 'g0' | FillOrder;
@@ -48,8 +51,13 @@ export type FillInput = FillGuides & {
   adjacent: readonly (readonly Face[])[] | null;
 };
 
-/** A fill's surface, and what there is to tell about it though it built. */
-export type FillOutcome = { sheet: Sheet; warnings: string[] };
+/**
+ * A fill's surface, what there is to tell about it though it built, and
+ * how far its edges may stand off its boundary — the gap a sewing to the
+ * surfaces along the boundary closes: the build tolerance, the gaps the
+ * boundary's ends were joined across, and how far the fit missed it.
+ */
+export type FillOutcome = { sheet: Sheet; warnings: string[]; tolerance: number };
 
 /**
  * `fill(...boundary)`: a surface of one face inside a closed loop of edges
@@ -66,17 +74,26 @@ export type FillOutcome = { sheet: Sheet; warnings: string[] };
  * | an edge of a solid (two faces beside it) | position only, with a warning | matched to the listed one of the two; both listed is refused |
  * | a free curve (a sketch, a curve object) | position only | position only |
  *
- * `.guides()` gives points and curves the surface passes through. The
- * result is a body of its own: it is not joined to the surfaces round it.
- * Where its boundary runs along a surface's rim, it faces as the faces
- * beside it do (`FillOps.continuing`), whatever order the rim came in;
- * elsewhere its side follows the boundary's walk.
+ * `.guides()` gives points and curves the surface passes through.
  * A loop that lies in a plane, with no face to match and no guide, is
  * filled with that plane exactly.
  *
- * The boundary and the guides are read, not used up: a sketch or a curve
- * leaves the screen and stays readable, an edge of a body leaves the body
- * as it is.
+ * The fill joins every surface with a rim edge in its boundary: it is
+ * sewn into them along their rims (`SurfaceObject`'s join), one body —
+ * still a surface while it has a rim, a solid once none is left (the last
+ * end of a tube, the opened top of a box). Each surface leaves its holder
+ * for that body, and the fill holds it; a variable naming the surface
+ * reaches it. An edge between two faces of a surface, an edge of a solid
+ * and a free curve join nothing, and the result is never fused with a
+ * solid it touches. `.new()` keeps the fill a surface of its own, joined
+ * to nothing; so does a boundary with no rim edge in it.
+ * Where its boundary runs along a surface's rim, it faces as the faces
+ * beside it do (`FillOps.continuing`), whatever order the rim came in;
+ * elsewhere its side follows the boundary's walk.
+ *
+ * Apart from the surfaces it joins, the boundary and the guides are read,
+ * not used up: a sketch or a curve leaves the screen and stays readable,
+ * an edge of a solid leaves the solid as it is.
  */
 export class Fill extends SurfaceObject implements IFill {
   /** The statement's callee, which every refusal and warning leads with. */
@@ -84,6 +101,9 @@ export class Fill extends SurfaceObject implements IFill {
 
   /** How a refusal names what `.adjacent()` was given. */
   static readonly ADJACENT = `${Fill.TOOL}: .adjacent()`;
+
+  /** What the refusal of a fill the sewing leaves apart from a surface suggests instead. */
+  private static readonly APART_HINT = `Use .new() to keep the fill a surface of its own.`;
 
   /** The largest angle, in radians, a fill may stand off a face it is to be tangent to before the row says so: the kernel's own. */
   private static readonly TANGENT_TOLERANCE = 0.01;
@@ -147,19 +167,69 @@ export class Fill extends SurfaceObject implements IFill {
     return (operands as SceneObject[]).map(operand => this.adoptOperand(operand));
   }
 
-  protected buildSheets(context: BuildSceneObjectContext): Sheet[] {
+  /**
+   * The fill's surface and, unless `.new()` keeps it apart, the surfaces
+   * whose rim its boundary runs along, which the build sews it into.
+   */
+  protected buildSheets(context: BuildSceneObjectContext): SurfaceBuild {
     const scope = this.operandScope(context);
-    const { sheet, warnings } = Fill.sheetOf({
-      loop: CurveOperand.loopEdges(this.boundary, Fill.TOOL),
+    const held = FaceOperand.bodiesIn(scope);
+    const loop = CurveOperand.loopEdges(this.boundary, Fill.TOOL);
+    const { sheet, warnings, tolerance } = Fill.sheetOf({
+      loop,
       continuity: this._continuity,
-      bodies: FaceOperand.bodiesIn(scope).map(held => held.body as BodyShape),
+      bodies: held.map(({ body }) => body as BodyShape),
       adjacent: this._adjacent.length > 0
-        ? this._adjacent.flatMap(operand => Fill.listed(operand, FaceOperand.faces(operand, scope, Fill.ADJACENT).map(held => held.face)))
+        ? this._adjacent.flatMap(operand => Fill.listed(operand, FaceOperand.faces(operand, scope, Fill.ADJACENT).map(found => found.face)))
         : null,
       ...Fill.guidesOf(this._guides),
     });
     this.setWarnings(warnings);
-    return [sheet];
+    return { sheets: [sheet], join: this._operationMode === 'new' ? undefined : Fill.joinOf(loop, held, tolerance) };
+  }
+
+  /**
+   * The surfaces a fill of `loop` joins: each surface among `held` with a
+   * rim edge in the boundary — one face of it beside the edge — with those
+   * edges, each surface once, in the order `held` gives them. An edge
+   * between two faces of a surface, an edge of a solid and a free curve
+   * join nothing. Undefined where nothing is joined. `tolerance` is the
+   * fill's ({@link FillOutcome}).
+   */
+  static joinOf(loop: CurveLoop, held: readonly HeldBody[], tolerance: number): SurfaceJoin | undefined {
+    const surfaces = held.flatMap(({ body, holder }) => {
+      if (!(body instanceof Sheet)) {
+        return [];
+      }
+      const along = loop.steps.map(({ edge }) => edge).filter(edge => body.isBoundaryEdge(edge.getShape()));
+      return along.length > 0 ? [{ sheet: body, holder, along }] : [];
+    });
+    return surfaces.length > 0 ? { surfaces, tolerance, hint: Fill.APART_HINT } : undefined;
+  }
+
+  /**
+   * The refusal the build would give of joining `outcome`'s surface to the
+   * surfaces whose rim `loop` runs along ({@link joinOf}), read from the
+   * same sewing the build makes — for the preview, which draws the fill's
+   * face alone. Null where the join holds, or nothing is joined. What the
+   * sewing made is freed.
+   */
+  static refusalOfJoining(outcome: FillOutcome, loop: CurveLoop, held: readonly HeldBody[]): BuildError | null {
+    const join = Fill.joinOf(loop, held, outcome.tolerance);
+    if (!join) {
+      return null;
+    }
+    try {
+      TracedSewing.release(SurfaceObject.joined([outcome.sheet], join, Fill.TOOL));
+      return null;
+    } catch (error) {
+      if (KernelTraps.isTrap(error)) {
+        throw error;
+      }
+      // The sheet and solid validations throw plain errors: the build's row
+      // shows their message, and so does the preview.
+      return error instanceof BuildError ? error : new BuildError(error instanceof Error ? error.message : String(error));
+    }
   }
 
   /**
@@ -238,7 +308,8 @@ export class Fill extends SurfaceObject implements IFill {
     }));
     try {
       warnings.push(...Fill.missed(result, input.loop));
-      return { sheet: SheetOps.fromFace(face), warnings };
+      const tolerance = Math.max(SheetOps.SEWING_TOLERANCE, input.loop.tolerance, result.positionError);
+      return { sheet: SheetOps.fromFace(face), warnings, tolerance };
     } finally {
       face.dispose();
     }
@@ -391,6 +462,9 @@ export class Fill extends SurfaceObject implements IFill {
     copy._continuity = this._continuity;
     copy._adjacent = Operands.remap(this._adjacent, remap);
     copy._guides = Operands.remap(this._guides, remap);
+    if (this._operationMode === 'new') {
+      copy.new();
+    }
     return copy;
   }
 
@@ -408,6 +482,7 @@ export class Fill extends SurfaceObject implements IFill {
       continuity: this._continuity,
       adjacent: Operands.serialize(this._adjacent),
       guides: Operands.serialize(this._guides),
+      ...(this._operationMode === 'new' ? { operationMode: 'new' as const } : {}),
     };
   }
 }

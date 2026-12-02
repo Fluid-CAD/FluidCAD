@@ -7,7 +7,7 @@ import { IOffsetSurface } from "../core/interfaces.js";
 import { FaceOperand, type BodyFaces } from "../helpers/face-operand.js";
 import { OffsetOps } from "../oc/offset-ops.js";
 import { SheetOps } from "../oc/sheet-ops.js";
-import { SurfaceObject } from "./surface-object.js";
+import { SurfaceObject, type SurfaceBuild } from "./surface-object.js";
 
 /**
  * `offset(distance, ...faces)` outside a sketch: a surface at a constant
@@ -53,7 +53,7 @@ export class OffsetSurface extends SurfaceObject implements IOffsetSurface {
     }
   }
 
-  protected buildSheets(context: BuildSceneObjectContext): Sheet[] {
+  protected buildSheets(context: BuildSceneObjectContext): SurfaceBuild {
     OffsetSurface.refuseCurves(this.targets);
     const groups = FaceOperand.byBody(this.targets, this.operandScope(context), OffsetSurface.TOOL);
     if (groups.length === 0) {
@@ -64,7 +64,7 @@ export class OffsetSurface extends SurfaceObject implements IOffsetSurface {
     }
     const sheets = OffsetSurface.sheetsOf(groups);
     try {
-      return OffsetSurface.offsetAll(sheets, this.distance);
+      return { sheets: OffsetSurface.offsetAll(sheets, this.distance) };
     } finally {
       sheets.forEach(sheet => sheet.dispose());
     }

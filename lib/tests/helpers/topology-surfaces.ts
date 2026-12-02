@@ -5,7 +5,7 @@ import { BuildSceneObjectContext } from "../../common/scene-object.js";
 import { Sheet } from "../../common/sheet.js";
 import { Solid } from "../../common/solid.js";
 import { ShapeFactory } from "../../common/shape-factory.js";
-import { SurfaceObject } from "../../features/surface-object.js";
+import { SurfaceObject, type SurfaceBuild } from "../../features/surface-object.js";
 import { addToScene } from "../setup.js";
 
 /**
@@ -18,8 +18,8 @@ class TestSurface extends SurfaceObject {
     super();
   }
 
-  protected buildSheets(_context: BuildSceneObjectContext): Sheet[] {
-    return this.make();
+  protected buildSheets(_context: BuildSceneObjectContext): SurfaceBuild {
+    return { sheets: this.make() };
   }
 
   override getType(): string {

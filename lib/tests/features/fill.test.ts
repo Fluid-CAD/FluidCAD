@@ -186,7 +186,8 @@ describe("fill", () => {
 
     it("fills a loop that leaves every plane with a fitted surface through its edges", () => {
       const gap = pipeGap();
-      const fl = fill(...gap.boundary());
+      // Kept apart, to read the fill's own surface: joined, it would hold the walls too.
+      const fl = fill(...gap.boundary()).new();
       render();
       expect(errorOf(fl)).toBeNull();
       const sheet = sheetOf(fl);
@@ -209,9 +210,15 @@ describe("fill", () => {
       render();
       for (const [fl, z] of [[top, 30], [bottom, 0]] as const) {
         expect(errorOf(fl)).toBeNull();
-        expect(area(sheetOf(fl))).toBeCloseTo(Math.PI * 100, 6);
-        expect(boxOf([sheetOf(fl)]).z).toEqual([z, z]);
+        const own = asObject(fl).getState(Fill.FACES_KEY) as Face[];
+        expect(own).toHaveLength(1);
+        expect(area(own[0])).toBeCloseTo(Math.PI * 100, 6);
+        expect(boxOf(own).z).toEqual([z, z]);
       }
+      // Each end joins the tube along its rim: the top makes a cup of it, the bottom closes the cup into a solid.
+      expect(sheetsOf(tube)).toEqual([]);
+      expect(sheetsOf(top)).toEqual([]);
+      expectSoundSolid(solidsOf(bottom)[0], Math.PI * 100 * 30, 3);
     });
   });
 
@@ -260,8 +267,9 @@ describe("fill", () => {
   describe("continuity", () => {
     it("matches the rim of a surface to the surface's face without .adjacent(), and warns of nothing", () => {
       const gap = pipeGap();
-      const plain = fill(...gap.boundary());
-      const fl = fill(...gap.boundary()).continuity("g1");
+      // Each kept apart: joined, the first would take the walls the second is compared with.
+      const plain = fill(...gap.boundary()).new();
+      const fl = fill(...gap.boundary()).continuity("g1").new();
       render();
 
       expect(errorOf(fl)).toBeNull();
@@ -320,7 +328,7 @@ describe("fill", () => {
       const one = fill(rim).continuity("g1").adjacent(top, b.startFaces());
       const several = fill(rim).continuity("g1").adjacent(top, b.sideFaces());
       const gap = pipeGap();
-      const whole = fill(...gap.boundary()).continuity("g1").adjacent(gap.low, gap.high, b);
+      const whole = fill(...gap.boundary()).continuity("g1").adjacent(gap.low, gap.high, b).new();
       render();
       expect(warningsOf(one)).toEqual(["fill: a face in .adjacent() is not beside the boundary."]);
       expect(warningsOf(several)).toEqual(["fill: 4 faces in .adjacent() are not beside the boundary."]);
@@ -350,7 +358,7 @@ describe("fill", () => {
 
     it("matches a rim only to its face when that face is listed", () => {
       const gap = pipeGap();
-      const lowOnly = fill(...gap.boundary()).continuity("g1").adjacent(gap.low);
+      const lowOnly = fill(...gap.boundary()).continuity("g1").adjacent(gap.low).new();
       render();
       expect(errorOf(lowOnly)).toBeNull();
       expect(warningsOf(lowOnly)).toEqual([]);
@@ -368,7 +376,8 @@ describe("fill", () => {
         circle([0, 0], 20);
       });
       const tube = extrude(30).surface();
-      const cap = fill(tube.endEdges()).continuity("g1");
+      // Kept apart, to measure the dome against the tube's wall.
+      const cap = fill(tube.endEdges()).continuity("g1").new();
       render();
 
       for (const fl of [cap, boss]) {
@@ -391,7 +400,7 @@ describe("fill", () => {
       const chord = segs([[[10, 0], [-10, 0]]], plane("xy", 130) as unknown as SceneObject);
       const cornered = fill(half.endEdges(), chord).continuity("g1");
       const gap = pipeGap();
-      const curved = fill(...gap.boundary()).continuity("g2");
+      const curved = fill(...gap.boundary()).continuity("g2").new();
       render();
 
       expect(errorOf(cornered)).toBeNull();
@@ -578,7 +587,10 @@ describe("fill", () => {
       const open = fill(wall.endEdges(), rest.geometries.up, rest.geometries.back);
       render();
       expect(errorOf(closed)).toBeNull();
-      expect(area(sheetOf(closed))).toBeCloseTo(200, 9);
+      // Joined to the wall along its rim: one surface of the wall and the fill's own face.
+      expect(sheetOf(closed).getFaces()).toHaveLength(2);
+      expect(area(sheetOf(closed))).toBeCloseTo(400, 9);
+      expect(area((asObject(closed).getState(Fill.FACES_KEY) as Face[])[0])).toBeCloseTo(200, 9);
       expect(errorOf(open)).toBe(refusal("fill: the boundary is not closed: it has open ends at (0, 0, 10) and (0, 10, 10).", OPEN_HINT));
     });
 
@@ -663,6 +675,7 @@ describe("fill", () => {
         continuity: tool => tool.continuity("g1"),
         adjacent: tool => tool.adjacent(faces),
         guides: tool => tool.guides(guide, [b]),
+        new: tool => tool.new(),
       });
       expect(make().getDependencies()).toEqual([rim]);
       expect(make().continuity("g2").adjacent(faces).guides(guide).getDependencies()).toEqual([rim, faces, guide]);
@@ -670,6 +683,7 @@ describe("fill", () => {
       expect(make().getDisplayType()).toBe("Fill");
       expect(make().serialize()).toMatchObject({ continuity: "g0", adjacent: [], guides: [] });
       expect(Object.keys(make().serialize())).toEqual(["boundary", "continuity", "adjacent", "guides"]);
+      expect(make().new().serialize()).toMatchObject({ operationMode: "new" });
       expect(SceneTypes.isEngineType("fill")).toBe(true);
       expect(nameHintFor("fill")).toBe("fl");
     });
@@ -681,6 +695,7 @@ describe("fill", () => {
           `import { edge, face } from "fluidcad/filters";`,
           `const tube = extrude(10, sketch("xy", () => { circle([0, 0], 20); })).surface();`,
           `const cap = fill(tube.endEdges());`,
+          `const apart = fill(tube.startEdges()).new().continuity("g1");`,
           `const smooth = fill(tube.startEdges(), [tube.endEdges()]).continuity("g1").adjacent(tube.sideFaces()).guides(select(edge().line()));`,
           `smooth.faces(0); smooth.boundaryEdges(); cap.faces(face().planar());`,
           `thicken(2, cap);`,
@@ -689,6 +704,7 @@ describe("fill", () => {
       expect(check.diagnostics()).toEqual([]);
       expect(check.typeOf("model.fluid.js", "cap")).toBe("IFill");
       expect(check.typeOf("model.fluid.js", "smooth")).toBe("IFill");
+      expect(check.typeOf("model.fluid.js", "apart")).toBe("IFill");
       const wrong = CheckJs.check({
         "model.fluid.js": [
           `import { sketch, circle, fill } from "fluidcad/core";`,
@@ -734,7 +750,8 @@ describe("fill", () => {
 
     it("thickens a fitted fill, tangent to the walls beside it, into a sound solid", () => {
       const gap = pipeGap();
-      const fl = fill(...gap.boundary()).continuity("g1");
+      // The fill alone: joined, the walls would be thickened with it.
+      const fl = fill(...gap.boundary()).continuity("g1").new();
       const t = thicken(1, fl).new();
       render();
       expect(errorOf(t)).toBeNull();
@@ -752,7 +769,7 @@ describe("fill", () => {
         circle([0, 0], 20);
       });
       const tube = extrude(30).surface();
-      const t = thicken(1, fill(tube.endEdges()).continuity("g1")).new();
+      const t = thicken(1, fill(tube.endEdges()).continuity("g1").new()).new();
       render();
       expect(errorOf(t)).toBeNull();
       const [solid] = solidsOf(t);

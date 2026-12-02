@@ -13,6 +13,7 @@ import { circle } from "../../core/2d/index.js";
 import plane from "../../core/plane.js";
 import { edge, face } from "../../filters/index.js";
 import { DeleteFace } from "../../features/delete-face.js";
+import { Fill } from "../../features/fill.js";
 import { ExtrudeBase } from "../../features/extrude-base.js";
 import { RepeatBase } from "../../features/repeat-base.js";
 import { SceneObject } from "../../common/scene-object.js";
@@ -142,7 +143,7 @@ describe("deleteFace", () => {
       expect(bucket(df, DeleteFace.CAP_FACES_KEY)).toEqual([]);
     });
 
-    it("is filled again by fill(df.boundaryEdges()) tangent to the wall: the round trip the two tools exist for", () => {
+    it("is closed again by fill(df.boundaryEdges()) tangent to the wall: the round trip the two tools exist for", () => {
       const p = post();
       const df = (deleteFace(p.endFaces()) as unknown as Df).mode("open");
       const lid = fill(df.boundaryEdges()).continuity("g1");
@@ -150,21 +151,24 @@ describe("deleteFace", () => {
 
       expect([errorOf(df), errorOf(lid)]).toEqual([null, null]);
       expect(asObject(lid).getWarnings()).toEqual([]);
-      const [dome] = sheetsOf(lid);
-      expect(facesOf(dome)).toHaveLength(1);
-      // Tangent to the vertical wall, the lid rises above the rim it closes.
+      // The fill joins the surface along its rim and closes it: one solid, the floor, the wall and the dome.
+      const [solid] = solidsOf(lid);
+      expectSoundSolid(solid, round(ShapeProps.getProperties(solid.getShape()).volumeMm3), 6);
+      expect(facesOf(solid)).toHaveLength(3);
+      expect(sheetsOf(df)).toEqual([]);
+      // Tangent to the vertical wall, the dome rises above the rim it closes.
+      const [dome] = bucket<Face>(lid, Fill.FACES_KEY);
       expect(boxOf([dome]).z[1]).toBeGreaterThan(10);
-      expect(sheetsOf(df)).toHaveLength(1);
     });
   });
 
   describe("open, filled and thickened again", () => {
-    /** The 40 × 20 × 10 block opened at its top, the rim filled through `rim`, and the two thickened by `thickness` (not at all for null), as a file builds them, in a fresh scene. */
+    /** The 40 × 20 × 10 block opened at its top, the rim filled through `rim` with a lid kept apart, and the two thickened by `thickness` (not at all for null), as a file builds them, in a fresh scene. */
     const closedAgain = (rim: string, thickness: number | null, lid = "") => fresh() && runFluid<{ e: ExtrudeBase; s: Df; lid: SceneObject; t: SceneObject }>(`
       const e = extrude(10, sketch("xy", () => { testRect(40, 20); }));
       const s = deleteFace(e.endFaces()).mode("open");
       const marks = sketch(plane("xy", 18), () => { const p = point([20, 10]); fix(p, [20, 10]); return { p }; });
-      const lid = fill(${rim})${lid};
+      const lid = fill(${rim}).new()${lid};
       const t = ${thickness === null ? "null" : `thicken(${thickness}, [s, lid])`};
       return { e, s, lid, t };
     `, { testRect });
@@ -227,7 +231,7 @@ describe("deleteFace", () => {
     it("thickens the can's walls and a lid tangent to them outward into one solid, in well under the test's time", () => {
       fresh();
       const df = (deleteFace(post().endFaces()) as unknown as Df).mode("open");
-      const lid = fill(df.boundaryEdges()).continuity("g1");
+      const lid = fill(df.boundaryEdges()).continuity("g1").new();
       const t = asObject(thicken(1, [df, lid]));
       render();
       expect([errorOf(lid), errorOf(t)]).toEqual([null, null]);

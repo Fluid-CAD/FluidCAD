@@ -477,9 +477,12 @@ export interface ISurfaceResult extends ISceneObject {
 export interface IOffsetSurface extends ISurfaceResult {}
 
 /**
- * A surface of one face inside a closed boundary: `fill(...boundary)`. It
- * is a body of its own, not joined to the surfaces round it; `faces()`
- * answers its face and `boundaryEdges()` the loop it fills.
+ * A surface of one face inside a closed boundary: `fill(...boundary)`.
+ * Where the boundary runs along the rim of surfaces, the fill is joined to
+ * them: one body, still a surface while it has a rim, a solid once none is
+ * left. `faces()` answers the fill's own face and `boundaryEdges()` the rim
+ * the result still has: the loop it fills when it stands apart, none for a
+ * solid.
  */
 export interface IFill extends ISurfaceResult {
   /**
@@ -513,6 +516,12 @@ export interface IFill extends ISurfaceResult {
    * @param guides - Vertices and sketch points; sketches, curves and selections of edges; lists of those are taken too.
    */
   guides(...guides: (ISceneObject | ISceneObject[])[]): this;
+
+  /**
+   * Keeps the fill a surface of its own: it is not joined to the surfaces
+   * whose rim its boundary runs along, which stay as they are.
+   */
+  'new'(): this;
 }
 
 /**

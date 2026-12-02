@@ -11,7 +11,7 @@ import { Face } from "../../common/face.js";
 import { Shape } from "../../common/shape.js";
 import { Sheet } from "../../common/sheet.js";
 import { RepeatBase } from "../../features/repeat-base.js";
-import { SurfaceObject } from "../../features/surface-object.js";
+import { SurfaceObject, type SurfaceBuild } from "../../features/surface-object.js";
 import { getOC } from "../../oc/init.js";
 import { FaceProps } from "../../oc/face-props.js";
 import { ShapeOps } from "../../oc/shape-ops.js";
@@ -30,8 +30,8 @@ class StubSurface extends SurfaceObject {
     super();
   }
 
-  protected buildSheets(_context: BuildSceneObjectContext): Sheet[] {
-    return this.make();
+  protected buildSheets(_context: BuildSceneObjectContext): SurfaceBuild {
+    return { sheets: this.make() };
   }
 
   override getType(): string {
@@ -52,10 +52,10 @@ class FaceCopy extends SurfaceObject {
     super();
   }
 
-  protected buildSheets(context: BuildSceneObjectContext): Sheet[] {
+  protected buildSheets(context: BuildSceneObjectContext): SurfaceBuild {
     const held = FaceOperand.faces(this.source, this.operandScope(context), "copy faces");
     this.owners = held.map(entry => entry.body);
-    return SheetOps.fromFaces(held.map(entry => entry.face));
+    return { sheets: SheetOps.fromFaces(held.map(entry => entry.face)) };
   }
 
   override getType(): string {

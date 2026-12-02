@@ -3,7 +3,7 @@ import { BuildSceneObjectContext, SceneObject } from "../../common/scene-object.
 import { Shape } from "../../common/shape.js";
 import { Sheet } from "../../common/sheet.js";
 import { CurveObject } from "../../features/curve-object.js";
-import { SurfaceObject } from "../../features/surface-object.js";
+import { SurfaceObject, type SurfaceBuild } from "../../features/surface-object.js";
 import { LazyVertex } from "../../features/lazy-vertex.js";
 import { PointResolver } from "../../features/point-resolver.js";
 import { CurveOperand } from "../../helpers/curve-operand.js";
@@ -108,12 +108,12 @@ export class TestPatch extends SurfaceObject {
     super();
   }
 
-  protected buildSheets(_context: BuildSceneObjectContext): Sheet[] {
+  protected buildSheets(_context: BuildSceneObjectContext): SurfaceBuild {
     const wire = CurveOperand.closedLoop(this.boundary, "patch boundary");
     try {
       const face = FaceOps.makeFaceWrapped(wire);
       try {
-        return [SheetOps.fromFace(face)];
+        return { sheets: [SheetOps.fromFace(face)] };
       } finally {
         face.dispose();
       }

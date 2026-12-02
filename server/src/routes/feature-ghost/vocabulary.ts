@@ -62,7 +62,7 @@ export type GhostBody = {
   parts?: unknown;
   /** The thicken: the picks of its surfaces row (`thickness` its thickness, `symmetric` half to each side). */
   surfaces?: unknown;
-  /** The fill: the picks of its boundary and adjacent faces rows (`guides` is its guides row), and how it meets the faces beside it. */
+  /** The fill: the picks of its boundary and adjacent faces rows (`guides` is its guides row), and how it meets the faces beside it; `op` joins it or keeps it apart. */
   boundary?: unknown;
   adjacent?: unknown;
   continuity?: unknown;

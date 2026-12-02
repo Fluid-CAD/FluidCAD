@@ -7,6 +7,7 @@ import {
   DELETE_FACE_MODE,
   DELETE_FACE_ROWS,
   FILL_CONTINUITY,
+  FILL_OPERATION,
   FILL_ROWS,
   INTERSECTION_CURVE_ROWS,
   OFFSET_CURVE_ROWS,
@@ -19,6 +20,7 @@ import {
   type DeleteFaceRow,
   type FillContinuity,
   type FillGuideRow,
+  type FillOp,
   type FillRow,
   type IntersectionCurveRow,
   type OffsetCurveRow,
@@ -151,8 +153,9 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
     // The offset surface is exempt: it reads its faces row and leaves a
     // surface of its own beside them.
     const isOffsetSurface = body.feature === 'offset-surface';
-    // So is the fill: it reads its boundary row and leaves a surface of its
-    // own inside it.
+    // So is the fill, which reads its own op below: it is joined to the
+    // surfaces whose rim it runs along (the default) or kept apart, and
+    // removes nothing.
     const isFill = body.feature === 'fill';
     // So is the delete face: it changes the bodies its faces belong to, in
     // place, as its mode says.
@@ -427,11 +430,12 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
       }
     }
     // The boundary row's pieces in pick order, the adjacent faces and the
-    // guides — either row empty or absent when the fill has none — and how
-    // the fill meets the faces beside it, position when absent. The engine
-    // refuses an open boundary and a surface it cannot fit, and says why
-    // (422).
-    let fill: { rows: GhostRows<FillRow, FillGuideRow>; continuity: FillContinuity } | null = null;
+    // guides — either row empty or absent when the fill has none — how the
+    // fill meets the faces beside it, position when absent, and its op, a
+    // join when absent. The engine refuses an open boundary and a surface
+    // it cannot fit, and says why (422); a join it would refuse comes back
+    // with the fill, marked approximate.
+    let fill: { rows: GhostRows<FillRow, FillGuideRow>; continuity: FillContinuity; op: FillOp } | null = null;
     if (isFill) {
       const rows = parseOperandRows<FillRow, FillGuideRow>(body, FILL_ROWS.kinds, FILL_ROWS.optional);
       if (!rows) {
@@ -443,9 +447,14 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         res.status(400).json({ success: false, reason: 'Invalid fill continuity' });
         return;
       }
+      const op = FILL_OPERATION.fromRequest(body.op);
+      if ('error' in op) {
+        res.status(400).json({ success: false, reason: 'Invalid op' });
+        return;
+      }
       // At position the statement writes no `.adjacent(…)`: the preview
       // reads none either, whatever the row still holds.
-      fill = { rows: continuity.value === 'g0' ? { ...rows, adjacent: [] } : rows, continuity: continuity.value };
+      fill = { rows: continuity.value === 'g0' ? { ...rows, adjacent: [] } : rows, continuity: continuity.value, op: op.value };
     }
     // The faces row's picks in pick order — none previews nothing — and what
     // happens to the gap they leave, heal when absent. The engine resolves
@@ -817,7 +826,9 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
       }
       request = { feature: 'offset-surface', distance, ...offsetSurfaceRows!, ...(exclude ? { exclude } : {}) };
     } else if (isFill) {
-      request = { feature: 'fill', ...fill!.rows, continuity: fill!.continuity, ...(exclude ? { exclude } : {}) };
+      request = {
+        feature: 'fill', operation: fill!.op, ...fill!.rows, continuity: fill!.continuity, ...(exclude ? { exclude } : {}),
+      };
     } else if (isDeleteFace) {
       request = { feature: 'delete-face', ...deleteFace!.rows, mode: deleteFace!.mode, ...(exclude ? { exclude } : {}) };
     } else if (isBridge) {

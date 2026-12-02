@@ -704,12 +704,13 @@ describe('the routes', () => {
   describe('the preview', () => {
     const ghost = (fields: Record<string, unknown> = {}) => ({ feature: 'fill', boundary: [statement(6, 11), edgePick(2)], ...fields });
 
-    it('hands the engine each row in pick order, the chained rows empty and the continuity position when left out', async () => {
+    it('hands the engine each row in pick order, the chained rows empty, the continuity position and the operation a join when left out', async () => {
       const base = await serve(fakeServer);
       expect(await post(`${base}/feature-ghost`, ghost()))
         .toEqual({ status: 200, body: { success: true, solids: [{ kind: 'surface', meshes: [] }] } });
       expect(routes.received).toEqual({
         feature: 'fill',
+        operation: 'add',
         boundary: [{ kind: 'statement', filePath: FILE, line: 6 }, { kind: 'edge', shapeId: 'e1', index: 2 }],
         continuity: 'g0',
         adjacent: [],
@@ -724,6 +725,20 @@ describe('the routes', () => {
         adjacent: [{ kind: 'face', shapeId: 'e1', index: 1 }, { kind: 'statement', filePath: FILE, line: 4 }],
         guides: [{ kind: 'vertex', shapeId: 'e1', index: 3 }, { kind: 'statement', filePath: FILE, line: 7 }, { kind: 'edge', shapeId: 'e1', index: 4 }],
       });
+    });
+
+    it("hands the engine the operation 'new' for a fill kept apart, so it checks no join", async () => {
+      const base = await serve(fakeServer);
+      await post(`${base}/feature-ghost`, ghost({ op: 'new' }));
+      expect(routes.received).toMatchObject({ feature: 'fill', operation: 'new' });
+      await post(`${base}/feature-ghost`, ghost({ op: 'add' }));
+      expect(routes.received).toMatchObject({ feature: 'fill', operation: 'add' });
+    });
+
+    it('answers a join the build would refuse with the surface, marked approximate', async () => {
+      const approximate = 'fill: the surface could not be joined to the surface from line 4 along its rim.';
+      const base = await serve({ ...fakeServer, featureGhost: async () => ({ status: 200, solids: [], approximate }) });
+      expect(await post(`${base}/feature-ghost`, ghost())).toEqual({ status: 200, body: { success: true, solids: [], approximate } });
     });
 
     it('leaves the adjacent faces out at position, as the statement does', async () => {
@@ -750,7 +765,7 @@ describe('the routes', () => {
       expect(await post(`${base}/feature-ghost`, ghost())).toEqual({ status: 200, body: { success: true, solids: [], approximate } });
     });
 
-    it('refuses a preview with no boundary, a pick of the wrong kind, a bad continuity or a malformed exclude', async () => {
+    it('refuses a preview with no boundary, a pick of the wrong kind, a bad continuity, a removal or a malformed exclude', async () => {
       const base = await serve(fakeServer);
       for (const [body, reason] of [
         [ghost({ boundary: [] }), 'Invalid fill picks'],
@@ -760,6 +775,7 @@ describe('the routes', () => {
         [ghost({ adjacent: [vertexPick(0)] }), 'Invalid fill picks'],
         [ghost({ guides: [facePick(0)] }), 'Invalid fill picks'],
         [ghost({ continuity: 'smooth' }), 'Invalid fill continuity'],
+        [ghost({ op: 'remove' }), 'Invalid op'],
         [ghost({ exclude: { line: 9 } }), 'Invalid exclude reference'],
       ] as const) {
         expect(await post(`${base}/feature-ghost`, body), JSON.stringify(body)).toEqual({ status: 400, body: { success: false, reason } });
@@ -1140,6 +1156,18 @@ describe('through the real engine', () => {
   describe('the preview', () => {
     const ghost = (fields: Record<string, unknown>) => ({ feature: 'fill', ...fields });
     const kinds = (answer: { solids: { kind: string }[] }) => answer.solids.map(solid => solid.kind);
+
+    it('draws the fill on a rim alone as a surface whether it joins or is kept apart', async () => {
+      const { scene, code, tube } = stage();
+      const base = await serve(engineHost(scene, code));
+
+      for (const op of [undefined, 'add', 'new']) {
+        const answer = await post(`${base}/feature-ghost`, ghost({ boundary: rimPicks(tube), ...(op ? { op } : {}) }));
+        expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+        expect(kinds(answer.body), String(op)).toEqual(['surface']);
+        expect(answer.body, String(op)).not.toHaveProperty('approximate');
+      }
+    });
 
     it('draws the fill as a surface, and answers the warnings its row would carry', async () => {
       const { scene, code, tube, block, pointVertex } = stage();

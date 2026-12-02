@@ -493,19 +493,23 @@ export type OffsetSurfaceGhostRequest = {
 };
 
 /**
- * The fill — `fill(...boundary)`. A surface: no `op`; the boundary row's
- * picks in pick order, each one piece (a sketch, a curve or an edge
- * selection by its statement, an edge by its viewport address), how the
- * fill meets the faces beside it, the faces to be continuous with (none
- * matches the faces along a surface's rim, as the build does) and the
- * guides. An edit's preview names its own statement in `exclude`, so the
- * bodies beside the boundary are read as they were just before it. The
- * engine refuses an open boundary, several loops and a surface it cannot
- * fit, and says why; what the build would warn of comes back beside the
- * surface.
+ * The fill — `fill(...boundary)`. Its `operation`: `add` (the default)
+ * joins it to the surfaces whose rim it runs along, as the statement does,
+ * `new` keeps it apart (`.new()`); the boundary row's picks in pick order,
+ * each one piece (a sketch, a curve or an edge selection by its statement,
+ * an edge by its viewport address), how the fill meets the faces beside
+ * it, the faces to be continuous with (none matches the faces along a
+ * surface's rim, as the build does) and the guides. An edit's preview
+ * names its own statement in `exclude`, so the bodies beside the boundary
+ * are read as they were just before it. The engine refuses an open
+ * boundary, several loops and a surface it cannot fit, and says why; what
+ * the build would warn of comes back beside the surface. The surface is
+ * drawn alone either way; a join the build would refuse comes back with it
+ * as `approximate`.
  */
 export type FillGhostRequest = {
   feature: 'fill';
+  operation?: 'add' | 'new';
   boundary: GhostOperandRef[];
   continuity: 'g0' | 'g1' | 'g2';
   adjacent: GhostOperandRef[];

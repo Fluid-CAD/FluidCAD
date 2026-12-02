@@ -1,6 +1,6 @@
 // Parsing the repeat, copy, mirror, rotate and translate ghost requests (3D and in-sketch).
 
-import type { GhostAxisRef, GhostPlaneRef, GhostSketchAxisRef, SplitGhostCut } from '../../fluidcad-server/index.ts';
+import type { GhostAxisRef, GhostPlaneRef, GhostSketchAxisRef, SplitGhostCut, SplitGhostTarget } from '../../fluidcad-server/index.ts';
 import {
   MAX_COPY_TARGETS,
   MAX_MIRROR_TARGETS,
@@ -302,7 +302,10 @@ export function parseMirror(body: GhostBody): RawMirror | string {
 
 /** A split request's slots. */
 export type RawSplit = {
-  targets: { filePath: string; line: number }[];
+  /** The dialog's tab: what the targets are read as. */
+  mode: 'solid' | 'face';
+  /** The solid statements cut (none for every solid), or the surfaces and faces divided. */
+  targets: SplitGhostTarget[];
   /** The cut, named once: in `plane` or in `cut`, as the request carries it on. */
   cut: SplitGhostCut;
   /** The side kept, or the expression computing it — resolved by the router. */
@@ -310,14 +313,23 @@ export type RawSplit = {
 };
 
 /**
- * The split dialog's slots: target statements (none for every solid), the
- * cut to part them along — in `plane` a plane or a seed line, in `cut` the
- * picks of a surface or a curve (a statement, faces alone or edges alone),
- * never both — and the side to keep.
+ * The split dialog's slots: the tab (`mode`, solid when left out) and its
+ * targets — solid statements by call site, none for every solid; or the
+ * picks of a surface row, surfaces whole and faces of solids and surfaces,
+ * at least one — the cut to part them along — in `plane` a plane or a seed
+ * line, in `cut` the picks of a surface or a curve (a statement, faces
+ * alone or edges alone), never both — and the side to keep.
  */
 export function parseSplit(body: GhostBody): RawSplit | string {
-  const targets = body.targets === undefined || body.targets === null ? [] : parseSourceRefs(body.targets);
-  if (!targets || targets.length > MAX_SPLIT_TARGETS) {
+  const mode = body.mode === undefined || body.mode === null ? 'solid' : body.mode;
+  if (mode !== 'solid' && mode !== 'face') {
+    return 'Invalid split mode';
+  }
+  const targets = mode === 'face'
+    ? parseOperandRefs(body.targets, 'surface')
+    : body.targets === undefined || body.targets === null ? [] : parseSourceRefs(body.targets);
+  // A row of faces is as long as the picks are, as every surface row is.
+  if (!targets || (mode === 'face' ? targets.length === 0 : targets.length > MAX_SPLIT_TARGETS)) {
     return 'Invalid split targets';
   }
   const cut = parseSplitCut(body);
@@ -329,7 +341,7 @@ export function parseSplit(body: GhostBody): RawSplit | string {
   if (!GhostSlots.shaped(keep, literal => typeof literal === 'string' && SPLIT_KEEPS.includes(literal))) {
     return 'Invalid split keep';
   }
-  return { targets, cut, keep: keep as RawSplit['keep'] };
+  return { mode, targets, cut, keep: keep as RawSplit['keep'] };
 }
 
 /** The split's cut, from whichever field names it: a surface's or a curve's picks in `cut`, else the plane in `plane`. */

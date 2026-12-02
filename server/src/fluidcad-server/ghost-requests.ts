@@ -639,18 +639,27 @@ export type MirrorGhostRequest = {
 /**
  * The split — the cut `split()` would part the bodies along, sized to them,
  * then the pieces: a solid's dropped side in the cut's red; a surface's
- * kept pieces as surfaces, its dropped ones red. A build that would divide
- * no surface target answers its warning.
+ * kept pieces as surfaces, its dropped ones red; a solid's faces divided in
+ * place as the cut's edges on them (`wire`). A build that would divide no
+ * face answers its warning; one the build refuses (solids mixed with faces,
+ * a side kept on a solid's faces) its refusal.
  */
 export type SplitGhostRequest = SplitGhostCut & {
   feature: 'split';
   /** The pieces the split keeps. */
   keep: 'both' | 'front' | 'back';
-  /** The statements whose solids and surfaces are being split, by call site; empty for every solid in the scene. */
-  targets: { filePath: string; line: number }[];
+  /**
+   * The targets, in the order written: solid statements by call site,
+   * empty for every solid in the scene; or the faces divided — surfaces
+   * and face selections by statement, faces of bodies by viewport address.
+   */
+  targets: SplitGhostTarget[];
   /** Edit mode: the edited statement's own call site — its targets read as of just before it. */
   exclude?: { filePath: string; line: number };
 };
+
+/** One target of a split preview: a statement by call site (bare, or as an operand ref), or a picked face. */
+export type SplitGhostTarget = { filePath: string; line: number } | GhostOperandRef;
 
 /**
  * The cut of a split preview, named once: `plane`, the plane to cut along or

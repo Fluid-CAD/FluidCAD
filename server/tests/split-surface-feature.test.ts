@@ -409,14 +409,15 @@ describe('the routes', () => {
   });
 
   describe('the preview', () => {
-    const ghost = (fields: Record<string, unknown>) => ({ feature: 'split', keep: 'both', targets: [{ filePath: FILE, line: 4 }], ...fields });
+    const plate = { kind: 'statement', filePath: FILE, line: 4 };
+    const ghost = (fields: Record<string, unknown>) => ({ feature: 'split', keep: 'both', mode: 'face', targets: [plate], ...fields });
 
     it('hands the engine the cut row in place of a plane, read as the build reads its cut', async () => {
       const base = await serve(fakeServer);
       const cut = [{ kind: 'statement', filePath: FILE, line: 10 }];
       expect((await post(`${base}/feature-ghost`, ghost({ cut, exclude: { filePath: FILE, line: 16 } }))).status).toBe(200);
       expect(routes.received).toEqual({
-        feature: 'split', keep: 'both', targets: [{ filePath: FILE, line: 4 }], cut, exclude: { filePath: FILE, line: 16 },
+        feature: 'split', keep: 'both', targets: [plate], cut, exclude: { filePath: FILE, line: 16 },
       });
 
       await post(`${base}/feature-ghost`, ghost({ cut: [edgePick(1), edgePick(2)], keep: 'front' }));
@@ -586,7 +587,9 @@ describe('through the real engine', () => {
     const { scene } = stage();
     const base = await serve(engineHost(scene, CODE));
 
-    const ghost = await post(`${base}/feature-ghost`, { feature: 'split', keep: 'both', targets: [{ filePath: FILE, line: 4 }], cut: [{ kind: 'statement', filePath: FILE, line: 8 }] });
+    const ghost = await post(`${base}/feature-ghost`, {
+      feature: 'split', keep: 'both', mode: 'face', targets: [{ kind: 'statement', filePath: FILE, line: 4 }], cut: [{ kind: 'statement', filePath: FILE, line: 8 }],
+    });
     expect(ghost.status).toBe(200);
     expect(ghost.body.warnings).toEqual([Split.NOT_DIVIDED]);
 

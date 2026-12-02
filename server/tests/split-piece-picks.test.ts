@@ -276,7 +276,7 @@ describe('a piece of a split picked in a surface row', () => {
       expect(result.status, body.feature).toBe(200);
       expect(result.body.solids.length, body.feature).toBeGreaterThan(0);
     }
-    const cut = await ghost({ feature: 'split', keep: 'both', targets: [{ filePath: FILE, line: 9 }], cut: picks });
+    const cut = await ghost({ feature: 'split', keep: 'both', mode: 'face', targets: [ghostStatement(9)], cut: picks });
     expect(cut.status).toBe(200);
     // The disc drawn as itself, then the blade's two pieces.
     expect(cut.body.solids.map((solid: { kind?: string }) => solid.kind)).toEqual([undefined, 'surface', 'surface']);

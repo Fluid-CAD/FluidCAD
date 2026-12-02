@@ -89,6 +89,7 @@ export type {
   SketchOffsetPlanOutcome,
   SketchOffsetPlanRequest,
   SplitGhostCut,
+  SplitGhostTarget,
   SweepGhostRequest,
 } from './ghost-requests.ts';
 export {

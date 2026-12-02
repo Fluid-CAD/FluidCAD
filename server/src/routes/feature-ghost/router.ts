@@ -35,7 +35,7 @@ import type {
   GhostPlaneBaseRef,
   GhostRepeatDirection,
 } from '../../fluidcad-server/index.ts';
-import { MAX_COPY_TARGETS, validateRegionPicks } from '../apply-feature/index.ts';
+import { MAX_COPY_TARGETS, SplitTargets, validateRegionPicks } from '../apply-feature/index.ts';
 import type { RegionPickSpec } from '../../apply-feature-edit/index.ts';
 import { CONDITION_CHOICES, parseCondition, parseLoftConnections } from './loft.ts';
 import {
@@ -536,6 +536,17 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
       const parsed = parseSplit(body);
       if (typeof parsed === 'string') {
         res.status(400).json({ success: false, reason: parsed });
+        return;
+      }
+      // A statement of the other tab's kind is said, as the apply refuses it,
+      // rather than previewed in the other mode.
+      const refusal = SplitTargets.kindRefusal(
+        parsed.mode,
+        parsed.targets.map(target => 'kind' in target && target.kind !== 'statement' ? null : target),
+        loc => fluidCadServer.statementProduct?.(loc) ?? null,
+      );
+      if (refusal) {
+        res.status(422).json({ success: false, reason: refusal, surface: true });
         return;
       }
       split = parsed;

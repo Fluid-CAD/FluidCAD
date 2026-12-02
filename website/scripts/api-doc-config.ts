@@ -121,6 +121,7 @@ export const features: FeatureEntry[] = [
   { name: 'curve', displayName: 'curve', category: '3d', sourceFile: 'core/curve.ts', interfaceName: 'CurveFunction', returnType: 'ICompositeCurve', relatedGuide: '/docs/curves/composite', sidebarPosition: 18.9 },
   { name: 'thicken', displayName: 'thicken', category: '3d', sourceFile: 'core/thicken.ts', interfaceName: 'ThickenFunction', returnType: 'IThicken', relatedGuide: '/docs/surfaces/thicken', sidebarPosition: 18.95 },
   { name: 'fill', displayName: 'fill', category: '3d', sourceFile: 'core/fill.ts', interfaceName: 'FillFunction', returnType: 'IFill', relatedGuide: '/docs/surfaces/fill', sidebarPosition: 18.97 },
+  { name: 'deleteFace', displayName: 'deleteFace', category: '3d', sourceFile: 'core/delete-face.ts', interfaceName: 'DeleteFaceFunction', returnType: 'IDeleteFace', sidebarPosition: 18.98 },
   { name: 'hole', displayName: 'hole', category: '3d', sourceFile: 'core/hole.ts', interfaceName: 'HoleFunction', returnType: 'IHole', relatedGuide: '/docs/3d-operations/hole', sidebarPosition: 19 },
   { name: 'split', displayName: 'split', category: '3d', sourceFile: 'core/split.ts', interfaceName: 'SplitFunction', returnType: 'ISplit', relatedGuide: '/docs/3d-operations/split', sidebarPosition: 20 },
 
@@ -201,6 +202,7 @@ export const types: TypeEntry[] = [
   { name: 'IThicken', displayName: 'Thicken', sourceFile: 'core/interfaces.ts', extendsType: 'IBooleanOperation', sidebarPosition: 12.795 },
   { name: 'IOffsetSurface', displayName: 'OffsetSurface', sourceFile: 'core/interfaces.ts', extendsType: 'ISurfaceResult', sidebarPosition: 12.797 },
   { name: 'IFill', displayName: 'Fill', sourceFile: 'core/interfaces.ts', extendsType: 'ISurfaceResult', sidebarPosition: 12.798 },
+  { name: 'IDeleteFace', displayName: 'DeleteFace', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.799 },
   { name: 'IHole', displayName: 'Hole', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.8 },
   { name: 'IText', displayName: 'Text', sourceFile: 'core/interfaces.ts', extendsType: 'IExtrudableGeometry', sidebarPosition: 17.5 },
   { name: 'IOffset', displayName: 'Offset', sourceFile: 'core/interfaces.ts', extendsType: 'IExtrudableGeometry', sidebarPosition: 32 },
@@ -387,6 +389,7 @@ export const typeDisplayNameMap: Record<string, string> = {
   'IThicken': 'Thicken',
   'IOffsetSurface': 'OffsetSurface',
   'IFill': 'Fill',
+  'IDeleteFace': 'DeleteFace',
   'IHole': 'Hole',
   'IText': 'Text',
   'IOffset': 'Offset',

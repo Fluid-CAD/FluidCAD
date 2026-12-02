@@ -239,7 +239,8 @@ describe('a piece of a split picked in a surface row', () => {
     const { scene, disc } = stage();
     const base = await serve(scene);
 
-    const { text, newCode } = await create(base, { feature: 'split', filePath: FILE, targets: [{ filePath: FILE, line: 9, column: 14 }], cut: piecePicks(disc) }, 'Split 1');
+    const blade = { kind: 'statement', filePath: FILE, line: 9, column: 14 };
+    const { text, newCode } = await create(base, { feature: 'split', filePath: FILE, mode: 'face', targets: [blade], cut: piecePicks(disc) }, 'Split 1');
     expect(text).toBe('split(sp.front(), blade)');
     bound(newCode);
     const cutBy = named(built(newCode), 'Split 1') as Split;
@@ -288,7 +289,7 @@ describe('a piece of a split picked in a surface row', () => {
 
     routes.relayed = [];
     const result = await post(`${base}/apply-feature`, {
-      feature: 'split', filePath: FILE, targets: [{ filePath: FILE, line: 9, column: 14 }], cut: piecePicks(loosePiece!),
+      feature: 'split', filePath: FILE, mode: 'face', targets: [{ kind: 'statement', filePath: FILE, line: 9, column: 14 }], cut: piecePicks(loosePiece!),
     });
     expect(result.status).toBe(422);
     expect(result.body).toMatchObject({

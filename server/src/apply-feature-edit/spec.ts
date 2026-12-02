@@ -54,7 +54,7 @@ import type {
 } from './features/loft.ts';
 import type { MirrorAxisSpec, MirrorEditOptions } from './features/mirror.ts';
 import type { SectionEditOptions } from './features/section.ts';
-import type { SplitEditOptions, SplitEditPlane } from './features/split.ts';
+import type { SplitEditOptions, SplitEditPlane, SplitEditTarget } from './features/split.ts';
 import type { OffsetEditOptions } from './features/offset.ts';
 import type { PlaneEditBase, PlaneEditOptions, PlaneValueOptions } from './features/plane.ts';
 import type { ProjectEditOptions } from './features/projection.ts';
@@ -1018,20 +1018,21 @@ export type FeatureStatementEditTarget = {
    * statement's own cut text at apply time; a re-sourced cut renders from
    * producers/parts like create mode, a seed line staged into its sketch
    * export first, a surface or a curve re-picked in `cut`. The target list
-   * mixes `verbatim` keeps with re-picked feature statements; an absent
-   * list keeps every statement target, an empty one makes the split
-   * implicit. `keep` rewrites the options object wholesale, the statement's
-   * own when absent.
+   * mixes `verbatim` keeps with re-picked targets of one mode — solid
+   * statements, or surfaces and faces; an absent list keeps every statement
+   * target, an empty one makes the split implicit. `keep` writes the
+   * `.keep()` chain — the statement's own side when absent, whichever form
+   * wrote it.
    */
   split?: {
     /** The cut as a plane or a sketched edge; `keep` (or absent) re-emits the statement's own expression. */
     plane?: SplitEditPlane;
     /** The cut re-picked as a surface or a curve, in place of the statement's own; never beside a re-sourced `plane`. */
     cut?: SplitEditOptions['cut'];
-    /** The pieces kept — a side, or an expression computing it (`{ keep: side }`); absent keeps the statement's own. */
+    /** The pieces kept — a side, or an expression computing it (`.keep(side)`); absent keeps the statement's own. */
     keep?: SplitEditOptions['keep'];
     /** Full replacement target list; absent keeps the statement's targets. */
-    targets?: RepeatEditTargetSource[];
+    targets?: SplitEditTarget[];
   };
   /**
    * Rotate options. The axis slot carries a keep entry that re-reads the

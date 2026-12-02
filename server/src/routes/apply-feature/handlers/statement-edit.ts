@@ -44,6 +44,7 @@ import { EndInputs, type PointSynthesisContext } from '../end-inputs.ts';
 import { OperandInputs } from '../operand-inputs.ts';
 import type { OperandRowFeature } from '../operand-row-create.ts';
 import { SplitCutInputs } from '../split-cut-inputs.ts';
+import { SplitTargets } from '../split-targets.ts';
 import type { CopyEditAxisInput } from '../validate/copy.ts';
 import { LOFT_PROFILE_SELECTION, loftProfileOwners, loftProfileStatements, synthesizeLoftConnections } from '../validate/loft.ts';
 import { projectSketchRefusal } from '../validate/project.ts';
@@ -119,6 +120,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       ...(request.splitPlane?.kind === 'plane' ? [request.splitPlane.loc] : []),
       ...(request.splitPlane?.kind === 'sketchEdge' ? [request.splitPlane.sketch, request.splitPlane.line] : []),
       ...(request.splitTargets ?? []).flatMap(t => t.kind === 'feature' ? [t.loc] : []),
+      ...OperandInputs.statements(request.splitFaceTargets ?? []),
       ...OperandInputs.statements(request.splitCut ?? []),
       ...(request.rotateAxis?.kind === 'axis' || request.rotateAxis?.kind === 'connector' ? [request.rotateAxis.loc] : []),
       ...(request.rotateTargets ?? []).flatMap(t => t.kind === 'feature' ? [t.loc] : []),
@@ -954,6 +956,31 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
           return;
         }
         so.cut = cut;
+      }
+      // A re-picked statement of the other tab's kind is refused before
+      // anything is synthesized; a target kept as written is the statement's own.
+      const mode = request.splitMode ?? 'solid';
+      const statements = mode === 'face'
+        ? (request.splitFaceTargets ?? []).map(target => target.kind === 'statement' ? target : null)
+        : (request.splitTargets ?? []).map(target => target.kind === 'feature' ? target.loc : null);
+      const callees = await ctx.currentCallees();
+      const refusal = SplitTargets.kindRefusal(mode, statements, loc => callees.product(loc));
+      if (refusal) {
+        res.status(422).json({ success: false, reason: refusal });
+        return;
+      }
+      if (request.splitFaceTargets) {
+        // The faces divided: the statement's own kept by their place,
+        // surfaces bound by call site, faces synthesized together against
+        // the pre-statement scene as a surface tool's face row is.
+        const targets = await OperandInputs.resolveElements(
+          request.splitFaceTargets, 'surface', { producers, merge: mergeProducer },
+          synthesizeRepickedRow(SplitTargets.SYNTHESIS, 'a re-picked target lives in a different file than the edited statement'),
+        );
+        if (!targets) {
+          return;
+        }
+        so.targets = targets;
       }
       if (request.splitTargets) {
         so.targets = request.splitTargets.map(target => target.kind === 'verbatim'

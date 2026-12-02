@@ -71,7 +71,7 @@ export function mergeScopeProducers(
 }
 
 /** The synthesis kinds a create arm hands the engine its picks under. */
-type SynthesisKind = Parameters<FluidCadServer['synthesizeApplyFeature']>[1];
+export type SynthesisKind = Parameters<FluidCadServer['synthesizeApplyFeature']>[1];
 
 /** One synthesis folded into a create arm's spec: the parts it added, and what the engine wrote of them. */
 export type FoldedSynthesis = {

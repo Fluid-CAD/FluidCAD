@@ -551,11 +551,15 @@ export type ParsedFeatureStatement =
   }
   | {
     feature: 'split';
-    /** The cut argument text — a plane or a seed edge — verbatim. */
+    /** The cut argument text — a plane, a seed edge, a surface or a curve — verbatim. */
     planeText: string;
-    /** The pieces the statement keeps — a side, or the expression computing it; `both` when the option is absent. */
+    /**
+     * The pieces the statement keeps — a side, or the expression computing
+     * it — from its `.keep()` chain or the deprecated `{ keep }` object;
+     * `both` when it names none.
+     */
     keep: SplitKeepSlot;
-    /** Trailing target texts, verbatim; empty splits every solid in scope. */
+    /** Trailing target texts, verbatim — solids, or faces and surfaces; empty splits every solid in scope. */
     targetTexts: string[];
     /**
      * Per-target source location of the feature statement a plain-identifier
@@ -969,9 +973,11 @@ export const OPTION_MEMBERS: Record<EditableFeatureKind, Set<string>> = {
   // The distances, copy flag and targets are all root-call arguments;
   // `.exclude()`/`.name()` are unrecognized members and survive verbatim.
   translate: new Set(),
-  // The cut, the options object and the targets are all root-call arguments;
-  // `.name()` and friends are unrecognized members and survive verbatim.
-  split: new Set(),
+  // The cut and the targets are root-call arguments, and so is the
+  // deprecated `{ keep }` object; `.keep()` is the one chain the dialog
+  // edits. `.name()` and friends are unrecognized members and survive
+  // verbatim.
+  split: new Set(['keep']),
   // The targets are the root call's arguments; `.name()` and friends are
   // unrecognized members and survive verbatim.
   boolean: new Set(),

@@ -5735,7 +5735,7 @@ describe('apply-feature route validation', () => {
       };
       const preview = await post({ ...splitBody, preview: true });
       expect(preview.status).toBe(200);
-      expect(preview.body.preview).toBe("split('yz', { keep: 'front' }, f, f2)");
+      expect(preview.body.preview).toBe("split('yz', f, f2).keep('front')");
       expect(relayed).toEqual([]);
 
       const { status, body } = await post(splitBody);
@@ -5796,7 +5796,7 @@ describe('apply-feature route validation', () => {
       });
       expect(status).toBe(200);
       expect(synthesizeCalls).toEqual([{ feature: 'plane', value: undefined }]);
-      expect(body.preview).toContain("split(plane(e.endFaces(0)), { keep: 'back' }, ");
+      expect(body.preview).toBe("split(plane(e.endFaces(0)), f).keep('back')");
       expect(relayed[0].spec.split.plane).toEqual({ kind: 'selector', part: 0 });
       expect(relayed[0].spec.imports).toContain('plane');
     });
@@ -5836,12 +5836,14 @@ describe('apply-feature route validation', () => {
     ].join('\n');
     const EDIT = { filePath: '/ws/m.fluid.js', line: 7, column: 0 };
 
+    // EDIT_CODE names its side in the deprecated `{ keep }` object: every
+    // edit writes it back as the `.keep()` chain.
     it('relays an options change keeping the plane and targets, and previews it', async () => {
       currentCode = EDIT_CODE;
       currentFileName = '/ws/m.fluid.js';
       const { status, body } = await post({ feature: 'split', edit: EDIT, keep: 'back' });
       expect(status).toBe(200);
-      expect(body.preview).toBe("split('yz', { keep: 'back' }, e)");
+      expect(body.preview).toBe("split('yz', e).keep('back')");
       expect(relayed[0].spec).toMatchObject({
         feature: 'split',
         producers: [],
@@ -5863,7 +5865,7 @@ describe('apply-feature route validation', () => {
         ],
       });
       expect(status).toBe(200);
-      expect(body.preview).toBe("split('xz', { keep: 'back' }, e, c)");
+      expect(body.preview).toBe("split('xz', e, c).keep('back')");
       expect(relayed[0].spec.edit.split).toMatchObject({
         plane: { kind: 'standard', plane: 'xz' },
         targets: [{ kind: 'verbatim', sourceIndex: 0 }, { kind: 'feature', producer: 0 }],
@@ -5906,11 +5908,11 @@ describe('apply-feature route validation', () => {
 
       const same = await post({ feature: 'split', edit, keep: 'front', plane: seed(6), preview: true });
       expect(same.status).toBe(200);
-      expect(same.body.preview).toBe("split(s.geometries.l1, { keep: 'front' }, e)");
+      expect(same.body.preview).toBe("split(s.geometries.l1, e).keep('front')");
 
       const other = await post({ feature: 'split', edit, keep: 'back', plane: seed(7) });
       expect(other.status).toBe(200);
-      expect(other.body.preview).toBe("split(s.geometries.l2, { keep: 'back' }, e)");
+      expect(other.body.preview).toBe("split(s.geometries.l2, e).keep('back')");
       expect(relayed[0].spec.edit.split.plane).toEqual({ kind: 'sketchEdge', producer: 0, target: { line: 7 } });
       expect(relayed[0].spec.producers[0]).toMatchObject({ line: 5, column: 0, featureType: 'sketch', bind: true });
     });

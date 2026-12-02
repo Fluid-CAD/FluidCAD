@@ -45,7 +45,8 @@ import { validateFillEdit, type FillEditRequest } from './fill.ts';
 import { EndInputs, type EndInput } from '../end-inputs.ts';
 import { DirectionInputs } from '../direction-inputs.ts';
 import { CurveProfile, type ProfileEditInput } from '../curve-profile.ts';
-import { OperandInputs, type OperandInput } from '../operand-inputs.ts';
+import { OperandInputs, type OperandEditInput, type OperandInput } from '../operand-inputs.ts';
+import type { SplitMode, SplitSolidEditInput } from '../split-targets.ts';
 import {
   loftKindRefusal,
   loftProfilesPickGeometry,
@@ -229,8 +230,12 @@ export type StatementEditRequest = {
   splitPlane?: { kind: 'keep' } | SplitPlaneInput;
   /** Edited split's cut re-picked as a surface or a curve: the cut row's picks; absent leaves `splitPlane` to say. */
   splitCut?: OperandInput[];
-  /** Full replacement split target list; absent keeps the statement's, empty makes the split implicit. */
-  splitTargets?: ({ kind: 'verbatim'; sourceIndex: number } | { kind: 'feature'; loc: SketchLoc })[];
+  /** Edited split's tab: what its re-picked targets are read as — solid when the request leaves it out. */
+  splitMode?: SplitMode;
+  /** Full replacement solid target list (the Solid tab); absent keeps the statement's, empty makes the split implicit. */
+  splitTargets?: SplitSolidEditInput[];
+  /** Full replacement face target list (the Face tab): kept targets by their place, surfaces and faces picked; never empty. */
+  splitFaceTargets?: OperandEditInput[];
   /** Edited rotate's axis; keep stays the statement's own text. */
   rotateAxis?: { kind: 'keep' } | RevolveAxisInput;
   /** Full replacement rotate target list; absent keeps the statement's. */

@@ -35,7 +35,7 @@ import { sweepCreateError } from '../features/sweep.ts';
 import type { MirrorAxisSpec } from '../features/mirror.ts';
 import { isLocalAxes, renderPlaneBaseExprs, renderPlaneStatement, validPlaneRotationAxes } from '../features/plane.ts';
 import { renderSectionPlaneExpr, renderSectionStatement, validSectionOptions } from '../features/section.ts';
-import { renderSplitCutExpr, renderSplitStatement, validSplitCut, validSplitOptions } from '../features/split.ts';
+import { renderSplitCutExpr, renderSplitStatement, validSplitCut, validSplitOptions, validSplitTargets } from '../features/split.ts';
 import { PROJECTION_OPS } from '../features/projection.ts';
 import type { RepeatAxisSpec, RepeatPlaneSpec } from '../features/repeat.ts';
 import { textLiteralBlank, validTextStatementOptions } from '../features/text.ts';
@@ -493,16 +493,16 @@ export async function applyCreateEdit(
       );
     }
   } else if (spec.feature === 'split') {
-    // Every target is a bound feature producer (solids and surfaces, like a
-    // mirror's) — none for the implicit split of every solid; the cut is a
-    // standard plane, a plane producer, a picked face's own selector part,
-    // or a seed line already staged into its sketch export (an unstaged
-    // seed never reaches here — see SplitSeeds) — or a surface or a curve:
-    // a bound producer, or the selector part of the faces or edges picked.
-    // Every part must belong to exactly one input, and for a split that
-    // input can only be the cut.
+    // The targets are of one mode: bound feature producers, the solids it
+    // cuts — none for the implicit split of every solid — or the faces it
+    // divides: bound surface producers and face selector parts. The cut is
+    // a standard plane, a plane producer, a picked face's own selector
+    // part, or a seed line already staged into its sketch export (an
+    // unstaged seed never reaches here — see SplitSeeds) — or a surface or
+    // a curve: a bound producer, or the selector part of the faces or edges
+    // picked. Every part must belong to exactly one input: the cut, or a
+    // target.
     const so = spec.split;
-    const targets = so?.targets ?? [];
     const selectorParts: number[] = [];
     const claimPart = (part: number): boolean => {
       if (!Number.isInteger(part) || part < 0 || part >= spec.parts.length) {
@@ -513,9 +513,7 @@ export async function applyCreateEdit(
     };
     const valid = so !== undefined
       && validSplitOptions(so)
-      && Array.isArray(targets)
-      && targets.every(t => isCopyTargetProducer(spec, t.producer))
-      && new Set(targets.map(t => t.producer)).size === targets.length
+      && validSplitTargets(spec, so.targets ?? [], claimPart)
       && so.plane?.kind !== 'sketchEdge'
       && validSplitCut(spec, so, claimPart)
       && selectorParts.length === spec.parts.length

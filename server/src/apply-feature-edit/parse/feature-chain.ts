@@ -350,7 +350,7 @@ export function parseFeatureChain(
   }
 
   if (feature === 'split') {
-    return parseSplitChain(args, start, end);
+    return parseSplitChain(args, recognized, start, end);
   }
 
   if (feature === 'boolean') {

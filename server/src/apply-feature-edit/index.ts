@@ -78,17 +78,20 @@ export { CustomFeaturePoints } from './custom-feature-points.ts';
 export { SplitSeeds } from './split-seeds.ts';
 export {
   renderSplitCutExpr,
-  renderSplitOptionsArg,
+  renderSplitKeepChain,
   renderSplitStatement,
+  renderSplitTargetExprs,
   validSplitCut,
   validSplitKeep,
   validSplitOptions,
   SPLIT_KEEPS,
   type SplitEditOptions,
   type SplitEditPlane,
+  type SplitEditTarget,
   type SplitKeep,
   type SplitKeepSlot,
   type SplitPlaneSpec,
+  type SplitTarget,
 } from './features/split.ts';
 export { renderCreatedSweep, renderSweepStatement, type SweepEditOptions } from './features/sweep.ts';
 export { renderWrapStatement, type WrapEditOptions } from './features/wrap.ts';

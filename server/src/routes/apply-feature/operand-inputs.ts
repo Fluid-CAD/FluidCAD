@@ -249,22 +249,25 @@ export class OperandInputs {
 
   /**
    * Every row's picks ({@link resolveElements}), in row order, through one
-   * merger and one synthesis; null once `synthesize` has refused the
-   * request. The rows of `ordered` (`OperandRows.ordered`) are resolved
-   * pick by pick; `points` names the vertices of the guide rows `G`.
+   * merger and one synthesis, told which row it synthesizes; null once
+   * `synthesize` has refused the request. The rows of `ordered`
+   * (`OperandRows.ordered`) are resolved pick by pick; `points` names the
+   * vertices of the guide rows `G`.
    */
   static async resolveRows<R extends string, G extends R = never>(
     rows: RowInputs<R>,
     kinds: RowKinds<R>,
     merger: ProducerMerger,
-    synthesize: (picks: Pick[]) => Promise<number[] | null> | number[] | null,
+    synthesize: (picks: Pick[], row: R) => Promise<number[] | null> | number[] | null,
     ordered: readonly R[] = [],
     points?: PointSynthesis,
   ): Promise<RowPicks<R, NoInfer<G>> | null> {
     const picks = {} as Record<R, RowPick[]>;
     for (const row of rowNames(kinds)) {
       // No kept operand goes in, so none comes out.
-      const resolved = await OperandInputs.resolveElements(rows[row], kinds[row], merger, synthesize, ordered.includes(row), points);
+      const resolved = await OperandInputs.resolveElements(
+        rows[row], kinds[row], merger, entities => synthesize(entities, row), ordered.includes(row), points,
+      );
       if (!resolved) {
         return null;
       }

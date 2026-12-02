@@ -1,5 +1,5 @@
-// The split of surfaces — `split(cut, { keep }, ...targets)` with a surface
-// among its targets, cut at a plane, by another surface or along a curve
+// The split of surfaces — `split(cut, ...targets).keep(side)` with a surface
+// among its targets (the dialog's Face tab), cut at a plane, by another surface or along a curve
 // lying on it — written, read back and edited by the server: the cut named
 // once, in `plane` for a plane or a sketched edge and in `cut` for a surface
 // or a curve (a whole object by its variable, faces or edges of one body by
@@ -125,14 +125,14 @@ describe('writing a split of a surface', () => {
 
   it('writes a curve cut by its variable, and the side kept', async () => {
     expect(await writes(createSpec({ keep: 'front' }, [curve(6, 11), target(4, 10)])))
-      .toBe(`split(pc, { keep: 'front' }, p).name('Split 1')`);
+      .toBe(`split(pc, p).keep('front').name('Split 1')`);
   });
 
   it('writes faces or edges of one body by their selector', async () => {
     expect(await writes(createSpec({ cut: selector(0) }, [body(14, 12), target(4, 10)], [bucket(0, 'sideFaces')])))
       .toBe(`split(rod.sideFaces(), p).name('Split 1')`);
     expect(await writes(createSpec({ cut: selector(0), keep: 'back' }, [body(12, 10), target(4, 10)], [bucket(0, 'startEdges', 3)])))
-      .toBe(`split(b.startEdges(3), { keep: 'back' }, p).name('Split 1')`);
+      .toBe(`split(b.startEdges(3), p).keep('back').name('Split 1')`);
   });
 
   it('writes a select(…) cut in place: a root argument runs before the split', async () => {
@@ -160,11 +160,16 @@ describe('writing a split of a surface', () => {
   });
 });
 
-/** {@link CODE} with three splits of the plate: at a plane keeping the back (line 15), by the wall (16), along the curve keeping the front (17). */
+/**
+ * {@link CODE} with three splits of the plate: at a plane keeping the back
+ * (line 15), by the wall (16), along the curve keeping the front (17) —
+ * written in the deprecated `{ keep }` form, which an edit rewrites as the
+ * `.keep()` chain.
+ */
 const WRITTEN = src(
   IMPORTS,
   ...CODE.split('\n').slice(1, -1),
-  `split('yz', { keep: 'back' }, p).name('Split 1')`,
+  `split('yz', p).keep('back').name('Split 1')`,
   `split(w, p).name('Split 2')`,
   `split(pc, { keep: 'front' }, p).name('Split 3')`,
 );
@@ -195,24 +200,24 @@ describe('editing a split of a surface', () => {
 
   it('switches a plane cut to a surface, the keep and the targets left out kept as written', async () => {
     expect(await edited(editSpec(15, { cut: whole(0) }, [surface(10, 10)])))
-      .toBe(withLine(15, `split(w, { keep: 'back' }, p).name('Split 1')`));
+      .toBe(withLine(15, `split(w, p).keep('back').name('Split 1')`));
   });
 
   it('switches a surface cut to a plane, and to a curve with the side kept', async () => {
     expect(await edited(editSpec(16, { plane: { kind: 'standard', plane: 'xz' } })))
       .toBe(withLine(16, `split('xz', p).name('Split 2')`));
     expect(await edited(editSpec(16, { cut: whole(0), keep: 'front' }, [curve(6, 11)])))
-      .toBe(withLine(16, `split(pc, { keep: 'front' }, p).name('Split 2')`));
+      .toBe(withLine(16, `split(pc, p).keep('front').name('Split 2')`));
   });
 
   it('re-picks the cut as faces of a body, by their selector', async () => {
     expect(await edited(editSpec(17, { cut: selector(0) }, [body(14, 12)], [bucket(0, 'sideFaces')])))
-      .toBe(withLine(17, `split(rod.sideFaces(), { keep: 'front' }, p).name('Split 3')`));
+      .toBe(withLine(17, `split(rod.sideFaces(), p).keep('front').name('Split 3')`));
   });
 
   it('changes the targets alone, the cut and the keep as written', async () => {
     expect(await edited(editSpec(17, { targets: [{ kind: 'verbatim', sourceIndex: 0 }, { kind: 'feature', producer: 0 }] }, [target(10, 10)])))
-      .toBe(withLine(17, `split(pc, { keep: 'front' }, p, w).name('Split 3')`));
+      .toBe(withLine(17, `split(pc, p, w).keep('front').name('Split 3')`));
   });
 
   it('refuses a cut named twice, a cut that is no surface or curve and a part no pick writes', async () => {
@@ -232,11 +237,11 @@ describe('editing a split of a surface', () => {
 });
 
 describe('the split among the tools', () => {
-  it('is the split kind, edits no chain and is named Split n', async () => {
+  it('is the split kind, edits the .keep() chain and is named Split n', async () => {
     const tree = (await getJavaScriptParser()).parse(WRITTEN);
     const call = findEditableCallAt(tree, splitLines(WRITTEN), 16)!;
     expect(editableKindOf(decomposeChain(call)!, call)).toBe('split');
-    expect([...OPTION_MEMBERS.split]).toEqual([]);
+    expect([...OPTION_MEMBERS.split]).toEqual(['keep']);
     expect(displayTypeOf('split', 'split')).toBe('Split');
     expect(FeatureNames.chainFor(tree, 'split', undefined, 'split')).toBe(`.name('Split 4')`);
   });
@@ -293,9 +298,9 @@ const edgePick = (index: number, shapeId = 'b') => ({ kind: 'edge', shapeId, ind
 const facePick = (index: number, shapeId = 'rod') => ({ kind: 'face', shapeId, index });
 const at = (line: number, column: number) => ({ filePath: FILE, line, column });
 
-/** A create request over {@link CODE}: the plate cut by `cut`. */
+/** A create request over {@link CODE}: the plate — the Face tab's target, by its statement — cut by `cut`. */
 const request = (cut: unknown[], fields: Record<string, unknown> = {}) => ({
-  feature: 'split', filePath: FILE, targets: [at(4, 10)], cut, ...fields,
+  feature: 'split', filePath: FILE, mode: 'face', targets: [statement(4, 10)], cut, ...fields,
 });
 
 beforeEach(() => {
@@ -316,16 +321,16 @@ describe('the routes', () => {
 
     expect((await post(`${base}/apply-feature`, request([statement(10, 10)], { keep: 'back' }))).status).toBe(200);
     const spec = routes.relayed[0].spec;
-    expect(spec.split).toEqual({ cut: { kind: 'producer', producer: 0 }, keep: 'back', targets: [{ producer: 1 }] });
-    expect(spec.producers).toEqual([surface(10, 10), target(4, 10)]);
+    expect(spec.split).toEqual({ cut: { kind: 'producer', producer: 0 }, keep: 'back', targets: [{ kind: 'producer', producer: 1 }] });
+    expect(spec.producers).toEqual([surface(10, 10), surface(4, 10)]);
     expect(routes.synthesized).toEqual([]);
-    expect(await routes.written(base, CODE)).toContain(`\nsplit(w, { keep: 'back' }, p).name('Split 1')\n`);
+    expect(await routes.written(base, CODE)).toContain(`\nsplit(w, p).keep('back').name('Split 1')\n`);
   });
 
   it('synthesizes the faces or the edges picked together under the split kind, into the one selector the cut is', async () => {
     const base = await serve(fakeServer);
     expect(await routes.previewed(base, request([facePick(2), facePick(3)]))).toBe('split(rod.sideFaces(2, 3), p)');
-    expect(await routes.previewed(base, request([edgePick(1)], { keep: 'front' }))).toBe(`split(b.startEdges(1), { keep: 'front' }, p)`);
+    expect(await routes.previewed(base, request([edgePick(1)], { keep: 'front' }))).toBe(`split(b.startEdges(1), p).keep('front')`);
     expect(routes.synthesized.map(call => [call.feature, call.picks.length])).toEqual([['split', 2], ['split', 1]]);
   });
 
@@ -367,17 +372,18 @@ describe('the routes', () => {
     it('switches the cut to a surface, sending only what changed: the keep and the targets stay as written', async () => {
       const base = await serve(fakeServer);
       const body = edit(15, { cut: [statement(10, 10)] });
-      expect(await routes.previewed(base, body)).toBe(`split(w, { keep: 'back' }, p)`);
+      expect(await routes.previewed(base, body)).toBe(`split(w, p).keep('back')`);
       expect((await post(`${base}/apply-feature`, body)).status).toBe(200);
       expect(routes.relayed[0].spec.edit.split).toEqual({ plane: { kind: 'keep' }, cut: { kind: 'producer', producer: 0 } });
-      expect(await routes.written(base, WRITTEN)).toBe(withLine(15, `split(w, { keep: 'back' }, p).name('Split 1')`));
+      expect(await routes.written(base, WRITTEN)).toBe(withLine(15, `split(w, p).keep('back').name('Split 1')`));
     });
 
     it('switches a surface cut to a plane, and the keep alone', async () => {
       const base = await serve(fakeServer);
       expect(await routes.previewed(base, edit(16, { plane: { kind: 'standard', plane: 'yz' } }))).toBe(`split('yz', p)`);
-      expect(await routes.previewed(base, edit(16, { keep: 'front' }))).toBe(`split(w, { keep: 'front' }, p)`);
-      expect(await routes.previewed(base, edit(17, { plane: { kind: 'keep' }, targets: [] }))).toBe(`split(pc, { keep: 'front' })`);
+      expect(await routes.previewed(base, edit(16, { keep: 'front' }))).toBe(`split(w, p).keep('front')`);
+      // The deprecated object is rewritten as the chain, whatever the edit changed.
+      expect(await routes.previewed(base, edit(17, { plane: { kind: 'keep' }, targets: [] }))).toBe(`split(pc).keep('front')`);
     });
 
     it('re-picks faces against the scene before the statement, which asks a boundary', async () => {
@@ -528,7 +534,7 @@ describe('through the real engine', () => {
     const { scene } = stage();
     const base = await serve(engineHost(scene, CODE));
 
-    const { text, split: sp, pieces } = await create(base, { feature: 'split', filePath: FILE, targets: [at(4, 10)], plane: { kind: 'standard', plane: 'yz' } });
+    const { text, split: sp, pieces } = await create(base, { feature: 'split', filePath: FILE, mode: 'face', targets: [statement(4, 10)], plane: { kind: 'standard', plane: 'yz' } });
     expect(text).toBe(`split('yz', p)`);
     expect(sp.getCutKind()).toBe('plane');
     expect(piecesOf(pieces)).toEqual([{ x: [0, 20], area: 400 }, { x: [-20, 0], area: 400 }]);
@@ -551,7 +557,7 @@ describe('through the real engine', () => {
     const base = await serve(engineHost(scene, CODE));
 
     const { text, split: sp, pieces } = await create(base, request([statement(6, 11)], { keep: 'front' }));
-    expect(text).toBe(`split(pc, { keep: 'front' }, p)`);
+    expect(text).toBe(`split(pc, p).keep('front')`);
     expect(sp.getCutKind()).toBe('curve');
     expect(piecesOf(pieces)).toEqual([{ x: [-10, 20], area: 600 }]);
   });
@@ -631,31 +637,33 @@ describe('through the real engine', () => {
     it('opens a plane cut as written, a plane, and switches it to a surface and to a curve keeping one side', async () => {
       const { code, base, parsed, sources } = await opened(`split('yz', p)`, ({ p }) => split('yz', p));
       expect(parsed.parsed).toEqual({ feature: 'split', planeText: `'yz'`, keep: 'both', targetTexts: ['p'], targetRefs: [{ line: 4, column: 10 }] });
-      expect(sources).toMatchObject({ ok: true, feature: 'split', plane: { kind: 'opaque' }, cutKind: 'plane', targets: [{ kind: 'sketch', filePath: FILE, line: 4 }] });
+      expect(sources).toMatchObject({
+        ok: true, feature: 'split', mode: 'face', keep: 'both', plane: { kind: 'opaque' }, cutKind: 'plane', targets: [{ kind: 'sketch', filePath: FILE, line: 4 }],
+      });
 
       const bySurface = await editAndBuild(base, code, { cut: [statement(10, 10)] });
       expect(bySurface.text).toBe('split(w, p)');
       expect(bySurface.pieces).toHaveLength(2);
 
       const byCurve = await editAndBuild(base, code, { cut: [statement(6, 11)], keep: 'back' });
-      expect(byCurve.text).toBe(`split(pc, { keep: 'back' }, p)`);
+      expect(byCurve.text).toBe(`split(pc, p).keep('back')`);
       expect(piecesOf(byCurve.pieces)).toEqual([{ x: [-20, -10], area: 200 }]);
     });
 
-    it('opens a surface cut by its statement, a surface, and switches it to a plane, the keep as written', async () => {
+    it('opens a surface cut by its statement written with the deprecated { keep }, and switches it to a plane, the keep rewritten as the chain', async () => {
       const { code, base, parsed, sources } = await opened(`split(w, { keep: 'back' }, p)`, ({ p, w }) => split(w, { keep: 'back' }, p));
       expect(parsed.parsed).toMatchObject({ planeText: 'w', keep: 'back' });
-      expect(sources).toMatchObject({ plane: { kind: 'sketch', filePath: FILE, line: 10 }, cutKind: 'surface' });
+      expect(sources).toMatchObject({ mode: 'face', keep: 'back', plane: { kind: 'sketch', filePath: FILE, line: 10 }, cutKind: 'surface' });
 
       const byPlane = await editAndBuild(base, code, { plane: { kind: 'standard', plane: 'yz' } });
-      expect(byPlane.text).toBe(`split('yz', { keep: 'back' }, p)`);
+      expect(byPlane.text).toBe(`split('yz', p).keep('back')`);
       expect(piecesOf(byPlane.pieces)).toEqual([{ x: [-20, 0], area: 400 }]);
     });
 
     it('opens a curve cut by its statement, a curve, and re-picks it as faces of a solid against the scene before it', async () => {
-      const { code, base, before, parsed, sources, rodWall } = await opened(`split(pc, { keep: 'front' }, p)`, ({ p, pc }) => split(pc, { keep: 'front' }, p));
+      const { code, base, before, parsed, sources, rodWall } = await opened(`split(pc, p).keep('front')`, ({ p, pc }) => split(pc, p).keep('front'));
       expect(parsed.parsed).toMatchObject({ planeText: 'pc', keep: 'front' });
-      expect(sources).toMatchObject({ plane: { kind: 'sketch', filePath: FILE, line: 6 }, cutKind: 'curve' });
+      expect(sources).toMatchObject({ mode: 'face', keep: 'front', plane: { kind: 'sketch', filePath: FILE, line: 6 }, cutKind: 'curve' });
 
       const byFaces = await editAndBuild(base, code, { cut: [rodWall], keep: 'both', before });
       expect(byFaces.text).toBe('split(rod.sideFaces(), p)');

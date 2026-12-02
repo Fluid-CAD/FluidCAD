@@ -12,7 +12,7 @@ import { EndInputs } from './end-inputs.ts';
 import { scopeCrossFileError, type SketchLoc } from './locations.ts';
 import { OperandInputs, type RowInputs, type RowKinds } from './operand-inputs.ts';
 import type { Pick as EntityPick, VertexPick } from './picks.ts';
-import { allocateProducerVars, makeProducerMerger, mergeScopeProducers } from './synthesis.ts';
+import { allocateProducerVars, makeProducerMerger, mergeScopeProducers, type SynthesisKind } from './synthesis.ts';
 import type { ApplyFeatureRequestContext } from './context.ts';
 
 /**
@@ -43,8 +43,14 @@ export type OperandRowSpecPayload =
 export type RowSynthesis = {
   /** Folds a statement into the request's producers once (see `makeProducerMerger`). */
   merge: (producer: ApplyFeatureEditSpec['producers'][number]) => number;
-  /** Synthesizes picked edges or faces into selector parts: the indices of the parts added, or null once it has refused the request. */
-  synthesize: (picks: EntityPick[]) => Promise<number[] | null>;
+  /**
+   * Synthesizes picked edges or faces into selector parts — under `kind`
+   * when given, else the tool's own: the indices of the parts added, or
+   * null once it has refused the request.
+   */
+  synthesize: (picks: EntityPick[], kind?: SynthesisKind) => Promise<number[] | null>;
+  /** The symbols the statement imports: what the payload writes beyond its picks joins them (the `plane` a picked face is wrapped in). */
+  imports: Set<string>;
   /** Refuses the request (422) with `reason`. */
   refuse: (reason: string) => void;
   /** The `.scope(…)` targets the request names ({@link OperandRowCreation.scope}), as producers: their indices, in pick order. */
@@ -75,6 +81,19 @@ export type OperandRowCreation<R extends string, P, G extends R = never> = {
    * statement's own file. None when absent.
    */
   scope?: SketchLoc[];
+  /**
+   * The synthesis kind of a row's picks where it is not the tool's own
+   * (`feature`): a row that reads faces as another tool's row does. None
+   * when absent.
+   */
+  rowSynthesis?: Partial<Record<R, SynthesisKind>>;
+  /**
+   * The file the request names for the statement — where it lands when
+   * nothing it picks names one (a split of every solid at an origin plane),
+   * and the file every pick must come from. None when absent: the picks
+   * name it.
+   */
+  filePath?: string;
   /** The refusal when the picks come from more than one file. */
   differentFiles: string;
   /**
@@ -128,17 +147,20 @@ export async function createFromOperandRows<R extends string, P, G extends R = n
     const merger = makeProducerMerger();
     const parts: ApplyFeatureEditSpec['parts'] = [];
     const imports = new Set<string>();
-    const files = [...OperandInputs.rowStatements(creation.rows), ...(creation.sites ?? [])].map(loc => loc.filePath);
+    const files = [
+      ...(creation.filePath !== undefined ? [creation.filePath] : []),
+      ...[...OperandInputs.rowStatements(creation.rows), ...(creation.sites ?? [])].map(loc => loc.filePath),
+    ];
 
     let options: { namer: Awaited<ReturnType<typeof makeProducerNamer>>; params: { name: string; value: number }[] } | undefined;
-    const synthesize = async (picks: EntityPick[]): Promise<number[] | null> => {
+    const synthesize = async (picks: EntityPick[], kind: SynthesisKind = creation.feature): Promise<number[] | null> => {
       if (!options && code) {
         options = {
           namer: await makeProducerNamer(code, await ctx.currentCallees()),
           params: resolveParamValues(await extractNumericParams(code), fluidCadServer.getParamDefinitions()),
         };
       }
-      const synthesis: Synthesis | null = fluidCadServer.synthesizeApplyFeature(picks, creation.feature, undefined, [], options);
+      const synthesis: Synthesis | null = fluidCadServer.synthesizeApplyFeature(picks, kind, undefined, [], options);
       if (!synthesis) {
         res.status(404).json({ success: false, reason: 'No rendered scene' });
         return null;
@@ -172,13 +194,16 @@ export async function createFromOperandRows<R extends string, P, G extends R = n
         res.status(status).json({ success: false, reason, ...(pick !== undefined ? { pick } : {}) });
       },
     });
-    const rows = await OperandInputs.resolveRows<R, G>(creation.rows, creation.kinds, merger, synthesize, creation.ordered, points);
+    const rows = await OperandInputs.resolveRows<R, G>(
+      creation.rows, creation.kinds, merger, (picks, row) => synthesize(picks, creation.rowSynthesis?.[row]), creation.ordered, points,
+    );
     if (!rows) {
       return;
     }
     const payload = await creation.payload(rows, {
       merge: merger.merge,
       synthesize,
+      imports,
       refuse: reason => {
         res.status(422).json({ success: false, reason });
       },

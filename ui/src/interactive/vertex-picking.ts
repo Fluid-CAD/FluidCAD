@@ -231,7 +231,7 @@ export class VertexPicking {
         sketchDots.push(obj);
       }
     });
-    // Faces alone: an origin plane in front of a vertex hides nothing (see `originPlaneTakes`).
+    // Faces alone: a plane in front of a vertex hides nothing (see `planeTakes`).
     const occluders: Object3D[] = faces;
     const signature = this.signatureOf(sources);
     if (!this.cache || !VertexPicking.sameValues(this.cache.signature, signature)) {

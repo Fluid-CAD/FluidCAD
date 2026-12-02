@@ -118,17 +118,18 @@ type PickResult =
   | { standardAxis: StandardAxisId };
 
 /**
- * Whether a shown origin plane under the cursor is the pick. The origin
- * planes are the lowest-priority target of every pick, hover and click
- * alike: they span the whole scene, so wherever one lies in front of the
- * model it would otherwise take the faces, edges and vertices behind it.
- * Anything else under the cursor wins whatever its depth — a vertex dot, a
- * connector, a sketch wire, an axis, an edge (an origin plane hides none of
- * them), a `plane()` quad, and a visible face, pickable or not under the
- * current filter. By the time this is asked every other target has been
- * tried, so what is left to ask is whether a face is there.
+ * Whether a construction plane under the cursor — a `plane()` quad, or a
+ * shown origin plane — is the pick. Planes are the lowest-priority targets of
+ * every pick, hover and click alike: they reach well past the model, so
+ * wherever one lies in front of it it would otherwise take the faces, edges
+ * and vertices behind it. Anything else under the cursor wins whatever its
+ * depth — a vertex dot, a connector, a sketch wire, an axis, an edge (a plane
+ * hides none of them), and a visible face, pickable or not under the current
+ * filter. Between the two kinds a `plane()` quad comes first. By the time
+ * this is asked every other target has been tried, so what is left to ask is
+ * whether a face is there.
  */
-export function originPlaneTakes(planeUnderCursor: boolean, faceUnderCursor: boolean): boolean {
+export function planeTakes(planeUnderCursor: boolean, faceUnderCursor: boolean): boolean {
   return planeUnderCursor && !faceUnderCursor;
 }
 
@@ -1118,10 +1119,10 @@ export class Viewer {
 
   /**
    * Client-side raycaster picking across all shapes.  Returns the closest
-   * front-facing face or edge hit together with its shapeId — or, while the
-   * origin planes are shown, the plane under the cursor where nothing else
-   * is: an origin plane is the lowest-priority target and never hides
-   * anything behind it (see {@link originPlaneTakes}).
+   * front-facing face or edge hit together with its shapeId — or the
+   * `plane()` quad or shown origin plane under the cursor where nothing else
+   * is: a plane is the lowest-priority target and never hides anything
+   * behind it (see {@link planeTakes}).
    */
   private pickAt(clientX: number, clientY: number): PickResult | null {
     // Connector gizmos render on top of everything (depth-test off), so while
@@ -1213,15 +1214,13 @@ export class Viewer {
 
     // Edge visibility test: an edge candidate wins iff the closest point on
     // it is itself visible — no face strictly in front of that point along
-    // the sight line through it (an origin plane hides nothing). Testing against
+    // the sight line through it (a plane hides nothing). Testing against
     // the cursor ray's own face hit instead rejects every concave edge: near
     // a shelled pocket's floor edge the cursor lands on an adjacent face
     // that really is closer than the corner, so only a sub-pixel band over
     // the line ever passed. Through the edge point the adjacent faces sit at
     // the edge's own depth, so a visible concave edge ties within tolerance
     // while an edge behind other geometry stays strictly occluded.
-    const faceDist = bestFace != null ? bestFace.distance : Infinity;
-    const planeQuadDist = planeQuadHits.length > 0 ? planeQuadHits[0].distance : Infinity;
     const occluders: Object3D[] = faceTargets;
     // ~2px worth of world units: forgiving of tessellation putting an
     // adjacent face marginally in front of the edge polyline, while a real
@@ -1271,19 +1270,16 @@ export class Viewer {
       }
     }
 
-    // A construction-plane quad wins where it is the closest visible target —
-    // ties go to coplanar geometry. An origin plane in front of it takes
-    // nothing from it.
-    if (planeQuadHits.length > 0 && planeQuadDist < faceDist - 1e-3) {
+    // Last of all the planes, only where nothing else is under the cursor,
+    // whatever lies nearer the camera: a `plane()` quad, then an origin plane.
+    const faceUnderCursor = bestFace !== undefined;
+    if (planeTakes(planeQuadHits.length > 0, faceUnderCursor)) {
       const shapeId = this.findShapeIdForObject(planeQuadHits[0].object);
       if (shapeId) {
         return { shapeId, sub: { type: 'plane', index: 0 } };
       }
     }
-
-    // Last of all, an origin plane — only where nothing else is under the
-    // cursor, whatever lies nearer the camera.
-    if (originPlaneTakes(planeHits.length > 0, bestFace !== undefined)) {
+    if (planeTakes(planeHits.length > 0, faceUnderCursor)) {
       const planeId = this.standardPlanes.planeIdFor(planeHits[0].object);
       if (planeId) {
         return { standardPlane: planeId };

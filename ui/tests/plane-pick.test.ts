@@ -15,16 +15,17 @@ import {
   Scene,
   Vector2,
 } from 'three';
-import { originPlaneTakes, Viewer } from '../src/viewer';
+import { planeTakes, Viewer } from '../src/viewer';
 
 /**
- * The origin planes (XY, XZ, YZ), shown while a tool takes one, span the
- * whole scene: wherever one lies in front of the model it used to take the
- * hover and the click from the face, the edge or the axis behind it. They are
- * the lowest-priority target of every pick now — anything else under the
- * cursor wins whatever its depth, and an origin plane is taken only where it
- * is alone. Hover and click share pickAt, so both follow. `plane()` quads are
- * untouched: they still win where they are the nearest target.
+ * The construction planes — the origin planes (XY, XZ, YZ) shown while a
+ * tool takes one, and the quads of `plane()` statements — reach well past
+ * the model: wherever one lies in front of it, it used to take the hover and
+ * the click from the face, the edge or the axis behind it. They are the
+ * lowest-priority targets of every pick now — anything else under the cursor
+ * wins whatever its depth, and a plane is taken only where no face is; a
+ * `plane()` quad before an origin plane. Hover and click share pickAt, so
+ * both follow.
  */
 
 /** A front-facing wall of a body, at depth `z` (the camera looks down −z from z = 20). */
@@ -138,13 +139,10 @@ describe('origin planes are the lowest-priority pick', () => {
     expect(pickAtCenter(new Scene(), { plane: originPlane(5), axis })).toEqual({ standardAxis: 'x' });
   });
 
-  it('lose a plane() quad behind them, which keeps its own rule against the faces', () => {
+  it('lose a plane() quad behind them', () => {
     const scene = new Scene();
     scene.add(planeQuad('datum', -2));
     expect(pickAtCenter(scene, { plane: originPlane(5), pickPlanes: true })).toMatchObject({ shapeId: 'datum', sub: { type: 'plane' } });
-    // A plane() quad in front of a face still takes it: only the origin planes gave way.
-    scene.add(wall('block', -6));
-    expect(pickAtCenter(scene, { pickPlanes: true })).toMatchObject({ shapeId: 'datum', sub: { type: 'plane' } });
   });
 
   it('are not taken through a face the filter leaves unpickable: the face is still under the cursor', () => {
@@ -154,11 +152,45 @@ describe('origin planes are the lowest-priority pick', () => {
   });
 });
 
-describe('originPlaneTakes', () => {
+describe('plane() quads give way like the origin planes', () => {
+  it('lose a face behind them, whatever its depth', () => {
+    const scene = new Scene();
+    scene.add(planeQuad('datum', 5), wall('block', -2));
+    expect(pickAtCenter(scene, { pickPlanes: true })).toMatchObject({ shapeId: 'block', sub: { type: 'face', index: 0 } });
+  });
+
+  it('are taken where no face is under the cursor, a face behind nothing visible included', () => {
+    const scene = new Scene();
+    scene.add(planeQuad('datum', 5));
+    expect(pickAtCenter(scene, { pickPlanes: true })).toMatchObject({ shapeId: 'datum', sub: { type: 'plane' } });
+    scene.add(wall('far', -5, Math.PI));
+    expect(pickAtCenter(scene, { pickPlanes: true })).toMatchObject({ shapeId: 'datum', sub: { type: 'plane' } });
+  });
+
+  it('lose an edge behind them', () => {
+    const scene = new Scene();
+    scene.add(planeQuad('datum', 5), line(-2, { shapeId: 'rim', edgeIndex: 3, isEdgeLine: true }));
+    expect(pickAtCenter(scene, { pickPlanes: true })).toMatchObject({ shapeId: 'rim', sub: { type: 'edge', index: 3 } });
+  });
+
+  it('are not taken through a face the filter leaves unpickable', () => {
+    const scene = new Scene();
+    scene.add(planeQuad('datum', 5), wall('block', -2));
+    expect(pickAtCenter(scene, { pickPlanes: true, pickFilter: 'edge' })).toBeNull();
+  });
+
+  it('are only picked while a tool takes planes', () => {
+    const scene = new Scene();
+    scene.add(planeQuad('datum', 5));
+    expect(pickAtCenter(scene)).toBeNull();
+  });
+});
+
+describe('planeTakes', () => {
   it('takes the plane only when it is under the cursor and no face is', () => {
-    expect(originPlaneTakes(true, false)).toBe(true);
-    expect(originPlaneTakes(true, true)).toBe(false);
-    expect(originPlaneTakes(false, false)).toBe(false);
-    expect(originPlaneTakes(false, true)).toBe(false);
+    expect(planeTakes(true, false)).toBe(true);
+    expect(planeTakes(true, true)).toBe(false);
+    expect(planeTakes(false, false)).toBe(false);
+    expect(planeTakes(false, true)).toBe(false);
   });
 });

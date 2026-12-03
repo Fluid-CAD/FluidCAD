@@ -148,6 +148,31 @@ describe('statement values', () => {
     expect(picker.isEmpty).toBe(true);
   });
 
+  it('take a curve object whole for a wire value, whichever of its curves the click lies on', () => {
+    /** An intersection of two curves: a closed loop of one edge, and an open run of two. */
+    const ic = {
+      id: 'ic', type: 'intersect', name: 'Intersection Curve 1', parentId: 'part', ownShapes: [], sourceLocation: at(15, 13),
+      sceneShapes: [
+        { shapeId: 'ic-loop', shapeType: 'wire', meshes: [{ vertices: [0, 0, 0, 1, 0, 0], normals: [], indices: [0, 1], edgeIndex: 0 }] },
+        {
+          shapeId: 'ic-run', shapeType: 'wire',
+          meshes: [0, 1].map(edgeIndex => ({ vertices: [0, 0, 0, 1, 0, 0], normals: [], indices: [0, 1], edgeIndex })),
+        },
+      ],
+    } as SceneObjectRender;
+    const picker = mount({ picker: 'sketch', wire: true, label: 'Rail' });
+    picker.setScene(inPart([...scene(), ic]), { dropEntities: true });
+    const IC = [{ kind: 'statement', filePath: FILE, line: 15, column: 13 }];
+
+    expect(picker.takeSketchWire('ic-run')).toBe('taken');
+    expect(picker.request()).toEqual(IC);
+    // The other curve of it is the same pick: a wire value names statements only.
+    expect(picker.takeSketchWire('ic-loop')).toBe('taken');
+    expect(picker.isEmpty).toBe(true);
+    expect(picker.takeRow(ic)).toBe('taken');
+    expect(picker.request()).toEqual(IC);
+  });
+
   it('take a world axis, an axis statement or an edge as an axis', () => {
     const picker = mount({ picker: 'axis', label: 'Around' });
     expect(picker.channels()).toMatchObject({ pickFilter: 'edge', axes: true, standardAxes: true, standardPlanes: false });

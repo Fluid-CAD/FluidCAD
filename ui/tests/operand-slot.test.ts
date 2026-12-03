@@ -67,12 +67,15 @@ function mount(kind: OperandKind, multiple = true, ordered = false, lastSelectio
   const text = () => host.textContent?.replace(/\s+/g, ' ').trim() ?? '';
   const remove = (index: number) =>
     host.querySelectorAll<HTMLButtonElement>('button[title="Remove this selection"]')[index].click();
-  /** The picks as Apply reads them: an object by its row id, an entity as it is, an ordered list's kept element by its place. */
+  /** The picks as Apply reads them: an object by its row id, an entity and one curve's edges as they are, an ordered list's kept element by its place. */
   const sent = () => {
     const picks = control.picks();
     return 'keep' in picks ? 'keep' : picks.picks.map((pick) => {
       if (pick.kind === 'kept') {
         return `kept:${pick.sourceIndex}`;
+      }
+      if (pick.kind === 'edges') {
+        return pick;
       }
       return pick.kind === 'object' ? pick.row.id : pick.entity;
     });
@@ -154,6 +157,86 @@ describe('OperandSlotControl — a curve row', () => {
       wireIds: ['rail-wire', 'ring-wire'],
       shapeIds: [],
     });
+  });
+});
+
+describe('OperandSlotControl — one curve of a curve object', () => {
+  /** An intersection `ic` of two curves: a closed loop of one edge and an open run of two. */
+  const ic = (mint = '') => row({
+    id: 'ic', type: 'intersect', name: 'Intersection Curve 1',
+    sceneShapes: [
+      shape(`ic-loop${mint}`, 'wire', { meshes: [{ ...MESH[0], edgeIndex: 0 }] }),
+      shape(`ic-run${mint}`, 'wire', { meshes: [{ ...MESH[0], edgeIndex: 0 }, { ...MESH[0], edgeIndex: 1 }] }),
+    ],
+  }, 12);
+  const RUN = { kind: 'edges', shapeId: 'ic-run', indices: [0, 1] };
+  const LOOP = { kind: 'edges', shapeId: 'ic-loop', indices: [0] };
+  /** The scene with `ic`'s two curves the only ones labelled "Curve": the rail and the mirror's trace left out. */
+  const curves = (mint = '') => [...scene(mint).filter(o => o.id !== 'rail' && o.id !== 'twin'), ic(mint)];
+
+  function withCurves(multiple = true) {
+    const rig = mount('curve', multiple);
+    rig.control.setScene(curves());
+    return rig;
+  }
+
+  it('takes the curve the edge lies on as one pick, its chip named after the curve and the object, sent as that curve\'s edges', () => {
+    const { control, chips, sent } = withCurves();
+    expect(control.takeClick('ic-run', edge(1))).toBe('taken');
+    expect(chips()).toEqual(['Curve 2 · Intersection Curve 1']);
+    expect(sent()).toEqual([RUN]);
+    // Only that curve lights.
+    expect(control.highlight()).toEqual({ entities: [], wireIds: ['ic-run'], shapeIds: [] });
+
+    // The other curve is a pick of its own; the same curve again comes back off.
+    expect(control.takeClick('ic-loop', edge(0))).toBe('taken');
+    expect(sent()).toEqual([RUN, LOOP]);
+    expect(control.takeClick('ic-run', edge(0))).toBe('taken');
+    expect(sent()).toEqual([LOOP]);
+  });
+
+  it('names the curve after the object\'s variable', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(init.body as string);
+      return { ok: true, json: async () => ({ names: body.lines.map((line: number) => line === 12 ? 'ic' : null) }) };
+    }));
+    const { control, chips } = withCurves();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    control.takeClick('ic-run', edge(0));
+    expect(chips()).toEqual(['Curve 2 · ic']);
+  });
+
+  it('grows a curve to the whole object on a double-click, in the place of its curves, and a curve takes the whole object\'s place', async () => {
+    const { control, chips, sent } = withCurves();
+    control.takeClick('ic-loop', edge(0));
+    control.takeClick('ic-run', edge(0));
+    expect(await control.takeDoubleClick('ic-run', edge(0))).toBe('taken');
+    expect(chips()).toEqual(['Intersection Curve 1']);
+    expect(sent()).toEqual(['ic']);
+    expect(control.highlight().wireIds).toEqual(['ic-loop', 'ic-run']);
+
+    control.takeClick('ic-loop', edge(0));
+    expect(sent()).toEqual([LOOP]);
+  });
+
+  it('takes the object\'s timeline row whole', () => {
+    const { control, sent } = withCurves();
+    control.takeClick('ic-run', edge(1));
+    expect(control.takeRow(ic())).toBe('taken');
+    expect(sent()).toEqual(['ic']);
+  });
+
+  it('takes an edge of the selection made before the dialog as the curve it lies on', () => {
+    const { control, sent } = withCurves();
+    expect(control.takeSelection([{ shapeId: 'ic-run', sub: edge(1) }])).toEqual({ held: true, left: [] });
+    expect(sent()).toEqual([RUN]);
+  });
+
+  it('re-finds the curve after a render by its place among the object\'s curves', () => {
+    const { control, sent } = withCurves();
+    control.takeClick('ic-run', edge(1));
+    expect(control.setScene(curves('-2'))).toBe(false);
+    expect(sent()).toEqual([{ ...RUN, shapeId: 'ic-run-2' }]);
   });
 });
 

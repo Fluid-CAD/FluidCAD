@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
+import { BufferGeometry, Group, LineBasicMaterial, LineSegments, Scene } from 'three';
 import { Viewer } from '../src/viewer';
 
 // The viewer dedups hover by entity: moving along the face/edge already
@@ -43,5 +44,48 @@ describe('viewer hover move', () => {
       ['solid', { type: 'edge', index: 3 }, 120, 80],
       ['solid', { type: 'edge', index: 3 }, 140, 90],
     ]);
+  });
+});
+
+// While a dialog takes curves (its sketch wires armed), a click on an edge of
+// a curve object takes the curve that edge lies on — the whole wire it is
+// drawn in — so the hover lights every edge of that one curve, and no other
+// curve of the object. Anywhere else the hover stays on the one edge.
+describe('viewer hover on a curve of its own', () => {
+  /** A curve's wire drawn as `edges` lines, each tagged as the edge of a curve object the scene draws. */
+  function wire(shapeId: string, edges: number, curveEdge = true): Group {
+    const holder = new Group();
+    holder.userData.shapeId = shapeId;
+    for (let edgeIndex = 0; edgeIndex < edges; edgeIndex++) {
+      const line = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: 0x0000ff }));
+      Object.assign(line.userData, { edgeIndex, isEdgeLine: true, ...(curveEdge ? { curveEdge: true } : {}) });
+      holder.add(line);
+    }
+    return holder;
+  }
+
+  /** Hover edge 0 of `ic-run` over an intersection's two curves (and a body's edges), with the sketch wires armed or not; the lit lines by wire. */
+  function hover(pickSketchWires: boolean, shapeId = 'ic-run') {
+    const scene = new Scene();
+    const loop = wire('ic-loop', 1);
+    const run = wire('ic-run', 2);
+    const body = wire('block', 2, false);
+    scene.add(loop, run, body);
+    const viewer = { pickSketchWires, resolveScope: () => scene, ctx: { requestRender: () => {} } };
+    const applyHoverEdge = (Viewer.prototype as unknown as {
+      applyHoverEdge(this: unknown, shapeId: string, edgeIndex: number, instanceId: string | null): void;
+    }).applyHoverEdge;
+    applyHoverEdge.call(viewer, shapeId, 0, null);
+    const lit = (holder: Group) => holder.children.map(line => (line as LineSegments).userData.hoverOriginalColor !== undefined);
+    return { loop: lit(loop), run: lit(run), body: lit(body) };
+  }
+
+  it('lights every edge of the hovered curve while the dialog takes curves, and no other curve', () => {
+    expect(hover(true)).toEqual({ loop: [false], run: [true, true], body: [false, false] });
+  });
+
+  it('lights the one edge with the sketch wires off, and on a body', () => {
+    expect(hover(false)).toEqual({ loop: [false], run: [true, false], body: [false, false] });
+    expect(hover(true, 'block')).toEqual({ loop: [false], run: [false, false], body: [true, false] });
   });
 });

@@ -151,6 +151,46 @@ describe('Sweep — a curve object as the path', () => {
   });
 });
 
+describe('Sweep — one curve of a curve object as the path', () => {
+  /** An intersection of two curves, a closed loop of one edge and an open run of two, in place of the rail. */
+  const withIc = (): SceneObjectRender[] => [...scene().filter(row => row.id !== 'rail'), {
+    id: 'ic', type: 'intersect', name: 'Intersection Curve 1', ownShapes: [], sourceLocation: at(8),
+    sceneShapes: [
+      { shapeId: 'ic-loop', shapeType: 'wire', meshes: [{ ...MESH[0], edgeIndex: 0 }] },
+      { shapeId: 'ic-run', shapeType: 'wire', meshes: [{ ...MESH[0], edgeIndex: 0 }, { ...MESH[0], edgeIndex: 1 }] },
+    ],
+  }];
+  const RUN = [0, 1].map(index => ({ shapeId: 'ic-run', sub: { type: 'edge' as const, index } }));
+
+  it('a click on an edge of an object of several curves takes the curve it lies on, sent and previewed as its edges', async () => {
+    const { service, pathChips, edge, sentPath } = mount();
+    service.update(withIc());
+    edge('ic-run', 1);
+    expect(pathChips()).toEqual(['Curve 2 · Intersection Curve 1']);
+    expect(await sentPath()).toEqual({ kind: 'edges', entities: RUN, chains: [] });
+    expect(vi.mocked(api.fetchFeatureGhostResult).mock.calls.at(-1)![0]).toMatchObject({
+      path: { kind: 'edges', entities: [{ shapeId: 'ic-run', index: 0 }, { shapeId: 'ic-run', index: 1 }] },
+    });
+    service.exit();
+  });
+
+  it('a double-click, or the object\'s timeline row, takes the whole object', async () => {
+    const { service, pathChips, edge, sentPath } = mount();
+    service.update(withIc());
+    edge('ic-run', 0);
+    edge('ic-run', 0);
+    await service.handleDoubleClick('ic-run', { type: 'edge', index: 0 });
+    expect(pathChips()).toEqual(['Intersection Curve 1']);
+    expect(await sentPath()).toEqual({ kind: 'sketch', ...at(8) });
+
+    edge('ic-loop');
+    expect(pathChips()).toEqual(['Curve 1 · Intersection Curve 1']);
+    expect(service.handleTimelinePick(withIc().find(row => row.id === 'ic')!)).toBe(true);
+    expect(pathChips()).toEqual(['Intersection Curve 1']);
+    service.exit();
+  });
+});
+
 describe('Sweep — a loop as the path', () => {
   const edgeOf = (shapeId: string, index: number): SelectedEntity => ({ shapeId, sub: { type: 'edge', index } });
   const FACE_LOOP = [0, 1, 2, 3].map(i => edgeOf('block-solid', i));

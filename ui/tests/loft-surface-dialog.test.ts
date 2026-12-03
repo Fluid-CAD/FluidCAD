@@ -53,7 +53,7 @@ const services: { exit(): void }[] = [];
 const FILE = '/ws/skin.part.js';
 const at = (line: number, column = 0) => ({ filePath: FILE, line, column });
 /** The variables the statements are bound to, by line: the chips' labels once the lookup answers. */
-const NAMES: Record<number, string> = { 2: 'a', 4: 'b', 6: 'c1', 8: 'c2', 11: 'br', 12: 'ring' };
+const NAMES: Record<number, string> = { 2: 'a', 4: 'b', 6: 'c1', 8: 'c2', 11: 'br', 12: 'ring', 14: 'ic' };
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -426,6 +426,64 @@ describe('Loft — the profiles of a surface, one argument each', () => {
     rig.click(edge(4));
     expect(rig.message()).toBe('A guide is a sketch or a curve — an edge of a body can only be part of a profile.');
     expect(rig.chips('profiles-slot')).toEqual([]);
+  });
+});
+
+describe('Loft — one curve of a curve object', () => {
+  /** An intersection `ic` of two curves: a closed loop of one edge, and an open run of two. */
+  const IC: Row = {
+    id: 'ic', type: 'intersect', name: 'Intersection Curve 1', ownShapes: [], sourceLocation: at(14),
+    sceneShapes: [
+      { shapeId: 'ic-loop', shapeType: 'wire', meshes: [edgeLine(circlePoints([5, 5, 0], 4), 0)] },
+      { shapeId: 'ic-run', shapeType: 'wire', meshes: [edgeLine([[0, 0, 10], [5, 0, 12]], 0), edgeLine([[5, 0, 12], [10, 0, 10]], 1)] },
+    ],
+  };
+  /** The scene with `ic`'s curves for its only ones: the bridge and the ring left out. */
+  const withIc = () => rows(...OPEN_A, ...CLOSED_1, BOX, IC);
+
+  it('takes either curve as a profile of its own, named after the curve and the object, lit alone and sent as its edges', async () => {
+    server.routes.set('api/feature-ghost', () => SURFACE_BODY);
+    const rig = await opened(withIc());
+    rig.surface();
+    rig.click(edge(0, 'ic-loop'));
+    rig.click(edge(1, 'ic-run'));
+    expect(rig.chips('profiles-slot')).toEqual(['Curve 1 · ic', 'Curve 2 · ic']);
+    expect(rig.highlights.at(-1)).toMatchObject({ entities: [], wireIds: ['ic-loop', 'ic-run'] });
+    // The second is open, read off its own two edges.
+    expect(rig.prompt('guides')).toContain('profile 2 is open');
+    await previewed();
+    expect(lastPreview().profiles).toEqual([
+      { kind: 'edges', entities: [edge(0, 'ic-loop')] },
+      { kind: 'edges', entities: [edge(0, 'ic-run'), edge(1, 'ic-run')] },
+    ]);
+    expect(lastGhost().profiles).toEqual([
+      { kind: 'edges', entities: [{ shapeId: 'ic-loop', index: 0 }] },
+      { kind: 'edges', entities: [{ shapeId: 'ic-run', index: 0 }, { shapeId: 'ic-run', index: 1 }] },
+    ]);
+    // Either edge of a curve is that curve: it comes back off.
+    rig.click(edge(0, 'ic-run'));
+    expect(rig.chips('profiles-slot')).toEqual(['Curve 1 · ic']);
+  });
+
+  it('takes the whole object for a double-click and for its timeline row, and only whole as a guide', async () => {
+    const rig = await opened(withIc());
+    rig.surface();
+    // The viewer's double-click: its two clicks land first.
+    rig.click(edge(0, 'ic-run'));
+    rig.click(edge(0, 'ic-run'));
+    await rig.service.handleDoubleClick('ic-run', edge(0, 'ic-run').sub);
+    expect(rig.chips('profiles-slot')).toEqual(['ic']);
+    expect(rig.highlights.at(-1)?.wireIds).toEqual(['ic-loop', 'ic-run']);
+    // Its row again takes it back off; one curve of it then takes a place of its own.
+    expect(rig.row('ic')).toBe(true);
+    rig.click(edge(0, 'ic-loop'));
+    expect(rig.chips('profiles-slot')).toEqual(['Curve 1 · ic']);
+
+    const guides = await opened(withIc());
+    guides.surface();
+    guides.arm('guides');
+    guides.click(edge(1, 'ic-run'));
+    expect(guides.chips('guides-slot')).toEqual(['ic']);
   });
 });
 

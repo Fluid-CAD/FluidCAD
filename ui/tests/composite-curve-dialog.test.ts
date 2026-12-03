@@ -465,6 +465,57 @@ describe('the Composite Curve dialog', () => {
   });
 });
 
+describe('the Composite Curve dialog — one curve of a curve object', () => {
+  /** The box and an intersection `ic` of two curves — a closed loop of one edge, an open run of two — for the scene's only curves. */
+  const withIc = () => [rowOf('box'), {
+    id: 'ic', type: 'intersect', name: 'Intersection Curve 1', ownShapes: [], sourceLocation: at(11),
+    sceneShapes: [
+      { shapeId: 'ic-loop', shapeType: 'wire', meshes: [{ ...MESH[0], edgeIndex: 0 }] },
+      { shapeId: 'ic-run', shapeType: 'wire', meshes: [{ ...MESH[0], edgeIndex: 0 }, { ...MESH[0], edgeIndex: 1 }] },
+    ],
+  }] as unknown as SceneObjectRender[];
+  const LOOP = { kind: 'edges', shapeId: 'ic-loop', indices: [0] };
+  const RUN = { kind: 'edges', shapeId: 'ic-run', indices: [0, 1] };
+
+  beforeEach(() => {
+    server.routes.set('api/sketch-names', body => ({ names: body.lines.map((line: number) => line === 11 ? 'ic' : null) }));
+    server.routes.set('api/feature-ghost', () => TWO_RUNS);
+  });
+
+  it('takes each curve as a piece of its own, in pick order, previewed and applied as each curve\'s edges', async () => {
+    vi.spyOn(FeatureGhostOverlay.prototype, 'set').mockImplementation(() => {});
+    const rig = mount(withIc());
+    rig.service.enter();
+    await vi.advanceTimersByTimeAsync(0);
+    rig.click(edge(1, 'ic-run'));
+    rig.click(edge(0, 'ic-loop'));
+    expect(rig.chips()).toEqual(['Curve 2 · ic', 'Curve 1 · ic']);
+    expect(rig.highlights.at(-1)).toMatchObject({ entities: [], wireIds: ['ic-run', 'ic-loop'] });
+    await vi.advanceTimersByTimeAsync(300);
+    expect(sent('api/feature-ghost').at(-1)).toEqual({ feature: 'curve', parts: [RUN, LOOP] });
+
+    rig.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applies()).toEqual([{ feature: 'curve', parts: [RUN, LOOP] }]);
+  });
+
+  it('grows a curve to the whole object on a double-click, in the place of the curves it holds', async () => {
+    const rig = mount(withIc());
+    rig.service.enter();
+    await vi.advanceTimersByTimeAsync(0);
+    rig.click(edge(0, 'ic-loop'));
+    // The viewer's double-click: its two clicks land first.
+    rig.click(edge(0, 'ic-run'));
+    rig.click(edge(0, 'ic-run'));
+    await rig.service.handleDoubleClick('ic-run', edge(0, 'ic-run').sub);
+    expect(rig.chips()).toEqual(['ic']);
+    expect(rig.highlights.at(-1)).toMatchObject({ wireIds: ['ic-loop', 'ic-run'] });
+    rig.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applies()).toEqual([{ feature: 'curve', parts: [{ kind: 'statement', ...at(11) }] }]);
+  });
+});
+
 describe('editing a composite curve', () => {
   const TARGET: FeatureEditTarget = at(12);
   const PARSED = {

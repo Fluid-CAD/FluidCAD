@@ -515,6 +515,62 @@ describe('the Fill dialog — requests', () => {
   });
 });
 
+describe('the Fill dialog — one curve of a curve object', () => {
+  /** The scene with an intersection `ic` of two curves — a closed loop of one edge, an open run of two — for its only curves. */
+  const withIc = () => [...scene().filter(o => o.id !== 'br'), {
+    id: 'ic', type: 'intersect', name: 'Intersection Curve 1', ownShapes: [], sourceLocation: at(11),
+    sceneShapes: [
+      { shapeId: 'ic-loop', shapeType: 'wire', meshes: [{ ...MESH[0], edgeIndex: 0 }] },
+      { shapeId: 'ic-run', shapeType: 'wire', meshes: [{ ...MESH[0], edgeIndex: 0 }, { ...MESH[0], edgeIndex: 1 }] },
+    ],
+  }] as unknown as SceneObjectRender[];
+  const LOOP = { kind: 'edges', shapeId: 'ic-loop', indices: [0] };
+  const IC = { kind: 'statement', ...at(11) };
+
+  beforeEach(() => {
+    server.routes.set('api/sketch-names', body => ({ names: body.lines.map((line: number) => line === 11 ? 'ic' : null) }));
+    server.routes.set('api/feature-ghost', () => SURFACE);
+  });
+
+  it('takes the curve a click lies on as one chip, lit alone, previewed and applied as that curve\'s edges', async () => {
+    const rig = mount(withIc());
+    rig.service.enter();
+    await vi.advanceTimersByTimeAsync(0);
+    rig.click(edge(0, 'ic-loop'));
+    expect(rig.chips('boundary')).toEqual(['Curve 1 · ic']);
+    expect(rig.highlights.at(-1)).toMatchObject({ entities: [], wireIds: ['ic-loop'] });
+    await vi.advanceTimersByTimeAsync(300);
+    expect(sent('api/feature-ghost').at(-1)).toEqual({ feature: 'fill', boundary: [LOOP], continuity: 'g0', adjacent: [], guides: [], op: 'add' });
+
+    rig.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applies()).toEqual([{ feature: 'fill', boundary: [LOOP], continuity: 'g0', adjacent: [], guides: [], op: 'add' }]);
+  });
+
+  it('takes the whole object on a double-click and by its timeline row, both curves lit', async () => {
+    const rig = mount(withIc());
+    rig.service.enter();
+    await vi.advanceTimersByTimeAsync(0);
+    rig.click(edge(1, 'ic-run'));
+    expect(rig.chips('boundary')).toEqual(['Curve 2 · ic']);
+    // A double-click's two clicks toggle the curve; the whole object takes its place either way.
+    rig.click(edge(1, 'ic-run'));
+    await rig.service.handleDoubleClick('ic-run', edge(1, 'ic-run').sub);
+    expect(rig.chips('boundary')).toEqual(['ic']);
+    expect(rig.highlights.at(-1)).toMatchObject({ wireIds: ['ic-loop', 'ic-run'] });
+
+    const row = mount(withIc());
+    row.service.enter();
+    await vi.advanceTimersByTimeAsync(0);
+    row.click(edge(0, 'ic-loop'));
+    expect(row.service.handleTimelinePick(withIc().find(o => o.id === 'ic')!)).toBe(true);
+    expect(row.chips('boundary')).toEqual(['ic']);
+    row.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(applies().at(-1)).toMatchObject({ boundary: [IC] });
+  });
+});
+
 describe('the Fill dialog — preview, refusals and warnings', () => {
   it('previews the fill as a surface from the first boundary pick, following the continuity and the rows', async () => {
     server.routes.set('api/feature-ghost', () => SURFACE);

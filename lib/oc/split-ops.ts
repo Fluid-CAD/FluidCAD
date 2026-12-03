@@ -208,7 +208,7 @@ export class SplitOps {
           pieces.push({ body: wrapped, ...sided });
         }
         try {
-          SplitOps.requireVolume(solid, piecesVolume);
+          SplitOps.requireVolume(solid, piecesVolume, () => rawPieces.reduce((sum, raw) => sum + SplitOps.exactVolume(raw), 0));
         } catch (error) {
           pieces.forEach(piece => piece.body.dispose());
           throw error;
@@ -377,7 +377,7 @@ export class SplitOps {
       return false;
     }
     try {
-      SplitOps.requireVolume(solid, ShapeProps.getVolumeAndCentroid(merged.getShape()).volume);
+      SplitOps.requireVolume(solid, ShapeProps.getVolumeAndCentroid(merged.getShape()).volume, () => SplitOps.exactVolume(merged.getShape()));
       return ShapeValidator.validate(merged.getShape()).findings.length === 0;
     } catch {
       return false;
@@ -544,7 +544,7 @@ export class SplitOps {
       if (body.isSolid()) {
         const solid = SplitOps.onlySolid(result);
         try {
-          SplitOps.requireVolume(body, ShapeProps.getVolumeAndCentroid(solid.getShape()).volume);
+          SplitOps.requireVolume(body, ShapeProps.getVolumeAndCentroid(solid.getShape()).volume, () => SplitOps.exactVolume(solid.getShape()));
         } catch (error) {
           solid.dispose();
           throw error;
@@ -659,13 +659,36 @@ export class SplitOps {
   /**
    * A splitter result that lost or doubled material is a kernel failure,
    * never geometry a user asked for: `volume` must be the solid's.
+   *
+   * `volume` is read by the fixed-order quadrature, which is cheap and
+   * misreads a face trimmed by fitted curves — a freeform face a fuse cut
+   * a hole in, or one divided along a projected curve — by a share that
+   * changes when the face is divided: measured on a lofted body with a
+   * wing fused in, 9e-5 of the volume, with no material lost. So a volume
+   * it finds off is read again by the adaptive integration, `exact` for
+   * the result and the same for the solid, before the split is refused.
    */
-  private static requireVolume(solid: Shape, volume: number): void {
+  private static requireVolume(solid: Shape, volume: number, exact: () => number): void {
     const sourceVolume = ShapeProps.getVolumeAndCentroid(solid.getShape()).volume;
-    const budget = Math.max(mmTol3(1e-6), Math.abs(sourceVolume) * 1e-5);
-    if (!Number.isFinite(volume) || Math.abs(volume - sourceVolume) > budget) {
-      throw new Error(`split: the pieces do not add up to the solid (${volume} vs ${sourceVolume}) — the kernel lost material at the cut.`);
+    if (SplitOps.sameVolume(volume, sourceVolume)) {
+      return;
     }
+    const exactVolume = exact();
+    const exactSource = SplitOps.exactVolume(solid.getShape());
+    if (!SplitOps.sameVolume(exactVolume, exactSource)) {
+      throw new Error(`split: the pieces do not add up to the solid (${exactVolume} vs ${exactSource}) — the kernel lost material at the cut.`);
+    }
+  }
+
+  /** Whether a result's volume is the source's, within what the integration itself is off by. */
+  private static sameVolume(volume: number, sourceVolume: number): boolean {
+    const budget = Math.max(mmTol3(1e-6), Math.abs(sourceVolume) * 1e-5);
+    return Number.isFinite(volume) && Math.abs(volume - sourceVolume) <= budget;
+  }
+
+  /** A shape's volume by the adaptive integration (`ShapeProps.getProperties`). */
+  private static exactVolume(shape: TopoDS_Shape): number {
+    return ShapeProps.getProperties(shape).volumeMm3;
   }
 
   /** {@link requireVolume} for a surface: the pieces' areas must make the surface's. */

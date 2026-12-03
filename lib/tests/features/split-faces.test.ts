@@ -7,7 +7,10 @@ import select from "../../core/select.js";
 import split from "../../core/split.js";
 import color from "../../core/color.js";
 import revolve from "../../core/revolve.js";
-import { circle, line, project } from "../../core/2d/index.js";
+import loft from "../../core/loft.js";
+import fill from "../../core/fill.js";
+import fuse from "../../core/fuse.js";
+import { circle, ellipse, line, project, spline } from "../../core/2d/index.js";
 import { face } from "../../filters/index.js";
 import { Split } from "../../features/split.js";
 import { LazySelectionSceneObject } from "../../features/lazy-scene-object.js";
@@ -583,6 +586,48 @@ describe("split of faces", () => {
       const result = ghost(scene, { keep: 'front', targets: [{ filePath: FILE, line: 2 }], plane: { kind: 'standard', plane: 'yz' } });
 
       expect(result.ok && result.solids.map(entry => entry.kind)).toEqual([undefined, 'surface', 'remove']);
+    });
+  });
+
+  describe("a freeform face trimmed by fitted curves", () => {
+    /** An airfoil on `on`: two splines from its nose at [x, z] to its tail a chord `c` behind. */
+    const airfoil = (on: "xz" | ReturnType<typeof plane>, x: number, z: number, c: number) => sketch(on as "xz", () => {
+      const at = ([u, v]: number[]): [number, number] => [x + u * c, z + v * c];
+      spline([x, z], ...[[0.02, 0.028], [0.1, 0.06], [0.3, 0.082], [0.6, 0.058], [0.85, 0.024]].map(at), [x + c, z]);
+      spline([x, z], ...[[0.02, -0.02], [0.1, -0.034], [0.3, -0.04], [0.6, -0.024], [0.85, -0.008]].map(at), [x + c, z]);
+    });
+
+    // The quadrature the split checks its volume with reads the hull's skin,
+    // once the wing has cut a hole in it, 9e-5 of the volume apart before
+    // and after the skin is divided: no material is lost, and the split
+    // must not say so.
+    it("divides a lofted hull's skin along a curve laid on it once a wing is fused in, the volume kept", () => {
+      const sections = [[12, 9, 9, 0], [50, 17, 18, 2], [110, 20, 22, 4], [190, 18, 19, 5], [270, 8, 9, 10], [300, 3, 4, 13]]
+        .map(([x, w, h, z]) => sketch(plane("yz", x), () => {
+          ellipse([0, z], w, h);
+        }));
+      const skin = loft(...sections).surface();
+      const nose = fill(skin.startEdges()).continuity("g1");
+      const hull = fill(nose.boundaryEdges()).continuity("g1");
+      const wingSkin = loft(airfoil("xz", 92, -9, 72), airfoil(plane("xz", 180), 140, 3, 30)).surface();
+      const tip = fill(wingSkin.endEdges());
+      const wing = fill(tip.boundaryEdges());
+      fuse(hull, wing);
+      const wall = select(face().adjacentTo(nose.faces()));
+      const ring = sketch(plane("xy", 60), () => {
+        ellipse([64, 0], 22, 10);
+      });
+      const sp = split(project(ring, wall), wall) as unknown as Split;
+
+      render();
+
+      expect(errorOf(sp)).toBeNull();
+      const [divided] = asObject(sp).getShapes().filter((shape): shape is Solid => shape instanceof Solid);
+      // The hull and the wing as fused, by the adaptive integration: nothing lost.
+      expectSoundSolid(divided, 291006.49, 1);
+      // The skin in two, the nose, the tail, and the wing's top, bottom and tip.
+      expect(divided.getFaces()).toHaveLength(7);
+      expect([sp.front(), sp.back()].map(sel => facesOf(sel).length)).toEqual([1, 1]);
     });
   });
 });

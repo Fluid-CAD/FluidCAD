@@ -773,7 +773,8 @@ export class ExtrudeFeatureService {
    * target; and with the profile slot holding the viewport, a face click
    * sets the profile (clicking a picked face again clears it). Empty-space
    * clicks keep everything. A surface's profile slot takes the click as a
-   * curve row does: an edge as a curve object whole or as itself.
+   * curve row does: an edge as a curve object whole, as its one curve
+   * clicked, or as itself.
    */
   handleClick(shapeId: string | null, sub: SubSelection): void {
     if (this.surfaceProfile.handleClick(shapeId, sub)) {

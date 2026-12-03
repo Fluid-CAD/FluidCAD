@@ -475,10 +475,10 @@ export class PartFeatureDialogs {
       // the Solid tab's Targets a face or an edge takes its solid whole; in
       // the Face tab's — a surface row — a face takes that face, grown by
       // the right-click menu's groups or a double-click's bucket; in Cut a
-      // face or an edge of a body takes that face or edge (a curve whole, a
-      // surface by its one face, in the Face tab), a sketch's wire seeds the
-      // cut and a plane quad is the cut plane. A row of the timeline lands
-      // in the row that takes it.
+      // face or an edge of a body takes that face or edge (a curve whole or
+      // its one curve clicked, a surface by its one face, in the Face tab),
+      // a sketch's wire seeds the cut and a plane quad is the cut plane. A
+      // row of the timeline lands in the row that takes it.
       claims: {
         click: (d) => d.isPicking,
         contextMenu: (d) => d.isPicking,

@@ -12,7 +12,8 @@ export const DISTANCE_HINT = 'A negative distance goes to the other side.';
  * lying on faces. Its rows:
  *
  * - **Edges**, a curve row taking several picks: an edge of a body as that
- *   edge, a sketch or a curve object whole ({@link OperandSlotControl});
+ *   edge, a sketch or a curve object whole — or its one curve clicked,
+ *   where it holds several ({@link OperandSlotControl});
  * - **On faces**, a surface row taking several: a face of a body as that
  *   face, a surface whole — the faces the edges lie on, and the result too;
  * - **Distance** ({@link DistancePanel}), measured straight through space;

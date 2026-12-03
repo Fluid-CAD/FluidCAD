@@ -533,8 +533,8 @@ export class RevolveFeatureService {
    * axis to that edge (clicking it again clears it back), an axis line sets
    * the axis to that statement, empty-space clicks keep the selection. With
    * the profile slot of a surface armed, an edge is a curve of the profile
-   * instead — a curve object whole, an edge of a body as itself — and never
-   * the axis.
+   * instead — a curve object whole, or one curve of it, an edge of a body
+   * as itself — and never the axis.
    */
   handleClick(shapeId: string | null, sub: SubSelection): void {
     if (this.surfaceProfile.handleClick(shapeId, sub)) {

@@ -372,8 +372,8 @@ function heldShapes(obj: SceneObjectRender): SceneObjectPart[] {
  * Whether the row stands in the scene as a curve of its own: a helix, a
  * curve tool's result, a loaded curve, a copy of one. Everything it holds is
  * an edge or a wire, and it holds at least one. A click on one of its edges
- * means the whole object, where an edge of a solid or a surface is taken by
- * itself.
+ * means the whole object — or, where it holds several curves, the one the
+ * edge lies on — where an edge of a solid or a surface is taken by itself.
  *
  * It is asked of what the row holds, never of its type, so a tool that
  * leaves a curve is known for it without being listed anywhere (the engine

@@ -34,8 +34,10 @@ type FillWires = {
  * that edge, a click on a line or an arc of a sketch that entity, written
  * through its sketch (`s.geometries.l1`); a double-click takes a surface's
  * rim loop or the chain a sketch's entity is drawn in, a right-click offers
- * an edge's loops and tangent chains; a curve object is taken whole, and so
- * is a sketch by its row in the timeline —, the faces the fill is
+ * an edge's loops and tangent chains; a curve object is taken whole — or,
+ * where it holds several curves, the one clicked, which a double-click grows
+ * to the whole object — and so is a sketch by its row in the timeline —,
+ * the faces the fill is
  * continuous with, each a single face, and the guides, picked as the
  * boundary is, and vertices. Edges selected before the dialog opened fill
  * Boundary when the row can take all of the selection.

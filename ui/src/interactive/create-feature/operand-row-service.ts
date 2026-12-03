@@ -402,7 +402,8 @@ export abstract class OperandRowService<
   /**
    * The edit session's fields every edit request carries: the statement it
    * expects, and — when a re-picked row names an edge, a face or a vertex,
-   * or the tool's own fields do (`picksEntities`: a picked direction edge) —
+   * or one curve's edges, or the tool's own fields do (`picksEntities`: a
+   * picked direction edge) —
    * the boundary the selector is synthesized against. An element kept by its
    * place is written back as it was and needs none.
    */
@@ -410,7 +411,7 @@ export abstract class OperandRowService<
     // Every row's elements, the vertex rows' (`G`) among them, read alike.
     const sent = rows as Partial<RowLists<R, GuideEditRef>>;
     const picks = picksEntities
-      || this.panel.rows.some(row => sent[row]?.some(input => input.kind === 'edge' || input.kind === 'face' || input.kind === 'vertex'));
+      || this.panel.rows.some(row => sent[row]?.some(input => ['edge', 'edges', 'face', 'vertex'].includes(input.kind)));
     return {
       expectedStatement: this.session.expectedStatement,
       before: picks ? this.session.boundary ?? undefined : undefined,
@@ -678,7 +679,8 @@ export abstract class OperandRowService<
   /**
    * A double-click on an edge or a face of a body: the operand row the
    * gesture started in grows by an edge's tangent chain or rim loop, or a
-   * face's bucket (a sketch's or a surface's pick is whole already). The
+   * face's bucket (a sketch's or a surface's pick is whole already), and
+   * one curve of a curve object to the whole object. The
    * gesture's own two clicks have toggled the pick; the members join either
    * way. The answer lands only in the row that asked, if it is still armed.
    */
@@ -952,7 +954,7 @@ export abstract class OperandRowService<
           ? [{ kind: 'sketch-entity', sketch: OperandRowService.at(sketch), entity: OperandRowService.at(loc) }]
           : [{ kind: 'statement', ...OperandRowService.at(loc) }];
       }
-      return OperandRowService.entityRefs(pick.entity);
+      return pick.kind === 'edges' ? [pick] : OperandRowService.entityRefs(pick.entity);
     });
   }
 
@@ -1033,7 +1035,7 @@ export abstract class OperandRowService<
             refs.push({ kind: 'statement', filePath: loc.filePath, line: loc.line });
           }
         } else {
-          refs.push(...OperandRowService.entityRefs(pick.entity));
+          refs.push(...pick.kind === 'edges' ? [pick] : OperandRowService.entityRefs(pick.entity));
         }
       }
       return orNone();

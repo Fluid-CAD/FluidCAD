@@ -1,4 +1,4 @@
-import { gotoSource, type SelectionBoundaryRef, type SourceSlotRef } from '../../api';
+import { gotoSource, type EdgesRef, type SelectionBoundaryRef, type SourceSlotRef } from '../../api';
 import { curveClosure, edgeChains, entityEdgeLine, type EdgeLine } from '../../helpers/edge-chains';
 import type { SceneObjectRender, SubSelection } from '../../types';
 import type { SelectedEntity } from '../../viewer';
@@ -6,17 +6,19 @@ import { expandDoubleClick } from '../pick-expansion';
 import { PickSlot, type PickSlotChip } from '../pick-slot';
 import { consumedReveal } from './consumed-reveal';
 import {
-  OperandOptions, type OperandHighlight, type OperandKind, type OperandOption, type ScenePick,
+  curveEdgesRef, OperandOptions, pickSource, type OperandHighlight, type OperandKind, type OperandOption, type ScenePick,
 } from './operand-options';
 import { NO_CHANNELS, type PickChannels, type PickOutcome } from './schema/schema-pickers';
-import { keepChip, sourceChip, wireEdgeLines } from './sketch-profiles';
+import { keepChip, sourceChip } from './sketch-profiles';
 
 export type { OperandKind } from './operand-options';
 
 /**
  * One pick of an operand slot, as Apply sends it: a whole object, written
  * as its variable, or an edge or a face of a body, written as a selector —
- * a vertex, where the row takes them, as the point it names —
+ * a vertex, where the row takes them, as the point it names; one curve of
+ * a curve object that holds several, its edges as one pick ({@link EdgesRef},
+ * written through the object: `ic.edges(1, 2)`) —
  * or, in an edit of an ordered list, one element of the statement's own
  * argument kept as written, by its place there (`sourceIndex`), with what
  * the engine resolved it to (`ref`, null until it answers) for the preview.
@@ -25,6 +27,7 @@ export type OperandSlotPick =
   /** `sketch`: the sketch the row is drawn in, when the pick is one entity of a sketch on its own. */
   | { kind: 'object'; row: SceneObjectRender; sketch?: SceneObjectRender }
   | { kind: 'entity'; entity: SelectedEntity }
+  | EdgesRef
   | { kind: 'kept'; sourceIndex: number; ref: SourceSlotRef | null };
 
 /**
@@ -71,6 +74,17 @@ const ROW_REFUSAL = {
 /** How a chip names an edge, a face or a vertex picked as itself. */
 export const ENTITY_CHIP = { edge: 'Picked edge', face: 'Picked face', vertex: 'Picked vertex' } as const;
 
+/**
+ * A pick's chip, removable: a statement by its label — one curve of a curve
+ * object as `Curve 2 · ic` — with its line, which jumps to it; an edge, a
+ * face or a vertex as what it is.
+ */
+export function pickChip(pick: ScenePick, opts: { badge?: string } = {}): PickSlotChip {
+  return pick.kind === 'entity'
+    ? { label: ENTITY_CHIP[pick.entity.sub.type], badge: opts.badge, removable: true }
+    : sourceChip(pickSource(pick), { badge: opts.badge, removable: true });
+}
+
 const LAST_SELECTION_CHIP: PickSlotChip = {
   label: 'Current: last selection',
   title: 'Not written in the statement: it takes the selection made before it',
@@ -82,9 +96,11 @@ const LAST_SELECTION_CHIP: PickSlotChip = {
  * means is the same in every tool that takes one, so it is decided here:
  *
  * - a **curve** row takes an edge of a curve object (a helix, a curve tool's
- *   result, a loaded curve) or a sketch's wire as the whole object, an edge
- *   of a solid or a surface as that edge, and the timeline row of a sketch
- *   or a curve object as that object;
+ *   result, a loaded curve) as the whole object while it holds one curve,
+ *   and as the curve the edge lies on where it holds several — one chip,
+ *   `Curve 2 · ic`, whose double-click takes the whole object; a sketch's
+ *   wire as the whole sketch, an edge of a solid or a surface as that edge,
+ *   and the timeline row of a sketch or a curve object as that object;
  * - a **surface** row takes a face as that face, of a solid or of a
  *   surface — the statement itself where the face is the whole of it — and
  *   the timeline row of an object holding a surface as that object.
@@ -143,6 +159,10 @@ const LAST_SELECTION_CHIP: PickSlotChip = {
  * there, never the sketch, and a double-click on it takes the chain or the
  * closed loop it is drawn in ({@link takeDoubleClick}). The sketch's own
  * timeline row is still the whole sketch: a pick that says so.
+ *
+ * A part and its whole take each other's place: a curve picked takes that
+ * of its object held whole, the object picked whole that of its curves
+ * held one by one — as an entity of a sketch and its sketch do.
  *
  * The panel owns arming and the service routes clicks in and repaints from
  * {@link highlight}; this control calls no viewer.
@@ -349,8 +369,9 @@ export class OperandSlotControl {
   /**
    * The selection made before the dialog opened, taken as one gesture in
    * place of whatever the slot holds: each entity as a click on it would be
-   * taken — an edge of a curve object as the whole object, an edge of a body
-   * as itself — or none at all. Nothing is taken from a selection that holds
+   * taken — an edge of a curve object as the whole object, or as the curve
+   * it lies on where the object holds several, an edge of a body as itself
+   * — or none at all. Nothing is taken from a selection that holds
    * anything the row does not take (a face in a curve row, a vertex) or an
    * object it cannot use, or more than a single slot holds; nor, with
    * `loneEntity` false, a lone edge or
@@ -410,9 +431,14 @@ export class OperandSlotControl {
    * session's boundary. A render that lands meanwhile drops the answer: its
    * ids are stale. An entity of a sketch, where the row picks them, takes
    * the chain or the closed loop it is drawn in the same way, read off the
-   * scene.
+   * scene; one curve of a curve object grows to the whole object, in the
+   * place of its curves held.
    */
   async takeDoubleClick(shapeId: string, sub: SubSelection, before?: SelectionBoundaryRef): Promise<PickOutcome> {
+    const whole = this.catalogue.wholeOfDoubleClick(shapeId, sub);
+    if (whole) {
+      return this.grow(whole);
+    }
     const entity = this.multiple && this.entityPicking ? this.catalogue.pickOfClick(shapeId, sub, true) : null;
     if (entity && !('message' in entity) && entity.kind === 'object' && entity.option.sketch) {
       return this.takeChain(entity.option);
@@ -451,12 +477,15 @@ export class OperandSlotControl {
 
   /** The entities of a sketch that run on from `option` join the picks, the ones the slot holds staying where they are. */
   private takeChain(option: OperandOption): PickOutcome {
+    return this.grow(this.catalogue.entityChain(option).map((member): ScenePick => ({ kind: 'object', option: member })));
+  }
+
+  /** What a double-click grows to joins the picks — each the slot does not hold yet, in the place of the picks it supersedes. */
+  private grow(picks: ScenePick | ScenePick[]): PickOutcome {
     this.startPicking();
-    const fresh = this.catalogue.entityChain(option)
-      .map((member): ScenePick => ({ kind: 'object', option: member }))
-      .filter(pick => !this.picked.some(held => this.holds(held, pick)));
+    const fresh = [picks].flat().filter(pick => !this.picked.some(held => this.holds(held, pick)));
     for (const pick of fresh) {
-      this.picked = [...this.picked.filter(held => held.kind === 'kept' || !OperandOptions.supersedes(pick, held)), this.asHeld(pick)];
+      this.add(pick);
     }
     this.settle();
     this.render();
@@ -513,6 +542,9 @@ export class OperandSlotControl {
         if (pick.kind === 'entity') {
           return { kind: 'entity', entity: pick.entity };
         }
+        if (pick.kind === 'curve') {
+          return curveEdgesRef(pick);
+        }
         const sketch = pick.option.sketch?.row;
         return sketch ? { kind: 'object', row: pick.option.row, sketch } : { kind: 'object', row: pick.option.row };
       }),
@@ -565,12 +597,13 @@ export class OperandSlotControl {
 
   /**
    * A selection's picks sorted by whether each closes, as the scene draws
-   * it: a whole object by all its curves — closed when every run of them is
-   * a loop, open when they are one open run ({@link curveClosure}) — and
-   * edges taken as themselves run by run, chained among each other
-   * ({@link edgeChains}). Null when that cannot be told or the open part is
-   * no single chain: an object of several runs not all loops, a fork, a line
-   * the scene does not carry, more than one open run in all.
+   * it: a whole object by all its curves, one curve of one by its own edges
+   * — closed when every run of them is a loop, open when they are one open
+   * run ({@link curveClosure}) — and edges taken as themselves run by run,
+   * chained among each other ({@link edgeChains}). Null when that cannot be
+   * told or the open part is no single chain: an object of several runs not
+   * all loops, a fork, a line the scene does not carry, more than one open
+   * run in all.
    */
   private sortByClosure(read: readonly SelectionPick[]): { closed: SelectionPick[]; open: SelectionPick[] } | null {
     const closed = new Set<SelectionPick>();
@@ -583,7 +616,7 @@ export class OperandSlotControl {
         lines.push(entityEdgeLine(item.pick.entity, this.catalogue.sceneObjects));
         continue;
       }
-      const curves = wireEdgeLines(item.pick.option, this.catalogue.sceneObjects);
+      const curves = this.catalogue.linesOf(item.pick);
       const closure = curves && curveClosure(curves);
       if (!closure) {
         return null;
@@ -620,14 +653,24 @@ export class OperandSlotControl {
     const existing = this.picked.findIndex(other => this.holds(other, pick));
     if (existing >= 0) {
       this.picked.splice(existing, 1);
-    } else if (this.multiple) {
-      this.picked = [...this.picked.filter(held => held.kind === 'kept' || !OperandOptions.supersedes(pick, held)), this.asHeld(pick)];
     } else {
-      this.picked = [pick];
+      this.add(pick);
     }
     this.settle();
     this.render();
     return 'taken';
+  }
+
+  /**
+   * Put a pick the slot does not hold among its picks: a list's at the
+   * end, in the place of what it supersedes (a curve that of its object
+   * held whole, an object that of its curves); a single slot's in the place
+   * of what it held.
+   */
+  private add(pick: ScenePick): void {
+    this.picked = this.multiple
+      ? [...this.picked.filter(held => held.kind === 'kept' || !OperandOptions.supersedes(pick, held)), this.asHeld(pick)]
+      : [pick];
   }
 
   /**
@@ -749,10 +792,7 @@ export class OperandSlotControl {
         ? { label: text, removable: true, line: ref.line, onGoto: () => gotoSource({ filePath: ref.filePath, line: ref.line, column: ref.column }) }
         : { label: text, removable: true };
     }
-    if (pick.kind === 'object') {
-      return sourceChip(pick.option, { badge, removable: true });
-    }
-    return { label: ENTITY_CHIP[pick.entity.sub.type], badge, removable: true };
+    return pickChip(pick, { badge });
   }
 
   private render(): void {
@@ -780,10 +820,11 @@ export class OperandSlotControl {
     }
   }
 
-  /** The whole object a chip holds — a pick, or what a kept element names — when a feature hid it in this world. */
+  /** The whole object a chip holds — a pick, one curve of it, or what a kept element names — when a feature hid it in this world. */
   private consumedOption(pick: OperandPick | undefined): OperandOption | null {
     const ref = pick?.kind === 'kept' ? this.keepAt(pick).ref : null;
-    const option = pick?.kind === 'object' ? pick.option : ref?.kind === 'sketch' ? this.catalogue.optionAt(ref) : undefined;
+    const option = pick?.kind === 'object' || pick?.kind === 'curve' ? pick.option
+      : ref?.kind === 'sketch' ? this.catalogue.optionAt(ref) : undefined;
     return option?.consumer ? option : null;
   }
 }

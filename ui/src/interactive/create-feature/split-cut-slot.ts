@@ -3,18 +3,19 @@ import type {
   SplitGhostCut, SplitMode,
 } from '../../api';
 import type { SceneObjectRender, SubSelection } from '../../types';
+import type { SelectedEntity } from '../../viewer';
 import type { PickSlotChip } from '../pick-slot';
 import { consumedReveal } from './consumed-reveal';
 import type { ArmableControl } from './operand-row-panel';
-import { ENTITY_TYPES, OperandOptions, type OperandHighlight, type OperandKind, type ScenePick } from './operand-options';
-import { ENTITY_CHIP } from './operand-slot';
+import { curveEdgesRef, ENTITY_TYPES, OperandOptions, type OperandHighlight, type OperandKind, type ScenePick } from './operand-options';
+import { pickChip } from './operand-slot';
 import {
   collectPlaneOptions, labelWithPlaneNames, planeOptionForLocation, planeOptionForShape, planeQuadShapeIds,
   standardPlaneFromText, type PlaneOption,
 } from './plane-bases';
 import { PlaneSlotControl, type PlaneSelection, type StandardPlane } from './plane-slot';
 import type { PickOutcome } from './schema/schema-pickers';
-import { resolveSketchRow, sourceChip } from './sketch-profiles';
+import { resolveSketchRow } from './sketch-profiles';
 
 /** What the Cut row asks for while it holds nothing, in each tab: what cuts a solid, and what divides faces. */
 export const CUT_PROMPT: Record<SplitMode, string> = {
@@ -81,9 +82,11 @@ type Blocked = { error: string };
  *   that face — of a solid or of a surface, the surface's statement where
  *   the face is all of it — and further faces of the same body join it.
  * - **A curve** lying on the surface it cuts: a click on a curve takes it
- *   whole (a projected curve, an intersection curve), as its timeline row
- *   does; a click on an edge of a solid or a surface takes that edge, and
- *   further edges of the same body join it.
+ *   whole (a projected curve), as its timeline row does — or, on a curve
+ *   object of several curves (an intersection's loops), the one curve
+ *   clicked, its timeline row still taking it whole; a click on an edge of
+ *   a solid or a surface takes that edge, and further edges of the same
+ *   body join it.
  *
  * What a click on a face or an edge stands for is the shared operand
  * catalogues' to say ({@link OperandOptions}), the rule every surface and
@@ -135,9 +138,9 @@ export class SplitCutSlotControl implements ArmableControl {
     };
   }
 
-  /** The row holds faces or edges picked as themselves: an edit writes them against the session boundary. */
+  /** The row holds faces or edges picked as themselves, or one curve's edges: an edit writes them against the session boundary. */
   get picksGeometry(): boolean {
-    return this.heldKind === 'picks' && this.picks.some(held => held.pick.kind === 'entity');
+    return this.heldKind === 'picks' && this.picks.some(held => held.pick.kind === 'entity' || held.pick.kind === 'curve');
   }
 
   /** What the targets are: solids, or faces. */
@@ -154,7 +157,7 @@ export class SplitCutSlotControl implements ArmableControl {
     this.cuts = mode;
     this.slot.setPrompt(CUT_PROMPT[mode]);
     if (mode === 'solid' && this.heldKind === 'picks'
-      && this.picks.some(held => held.pick.kind === 'object' || held.pick.entity.sub.type !== 'face')) {
+      && this.picks.some(held => held.pick.kind !== 'entity' || held.pick.entity.sub.type !== 'face')) {
       this.clearPicks();
     }
   }
@@ -510,7 +513,7 @@ export class SplitCutSlotControl implements ArmableControl {
   private renderPicks(): void {
     this.slot.setPickChips(this.picks.length > 0 ? this.picks.map(held => SplitCutSlotControl.chipOf(held.pick)) : null);
     const option = this.heldKind === 'picks'
-      ? this.picks.flatMap(held => held.pick.kind === 'object' && held.pick.option.consumer ? [held.pick.option] : [])[0]
+      ? this.picks.flatMap(held => held.pick.kind !== 'entity' && held.pick.option.consumer ? [held.pick.option] : [])[0]
       : undefined;
     consumedReveal.set(this, this.host, option ? { filePath: option.filePath, line: option.line, column: option.column } : null);
   }
@@ -598,18 +601,16 @@ export class SplitCutSlotControl implements ArmableControl {
   }
 
   private static chipOf(pick: ScenePick): PickSlotChip {
-    return pick.kind === 'object'
-      ? sourceChip(pick.option, { removable: true })
-      : { label: ENTITY_CHIP[pick.entity.sub.type], removable: true };
+    return pickChip(pick);
   }
 
-  /** A pick as the apply route takes it: an object by its statement's call site, a face or an edge by its viewport address. */
+  /** A pick as the apply route takes it: an object by its statement's call site, a face or an edge by its viewport address, one curve by its edges. */
   private static inputRef(pick: ScenePick): OperandInputRef {
     if (pick.kind === 'object') {
       const { filePath, line, column } = pick.option;
       return { kind: 'statement', filePath, line, column };
     }
-    return { kind: pick.entity.sub.type === 'face' ? 'face' : 'edge', shapeId: pick.entity.shapeId, index: pick.entity.sub.index };
+    return pick.kind === 'curve' ? curveEdgesRef(pick) : SplitCutSlotControl.entityRef(pick.entity);
   }
 
   /** A pick on the preview wire. */
@@ -617,6 +618,11 @@ export class SplitCutSlotControl implements ArmableControl {
     if (pick.kind === 'object') {
       return { kind: 'statement', filePath: pick.option.filePath, line: pick.option.line };
     }
-    return { kind: pick.entity.sub.type === 'face' ? 'face' : 'edge', shapeId: pick.entity.shapeId, index: pick.entity.sub.index };
+    return pick.kind === 'curve' ? curveEdgesRef(pick) : SplitCutSlotControl.entityRef(pick.entity);
+  }
+
+  /** A face or an edge picked as itself, by its viewport address. */
+  private static entityRef(entity: SelectedEntity): { kind: 'face' | 'edge'; shapeId: string; index: number } {
+    return { kind: entity.sub.type === 'face' ? 'face' : 'edge', shapeId: entity.shapeId, index: entity.sub.index };
   }
 }

@@ -15,7 +15,8 @@ export function runsNote(count: number): string {
  * The Composite dialog of the Curves menu — `curve(...parts)`, several
  * curves and edges joined into one curve object. One row, **Pieces**, a
  * curve row taking several picks ({@link OperandSlotControl}): an edge of a
- * body as that edge, a sketch or a curve object whole. The row is ordered:
+ * body as that edge, a sketch or a curve object whole, or the one curve
+ * clicked of a curve object that holds several. The row is ordered:
  * its chips read in pick order, which is the order the statement writes the
  * pieces in and the curve is walked in — the hint under the row says where
  * it starts — and an edit opens on one chip per piece as written, each kept

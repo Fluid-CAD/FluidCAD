@@ -1,7 +1,7 @@
 import type { SelectionBoundaryRef, SourceSlotRef } from '../../api';
 import type { SceneObjectRender, SourceLocation, SubSelection } from '../../types';
 import type { SelectedEntity } from '../../viewer';
-import { OperandSlotControl, type OperandSlotHighlight } from './operand-slot';
+import { OperandSlotControl, type OperandSlotHighlight, type OperandSlotPick } from './operand-slot';
 import type { ResultKind } from './panel-controls';
 import type { PickChannels, PickOutcome } from './schema/schema-pickers';
 import { SketchEdgesLink } from './sketch-edges-link';
@@ -25,7 +25,8 @@ export const PICKED_EDGES_RESET = 'The code changed — the re-picked edges were
  * whose every argument {@link SurfaceProfileSlot.keptSources} answers) —
  * nothing, one sketch or curve object whole, edges of bodies, or several
  * of these together (`several`): more than one whole object, or whole
- * objects beside edges, in pick order.
+ * objects beside edges, or one curve of a curve object among others (its
+ * edges as one pick), in pick order.
  */
 export type SurfaceProfileHeld =
   | { kind: 'keep'; source: SourceSlotRef | null }
@@ -35,12 +36,14 @@ export type SurfaceProfileHeld =
   | { kind: 'edges'; entities: SelectedEntity[] }
   | { kind: 'several'; picks: SurfaceProfilePick[]; objects: SceneObjectRender[]; entities: SelectedEntity[] };
 
-/** One pick of a profile that holds several: a whole object, one entity of a sketch (`sketch` is the sketch it is drawn in), or an edge of a body. */
-export type SurfaceProfilePick =
-  | { kind: 'object'; row: SceneObjectRender; sketch?: SceneObjectRender }
-  | { kind: 'entity'; entity: SelectedEntity }
-  /** Edit mode: argument `sourceIndex` of the statement kept as written, others of it having been taken off; `ref` is what the engine resolved it to. */
-  | { kind: 'kept'; sourceIndex: number; ref: SourceSlotRef | null };
+/**
+ * One pick of a profile that holds several: a whole object, one entity of
+ * a sketch (`sketch` is the sketch it is drawn in), an edge of a body, one
+ * curve of a curve object, or — edit mode — argument `sourceIndex` of the
+ * statement kept as written, others of it having been taken off. A curve
+ * row's pick ({@link OperandSlotPick}).
+ */
+export type SurfaceProfilePick = OperandSlotPick;
 
 /**
  * The profile slot of a profile dialog (extrude, revolve, sweep) while it
@@ -49,7 +52,8 @@ export type SurfaceProfilePick =
  * regions and, for an extrude, a face). A surface sweeps the profile's
  * curves without filling them, so anything that holds curves will do: this
  * slot is a curve row ({@link OperandSlotControl}) that takes a sketch or a
- * curve object whole — by a click on its wire or on its timeline row — or
+ * curve object whole — by a click on its wire or on its timeline row, or
+ * the one curve clicked of a curve object that holds several — or
  * edges of a solid or a surface, which a double-click and the right-click
  * menu's groups grow as in every curve row. The statement takes as many
  * profiles as the slot holds, one argument each, and reads their curves as
@@ -243,7 +247,7 @@ export class SurfaceProfileSlot {
     return dropped;
   }
 
-  /** A viewport click: a sketch's wire or a curve object's edge as the whole object, an edge of a body as itself. */
+  /** A viewport click: a sketch's wire or a curve object's edge as the whole object (or its one curve clicked), an edge of a body as itself. */
   takeClick(shapeId: string, sub: SubSelection): PickOutcome {
     return this.curves.takeClick(shapeId, sub);
   }
@@ -276,7 +280,7 @@ export class SurfaceProfileSlot {
     }
     const { objects, entities } = picks;
     const several: SurfaceProfilePick[] = picks.picks;
-    if (objects.length === 0 && !several.some(pick => pick.kind === 'kept')) {
+    if (several.every(pick => pick.kind === 'entity')) {
       return entities.length > 0 ? { kind: 'edges', entities } : { kind: 'empty' };
     }
     if (several.length === 1 && several[0].kind === 'object') {

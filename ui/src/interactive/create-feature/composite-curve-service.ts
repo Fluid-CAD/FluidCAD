@@ -26,7 +26,8 @@ type CompositeCurveWires = {
  * several curves and edges joined into one curve object that is picked with
  * one click and used wherever one curve is expected. Its one row
  * ({@link CompositeCurvePanel}) collects the pieces — an edge of a body as
- * that edge, a sketch or a curve object whole — from the viewport and the
+ * that edge, a sketch or a curve object whole, or one curve of a curve
+ * object that holds several — from the viewport and the
  * timeline; a double-click on an edge of a body grows it by the edge's chain
  * or rim loop, and the right-click menu's groups land in it as plain edges,
  * each a piece of its own. The order of the chips is the order the pieces

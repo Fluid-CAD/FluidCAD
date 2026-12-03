@@ -71,8 +71,9 @@ export class CurvePickGestures {
   }
 
   /**
-   * A viewport click: a curve object's edge as the whole object, an edge of
-   * a body as itself; a face is not a curve. Answers whether the click was
+   * A viewport click: a curve object's edge as the whole object — or the
+   * one curve it lies on, where the object holds several — an edge of a
+   * body as itself; a face is not a curve. Answers whether the click was
    * the row's — false while it does not hold the viewport, for the dialog
    * to route the click on.
    */

@@ -181,7 +181,8 @@ export class SurfaceProfilePicker extends CurvePickGestures {
     if (!profile) {
       return { error: SURFACE_PROFILE_EMPTY };
     }
-    const picks = held.kind === 'edges' || (held.kind === 'several' && held.entities.length > 0) || opts.picksBeside === true;
+    const picks = held.kind === 'edges' || (held.kind === 'several' && held.picks.some(pick => pick.kind === 'entity' || pick.kind === 'edges'))
+      || opts.picksBeside === true;
     return {
       ...values,
       expectedStatement: session.expectedStatement,
@@ -215,6 +216,8 @@ export class SurfaceProfilePicker extends CurvePickGestures {
           statements.push({ filePath: loc.filePath, line: loc.line });
         } else if (pick.kind === 'entity') {
           entities.push(pick.entity);
+        } else if (pick.kind === 'edges') {
+          entities.push(...pick.indices.map((index): PickedEntity => ({ shapeId: pick.shapeId, sub: { type: 'edge', index } })));
         } else if (pick.kind === 'kept' && pick.ref?.kind === 'sketch') {
           statements.push({ filePath: pick.ref.filePath, line: pick.ref.line });
         } else if (pick.kind === 'kept' && pick.ref?.kind === 'entities') {
@@ -258,6 +261,9 @@ export class SurfaceProfilePicker extends CurvePickGestures {
         if (pick.kind === 'kept') {
           // An argument of the statement, written back as it is.
           return [{ kind: 'verbatim', sourceIndex: pick.sourceIndex }];
+        }
+        if (pick.kind === 'edges') {
+          return [pick];
         }
         return pick.kind === 'object' ? objectPick(pick.row, pick.sketch) : edgePick(pick.entity);
       });

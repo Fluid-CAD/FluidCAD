@@ -24,7 +24,8 @@ export type FillOptions = { op: FillOpKind; continuity: FillContinuity };
  *   a fill takes nothing away and is never fused with a solid;
  * - **Boundary**, a curve row taking several picks, side by side: an edge
  *   of a solid or a surface as that edge, a line or an arc of a sketch as
- *   that entity, a curve whole ({@link OperandSlotControl});
+ *   that entity, a curve whole — or, of a curve object that holds several,
+ *   the one curve clicked ({@link OperandSlotControl});
  * - **Continuity**: *Position* (the default), *Tangent* or *Curvature* —
  *   how the fill meets the faces beside its boundary;
  * - **Adjacent faces**, a row of single faces, optional: the faces to be

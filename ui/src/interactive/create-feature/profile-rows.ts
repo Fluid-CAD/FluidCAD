@@ -8,20 +8,23 @@ import type { SelectedEntity } from '../../viewer';
 import { expandDoubleClick } from '../pick-expansion';
 import type { PickSlotChip } from '../pick-slot';
 import type { CurvePickTarget } from './curve-pick-gestures';
-import { OperandOptions, type OperandHighlight, type OperandOption, type ScenePick } from './operand-options';
+import {
+  curveEntities, OperandOptions, pickSource, type OperandHighlight, type OperandOption, type ScenePick, type StatementPick,
+} from './operand-options';
 import type { ResultKind } from './panel-controls';
 import type { PickOutcome } from './schema/schema-pickers';
 import { sourceChip } from './sketch-profiles';
 
 /**
  * One profile of an ordered list, one argument of the statement each: a
- * sketch, a curve object or one entity of a sketch, by its statement; a
- * face of a body (a solid's); edges of bodies picked as one profile (a
+ * sketch, a curve object or one entity of a sketch, by its statement, or
+ * one curve of a curve object that holds several (a {@link StatementPick});
+ * a face of a body (a solid's); edges of bodies picked as one profile (a
  * surface's), written as one selector; or, in an edit, argument
  * `sourceIndex` of the statement kept as written.
  */
 type ProfileRow =
-  | { kind: 'object'; option: OperandOption }
+  | StatementPick
   | { kind: 'face'; entity: SelectedEntity }
   | { kind: 'edges'; entities: SelectedEntity[] }
   | { kind: 'kept'; sourceIndex: number; label: string };
@@ -64,18 +67,22 @@ const KEPT_IN_CREATE = 'A kept profile only exists while editing a statement.';
  * nor loses one.
  *
  * What a click means is the curve rows' rule ({@link OperandOptions}): an
- * edge of a curve object is the whole object, a sketch's wire the whole
- * sketch — or, while {@link entityPicking} is on, the one entity clicked —
- * and an edge of a body that edge. A whole object picked is a row of its
- * own; picked again, it goes. Edges of bodies are one profile while they
+ * edge of a curve object is the whole object — or the one curve it lies on,
+ * where the object holds several, which a double-click grows to the whole
+ * object — a sketch's wire the whole sketch — or, while
+ * {@link entityPicking} is on, the one entity clicked — and an edge of a
+ * body that edge. A whole object or a curve of one picked is a row of its
+ * own, in the place of the rows of its whole or its parts it supersedes;
+ * picked again, it goes. Edges of bodies are one profile while they
  * run on as one curve: an edge, or a group of them (a double-click's loop,
  * a right-click group), joins the last row when that row is edges and they
  * continue its chain, and starts a new row otherwise — so the edges of one
  * profile are picked one after another, and a loop or a chain picked whole
  * is a profile at once. An edge picked again leaves its row.
  *
- * Whole objects are addressed by call site and re-found after each render;
- * picked faces and edges die with the render that minted their ids
+ * Whole objects are addressed by call site and re-found after each render
+ * — a curve of one by its place among the object's curves too; picked
+ * faces and edges die with the render that minted their ids
  * ({@link setScene}). An edit opens on the statement's own arguments, one
  * kept row each ({@link seedKeep}), which move and go like any row; a list
  * holding them all in their order is untouched, and writes nothing.
@@ -163,11 +170,12 @@ export class ProfileRows implements CurvePickTarget {
   setScene(sceneObjects: SceneObjectRender[], opts: { dropEntities: boolean }): { faces: boolean; edges: boolean } {
     this.catalogue.setScene(sceneObjects);
     const dropped = { faces: false, edges: false };
+    // A row re-found is the same row, so the dialog's per-row state stays with it.
     this.setRows(this.rows.filter(row => {
-      if (row.kind === 'object') {
-        const match = this.catalogue.optionLike(row.option);
+      if (ProfileRows.isStatement(row)) {
+        const match = this.catalogue.pickLike(row);
         if (match) {
-          row.option = match;
+          Object.assign(row, match);
         }
         return match !== undefined;
       }
@@ -212,7 +220,7 @@ export class ProfileRows implements CurvePickTarget {
     return 'taken';
   }
 
-  /** A viewport click on a curve: a whole object as a row, an edge of a body into the edges of a profile. */
+  /** A viewport click on a curve: a whole object or one curve of one as a row, an edge of a body into the edges of a profile. */
   takeClick(shapeId: string, sub: SubSelection): PickOutcome {
     const pick = this.catalogue.pickOfClick(shapeId, sub, this.picksEntities);
     if (!pick) {
@@ -221,8 +229,8 @@ export class ProfileRows implements CurvePickTarget {
     if ('message' in pick) {
       return pick;
     }
-    if (pick.kind === 'object') {
-      return this.toggleObject(pick.option);
+    if (pick.kind !== 'entity') {
+      return this.toggle(pick);
     }
     const holder = this.rows.findIndex(row => row.kind === 'edges' && row.entities.some(held => sameEntity(held, pick.entity)));
     if (holder >= 0) {
@@ -242,7 +250,7 @@ export class ProfileRows implements CurvePickTarget {
     if ('message' in pick) {
       return pick;
     }
-    return pick.kind === 'object' ? this.toggleObject(pick.option) : 'ignored';
+    return pick.kind !== 'entity' ? this.toggle(pick) : 'ignored';
   }
 
   /** Whether a double-click or a right-click group on this pick grows the edges of a profile: an edge of a body does. */
@@ -253,9 +261,15 @@ export class ProfileRows implements CurvePickTarget {
   /**
    * A double-click on an edge of a body (its two clicks have already
    * toggled the edge): its rim loop or its bucket is taken as a group. A
-   * render that lands meanwhile drops the answer: its ids are stale.
+   * render that lands meanwhile drops the answer: its ids are stale. On one
+   * curve of a curve object it is the whole object, a row in the place of
+   * the object's curves held.
    */
   async takeDoubleClick(shapeId: string, sub: SubSelection, before?: SelectionBoundaryRef): Promise<PickOutcome> {
+    const whole = this.catalogue.wholeOfDoubleClick(shapeId, sub);
+    if (whole) {
+      return this.holdsStatement(whole) >= 0 ? 'ignored' : this.place(whole);
+    }
     if (sub?.type !== 'edge' || !this.expands(shapeId, sub)) {
       return 'ignored';
     }
@@ -287,12 +301,14 @@ export class ProfileRows implements CurvePickTarget {
    * The selection made before the dialog opened, read as clicks would read
    * it and taken in place of any row: faces of bodies a row each; curve
    * objects a row each, and edges of bodies a row per connected chain, in
-   * the order the selection named them. Nothing is taken from a selection
-   * that holds faces beside curves, anything else (a vertex, an object the
-   * scene cannot name), a fork, an edge whose line the scene does not draw
-   * — nor, with `loneProfile` false, one that makes a single profile: the
-   * dialog may mean it for another of its slots (a guide). Answers the kind
-   * the rows taken are profiles of, or null when nothing was taken.
+   * the order the selection named them — an edge of a curve object that
+   * holds several curves names the one it lies on. Nothing is taken from a
+   * selection that holds faces beside curves, anything else (a vertex, an
+   * object the scene cannot name), a fork, an edge whose line the scene
+   * does not draw — nor, with `loneProfile` false, one that makes a single
+   * profile: the dialog may mean it for another of its slots (a guide).
+   * Answers the kind the rows taken are profiles of, or null when nothing
+   * was taken.
    */
   open(selection: readonly SelectedEntity[], opts: { loneProfile?: boolean } = {}): ResultKind | null {
     const faces = selection.filter(entity => entity.sub.type === 'face');
@@ -308,8 +324,8 @@ export class ProfileRows implements CurvePickTarget {
       }
       if (pick.kind === 'entity') {
         loose.push({ at, entity: pick.entity });
-      } else if (!placed.some(({ row }) => row.kind === 'object' && OperandOptions.sameOption(row.option, pick.option))) {
-        placed.push({ at, row: { kind: 'object', option: pick.option } });
+      } else if (!placed.some(({ row }) => ProfileRows.isStatement(row) && OperandOptions.same(row, pick))) {
+        placed.push({ at, row: pick });
       }
     }
     const lines = loose.map(({ entity }) => entityEdgeLine(entity, this.catalogue.sceneObjects));
@@ -348,11 +364,11 @@ export class ProfileRows implements CurvePickTarget {
   // Reading the rows
   // -------------------------------------------------------------------------
 
-  /** The rows as chips, in argument order: a statement's own label and its line, a face or edges as picked, a kept argument as written. */
+  /** The rows as chips, in argument order: a statement's own label and its line (one curve's `Curve 2 · ic`), a face or edges as picked, a kept argument as written. */
   chips(): PickSlotChip[] {
     return this.rows.map(row => {
-      if (row.kind === 'object') {
-        return sourceChip(row.option);
+      if (ProfileRows.isStatement(row)) {
+        return sourceChip(pickSource(row));
       }
       if (row.kind === 'face') {
         return { label: 'Picked face' };
@@ -375,11 +391,11 @@ export class ProfileRows implements CurvePickTarget {
 
   /**
    * Whether a row names the statement at `loc`: a sketch or a curve whole,
-   * the sketch one of its entities is drawn in, or a kept argument the
-   * engine resolved to it.
+   * the sketch one of its entities is drawn in, the curve object one of its
+   * curves is of, or a kept argument the engine resolved to it.
    */
   names(loc: { filePath: string; line: number }): boolean {
-    return this.rows.some(row => (this.picksOf(row) ?? []).some(pick => pick.kind === 'object'
+    return this.rows.some(row => (this.picksOf(row) ?? []).some(pick => pick.kind !== 'entity'
       && [pick.option, pick.option.sketch].some(option => option && option.filePath === loc.filePath && option.line === loc.line)));
   }
 
@@ -405,7 +421,7 @@ export class ProfileRows implements CurvePickTarget {
     if (picks.length === 1 && picks[0].kind === 'object' && !picks[0].option.sketch) {
       return this.rows[index].kind === 'kept' || picks[0].option.row.type === 'sketch' ? 'whole' : 'curves';
     }
-    return picks.every(pick => pick.kind === 'object' || pick.entity.sub.type === 'edge') ? 'curves' : null;
+    return picks.every(pick => pick.kind !== 'entity' || pick.entity.sub.type === 'edge') ? 'curves' : null;
   }
 
   /**
@@ -443,8 +459,8 @@ export class ProfileRows implements CurvePickTarget {
     }
     const lines: EdgeLine[] = [];
     for (const pick of picks) {
-      const own = pick.kind === 'object' ? this.catalogue.edgeLines(pick.option) : [entityEdgeLine(pick.entity, this.catalogue.sceneObjects)];
-      if (!own || !own.every((line): line is EdgeLine => line !== null)) {
+      const own = this.catalogue.linesOf(pick);
+      if (!own) {
         return null;
       }
       lines.push(...own);
@@ -461,7 +477,8 @@ export class ProfileRows implements CurvePickTarget {
   /**
    * The rows as a create request names them, or the message blocking it: a
    * sketch or a curve by its statement, an entity of a sketch through its
-   * sketch, a face or the edges of a profile by their viewport addresses.
+   * sketch, a face or the edges of a profile — one curve of a curve
+   * object's among them — by their viewport addresses.
    */
   createRefs(): LoftProfileRef[] | { error: string } {
     const refs: LoftProfileRef[] = [];
@@ -498,9 +515,9 @@ export class ProfileRows implements CurvePickTarget {
     return { profiles };
   }
 
-  /** Whether a row holds picked geometry — faces or edges, written against an edit's scene before the statement. */
+  /** Whether a row holds picked geometry — faces or edges, one curve's among them, written against an edit's scene before the statement. */
   get picksGeometry(): boolean {
-    return this.rows.some(row => row.kind === 'face' || row.kind === 'edges');
+    return this.rows.some(row => row.kind === 'face' || row.kind === 'edges' || row.kind === 'curve');
   }
 
   /**
@@ -518,8 +535,8 @@ export class ProfileRows implements CurvePickTarget {
     if (row?.kind === 'face') {
       return row.entity.sub.type === 'face' ? { kind: 'faces', entities: [{ shapeId: row.entity.shapeId, index: row.entity.sub.index }] } : null;
     }
-    if (row?.kind === 'edges') {
-      return ProfileRows.entitiesSection(row.entities);
+    if (row?.kind === 'edges' || row?.kind === 'curve') {
+      return ProfileRows.entitiesSection(ProfileRows.edgesOf(row));
     }
     const source = row ? this.keepSources[row.sourceIndex] : undefined;
     if (source?.kind === 'sketch') {
@@ -561,8 +578,8 @@ export class ProfileRows implements CurvePickTarget {
       return;
     }
     for (const row of this.rows) {
-      if (row.kind === 'object') {
-        row.option = this.catalogue.optionLike(row.option) ?? row.option;
+      if (ProfileRows.isStatement(row)) {
+        Object.assign(row, this.catalogue.pickLike(row) ?? {});
       }
     }
     this.revisions++;
@@ -578,27 +595,47 @@ export class ProfileRows implements CurvePickTarget {
     return kind;
   }
 
-  /**
-   * A whole object picked: a row of its own at the end — taking the place of
-   * the rows it supersedes (its sketch held whole, for an entity of it; its
-   * entities, for a sketch) — or, held already, gone.
-   */
-  private toggleObject(option: OperandOption): PickOutcome {
-    const pick: ScenePick = { kind: 'object', option };
-    const held = this.rows.findIndex(row => row.kind === 'object' && OperandOptions.sameOption(row.option, option));
+  /** A whole object or a curve of one picked: {@link place}d — or, held already, gone. */
+  private toggle(pick: StatementPick): PickOutcome {
+    const held = this.holdsStatement(pick);
     if (held >= 0) {
       this.remove(held);
       return 'taken';
     }
-    const superseded = (row: ProfileRow) => row.kind === 'object' && OperandOptions.supersedes(pick, { kind: 'object', option: row.option });
+    return this.place(pick);
+  }
+
+  /**
+   * A whole object or a curve of one as a row of its own at the end — or in
+   * the place of the first row it supersedes, the others going: its whole
+   * held, for an entity of a sketch or a curve of an object; its parts, for
+   * the whole.
+   */
+  private place(pick: StatementPick): PickOutcome {
+    const superseded = (row: ProfileRow) => ProfileRows.isStatement(row) && OperandOptions.supersedes(pick, row);
     const first = this.rows.findIndex(superseded);
-    const row: ProfileRow = { kind: 'object', option };
+    const row: ProfileRow = { ...pick };
     if (first < 0) {
       this.setRows([...this.rows, row]);
     } else {
       this.setRows(this.rows.flatMap((other, index) => index === first ? [row] : superseded(other) ? [] : [other]));
     }
     return 'taken';
+  }
+
+  /** The row that holds `pick`, taken the same way, or -1. */
+  private holdsStatement(pick: StatementPick): number {
+    return this.rows.findIndex(row => ProfileRows.isStatement(row) && OperandOptions.same(row, pick));
+  }
+
+  /** A row that names a statement: a whole object, one entity of a sketch, one curve of a curve object. */
+  private static isStatement(row: ProfileRow): row is StatementPick {
+    return row.kind === 'object' || row.kind === 'curve';
+  }
+
+  /** The edges of a profile picked as edges — of bodies, or the one curve of a curve object. */
+  private static edgesOf(row: Extract<ProfileRow, { kind: 'edges' | 'curve' }>): SelectedEntity[] {
+    return row.kind === 'curve' ? curveEntities(row) : row.entities;
   }
 
   /** Edges picked together: the last row grows by them when it is edges they continue, else they are a profile of their own. */
@@ -646,8 +683,8 @@ export class ProfileRows implements CurvePickTarget {
     if (!row) {
       return null;
     }
-    if (row.kind === 'object') {
-      return [{ kind: 'object', option: row.option }];
+    if (ProfileRows.isStatement(row)) {
+      return [row];
     }
     if (row.kind === 'face') {
       return [{ kind: 'entity', entity: row.entity }];
@@ -667,8 +704,8 @@ export class ProfileRows implements CurvePickTarget {
     if (row.kind === 'face') {
       return { kind: 'face', entity: row.entity };
     }
-    if (row.kind === 'edges') {
-      return { kind: 'edges', entities: row.entities };
+    if (row.kind === 'edges' || row.kind === 'curve') {
+      return { kind: 'edges', entities: ProfileRows.edgesOf(row) };
     }
     const { option } = row;
     if (!option.hasGeometry) {

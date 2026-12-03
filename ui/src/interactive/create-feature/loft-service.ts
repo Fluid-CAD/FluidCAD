@@ -295,8 +295,8 @@ export class LoftFeatureService {
   /**
    * The profile list of a surface holds the viewport: an edge click, a
    * sketch's wire, a timeline row, a double-click and the right-click menu
-   * pick its curves — a curve object whole, an edge of a body into the
-   * edges of a profile.
+   * pick its curves — a curve object whole, or the one curve clicked of
+   * one that holds several, an edge of a body into the edges of a profile.
    */
   get isCurveProfilePicking(): boolean {
     return this.armed && this.panel.surface && this.panel.armedSection === 'profiles';

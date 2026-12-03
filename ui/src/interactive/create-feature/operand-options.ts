@@ -1,13 +1,14 @@
-import { fetchSketchNames, type SourceSlotRef } from '../../api';
-import { edgeChains, shapeEdgeLines, type EdgeLine } from '../../helpers/edge-chains';
+import { ShapeLabels, type ShapeLabel } from '../../../../lib/rendering/shape-labels.js';
+import { fetchSketchNames, type EdgesRef, type SourceSlotRef } from '../../api';
+import { edgeChains, entityEdgeLine, shapeEdgeLines, type EdgeLine } from '../../helpers/edge-chains';
 import { sameEntity } from '../../helpers/entities';
 import { faceCountOf, holdsSurface, MODEL_KINDS, modelShapeIdsOf, modelShapesOf } from '../../helpers/scene-utils';
 import type { SceneObjectRender, SubSelection } from '../../types';
 import type { SelectedEntity } from '../../viewer';
 import { consumedLabel, consumerName } from './consumed-option';
 import {
-  collectWireSources, labelWithSketchNames, resolveWireByShapeId, resolveWireRow, sketchWireShapeIds,
-  wireEdgeLines, type SketchProfileOption,
+  collectWireSources, curveOfObject, labelWithSketchNames, resolveCurveClick, resolveWireByShapeId, resolveWireRow,
+  sketchWireShapeIds, wireEdgeLines, type ObjectCurve, type SketchProfileOption,
 } from './sketch-profiles';
 
 /**
@@ -40,17 +41,50 @@ export type OperandOption = {
   sketch?: OperandOption;
 };
 
+/**
+ * One curve of a curve object that holds several, picked on its own:
+ * `option` is the object, `curve` the curve in this render, and `label` how
+ * its chip names it — the curve's scene label and the object's
+ * (`Curve 2 · ic`). Re-found after a render by the object's call site and
+ * the curve's place among its curves.
+ */
+export type CurvePick = { kind: 'curve'; option: OperandOption; curve: ObjectCurve; label: string };
+
 /** A pick the user made, or what a kept element stands for in the scene. */
 export type ScenePick =
   | { kind: 'object'; option: OperandOption }
+  | CurvePick
   | { kind: 'entity'; entity: SelectedEntity };
 
-/** What a click on a sub-shape stands for: a whole object, by the statement that made it, or the edge or face itself. */
+/** A pick that names a statement: a whole object, one entity of a sketch, or one curve of a curve object. */
+export type StatementPick = Exclude<ScenePick, { kind: 'entity' }>;
+
+/** What a click on a sub-shape stands for: a whole object, by the statement that made it, one curve of it, or the edge or face itself. */
 type Clicked =
   | { kind: 'object'; row: SceneObjectRender; loc: { filePath: string; line: number } }
+  /** One curve of a curve object that holds several. */
+  | { kind: 'curve'; row: SceneObjectRender; loc: { filePath: string; line: number }; curve: ObjectCurve }
   /** One entity of a sketch on its own, while entities are picked. */
   | { kind: 'entity-object'; option: OperandOption }
   | { kind: 'entity'; entity: SelectedEntity };
+
+/**
+ * What a chip of a statement pick names and jumps to: the statement, under
+ * the pick's own label — one curve's is `Curve 2 · ic`.
+ */
+export function pickSource(pick: StatementPick): OperandOption {
+  return pick.kind === 'curve' ? { ...pick.option, label: pick.label } : pick.option;
+}
+
+/** One curve's edges as the requests carry them: one pick, by the curve's shape and the indices of its edges in it. */
+export function curveEdgesRef(pick: CurvePick): EdgesRef {
+  return { kind: 'edges', shapeId: pick.curve.shapeId, indices: [...pick.curve.edges] };
+}
+
+/** One curve's edges as viewport picks, each by the curve's shape and its index in it. */
+export function curveEntities(pick: CurvePick): SelectedEntity[] {
+  return pick.curve.edges.map((index): SelectedEntity => ({ shapeId: pick.curve.shapeId, sub: { type: 'edge', index } }));
+}
 
 /** What a pick lights in the viewport. */
 export type OperandHighlight = {
@@ -69,9 +103,12 @@ export type OperandHighlight = {
  * takes curves or surfaces, so it is decided here:
  *
  * - for **curves**, an edge of a curve object (a helix, a curve tool's
- *   result, a loaded curve) or a sketch's wire is the whole object, an edge
- *   of a solid or a surface is that edge, and the timeline row of a sketch
- *   or a curve object is that object;
+ *   result, a loaded curve) is the whole object while it holds one curve,
+ *   and the curve the edge lies on where it holds several (one loop of an
+ *   intersection: {@link CurvePick}, which a double-click grows to the whole
+ *   object); a sketch's wire is the whole sketch, an edge of a solid or a
+ *   surface is that edge, and the timeline row of a sketch or a curve
+ *   object is that object;
  * - for **surfaces**, a face is that face — of a solid or of a surface —
  *   and the timeline row of an object holding a surface is that object. A
  *   face that is the whole of its statement (the statement holds that one
@@ -82,7 +119,8 @@ export type OperandHighlight = {
  * the scene rows hold (`isCurveObject`, `holdsSurface`), so a tool that
  * leaves one is taken without being listed. Whole objects are addressed by
  * call site, so a pick of one re-finds its option after each render
- * ({@link optionLike}). With `sketchEntities`, a curve catalogue also offers
+ * ({@link optionLike}), and a curve of one its place among the object's
+ * curves ({@link pickLike}). With `sketchEntities`, a curve catalogue also offers
  * each entity of a sketch that draws a curve of its own, by its own
  * statement — what a click on a sketch's wire stands for while a row picks
  * entities. With `vertices`, a curve catalogue takes a vertex as itself too
@@ -101,6 +139,8 @@ export class OperandOptions {
   private entityOptions: OperandOption[] = [];
   /** A curve catalogue's options as the wire-source collector gave them, for the name lookup. */
   private wireSources: SketchProfileOption[] = [];
+  /** The scene's shape labels (`Curve 2`), read once a curve is named in this scene. */
+  private shapeLabels: Map<string, ShapeLabel<SceneObjectRender>> | null = null;
 
   /**
    * `label` is the row's, which a refusal leads with; `sketchEntities` offers
@@ -140,6 +180,7 @@ export class OperandOptions {
   /** A new scene: the options rebuild. */
   setScene(sceneObjects: SceneObjectRender[]): void {
     this.scene = sceneObjects;
+    this.shapeLabels = null;
     this.options = this.collectOptions();
     this.entityOptions = this.collectEntityOptions();
   }
@@ -182,13 +223,25 @@ export class OperandOptions {
     return held.sketch ? this.entityOptionAt(held) : this.optionAt(held);
   }
 
-  /** A pick as this scene offers it: a whole object re-found by its statement (undefined when gone), an entity as it is. */
+  /**
+   * A pick as this scene offers it: a whole object re-found by its
+   * statement, a curve of one by its place among the object's curves —
+   * undefined when gone, or when the object holds one curve no more — and
+   * an entity as it is.
+   */
+  pickLike(pick: CurvePick): CurvePick | undefined;
+  pickLike(pick: StatementPick): StatementPick | undefined;
+  pickLike(pick: ScenePick): ScenePick | undefined;
   pickLike(pick: ScenePick): ScenePick | undefined {
     if (pick.kind === 'entity') {
       return pick;
     }
     const match = this.optionLike(pick.option);
-    return match ? { kind: 'object', option: match } : undefined;
+    if (pick.kind === 'object') {
+      return match ? { kind: 'object', option: match } : undefined;
+    }
+    const curve = match ? curveOfObject(match, this.scene, pick.curve.index) : undefined;
+    return match && curve ? this.curvePick(match, curve) : undefined;
   }
 
   /** Every row at a statement: a copy's clones carry its call site. */
@@ -198,24 +251,38 @@ export class OperandOptions {
 
   /**
    * What a click on a sub-shape stands for, by the catalogue's kind: for
-   * curves, an edge of a curve object or a sketch's wire stands for the
-   * whole object — or, with `entityPicking`, a sketch's wire for the one
-   * entity drawn there — and an edge that has no statement to name is the
-   * edge; for surfaces, a face is the face — of a solid or of a surface —
-   * unless it is the whole of its statement ({@link wholeStatementOf}), which
-   * it then stands for. A vertex is itself where the catalogue takes them.
-   * A whole object is refused when the scene cannot name it. Null for what
-   * the kind does not take.
+   * curves, an edge of a curve object stands for the whole object, or for
+   * the curve it lies on where the object holds several
+   * ({@link resolveCurveClick}); a sketch's wire stands for the whole sketch
+   * — or, with `entityPicking`, for the one entity drawn there — and an edge
+   * that has no statement to name is the edge; for surfaces, a face is the
+   * face — of a solid or of a surface — unless it is the whole of its
+   * statement ({@link wholeStatementOf}), which it then stands for. A vertex
+   * is itself where the catalogue takes them. A whole object, or a curve of
+   * one, is refused when the scene cannot name it. Null for what the kind
+   * does not take.
    */
   pickOfClick(shapeId: string, sub: SubSelection, entityPicking: boolean): ScenePick | { message: string } | null {
     const clicked = this.clicked(shapeId, sub, entityPicking);
     if (!clicked) {
       return null;
     }
-    if (clicked.kind === 'object') {
-      return this.objectPick(clicked.row, clicked.loc);
+    if (clicked.kind === 'object' || clicked.kind === 'curve') {
+      const whole = this.objectPick(clicked.row, clicked.loc);
+      return 'message' in whole || clicked.kind === 'object' ? whole : this.curvePick(whole.option, clicked.curve);
     }
     return clicked.kind === 'entity-object' ? { kind: 'object', option: clicked.option } : clicked;
+  }
+
+  /**
+   * What a double-click on a sub-shape grows to when it is a whole object:
+   * the curve object of a curve it holds among several — a curve clicked
+   * twice is the whole object, as any double-click grows a pick to its
+   * bucket. Null for any other click, which grows as the row grows it.
+   */
+  wholeOfDoubleClick(shapeId: string, sub: SubSelection): StatementPick | null {
+    const pick = this.kind === 'curve' && sub?.type === 'edge' ? this.pickOfClick(shapeId, sub, false) : null;
+    return pick && !('message' in pick) && pick.kind === 'curve' ? { kind: 'object', option: pick.option } : null;
   }
 
   /**
@@ -256,8 +323,10 @@ export class OperandOptions {
   /**
    * What a kept element of a statement stands for in this scene, as picks:
    * the statement it names — whole, or one entity of a sketch — or the edges,
-   * faces or vertices its selection resolved to. Null when nothing here can stand in
-   * for it (an expression, a statement the scene does not offer).
+   * faces or vertices its selection resolved to, the edges that make one
+   * curve of a curve object whole read as that curve (`ic.edges(1, 2)`).
+   * Null when nothing here can stand in for it (an expression, a statement
+   * the scene does not offer).
    */
   resolve(ref: SourceSlotRef | null): ScenePick[] | null {
     if (ref?.kind === 'sketch') {
@@ -265,14 +334,14 @@ export class OperandOptions {
       return option ? [{ kind: 'object', option }] : null;
     }
     if (ref?.kind === 'entities' && ref.entities.length > 0) {
-      const picks: ScenePick[] = [];
+      const entities: SelectedEntity[] = [];
       for (const entity of ref.entities) {
         if (!this.takes(entity.sub.type)) {
           return null;
         }
-        picks.push({ kind: 'entity', entity: { shapeId: entity.shapeId, sub: entity.sub } });
+        entities.push({ shapeId: entity.shapeId, sub: entity.sub });
       }
-      return picks;
+      return this.asCurves(entities);
     }
     return null;
   }
@@ -280,11 +349,13 @@ export class OperandOptions {
   /**
    * What a pick lights, added to `lit`: an entity itself, a whole object
    * every body and curve it holds — a sketch's or a curve's wires, one
-   * entity's own shapes.
+   * entity's own shapes — and one curve of a curve object its own wire.
    */
   light(pick: ScenePick, lit: OperandHighlight): void {
     if (pick.kind === 'entity') {
       lit.entities.push(pick.entity);
+    } else if (pick.kind === 'curve') {
+      lit.wireIds.push(pick.curve.shapeId);
     } else if (pick.option.sketch) {
       lit.wireIds.push(...OperandOptions.drawnShapeIds(pick.option.row));
     } else if (this.kind === 'curve') {
@@ -292,6 +363,19 @@ export class OperandOptions {
     } else {
       lit.shapeIds.push(...this.rowsAt(pick.option).flatMap(row => modelShapeIdsOf(row, this.scene)));
     }
+  }
+
+  /**
+   * Every edge a curve pick runs along, as the scene draws it — a whole
+   * object's curves, one curve's edges, an edge itself: what tells whether
+   * it is open or closed. Null when one of them carries no line to read.
+   */
+  linesOf(pick: ScenePick): EdgeLine[] | null {
+    if (pick.kind === 'object') {
+      return this.edgeLines(pick.option);
+    }
+    const lines = (pick.kind === 'curve' ? curveEntities(pick) : [pick.entity]).map(entity => entityEdgeLine(entity, this.scene));
+    return lines.every((line): line is EdgeLine => line !== null) ? lines : null;
   }
 
   /**
@@ -332,12 +416,13 @@ export class OperandOptions {
       : [option];
   }
 
-  /** The same object or entity, taken the same way. */
+  /** The same object, curve or entity, taken the same way. */
   static same(a: ScenePick, b: ScenePick): boolean {
-    if (a.kind === 'entity' && b.kind === 'entity') {
-      return sameEntity(a.entity, b.entity);
+    if (a.kind === 'entity' || b.kind === 'entity') {
+      return a.kind === 'entity' && b.kind === 'entity' && sameEntity(a.entity, b.entity);
     }
-    return a.kind === 'object' && b.kind === 'object' && OperandOptions.sameOption(a.option, b.option);
+    const curve = (pick: StatementPick) => pick.kind === 'curve' ? pick.curve.index : null;
+    return a.kind === b.kind && OperandOptions.sameOption(a.option, b.option) && curve(a) === curve(b);
   }
 
   /** The same statement, taken the same way: whole, or as one entity of its sketch. */
@@ -346,20 +431,25 @@ export class OperandOptions {
   }
 
   /**
-   * Whether a new pick takes the place of something held: an entity of a
-   * sketch that of its sketch held whole, and a sketch that of its
-   * entities held one by one.
+   * Whether a new pick takes the place of something held: a part of a whole
+   * object — an entity of a sketch, a curve of a curve object — that of the
+   * object held whole, and the whole object that of its parts held one by
+   * one.
    */
   static supersedes(pick: ScenePick, held: ScenePick): boolean {
-    if (pick.kind !== 'object' || held.kind !== 'object') {
-      return false;
+    const [mine, theirs] = [OperandOptions.wholeOf(pick), OperandOptions.wholeOf(held)];
+    if (mine) {
+      return held.kind === 'object' && !theirs && OperandOptions.sameOption(mine, held.option);
     }
-    const sketchOf = (option: OperandOption) => option.sketch ?? null;
-    const [mine, theirs] = [sketchOf(pick.option), sketchOf(held.option)];
-    if (mine && !theirs) {
-      return OperandOptions.sameOption(mine, held.option);
+    return pick.kind === 'object' && theirs !== null && OperandOptions.sameOption(pick.option, theirs);
+  }
+
+  /** The whole object a pick is a part of — an entity's sketch, a curve's object — or null for a whole object or an entity. */
+  private static wholeOf(pick: ScenePick): OperandOption | null {
+    if (pick.kind === 'curve') {
+      return pick.option;
     }
-    return !mine && theirs !== null && OperandOptions.sameOption(pick.option, theirs);
+    return pick.kind === 'object' ? pick.option.sketch ?? null : null;
   }
 
   /** The ids of the shapes a row draws, hidden ones included, construction and meta shapes left out. */
@@ -382,6 +472,10 @@ export class OperandOptions {
       const entity = entityPicking ? this.entityOptionOfShape(shapeId) : undefined;
       if (entity) {
         return { kind: 'entity-object', option: entity };
+      }
+      const curve = resolveCurveClick(shapeId, this.scene);
+      if (curve?.kind === 'curve' && curve.row.sourceLocation) {
+        return { kind: 'curve', row: curve.row, loc: curve.row.sourceLocation, curve: curve.curve };
       }
       const owner = resolveWireByShapeId(shapeId, this.scene);
       if (owner?.sourceLocation) {
@@ -414,7 +508,7 @@ export class OperandOptions {
   }
 
   /** A whole object as a pick, by the statement that made it — refused when the scene cannot name it. */
-  private objectPick(row: SceneObjectRender, loc: { filePath: string; line: number }): ScenePick | { message: string } {
+  private objectPick(row: SceneObjectRender, loc: { filePath: string; line: number }): { kind: 'object'; option: OperandOption } | { message: string } {
     const option = this.optionAt(loc);
     if (!option) {
       return { message: `${this.opts.label}: that ${row.type === 'sketch' ? 'sketch' : this.kind} cannot be used — only ones still in the scene can be.` };
@@ -423,6 +517,33 @@ export class OperandOptions {
       return { message: `Nothing is drawn in "${option.label}" yet.` };
     }
     return { kind: 'object', option };
+  }
+
+  /** One curve of the object `option` as a pick, named after the curve's scene label (`Curve 2`) and the object's. */
+  private curvePick(option: OperandOption, curve: ObjectCurve): CurvePick {
+    this.shapeLabels ??= ShapeLabels.labelsFor(this.scene);
+    const name = this.shapeLabels.get(curve.shapeId)?.label ?? `Curve ${curve.index + 1}`;
+    return { kind: 'curve', option, curve, label: `${name} · ${option.label}` };
+  }
+
+  /**
+   * Edges picked as themselves, with those that make one curve of a curve
+   * object whole read as that curve, where the first of them stood: what a
+   * click on that curve would take.
+   */
+  private asCurves(entities: SelectedEntity[]): ScenePick[] {
+    const picks: ScenePick[] = [];
+    for (const entity of entities) {
+      const clicked = entity.sub.type === 'edge' ? this.pickOfClick(entity.shapeId, entity.sub, false) : null;
+      const curve = clicked && !('message' in clicked) && clicked.kind === 'curve' ? clicked : null;
+      const whole = curve !== null && curveEntities(curve).every(own => entities.some(other => sameEntity(other, own)));
+      if (!whole) {
+        picks.push({ kind: 'entity', entity });
+      } else if (!picks.some(held => OperandOptions.same(held, curve))) {
+        picks.push(curve);
+      }
+    }
+    return picks;
   }
 
   /** The object holding the surface a face is on, when it is a surface's face. */

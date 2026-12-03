@@ -124,7 +124,7 @@ On the **Face** tab, the cut divides the faces you name and nothing else. What h
 Two more cuts divide faces:
 
 - **Another surface**, which cuts where it crosses. The cutting surface stays in the model, whole. Its **Front** is the side its normals point to.
-- **A curve lying on the faces**, which cuts along itself: a curve [projected](/docs/curves/project) onto them, or the [intersection](/docs/curves/intersect) of two surfaces. Its **Front** is to the right of the curve as it runs, looking at the faces from their outer side. The curve leaves the screen once it has cut.
+- **A curve lying on the faces**, which cuts along itself: a curve [projected](/docs/curves/project) onto them, or the [intersection](/docs/curves/intersect) of two surfaces. Its **Front** is to the right of the curve as it runs, looking at the faces from their outer side. A curve projected along a direction is looked at along that direction instead, the way its sketch is, so its images on the near and the far side of a body have the same side in front. The curve leaves the screen once it has cut.
 
 **Front side** or **Back side** removes the pieces on the other side, which on a surface is a trim. On a solid's faces it is refused, since it would open the solid: the dialog holds **Keep** on **Both sides**.
 

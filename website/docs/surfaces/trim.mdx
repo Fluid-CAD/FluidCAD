@@ -66,7 +66,7 @@ A slanted line drawn in front of the curved wall, projected onto it, then the wa
 In the dialog, pick the projected curve by clicking it or its row, **Projected Curve 1**. The dialog names it after its variable once it has one, here `onWall`.
 </ExplainedCode>
 
-For a curve, **Front** is to the right of the curve as it runs, looking at the surface from its outer side. The curve runs the way its source was drawn. Rather than work it out, look at the preview: the side that goes is red.
+For a curve, **Front** is to the right of the curve as it runs, looking at the surface from its outer side. A curve projected along a direction is looked at along that direction instead, the way its sketch is. The curve runs the way its source was drawn. Rather than work it out, look at the preview: the side that goes is red.
 
 <ModeTable columns={[
   {title: 'Front side', code: "split(onWall, wall).keep('front')", image: '/img/docs/surfaces/trim-curve.png', description: 'Here, the part of the wall below the slant.'},

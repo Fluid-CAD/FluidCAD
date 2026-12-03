@@ -70,9 +70,10 @@ describe("a split's pieces, by side", () => {
       expect(errorOf(sp)).toBeNull();
       const [disc, holed] = sp.getShapes().slice().sort((a, b) => area(a) - area(b));
       expect(area(disc)).toBeCloseTo(DISC, 4);
-      // The ring runs round the wall's normal so that its inside is the front.
-      expect(isWhole(facesOf(front), disc)).toBe(true);
-      expect(isWhole(facesOf(back), holed)).toBe(true);
+      // The ring is seen along its projection, as its sketch is: drawn
+      // counter-clockwise there, its outside is the front.
+      expect(isWhole(facesOf(front), holed)).toBe(true);
+      expect(isWhole(facesOf(back), disc)).toBe(true);
       expect(facesOf(all)).toHaveLength(2);
       expect(totalArea(facesOf(all))).toBeCloseTo(60 * 30, 4);
       expect(facesOf(all)[0].getShape().IsSame(facesOf(front)[0].getShape())).toBe(true);
@@ -134,7 +135,7 @@ describe("a split's pieces, by side", () => {
     it("thickens the one piece named, the other staying with the split", () => {
       const w = wall();
       const sp = split(ringOn(w), w) as unknown as Split;
-      const t = asObject(thicken(2, sp.front()));
+      const t = asObject(thicken(2, sp.back()));
 
       render();
 
@@ -148,8 +149,8 @@ describe("a split's pieces, by side", () => {
     it("still names the other piece after a later feature took one", () => {
       const w = wall();
       const sp = split(ringOn(w), w) as unknown as Split;
-      thicken(2, sp.front());
-      const rest = asObject(offset(1, sp.back()));
+      thicken(2, sp.back());
+      const rest = asObject(offset(1, sp.front()));
 
       render();
 

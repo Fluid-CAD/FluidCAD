@@ -123,7 +123,7 @@ is an error.
 | Plane | the side the plane normal points to; for origin planes +Z for XY, −Y for XZ, +X for YZ |
 | Sketched edge | to the right of the edge when you travel it from the sketch's front (edge tangent × sketch normal): for a circle or a closed loop drawn counter-clockwise, the outside |
 | Surface | the side the cutting surface's normals point to |
-| Curve on the target | to the right of the curve travelled the way it runs, seen from the faces' outer side (tangent × the face's normal) — for a closed curve running counter-clockwise on a face facing you, the outside |
+| Curve on the target | to the right of the curve travelled the way it runs, seen from the faces' outer side (tangent × the face's normal) — for a closed curve running counter-clockwise on a face facing you, the outside. A curve projected along a direction is seen along that direction instead, as its sketch is: the same side is front on the near and the far side of a body |
 
 ## Naming what it made
 

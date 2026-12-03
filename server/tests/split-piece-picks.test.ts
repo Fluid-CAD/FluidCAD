@@ -185,7 +185,7 @@ describe('a piece of a split picked in a surface row', () => {
     const base = await serve(scene);
 
     const { text, newCode } = await create(base, { feature: 'thicken', op: 'new', thickness: 2, symmetric: false, surfaces: piecePicks(disc) }, 'Thicken 1');
-    expect(text).toBe('thicken(2, sp.front()).new()');
+    expect(text).toBe('thicken(2, sp.back()).new()');
     bound(newCode);
     const objects = built(newCode);
     expect(named(objects, 'Thicken 1').getShapes()).toHaveLength(1);
@@ -199,7 +199,7 @@ describe('a piece of a split picked in a surface row', () => {
     const base = await serve(scene);
 
     const { text } = await create(base, { feature: 'thicken', op: 'new', thickness: 2, symmetric: false, surfaces: piecePicks(holed) }, 'Thicken 1');
-    expect(text).toBe('thicken(2, sp.back()).new()');
+    expect(text).toBe('thicken(2, sp.front()).new()');
   });
 
   it('offsets the disc alone', async () => {
@@ -207,7 +207,7 @@ describe('a piece of a split picked in a surface row', () => {
     const base = await serve(scene);
 
     const { text, newCode } = await create(base, { feature: 'offset-surface', distance: 2, faces: piecePicks(disc) }, 'Offset Surface 1');
-    expect(text).toBe('offset(2, sp.front())');
+    expect(text).toBe('offset(2, sp.back())');
     bound(newCode);
     expect(areaOf(named(built(newCode), 'Offset Surface 1').getShapes())).toBe(four(DISC));
   });
@@ -217,7 +217,7 @@ describe('a piece of a split picked in a surface row', () => {
     const base = await serve(scene);
 
     const { text, newCode } = await create(base, { feature: 'intersection-curve', first: piecePicks(disc), second: [statement(9, 14)] }, 'Intersection Curve 1');
-    expect(text).toBe('intersect(sp.front(), blade)');
+    expect(text).toBe('intersect(sp.back(), blade)');
     bound(newCode);
     const curve = named(built(newCode), 'Intersection Curve 1').getShapes();
     expect([reach(curve, 'X'), reach(curve, 'Z')]).toEqual([[3, 3], [10, 20]]);
@@ -229,7 +229,7 @@ describe('a piece of a split picked in a surface row', () => {
 
     const body = { feature: 'projected-curve', source: [statement(10, 13)], target: piecePicks(disc) };
     const { text, newCode } = await create(base, body, 'Projected Curve 1');
-    expect(text).toBe('project(mark, sp.front())');
+    expect(text).toBe('project(mark, sp.back())');
     bound(newCode);
     const curve = named(built(newCode), 'Projected Curve 1').getShapes();
     expect([reach(curve, 'X'), reach(curve, 'Z')]).toEqual([[-12, 12], [15, 15]]);
@@ -241,7 +241,7 @@ describe('a piece of a split picked in a surface row', () => {
 
     const blade = { kind: 'statement', filePath: FILE, line: 9, column: 14 };
     const { text, newCode } = await create(base, { feature: 'split', filePath: FILE, mode: 'face', targets: [blade], cut: piecePicks(disc) }, 'Split 1');
-    expect(text).toBe('split(sp.front(), blade)');
+    expect(text).toBe('split(sp.back(), blade)');
     bound(newCode);
     const cutBy = named(built(newCode), 'Split 1') as Split;
     expect(cutBy.getCutKind()).toBe('surface');
@@ -302,12 +302,12 @@ describe('a piece of a split picked in a surface row', () => {
 
   describe('an applied thicken of a piece', () => {
     /** {@link CODE} with the split of the wall bound and the disc thickened on line 14. */
-    const APPLIED = src(...LINES.slice(0, 6), `const sp = split(c, wall3)`, ...LINES.slice(7), `thicken(2, sp.front()).new().name('Thicken 1')`)
+    const APPLIED = src(...LINES.slice(0, 6), `const sp = split(c, wall3)`, ...LINES.slice(7), `thicken(2, sp.back()).new().name('Thicken 1')`)
       .replace('{ sketch', '{ thicken, sketch');
 
     /** The thicken staged and served, with the faces its edit dialog reopens the surfaces slot on. */
     async function opened() {
-      const staged = stage({ applied: ({ sp }) => (thicken(2, sp.front()) as any).new() });
+      const staged = stage({ applied: ({ sp }) => (thicken(2, sp.back()) as any).new() });
       const base = await serve(staged.scene, APPLIED);
       const before = { index: staged.scene.getTimelineObjects().indexOf(staged.statementBuilt!), type: 'thicken', line: 14, column: 0 };
       const sources = (await post(`${base}/feature/sources`, { before })).body;
@@ -329,7 +329,7 @@ describe('a piece of a split picked in a surface row', () => {
 
       const again = await edited(base, before, sources.surfaces[0].entities.map((entity: { shapeId: string; sub: { index: number } }) =>
         ({ kind: 'face', shapeId: entity.shapeId, index: entity.sub.index })));
-      expect(again.text).toBe('thicken(2, sp.front()).new()');
+      expect(again.text).toBe('thicken(2, sp.back()).new()');
       expect(again.newCode).toBe(APPLIED);
     });
 
@@ -337,8 +337,8 @@ describe('a piece of a split picked in a surface row', () => {
       const { base, before, holed } = await opened();
 
       const other = await edited(base, before, piecePicks(holed));
-      expect(other.text).toBe('thicken(2, sp.back()).new()');
-      expect(other.newCode).toBe(APPLIED.replace('thicken(2, sp.front())', 'thicken(2, sp.back())'));
+      expect(other.text).toBe('thicken(2, sp.front()).new()');
+      expect(other.newCode).toBe(APPLIED.replace('thicken(2, sp.back())', 'thicken(2, sp.front())'));
     });
   });
 
@@ -350,10 +350,10 @@ describe('a piece of a split picked in a surface row', () => {
 
     routes.relayed = [];
     const body = { feature: 'split', edit: { filePath: FILE, line: 14, column: 0 }, cut: piecePicks(disc), before };
-    expect(await routes.previewed(base, body)).toBe('split(sp.front(), blade)');
+    expect(await routes.previewed(base, body)).toBe('split(sp.back(), blade)');
     expect((await post(`${base}/apply-feature`, body)).status).toBe(200);
     const newCode = await routes.written(base, applied);
-    expect(newCode).toBe(applied.replace('\nsplit(c, wall3)\n', '\nconst sp = split(c, wall3)\n').replace(`split(plane('xy', 15), blade)`, 'split(sp.front(), blade)'));
+    expect(newCode).toBe(applied.replace('\nsplit(c, wall3)\n', '\nconst sp = split(c, wall3)\n').replace(`split(plane('xy', 15), blade)`, 'split(sp.back(), blade)'));
     expect((named(built(newCode), 'Split 1') as Split).getCutKind()).toBe('surface');
   });
 

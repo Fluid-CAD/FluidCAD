@@ -58,12 +58,13 @@ describe("a pick of one piece of a split", () => {
     const scene = render();
 
     const [disc, holed] = bySize(sp.getShapes());
-    expect(argsFor(scene, picksOf(disc), "thicken")).toBe("sp.front()");
-    expect(argsFor(scene, picksOf(holed), "thicken")).toBe("sp.back()");
+    // The ring is seen along its projection, as its sketch is: its inside is the back.
+    expect(argsFor(scene, picksOf(disc), "thicken")).toBe("sp.back()");
+    expect(argsFor(scene, picksOf(holed), "thicken")).toBe("sp.front()");
   });
 
   it("thickens that piece alone when written as synthesized", () => {
-    const { sp, thick } = ringModel('front');
+    const { sp, thick } = ringModel('back');
     render();
 
     expect(errorOf(thick)).toBeNull();
@@ -144,7 +145,7 @@ describe("a pick of one piece of a split", () => {
   });
 
   it("is reopened by the edit dialog's sources as the piece's faces, on the piece", () => {
-    const { sp, thick } = ringModel('front');
+    const { sp, thick } = ringModel('back');
     const scene = render();
     const index = scene.getAllSceneObjects().indexOf(thick!);
 

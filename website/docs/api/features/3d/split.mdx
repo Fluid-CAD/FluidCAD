@@ -27,8 +27,16 @@ split(project(sk, box.endFaces()), box.endFaces()); // a solid's end face divide
 ```
 `front` is the side a cutting surface's normals point to; for a curve,
 to the right of the curve travelled the way it runs, seen from the
+
 faces' outer side (tangent × the face's normal) — for a closed curve
-drawn counter-clockwise on a face facing you, the outside. `.keep()`
+
+drawn counter-clockwise on a face facing you, the outside. A curve
+
+projected along a direction is seen along that direction instead, as
+
+its sketch is: the same side is front on the near and the far side of
+
+a body, and the outside of a circle drawn counter-clockwise. `.keep()`
 removes a surface's pieces on the other side (a solid's faces keep
 both). A cutting surface stays in the scene (the usual next step is to
 trim it the other way); a curve leaves the screen and stays readable.
@@ -68,8 +76,16 @@ split(project(sk, box.endFaces()), box.endFaces()); // a solid's end face divide
 ```
 `front` is the side a cutting surface's normals point to; for a curve,
 to the right of the curve travelled the way it runs, seen from the
+
 faces' outer side (tangent × the face's normal) — for a closed curve
-drawn counter-clockwise on a face facing you, the outside. `.keep()`
+
+drawn counter-clockwise on a face facing you, the outside. A curve
+
+projected along a direction is seen along that direction instead, as
+
+its sketch is: the same side is front on the near and the far side of
+
+a body, and the outside of a circle drawn counter-clockwise. `.keep()`
 removes a surface's pieces on the other side (a solid's faces keep
 both). A cutting surface stays in the scene (the usual next step is to
 trim it the other way); a curve leaves the screen and stays readable.

@@ -18,6 +18,8 @@ import { SplitOps, type SplitCutter, type SplitKeep } from "../oc/split-ops.js";
 import { mmTol } from "../units/tolerance.js";
 import { CutterFromSketchEdge, type SketchEdgeCutter } from "./cutter-from-sketch-edge.js";
 import { PlaneObjectBase } from "./plane-renderable-base.js";
+import { ProjectedCurve } from "./projected-curve.js";
+import type { Vector3d } from "../math/vector3d.js";
 import { LazySelectionSceneObject } from "./lazy-scene-object.js";
 import type { SplitMode, StockBody } from "./split-stock.js";
 
@@ -121,7 +123,8 @@ export class SplitCutSource {
     ];
     if (held.length > 0 && held.every(shape => shape.isEdge() || shape.isWire())) {
       const edges = [...CurveOperand.held(objects, SplitCutSource.LABEL), ...picked.flatMap(SplitCutSource.edgesOf)];
-      return { kind: 'curve', edges: edges.map(edge => edge.getShape() as TopoDS_Edge) };
+      const view = picked.length === 0 ? SplitCutSource.viewOf(objects) : null;
+      return { kind: 'curve', edges: edges.map(edge => edge.getShape() as TopoDS_Edge), ...(view ? { view } : {}) };
     }
     if (held.length > 0 && held.every(shape => shape.isFace() || shape.isSheet())) {
       const faces = [
@@ -212,7 +215,23 @@ export class SplitCutSource {
       scratch.push(wrapped);
       return wrapped.getShape() as TopoDS_Edge;
     });
-    return { kind: 'curve', edges: mirrors ? edges.reverse() : edges };
+    // The view moves as the edges do: the mirrored edges, turned around, seen
+    // along the mirrored view keep the image of the original's front.
+    return { kind: 'curve', edges: mirrors ? edges.reverse() : edges, ...(cut.view ? { view: matrix.transformDirection(cut.view) } : {}) };
+  }
+
+  /**
+   * The direction the cut's curves were all laid on their surface along —
+   * every object a projection along one direction — or null: curves drawn
+   * or picked on the surface are seen from its outer side.
+   */
+  private static viewOf(objects: readonly SceneObject[]): Vector3d | null {
+    const views = objects.map(object => object instanceof ProjectedCurve ? object.laidAlong : null);
+    const [first] = views;
+    if (!first || !views.every(view => view !== null && view.normalize().dot(first.normalize()) > 1 - 1e-9)) {
+      return null;
+    }
+    return first.normalize();
   }
 
   /** `edge` run the other way, as a new handle; `edge` is freed. */

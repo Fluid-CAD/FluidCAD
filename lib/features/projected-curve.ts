@@ -1,3 +1,4 @@
+import type { Vector3d } from "../math/vector3d.js";
 import { BuildSceneObjectContext, SceneObject } from "../common/scene-object.js";
 import { Shape } from "../common/shape.js";
 import { BuildError } from "../common/build-error.js";
@@ -113,6 +114,19 @@ export class ProjectedCurve extends CurveObject implements IProjectedCurve {
     }
   }
 
+  /** State key of the direction the curve was laid along. */
+  private static readonly DIRECTION_KEY = 'projection-direction';
+
+  /**
+   * The direction the built curve was laid on its target along — the
+   * sketch's normal, or what `.direction()` named — or null in mode
+   * `'normal'`, where each point went its own way. A split dividing faces
+   * along the curve sees it along this direction (`SplitCutter`).
+   */
+  get laidAlong(): Vector3d | null {
+    return (this.getState(ProjectedCurve.DIRECTION_KEY) as Vector3d | null | undefined) ?? null;
+  }
+
   protected buildCurves(context: BuildSceneObjectContext): Shape[] {
     const sourceLabel = 'project: the source';
     const edges = CurveOperand.edges(this.source, sourceLabel);
@@ -125,6 +139,7 @@ export class ProjectedCurve extends CurveObject implements IProjectedCurve {
         : this._direction
           ? DirectionInput.resolve(this._direction, 'project: the direction')
           : naturalDirection(this.source.map(ProjectedCurve.sketchPlaneOf), edges);
+      this.setState(ProjectedCurve.DIRECTION_KEY, direction);
       return buildProjectedWires(sources, target, { mode: this._mode, direction, keep: this._keep });
     } finally {
       sources.forEach(wire => wire.dispose());

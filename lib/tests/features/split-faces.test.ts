@@ -630,6 +630,33 @@ describe("split of faces", () => {
       expect([sp.front(), sp.back()].map(sel => facesOf(sel).length)).toEqual([1, 1]);
     });
 
+    // The circles land on both sides of the hull running the same way in
+    // space, so seen from the skin's outer side they run opposite ways: the
+    // split sees them along the projection, as the sketch is seen.
+    it("puts the discs a projection lays on both sides of a hull on one side of the cut, the skin on the other", () => {
+      const sections = [[12, 9, 9, 0], [110, 20, 22, 4], [300, 3, 4, 13]]
+        .map(([x, w, h, z]) => sketch(plane("yz", x), () => {
+          ellipse([0, z], w, h);
+        }));
+      const skin = loft(...sections).surface();
+      const nose = fill(skin.startEdges()).continuity("g1");
+      fill(nose.boundaryEdges()).continuity("g1");
+      const wall = select(face().adjacentTo(nose.faces()));
+      const circles = sketch("xz", () => {
+        // Below the skin's seam, which runs along its widest line.
+        circle([100, -6], 6);
+        circle([130, -6], 6);
+      });
+      const sp = split(project(circles, wall).keep("all"), wall) as unknown as Split;
+
+      render();
+
+      expect(errorOf(sp)).toBeNull();
+      // The skin round the discs in front, the four discs behind: inside a
+      // circle drawn counter-clockwise is its back, as on the sketch.
+      expect([sp.front(), sp.back()].map(sel => facesOf(sel).length)).toEqual([1, 4]);
+    });
+
     // The skin's side face is rebuilt by each fill sewn along its rims, and
     // again by the wing's fuse: the loft's accessor names what they left.
     it("divides the skin named through the loft's own sideFaces(), after the fills and the fuse that reshaped it", () => {

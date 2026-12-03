@@ -3364,7 +3364,7 @@ function splitGhostTool(
     const { foot } = SplitOps.nearestOnCurve(middle, cutter.edges);
     const face = FaceOps.nearest(foot, surfaceFaces);
     const normal = (face ? FaceOps.nearestOnSurfaceRaw(face.getShape() as TopoDS_Face, foot)?.normal : null) ?? new Vector3d(0, 0, 1);
-    const { front } = SplitOps.curveFrontAt(middle, cutter.edges, normal);
+    const { front } = SplitOps.curveFrontAt(middle, cutter.edges, SplitOps.seenFrom(cutter, normal));
     return { shapes: edges, normal: front, center: foot, kind: 'wire' };
   }
   const plane = cutter.plane;

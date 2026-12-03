@@ -44,6 +44,11 @@ import { mmTol, mmTol2, mmTol3 } from "../units/tolerance.js";
  *   its edges run, seen from the surface's outer side (tangent × the
  *   surface's normal) — the sheet's rule, with the surface's own normal in
  *   place of the sketch's.
+ *   A curve laid on the surface along one direction (a projection) carries
+ *   that direction as `view`, and is seen along it instead, as the sketch it
+ *   came from is: its images on the near and the far side of a body, which
+ *   run the same way in space, then have the same side in front. Where the
+ *   surface runs along the direction, its own normal is used.
  *
  * A surface and a curve cut faces and surfaces, never a solid whole
  * ({@link SplitOps.solidRefusal}).
@@ -52,7 +57,7 @@ export type SplitCutter =
   | { kind: 'plane'; plane: Plane }
   | { kind: 'sheet'; edges: TopoDS_Edge[]; normal: Vector3d }
   | { kind: 'surface'; faces: TopoDS_Face[] }
-  | { kind: 'curve'; edges: TopoDS_Edge[] };
+  | { kind: 'curve'; edges: TopoDS_Edge[]; view?: Vector3d };
 
 /** A sheet cutter, for the callers that have already told the kinds apart. */
 export type SplitSheet = Extract<SplitCutter, { kind: 'sheet' }>;
@@ -273,7 +278,7 @@ export class SplitOps {
     }
     const name = options.name ?? (body.isSolid() ? 'the faces' : 'the surface');
     const onto = targets ?? [body.getShape()];
-    const cut: SplitCutter = cutter.kind === 'curve' ? { kind: 'curve', edges: SplitOps.curveOn(cutter.edges, onto, name) } : cutter;
+    const cut: SplitCutter = cutter.kind === 'curve' ? { ...cutter, edges: SplitOps.curveOn(cutter.edges, onto, name) } : cutter;
     const read = (splitter: BRepAlgoAPI_Splitter, result: TopoDS_Shape, tool: TopoDS_Shape) =>
       SplitOps.dividedResult<B>(source, targets, cut, keep, splitter, result, tool);
     const split = targets === null
@@ -1018,8 +1023,22 @@ export class SplitOps {
       case 'surface':
         return SplitOps.sideOfSurface(point, cutter.faces);
       case 'curve':
-        return SplitOps.sideAlong(point, cutter.edges, normal);
+        return SplitOps.sideAlong(point, cutter.edges, SplitOps.seenFrom(cutter, normal));
     }
+  }
+
+  /**
+   * Where a curve cutter is seen from at a point of the surface whose
+   * normal there is `normal`: along its `view` where it has one and the
+   * surface faces it or faces away, else from the surface's outer side.
+   */
+  static seenFrom(cutter: Extract<SplitCutter, { kind: 'curve' }>, normal: Vector3d): Vector3d {
+    if (!cutter.view) {
+      return normal;
+    }
+    const view = cutter.view.normalize();
+    // unit: dimensionless — the cosine under which the surface runs along the view.
+    return Math.abs(view.dot(normal.normalize())) > 1e-3 ? view : normal;
   }
 
   /**

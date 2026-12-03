@@ -22,13 +22,9 @@ import { FeatureGhostOverlay } from '../src/interactive/create-feature/feature-g
 import { Navbar } from '../src/ui/navbar';
 import type { SceneObjectRender } from '../src/types';
 import type { Viewer } from '../src/viewer';
+import { stubResizeObserver } from './fixtures/profile-dialog-rig';
 
-class ResizeObserverStub {
-  observe(): void {}
-  unobserve(): void {}
-  disconnect(): void {}
-}
-vi.stubGlobal('ResizeObserver', ResizeObserverStub);
+stubResizeObserver();
 const filePath = '/ws/loft.fluid.js';
 const live: LoftFeatureService[] = [];
 

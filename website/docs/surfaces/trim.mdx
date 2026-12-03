@@ -17,11 +17,11 @@ import trimWindow from '!!raw-loader!./_examples/trim-window.js';
 
 Trimming a surface cuts it and keeps one side: the top of a wall cut off at a height, a skin cut back along a curve laid on it, two surfaces cut back to the line where they cross, a window cut out of a panel. The cut can be a plane, a sketch line, another surface, or a curve lying on the surface.
 
-You trim with the [Split](/docs/3d-operations/split) tool (Transform › **Split** on the toolbar) on its **Face** tab, keeping the **Front side** or the **Back side**. It writes `split(cut, surface).keep('front')`, and its row in the timeline is a **Split** row. The surface is replaced by the piece kept. With **Both sides** kept, the surface becomes two surfaces.
+You trim with the [Split](/docs/3d-operations/split) tool (**Split** on the toolbar, beside **Boolean**) on its **Face** tab, keeping the **Front side** or the **Back side**. It writes `split(cut, surface).keep('front')`, and its row in the timeline is a **Split** row. The surface is replaced by the piece kept. With **Both sides** kept, the surface becomes two surfaces.
 
 ## In the viewport
 
-1. Click **Split** on the toolbar, among the transform tools (**Mirror**, **Translate**, **Rotate**, **Split**). The **Split** dialog opens on the **Solid** tab; click the **Face** tab. Its **Targets** row is armed (blue border).
+1. Click **Split** on the toolbar, right after **Boolean**. The **Split** dialog opens on the **Solid** tab; click the **Face** tab. Its **Targets** row is armed (blue border).
 2. Click the surface to trim, or its row in the timeline. The row takes the whole surface; a click takes the face you click, which is the whole surface when it has one face, as an extruded line or arc has. On a surface of several faces, click its row to trim it whole, or click faces to trim only those.
 3. Click the **Cut** row, then pick the cut: an origin plane or a `plane()`, a line or a curve of a sketch, another surface, or a curve lying on the surface. A click on a curve takes the whole curve. Their rows in the timeline work too.
 4. Set **Keep** to **Front side** or **Back side**, and check the preview: the piece that stays is green, the piece that goes is red. Switch to the other side to keep the other piece.

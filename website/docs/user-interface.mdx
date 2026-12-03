@@ -21,7 +21,7 @@ The workspace is one browser tab: a top bar with the open files, a toolbar, a pa
     {n: 4, x: 88.8, y: 2.6, label: 'Import', description: 'Imports a STEP file into imports/ and appends a load() statement.'},
     {n: 5, x: 91.7, y: 2.6, label: 'Export', description: 'Lists the scene’s solids; pick one for the STEP / STL / PNG dialog. In an assembly the list leads with Whole assembly; a part with several solids adds Whole part.'},
     {n: 6, x: 95.6, y: 2.6, label: 'Settings', description: 'Appearance, Editor, Sketch, Timeline, Units, Materials and Advanced.'},
-    {n: 7, x: 35, y: 8.3, label: 'Toolbar', description: 'Part, Sketch, the create features (Extrude … Hole), the pick tools (Fillet, Chamfer, Shell), Repeat and Copy, the Curves menu (Helix, Intersect, Project, Offset, Bridge, Composite) and the Surfaces menu (Thicken, Offset, Fill, Delete face), the transforms (Mirror, Translate, Rotate, Split), Boolean, Color and Connector. Undo / Redo and Find sit at the left end.'},
+    {n: 7, x: 35, y: 8.3, label: 'Toolbar', description: 'Part, Sketch, the create features (Extrude … Hole), the pick tools (Fillet, Chamfer, Shell), Repeat and Copy, Boolean and Split, the Transform menu (Mirror, Translate, Rotate), the Curves menu (Helix, Intersect, Project, Offset, Bridge, Composite) and the Surfaces menu (Thicken, Offset, Fill, Delete face), Color and Connector. Undo / Redo and Find sit at the left end.'},
     {n: 8, x: 1.6, y: 14.2, label: 'Feature tree', description: 'Shows or hides the panel column.'},
     {n: 9, x: 1.6, y: 18.2, label: 'Code editor', description: 'Docks the source editor on the left (Ctrl+B). The editor takes width from the viewport rather than covering it. Below it, Global Parameters opens the project parameters column (see Project parameters).'},
     {n: 10, x: 12, y: 15.2, label: 'History', description: 'One row per feature, in file order, named Sketch 1, Extrude 1, … until you rename one. See below for what clicks do.'},
@@ -33,6 +33,8 @@ The workspace is one browser tab: a top bar with the open files, a toolbar, a pa
     {n: 16, x: 96.5, y: 16.4, label: 'View cube', description: 'Click a face or an axis dot for that view. Below it: the view menu (grid, projection and connector toggles), section views, and fit to view.'},
   ]}
 />
+
+The **Curves**, **Surfaces**, **Transform** and **Custom** menus each open a grid of tools. Hover a tool and click the pin at its corner to put it on the toolbar as a button of its own: a Curves, Surfaces or Transform tool sits right after its menu's button, a custom feature before **Custom**, beside the other pinned features of its package. Right-click a pinned tool and choose **Unpin** to put it back in its menu. Pins are yours and follow you into every project.
 
 With the code editor open, the file sits between the rail and the panels. Edits in the editor re-render on save, and features applied from the dialogs appear in the editor as they are written:
 

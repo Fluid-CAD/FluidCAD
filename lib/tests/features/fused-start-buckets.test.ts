@@ -235,4 +235,54 @@ describe("start buckets of a feature fused onto an existing face", () => {
       expect(picked.map(pick => pick.getShapes().length)).toEqual([1, 1, 1, 1]);
     });
   });
+
+  describe("the resolver, in a part", () => {
+    /** A lofted skin closed by two fills into a hull, then a post fused through it. */
+    function hullWithPost() {
+      // The part's body runs when the scene renders: read `made` after it.
+      const made = {} as { skin: Loft; nose: SceneObject; post: Extrude };
+      part("hull", () => {
+        const sections = [[12, 9, 9, 0], [110, 20, 22, 4], [300, 3, 4, 13]]
+          .map(([x, w, h, z]) => sketch(plane("yz", x), () => {
+            ellipse([0, z], w, h);
+          }));
+        const skin = made.skin = loft(...sections).surface() as unknown as Loft;
+        const nose = made.nose = fill(skin.startEdges()).continuity("g1") as unknown as SceneObject;
+        fill((nose as any).boundaryEdges()).continuity("g1");
+        sketch("xy", () => {
+          circle([100, 0], 10);
+        });
+        made.post = extrude(60) as Extrude;
+      });
+      return made;
+    }
+    const count = (result: ReturnType<typeof SelectionResolver.resolve>) =>
+      result.ok === true ? { count: result.count, warning: result.warning } : { refused: result.reason };
+
+    it("names each face of the world before a boundary once, and none built after it", () => {
+      const made = hullWithPost();
+      const scene = render();
+      const before = scene.getAllSceneObjects().indexOf(made.post);
+
+      // Before the post the hull has its skin, its nose and its tail.
+      expect(count(SelectionResolver.resolve(scene, { expression: "face()", scope: { part: "hull" }, before })))
+        .toEqual({ count: 3, warning: undefined });
+      // After it, the post's wall and its top as well: its foot is inside the hull.
+      expect(count(SelectionResolver.resolve(scene, { expression: "face()", scope: { part: "hull" } })))
+        .toEqual({ count: 5, warning: undefined });
+    });
+
+    it("follows the skin's sideFaces() through the fills and the fuse, as far as the boundary", () => {
+      const made = hullWithPost();
+      const scene = render();
+      const { skin, nose, post } = made;
+      const all = scene.getAllSceneObjects();
+      const expression = `$obj["${skin.id}"].sideFaces()`;
+
+      for (const before of [all.indexOf(nose), all.indexOf(post), undefined]) {
+        expect(count(SelectionResolver.resolve(scene, { expression, ...(before === undefined ? {} : { before }) })))
+          .toEqual({ count: 1, warning: undefined });
+      }
+    });
+  });
 });

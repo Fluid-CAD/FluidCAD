@@ -1,4 +1,5 @@
 import { Scene } from "../rendering/scene.js";
+import { LazySelectionSceneObject } from "../features/lazy-scene-object.js";
 import { AssemblyScene } from "../rendering/assembly-scene.js";
 import { SceneObject } from "../common/scene-object.js";
 import { Shape } from "../common/shape.js";
@@ -260,6 +261,11 @@ export class SelectionResolver {
     if (scope.ok === false) {
       return { ok: false, code: scope.code, reason: scope.reason, ...(scope.candidates ? { candidates: scope.candidates } : {}) };
     }
+    // A container (a part, a sketch) answers its children's shapes, every
+    // child of it whatever the boundary: read beside them it names each body
+    // twice, and in a world before a boundary it names bodies built after
+    // it. The children are candidates themselves, and hold all of it.
+    scope.candidates = scope.candidates.filter(object => !object.isContainer());
 
     const owners = SelectionResolver.ownersIn(view.objects, view.removalScope);
     let matches: ResolvedSelectionMatch[];
@@ -599,7 +605,11 @@ export class SelectionResolver {
       if (object.isLazy()) {
         // A lazy accessor built outside the render (`$obj[id].endFaces()`)
         // has not resolved yet; one already in the scene latches and no-ops.
-        object.build();
+        if (object instanceof LazySelectionSceneObject) {
+          object.buildWithin(removalScope);
+        } else {
+          object.build();
+        }
       }
       shapes.push(...object.getAddedShapes().filter(s => s instanceof Face || s instanceof Edge));
     }

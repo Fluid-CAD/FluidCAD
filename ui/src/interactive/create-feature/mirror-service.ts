@@ -11,8 +11,7 @@ import { StandardPlaneId } from '../../scene/standard-planes';
 import { EditSession, EditSessionInfo } from '../edit-session';
 import { SolidPickSelection } from '../solid-pick';
 import { MirrorPanel } from './mirror-panel';
-import { FeatureButton } from './feature-button';
-import { transformGroup } from './toolbar-groups';
+import { detachedLauncher, type FeatureLauncher } from './feature-button';
 import { FeatureGhostOverlay } from './feature-ghost';
 import { ApplyRunner } from './apply-runner';
 import { SketchUISuspender } from './sketch-suspender';
@@ -25,7 +24,6 @@ import {
   resolvePlaneByShapeId, standardPlaneFromText,
 } from './plane-bases';
 import { collectSketchProfiles, sourceChip } from './sketch-profiles';
-import { iconUrl } from '../../ui/icon-url';
 
 /** What the seeding hook hands over when the dialog arms. */
 export type MirrorEnterSeed = {
@@ -72,7 +70,7 @@ function sourceStatement(slot: SourceSlotRef | undefined | null): { filePath: st
  */
 export class MirrorFeatureService {
   private panel: MirrorPanel;
-  private button: FeatureButton;
+  private button: FeatureLauncher;
   private armed = false;
   private targetOptions: SolidTargetOption[] = [];
   /** The chosen targets, in pick order — the mirror's argument order. */
@@ -108,6 +106,7 @@ export class MirrorFeatureService {
     container: HTMLElement,
     private viewer: Viewer,
     navbar: Navbar,
+    launcher: FeatureLauncher = detachedLauncher(),
     private hooks: {
       /** May return the current selection state — it seeds the dialog. */
       onEnter?: () => MirrorEnterSeed | void;
@@ -117,16 +116,9 @@ export class MirrorFeatureService {
       onResumeSketchUI?: () => void;
     } = {},
   ) {
-    // Mirror opens the transform group — the tools that reposition or
-    // reflect existing bodies. Like the repeat group it is not `immune`: it
-    // hides while the exclusive sketch toolbar owns the bar.
-    const group = transformGroup(navbar);
-    this.button = new FeatureButton(group, {
-      icon: iconUrl('mirror'),
-      label: 'Mirror',
-      tip: 'Mirror solids',
-      ariaLabel: 'Mirror solids across a plane',
-    });
+    // The dialog opens from the cell of the toolbar's Transform dropdown (or,
+    // pinned, its button on the bar) that main.ts hands in.
+    this.button = launcher;
     this.button.onClick = () => {
       if (this.armed) {
         this.exit();

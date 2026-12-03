@@ -1,9 +1,11 @@
-import { ICON_CHEVRON_DOWN } from '../../ui/icons';
+import { ICON_CHEVRON_DOWN, ICON_PIN, ICON_PINNED_OFF } from '../../ui/icons';
 import { iconUrl } from '../../ui/icon-url';
 import type { Navbar } from '../../ui/navbar';
 import type { NavbarMode } from '../../ui/navbar/navbar';
 import { ICON_IMG_FALLBACK } from '../../ui/object-icons';
+import { showPopupMenu } from '../../ui/popup-menu';
 import { isShownOnBar, toolIndex, type QuickFindTool } from '../../ui/quick-find/tool-index';
+import type { ToolbarPins } from '../../ui/toolbar-pins';
 import { TOOLBAR_BTN_ACTIVE, TOOLBAR_BTN_BASE, TOOLBAR_BTN_ICON, TOOLBAR_BTN_LABEL } from '../../ui/toolbar-styles';
 import { viewportChrome } from '../../ui/viewport-chrome';
 import type { FeatureLauncher } from './feature-button';
@@ -31,6 +33,10 @@ export type ToolMenuButtonOptions = {
   emptyText: string;
   /** Columns of the grid (default two). */
   columns?: 2 | 3;
+  /** The toolbar's pins: given, each cell carries a pin that puts it on the bar. */
+  pins?: ToolbarPins;
+  /** What the dropdown says with every entry pinned to the toolbar. */
+  allPinnedText?: string;
 };
 
 /** Where a {@link ToolMenu} sits, what it says, and how Quick Find lists its tools. */
@@ -68,6 +74,10 @@ export type ToolMenuCellEvents<C> = {
   press(cell: C): void;
   activeChange(): void;
   remove(cell: C): void;
+  /** Its pin was clicked in the dropdown (absent: the menu has no pins, the cell no pin). */
+  pin?(cell: C): void;
+  /** Unpin was picked from its right-click on the bar. */
+  unpin?(cell: C): void;
 };
 
 // The dropdown hangs off the button like the sketch toolbar's option menus
@@ -86,6 +96,12 @@ const CELL_SHAPE = 'btn btn-sm h-auto w-full min-w-0 flex-col gap-1 px-1 py-2';
 const CELL_BASE = `${CELL_SHAPE} btn-ghost text-base-content/70`;
 const CELL_ACTIVE = `${CELL_SHAPE} btn-soft btn-primary`;
 const CELL_LABEL = 'block max-w-full truncate text-[11px] leading-tight';
+/** A cell's pin, at its corner, showing while the cell is hovered or the pin has focus. */
+const CELL_PIN =
+  'btn btn-ghost btn-xs btn-square size-5 min-h-0 absolute top-0.5 right-0.5 text-base-content/45 '
+  + 'hover:text-base-content [&>svg]:size-3.5 opacity-0 group-hover/cell:opacity-100 focus-visible:opacity-100';
+/** A cell pinned to the toolbar wears a toolbar button's look, in its tooltip wrapper. */
+const PINNED_WRAP = 'tooltip tooltip-bottom shrink-0';
 
 /** Clearance from the window's edges, in pixels. */
 const EDGE = 8;
@@ -95,7 +111,9 @@ const GAP = 6;
 /**
  * One tool in a dropdown's grid: its icon over its label, the click that
  * opens its dialog, and the armed styling while that dialog is open. The
- * dialog drives it as it would its own toolbar button.
+ * dialog drives it as it would its own toolbar button — and once the tool
+ * is pinned to the toolbar, it is one, on the bar: a right-click there
+ * unpins it. In the grid a pin at its corner pins it.
  */
 export class ToolMenuCell<S extends ToolMenuCellLook = ToolMenuCellSpec> implements FeatureLauncher {
   onClick?: () => void;
@@ -104,9 +122,12 @@ export class ToolMenuCell<S extends ToolMenuCellLook = ToolMenuCellSpec> impleme
   readonly el: HTMLDivElement;
   protected readonly button: HTMLButtonElement;
   protected readonly label: HTMLSpanElement;
+  /** The pin at the cell's corner, for a menu with pins. */
+  private readonly pinButton: HTMLButtonElement | null = null;
   private _active = false;
   /** Greyed by its dialog ({@link setDisabled}): the tool has nothing to work on. */
   private _unavailable = false;
+  private _pinned = false;
 
   constructor(
     readonly spec: S,
@@ -126,6 +147,53 @@ export class ToolMenuCell<S extends ToolMenuCellLook = ToolMenuCellSpec> impleme
     this.button.appendChild(this.label);
     this.button.addEventListener('click', () => this.events.press(this));
     this.el.appendChild(this.button);
+    if (events.pin) {
+      this.pinButton = document.createElement('button');
+      this.pinButton.type = 'button';
+      this.pinButton.dataset.ref = 'pin';
+      this.pinButton.className = CELL_PIN;
+      this.pinButton.innerHTML = ICON_PIN;
+      this.pinButton.title = 'Pin to the toolbar';
+      this.pinButton.setAttribute('aria-label', `Pin ${spec.label} to the toolbar`);
+      this.pinButton.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.events.pin?.(this);
+      });
+      this.el.appendChild(this.pinButton);
+    }
+    if (events.unpin) {
+      this.el.addEventListener('contextmenu', (e) => {
+        if (!this._pinned) {
+          return;
+        }
+        e.preventDefault();
+        showPopupMenu(this.el.closest<HTMLElement>('#fluidcad-viewer') ?? document.body, e, [{
+          icon: ICON_PINNED_OFF,
+          label: 'Unpin',
+          onSelect: () => this.events.unpin?.(this),
+        }]);
+      });
+    }
+    this.syncClass();
+    this.syncTip();
+  }
+
+  /** On the toolbar, pinned there, rather than in the dropdown's grid. */
+  get pinned(): boolean {
+    return this._pinned;
+  }
+
+  /**
+   * Wear the toolbar button's look (pinned to the bar) or the grid cell's;
+   * `pinnable` says whether the grid cell shows its pin (an entry with no
+   * key to pin it by doesn't).
+   */
+  setPinned(pinned: boolean, pinnable = true): void {
+    this.pinButton?.classList.toggle('hidden', pinned || !pinnable);
+    if (this._pinned === pinned) {
+      return;
+    }
+    this._pinned = pinned;
     this.syncClass();
     this.syncTip();
   }
@@ -162,16 +230,30 @@ export class ToolMenuCell<S extends ToolMenuCellLook = ToolMenuCellSpec> impleme
   }
 
   protected syncClass(): void {
-    const look = this._active ? CELL_ACTIVE : CELL_BASE;
     // A greyed cell lets the hover through to the cell, whose tooltip says why.
-    this.button.className = `${look}${this.disabled ? ' pointer-events-none' : ''}`;
+    const greyed = this.disabled ? ' pointer-events-none' : '';
+    if (this._pinned) {
+      this.button.className = `${this._active ? TOOLBAR_BTN_ACTIVE : TOOLBAR_BTN_BASE}${greyed}`;
+      this.label.className = TOOLBAR_BTN_LABEL;
+      this.el.className = PINNED_WRAP;
+      return;
+    }
+    this.button.className = `${this._active ? CELL_ACTIVE : CELL_BASE}${greyed}`;
     this.label.className = CELL_LABEL;
-    this.el.className = 'relative min-w-0 flex';
+    this.el.className = 'group/cell relative min-w-0 flex';
   }
 
+  /** On the bar the tooltip is the toolbar's own; in the grid, the native one. */
   protected syncTip(): void {
     // A greyed entry's tip says why it can't be offered, so it wins.
-    this.el.title = (!this.spec.disabled && this.spec.description) || this.spec.tip;
+    const tip = (!this.spec.disabled && this.spec.description) || this.spec.tip;
+    if (this._pinned) {
+      this.el.removeAttribute('title');
+      this.el.dataset.tip = tip;
+    } else {
+      delete this.el.dataset.tip;
+      this.el.title = tip;
+    }
   }
 }
 
@@ -182,6 +264,12 @@ export class ToolMenuCell<S extends ToolMenuCellLook = ToolMenuCellSpec> impleme
  * while a sketch is up
  * ({@link setSketchHidden}), and reads as armed while one of its tools'
  * dialogs is open. Each cell is in Quick Find for as long as it is listed.
+ *
+ * Given the toolbar's pins ({@link ToolMenuButtonOptions.pins}), each cell
+ * carries a pin: a pinned tool leaves the dropdown for a button on the bar
+ * (where the subclass puts it, beside the other pinned tools of its menu or
+ * package), and a right-click there unpins it. Its dialog then arms that
+ * button rather than the dropdown's.
  *
  * What a menu lists, in what order, what its empty dropdown says and how
  * Quick Find names its tools are the subclass's: {@link ToolMenu} for the
@@ -199,7 +287,12 @@ export abstract class ToolMenuBase<S extends ToolMenuCellLook, C extends ToolMen
   protected readonly groupKey: string;
   protected readonly mode: NavbarMode;
   protected readonly emptyText: string;
+  protected readonly allPinnedText: string;
   protected readonly gridClass: string;
+  /** The navbar group's host, the button's and (for a built-in menu) its pinned tools'. */
+  protected readonly host: HTMLElement;
+  /** The toolbar's pins; null for a menu whose cells don't pin. */
+  protected readonly pins: ToolbarPins | null;
   protected sketchHidden = false;
   /** Each cell's exit from the Quick Find index. */
   private readonly unindex = new Map<C, () => void>();
@@ -211,9 +304,13 @@ export abstract class ToolMenuBase<S extends ToolMenuCellLook, C extends ToolMen
     this.groupKey = options.group;
     this.mode = options.mode ?? 'part';
     this.emptyText = options.emptyText;
+    this.allPinnedText = options.allPinnedText
+      ?? 'Every tool here is pinned to the toolbar. Right-click a pinned tool to unpin it.';
     this.gridClass = GRIDS[options.columns ?? 2];
+    this.pins = options.pins ?? null;
     const group = navbar.getGroup(this.groupKey)
       ?? navbar.addGroup(this.groupKey, { visible: false, mode: this.mode, before: options.before });
+    this.host = group;
 
     this.button = document.createElement('button');
     this.button.className = TOOLBAR_BTN_BASE;
@@ -244,6 +341,13 @@ export abstract class ToolMenuBase<S extends ToolMenuCellLook, C extends ToolMen
         this.close();
       }
     });
+    // A pin from any menu, or the stored set reloaded: lay out again (a
+    // menu built before its subclass's fields are set waits for its first add).
+    this.pins?.subscribe(() => {
+      if (this.cells.length > 0) {
+        this.layout();
+      }
+    });
   }
 
   /**
@@ -258,6 +362,10 @@ export abstract class ToolMenuBase<S extends ToolMenuCellLook, C extends ToolMen
       },
       activeChange: () => this.syncActive(),
       remove: (removed) => this.drop(removed as C),
+      ...(this.pins ? {
+        pin: (pinned: ToolMenuCell<S>) => this.pinCell(pinned as C),
+        unpin: (unpinned: ToolMenuCell<S>) => this.unpinCell(unpinned as C),
+      } : {}),
     });
     this.cells.push(cell);
     this.unindex.set(cell, toolIndex.register(this.quickFindEntry(cell)));
@@ -279,9 +387,25 @@ export abstract class ToolMenuBase<S extends ToolMenuCellLook, C extends ToolMen
     return !this.sketchHidden;
   }
 
-  /** Armed: one of its listed tools' dialogs is open. */
+  /** Armed: one of its listed tools' dialogs is open (a pinned one arms its own button). */
   get isActive(): boolean {
-    return this.cells.some(cell => cell.active);
+    return this.cells.some(cell => cell.active && !cell.pinned);
+  }
+
+  /** Put the tool on the toolbar. */
+  pinCell(cell: C): void {
+    const key = this.pinKey(cell);
+    if (key !== null) {
+      this.pins?.pin(key);
+    }
+  }
+
+  /** Take the tool off the toolbar, back into the dropdown. */
+  unpinCell(cell: C): void {
+    const key = this.pinKey(cell);
+    if (key !== null) {
+      this.pins?.unpin(key, this.pinPackage(cell));
+    }
   }
 
   toggle(): void {
@@ -341,6 +465,47 @@ export abstract class ToolMenuBase<S extends ToolMenuCellLook, C extends ToolMen
 
   /** Order the cells and fill the dropdown, then bring the button in line with them. */
   protected abstract layout(): void;
+
+  /** The key the toolbar's pins know the cell by; null for an entry that can't be pinned. */
+  protected abstract pinKey(cell: C): string | null;
+
+  /** The package whose whole pin (from before pins were per tool) covers the cell. */
+  protected pinPackage(_cell: C): string | undefined {
+    return undefined;
+  }
+
+  /** Whether the cell is pinned to the toolbar now. */
+  protected isPinned(cell: C): boolean {
+    const key = this.pinKey(cell);
+    return this.pins !== null && key !== null && this.pins.has(key, this.pinPackage(cell));
+  }
+
+  /** Each cell's pinned look, as the pins say; answers the pinned cells, in grid order. */
+  protected applyPins(): C[] {
+    const pinned: C[] = [];
+    for (const cell of this.cells) {
+      const on = this.isPinned(cell);
+      cell.setPinned(on, this.pinKey(cell) !== null);
+      if (on) {
+        pinned.push(cell);
+      }
+    }
+    return pinned;
+  }
+
+  /** Quick Find's view of a cell: on the bar itself once pinned, else behind the button. */
+  protected cellShown(cell: C): boolean {
+    return cell.pinned ? isShownOnBar(cell.el) : this.buttonShown;
+  }
+
+  /** What the dropdown says with nothing to list. */
+  protected emptyNote(text: string): HTMLParagraphElement {
+    const note = document.createElement('p');
+    note.dataset.ref = 'empty';
+    note.className = 'w-48 p-1.5 text-xs text-base-content/75 leading-snug';
+    note.textContent = text;
+    return note;
+  }
 
   /** Whether the bar shows the button now: Quick Find's answer for a cell listed in the dropdown. */
   protected get buttonShown(): boolean {
@@ -436,13 +601,15 @@ export abstract class ToolMenuBase<S extends ToolMenuCellLook, C extends ToolMen
 }
 
 /**
- * A toolbar dropdown of built-in tools (Curves, Surfaces): a two-column grid
- * in a fixed order — each cell's `order`, then insertion. Every tool in it is
- * a hand-wired feature whose dialog service opens from the cell
- * {@link add} returns, as it would from its own toolbar button. Quick Find
- * lists each cell as `<quickFindPrefix>:<id>` under the menu's bench, shown
- * while the menu's button is on the bar. The button stays on the bar with
- * nothing listed, its dropdown saying so.
+ * A toolbar dropdown of built-in tools (Curves, Surfaces, Transform): a
+ * two-column grid in a fixed order — each cell's `order`, then insertion.
+ * Every tool in it is a hand-wired feature whose dialog service opens from
+ * the cell {@link add} returns, as it would from its own toolbar button.
+ * Quick Find lists each cell as `<quickFindPrefix>:<id>` under the menu's
+ * bench, shown while the menu's button (or, pinned, the tool itself) is on
+ * the bar. The button stays on the bar with nothing listed, its dropdown
+ * saying so. A tool pinned by `<quickFindPrefix>:<id>` sits on the bar right
+ * after the button, in the menu's own group, the pinned tools in menu order.
  */
 export class ToolMenu extends ToolMenuBase<ToolMenuCellSpec, ToolMenuCell> {
   private readonly bench: string;
@@ -467,7 +634,7 @@ export class ToolMenu extends ToolMenuBase<ToolMenuCellSpec, ToolMenuCell> {
       tip: spec.description ?? spec.tip,
       bench: this.bench,
       iconSrc: spec.iconSrc,
-      isAvailable: () => this.buttonShown,
+      isAvailable: () => this.cellShown(cell),
       isDisabled: () => cell.disabled,
       isActive: () => cell.active,
       run: () => {
@@ -477,18 +644,23 @@ export class ToolMenu extends ToolMenuBase<ToolMenuCellSpec, ToolMenuCell> {
     };
   }
 
+  protected pinKey(cell: ToolMenuCell): string {
+    return `${this.quickFindPrefix}:${cell.spec.id}`;
+  }
+
   protected layout(): void {
     // A stable sort: cells of one order (or none) keep the order they came in.
     const rank = (cell: ToolMenuCell) => cell.spec.order ?? Number.MAX_SAFE_INTEGER;
     this.cells.sort((a, b) => rank(a) - rank(b));
+    const pinned = this.applyPins();
+    const listed = this.cells.filter(cell => !cell.pinned);
+    this.host.replaceChildren(this.wrap, ...pinned.map(cell => cell.el));
     if (this.cells.length === 0) {
-      const text = document.createElement('p');
-      text.dataset.ref = 'empty';
-      text.className = 'w-48 p-1.5 text-xs text-base-content/75 leading-snug';
-      text.textContent = this.emptyText;
-      this.panel.replaceChildren(text);
+      this.panel.replaceChildren(this.emptyNote(this.emptyText));
+    } else if (listed.length === 0) {
+      this.panel.replaceChildren(this.emptyNote(this.allPinnedText));
     } else {
-      this.panel.replaceChildren(this.grid(this.cells));
+      this.panel.replaceChildren(this.grid(listed));
     }
     this.settle();
   }

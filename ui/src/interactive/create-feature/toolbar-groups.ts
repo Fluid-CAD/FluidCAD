@@ -24,7 +24,7 @@ export function repeatGroup(navbar: Navbar): HTMLElement {
   return navbar.getGroup('repeat') ?? navbar.addGroup('repeat');
 }
 
-/** Mirror, Translate, Rotate and Split, the tools that reposition, reflect or part bodies. */
-export function transformGroup(navbar: Navbar): HTMLElement {
-  return navbar.getGroup('transform') ?? navbar.addGroup('transform');
+/** Boolean and Split, the tools that combine or part bodies. */
+export function booleanGroup(navbar: Navbar): HTMLElement {
+  return navbar.getGroup('boolean') ?? navbar.addGroup('boolean');
 }

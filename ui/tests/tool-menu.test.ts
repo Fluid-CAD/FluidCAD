@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ToolMenu, type ToolMenuCellSpec } from '../src/interactive/create-feature/tool-menu';
+import { ToolbarPins } from '../src/ui/toolbar-pins';
 import { Navbar } from '../src/ui/navbar/navbar';
 import { toolIndex } from '../src/ui/quick-find/tool-index';
 import { viewportChrome } from '../src/ui/viewport-chrome';
@@ -34,8 +35,9 @@ afterEach(() => {
 });
 
 /** The menu a test builds: `curves` by default, its Quick Find bench the label. */
-function menuOn(navbar: Navbar, tool = 'curves', label = 'Curves') {
+function menuOn(navbar: Navbar, tool = 'curves', label = 'Curves', pins?: ToolbarPins) {
   const menu = new ToolMenu(navbar, {
+    ...(pins ? { pins } : {}),
     group: tool,
     before: 'modify',
     label,
@@ -50,7 +52,7 @@ function menuOn(navbar: Navbar, tool = 'curves', label = 'Curves') {
   return menu;
 }
 
-function mount() {
+function mount(pins?: ToolbarPins) {
   const container = document.createElement('div');
   document.body.appendChild(container);
   const navbar = new Navbar(container);
@@ -61,7 +63,7 @@ function mount() {
     modify: navbar.addGroup('modify'),
     repeat: navbar.addGroup('repeat'),
   };
-  const menu = menuOn(navbar);
+  const menu = menuOn(navbar, 'curves', 'Curves', pins);
   const wrap = container.querySelector<HTMLElement>('[data-tool="curves"]')!;
   const button = wrap.querySelector('button')!;
   const host = wrap.parentElement!;
@@ -240,5 +242,108 @@ describe('a tool menu', () => {
     expect(toolIndex.get('part:intersection-curve')!.isAvailable()).toBe(false);
     navbar.setMode('part');
     expect(hidden(host)).toBe(false);
+  });
+});
+
+describe('tools pinned to the toolbar', () => {
+  function pinnedMount() {
+    const pins = new ToolbarPins();
+    const changes = vi.fn();
+    pins.onChange = changes;
+    const h = mount(pins);
+    const cells = {
+      helix: h.menu.add(spec('helix', 'Helix', { order: 0, description: 'Build a helix' })),
+      intersect: h.menu.add(spec('intersection-curve', 'Intersect', { order: 10 })),
+      project: h.menu.add(spec('projected-curve', 'Project', { order: 20 })),
+    };
+    const pinOf = (id: string) => h.panel()!.querySelector<HTMLElement>(`[data-tool="${id}"] [data-ref="pin"]`)!;
+    /** The tools on the menu's own group, after its button. */
+    const onBar = () => [...h.host.children].map(el => (el as HTMLElement).dataset.tool);
+    const listed = () => [...h.panel()!.querySelectorAll<HTMLElement>('[data-tool]')].map(el => el.dataset.tool);
+    return { ...h, pins, changes, cells, pinOf, onBar, listed };
+  }
+
+  it('gives every cell a pin, at its corner, only with the toolbar\'s pins', () => {
+    const plain = mount();
+    plain.menu.add(spec('helix', 'Helix'));
+    plain.button.click();
+    expect(plain.panel()!.querySelector('[data-ref="pin"]')).toBeNull();
+    plain.menu.close();
+    document.body.innerHTML = '';
+
+    const h = pinnedMount();
+    h.button.click();
+    expect(h.panel()!.querySelectorAll('[data-ref="pin"]')).toHaveLength(3);
+    expect(h.pinOf('helix').getAttribute('aria-label')).toBe('Pin Helix to the toolbar');
+    // The cell's own button stays the first: a click on it still runs the tool.
+    expect(h.cellButton('helix').dataset.ref).toBeUndefined();
+  });
+
+  it('pins a tool from its cell: it leaves the dropdown for the bar, right after the menu\'s button, in menu order', () => {
+    const h = pinnedMount();
+    h.button.click();
+    h.pinOf('projected-curve').click();
+    expect(h.changes).toHaveBeenLastCalledWith(['part:projected-curve'], []);
+    expect(h.onBar()).toEqual(['curves', 'projected-curve']);
+    expect(h.listed()).toEqual(['helix', 'intersection-curve']);
+    // The dropdown stays open for another pin.
+    expect(h.menu.isOpen).toBe(true);
+    h.pinOf('helix').click();
+    expect(h.onBar()).toEqual(['curves', 'helix', 'projected-curve']);
+    const helix = h.cells.helix.el;
+    expect(helix.className).toContain('tooltip');
+    expect(helix.dataset.tip).toBe('Build a helix');
+    expect(helix.hasAttribute('title')).toBe(false);
+    expect(helix.querySelector('button')!.className).toBe(TOOLBAR_BTN_BASE);
+  });
+
+  it('runs and arms the pinned button, not the menu\'s, and Quick Find finds it on the bar', () => {
+    const h = pinnedMount();
+    h.pins.set(['part:helix']);
+    expect(h.changes).not.toHaveBeenCalled();
+    const onClick = vi.fn();
+    h.cells.helix.onClick = onClick;
+    h.cells.helix.el.querySelector('button')!.click();
+    expect(onClick).toHaveBeenCalledOnce();
+    h.cells.helix.setActive(true);
+    expect(h.menu.isActive).toBe(false);
+    expect(h.button.className).toBe(TOOLBAR_BTN_BASE);
+    expect(h.cells.helix.el.querySelector('button')!.className).toBe(TOOLBAR_BTN_ACTIVE);
+    expect(toolIndex.get('part:helix')!.isAvailable()).toBe(true);
+    h.menu.setSketchHidden(true);
+    expect(toolIndex.get('part:helix')!.isAvailable()).toBe(false);
+  });
+
+  it('unpins from a right-click on the pinned tool, back into the dropdown in its place', () => {
+    const h = pinnedMount();
+    h.pins.set(['part:intersection-curve']);
+    h.cells.intersect.el.querySelector('button')!
+      .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 30 }));
+    const rows = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    expect(rows.map(r => r.textContent!.trim())).toEqual(['Unpin']);
+    rows[0].click();
+    expect(h.changes).toHaveBeenLastCalledWith([], []);
+    expect(h.onBar()).toEqual(['curves']);
+    h.button.click();
+    expect(h.listed()).toEqual(['helix', 'intersection-curve', 'projected-curve']);
+    expect(h.cells.intersect.el.title).toBe('Intersect tip');
+  });
+
+  it('keeps its button with every tool pinned, the dropdown saying so', () => {
+    const h = pinnedMount();
+    h.pins.set(['part:helix', 'part:intersection-curve', 'part:projected-curve']);
+    expect(hidden(h.host)).toBe(false);
+    h.button.click();
+    expect(h.panel()!.querySelector('[data-ref="empty"]')!.textContent).toContain('Every tool here is pinned to the toolbar');
+  });
+
+  it('shares the pins with another menu: a pin there lays this one out too', () => {
+    const h = pinnedMount();
+    const surfaces = menuOn(h.navbar, 'surfaces', 'Surfaces', h.pins);
+    const fill = surfaces.add(spec('fill', 'Fill'));
+    h.pins.set(['part:fill', 'part:helix']);
+    expect(h.onBar()).toEqual(['curves', 'helix']);
+    expect(fill.pinned).toBe(true);
+    expect(fill.el.parentElement!.firstElementChild!.getAttribute('data-tool')).toBe('surfaces');
   });
 });

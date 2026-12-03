@@ -1398,7 +1398,8 @@ describe('the feature catalog on the page', () => {
     const headings = [...panel.querySelectorAll<HTMLElement>('[data-group-heading]')];
     expect(headings.map(h => h.dataset.groupHeading)).toEqual(['workspace', '@acme/kit']);
     expect(headings[0].textContent).toBe('This project');
-    expect(headings[1].querySelector('[data-ref="pin"]')).not.toBeNull();
+    // The pins are per feature, on the cells, never on a heading.
+    expect(headings[1].querySelector('[data-ref="pin"]')).toBeNull();
     const standoff = panel.querySelector<HTMLElement>('[data-tool="feature:acme.standoff"]')!;
     expect(standoff.closest<HTMLElement>('[data-group]')!.dataset.group).toBe('@acme/kit');
     // The tooltip is the description alone, as a built-in tool's: no word of the package.

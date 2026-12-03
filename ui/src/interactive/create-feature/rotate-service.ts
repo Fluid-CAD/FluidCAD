@@ -12,8 +12,7 @@ import { EditSession, EditSessionInfo } from '../edit-session';
 import type { ConnectorPickDetail } from '../feature-dialog-registry';
 import { SolidPickSelection } from '../solid-pick';
 import { RotatePanel } from './rotate-panel';
-import { FeatureButton } from './feature-button';
-import { transformGroup } from './toolbar-groups';
+import { detachedLauncher, type FeatureLauncher } from './feature-button';
 import { FeatureGhostOverlay } from './feature-ghost';
 import { ApplyRunner } from './apply-runner';
 import { ConnectorOption } from './connector-options';
@@ -27,7 +26,6 @@ import {
   axisOptionsSignature, collectAxisOptions, labelWithAxisNames,
 } from './axis-options';
 import { collectSketchProfiles, sourceChip } from './sketch-profiles';
-import { iconUrl } from '../../ui/icon-url';
 
 /** What the seeding hook hands over when the dialog arms. */
 export type RotateEnterSeed = {
@@ -73,7 +71,7 @@ function sourceStatement(slot: SourceSlotRef | undefined | null): { filePath: st
  */
 export class RotateFeatureService {
   private panel: RotatePanel;
-  private button: FeatureButton;
+  private button: FeatureLauncher;
   private armed = false;
   private targetOptions: SolidTargetOption[] = [];
   /** The chosen targets, in pick order — the rotate's argument order. */
@@ -111,6 +109,7 @@ export class RotateFeatureService {
     container: HTMLElement,
     private viewer: Viewer,
     navbar: Navbar,
+    launcher: FeatureLauncher = detachedLauncher(),
     private hooks: {
       /** May return the current selection state — it seeds the dialog. */
       onEnter?: () => RotateEnterSeed | void;
@@ -120,17 +119,9 @@ export class RotateFeatureService {
       onResumeSketchUI?: () => void;
     } = {},
   ) {
-    // Rotate joins the transform group: the tools that reposition or reflect
-    // existing bodies sit together (Mirror, Translate, Rotate) with no
-    // divider between them. Like the repeat group it is not `immune` — it
-    // hides while the exclusive sketch toolbar owns the bar.
-    const group = transformGroup(navbar);
-    this.button = new FeatureButton(group, {
-      icon: iconUrl('rotate'),
-      label: 'Rotate',
-      tip: 'Rotate solids',
-      ariaLabel: 'Rotate solids around an axis',
-    });
+    // The dialog opens from the cell of the toolbar's Transform dropdown (or,
+    // pinned, its button on the bar) that main.ts hands in.
+    this.button = launcher;
     this.button.onClick = () => {
       if (this.armed) {
         this.exit();

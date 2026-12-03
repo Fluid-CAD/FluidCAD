@@ -21,6 +21,8 @@ import { collectSolidTargets, solidTargetForShapeId } from '../src/interactive/c
 import { TranslateFeatureService } from '../src/interactive/create-feature/translate-service';
 import { RotateFeatureService } from '../src/interactive/create-feature/rotate-service';
 import { MirrorFeatureService } from '../src/interactive/create-feature/mirror-service';
+import { ToolMenu } from '../src/interactive/create-feature/tool-menu';
+import type { FeatureLauncher } from '../src/interactive/create-feature/feature-button';
 import { CopyFeatureService } from '../src/interactive/create-feature/copy-service';
 import { RepeatFeatureService } from '../src/interactive/create-feature/repeat-service';
 import { ColorFeatureService } from '../src/interactive/create-feature/color-service';
@@ -142,19 +144,39 @@ type SceneService = {
   update(scene: SceneObjectRender[]): void;
   handleSceneRendered(scene: SceneObjectRender[], stop: number, isRollback: boolean): void;
 };
-type ServiceCtor = new (container: HTMLElement, viewer: Viewer, navbar: Navbar) => SceneService;
+type ServiceCtor = new (container: HTMLElement, viewer: Viewer, navbar: Navbar, launcher?: FeatureLauncher) => SceneService;
 
-/** The tool's service on a bar of its own, and its toolbar button by caption. */
+/** The tools that open from a cell of the toolbar's Transform dropdown rather than a button of their own. */
+const TRANSFORM_TOOLS = new Set(['Translate', 'Rotate', 'Mirror']);
+
+/**
+ * The tool's service on a bar of its own, and its control by caption: its
+ * toolbar button, or its cell in the Transform dropdown. `offered()` says
+ * whether the user can reach it: the button on the bar, or the cell live
+ * behind the dropdown's button on the bar.
+ */
 function mount(Service: ServiceCtor, label: string) {
   const container = document.createElement('div');
   document.body.appendChild(container);
-  const service = new Service(container, stubViewer(), new Navbar(container));
+  const navbar = new Navbar(container);
+  if (TRANSFORM_TOOLS.has(label)) {
+    const menu = new ToolMenu(navbar, {
+      group: 'transform', label: 'Transform', icon: 'transform', tip: 'Transform tools', tool: 'transform',
+      bench: 'Transform', quickFindPrefix: 'part', emptyText: 'No tools yet',
+    });
+    const cell = menu.add({ id: label.toLowerCase(), label, iconSrc: `icons/${label.toLowerCase()}.png`, tip: label });
+    const service = new Service(container, stubViewer(), navbar, cell);
+    const menuButton = container.querySelector<HTMLElement>('[data-tool="transform"] button')!;
+    const button = cell.el.querySelector('button')!;
+    return { service, button, offered: () => isShownOnBar(menuButton) && !cell.disabled };
+  }
+  const service = new Service(container, stubViewer(), navbar);
   const button = [...container.querySelectorAll('button')]
     .find(b => b.textContent?.trim() === label);
   if (!button) {
     throw new Error(`no ${label} button`);
   }
-  return { service, button };
+  return { service, button, offered: () => isShownOnBar(button) };
 }
 
 /** Every part tool with a button of its own whose dialog works on what the scene holds. */
@@ -187,9 +209,9 @@ const DRAFT = DerivedLayout.snapshot({
 
 describe('toolbar with only a surface in the scene', () => {
   it.each(TOOLS)('offers %s', (label, Service) => {
-    const { service, button } = mount(Service, label);
+    const { service, offered } = mount(Service, label);
     service.update([SURFACE]);
-    expect(isShownOnBar(button)).toBe(true);
+    expect(offered()).toBe(true);
   });
 
   it('offers Draft beside Fillet and Chamfer in the modify group', () => {
@@ -209,23 +231,23 @@ describe('toolbar with only a surface in the scene', () => {
 
 describe('toolbar with nothing to work on', () => {
   it.each(TOOLS)('offers %s on a blank document and in a rolled-back view', (label, Service) => {
-    const { service, button } = mount(Service, label);
+    const { service, offered } = mount(Service, label);
     service.update([]);
-    expect(isShownOnBar(button)).toBe(true);
+    expect(offered()).toBe(true);
     // A History row clicked: the services are handed the truncated scene as
     // an empty list, and the bar stays whole.
     service.handleSceneRendered([SOLID], 0, true);
-    expect(isShownOnBar(button)).toBe(true);
+    expect(offered()).toBe(true);
   });
 
   it.each(TOOLS)('keeps an open %s dialog up when the scene loses what it works on', (label, Service) => {
-    const { service, button } = mount(Service, label);
+    const { service, button, offered } = mount(Service, label);
     service.update([SOLID, SURFACE]);
     button.click();
     expect(service.isActive).toBe(true);
     service.update([]);
     expect(service.isActive).toBe(true);
-    expect(isShownOnBar(button)).toBe(true);
+    expect(offered()).toBe(true);
   });
 });
 

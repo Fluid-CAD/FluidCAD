@@ -1,11 +1,9 @@
 import type { PackageRef } from '../../../api';
-import { ICON_PIN, ICON_PINNED_OFF } from '../../../ui/icons';
 import { HubIcons } from '../../../ui/hub/hub-icons';
 import type { Navbar } from '../../../ui/navbar';
 import type { NavbarMode } from '../../../ui/navbar/navbar';
-import { showPopupMenu } from '../../../ui/popup-menu';
-import { isShownOnBar, type QuickFindTool } from '../../../ui/quick-find/tool-index';
-import { TOOLBAR_BTN_ACTIVE, TOOLBAR_BTN_BASE, TOOLBAR_BTN_LABEL } from '../../../ui/toolbar-styles';
+import type { QuickFindTool } from '../../../ui/quick-find/tool-index';
+import type { ToolbarPins } from '../../../ui/toolbar-pins';
 import { ToolMenuBase, ToolMenuCell, type ToolMenuCellEvents } from '../tool-menu';
 
 /** How one feature shows in the menu. */
@@ -26,27 +24,22 @@ export type CustomFeatureCellSpec = {
   disabled?: boolean;
   /**
    * The installed package the feature comes from; absent for the
-   * workspace's own. The menu groups by it, and a package pinned to the
-   * toolbar takes its group there.
+   * workspace's own. The menu groups by it, and its features pinned to the
+   * toolbar share a group there.
    */
   package?: PackageRef;
 };
 
 /** A group's heading, once a package's features share the menu with the workspace's. */
 const GROUP_HEADING = 'flex items-center gap-1.5 px-1 pt-1.5 pb-1 text-[11px] text-base-content/55 min-w-0 first:pt-0.5';
-const PIN_BUTTON = 'btn btn-ghost btn-xs btn-square size-5 min-h-0 ml-auto shrink-0 text-base-content/45 hover:text-base-content [&>svg]:size-3.5';
-/** A cell pinned to the toolbar wears a toolbar button's look, in its tooltip wrapper. */
-const PINNED_WRAP = 'tooltip tooltip-bottom shrink-0';
 
 /**
  * One feature in the menu's grid: its icon over its label, the click that
  * opens its dialog, and the armed styling while that dialog is open. The
- * dialog drives it as it would its own toolbar button — and once its
- * package is pinned to the toolbar, it is one, on the bar.
+ * dialog drives it as it would its own toolbar button — and once it is
+ * pinned to the toolbar, it is one, on the bar.
  */
 export class CustomFeatureCell extends ToolMenuCell<CustomFeatureCellSpec> {
-  private _pinned = false;
-
   constructor(
     spec: CustomFeatureCellSpec,
     private readonly cellEvents: ToolMenuCellEvents<CustomFeatureCell> & {
@@ -54,22 +47,12 @@ export class CustomFeatureCell extends ToolMenuCell<CustomFeatureCellSpec> {
       regroup: () => void;
     },
   ) {
-    super(spec, spec.tool ?? (spec.id !== null ? `feature:${spec.id}` : undefined), cellEvents);
+    super(spec, CustomFeatureCell.toolOf(spec), cellEvents);
   }
 
-  /** On the toolbar, its package pinned there, rather than in the dropdown's grid. */
-  get pinned(): boolean {
-    return this._pinned;
-  }
-
-  /** Wear the toolbar button's look (its package pinned to the bar) or the grid cell's. */
-  setPinned(pinned: boolean): void {
-    if (this._pinned === pinned) {
-      return;
-    }
-    this._pinned = pinned;
-    this.syncClass();
-    this.syncTip();
+  /** The cell's `data-tool`: its own, else `feature:<id>`; none for an entry with no id. */
+  static toolOf(spec: CustomFeatureCellSpec): string | undefined {
+    return spec.tool ?? (spec.id !== null ? `feature:${spec.id}` : undefined);
   }
 
   /**
@@ -84,29 +67,6 @@ export class CustomFeatureCell extends ToolMenuCell<CustomFeatureCellSpec> {
     }
     (this.spec as { package?: PackageRef }).package = pkg;
     this.cellEvents.regroup();
-  }
-
-  protected override syncClass(): void {
-    if (!this._pinned) {
-      super.syncClass();
-      return;
-    }
-    // A greyed cell lets the hover through to the cell, whose tooltip says why.
-    this.button.className = `${this.active ? TOOLBAR_BTN_ACTIVE : TOOLBAR_BTN_BASE}${this.disabled ? ' pointer-events-none' : ''}`;
-    this.label.className = TOOLBAR_BTN_LABEL;
-    this.el.className = PINNED_WRAP;
-  }
-
-  /** On the bar the tooltip is the toolbar's own; in the grid, the native one. */
-  protected override syncTip(): void {
-    if (!this._pinned) {
-      delete this.el.dataset.tip;
-      super.syncTip();
-      return;
-    }
-    // A greyed entry's tip says why it can't be offered, so it wins.
-    this.el.removeAttribute('title');
-    this.el.dataset.tip = (!this.spec.disabled && this.spec.description) || this.spec.tip;
   }
 }
 
@@ -130,8 +90,10 @@ export type CustomFeaturesMenuOptions = {
   tool?: string;
   /** The dropdown's `data-role` (default `custom-features-menu`). */
   role?: string;
-  /** How a pinned package's toolbar group key starts: `<prefix><name>@<version>` (default `custom-package:`). */
+  /** How a pinned group's toolbar key starts: `<prefix><name>@<version>`, `<prefix>workspace` (default `custom-package:`). */
   pinnedPrefix?: string;
+  /** The toolbar's pins, shared by every dropdown: given, each feature carries a pin. */
+  pins?: ToolbarPins;
   /** What the empty dropdown says, nothing listed (default: no custom features installed). */
   emptyText?: string;
   /** What it says with every entry pinned to the toolbar. */
@@ -158,13 +120,13 @@ export type CustomFeaturesMenuOptions = {
  * or a wheel anywhere else, and whenever a dialog opens; cells come and go
  * with the catalog under an open dropdown.
  *
- * A package's heading in the dropdown carries a pin: pinned, the package's
- * features leave the dropdown for the toolbar, as buttons in a group of
- * their own (between dividers) ahead of the Custom button, packages by
- * name. A right-click on that group unpins it. The pins are the user's
- * (a preference, by package name), so they follow the package into every
- * project that offers it: the page hands them in ({@link setToolbarPackages})
- * and hears every change ({@link onToolbarPackagesChange}).
+ * Each feature in the dropdown carries a pin: pinned, it leaves the
+ * dropdown for the toolbar, as a button in its source's group (between
+ * dividers) ahead of the Custom button — the project's own first, then each
+ * package by name, so the pinned features of one package sit together. A
+ * right-click on a pinned feature unpins it. The pins are the user's (the
+ * shared {@link ToolbarPins}, keyed `custom:<package>/<tool>`), so a
+ * package's pinned features follow it into every project that offers it.
  *
  * The same dropdown serves the assembly bar ({@link CustomFeaturesMenuOptions}):
  * a group of its own in `'assembly'` mode, listing generated parts and
@@ -175,17 +137,11 @@ export class CustomFeaturesMenu extends ToolMenuBase<CustomFeatureCellSpec, Cust
   /** The navbar group the part bar's button sits in. */
   static readonly GROUP = 'custom';
 
-  /** The user pinned or unpinned a package: every pinned package's name, sorted. */
-  onToolbarPackagesChange?: (names: string[]) => void;
-
-  /** The packages pinned to the toolbar, by name. */
-  private toolbarPackages = new Set<string>();
-  /** The toolbar groups of the pinned packages listed now, by group key. */
+  /** The toolbar groups of the sources with a pinned feature listed now, by group key. */
   private readonly pinnedGroups = new Map<string, HTMLElement>();
   /** What the empty dropdown's button does (open the Hub panel); null hides the button with nothing to list. */
   private emptyAction: (() => void) | null = null;
   private readonly pinnedPrefix: string;
-  private readonly allPinnedText: string;
 
   constructor(navbar: Navbar, options: CustomFeaturesMenuOptions = {}) {
     super(navbar, {
@@ -198,46 +154,17 @@ export class CustomFeaturesMenu extends ToolMenuBase<CustomFeatureCellSpec, Cust
       role: options.role ?? 'custom-features-menu',
       emptyText: options.emptyText
         ?? 'No custom features installed. Check FluidCAD Hub for packages of features and parts.',
+      allPinnedText: options.allPinnedText
+        ?? 'Every custom feature is pinned to the toolbar. Right-click a pinned feature to unpin it.',
       columns: 3,
+      ...(options.pins ? { pins: options.pins } : {}),
     });
     this.pinnedPrefix = options.pinnedPrefix ?? 'custom-package:';
-    this.allPinnedText = options.allPinnedText
-      ?? 'Every custom feature is pinned to the toolbar. Right-click a pinned group to unpin it.';
   }
 
   /** Whether the button is on the bar: a feature left to list (or the empty state's way to the hub), and no sketch up. */
   override get isVisible(): boolean {
     return (this.cells.some(cell => !cell.pinned) || this.emptyAction !== null) && !this.sketchHidden;
-  }
-
-  /** The packages pinned to the toolbar, by name, sorted. */
-  get pinnedPackages(): string[] {
-    return [...this.toolbarPackages].sort();
-  }
-
-  /** The pins as stored (the preferences loaded, or reset): no {@link onToolbarPackagesChange}. */
-  setToolbarPackages(names: Iterable<string>): void {
-    this.toolbarPackages = new Set(names);
-    this.layout();
-  }
-
-  /** Put a package's features on the toolbar, ahead of the Custom button. */
-  pin(name: string): void {
-    if (this.toolbarPackages.has(name)) {
-      return;
-    }
-    this.toolbarPackages.add(name);
-    this.layout();
-    this.onToolbarPackagesChange?.(this.pinnedPackages);
-  }
-
-  /** Take a package's features off the toolbar, back into the dropdown. */
-  unpin(name: string): void {
-    if (!this.toolbarPackages.delete(name)) {
-      return;
-    }
-    this.layout();
-    this.onToolbarPackagesChange?.(this.pinnedPackages);
   }
 
   /**
@@ -250,18 +177,13 @@ export class CustomFeaturesMenu extends ToolMenuBase<CustomFeatureCellSpec, Cust
     this.layout();
   }
 
-  /** Armed: one of its listed features' dialogs is open (a pinned one arms its own button). */
-  override get isActive(): boolean {
-    return this.cells.some(cell => cell.active && !cell.pinned);
-  }
-
   protected createCell(spec: CustomFeatureCellSpec, events: ToolMenuCellEvents<ToolMenuCell<CustomFeatureCellSpec>>): CustomFeatureCell {
     return new CustomFeatureCell(spec, { ...events, regroup: () => this.layout() });
   }
 
   /**
    * Quick Find finds the feature whether it sits in the dropdown (the
-   * button on the bar) or, its package pinned, on the bar itself.
+   * button on the bar) or, pinned, on the bar itself.
    */
   protected quickFindEntry(cell: CustomFeatureCell): QuickFindTool {
     const { spec } = cell;
@@ -271,7 +193,7 @@ export class CustomFeaturesMenu extends ToolMenuBase<CustomFeatureCellSpec, Cust
       tip: spec.description ?? spec.tip,
       bench: this.mode === 'assembly' ? 'Generated' : 'Custom',
       iconSrc: spec.iconSrc,
-      isAvailable: () => (cell.pinned ? isShownOnBar(cell.el) : this.buttonShown),
+      isAvailable: () => this.cellShown(cell),
       isDisabled: () => cell.disabled,
       disabledReason: () => (cell.disabled ? spec.tip : null),
       isActive: () => cell.active,
@@ -283,22 +205,47 @@ export class CustomFeaturesMenu extends ToolMenuBase<CustomFeatureCellSpec, Cust
   }
 
   /**
+   * `custom:<package>/<tool>` for a package's feature, `custom:<tool>` for
+   * the project's own; none for an entry with no id (it can't be offered).
+   */
+  protected pinKey(cell: CustomFeatureCell): string | null {
+    const tool = CustomFeatureCell.toolOf(cell.spec);
+    if (tool === undefined) {
+      return null;
+    }
+    const pkg = cell.spec.package;
+    return pkg ? `custom:${pkg.name}/${tool}` : `custom:${tool}`;
+  }
+
+  /** A package pinned whole, before pins were per tool, still pins its features. */
+  protected override pinPackage(cell: CustomFeatureCell): string | undefined {
+    return cell.spec.package?.name;
+  }
+
+  /**
    * Order the grid, then bring the bar, the button and an open dropdown in
-   * line with it. Each pinned package's features go to its toolbar group;
+   * line with it. Each pinned feature goes to its source's toolbar group;
    * the rest stay in the dropdown. With a package's features there, each
    * source gets its own grid under a heading: the workspace's ("This
-   * project") first, then each package by name, with its pin.
+   * project") first, then each package by name.
    */
   protected layout(): void {
     this.cells.sort(CustomFeaturesMenu.compare);
-    const groups = CustomFeaturesMenu.groupsOf(this.cells);
-    const pinned = groups.filter(group => this.isPinned(group.pkg));
-    const listed = groups.filter(group => !this.isPinned(group.pkg));
-    for (const group of groups) {
-      for (const cell of group.cells) {
-        cell.setPinned(this.isPinned(group.pkg));
+    const pinnedCells = new Set(this.applyPins());
+    for (const cell of pinnedCells) {
+      // A feature its package's old whole pin covers becomes a pin of its own.
+      const key = this.pinKey(cell);
+      if (key !== null) {
+        this.pins?.adopt(key, this.pinPackage(cell));
       }
     }
+    const groups = CustomFeaturesMenu.groupsOf(this.cells);
+    const pinned = groups
+      .map(group => ({ pkg: group.pkg, cells: group.cells.filter(cell => pinnedCells.has(cell)) }))
+      .filter(group => group.cells.length > 0);
+    const listed = groups
+      .map(group => ({ pkg: group.pkg, cells: group.cells.filter(cell => !pinnedCells.has(cell)) }))
+      .filter(group => group.cells.length > 0);
     this.layoutBar(pinned);
     if (listed.length === 0 && this.emptyAction) {
       this.panel.replaceChildren(this.emptyState(this.cells.length > 0));
@@ -318,18 +265,14 @@ export class CustomFeaturesMenu extends ToolMenuBase<CustomFeatureCellSpec, Cust
     this.settle();
   }
 
-  private isPinned(pkg: PackageRef | null): pkg is PackageRef {
-    return pkg !== null && this.toolbarPackages.has(pkg.name);
-  }
-
   /**
-   * One toolbar group per pinned package, in menu order, right before the
-   * Custom button's: groups of packages no longer listed (or unpinned)
+   * One toolbar group per source with a pinned feature, in menu order,
+   * right before the Custom button's: groups left with no pinned feature
    * leave the bar, new ones go in ahead of the next one kept.
    */
   private layoutBar(groups: readonly { pkg: PackageRef | null; cells: CustomFeatureCell[] }[]): void {
-    const keyOf = (pkg: PackageRef) => `${this.pinnedPrefix}${pkg.name}@${pkg.version}`;
-    const keep = new Set(groups.map(group => keyOf(group.pkg!)));
+    const keyOf = (pkg: PackageRef | null) => `${this.pinnedPrefix}${pkg ? `${pkg.name}@${pkg.version}` : 'workspace'}`;
+    const keep = new Set(groups.map(group => keyOf(group.pkg)));
     for (const key of [...this.pinnedGroups.keys()]) {
       if (!keep.has(key)) {
         this.navbar.removeGroup(key);
@@ -338,30 +281,16 @@ export class CustomFeaturesMenu extends ToolMenuBase<CustomFeatureCellSpec, Cust
     }
     let next = this.groupKey;
     for (const group of [...groups].reverse()) {
-      const pkg = group.pkg!;
-      const key = keyOf(pkg);
+      const key = keyOf(group.pkg);
       let host = this.pinnedGroups.get(key);
       if (!host) {
         host = this.navbar.addGroup(key, { visible: false, before: next, mode: this.mode });
-        host.dataset.package = pkg.name;
-        host.addEventListener('contextmenu', (e) => {
-          e.preventDefault();
-          this.showUnpinMenu(host!, e, pkg.name);
-        });
+        host.dataset.package = group.pkg ? group.pkg.name : 'workspace';
         this.pinnedGroups.set(key, host);
       }
       host.replaceChildren(...group.cells.map(cell => cell.el));
       next = key;
     }
-  }
-
-  /** A pinned group's right-click menu: unpin its package. */
-  private showUnpinMenu(host: HTMLElement, e: MouseEvent, name: string): void {
-    showPopupMenu(host.closest<HTMLElement>('#fluidcad-viewer') ?? document.body, e, [{
-      icon: ICON_PINNED_OFF,
-      label: 'Unpin',
-      onSelect: () => this.unpin(name),
-    }]);
   }
 
   /**
@@ -417,17 +346,6 @@ export class CustomFeaturesMenu extends ToolMenuBase<CustomFeatureCellSpec, Cust
       version.className = 'tabular-nums shrink-0';
       version.textContent = pkg.version;
       heading.appendChild(version);
-    }
-    if (pkg) {
-      const pin = document.createElement('button');
-      pin.type = 'button';
-      pin.dataset.ref = 'pin';
-      pin.className = PIN_BUTTON;
-      pin.innerHTML = ICON_PIN;
-      pin.title = 'Pin to the toolbar';
-      pin.setAttribute('aria-label', `Pin ${pkg.name} to the toolbar`);
-      pin.addEventListener('click', () => this.pin(pkg.name));
-      heading.appendChild(pin);
     }
     return heading;
   }

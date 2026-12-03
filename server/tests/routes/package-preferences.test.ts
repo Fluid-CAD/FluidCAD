@@ -131,3 +131,19 @@ describe('toolbarPackages', () => {
     expect((await post({ toolbarPackages: [] })).body.toolbarPackages).toEqual([]);
   });
 });
+
+describe('toolbarTools', () => {
+  it('defaults to none, and keeps the keys a POST sends, trimmed, unique and sorted', async () => {
+    expect((await loadPreferences()).toolbarTools).toEqual([]);
+    const { status, body } = await post({ toolbarTools: ['part:mirror', ' custom:@acme/kit/feature:acme.boss ', 'part:mirror', '', 7] });
+    expect(status).toBe(200);
+    expect(body.toolbarTools).toEqual(['custom:@acme/kit/feature:acme.boss', 'part:mirror']);
+    expect((await loadPreferences()).toolbarTools).toEqual(['custom:@acme/kit/feature:acme.boss', 'part:mirror']);
+  });
+
+  it('clears on an empty list and ignores a value that is no list', async () => {
+    await post({ toolbarTools: ['part:helix'] });
+    expect((await post({ toolbarTools: 'part:fill' })).body.toolbarTools).toEqual(['part:helix']);
+    expect((await post({ toolbarTools: [] })).body.toolbarTools).toEqual([]);
+  });
+});

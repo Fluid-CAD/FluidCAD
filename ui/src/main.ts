@@ -74,6 +74,7 @@ import { isPlaneStatementRow } from './interactive/create-feature/plane-bases';
 import { FinishSketchButton } from './interactive/create-feature/finish-sketch-button';
 import { FeatureCatalogDialogs } from './interactive/create-feature/schema/feature-catalog-dialogs';
 import { ToolMenu } from './interactive/create-feature/tool-menu';
+import { ToolbarPins } from './ui/toolbar-pins';
 import { SchemaFeatureService } from './interactive/create-feature/schema/schema-feature-service';
 import { PartToolButton } from './interactive/create-feature/part-tool';
 import { ActivePartTracker } from './interactive/active-part-tracker';
@@ -317,8 +318,7 @@ function applyLoadedPreferences(prefs: UserPreferences): void {
   applyGlobalMaterialsPreferences(prefs);
   applyPackagePreferences(prefs);
   applyAgentPreferences(prefs);
-  featureCatalog.menu.setToolbarPackages(prefs.toolbarPackages ?? []);
-  generatedMenu.menu.setToolbarPackages(prefs.toolbarPackages ?? []);
+  toolbarPins.set(prefs.toolbarTools ?? [], prefs.toolbarPackages ?? []);
   quickFindPins.set(prefs.quickFindPins ?? null);
   pendingShowBuildTimings = !!prefs.showBuildTimings;
   if (currentRail?.kind === 'part') {
@@ -1695,6 +1695,16 @@ function shapesExportTarget(shapeIds: ShapeSelection): ExportTarget {
   return ExportDialog.shapesTarget(shapeIds, sceneDocument.current);
 }
 
+// The tools pinned to the toolbar from its dropdowns (Curves, Surfaces,
+// Transform, Custom, the assembly bar's Generate Parts): one preference, so
+// a pin rides every bench and project that offers the tool. The packages
+// pinned whole before pins were per tool are kept until their first unpin.
+const toolbarPins = new ToolbarPins();
+toolbarPins.onChange = (tools, packages) => {
+  savePreference('toolbarTools', tools);
+  savePreference('toolbarPackages', packages);
+};
+
 // Assembly workbench groups (Insert / Translate / mates), shown instead of
 // the part-design tools whenever the scene kind is assembly (navbar.setMode
 // in the scene-rendered handler). Insert opens the part-catalog browser;
@@ -1734,7 +1744,7 @@ new AssemblyToolbar(navbar, {
 // over the definition's values, previewing the real result as it is
 // edited (G4). A generated tile of the Insert dialog and Edit parameters on
 // a generated occurrence or part open the same dialog.
-const generatedMenu = new GeneratedDefinitionsMenu(navbar);
+const generatedMenu = new GeneratedDefinitionsMenu(navbar, undefined, toolbarPins);
 const generatedDialog = new GeneratedDialog(container, {
   onEnter: () => {
     // One assembly dialog at a time, and the viewport free of selection.
@@ -1761,12 +1771,6 @@ generatedMenu.onOpen = (definition) => {
 };
 // With nothing generated to list, the dropdown sends the user to the Hub panel.
 generatedMenu.setEmptyAction(() => hubPanel.show());
-// The toolbar pins are one preference: a package pinned on either bench's
-// dropdown rides both bars.
-generatedMenu.menu.onToolbarPackagesChange = (names) => {
-  savePreference('toolbarPackages', names);
-  featureCatalog.menu.setToolbarPackages(names);
-};
 // A generated tile of the Insert dialog opens the definition's dialog.
 insertPartDialog.onGenerated = (definition) => openGeneratedCreate(definition);
 insertPartDialog.sceneBounds = () => viewer.getGeometryBounds();
@@ -2739,52 +2743,22 @@ const copyService = new CopyFeatureService(container, viewer, navbar, {
   onSuspendSketchUI: suspendSketchForFeature,
   onResumeSketchUI: resumeSketchForFeature,
 });
-// Constructed after the copy service so the transform group registers next
-// (…, Repeat, Copy, | separator |, Mirror) — the first of the transform
-// tools; siblings join it ahead of the boolean group.
-const mirrorService = new MirrorFeatureService(container, viewer, navbar, {
-  // The current selection state seeds the dialog: every selected face/edge
-  // resolves to its owning solid, opening as a target chip, and a pending
-  // plane fills the plane slot. enterPartDialog captures both before its
-  // exits clear them.
-  onEnter: () => {
-    const { selection, pendingPlane } = enterPartDialog('mirror', { clearPendingPlane: true });
-    return { seed: selection, pendingPlaneShapeId: pendingPlane };
-  },
-  onActiveChange: syncSketchButtonBlocked,
-  onSuspendSketchUI: suspendSketchForFeature,
-  onResumeSketchUI: resumeSketchForFeature,
-});
-// Constructed after the mirror service so the transform tools sit together
-// in one group (…, Repeat, Copy, | Mirror, Translate).
-const translateService = new TranslateFeatureService(container, viewer, navbar, {
+// Constructed after the copy service so its own navbar group follows the
+// repeat group (…, Repeat, Copy, | Boolean, Split, | Transform ▾).
+const booleanService = new BooleanFeatureService(container, viewer, navbar, {
   // The current selection seeds the dialog: every selected face/edge
   // resolves to its owning solid, opening as a target chip. enterPartDialog
   // captures it before its exits clear it.
   onEnter: () => {
-    const { selection } = enterPartDialog('translate', { clearPendingPlane: true });
+    const { selection } = enterPartDialog('boolean', { clearPendingPlane: true });
     return { seed: selection };
   },
   onActiveChange: syncSketchButtonBlocked,
   onSuspendSketchUI: suspendSketchForFeature,
   onResumeSketchUI: resumeSketchForFeature,
 });
-// Constructed after the translate service so the transform tools sit
-// together in one group (…, Repeat, Copy, | Mirror, Translate, Rotate).
-const rotateService = new RotateFeatureService(container, viewer, navbar, {
-  // The current selection seeds the dialog: every selected face/edge
-  // resolves to its owning solid, opening as a target chip. enterPartDialog
-  // captures it before its exits clear it.
-  onEnter: () => {
-    const { selection } = enterPartDialog('rotate', { clearPendingPlane: true });
-    return { seed: selection };
-  },
-  onActiveChange: syncSketchButtonBlocked,
-  onSuspendSketchUI: suspendSketchForFeature,
-  onResumeSketchUI: resumeSketchForFeature,
-});
-// Constructed after the rotate service so the transform tools sit together
-// in one group (…, Repeat, Copy, | Mirror, Translate, Rotate, Split).
+// Constructed after the boolean service so Split joins its group, right
+// after the Boolean button: the tools that combine or part bodies.
 const splitService = new SplitFeatureService(container, viewer, navbar, {
   // The current selection seeds the dialog: every selected face/edge
   // resolves to its owning solid or surface, opening as a target chip, and
@@ -2799,15 +2773,90 @@ const splitService = new SplitFeatureService(container, viewer, navbar, {
   onResumeSketchUI: resumeSketchForFeature,
   filePath: () => currentSceneAbsPath,
 });
-// The Curves and Surfaces dropdowns sit after the repeat group, ahead of the
-// transform group (`… Repeat, Copy | Curves ▾ | Surfaces ▾ | Mirror …`).
-// Constructed after the transform services so `before: 'transform'` finds
-// its group. Each tool in them is a hand-wired dialog service opened from
-// the cell its menu's `add()` returns, with the cell's label, tip, icon and
-// order written there.
+// The toolbar's dropdowns: Transform after the boolean group, then Curves and
+// Surfaces, each in a group of its own (`… Repeat, Copy | Boolean, Split |
+// Transform ▾ | Curves ▾ | Surfaces ▾ | Color …`), in the order built here.
+// Each tool in them is a hand-wired dialog service opened from the cell its
+// menu's `add()` returns, with the cell's label, tip, icon and order written
+// there. A tool pinned from its dropdown sits on the bar right after the
+// menu's button (`toolbarPins`, shared with the Custom dropdowns).
+const transformMenu = new ToolMenu(navbar, {
+  group: 'transform',
+  label: 'Transform',
+  icon: 'transform',
+  tip: 'Transform tools',
+  tool: 'transform',
+  bench: 'Transform',
+  quickFindPrefix: 'part',
+  emptyText: 'No tools yet',
+  pins: toolbarPins,
+});
+// The Transform dropdown's tools, in its order: Mirror, Translate, Rotate.
+const mirrorService = new MirrorFeatureService(container, viewer, navbar,
+  transformMenu.add({
+    id: 'mirror',
+    label: 'Mirror',
+    iconSrc: iconUrl('mirror'),
+    tip: 'Mirror solids across a plane',
+    order: 0,
+  }),
+  {
+    // The current selection state seeds the dialog: every selected face/edge
+    // resolves to its owning solid, opening as a target chip, and a pending
+    // plane fills the plane slot. enterPartDialog captures both before its
+    // exits clear them.
+    onEnter: () => {
+      const { selection, pendingPlane } = enterPartDialog('mirror', { clearPendingPlane: true });
+      return { seed: selection, pendingPlaneShapeId: pendingPlane };
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+  });
+const translateService = new TranslateFeatureService(container, viewer, navbar,
+  transformMenu.add({
+    id: 'translate',
+    label: 'Translate',
+    iconSrc: iconUrl('translate'),
+    tip: 'Translate solids along the world axes',
+    order: 10,
+  }),
+  {
+    // The current selection seeds the dialog: every selected face/edge
+    // resolves to its owning solid, opening as a target chip. enterPartDialog
+    // captures it before its exits clear it.
+    onEnter: () => {
+      const { selection } = enterPartDialog('translate', { clearPendingPlane: true });
+      return { seed: selection };
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+  });
+const rotateService = new RotateFeatureService(container, viewer, navbar,
+  transformMenu.add({
+    id: 'rotate',
+    label: 'Rotate',
+    iconSrc: iconUrl('rotate'),
+    tip: 'Rotate solids around an axis',
+    order: 20,
+  }),
+  {
+    // The current selection seeds the dialog: every selected face/edge
+    // resolves to its owning solid, opening as a target chip. enterPartDialog
+    // captures it before its exits clear it.
+    onEnter: () => {
+      const { selection } = enterPartDialog('rotate', { clearPendingPlane: true });
+      return { seed: selection };
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+  });
+// The Curves and Surfaces dropdowns, built after the transform tools so
+// their groups sit between the Transform dropdown and Color.
 const curvesMenu = new ToolMenu(navbar, {
   group: 'curves',
-  before: 'transform',
   label: 'Curves',
   icon: 'curves',
   tip: 'Curve tools',
@@ -2815,10 +2864,10 @@ const curvesMenu = new ToolMenu(navbar, {
   bench: 'Curves',
   quickFindPrefix: 'part',
   emptyText: 'No tools yet',
+  pins: toolbarPins,
 });
 const surfacesMenu = new ToolMenu(navbar, {
   group: 'surfaces',
-  before: 'transform',
   label: 'Surfaces',
   icon: 'surfaces',
   tip: 'Surface tools',
@@ -2826,6 +2875,7 @@ const surfacesMenu = new ToolMenu(navbar, {
   bench: 'Surfaces',
   quickFindPrefix: 'part',
   emptyText: 'No tools yet',
+  pins: toolbarPins,
 });
 const helixService = new HelixFeatureService(container, viewer, navbar,
   curvesMenu.add({
@@ -3009,23 +3059,10 @@ const deleteFaceService = new DeleteFaceFeatureService(container, viewer, navbar
     onSuspendSketchUI: suspendSketchForFeature,
     onResumeSketchUI: resumeSketchForFeature,
   });
-// Constructed after the transform services so its own navbar group registers
-// after theirs (…, | Mirror, Translate, Rotate, Split, | separator |, Boolean).
-const booleanService = new BooleanFeatureService(container, viewer, navbar, {
-  // The current selection seeds the dialog: every selected face/edge
-  // resolves to its owning solid, opening as a target chip. enterPartDialog
-  // captures it before its exits clear it.
-  onEnter: () => {
-    const { selection } = enterPartDialog('boolean', { clearPendingPlane: true });
-    return { seed: selection };
-  },
-  onActiveChange: syncSketchButtonBlocked,
-  onSuspendSketchUI: suspendSketchForFeature,
-  onResumeSketchUI: resumeSketchForFeature,
-});
 
-// Constructed after the boolean service so its own navbar group follows the
-// Boolean button — appearance after the shape tools (…, | Boolean, | Color).
+// Constructed after the curve and surface tools so its own navbar group
+// follows the Surfaces dropdown — appearance after the shape tools
+// (…, | Boolean, Split, | Curves ▾, | Surfaces ▾, | Color).
 const colorService = new ColorFeatureService(container, viewer, navbar, {
   // The current selection seeds the dialog: faces alone open the Face tab
   // picked; anything else resolves to its solids on the Shape tab.
@@ -3041,7 +3078,7 @@ const colorService = new ColorFeatureService(container, viewer, navbar, {
 
 // Constructed after every other part-mode tool — the connector is assembly
 // prep rather than modelling, so its group registers last and the Connector
-// button sits at the very end of the bar (…, | Boolean, | Color, | Connector).
+// button sits at the very end of the bar (…, | Surfaces ▾, | Color, | Connector).
 const connectorService = new ConnectorFeatureService(container, viewer, navbar, {
   onEnter: () => {
     enterPartDialog('connector', { clearPendingPlane: true });
@@ -3099,15 +3136,10 @@ const featureCatalog = new FeatureCatalogDialogs(featureDialogs, navbar, (schema
     onActiveChange: syncSketchButtonBlocked,
     onSuspendSketchUI: suspendSketchForFeature,
     onResumeSketchUI: resumeSketchForFeature,
-  }, launcher));
+  }, launcher), toolbarPins);
 // With no custom features the Custom dropdown stays on the bar (H11): it says
 // none are installed and opens the Hub panel.
 featureCatalog.menu.setEmptyAction(() => hubPanel.show());
-// A package pinned from the dropdown rides the toolbar in every project.
-featureCatalog.menu.onToolbarPackagesChange = (names) => {
-  savePreference('toolbarPackages', names);
-  generatedMenu.menu.setToolbarPackages(names);
-};
 
 // While a sketch is active, a green "Finish Sketch" button heads the create
 // group and the create-feature buttons leave the bar. It marks the sketch

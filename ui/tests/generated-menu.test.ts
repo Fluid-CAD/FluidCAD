@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ToolbarPins } from '../src/ui/toolbar-pins';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { GeneratedCatalogEntry, PackageRef } from '../src/api';
 import { CustomFeaturesMenu } from '../src/interactive/create-feature/schema/custom-features-menu';
@@ -43,16 +44,16 @@ function entry(exportName: string, id: string, label: string, pkg?: PackageRef, 
 const ACME: PackageRef = { name: '@acme/cabinets', version: '1.2.0', availability: 'dependency' };
 const GEARS: PackageRef = { name: '@acme/gears', version: '0.3.0', availability: 'library' };
 
-function mount(entries: GeneratedCatalogEntry[] = []) {
+function mount(entries: GeneratedCatalogEntry[] = [], pins?: ToolbarPins) {
   const container = document.createElement('div');
   document.body.appendChild(container);
   const navbar = new Navbar(container);
   // The part bar's groups first, then the assembly bar's, as the page builds them.
   navbar.addGroup('create', { immune: true });
-  const partMenu = new CustomFeaturesMenu(navbar);
+  const partMenu = new CustomFeaturesMenu(navbar, pins ? { pins } : {});
   navbar.addGroup('assembly-insert', { mode: 'assembly' });
   const fetch = vi.fn(async () => entries);
-  const generated = new GeneratedDefinitionsMenu(navbar, fetch);
+  const generated = new GeneratedDefinitionsMenu(navbar, fetch, pins);
   menus.push(partMenu, generated.menu);
   const wrap = container.querySelector<HTMLElement>('[data-tool="assembly-custom"]')!;
   const host = wrap.parentElement!;
@@ -92,7 +93,7 @@ describe('the assembly bar\'s Generate Parts dropdown', () => {
     expect(partMenu.entries.map(cell => cell.spec.label)).toEqual(['Standoff']);
   });
 
-  it('lists generated parts and assemblies by package: the project\'s first, then each package with its pin', async () => {
+  it('lists generated parts and assemblies by package: the project\'s first, then each package under its heading', async () => {
     const { navbar, generated, wrap, panel } = mount([
       entry('rack', 'rack', 'Rack', GEARS, 'part'),
       entry('wardrobe', '@acme/cabinets:wardrobe-unit', 'Wardrobe', ACME),
@@ -111,7 +112,8 @@ describe('the assembly bar\'s Generate Parts dropdown', () => {
       ['@acme/cabinets', ['Chest', 'Wardrobe']],
       ['@acme/gears', ['Rack']],
     ]);
-    expect(panel()!.querySelectorAll('[data-ref="pin"]')).toHaveLength(2);
+    // With no pins handed in, no cell carries one; a heading never does.
+    expect(panel()!.querySelectorAll('[data-ref="pin"]')).toHaveLength(0);
     expect(panel()!.querySelector('[data-tool="generated:crate"]')).not.toBeNull();
   });
 
@@ -164,16 +166,24 @@ describe('the assembly bar\'s Generate Parts dropdown', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
-  it('pins a package onto the assembly bar, ahead of its Custom button, in a group of the assembly bench', async () => {
-    const { navbar, generated, host } = mount([entry('wardrobe', 'wardrobe', 'Wardrobe', ACME)]);
+  it('pins a definition onto the assembly bar, ahead of its Custom button, in its package\'s group of the assembly bench', async () => {
+    const pins = new ToolbarPins();
+    const changed = vi.fn();
+    pins.onChange = changed;
+    const { navbar, generated, host, panel, wrap } = mount([
+      entry('wardrobe', 'wardrobe', 'Wardrobe', ACME),
+      entry('chest', 'chest', 'Chest', ACME),
+    ], pins);
     navbar.setMode('assembly');
     await generated.refresh();
-    const changed = vi.fn();
-    generated.menu.onToolbarPackagesChange = changed;
-    generated.menu.pin('@acme/cabinets');
-    expect(changed).toHaveBeenCalledWith(['@acme/cabinets']);
+    wrap.querySelector('button')!.click();
+    panel()!.querySelector<HTMLElement>('[data-tool="generated:wardrobe"] [data-ref="pin"]')!.click();
+    expect(changed).toHaveBeenCalledWith(['custom:@acme/cabinets/generated:wardrobe'], []);
     const pinned = host.previousElementSibling?.previousElementSibling as HTMLElement;
     expect(pinned.dataset.package).toBe('@acme/cabinets');
+    expect([...pinned.querySelectorAll<HTMLElement>('[data-tool]')].map(el => el.dataset.tool)).toEqual(['generated:wardrobe']);
+    // Its sibling stays in the dropdown.
+    expect(panel()!.querySelector('[data-tool="generated:chest"]')).not.toBeNull();
     expect(hidden(pinned)).toBe(false);
     navbar.setMode('part');
     expect(hidden(pinned)).toBe(true);

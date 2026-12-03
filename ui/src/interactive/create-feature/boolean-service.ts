@@ -7,6 +7,7 @@ import { SelectedEntity, Viewer } from '../../viewer';
 import { Navbar } from '../../ui/navbar';
 import { EditSession, EditSessionInfo } from '../edit-session';
 import { SolidPickSelection } from '../solid-pick';
+import { booleanGroup } from './toolbar-groups';
 import { BooleanPanel } from './boolean-panel';
 import { FeatureButton } from './feature-button';
 import { ApplyRunner } from './apply-runner';
@@ -80,11 +81,11 @@ export class BooleanFeatureService {
       onResumeSketchUI?: () => void;
     } = {},
   ) {
-    // Boolean sits in its own group right after the repeat/copy pair, so the
-    // navbar draws its managed divider between the replay buttons and the
-    // combine button. Like repeat the group is *not* `immune`: it hides while
-    // the exclusive sketch toolbar owns the bar.
-    const group = navbar.addGroup('boolean');
+    // Boolean opens the boolean group, after Repeat and Copy, ahead of the
+    // Transform dropdown — the tools that combine or part bodies (Boolean, Split). Like repeat the
+    // group is *not* `immune`: it hides while the exclusive sketch toolbar
+    // owns the bar.
+    const group = booleanGroup(navbar);
     this.button = new FeatureButton(group, {
       icon: iconUrl('fuse'),
       label: 'Boolean',

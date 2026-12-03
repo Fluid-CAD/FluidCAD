@@ -249,7 +249,7 @@ describe('Revolve — a connector axis', () => {
 
 describe('Rotate — a connector axis', () => {
   const rotate = () => mount((container, viewer) => {
-    const service = new RotateFeatureService(container, viewer, new Navbar(container), { onEnter: () => ({ seed: [] }) });
+    const service = new RotateFeatureService(container, viewer, new Navbar(container), undefined, { onEnter: () => ({ seed: [] }) });
     service.update(flangeScene());
     return service;
   });

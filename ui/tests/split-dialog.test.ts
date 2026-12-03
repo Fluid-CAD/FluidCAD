@@ -18,7 +18,7 @@ import type { SelectedEntity, Viewer } from '../src/viewer';
 import { FakeSelectionServer } from './fixtures/fake-selection-server';
 
 // The Split dialog — `split(cut, ...targets).keep(side)` — opened from the
-// Split button closing the transform group, with two tabs over its rows,
+// Split button beside Boolean in the boolean group, with two tabs over its rows,
 // Targets, Cut and Keep, in that order. The Solid tab cuts solids: Targets
 // takes solids whole, or none for every solid in scope; Cut a plane (an
 // origin plane, a `plane()`, a flat face) or a sketch line. The Face tab
@@ -174,14 +174,14 @@ function stubViewer() {
 type Row = 'cut' | 'targets' | 'solids';
 type Mode = 'Solid' | 'Face';
 
-/** The bar as main.ts builds it: the transform group the Split button closes, the dialog opened from it. */
+/** The bar as main.ts builds it: the boolean group the Split button joins, the dialog opened from it. */
 function mount(objects: SceneObjectRender[] = scene(), opts: { onEnter?: () => OperandRowSeed | void } = {}) {
   unmount();
   const container = document.createElement('div');
   document.body.appendChild(container);
   const navbar = new Navbar(container);
   navbar.addGroup('create', { immune: true });
-  navbar.addGroup('transform');
+  navbar.addGroup('boolean');
   const { viewer, highlights, channels, shown } = stubViewer();
   const service = new SplitFeatureService(container, viewer, navbar, { onEnter: opts.onEnter, filePath: () => FILE });
   services.push(service);
@@ -278,7 +278,7 @@ const settle = () => vi.advanceTimersByTimeAsync(0);
 const targetGhost = (line: number) => ({ filePath: FILE, line });
 
 describe('Split on the bar', () => {
-  it('stays in the transform group whatever the scene holds, greyed until it holds a solid or a surface, and opens the dialog from it', () => {
+  it('stays in the boolean group whatever the scene holds, greyed until it holds a solid or a surface, and opens the dialog from it', () => {
     const { service, splitButton, panel, keepSelect } = mount([]);
     const shown = () => isShownOnBar(splitButton());
     expect(shown()).toBe(true);

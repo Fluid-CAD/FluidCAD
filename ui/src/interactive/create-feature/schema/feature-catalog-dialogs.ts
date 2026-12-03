@@ -1,3 +1,4 @@
+import type { ToolbarPins } from '../../../ui/toolbar-pins';
 import {
   featureAssetUrl, getFeatureCatalog, type FeatureCatalogEntry, type FeatureMetaSnapshot,
 } from '../../../api';
@@ -68,8 +69,9 @@ export class FeatureCatalogDialogs {
     private readonly registry: FeatureDialogRegistry,
     private readonly navbar: Navbar,
     private readonly create: SchemaDialogFactory,
+    pins?: ToolbarPins,
   ) {
-    this.menu = new CustomFeaturesMenu(navbar);
+    this.menu = new CustomFeaturesMenu(navbar, pins ? { pins } : {});
   }
 
   /** The registered dialogs, by feature id. */

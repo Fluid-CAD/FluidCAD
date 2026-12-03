@@ -8,7 +8,6 @@ import { SceneObjectRender, SubSelection } from '../../types';
 import { SelectedEntity, Viewer } from '../../viewer';
 import { Navbar } from '../../ui/navbar';
 import { VariableInfo } from '../../ui/expression-core';
-import { iconUrl } from '../../ui/icon-url';
 import { roundToUnitDecimals } from '../../units/units';
 import { sceneUnit } from '../../units/scene-unit';
 import { EditSession, EditSessionInfo } from '../edit-session';
@@ -20,8 +19,7 @@ import { TranslateGizmo } from './translate-gizmo';
 import {
   distanceValue, ghostDistance, isAtRest, TRANSLATE_AXES, TranslateAxis, TranslationStamp,
 } from './translate-distances';
-import { FeatureButton } from './feature-button';
-import { transformGroup } from './toolbar-groups';
+import { detachedLauncher, type FeatureLauncher } from './feature-button';
 import { FeatureGhostOverlay } from './feature-ghost';
 import { ApplyRunner } from './apply-runner';
 import { SketchUISuspender } from './sketch-suspender';
@@ -80,7 +78,7 @@ const AT_REST_MESSAGE = 'Drag the gizmo, or enter a distance to move the solids 
  */
 export class TranslateFeatureService {
   private panel: TranslatePanel;
-  private button: FeatureButton;
+  private button: FeatureLauncher;
   private armed = false;
   private targetOptions: SolidTargetOption[] = [];
   /** The chosen targets, in pick order — the translate's argument order. */
@@ -121,6 +119,7 @@ export class TranslateFeatureService {
     container: HTMLElement,
     private viewer: Viewer,
     navbar: Navbar,
+    launcher: FeatureLauncher = detachedLauncher(),
     private hooks: {
       /** May return the current selection state — it seeds the dialog. */
       onEnter?: () => TranslateEnterSeed | void;
@@ -130,16 +129,9 @@ export class TranslateFeatureService {
       onResumeSketchUI?: () => void;
     } = {},
   ) {
-    // Translate joins the transform group beside Mirror and Rotate: the tools
-    // that reposition or reflect existing bodies. The group hides while the
-    // sketch toolbar owns the bar.
-    const group = transformGroup(navbar);
-    this.button = new FeatureButton(group, {
-      icon: iconUrl('translate'),
-      label: 'Translate',
-      tip: 'Translate solids',
-      ariaLabel: 'Translate solids along the world axes',
-    });
+    // The dialog opens from the cell of the toolbar's Transform dropdown (or,
+    // pinned, its button on the bar) that main.ts hands in.
+    this.button = launcher;
     this.button.onClick = () => {
       if (this.armed) {
         this.exit();

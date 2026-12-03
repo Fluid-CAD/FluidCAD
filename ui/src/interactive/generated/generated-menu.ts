@@ -1,3 +1,4 @@
+import type { ToolbarPins } from '../../ui/toolbar-pins';
 import { getGeneratedCatalog, type GeneratedCatalogEntry } from '../../api';
 import type { Navbar } from '../../ui/navbar';
 import { CustomFeaturesMenu, type CustomFeatureCell } from '../create-feature/schema/custom-features-menu';
@@ -36,6 +37,7 @@ export class GeneratedDefinitionsMenu {
   constructor(
     navbar: Navbar,
     private readonly fetch: (signal?: AbortSignal) => Promise<GeneratedCatalogEntry[] | null> = getGeneratedCatalog,
+    pins?: ToolbarPins,
   ) {
     this.menu = new CustomFeaturesMenu(navbar, {
       group: GeneratedDefinitionsMenu.GROUP,
@@ -47,7 +49,8 @@ export class GeneratedDefinitionsMenu {
       role: 'assembly-custom-menu',
       pinnedPrefix: 'assembly-custom-package:',
       emptyText: 'No generated parts or assemblies installed. Check FluidCAD Hub for packages of features and parts.',
-      allPinnedText: 'Every generated part and assembly is pinned to the toolbar. Right-click a pinned group to unpin it.',
+      allPinnedText: 'Every generated part and assembly is pinned to the toolbar. Right-click a pinned one to unpin it.',
+      ...(pins ? { pins } : {}),
     });
     this.menu.onOpen = () => void this.refresh();
   }

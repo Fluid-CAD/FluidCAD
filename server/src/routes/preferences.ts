@@ -14,6 +14,7 @@ import {
   parseAgentProviders,
   parseQuickFindPins,
   parseToolbarPackages,
+  parseToolbarTools,
   resetPreferences,
   savePreferences,
   serializePreferenceWrite,
@@ -220,6 +221,11 @@ export function createPreferencesRouter(onSaved: (prefs: Preferences) => void = 
         const toolbarPackages = parseToolbarPackages(body.toolbarPackages);
         if (toolbarPackages !== null) {
           current.toolbarPackages = toolbarPackages;
+        }
+        // Likewise the pinned tools, whole.
+        const toolbarTools = parseToolbarTools(body.toolbarTools);
+        if (toolbarTools !== null) {
+          current.toolbarTools = toolbarTools;
         }
         // The whole list as Quick Find holds it; null puts the defaults back.
         const quickFindPins = parseQuickFindPins(body.quickFindPins);

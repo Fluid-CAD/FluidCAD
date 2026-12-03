@@ -911,7 +911,7 @@ describe('PartFeatureDialogs', () => {
     const dialog = registry.get('split')!;
     expect(dialog.editRowTypes).toEqual(['split']);
     expect(registry.forParsedFeature('split')).toBe(dialog);
-    // Its button closes the transform group; no menu cell opens it.
+    // Its button sits beside Boolean in the boolean group; no menu cell opens it.
     const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
     expect(main).toMatch(/new SplitFeatureService\(container, viewer, navbar, \{/);
     expect(main).not.toMatch(/trim-surface/);

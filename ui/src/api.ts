@@ -362,8 +362,10 @@ export interface UserPreferences {
   packageLibraryPath?: string;
   /** Settings → Packages "New packages go to". Default 'library'. */
   packageInstallTarget?: PackageTarget;
-  /** The packages whose custom features are pinned to the toolbar, by name. Default none. */
+  /** The packages whose custom features were pinned to the toolbar whole, by name (before pins were per tool). Default none. */
   toolbarPackages?: string[];
+  /** The tools pinned to the toolbar from a dropdown, by pin key. Default none. */
+  toolbarTools?: string[];
   /** The tools Quick Find shows before a word is typed, by tool id; null (or absent) means its defaults. */
   quickFindPins?: string[] | null;
   /** The in-app agent panel (Settings → Agent). */

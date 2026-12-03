@@ -128,7 +128,7 @@ plane(path, 0.25)                // a quarter of the way along
 plane(solid.endEdges(0), 'end')  // a solid's edge works the same way
 ```
 
-A sketch that draws a single curve reads as that curve, which is what the dialog writes when a bare sketch curve is picked. A sketch with several curves is picked by edge instead.
+A sketch that draws a single curve reads as that curve, which is what the dialog writes when a bare sketch curve is picked. A sketch with several curves is picked by edge instead. So is one curve of a statement that holds several, such as an [intersection](/docs/curves/intersect) of two bodies: a click on a curve of a single edge writes that edge, `plane(ic.edges(0), 0.5)`, and a curve of several edges is refused with a message.
 
 At `'start'` (0) the normal faces away from the edge body so both ends read like end caps; `'middle'` and `'end'` follow the edge's forward direction. On a curved edge the plane turns with the tangent.
 

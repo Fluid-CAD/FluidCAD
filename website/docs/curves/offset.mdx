@@ -20,7 +20,7 @@ This is the **Curves** menu's Offset. The **Surfaces** menu's [Offset](/docs/sur
 ## In the viewport
 
 1. Open the **Curves** menu on the toolbar and click **Offset**. The **Offset curve** dialog opens with the **Edges** row armed (blue border).
-2. Click the edges to run beside. An edge of a solid or a surface takes that edge; a sketch's wire takes the whole sketch, and an edge of a curve (a projected curve, an intersection curve) the whole curve. A sketch's or a curve's row in the timeline works too. Once **Edges** holds a pick, **On faces** is armed.
+2. Click the edges to run beside. An edge of a solid or a surface takes that edge; a sketch's wire takes the whole sketch, and an edge of a curve (a projected curve, an intersection curve) that curve — the whole statement unless it holds several, see [Picking a curve](/docs/curves/introduction#picking-a-curve). A sketch's or a curve's row in the timeline works too. Once **Edges** holds a pick, **On faces** is armed.
 3. Click the faces the edges lie on, where the curve is to run. A click on a face takes that face, of a solid or of a surface; a surface that is a single face, such as an extruded line, is taken whole, as its row in the timeline takes any surface. The dialog does not fill this row from the edges: pick the faces yourself.
 4. Set the **Distance**. As soon as both rows hold a pick and the distance reads, the curve previews in blue.
 5. Click **Apply**. The timeline gains an **Offset Curve** row and the statement is written to the file.
@@ -51,7 +51,7 @@ The dialog names picked edges and faces with selectors of its own; any edge or f
 - **Double-click** an edge or a face of a solid: the armed row takes the whole group it belongs to, such as the rim an edge is on or every side face of an extrude; an edge on a surface's open rim takes the rim loop.
 - **Right-click** an edge or a face of a solid: a menu lists the groups it belongs to, such as its tangent edges, the loops it is on and the edges or faces of the feature that made it. Hover an item to preview it; click it to add it to the armed row.
 
-A sketch, a curve and a face of a surface already stand for the whole object, so neither gesture applies to them.
+A sketch and a face of a surface already stand for the whole object, so neither gesture applies to them. On one curve of a statement that holds several, a double-click takes all of its curves.
 
 ## Distance and side
 

@@ -107,6 +107,7 @@ This is the surface an extrude of the same sketch would start from. [Thicken](/d
 | A side of a rectangle, a slot or another shape one statement draws | The whole sketch | Its variable |
 | The timeline row of a sketch | The whole sketch | Its variable |
 | A curve (a bridge, a composite, a projected curve) or its timeline row | The whole curve | Its variable |
+| One curve of a statement that holds several, such as an intersection's **Curve 1** | That curve alone; a double-click or the row takes them all | A selector, such as `ic.edges(edge().closed())` |
 
 A sketch line picked on its own is named through its sketch. The dialog gives the sketch a variable and the line a name if they have none, and returns the line from the sketch: `const s = sketch(…, () => { const l1 = line(…); return { l1 }; })`. Only the lines the fill names are hidden afterwards; the rest of the sketch stays on screen. A rectangle is one statement that draws four sides, so its sides have no names of their own: a click on one takes the sketch.
 

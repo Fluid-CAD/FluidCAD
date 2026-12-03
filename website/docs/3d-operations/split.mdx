@@ -30,7 +30,7 @@ Split cuts solids into pieces, or divides faces. The dialog has a tab for each:
    - **a plane**, on both tabs: an origin plane (shown while the row is armed), a plane feature by its quad or its timeline row, or a flat face of a solid, which stands for its whole plane;
    - **a sketch line**, on both tabs: a straight line cuts along the plane it defines, and an arc, circle, ellipse, elliptical arc or spline along the curved surface it sweeps;
    - **a surface**, on the **Face** tab only: its timeline row takes the whole surface; a click on a face takes that face, and further faces of the same body join it;
-   - **a curve** lying on the faces it divides, on the **Face** tab only: a click on a curve, or its row, takes the whole curve; edges of a body are taken one by one.
+   - **a curve** lying on the faces it divides, on the **Face** tab only: a click on a curve takes that curve, one of several where its statement holds more, and its row takes the whole statement; edges of a body are taken one by one.
 5. In the **Keep** dropdown, choose **Both sides**, **Front side**, or **Back side** to set which pieces to keep. The cut is at the selected plane itself; to cut somewhere else, create an offset plane with the **Plane** tool first and pick that.
 6. Check the preview, then click **Apply**. FluidCAD adds a Split feature to the timeline and writes the statement to your file.
 

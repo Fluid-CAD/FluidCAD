@@ -39,7 +39,13 @@ The tools that read a curve never use it up the way an extrude uses up its sketc
 
 ## Picking a curve
 
-In a dialog that takes curves, such as the **Path** slot of the Sweep dialog, a click on any edge of a curve takes the whole curve, and its row in the timeline does the same. An edge of a solid is taken as that edge only. Where a curve lies on an edge of a solid, as a [composite](/docs/curves/composite) made of that edge does, the click takes the curve.
+In a dialog that takes curves, such as the **Path** slot of the Sweep dialog, a click on any edge of a curve takes that curve, every edge of it. Most curve tools make one curve, such as a helix or a bridge, so the click takes the whole statement.
+
+A statement can also hold several curves: an [intersection](/docs/curves/intersect) of two bodies that meet in two places has two, listed in the **Shapes** panel as **Curve 1** and **Curve 2**. There a click takes only the curve you click. Its chip names the curve and the statement, such as `Curve 2 · ic`, hovering lights only that curve, and **Apply** writes it as a selector on the statement's variable, such as `ic.edges(edge().open())`. To take every curve of the statement, **double-click** one of them or click the statement's row in the timeline; the **Cut** row of [Split](/docs/3d-operations/split) takes it by its row only. The whole statement and one of its curves replace each other in the row, and clicking a curve the row holds takes it back off. An edge of it selected before the dialog opened stands for its curve too.
+
+An edge of a solid is taken as that edge only. Where a curve lies on an edge of a solid, as a [composite](/docs/curves/composite) made of that edge does, the click takes the curve.
+
+The **Guides** of a [Loft](/docs/3d-operations/loft) name whole statements only: a click on any curve of one takes all its curves. The **From edge** base of a [plane](/docs/datums/planes) takes one curve of such a statement only when that curve is a single edge, and says so otherwise.
 
 ## A curve cannot fork
 

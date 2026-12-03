@@ -23,7 +23,7 @@ You trim with the [Split](/docs/3d-operations/split) tool (**Split** on the tool
 
 1. Click **Split** on the toolbar, right after **Boolean**. The **Split** dialog opens on the **Solid** tab; click the **Face** tab. Its **Targets** row is armed (blue border).
 2. Click the surface to trim, or its row in the timeline. The row takes the whole surface; a click takes the face you click, which is the whole surface when it has one face, as an extruded line or arc has. On a surface of several faces, click its row to trim it whole, or click faces to trim only those.
-3. Click the **Cut** row, then pick the cut: an origin plane or a `plane()`, a line or a curve of a sketch, another surface, or a curve lying on the surface. A click on a curve takes the whole curve. Their rows in the timeline work too.
+3. Click the **Cut** row, then pick the cut: an origin plane or a `plane()`, a line or a curve of a sketch, another surface, or a curve lying on the surface. A click on a curve takes that curve, one of several where its statement holds more (see [Picking a curve](/docs/curves/introduction#picking-a-curve)). Their rows in the timeline work too, a curve's row taking every curve of it.
 4. Set **Keep** to **Front side** or **Back side**, and check the preview: the piece that stays is green, the piece that goes is red. Switch to the other side to keep the other piece.
 5. Click **Apply**. The timeline gains a **Split** row, and the **Shapes** panel lists the piece kept as a **Surface**.
 
@@ -121,6 +121,7 @@ Keep the other side, and the piece inside the curve is what stays: a disc shaped
 | Cut | The timeline row of a surface | The whole surface | Its variable |
 | Cut | A face of a surface | That face, the whole surface when it has one face | A selector, or its variable |
 | Cut | A curve, or its row | The whole curve | Its variable |
+| Cut | One curve of a statement that holds several | That curve alone | A selector, such as `ic.edges(edge().closed())` |
 | Cut | Faces of a solid | Those faces: a flat face, or several on one plane, is that plane; others cut as they are | A selector, such as `block.endFaces()` |
 | Cut | Edges of a solid or a surface | Those edges, a curve | A selector |
 

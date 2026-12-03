@@ -20,7 +20,7 @@ Project throws curves onto faces: a logo or a parting line drawn flat and laid o
 ## In the viewport
 
 1. Open the **Curves** menu on the toolbar and click **Project**. The dialog opens with the **Curves** row armed (blue border).
-2. Click the curves to throw: a sketch's wire takes the whole sketch, an edge of a curve (a helix, an intersection curve) takes the whole curve, and an edge of a solid or a surface takes that edge. A sketch's or a curve's row in the timeline works too. Once **Curves** holds a pick, **Onto** is armed.
+2. Click the curves to throw: a sketch's wire takes the whole sketch, an edge of a curve (a helix, an intersection curve) takes that curve — the whole statement unless it holds several, see [Picking a curve](/docs/curves/introduction#picking-a-curve) — and an edge of a solid or a surface takes that edge. A sketch's or a curve's row in the timeline works too. Once **Curves** holds a pick, **Onto** is armed.
 3. Click the faces to land on. A click on a face takes that face, of a solid or of a surface; a surface that is a single face, such as an extruded line, is taken whole, as its row in the timeline takes any surface. As soon as both rows hold a pick, the projected curve previews in blue.
 4. Click **Apply**. The timeline gains a **Projected Curve** row and the statement is written to the file.
 
@@ -52,7 +52,7 @@ The dialog names a picked face with a selector of its own; any face selection, a
 - **Double-click** an edge or a face of a solid: the armed row takes the whole group it belongs to, such as the end edges of an extrude or every side face of it; an edge on a surface's open rim takes the rim loop.
 - **Right-click** an edge or a face of a solid: a menu lists the groups it belongs to, such as its tangent edges, the loops it is on and the faces of the feature that made it. Hover an item to preview it; click it to add it to the armed row.
 
-A sketch, a curve and a face of a surface already stand for the whole object, so neither gesture applies to them.
+A sketch and a face of a surface already stand for the whole object, so neither gesture applies to them. On one curve of a statement that holds several, a double-click takes all of its curves.
 
 ## The direction
 

@@ -25,6 +25,10 @@ import {
   resolveWireByShapeId, resolveWireRow, SketchProfileOption, sketchWireShapeIds, sourceChip,
 } from './sketch-profiles';
 import { iconUrl } from '../../ui/icon-url';
+import { curveEntities, OperandOptions, pickSource, type CurvePick } from './operand-options';
+
+/** What a curve of several edges, offered as the base of a from-edge plane, is told. */
+export const CURVE_OF_SEVERAL_EDGES = 'That curve holds more than one edge — a from-edge plane needs a curve of a single edge.';
 
 /** One base in the dialog's list — the chip order is the argument order. */
 type PlaneBaseItem =
@@ -36,6 +40,12 @@ type PlaneBaseItem =
    * from the source itself.
    */
   | { kind: 'wire'; option: SketchProfileOption }
+  /**
+   * One curve of a curve object that holds several (one loop of an
+   * intersection), as the edge-type base where it is a single edge: that
+   * edge, named as the curve.
+   */
+  | { kind: 'curve'; pick: CurvePick }
   | { kind: 'pick'; entity: SelectedEntity }
   /**
    * Edit mode only: a base kept by its position in the statement, preserved
@@ -80,6 +90,8 @@ export class PlaneFeatureService {
   private planes: PlaneOption[] = [];
   /** The single-curve sketches and single-edge curve objects the edge type can use as its base. */
   private wires: SketchProfileOption[] = [];
+  /** What a click on a curve means, by the rule every curve row shares: one curve of a curve object of several among it. */
+  private readonly curves = new OperandOptions('curve', { label: 'Base' });
   private sceneObjects: SceneObjectRender[] = [];
   private bases: PlaneBaseItem[] = [];
   private sceneSketchActive = false;
@@ -273,6 +285,7 @@ export class PlaneFeatureService {
     }
     void this.relabeler.refresh(this.planes);
     void this.wireRelabeler.refresh(this.wires);
+    void this.relabelCurves();
     this.refresh();
     this.runner.schedulePreview();
   }
@@ -293,13 +306,34 @@ export class PlaneFeatureService {
     this.remapBases();
     void this.relabeler.refresh(this.planes);
     void this.wireRelabeler.refresh(this.wires);
+    void this.relabelCurves();
     this.refresh();
     this.runner.schedulePreview();
+  }
+
+  /** The curve objects named after their variables: a curve base re-finds its curve, and its chip the object's name. */
+  private async relabelCurves(): Promise<void> {
+    if (await this.curves.relabel() && this.armed) {
+      this.remapCurves();
+      this.refresh();
+    }
+  }
+
+  /** The curve bases re-find their curve by the object's call site and its place among the object's curves; one gone drops. */
+  private remapCurves(): void {
+    this.bases = this.bases.flatMap((base): PlaneBaseItem[] => {
+      if (base.kind !== 'curve') {
+        return [base];
+      }
+      const pick = this.curves.pickLike(base.pick);
+      return pick && pick.curve.edges.length === 1 ? [{ kind: 'curve', pick }] : [];
+    });
   }
 
   /** The scene-derived option lists behind the base slot. */
   private collectOptions(sceneObjects: SceneObjectRender[]): void {
     this.sceneObjects = sceneObjects;
+    this.curves.setScene(sceneObjects);
     this.planes = collectPlaneOptions(sceneObjects);
     const wireSources = collectWireSources(sceneObjects);
     // A from-edge plane addresses the whole statement, so only sources that
@@ -312,11 +346,14 @@ export class PlaneFeatureService {
   /**
    * Re-address the base list against the freshly collected options: shape ids
    * changed with the render, so picked bases are stale and drop; plane and
-   * wire bases re-match by source line; and a kept base (edit mode) that
-   * resolved to a statement becomes that statement's option — proper label,
-   * create-mode toggling. Unresolved keeps stay text-addressed verbatim.
+   * wire bases re-match by source line, a curve base by its object's source
+   * line and its place among the object's curves; and a kept base (edit
+   * mode) that resolved to a statement becomes that statement's option —
+   * proper label, create-mode toggling. Unresolved keeps stay
+   * text-addressed verbatim.
    */
   private remapBases(): void {
+    this.remapCurves();
     this.bases = this.bases.flatMap((base): PlaneBaseItem[] => {
       if (base.kind === 'pick') {
         return [];
@@ -407,6 +444,7 @@ export class PlaneFeatureService {
     this.panel.show();
     this.seedFromSelection(seeded.entities ?? [], seeded.planeShapeId ?? null);
     void this.relabeler.refresh(this.planes);
+    void this.relabelCurves();
     this.refresh();
     this.runner.schedulePreview();
   }
@@ -427,8 +465,12 @@ export class PlaneFeatureService {
     const edges = seed.filter(e => e.sub.type === 'edge');
     if (seed.length === 1 && edges.length === 1) {
       this.panel.setType('edge');
-      // A curve object's edge seeds as the named source, like a live pick.
-      this.bases = [this.wireBaseFor(edges[0].shapeId) ?? { kind: 'pick', entity: edges[0] }];
+      // A curve object's edge seeds as the named source, or as its one curve, like a live pick.
+      const base = this.edgeBaseFor(edges[0]) ?? { kind: 'pick', entity: edges[0] };
+      if ('message' in base) {
+        this.panel.setMessage(base.message);
+      }
+      this.bases = 'message' in base ? [] : [base];
       return;
     }
     if (seed.length === 1 && faces.length === 1) {
@@ -500,13 +542,16 @@ export class PlaneFeatureService {
       return;
     }
     // A curve object's wire renders as a regular edge — clicking it selects
-    // the object as the named base (`plane(spring, …)`), not a raw edge pick.
-    const wire = this.wireBaseFor(shapeId);
-    if (wire) {
-      this.toggleBase(wire);
-      return;
+    // the object as the named base (`plane(spring, …)`), or its one curve
+    // clicked, not a raw edge pick.
+    const base = this.edgeBaseFor(entity);
+    if (base === null) {
+      this.addBase({ kind: 'pick', entity });
+    } else if ('message' in base) {
+      this.panel.setMessage(base.message);
+    } else {
+      this.toggleBase(base);
     }
-    this.addBase({ kind: 'pick', entity });
   }
 
   /**
@@ -531,7 +576,7 @@ export class PlaneFeatureService {
     const option = this.wireOptionForLocation(source.sourceLocation);
     if (!option) {
       this.panel.setMessage(source.type !== 'sketch'
-        ? 'That curve holds more than one edge — a from-edge plane needs a curve of a single edge.'
+        ? CURVE_OF_SEVERAL_EDGES
         : 'That sketch draws more than one curve — a from-edge plane needs a sketch holding a single curve.');
       return true;
     }
@@ -556,6 +601,21 @@ export class PlaneFeatureService {
     }
     this.panel.setMessage(null);
     this.toggleBase({ kind: 'plane', option });
+  }
+
+  /**
+   * What an edge clicked stands for as a from-edge base, by the rule every
+   * curve row shares ({@link OperandOptions}): one curve of a curve object
+   * that holds several — that curve where it is a single edge, refused
+   * where it holds more — or the sketch or curve object whose wire it is,
+   * where that draws one edge; null for an edge taken as itself.
+   */
+  private edgeBaseFor(entity: SelectedEntity): PlaneBaseItem | { message: string } | null {
+    const pick = entity.sub.type === 'edge' ? this.curves.pickOfClick(entity.shapeId, entity.sub, false) : null;
+    if (pick && !('message' in pick) && pick.kind === 'curve') {
+      return pick.curve.edges.length === 1 ? { kind: 'curve', pick } : { message: CURVE_OF_SEVERAL_EDGES };
+    }
+    return this.wireBaseFor(entity.shapeId);
   }
 
   /** The picked shape's owning sketch or curve object as a wire base, when offered. */
@@ -616,7 +676,7 @@ export class PlaneFeatureService {
       const option = this.wireOptionForLocation(wireRow.sourceLocation);
       if (!option) {
         this.panel.setMessage(curve
-          ? 'That curve holds more than one edge — a from-edge plane needs a curve of a single edge.'
+          ? CURVE_OF_SEVERAL_EDGES
           : 'That sketch is consumed or draws more than one curve — a from-edge plane needs a sketch holding a single curve.');
         return true;
       }
@@ -673,14 +733,14 @@ export class PlaneFeatureService {
       // Only an edge source survives into the edge form: a picked edge, a
       // wire source, or a kept base whose expression names an edge.
       this.bases = this.bases
-        .filter(b => (b.kind === 'pick' && b.entity.sub.type === 'edge') || b.kind === 'wire'
+        .filter(b => (b.kind === 'pick' && b.entity.sub.type === 'edge') || b.kind === 'wire' || b.kind === 'curve'
           || (b.kind === 'keep' && b.reads === 'edge'))
         .slice(0, 1);
     } else {
       // Edge picks, wire sources and kept edge expressions belong to the edge form
       // only.
       this.bases = this.bases
-        .filter(b => b.kind !== 'wire' && (b.kind !== 'pick' || b.entity.sub.type === 'face')
+        .filter(b => b.kind !== 'wire' && b.kind !== 'curve' && (b.kind !== 'pick' || b.entity.sub.type === 'face')
           && (b.kind !== 'keep' || b.reads !== 'edge'))
         .slice(0, this.panel.capacity);
     }
@@ -770,8 +830,8 @@ export class PlaneFeatureService {
     if (base.kind === 'wire') {
       return { kind: 'wire', filePath: base.option.filePath, line: base.option.line };
     }
-    if (base.kind === 'pick') {
-      const { shapeId, sub } = base.entity;
+    if (base.kind === 'pick' || base.kind === 'curve') {
+      const { shapeId, sub } = PlaneFeatureService.pickedEntity(base);
       return sub.type === 'face' || sub.type === 'edge'
         ? { kind: sub.type, shapeId, index: sub.index }
         : null;
@@ -842,7 +902,12 @@ export class PlaneFeatureService {
       const { filePath, line, column } = base.option;
       return { kind: 'wire', filePath, line, column };
     }
-    return { kind: 'pick', entity: base.entity };
+    return { kind: 'pick', entity: PlaneFeatureService.pickedEntity(base) };
+  }
+
+  /** The face or the edge a picked base is: itself, or the one edge of a curve. */
+  private static pickedEntity(base: PlaneBaseItem & { kind: 'pick' | 'curve' }): SelectedEntity {
+    return base.kind === 'curve' ? curveEntities(base.pick)[0] : base.entity;
   }
 
   /** The request for the current form state, or the message blocking it. */
@@ -877,7 +942,7 @@ export class PlaneFeatureService {
       ...values,
       bases,
       expectedStatement: this.session.expectedStatement,
-      before: this.bases.some(b => b.kind === 'pick') ? this.session.boundary ?? undefined : undefined,
+      before: this.bases.some(b => b.kind === 'pick' || b.kind === 'curve') ? this.session.boundary ?? undefined : undefined,
     };
   }
 
@@ -947,8 +1012,8 @@ export class PlaneFeatureService {
     }
     this.syncViewport();
     this.panel.setBases(this.bases.map(base =>
-      base.kind === 'plane' || base.kind === 'wire'
-        ? sourceChip(base.option)
+      base.kind === 'plane' || base.kind === 'wire' || base.kind === 'curve'
+        ? sourceChip(base.kind === 'curve' ? pickSource(base.pick) : base.option)
         : base.kind === 'keep'
           ? keepChip(base.label)
           : { label: baseLabel(base) }));
@@ -963,8 +1028,8 @@ export class PlaneFeatureService {
         : 'Pick a face or plane');
     }
     const picked = this.bases.flatMap(b => (b.kind === 'pick' ? [b.entity] : []));
-    const wireIds = this.bases.flatMap(b =>
-      b.kind === 'wire' ? sketchWireShapeIds(b.option, this.sceneObjects) : []);
+    const wireIds = this.bases.flatMap(b => b.kind === 'wire' ? sketchWireShapeIds(b.option, this.sceneObjects)
+      : b.kind === 'curve' ? [b.pick.curve.shapeId] : []);
     const quadIds = this.bases.flatMap(b =>
       b.kind === 'plane' ? planeQuadShapeIds(b.option, this.sceneObjects) : []);
     if (picked.length > 0 || wireIds.length > 0 || quadIds.length > 0) {
@@ -995,6 +1060,9 @@ function baseKey(base: PlaneBaseItem): string {
   if (base.kind === 'keep') {
     return `keep:${base.sourceIndex}`;
   }
+  if (base.kind === 'curve') {
+    return `curve:${base.pick.option.filePath}:${base.pick.option.line}:${base.pick.curve.index}`;
+  }
   return `pick:${base.entity.shapeId}:${base.entity.sub.type}:${base.entity.sub.index}`;
 }
 
@@ -1007,6 +1075,9 @@ function baseLabel(base: PlaneBaseItem): string {
   }
   if (base.kind === 'keep') {
     return base.label;
+  }
+  if (base.kind === 'curve') {
+    return base.pick.label;
   }
   return base.entity.sub.type === 'face' ? 'Picked face' : 'Picked edge';
 }

@@ -1,6 +1,7 @@
 import { ExtendControl, ExtendValues, FeatureOp, OpTabs, ThinControl } from './panel-controls';
 import { FeaturePanel } from './feature-panel';
 import { SketchProfileOption, keepChip, sourceChip } from './sketch-profiles';
+import { pickSource, type CurvePick } from './operand-options';
 import { SketchSlotControl } from './sketch-slot';
 import { ScopeSlotControl } from './scope-slot';
 import { PickSlot, PickSlotChip } from '../pick-slot';
@@ -20,6 +21,8 @@ export type SweepValues = SweepOptionValues | { error: string };
 export type SweepPathSelection =
   | { kind: 'edges' }
   | { kind: 'sketch'; option: SketchProfileOption }
+  /** One curve of a curve object that holds several (one loop of an intersection), its edges the path. */
+  | { kind: 'curve'; pick: CurvePick }
   /** Edit mode only: the statement's own path expression stays. */
   | { kind: 'keep' };
 
@@ -29,11 +32,7 @@ export type SweepProfileSelection =
   | { kind: 'keep' };
 
 /** The path slot's internal state; `null` is the empty pick prompt. */
-type PathState =
-  | { kind: 'keep' }
-  | { kind: 'sketch'; option: SketchProfileOption }
-  | { kind: 'edges' }
-  | null;
+type PathState = SweepPathSelection | null;
 
 /**
  * The sweep dialog: a Solid / Surface tab row (what the statement makes),
@@ -133,7 +132,7 @@ export class SweepPanel extends FeaturePanel {
         this.onRemovePathChip?.(index);
         return;
       }
-      if (this.pathState?.kind === 'sketch') {
+      if (this.pathState?.kind === 'sketch' || this.pathState?.kind === 'curve') {
         this.pathState = this.editMode ? { kind: 'keep' } : null;
         this.renderPath();
         this.onPathModeChange?.();
@@ -267,6 +266,8 @@ export class SweepPanel extends FeaturePanel {
       const match = matchOption(options, this.pathState.option);
       this.pathState = match ? { kind: 'sketch', option: match }
         : this.editMode ? { kind: 'keep' } : null;
+    } else if (this.pathState?.kind === 'curve' && !this.offers(this.pathState.pick.option)) {
+      this.pathState = this.editMode ? { kind: 'keep' } : null;
     }
     this.renderPath();
   }
@@ -316,7 +317,8 @@ export class SweepPanel extends FeaturePanel {
    */
   pathIsProfile(): boolean {
     const path = this.pathState;
-    return path?.kind === 'sketch' && this.profileStatements().some(at => sameStatement(at, path.option));
+    const statement = path?.kind === 'sketch' ? path.option : path?.kind === 'curve' ? path.pick.option : null;
+    return statement !== null && this.profileStatements().some(at => sameStatement(at, statement));
   }
 
   /**
@@ -336,6 +338,34 @@ export class SweepPanel extends FeaturePanel {
     this.renderPath();
     this.onPathModeChange?.();
     return true;
+  }
+
+  /**
+   * One curve of a curve object as the path — a click on it, which the
+   * service reads by the rule every curve row shares. Returns false, and
+   * changes nothing, when the object isn't among the offered options.
+   */
+  selectCurve(pick: CurvePick): boolean {
+    if (!this.offers(pick.option)) {
+      return false;
+    }
+    this.pathState = { kind: 'curve', pick };
+    this.pathEdgeChips = [];
+    this.renderPath();
+    this.onPathModeChange?.();
+    return true;
+  }
+
+  /**
+   * The path's curve as a new scene has it, which the service re-found —
+   * or, gone (null), the statement's own path (edit) or the prompt. No
+   * events fire.
+   */
+  holdPathCurve(pick: CurvePick | null): void {
+    if (this.pathState?.kind === 'curve') {
+      this.pathState = pick ? { kind: 'curve', pick } : this.editMode ? { kind: 'keep' } : null;
+      this.renderPath();
+    }
   }
 
   /**
@@ -416,8 +446,8 @@ export class SweepPanel extends FeaturePanel {
     if (state?.kind === 'keep') {
       this.pathSlot.setChips([keepChip(this.keepPathLabel)]);
       this.pathSlot.setPrompt(null);
-    } else if (state?.kind === 'sketch') {
-      this.pathSlot.setChips([sourceChip(state.option, { badge: '●', removable: true })]);
+    } else if (state?.kind === 'sketch' || state?.kind === 'curve') {
+      this.pathSlot.setChips([sourceChip(state.kind === 'curve' ? pickSource(state.pick) : state.option, { badge: '●', removable: true })]);
       this.pathSlot.setPrompt(null);
     } else if (state?.kind === 'edges') {
       this.pathSlot.setChips(this.pathEdgeChips);
@@ -436,6 +466,11 @@ export class SweepPanel extends FeaturePanel {
     const taken = this.profileStatements();
     const other = this.options.find(o => !taken.some(at => sameStatement(at, o)));
     return other ? { kind: 'sketch', option: other } : null;
+  }
+
+  /** Whether the statement at `loc` is among the offered options. */
+  private offers(loc: { filePath: string; line: number }): boolean {
+    return this.options.some(option => sameStatement(option, loc));
   }
 
   /** The statements the profile on show holds: the sketch slot's choice, or what the surface's slot holds. */

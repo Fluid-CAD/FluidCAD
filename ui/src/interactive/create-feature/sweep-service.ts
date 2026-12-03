@@ -23,9 +23,10 @@ import { RegionPicker } from './region-picker';
 import { OptionRelabeler, refreshScopeVariables } from './option-relabeler';
 import { enclosingPartLocOf, ScopeTargetList, scopePartLocation } from './scope-targets';
 import {
-  collectWireSources, labelWithSketchNames, optionsSignature, resolveCurveObjectByShapeId, resolveWireByShapeId,
+  collectWireSources, labelWithSketchNames, optionsSignature, resolveWireByShapeId,
   resolveWireRow, SketchProfileOption, sketchWireShapeIds,
 } from './sketch-profiles';
+import { curveEntities, OperandOptions } from './operand-options';
 import { SurfaceProfilePicker } from './surface-profile-picker';
 import { PICKED_EDGES_RESET } from './surface-profile-slot';
 import type { ProfileDialogSeed } from './profile-kind';
@@ -83,6 +84,8 @@ export class SweepFeatureService {
 
   /** The picked path edges (chain-aware — a chain writes `.withTangents()`). */
   private picks = new PickSelection();
+  /** What a click on a curve means for the path: the rule every curve row shares, a curve of an object of several among it. */
+  private readonly pathCurves = new OperandOptions('curve', { label: 'Path' });
   /** The rendered path chip rows — chip index to pick members. */
   private pathChipRows: { label: string; members: SelectedEntity[] }[] = [];
   /** The `.scope(…)` targets, part-restricted whole-solid picks. */
@@ -272,8 +275,9 @@ export class SweepFeatureService {
   /**
    * The profile slot of a surface holds the viewport: an edge click, a
    * sketch's wire, a timeline row, a double-click and the right-click menu
-   * pick its curves — a curve object whole, an edge of a body as itself.
-   * With the path slot armed instead, they are the path.
+   * pick its curves — a curve object whole, or the one curve clicked of
+   * one that holds several, an edge of a body as itself. With the path
+   * slot armed instead, they are the path.
    */
   get isCurveProfilePicking(): boolean {
     return this.armed && this.panel.surface && this.panel.armedSlot === 'profile';
@@ -341,6 +345,7 @@ export class SweepFeatureService {
       void this.loadEditSources();
     }
     this.panel.setOptions(this.profiles, true);
+    this.syncPathCurve(sceneObjects);
     this.syncKeptProfile();
     void this.relabeler.refresh(this.profiles);
     this.refreshPathChips();
@@ -378,6 +383,7 @@ export class SweepFeatureService {
     // curve held whole re-finds its statement.
     this.panel.surfaceProfile.setScene(sceneObjects, { dropEntities: true });
     this.panel.setOptions(this.profiles, this.hasBody);
+    this.syncPathCurve(sceneObjects);
     void this.relabeler.refresh(this.profiles);
     this.refreshPathChips();
     this.refreshHighlight();
@@ -501,6 +507,7 @@ export class SweepFeatureService {
     // scene, which it takes first.
     this.panel.surfaceProfile.setScene(this.sceneObjects, { dropEntities: true });
     const path = this.panel.show(this.profiles, this.hasBody, { preselection: seeded ? seeded.seed : [] });
+    this.syncPathCurve(this.sceneObjects);
     this.takePathSelection(path);
     this.syncPickFilter();
     void this.relabeler.refresh(this.profiles);
@@ -558,8 +565,8 @@ export class SweepFeatureService {
    * accumulate, clicking a selected edge deselects it (a chain member
    * deselects its whole chain), empty-space clicks keep the selection.
    * With the profile slot of a surface armed, an edge is a curve of the
-   * profile instead — a curve object whole, an edge of a body as itself —
-   * and never the path.
+   * profile instead — a curve object whole, or one curve of it, an edge of
+   * a body as itself — and never the path.
    */
   handleClick(shapeId: string | null, sub: SubSelection): void {
     // The armed scope slot takes any face or edge click as a whole-solid
@@ -583,7 +590,7 @@ export class SweepFeatureService {
       return;
     }
     this.hideContextMenu();
-    if (this.pickPathCurve(shapeId)) {
+    if (this.pickPathCurve(shapeId, sub)) {
       this.panel.setMessage(null);
       this.refreshHighlight();
       this.runner.schedulePreview();
@@ -596,22 +603,54 @@ export class SweepFeatureService {
 
   /**
    * A curve object's wire renders as regular edges — clicking one selects
-   * the object as the named path source (`sweep(profile, spring)`), not a
-   * raw edge pick. Answers whether it did: one not among the options (it
-   * has no statement to name) is left to edge picking.
+   * the object as the named path source (`sweep(profile, spring)`), or,
+   * where it holds several curves, the one clicked (its edges the path), by
+   * the rule every curve row shares ({@link OperandOptions}) — not a raw
+   * edge pick. Answers whether it did: one not among the options (it has no
+   * statement to name) is left to edge picking.
    */
-  private pickPathCurve(shapeId: string): boolean {
-    const loc = resolveCurveObjectByShapeId(shapeId, this.sceneObjects)?.sourceLocation;
-    return loc !== undefined && this.panel.selectSketch('path', loc.filePath, loc.line);
+  private pickPathCurve(shapeId: string, sub: SubSelection): boolean {
+    const pick = this.pathCurves.pickOfClick(shapeId, sub, false);
+    if (!pick || 'message' in pick || pick.kind === 'entity') {
+      return false;
+    }
+    return pick.kind === 'curve'
+      ? this.panel.selectCurve(pick)
+      : this.panel.selectSketch('path', pick.option.filePath, pick.option.line);
+  }
+
+  /**
+   * The path's curve of a curve object, when it holds one, re-finds its
+   * curve in this scene — by the object's call site and the curve's place
+   * among its curves — and is named after the object's variable once the
+   * names are in.
+   */
+  private syncPathCurve(sceneObjects: SceneObjectRender[]): void {
+    this.pathCurves.setScene(sceneObjects);
+    this.holdPathCurve();
+    void this.pathCurves.relabel().then(named => {
+      if (named && this.armed) {
+        this.holdPathCurve();
+      }
+    });
+  }
+
+  /** The path's curve, when it holds one, as this scene's catalogue offers it — gone, the slot lets it go. */
+  private holdPathCurve(): void {
+    const path = this.panel.pathSelection();
+    if (path?.kind === 'curve') {
+      this.panel.holdPathCurve(this.pathCurves.pickLike(path.pick) ?? null);
+    }
   }
 
   /**
    * The path selected before the tool was opened, taken as clicks in the
-   * path slot take it: an edge of a curve as the curve whole, an edge of a
+   * path slot take it: an edge of a curve as the curve whole — or the one
+   * curve it lies on, of a curve object that holds several — an edge of a
    * body as itself, joining the picked edges.
    */
   private takePathSelection(entities: readonly SelectedEntity[]): void {
-    this.picks.merge(entities.filter(entity => !this.pickPathCurve(entity.shapeId)));
+    this.picks.merge(entities.filter(entity => !(entity.sub.type === 'edge' && this.pickPathCurve(entity.shapeId, entity.sub))));
   }
 
   /**
@@ -652,8 +691,9 @@ export class SweepFeatureService {
    * Double-click: expand the pick ({@link expandDoubleClick}) — a surface's
    * rim edge to its rim loop, kept whole as a loop chain like the menu's
    * Boundary Loop, any other edge to its whole classified bucket, merged as
-   * plain picks. With the profile slot of a surface armed, the rim loop or
-   * the bucket grows the profile instead.
+   * plain picks; one curve of a curve object to the whole object. With the
+   * profile slot of a surface armed, the rim loop or the bucket grows the
+   * profile instead.
    */
   async handleDoubleClick(shapeId: string | null, sub: SubSelection): Promise<void> {
     if (this.isCurveProfilePicking) {
@@ -663,6 +703,14 @@ export class SweepFeatureService {
       return;
     }
     this.hideContextMenu();
+    const whole = this.pathCurves.wholeOfDoubleClick(shapeId, sub);
+    if (whole) {
+      if (this.panel.selectSketch('path', whole.option.filePath, whole.option.line)) {
+        this.refreshHighlight();
+        this.runner.schedulePreview();
+      }
+      return;
+    }
     const result = await expandDoubleClick({ shapeId, sub }, this.session.boundary ?? undefined);
     if (!this.isEdgePicking) {
       return;
@@ -881,8 +929,8 @@ export class SweepFeatureService {
         ? { kind: 'wire', filePath: selection.option.filePath, line: selection.option.line }
         : null;
     }
-    if (selection.kind === 'edges') {
-      return this.ghostEdges(this.picks.entities);
+    if (selection.kind === 'edges' || selection.kind === 'curve') {
+      return this.ghostEdges(selection.kind === 'curve' ? curveEntities(selection.pick) : this.picks.entities);
     }
     // Keep: the statement's own path — a wire statement by call site, or the
     // edges its selector currently names.
@@ -925,7 +973,8 @@ export class SweepFeatureService {
         ? { error: 'Pick the path edges first.' }
         : { kind: 'edges', entities: this.picks.entities, chains: this.picks.apiChains() };
     }
-    return null;
+    // One curve of a curve object: its edges, which the server names as the one curve.
+    return selection?.kind === 'curve' ? { kind: 'edges', entities: curveEntities(selection.pick), chains: [] } : null;
   }
 
   /** The path of a new statement, which it must have and its profile may not name as well, or the message blocking it. */
@@ -1119,6 +1168,8 @@ export class SweepFeatureService {
     const path = this.panel.pathSelection();
     if (path?.kind === 'sketch') {
       sketches.push(path.option);
+    } else if (path?.kind === 'curve') {
+      wireIds.push(path.pick.curve.shapeId);
     } else if (path?.kind === 'keep') {
       keepSlot(this.sourceSlots?.path);
     }

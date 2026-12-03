@@ -1940,35 +1940,6 @@ const loftService = new LoftFeatureService(container, viewer, navbar, {
   onSuspendSketchUI: suspendSketchForFeature,
   onResumeSketchUI: resumeSketchForFeature,
 });
-// Constructed after Loft so its button lands at the end of the create group.
-const wrapService = new WrapFeatureService(container, viewer, navbar, {
-  onEnter: () => {
-    enterPartDialog('wrap');
-  },
-  onActiveChange: syncSketchButtonBlocked,
-  onSuspendSketchUI: suspendSketchForFeature,
-  onResumeSketchUI: resumeSketchForFeature,
-});
-// Constructed after Wrap so its Rib button lands at the end of the create
-// feature row (Extrude, Revolve, Sweep, Loft, Wrap, Rib).
-const ribService = new RibFeatureService(container, viewer, navbar, {
-  onEnter: () => {
-    enterPartDialog('rib');
-  },
-  onActiveChange: syncSketchButtonBlocked,
-  onSuspendSketchUI: suspendSketchForFeature,
-  onResumeSketchUI: resumeSketchForFeature,
-});
-// Constructed after Rib so its Hole button lands at the end of the create
-// feature row.
-const holeService = new HoleFeatureService(container, viewer, navbar, {
-  onEnter: () => {
-    enterPartDialog('hole');
-  },
-  onActiveChange: syncSketchButtonBlocked,
-  onSuspendSketchUI: suspendSketchForFeature,
-  onResumeSketchUI: resumeSketchForFeature,
-});
 // Constructed after the other create services: its button prepends ahead of
 // Extrude, and the Sketch button (modify service) prepends ahead of it —
 // the group reads Sketch, Plane, Extrude, Sweep, Loft.
@@ -2713,9 +2684,37 @@ const modifyService = new ModifyPickService(container, viewer, navbar, {
 // The dialogs dock at top-[196px] right-4: the sketch dialog steps aside
 // while a 2D op dialog (fillet, offset) is open and returns when it closes.
 sketchService.onOpDialogToggle = (open) => modifyService.setSketchPanelSuspended(open);
-// Constructed after the modify service so its solo navbar group registers
-// after every other tool group — the Repeat button renders last, behind the
-// separator the navbar draws between visible groups.
+// Wrap, Rib and Hole share a navbar group of their own, built after the
+// modify service so it follows Fillet, Chamfer and Draft and comes ahead of
+// Repeat and Copy (…, Loft, Shell, | Fillet, Chamfer, Draft, | Wrap, Rib,
+// Hole, | Repeat, Copy). Wrap registers the group; Rib and Hole join it in
+// construction order.
+const wrapService = new WrapFeatureService(container, viewer, navbar, {
+  onEnter: () => {
+    enterPartDialog('wrap');
+  },
+  onActiveChange: syncSketchButtonBlocked,
+  onSuspendSketchUI: suspendSketchForFeature,
+  onResumeSketchUI: resumeSketchForFeature,
+});
+const ribService = new RibFeatureService(container, viewer, navbar, {
+  onEnter: () => {
+    enterPartDialog('rib');
+  },
+  onActiveChange: syncSketchButtonBlocked,
+  onSuspendSketchUI: suspendSketchForFeature,
+  onResumeSketchUI: resumeSketchForFeature,
+});
+const holeService = new HoleFeatureService(container, viewer, navbar, {
+  onEnter: () => {
+    enterPartDialog('hole');
+  },
+  onActiveChange: syncSketchButtonBlocked,
+  onSuspendSketchUI: suspendSketchForFeature,
+  onResumeSketchUI: resumeSketchForFeature,
+});
+// Constructed after the Wrap, Rib and Hole group so its solo navbar group
+// registers after it — Repeat and Copy follow Hole on the bar.
 const repeatService = new RepeatFeatureService(container, viewer, navbar, {
   // The current selection state seeds the dialog: a pending plane or one
   // face opens the Mirror type with it as the plane, one edge the Linear type

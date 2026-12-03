@@ -60,8 +60,6 @@ export class FeatureButton implements FeatureLauncher {
     datasetTool?: string;
     /** Prepend to the group instead of appending (the Plane button). */
     prepend?: boolean;
-    /** Insert before this element instead of appending (the Shell button). */
-    insertBefore?: Element | null;
   }) {
     this.icon = opts.icon;
     this.label = opts.label;
@@ -79,8 +77,6 @@ export class FeatureButton implements FeatureLauncher {
     this.wrap.appendChild(this.button);
     if (opts.prepend) {
       group.prepend(this.wrap);
-    } else if (opts.insertBefore !== undefined) {
-      group.insertBefore(this.wrap, opts.insertBefore);
     } else {
       group.appendChild(this.wrap);
     }

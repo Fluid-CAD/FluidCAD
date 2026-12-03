@@ -9,7 +9,7 @@ import { EditSession, EditSessionInfo } from '../edit-session';
 import { SolidPickSelection } from '../solid-pick';
 import { RibPanel } from './rib-panel';
 import { FeatureButton } from './feature-button';
-import { createGroup } from './toolbar-groups';
+import { detailGroup } from './toolbar-groups';
 import { ApplyRunner } from './apply-runner';
 import { FeatureGhostOverlay, GhostKind } from './feature-ghost';
 import { SketchUISuspender } from './sketch-suspender';
@@ -80,9 +80,9 @@ export class RibFeatureService {
       onResumeSketchUI?: () => void;
     } = {},
   ) {
-    // Rib joins the create group as another contributor — constructed after
-    // Extrude in main.ts, so the group exists and the button lands beside it.
-    const group = createGroup(navbar);
+    // Rib joins Wrap's group — constructed after Wrap in main.ts, so the
+    // button lands beside it.
+    const group = detailGroup(navbar);
     this.button = new FeatureButton(group, {
       icon: iconUrl('rib'),
       label: 'Rib',

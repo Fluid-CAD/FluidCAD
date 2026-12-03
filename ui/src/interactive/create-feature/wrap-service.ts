@@ -9,7 +9,7 @@ import { SelectedEntity, Viewer } from '../../viewer';
 import { Navbar } from '../../ui/navbar';
 import { WrapPanel } from './wrap-panel';
 import { FeatureButton } from './feature-button';
-import { createGroup } from './toolbar-groups';
+import { detailGroup } from './toolbar-groups';
 import { ApplyRunner } from './apply-runner';
 import { SketchUISuspender } from './sketch-suspender';
 import { RegionPicker, RegionProfileRef } from './region-picker';
@@ -68,13 +68,13 @@ export class WrapFeatureService {
       onResumeSketchUI?: () => void;
     } = {},
   ) {
-    const group = createGroup(navbar);
+    const group = detailGroup(navbar);
     this.button = new FeatureButton(group, {
       icon: iconUrl('wrap'),
       label: 'Wrap',
       tip: 'Wrap a sketch onto a curved face',
       ariaLabel: 'Wrap a sketch onto a curved face',
-      // Anchors the Shell button, which slots in just ahead of Wrap.
+      // Its Quick Find id, part:wrap.
       datasetTool: 'wrap',
     });
     this.button.onClick = () => {

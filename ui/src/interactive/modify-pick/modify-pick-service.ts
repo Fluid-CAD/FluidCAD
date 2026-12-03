@@ -256,10 +256,11 @@ export class ModifyPickService {
       const config = FEATURES[kind];
       const button = new FeatureButton(
         // Sketch sits ahead of the Extrude button, so the create group reads
-        // Sketch first. Shell sits with the create tools, between Loft and
-        // Wrap: it keeps the modify group's condition — off the bar while a
-        // sketch is edited — so it hides itself (see update()) rather than
-        // riding that group's visibility.
+        // Sketch first. Shell sits with the create tools, after Loft (the
+        // services before this one fill the group): it keeps the modify
+        // group's condition — off the bar while a sketch is edited — so it
+        // hides itself (see update()) rather than riding that group's
+        // visibility.
         kind === 'sketch' || kind === 'shell' ? createHost : group,
         {
           icon: iconUrl(kind),
@@ -267,7 +268,6 @@ export class ModifyPickService {
           tip: config.buttonTitle,
           ariaLabel: config.buttonTitle,
           prepend: kind === 'sketch',
-          ...(kind === 'shell' ? { insertBefore: createHost.querySelector('[data-tool="wrap"]') } : {}),
         },
       );
       button.onClick = () => {

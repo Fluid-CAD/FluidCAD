@@ -12,7 +12,7 @@ import { ConnectorPickMenu } from '../../assembly-mate/connector-pick-menu';
 import { HolePanel } from './hole-panel';
 import { builtHoleFrames, HolePlacements } from './hole-placements';
 import { FeatureButton } from '../feature-button';
-import { createGroup } from '../toolbar-groups';
+import { detailGroup } from '../toolbar-groups';
 import { ApplyRunner } from '../apply-runner';
 import { FeatureGhostOverlay } from '../feature-ghost';
 import { ConnectorGhostOverlay } from '../connector-ghost';
@@ -81,9 +81,9 @@ export class HoleFeatureService {
       onResumeSketchUI?: () => void;
     } = {},
   ) {
-    // Hole joins the create group as another contributor — constructed after
-    // Rib in main.ts, so the button lands at the end of the row.
-    const group = createGroup(navbar);
+    // Hole joins Wrap's group — constructed after Rib in main.ts, so the
+    // button lands at the end of the row.
+    const group = detailGroup(navbar);
     this.button = new FeatureButton(group, {
       icon: iconUrl('hole'),
       label: 'Hole',

@@ -657,6 +657,14 @@ export function resolveFeatureSources(
 const OPAQUE: SourceSlot = { kind: 'opaque' };
 const OPAQUE_END: EndSourceSlot = { kind: 'opaque' };
 
+/**
+ * What a consumed shape is mapped onto: the terminal solids; those and the
+ * terminal surfaces (`bodies`); or, for an edge a curve tool reads, the
+ * bodies first and then the edges and wires the prefix's curves and sketches
+ * hold (`curves`).
+ */
+type MapScope = 'solids' | 'bodies' | 'curves';
+
 /** The scope that applies no removal: every object reads as holding all it was given. */
 const UNCONSUMED = new Set<SceneObject>();
 
@@ -899,7 +907,7 @@ class SourceResolver {
       return this.planeSlot(obj);
     }
     if (obj.isSelection() || obj.isLazy()) {
-      return this.entitiesSlot([obj], true);
+      return this.entitiesSlot([obj], 'bodies');
     }
     return this.callSiteSlot(obj);
   }
@@ -907,15 +915,16 @@ class SourceResolver {
   /**
    * One operand a curve tool reads as curves: a sketch or a curve object by
    * the statement that built it, an edge selection as viewport entities on
-   * the pre-statement solids and surfaces, anything else (a sketch
-   * statement) by its call site.
+   * the pre-statement solids and surfaces, or on the curve or sketch holding
+   * the edge (one curve of a curve object, `ic.edges(1, 2)`), anything else
+   * (a sketch statement) by its call site.
    */
   curveOperandSlot(obj: SceneObject): SourceSlot {
     if (this.isWireSource(obj)) {
       return this.callSiteSlot(obj);
     }
     if (obj.isSelection() || obj.isLazy()) {
-      return this.entitiesSlot([obj], true);
+      return this.entitiesSlot([obj], 'curves');
     }
     return this.callSiteSlot(obj);
   }
@@ -992,7 +1001,7 @@ class SourceResolver {
     if (!at) {
       return OPAQUE_END;
     }
-    const entity = this.mapShape(at.edge, true) ?? this.mapCurveEdge(at.edge);
+    const entity = this.mapShape(at.edge, 'curves');
     return entity ? { kind: 'edge-end', entity, end: at.end } : OPAQUE_END;
   }
 
@@ -1012,7 +1021,7 @@ class SourceResolver {
       return this.planeSlot(obj);
     }
     if (obj.isSelection() || obj.isLazy()) {
-      return this.entitiesSlot([obj], true);
+      return this.entitiesSlot([obj], 'bodies');
     }
     return this.callSiteSlot(obj);
   }
@@ -1098,17 +1107,18 @@ class SourceResolver {
 
   /**
    * Selection inputs as viewport entities on the pre-statement terminal
-   * solids — and surfaces, with `surfaces`. The selections' `addedShapes`
-   * are the exact shapes the feature consumed at build time.
+   * solids — or as far as `scope` reaches ({@link MapScope}). The
+   * selections' `addedShapes` are the exact shapes the feature consumed at
+   * build time.
    */
-  entitiesSlot(selections: SceneObject[], surfaces = false): SourceSlot {
+  entitiesSlot(selections: SceneObject[], scope: MapScope = 'solids'): SourceSlot {
     const shapes = selections.flatMap(sel => sel.getAddedShapes());
     if (shapes.length === 0) {
       return OPAQUE;
     }
     const entities: PickRef[] = [];
     for (const shape of shapes) {
-      const ref = this.mapShape(shape, surfaces);
+      const ref = this.mapShape(shape, scope);
       if (!ref) {
         return OPAQUE;
       }
@@ -1117,20 +1127,24 @@ class SourceResolver {
     return { kind: 'entities', entities };
   }
 
-  /** Hash-map one consumed sub-shape onto a terminal solid's (or surface's) mesh-order universe. */
-  private mapShape(shape: Shape, surfaces = false): PickRef | null {
+  /**
+   * Hash-map one consumed sub-shape onto a terminal solid's (or surface's)
+   * mesh-order universe — failing that, in the `curves` scope, an edge onto
+   * the curve or sketch holding it ({@link mapCurveEdge}).
+   */
+  private mapShape(shape: Shape, scope: MapScope = 'solids'): PickRef | null {
     const kind = shape.getType() === 'edge' ? 'edge' : shape.getType() === 'face' ? 'face' : null;
     if (!kind) {
       return null;
     }
     const key = this.hasher.key(shape.getShape());
-    for (const solid of surfaces ? this.terminalBodies() : this.terminalSolids()) {
+    for (const solid of scope === 'solids' ? this.terminalSolids() : this.terminalBodies()) {
       const index = this.keyMapFor(solid, kind).get(key);
       if (index !== undefined) {
         return { shapeId: solid.id, sub: { type: kind, index } };
       }
     }
-    return null;
+    return scope === 'curves' && kind === 'edge' ? this.mapCurveEdge(shape) : null;
   }
 
   /**

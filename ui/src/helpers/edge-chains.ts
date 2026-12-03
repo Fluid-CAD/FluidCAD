@@ -35,6 +35,15 @@ export function edgeLineOf(shape: SceneObjectPart, index: number): EdgeLine | nu
   return mesh ? lineOf(mesh) : null;
 }
 
+/** The edges `shape` draws a line for, by their index in it, each once, in order: a lone edge (a helix) is edge 0. */
+export function shapeEdgeIndices(shape: SceneObjectPart): number[] {
+  const indices = (shape.meshes ?? []).flatMap(mesh => {
+    const index = lineIndex(shape, mesh);
+    return index === undefined ? [] : [index];
+  });
+  return [...new Set(indices)].sort((a, b) => a - b);
+}
+
 /** Every edge `shape` draws, or null when it draws none or one of its lines cannot be read. */
 export function shapeEdgeLines(shape: SceneObjectPart): EdgeLine[] | null {
   const lines = (shape.meshes ?? []).filter(mesh => lineIndex(shape, mesh) !== undefined).map(lineOf);

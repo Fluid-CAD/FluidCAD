@@ -1,7 +1,7 @@
 import {
   fetchSketchNames, gotoSource, isNameLookupCallee, type ExtrudeSketchProfileRef, type NameLookupCallee,
 } from '../../api';
-import { shapeEdgeLines, type EdgeLine } from '../../helpers/edge-chains';
+import { shapeEdgeIndices, shapeEdgeLines, type EdgeLine } from '../../helpers/edge-chains';
 import { SceneIndex } from '../../helpers/scene-index';
 import { findActiveSketch, isCurveObject } from '../../helpers/scene-utils';
 import { SceneObjectPart, SceneObjectRender } from '../../types';
@@ -283,15 +283,70 @@ export function resolveWireByShapeId(
 
 /**
  * The curve object a picked edge belongs to, or undefined for an edge of a
- * solid, a surface or a sketch. A click on an edge of a curve object means
- * the whole object, named as its statement (`sweep(profile, spring)`), not
- * a raw edge pick — the one resolution every curve-taking slot shares.
+ * solid, a surface or a sketch: the whole object, named as its statement
+ * (`sweep(profile, spring)`), not a raw edge pick. What a row that takes
+ * statements only (a loft's guides, a custom feature's wire) reads a click
+ * on a curve as; a row that takes edges reads it through
+ * {@link resolveCurveClick}, which may stand for one curve of the object.
  */
 export function resolveCurveObjectByShapeId(
   shapeId: string,
   sceneObjects: SceneObjectRender[],
 ): SceneObjectRender | undefined {
   return sceneObjects.find(o => holdsShape(o, shapeId) && isCurveObject(o, sceneObjects));
+}
+
+/**
+ * One curve of a curve object as this render draws it: the wire or the
+ * lone edge it is (`shapeId`), its edges by their index in it, and its
+ * place among the object's curves (`index`) — what finds it again once a
+ * render has re-minted the ids.
+ */
+export type ObjectCurve = { shapeId: string; index: number; edges: number[] };
+
+/**
+ * What a click on an edge of a curve object stands for, the one rule every
+ * row that takes a curve shares: the whole object while it holds one curve
+ * (a helix, a composite), else the curve the edge lies on (one loop of an
+ * intersection), every edge of it. Undefined for an edge of anything else:
+ * a solid, a surface, a sketch.
+ */
+export type CurveClick =
+  | { kind: 'whole'; row: SceneObjectRender }
+  | { kind: 'curve'; row: SceneObjectRender; curve: ObjectCurve };
+
+/** {@link CurveClick}: what a click on the edge drawn by shape `shapeId` takes. */
+export function resolveCurveClick(shapeId: string, sceneObjects: SceneObjectRender[]): CurveClick | undefined {
+  const row = resolveCurveObjectByShapeId(shapeId, sceneObjects);
+  if (!row) {
+    return undefined;
+  }
+  const curve = row.sourceLocation ? curveOfObject(row.sourceLocation, sceneObjects, shapeId) : undefined;
+  return curve ? { kind: 'curve', row, curve } : { kind: 'whole', row };
+}
+
+/**
+ * The curves of the curve object made at `loc`, in the order it holds
+ * them (`CurveObject`'s shapes: one per wire or loose edge), each with its
+ * edges — as many as its `edges()` bucket lists, curve after curve.
+ */
+export function objectCurves(loc: { filePath: string; line: number }, sceneObjects: SceneObjectRender[]): ObjectCurve[] {
+  return wireShapeParts(loc, sceneObjects)
+    .map((part, index) => ({ shapeId: part.shapeId!, index, edges: shapeEdgeIndices(part) }));
+}
+
+/**
+ * One curve of the object made at `loc` taken on its own, where the object
+ * holds several: the one drawn as `shapeId`, or the one at `index` among
+ * them. Undefined where it holds one curve — taken whole — or no such one.
+ */
+export function curveOfObject(
+  loc: { filePath: string; line: number },
+  sceneObjects: SceneObjectRender[],
+  at: string | number,
+): ObjectCurve | undefined {
+  const curves = objectCurves(loc, sceneObjects);
+  return curves.length > 1 ? curves.find(curve => typeof at === 'number' ? curve.index === at : curve.shapeId === at) : undefined;
 }
 
 /**

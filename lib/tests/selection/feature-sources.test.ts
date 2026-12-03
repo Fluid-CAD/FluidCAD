@@ -21,6 +21,8 @@ import hole from "../../core/hole.js";
 import part from "../../core/part.js";
 import connector from "../../core/connector.js";
 import select from "../../core/select.js";
+import fill from "../../core/fill.js";
+import curve from "../../core/curve.js";
 import { edge, face } from "../../filters/index.js";
 import { circle, offset, project, intersect, line } from "../../core/2d/index.js";
 import { Extrude } from "../../features/extrude.js";
@@ -28,7 +30,7 @@ import { Scene } from "../../rendering/scene.js";
 import { Shape } from "../../common/shape.js";
 import { resolveFeatureSources } from "../../selection/feature-sources.js";
 import type { SelectionBoundary } from "../../selection/types.js";
-import { edgeRefsWhere, faceRefsWhere, setLocation } from "./pick-helpers.js";
+import { allEdgeRefs, edgeRefsWhere, faceRefsWhere, setLocation } from "./pick-helpers.js";
 import { horizontal, vertical } from "../../core/constraints/index.js";
 import { testRect } from "../helpers/profiles.js";
 import { useLoadedBodies, loadShapes } from "../helpers/loaded-bodies.js";
@@ -65,6 +67,31 @@ function planeBoundary(scene: Scene, line: number): SelectionBoundary {
     .findIndex(o => o.getType() === "plane" && o.getSourceLocation()?.line === line);
   expect(index).toBeGreaterThanOrEqual(0);
   return { index, type: "plane", line, column: 0 };
+}
+
+/**
+ * Two cylinders crossing (lines 1 to 9) and their intersection (line 10):
+ * one object holding two curves, "Curve 1" a closed loop and "Curve 2"
+ * open, ending on the bottom of the upright cylinder.
+ */
+function crossingCylinders() {
+  const s = sketch("xy", () => {
+    circle([80.95, -132.53], 65.57);
+  });
+  setLocation(s, 1);
+  const upright = extrude(150, s) as Extrude;
+  setLocation(upright, 4);
+  const p = plane("yz", { offset: 10, rotateX: 45 });
+  setLocation(p as never, 5);
+  const s2 = sketch(p, () => {
+    circle([-132.55, 100.25], 53.89);
+  });
+  setLocation(s2, 6);
+  const tilted = (extrude(150, s2) as Extrude).symmetric().new();
+  setLocation(tilted, 9);
+  const ic = intersect(upright.sideFaces(), tilted.sideFaces());
+  setLocation(ic, 10);
+  return { upright, ic };
 }
 
 describe("feature sources (edit-dialog seeding)", () => {
@@ -1177,6 +1204,65 @@ describe("feature sources (edit-dialog seeding)", () => {
     if (result.ok && result.feature === "intersection-curve") {
       expect(result.second).toEqual([
         { kind: "entities", entities: [{ shapeId: surface.id, sub: { type: "face", index: 0 } }] },
+      ]);
+    }
+  });
+
+  it("resolves a fill boundary on one curve of a curve object to that curve's edges, on its own wire", () => {
+    const { ic } = crossingCylinders();
+    const fl = fill(ic.edges(edge().closed()));
+    setLocation(fl, 12);
+
+    const scene = render();
+    expect((fl as unknown as SceneObject).getError()).toBeNull();
+    const [loop, open] = (ic as unknown as SceneObject).getShapes();
+    expect(allEdgeRefs(loop)).toHaveLength(1);
+    expect(allEdgeRefs(open)).toHaveLength(2);
+    const result = resolveFeatureSources(scene, boundaryFor(scene, "fill", 12));
+
+    expect(result.ok && result.feature).toBe("fill");
+    if (result.ok && result.feature === "fill") {
+      expect(result.boundary).toEqual([{ kind: "entities", entities: allEdgeRefs(loop) }]);
+    }
+  });
+
+  it("resolves each part of a composite on one curve of a curve object to that curve's edges", () => {
+    const { ic } = crossingCylinders();
+    const c = curve(ic.edges(edge().open()), ic.edges(edge().closed()));
+    setLocation(c, 12);
+
+    const scene = render();
+    const [loop, open] = (ic as unknown as SceneObject).getShapes();
+    const result = resolveFeatureSources(scene, boundaryFor(scene, "curve", 12));
+
+    expect(result.ok && result.feature).toBe("curve");
+    if (result.ok && result.feature === "curve") {
+      // The open curve's edges come in the order its selection took them, not the wire's.
+      expect(result.parts).toEqual([
+        { kind: "entities", entities: expect.arrayContaining(allEdgeRefs(open)) },
+        { kind: "entities", entities: allEdgeRefs(loop) },
+      ]);
+      expect(result.parts[0]).toMatchObject({ entities: { length: 2 } });
+    }
+  });
+
+  it("still resolves a curve operand on a solid's or a surface's edges onto that body", () => {
+    const { upright } = crossingCylinders();
+    const sheet = loadShapes([TestSheets.plate(10, 10)]);
+    setLocation(sheet, 11);
+    const c = curve(select(edge().onPlane("xy", 150)), select(edge().ofSurface()));
+    setLocation(c, 13);
+
+    const scene = render();
+    const solid = (upright as unknown as SceneObject).getShapes()[0];
+    const surface = (sheet as unknown as SceneObject).getShapes()[0];
+    const result = resolveFeatureSources(scene, boundaryFor(scene, "curve", 13));
+
+    expect(result.ok && result.feature).toBe("curve");
+    if (result.ok && result.feature === "curve") {
+      expect(result.parts).toEqual([
+        { kind: "entities", entities: edgeRefsWhere(solid, m => Math.abs(m.z - 150) < 1e-6) },
+        { kind: "entities", entities: allEdgeRefs(surface) },
       ]);
     }
   });

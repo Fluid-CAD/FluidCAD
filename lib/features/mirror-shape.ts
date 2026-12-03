@@ -5,7 +5,11 @@ import { Plane } from "../math/plane.js";
 import { ShapeOps } from "../oc/shape-ops.js";
 import { PlaneObjectBase } from "./plane-renderable-base.js";
 import { fuseWithSceneObjects, cutWithSceneObjects } from "../helpers/scene-helpers.js";
+import type { TopoDS_Face } from "ocjs-fluidcad";
 import type { CarriedColor } from "../oc/color-transfer.js";
+import type { BodyShape } from "../common/body-shape.js";
+import type { Face } from "../common/face.js";
+import { ShapeHistoryTracker, type ShapeHistory } from "../common/shape-history-tracker.js";
 import { requireShapes } from "../common/operand-check.js";
 import { transformTargets } from "../helpers/transform-targets.js";
 
@@ -106,7 +110,10 @@ export class MirrorShape extends SceneObject {
         recordHistoryFor: this,
       });
     } else {
-      const fusionResult = fuseWithSceneObjects(stock, transformedShapes);
+      // Recording the fuse for this statement carries the stock's colours
+      // onto the result, as an extrude's fuse does: a painted body the
+      // images join keeps its paint.
+      const fusionResult = fuseWithSceneObjects(stock, transformedShapes, { recordHistoryFor: this });
 
       for (const modifiedShape of fusionResult.modifiedShapes) {
         if (modifiedShape.object) {
@@ -117,7 +124,39 @@ export class MirrorShape extends SceneObject {
       for (const shape of fusionResult.newShapes) {
         this.addShape(shape);
       }
+      this.recordCarriedColors(MirrorShape.throughFuse(mirroredColors, fusionResult.newShapes, fusionResult.toolHistory));
     }
+  }
+
+  /**
+   * The images' own colours as the fused result holds them: an image is
+   * the mirror of a painted body and is painted as it is, so each of its
+   * coloured faces follows the fuse — onto what the fuse made of it, or
+   * itself where the fuse left it whole — and lands on the result holding
+   * that. Recorded after the stock's colours, an image's own colour wins
+   * over one that bled onto it from a neighbour. A face the fuse swallowed
+   * has no image and carries nothing; the wrappers no record keeps are
+   * freed.
+   */
+  private static throughFuse(colors: CarriedColor[], results: Shape[], toolHistory: ShapeHistory | undefined): CarriedColor[] {
+    const carried: CarriedColor[] = [];
+    const kept = new Set<Face>();
+    for (const { face, color, setBy } of colors) {
+      const images = toolHistory ? ShapeHistoryTracker.remapFaces([face], toolHistory) : [face];
+      for (const image of images) {
+        const holder = results.find(result => result.isBody() && (result as BodyShape).hasFace(image.getShape() as TopoDS_Face));
+        if (holder) {
+          carried.push({ shape: holder, face: image, color, setBy });
+          kept.add(image);
+        }
+      }
+    }
+    for (const { face } of colors) {
+      if (!kept.has(face)) {
+        face.dispose();
+      }
+    }
+    return carried;
   }
 
   compareTo(other: MirrorShape): boolean {

@@ -2580,14 +2580,18 @@ export class Viewer {
     this.ctx.requestRender();
   }
 
+  /**
+   * Tint the hovered edge. While a dialog takes curves (its sketch wires
+   * armed), a click on an edge of a curve of its own takes that curve — the
+   * whole wire the edge is drawn in: one loop of an intersection, a helix,
+   * a composite — so hovering one edge of it lights all of it.
+   */
   private applyHoverEdge(shapeId: string, edgeIndex: number, instanceId: string | null): void {
     const scope = this.resolveScope(instanceId);
     if (!scope) return;
+    const lines: Object3D[] = [];
     scope.traverse((obj) => {
       if (!(obj as LineSegments).isLine && !obj.userData.isEdgeLine) {
-        return;
-      }
-      if (obj.userData.edgeIndex !== edgeIndex) {
         return;
       }
 
@@ -2600,15 +2604,20 @@ export class Viewer {
         }
         cur = cur.parent;
       }
-      if (!belongsToShape) {
-        return;
+      if (belongsToShape) {
+        lines.push(obj);
       }
-
+    });
+    const hovered = lines.filter(line => line.userData.edgeIndex === edgeIndex);
+    const lit = this.pickSketchWires && hovered.some(line => line.userData.curveEdge)
+      ? lines.filter(line => line.userData.curveEdge)
+      : hovered;
+    for (const obj of lit) {
       obj.userData.hoverOriginalColor = (obj as any).material.color.getHex();
       (obj as any).material.color.set(themeColors.highlightColor);
       obj.userData.hoverOriginalLineWidth = (obj as any).material.linewidth;
       (obj as any).material.linewidth = HOVER_EDGE_LINE_WIDTH;
-    });
+    }
 
     this.ctx.requestRender();
   }

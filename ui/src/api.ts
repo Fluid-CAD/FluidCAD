@@ -1301,11 +1301,25 @@ export type GhostDirectionRef =
  * object by its statement's call site — a surface for a surface row, a
  * sketch or a curve for a curve row (and, on the intersection's second row,
  * a `plane()`) — or an edge (curve row) or a face (surface row) of a body by
- * its viewport address. A keep chip resolves to one of these client-side.
+ * its viewport address, or one curve's edges as one pick (curve row,
+ * {@link EdgesRef}). A keep chip resolves to one of these client-side.
  */
 export type GhostOperandRef =
   | { kind: 'statement'; filePath: string; line: number }
-  | { kind: 'edge' | 'face'; shapeId: string; index: number };
+  | { kind: 'edge' | 'face'; shapeId: string; index: number }
+  | EdgesRef;
+
+/**
+ * The edges of one curve picked as one, in a curve or a guide row: one curve
+ * of a curve object that holds several (the two loops of an intersection),
+ * every edge of its wire by the wire's shapeId and each edge's index in it.
+ * One pick — one element of an ordered row, where each lone edge is an
+ * element of its own — written as the one selector that names the curve
+ * through its object (`ic.edges(edge().open())`, else `ic.edges(1, 2)`),
+ * the object's statement bound when it has no variable. Mirrors the
+ * server's `EdgesInput`; the ghost wire takes it too, as those edges.
+ */
+export type EdgesRef = { kind: 'edges'; shapeId: string; indices: number[] };
 
 /**
  * The helix source slot, flattened to what the kernel can resolve without
@@ -3728,11 +3742,13 @@ export async function applyHelix(options: HelixApplyOptions): Promise<ApplyFeatu
 /**
  * One pick of a curve or surface operand row as the apply route takes it:
  * the ghost's {@link GhostOperandRef} with a statement's column, so a row
- * sends one list to both.
+ * sends one list to both; a sketch entity on its own, and one curve's edges
+ * as one pick ({@link EdgesRef}).
  */
 export type OperandInputRef =
   | { kind: 'statement'; filePath: string; line: number; column: number }
   | { kind: 'edge' | 'face'; shapeId: string; index: number }
+  | EdgesRef
   | SketchEntityRef;
 
 /**

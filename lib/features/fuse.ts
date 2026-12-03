@@ -4,7 +4,8 @@ import { BooleanOps } from "../oc/boolean-ops.js";
 import { ColorTransfer } from "../oc/color-transfer.js";
 import { BOOLEAN_SURFACE_HINT, requireShapes, requireSolidOperand } from "../common/operand-check.js";
 import { liveOperandShapes } from "../helpers/live-solids.js";
-import { fusedInto } from "../helpers/scene-helpers.js";
+import { fusedInto, recordModifierHistory } from "../helpers/scene-helpers.js";
+import { ShapeHistoryTracker } from "../common/shape-history-tracker.js";
 
 export class Fuse extends SceneObject {
   private _sceneObjects: SceneObject[] = [];
@@ -85,6 +86,15 @@ export class Fuse extends SceneObject {
     }
 
     this.addShapes(fuseResult.newShapes);
+
+    // What the fuse made of each input's faces and edges, recorded on the
+    // input's holder as a feature's fuse records it: a face or edge named
+    // through the feature that built it is followed into the fused body.
+    const inputs = fuseResult.modifiedShapes;
+    const history = ShapeHistoryTracker.collect(fuseResult.maker, inputs);
+    const { parts, rest } = ShapeHistoryTracker.partition(history, inputs);
+    inputs.forEach((shape, i) => recordModifierHistory(parts[i], objShapeMap.get(shape), this));
+    recordModifierHistory(rest, this, this);
 
     fuseResult.dispose();
   }

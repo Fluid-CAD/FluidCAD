@@ -56,12 +56,11 @@ describe("feature-group references in filters", () => {
     const junction = select(edge().belongsToFace(plate.endFaces()).circle()) as SelectSceneObject;
     render();
 
-    // The group is the plate's top face as built — its four rect edges,
-    // which the fusion kept. The boss junction rim was born in the fusion,
-    // so the as-built face does not bound it.
+    // The group is the plate's top face as the boss's fusion left it: its
+    // four rect edges and the junction rim the fusion cut into it.
     const top = onTop.getShapes() as Edge[];
-    expect(top).toHaveLength(4);
+    expect(top).toHaveLength(5);
     expect(top.every(e => Math.abs(EdgeOps.getEdgeMidPoint(e).z - 10) < 1e-6)).toBe(true);
-    expect(junction.getShapes()).toHaveLength(0);
+    expect(junction.getShapes()).toHaveLength(1);
   });
 });

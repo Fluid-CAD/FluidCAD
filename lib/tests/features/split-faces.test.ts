@@ -629,5 +629,32 @@ describe("split of faces", () => {
       expect(divided.getFaces()).toHaveLength(7);
       expect([sp.front(), sp.back()].map(sel => facesOf(sel).length)).toEqual([1, 1]);
     });
+
+    // The skin's side face is rebuilt by each fill sewn along its rims, and
+    // again by the wing's fuse: the loft's accessor names what they left.
+    it("divides the skin named through the loft's own sideFaces(), after the fills and the fuse that reshaped it", () => {
+      const sections = [[12, 9, 9, 0], [110, 20, 22, 4], [300, 3, 4, 13]]
+        .map(([x, w, h, z]) => sketch(plane("yz", x), () => {
+          ellipse([0, z], w, h);
+        }));
+      const skin = loft(...sections).surface();
+      const nose = fill(skin.startEdges()).continuity("g1");
+      const hull = fill(nose.boundaryEdges()).continuity("g1");
+      const wingSkin = loft(airfoil("xz", 92, -9, 72), airfoil(plane("xz", 180), 140, 3, 30)).surface();
+      const tip = fill(wingSkin.endEdges());
+      const wing = fill(tip.boundaryEdges());
+      fuse(hull, wing);
+      const ring = sketch(plane("xy", 60), () => {
+        ellipse([64, 0], 22, 10);
+      });
+      const sp = split(project(ring, skin.sideFaces()), skin.sideFaces()) as unknown as Split;
+
+      render();
+
+      expect(errorOf(sp)).toBeNull();
+      const [divided] = asObject(sp).getShapes().filter((shape): shape is Solid => shape instanceof Solid);
+      expect(divided.getFaces()).toHaveLength(7);
+      expect([sp.front(), sp.back()].map(sel => facesOf(sel).length)).toEqual([1, 1]);
+    });
   });
 });

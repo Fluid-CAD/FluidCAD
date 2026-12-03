@@ -11,10 +11,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // surface's rim edge takes the rim loop the same way. A path that forks is
 // the preview's refusal, which the server marks: it reads in the dialog.
 
+// The name lookup stays real: unanswered, it names nothing. A mocked one
+// would outlive this file in the modules it loads first (operand-options),
+// leaving later files' chips unnamed.
 vi.mock('../src/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/api')>()),
   getScopeVariables: vi.fn(async () => []),
-  fetchSketchNames: vi.fn(async (lines: number[]) => lines.map(() => null)),
   fetchFeatureSources: vi.fn(async () => ({ ok: false })),
   fetchFeatureGhost: vi.fn(async () => null),
   fetchFeatureGhostResult: vi.fn(async () => ({ solids: null, frames: [], notice: null })),

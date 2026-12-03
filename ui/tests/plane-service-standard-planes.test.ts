@@ -6,10 +6,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 // the viewport (the ghost's reference) and the rest step aside; the edge type
 // shows none; and a shown base quad clicks off, which reopens the list.
 
+// The name lookup stays real: unanswered, it names nothing. A mocked one
+// would outlive this file in the modules it loads first (operand-options),
+// leaving later files' chips unnamed.
 vi.mock('../src/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/api')>()),
   getScopeVariables: vi.fn(async () => []),
-  fetchSketchNames: vi.fn(async (lines: number[]) => lines.map(() => null)),
   fetchFeatureGhost: vi.fn(async () => null),
   fetchFeatureSources: vi.fn(async () => ({ ok: false })),
   applyPlane: vi.fn(async () => ({ success: true })),

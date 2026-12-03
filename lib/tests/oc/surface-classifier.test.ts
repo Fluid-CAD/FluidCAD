@@ -9,7 +9,7 @@ import { Solid } from "../../common/solid.js";
 import { SceneObject } from "../../common/scene-object.js";
 import { Point } from "../../math/point.js";
 import { withUnit } from "../../units/registry.js";
-import { sketch, line, loft, plane, extrude, revolve, circle, ellipse, spline, fillet } from "../../core/index.js";
+import { sketch, line, loft, plane, extrude, revolve, circle, ellipse, spline, fillet, thicken } from "../../core/index.js";
 
 type Bound = { delete(): void };
 type Own = <B extends Bound>(object: B) => B;
@@ -223,6 +223,21 @@ describe("SurfaceClassifier", () => {
     expect(wall!.recovered).toBe(false);
     expect(Math.abs(wall!.axis!.direction.z)).toBeCloseTo(1, 9);
     expect(classes.filter(c => c.kind === "plane")).toHaveLength(2);
+  });
+
+  it("calls both walls of a thickened revolved surface revolved, about the one axis", () => {
+    const profile = sketch("xz", () => {
+      spline([10, 0], [14, 5], [9, 10], [13, 15]);
+    });
+    const duct = thicken(1, revolve("z", profile).surface()) as unknown as SceneObject;
+    render();
+    const walls = facesOf(duct).map(face => SurfaceClassifier.classify(face)).filter(c => c.kind === "revolved");
+    // The wall the profile turned into, and the one held 1 off it.
+    expect(walls).toHaveLength(2);
+    for (const wall of walls) {
+      expect(Math.abs(wall.axis!.direction.z)).toBeCloseTo(1, 9);
+      expect(Math.hypot(wall.axis!.origin.x, wall.axis!.origin.y)).toBeCloseTo(0, 9);
+    }
   });
 
   it("calls an extruded spline extruded", () => {

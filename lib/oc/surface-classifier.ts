@@ -448,6 +448,17 @@ export class SurfaceClassifier {
     if (type === oc.GeomAbs_SurfaceType.GeomAbs_SurfaceOfExtrusion) {
       return { kind: 'extruded' };
     }
+    if (type === oc.GeomAbs_SurfaceType.GeomAbs_OffsetSurface) {
+      // A surface held a distance off another is turned or swept as that
+      // one is: the outer wall of a thickened surface of revolution turns
+      // about the same axis as the inner one.
+      const basis = surface.BasisSurface();
+      try {
+        return SurfaceClassifier.readNonAnalytic(basis);
+      } finally {
+        basis.delete();
+      }
+    }
     return { kind: 'freeform' };
   }
 

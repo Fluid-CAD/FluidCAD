@@ -19,7 +19,7 @@ import { resolveRegions } from "./2d/regions/region-match.js";
 import { FaceFilterBuilder } from "../filters/face/face-filter.js";
 import { EdgeFilterBuilder } from "../filters/edge/edge-filter.js";
 import { ShapeFilter } from "../filters/filter.js";
-import { applyBucketFilters } from "../filters/bucket-scope.js";
+import { applyBucketFilters, liveBucketFaces } from "../filters/bucket-scope.js";
 import { Matrix4 } from "../math/matrix4.js";
 import { EdgeOps } from "../oc/edge-ops.js";
 import { type NumberParam, resolveParam } from "../core/param.js";
@@ -506,7 +506,7 @@ export abstract class ExtrudeBase extends SceneObject implements IExtrude {
     originalShapes: Face[] = null,
     owner: SceneObject = this): T[] {
     if (args.length === 0) {
-      return new ShapeFilter(ClassifiedBucketRemapper.distinct(shapes)).apply() as T[];
+      return new ShapeFilter(ClassifiedBucketRemapper.distinct(liveBucketFaces(shapes, owner))).apply() as T[];
     }
 
     if (args.some(a => typeof a === 'number')) {
@@ -522,7 +522,7 @@ export abstract class ExtrudeBase extends SceneObject implements IExtrude {
     if (transform) {
       filters = filters.map(f => f.transform(transform) as FaceFilterBuilder);
     }
-    return applyBucketFilters(shapes, filters, owner) as unknown as T[];
+    return applyBucketFilters(liveBucketFaces(shapes, owner), filters, owner) as unknown as T[];
   }
 
   private resolveEdges<T extends Shape>(shapes: Edge[], args: number[] | EdgeFilterBuilder[],

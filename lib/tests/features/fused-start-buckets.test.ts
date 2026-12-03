@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { setupOC, render, addToScene } from "../setup.js";
-import { sketch, line, circle, ellipse, extrude, loft, sweep, fillet, plane } from "../../core/index.js";
+import { sketch, line, circle, ellipse, extrude, loft, sweep, fillet, plane, color, fill, part } from "../../core/index.js";
+import { face } from "../../filters/index.js";
+import type { BodyShape } from "../../common/body-shape.js";
 import { Extrude } from "../../features/extrude.js";
 import { Loft } from "../../features/loft.js";
 import { Sweep } from "../../features/sweep.js";
@@ -189,5 +191,48 @@ describe("start buckets of a feature fused onto an existing face", () => {
       expect(result.count).toBe(0);
       expect(result.warning).toMatch(/1 of 1 selected shape\(s\) belong to no solid/);
     }
+  });
+
+  describe("a side wall the fuse swallowed", () => {
+    /** A plate 4 thick standing on XZ, its foot 5 deep inside the 10 thick plate. */
+    function finInPlate() {
+      plate();
+      // plane("xz", -30) stands at y = 30, the middle of the plate.
+      sketch(plane("xz", -30), () => {
+        line([40, 5], [60, 5]);
+        line([60, 5], [60, 30]);
+        line([60, 30], [40, 30]);
+        line([40, 30], [40, 5]);
+      });
+      return extrude(4).symmetric() as Extrude;
+    }
+
+    it("leaves sideFaces() naming the three walls of the solid, so painting them builds", () => {
+      const fin = finInPlate();
+      const walls = fin.sideFaces();
+      const paint = color("red", walls) as unknown as SceneObject;
+
+      render();
+
+      expect(paint.getError()).toBeFalsy();
+      const body = fin.getAddedShapes()[0] as BodyShape;
+      const faces = (walls as unknown as SceneObject).getShapes() as Face[];
+      expect(faces.length).toBe(3);
+      for (const face of faces) {
+        expect(body.hasFace(face.getShape())).toBe(true);
+      }
+    });
+
+    it("drops the swallowed wall from a filter over the bucket and keeps index picks where they were", () => {
+      const fin = finInPlate();
+      const flat = fin.sideFaces(face().planar()) as unknown as SceneObject;
+      const picked = [0, 1, 2, 3].map(i => fin.sideFaces(i) as unknown as SceneObject);
+      [flat, ...picked].forEach(addToScene);
+
+      render();
+
+      expect(flat.getShapes().length).toBe(3);
+      expect(picked.map(pick => pick.getShapes().length)).toEqual([1, 1, 1, 1]);
+    });
   });
 });

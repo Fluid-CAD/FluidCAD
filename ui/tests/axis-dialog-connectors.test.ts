@@ -15,7 +15,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../src/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/api')>()),
   getScopeVariables: vi.fn(async () => []),
-  fetchSketchNames: vi.fn(async (lines: number[]) => lines.map(() => null)),
   fetchFeatureSources: vi.fn(async () => ({ ok: false })),
   fetchFeatureGhost: vi.fn(async () => null),
   applyRevolve: vi.fn(async () => ({ success: true, preview: 'revolve(…)' })),

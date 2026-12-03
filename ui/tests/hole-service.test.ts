@@ -10,7 +10,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../src/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/api')>()),
   getScopeVariables: vi.fn(async () => []),
-  fetchSketchNames: vi.fn(async (lines: number[]) => lines.map(() => null)),
   fetchFeatureSources: vi.fn(async () => ({ ok: false, reason: 'none' })),
   fetchFeatureGhostResult: vi.fn(async () => ({ solids: null, frames: [], notice: null })),
   fetchConnectorAnchors: vi.fn(async () => ({ ok: false, reason: null })),

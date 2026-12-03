@@ -11,8 +11,9 @@ type Answer = unknown | { error: string };
  * the real api functions so that they hold whichever test file first
  * loaded those services in the shared worker (`isolate: false`): a module
  * mock binds a service to the first file that mocked it, a stubbed network
- * reaches every binding. No test file may mock `expandLoop`, `expandBucket`
- * or `fetchSelectionGroups` for that reason.
+ * reaches every binding. No test file may mock `expandLoop`, `expandBucket`,
+ * `fetchSelectionGroups` or the name lookup `fetchSketchNames` for that
+ * reason; names are answered on `routes` (`api/sketch-names`).
  */
 export class FakeSelectionServer {
   /** `/selection/expand-loop`: not on a rim unless a test says so. */

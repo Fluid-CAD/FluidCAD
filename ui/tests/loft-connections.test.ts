@@ -7,7 +7,6 @@ import { WebGLProperties } from 'three/src/renderers/webgl/WebGLProperties.js';
 vi.mock('../src/api', async importOriginal => ({
   ...(await importOriginal<typeof import('../src/api')>()),
   getScopeVariables: vi.fn(async () => []),
-  fetchSketchNames: vi.fn(async (lines: number[]) => lines.map(() => null)),
   fetchFeatureGhostResult: vi.fn(async () => ({ solids: [], notice: null })),
   fetchFeatureSources: vi.fn(async () => ({ ok: false })),
   applyLoft: vi.fn(async () => ({ success: true, preview: 'loft(a, b)' })),

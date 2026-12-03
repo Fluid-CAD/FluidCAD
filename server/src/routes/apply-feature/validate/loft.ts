@@ -20,6 +20,7 @@ import {
 import { normalizePath } from '../../../normalize-path.ts';
 import { CurveProfile, type ProfileInput } from '../curve-profile.ts';
 import { validateScopeLocs, validateSketchLoc, type SketchLoc } from '../locations.ts';
+import { OperandInputs } from '../operand-inputs.ts';
 import { validateChains, validatePick, validatePicks, type Pick, type PickChain, type VertexPick } from '../picks.ts';
 import { makeProducerMerger } from '../synthesis.ts';
 import { validateThinOffsets } from './common.ts';
@@ -198,12 +199,7 @@ function profileIdentity(profile: EditLoftProfileInput): { key: string; twice: s
   if (profile.kind === 'sketch') {
     return { key: statementKey(profile), twice: 'each profile must be a different sketch' };
   }
-  const picked = profile.picks.map(pick => {
-    if (pick.kind === 'statement') {
-      return statementKey(pick);
-    }
-    return pick.kind === 'sketch-entity' ? `entity:${pick.entity.filePath}:${pick.entity.line}` : `${pick.kind}:${pick.shapeId}:${pick.index}`;
-  });
+  const picked = profile.picks.map(pick => pick.kind === 'statement' ? statementKey(pick) : OperandInputs.key(pick));
   return {
     key: picked.sort().join('|'),
     twice: profile.picks[0].kind === 'statement'

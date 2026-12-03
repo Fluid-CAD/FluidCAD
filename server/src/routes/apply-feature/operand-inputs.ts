@@ -23,15 +23,30 @@ import type { Pick, VertexPick } from './picks.ts';
  * a curve row — or an edge (a curve row) or a face (a surface row) of a body
  * by its viewport address; in a guide row, an edge or a vertex; in a curve
  * or a guide row, one entity of a sketch on its own
- * ({@link SketchEntityInput}). The preview takes the same list
- * (`GhostOperandRef`, `GhostGuideRef`, the column aside — a sketch entity
- * there by its own statement), so a dialog sends one list to both.
+ * ({@link SketchEntityInput}), and the edges of one curve as one pick
+ * ({@link EdgesInput}). The preview takes the same list (`GhostOperandRef`,
+ * `GhostGuideRef`, the column aside — a sketch entity there by its own
+ * statement), so a dialog sends one list to both.
  */
 export type OperandInput =
   | { kind: 'statement'; filePath: string; line: number; column: number }
   | { kind: 'edge' | 'face'; shapeId: string; index: number }
   | { kind: 'vertex'; shapeId: string; index: number }
+  | EdgesInput
   | SketchEntityInput;
+
+/**
+ * Several edges of one shape picked as one, in a curve or a guide row: one
+ * curve of a curve object that holds several (the two loops of an
+ * intersection), every edge of its wire by the wire's shapeId and each
+ * edge's index in it. It is one pick — one element of an ordered row, where
+ * a lone edge is an element of its own: its edges are synthesized together
+ * into the one selector that names them through the object, a filter of
+ * its `edges` bucket where one tells the curve apart
+ * (`ic.edges(edge().open())`), else their indices (`ic.edges(1, 2)`). In a
+ * row resolved together it is its edges given one by one.
+ */
+export type EdgesInput = { kind: 'edges'; shapeId: string; indices: number[] };
 
 /** A statement by its call site. */
 type StatementLoc = { filePath: string; line: number; column: number };
@@ -64,7 +79,7 @@ export type RowEditInputs<R extends string> = Partial<Record<R, OperandEditInput
 /** One element of a request's row, as sent. */
 type RawInput = {
   kind?: unknown; filePath?: unknown; line?: unknown; column?: unknown; shapeId?: unknown; index?: unknown; sourceIndex?: unknown;
-  sketch?: unknown; entity?: unknown;
+  sketch?: unknown; entity?: unknown; indices?: unknown;
 };
 
 /** What each kind of row takes, as a refusal says it. */
@@ -152,7 +167,11 @@ export class OperandInputs {
     return `${slot} must be a ${optional ? '' : 'non-empty '}list of picks: {kind: "statement", filePath, line, column} or {kind: ${entities}, shapeId, index}`;
   }
 
-  /** One pick of the row `slot`: a statement by call site, an entity of the row's kind, or — in a curve or a guide row — one entity of a sketch. */
+  /**
+   * One pick of the row `slot`: a statement by call site, an entity of the
+   * row's kind, or — in a curve or a guide row — one entity of a sketch, or
+   * the edges of one curve.
+   */
   private static read(pick: RawInput | null | undefined, kind: OperandRowKind, slot: string): OperandInput | { error: string } {
     if (pick?.kind === 'statement') {
       const loc = OperandInputs.loc(pick);
@@ -171,6 +190,17 @@ export class OperandInputs {
         return { error: `${slot} holds a sketch entity that is not in its sketch's file` };
       }
       return { kind: 'sketch-entity', sketch, entity };
+    }
+    if (pick?.kind === 'edges') {
+      if (!(ENTITIES[kind] as readonly string[]).includes('edge')) {
+        return { error: `${slot} takes ${TAKES[kind]}, not edges` };
+      }
+      const indices = pick.indices;
+      if (typeof pick.shapeId !== 'string' || pick.shapeId.length === 0 || !Array.isArray(indices) || indices.length === 0
+        || !indices.every(index => Number.isInteger(index) && index >= 0)) {
+        return { error: `${slot} holds an edges pick without its {shapeId, indices}` };
+      }
+      return { kind: 'edges', shapeId: pick.shapeId, indices: [...new Set(indices as number[])] };
     }
     if (pick?.kind === 'edge' || pick?.kind === 'face' || pick?.kind === 'vertex') {
       if (!(ENTITIES[kind] as readonly string[]).includes(pick.kind)) {
@@ -307,9 +337,9 @@ export class OperandInputs {
     return edits as RowEdits<R, G>;
   }
 
-  /** Whether any of the inputs is an edge, a face or a vertex — what needs synthesis (and, in an edit, a boundary). */
+  /** Whether any of the inputs is an edge, a face, a curve's edges or a vertex — what needs synthesis (and, in an edit, a boundary). */
   static picksGeometry(inputs: OperandEditInput[]): boolean {
-    return inputs.some(input => input.kind === 'edge' || input.kind === 'face' || input.kind === 'vertex');
+    return inputs.some(input => input.kind === 'edge' || input.kind === 'face' || input.kind === 'edges' || input.kind === 'vertex');
   }
 
   /**
@@ -329,12 +359,14 @@ export class OperandInputs {
    * The picks the inputs come to, in pick order: a whole object as a
    * producer merged into `merger` — typed as a curve (`wire`) or a surface,
    * which it then is for every part that also reads it — and the edges or
-   * faces synthesized together by `synthesize`, whose selector parts stand
-   * where the first of them was picked. With `each` — an ordered row, whose
-   * picks are each an argument of their own — every edge is synthesized on
-   * its own (together, the picks of one body merge into one selector) and
-   * stands where it was picked, and a pick given twice counts once, where
-   * it is first given. An entity of a sketch stands where it was picked,
+   * faces — a curve's edges among them ({@link EdgesInput}) — synthesized
+   * together by `synthesize`, whose selector parts stand where the first of
+   * them was picked. With `each` — an ordered row, whose picks are each an
+   * argument of their own — every pick is synthesized on its own (together,
+   * the picks of one body merge into one selector) and stands where it was
+   * picked: a lone edge, or a curve's edges together, its one selector the
+   * one element; a pick given twice counts once, where it is first given.
+   * An entity of a sketch stands where it was picked,
    * by its sketch — bound as a producer — and its own line, for the
    * transform's staging to export. `synthesize` answers the indices of the
    * parts it added, or null once it has refused the request; null is
@@ -383,8 +415,13 @@ export class OperandInputs {
     points?: PointSynthesis,
   ): Promise<(RowPick | KeptOperand)[] | null> {
     const given = each ? OperandInputs.distinct(inputs) : inputs;
-    const entityOf = (input: { kind: 'edge' | 'face'; shapeId: string; index: number }): Pick =>
-      ({ shapeId: input.shapeId, sub: { type: input.kind, index: input.index } });
+    // The entities a pick of geometry names: an edge or a face, or every edge of a curve.
+    const entitiesOf = (input: OperandEditInput): Pick[] => {
+      if (input.kind === 'edges') {
+        return input.indices.map(index => ({ shapeId: input.shapeId, sub: { type: 'edge' as const, index } }));
+      }
+      return input.kind === 'edge' || input.kind === 'face' ? [{ shapeId: input.shapeId, sub: { type: input.kind, index: input.index } }] : [];
+    };
     const selectorsOf = async (entities: Pick[]): Promise<OperandPick[] | null> => {
       const parts = await synthesize(entities);
       return parts === null ? null : parts.map(part => ({ kind: 'selector', part }));
@@ -401,7 +438,7 @@ export class OperandInputs {
     }
     let selectors: OperandPick[] = [];
     if (!each) {
-      const entities = given.flatMap(input => input.kind === 'edge' || input.kind === 'face' ? [entityOf(input)] : []);
+      const entities = given.flatMap(entitiesOf);
       if (entities.length > 0) {
         const together = await selectorsOf(entities);
         if (together === null) {
@@ -436,7 +473,7 @@ export class OperandInputs {
       } else if (input.kind === 'vertex') {
         picks.push({ kind: 'point', point: named[point++] });
       } else if (each) {
-        const own = await selectorsOf([entityOf(input)]);
+        const own = await selectorsOf(entitiesOf(input));
         if (own === null) {
           return null;
         }
@@ -451,25 +488,35 @@ export class OperandInputs {
 
   /**
    * The inputs with each named once, the first time it is given: the same
-   * statement, the same edge or face, the same kept operand a second time
-   * is the same piece.
+   * statement, the same edge or face, the same curve, the same kept operand
+   * a second time is the same piece.
    */
   static distinct<I extends OperandEditInput>(inputs: I[]): I[] {
     const seen = new Set<string>();
     return inputs.filter(input => {
-      const key = input.kind === 'statement'
-        ? `statement:${normalizePath(input.filePath)}:${input.line}:${input.column}`
-        : input.kind === 'verbatim'
-          ? `verbatim:${input.sourceIndex}`
-          : input.kind === 'sketch-entity'
-            ? `sketch-entity:${normalizePath(input.entity.filePath)}:${input.entity.line}:${input.entity.column}`
-            : `${input.kind}:${input.shapeId}:${input.index}`;
+      const key = OperandInputs.key(input);
       if (seen.has(key)) {
         return false;
       }
       seen.add(key);
       return true;
     });
+  }
+
+  /** What names an input: two inputs with one key are the same piece of geometry. */
+  static key(input: OperandEditInput): string {
+    switch (input.kind) {
+      case 'statement':
+        return `statement:${normalizePath(input.filePath)}:${input.line}:${input.column}`;
+      case 'verbatim':
+        return `verbatim:${input.sourceIndex}`;
+      case 'sketch-entity':
+        return `sketch-entity:${normalizePath(input.entity.filePath)}:${input.entity.line}:${input.entity.column}`;
+      case 'edges':
+        return `edges:${input.shapeId}:${[...input.indices].sort((a, b) => a - b).join(',')}`;
+      default:
+        return `${input.kind}:${input.shapeId}:${input.index}`;
+    }
   }
 
   /** Whether every path names the same file (normalized). */

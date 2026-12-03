@@ -6,13 +6,17 @@ import { OperandInputs, type OperandInput } from './operand-inputs.ts';
 /** The request field the cut row rides in, as its refusals name it. */
 const SLOT = 'cut';
 
+/** The picks that make the cut a curve's: a lone edge, or the edges of one curve. */
+const EDGE_PICKS: readonly unknown[] = ['edge', 'edges'];
+
 /**
  * A split's cut when it is a surface or a curve — the `cut` field beside
  * the `plane` field a plane or a sketched edge rides in — as the dialog's
  * cut row holds it and the preview takes it (`GhostOperandRef`, the column
  * aside): one whole object by its statement's call site (a surface, a
  * curve, a sketch), or faces or edges of one body by their viewport
- * addresses. A split names one object as its cut, so the row comes to one
+ * addresses — one curve of a curve object as its edges (`EdgesInput`). A
+ * split names one object as its cut, so the row comes to one
  * pick: the object's variable, or the one selector its faces or edges
  * synthesize into — a root argument of the split, so a `select(…)` runs
  * ahead of it where it is written.
@@ -32,7 +36,7 @@ export class SplitCutInputs {
     if (kinds.includes('sketch-entity')) {
       return { error: `${SLOT} takes a surface or a curve, or faces or edges — a sketched edge is the plane {kind: "sketchEdge"}` };
     }
-    const inputs = OperandInputs.validate(raw, kinds.includes('edge') ? 'curve' : 'surface', SLOT);
+    const inputs = OperandInputs.validate(raw, kinds.some(kind => EDGE_PICKS.includes(kind)) ? 'curve' : 'surface', SLOT);
     if ('error' in inputs) {
       return inputs;
     }
@@ -54,7 +58,7 @@ export class SplitCutInputs {
       const product = callees.product(first);
       return product?.curve && !product.surface ? 'curve' : 'surface';
     }
-    return first?.kind === 'edge' ? 'curve' : 'surface';
+    return EDGE_PICKS.includes(first?.kind) ? 'curve' : 'surface';
   }
 
   /** The one pick the cut row resolved to, or the refusal of picks that came to several. */

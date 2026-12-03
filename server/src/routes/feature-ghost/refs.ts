@@ -111,9 +111,13 @@ const ROW_ENTITIES = { curve: ['edge'], surface: ['face'], guide: ['edge', 'vert
  * The picks of a curve or surface operand row, in pick order: a whole object
  * by its statement's call site, an edge (a curve row) or a face (a surface
  * row) of a body by its viewport address — in a guide row, an edge or a
- * vertex. An empty list is a row nothing was picked in, which the caller
- * refuses or takes as it needs; an entry of the other kind, or one the
- * client could not resolve, is a malformed request.
+ * vertex. In a row that takes edges, one curve's edges picked as one
+ * (`{kind: "edges", shapeId, indices}`, the apply's `EdgesInput`) are its
+ * edges one by one: every reader of a row takes its edges as they come, and
+ * a composite's walk takes a piece of several edges as those edges in turn.
+ * An empty list is a row nothing was picked in, which the caller refuses or
+ * takes as it needs; an entry of the other kind, or one the client could
+ * not resolve, is a malformed request.
  */
 export function parseOperandRefs(value: unknown, kind: 'curve' | 'surface'): GhostOperandRef[] | null;
 
@@ -124,14 +128,18 @@ export function parseOperandRefs(value: unknown, kind: OperandRowKind): GhostGui
     return null;
   }
   const refs: GhostGuideRef[] = [];
+  const isIndex = (index: unknown) => Number.isSafeInteger(index) && (index as number) >= 0;
   for (const raw of value) {
-    const ref = raw as { kind?: unknown; filePath?: unknown; line?: unknown; shapeId?: unknown; index?: unknown };
+    const ref = raw as { kind?: unknown; filePath?: unknown; line?: unknown; shapeId?: unknown; index?: unknown; indices?: unknown };
     const entity = (ROW_ENTITIES[kind] as readonly string[]).find(name => name === ref?.kind) as GhostEntityKind | undefined;
     if (ref?.kind === 'statement' && typeof ref.filePath === 'string' && typeof ref.line === 'number') {
       refs.push({ kind: 'statement', filePath: ref.filePath, line: ref.line });
-    } else if (entity !== undefined && typeof ref.shapeId === 'string'
-      && Number.isSafeInteger(ref.index) && (ref.index as number) >= 0) {
+    } else if (entity !== undefined && typeof ref.shapeId === 'string' && isIndex(ref.index)) {
       refs.push({ kind: entity, shapeId: ref.shapeId, index: ref.index as number } as GhostGuideRef);
+    } else if (ref?.kind === 'edges' && (ROW_ENTITIES[kind] as readonly string[]).includes('edge') && typeof ref.shapeId === 'string'
+      && Array.isArray(ref.indices) && ref.indices.length > 0 && ref.indices.every(isIndex)) {
+      const shapeId = ref.shapeId;
+      refs.push(...(ref.indices as number[]).map(index => ({ kind: 'edge' as const, shapeId, index })));
     } else {
       return null;
     }

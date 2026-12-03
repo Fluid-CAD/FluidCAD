@@ -11,7 +11,7 @@ import fillet from "../../core/fillet.js";
 import bridge from "../../core/bridge.js";
 import plane from "../../core/plane.js";
 import fill from "../../core/fill.js";
-import { arc, circle, line, point } from "../../core/2d/index.js";
+import { arc, circle, line, point, spline } from "../../core/2d/index.js";
 import { edge, face } from "../../filters/index.js";
 import { Fill } from "../../features/fill.js";
 import { Fillet } from "../../features/fillet.js";
@@ -484,6 +484,18 @@ describe("fill", () => {
       render();
       expect(errorOf(fl)).toBeNull();
       expect(warningsOf(fl)).toEqual(["fill: the surface passes up to 80 from its guides."]);
+    });
+
+    it("refuses a boundary that crosses itself, saying where", () => {
+      // Two curves from [0, 0] to [30, 0] that swap sides on the way.
+      const eight = sketch("xy", () => {
+        spline([0, 0], [8, 4], [22, -4], [30, 0]);
+        spline([0, 0], [10, -2], [24, 6], [30, 0]);
+      });
+      const fl = fill(eight);
+      render();
+      expect(errorOf(fl)).toMatch(/^fill: the boundary crosses itself at \(1\d(\.\d+)?, -?[0-2](\.\d+)?, 0\): no surface is bounded by it\.\nHint: Redraw the boundary so that no two of its curves cross or touch away from their ends\.$/);
+      expect(sheetsOf(fl)).toEqual([]);
     });
 
     it("refuses guides the kernel cannot fit a surface to, with what went wrong", () => {

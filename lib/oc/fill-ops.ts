@@ -90,6 +90,53 @@ export class FillOps {
   }
 
   /**
+   * Where the loop crosses or touches itself away from the ends its edges
+   * share, or null where it does not: a point two of its edges both pass
+   * within `request.tolerance` of that is an end of neither's — or of one
+   * only, an edge running into the middle of another. No surface is
+   * bounded by such a loop, whatever the kernel says of its attempt.
+   */
+  static crossing(request: Pick<FillRequest, 'edges' | 'tolerance'>): Point | null {
+    const oc = getOC();
+    const tolerance = Math.max(request.tolerance, 1e-6);
+    const edges = request.edges.map(step => step.edge);
+    const ends = edges.map(edge => [edge.getFirstVertex(), edge.getLastVertex()].map(vertex => {
+      try {
+        return vertex.toPoint();
+      } finally {
+        vertex.dispose();
+      }
+    }));
+    const atEndOf = (i: number, point: Point) => ends[i].some(end => end.distanceTo(point) <= tolerance * 10);
+    for (let i = 0; i < edges.length; i++) {
+      for (let j = i + 1; j < edges.length; j++) {
+        const progress = new oc.Message_ProgressRange();
+        const extrema = new oc.BRepExtrema_DistShapeShape(
+          edges[i].getShape(), edges[j].getShape(),
+          oc.Extrema_ExtFlag.Extrema_ExtFlag_MIN, oc.Extrema_ExtAlgo.Extrema_ExtAlgo_Grad, progress,
+        );
+        try {
+          if (!extrema.IsDone() || extrema.Value() > tolerance) {
+            continue;
+          }
+          for (let k = 1; k <= extrema.NbSolution(); k++) {
+            const raw = extrema.PointOnShape1(k);
+            const point = new Point(raw.X(), raw.Y(), raw.Z());
+            raw.delete();
+            if (!(atEndOf(i, point) && atEndOf(j, point))) {
+              return point;
+            }
+          }
+        } finally {
+          extrema.delete();
+          progress.delete();
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
    * The flat fill: the plane of the loop, trimmed by it. An exact plane,
    * where the fitted surface of a flat loop would be a spline that happens
    * to be flat.

@@ -296,10 +296,20 @@ export class Fill extends SurfaceObject implements IFill {
     }
     const result = Fill.attempt(
       () => FillOps.fill({ edges, tolerance: input.loop.tolerance, guidePoints: input.guidePoints, guideCurves: input.guideCurves }),
-      detail => new BuildError(
-        `${Fill.TOOL}: could not fit a surface to this boundary (${detail}).`,
-        `Try position continuity, fewer guides, or split the boundary into simpler patches.`,
-      ),
+      detail => {
+        // A loop that crosses itself bounds no surface: say that, where the
+        // kernel only reports the face it made of it as unsound.
+        const crossing = FillOps.crossing({ edges, tolerance: input.loop.tolerance });
+        return crossing
+          ? new BuildError(
+            `${Fill.TOOL}: the boundary crosses itself at ${CurveOperand.formatPoint(crossing)}: no surface is bounded by it.`,
+            `Redraw the boundary so that no two of its curves cross or touch away from their ends.`,
+          )
+          : new BuildError(
+            `${Fill.TOOL}: could not fit a surface to this boundary (${detail}).`,
+            `Try position continuity, fewer guides, or split the boundary into simpler patches.`,
+          );
+      },
     );
     // Facing as the faces round the opening do, whichever order its edges came in.
     const face = FillOps.continuing(result.face, input.loop.steps.flatMap(({ edge }) => {

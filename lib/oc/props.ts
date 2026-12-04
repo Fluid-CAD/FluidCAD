@@ -47,18 +47,11 @@ export class ShapeProps {
   private static readonly VOLUME_EPS = 1e-6;
 
   /**
-   * The error estimate its Gauss-Kronrod check stops at. The estimate is
-   * generous: at this setting the check measured within 0.04% on every body
+   * The error estimate its Gauss-Kronrod integration stops at. The estimate
+   * is generous: at this setting it measured within 0.04% on every body
    * tried, in milliseconds.
    */
   private static readonly VOLUME_CHECK_EPS = 1e-2;
-
-  /**
-   * How far, relative to the volume, the two integrations may part and
-   * still agree: above what the check itself is off by (0.04% on a wrap()
-   * pad), below what a failed convergence showed (0.5% on a thickened loft).
-   */
-  private static readonly VOLUME_AGREEMENT = 1e-3;
 
   /** {@link OwnerMeasure} of the shape a face or an edge was picked on; undefined for a solid or anything else. */
   static ownerMeasure(owner: Shape): OwnerMeasure | undefined {
@@ -134,33 +127,46 @@ export class ShapeProps {
   }
 
   /**
-   * Signed volume and centre of mass, integrated two ways and cross-checked,
-   * since no one integration of the kernel's holds on every kind of face:
+   * Signed volume and centre of mass: the middle of three integrations,
+   * since no one integration of the kernel's holds on every kind of face
+   * and each fails on its own:
    *
-   * - the eps-driven `VolumeProperties` is exact where it converges, faces
-   *   trimmed by fitted B-spline pcurves included (the fixed-order
-   *   quadrature measures a wrap() pad about 7% low). On some free-form
-   *   faces it settles on a wrong value while reporting a tiny error: a
-   *   thickened loft measured 0.5% low, its centre 0.6 off its axis of
-   *   symmetry, and differently at every eps;
-   * - the Gauss-Kronrod `VolumePropertiesGK`, by spans, holds on those
-   *   faces, a little less exactly on the pcurve-trimmed ones, and at a
-   *   tight eps takes minutes on a few.
+   * - the fixed-order quadrature under-integrates faces trimmed by fitted
+   *   B-spline pcurves (a wrap() pad measured about 7% low);
+   * - the eps-driven `VolumeProperties` is exact there, but on some
+   *   free-form faces settles on a wrong value while reporting a tiny
+   *   error: a thickened loft measured 0.5% low, its centre 0.6 off its
+   *   axis of symmetry, and differently at every eps;
+   * - the Gauss-Kronrod `VolumePropertiesGK`, by spans and run loosely
+   *   ({@link VOLUME_CHECK_EPS}: tight, it takes minutes on a few faces),
+   *   holds on both to within a few parts in ten thousand.
    *
-   * So the first is the answer wherever the second, run loosely
-   * ({@link VOLUME_CHECK_EPS}), agrees with it within
-   * {@link VOLUME_AGREEMENT}; where they part, the first did not converge
-   * and the second is the answer.
+   * Where two of them are right they stand either side of, or on, the
+   * truth, and the one that failed is the outlier: the middle volume is
+   * within 0.04% on every body measured against a fine mesh.
    */
   static integrateVolume(shape: TopoDS_Shape): VolumeIntegral {
     const oc = getOC();
-    const exact = ShapeProps.integral(props => oc.BRepGProp.VolumeProperties(shape, props, ShapeProps.VOLUME_EPS, false, false));
-    // OnlyClosed, IsUseSpan, CGFlag (the centre is wanted), IFlag (no inertia), SkipShared.
-    const check = ShapeProps.integral(props => oc.BRepGProp.VolumePropertiesGK(
-      shape, props, ShapeProps.VOLUME_CHECK_EPS, false, true, true, false, false,
-    ));
-    const agree = Math.abs(exact.volume - check.volume) <= ShapeProps.VOLUME_AGREEMENT * Math.abs(check.volume);
-    return agree ? exact : check;
+    const integrals = [
+      ShapeProps.integral(props => oc.BRepGProp.VolumeProperties(shape, props, false, false, false)),
+      ShapeProps.adaptiveVolume(shape),
+      // OnlyClosed, IsUseSpan, CGFlag (the centre is wanted), IFlag (no inertia), SkipShared.
+      ShapeProps.integral(props => oc.BRepGProp.VolumePropertiesGK(
+        shape, props, ShapeProps.VOLUME_CHECK_EPS, false, true, true, false, false,
+      )),
+    ];
+    return integrals.sort((a, b) => a.volume - b.volume)[1];
+  }
+
+  /**
+   * The eps-driven integration alone. Not the best measure of a body
+   * ({@link integrateVolume} is), but one integration applied the same way
+   * to a body and to its pieces, which is what comparing them needs: its
+   * error on a face is the same before and after a cut elsewhere.
+   */
+  static adaptiveVolume(shape: TopoDS_Shape): VolumeIntegral {
+    const oc = getOC();
+    return ShapeProps.integral(props => oc.BRepGProp.VolumeProperties(shape, props, ShapeProps.VOLUME_EPS, false, false));
   }
 
   private static integral(integrate: (props: GProp_GProps) => void): VolumeIntegral {

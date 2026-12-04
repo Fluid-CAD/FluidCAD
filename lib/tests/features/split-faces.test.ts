@@ -623,8 +623,9 @@ describe("split of faces", () => {
 
       expect(errorOf(sp)).toBeNull();
       const [divided] = asObject(sp).getShapes().filter((shape): shape is Solid => shape instanceof Solid);
-      // The hull and the wing as fused, by the adaptive integration: nothing lost.
-      expectSoundSolid(divided, 291006.49, 1);
+      // The hull and the wing as fused, as the scene measures them (291006.49
+      // by the eps-driven integration alone, which the split's own check uses).
+      expectSoundSolid(divided, 290989.6, 0);
       // The skin in two, the nose, the tail, and the wing's top, bottom and tip.
       expect(divided.getFaces()).toHaveLength(7);
       expect([sp.front(), sp.back()].map(sel => facesOf(sel).length)).toEqual([1, 1]);

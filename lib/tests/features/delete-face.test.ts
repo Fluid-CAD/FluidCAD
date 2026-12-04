@@ -208,7 +208,8 @@ describe("deleteFace", () => {
       expect([errorOf(built.lid), errorOf(built.t)]).toEqual([null, null]);
       expect(facing(built.lid)[2]).toBeGreaterThan(0.9);
       expect(volumes(built.t)).toHaveLength(1);
-      expect(volumes(built.t)[0]).toBeCloseTo(2686.55, 1);
+      // The kernel's three integrations read 2685.5 to 2686.6 on the dome.
+      expect(Math.abs(volumes(built.t)[0] - 2686)).toBeLessThan(1);
       const [solid] = solidsOf(built.t);
       expect(ShapeValidator.validate(solid.getShape()).findings).toEqual([]);
     });

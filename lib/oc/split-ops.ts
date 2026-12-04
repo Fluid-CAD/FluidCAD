@@ -691,9 +691,9 @@ export class SplitOps {
     return Number.isFinite(volume) && Math.abs(volume - sourceVolume) <= budget;
   }
 
-  /** A shape's volume by the adaptive integration (`ShapeProps.getProperties`). */
+  /** A shape's volume by the adaptive integration ({@link ShapeProps.adaptiveVolume}), the same for a solid and its pieces. */
   private static exactVolume(shape: TopoDS_Shape): number {
-    return ShapeProps.getProperties(shape).volumeMm3;
+    return ShapeProps.adaptiveVolume(shape).volume;
   }
 
   /** {@link requireVolume} for a surface: the pieces' areas must make the surface's. */

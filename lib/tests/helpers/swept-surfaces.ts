@@ -1,6 +1,9 @@
 import { expect } from "vitest";
 import sketch from "../../core/sketch.js";
-import { line } from "../../core/2d/index.js";
+import plane from "../../core/plane.js";
+import loft from "../../core/loft.js";
+import fill from "../../core/fill.js";
+import { circle, ellipse, line } from "../../core/2d/index.js";
 import { SceneObject } from "../../common/scene-object.js";
 import { Shape } from "../../common/shape.js";
 import { Sheet } from "../../common/sheet.js";
@@ -54,6 +57,23 @@ export const refusal = (message: string, hint?: string) => (hint ? `${message}\n
 export const segs = (lines: [Xy, Xy][], on: PlaneLike | SceneObject = "xy") => sketch(on as PlaneLike, () => {
   lines.forEach(([from, to]) => line(from, to));
 }) as unknown as Sketch;
+
+/**
+ * The vase of the docs' surface workflow: a wall lofted from a circle 40
+ * across to an ellipse 70 by 40, 60 above it, and a flat bottom filled into
+ * its lower rim. One surface of two faces, a free-form one and a plane,
+ * that meet at a sharp edge; their normals point out of the vase.
+ */
+export function vase(): Chain {
+  const base = sketch("xy", () => {
+    circle([0, 0], 40);
+  });
+  const mouth = sketch(plane("xy", { offset: 60 }), () => {
+    ellipse([0, 0], 35, 20);
+  });
+  const skin = (loft(base, mouth) as Chain).surface();
+  return fill(skin.startEdges());
+}
 
 /** `value`, written on `line` of `filePath`. */
 export function locatedIn<T>(filePath: string, value: T, line: number): T {

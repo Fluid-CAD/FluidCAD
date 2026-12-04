@@ -35,7 +35,7 @@ import { loadShapes, useLoadedBodies } from "../helpers/loaded-bodies.js";
 import { expectSoundSolid, filletLoss } from "../helpers/sound-solids.js";
 import { THICKEN_SIDES, type ThickenSide } from "../helpers/thicken-sides.js";
 import {
-  asObject, boxOf, bucket, errorOf, ghostBox, locatedIn, refusal, round, segs, type Chain, type Xy,
+  asObject, boxOf, bucket, errorOf, ghostBox, locatedIn, refusal, round, segs, vase, type Chain, type Xy,
 } from "../helpers/swept-surfaces.js";
 
 const FILE = "/tmp/thicken-test.fluid.js";
@@ -110,6 +110,23 @@ describe("thicken", () => {
       expect(errorOf(t)).toBeNull();
       expect(boxOf(solidsOf(t))).toEqual({ x: [0, 12], y: [-2, 10], z: [0, 5] });
       expect(volumeOf(solidsOf(t))).toBe((12 * 2 + 10 * 2) * 5);
+    });
+
+    // The kernel cannot extend a lofted wall far enough to mitre it with the
+    // bottom outside their corner, and cannot offset an offset of the two a
+    // second time: the corner is rounded, and both sides start from the vase.
+    it.each([
+      ["inward, its inside corner cut back", (s: Chain) => thicken(-2, s), 18986.6, 5],
+      ["outward, its outside corner rounded", (s: Chain) => thicken(2, s), 21320.7, 6],
+      ["half to each side", (s: Chain) => thicken(2, s).symmetric(), 20175.9, 6],
+    ] as const)("thickens a free-form surface with a sharp edge %s", (_side, make, volume, faces) => {
+      const t = make(vase());
+      render();
+      expect(errorOf(t)).toBeNull();
+      const solids = solidsOf(t);
+      expect(solids).toHaveLength(1);
+      expectSoundSolid(solids[0], volume, 0);
+      expect(solids[0].getFaces()).toHaveLength(faces);
     });
   });
 

@@ -9,7 +9,8 @@ interface ThickenFunction {
    * Gives a surface a thickness, turning it into a solid. The faces move
    * along their normals by the thickness and a wall closes the gap round
    * the rim; where faces meet at a sharp edge, the thickened faces meet
-   * again with a mitred corner. The solid is added to the model like an
+   * again with a mitred corner (a rounded one outside a free-form face
+   * that cannot be extended that far). The solid is added to the model like an
    * extrude: chain `.remove()` to cut it out instead, `.new()` to keep it
    * apart, `.scope(…)` to limit what it combines with, and `.symmetric()`
    * to thicken half to each side.

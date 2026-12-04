@@ -3,7 +3,7 @@ import { getOC } from "./init.js";
 import { EdgeOps } from "./edge-ops.js";
 import { Explorer } from "./explorer.js";
 import { KernelTraps } from "./kernel-traps.js";
-import { OffsetOps } from "./offset-ops.js";
+import { OffsetOps, type OffsetSheetResult } from "./offset-ops.js";
 import { ShapeProps } from "./props.js";
 import { SheetOps } from "./sheet-ops.js";
 import { requireValidSolid } from "./solid-validation.js";
@@ -71,14 +71,24 @@ export class ThickenOps {
     if (!symmetric) {
       return ThickenOps.thickenBy(sheet, thickness);
     }
-    const offset = ThickenOps.attempt(() => OffsetOps.offsetSheet(sheet, -thickness / 2));
+    const near = ThickenOps.attempt(() => OffsetOps.offsetSheet(sheet, -thickness / 2));
     try {
-      if (offset.sheets.length !== 1) {
-        throw ThickenOps.unbuilt(`offsetting it by half the thickness parted it into ${offset.sheets.length} surfaces`);
+      if (near.sheets.length !== 1) {
+        throw ThickenOps.unbuilt(`offsetting it by half the thickness parted it into ${near.sheets.length} surfaces`);
       }
-      return ThickenOps.thickenBy(offset.sheets[0], thickness);
+      try {
+        return ThickenOps.thickenBy(near.sheets[0], thickness);
+      } catch (error) {
+        if (KernelTraps.isTrap(error)) {
+          throw error;
+        }
+      }
+      // The far side offset from the sheet itself, not from its near
+      // offset: free-form faces already extended or trimmed to meet at a
+      // sharp edge seldom offset soundly a second time.
+      return ThickenOps.attempt(() => ThickenOps.joined(sheet, thickness / 2, near));
     } finally {
-      for (const half of offset.sheets) half.dispose();
+      for (const half of near.sheets) half.dispose();
     }
   }
 
@@ -151,35 +161,45 @@ export class ThickenOps {
   }
 
   /**
-   * The joined route: the sheet offset with its faces extended and trimmed
-   * to meet again at its sharp edges ({@link OffsetOps.offsetSheet}), a
-   * wall face ruled between each rim edge and its image, and the sheet, its
-   * offset and the walls sewn into a closed shell and made a solid. The
-   * sheet's faces and the offset's come through the sewing as they were.
+   * The joined route: the sheet offset by `reach` with its faces extended
+   * and trimmed to meet again at its sharp edges
+   * ({@link OffsetOps.offsetSheet}), a wall face ruled between each rim
+   * edge's two images, and the start side, the offset and the walls sewn
+   * into a closed shell and made a solid. The start side is the sheet
+   * itself, or `near`: an offset of the sheet to the other side, the caller's
+   * to free, which a symmetric thickening starts from. The start side's
+   * faces and the offset's come through the sewing as they were.
    */
-  private static joined(sheet: Sheet, thickness: number): ThickenResult {
-    const offset = OffsetOps.offsetSheet(sheet, thickness);
+  private static joined(sheet: Sheet, reach: number, near?: OffsetSheetResult): ThickenResult {
+    const offset = OffsetOps.offsetSheet(sheet, reach);
     const walls: Face[] = [];
     const sewn: Sheet[] = [];
     try {
       if (offset.sheets.length !== 1) {
         throw new Error(`the offset parted it into ${offset.sheets.length} surfaces`);
       }
+      const start = near ? near.sheets[0] : sheet;
       for (const edge of sheet.getBoundaryEdges()) {
-        const images = offset.imageOf(edge);
-        if (images.length !== 1) {
-          throw new Error(`a rim edge has ${images.length} images in the offset`);
-        }
-        walls.push(ThickenOps.wall(edge, images[0] as Edge));
+        const from = near ? ThickenOps.rimImage(near, edge) : edge;
+        walls.push(ThickenOps.wall(from, ThickenOps.rimImage(offset, edge)));
       }
-      sewn.push(...SheetOps.sew([sheet, offset.sheets[0], ...walls]));
+      sewn.push(...SheetOps.sew([start, offset.sheets[0], ...walls]));
       if (sewn.length !== 1) {
         throw new Error(`the surface, its offset and the walls sewed into ${sewn.length} pieces`);
       }
-      return ThickenOps.checked(SheetOps.solidFromClosed(sewn[0]), sheet, thickness);
+      return ThickenOps.checked(SheetOps.solidFromClosed(sewn[0]), start, near ? reach * 2 : reach);
     } finally {
       for (const shape of [...sewn, ...walls, ...offset.sheets]) shape.dispose();
     }
+  }
+
+  /** The one edge a rim edge of the source became in its offset. */
+  private static rimImage(offset: OffsetSheetResult, edge: Edge): Edge {
+    const images = offset.imageOf(edge);
+    if (images.length !== 1) {
+      throw new Error(`a rim edge has ${images.length} images in the offset`);
+    }
+    return images[0] as Edge;
   }
 
   /**
@@ -292,7 +312,7 @@ export class ThickenOps {
   private static unbuilt(detail: string): BuildError {
     return new BuildError(
       `thicken: could not build a solid from this surface (${detail.replace(/\.$/, '')}).`,
-      "Try a smaller thickness, or thicken the surface's faces in smaller groups.",
+      "Try the other side, a smaller thickness, or thicken the surface's faces in smaller groups.",
     );
   }
 }

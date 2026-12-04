@@ -36,7 +36,7 @@ import { TestSheets } from "../helpers/sheets.js";
 import { loadShapes, useLoadedBodies } from "../helpers/loaded-bodies.js";
 import { expectSoundSolid, filletLoss } from "../helpers/sound-solids.js";
 import {
-  area, asObject, boxOf, errorOf, ghostBox, locatedIn, refusal, round, segs, sheetsOf, type Chain,
+  area, asObject, boxOf, errorOf, ghostBox, locatedIn, refusal, round, segs, sheetsOf, vase, type Chain,
 } from "../helpers/swept-surfaces.js";
 
 const FILE = "/tmp/offset-surface-test.fluid.js";
@@ -118,6 +118,18 @@ describe("offset surface", () => {
       expect([...new Set(radii(inward))]).toEqual([7]);
       expect(areaOf(sheetsOf(outward))).toBeCloseTo(2 * Math.PI * 13 * 10, 6);
       expect(areaOf(sheetsOf(inward))).toBeCloseTo(2 * Math.PI * 7 * 10, 6);
+    });
+
+    it("closes the corner of a free-form surface with a round face where its faces cannot be extended to meet", () => {
+      const out = offset(2, vase());
+      const inside = offset(-2, vase());
+      render();
+      for (const [feature, faces] of [[out, 3], [inside, 2]] as const) {
+        expect(errorOf(feature)).toBeNull();
+        const sheets = sheetsOf(feature);
+        expect(sheets).toHaveLength(1);
+        expect(sheets[0].getFaces()).toHaveLength(faces);
+      }
     });
 
     it("joins two faces meeting at a sharp edge again, outward and inward", () => {

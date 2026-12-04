@@ -384,7 +384,7 @@ kinds must take different clicks**:
 
 | Kind | Takes |
 |---|---|
-| `sketch` | a sketch wire, a sketch row |
+| `sketch` | a sketch line, a sketch row |
 | `face` | a face |
 | `edge` | an edge (and a face with `facesAsEdges`) |
 | `axis` | an edge, an axis line, a world axis, an axis row, a connector, a connector row |

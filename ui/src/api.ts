@@ -1127,7 +1127,7 @@ export type BridgeGhostRequest = {
  * no op; the picks of its one row (sketches and curves by statement, edges
  * by viewport address) in pick order, which is the order the statement
  * writes them in and the curve is walked in — the run starts at the first
- * piece's free end. The answer holds one wire per run: pieces that do not
+ * piece's free end. The answer holds one curve per run: pieces that do not
  * touch are several. The server refuses a row with no pick, or a face in it
  * ("Invalid curve pieces"); the engine refuses pieces that fork ("curve:
  * the pieces branch at (x, y, z); a curve cannot fork.") and a statement

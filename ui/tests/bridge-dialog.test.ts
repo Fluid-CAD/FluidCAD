@@ -483,7 +483,7 @@ describe('the Bridge dialog — picking the ends', () => {
     }]);
   });
 
-  it('refuses the end the other row already holds, a closed edge, a timeline row, a point nothing names and a sketch wire of several edges', async () => {
+  it('refuses the end the other row already holds, a closed edge, a timeline row, a point nothing names and a sketch shape of several edges', async () => {
     const rig = mount();
     rig.service.enter();
     await rig.pickEdgeEnd(edge(3), BOX[5]);
@@ -503,10 +503,10 @@ describe('the Bridge dialog — picking the ends', () => {
     expect(rig.message()).toBe('That point cannot be an end — pick a corner, a point, or near the end of an edge.');
     expect(rig.chips('to')).toEqual([]);
 
-    // A sketch's wire of several edges says nothing of which one: its dots do.
+    // A sketch shape of several edges says nothing of which one: its dots do.
     expect(rig.service.handleSketchPick('pl-wire')).toBe(true);
     await vi.advanceTimersByTimeAsync(0);
-    expect(rig.message()).toBe('That sketch wire has several edges — click the dot at the end you want.');
+    expect(rig.message()).toBe('That sketch shape has several edges — click the dot at the end you want.');
     expect(rig.chips('to')).toEqual([]);
   });
 

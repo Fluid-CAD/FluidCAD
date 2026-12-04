@@ -127,7 +127,7 @@ export class SchemaValidator {
    * exactly one of them.
    */
   private static readonly CLICKS: Record<PickerKind, string[]> = {
-    sketch: ['a sketch wire', 'a sketch row'],
+    sketch: ['a sketch line', 'a sketch row'],
     face: ['a face'],
     edge: ['an edge'],
     axis: ['an edge', 'an axis line', 'a world axis', 'an axis row', 'a connector', 'a connector row'],

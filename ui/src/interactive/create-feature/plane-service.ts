@@ -68,7 +68,7 @@ type PlaneBaseItem =
  * base, midway between two bases, or normal to an edge at a position along
  * it. Bases collect into one loft-style chip list, filled entirely from the
  * scene: faces are picked in the 3D view while the dialog is armed (edges
- * only for the edge type — a single-edge curve object's wire (a helix's)
+ * only for the edge type — a curve object of a single edge (a helix)
  * counts and lands as the named source; clicking a picked entity removes it), the standard
  * origin planes are shown in the viewport as pick targets (the
  * sketch-on-plane mechanism — once the base list is full only the chosen

@@ -38,7 +38,7 @@ named a body before the split leads to what the split made of it.
 | `cut` | Cuts with | Solid mode | Face mode |
 |---|---|---|---|
 | `'xy'`, `'xz'`, `'yz'`, a `plane()` statement, a planar face selection | an infinite plane | yes | yes |
-| A sketched edge | the sheet it sweeps out of its sketch, both ways | yes | yes |
+| A sketched edge | the surface it sweeps out of its sketch, both ways | yes | yes |
 | A surface (an object that built one), a split's whole pieces (`sp.front()`, `sp.back()`, `sp.faces()` of a split that cut solids or divided a surface whole, flat or not), or a selection of faces not all flat on one plane | those faces as they are (finite) | no | yes |
 | A curve lying on the target faces: a projected or intersection curve, an edge selection | the curve itself | no | yes |
 
@@ -57,10 +57,10 @@ named a body before the split leads to what the split made of it.
   `ellipse()` or spline, usually a construction edge (`.guide()`). The cut
   is what the edge would sweep if it were extruded out of the sketch both
   ways: a straight line gives the infinite plane that contains it and
-  stands normal to the sketch; any curve gives a curved sheet, bounded by
+  stands normal to the sketch; any curve gives a curved surface, bounded by
   the curve's ends, so a curve must run all the way across a body to split
   it (a curve that stops inside splits nothing). The sketch is consumed for
-  display, as an extrude's profile is — its wires leave the screen from the
+  display, as an extrude's profile is — its curves leave the screen from the
   split on and the timeline eye brings them back — while the edge stays
   readable by any later feature. Reach the edge from outside the sketch
   with a hoisted `let`, or return it from the sketch callback

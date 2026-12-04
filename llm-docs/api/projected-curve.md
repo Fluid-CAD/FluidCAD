@@ -51,9 +51,9 @@ as the last selection.
 ## Result
 
 A curve object, like a `helix`: construction geometry, drawn as lines. It
-holds one **wire per image chain** — an image that crosses two faces is one
-wire of two edges, and one the kernel split at a closed face's seam is
-chained back into one wire.
+holds one **curve per image chain** — an image that crosses two faces is one
+curve of two edges, and one the kernel split at a closed face's seam is
+chained back into one curve.
 
 - `pc.edges()` — every edge, curve after curve, each in the order it runs.
 - `pc.edges(0)`, `pc.edges(edge().arc())` — by index or by filter.

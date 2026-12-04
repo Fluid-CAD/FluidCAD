@@ -257,7 +257,7 @@ none is left.
   (`color("red", opened)` after the fill colours the whole solid). Colours
   painted on the surface stay on its faces.
 - `.new()` keeps the fill a surface of its own, the surfaces round it as
-  they were: for a lid to [[api/thicken]] with the walls into a shell.
+  they were: for a lid to [[api/thicken]] with the walls into one thin-walled solid.
 
 ```fluid.js
 import { sketch, line, extrude, deleteFace, fill, origin } from "fluidcad/core";
@@ -295,7 +295,7 @@ body it was sewn into — a surface, or a solid where no rim is left.
 
 Which way its normal points: where the boundary runs along the rim of a
 surface, the fill faces as the faces beside it do, as the faces of one
-shell would — the lid on an opened box faces up and out, as the box's top
+surface would — the lid on an opened box faces up and out, as the box's top
 did, whichever order the rim's edges are given in (`e.endEdges()` or
 `s.boundaryEdges()`). Elsewhere (a sketch, free curves, edges between two
 faces of a solid) it follows the boundary's walk. For `thicken(t, fl)` of

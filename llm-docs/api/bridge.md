@@ -82,7 +82,7 @@ something in between.
 ## Result
 
 A curve object, like a `helix`: construction geometry, drawn as a line. It
-holds **one wire with one edge**, running from `from` to `to`.
+holds **one curve of one edge**, running from `from` to `to`.
 
 - `br.edges()`, `br.edges(0)` — its edge.
 - `br.start()`, `br.end()` — its two ends (themselves curve ends for

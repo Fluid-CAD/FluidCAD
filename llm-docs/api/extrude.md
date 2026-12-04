@@ -201,8 +201,8 @@ the side edges follow its vertices. A solid extrude answers nothing for
 | `.surface()` with a solid or a surface as the target | `extrude: the profile is a solid; pick the edges to use.` Hint: `Select the edges, for example select(edge().from(…)), or draw the curve in a sketch.` |
 | The profile has no curve (an empty sketch, only construction geometry) | `extrude: the profile has no curves to extrude.` Hint: `Draw the profile in a sketch, or give a curve or a selection of edges.` |
 | The profile forks | `extrude: the profile branches at (x, y, z); a curve cannot fork.` Hint: `Remove one of the curves that meet there, or use each branch on its own.` |
-| A curve or edges that lie in no plane (a helix) | `extrude: the profile does not lie in a plane, so it has no extrude direction.` Hint: `Use ruled(edges).direction(d).length(n).` |
-| A straight line that is not sketch geometry | `extrude: the profile is a straight line, which lies in many planes, so it has no extrude direction.` Hint: `Draw the line in a sketch, whose plane gives the direction, or use ruled(edges).direction(d).length(n).` |
+| A curve or edges that lie in no plane (a helix) | `extrude: the profile does not lie in a plane, so it has no extrude direction.` Hint: `Sweep it along a line, which gives the direction: sweep(path, profile).surface().` |
+| A straight line that is not sketch geometry | `extrude: the profile is a straight line, which lies in many planes, so it has no extrude direction.` Hint: `Draw the line in a sketch, whose plane gives the direction, or sweep it along another line: sweep(path, profile).surface().` |
 | A distance of zero, or an end offset that leaves nothing | `Cannot extrude by a zero distance` (as for a solid) |
 | A target of curves without `.surface()` | `extrude: the source has no face to extrude.` Hint: `Give a sketch or planar faces, or add .surface() to extrude its curves as a surface.` |
 | Several profiles without `.surface()` | `extrude: 2 profiles are given; a solid takes one.` Hint: `Add .surface() to extrude their curves into surfaces, or write one extrude per profile.` |

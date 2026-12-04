@@ -1,8 +1,8 @@
 ---
 id: api/helix
 title: helix(axis | source)
-summary: Creates a helical wire around an axis or derived from existing geometry (cylindrical/conical face, line or circular edge) — the path for springs, threads, and coils. Sweep a profile along it to make material.
-tags: [api, 3d, wire]
+summary: Creates a helical curve around an axis or derived from existing geometry (cylindrical/conical face, line or circular edge) — the path for springs, threads, and coils. Sweep a profile along it to make material.
+tags: [api, 3d, curve, wire]
 symbols: [helix]
 seeAlso: [api/sweep, api/axis, api/select, api/types/helix]
 ---
@@ -17,8 +17,9 @@ helix(axis: Connector)         // a connector's Z axis, from its origin
 helix(source: SceneObject)     // face or edge selection
 ```
 
-Returns `Helix` (extends `SceneObject`) — a helical **wire**, not a solid.
-Pass it as the path to `sweep(path, profile)` to build springs and threads.
+Returns `Helix` (extends `CurveResult`) — a helical **curve**, not a solid:
+construction geometry, read with `edges()`, `start()` and `end()`. Pass it
+as the path to `sweep(path, profile)` to build springs and threads.
 
 Chain to configure geometry; any two of pitch/turns/height determine the
 third:

@@ -1,7 +1,7 @@
 ---
 id: api/project-intersect
 title: project / intersect
-summary: Reduce 3D geometry to 2D sketch wires. `project` flattens edges along the sketch normal; `intersect` cuts the sketch plane through 3D objects.
+summary: Reduce 3D geometry to 2D sketch edges. `project` flattens edges along the sketch normal; `intersect` cuts the sketch plane through 3D objects.
 tags: [api, 2d, modifier, projection]
 symbols: [project, intersect]
 seeAlso: [api/sketch, api/offset, api/constraints, api/intersection-curve, api/projected-curve]
@@ -27,7 +27,7 @@ the curve where two sets of faces meet — see [[api/intersection-curve]];
 the closest point — see [[api/projected-curve]].
 
 - `project(obj)` projects the edges of 3D faces or edges down to the
-  active sketch plane along the normal — the resulting 2D wire matches
+  active sketch plane along the normal — the resulting 2D edges match
   the silhouette of `obj`.
 - `intersect(obj)` cuts the sketch plane through `obj` and returns the
   cross-section edges where they meet.
@@ -91,5 +91,5 @@ sketch("xy", () => {
 extrude(3);
 ```
 
-See [[api/offset]] for offsetting the resulting wire and [[api/sketch]]
+See [[api/offset]] for offsetting the resulting edges and [[api/sketch]]
 for the sketch context.

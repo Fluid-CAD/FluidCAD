@@ -1,7 +1,7 @@
 ---
 id: api/intersection-curve
 title: intersect(first, second)
-summary: Outside a sketch, the 3D curve where two sets of faces meet — a section to sweep along, the seam between two surfaces, a curve that follows a body. One wire per connected chain, in an order that stays put across rebuilds.
+summary: Outside a sketch, the 3D curve where two sets of faces meet — a section to sweep along, the seam between two surfaces, a curve that follows a body. One curve per connected chain, in an order that stays put across rebuilds.
 tags: [api, 3d, curve, wire, intersection]
 seeAlso: [api/project-intersect, api/sweep, api/plane, api/select, api/load, api/helix]
 ---
@@ -27,16 +27,16 @@ is: inside, `intersect(obj)` keeps its sketch meaning.
 ## Result
 
 A curve object, like a `helix`: construction geometry, drawn as lines. It
-holds one **wire per connected chain** of intersection edges — one closed
-wire where a plane cuts a cylinder wall, two where two cylinders cross, an
-open wire where two surfaces cross and end.
+holds one **curve per connected chain** of intersection edges — one closed
+curve where a plane cuts a cylinder wall, two where two cylinders cross, an
+open curve where two surfaces cross and end.
 
 - `ic.edges()` — every edge, curve after curve, each in the order it runs.
 - `ic.edges(0)`, `ic.edges(edge().arc())` — by index or by filter.
 - `ic.start()`, `ic.end()` — where the (first) curve starts and ends.
 
-The order does not follow the kernel's: wires come by the first-argument
-face each starts on, then by start point; an open wire runs from its
+The order does not follow the kernel's: curves come by the first-argument
+face each starts on, then by start point; an open curve runs from its
 lexicographically smaller end (x, then y, then z). So `ic.edges(1)` names
 the same edge after an upstream dimension changes.
 
@@ -91,7 +91,7 @@ sketch("yz", () => {
 const pipe = extrude(100);
 
 // A plane 10 above the pipe's axis cuts its wall along two straight lines:
-// two open wires, each from one end of the pipe to the other.
+// two open curves, each from one end of the pipe to the other.
 const rails = intersect(pipe.sideFaces(), plane("xy", 10));
 
 // A Ø3 rod along the first one, from a plane square to its start.

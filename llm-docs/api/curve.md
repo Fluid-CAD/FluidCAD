@@ -100,9 +100,9 @@ never all of them, so pick them.
 
 ## How the pieces join
 
-- Pieces whose ends meet form **one wire**. Pieces that do not touch form
-  **one wire per connected run**. Whether several runs are acceptable is
-  for the tool that reads the curve to say: a sweep path is not (the sweep
+- Pieces whose ends meet form **one curve**. Pieces that do not touch form
+  **one curve per connected run**. Whether several runs are acceptable is
+  for the tool that reads the object to say: a sweep path is not (the sweep
   refuses it), a list of guides is.
 - Ends that **nearly meet** are joined, within the tolerance sketch
   profiles chain with (a thousandth of the longest edge).

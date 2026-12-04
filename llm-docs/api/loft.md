@@ -99,7 +99,7 @@ loft its curves as a surface.`
 
 `loft(a, b, …).surface()` skins a surface through the profiles' curves, in
 order, on the same skin as the solid, and leaves it open at both ends:
-closed profiles give a tube wall with no caps, open profiles a sheet whose
+closed profiles give a tube wall with no caps, open profiles a surface whose
 rim is the first and last profile and the two sides between their ends.
 `.surface()` takes no arguments; its place in the chain does not matter.
 

@@ -127,8 +127,8 @@ const opened = deleteFace(can.endFaces()).mode("open");        // the wall and t
 const domed = fill(opened.boundaryEdges()).continuity("g1");   // a dome tangent to the wall: a solid again
 ```
 
-For a shell, keep the lid a surface of its own with `.new()` and
-[[api/thicken]] the walls and the lid together:
+For thin walls all round, keep the lid a surface of its own with `.new()`
+and [[api/thicken]] the walls and the lid together:
 
 ```fluid.js
 import { circle, deleteFace, extrude, fill, origin, sketch, thicken } from "fluidcad/core";
@@ -143,7 +143,7 @@ const can = extrude(30, ring);
 
 const opened = deleteFace(can.endFaces()).mode("open");              // the wall and the bottom, as a surface
 const lid = fill(opened.boundaryEdges()).continuity("g1").new();     // a dome tangent to the wall, apart
-thicken(2, [opened, lid]);                                           // a 2 mm shell
+thicken(2, [opened, lid]);                                           // a hollow can, its walls 2 mm thick
 ```
 
 On a surface, `'open'` takes faces away and may split it in several

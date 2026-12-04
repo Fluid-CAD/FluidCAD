@@ -23,8 +23,8 @@ Returns `Sweep` (extends `BooleanOperation`). Chain: `.draft()`,
 `sideFaces`, etc. `.region(name)` selects a region the profile sketch
 declares with `region()` — see [[api/region]] and [[api/extrude]].
 
-The path is typically a reusable sketch (open or closed wire) or an
-edge selection. The profile is whatever sketch was last opened — usually
+The path is typically a reusable sketch (an open or closed curve), a curve
+object or an edge selection. The profile is whatever sketch was last opened — usually
 on a plane perpendicular to the path's start tangent.
 
 A solid is filled from **closed** regions of the profile. A sketch that has

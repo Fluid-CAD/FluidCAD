@@ -167,7 +167,7 @@ solids and surfaces:
 - `.boundaryOf(...faces)` / `.notBoundaryOf(...)` — the perimeter of a
   group of faces: edges that bound exactly one face of the group. For one
   face, all its loops (`outerOf` / `holeOf` split them); for connected
-  faces, their outline — what a fill or a ruled surface is built from; for
+  faces, their outline — what a fill is built from; for
   groups apart from each other, each one's outline. Several arguments make
   one group
 

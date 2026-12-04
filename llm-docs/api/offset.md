@@ -26,7 +26,7 @@ offset(distance, edges, { on: faces }) // outside a sketch: an offset curve on t
 ```
 
 Inside a sketch it returns `Offset`. Default distance is `1`. Chain
-`.close()` to cap an open offset into a closed wire ready for extrusion.
+`.close()` to cap an open offset into a closed outline ready for extrusion.
 Positive distances push a closed loop outward, negative inward; an open
 chain goes to its left or right.
 
@@ -256,7 +256,7 @@ faces; a closed one is a closed loop.
 ### The result
 
 A curve object ([[api/types/offset-curve]]), like a `helix`: construction
-geometry, drawn as lines. It holds **one wire per chain** of the edges, in
+geometry, drawn as lines. It holds **one curve per chain** of the edges, in
 the order the chains come, each **running the same way as its source**.
 
 - `oc.edges()` — every edge, curve after curve, each in the order it runs.
@@ -370,7 +370,7 @@ in statement order (for an open offset, the offset of the chain's first
 edge); the walk continues in that edge's own direction, and
 `o.edge(i).end()` is `o.edge(i + 1).start()`. The arcs an outward offset
 rounds corners with are ordinary steps of the walk. Several separate
-sources offset to several wires, numbered one after the other in statement
+sources offset to several chains, numbered one after the other in statement
 order; `.close()` appends the cap at the walk's end, then the cap at its
 start. Because the indices are positional, an edit that changes which
 corners are rounded — flipping the sign, for one — shifts them, and a

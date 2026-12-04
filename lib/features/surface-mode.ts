@@ -211,12 +211,12 @@ export class SurfaceMode {
     if (CurveOperand.isStraight(edges)) {
       throw new BuildError(
         `${name}: the profile is a straight line, which lies in many planes, so it has no ${name} direction.`,
-        `Draw the line in a sketch, whose plane gives the direction, or use ruled(edges).direction(d).length(n).`,
+        `Draw the line in a sketch, whose plane gives the direction, or sweep it along another line: sweep(path, profile).surface().`,
       );
     }
     throw new BuildError(
       `${name}: the profile does not lie in a plane, so it has no ${name} direction.`,
-      `Use ruled(edges).direction(d).length(n).`,
+      `Sweep it along a line, which gives the direction: sweep(path, profile).surface().`,
     );
   }
 

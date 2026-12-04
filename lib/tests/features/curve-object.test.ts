@@ -182,7 +182,7 @@ describe("CurveObject", () => {
       addToScene(c);
       render();
 
-      expect(c.getError()).toMatch(/test-chord: a curve tool leaves edges or wires, and its build returned a surface/);
+      expect(c.getError()).toMatch(/test-chord: a curve tool leaves curves, and its build returned a surface/);
       expect(c.getShapes()).toEqual([]);
     });
   });

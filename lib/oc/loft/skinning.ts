@@ -551,7 +551,7 @@ export class Skinning {
     const { sewn, freeEdges } = SheetOps.sewRaw(faces, Skinning.SEWING_TOLERANCE);
     if (freeEdges > 0) {
       sewn.delete();
-      throw new Error("Loft surface and caps did not close into a watertight shell.");
+      throw new Error("Loft surface and caps did not close into a watertight solid.");
     }
 
     try {
@@ -653,7 +653,7 @@ export class Skinning {
       shells.push(...Explorer.findShapes(sewn, oc.TopAbs_ShapeEnum.TopAbs_SHELL as TopAbs_ShapeEnum));
       if (shells.length !== 1) {
         Explorer.deleteAll(shells);
-        throw new Error("Loft sewing did not produce a single shell.");
+        throw new Error("Loft sewing did not produce one closed surface.");
       }
       shellShape = shells[0];
     }

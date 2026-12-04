@@ -39,7 +39,7 @@ export abstract class CurveObject extends ResultObject implements ICurveResult {
     if (stray) {
       const type = stray.getType();
       curves.forEach(shape => shape.dispose());
-      throw new Error(`${this.toolName()}: a curve tool leaves edges or wires, and its build returned a ${type}.`);
+      throw new Error(`${this.toolName()}: a curve tool leaves curves, and its build returned a ${type}.`);
     }
     if (curves.length === 0) {
       throw new BuildError(

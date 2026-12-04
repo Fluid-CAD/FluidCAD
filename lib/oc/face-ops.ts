@@ -479,7 +479,7 @@ export class FaceOps {
     const oc = getOC();
 
     if (wires.length === 0) {
-      throw new Error("No wires provided to create a face.");
+      throw new Error("No outline given to create a face.");
     }
 
     const MakeFaceFn = new oc.BRepBuilderAPI_MakeFace(wires[0], true);
@@ -492,7 +492,7 @@ export class FaceOps {
       if (MakeFaceFn.IsDone()) {
         return MakeFaceFn.Face();
       } else {
-        throw new Error("Failed to create face from wires: " + MakeFaceFn.Error());
+        throw new Error("Failed to create a face from the outlines: " + MakeFaceFn.Error());
       }
     } finally {
       // The face is a copy of its own; the maker goes.

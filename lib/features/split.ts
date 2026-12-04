@@ -543,7 +543,7 @@ export class Split extends SceneObject implements ISplit {
           "Hint: move the plane (plane(base, offset), another face) so it passes through the body, " +
           "or pick the solid it should cut as a target."
         : "split: the sketched curve passes through none of the solids — nothing was split.\n" +
-          "Hint: draw the curve all the way across the body (its sheet only cuts where the curve runs), " +
+          "Hint: draw the curve all the way across the body (the surface it sweeps only cuts where the curve runs), " +
           "or pick the solid it should cut as a target.",
     );
   }

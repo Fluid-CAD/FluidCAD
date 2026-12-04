@@ -273,14 +273,14 @@ describe("extrude(…).surface()", () => {
       expect(asObject(box).getShapes().map(s => s.getType())).toEqual(["solid"]);
     });
 
-    it("refuses a profile that lies in no plane, naming ruled", () => {
+    it("refuses a profile that lies in no plane, naming a sweep along a line", () => {
       const h = helix("z");
       const e = extrude(10, h as never).surface();
       render();
 
       expect(errorOf(e)).toBe(refusal(
         "extrude: the profile does not lie in a plane, so it has no extrude direction.",
-        "Use ruled(edges).direction(d).length(n).",
+        "Sweep it along a line, which gives the direction: sweep(path, profile).surface().",
       ));
       expect(asObject(e).getShapes()).toHaveLength(0);
     });
@@ -296,7 +296,7 @@ describe("extrude(…).surface()", () => {
 
       const straight = refusal(
         "extrude: the profile is a straight line, which lies in many planes, so it has no extrude direction.",
-        "Draw the line in a sketch, whose plane gives the direction, or use ruled(edges).direction(d).length(n).",
+        "Draw the line in a sketch, whose plane gives the direction, or sweep it along another line: sweep(path, profile).surface().",
       );
       expect(errorOf(one)).toBe(straight);
       expect(errorOf(two)).toBe(straight);

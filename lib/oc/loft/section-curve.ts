@@ -121,7 +121,7 @@ export class SectionCurve {
         explorer.Next();
       }
       if (edges.length === 0) {
-        throw new Error("Loft profile wire has no usable edges.");
+        throw new Error("Loft profile has no usable edges.");
       }
 
       const closed = wire.Closed();
@@ -280,7 +280,7 @@ export class SectionCurve {
     const lengths = spans ?? pieces.map(piece => SectionCurve.approximateLength(piece));
     const totalLength = lengths.reduce((sum, length) => sum + length, 0);
     if (totalLength <= 0) {
-      throw new Error("Loft profile wire is degenerate (zero total length).");
+      throw new Error("Loft profile is degenerate (zero total length).");
     }
     const breaks: number[] = [0];
     for (let i = 0; i < lengths.length; i++) {

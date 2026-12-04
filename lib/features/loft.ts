@@ -189,7 +189,7 @@ export class Loft extends ExtrudeBase implements ILoft {
           } else if (profile.getShapes().some(shape => shape.isEdge())) {
             throw UnfillableProfile.noFace(LoftSurface.NAME);
           }
-          throw new Error("Could not extract wire from profile.");
+          throw new Error("Could not read an outline from the profile.");
         }
         // Each profile contributes one section; extra regions are not
         // additional sections on the same plane.

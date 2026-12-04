@@ -364,7 +364,7 @@ export class FilletOps {
     if (!wireBuilder.IsDone()) {
       wireBuilder.delete();
       ownedEdges.forEach(e => e.delete());
-      throw new Error("fillet2d: failed to build filleted wire");
+      throw new Error("fillet2d: failed to join the filleted edges into one curve");
     }
 
     const result = wireBuilder.Wire();

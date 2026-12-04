@@ -94,7 +94,7 @@ export class WireOps {
       // A wire of INTERNAL/EXTERNAL edges has nothing to traverse; sampling
       // it faults inside OCC instead of throwing.
       adaptor.delete();
-      throw new Error("Wire orientation: the wire has no traversable edges");
+      throw new Error("Curve orientation: the curve has no traversable edges");
     }
     const N = 64;
     let signedArea = 0;
@@ -174,7 +174,7 @@ export class WireOps {
 
     if (!wireMaker.IsDone()) {
       wireMaker.delete();
-      throw new Error("Failed to create wire from edges");
+      throw new Error("Failed to join the edges into one curve");
     }
 
     const wire = wireMaker.Wire();
@@ -204,7 +204,7 @@ export class WireOps {
 
     if (!wireMaker.IsDone()) {
       wireMaker.delete();
-      throw new Error("Failed to create Wire: " + wireMaker.Error());
+      throw new Error("Failed to join the edges into one curve: " + wireMaker.Error());
     }
 
     const wire = wireMaker.Wire();
@@ -219,7 +219,7 @@ export class WireOps {
     if (!faceMaker.IsDone()) {
       faceMaker.delete();
       disposePlane();
-      throw new Error("Failed to create face for wire fixing");
+      throw new Error("Failed to create the plane face to fix the curve on");
     }
 
     const face = faceMaker.Face();
@@ -530,7 +530,7 @@ export class WireOps {
         faceMaker.delete();
         disposePlane();
         maker.delete();
-        throw new Error("Failed to create reference face for wire offset");
+        throw new Error("Failed to create the reference face for the offset");
       }
       const face = faceMaker.Face();
       faceMaker.delete();
@@ -545,7 +545,7 @@ export class WireOps {
     maker.Perform(distance, 0);
     if (!maker.IsDone()) {
       maker.delete();
-      throw new Error("Failed to offset wire");
+      throw new Error("Failed to offset the curve");
     }
     // `Shape()` and the explorer copies are the maker's leftovers: only the
     // typed copy the wrapper takes lives on.
@@ -557,7 +557,7 @@ export class WireOps {
       } else {
         resultWire = Explorer.withShapes(result, oc.TopAbs_ShapeEnum.TopAbs_WIRE as TopAbs_ShapeEnum, wires => {
           if (wires.length === 0) {
-            throw new Error("Offset produced no wires");
+            throw new Error("The offset produced no curve");
           }
           return oc.TopoDS.Wire(wires[0]);
         });
@@ -613,7 +613,7 @@ export class WireOps {
         faceMaker.delete();
         disposePlane();
         maker.delete();
-        throw new Error("Failed to create reference face for wire offset");
+        throw new Error("Failed to create the reference face for the offset");
       }
       const face = faceMaker.Face();
       faceMaker.delete();
@@ -630,7 +630,7 @@ export class WireOps {
 
     if (!maker.IsDone()) {
       maker.delete();
-      throw new Error("Failed to offset wire");
+      throw new Error("Failed to offset the curve");
     }
 
     const result = maker.Shape();
@@ -645,7 +645,7 @@ export class WireOps {
 
       return Explorer.withShapes(result, oc.TopAbs_ShapeEnum.TopAbs_WIRE as TopAbs_ShapeEnum, wires => {
         if (wires.length === 0) {
-          throw new Error("Offset produced no wires");
+          throw new Error("The offset produced no curve");
         }
         return oc.TopoDS.Wire(wires[0]);
       });

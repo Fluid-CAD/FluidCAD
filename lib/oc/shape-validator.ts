@@ -120,8 +120,8 @@ export class ShapeValidator {
         findings.push({
           kind: 'openShell',
           message: shells.length === 1
-            ? 'the shell is not closed (a free edge; the surface does not enclose a volume)'
-            : `shell ${index + 1} of ${shells.length} is not closed (a free edge; the surface does not enclose a volume)`,
+            ? 'the solid\'s boundary is not closed (a free edge; its faces do not enclose a volume)'
+            : `boundary ${index + 1} of ${shells.length} is not closed (a free edge; its faces do not enclose a volume)`,
         });
       }
 
@@ -221,7 +221,7 @@ export class ShapeValidator {
   private static describeContents(faces: number, edges: number, shells: number): string {
     const parts: string[] = [];
     if (shells > 0) {
-      parts.push(`${shells} shell${shells === 1 ? '' : 's'}`);
+      parts.push(`${shells} surface${shells === 1 ? '' : 's'}`);
     }
     if (faces > 0) {
       parts.push(`${faces} face${faces === 1 ? '' : 's'}`);

@@ -26,7 +26,7 @@ Do not loop on screenshots. If two views did not settle a doubt, the third will 
 
 | Looks wrong | Check with |
 | --- | --- |
-| Overall size or proportion | `measure` two opposing planar faces (`face().onPlane(...)` filters); compare the `bounds.after` of the objects under `changes.rebuilt` (a `recompute` rebuilds and bounds every object) against the envelope; around a free-form, offset or thickened face those bounds can stand well outside the body, and `get_shape_properties` gives the tight `boundingBox` |
+| Overall size or proportion | `measure` two opposing planar faces (`face().onPlane(...)` filters); compare the `bounds.after` of the objects under `changes.rebuilt` (a `recompute` rebuilds and bounds every object) against the envelope |
 | A hole is the wrong size | `measure` on `face().cylinder()` (reports the diameter), or `get_face_properties` with the index. `cylinder()` is full bores only; a fillet or a rounded corner is `face().cylinderCurve(2 * r)` |
 | Hole pattern asymmetric or uneven | `resolve_selection` `face().cylinder(d)` and read each match's center; `measure` between two cylindrical faces for the pitch |
 | A thicken went the wrong way, or a surface sits on the wrong side | `get_shape_properties` `boundingBox` of the solid against the sizes the profiles set; a `section` through the wall. Flip the thickness's sign |

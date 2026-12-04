@@ -132,7 +132,7 @@ From there, work down the plan's steps in order, one plan step (one feature, or 
 
 ### `try_build`: a candidate built without writing it
 
-`try_build` builds a candidate version of a model file in a throwaway scene and reports what it would produce: `state` (with `objectErrors` on a `build-error`), solid count, total volume, overall bounds (loose around free-form faces) and the `validate` verdict. It changes nothing: no file is written, the model on screen and the Parameters panel stay as they are, and no approval is asked. The candidate is `content` (the whole file), `edits` (replacements in the file on disk, each as `edit_range` takes one) or `params` (values by label), and it passes the guards a write passes, so a candidate that builds is one `write_file` accepts.
+`try_build` builds a candidate version of a model file in a throwaway scene and reports what it would produce: `state` (with `objectErrors` on a `build-error`), solid count, total volume, overall bounds and the `validate` verdict. It changes nothing: no file is written, the model on screen and the Parameters panel stay as they are, and no approval is asked. The candidate is `content` (the whole file), `edits` (replacements in the file on disk, each as `edit_range` takes one) or `params` (values by label), and it passes the guards a write passes, so a candidate that builds is one `write_file` accepts.
 
 **The default is not to call it.** Write the edit: `write_file` and `edit_range` already report the render.
 

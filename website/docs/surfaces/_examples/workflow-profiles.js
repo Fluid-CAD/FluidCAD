@@ -1,0 +1,23 @@
+// @screenshot hideGrid view iso-ftr
+import { sketch, circle, ellipse, plane, origin } from 'fluidcad/core';
+import { coincident, diameter, horizontal, radius } from 'fluidcad/constraints';
+
+// The foot of the vase: a circle 40 across on the XY plane, centred on the
+// origin. A closed sketch is a profile like any other: on the Surface tab
+// only its curve is used, nothing is filled.
+const base = sketch('xy', () => {
+  const c = circle([0, 0], 40);
+  coincident(c.center(), origin());
+  diameter(c, 40);
+});
+
+// The mouth: a plane 60 above XY, and on it an ellipse 70 by 40, centred
+// on the origin, its long axis along X.
+const top = plane('xy', 60);
+const mouth = sketch(top, () => {
+  const e = ellipse([0, 0], 35, 20);
+  coincident(e.center(), origin());
+  horizontal(e);
+  radius(e, 35, 'x');
+  radius(e, 20, 'y');
+});

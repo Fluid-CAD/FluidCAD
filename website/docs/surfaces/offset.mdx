@@ -77,7 +77,7 @@ The dialog writes `const s = …` on a surface statement no variable names, so i
 
 ## Faces that meet at an edge
 
-Faces of one body that share edges make one surface. Where they meet smoothly, as a line and an arc tangent to it do, each face simply moves. Where they meet at a sharp edge, the moved faces would leave a gap outside the edge and cross inside it, so they are extended or trimmed until they meet again: the surface has no gaps and no overlaps. The top of a block and the two walls at one corner, offset 4, seen from behind:
+Faces of one body that share edges make one surface. Where they meet smoothly, as a line and an arc tangent to it do, each face simply moves. Where they meet at a sharp edge, the moved faces would leave a gap outside the edge and cross inside it, so they are extended or trimmed until they meet again: the surface has no gaps and no overlaps. A free-form face that cannot be extended that far gets a round face over the outside of the edge instead. The top of a block and the two walls at one corner, offset 4, seen from behind:
 
 ![Three faces of a block offset 4 into one surface that closes over the corner](/img/docs/surfaces/offset-corner.png)
 

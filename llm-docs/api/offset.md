@@ -77,7 +77,8 @@ the preview). Negative goes the other way.
 **Joins.** Faces of one body that share edges make **one surface**. Where
 they meet smoothly each face simply moves; where they meet at a sharp edge
 the moved faces are extended or trimmed until they meet again, so the
-surface has no gaps or overlaps. Faces of different bodies, or faces that
+surface has no gaps or overlaps (a free-form face that cannot be extended
+that far gets a round face over the outside of the edge instead). Faces of different bodies, or faces that
 do not touch, make one surface each.
 
 The faces are **read, not used up**: solids and surfaces stay in the model,

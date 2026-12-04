@@ -122,6 +122,8 @@ Pick faces of a solid to grow a skin on them: a lining, a cover, a wall to build
 
 Faces that meet smoothly, as a line and an arc tangent to it do, are thickened face by face. Where faces meet at a sharp edge, offsetting each on its own would leave a gap outside the corner and an overlap inside it, so the thickened faces are extended or trimmed until they meet again: the corner is mitred. Outside a corner the two walls meet in a square corner, as the skin above does; inside a corner they are cut back where they meet.
 
+A free-form face cannot always be extended that far: the lofted wall of a vase, thickened outward round its flat bottom, is one. There the outside corner is rounded instead, with the thickness as its radius.
+
 ## Several surfaces
 
 Several surfaces in one statement, `thicken(2, [a, b])`, are not mitred as the faces of one surface are: each is thickened on its own, then the solids are added together. Where two meet smoothly, such as a lid tangent to the wall it closes, or overlap once thickened, they become one solid; surfaces apart stay one solid each.

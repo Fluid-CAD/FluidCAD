@@ -87,7 +87,10 @@ sign; to straddle the surface, use `.symmetric()`.
 Faces that meet smoothly thicken face by face. Where faces meet at a sharp
 edge, the thickened faces are extended or trimmed to meet again, so the
 corner is mitred: an L outside its corner gets the square the two legs
-meet in, inside it the legs are cut back where they meet.
+meet in, inside it the legs are cut back where they meet. A free-form face
+that cannot be extended far enough (a lofted wall round a flat bottom,
+thickened outward) gets a rounded outside corner instead, its radius the
+thickness.
 
 Several surfaces in one statement (`thicken(2, [s1, s2])`) are
 thickened each on its own, and the solids are then added together. Where
@@ -184,7 +187,7 @@ thicken(3, blade).symmetric().remove();
 | A closed surface (no rim) | `thicken: the surface is closed, so thickening it would enclose a void.` (`To make it a solid body, this needs a tool that is not available yet.`) |
 | A whole solid | `thicken: a whole solid has no open rim to thicken from.` (`Give some of its faces, for example b.sideFaces(), or a surface.`) |
 | Several surfaces meeting at a sharp edge, added, thickened away from it so that their solids only touch along it | `thicken: the surfaces meet at a sharp edge; thickened outward they only touch along it.` (`Thicken toward the inside (a negative thickness), or thicken each surface in its own statement.`); with a negative thickness, `inward` and `the outside (a positive thickness)` |
-| The kernel made no sound solid | `thicken: could not build a solid from this surface (…what was wrong…).` (`Try a smaller thickness, or thicken the surface's faces in smaller groups.`) |
+| The kernel made no sound solid | `thicken: could not build a solid from this surface (…what was wrong…).` (`Try the other side, a smaller thickness, or thicken the surface's faces in smaller groups.`) |
 | Edges, a curve or a sketch | `thicken is an edge selection; it needs faces.` (or `a curve`, `a sketch`) |
 | `.thin()`, `.draft()`, `.drill()`, `.region()`, `.endOffset()` | `thicken: .thin() does not apply.` (`Take .thin() out.`) |
 | `.surface()` | `thicken: .surface() is not supported.` |

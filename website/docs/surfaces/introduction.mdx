@@ -7,7 +7,7 @@ import {ModeTable} from '@site/src/components/docs/ModeTable';
 
 # Surfaces
 
-A surface is a body made of faces only: a skin with no thickness and nothing inside. Where a solid is a closed volume, a surface is the wall on its own, and it may be open: a ribbon, a tube with no ends, a patch. Surfaces are for shapes that are easier to build as skins and for the construction work around a solid: a face to cut with, a wall to thicken, a sheet to intersect.
+A surface is a body made of faces only: a skin with no thickness and nothing inside. Where a solid is a closed volume, a surface is the wall on its own, and it may be open: a ribbon, a tube with no ends, a patch. Surfaces are for shapes that are easier to build as skins and for the construction work around a solid: a face to cut with, a wall to thicken, a skin to intersect with.
 
 <ModeTable columns={[
   {title: 'From an open profile', code: 'extrude(25).surface()', image: '/img/docs/3d-operations/extrude-surface-open.png', description: 'A line, an arc and a line swept up: one surface of three faces.'},
@@ -49,7 +49,7 @@ A dialog opens on **Solid**, whatever the scene holds. To open it on **Surface**
 | [Extrude](/docs/3d-operations/extrude#surface) | **Extrude** › **Surface** tab | A profile's curves swept straight along its plane's normal: a ribbon from an open sketch, a tube with no caps from a closed one, a wall from a curve or from the edges of a body |
 | [Revolve](/docs/3d-operations/revolve#surface) | **Revolve** › **Surface** tab | A profile's curves turned about an axis: a vase wall from an open sketch, the hollow skin of a ring from a closed one, a bowl closed to a point where the profile touches the axis, a band from a curve or from the edges of a body |
 | [Sweep](/docs/3d-operations/sweep#surface) | **Sweep** › **Surface** tab | A profile's curves carried along a smooth path: a gutter from an open sketch, a tube wall with open ends from a closed one, a helicoid from a line along a helix, a wall from a curve or from the edges of a body. A path with a sharp corner is refused for now |
-| [Loft](/docs/3d-operations/loft#surface) | **Loft** › **Surface** tab | A skin through two or more profiles in order, each one argument: a sheet with a four-sided rim through open curves, a tube wall with open ends through closed ones, from sketches, single sketch edges, curves or edges of a body. Guides, connections and a tangent takeoff need closed profiles for now |
+| [Loft](/docs/3d-operations/loft#surface) | **Loft** › **Surface** tab | A skin through two or more profiles in order, each one argument: a patch with a four-sided rim through open curves, a tube wall with open ends through closed ones, from sketches, single sketch edges, curves or edges of a body. Guides, connections and a tangent takeoff need closed profiles for now |
 | [Thicken](/docs/surfaces/thicken) | **Surfaces** › **Thicken** | A solid from a surface given a thickness, to one side or to both, fused with the model, cut out of it or kept apart. Faces of a solid thicken too, into a skin on them |
 | [Offset](/docs/surfaces/offset) | **Surfaces** › **Offset** | A surface at a constant distance from faces of a solid or from a surface: a skin standing clear of a body, a parallel wall, a copy of the faces at distance 0 |
 | [Fill](/docs/surfaces/fill) | **Surfaces** › **Fill** | A surface inside a closed loop of edges and curves: a cap on an opening, a patch between curves, the flat face inside a closed sketch. It can be tangent to the faces beside it or match their curvature, and pass through guide points and curves |
@@ -60,7 +60,13 @@ The toolbar's **Surfaces** menu holds **Thicken**, **Offset**, **Fill** and **De
 
 ## From a surface to a solid
 
-A surface is often a step on the way to a part: shape the skin with the tools above, then [thicken](/docs/surfaces/thicken) it. The solid takes the surface's place, and from there on it is a solid like any other: it fuses, cuts, fillets, shells and exports to STL.
+A surface is often a step on the way to a part. The usual route has three stages:
+
+1. **Make the surfaces**: the **Surface** tab of the profile tools, [Offset](/docs/surfaces/offset) from faces, or a STEP [import](/docs/import-export/import). The profiles are sketches and [curves](/docs/curves/introduction).
+2. **Trim and fill**: cut away what is not wanted with [Split](/docs/surfaces/trim), and close openings with [Fill](/docs/surfaces/fill). A fill joins the surface whose rim it closes, and once no opening is left the body is a solid.
+3. **Thicken** what is still open into a solid with [Thicken](/docs/surfaces/thicken).
+
+The solid takes the surface's place, and from there on it is a solid like any other: it fuses, cuts, fillets, shells and exports to STL. [From profiles to a solid](/docs/surfaces/workflow) walks through the three stages on one part.
 
 ```js
 const ribbon = extrude(25, profile).surface()   // the skin
@@ -71,7 +77,7 @@ The other way, [Delete face](/docs/surfaces/delete-face#leave-open) opens a soli
 
 ## In the viewport
 
-A surface is shaded on both sides, so it reads the same from the front and from behind, in a colour of its own, a shade bluer than a solid's. That is how you tell a tube from a block. Its edges, the open rim included, are drawn like the edges of a solid.
+A surface is shaded on both sides, so it reads the same from the front and from behind, in a colour of its own, a shade bluer than a solid's. That is how you tell a tube from a block. Its edges, the open rim included, are drawn like the edges of a solid. With a tool armed, a double-click on a rim edge takes the whole rim loop, and in code `s.boundaryEdges()` or `edge().boundary()` names the rim (see [Selection](/docs/3d-operations/selection-and-filters#by-topology)).
 
 Its faces and edges are hovered and picked like a solid's, from either side, and a picked one is measured the same way. The Shapes panel lists the body as **Surface** *n*, with the controls a solid's row has.
 

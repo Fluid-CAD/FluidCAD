@@ -49,7 +49,7 @@ export type SurfaceBuild = {
 
 /**
  * A tool whose result is a surface: one or more sheets standing in the scene
- * as bodies (an offset surface, a fill, a ruled surface). A subclass builds
+ * as bodies (an offset surface, a fill). A subclass builds
  * the sheets in {@link buildSheets}; this class validates them, adds them,
  * records them, writes the `faces` and `boundaryEdges` buckets and takes the
  * operands.
@@ -62,9 +62,8 @@ export type SurfaceBuild = {
  * colours carried, and the object holds that body — a solid where the
  * sewing closed it. `faces()` still answers the tool's own faces.
  *
- * A subclass with buckets of its own (a ruled surface's start, end and side
- * edges) writes their state in `buildSheets` and defines the accessors with
- * `BucketSelection`.
+ * A subclass with buckets of its own writes their state in `buildSheets`
+ * and defines the accessors with `BucketSelection`.
  */
 export abstract class SurfaceObject extends ResultObject implements ISurfaceResult {
 

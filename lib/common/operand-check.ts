@@ -134,7 +134,7 @@ export function requireShapes(
 export const BOOLEAN_SURFACE_HINT = "Booleans work on solids: a surface has no volume to add, keep or remove. Pass the solid to combine, or make a solid of the surface with thicken(t, s).";
 
 /**
- * Refuse a named operand of a solid-only tool (a boolean, a split) that
+ * Refuse a named operand of a solid-only tool (a boolean) that
  * stands for a surface and no solid. Such a tool reads only the operand's
  * solids, so it would otherwise do nothing — or, as a boolean's stock, take
  * the surface away and add nothing. An operand holding a solid beside a

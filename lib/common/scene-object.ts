@@ -682,11 +682,11 @@ export abstract class SceneObject implements Comparable<SceneObject>, Serializab
 
   /**
    * Whether a feature's use of this object hides it from the display instead
-   * of consuming it. Sketches, planes and axes are datums other features are
-   * built against: `removeShapes` takes them off the screen from the
-   * consumer on, but any later feature may take them again (see
-   * `removeShapesFromDisplay`). A selection or a sketch geometry a feature
-   * uses is consumed for good. `remove(obj)` forces the hard removal on
+   * of consuming it. Sketches, curves, planes and axes are construction
+   * geometry other features are built against: `removeShapes` takes them
+   * off the screen from the consumer on, but any later feature may take
+   * them again (see `removeShapesFromDisplay`). A selection or a sketch
+   * geometry a feature uses is consumed for good. `remove(obj)` forces the hard removal on
    * every object.
    */
   consumedForDisplayOnly(): boolean {
@@ -725,9 +725,9 @@ export abstract class SceneObject implements Comparable<SceneObject>, Serializab
    * classification, pick matching (`sourceServes`) and cross-part
    * consumers — which all read the source without a scope — keep working.
    *
-   * The datums (sketches, planes, axes — see `consumedForDisplayOnly`) route
-   * every plain `removeShapes` here, so a feature's use of one never takes it
-   * away from later features.
+   * Construction geometry (sketches, curves, planes, axes — see
+   * `consumedForDisplayOnly`) routes every plain `removeShapes` here, so a
+   * feature's use of one never takes it away from later features.
    */
   removeShapesFromDisplay(removedBy: SceneObject) {
     if (this.isContainer()) {

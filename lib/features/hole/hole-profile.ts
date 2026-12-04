@@ -1,7 +1,7 @@
 // What a hole() statement says, resolved into the numbers its tool is built
 // from — and that tool: one revolved half-profile covering the countersink or
 // counterbore, the bore and the drill point, so the cut carves a single clean
-// solid instead of a fuse of primitives (the binding has no MakeCone).
+// solid instead of a fuse of primitives.
 
 import { Shape } from "../../common/shape.js";
 import { Edge } from "../../common/edge.js";

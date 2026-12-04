@@ -157,7 +157,8 @@ export type FeatureSources =
     /**
      * Whole sketch statements the projection references (`project(s1)`), by
      * call site, in argument order; `selection` covers the other sources.
-     * Always empty for `intersect()`, which sections solids only.
+     * Always empty for `intersect()`, which sections solids and surfaces,
+     * never a sketch.
      */
     sketches: SourceSlot[];
   }

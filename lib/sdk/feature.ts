@@ -482,9 +482,6 @@ export abstract class Feature<V extends FeatureValues = FeatureValues, N extends
    *   });
    * }
    * ```
-   *
-   * The binding can't free every internal allocation even so — its
-   * `delete()` skips C++ destructors — see `fluidcad/sdk/occt`.
    */
   protected occ<T>(fn: (scope: OccScope) => T): T {
     return OccScope.run(fn, { survivors: () => this.heldShapes() });

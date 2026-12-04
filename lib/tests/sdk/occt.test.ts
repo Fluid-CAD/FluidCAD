@@ -368,9 +368,9 @@ describe("the heap under raw OpenCascade", () => {
     };
     rmSync(out, { force: true });
 
-    // The scope frees everything the binding lets it free; what stays is
-    // the loft's own internals, which only a destructor frees — tens of
-    // kilobytes a build, inside the probe's noise over a thousand builds.
+    // The scope frees every object the build made, and delete() runs the
+    // C++ destructor: what the heap still grows by is inside the probe's
+    // noise over a thousand builds.
     expect(heap.scoped.builds).toBe(1000);
     expect(heap.scoped.perBuildKb).toBeLessThan(250);
     // Without it, every build leaves its boolean's intersection data behind.

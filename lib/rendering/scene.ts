@@ -29,9 +29,10 @@ export type SceneObjectMesh = {
 export type RenderedShape = {
   shapeId: string;
   /**
-   * A solid's identity across renders — the feature that created it, its
-   * ordinal there and the branches since (see BodyLineage) — where `shapeId`
-   * is minted afresh whenever the holder rebuilds. Solids only.
+   * A body's identity across renders, a solid's or a surface's — the
+   * feature that created it, its ordinal there and the branches since (see
+   * BodyLineage) — where `shapeId` is minted afresh whenever the holder
+   * rebuilds. Bodies only.
    */
   lineageKey?: string;
   /**
@@ -80,15 +81,15 @@ export type SceneObjectRender = {
   referencedShapes?: RenderedShape[];
   /**
    * The shapes a consumer hid (display-only consumption) — a plane's quad, an
-   * axis's line, a sketch entity's wires: off the screen in this world, still
-   * readable by later features. The viewer draws them when the object is
+   * axis's line, a sketch entity's wires, a curve's edges: off the screen in
+   * this world, still readable by later features. The viewer draws them when the object is
    * shown again (the timeline eye, a dialog revealing its pick). Absent when
    * nothing is hidden.
    */
   hiddenShapes?: RenderedShape[];
   /**
-   * On the row of a sketch, plane or axis its consumer hid: the id of the
-   * feature that took it first in this world. Absent while it still renders.
+   * On the row of a sketch, curve, plane or axis its consumer hid: the id of
+   * the feature that took it first in this world. Absent while it still renders.
    */
   consumedBy?: string;
 

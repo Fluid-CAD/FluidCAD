@@ -109,7 +109,7 @@
     "ignore": "^5.3.2",
     "js-yaml": "^4.1.1",
     "jszip": "^3.10.1",
-    "ocjs-fluidcad": "^1.9.1",
+    "ocjs-fluidcad": "^2.0.0",
     "open": "^11.0.0",
     "stacktrace-parser": "^0.1.11",
     "tar": "^7.5.22",

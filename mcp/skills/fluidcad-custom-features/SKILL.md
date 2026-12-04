@@ -48,6 +48,7 @@ Before code, write the design down the way a CAD user would describe a feature d
 
   List each named bucket in the design with what it holds and in what order (teeth in tooth order, flanks two per tooth); that list becomes the feature's `docs/` page (section 4).
 - **The preview.** The feature chooses with `ghost` in its metadata: `'toggle'` (the default) gives the dialog a **Preview** toggle that starts off (remembered per feature once the user turns it on) — for a build that may be slow; `'always'` previews from the start with no toggle — for a cheap build; `false` draws none. While it previews, a tool runs `buildTool()` on every change, and one that takes over 5 s to build times out (the user turns the toggle off and on, or presses Try again with no toggle, to ask again). Keep the build cheap, or override `ghost()` with a cheaper shape.
+- **Surfaces as input.** A user may pick faces of a surface as readily as faces of a solid: a `face` value takes both, and `facesOf()` reads them alike, so a feature that builds on picked faces needs nothing more to work on a surface. Nothing else changed for custom features: there is no picker kind of its own for curves or surfaces.
 - **Can the curated kernel build it?** `fluidcad/sdk/kernel` has cylinders, spheres, cuts and placement transforms. Anything else (a box, a loft, a sweep, an offset) needs raw OpenCascade inside `this.occ()`: say so in the design, since it is unstable and unchecked.
 
 ## 3. Read the docs
@@ -61,7 +62,7 @@ Before code, write the design down the way a CAD user would describe a feature d
 - `api/define-feature` — the metadata, operations, the call shape, what the dialog can edit;
 - `api/feature-params` — every value kind, picker and option, unions; each `display`; the table of what an untouched row shows and the builder gets; a runnable example with every control ("a screw hole with choices");
 - `api/feature-layout` — only when the design has a `layout`, `width`, an `aside` or a value's own `aside`;
-- `api/sdk-kernel` — the geometry, and who owns which shape;
+- `api/sdk-kernel` — the geometry, and who owns which shape; a body is a `Solid` or a `Sheet` (the kernel's class for a surface), `BodyShape` what the two share;
 - `api/sdk-occt` — only when the design needs raw OpenCascade;
 - `api/register-builder` — only when the builder must act before it reads its arguments;
 - `api/feature-frames` — when the feature publishes where it stands (a gear's axis): `Feature.with(params, { frames })`, `setFrames()`, `g.frame(name)`;

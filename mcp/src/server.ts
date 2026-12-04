@@ -832,8 +832,8 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
         'Kernel soundness checks on the solids the scene renders — solids only: surfaces and curves are never checked by default (a surface is open by design). `render.state === "rendered"` is not a geometry claim: an open ' +
         'five-face box and an inside-out solid both render and screenshot fine. Run this on every new solid before measuring or ' +
         'screenshotting it. Each finding names the shapeId, the owning sceneObjectId and part, the instance ids it applies to in an ' +
-        'assembly, a `kind` and a short message. Kinds: `invalidTopology` (BRepCheck_Analyzer found a defect: a wire that does not ' +
-        'close, pcurves off their surface, an edge without faces); `openShell` (a shell with a free edge, so no enclosed volume); ' +
+        'assembly, a `kind` and a short message. Kinds: `invalidTopology` (BRepCheck_Analyzer found a defect: a face boundary that does not ' +
+        'close, pcurves off their surface, an edge without faces); `openShell` (the solid\'s skin has a free edge, so it encloses no volume); ' +
         '`nonPositiveVolume` (signed volume <= 0 — inversion is caught by the volume sign ONLY, because the analyzer accepts a ' +
         'reversed solid as valid; measured per solid, never summed, so +1000 and -1000 cannot cancel); `noSolid` (the shape holds ' +
         'no solid at all); `nonFiniteGeometry` (unbounded/non-finite geometry bounds or signed volume). Self-intersection is NOT checked ' +

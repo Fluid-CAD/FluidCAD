@@ -218,12 +218,12 @@ What the hidden controls held is kept while Surface shows and is there again whe
 
 The **Profile** row is a curve row, as on the [Extrude](/docs/3d-operations/extrude#what-the-profile-can-be) dialog. Click it to arm it (blue border); the **Axis** slot then waits until you click it again. While the row is armed:
 
-- **A sketch** is taken whole: click one of its wires, or its row in the timeline. Every curve in it is turned, construction geometry left out. Curves that do not touch give a surface each.
+- **A sketch** is taken whole: click it in the viewport, or click its row in the timeline. Every curve in it is turned, construction geometry left out. Curves that do not touch give a surface each.
 - **A curve** is taken whole: click any edge of a bridge, a composite, a helix or another curve, or its row in the timeline. It need not lie in one plane.
 - **An edge of a solid or a surface** is taken as that edge, and more clicks add more edges. **Double-click** an edge to take its group at once, or **right-click** it for the groups it belongs to.
 - A face is not a profile for a surface.
 
-**Pick sketch edges**, under the row, makes a click on a sketch's wire take that one line, arc or spline instead of the whole sketch, as in [Extrude](/docs/3d-operations/extrude#single-edges-of-a-sketch): each edge is a chip of its own, written as `s.geometries.<name>`, and only the picked edges are turned. **Done** goes back to taking sketches whole.
+**Pick sketch edges**, under the row, makes a click on a sketch take the one line, arc or spline instead of the whole sketch, as in [Extrude](/docs/3d-operations/extrude#single-edges-of-a-sketch): each edge is a chip of its own, written as `s.geometries.<name>`, and only the picked edges are turned. **Done** goes back to taking sketches whole.
 
 The row holds as many of these as you pick, together. Each click adds to what the row holds, and a click on something it already holds takes it back off, as the ✕ on its chip does. The sketch on show under **Solid** comes over when you choose **Surface**; remove its chip when you want only the curves you pick. The curves of everything in the row are read as one profile: where a curve ends on the end of another they are turned as one surface, whichever sketch, curve or body each came from.
 

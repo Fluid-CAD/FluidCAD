@@ -49,7 +49,7 @@ Split cuts solids into pieces, or divides faces. The dialog has a tab for each:
 
 On the **Face** tab, **Keep** stays on **Both sides** while a target is a face of a solid, and says why under the dropdown: removing a side would remove faces of the solid and leave it open. To cut a side off a solid, split the solid on the **Solid** tab.
 
-The preview shows the cut: a plane, a sheet or a cutting surface translucent, a curve as a line, and the new edges a face division draws in blue. With **Front side** or **Back side** selected, pieces that will be removed appear red; a surface's pieces that stay appear green. A timeline row that only the other row takes goes there: on the **Solid** tab, a solid's row clicked while **Cut** is armed lands in **Targets**.
+The preview shows the cut: a plane or a cutting surface translucent, a curve as a line, and the new edges a face division draws in blue. With **Front side** or **Back side** selected, pieces that will be removed appear red; a surface's pieces that stay appear green. A timeline row that only the other row takes goes there: on the **Solid** tab, a solid's row clicked while **Cut** is armed lands in **Targets**.
 
 Solids are selected by feature. If a feature produced several solids, selecting it can include all of those solids.
 
@@ -152,9 +152,9 @@ split(plane('xy', 12), body);              // Cut 12 units above the XY plane.
 split(s.geometries.seed).keep('back');     // Along a sketch line, keep the left side.
 split(s.geometries.ring).keep('front');    // Outside a counter-clockwise circle: core it out.
 split('yz', block.endFaces());             // The block's top divided in place.
-split('xz', sheet);                        // A surface, at a plane: two surfaces.
-split(wall, sheet).keep('back');           // sheet cut where the surface wall crosses it.
-split(project(sk, sheet), sheet).keep('front'); // Trim sheet along a curve laid on it.
+split('xz', skin);                         // A surface, at a plane: two surfaces.
+split(wall, skin).keep('back');            // skin cut where the surface wall crosses it.
+split(project(sk, skin), skin).keep('front'); // Trim skin along a curve laid on it.
 ```
 
 | Argument | Accepted values |

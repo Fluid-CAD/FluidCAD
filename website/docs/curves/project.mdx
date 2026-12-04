@@ -20,7 +20,7 @@ Project throws curves onto faces: a logo or a parting line drawn flat and laid o
 ## In the viewport
 
 1. Open the **Curves** menu on the toolbar and click **Project**. The dialog opens with the **Curves** row armed (blue border).
-2. Click the curves to throw: a sketch's wire takes the whole sketch, an edge of a curve (a helix, an intersection curve) takes that curve — the whole statement unless it holds several, see [Picking a curve](/docs/curves/introduction#picking-a-curve) — and an edge of a solid or a surface takes that edge. A sketch's or a curve's row in the timeline works too. Once **Curves** holds a pick, **Onto** is armed.
+2. Click the curves to throw: a click on a sketch takes the whole sketch, an edge of a curve (a helix, an intersection curve) takes that curve — the whole statement unless it holds several, see [Picking a curve](/docs/curves/introduction#picking-a-curve) — and an edge of a solid or a surface takes that edge. A sketch's or a curve's row in the timeline works too. Once **Curves** holds a pick, **Onto** is armed.
 3. Click the faces to land on. A click on a face takes that face, of a solid or of a surface; a surface that is a single face, such as an extruded line, is taken whole, as its row in the timeline takes any surface. As soon as both rows hold a pick, the projected curve previews in blue.
 4. Click **Apply**. The timeline gains a **Projected Curve** row and the statement is written to the file.
 
@@ -139,14 +139,14 @@ The methods chain in any order; the dialog writes them in this order and leaves 
 
 The source curves hide and stay readable: a later statement can read the sketch again. The target is read, not used up.
 
-### One wire per image
+### One curve per image
 
-The result holds one wire for each connected image, each running the way its source runs. Images come in the order of their sources.
+The result holds one curve for each connected image, each running the way its source runs. Images come in the order of their sources.
 
 ```js
-pc.edges()        // every edge, wire after wire, each in the order it runs
+pc.edges()        // every edge, curve after curve, each in the order it runs
 pc.edges(0)       // one edge
-pc.start()        // where the first wire starts
+pc.start()        // where the first curve starts
 pc.end()          // where it ends
 ```
 

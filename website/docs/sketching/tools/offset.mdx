@@ -78,7 +78,7 @@ const base = sketch("xy", () => {
 loft(base, top).connect(base.geometries.o.edge(0).start(), top.geometries.r.start())
 ```
 
-The indices walk the result: index 0 is the offset of the first source edge in statement order (for an open offset, the offset of the chain's first edge), the walk continues in that edge's own direction, and `o.edge(i).end()` is `o.edge(i + 1).start()`. The arcs an outward offset rounds corners with are ordinary steps of the walk; separate sources offset to separate wires numbered one after the other; **Close ends** appends the cap at the walk's end, then the cap at its start. Because the indices are positional, an edit that changes which corners are rounded — flipping the sign, for one — shifts them, and a reference then points at a different vertex, as any index-based reference does.
+The indices walk the result: index 0 is the offset of the first source edge in statement order (for an open offset, the offset of the chain's first edge), the walk continues in that edge's own direction, and `o.edge(i).end()` is `o.edge(i + 1).start()`. The arcs an outward offset rounds corners with are ordinary steps of the walk; separate sources offset to separate chains numbered one after the other; **Close ends** appends the cap at the walk's end, then the cap at its start. Because the indices are positional, an edit that changes which corners are rounded — flipping the sign, for one — shifts them, and a reference then points at a different vertex, as any index-based reference does.
 
 ## Combining with other shapes
 

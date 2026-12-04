@@ -15,13 +15,13 @@ import helixTapered from '!!raw-loader!./_examples/helix-tapered.js';
 
 # Helix
 
-Helix creates a helical wire — the curve that springs, threads and coils are built from. On its own it renders as a wire; [sweep](/docs/3d-operations/sweep) a profile along it to make material.
+Helix creates a helical [curve](/docs/curves/introduction): the path that springs, threads and coils are built from. On its own it renders as a line; [sweep](/docs/3d-operations/sweep) a profile along it to make material.
 
 ## In the viewport
 
 1. Open the **Curves** menu on the toolbar and click **Helix**.
-2. Fill in the dialog. The wire previews as you type.
-3. Click **Apply**. The wire appears in the viewport and the timeline; a sweep can then pick it as its path.
+2. Fill in the dialog. The helix previews as you type.
+3. Click **Apply**. The helix appears in the viewport and the timeline; a sweep can then pick it as its path.
 
 <UiFigure
   src="/img/docs/ui/helix-dialog.png"
@@ -37,13 +37,13 @@ Helix creates a helical wire — the curve that springs, threads and coils are b
   ]}
 />
 
-## The wire, and what it is for
+## The curve, and what it is for
 
 On its own a helix is just a curve. It becomes material when a [sweep](/docs/3d-operations/sweep) carries a profile along it:
 
 <ModeTable columns={[
-  {title: 'The helix', code: 'helix("z")', image: '/img/docs/3d-operations/helix-basic.png', description: 'A wire coiling around the Z axis. Nothing solid — no faces, no volume.'},
-  {title: 'Swept', code: 'sweep(h, profile)', image: '/img/docs/3d-operations/helix-spring.png', description: 'A small circle swept along that wire: a spring. The profile is placed at the path start automatically.'},
+  {title: 'The helix', code: 'helix("z")', image: '/img/docs/3d-operations/helix-basic.png', description: 'A curve coiling around the Z axis. Nothing solid — no faces, no volume.'},
+  {title: 'Swept', code: 'sweep(h, profile)', image: '/img/docs/3d-operations/helix-spring.png', description: 'A small circle swept along that curve: a spring. The profile is placed at the path start automatically.'},
 ]} />
 
 <ExplainedCode code={helixBasic} fileName="coil.part.js" title="The helix" />
@@ -71,7 +71,7 @@ Winding is clockwise (left-handed) by default; `.ccw()` gives a right-handed hel
 
 ## Springs
 
-The spring above is the whole recipe: a helix for the path, a small circle for the wire section, and a sweep to join them.
+The spring above is the whole recipe: a helix for the path, a small circle for the coil's cross-section, and a sweep to join them.
 
 <ExplainedCode code={helixSpring} fileName="spring.part.js" />
 

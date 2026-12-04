@@ -82,18 +82,18 @@ A `plane()` cuts as far as the faces go, whatever size its quad is drawn at. The
 
 <ExplainedCode code={intersectPlane} fileName="tube.part.js" />
 
-### One wire per chain
+### One curve per chain
 
-The result holds one wire for each connected run of intersection edges. A plane through a cylinder's wall gives one closed wire; a rod passing through a pipe gives two, one where it enters and one where it leaves; two surfaces that cross and end give an open wire whose ends lie on their rims. Each wire is a curve of its own in the **Shapes** panel, **Curve 1**, **Curve 2** and so on, and a dialog that takes curves picks it on its own: see [Picking a curve](/docs/curves/introduction#picking-a-curve).
+The result holds one curve for each connected run of intersection edges. A plane through a cylinder's wall gives one closed curve; a rod passing through a pipe gives two, one where it enters and one where it leaves; two surfaces that cross and end give an open curve whose ends lie on their rims. Each is a curve of its own in the **Shapes** panel, **Curve 1**, **Curve 2** and so on, and a dialog that takes curves picks it on its own: see [Picking a curve](/docs/curves/introduction#picking-a-curve).
 
 ```js
-ic.edges()        // every edge, wire after wire, each in the order it runs
+ic.edges()        // every edge, curve after curve, each in the order it runs
 ic.edges(0)       // one edge
-ic.start()        // where the first wire starts
+ic.start()        // where the first curve starts
 ic.end()          // where it ends
 ```
 
-The order does not depend on the kernel: wires come by the face of the first argument each starts on, then by their start point, so `ic.edges(1)` names the same edge after an upstream dimension changes.
+The order does not depend on the kernel: curves come by the face of the first argument each starts on, then by their start point, so `ic.edges(1)` names the same edge after an upstream dimension changes.
 
 A cut that is a circle or an ellipse reads as one to the [edge filters](/docs/3d-operations/selection-and-filters) (`edge().circle()`), even where the kernel stores it as a spline.
 

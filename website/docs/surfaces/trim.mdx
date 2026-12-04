@@ -52,7 +52,7 @@ A plane cuts the surface where it crosses it, as far as the surface reaches. A c
 The plane here is written in the code. In the dialog, pick an origin plane, or a `plane()` made with the [Plane](/docs/datums/planes) tool first, by its quad in the viewport or its timeline row.
 </ExplainedCode>
 
-A plane's **Front** is the side its normal points to: +Z for XY, −Y for XZ, +X for YZ. A line of a sketch cuts the same way, along the plane it sweeps out of its sketch, and a curve of a sketch along the curved sheet it sweeps (see [Split along a sketch edge](/docs/3d-operations/split#split-along-a-sketch-edge)).
+A plane's **Front** is the side its normal points to: +Z for XY, −Y for XZ, +X for YZ. A line of a sketch cuts the same way, along the plane it sweeps out of its sketch, and a curve of a sketch along the curved surface it sweeps (see [Split along a sketch edge](/docs/3d-operations/split#split-along-a-sketch-edge)).
 
 ## Trim along a curve
 
@@ -81,19 +81,19 @@ The curve leaves the screen once it has cut, as a sketch does after an extrude. 
 
 A surface cuts another where they cross. The cutting surface is not changed: it stays in the model, whole, and is often the next thing to trim.
 
-Two flat sheets standing across each other, the first trimmed by the second:
+Two flat surfaces standing across each other, the first trimmed by the second:
 
-![One sheet trimmed back to the sheet crossing it, which stays whole](/img/docs/surfaces/trim-surface.png)
+![One surface trimmed back to the surface crossing it, which stays whole](/img/docs/surfaces/trim-surface.png)
 
-<ExplainedCode code={trimSurface} fileName="sheets.part.js" />
+<ExplainedCode code={trimSurface} fileName="panels.part.js" />
 
 A cutting surface's **Front** is the side its normals point to. For a surface extruded from a sketch, that is the left of each curve as it was drawn, seen from the side the extrusion goes to.
 
-To cut both back to the line where they meet, trim the second sheet with what is left of the first, keeping the other side. Pick the first trim's **Split** row as the cut:
+To cut both back to the line where they meet, trim the second surface with what is left of the first, keeping the other side. Pick the first trim's **Split** row as the cut:
 
-![Two sheets trimmed to each other, meeting along one edge](/img/docs/surfaces/trim-mutual.png)
+![Two surfaces trimmed to each other, meeting along one edge](/img/docs/surfaces/trim-mutual.png)
 
-<ExplainedCode code={trimMutual} fileName="sheets.part.js" />
+<ExplainedCode code={trimMutual} fileName="panels.part.js" />
 
 A surface does not cut itself, and it parts no solid: given a solid as a target, it is refused (see [Errors](#errors)). Cut a solid with a plane or a sketch line on the **Solid** tab, or name its faces to divide them.
 

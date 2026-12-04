@@ -39,7 +39,7 @@ To choose the path first, select it before you click **Sweep**: a helix, another
   markers={[
     {n: 1, x: 5, y: 13, label: 'Solid / Surface', description: 'What the sweep makes. Solid fills the profile. Surface carries its curves along the path without filling them and shows only the controls a surface has — see Surface below.'},
     {n: 2, x: 5, y: 20.7, label: 'Add / Remove / New', description: 'What the swept solid does to the model — fuse, cut, or stand alone. See Add, New and Remove below.'},
-    {n: 3, x: 5, y: 32.7, label: 'Sketch', description: 'The profile that travels along the path. One sketch; click a sketch row in the timeline or its wires in the viewport to change it.'},
+    {n: 3, x: 5, y: 32.7, label: 'Sketch', description: 'The profile that travels along the path. One sketch; click a sketch row in the timeline, or the sketch in the viewport, to change it.'},
     {n: 4, x: 5, y: 47.6, label: 'Path', description: 'The curve to follow — a sketch, a helix or any other curve, or edges picked in the viewport. Edge picking stays live while the dialog is open: clicking an edge re-sources the path to edges, clicking a sketch switches it back. A double-click on a rim edge of a surface takes the rim loop; a right-click offers the tangent chain and the loops an edge lies on.'},
     {n: 5, x: 5, y: 57.2, label: 'Extend', description: 'Runs the swept solid straight past the ends of the path. Turn it on to reveal the Start and End amounts; leave one empty to extend only the other end. See Extend below.'},
     {n: 6, x: 5, y: 63, label: 'Thin walls', description: 'Sweeps a wall of the thickness you type instead of the filled profile — a pipe rather than a rod.'},
@@ -237,7 +237,7 @@ So a closed curve and a helix selected together fill both: the curve is the prof
   markers={[
     {n: 1, x: 72, y: 26.4, label: 'Surface', description: 'The statement ends in .surface(). The Add / Remove / New row and the Scope slot leave the dialog: a surface is always a body of its own.'},
     {n: 2, x: 72, y: 42.6, label: 'Profile', description: 'What is carried along the path: a sketch or a curve whole, single edges of a sketch, or edges of a body. A chip’s ✕ takes it out. Click the row to arm it for the next click.'},
-    {n: 3, x: 85.5, y: 52.7, label: 'Pick sketch edges', description: 'Makes a click on a sketch’s wire take that one line, arc or spline instead of the whole sketch. Done goes back to whole sketches.'},
+    {n: 3, x: 85.5, y: 52.7, label: 'Pick sketch edges', description: 'Makes a click on a sketch take the one line, arc or spline instead of the whole sketch. Done goes back to whole sketches.'},
     {n: 4, x: 72, y: 61.6, label: 'Path', description: 'The same path slot as on the Solid tab, kept as picked when you switch tabs. It must be smooth.'},
     {n: 5, x: 72, y: 71.3, label: 'Extend', description: 'As for a solid: the surface runs on straight past the start or the end of the path.'},
     {n: 6, x: 72, y: 77.1, label: 'Thin walls', description: 'Greyed out: a surface has no walls. Thicken it afterwards with Surfaces › Thicken.'},
@@ -260,16 +260,16 @@ What the hidden controls held is kept while Surface shows and is there again whe
 
 The **Profile** row is a curve row, as on the [Extrude](/docs/3d-operations/extrude#what-the-profile-can-be) dialog. Click it to arm it (blue border); the **Path** slot then waits until you click it again. While the row is armed:
 
-- **A sketch** is taken whole: click one of its wires, or its row in the timeline. Every curve in it is carried, construction geometry left out. Curves that do not touch give a surface each.
+- **A sketch** is taken whole: click it in the viewport, or click its row in the timeline. Every curve in it is carried, construction geometry left out. Curves that do not touch give a surface each.
 - **A curve** is taken whole: click any edge of a bridge, a composite, a helix or another curve, or its row in the timeline. It need not lie in one plane.
 - **An edge of a solid or a surface** is taken as that edge, and more clicks add more edges. **Double-click** an edge to take its group at once, or **right-click** it for the groups it belongs to.
 - A face is not a profile for a surface.
 
-**Pick sketch edges**, under the row, makes a click on a sketch's wire take that one line, arc or spline instead of the whole sketch, as in [Extrude](/docs/3d-operations/extrude#single-edges-of-a-sketch): each edge is a chip of its own, written as `s.geometries.<name>`, and only the picked edges are carried. **Done** goes back to taking sketches whole.
+**Pick sketch edges**, under the row, makes a click on a sketch take the one line, arc or spline instead of the whole sketch, as in [Extrude](/docs/3d-operations/extrude#single-edges-of-a-sketch): each edge is a chip of its own, written as `s.geometries.<name>`, and only the picked edges are carried. **Done** goes back to taking sketches whole.
 
 The row holds as many of these as you pick, together. Each click adds to what the row holds, and a click on something it already holds takes it back off, as the ✕ on its chip does. The sketch on show under **Solid** comes over when you choose **Surface**; remove its chip when you want only the curves you pick. The curves of everything in the row are read as one profile: where a curve ends on the end of another they are carried as one surface, whichever sketch, curve or body each came from. The profile may not hold the statement the path is: one sketch or curve cannot be both.
 
-Edge clicks, sketch wires and timeline rows go to the slot that is armed: with the **Path** slot armed they are the path, with the **Profile** row armed they are the profile. So an edge of a body can be the path and the edges of another face the profile:
+Clicks on edges and sketches, and timeline rows, go to the slot that is armed: with the **Path** slot armed they are the path, with the **Profile** row armed they are the profile. So an edge of a body can be the path and the edges of another face the profile:
 
 <ModeTable columns={[
   {title: 'Edges of a body', code: 'sweep(up, block.endEdges()).surface()', image: '/img/docs/3d-operations/sweep-surface-edges.png', description: 'The four edges of a block\'s top face carried up a straight path: a square chimney wall, open at the top. The block is not changed.'},

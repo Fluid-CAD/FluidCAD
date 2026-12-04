@@ -48,7 +48,7 @@ The dialog writes a picked edge as a selector of its own, such as `block.endEdge
 
 While **Pieces** is armed:
 
-- **A sketch or a curve** is taken whole: click a sketch's wire, any edge of a curve (a bridge, a helix, a projected, offset or intersection curve, another composite), or its row in the timeline. The chip reads its variable's name.
+- **A sketch or a curve** is taken whole: click a sketch in the viewport, any edge of a curve (a bridge, a helix, a projected, offset or intersection curve, another composite), or its row in the timeline. The chip reads its variable's name.
 - **An edge of a solid or a surface** is taken as that edge. The chip reads *Picked edge*.
 - **Right-click** an edge of a solid or a surface for the groups it belongs to, such as its tangent chain and the loops it lies on; **double-click** it to take its group at once. Every edge of the group becomes a piece of its own.
 - A click on a piece the row already holds takes it back out. A face is not a piece.
@@ -139,7 +139,7 @@ const path = curve(rim, br, tail);
 
 The tool has no options. `curve` is written outside a sketch; inside one, edges that meet already form one curve.
 
-The result holds one wire per connected run:
+The result holds one curve per connected run:
 
 ```js
 path.edges()      // every edge, in the order the curve is walked

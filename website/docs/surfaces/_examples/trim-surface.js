@@ -2,7 +2,7 @@
 import { sketch, line, extrude, split, color } from 'fluidcad/core';
 import { fix } from 'fluidcad/constraints';
 
-// Two flat sheets standing across each other, 50 high.
+// Two flat surfaces standing across each other, 50 high.
 const aLine = sketch('xy', () => {
   const l = line([-40, 0], [40, 0]);
   fix(l.start(), [-40, 0]);
@@ -22,5 +22,5 @@ const b = extrude(50, bLine).surface();
 // highlight-next-line
 const aTrimmed = split(b, a).keep('back');
 
-// Painted only so the picture tells the cutter from the trimmed sheet.
+// Painted only so the picture tells the cutter from the trimmed surface.
 color('#5b9bd5', b);

@@ -25,7 +25,8 @@ import { MM_PER_UNIT } from "./units/units.js";
 import { Shape } from "./common/shape.js";
 import type { LengthUnit } from "./units/units.js";
 import { createProjectUnitLookup, resolveProjectUnit } from "./project-unit.js";
-import { FileImport } from "./io/file-import.js";
+import { FileImport, type ImportContents } from "./io/file-import.js";
+import { BuildError } from "./common/build-error.js";
 import { FileExport } from "./io/file-export.js";
 import type { ExportOptions, ExportResult } from "./io/file-export.js";
 import { collectAssemblyExportTree, exportAssemblyTree } from "./io/assembly-export/index.js";
@@ -46,18 +47,22 @@ export type GeneratedRenderReport = GeneratedBuildReport & { cache: GeneratedCac
 
 export type ImportReport = {
   solidCount: number;
+  /** What the import cached: solids, surfaces and curves. */
+  contents: ImportContents;
   /** The unit the cached geometry is in (always mm). */
   unit: LengthUnit;
   /** The unit names the source file declared. */
   sourceUnits: StepFileUnits;
 };
 import { Solid } from "./common/solid.js";
-import { ShapeProps } from "./oc/props.js";
+import { ShapeProps, type OwnerMeasure } from "./oc/props.js";
 import type { ShapeProperties } from "./oc/props.js";
 import { FaceProps } from "./oc/face-props.js";
 import type { FaceProperties } from "./oc/face-props.js";
 import { EdgeProps } from "./oc/edge-props.js";
-import type { EdgeProperties } from "./oc/edge-props.js";
+import type { EdgeEndpoints, EdgeProperties } from "./oc/edge-props.js";
+import { ShapeMeasure } from "./oc/shape-measure.js";
+import { operandKindOf } from "./common/operand-check.js";
 import { Explorer } from "./oc/explorer.js";
 import { OccHitTest } from "./oc/hit-test.js";
 import type { HitTestResult } from "./oc/hit-test.js";
@@ -76,10 +81,11 @@ import {
   PartSite, PickExposureResolution, resolvePickExposure, resolveStatementPart, StatementLoc,
 } from "./selection/expose-lookup.js";
 import { resolvePartDependency } from "./selection/part-dependencies.js";
+import { Producers, type StatementProduct } from "./selection/producers.js";
 import { ContactPickResolution, resolveContactPick } from "./selection/contact-pick.js";
 import { synthesizeSketchApplyFeature, resolveSketchStatementTargets, SketchTargetDescriptor } from "./selection/sketch-apply.js";
 import type { SketchApplyFeatureKind, SketchPickRef, SketchSynthesizeOptions } from "./selection/sketch-apply.js";
-import { expandBucket, expandTangentChain, ExpandBucketResult, ExpandTangentsResult } from "./selection/expand.js";
+import { expandBucket, expandLoop, expandTangentChain, ExpandBucketResult, ExpandLoopResult, ExpandTangentsResult } from "./selection/expand.js";
 import { listSelectionGroups, SelectionGroupsResult } from "./selection/selection-groups.js";
 import { resolveFeatureSources, FeatureSourcesResult } from "./selection/feature-sources.js";
 import { resolveScopedScene } from "./selection/types.js";
@@ -93,7 +99,8 @@ import { RenderedSolidPool } from "./validation/rendered-pool.js";
 import { SceneBounds } from "./validation/scene-bounds.js";
 import type { WorldBounds } from "./oc/shape-interference.js";
 import { MeshBuilder } from "./rendering/mesh-builder.js";
-import { ColoredSolids, type ColoredSolid } from "./common/colored-solid.js";
+import { ColoredBodies, type ColoredBody } from "./common/colored-body.js";
+import type { BodyShape } from "./common/body-shape.js";
 import type { SceneObjectMesh } from "./rendering/scene.js";
 import type {
   ApplyFeatureKind, ApplyFeatureSynthesis, ExplainResult, PickChain, PickRef,
@@ -377,22 +384,26 @@ class SceneManager {
   }
 
   importFile(workspacePath: string, fileName: string, data: Uint8Array): ImportReport {
-    const { solids, unit, sourceUnits } = FileImport.importFile(workspacePath, fileName, data);
-    return { solidCount: solids.length, unit, sourceUnits };
+    const { contents, unit, sourceUnits } = FileImport.importFile(workspacePath, fileName, data);
+    return { solidCount: contents.solids, contents, unit, sourceUnits };
   }
 
   getShapeProperties(scene: Scene, shapeId: string): ShapeProperties | null {
     for (const obj of scene.getAllSceneObjects()) {
       for (const shape of obj.getAddedShapes()) {
         if (shape.id === shapeId) {
-          return ShapeProps.getProperties(shape.getShape());
+          return ShapeProps.measure(shape);
         }
       }
     }
     return null;
   }
 
-  getFaceProperties(scene: Scene, shapeId: string, faceIndex: number): FaceProperties | null {
+  /**
+   * One face's properties, and — when the face is part of a surface rather
+   * than a solid — that surface measured whole (`owner`).
+   */
+  getFaceProperties(scene: Scene, shapeId: string, faceIndex: number): (FaceProperties & { owner?: OwnerMeasure }) | null {
     for (const obj of scene.getAllSceneObjects()) {
       for (const shape of obj.getAddedShapes()) {
         if (shape.id === shapeId) {
@@ -402,7 +413,8 @@ class SceneManager {
             if (faceIndex < 0 || faceIndex >= faces.length) {
               return null;
             }
-            return FaceProps.getProperties(faces[faceIndex].getShape());
+            const owner = ShapeProps.ownerMeasure(shape);
+            return { ...FaceProps.of(faces[faceIndex]), ...(owner ? { owner } : {}) };
           } finally {
             for (const face of faces) face.dispose();
           }
@@ -449,7 +461,11 @@ class SceneManager {
     }
   }
 
-  getEdgeProperties(scene: Scene, shapeId: string, edgeIndex: number): EdgeProperties | null {
+  /**
+   * One edge's properties and endpoints, and — when the edge is part of a
+   * surface or a curve rather than a solid — that whole measured (`owner`).
+   */
+  getEdgeProperties(scene: Scene, shapeId: string, edgeIndex: number): (EdgeProperties & EdgeEndpoints & { owner?: OwnerMeasure }) | null {
     for (const obj of scene.getAllSceneObjects()) {
       for (const shape of obj.getAddedShapes()) {
         if (shape.id === shapeId) {
@@ -458,7 +474,9 @@ class SceneManager {
             if (edgeIndex < 0 || edgeIndex >= edges.length) {
               return null;
             }
-            return EdgeProps.getProperties(edges[edgeIndex].getShape());
+            const edge = edges[edgeIndex];
+            const owner = ShapeProps.ownerMeasure(shape);
+            return { ...EdgeProps.of(edge), ...EdgeProps.endpoints(edge.getShape()), ...(owner ? { owner } : {}) };
           } finally {
             for (const edge of edges) edge.dispose();
           }
@@ -470,6 +488,7 @@ class SceneManager {
 
   measure(scene: Scene, refs: MeasureEntityRef[]): MeasureResult | null {
     const inputs: MeasureInput[] = [];
+    const owners: Shape[] = [];
     const disposers: (() => void)[] = [];
     // Where the mates put each instance — read once, and only when an
     // entity names an instance without bringing a pose of its own.
@@ -516,12 +535,20 @@ class SceneManager {
           });
         }
         inputs.push({ ref, shape: subShape });
+        owners.push(shape);
       }
       if (inputs.length === 0) {
         return null;
       }
       // Measure runs outside any build scope: sample at the scene's own density.
-      return MeasureOps.measure(inputs, { quality: this.meshQuality, unit: scene.unit });
+      const result = MeasureOps.measure(inputs, { quality: this.meshQuality, unit: scene.unit });
+      result.entities.forEach((entity, i) => {
+        const bodyKind = operandKindOf(owners[i]);
+        if (bodyKind) {
+          entity.bodyKind = bodyKind;
+        }
+      });
+      return result;
     } finally {
       for (const dispose of disposers) {
         dispose();
@@ -595,23 +622,24 @@ class SceneManager {
   }
 
   exportShapes(scene: Scene, shapeIds: string[], options: ExportOptions): ExportResult {
-    // Each solid leaves with the colours its holder resolves for it (the
-    // final state, scope-less).
-    const solids: ColoredSolid[] = [];
+    // Each body leaves with the colours its holder resolves for it (the
+    // final state, scope-less). Curves are construction geometry and are
+    // never exported.
+    const bodies: ColoredBody<BodyShape>[] = [];
     for (const obj of scene.getAllSceneObjects()) {
       for (const shape of obj.getAddedShapes()) {
-        if (shapeIds.includes(shape.id) && shape.isSolid()) {
-          solids.push(ColoredSolids.fromHolder(obj, shape as Solid));
+        if (shapeIds.includes(shape.id) && shape.isBody()) {
+          bodies.push(ColoredBodies.fromHolder(obj, shape as BodyShape));
         }
       }
     }
 
-    if (solids.length === 0) {
-      throw new Error('No matching solids found for export');
+    if (bodies.length === 0) {
+      throw new BuildError('Nothing to export: no solid or surface matches.', 'Pick a solid or a surface to export.');
     }
 
     // The shapes' numbers are in the scene's unit unless the caller asserts otherwise.
-    return FileExport.exportShapes(solids, { ...options, unit: options.unit ?? scene.unit });
+    return FileExport.exportShapes(bodies, { ...options, unit: options.unit ?? scene.unit });
   }
 
   /**
@@ -728,6 +756,20 @@ class SceneManager {
   }
 
   /**
+   * What the statement at `loc` left in the scene: a curve of its own, a
+   * surface (see {@link Producers}). The code-writing layer asks before it
+   * binds a statement to a variable as a wire or a surface input, so no list
+   * of callees decides it. Null when the scene built nothing there; an
+   * assembly scene holds instances, not statements, and answers null too.
+   */
+  resolveStatementProduct(scene: Scene, loc: StatementLoc): StatementProduct | null {
+    if (scene instanceof AssemblyScene) {
+      return null;
+    }
+    return Producers.ofStatement(scene, loc);
+  }
+
+  /**
    * Whether the part at `from` builds from the part at `to`, as the chain
    * of part names between them (`from` first) — null when it does not. The
    * consumer-side guard of a cross-part pick: a donor that already builds
@@ -777,6 +819,11 @@ class SceneManager {
 
   expandBucket(scene: Scene, ref: PickRef, before?: SelectionBoundary): ExpandBucketResult {
     return withBoundary(scene, before, scoped => expandBucket(scoped, ref));
+  }
+
+  /** Whether a picked edge is on a surface's open rim, and the rim loop when it is — the double-click on an edge. */
+  expandLoop(scene: Scene, ref: PickRef, before?: SelectionBoundary): ExpandLoopResult {
+    return withBoundary(scene, before, scoped => expandLoop(scoped, ref));
   }
 
   listSelectionGroups(scene: Scene, ref: PickRef, before?: SelectionBoundary): SelectionGroupsResult {
@@ -833,11 +880,38 @@ class SceneManager {
     for (const obj of scene.getAllSceneObjects()) {
       for (const shape of obj.getAddedShapes()) {
         if (shape.id === shapeId) {
-          return OccHitTest.hitTest(shape.getShape(), rayOrigin, rayDir, edgeThreshold);
+          const hit = OccHitTest.hitTest(shape.getShape(), rayOrigin, rayDir, edgeThreshold);
+          const bodyKind = operandKindOf(shape);
+          return hit && bodyKind ? { ...hit, bodyKind } : hit;
         }
       }
     }
     return null;
+  }
+
+  /**
+   * The natural size of each listed shape the scene holds: the area of a
+   * solid, a surface or a face, the length of a curve. A cheap fixed-order
+   * integration, enough to tell shapes apart in a list; the exact values a
+   * user reads come from {@link getShapeProperties}. Ids the scene does not
+   * hold are left out.
+   */
+  getShapeSizes(scene: Scene, shapeIds: readonly string[]): Record<string, { area?: number; length?: number }> {
+    const wanted = new Set(shapeIds);
+    const sizes: Record<string, { area?: number; length?: number }> = {};
+    for (const obj of scene.getAllSceneObjects()) {
+      for (const shape of obj.getAddedShapes()) {
+        if (!wanted.has(shape.id) || sizes[shape.id]) {
+          continue;
+        }
+        if (shape.isBody() || shape.isFace()) {
+          sizes[shape.id] = { area: ShapeMeasure.size(shape) };
+        } else if (shape.isEdge() || shape.isWire()) {
+          sizes[shape.id] = { length: ShapeMeasure.size(shape) };
+        }
+      }
+    }
+    return sizes;
   }
 }
 

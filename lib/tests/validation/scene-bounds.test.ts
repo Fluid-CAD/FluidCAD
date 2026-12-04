@@ -7,7 +7,9 @@ import cut from "../../core/cut.js";
 import cylinder from "../../core/cylinder.js";
 import part from "../../core/part.js";
 import insert from "../../core/insert.js";
+import thicken from "../../core/thicken.js";
 import { testRect } from "../helpers/profiles.js";
+import { vase } from "../helpers/swept-surfaces.js";
 import type { Extrude } from "../../features/extrude.js";
 import { Scene } from "../../rendering/scene.js";
 import { SceneBounds } from "../../validation/scene-bounds.js";
@@ -30,6 +32,21 @@ describe("SceneBounds — part files", () => {
     // The mesh of a cylinder stops short of its radius; these do not.
     expect(SceneBounds.of(scene)).toEqual({ min: [0, -5, 0], max: [55, 30, 40] });
     expect(getSceneManager().getRenderedBounds(scene)).toEqual({ min: [0, -5, 0], max: [55, 30, 40] });
+  });
+
+  it("bounds a free-form body by its faces, not by the control points behind them", () => {
+    // Thickened outward, the vase is 2 wider all round at its foot and below
+    // it; its wall leans, so the mouth gains a little less than 2 a side.
+    thicken(2, vase());
+    const scene = render();
+    assertClean(scene);
+    const bounds = SceneBounds.of(scene)!;
+    expect(bounds.min[2]).toBeCloseTo(-2, 3);
+    expect(bounds.max[2]).toBeCloseTo(60, 3);
+    expect(bounds.max[1]).toBeCloseTo(22, 3);
+    expect(bounds.min[1]).toBeCloseTo(-22, 3);
+    expect(bounds.max[0]).toBeGreaterThan(36.5);
+    expect(bounds.max[0]).toBeLessThan(37);
   });
 
   it("leaves out a solid a later cut consumed, and is null without a solid", () => {

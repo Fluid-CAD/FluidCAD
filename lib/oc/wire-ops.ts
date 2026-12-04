@@ -1,7 +1,7 @@
 import type { TopoDS_Edge, TopoDS_Wire, TopAbs_ShapeEnum, TopoDS_Vertex, TopoDS_Face } from "ocjs-fluidcad";
 import { getOC } from "./init.js";
 import { Vector3d } from "../math/vector3d.js";
-import type { Point } from "../math/point.js";
+import { Point } from "../math/point.js";
 import { Wire } from "../common/wire.js";
 import { Edge } from "../common/edge.js";
 import { Vertex } from "../common/vertex.js";
@@ -11,6 +11,13 @@ import { Plane } from "../math/plane.js";
 import { ShapeOps } from "./shape-ops.js";
 import { mmTol } from "../units/tolerance.js";
 import { inheritHelixGeometry } from "./helix-metadata.js";
+
+/**
+ * One step of a walk along edges: an edge, and whether the walk runs it the
+ * way its curve does (`forward`) or against it — whatever the orientation
+ * the edge itself carries.
+ */
+export type WalkStep = { edge: Edge; forward: boolean };
 
 export class WireOps {
   static isCW(wire: Wire, normal: Vector3d): boolean {
@@ -87,7 +94,7 @@ export class WireOps {
       // A wire of INTERNAL/EXTERNAL edges has nothing to traverse; sampling
       // it faults inside OCC instead of throwing.
       adaptor.delete();
-      throw new Error("Wire orientation: the wire has no traversable edges");
+      throw new Error("Curve orientation: the curve has no traversable edges");
     }
     const N = 64;
     let signedArea = 0;
@@ -167,7 +174,7 @@ export class WireOps {
 
     if (!wireMaker.IsDone()) {
       wireMaker.delete();
-      throw new Error("Failed to create wire from edges");
+      throw new Error("Failed to join the edges into one curve");
     }
 
     const wire = wireMaker.Wire();
@@ -197,7 +204,7 @@ export class WireOps {
 
     if (!wireMaker.IsDone()) {
       wireMaker.delete();
-      throw new Error("Failed to create Wire: " + wireMaker.Error());
+      throw new Error("Failed to join the edges into one curve: " + wireMaker.Error());
     }
 
     const wire = wireMaker.Wire();
@@ -212,7 +219,7 @@ export class WireOps {
     if (!faceMaker.IsDone()) {
       faceMaker.delete();
       disposePlane();
-      throw new Error("Failed to create face for wire fixing");
+      throw new Error("Failed to create the plane face to fix the curve on");
     }
 
     const face = faceMaker.Face();
@@ -300,6 +307,77 @@ export class WireOps {
   }
 
   /**
+   * Edges chained into wires — exact first, then within the size-relative
+   * {@link connectTolerance} hand-drawn profiles need — one wire per
+   * connected chain, chains in the order of their earliest edge. The one
+   * chaining of loose edges: a section's and a projection's edges go
+   * through it, and a curve argument's edges and a preview's picks are
+   * chained the same way by `CurveOperand.chain`, which sets closed edges
+   * apart first.
+   */
+  static chainEdges(edges: readonly Edge[]): Wire[] {
+    const tolerance = WireOps.connectTolerance([...edges]);
+    return WireOps.groupConnectedEdges([...edges], tolerance)
+      .flatMap(group => WireOps.makeChainWires(group, tolerance));
+  }
+
+  /**
+   * A wire of its own along a walk: a copy of each edge — topology of its
+   * own, the curve shared — turned to run the way the walk does, the copies
+   * joined in the order given. Two consecutive ends share one vertex,
+   * whether they met exactly or only within `tolerance`, and so do the last
+   * end and the first of a `closed` walk. The wire lists its edges in the
+   * walk's order (`Wire.alongWalk`), a closed one from the walk's first
+   * edge.
+   *
+   * Edges that share a vertex among themselves keep sharing it: they are
+   * copied together. Nothing of the result is a shape of its sources, so a
+   * source that is removed or changed later leaves the wire as it is.
+   */
+  static wireAlong(steps: readonly WalkStep[], tolerance: number, closed: boolean): Wire {
+    const oc = getOC();
+    const compound = ShapeOps.makeCompoundRaw(steps.map(step => step.edge.getShape()));
+    const copier = new oc.BRepBuilderAPI_Copy(compound, false, false);
+    const data = new oc.ShapeExtend_WireData();
+    const fixer = new oc.ShapeFix_Wire();
+    try {
+      for (const step of steps) {
+        const image = copier.ModifiedShape(step.edge.getShape());
+        const turned = image.Oriented(step.forward ? oc.TopAbs_Orientation.TopAbs_FORWARD : oc.TopAbs_Orientation.TopAbs_REVERSED);
+        const edge = oc.TopoDS.Edge(turned);
+        data.Add(edge, 0);
+        edge.delete();
+        turned.delete();
+        image.delete();
+      }
+      fixer.Load(data);
+      // Joint `i` is where edge `i` starts: at the end of the edge before
+      // it, and for the first edge of a closed walk at the end of the last.
+      // One edge has no joint to make: closed, its two ends are one vertex.
+      const firstJoint = closed ? 1 : 2;
+      for (let i = firstJoint; steps.length > 1 && i <= steps.length; i++) {
+        fixer.FixConnected(i, tolerance, true);
+      }
+      const raw = fixer.Wire();
+      if (closed) {
+        raw.Closed(true);
+      }
+      const walked: Edge[] = [];
+      for (let i = 1; i <= data.NbEdges(); i++) {
+        walked.push(Edge.fromTopoDSEdge(data.Edge(i)));
+      }
+      const sources = steps.map(step => step.edge);
+      walked.forEach(edge => inheritHelixGeometry(edge, sources));
+      return inheritHelixGeometry(Wire.alongWalk(raw, walked), sources);
+    } finally {
+      fixer.delete();
+      data.delete();
+      copier.delete();
+      compound.delete();
+    }
+  }
+
+  /**
    * Endpoint-connect tolerance for chaining sketch profile edges: 1/1000 of
    * the largest single-edge extent, floored at 1e-6. Relative to edge size so
    * tiny sketches don't get unrelated geometry merged, while a few
@@ -315,6 +393,47 @@ export class WireOps {
     }
     // The relative part is unit-free; only the absolute floor is a length.
     return Math.max(mmTol(1e-6), size * 1e-3);
+  }
+
+  /**
+   * The plane every edge lies in, or null when there is none — the edges
+   * leave every plane, or they are collinear and lie in all of them. The
+   * origin is the foot of the perpendicular from the world origin, as
+   * `FaceOps` gives a planar face's plane, so the same plane compares equal
+   * however it was found.
+   */
+  static planeOfEdges(edges: Edge[]): Plane | null {
+    if (edges.length === 0) {
+      return null;
+    }
+    const oc = getOC();
+    const compound = ShapeOps.makeCompoundRaw(edges.map(edge => edge.getShape()));
+    const finder = new oc.BRepBuilderAPI_FindPlane(compound, mmTol(1e-6));
+    try {
+      if (!finder.Found()) {
+        return null;
+      }
+      const plane = finder.Plane();
+      const pln = plane.Pln();
+      const location = pln.Location();
+      const axis = pln.Axis();
+      const direction = axis.Direction();
+      try {
+        const normal = new Vector3d(direction.X(), direction.Y(), direction.Z()).normalize();
+        const along = normal.dot(new Vector3d(location.X(), location.Y(), location.Z()));
+        const origin = normal.multiply(along);
+        return Plane.upright(new Point(origin.x, origin.y, origin.z), normal);
+      } finally {
+        direction.delete();
+        axis.delete();
+        location.delete();
+        pln.delete();
+        plane.delete();
+      }
+    } finally {
+      finder.delete();
+      compound.delete();
+    }
   }
 
   static groupConnectedEdges(edges: Edge[], tolerance = mmTol(1e-7)): Edge[][] {
@@ -386,42 +505,6 @@ export class WireOps {
     return (dx * dx + dy * dy + dz * dz) < tolerance * tolerance;
   }
 
-  static offsetFaceOutline(face: TopoDS_Face, distance: number): Wire[] {
-    return WireOps.offsetFaceOutlineRaw(face, distance).map(w => Wire.fromTopoDSWire(w));
-  }
-
-  /**
-   * Offsets ALL wires of a planar face together by initializing
-   * BRepOffsetAPI_MakeOffset with the face itself. Unlike per-wire offsets,
-   * this gives region semantics: a positive distance grows the face outline
-   * outward while holes shrink, and colliding offset wires merge instead of
-   * self-intersecting.
-   */
-  static offsetFaceOutlineRaw(face: TopoDS_Face, distance: number): TopoDS_Wire[] {
-    const oc = getOC();
-    const maker = new oc.BRepOffsetAPI_MakeOffset();
-    maker.Init(face, oc.GeomAbs_JoinType.GeomAbs_Arc, false);
-    maker.Perform(distance, 0);
-
-    if (!maker.IsDone()) {
-      maker.delete();
-      throw new Error("Failed to offset face outline");
-    }
-
-    const result = maker.Shape();
-    maker.delete();
-
-    if (Explorer.isWire(result)) {
-      return [oc.TopoDS.Wire(result)];
-    }
-
-    const wires = Explorer.findShapes<TopoDS_Wire>(result, oc.TopAbs_ShapeEnum.TopAbs_WIRE as TopAbs_ShapeEnum);
-    if (wires.length === 0) {
-      throw new Error("Offset produced no wires");
-    }
-    return wires.map(w => oc.TopoDS.Wire(w));
-  }
-
   /**
    * Offset a wire and keep the maker's provenance: which offset edge(s) each
    * spine edge generated. `join` picks the corner treatment — GeomAbs_Arc
@@ -447,7 +530,7 @@ export class WireOps {
         faceMaker.delete();
         disposePlane();
         maker.delete();
-        throw new Error("Failed to create reference face for wire offset");
+        throw new Error("Failed to create the reference face for the offset");
       }
       const face = faceMaker.Face();
       faceMaker.delete();
@@ -462,7 +545,7 @@ export class WireOps {
     maker.Perform(distance, 0);
     if (!maker.IsDone()) {
       maker.delete();
-      throw new Error("Failed to offset wire");
+      throw new Error("Failed to offset the curve");
     }
     // `Shape()` and the explorer copies are the maker's leftovers: only the
     // typed copy the wrapper takes lives on.
@@ -474,7 +557,7 @@ export class WireOps {
       } else {
         resultWire = Explorer.withShapes(result, oc.TopAbs_ShapeEnum.TopAbs_WIRE as TopAbs_ShapeEnum, wires => {
           if (wires.length === 0) {
-            throw new Error("Offset produced no wires");
+            throw new Error("The offset produced no curve");
           }
           return oc.TopoDS.Wire(wires[0]);
         });
@@ -530,7 +613,7 @@ export class WireOps {
         faceMaker.delete();
         disposePlane();
         maker.delete();
-        throw new Error("Failed to create reference face for wire offset");
+        throw new Error("Failed to create the reference face for the offset");
       }
       const face = faceMaker.Face();
       faceMaker.delete();
@@ -547,7 +630,7 @@ export class WireOps {
 
     if (!maker.IsDone()) {
       maker.delete();
-      throw new Error("Failed to offset wire");
+      throw new Error("Failed to offset the curve");
     }
 
     const result = maker.Shape();
@@ -562,7 +645,7 @@ export class WireOps {
 
       return Explorer.withShapes(result, oc.TopAbs_ShapeEnum.TopAbs_WIRE as TopAbs_ShapeEnum, wires => {
         if (wires.length === 0) {
-          throw new Error("Offset produced no wires");
+          throw new Error("The offset produced no curve");
         }
         return oc.TopoDS.Wire(wires[0]);
       });

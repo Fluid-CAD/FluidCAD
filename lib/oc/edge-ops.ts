@@ -1,4 +1,4 @@
-import type { TopoDS_Edge, TopoDS_Vertex } from "ocjs-fluidcad";
+import type { TopoDS_Edge, TopoDS_Shape, TopoDS_Vertex } from "ocjs-fluidcad";
 import { getOC } from "./init.js";
 import { Convert } from "./convert.js";
 import { Axis } from "../math/axis.js";
@@ -9,11 +9,26 @@ import { Shape } from "../common/shape.js";
 import { Vertex } from "../common/vertex.js";
 import { Explorer } from "./explorer.js";
 import { EdgeQuery } from "./edge-query.js";
+import { CurveClass, CurveClassifier } from "./curve-classifier.js";
 import { mmTol } from "../units/tolerance.js";
 import { BooleanBuilders } from "./boolean-builders.js";
 
+// A wrapper's OC shape never changes while it lives, so its two end points
+// are read once.
+const endPoints = new WeakMap<Edge, readonly [Point, Point]>();
+
 export class EdgeOps {
   // Wrapper methods (public API for external callers)
+
+  /** The points of the edge's first and last vertices (see {@link endPointsRaw}), kept per wrapper. */
+  static endPoints(edge: Edge): readonly [Point, Point] {
+    let points = endPoints.get(edge);
+    if (!points) {
+      points = EdgeOps.endPointsRaw(edge.getShape() as TopoDS_Edge);
+      endPoints.set(edge, points);
+    }
+    return points;
+  }
   static getFirstVertex(edge: Edge): Vertex {
     return Vertex.fromTopoDSVertex(EdgeOps.getFirstVertexRaw(edge.getShape() as TopoDS_Edge));
   }
@@ -22,8 +37,9 @@ export class EdgeOps {
     return Vertex.fromTopoDSVertex(EdgeOps.getLastVertexRaw(edge.getShape() as TopoDS_Edge));
   }
 
+  /** {@link edgeToAxisRaw}, answered from the wrapper's cached class. */
   static edgeToAxis(edge: Edge): Axis {
-    return EdgeOps.edgeToAxisRaw(edge.getShape() as TopoDS_Edge);
+    return EdgeOps.axisOf(CurveClassifier.classify(edge));
   }
 
   static axisToEdge(axis: Axis): Edge {
@@ -87,38 +103,31 @@ export class EdgeOps {
     return oc.TopExp.LastVertex(edge, true);
   }
 
-  static edgeToAxisRaw(edge: TopoDS_Edge): Axis {
-    const oc = getOC();
-
-    const topoEdge = oc.TopoDS.Edge(edge);
-    const curveAdaptor = new oc.BRepAdaptor_Curve(topoEdge);
-    // The adaptor holds its own reference to the edge; the typed copy goes.
-    topoEdge.delete();
-
-    if (curveAdaptor.GetType() === oc.GeomAbs_CurveType.GeomAbs_Line) {
-      const line = curveAdaptor.Line();
-      const axis = line.Position();
-
-      curveAdaptor.delete();
-      line.delete();
-
-      const axisLocation = axis.Location();
-      const axisDirection = axis.Direction();
-
-      const result = new Axis(
-        Convert.toPoint(axisLocation),
-        Convert.toVector3dFromGpDir(axisDirection)
-      );
-
-      axisLocation.delete();
-      axisDirection.delete();
-      axis.delete();
-
-      return result;
+  /** The points of the edge's first and last vertices, in the edge's own direction. */
+  static endPointsRaw(edge: TopoDS_Edge): [Point, Point] {
+    const first = EdgeOps.getFirstVertexRaw(edge);
+    const last = EdgeOps.getLastVertexRaw(edge);
+    try {
+      return [EdgeOps.getVertexPointRaw(first), EdgeOps.getVertexPointRaw(last)];
+    } finally {
+      last.delete();
+      first.delete();
     }
+  }
 
-    curveAdaptor.delete();
-    throw new Error("Edge does not represent a line and cannot be converted to an axis");
+  /**
+   * The line a straight edge lies on, as an axis: a native line's own, or
+   * the one {@link CurveClassifier} recovers from a straight B-spline.
+   */
+  static edgeToAxisRaw(edge: TopoDS_Edge): Axis {
+    return EdgeOps.axisOf(CurveClassifier.classifyRaw(edge));
+  }
+
+  private static axisOf(curve: CurveClass): Axis {
+    if (curve.kind !== 'line' || !curve.origin || !curve.direction) {
+      throw new Error("Edge does not represent a line and cannot be converted to an axis");
+    }
+    return new Axis(curve.origin, curve.direction);
   }
 
   static axisToEdgeRaw(axis: Axis): TopoDS_Edge {
@@ -209,6 +218,22 @@ export class EdgeOps {
     } finally {
       // The curve handle the read hands back is the caller's to release.
       info[Symbol.dispose]();
+    }
+  }
+
+  /**
+   * The point `fraction` of the way along the edge's parameter range, in
+   * the edge's traversal direction: 0 where it starts, 1 where it ends (a
+   * reversed edge is walked from its curve's last parameter to its first).
+   */
+  static pointAlongRaw(edge: TopoDS_Edge, fraction: number): Point {
+    const oc = getOC();
+    const adaptor = new oc.BRepAdaptor_Curve(edge);
+    try {
+      const along = edge.Orientation() === oc.TopAbs_Orientation.TopAbs_REVERSED ? 1 - fraction : fraction;
+      return Convert.toPoint(adaptor.Value(adaptor.FirstParameter() + (adaptor.LastParameter() - adaptor.FirstParameter()) * along), true);
+    } finally {
+      adaptor.delete();
     }
   }
 
@@ -472,27 +497,41 @@ export class EdgeOps {
 
   /** Minimum distance from a point to an edge (or any shape); Infinity when the extrema fails. */
   static distancePointToEdge(point: Point, edge: Shape): number {
-    const oc = getOC();
+    return EdgeOps.distancePointToShapeRaw(point, edge.getShape());
+  }
 
+  /** The smallest distance from `point` to any raw shape — an edge, a wire, faces; Infinity when the kernel finds none. */
+  static distancePointToShapeRaw(point: Point, shape: TopoDS_Shape): number {
+    const oc = getOC();
     const gpPnt = new oc.gp_Pnt(point.x, point.y, point.z);
     const vertexMaker = new oc.BRepBuilderAPI_MakeVertex(gpPnt);
     const vertexShape = vertexMaker.Shape();
     gpPnt.delete();
+    try {
+      return EdgeOps.distanceBetweenRaw(vertexShape, shape);
+    } finally {
+      vertexShape.delete();
+      vertexMaker.delete();
+    }
+  }
 
+  /** The smallest distance between two raw shapes, anywhere along them; Infinity when the kernel finds none. */
+  static distanceBetweenRaw(a: TopoDS_Shape, b: TopoDS_Shape): number {
+    const oc = getOC();
     const progress = new oc.Message_ProgressRange();
-    const distCalc = new oc.BRepExtrema_DistShapeShape(
-      vertexShape,
-      edge.getShape(),
+    const extrema = new oc.BRepExtrema_DistShapeShape(
+      a,
+      b,
       oc.Extrema_ExtFlag.Extrema_ExtFlag_MIN,
       oc.Extrema_ExtAlgo.Extrema_ExtAlgo_Grad,
       progress,
     );
-    const distance = distCalc.IsDone() ? distCalc.Value() : Infinity;
-    distCalc.delete();
-    progress.delete();
-    vertexMaker.delete();
-
-    return distance;
+    try {
+      return extrema.IsDone() ? extrema.Value() : Infinity;
+    } finally {
+      extrema.delete();
+      progress.delete();
+    }
   }
 
   /**
@@ -515,9 +554,18 @@ export class EdgeOps {
    * containment can match it.
    */
   static edgeLiesOnEdges(part: Edge, wholes: Edge[], tol: number): boolean {
+    return EdgeOps.edgeLiesOnRaw(part.getShape() as TopoDS_Edge, wholes.map(whole => whole.getShape()), tol);
+  }
+
+  /**
+   * {@link edgeLiesOnEdges} for raw shapes, and for any shape the edge may
+   * lie on — edges, faces, a surface: every interior sample of `part` is
+   * within `tol` of some shape of `wholes`.
+   */
+  static edgeLiesOnRaw(part: TopoDS_Edge, wholes: readonly TopoDS_Shape[], tol: number): boolean {
     let params: { first: number; last: number };
     try {
-      params = EdgeQuery.getEdgeCurveParams(part);
+      params = EdgeQuery.getEdgeCurveParamsRaw(part);
     } catch {
       return false;
     }
@@ -525,11 +573,11 @@ export class EdgeOps {
     for (const t of [0.25, 0.5, 0.75]) {
       let point: Point;
       try {
-        point = EdgeQuery.sampleEdgeCurvePoint(part, params.first + (params.last - params.first) * t);
+        point = EdgeQuery.sampleEdgeCurvePointRaw(part, params.first + (params.last - params.first) * t);
       } catch {
         return false;
       }
-      if (!wholes.some(whole => EdgeOps.distancePointToEdge(point, whole) <= tol)) {
+      if (!wholes.some(whole => EdgeOps.distancePointToShapeRaw(point, whole) <= tol)) {
         return false;
       }
     }

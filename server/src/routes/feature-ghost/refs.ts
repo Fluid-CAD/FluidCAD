@@ -2,16 +2,22 @@
 
 import type {
   GhostAxisRef,
+  GhostDirectionRef,
+  GhostEndRef,
   GhostEntityRef,
+  GhostExtrudeProfileRef,
   GhostExtrudeTargetRef,
   GhostFaceRef,
+  GhostGuideRef,
   GhostHelixSourceRef,
+  GhostOperandRef,
   GhostPathRef,
   GhostPlaneBaseRef,
   GhostPlaneRef,
   GhostSectionRef,
   GhostSketchAxisRef,
 } from '../../fluidcad-server/index.ts';
+import type { OperandRowKind } from '../../apply-feature-edit/index.ts';
 import { STANDARD_AXES, STANDARD_PLANES, type GhostBody } from './vocabulary.ts';
 
 /**
@@ -66,6 +72,132 @@ function parseConnectorAxis(value: unknown): { kind: 'connector'; filePath: stri
   return ref.slot === undefined
     ? { kind: 'connector', filePath: ref.filePath, line: ref.line }
     : { kind: 'connector', filePath: ref.filePath, line: ref.line, slot: ref.slot as number };
+}
+
+/**
+ * A direction slot (a tool's `.direction(…)`): every form of {@link parseAxis}
+ * — a world axis, an `axis()` statement, a picked edge, a connector — plus
+ * the planes that stand for their normal: an origin plane, a `plane()`
+ * statement, a picked face. As with the axis slot, anything else is a bad
+ * request, not a silent fall back to a world axis.
+ */
+export function parseDirection(value: unknown): GhostDirectionRef | null {
+  if (!value || typeof value !== 'object') {
+    return null;
+  }
+  const direction = value as { kind?: unknown; plane?: unknown; filePath?: unknown; line?: unknown; shapeId?: unknown; index?: unknown };
+  if (direction.kind === 'standard-plane') {
+    return typeof direction.plane === 'string' && STANDARD_PLANES.includes(direction.plane)
+      ? { kind: 'standard-plane', plane: direction.plane as 'xy' | 'xz' | 'yz' }
+      : null;
+  }
+  if (direction.kind === 'plane') {
+    return typeof direction.filePath === 'string' && typeof direction.line === 'number'
+      ? { kind: 'plane', filePath: direction.filePath, line: direction.line }
+      : null;
+  }
+  if (direction.kind === 'face') {
+    return typeof direction.shapeId === 'string' && typeof direction.index === 'number'
+      ? { kind: 'face', shapeId: direction.shapeId, index: direction.index }
+      : null;
+  }
+  return parseAxis(value as GhostBody['axis']);
+}
+
+/** The entities a row of each kind takes by their viewport address. */
+const ROW_ENTITIES = { curve: ['edge'], surface: ['face'], guide: ['edge', 'vertex'] } as const;
+
+/**
+ * The picks of a curve or surface operand row, in pick order: a whole object
+ * by its statement's call site, an edge (a curve row) or a face (a surface
+ * row) of a body by its viewport address — in a guide row, an edge or a
+ * vertex. In a row that takes edges, one curve's edges picked as one
+ * (`{kind: "edges", shapeId, indices}`, the apply's `EdgesInput`) are its
+ * edges one by one: every reader of a row takes its edges as they come, and
+ * a composite's walk takes a piece of several edges as those edges in turn.
+ * An empty list is a row nothing was picked in, which the caller refuses or
+ * takes as it needs; an entry of the other kind, or one the client could
+ * not resolve, is a malformed request.
+ */
+export function parseOperandRefs(value: unknown, kind: 'curve' | 'surface'): GhostOperandRef[] | null;
+
+export function parseOperandRefs(value: unknown, kind: OperandRowKind): GhostGuideRef[] | null;
+
+export function parseOperandRefs(value: unknown, kind: OperandRowKind): GhostGuideRef[] | null {
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  const refs: GhostGuideRef[] = [];
+  const isIndex = (index: unknown) => Number.isSafeInteger(index) && (index as number) >= 0;
+  for (const raw of value) {
+    const ref = raw as { kind?: unknown; filePath?: unknown; line?: unknown; shapeId?: unknown; index?: unknown; indices?: unknown };
+    const entity = (ROW_ENTITIES[kind] as readonly string[]).find(name => name === ref?.kind) as GhostEntityKind | undefined;
+    if (ref?.kind === 'statement' && typeof ref.filePath === 'string' && typeof ref.line === 'number') {
+      refs.push({ kind: 'statement', filePath: ref.filePath, line: ref.line });
+    } else if (entity !== undefined && typeof ref.shapeId === 'string' && isIndex(ref.index)) {
+      refs.push({ kind: entity, shapeId: ref.shapeId, index: ref.index as number } as GhostGuideRef);
+    } else if (ref?.kind === 'edges' && (ROW_ENTITIES[kind] as readonly string[]).includes('edge') && typeof ref.shapeId === 'string'
+      && Array.isArray(ref.indices) && ref.indices.length > 0 && ref.indices.every(isIndex)) {
+      const shapeId = ref.shapeId;
+      refs.push(...(ref.indices as number[]).map(index => ({ kind: 'edge' as const, shapeId, index })));
+    } else {
+      return null;
+    }
+  }
+  return refs;
+}
+
+/** An entity a row's pick names by its viewport address. */
+type GhostEntityKind = 'edge' | 'face' | 'vertex';
+
+/** The rows of an operand-row tool's preview, by row; `G` names the guide rows, whose picks may be vertices. */
+export type GhostRows<R extends string, G extends R = never> = Record<Exclude<R, G>, GhostOperandRef[]> & Record<G, GhostGuideRef[]>;
+
+/**
+ * The rows of an operand-row tool's preview, each read off the body by its
+ * name as {@link parseOperandRefs} reads a row of its kind. Null when any
+ * row is missing, malformed or empty: there is no curve to show yet. A row
+ * of `optional` (`OperandRows.optional`) may be absent or empty.
+ */
+export function parseOperandRows<R extends string, G extends R = never>(
+  body: Partial<Record<R, unknown>>,
+  kinds: Readonly<Record<R, OperandRowKind>>,
+  optional: readonly R[] = [],
+): GhostRows<R, NoInfer<G>> | null {
+  const rows = {} as Record<R, GhostGuideRef[]>;
+  for (const row of Object.keys(kinds) as R[]) {
+    const mayBeEmpty = optional.includes(row);
+    const refs = parseOperandRefs(mayBeEmpty ? body[row] ?? [] : body[row], kinds[row]);
+    if (!refs || (refs.length === 0 && !mayBeEmpty)) {
+      return null;
+    }
+    rows[row] = refs;
+  }
+  return rows as GhostRows<R, G>;
+}
+
+/**
+ * One end of a bridge, as its end row holds it: the start or the end of an
+ * edge by its viewport address, where a curve starts or ends by its
+ * statement (the column aside), or a picked vertex. Null for anything else
+ * — a keep chip the client could not address never travels.
+ */
+export function parseEndRef(value: unknown): GhostEndRef | null {
+  const ref = value as { kind?: unknown; shapeId?: unknown; index?: unknown; end?: unknown; filePath?: unknown; line?: unknown } | null;
+  const end = ref?.end === 'start' || ref?.end === 'end' ? ref.end : null;
+  const addressed = typeof ref?.shapeId === 'string' && ref.shapeId.length > 0
+    && Number.isSafeInteger(ref.index) && (ref.index as number) >= 0;
+  if (ref?.kind === 'edge-end' && addressed && end) {
+    return { kind: 'edge-end', shapeId: ref.shapeId as string, index: ref.index as number, end };
+  }
+  if (ref?.kind === 'curve-end' && typeof ref.filePath === 'string' && ref.filePath.length > 0
+    && Number.isSafeInteger(ref.line) && (ref.line as number) >= 1 && end) {
+    return { kind: 'curve-end', filePath: ref.filePath, line: ref.line as number, end };
+  }
+  if (ref?.kind === 'vertex' && addressed) {
+    return { kind: 'vertex', shapeId: ref.shapeId as string, index: ref.index as number };
+  }
+  return null;
 }
 
 /**
@@ -133,9 +265,12 @@ export function parsePath(value: unknown): GhostPathRef | null {
 }
 
 /**
- * The loft's ordered sections: sketches by call site and face picks by
- * `{shapeId, index}`. The client resolves its kept chips to one of the two
- * before asking, so an unrecognized entry is a malformed request.
+ * The loft's ordered sections: sketches by call site — for a surface, any
+ * statement holding curves — and face picks by `{shapeId, index}`, or for
+ * a surface the edges picked as one profile. The client resolves its kept
+ * chips to one of these before asking, so an unrecognized entry, or picks
+ * that name nothing, is a malformed request. Whether the result kind takes
+ * a section is the engine's to say.
  */
 export function parseSections(value: unknown): GhostSectionRef[] | null {
   if (!Array.isArray(value)) {
@@ -154,7 +289,7 @@ export function parseSections(value: unknown): GhostSectionRef[] | null {
       sections.push({ kind: 'sketch', filePath: section.filePath, line: section.line });
       continue;
     }
-    if (section.kind !== 'faces' || !Array.isArray(section.entities) || section.entities.length === 0) {
+    if ((section.kind !== 'faces' && section.kind !== 'edges') || !Array.isArray(section.entities) || section.entities.length === 0) {
       return null;
     }
     const entities: { shapeId: string; index: number }[] = [];
@@ -165,7 +300,7 @@ export function parseSections(value: unknown): GhostSectionRef[] | null {
       }
       entities.push({ shapeId: entity.shapeId, index: entity.index });
     }
-    sections.push({ kind: 'faces', entities });
+    sections.push({ kind: section.kind, entities });
   }
   return sections;
 }
@@ -250,6 +385,21 @@ export function parseSourceRefs(value: unknown): { filePath: string; line: numbe
 }
 
 /**
+ * An edit preview's own statement, by call site: the kernel reads the
+ * scene as of just before it, so what the applied statement already did to
+ * its inputs does not show (a target it moved, a surface it consumed).
+ * Undefined when absent — a create — and null when malformed.
+ */
+export function parseExclude(value: GhostBody['exclude'] | null): { filePath: string; line: number } | undefined | null {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  return typeof value.filePath === 'string' && typeof value.line === 'number'
+    ? { filePath: value.filePath, line: value.line }
+    : null;
+}
+
+/**
  * The mirror dialog's plane slot, narrowed to the three forms the kernel
  * resolves — the plane sibling of {@link parseAxis}. Anything else, a keep
  * chip the client failed to resolve included, is a bad request rather than a
@@ -327,7 +477,7 @@ export function parsePlaneBases(value: unknown, type: 'offset' | 'mid' | 'edge')
     const isEdgeSource = base.kind === 'wire' || base.kind === 'edge';
     if (isEdgeSource !== (type === 'edge')) {
       return type === 'edge'
-        ? 'An edge plane takes an edge, a sketch curve or a helix'
+        ? 'An edge plane takes an edge, a sketch curve or a curve'
         : 'That plane type takes a face or a plane';
     }
     bases.push(base);
@@ -396,17 +546,58 @@ export function parseExtrudeTarget(value: unknown): GhostExtrudeTargetRef | null
   return null;
 }
 
+/** A profile given as picks rather than one statement: an extrude's face, or — a surface's — edges, or several statements and edges together. */
+export type GhostPickedProfileRef = Exclude<GhostExtrudeProfileRef, { filePath: string }>;
+
+/** A viewport address as a pick carries it: the shape picked on and the subshape's index in its mesh order. */
+function parseAddress(value: unknown): { shapeId: string; index: number } | null {
+  const pick = value as { shapeId?: unknown; index?: unknown } | null | undefined;
+  return pick && typeof pick === 'object' && typeof pick.shapeId === 'string' && pick.shapeId !== ''
+    && Number.isSafeInteger(pick.index) && (pick.index as number) >= 0
+    ? { shapeId: pick.shapeId, index: pick.index as number }
+    : null;
+}
+
+/** A statement as a pick names it: its file and the line it starts on. */
+function parseStatement(value: unknown): { filePath: string; line: number } | null {
+  const ref = value as { filePath?: unknown; line?: unknown } | null | undefined;
+  return ref && typeof ref === 'object' && typeof ref.filePath === 'string' && ref.filePath !== ''
+    && Number.isSafeInteger(ref.line) && (ref.line as number) >= 1
+    ? { filePath: ref.filePath, line: ref.line as number }
+    : null;
+}
+
 /**
- * The extrude dialog's face profile — `extrude(d, <face>)` — by the picked
- * face's viewport address. Null when the reference is not a face pick.
+ * A profile dialog's profile when it is picked on the model: an extrude's
+ * face — `extrude(d, <face>)` — by its viewport address, or, for a surface,
+ * edges — `extrude(d, <edges>).surface()`, `revolve(a, n,
+ * <edges>).surface()`, `sweep(p, <edges>).surface()` — each by its own, at
+ * least one; or, for a surface,
+ * `curves`: statements by their call sites — a sketch, a curve, one entity
+ * of a sketch — and edges, at least one of either, read as one profile.
+ * Null when the reference is none of these, or any pick of it is
+ * malformed.
  */
-export function parseFaceProfile(value: unknown): { kind: 'face'; shapeId: string; index: number } | null {
-  if (!value || typeof value !== 'object') {
+export function parsePickedProfile(value: unknown): GhostPickedProfileRef | null {
+  const profile = value as { kind?: unknown; edges?: unknown; statements?: unknown } | null | undefined;
+  if (profile?.kind === 'face') {
+    const face = parseAddress(profile);
+    return face ? { kind: 'face', ...face } : null;
+  }
+  if (profile?.kind === 'curves') {
+    if (!Array.isArray(profile.statements) || !Array.isArray(profile.edges)
+      || profile.statements.length + profile.edges.length === 0) {
+      return null;
+    }
+    const statements = profile.statements.map(parseStatement);
+    const edges = profile.edges.map(parseAddress);
+    return statements.every(statement => statement !== null) && edges.every(edge => edge !== null)
+      ? { kind: 'curves', statements, edges }
+      : null;
+  }
+  if (profile?.kind !== 'edges' || !Array.isArray(profile.edges) || profile.edges.length === 0) {
     return null;
   }
-  const profile = value as { kind?: unknown; shapeId?: unknown; index?: unknown };
-  return profile.kind === 'face' && typeof profile.shapeId === 'string' && profile.shapeId !== ''
-    && Number.isSafeInteger(profile.index) && (profile.index as number) >= 0
-    ? { kind: 'face', shapeId: profile.shapeId, index: profile.index as number }
-    : null;
+  const edges = profile.edges.map(parseAddress);
+  return edges.every(edge => edge !== null) ? { kind: 'edges', edges } : null;
 }

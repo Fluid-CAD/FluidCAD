@@ -1,4 +1,4 @@
-import type { gp_Circ, gp_Pln, gp_Vec, TopoDS_Edge, TopoDS_Face, TopoDS_Shape } from "ocjs-fluidcad";
+import type { gp_Pln, gp_Vec, TopoDS_Edge, TopoDS_Face, TopoDS_Shape } from "ocjs-fluidcad";
 import { getOC } from "./init.js";
 import { Convert } from "./convert.js";
 import { FaceOps } from "./face-ops.js";
@@ -7,7 +7,7 @@ import { Vector3d } from "../math/vector3d.js";
 import { Plane } from "../math/plane.js";
 import { Shape } from "../common/shape.js";
 import { Edge } from "../common/edge.js";
-import { mmTol } from "../units/tolerance.js";
+import { CurveClass, CurveClassifier } from "./curve-classifier.js";
 
 /** An edge's geometry independent of its kernel representation; see {@link EdgeQuery.getEdgeGeometryRaw}. */
 export type EdgeGeometry =
@@ -16,29 +16,14 @@ export type EdgeGeometry =
   | { kind: 'other' };
 
 /**
- * What the edge filters ask of one edge, kept per wrapper. A wrapper's OC
- * shape never changes while it lives, so each answer holds for its
- * lifetime — and selector synthesis asks the same ones (`line()`,
- * `parallelTo('xy')`, `verticalTo('yz')`…) of every edge in scope, once per
- * candidate atom, per pick. Plane questions are keyed by the exact plane.
+ * The answers to one plane question the edge filters ask of an edge
+ * (`onPlane`, `parallelTo` or `alignedWith`), keyed by the exact plane.
+ * Selector synthesis asks the same ones of every edge in scope, once per
+ * candidate atom, per pick. They follow from the edge's class, so they are
+ * kept with it (see {@link CurveClassifier.derived}) and go when it does.
  */
-type EdgeFacts = {
-  /** The recovered geometry, with the tolerance it was recovered at (unit-dependent). */
-  geometry?: { tolerance: number; value: EdgeGeometry };
-  onPlane?: Map<string, boolean>;
-  parallelTo?: Map<string, boolean>;
-  alignedWith?: Map<string, boolean>;
-};
-
-const edgeFacts = new WeakMap<Shape, EdgeFacts>();
-
-function edgeFactsOf(edge: Shape): EdgeFacts {
-  let facts = edgeFacts.get(edge);
-  if (!facts) {
-    facts = {};
-    edgeFacts.set(edge, facts);
-  }
-  return facts;
+function planeAnswers(edge: Shape, question: 'onPlane' | 'parallelTo' | 'alignedWith'): Map<string, boolean> {
+  return CurveClassifier.derived(edge as Edge, question, () => new Map<string, boolean>());
 }
 
 function vectorKey(v: { x: number; y: number; z: number }): string {
@@ -57,9 +42,6 @@ function remembered(answers: Map<string, boolean>, key: string, compute: () => b
 
 export class EdgeQuery {
 
-  /** See {@link EdgeQuery.geometryTolerance}. */
-  private static readonly GEOMETRY_TOLERANCE_MM = 1e-3;
-
   // Wrapper methods (public API for external callers). The predicates below
   // answer from the wrapper's cached facts; the Raw forms always ask OCCT.
   static isCircleEdge(edge: Shape, diameter?: number): boolean {
@@ -75,9 +57,10 @@ export class EdgeQuery {
   }
 
   static isEdgeOnPlane(edge: Shape, plane: Plane): boolean {
-    const facts = edgeFactsOf(edge);
-    facts.onPlane ??= new Map();
-    return remembered(facts.onPlane, `${vectorKey(plane.origin)}|${vectorKey(plane.normal)}`, () => {
+    return remembered(planeAnswers(edge, 'onPlane'), `${vectorKey(plane.origin)}|${vectorKey(plane.normal)}`, () => {
+      if (!EdgeQuery.isLineOrCircular(edge)) {
+        return EdgeQuery.isCurveOnPlane(CurveClassifier.classify(edge as Edge), plane);
+      }
       const [gpPln, dispose] = Convert.toGpPln(plane);
       const result = EdgeQuery.isEdgeOnPlaneRaw(edge.getShape(), gpPln);
       dispose();
@@ -86,9 +69,10 @@ export class EdgeQuery {
   }
 
   static isEdgeParallelToPlane(edge: Shape, planeNormal: Vector3d): boolean {
-    const facts = edgeFactsOf(edge);
-    facts.parallelTo ??= new Map();
-    return remembered(facts.parallelTo, vectorKey(planeNormal), () => {
+    return remembered(planeAnswers(edge, 'parallelTo'), vectorKey(planeNormal), () => {
+      if (!EdgeQuery.isLineOrCircular(edge)) {
+        return EdgeQuery.isCurveParallelToPlane(CurveClassifier.classify(edge as Edge), planeNormal);
+      }
       const [gpVec, dispose] = Convert.toGpVec(planeNormal);
       const result = EdgeQuery.isEdgeParallelToPlaneRaw(edge.getShape(), gpVec);
       dispose();
@@ -97,9 +81,11 @@ export class EdgeQuery {
   }
 
   static isEdgeAlignedWithNormal(edge: Shape, planeNormal: Vector3d): boolean {
-    const facts = edgeFactsOf(edge);
-    facts.alignedWith ??= new Map();
-    return remembered(facts.alignedWith, vectorKey(planeNormal), () => {
+    return remembered(planeAnswers(edge, 'alignedWith'), vectorKey(planeNormal), () => {
+      if (!EdgeQuery.isLineOrCircular(edge)) {
+        // Only a straight edge can run along a direction.
+        return false;
+      }
       const [gpVec, dispose] = Convert.toGpVec(planeNormal);
       const result = EdgeQuery.isEdgeAlignedWithNormalRaw(edge.getShape(), gpVec);
       dispose();
@@ -107,22 +93,35 @@ export class EdgeQuery {
     });
   }
 
-  /** {@link getEdgeGeometryRaw}, kept per wrapper for the tolerance it was recovered at. */
+  /**
+   * Whether the edge is a line, a circle or an arc (native or recovered;
+   * see {@link CurveClassifier}). A few points describe such an edge
+   * exactly, so the plane predicates test it at those points; any other
+   * curve is judged by the plane it lies in (see {@link isCurveOnPlane}),
+   * and one that lies in none is on no plane and parallel to none.
+   */
+  static isLineOrCircular(edge: Shape): boolean {
+    const kind = CurveClassifier.classify(edge as Edge).kind;
+    return kind === 'line' || kind === 'circle' || kind === 'arc';
+  }
+
+  /** The wrapper's geometry, read off its {@link CurveClassifier} class (kept per wrapper there). */
   private static cachedGeometry(edge: Shape): EdgeGeometry {
-    const facts = edgeFactsOf(edge);
-    const tolerance = EdgeQuery.geometryTolerance();
-    if (facts.geometry?.tolerance !== tolerance) {
-      facts.geometry = { tolerance, value: EdgeQuery.getEdgeGeometryRaw(edge.getShape()) };
-    }
-    return facts.geometry.value;
+    return EdgeQuery.geometryOf(CurveClassifier.classify(edge as Edge));
   }
 
+  /** Whether the edge returns to its start; see {@link CurveClass.closed}. */
   static isEdgeClosedCurve(edge: Edge): boolean {
-    return EdgeQuery.isEdgeClosedCurveRaw(edge.getShape());
+    return CurveClassifier.classify(edge).closed;
   }
 
+  /**
+   * The edge as a line, a circle (full or an arc) or anything else, read
+   * off its {@link CurveClassifier} class: a B-spline the classifier
+   * recovers as a line or a circle is one here too.
+   */
   static getEdgeCurveType(edge: Edge): "line" | "circle" | "other" {
-    return EdgeQuery.getEdgeCurveTypeRaw(edge.getShape());
+    return EdgeQuery.geometryOf(CurveClassifier.classify(edge)).kind;
   }
 
   static getEdgeCurveParams(edge: Edge): { first: number; last: number } {
@@ -185,101 +184,36 @@ export class EdgeQuery {
   }
 
   /**
-   * The edge's geometry, regardless of how the kernel stores it. A native
-   * line or circle reads straight off the curve adaptor. A B-spline or
-   * Bezier edge — what lofts, sweeps and STEP imports carry even for
-   * straight segments and circular arcs — is handed to OCC's analytical
-   * converter, which recovers the line or circle it approximates within
-   * {@link GEOMETRY_TOLERANCE_MM}; anything it cannot recover stays `other`.
+   * The edge's geometry, regardless of how the kernel stores it: its
+   * {@link CurveClassifier} class, as a line, a circle (closed or an arc) or
+   * `other`. A B-spline or Bezier edge — what lofts, sweeps and STEP imports
+   * carry even for straight segments and circular arcs — is a line or a
+   * circle when the classifier recovers one from it.
    */
   static getEdgeGeometryRaw(edge: TopoDS_Shape): EdgeGeometry {
-    const oc = getOC();
-    const ocEdge = oc.TopoDS.Edge(edge);
-    const adaptor = new oc.BRepAdaptor_Curve(ocEdge);
-    try {
-      const type = adaptor.GetType();
-      if (type === oc.GeomAbs_CurveType.GeomAbs_Line) {
-        return { kind: 'line', length: Math.abs(adaptor.LastParameter() - adaptor.FirstParameter()) };
-      }
-      if (type === oc.GeomAbs_CurveType.GeomAbs_Circle) {
-        const circle = adaptor.Circle();
-        const geometry = EdgeQuery.circleGeometry(circle, adaptor.IsClosed());
-        circle.delete();
-        return geometry;
-      }
-      if (type === oc.GeomAbs_CurveType.GeomAbs_BSplineCurve || type === oc.GeomAbs_CurveType.GeomAbs_BezierCurve) {
-        return EdgeQuery.recoverAnalyticalGeometry(ocEdge, adaptor.IsClosed());
-      }
-      return { kind: 'other' };
-    } finally {
-      adaptor.delete();
-      // The adaptor held its own reference; the typed copy goes with it.
-      ocEdge.delete();
+    return EdgeQuery.geometryOf(CurveClassifier.classifyRaw(edge));
+  }
+
+  /** A curve class as the line / circle / other geometry the edge filters read. */
+  private static geometryOf(curve: CurveClass): EdgeGeometry {
+    if (curve.kind === 'line') {
+      return { kind: 'line', length: curve.length };
     }
-  }
-
-  private static recoverAnalyticalGeometry(edge: TopoDS_Edge, closed: boolean): EdgeGeometry {
-    const oc = getOC();
-    const curve = oc.BRep_Tool.Curve(edge, 0, 1);
-    const converter = new oc.GeomConvert_CurveToAnaCurve(curve.returnValue);
-    converter.SetConvType(oc.GeomConvert_ConvType.GeomConvert_Simplest);
-    const converted = converter.ConvertToAnalytical(EdgeQuery.geometryTolerance(), curve.First, curve.Last);
-    try {
-      if (!converted.returnValue) {
-        return { kind: 'other' };
-      }
-      const analytical = new oc.GeomAdaptor_Curve(converted.theResultCurve);
-      try {
-        const type = analytical.GetType();
-        if (type === oc.GeomAbs_CurveType.GeomAbs_Line) {
-          return { kind: 'line', length: Math.abs(converted.newL - converted.newF) };
-        }
-        if (type === oc.GeomAbs_CurveType.GeomAbs_Circle) {
-          const circle = analytical.Circle();
-          const geometry = EdgeQuery.circleGeometry(circle, closed);
-          circle.delete();
-          return geometry;
-        }
-        return { kind: 'other' };
-      } finally {
-        analytical.delete();
-      }
-    } finally {
-      converted[Symbol.dispose]();
-      converter.delete();
-      curve[Symbol.dispose]();
+    if ((curve.kind === 'circle' || curve.kind === 'arc') && curve.radius !== undefined && curve.center && curve.axisDirection) {
+      return {
+        kind: 'circle',
+        radius: curve.radius,
+        closed: curve.kind === 'circle',
+        center: curve.center,
+        axisDirection: curve.axisDirection,
+      };
     }
+    return { kind: 'other' };
   }
 
-  private static circleGeometry(circle: gp_Circ, closed: boolean): EdgeGeometry {
-    const location = circle.Location();
-    const axis = circle.Axis();
-    const dir = axis.Direction();
-    const geometry: EdgeGeometry = {
-      kind: 'circle',
-      radius: circle.Radius(),
-      closed,
-      center: new Point(location.X(), location.Y(), location.Z()),
-      axisDirection: new Vector3d(dir.X(), dir.Y(), dir.Z()),
-    };
-    dir.delete();
-    axis.delete();
-    location.delete();
-    return geometry;
-  }
-
-  /**
-   * How far a B-spline may stray from the line or circle it stands for, and
-   * how closely a measured length or radius must match a requested one. A
-   * loft approximates its section arcs to a few 1e-5 mm, so 1e-3 mm keeps
-   * them recognisable while staying far below any feature size.
-   */
-  private static geometryTolerance(): number {
-    return mmTol(EdgeQuery.GEOMETRY_TOLERANCE_MM);
-  }
-
+  /** How closely a measured length or radius must match a requested one; see {@link CurveClassifier.tolerance}. */
   private static sameLength(measured: number, requested: number): boolean {
-    return Math.abs(measured - requested) <= EdgeQuery.geometryTolerance();
+    return Math.abs(measured - requested) <= CurveClassifier.tolerance();
   }
 
   static isEdgeOnPlaneRaw(edge: TopoDS_Shape, plane: gp_Pln): boolean {
@@ -311,6 +245,49 @@ export class EdgeQuery {
 
     curveAdaptor.delete();
     return allOnPlane;
+  }
+
+  /**
+   * Whether a curve other than a line or a circular one lies on `plane`:
+   * the plane it lies in (an ellipse's own, or the one OCC fits to a spline,
+   * see {@link CurveClassifier.planeOf}) is `plane`, within OCCT's confusion
+   * tolerance over the whole curve. The two planes may tilt against each
+   * other within the angular bound and still drift apart along a long
+   * curve, so the far end is bounded too: no point of the curve is farther
+   * from its plane's origin than `reach`, which a tilt lifts off `plane` by
+   * at most sin(angle) × reach. A curve in no plane lies on none.
+   */
+  static isCurveOnPlane(curve: CurveClass, plane: Plane): boolean {
+    const own = CurveClassifier.planeOf(curve);
+    if (!own) {
+      return false;
+    }
+    const tolerance = getOC().Precision.Confusion();
+    const offset = Math.abs(plane.signedDistanceToPoint(own.origin));
+    if (offset > tolerance || !EdgeQuery.sameNormal(own.normal, plane.normal)) {
+      return false;
+    }
+    // An ellipse's plane stands on its centre, a fitted plane on the
+    // curve's own start point.
+    const reach = curve.kind === 'ellipse' ? curve.majorRadius ?? 0 : curve.length;
+    const sine = own.normal.normalize().cross(plane.normal.normalize()).length();
+    return offset + sine * reach <= tolerance;
+  }
+
+  /**
+   * Whether a curve other than a line or a circular one lies in a plane
+   * parallel to the one with normal `planeNormal`: the plane it lies in has
+   * that normal, either way round.
+   */
+  static isCurveParallelToPlane(curve: CurveClass, planeNormal: Vector3d): boolean {
+    const own = CurveClassifier.planeOf(curve);
+    return own !== null && EdgeQuery.sameNormal(own.normal, planeNormal);
+  }
+
+  /** Two plane normals along one line, either way round. */
+  private static sameNormal(a: Vector3d, b: Vector3d): boolean {
+    // unit: dimensionless (cross of unit vectors)
+    return a.normalize().cross(b.normalize()).length() < 1e-6;
   }
 
   static isEdgeParallelToPlaneRaw(edge: TopoDS_Shape, planeNormal: gp_Vec): boolean {
@@ -382,23 +359,20 @@ export class EdgeQuery {
     return equals;
   }
 
-  static isEdgeClosedCurveRaw(edge: TopoDS_Edge): boolean {
+  /**
+   * Whether the kernel stores the edge as a line. For constructions that
+   * are exact only on a true line (a sweep's mitred corner, its constant
+   * frame along a straight spine); everything else asks
+   * {@link getEdgeCurveType}, which also knows a straight B-spline.
+   */
+  static isStoredLineRaw(edge: TopoDS_Edge): boolean {
     const oc = getOC();
     const curve = new oc.BRepAdaptor_Curve(edge);
-    const result = curve.IsClosed();
-    curve.delete();
-    return result;
-  }
-
-  static getEdgeCurveTypeRaw(edge: TopoDS_Edge): "line" | "circle" | "other" {
-    const oc = getOC();
-    const curve = new oc.BRepAdaptor_Curve(edge);
-    const curveType = curve.GetType();
-    curve.delete();
-
-    if (curveType === oc.GeomAbs_CurveType.GeomAbs_Line) return "line";
-    if (curveType === oc.GeomAbs_CurveType.GeomAbs_Circle) return "circle";
-    return "other";
+    try {
+      return curve.GetType() === oc.GeomAbs_CurveType.GeomAbs_Line;
+    } finally {
+      curve.delete();
+    }
   }
 
   static getEdgeCurveParamsRaw(edge: TopoDS_Edge): { first: number; last: number } {

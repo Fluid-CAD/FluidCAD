@@ -120,7 +120,7 @@ describe("a revolved ball split at its sketch plane", () => {
     const { pieces, colors: carried } = SplitOps.splitSolidByPlane({ shape: ball, colors }, plane);
     colors.delete();
     try {
-      const front = pieces.find(p => p.side === 'front')!.solid;
+      const front = pieces.find(p => p.side === 'front')!.body;
       const faces = Explorer.findFacesWrapped(front) as Face[];
       const spheres = faces.filter(f => FaceQuery.getSurfaceType(f) === 'sphere');
       const tori = faces.filter(f => FaceQuery.getSurfaceType(f) === 'torus');
@@ -139,7 +139,7 @@ describe("a revolved ball split at its sketch plane", () => {
       expect(FaceQuery.isSameSurface(spheres[0], tori[0])).toBe(false);
     } finally {
       ColorTransfer.disposeCarried(carried);
-      for (const piece of pieces) piece.solid.dispose();
+      for (const piece of pieces) piece.body.dispose();
     }
   });
 });

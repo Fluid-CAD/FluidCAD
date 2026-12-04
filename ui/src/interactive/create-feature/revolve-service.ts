@@ -2,7 +2,7 @@ import { StandardAxisId } from '../../scene/standard-axes';
 import {
   applyRevolve, applyRevolveEdit, featureGhostScope, fetchFeatureGhost, fetchFeatureSources, FeatureEditTarget,
   GhostAxisRef, GhostSolid, ParsedFeatureStatement, RevolveApplyOptions, RevolveAxisRef,
-  RevolveEditOptions, SourceSlotRef,
+  RevolveEditOptions, RevolveGhostRequest, RevolveOptionValues, SourceSlotRef,
 } from '../../api';
 import { toggleEntity } from '../../helpers/entities';
 import { SceneObjectRender, SourceLocation, SubSelection } from '../../types';
@@ -13,6 +13,7 @@ import type { ConnectorPickDetail } from '../feature-dialog-registry';
 import { SolidPickSelection } from '../solid-pick';
 import { RevolvePanel } from './revolve-panel';
 import { FeatureButton } from './feature-button';
+import { createGroup } from './toolbar-groups';
 import { FeatureGhostOverlay, GhostKind } from './feature-ghost';
 import { ApplyRunner } from './apply-runner';
 import { ConnectorOption } from './connector-options';
@@ -29,6 +30,9 @@ import {
   AXIS_UNAVAILABLE_MESSAGE, AxisOption, AxisRefs, axisLineShapeIds, axisOptionForLocation, axisOptionForShape,
   axisOptionsSignature, collectAxisOptions, labelWithAxisNames,
 } from './axis-options';
+import { SurfaceProfilePicker } from './surface-profile-picker';
+import { PICKED_EDGES_RESET } from './surface-profile-slot';
+import type { ProfileDialogSeed } from './profile-kind';
 import { iconUrl } from '../../ui/icon-url';
 
 /**
@@ -46,16 +50,26 @@ import { iconUrl } from '../../ui/icon-url';
  * 3D click lands. Apply writes `revolve(<axis>[, <angle>][, <profile>])`
  * with `.thin()`/`.remove()`/`.new()` chains — the re-render is the
  * preview, editor undo the rollback.
+ *
+ * On the Surface tab the statement ends in `.surface()`: the profile's
+ * curves are turned without being filled. What differs is kept in the
+ * branches that read {@link RevolvePanel.surface}: the profile is the
+ * surface's own slot — a sketch, a curve object or edges of a body, picked
+ * as in every curve row ({@link SurfaceProfilePicker}) — region picking is
+ * off, and the requests carry the flag, the angle, the axis and the profile
+ * and nothing a surface refuses. The axis slot is the same for both kinds,
+ * and edge clicks go to whichever of the two slots is armed. A curve, or
+ * edges of a body, selected before the tool was opened open the dialog on
+ * Surface with them as its profile — but one edge alone, which may be meant
+ * as the axis and opens the dialog as usual.
  */
 export class RevolveFeatureService {
   private panel: RevolvePanel;
   private button: FeatureButton;
   private armed = false;
-  private available = false;
   private profiles: SketchProfileOption[] = [];
   private axes: AxisOption[] = [];
   private sceneObjects: SceneObjectRender[] = [];
-  private hasSolid = false;
   private sceneSketchActive = false;
   private sketchUI: SketchUISuspender;
   /** The picked axis edge (the axis slot's `edge` mode), or null. */
@@ -73,7 +87,7 @@ export class RevolveFeatureService {
   /** View-state half of edit mode: pre-statement rollback + boundary. */
   private session = new EditSession();
   /** Current sources of the edited statement, for highlighting keep slots. */
-  private sourceSlots: { profile: SourceSlotRef; axis: SourceSlotRef } | null = null;
+  private sourceSlots: { profile: SourceSlotRef; profiles: SourceSlotRef[]; axis: SourceSlotRef } | null = null;
   /** A full render arrived mid-session — a re-picked edge's shape id died. */
   private editSceneStale = false;
   private runner: ApplyRunner<RevolveApplyOptions | Parameters<typeof applyRevolveEdit>[1]>;
@@ -82,20 +96,23 @@ export class RevolveFeatureService {
   private ghost: FeatureGhostOverlay;
   /** The `.region(…)` picks — dialog state, written on Apply. */
   private regions: RegionPicker;
+  /** The gestures into the profile slot of a surface, and that slot as the requests name it. */
+  private surfaceProfile: SurfaceProfilePicker;
 
   constructor(
     container: HTMLElement,
     private viewer: Viewer,
-    private navbar: Navbar,
+    navbar: Navbar,
     private hooks: {
-      onEnter?: () => void;
+      /** May return the current selection — a curve or edges of a body seed the profile of a surface. */
+      onEnter?: () => ProfileDialogSeed | void;
       /** Armed or disarmed — lets the Sketch button owner re-check `isActive`. */
       onActiveChange?: () => void;
       onSuspendSketchUI?: () => void;
       onResumeSketchUI?: () => void;
     } = {},
   ) {
-    const group = navbar.getGroup('create') ?? navbar.addGroup('create', { visible: false, immune: true });
+    const group = createGroup(navbar);
     this.button = new FeatureButton(group, {
       icon: iconUrl('revolve'),
       label: 'Revolve',
@@ -119,6 +136,8 @@ export class RevolveFeatureService {
     this.panel.onExit = () => this.exit();
     this.panel.onChange = () => {
       this.panel.setMessage(null);
+      // The Solid / Surface tab may have moved.
+      this.syncKind();
       // The profile choice drives the scope's part restriction (producers
       // win — the statement inserts in the profile's scope).
       this.refreshScope();
@@ -132,9 +151,12 @@ export class RevolveFeatureService {
     };
     this.panel.onArmedSlotChange = () => {
       this.syncPickChannels();
-      // Another slot took the viewport — region picking hands it over.
+      // The scope slot picks solids by their faces — the regions step aside.
+      this.regions.sync();
+      // Another slot took the viewport — the right-click menu of a
+      // surface's profile goes with it.
       if (this.panel.armedSlot !== 'profile') {
-        this.regions.stop();
+        this.surfaceProfile.close();
       }
     };
     this.panel.onRemoveScope = (index) => {
@@ -149,6 +171,22 @@ export class RevolveFeatureService {
         this.panel.setMessage(null);
         this.runner.schedulePreview();
       },
+      // Edge, wire and axis picks keep the pointer over a region on their
+      // own; only the scope slot's face clicks would lose it to one. A
+      // surface picks no regions.
+      pickable: () => !this.panel.surface && this.panel.armedSlot !== 'scope',
+    });
+    this.surfaceProfile = new SurfaceProfilePicker(container, viewer, this.panel.surfaceProfile, {
+      tool: 'revolve',
+      isLive: () => this.isCurveProfilePicking,
+      boundary: () => this.session.boundary ?? undefined,
+      onChange: () => {
+        this.panel.setMessage(null);
+        this.refreshHighlight();
+        this.runner.schedulePreview();
+      },
+      onRefusal: (message) => this.panel.setMessage(message),
+      onPreview: (members) => this.refreshHighlight(members),
     });
 
     this.runner = new ApplyRunner({
@@ -221,6 +259,16 @@ export class RevolveFeatureService {
     return this.armed && this.panel.armedSlot === 'axis';
   }
 
+  /**
+   * The profile slot of a surface holds the viewport: an edge click, a
+   * double-click and the right-click menu pick its curves — a curve object
+   * whole, an edge of a body as itself. With the axis slot armed instead,
+   * an edge click is the axis.
+   */
+  get isCurveProfilePicking(): boolean {
+    return this.armed && this.panel.surface && this.panel.armedSlot === 'profile';
+  }
+
   /** True while armed picking has suspended sketch editing. */
   get sketchUISuspended(): boolean {
     return this.sketchUI.suspended;
@@ -252,6 +300,8 @@ export class RevolveFeatureService {
       this.ghost.clear();
       if (!isRollback) {
         this.editSceneStale = true;
+        // The engine's answer named edges by ids the rebuild retires.
+        this.panel.surfaceProfile.setKeepSource(null);
       }
       return;
     }
@@ -264,6 +314,9 @@ export class RevolveFeatureService {
     this.panel.setConnectorOptions(this.connectors.collect(sceneObjects));
     this.scope.setScene(sceneObjects, this.scopePartLoc(), { resolveKeeps: true });
     this.panel.setScopeChips(this.scope.chips());
+    // The surface's profile slot re-resolves against the pre-statement scene;
+    // edges picked on any other scene drop with their ids.
+    const edgesDropped = this.panel.surfaceProfile.setScene(sceneObjects, { dropEntities: this.editSceneStale });
     if (this.editSceneStale) {
       this.editSceneStale = false;
       // A scene rebuild killed the re-picked edge's shape id; the keep chip
@@ -272,6 +325,8 @@ export class RevolveFeatureService {
         this.axisEdgeEntity = null;
         this.panel.setAxisEdgeChip(null);
         this.panel.setMessage('The code changed — the re-picked edge was reset.');
+      } else if (edgesDropped) {
+        this.panel.setMessage(PICKED_EDGES_RESET);
       }
       this.sourceSlots = null;
     }
@@ -280,6 +335,7 @@ export class RevolveFeatureService {
     }
     this.syncPickChannels();
     this.panel.setOptions(this.profiles, this.axes);
+    this.syncKeptProfile();
     this.refreshLabels();
     this.refreshHighlight();
     this.runner.schedulePreview();
@@ -291,13 +347,7 @@ export class RevolveFeatureService {
     this.profiles = collectSketchProfiles(sceneObjects);
     this.axes = collectAxisOptions(sceneObjects);
     this.connectors.collect(sceneObjects);
-    this.hasSolid = sceneObjects.some(o =>
-      o.sceneShapes?.some(s => s.shapeType === 'solid' && !s.isMetaShape && !s.isGuide));
     this.sceneSketchActive = this.profiles[0]?.kind === 'active';
-    // Offered whenever the scene has anything to work from — like Extrude —
-    // and on a blank document (see {@link Viewer.sceneIsEmpty}).
-    this.available = this.hasSolid || this.profiles.length > 0 || this.viewer.sceneIsEmpty;
-    this.navbar.setGroupVisible('create', this.available, 'revolve');
     this.syncButton();
     if (!this.armed) {
       return;
@@ -305,10 +355,6 @@ export class RevolveFeatureService {
     // The geometry under the ghost just changed — drop it now and let the
     // debounce redraw it. Correctness over the flicker.
     this.ghost.clear();
-    if (!this.available) {
-      this.exit({ resume: 'lazy' });
-      return;
-    }
     // A render can put a sketch back in front (live editing) — the armed
     // dialog keeps the free 3D view.
     if (this.sceneSketchActive) {
@@ -325,6 +371,9 @@ export class RevolveFeatureService {
     this.panel.setConnectorOptions(this.connectors.all);
     this.scope.setScene(sceneObjects, this.scopePartLoc());
     this.panel.setScopeChips(this.scope.chips());
+    // The surface's profile slot likewise: picked edges drop, a sketch or a
+    // curve held whole re-finds its statement.
+    this.panel.surfaceProfile.setScene(sceneObjects, { dropEntities: true });
     this.panel.setOptions(this.profiles, this.axes);
     this.refreshLabels();
     this.refreshHighlight();
@@ -370,8 +419,10 @@ export class RevolveFeatureService {
       angle: parsed.angle ?? 360,
       symmetric: parsed.symmetric,
       thin: parsed.thin,
+      surface: parsed.surface,
       axisLabel: parsed.axisText,
       profileLabel: parsed.profileText,
+      profileLabels: parsed.profileTexts,
     });
     this.panel.setScopeChips(this.scope.chips());
     this.syncPickChannels();
@@ -394,10 +445,14 @@ export class RevolveFeatureService {
       return;
     }
     this.sourceSlots = result.ok && result.feature === 'revolve'
-      ? { profile: result.profile, axis: result.axis }
-      : { profile: { kind: 'opaque' }, axis: { kind: 'opaque' } };
+      ? { profile: result.profile, profiles: result.profiles ?? [result.profile], axis: result.axis }
+      : { profile: { kind: 'opaque' }, profiles: [{ kind: 'opaque' }], axis: { kind: 'opaque' } };
     // A connector axis reads as that connector's chip, still kept as written.
     this.panel.setKeptConnector(this.connectors.forSource(this.sourceSlots.axis));
+    // The surface's kept chips light what the engine resolved, and its
+    // first pick starts from them.
+    this.panel.surfaceProfile.setKeepSources(this.sourceSlots.profiles);
+    this.syncKeptProfile();
     this.refreshHighlight();
     // The ghost's keep slots read `sourceSlots`, which resolves after
     // `enterEdit` already scheduled its preview — re-kick so the ghost
@@ -410,7 +465,7 @@ export class RevolveFeatureService {
       return;
     }
     this.session.end('continue');
-    this.hooks.onEnter?.();
+    const seeded = this.hooks.onEnter?.();
     this.armed = true;
     this.axisEdgeEntity = null;
     this.scope.clear();
@@ -424,7 +479,11 @@ export class RevolveFeatureService {
     }
     this.syncButton();
     void this.refreshScopeVariables();
-    this.panel.show(this.profiles, this.axes);
+    // A curve or edges of a body selected when the tool arms open the
+    // dialog on Surface with them in its Profile row; the slot reads them
+    // against the scene, which it takes first.
+    this.panel.surfaceProfile.setScene(this.sceneObjects, { dropEntities: true });
+    this.panel.show(this.profiles, this.axes, { preselection: seeded ? seeded.seed : [] });
     this.syncPickChannels();
     this.refreshLabels();
     this.refreshScope();
@@ -455,6 +514,9 @@ export class RevolveFeatureService {
     this.regions.reset();
     this.editPartLoc = null;
     this.solidPick.set([]);
+    this.surfaceProfile.close();
+    // The surface's profile slot lets go of what it holds, a consumed curve it kept drawn among it.
+    this.panel.surfaceProfile.reset('solid');
     this.syncButton();
     this.runner.cancelPreview();
     // The overlay is a compiledMesh sibling, so no render tears it down —
@@ -474,9 +536,15 @@ export class RevolveFeatureService {
   /**
    * Routes viewer clicks while the dialog is armed: a solid edge sets the
    * axis to that edge (clicking it again clears it back), an axis line sets
-   * the axis to that statement, empty-space clicks keep the selection.
+   * the axis to that statement, empty-space clicks keep the selection. With
+   * the profile slot of a surface armed, an edge is a curve of the profile
+   * instead — a curve object whole, or one curve of it, an edge of a body
+   * as itself — and never the axis.
    */
   handleClick(shapeId: string | null, sub: SubSelection): void {
+    if (this.surfaceProfile.handleClick(shapeId, sub)) {
+      return;
+    }
     if (!this.isAxisPicking || !shapeId || !sub) {
       return;
     }
@@ -510,6 +578,16 @@ export class RevolveFeatureService {
     this.runner.schedulePreview();
   }
 
+  /** A double-click on an edge of a body grows the surface's profile by its rim loop or its bucket. */
+  handleDoubleClick(shapeId: string | null, sub: SubSelection): Promise<void> {
+    return this.surfaceProfile.handleDoubleClick(shapeId, sub);
+  }
+
+  /** A right-click on an edge of a body offers its groups to the surface's profile. */
+  handleContextMenu(shapeId: string | null, sub: SubSelection, clientX: number, clientY: number): void {
+    this.surfaceProfile.handleContextMenu(shapeId, sub, clientX, clientY);
+  }
+
   /**
    * A connector gizmo was clicked with the axis slot armed: the connector
    * is the axis — its Z axis through its origin. Several gizmos under the
@@ -528,7 +606,9 @@ export class RevolveFeatureService {
   /**
    * A timeline row was clicked while the dialog is armed: a sketch row lands
    * in the profile slot, an axis or a connector row in the axis slot.
-   * Consumed so the default rollback can't close the dialog mid-flow.
+   * Consumed so the default rollback can't close the dialog mid-flow. On
+   * the Surface tab a sketch's or a curve's row is the surface's profile,
+   * and takes the border; any other row keeps the timeline's own click.
    */
   handleTimelinePick(obj: SceneObjectRender): boolean {
     if (!this.armed) {
@@ -552,6 +632,13 @@ export class RevolveFeatureService {
       this.pickAxis(option);
       return true;
     }
+    if (this.panel.surface) {
+      const used = this.surfaceProfile.handleTimelinePick(obj);
+      if (used) {
+        this.panel.armProfile();
+      }
+      return used;
+    }
     const sketch = resolveSketchRow(obj, this.sceneObjects);
     if (sketch?.sourceLocation) {
       this.pickSketch(sketch);
@@ -571,6 +658,10 @@ export class RevolveFeatureService {
   handleSketchPick(shapeId: string): boolean {
     if (!this.armed) {
       return false;
+    }
+    if (this.panel.surface) {
+      this.surfaceProfile.handleSketchPick(shapeId);
+      return true;
     }
     const sketch = resolveSketchByShapeId(shapeId, this.sceneObjects);
     if (!sketch?.sourceLocation) {
@@ -642,12 +733,14 @@ export class RevolveFeatureService {
     if ('error' in values) {
       return null;
     }
-    const profile = this.ghostProfile();
+    // A surface turns its own slot's curves and names no regions: a field
+    // merely present reads as asked for, and a surface refuses it.
+    const profile = values.surface ? this.surfaceProfile.ghostProfile(this.profiles) : this.ghostProfile();
     const axis = this.ghostAxis();
     if (!profile || !axis) {
       return null;
     }
-    return fetchFeatureGhost({
+    const request: RevolveGhostRequest = {
       feature: 'revolve',
       op: values.op,
       angle: values.angle,
@@ -655,8 +748,22 @@ export class RevolveFeatureService {
       thin: values.thin,
       profile,
       axis,
-      regions: this.regions.ghostPicks(),
-    }, featureGhostScope(this.editTarget), signal);
+      ...(values.surface ? { surface: true } : { regions: this.regions.ghostPicks() }),
+    };
+    return fetchFeatureGhost(request, featureGhostScope(this.editTarget), signal, notice => this.sayGhostNotice(notice, signal));
+  }
+
+  /**
+   * A refusal of the preview the server marks as worth saying — a profile
+   * that is open and so encloses nothing to fill, one that crosses the
+   * axis, curves a solid has no face of — reads in the dialog, with what
+   * the dialog itself offers in its place: the Surface tab for an open
+   * profile.
+   */
+  private sayGhostNotice(notice: string, signal: AbortSignal): void {
+    if (!signal.aborted && this.armed) {
+      this.panel.setMessage(SurfaceProfilePicker.explain(notice));
+    }
   }
 
   /** The sketch the ghost revolves, or null while there is nothing to sweep. */
@@ -711,6 +818,9 @@ export class RevolveFeatureService {
     if ('error' in values) {
       return values;
     }
+    if (values.surface) {
+      return this.buildSurfaceRequest(values);
+    }
     const profile = this.panel.selectedProfile();
     if (!profile) {
       return { error: 'No sketch to revolve.' };
@@ -745,15 +855,43 @@ export class RevolveFeatureService {
   }
 
   /**
+   * The create request of a surface: the flag, the angle, the axis and the
+   * profile its slot holds — no scope and no regions, which a surface
+   * refuses. A sketch with nothing drawn blocks it as it blocks a solid.
+   */
+  private buildSurfaceRequest(values: RevolveOptionValues): RevolveApplyOptions | { error: string } {
+    const sketch = this.surfaceProfile.sketchOption(this.profiles);
+    if (sketch && !sketch.hasGeometry) {
+      return { error: 'Draw a profile in the sketch first.' };
+    }
+    const axis = this.axisRef();
+    if (axis === null) {
+      return { error: 'Choose the axis to revolve around.' };
+    }
+    if ('error' in axis) {
+      return axis;
+    }
+    return this.surfaceProfile.createRequest({ ...values, axis }, this.profiles);
+  }
+
+  /**
    * The edit-mode apply payload. Slots still on their "Current: …" entry are
    * omitted, so the transform preserves the statement's expressions byte for
    * byte; a re-sourced axis ships as a standard axis, an axis-statement ref,
    * or an edge pick (the latter synthesized against the session boundary).
+   * A surface's payload is its values, the axis, the session fields and its
+   * profile alone: the server drops what the statement held that a surface
+   * cannot carry.
    */
   private buildEditRequest(): Parameters<typeof applyRevolveEdit>[1] | { error: string } {
     const values = this.panel.values();
     if ('error' in values) {
       return values;
+    }
+    // The statement's own profile is one the kind on show cannot be made from.
+    const refusal = this.panel.profileKind.keptRefusal();
+    if (refusal) {
+      return { error: refusal };
     }
     let axis: RevolveAxisRef | undefined;
     const axisResult = this.axisRef();
@@ -762,6 +900,9 @@ export class RevolveFeatureService {
         return axisResult;
       }
       axis = axisResult;
+    }
+    if (values.surface) {
+      return this.surfaceProfile.editRequest({ ...values, axis }, this.session, { picksBeside: axis?.kind === 'edge' });
     }
     let profile: RevolveEditOptions['profile'];
     const profileSel = this.panel.profileSelection();
@@ -797,7 +938,8 @@ export class RevolveFeatureService {
   /**
    * The viewer's pick channels follow the panel's armed slot, so the slot
    * border says exactly where the next 3D click lands: profile armed →
-   * sketch wires only; axis armed → solid edges, axis lines, the world
+   * sketch wires only, and edges too for a surface, whose profile takes
+   * curves and edges of a body; axis armed → solid edges, axis lines, the world
    * axes shown as pick targets and every connector gizmo, revealed; scope
    * armed → everything, resolved to whole solids. Timeline rows are typed
    * and always route (re-arming their slot).
@@ -810,7 +952,7 @@ export class RevolveFeatureService {
     const scopeArmed = this.panel.armedSlot === 'scope';
     this.viewer.pickSketchWires = !axisArmed;
     this.viewer.pickAxes = axisArmed;
-    this.viewer.pickFilter = scopeArmed ? 'all' : axisArmed ? 'edge' : 'none';
+    this.viewer.pickFilter = scopeArmed ? 'all' : axisArmed ? 'edge' : this.profilePickFilter();
     this.viewer.setConnectorPicking(axisArmed);
     if (axisArmed) {
       this.viewer.showStandardAxes(this.onStandardAxisPick);
@@ -819,6 +961,14 @@ export class RevolveFeatureService {
       this.connectors.close();
     }
     this.viewer.setPickedConnectors(this.connectorIds());
+  }
+
+  /**
+   * What the armed profile slot picks in the viewport: nothing but sketch
+   * wires for a solid; edges for a surface, as every curve row does.
+   */
+  private profilePickFilter(): Viewer['pickFilter'] {
+    return this.isCurveProfilePicking ? this.panel.surfaceProfile.channels().pickFilter : 'none';
   }
 
   /** The axis slot's connector — picked or kept — whose gizmo the viewport enlarges. */
@@ -874,23 +1024,31 @@ export class RevolveFeatureService {
    * picked axis edge. Keep slots light up through the resolved current
    * sources at the rolled-back view.
    */
-  private refreshHighlight(): void {
+  private refreshHighlight(preview: SelectedEntity[] = []): void {
     if (!this.armed) {
       return;
     }
     const wireIds: string[] = [];
     const entities: SelectedEntity[] = [];
 
-    let profileOption = this.panel.selectedProfile();
-    if (!profileOption && this.editTarget && this.panel.profileSelection()?.kind === 'keep'
-      && this.sourceSlots?.profile.kind === 'sketch') {
-      const slot = this.sourceSlots.profile;
-      profileOption = this.profiles.find(o => o.filePath === slot.filePath && o.line === slot.line) ?? null;
-    }
-    // The active sketch is skipped in create mode — painting the sketch
-    // being edited would fight the sketch tools (the extrude behavior).
-    if (profileOption && (profileOption.kind === 'other' || this.editTarget)) {
-      wireIds.push(...sketchWireShapeIds(profileOption, this.sceneObjects));
+    if (this.panel.surface) {
+      // A surface: what its profile slot holds, with `preview`, the edges a
+      // hovered menu group would add. It has no scope.
+      const lit = this.surfaceProfile.highlight(preview);
+      wireIds.push(...lit.wireIds);
+      entities.push(...lit.entities);
+    } else {
+      let profileOption = this.panel.selectedProfile();
+      if (!profileOption && this.editTarget && this.panel.profileSelection()?.kind === 'keep'
+        && this.sourceSlots?.profile.kind === 'sketch') {
+        const slot = this.sourceSlots.profile;
+        profileOption = this.profiles.find(o => o.filePath === slot.filePath && o.line === slot.line) ?? null;
+      }
+      // The active sketch is skipped in create mode — painting the sketch
+      // being edited would fight the sketch tools (the extrude behavior).
+      if (profileOption && (profileOption.kind === 'other' || this.editTarget)) {
+        wireIds.push(...sketchWireShapeIds(profileOption, this.sceneObjects));
+      }
     }
 
     const axisSel = this.panel.axisSelection();
@@ -908,14 +1066,37 @@ export class RevolveFeatureService {
     // A connector axis, picked or kept, draws its gizmo enlarged.
     this.viewer.setPickedConnectors(this.connectorIds());
 
-    // The chosen scope solids ride the same pass, highlighted whole.
-    this.solidPick.set(this.scope.shapeIds());
+    // The chosen scope solids ride the same pass, highlighted whole — parked under Surface.
+    this.solidPick.set(this.panel.surface ? [] : this.scope.shapeIds());
     this.solidPick.refreshHighlight({ entities, wireIds });
+  }
+
+  /**
+   * The Solid / Surface tab is read here on every change of the dialog: the
+   * profile slot of the kind on show takes the viewport's edges or not,
+   * what a change of kind ends ends, and a statement whose own profile the
+   * kind on show cannot be made from says so at once.
+   */
+  private syncKind(): void {
+    this.surfaceProfile.syncKind(this.panel.surface, this.regions);
+    if (this.armed && this.panel.armedSlot === 'profile') {
+      this.viewer.pickFilter = this.profilePickFilter();
+    }
+    const refusal = this.panel.profileKind.keptRefusal();
+    if (refusal) {
+      this.panel.setMessage(refusal);
+    }
+  }
+
+  /** Edit mode: what the statement's own profile is, as far as the engine and the pre-statement scene say. */
+  private syncKeptProfile(): void {
+    const slots = this.sourceSlots;
+    const source = slots && slots.profiles.length > 1 ? slots.profiles : slots?.profile ?? null;
+    this.panel.setKeptProfile(SurfaceProfilePicker.keptKind(source, this.profiles, this.sceneObjects));
   }
 
   private syncButton(): void {
     this.button.setActive(this.armed);
-    this.button.setVisible(this.available);
     // Every armed flip lands here — the Sketch button disables while a
     // create dialog is up.
     this.hooks.onActiveChange?.();

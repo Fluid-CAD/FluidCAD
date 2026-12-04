@@ -5,8 +5,7 @@ import { Solid } from "../../common/solid.js";
 import { FaceOps } from "../face-ops.js";
 import { Explorer } from "../explorer.js";
 import { SectionCompatibility, CompatibleSections } from "./section-compatibility.js";
-import { Skinning, LoftEndCondition, LoftSurfaceBasis } from "./skinning.js";
-import type { BSplineCurveData } from "../../math/bspline-interpolation.js";
+import { Skinning, LoftEndCondition, LoftWall } from "./skinning.js";
 import { Point } from "../../math/point.js";
 import { ConnectionResolver } from "./connection-resolver.js";
 import { ThinConnections } from "./thin-connections.js";
@@ -23,18 +22,12 @@ export interface ThinLoftWalls {
   innerDistance: number;
 }
 
-/** A skinned wall ready to be cut into faces and cap boundaries. */
-interface SkinnedWall {
-  uBasis: LoftSurfaceBasis;
-  grid: number[][][];
-  vBasis: BSplineCurveData;
-}
-
 /**
  * The loft kernel: profiles become compatible B-spline sections
  * (`SectionCompatibility`), matching pole columns are interpolated along the
- * loft — with the end derivatives pinned when a condition asks for it — and
- * the resulting surface is capped and sewn into a solid (`Skinning`).
+ * loft — with the end derivatives pinned when a condition asks for it — into
+ * the loft's wall, which `Skinning` caps and sews into a solid, or sews
+ * alone into a surface.
  *
  * Every loft runs here, plain ones included, so the topology (cap edges cut
  * from the section curve, walls split at profile creases) is the same
@@ -50,17 +43,14 @@ interface SkinnedWall {
  *   two stacked circles). Negative magnitudes direct it inward.
  */
 export class SkinnedLoft {
-  static build(
+  /** The wall skinned through the section wires: all closed, or (for a surface) all open. */
+  static skin(
     wires: Wire[],
     startCondition?: LoftEndCondition,
     endCondition?: LoftEndCondition,
     connections?: Point[][],
-  ): Solid[] {
-    const compatible = Skinning.refineForConditions(
-      SkinnedLoft.skinWires(wires, connections), startCondition, endCondition,
-    );
-    const skinned = Skinning.skinSections(compatible, startCondition, endCondition);
-    return [Skinning.buildLoftSolid(compatible, skinned.grid, skinned.vBasis)];
+  ): LoftWall {
+    return SkinnedLoft.skinCompatible(SkinnedLoft.skinWires(wires, connections), startCondition, endCondition);
   }
 
   /**
@@ -120,17 +110,24 @@ export class SkinnedLoft {
     }
   }
 
+  /** The section wires as compatible sections, closed or open alike; connections pin closed ones. */
   private static skinWires(wires: Wire[], connections?: Point[][]): CompatibleSections {
     if (connections?.length) {
       const pins = ConnectionResolver.resolve(wires, connections);
       return SectionCompatibility.build(wires.map(wire => wire.getShape()), pins);
     }
-    for (const [k, wire] of wires.entries()) {
-      if (!wire.isClosed()) {
-        throw new Error(`Loft requires closed profiles; profile ${k + 1} is open.`);
-      }
-    }
     return SectionCompatibility.build(wires.map(w => w.getShape()));
+  }
+
+  /** The wall of compatible sections, on a basis fine enough for their conditions. */
+  private static skinCompatible(
+    compatible: CompatibleSections,
+    startCondition?: LoftEndCondition,
+    endCondition?: LoftEndCondition,
+  ): LoftWall {
+    const refined = Skinning.refineForConditions(compatible, startCondition, endCondition);
+    const { grid, vBasis } = Skinning.skinSections(refined, startCondition, endCondition);
+    return { uBasis: refined, grid, vBasis };
   }
 
   /** One thin wall's skin with its smooth knots relaxed — the form both its faces and its cap boundaries are cut from. */
@@ -138,14 +135,13 @@ export class SkinnedLoft {
     compatible: CompatibleSections,
     startCondition?: LoftEndCondition,
     endCondition?: LoftEndCondition,
-  ): SkinnedWall {
-    const refined = Skinning.refineForConditions(compatible, startCondition, endCondition);
-    const { grid, vBasis } = Skinning.skinSections(refined, startCondition, endCondition);
-    return { ...Skinning.relaxSmoothKnots(refined, grid, vBasis), vBasis };
+  ): LoftWall {
+    const { uBasis, grid, vBasis } = SkinnedLoft.skinCompatible(compatible, startCondition, endCondition);
+    return { ...Skinning.relaxSmoothKnots(uBasis, grid, vBasis), vBasis };
   }
 
   /** Planar ring between the outer and inner wall boundaries at one end; the caller disposes it. */
-  private static ringCap(outer: SkinnedWall, inner: SkinnedWall, isEnd: boolean): Face {
+  private static ringCap(outer: LoftWall, inner: LoftWall, isEnd: boolean): Face {
     const column = (grid: number[][][]) =>
       grid.map(row => row[isEnd ? row.length - 1 : 0]);
 

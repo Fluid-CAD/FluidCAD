@@ -1,32 +1,67 @@
 // The feature-ghost router: validates a ghost request and asks the server for the preview solids.
 
 import { Router } from 'express';
-import type { ChoiceSlot, PlaneRotationAxes } from '../../apply-feature-edit/index.ts';
+import {
+  COMPOSITE_CURVE_FEATURE,
+  COMPOSITE_CURVE_ROWS,
+  DELETE_FACE_MODE,
+  DELETE_FACE_ROWS,
+  FILL_CONTINUITY,
+  FILL_OPERATION,
+  FILL_ROWS,
+  INTERSECTION_CURVE_ROWS,
+  OFFSET_CURVE_ROWS,
+  OFFSET_SURFACE_ROWS,
+  PROJECTED_CURVE_ROWS,
+  THICKEN_ROWS,
+  type ChoiceSlot,
+  type CompositeCurveRow,
+  type DeleteFaceMode,
+  type DeleteFaceRow,
+  type FillContinuity,
+  type FillGuideRow,
+  type FillOp,
+  type FillRow,
+  type IntersectionCurveRow,
+  type OffsetCurveRow,
+  type OffsetSurfaceRow,
+  type PlaneRotationAxes,
+  type ThickenRow,
+} from '../../apply-feature-edit/index.ts';
 import type {
   FeatureGhostRequest,
   FluidCadServer,
   HoleGhostRequest,
+  GhostDirectionRef,
+  GhostEndRef,
   GhostEntityRef,
   GhostExtrudeTargetRef,
   GhostFaceRef,
+  GhostOperandRef,
   GhostPlaneBaseRef,
   GhostRepeatDirection,
 } from '../../fluidcad-server/index.ts';
-import { MAX_COPY_TARGETS, validateRegionPicks } from '../apply-feature/index.ts';
+import { MAX_COPY_TARGETS, SplitTargets, validateRegionPicks } from '../apply-feature/index.ts';
 import type { RegionPickSpec } from '../../apply-feature-edit/index.ts';
 import { CONDITION_CHOICES, parseCondition, parseLoftConnections } from './loft.ts';
 import {
   parseAxis,
+  parseDirection,
+  parseEndRef,
   parseEntityRefs,
+  parseExclude,
   parseExtrudeTarget,
-  parseFaceProfile,
   parseFaceRefs,
   parseHelixSource,
+  parseOperandRows,
+  type GhostRows,
   parsePath,
+  parsePickedProfile,
   parsePlaneBases,
   parseSections,
   parseSketchEntityRefs,
   parseSourceRefs,
+  type GhostPickedProfileRef,
 } from './refs.ts';
 import {
   parseCopy,
@@ -50,9 +85,10 @@ import { CustomGhostRoute, type GhostFeatureCatalog } from './custom.ts';
 import { GhostSlots } from './slots.ts';
 import { ValueScope } from './value-scope.ts';
 import type { GlobalParamCatalog } from '../../global-params/catalog.ts';
-import { isThin, isValueExprOrNull, type ValueExpr } from './values.ts';
+import { isThin, isValueExpr, isValueExprOrNull, type ValueExpr } from './values.ts';
 import {
-  BAND_FEATURES, FEATURES, OPS, PLANE_TYPES, PROFILE_FEATURES, SHELL_JOINS, SPLIT_KEEPS, type GhostBody,
+  BAND_FEATURES, BRIDGE_CONTINUITIES, EXCLUDING_FEATURES, FEATURES, OPS, PLANE_TYPES, PROFILE_FEATURES, PROJECTION_KEEPS, PROJECTION_MODES, SHELL_JOINS, SURFACE_FEATURES,
+  SPLIT_KEEPS, type GhostBody,
 } from './vocabulary.ts';
 
 /**
@@ -98,6 +134,32 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
     // which way its walls go is the sign of its thickness, not an op.
     const isShell = body.feature === 'shell';
     const isHelix = body.feature === 'helix';
+    // The intersection curve is a curve too: it reads its two rows of faces
+    // and changes nothing.
+    const isIntersectionCurve = body.feature === 'intersection-curve';
+    // So is the projected curve: it throws its source row onto its target
+    // row's faces.
+    const isProjectedCurve = body.feature === 'projected-curve';
+    // So is the offset curve: it runs beside its edges row on its { on }
+    // row's faces.
+    const isOffsetCurve = body.feature === 'offset-curve';
+    // So is the bridge: it joins two ends.
+    const isBridge = body.feature === 'bridge';
+    // So is the composite curve: it joins its pieces as they are.
+    const isCompositeCurve = body.feature === COMPOSITE_CURVE_FEATURE;
+    // The thicken is NOT exempt: its solid is fused, cut or kept apart, as
+    // its op says.
+    const isThicken = body.feature === 'thicken';
+    // The offset surface is exempt: it reads its faces row and leaves a
+    // surface of its own beside them.
+    const isOffsetSurface = body.feature === 'offset-surface';
+    // So is the fill, which reads its own op below: it is joined to the
+    // surfaces whose rim it runs along (the default) or kept apart, and
+    // removes nothing.
+    const isFill = body.feature === 'fill';
+    // So is the delete face: it changes the bodies its faces belong to, in
+    // place, as its mode says.
+    const isDeleteFace = body.feature === 'delete-face';
     const isRepeat = body.feature === 'repeat';
     const isCopy = body.feature === 'copy';
     // The mirror is NOT exempt: its reflected bodies land the way its own op
@@ -117,7 +179,7 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
     const isMirror2D = body.feature === 'mirror2d';
     // A hole is always a removal — no op to declare.
     const isHole = body.feature === 'hole';
-    if (!isHole && !isBand && !isShell && !isHelix && !isRepeat && !isCopy && !isRotate && !isTranslate && !isSplit && !isPlane
+    if (!isHole && !isBand && !isShell && !isHelix && !isIntersectionCurve && !isProjectedCurve && !isOffsetCurve && !isOffsetSurface && !isFill && !isDeleteFace && !isBridge && !isCompositeCurve && !isRepeat && !isCopy && !isRotate && !isTranslate && !isSplit && !isPlane
       && !isOffset && !isFillet2D && !isCopy2D && !isMirror2D && (typeof body.op !== 'string' || !OPS.includes(body.op))) {
       res.status(400).json({ success: false, reason: 'Invalid op' });
       return;
@@ -186,16 +248,29 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
       }
     }
     const isLoft = body.feature === 'loft';
+    // A profile feature's request for a surface in place of a solid. (The
+    // answer's `surface` mark below is another thing: a reason worth showing.)
+    if (body.surface !== undefined && body.surface !== null && typeof body.surface !== 'boolean') {
+      res.status(400).json({ success: false, reason: 'Invalid surface flag' });
+      return;
+    }
+    const hasSurfaceMode = SURFACE_FEATURES.includes(body.feature);
+    const asksSurface = hasSurfaceMode && body.surface === true;
     let profileRef: { filePath: string; line: number } | null = null;
-    // An extrude's profile can be a picked face instead of a sketch.
-    let faceProfile: { kind: 'face'; shapeId: string; index: number } | null = null;
-    if (body.feature === 'extrude' && body.profile?.kind === 'face') {
-      faceProfile = parseFaceProfile(body.profile);
-      if (!faceProfile) {
+    // The profile can be picked on the model instead of a sketch: edges, the
+    // profile of a surface — and an extrude's face, swept as it stands.
+    let pickedProfile: GhostPickedProfileRef | null = null;
+    if ((hasSurfaceMode && (body.profile?.kind === 'edges' || body.profile?.kind === 'curves'))
+      || (body.feature === 'extrude' && body.profile?.kind === 'face')) {
+      pickedProfile = parsePickedProfile(body.profile);
+      if (!pickedProfile) {
         res.status(400).json({ success: false, reason: 'Invalid profile reference' });
         return;
       }
-      if ((Array.isArray(body.regions) && body.regions.length > 0) || (body.thin !== undefined && body.thin !== null)) {
+      // Asked for a surface, the kernel says what it refuses in the build's
+      // words — a face among them — so nothing is refused for it here.
+      if (pickedProfile.kind === 'face' && !asksSurface
+        && ((Array.isArray(body.regions) && body.regions.length > 0) || (body.thin !== undefined && body.thin !== null))) {
         res.status(400).json({ success: false, reason: 'A face profile takes no regions and no thin offsets' });
         return;
       }
@@ -210,7 +285,8 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
     // The dialog's region picks — absent means every region. Validated by
     // the apply path's own rule so a ghost can't build what the apply refuses.
     let regions: RegionPickSpec[] | undefined;
-    if (PROFILE_FEATURES.includes(body.feature) && !faceProfile && body.regions !== undefined && body.regions !== null) {
+    if (PROFILE_FEATURES.includes(body.feature) && (pickedProfile?.kind !== 'face' || asksSurface)
+      && body.regions !== undefined && body.regions !== null) {
       const parsed = validateRegionPicks(body);
       if ('error' in parsed) {
         res.status(400).json({ success: false, reason: parsed.error });
@@ -232,7 +308,6 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
     const isRib = body.feature === 'rib';
     let spineRef: { filePath: string; line: number } | null = null;
     let ribScope: { filePath: string; line: number }[] = [];
-    let ribExclude: { filePath: string; line: number } | undefined;
     if (isRib) {
       const spine = body.spine;
       if (typeof spine?.filePath !== 'string' || typeof spine?.line !== 'number') {
@@ -246,17 +321,9 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         return;
       }
       ribScope = scope;
-      if (body.exclude !== undefined && body.exclude !== null) {
-        if (typeof body.exclude.filePath !== 'string' || typeof body.exclude.line !== 'number') {
-          res.status(400).json({ success: false, reason: 'Invalid exclude reference' });
-          return;
-        }
-        ribExclude = { filePath: body.exclude.filePath, line: body.exclude.line };
-      }
     }
     let holeFrames: HoleGhostRequest['frames'] = [];
     let holeScope: { filePath: string; line: number }[] = [];
-    let holeExclude: { filePath: string; line: number } | undefined;
     // `.fasten(…)`: the next solid along each axis takes a tap-drill bore.
     const holeFasten = isHole && body.fasten !== undefined && body.fasten !== null;
     if (isHole) {
@@ -272,18 +339,172 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         return;
       }
       holeScope = scope;
-      if (body.exclude !== undefined && body.exclude !== null) {
-        if (typeof body.exclude.filePath !== 'string' || typeof body.exclude.line !== 'number') {
-          res.status(400).json({ success: false, reason: 'Invalid exclude reference' });
-          return;
-        }
-        holeExclude = { filePath: body.exclude.filePath, line: body.exclude.line };
-      }
     }
     const helixSource = isHelix ? parseHelixSource(body.source) : null;
     if (isHelix && !helixSource) {
       res.status(400).json({ success: false, reason: 'Invalid helix source' });
       return;
+    }
+    // Each row's picks in pick order — surfaces whole by call site, faces by
+    // viewport address. A row with no pick has no curve to show yet.
+    let intersectionRows: Record<IntersectionCurveRow, GhostOperandRef[]> | null = null;
+    if (isIntersectionCurve) {
+      intersectionRows = parseOperandRows(body, INTERSECTION_CURVE_ROWS.kinds);
+      if (!intersectionRows) {
+        res.status(400).json({ success: false, reason: 'Invalid intersection selections' });
+        return;
+      }
+    }
+    // The source row's curves and edges, the target row's surfaces and
+    // faces, each in pick order; the mode and what is kept as their words;
+    // the direction a direction slot's ref, or null for none. The engine
+    // refuses a direction with mode 'normal', and says why (422).
+    let projection: {
+      source: GhostOperandRef[];
+      target: GhostOperandRef[];
+      mode: 'direction' | 'normal';
+      direction: GhostDirectionRef | null;
+      keep: 'nearest' | 'all';
+    } | null = null;
+    if (isProjectedCurve) {
+      const rows = parseOperandRows(body, PROJECTED_CURVE_ROWS.kinds);
+      if (!rows) {
+        res.status(400).json({ success: false, reason: 'Invalid projection selections' });
+        return;
+      }
+      const mode = PROJECTION_MODES.find(word => word === body.mode);
+      const keep = PROJECTION_KEEPS.find(word => word === body.keep);
+      if (!mode || !keep) {
+        res.status(400).json({ success: false, reason: 'Invalid projection options' });
+        return;
+      }
+      const direction = body.direction === null || body.direction === undefined ? null : parseDirection(body.direction);
+      if (direction === null && body.direction !== null && body.direction !== undefined) {
+        res.status(400).json({ success: false, reason: 'Invalid direction reference' });
+        return;
+      }
+      projection = { ...rows, mode, direction, keep };
+    }
+    // The edges row's curves and edges and the { on } row's surfaces and
+    // faces, each in pick order. The distance resolves with every other
+    // value below; the engine refuses a zero one, and says why (422).
+    let offsetRows: Record<OffsetCurveRow, GhostOperandRef[]> | null = null;
+    if (isOffsetCurve) {
+      offsetRows = parseOperandRows(body, OFFSET_CURVE_ROWS.kinds);
+      if (!offsetRows) {
+        res.status(400).json({ success: false, reason: 'Invalid offset selections' });
+        return;
+      }
+    }
+    // The pieces in pick order, the order the curve is walked in — sketches
+    // and curves whole by call site, edges by viewport address. The engine
+    // refuses pieces that fork, and says where (422).
+    let compositeRows: Record<CompositeCurveRow, GhostOperandRef[]> | null = null;
+    if (isCompositeCurve) {
+      compositeRows = parseOperandRows(body, COMPOSITE_CURVE_ROWS.kinds);
+      if (!compositeRows) {
+        res.status(400).json({ success: false, reason: 'Invalid curve pieces' });
+        return;
+      }
+    }
+    // The surfaces row's surfaces and faces in pick order. The thickness
+    // resolves with every other value below; the engine refuses a zero one
+    // and a thickness past a bend, and says why (422).
+    let thickenRows: Record<ThickenRow, GhostOperandRef[]> | null = null;
+    if (isThicken) {
+      thickenRows = parseOperandRows(body, THICKEN_ROWS.kinds);
+      if (!thickenRows) {
+        res.status(400).json({ success: false, reason: 'Invalid thicken surfaces' });
+        return;
+      }
+    }
+    // The faces row's surfaces and faces in pick order. The distance
+    // resolves with every other value below; zero copies the faces, and the
+    // engine refuses a distance past a bend, and says why (422).
+    let offsetSurfaceRows: Record<OffsetSurfaceRow, GhostOperandRef[]> | null = null;
+    if (isOffsetSurface) {
+      offsetSurfaceRows = parseOperandRows(body, OFFSET_SURFACE_ROWS.kinds);
+      if (!offsetSurfaceRows) {
+        res.status(400).json({ success: false, reason: 'Invalid offset faces' });
+        return;
+      }
+    }
+    // The boundary row's pieces in pick order, the adjacent faces and the
+    // guides — either row empty or absent when the fill has none — how the
+    // fill meets the faces beside it, position when absent, and its op, a
+    // join when absent. The engine refuses an open boundary and a surface
+    // it cannot fit, and says why (422); a join it would refuse comes back
+    // with the fill, marked approximate.
+    let fill: { rows: GhostRows<FillRow, FillGuideRow>; continuity: FillContinuity; op: FillOp } | null = null;
+    if (isFill) {
+      const rows = parseOperandRows<FillRow, FillGuideRow>(body, FILL_ROWS.kinds, FILL_ROWS.optional);
+      if (!rows) {
+        res.status(400).json({ success: false, reason: 'Invalid fill picks' });
+        return;
+      }
+      const continuity = FILL_CONTINUITY.fromRequest(body.continuity);
+      if ('error' in continuity) {
+        res.status(400).json({ success: false, reason: 'Invalid fill continuity' });
+        return;
+      }
+      const op = FILL_OPERATION.fromRequest(body.op);
+      if ('error' in op) {
+        res.status(400).json({ success: false, reason: 'Invalid op' });
+        return;
+      }
+      // At position the statement writes no `.adjacent(…)`: the preview
+      // reads none either, whatever the row still holds.
+      fill = { rows: continuity.value === 'g0' ? { ...rows, adjacent: [] } : rows, continuity: continuity.value, op: op.value };
+    }
+    // The faces row's picks in pick order — none previews nothing — and what
+    // happens to the gap they leave, heal when absent. The engine resolves
+    // the picks and answers a build refusal with the faces and the refusal
+    // as `approximate`.
+    let deleteFace: { rows: Record<DeleteFaceRow, GhostOperandRef[]>; mode: DeleteFaceMode } | null = null;
+    if (isDeleteFace) {
+      const rows = parseOperandRows(body, DELETE_FACE_ROWS.kinds, DELETE_FACE_ROWS.names);
+      if (!rows) {
+        res.status(400).json({ success: false, reason: 'Invalid delete face picks' });
+        return;
+      }
+      const mode = DELETE_FACE_MODE.fromRequest(body.mode);
+      if ('error' in mode) {
+        res.status(400).json({ success: false, reason: 'Invalid delete face mode' });
+        return;
+      }
+      deleteFace = { rows, mode: mode.value };
+    }
+    // Each end as its row holds it, how the bridge meets each ('g1' when
+    // left out), and each magnitude a value — 1 when left out — except at
+    // an end met at 'g0', where the statement writes none: whatever its
+    // field holds is not checked, and stands as 1 unless it reads as a
+    // magnitude the engine takes. The engine refuses two ends at one point,
+    // and says why (422).
+    let bridge: {
+      from: GhostEndRef;
+      to: GhostEndRef;
+      startContinuity: 'g0' | 'g1' | 'g2';
+      endContinuity: 'g0' | 'g1' | 'g2';
+    } | null = null;
+    if (isBridge) {
+      const from = parseEndRef(body.from);
+      const to = parseEndRef(body.to);
+      if (!from || !to) {
+        res.status(400).json({ success: false, reason: 'Invalid bridge ends' });
+        return;
+      }
+      const startContinuity = BRIDGE_CONTINUITIES.find(word => word === (body.startContinuity ?? 'g1'));
+      const endContinuity = BRIDGE_CONTINUITIES.find(word => word === (body.endContinuity ?? 'g1'));
+      if (!startContinuity || !endContinuity) {
+        res.status(400).json({ success: false, reason: 'Invalid bridge continuity' });
+        return;
+      }
+      if ((startContinuity !== 'g0' && !isValueExprOrNull(body.startMagnitude))
+        || (endContinuity !== 'g0' && !isValueExprOrNull(body.endMagnitude))) {
+        res.status(400).json({ success: false, reason: 'Invalid dimension' });
+        return;
+      }
+      bridge = { from, to, startContinuity, endContinuity };
     }
     const axis = body.feature === 'revolve' ? parseAxis(body.axis) : null;
     if (body.feature === 'revolve' && !axis) {
@@ -315,15 +536,16 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
       }
       repeat = parsed;
     }
-    // The transforms' edit mode: the edited statement's call site, so the
-    // kernel reads its targets as of just before it (see copyTargetSolids).
-    let transformExclude: { filePath: string; line: number } | undefined;
-    if ((isCopy || isMirror || isRotate || isTranslate || isSplit) && body.exclude !== undefined && body.exclude !== null) {
-      if (typeof body.exclude.filePath !== 'string' || typeof body.exclude.line !== 'number') {
+    // An edit's preview: the edited statement's call site, so the kernel
+    // reads its inputs as of just before it (see copyTargetSolids).
+    let exclude: { filePath: string; line: number } | undefined;
+    if (EXCLUDING_FEATURES.includes(body.feature)) {
+      const parsed = parseExclude(body.exclude);
+      if (parsed === null) {
         res.status(400).json({ success: false, reason: 'Invalid exclude reference' });
         return;
       }
-      transformExclude = { filePath: body.exclude.filePath, line: body.exclude.line };
+      exclude = parsed;
     }
     let copy: RawCopy | null = null;
     if (isCopy) {
@@ -348,6 +570,17 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
       const parsed = parseSplit(body);
       if (typeof parsed === 'string') {
         res.status(400).json({ success: false, reason: parsed });
+        return;
+      }
+      // A statement of the other tab's kind is said, as the apply refuses it,
+      // rather than previewed in the other mode.
+      const refusal = SplitTargets.kindRefusal(
+        parsed.mode,
+        parsed.targets.map(target => 'kind' in target && target.kind !== 'statement' ? null : target),
+        loc => fluidCadServer.statementProduct?.(loc) ?? null,
+      );
+      if (refusal) {
+        res.status(422).json({ success: false, reason: refusal, surface: true });
         return;
       }
       split = parsed;
@@ -492,6 +725,18 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
       ? [resolve(copy2d.center[0]), resolve(copy2d.center[1])]
       : null;
     const translation = translate ? translate.translation.map(v => resolve(v)) : null;
+    const bridgeMagnitude = (continuity: 'g0' | 'g1' | 'g2', raw: unknown): number | null => {
+      if (raw === null || raw === undefined) {
+        return 1;
+      }
+      if (continuity !== 'g0') {
+        return resolve(raw);
+      }
+      const read = isValueExpr(raw) ? scope.resolve(raw) : null;
+      return read !== null && read > 0 ? read : 1;
+    };
+    const bridgeStartMagnitude = bridge ? bridgeMagnitude(bridge.startContinuity, body.startMagnitude) : null;
+    const bridgeEndMagnitude = bridge ? bridgeMagnitude(bridge.endContinuity, body.endMagnitude) : null;
 
     if (values.some(v => v === null)) {
       // An expression this server can't evaluate — the client clears the ghost.
@@ -549,6 +794,46 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         startOffset,
         endOffset,
       };
+    } else if (isIntersectionCurve) {
+      request = { feature: 'intersection-curve', ...intersectionRows! };
+    } else if (isProjectedCurve) {
+      request = { feature: 'projected-curve', ...projection! };
+    } else if (isOffsetCurve) {
+      if (distance === null) {
+        res.status(400).json({ success: false, reason: 'Invalid offset distance' });
+        return;
+      }
+      request = { feature: 'offset-curve', distance, ...offsetRows! };
+    } else if (isCompositeCurve) {
+      request = { feature: COMPOSITE_CURVE_FEATURE, ...compositeRows! };
+    } else if (isThicken) {
+      if (thickness === null) {
+        res.status(400).json({ success: false, reason: 'Invalid thickness' });
+        return;
+      }
+      request = {
+        feature: 'thicken',
+        op: body.op as 'add' | 'remove' | 'new',
+        thickness,
+        symmetric: body.symmetric === true,
+        ...thickenRows!,
+        ...(exclude ? { exclude } : {}),
+      };
+    } else if (isOffsetSurface) {
+      if (distance === null) {
+        res.status(400).json({ success: false, reason: 'Invalid offset distance' });
+        return;
+      }
+      request = { feature: 'offset-surface', distance, ...offsetSurfaceRows!, ...(exclude ? { exclude } : {}) };
+    } else if (isFill) {
+      request = {
+        feature: 'fill', operation: fill!.op, ...fill!.rows, continuity: fill!.continuity, ...(exclude ? { exclude } : {}),
+      };
+    } else if (isDeleteFace) {
+      request = { feature: 'delete-face', ...deleteFace!.rows, mode: deleteFace!.mode, ...(exclude ? { exclude } : {}) };
+    } else if (isBridge) {
+      // Every magnitude resolved above, or the request never reached here.
+      request = { feature: 'bridge', ...bridge!, startMagnitude: bridgeStartMagnitude!, endMagnitude: bridgeEndMagnitude! };
     } else if (isPlane) {
       const rotationAxes = slots.choice(planeAxes, ['local', 'world'] as PlaneRotationAxes[], 'Rotation axes');
       if ('reason' in rotationAxes) {
@@ -603,7 +888,7 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         sweep: copy!.sweep ? { mode: copy!.sweep.mode, value: sweepValue! } : null,
         skip: copy!.skip,
         ...(copy!.pattern ? { pattern: copy!.pattern } : {}),
-        exclude: transformExclude,
+        exclude,
       };
     } else if (isMirror) {
       request = {
@@ -611,7 +896,7 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         op: body.op as 'add' | 'remove' | 'new',
         targets: mirror!.targets,
         plane: mirror!.plane,
-        exclude: transformExclude,
+        exclude,
       };
     } else if (isSplit) {
       const keep = slots.choice(split!.keep, SPLIT_KEEPS as readonly ('both' | 'front' | 'back')[], 'Keep');
@@ -623,8 +908,8 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         feature: 'split',
         keep: keep.value,
         targets: split!.targets,
-        plane: split!.plane,
-        exclude: transformExclude,
+        ...split!.cut,
+        exclude,
       };
     } else if (isRotate) {
       if (angle === null) {
@@ -636,7 +921,7 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         targets: rotate!.targets,
         axis: rotate!.axis,
         angle,
-        exclude: transformExclude,
+        exclude,
       };
     } else if (isTranslate) {
       request = {
@@ -644,7 +929,7 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         targets: translate!.targets,
         // Every value resolved above, or the request never reached here.
         translation: translation as [number, number, number],
-        exclude: transformExclude,
+        exclude,
       };
     } else if (isMirror2D) {
       request = {
@@ -695,16 +980,19 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         connections,
         startCondition: conditions[0],
         endCondition: conditions[1],
+        ...(asksSurface ? { surface: true } : {}),
       };
     } else if (body.feature === 'sweep') {
       request = {
         feature: 'sweep',
         op: body.op as 'add' | 'remove' | 'new',
         thin,
-        profile: profileRef!,
+        // A face is an extrude's alone: a sweep's picked profile is edges.
+        profile: pickedProfile && pickedProfile.kind !== 'face' ? pickedProfile : profileRef!,
         path: path!,
         extendStart,
         extendEnd,
+        ...(asksSurface ? { surface: true } : {}),
         regions,
       };
     } else if (isHole) {
@@ -738,7 +1026,7 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         counterbore: holeCounterbore as { diameter: number; depth: number } | null,
         countersink: holeCountersink as { diameter: number; angle: number } | null,
         scope: holeScope,
-        exclude: holeExclude,
+        exclude,
         fasten: holeFasten
           ? {
             diameter: holeFastenDiameter as number, depth: holeFastenDepth,
@@ -760,7 +1048,7 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         draft,
         spine: spineRef!,
         scope: ribScope,
-        exclude: ribExclude,
+        exclude,
       };
     } else if (isOffset) {
       // A zero distance never leaves the dialog (its sign check refuses it);
@@ -799,8 +1087,10 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         angle,
         symmetric: body.symmetric === true,
         thin,
-        profile: profileRef!,
+        // A face is an extrude's alone: a revolve's picked profile is edges.
+        profile: pickedProfile && pickedProfile.kind !== 'face' ? pickedProfile : profileRef!,
         axis: axis!,
+        ...(asksSurface ? { surface: true } : {}),
         regions,
       };
     } else {
@@ -819,7 +1109,8 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         endOffset,
         drill: drill.value,
         thin,
-        profile: faceProfile ?? profileRef!,
+        profile: pickedProfile ?? profileRef!,
+        ...(asksSurface ? { surface: true } : {}),
         regions,
         ...(toFace ? { toFace } : {}),
       };
@@ -840,6 +1131,12 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
       success: true,
       solids: result.solids,
       ...(result.frames ? { frames: result.frames } : {}),
+      // What the build of these values would warn of: the dialog says it
+      // beside the preview.
+      ...(result.warnings ? { warnings: result.warnings } : {}),
+      // The bodies stand in for what the build refuses, in these words: the
+      // dialog draws them as feedback and says the refusal beside them.
+      ...(result.approximate ? { approximate: result.approximate } : {}),
       // A translate's distances as the statement will read them: the dialog
       // stands its gizmo on these, a value it cannot evaluate itself included.
       ...(isTranslate ? { translation } : {}),
@@ -849,7 +1146,7 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
   /**
    * The region picker's faces: every closed region of a profile, keyed and
    * meshed, with the dialog's current picks marked — what the feature dialogs
-   * draw over the sketch when the user clicks "Pick regions". Read-only, the
+   * lay over the sketch for as long as they hold a sketch profile. Read-only, the
    * ghost's sibling: nothing here writes code or scene state.
    */
   router.post('/sketch-regions', async (req, res) => {

@@ -1,12 +1,14 @@
 ---
 sidebar_position: 5
 title: "loft"
-description: "Creates a loft between two or more profiles."
+description: "Creates a loft between two or more profiles. Chain `.surface()` to skin a surface through the profiles' curves without capping it, so open profiles work."
 ---
 
 # loft()
 
-Creates a loft between two or more profiles.
+Creates a loft between two or more profiles. Chain `.surface()` to skin
+a surface through the profiles' curves without capping it, so open
+profiles work.
 
 **Returns**: [**`Loft`**](/docs/api/types/loft)
 
@@ -20,8 +22,10 @@ See the [guide](/docs/3d-operations/loft) for detailed usage examples.
 loft(...profiles: SceneObject[]): Loft
 ```
 
-Creates a loft between two or more profiles.
+Creates a loft between two or more profiles. Chain `.surface()` to skin
+a surface through the profiles' curves without capping it, so open
+profiles work.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `...profiles` | [SceneObject](/docs/api/types/scene-object)[] | The profiles to loft between (minimum 2) *(optional)* |
+| `...profiles` | [SceneObject](/docs/api/types/scene-object)[] | The profiles to loft between (minimum 2): sketches or faces; with `.surface()`, each one connected curve — a sketch, one entity of a sketch (`s.geometries.c1`), a curve or a selection of edges — all open or all closed *(optional)* |

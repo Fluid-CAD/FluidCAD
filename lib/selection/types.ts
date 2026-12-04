@@ -157,15 +157,26 @@ export type ExplainResult = {
   picks: PickExplanation[];
 };
 
-export type ApplyFeatureKind = 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'wrap' | 'helix' | 'project' | 'offset' | 'text' | 'copy' | 'mirror' | 'connector' | 'expose' | 'section' | 'hole' | 'split' | 'color';
+export type ApplyFeatureKind = 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'wrap' | 'helix' | 'project' | 'offset' | 'text' | 'copy' | 'mirror' | 'connector' | 'expose' | 'section' | 'hole' | 'split' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face';
 
 /**
- * A tangent chain from the "Select with tangents" gesture: the pick the user
- * right-clicked plus the full expansion (`seed` included in `members`).
+ * How a chain is written: `tangent` — the "Select with tangents" gesture —
+ * as a seed-isolating filter with `.withTangents()`; `loop` — a right-click
+ * loop group — as a loop: the bucket or filter that is the loop, or a filter
+ * over its territory (the rim, a face kind) with a seed rule and
+ * `.withChain()`.
+ */
+export type PickChainKind = 'tangent' | 'loop';
+
+/**
+ * A chain a right-click group keeps whole: the pick the user right-clicked
+ * plus the group's members (`seed` included in `members`). `kind` defaults
+ * to `tangent`, what every chain was before loops.
  */
 export type PickChain = {
   seed: PickRef;
   members: PickRef[];
+  kind?: PickChainKind;
 };
 
 /**
@@ -427,15 +438,6 @@ export function renderConnectorAdjustments(options: ConnectorSynthesisOptions | 
   return out;
 }
 
-/**
- * Chain-root callees the code transform accepts at a producer's source line.
- * Guards against binding a variable to a wrapper call (e.g. `repeat(...)`)
- * whose line a clone inherited.
- */
-export const PRODUCER_CALLEES = [
-  'extrude', 'cut', 'revolve', 'sweep', 'loft', 'rib', 'wrap', 'shell',
-] as const;
-
 /** Idiomatic variable base name per producer feature type. */
 export function nameHintFor(featureType: string): string {
   switch (featureType) {
@@ -447,6 +449,18 @@ export function nameHintFor(featureType: string): string {
     case 'rib': return 'rib';
     case 'wrap': return 'wr';
     case 'shell': return 'sh';
+    case 'helix': return 'h';
+    case 'intersection-curve': return 'ic';
+    case 'projected-curve': return 'pc';
+    case 'offset-curve': return 'oc';
+    case 'bridge': return 'br';
+    case 'curve': return 'c';
+    case 'thicken': return 'th';
+    case 'offset-surface': return 'os';
+    case 'fill': return 'fl';
+    case 'delete-face': return 'df';
+    // A split, bound when a pick names one of its pieces (`sp.back()`).
+    case 'split': return 'sp';
     case 'plane': return 'p';
     case 'sketch': return 's';
     case 'axis': return 'a';

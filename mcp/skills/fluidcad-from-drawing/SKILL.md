@@ -170,7 +170,7 @@ Model the proportions, not the pixels: round to sensible values (a 3 mm wall, a 
 
 Say so before starting, not after three features:
 
-- Parts that fundamentally need **surface modeling, sheet metal, or 3D curves** are outside FluidCAD's current scope (see the FluidCAD skill's known limitations). Name the limitation and offer the closest solid-modeling approximation as an explicit choice, rather than quietly faking it.
+- Parts that fundamentally need **sheet metal** are outside FluidCAD's current scope (see the FluidCAD skill's known limitations). Name the limitation and offer the closest solid-modeling approximation as an explicit choice, rather than quietly faking it.
 - If the drawing appears **internally inconsistent** — a chain that does not close, one view contradicting another — the working assumption is that *you* misread, not that the sheet is wrong: re-verify the entries involved with a fresh whole-sheet look before anything else. Only if the contradiction survives that re-read do you stop and surface it, showing both readings. Do not silently pick the interpretation that is easier to model.
 
 ## Quick reference: the drawing loop

@@ -6,13 +6,20 @@ import { Point } from "../math/point.js";
 import { Plane, toPlane } from "../math/plane.js";
 import { EdgeFilterBuilder } from "../filters/edge/edge-filter.js";
 import { FaceFilterBuilder } from "../filters/face/face-filter.js";
-import { EdgeProbe, FaceProbe, edgeEndPoints, faceBoundaryPoints } from "./probe.js";
+import { EdgeProbe, FaceProbe } from "./probe.js";
+import { EdgeProperties } from "../oc/edge-props.js";
 import { FaceProperties } from "../oc/face-props.js";
 import { FaceQuery } from "../oc/face-query.js";
+import { FaceProps } from "../oc/face-props.js";
 import { mmTol } from "../units/tolerance.js";
 import { Shape } from "../common/shape.js";
 import { ShapeMeasure } from "../oc/shape-measure.js";
 import { groupLayers } from "../filters/rank/extremal.js";
+import { edgeSideDistances } from "../filters/edge/above-below.js";
+import { faceSideDistances, faceSideDistancesPastSpan, isJudgedByVertices } from "../filters/face/above-below.js";
+import type { BodyKind } from "../filters/body-kind.js";
+import { CurveClassifier } from "../oc/curve-classifier.js";
+import { Vector3d } from "../math/vector3d.js";
 
 /**
  * One filter predicate candidate: a rendered code fragment plus the builder
@@ -58,6 +65,12 @@ export type Atom<B> = {
    * name goes; the writer must bind `ref` and substitute its name.
    */
   ref?: SceneObject;
+  /**
+   * A second producer the rendered code references, through the `{{ref2}}`
+   * placeholder (`between({{ref}}.faces(), {{ref2}}.sideFaces())`); bound
+   * and substituted like `ref`. It may be `ref` itself.
+   */
+  ref2?: SceneObject;
   /**
    * The code passes `ref`'s variable whole — `from({{ref}})` — rather than
    * chaining an accessor on it. Any feature-producing call binds for that
@@ -105,6 +118,20 @@ export type FaceSource = {
   members: Face[];
   plane: Plane | null;
   /** Evaluates the accessor exactly as the emitted `<var>.<accessor>()` would. */
+  resolve: () => SceneObject;
+};
+
+/**
+ * A bindable feature's edge group, usable as a reference inside a filter:
+ * `adjacentTo(s.boundaryEdges())` — the faces along a surface's rim. The
+ * edge counterpart of {@link FaceSource}: `members` are the group's
+ * recorded edges, `resolve` evaluates `<var>.<accessor>()` as the emitted
+ * code would.
+ */
+export type EdgeSource = {
+  feature: SceneObject;
+  accessor: string;
+  members: Edge[];
   resolve: () => SceneObject;
 };
 
@@ -183,9 +210,10 @@ function planeNormalSign(plane: PrincipalPlane): number {
  * Instantiate candidate edge atoms from the picked edges' geometry. Universe
  * members are only consulted for `above`/`below` threshold placement; atom
  * truth over the universe is established later through the real predicates.
- * `allowScoped` gates the scope-aware atoms (`belongsToFace`, convexity),
- * which need the evaluator's scope injection — `select()` and bucket
- * accessors both provide it.
+ * `allowScoped` gates the scope-aware atoms (`belongsToFace`, convexity,
+ * `ofSolid()` / `ofSurface()`), which need the evaluator's scope injection —
+ * `select()` and bucket accessors both provide it. `bodyKinds` are the kinds
+ * of body the universe's shapes belong to.
  */
 export function instantiateEdgeAtoms(
   probes: EdgeProbe[],
@@ -194,6 +222,7 @@ export function instantiateEdgeAtoms(
   params: ParameterLink[] = [],
   faceSources: FaceSource[] = [],
   fromSources: FromSource[] = [],
+  bodyKinds: ReadonlySet<BodyKind> = new Set(),
 ): EdgeAtom[] {
   const atoms: EdgeAtom[] = [];
   atoms.push(...fromAtoms<EdgeFilterBuilder>(fromSources));
@@ -223,28 +252,47 @@ export function instantiateEdgeAtoms(
       atoms.push({ code: `.circle(${c.text})`, addTo: b => b.circle(c.value), weight: 15, constants: 1, bakedConstants: c.linked ? 0 : 1, needsScope: false });
     }
   }
-  if (curveClass === null || curveClass === 'ellipse' || curveClass === 'other') {
-    // No positive curve-class atom covers these picks (mixed classes, or a
-    // class with no predicate — a fillet transition spline that recovers to
-    // no line or circle probes as 'other'). A negated class can still
-    // separate them: e.g. a rim of arcs plus such splines needs
-    // `.notCircle()` to shed a coplanar bore circle.
+  if (curveClass === 'ellipse' || curveClass === 'spline') {
+    atoms.push({ code: `.${curveClass}()`, addTo: b => b[curveClass](), weight: 30, constants: 0, needsScope: false });
+  }
+  if (curveClass === null || curveClass === 'ellipse' || curveClass === 'spline' || curveClass === 'other') {
+    // No line, arc or circle atom covers these picks (mixed classes, or a
+    // fillet transition spline that recovers to no line or circle). A
+    // negated class can still separate them: e.g. a rim of arcs plus such
+    // splines needs `.notCircle()` to shed a coplanar bore circle.
     atoms.push({ code: '.notLine()', addTo: b => b.notLine(), weight: 28, constants: 0, needsScope: false });
     atoms.push({ code: '.notCircle()', addTo: b => b.notCircle(), weight: 28, constants: 0, needsScope: false });
     atoms.push({ code: '.notArc()', addTo: b => b.notArc(), weight: 28, constants: 0, needsScope: false });
   }
 
+  atoms.push(...closedAtoms(probes, universe));
+  if (curveClass === 'spline' || curveClass === 'other') {
+    const planar = sharedBoolean(probes.map(p => p.props.planar));
+    if (planar !== null) {
+      atoms.push({
+        code: planar ? '.planar()' : '.notPlanar()',
+        addTo: b => planar ? b.planar() : b.notPlanar(),
+        weight: 25, constants: 0, needsScope: false,
+      });
+    }
+  }
+
+  // Only a straight edge is ever perpendicular to a plane: `verticalTo` is
+  // false for every curve that is no line, circle or arc.
+  const chordJudged = probes.every(p => p.lineOrCircular);
   for (const plane of PRINCIPAL_PLANES) {
     atoms.push({
       code: `.parallelTo('${plane.name}')`,
       addTo: b => b.parallelTo(plane.name),
       weight: 25, constants: 0, needsScope: false,
     });
-    atoms.push({
-      code: `.verticalTo('${plane.name}')`,
-      addTo: b => b.verticalTo(plane.name),
-      weight: 25, constants: 0, needsScope: false,
-    });
+    if (chordJudged) {
+      atoms.push({
+        code: `.verticalTo('${plane.name}')`,
+        addTo: b => b.verticalTo(plane.name),
+        weight: 25, constants: 0, needsScope: false,
+      });
+    }
 
     const coords = probes.flatMap(p => [...p.ends, p.mid]).map(pt => pt[plane.axis]);
     const shared = sharedNumber(coords);
@@ -261,9 +309,8 @@ export function instantiateEdgeAtoms(
 
   atoms.push(...rankAtoms<EdgeFilterBuilder>(probes, universe));
 
-  const targetEnds = probes.flatMap(p => p.ends);
-  const universeEnds = universe.map(e => edgeEndPoints(e));
-  atoms.push(...thresholdAtoms<EdgeFilterBuilder>(targetEnds, universeEnds,
+  atoms.push(...thresholdAtoms<EdgeFilterBuilder, Edge>(
+    plane => probes.flatMap(p => edgeSideDistances(p.edge, plane)), universe, edgeSideDistances,
     (b, plane, offset) => offset === 0 ? b.above(plane) : b.above(plane, offset),
     (b, plane, offset) => offset === 0 ? b.below(plane) : b.below(plane, offset)));
 
@@ -271,14 +318,65 @@ export function instantiateEdgeAtoms(
     atoms.push(...convexityAtoms(probes));
     atoms.push(...belongsToFaceAtoms(probes, params));
     atoms.push(...wireRefAtoms(probes, faceSources));
+    atoms.push(...bodyKindAtoms<EdgeFilterBuilder>(probes, bodyKinds));
+    if (TopologyGate.edges(probes)) {
+      atoms.push(...boundaryAtoms(probes, universe));
+      atoms.push(...betweenAtoms(probes, faceSources));
+      atoms.push(...boundaryOfAtoms(probes, faceSources));
+    }
   }
 
   return atoms;
 }
 
+/** The curve kinds whose class leaves open whether the edge returns to its start. */
+const CLOSABLE_CURVE_TYPES: ReadonlySet<EdgeProperties['curveType']> = new Set(['ellipse', 'spline', 'other']);
+
+/**
+ * `closed()` / `open()` — whether the picked curves return to their start
+ * (a full ellipse, a closed spline), offered when the picks agree, the
+ * universe holds both, and a pick is an ellipse, a spline or another curve.
+ * A line, an arc and a circle say it by their class already, so picks of
+ * those alone get neither: `circle()` names a rim as it always has.
+ */
+function closedAtoms(probes: EdgeProbe[], universe: Edge[]): EdgeAtom[] {
+  const closed = sharedBoolean(probes.map(p => p.props.closed));
+  if (closed === null || !probes.some(p => CLOSABLE_CURVE_TYPES.has(p.props.curveType))
+    || universe.every(e => CurveClassifier.classify(e).closed === closed)) {
+    return [];
+  }
+  return [{
+    code: closed ? '.closed()' : '.open()',
+    addTo: b => closed ? b.closed() : b.open(),
+    weight: 27, constants: 0, needsScope: false,
+  }];
+}
+
+/**
+ * `ofSolid()` / `ofSurface()` — the kind of body every pick belongs to,
+ * offered when the universe holds both kinds: the one thing that separates
+ * a surface's faces and edges from a solid's beside it. Scope-aware: the
+ * predicate looks the owning body up among the bodies in scope.
+ */
+function bodyKindAtoms<B extends { ofSolid(): unknown; ofSurface(): unknown }>(
+  probes: { bodyKind: BodyKind | null }[],
+  bodyKinds: ReadonlySet<BodyKind>,
+): Atom<B>[] {
+  const kind = sharedString(probes.map(p => p.bodyKind ?? undefined));
+  if (kind === null || !bodyKinds.has('solid') || !bodyKinds.has('surface')) {
+    return [];
+  }
+  return [{
+    code: kind === 'solid' ? '.ofSolid()' : '.ofSurface()',
+    addTo: b => kind === 'solid' ? b.ofSolid() : b.ofSurface(),
+    weight: 24, constants: 0, needsScope: true,
+  }];
+}
+
 /**
  * `convex()` / `concave()` / `smooth()` — the qualitative corner class the
- * picks share within their owning solid. Scope-dependent (the predicate
+ * picks share within their owning solid; a surface's edges have none (see
+ * `EdgeProbe.convexity`). Scope-dependent (the predicate
  * looks up the edge's two faces), constant-free, and the most descriptive
  * predicate a fillet or chamfer pick usually has: "the inner corners" beats
  * any plane the junction happens to sit on.
@@ -295,12 +393,19 @@ function convexityAtoms(probes: EdgeProbe[]): EdgeAtom[] {
   }];
 }
 
+/**
+ * Instantiate candidate face atoms from the picked faces' geometry, as
+ * {@link instantiateEdgeAtoms} does for edges. `bodyKinds` are the kinds of
+ * body the universe's faces belong to.
+ */
 export function instantiateFaceAtoms(
   probes: FaceProbe[],
   universe: Face[],
   params: ParameterLink[] = [],
   faceSources: FaceSource[] = [],
   fromSources: FromSource[] = [],
+  bodyKinds: ReadonlySet<BodyKind> = new Set(),
+  edgeSources: EdgeSource[] = [],
 ): FaceAtom[] {
   const atoms: FaceAtom[] = [];
   atoms.push(...fromAtoms<FaceFilterBuilder>(fromSources));
@@ -339,10 +444,22 @@ export function instantiateFaceAtoms(
   if (surfaceClass === 'cone') {
     atoms.push({ code: '.cone()', addTo: b => b.cone(), weight: 30, constants: 0, needsScope: false });
   }
-  if (surfaceClass === null || surfaceClass === 'sphere' || surfaceClass === 'other') {
-    // Same rationale as the negated edge classes: picks with no positive
-    // surface-class atom (mixed classes, or sphere/freeform) can still be
-    // separated from a same-plane intruder by what they are not.
+  if (surfaceClass === 'sphere') {
+    atoms.push({ code: '.sphere()', addTo: b => b.sphere(), weight: 30, constants: 0, needsScope: false });
+    const radius = sharedNumber(probes.map(p => p.props.radius));
+    if (radius !== null) {
+      const c = linkedConstant(radius * 2, params);
+      atoms.push({ code: `.sphere(${c.text})`, addTo: b => b.sphere(c.value), weight: 15, constants: 1, bakedConstants: c.linked ? 0 : 1, needsScope: false });
+    }
+  }
+  if (surfaceClass === 'freeform' || surfaceClass === 'revolved' || surfaceClass === 'extruded') {
+    atoms.push({ code: `.${surfaceClass}()`, addTo: b => b[surfaceClass](), weight: 30, constants: 0, needsScope: false });
+  }
+  if (surfaceClass === null || !ELEMENTARY_FACE_TYPES.has(surfaceClass)) {
+    // Same rationale as the negated edge classes: picks with no plane,
+    // cylinder or circle atom (mixed classes, or a sphere, revolved,
+    // extruded or free-form face) can still be separated from a same-plane
+    // intruder by what they are not.
     atoms.push({ code: '.notPlanar()', addTo: b => b.notPlanar(), weight: 28, constants: 0, needsScope: false });
     atoms.push({ code: '.notCylinder()', addTo: b => b.notCylinder(), weight: 28, constants: 0, needsScope: false });
     atoms.push({ code: '.notCircle()', addTo: b => b.notCircle(), weight: 28, constants: 0, needsScope: false });
@@ -379,6 +496,9 @@ export function instantiateFaceAtoms(
     }
   }
 
+  atoms.push(...facingAtoms(probes));
+  atoms.push(...bodyKindAtoms<FaceFilterBuilder>(probes, bodyKinds));
+
   const edgeCount = sharedNumber(probes.map(p => p.edgeCount));
   if (edgeCount !== null) {
     atoms.push({
@@ -414,13 +534,68 @@ export function instantiateFaceAtoms(
 
   atoms.push(...rankAtoms<FaceFilterBuilder>(probes, universe));
 
-  const targetPoints = probes.flatMap(p => p.points);
-  const universePoints = universe.map(f => faceBoundaryPoints(f));
-  atoms.push(...thresholdAtoms<FaceFilterBuilder>(targetPoints, universePoints,
+  atoms.push(...thresholdAtoms<FaceFilterBuilder, Face>(
+    plane => probes.flatMap(p => pickedFaceDistances(p, plane)), universe, faceSideDistancesPastSpan,
     (b, plane, offset) => offset === 0 ? b.above(plane) : b.above(plane, offset),
     (b, plane, offset) => offset === 0 ? b.below(plane) : b.below(plane, offset)));
 
+  if (TopologyGate.faces(probes)) {
+    atoms.push(...adjacentToAtoms(probes, faceSources, edgeSources));
+  }
+
   return atoms;
+}
+
+type PrincipalDirection = 'x' | 'y' | 'z' | '-x' | '-y' | '-z';
+
+const PRINCIPAL_DIRECTIONS: { name: PrincipalDirection; vector: Vector3d }[] = [
+  { name: 'z', vector: new Vector3d(0, 0, 1) },
+  { name: '-z', vector: new Vector3d(0, 0, -1) },
+  { name: 'x', vector: new Vector3d(1, 0, 0) },
+  { name: '-x', vector: new Vector3d(-1, 0, 0) },
+  { name: 'y', vector: new Vector3d(0, 1, 0) },
+  { name: '-y', vector: new Vector3d(0, -1, 0) },
+];
+
+/**
+ * How far a picked face's mean normal may lean from a principal direction
+ * for `facing()` to be offered: 20°, well inside the 45° the predicate
+ * allows by default, so the written filter keeps holding after small edits.
+ */
+const FACING_OFFER_DEGREES = 20;
+
+/** The face kinds no class atom places: before `facing()` nothing said "the top one" of these. */
+const FACING_FACE_TYPES: ReadonlySet<FaceProperties['surfaceType']> = new Set(['freeform', 'revolved', 'extruded']);
+
+/**
+ * `facing('z')` … `facing('-y')` — the principal direction every picked
+ * face's mean normal points within {@link FACING_OFFER_DEGREES} of. The
+ * qualitative way to name the top of a free-form shape, so it is offered
+ * only when a pick is a free-form, revolved or extruded face. Picks on
+ * planes, cylinders, cones, spheres and tori get none: their own atoms
+ * (`onPlane`, `above`, `farthest`, the classes) name them more tightly,
+ * where `facing()` would widen to every face tilted within its angle and,
+ * closing a conjunction first, change the code an ordinary solid's picks
+ * have always written.
+ */
+function facingAtoms(probes: FaceProbe[]): FaceAtom[] {
+  if (probes.length === 0 || probes.some(p => p.meanNormal === null)) {
+    return [];
+  }
+  if (!probes.some(p => FACING_FACE_TYPES.has(p.props.surfaceType))) {
+    return [];
+  }
+  const cosine = Math.cos((FACING_OFFER_DEGREES * Math.PI) / 180);
+  const direction = PRINCIPAL_DIRECTIONS.find(d =>
+    probes.every(p => p.meanNormal!.normalize().dot(d.vector) >= cosine));
+  if (!direction) {
+    return [];
+  }
+  return [{
+    code: `.facing('${direction.name}')`,
+    addTo: b => b.facing(direction.name),
+    weight: 23, constants: 0, needsScope: false,
+  }];
 }
 
 /**
@@ -474,6 +649,15 @@ function belongsToFaceAtoms(probes: EdgeProbe[], params: ParameterLink[]): EdgeA
       weight: 18, constants: 0, needsScope: true,
     });
   }
+  for (const kind of ['sphere', 'freeform'] as const) {
+    if (probes.every(p => p.adjacentFaces.some(f => f.surfaceType === kind))) {
+      atoms.push({
+        code: `.belongsToFace(face().${kind}())`,
+        addTo: b => b.belongsToFace(new FaceFilterBuilder()[kind]()),
+        weight: 18, constants: 0, needsScope: true,
+      });
+    }
+  }
   if (probes.every(p => p.adjacentFaces.some(f => f.surfaceType === 'plane'))) {
     atoms.push({
       code: '.belongsToFace(face().planar())',
@@ -482,6 +666,205 @@ function belongsToFaceAtoms(probes: EdgeProbe[], params: ParameterLink[]): EdgeA
     });
   }
 
+  return atoms;
+}
+
+/** The face kinds step 08 added: what no plane, cylinder, cone, sphere or torus class describes. */
+const TOPOLOGY_FACE_KINDS: ReadonlySet<FaceProperties['surfaceType']> = new Set(['freeform', 'revolved', 'extruded']);
+/** The curve kinds step 08 added a class for or left unnamed: no line, arc or circle. */
+const TOPOLOGY_CURVE_KINDS: ReadonlySet<EdgeProperties['curveType']> = new Set(['spline', 'ellipse', 'other']);
+
+/**
+ * When the topology atoms — `boundary()`, `between(…)`, `boundaryOf(…)`,
+ * `adjacentTo(…)` — are offered: a pick lies on a surface body, or is (or,
+ * for an edge, bounds a face) of a kind step 08 added — a free-form,
+ * revolved or extruded face, a spline, an ellipse or another curve.
+ *
+ * Gated by circumstance, not by weight. Induction takes the descriptive
+ * atom that eliminates the most candidates and weighs only ties, so a light
+ * atom that applies to a solid's pick displaces what that pick wrote
+ * whatever its weight — and these apply everywhere: every edge of an
+ * extruded prism lies between its side faces and its end faces, and bounds
+ * exactly one face of each face bucket. A pick on a solid bounded by
+ * planes, cylinders, cones, spheres and tori is offered exactly the atoms
+ * it always was, so an existing model's picks keep writing their code. The
+ * topology atoms join where the classes and planes have little to say: a
+ * surface's rim and folds, and the faces and curves no elementary class
+ * names, where which faces meet is what survives an edit.
+ */
+export const TopologyGate = {
+  edges(probes: EdgeProbe[]): boolean {
+    return probes.some(p => p.bodyKind === 'surface'
+      || TOPOLOGY_CURVE_KINDS.has(p.props.curveType)
+      || p.adjacentFaces.some(f => TOPOLOGY_FACE_KINDS.has(f.surfaceType)));
+  },
+
+  faces(probes: FaceProbe[]): boolean {
+    return probes.some(p => p.bodyKind === 'surface' || TOPOLOGY_FACE_KINDS.has(p.props.surfaceType));
+  },
+};
+
+/**
+ * `boundary()` — every pick is on the open rim of its surface, and the
+ * universe holds an edge that is not a pick. Constant-free and the plainest
+ * name a rim has; it ranks with the classes that describe a pick outright
+ * (27), below the class atoms themselves.
+ */
+function boundaryAtoms(probes: EdgeProbe[], universe: Edge[]): EdgeAtom[] {
+  if (!probes.every(p => p.rim) || universe.length <= probes.length) {
+    return [];
+  }
+  return [{ code: '.boundary()', addTo: b => b.boundary(), weight: 27, constants: 0, needsScope: true }];
+}
+
+/** The kind filters a `between(face().<kind>(), …)` atom may name, in the order it writes them. */
+const BETWEEN_KINDS = ['planar', 'cylinder', 'cylinderCurve', 'cone', 'sphere', 'torus', 'revolved', 'extruded', 'freeform'] as const;
+export type BetweenKind = typeof BETWEEN_KINDS[number];
+
+/** The kind filter that admits a face, never sized: a flat face of any outline is `planar()`. */
+export function kindFilterName(props: FaceProperties): BetweenKind {
+  switch (props.surfaceType) {
+    case 'plane':
+    case 'circle':
+      return 'planar';
+    case 'cylinder':
+      return cylinderFilterName(props)!;
+    default:
+      return props.surfaceType;
+  }
+}
+
+/**
+ * Whether a face group holds `face` itself. The predicates also read a
+ * referenced face by its surface, so a face a later fillet rebuilt still
+ * counts; an atom is offered only on the group's own faces, or a box's
+ * bottom would offer itself to every face that happens to share its plane —
+ * another body's floor, a sheet lying on it — and write a reference no one
+ * meant. The oracle then runs the predicate as written, surface reading
+ * included.
+ */
+function namesFace(source: { members: Face[] }, face: Face): boolean {
+  return source.members.some(member => member.getShape().IsSame(face.getShape()));
+}
+
+/**
+ * `between(…)` atoms: the two faces every pick lies between, named
+ *
+ * - by reference (22) — two face groups a variable can name, the same group
+ *   twice for the edges inside one (`between(s.faces(), s.faces())`); and
+ * - by kind (19) — `between(face().planar(), face().freeform())`, kinds only,
+ *   never a size, so no dimension edit can break it.
+ *
+ * Offered when every pick bounds two faces (a rim edge lies between
+ * nothing) and some pair of its faces is in the two groups.
+ */
+function betweenAtoms(probes: EdgeProbe[], sources: FaceSource[]): EdgeAtom[] {
+  if (probes.some(p => p.owningFaces.length < 2)) {
+    return [];
+  }
+  const atoms: EdgeAtom[] = [];
+  /** Whether some two distinct faces of each pick satisfy `inA` and `inB`. */
+  const everyPickBetween = (inA: (probe: number, face: number) => boolean, inB: (probe: number, face: number) => boolean) =>
+    probes.every((p, k) => p.owningFaces.some((_, i) =>
+      inA(k, i) && p.owningFaces.some((__, j) => i !== j && inB(k, j))));
+
+  const kinds = probes.map(p => p.owningFaces.map(face => kindFilterName(FaceProps.of(face))));
+  for (let a = 0; a < BETWEEN_KINDS.length; a++) {
+    for (let b = a; b < BETWEEN_KINDS.length; b++) {
+      const [kindA, kindB] = [BETWEEN_KINDS[a], BETWEEN_KINDS[b]];
+      if (!everyPickBetween((k, i) => kinds[k][i] === kindA, (k, j) => kinds[k][j] === kindB)) {
+        continue;
+      }
+      atoms.push({
+        code: `.between(face().${kindA}(), face().${kindB}())`,
+        addTo: builder => builder.between(new FaceFilterBuilder()[kindA](), new FaceFilterBuilder()[kindB]()),
+        weight: 19, constants: 0, needsScope: true,
+      });
+    }
+  }
+
+  // Only groups that hold a face of the first pick can be either side.
+  const candidates = sources.filter(source => probes[0].owningFaces.some(face => namesFace(source, face)));
+  const named = probes.map(p => p.owningFaces.map(face => new Set(candidates.filter(source => namesFace(source, face)))));
+  let offered = 0;
+  for (let a = 0; a < candidates.length && offered < MAX_REFERENCE_ATOMS; a++) {
+    for (let b = a; b < candidates.length && offered < MAX_REFERENCE_ATOMS; b++) {
+      const [groupA, groupB] = [candidates[a], candidates[b]];
+      if (!everyPickBetween((k, i) => named[k][i].has(groupA), (k, j) => named[k][j].has(groupB))) {
+        continue;
+      }
+      offered++;
+      atoms.push({
+        code: `.between({{ref}}.${groupA.accessor}(), {{ref2}}.${groupB.accessor}())`,
+        addTo: builder => builder.between(groupA.resolve() as unknown as ISceneObject, groupB.resolve() as unknown as ISceneObject),
+        weight: 22, constants: 0, needsScope: true,
+        ref: groupA.feature, ref2: groupB.feature,
+      });
+    }
+  }
+  return atoms;
+}
+
+/** How many reference atoms of one predicate a pick is offered: each costs an evaluation over the universe. */
+const MAX_REFERENCE_ATOMS = 4;
+
+/**
+ * `boundaryOf({{ref}})` — the perimeter of a face group a variable can name:
+ * every pick bounds exactly one face of the group. Whether the picks are the whole
+ * perimeter or a part the rest of the conjunction narrows is induction's
+ * to find and the oracle's to confirm.
+ */
+function boundaryOfAtoms(probes: EdgeProbe[], sources: FaceSource[]): EdgeAtom[] {
+  const atoms: EdgeAtom[] = [];
+  for (const source of sources) {
+    if (atoms.length >= MAX_REFERENCE_ATOMS) {
+      break;
+    }
+    if (!probes.every(p => p.owningFaces.filter(face => namesFace(source, face)).length === 1)) {
+      continue;
+    }
+    atoms.push({
+      code: `.boundaryOf({{ref}}.${source.accessor}())`,
+      addTo: b => b.boundaryOf(source.resolve() as unknown as ISceneObject),
+      weight: 21, constants: 0, needsScope: true,
+      ref: source.feature,
+    });
+  }
+  return atoms;
+}
+
+/**
+ * `adjacentTo({{ref}})` — a face or edge group a variable can name that
+ * every picked face touches: it shares an edge with a face of the group
+ * (and is not one, as the predicate leaves the group's own faces out), or
+ * one of its edges is in the edge group (`adjacentTo(s.boundaryEdges())`,
+ * the faces along a rim). Edge groups are read by identity, as the
+ * predicate reads an edge reference.
+ */
+function adjacentToAtoms(probes: FaceProbe[], faceSources: FaceSource[], edgeSources: EdgeSource[]): FaceAtom[] {
+  const atoms: FaceAtom[] = [];
+  const offer = (source: { feature: SceneObject; accessor: string; resolve: () => SceneObject }) => atoms.push({
+    code: `.adjacentTo({{ref}}.${source.accessor}())`,
+    addTo: b => b.adjacentTo(source.resolve() as unknown as ISceneObject),
+    weight: 21, constants: 0, needsScope: true,
+    ref: source.feature,
+  });
+  for (const source of faceSources) {
+    if (atoms.length >= MAX_REFERENCE_ATOMS) {
+      return atoms;
+    }
+    if (probes.every(p => !namesFace(source, p.face) && p.neighbours.some(face => namesFace(source, face)))) {
+      offer(source);
+    }
+  }
+  for (const source of edgeSources) {
+    if (atoms.length >= MAX_REFERENCE_ATOMS) {
+      return atoms;
+    }
+    if (probes.every(p => p.face.getEdges().some(edge => source.members.some(member => member.getShape().IsSame(edge.getShape()))))) {
+      offer(source);
+    }
+  }
   return atoms;
 }
 
@@ -603,9 +986,11 @@ function faceRefAtoms(probes: EdgeProbe[], sources: FaceSource[]): EdgeAtom[] {
 function wireRefAtoms(probes: EdgeProbe[], sources: FaceSource[]): EdgeAtom[] {
   const atoms: EdgeAtom[] = [];
   for (const source of sources) {
+    const bySurface = sameSurfaceReaches(source);
     const roles = probes.map(p => {
       const owner = p.owningFaces.find(face =>
-        source.members.some(m => m.compareTo(face) || FaceQuery.isSameSurface(face, m)));
+        source.members.some(m => m.compareTo(face)
+          || (bySurface && p.bodyKind === 'solid' && FaceQuery.isSameSurface(face, m))));
       return owner ? owner.wireRoleOf(p.edge.getShape()) ?? undefined : undefined;
     });
     const role = sharedString(roles);
@@ -621,6 +1006,20 @@ function wireRefAtoms(probes: EdgeProbe[], sources: FaceSource[]): EdgeAtom[] {
     });
   }
   return atoms;
+}
+
+/**
+ * Whether a loop atom may find a pick's face in `source` by its surface and
+ * not only by identity. That is what lets a solid's rim, reshaped by later
+ * fillets, still be named by the face group it was built as. Across a
+ * surface it would name a pick through a face that only shares its plane: a
+ * plate's hole written as `holeOf(block.startFaces())` because the plate
+ * lies on the block's bottom. So it holds for a pick on a solid and a group
+ * that holds no surface, and a surface's loops are named through its own
+ * faces.
+ */
+function sameSurfaceReaches(source: FaceSource): boolean {
+  return !source.feature.getShapes().some(shape => shape.isBody() && !shape.isSolid());
 }
 
 /** `onPlane` atom whose offset runs along the plane normal, not the raw axis. */
@@ -755,10 +1154,14 @@ function rankAtoms<B extends RankBuilder>(probes: RankProbe[], universe: Shape[]
 /**
  * `above`/`below` threshold atoms per principal plane. The threshold is a
  * "nice" number placed in the gap between the picked shapes' extent and the
- * nearest universe vertex beyond it — the classic decision-stump cut, and the
+ * nearest universe shape beyond it — the classic decision-stump cut, and the
  * separator that distinguishes repeat instances from their twins. All cuts
- * are computed in normal-signed coordinates: `above(P, o)` keeps points whose
- * signed distance along P's normal exceeds `o`.
+ * are computed in normal-signed distances from the principal plane:
+ * `above(P, o)` keeps shapes whose distances along P's normal all exceed
+ * `o`. The picks' span comes from `targetDistances`; a universe shape is
+ * read by `distancesPastSpan` — the distances the predicates judge its side
+ * by (end vertices, or a curved shape's extent), or cheaper stand-ins that
+ * lie on the same side of the picks' span and no farther from it.
  *
  * A cut that lands exactly at 0 is not a synthetic gap number but the datum
  * plane itself: the picks straddle a principal plane, and the rendered form
@@ -767,19 +1170,21 @@ function rankAtoms<B extends RankBuilder>(probes: RankProbe[], universe: Shape[]
  * most importantly — while still deferring to the exact-plane and qualitative
  * forms. Synthetic mid-gap cuts keep the low threshold weight.
  */
-function thresholdAtoms<B>(
-  targetPoints: Point[],
-  universePointSets: Point[][],
+function thresholdAtoms<B, S extends Shape>(
+  targetDistances: (plane: Plane) => number[],
+  universe: S[],
+  distancesPastSpan: (shape: S, plane: Plane, lo: number, hi: number) => number[],
   above: (b: B, plane: 'xy' | 'xz' | 'yz', offset: number) => unknown,
   below: (b: B, plane: 'xy' | 'xz' | 'yz', offset: number) => unknown,
 ): Atom<B>[] {
   const atoms: Atom<B>[] = [];
   for (const plane of PRINCIPAL_PLANES) {
-    const sign = planeNormalSign(plane);
-    const targetCoords = targetPoints.map(pt => sign * pt[plane.axis]);
+    const datum = toPlane(plane.name);
+    const targetCoords = targetDistances(datum);
     const targetLo = Math.min(...targetCoords);
     const targetHi = Math.max(...targetCoords);
-    const universeCoords = universePointSets.flat().map(pt => sign * pt[plane.axis]);
+    const universeCoords = universe.flatMap(shape =>
+      distancesPastSpan(shape, datum, targetLo - sharedTolerance(), targetHi + sharedTolerance()));
 
     const beyondLo = universeCoords.filter(v => v < targetLo - sharedTolerance());
     if (beyondLo.length > 0) {
@@ -814,6 +1219,20 @@ function thresholdAtoms<B>(
     }
   }
   return atoms;
+}
+
+/**
+ * The distances from `plane` a picked face's `above` / `below` cuts are
+ * placed clear of. A face judged by its extent spans exactly that. A face
+ * judged by its boundary vertices can bulge past them — a half-round pocket
+ * end past its two straight edges — so its boundary edges' midpoints count
+ * too: a cut then falls beyond the bulge where the vertices alone would
+ * let it pass through the picked face.
+ */
+function pickedFaceDistances(probe: FaceProbe, plane: Plane): number[] {
+  return isJudgedByVertices(probe.face)
+    ? probe.points.map(point => plane.signedDistanceToPoint(point))
+    : faceSideDistances(probe.face, plane);
 }
 
 /**
@@ -854,6 +1273,9 @@ export function niceValueInGap(lo: number, hi: number): number | null {
   return mid;
 }
 
+/** The face types the negated face classes are not offered for: a plane, a cylinder, a cone, a torus, a round flat face. */
+const ELEMENTARY_FACE_TYPES: ReadonlySet<FaceProperties['surfaceType']> = new Set(['plane', 'circle', 'cylinder', 'cone', 'torus']);
+
 type CylinderFilterName = typeof CYLINDER_FILTERS[number];
 const CYLINDER_FILTERS = ['cylinder', 'cylinderCurve'] as const;
 
@@ -871,6 +1293,13 @@ function cylinderFilterName(props: FaceProperties): CylinderFilterName | undefin
 
 function sharedString<T extends string>(values: (T | undefined)[]): T | null {
   if (values.length === 0 || values[0] === undefined) {
+    return null;
+  }
+  return values.every(v => v === values[0]) ? values[0] : null;
+}
+
+function sharedBoolean(values: boolean[]): boolean | null {
+  if (values.length === 0) {
     return null;
   }
   return values.every(v => v === values[0]) ? values[0] : null;

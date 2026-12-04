@@ -22,6 +22,12 @@ website/docs/
   sketching/         introduction; primitives/, compound/, tools/, constraints/{positional,dimensional}
   3d-operations/     introduction, selection-and-filters, extrude, revolve, sweep, loft,
                      shell, fillet, chamfer, wrap, rib, helix, split
+  curves/            introduction (what a curve is, the curve tools), intersect, project, offset, bridge,
+                     composite
+  surfaces/          introduction (what a surface is, the Solid / Surface tabs, the surface tools: one
+                     table row per tool as it lands; a tool that is a tab of a 3D operation is
+                     documented on that operation's page, under a "Surface" heading), thicken, offset, fill,
+                     trim (trimming a surface with Split, Keep Front / Back; split itself stays in 3d-operations/)
   booleans/          introduction, fuse, common, subtract
   transforms/        introduction, translate, rotate, mirror
   patterns/          copy, repeat
@@ -280,12 +286,20 @@ Max dist / Center dist / Axis dist / Parallel dist / Angle*, plus *Total
 length / Total area*. Works the same on assembly instances. Unit menu:
 document unit / mm / in / *Same as project*.
 
-**Feature toolbar** (part mode) — **Sketch** (pick a face or plane), the
-create tools **Extrude**, **Revolve**, **Sweep**, **Loft**, **Wrap**,
-**Helix**, **Rib**, the pick tools **Fillet**, **Chamfer**, **Shell**,
-**Offset** (face outline), then **Plane**, **Repeat**, **Copy**, **Mirror**,
-**Rotate**, **Boolean** (Fuse / Subtract / Common), and the structure tools
-**Part** (appends `part('Part N', () => {})`) and **Connector**. The pick
+**Feature toolbar** (part mode), left to right — **Undo** / **Redo**,
+**Find** (Quick Find), **Part** (appends `part('Part N', () => {})`), then
+**Sketch** (pick a face or plane), **Plane**, **Extrude**, **Revolve**,
+**Sweep**, **Loft**, **Shell**; the modify tools **Fillet**, **Chamfer**,
+**Draft**; **Wrap**, **Rib**, **Hole**; **Repeat**, **Copy**; **Boolean**
+(Fuse / Subtract / Common), **Split**; the **Transform** menu (**Mirror**,
+**Translate**, **Rotate**), the **Curves** menu (**Helix**, **Intersect**,
+**Project**, **Offset**, **Bridge**, **Composite**), the **Surfaces** menu
+(**Thicken**, **Offset**, **Fill**, **Delete face**); **Color**,
+**Connector**, and the **Custom** menu. Extrude, Revolve, Sweep and Loft
+open on **Solid** / **Surface** tabs. A menu tool pinned from its cell sits
+right after its menu's button. A tool that cannot run now is greyed
+(faded), never hidden: no tool disappears because of what the scene
+holds. The pick
 tools show a small panel with one value (**Radius** / **Distance** /
 **Thickness**, defaults 1 / 1 / -2) and take edge or face clicks in the
 viewport; right-clicking a pick opens the multi-select menu (tangent chain,
@@ -303,21 +317,194 @@ Dialog fields:
   horizontal/vertical on near-axis lines; hold <kbd>Ctrl</kbd> to skip one),
   **Show constraints → Dimensional / Positional**. The green **Finish sketch**
   button ends the sketch and offers the follow-up feature (Extrude, …).
-- **Extrude**: tabs **Add / Remove / New**; **Profile** slot; direction
-  **One direction / Symmetric / Two distances / Up to face** (a picked face,
-  *first face* or *last face*); **Distance** (or **Depth** on Remove;
-  *Through all* on Remove); **Draft** angle; end **Offset**; **Drill holes**
-  toggle; **Thin** toggle with thickness.
-- **Revolve**: tabs Add / Remove / New; **Profile**; **Axis** slot (an axis
-  or edge picked in 3D, or the X / Y / Z quick buttons); **Angle**; **Thin**.
-- **Sweep**: tabs; **Profile**; **Path** (a sketch, a helix, or picked edges).
-- **Loft**: tabs; **Sketches — in loft order** (reorderable); **Guides —
-  optional, up to 2**; start / end condition (none / normal / tangent) with a
-  magnitude; **Thin**.
+- **Extrude**: tabs **Solid / Surface**, then **Add / Remove / New**; the
+  **Sketch** slot (a sketch, or a flat face of a solid) with **Pick
+  regions** under it; **Direction** **One direction / Symmetric / Two
+  directions / Up to face / Up to first face / Up to last face**;
+  **Distance** (or **Depth** on Remove; **Through all** on Remove); **Draft
+  angle**; **End offset**; **Drill holes** toggle; **Thin walls** toggle
+  with thickness; **Scope**. On **Surface** the Add / Remove / New row,
+  Scope, Draft angle, Drill holes, Through all and the up-to-face
+  directions leave the dialog, Thin walls is greyed out, and the Sketch
+  slot gives way to a **Profile** row: a sketch or a curve whole, or edges
+  of a body (double-click / right-click grow the edges), with the prompt
+  *Pick a sketch, a curve, or edges of a body*. An open sketch under Solid
+  shows the message *extrude: the profile is open, so it encloses nothing
+  to fill. Close it, turn on Thin walls, or choose Surface to make a
+  surface from it.* It opens on Solid; a curve or edges of a body selected
+  before clicking Extrude open it on Surface with them in the Profile row (a
+  selected face opens on Solid as the profile face). The Profile row holds
+  several things together (a sketch, curves, edges): a click adds, a click
+  on what it holds or its chip's ✕ takes off, and the statement gets one
+  argument each (`extrude(25, s, br).surface()`). Under the row the link
+  **Pick sketch edges** / **Done** (hint *Click edges of a sketch*) makes a
+  click on a sketch's wire or on an entity's timeline row that one edge
+  (chip *Spline · s*, written `s.geometries.sp1`) instead of the whole
+  sketch; Revolve's and Sweep's Profile rows have the same link.
+- **Revolve**: tabs **Solid / Surface**, then **Add / Remove / New**; the
+  **Sketch** slot with **Pick regions** under it; **Axis** slot (a world
+  axis clicked in 3D, an `axis()` line or row, a straight edge, a
+  connector); **Angle (°)**; **Symmetric**; **Thin walls**; **Scope**. On
+  **Surface** the Add / Remove / New row and Scope leave the dialog, Thin
+  walls is greyed out, and the Sketch slot gives way to the **Profile** row
+  of Extrude's Surface tab; the Axis, Angle and Symmetric stay. An edge
+  click goes to whichever of Axis and Profile is armed. An open sketch under
+  Solid shows *revolve: the profile is open, so it encloses nothing to fill.
+  Close it, turn on Thin walls, or choose Surface to make a surface from
+  it.*; a profile crossing the axis *revolve: the profile crosses the axis.
+  Keep it on one side; it may touch the axis.* It opens on Solid with the
+  Axis armed; a curve, or two or more edges of a body, selected before
+  clicking Revolve open it on Surface with them in the Profile row and the
+  Axis still armed. One edge selected alone is not taken (it may be the
+  axis).
+- **Sweep**: tabs **Solid / Surface**, then **Add / Remove / New**; the
+  **Sketch** slot with **Pick regions** under it; **Path** (a sketch, a
+  helix or any other curve, or picked edges); **Extend** with **Start** /
+  **End**; **Thin walls**; **Scope**. On **Surface** the Add / Remove / New
+  row and Scope leave the dialog, Thin walls is greyed out, and the Sketch
+  slot gives way to the **Profile** row of Extrude's Surface tab (with
+  **Pick sketch edges**); the Path and Extend stay. Edge clicks, sketch
+  wires and timeline rows go to whichever of Path and Profile is armed. An
+  open sketch under Solid shows *sweep: the profile is open, so it encloses
+  nothing to fill. Close it, turn on Thin walls, or choose Surface to make a
+  surface from it.*; a path with a sharp corner under Surface *sweep: a
+  surface cannot be swept around a sharp corner yet. Round the corner in
+  the path, or sweep each straight run separately.* It opens on Solid with
+  the Path armed. What is selected before clicking Sweep is sorted by
+  whether it is closed: a closed curve, or edges of a body closing a loop
+  (one round edge alone among them), open it on Surface with them in the
+  Profile row and the Path still armed, on a source the profile does not
+  hold; a helix, an open curve, one edge or an open chain of edges fill
+  the Path as clicks there would. A path selected alone leaves the dialog
+  on Solid with the Sketch slot armed; selected with something closed, both
+  are filled and the Path, the second slot, stays armed. More than one open
+  curve or chain, a fork, a face, a vertex or a sketch take nothing. A
+  path that forks
+  shows the refusal with its point in the dialog; so does a Rib spine that
+  forks.
+- **Loft**: tabs **Solid / Surface**, then **Add / Remove / New**;
+  **Sketches — in loft order** (reorderable; faces picked in 3D too);
+  **Guides — optional, up to 2** (prompt *Pick guide sketches or curves*);
+  **Connections**; **Start condition** / **End condition** (None / Normal /
+  Tangent) with a magnitude; **Thin walls**; **Scope**. On **Surface** the
+  Add / Remove / New row and Scope leave the dialog, Thin walls is greyed
+  out, and the list reads **Profiles — in loft order** with the prompt
+  *Pick sketches, curves or edges of a body* and the **Pick sketch edges** /
+  **Done** link under it; each row is one profile, one argument: a sketch
+  or a curve whole, a single sketch edge (chip *Arc · s*), or edges of a
+  body, which join the last row while they carry on its chain (*Picked
+  edges (4)*) and start the next profile otherwise. While a profile is open
+  the Guides and Connections slots are greyed out with *Guides need closed
+  profiles: profile 2 is open.* / *Connections need closed profiles: …*
+  (their chips kept, not written) and Tangent is disabled (*A tangent
+  takeoff needs closed profiles: …*). An open sketch under Solid shows
+  *loft: profile 1 is open, so it encloses nothing to fill. Close it, turn
+  on Thin walls, or choose Surface to make a surface from it.*; a curve, a
+  sketch edge or body edges picked among the profiles under Solid *Profile
+  2 is a curve, and a solid fills what its profiles enclose. Take it off,
+  or choose Surface.* (a curve the edited statement has is left to the
+  engine); a face under
+  Surface *Profile 1 is a face, and a surface is made from curves. Take it
+  off, or choose Solid.* It opens on Solid; two or more curves or chains of
+  edges selected before clicking Loft open it on Surface with each a
+  profile in the order selected, two or more faces on Solid; one alone,
+  a mix, a vertex or a fork take nothing.
 - **Rib**: **Spine sketch**, thickness, parallel / extend / draft, scope.
 - **Wrap**: sketch, **Cylindrical face** slot, thickness, Add / Remove / New.
 - **Helix**: **From axis** / **From face** source, **Radius**, **Pitch**,
   **Turns**, height, **end radius**, **start offset / end offset**.
+- **Intersect** (Curves menu): two rows, **First** and **Second**, each
+  taking several picks — a face of a solid as that face, a face of a
+  surface as the whole surface, a surface's timeline row. First opens
+  armed; its first pick arms Second. Double-click / right-click grow the
+  armed row by a face's group. No datum planes (code only).
+- **Project** (Curves menu; tip *Project a curve onto faces*): rows
+  **Curves** (sketches and curves whole, edges of bodies), **Onto** (faces,
+  surfaces whole), **Mode** (**Along direction** / **Normal to surface**),
+  **Direction** (shown along a direction only; empty = the curves' plane
+  normal; a world axis, an axis, a straight edge, a connector, a plane or a
+  planar face; armed by a click on it) and **Keep** (**Nearest** / **All**).
+  Curves opens armed; its first pick arms Onto. Not the sketch toolbar's
+  **Project**, which lays geometry onto the sketch plane.
+- **Offset** (Curves menu; tip *Offset a curve along faces*; dialog title
+  **Offset curve**): rows **Edges** (edges of bodies, sketches and curves
+  whole), **On faces** (faces, surfaces whole) and **Distance** (a number
+  or an expression, never zero; negative = the other side). Edges opens
+  armed; its first pick arms On faces, which is never filled from the
+  edges. Not Surfaces › **Offset** nor the sketch toolbar's **Offset**.
+- **Bridge** (Curves menu; tip *Join two curve ends smoothly*): **From** and
+  **To** end rows, each followed by its **Continuity** (**Position** /
+  **Tangent** / **Curvature**, default Tangent) and **Magnitude** (default
+  1, hidden at Position). Hovering an edge floats its nearer end; a click
+  takes it (a sketch's edge as the vertex at that end); a vertex dot takes
+  that point, and a corner of a solid or surface or a sketch point locks
+  its end's continuity at Position with a hint. From opens armed; its
+  first pick arms To.
+- **Composite** (Curves menu, last; tip *Join curves and edges into one
+  curve*; dialog title **Composite Curve**; timeline row *Composite Curve
+  n*): one row, **Pieces**, taking any number of picks in the order the
+  curve is walked — an edge of a solid or a surface as that edge, a sketch
+  or a curve whole — with the hint *The curve starts at the first piece.*
+  under it. No options. Pieces that do not touch are noted (*The pieces
+  form N separate curves.*), not refused; pieces that fork are refused
+  with the point. An edit opens on one chip per piece as written, each
+  with its ✕; a piece taken out and picked again goes back at the end as
+  it was written.
+- **Thicken** (Surfaces menu, first; tip *Give a surface a thickness: make
+  a solid of it*; dialog title **Thicken**, edit title **Edit thicken**;
+  timeline row *Thicken n*): **Add / Remove / New** tabs; **Surfaces**
+  (several picks: a face of a surface or a surface's timeline row takes the
+  whole surface, a face of a solid that face; double-click / right-click
+  grow the faces of a solid; prompt *Pick surfaces, or faces of a solid*);
+  **Thickness** (a number or an expression, never zero, hint *A negative
+  thickness goes to the other side.*); **Symmetric** toggle; **Scope**
+  (hidden on New). Opens on Add with Surfaces armed; surfaces or faces
+  selected before clicking Thicken fill the row, all or none. The preview
+  is the solid in the add or remove colour; a refusal (a thickness past the
+  surface's tightest bend, a closed surface) shows in place of it. An edit
+  opens on one chip per surface as written. On the Surface tab of Extrude,
+  Revolve, Sweep and Loft, the greyed Thin walls toggle's tooltip reads *A
+  surface has no walls — thicken it afterwards with Surfaces › Thicken*.
+- **Offset** (Surfaces menu, second; tip *Offset faces into a new surface*;
+  dialog title **Offset surface**, edit title **Edit offset surface**;
+  timeline row *Offset Surface n*): **Faces** (several picks: a face of a
+  surface or a surface's timeline row takes the whole surface, a face of a
+  solid that face; double-click / right-click grow the faces of a solid;
+  prompt *Pick faces of a solid, or surfaces*); **Distance** (a number or
+  an expression; zero is taken and copies the faces; hint *A negative
+  distance goes to the other side; zero copies the faces.*). No operation,
+  no scope. Opens with Faces armed; faces or surfaces selected before
+  clicking Offset fill the row, all or none. The preview is the surface in
+  green; a refusal (a distance past the faces' tightest bend, an offset the
+  kernel could not make) shows in place of it. An edit opens on one chip
+  per face argument as written, or *Current: last selection* for a
+  statement that names none (it offsets the `select(…)` before it). There
+  is no toolbar Offset button any more: the old face-outline tool is gone.
+- **Fill** (Surfaces menu, third; tip *Fill a closed loop of edges with a
+  surface*; dialog title **Fill**, edit title **Edit fill**; timeline row
+  *Fill n*): **Boundary** (several picks, side by side: an edge of a solid
+  or a surface as that edge, a line / arc / circle / ellipse / spline of a
+  sketch as that one curve (chip *Line · Sketch*, written
+  `s.geometries.l1`), a curve object whole; a side of a rect or another
+  one-statement shape takes its sketch, and so does a sketch's timeline
+  row; double-click a surface's rim edge for its loop or a sketch line for
+  its chain, right-click an edge of a body for loops and tangent chains;
+  prompt *Pick the edges and curves that form one closed loop*); **Continuity** tabs
+  **Position** (default) / **Tangent** / **Curvature**; **Adjacent faces**
+  (optional, single faces only, a surface's too; hidden on Position; hint
+  *Empty: the faces along a surface's rim*); **Guides** (optional: what
+  Boundary takes, and vertices). No operation, no scope. Opens with
+  Boundary armed and stays there: click Adjacent faces or Guides to arm
+  them. Edges selected before clicking Fill go into Boundary, all or none.
+  The preview is the surface in green; while the loop is open it is a
+  stand-in closed by straight sides, with the open ends in an orange line
+  under the statement preview, and Apply repeats that message instead of
+  writing; a single straight edge shows the message alone, in red. Warnings (an edge of a solid matched by
+  position only, a continuity not reached) show in an orange box under the
+  statement preview and do not stop Apply; the applied row carries a
+  warning mark. An edit opens Boundary and Adjacent faces on *Current: …*
+  chips and Guides on one chip per guide as written; with a guide written
+  as a point the edit shows no preview.
 - **Plane**: type **Offset / Mid plane / From edge**, **Base** slot (a face,
   an origin plane quad in the viewport, or a plane row in the timeline),
   **Distance**, edge position 0–1, per-axis rotation.
@@ -333,12 +520,27 @@ Dialog fields:
   feature it repeated). Repeat refuses connectors and points to Copy.
 - **Rotate**: tabs **Move** (turn in place) / **Copy** (keep originals, add
   turned copies); **Solids** slot; **Axis** slot; **Angle**.
-- **Split**: **Cut** slot (origin plane, plane feature, planar face, or a
-  sketch edge — a line cuts flat, a curve along its swept surface); **Solids**
-  slot (empty = all solids in scope); **Keep** dropdown last (**Both sides /
-  Front side / Back side**). No offset field — offset the plane itself. Click
-  a slot before picking in the viewport. The preview shows removed pieces in
-  red.
+- **Split** (toolbar button beside Boolean, tip *Split solids and
+  surfaces*, Quick Find also by *trim*, *cut surface*, *split surface*; no
+  Surfaces menu cell — surfaces are trimmed here with Keep Front / Back;
+  dialog title **Split**, edit title **Edit split**; timeline row *Split n*): **Cut** row (prompt *Pick a plane, a
+  sketch line, a surface or a curve*: an origin plane quad, a `plane()` quad
+  or row, a sketch line / arc / circle / ellipse / spline by its wire or row
+  (chip *Sketch line — line n*), a face of a surface or a surface's row
+  (the whole surface), a curve's edge or row (the whole curve), faces of a
+  solid or edges of a body one by one — one kind at a time, a pick of
+  another kind replaces it; the origin planes show while it is armed);
+  **Targets** row (solids and surfaces whole, numbered; empty = all solids
+  in scope, prompt *All solids — or pick the solids and surfaces to split*);
+  **Keep** dropdown last (**Both sides / Front side / Back side**). No offset
+  field — offset the plane itself. Opens with Cut armed; a timeline row the
+  armed row cannot take lands in the other one. A selection made before it
+  opens fills Targets, a clicked plane fills Cut. The preview draws the cut
+  (a curve as a line) and the pieces: removed ones red, a surface's kept
+  ones green. *split: the cut does not divide any of the targets.* shows in
+  the orange warnings box; a refusal (a surface or a curve given a solid)
+  in red, and Apply repeats it instead of writing. An edit opens Cut on a
+  *Current: …* chip whatever the cut is.
 - **Boolean**: **Fuse / Subtract / Common**, **Target** and **Tool** solids.
 - **Connector**: **Source** slot (hover faces/edges to see anchor candidates
   — face centre, edge centre / start / end — as a translucent frame; click to

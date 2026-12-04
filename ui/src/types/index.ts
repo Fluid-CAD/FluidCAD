@@ -187,7 +187,8 @@ export type ObjectType =
 // Shape types — the geometric representation of a scene object
 // ---------------------------------------------------------------------------
 
-export type ShapeType = 'solid' | 'face' | 'wire' | 'edge' | 'vertex';
+/** `surface` is a surface body: faces and edges like a solid's, with an open rim and no inside. */
+export type ShapeType = 'solid' | 'surface' | 'face' | 'wire' | 'edge' | 'vertex';
 
 // ---------------------------------------------------------------------------
 // Mesh render options
@@ -209,6 +210,12 @@ export type FaceMeshOptions = {
    */
   slopeOffset?: boolean;
   /**
+   * The colour an unpainted face rests in, in place of the theme's solid
+   * face colour — a surface's faces. Unlike `color` it is no overlay: the
+   * faces stay opaque and write depth.
+   */
+  restColor?: string;
+  /**
    * Draw a mesh the page's mesh cache holds with the geometry the cache
    * shares (S6b, P6: every instance of a template, every render keeping the
    * shape) — only for meshes nothing rewrites in place: a solid's faces.
@@ -228,6 +235,13 @@ export type EdgeMeshOptions = {
    * only — a sketch's lines are rewritten in place while they are dragged.
    */
   sharedGeometry?: boolean;
+  /**
+   * The line is a curve's (a scene object of only wires or edges): when
+   * depth-tested it is visible where its centerline is, against the faces'
+   * depth (see meshes/shape-meshes/curve-line.ts), so the faces it lies on
+   * do not swallow its band.
+   */
+  curve?: boolean;
 };
 
 export type MeshRenderOptions = {
@@ -255,6 +269,8 @@ export type SceneObjectMesh = {
   edgeIndex?: number;
   /** solid-edges only — a tangent (G1) junction between two faces (dimmed when dimTangentEdges is on). */
   smooth?: boolean;
+  /** solid-edges only — the edge bounds one face: the open rim of a surface, drawn in the rim style. */
+  boundary?: boolean;
   /**
    * solid-edges only — per segment (`indices` pair), the vectors into the
    * faces either side of it, as long as each face runs flat, six numbers,

@@ -12,5 +12,5 @@ export { default as spline } from './spline.js';
 export { default as text } from './text.js';
 export { default as image } from './image.js';
 export { origin, xAxis, yAxis } from './datum.js';
-export { default as region, far } from './region.js';
+export { default as region, far, crossing } from './region.js';
 export type { SketchDatum } from '../../features/2d/solved/datum.js';

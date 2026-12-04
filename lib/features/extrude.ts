@@ -1,12 +1,14 @@
 import { BuildSceneObjectContext, SceneObject } from "../common/scene-object.js";
 import { Extruder } from "./simple-extruder.js";
+import { ExtrudeExtent } from "./extrude-extent.js";
+import { ExtrudeSurface } from "./extrude-surface.js";
+import { Profiler } from "../common/profiler.js";
 import { cutWithSceneObjects } from "../helpers/scene-helpers.js";
 import { Extrudable } from "../helpers/types.js";
-import { ClassifiedFaces, ExtrudeBase } from "./extrude-base.js";
+import { ClassifiedFaces, ExtrudeBase, type ProfileSource } from "./extrude-base.js";
 import { Edge } from "../common/edge.js";
 import { Face } from "../common/face.js";
 import { Shape } from "../common/shape.js";
-import { FaceMaker2 } from "../oc/face-maker2.js";
 import { BooleanOps } from "../oc/boolean-ops.js";
 import { EdgeOps } from "../oc/edge-ops.js";
 import { ShapeOps } from "../oc/shape-ops.js";
@@ -17,13 +19,21 @@ import { throughAllLength } from "../helpers/through-all.js";
 import { mmTol } from "../units/tolerance.js";
 
 export class Extrude extends ExtrudeBase {
-  constructor(public distance: number, source?: Extrudable | SceneObject) {
+  constructor(public distance: number, source?: ProfileSource) {
     super(source);
   }
 
   build(context: BuildSceneObjectContext) {
     const p = context.getProfiler();
 
+    if (this.isSurface()) {
+      p.record('Extrude surface', () => ExtrudeSurface.build(this, this.extent()));
+      this.setFinalShapes(this.getShapes());
+      return;
+    }
+
+    this.requireOneProfile();
+    this.requireFillableSource();
     const plane = p.record('Get source plane', () => this.getSourcePlane());
 
     const pickedFaces = p.record('Resolve picked faces', () => this.resolveRegionFaces(plane));
@@ -78,22 +88,40 @@ export class Extrude extends ExtrudeBase {
     this.setFinalShapes(this.getShapes());
   }
 
+  /**
+   * Where the extrude runs: one sweep along the normal, or half the distance
+   * each way when symmetric. A cut's tool runs the other way, into the
+   * material. `throughAll` is the reach of a through-all cut, which has no
+   * distance of its own: one sweep runs it whole, and so does each half of a
+   * symmetric one.
+   */
+  private extent(throughAll?: number): ExtrudeExtent {
+    const endOffset = this.getEndOffset();
+    const extent = !this._symmetric
+      ? ExtrudeExtent.oneWay(throughAll ?? this.distance, endOffset)
+      : throughAll === undefined
+        ? ExtrudeExtent.symmetric(this.distance, endOffset)
+        : ExtrudeExtent.twoWay(throughAll, throughAll, endOffset);
+    return this._operationMode === 'remove' ? extent.reversed() : extent;
+  }
+
+  /** The extruder of one sweep of the extent: `faces` swept by `leg`, with the statement's draft and end offset. */
+  private extruderAlong(leg: number, faces: Face[], plane: Plane, profiler?: Profiler): Extruder {
+    return new Extruder(faces, plane, leg, this.getDraft(), this.getEndOffset(), profiler);
+  }
+
   /** Resolve the source faces for a non-thin extrude (add / symmetric / remove). */
   private resolveSourceFaces(plane: Plane, pickedFaces: Face[] | null): Face[] {
     if (this.isFaceSourced()) {
       return pickedFaces ?? this.getSourceFaces();
     }
-    return pickedFaces ?? FaceMaker2.getRegions(
-      this.extrudable.getGeometries(),
-      plane,
-      this.getDrill(),
-    );
+    return pickedFaces ?? this.sourceRegions(plane);
   }
 
   /** Plain extrude: one direction, regular face classification. */
   private buildAdd(faces: Face[], plane: Plane, context: BuildSceneObjectContext) {
     const p = context.getProfiler();
-    const extruder = new Extruder(faces, plane, this.distance, this.getDraft(), this.getEndOffset(), p);
+    const extruder = this.extruderAlong(this.extent().legs[0], faces, plane, p);
     const extrusions = p.record('Extrude faces', () => extruder.extrude());
 
     const classified: ClassifiedFaces = {
@@ -113,7 +141,7 @@ export class Extrude extends ExtrudeBase {
   /** Thin extrude: shell-like profile with inward/outward offsets. */
   private buildAddThin(thinResult: ThinFaceResult, plane: Plane, context: BuildSceneObjectContext) {
     const p = context.getProfiler();
-    const extruder = new Extruder(thinResult.faces, plane, this.distance, this.getDraft(), this.getEndOffset(), p);
+    const extruder = this.extruderAlong(this.extent().legs[0], thinResult.faces, plane, p);
     const extrusions = p.record('Extrude thin faces', () => extruder.extrude());
 
     const classified = this.classifyThinExtrusion(
@@ -270,11 +298,12 @@ export class Extrude extends ExtrudeBase {
   private buildSymmetricHalves(faces: Face[], plane: Plane, context: BuildSceneObjectContext) {
     const p = context.getProfiler();
 
-    const extruder1 = new Extruder(faces, plane, this.distance / 2, this.getDraft(), this.getEndOffset(), p);
+    const [along, against] = this.extent().legs;
+    const extruder1 = this.extruderAlong(along, faces, plane, p);
     const extrusions1 = p.record('Extrude direction 1', () => extruder1.extrude());
     const startFaces = extruder1.getEndFaces();
 
-    const extruder2 = new Extruder(faces, plane, -this.distance / 2, this.getDraft(), this.getEndOffset(), p);
+    const extruder2 = this.extruderAlong(against, faces, plane, p);
     const extrusions2 = p.record('Extrude direction 2', () => extruder2.extrude());
     const endFaces = extruder2.getEndFaces();
 
@@ -384,7 +413,6 @@ export class Extrude extends ExtrudeBase {
 
     let toolShapes: any[];
     const isThroughAll = this.distance === 0;
-    const draft = this.getDraft();
 
     if (isThroughAll && this.isFaceSourced()) {
       throw new Error("through-all is not supported with a face-sourced extrude");
@@ -400,17 +428,14 @@ export class Extrude extends ExtrudeBase {
     // The tool prisms, their classified faces and the halves a symmetric
     // tool was fused from never reach the scene: the cut's own output is the
     // stock it carves. Everything made here is freed once the cut has run.
-    const extruders: Extruder[] = [];
+    const extruders = this.extent(isThroughAll ? throughAll : undefined).legs
+      .map(leg => this.extruderAlong(leg, faces, plane));
     const scratch: Shape[] = [];
     try {
       if (this._symmetric) {
-        // Symmetric cut: create tool centered on sketch plane, fusing two halves
-        // (one on each side). For through-all, each half runs the full reach.
-        const halfDistance = isThroughAll ? throughAll : this.distance / 2;
-        const extruder1 = new Extruder(faces, plane, -halfDistance, draft, this.getEndOffset());
-        const extruder2 = new Extruder(faces, plane, halfDistance, draft, this.getEndOffset());
-        extruders.push(extruder1, extruder2);
-        const all = [...extruder1.extrude(), ...extruder2.extrude()];
+        // Symmetric cut: the tool is centered on the sketch plane, fused from
+        // two halves, one on each side.
+        const all = extruders.flatMap(extruder => extruder.extrude());
         scratch.push(...all);
         const halvesFuse = BooleanOps.fuse(all);
         scratch.push(...halvesFuse.result);
@@ -423,10 +448,7 @@ export class Extrude extends ExtrudeBase {
         }
         scratch.push(...toolShapes.filter(s => !halvesFuse.result.includes(s)));
       } else {
-        const distance = isThroughAll ? -throughAll : -this.distance;
-        const extruder = new Extruder(faces, plane, distance, draft, this.getEndOffset());
-        extruders.push(extruder);
-        toolShapes = extruder.extrude();
+        toolShapes = extruders[0].extrude();
         scratch.push(...toolShapes);
       }
 
@@ -442,14 +464,16 @@ export class Extrude extends ExtrudeBase {
     }
   }
 
+  protected override hasSurfaceMode(): boolean {
+    return true;
+  }
+
   override getDependencies(): SceneObject[] {
     return this.getSourceDependencies();
   }
 
   override createCopy(remap: Map<SceneObject, SceneObject>): SceneObject {
-    const source = this.getSource();
-    const remapped = source ? (remap.get(source) || source) : undefined;
-    return new Extrude(this.distance, remapped).syncWith(this);
+    return new Extrude(this.distance, this.remappedProfile(remap)).syncWith(this);
   }
 
   compareTo(other: Extrude): boolean {
@@ -461,12 +485,7 @@ export class Extrude extends ExtrudeBase {
       return false;
     }
 
-    const thisSource = this.getSource();
-    const otherSource = other.getSource();
-    if (!thisSource !== !otherSource) {
-      return false;
-    }
-    if (thisSource && otherSource && !thisSource.compareTo(otherSource)) {
+    if (!this.sameProfile(other)) {
       return false;
     }
 
@@ -493,12 +512,14 @@ export class Extrude extends ExtrudeBase {
   serialize() {
     return {
       extrudable: this.getSource()?.serialize(),
+      ...this.serializeMoreProfiles(),
       distance: this.distance,
       operationMode: this._operationMode !== 'add' ? this._operationMode : undefined,
       symmetric: this._symmetric || undefined,
       draft: this.getDraft(),
       endOffset: this.getEndOffset(),
       thin: this._thin,
+      ...this.serializeResultKind(),
       ...this.serializePickFields(),
     }
   }

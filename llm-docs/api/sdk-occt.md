@@ -59,9 +59,10 @@ dialog's preview. Run raw code inside `this.occ(…)`:
 - `getOC()` is the same instance **without** the scope: what it constructs
   is never freed for you.
 
-Even the scope can't free everything: the binding's `delete()` skips the
-C++ destructor, so an algorithm without a `Clear()` keeps some internals on
-the heap. A long session grows a little.
+`delete()` runs the C++ destructor, so what the scope frees is freed in
+full, an algorithm's internals included. For the same reason, never free an
+object while another one still uses it: an `Extrema_*` object keeps a
+reference to the adaptor it was built from.
 
 Raw shapes come back into the kernel's wrappers with
 `ShapeFactory.fromShape(raw)` (`fluidcad/sdk/kernel`), and a wrapper's raw

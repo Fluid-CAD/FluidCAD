@@ -11,6 +11,7 @@ import {
   BucketArguments, canBindProducer, checkBindable, producerBinding, producerFeatureType, synthesizeSelectors, SelectorChain,
   SelectorPart, StatementBindable,
 } from "./synthesis.js";
+import { isSolidReshaper, offSolidPart, offSolidRefusal } from "../common/operand-check.js";
 import {
   ApplyFeatureEditSpec,
   ApplyFeatureKind,
@@ -22,6 +23,7 @@ import {
   PickDescriptors,
   PickExplanation,
   PickRef,
+  PickSubRef,
   ProducerBindable,
   ProducerNamer,
   SelectionScene,
@@ -32,6 +34,7 @@ import {
   renderConnectorAnchorSuffix,
 } from "./types.js";
 import { Part } from "../features/part.js";
+import { SplitCutSource } from "../features/split-cutter.js";
 import { mmTol } from "../units/tolerance.js";
 
 /**
@@ -127,14 +130,6 @@ export function synthesizeApplyFeature(
       return { ok: false, reason: 'a loft profile is a face — pick faces only', pick: edge };
     }
   }
-  if (feature === 'offset') {
-    // The picks are the coplanar faces whose outlines the offset traces —
-    // the kernel's face-target overload takes no edges outside a sketch.
-    const edge = [...refs, ...chains.flatMap(c => c.members)].find(r => r.sub.type !== 'face');
-    if (edge) {
-      return { ok: false, reason: 'offset takes faces — pick faces only', pick: edge };
-    }
-  }
   if (feature === 'wrap') {
     // The pick is wrap's target: the single face the sketch wraps onto.
     if (chains.length > 0 || refs.length !== 1 || refs[0].sub.type !== 'face') {
@@ -151,6 +146,109 @@ export function synthesizeApplyFeature(
     const edge = [...refs, ...chains.flatMap(c => c.members)].find(r => r.sub.type !== 'face');
     if (edge) {
       return { ok: false, reason: 'a colour paints faces — pick faces only', pick: edge };
+    }
+  }
+  if (feature === 'intersection-curve') {
+    // The picks are the faces one side of the intersection reads: each a
+    // face of a solid or a surface.
+    const edge = pickOutsideRow([...refs, ...chains.flatMap(c => c.members)], ['face']);
+    if (edge) {
+      return { ok: false, reason: 'intersect takes faces — pick faces only', pick: edge };
+    }
+  }
+  if (feature === 'projected-curve') {
+    // The picks are one row of the projection: the edges of its source
+    // curves, or the faces of its target — one kind per row.
+    const odd = pickOutsideRow([...refs, ...chains.flatMap(c => c.members)], ['edge', 'face']);
+    if (odd) {
+      return {
+        ok: false,
+        reason: 'project takes edges for its curves and faces for its target — pick one kind per row',
+        pick: odd,
+      };
+    }
+  }
+  if (feature === 'offset-curve') {
+    // The picks are one row of the offset curve: the edges of the curves
+    // it runs beside, or the faces of { on } — one kind per row.
+    const odd = pickOutsideRow([...refs, ...chains.flatMap(c => c.members)], ['edge', 'face']);
+    if (odd) {
+      return {
+        ok: false,
+        reason: 'offset takes edges for its curves and faces for { on } — pick one kind per row',
+        pick: odd,
+      };
+    }
+  }
+  if (feature === 'curve') {
+    // The picks are pieces of the composite curve: edges of a solid or a
+    // surface. A sketch or a curve object is a whole-object pick, written
+    // as its variable, and never comes through here.
+    const face = pickOutsideRow([...refs, ...chains.flatMap(c => c.members)], ['edge']);
+    if (face) {
+      return { ok: false, reason: 'curve takes edges — pick edges only', pick: face };
+    }
+  }
+  if (feature === 'thicken') {
+    // The picks are the faces of a solid to thicken. A face of a surface is
+    // a whole-object pick, written as the surface's variable, and never
+    // comes through here.
+    const edge = pickOutsideRow([...refs, ...chains.flatMap(c => c.members)], ['face']);
+    if (edge) {
+      return { ok: false, reason: 'thicken takes faces — pick faces only', pick: edge };
+    }
+  }
+  if (feature === 'offset-surface') {
+    // The picks are the faces of a solid to offset. A face of a surface is
+    // a whole-object pick, written as the surface's variable, and never
+    // comes through here.
+    const edge = pickOutsideRow([...refs, ...chains.flatMap(c => c.members)], ['face']);
+    if (edge) {
+      return { ok: false, reason: 'offset takes faces — pick faces only', pick: edge };
+    }
+  }
+  if (feature === 'delete-face') {
+    // The picks are the faces to delete, one by one: never a whole surface
+    // (deleting every face of a body is refused), so a face of a surface
+    // comes through here as a face.
+    const edge = pickOutsideRow([...refs, ...chains.flatMap(c => c.members)], ['face']);
+    if (edge) {
+      return { ok: false, reason: 'deleteFace takes faces — pick faces only', pick: edge };
+    }
+  }
+  if (feature === 'fill') {
+    // The picks are one row of the fill: the edges of its boundary or of
+    // its guides, or the faces to be continuous with — one kind per row. A
+    // sketch or a curve object is a whole-object pick, written as its
+    // variable, and a guide vertex is written by the point synthesis
+    // (`VertexPointSynthesizer`); neither comes through here.
+    const odd = pickOutsideRow([...refs, ...chains.flatMap(c => c.members)], ['edge', 'face']);
+    if (odd) {
+      return {
+        ok: false,
+        reason: 'fill takes edges for its boundary and guides and faces for its adjacent faces — pick one kind per row',
+        pick: odd,
+      };
+    }
+  }
+  if (feature === 'bridge') {
+    // The pick is one end of the bridge: the start or the end of a single
+    // edge, its accessor the anchor the dialog took. A vertex is written by
+    // the point synthesis (`VertexPointSynthesizer`), not here.
+    if (chains.length > 0 || refs.length !== 1 || refs[0].sub.type !== 'edge') {
+      return {
+        ok: false,
+        reason: 'a bridge end is the start or the end of one edge — pick exactly one edge',
+        pick: refs[0],
+      };
+    }
+    const anchor = options.connector?.anchor;
+    if (anchor && anchor.kind !== 'start' && anchor.kind !== 'end') {
+      return {
+        ok: false,
+        reason: 'a bridge end is the start or the end of an edge, not a point along it',
+        pick: refs[0],
+      };
     }
   }
   if (feature === 'helix') {
@@ -258,7 +356,21 @@ export function synthesizeApplyFeature(
     const chainInputs: SelectorChain[] = chains.map(c => ({
       seed: attributePick(scene, index, c.seed),
       members: c.members.map(m => attributePick(scene, index, m)),
+      kind: c.kind ?? 'tangent',
     }));
+    // A tool that reshapes solids takes a solid's edges and faces only: its
+    // build refuses a surface's and finds no solid to reshape at a curve's
+    // edge. Either pick is refused here, in the build's words for a
+    // selection off a solid, before a statement is written.
+    if (isSolidReshaper(feature)) {
+      for (const attr of [...attributions, ...chainInputs.flatMap(c => c.members)]) {
+        const part = attr.ref.sub.type;
+        const given = attr.solidShape && part !== 'vertex' ? offSolidPart(attr.solidShape, part) : null;
+        if (given) {
+          return { ok: false, reason: offSolidRefusal(feature, given).diagnostic, pick: attr.ref };
+        }
+      }
+    }
 
     // Sketch and plane name a plane/reference, not geometry — prefer the
     // compact index form over induced filters with baked-in constants.
@@ -285,6 +397,10 @@ export function synthesizeApplyFeature(
     }
 
     const winners = synthesis.groups.map(g => g.winner);
+    const flatSurface = feature === 'split' ? flatSurfaceCutRefusal(scene, attributions, winners) : null;
+    if (flatSurface) {
+      return flatSurface;
+    }
     const featureTypeOf = (producer: SceneObject) => producerFeatureType(producer, winners);
     const names = allocateNames(synthesis.producers, options.namer, featureTypeOf);
     const renderParts = (parts: SelectorPart[]) =>
@@ -396,7 +512,9 @@ export function synthesizeApplyFeature(
       ...(feature === 'sketch' || feature === 'extrude' || feature === 'sweep' || feature === 'loft'
         || feature === 'plane' || feature === 'revolve' || feature === 'wrap' || feature === 'helix'
         || feature === 'project' || feature === 'connector' || feature === 'expose' || feature === 'hole'
-        || feature === 'color'
+        || feature === 'color' || feature === 'intersection-curve' || feature === 'projected-curve'
+        || feature === 'offset-curve' || feature === 'bridge' || feature === 'curve' || feature === 'thicken'
+        || feature === 'offset-surface' || feature === 'fill' || feature === 'delete-face'
         ? {} : { value }),
       ...(connectorPayload ? { connector: connectorPayload } : {}),
       ...(exposePayload ? { expose: exposePayload } : {}),
@@ -426,7 +544,7 @@ export function synthesizeApplyFeature(
 
     // The anchor suffix rides the args so the expression row shows (and can
     // edit) the full source expression, e.g. `e.endFaces().center()`.
-    const anchorSuffix = feature === 'connector' || feature === 'hole'
+    const anchorSuffix = feature === 'connector' || feature === 'hole' || feature === 'bridge'
       ? renderConnectorAnchorSuffix(options.connector?.anchor)
       : '';
 
@@ -463,6 +581,17 @@ export function synthesizeApplyFeature(
   }
 }
 
+/**
+ * The first pick of one operand row that does not belong in it: not of a
+ * kind the row's tool takes, or not of the kind the row's first pick is. A
+ * curve or surface operand's row is synthesized on its own, edges for a
+ * curve row and faces for a surface row, never both.
+ */
+function pickOutsideRow(members: PickRef[], takes: readonly PickSubRef['type'][]): PickRef | undefined {
+  const kind = members[0]?.sub.type;
+  return members.find(member => !takes.includes(member.sub.type) || member.sub.type !== kind);
+}
+
 function refKey(ref: PickRef): string {
   return `${ref.shapeId}:${ref.sub.type}:${ref.sub.index}`;
 }
@@ -483,6 +612,12 @@ const REHOME_PLANE_TOLERANCE = 1e-6;
  * stand-in candidate ({@link isStandInBucket}) and coplanarity with a
  * same-side normal; anything else keeps the original attribution (and its
  * select() fallback).
+ *
+ * Both planes are read as a build reads them (`FaceOps.tryGetPlane`), not
+ * as a filter names them: the consumer builds on the plane. A pick that is
+ * flat for a filter only has no plane to build on, so it keeps its select()
+ * and the build says why, rather than landing on a neighbour's plane it
+ * only nearly shares.
  */
 export function rehomePlaneFacePick(
   scene: SelectionScene,
@@ -687,6 +822,53 @@ function renderPreview(
     // around the colour it quotes.
     return `color(${args})`;
   }
+  if (feature === 'intersection-curve') {
+    // The args are one side's face selectors; the route composes the
+    // statement from both sides.
+    return `intersect(${args})`;
+  }
+  if (feature === 'projected-curve') {
+    // The args are one row's selectors (the source's edges or the target's
+    // faces); the route composes the statement from both rows.
+    return `project(${args})`;
+  }
+  if (feature === 'offset-curve') {
+    // The args are one row's selectors (the edges or the faces of { on });
+    // the route composes the statement from both rows and the distance.
+    return `offset(${args})`;
+  }
+  if (feature === 'offset-surface') {
+    // The args are the face selectors, one per pick; the route composes the
+    // statement from them, as separate arguments, and the distance.
+    return `offset(${args})`;
+  }
+  if (feature === 'delete-face') {
+    // The args are the faces' selectors; the route composes the statement
+    // from them, as separate arguments, and the mode.
+    return `deleteFace(${args})`;
+  }
+  if (feature === 'fill') {
+    // The args are one row's selectors (the boundary's edges, the adjacent
+    // faces or the guides' edges); the route composes the statement from
+    // the rows and the continuity.
+    return `fill(${args})`;
+  }
+  if (feature === 'bridge') {
+    // The args are one end: the edge's selector, with its .start() or
+    // .end() when the anchor is given; the route composes the statement
+    // from both ends and the options.
+    return `bridge(${args})`;
+  }
+  if (feature === 'curve') {
+    // The args are the selectors of the picks synthesized together; the
+    // route composes the statement from every piece, in pick order.
+    return `curve(${args})`;
+  }
+  if (feature === 'thicken') {
+    // The args are the face selectors; the route composes the statement
+    // from them and the thickness.
+    return `thicken(${args})`;
+  }
   return `${feature}(${value}, ${args})`;
 }
 
@@ -696,6 +878,35 @@ function renderPreview(
  * "assume bindable", the same contract as a namer failure; a feature without
  * a source location is already unbindable structurally (`checkBindable`).
  */
+/**
+ * A split's cut picked as whole flat surfaces — every face of each, a
+ * piece of a split clicked in the Cut row — that the synthesis could only
+ * write as a selection of their faces, not through an accessor naming
+ * whole bodies (`sp.front()`): a split reads such a selection as the
+ * infinite plane the faces lie on, where the pick meant the surfaces as
+ * they are (`SplitCutSource.namesSurfaces`). Refused rather than written to
+ * cut something else; null for any other pick.
+ */
+function flatSurfaceCutRefusal(
+  scene: SelectionScene,
+  attributions: PickAttribution[],
+  winners: SelectorPart[],
+): { ok: false; reason: string; pick: PickRef } | null {
+  const faces = attributions.map(attr => attr.picked);
+  if (faces.length === 0 || !faces.every((face): face is Face => face instanceof Face)
+    || winners.every(winner => winner.bodies)
+    || !SplitCutSource.namesSurfaces([], faces, scene.getAllSceneObjects())
+    || !SplitCutSource.commonPlane(faces)) {
+    return null;
+  }
+  return {
+    ok: false,
+    reason: 'split: that flat surface can only be written here as a selection of its faces, which a split reads as the whole plane '
+      + 'they lie on — cut with the surface by its own statement, or with its split\'s front() or back()',
+    pick: attributions[0].ref,
+  };
+}
+
 export function makeStatementBindable(
   bindable?: ProducerBindable,
 ): StatementBindable | undefined {
@@ -899,11 +1110,11 @@ function describe(attr: PickAttribution): PickDescriptors | undefined {
   }
   try {
     if (attr.picked instanceof Edge) {
-      const props = EdgeProps.getProperties(attr.picked.getShape());
+      const props = EdgeProps.of(attr.picked);
       return { geomType: props.curveType, length: props.length, radius: props.radius };
     }
     if (attr.picked instanceof Face) {
-      const props = FaceProps.getProperties(attr.picked.getShape());
+      const props = FaceProps.of(attr.picked);
       return { geomType: props.surfaceType, area: props.areaMm2, radius: props.radius };
     }
     return undefined;

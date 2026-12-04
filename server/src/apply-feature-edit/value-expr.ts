@@ -17,8 +17,8 @@ export type ValueExpr = number | string;
 /** One `.region(…)` argument: the name a `region()` declaration in the sketch gave the region. */
 export type RegionName = string;
 
-/** One half-edge of a picked region's boundary, by source location — the lib's `RegionItemRef`. */
-export type RegionItemRefSpec = {
+/** One edge of the profile sketch, by source location — the lib's `RegionEdgeRef`. */
+export type RegionEdgeRefSpec = {
   /** 1-indexed line of the statement that drew the edge. */
   line: number;
   /** 0-based run index when a loop executed the statement's call site more than once. */
@@ -27,17 +27,29 @@ export type RegionItemRefSpec = {
   callee: string;
   /** Sub-edge of a multi-edge statement: a macro slot (`top`) or `e<n>`. */
   edge?: string;
+};
+
+/** One half-edge of a picked region's boundary, by source location — the lib's `RegionItemRef`. */
+export type RegionItemRefSpec = RegionEdgeRefSpec & {
   /** The region lies on the far side of the edge — rendered `far(entity)`. */
   far: boolean;
 };
 
 /**
- * One region a dialog picked — the lib's `RegionPick`: by the name a
- * `region()` declaration already gives it, by its boundary, or both. The
- * transform turns picks into declarations in the sketch body and names in
- * the statement's `.region(…)` chain.
+ * One corner of a picked region — the lib's `RegionCrossingRef`: meeting
+ * `n` (from 1) of `a` with `b`, counted along `a`. Rendered
+ * `crossing(a, b, n)`, the declaration's last argument.
  */
-export type RegionPickSpec = { name?: string; items?: RegionItemRefSpec[] };
+export type RegionCrossingRefSpec = { a: RegionEdgeRefSpec; b: RegionEdgeRefSpec; n: number };
+
+/**
+ * One region a dialog picked — the lib's `RegionPick`: by the name a
+ * `region()` declaration already gives it, by its boundary, or both; with
+ * the corner that tells the region from its look-alikes when the boundary
+ * alone does not. The transform turns picks into declarations in the
+ * sketch body and names in the statement's `.region(…)` chain.
+ */
+export type RegionPickSpec = { name?: string; items?: RegionItemRefSpec[]; crossing?: RegionCrossingRefSpec };
 
 /**
  * A dialog value slot bound to a variable rather than holding a literal: the
@@ -142,6 +154,34 @@ export function validValueExpr(
     return true;
   }
   return isExpressionText(value);
+}
+
+/**
+ * A signed value slot — an offset's distance, a thicken's thickness: the
+ * sign picks the side. Where the engine refuses a literal zero, which has no
+ * side (an offset curve, a thicken), the routes, the transform and the edit
+ * refuse it as the build would, in its words (`zero`); where it takes one
+ * (an offset surface copies its faces), so do they. An expression is left
+ * to the build, which reports what it comes to.
+ */
+export class SignedValue {
+  /** `field` names the slot in a refusal of its shape; `zero` is the engine's refusal of a zero, null where it takes one. */
+  constructor(readonly field: string, readonly zero: string | null = null) {}
+
+  /** Why `value` cannot be written, or null: a number or an expression, and no literal zero the engine refuses. */
+  error(value: unknown): string | null {
+    if (!validValueExpr(value)) {
+      return `${this.field} must be a number or expression`;
+    }
+    const text = String(value).trim();
+    return this.zero !== null && text !== '' && Number(text) === 0 ? this.zero : null;
+  }
+
+  /** {@link error} as a spec's refusal: the engine's words for a zero, else `malformed` with what is wrong. */
+  specError(value: unknown, malformed: (detail: string) => string): string | null {
+    const error = this.error(value);
+    return error === null || error === this.zero ? error : malformed(error);
+  }
 }
 
 export function formatNumber(value: number | undefined): string {

@@ -17,7 +17,7 @@ interface RibFunction {
   /**
    * Creates a rib from an explicit sketch spine with the given thickness.
    * @param thickness - Wall thickness (sign controls direction)
-   * @param spine - The sketch providing the rib spine wire and plane
+   * @param spine - The sketch providing the rib spine curve and plane
    */
   (thickness: NumberParam, spine: ISceneObject): IRib;
 }

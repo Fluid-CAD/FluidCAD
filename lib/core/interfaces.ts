@@ -4,7 +4,7 @@ import type { FaceFilterBuilder } from "../filters/face/face-filter.js";
 import type { EdgeFilterBuilder } from "../filters/edge/edge-filter.js";
 import type { Matrix4 } from "../math/matrix4.js";
 import type { Axis, AxisLike } from "../math/axis.js";
-import type { Plane, PlaneLike } from "../math/plane.js";
+import type { DirectionInputLike, Plane, PlaneLike } from "../math/plane.js";
 import type { NumberParam } from "./param.js";
 import type { BucketAccessors, BucketSpecsOf } from "../sdk/feature-buckets.js";
 
@@ -81,17 +81,19 @@ export interface ILoadFile extends ISceneObject {
   noColors(): this;
 
   /**
-   * Keep only the solids at the given 0-based indices (in load order).
-   * Combined with {@link exclude} by applying include first, then exclude.
-   * Repeated calls accumulate.
-   * @param indices - The 0-based solid indices to keep.
+   * Keep only the shapes at the given 0-based indices. Shapes are counted
+   * in this order: every solid of the file first, then every surface, then
+   * every curve. Combined with {@link exclude} by applying include first,
+   * then exclude. Repeated calls accumulate.
+   * @param indices - The 0-based indices to keep.
    */
   include(...indices: number[]): this;
 
   /**
-   * Drop the solids at the given 0-based indices. Applied after {@link include}.
-   * Repeated calls accumulate.
-   * @param indices - The 0-based solid indices to drop.
+   * Drop the shapes at the given 0-based indices, counted as
+   * {@link include} counts them (solids, then surfaces, then curves).
+   * Applied after {@link include}. Repeated calls accumulate.
+   * @param indices - The 0-based indices to drop.
    */
   exclude(...indices: number[]): this;
 }
@@ -202,13 +204,75 @@ export interface ISection extends ISceneObject {
 }
 
 /**
- * A split — what `split()` returns. The pieces it made of the solids the
- * plane crossed are its shapes; a feature naming the split as a target
- * reads all of them.
+ * A split — what `split()` returns. Its targets decide what it does:
+ * solids (or none, for every solid in scope) are cut into pieces; faces —
+ * a face selection, a surface — are divided, a solid's in place and a
+ * surface falling apart into surfaces where the cut parts it. What it made
+ * are its shapes — the solid pieces, the solid with its faces divided, the
+ * surfaces — less what `.keep()` dropped; a feature naming the split as a
+ * target reads all of them. The cut is a plane, the surface a sketched
+ * edge sweeps, a surface, or a curve lying on the faces it divides.
+ *
+ * What it made is named by side: `front()` and `back()` are the faces on
+ * each side of the cut, `faces()` all of them. Splitting solids, that is
+ * every face of each piece, so a feature given one reads whole pieces;
+ * dividing faces, the pieces of the target faces — for a surface split
+ * whole, every face of each surface it fell into (`thicken(2, sp.back())`
+ * uses up the back piece alone, the front one stays with the split). Only
+ * whole pieces stand for themselves as another split's cut; a solid's
+ * divided faces, or some faces of a surface, are faces, a flat set of them
+ * read as its plane like any planar face selection. An index or a face
+ * filter narrows a side to the face or piece meant
+ * (`sp.front(face().smallest())`). They read what the split made as it
+ * made it: a piece a later feature reshapes or moves is that feature's to
+ * name.
  */
 export interface ISplit extends ISceneObject {
-  /** The cut plane as built (origin, normal, x-direction); null when the cut is a sketched curve's sheet, which has no plane. */
+  /** The cut plane as built (origin, normal, x-direction); null when the cut is no plane — the curved surface a sketched curve sweeps, a surface, or a curve. */
   getPlane(): Plane | null;
+
+  /**
+   * Which side of the cut stays: `'both'` (the default), `'front'` or
+   * `'back'`. Splitting solids, the pieces on the other side are dropped;
+   * dividing a surface's faces, the pieces of those faces on the other
+   * side are removed and the rest regroups — a trim. A solid's faces keep
+   * both sides: removing faces would open the solid, so a side kept there
+   * is refused. `front` is the side the plane's normal, a sketched edge's
+   * or a curve's right, or a cutting surface's normals point to.
+   *
+   *     split('yz', body).keep('front');
+   *     split(pc, s).keep('back');
+   *
+   * Replaces the deprecated `{ keep }` options object; naming two different
+   * sides through both is refused.
+   * @param value - `'both'`, `'front'` or `'back'`.
+   */
+  keep(value: 'both' | 'front' | 'back'): this;
+
+  /**
+   * The faces on the front side of the cut — the side the plane's normal, a
+   * sketched edge's or a curve's right, or a cutting surface's normals
+   * point to. Splitting solids, every face of each piece on the front;
+   * dividing faces, the pieces of the target faces on the front (a target
+   * face the cut never reached counts on the side of the pieces it joins).
+   * With no argument, all of them; none when `.keep()` dropped that side.
+   * @param args - Face indices into the side's faces, or face filters to narrow them by.
+   */
+  front(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * The faces on the back side of the cut, as `front()` reads the front.
+   * @param args - Face indices into the side's faces, or face filters to narrow them by.
+   */
+  back(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Every face the split names, the front side's first: every face of
+   * every piece splitting solids; every piece of the target faces dividing
+   * faces, those the cut never reached last. With no argument, all of them.
+   * @param args - Face indices, or face filters to narrow the faces by.
+   */
+  faces(...args: (number | FaceFilterBuilder)[]): ISelection;
 }
 
 /**
@@ -259,6 +323,253 @@ export interface ISelection extends ISceneObject {
 }
 
 export interface ISelect extends ISelection {}
+
+/**
+ * What every tool that leaves a curve answers: its edges, and where it
+ * starts and ends.
+ */
+export interface ICurveResult extends ISceneObject {
+  /**
+   * The edges of the curve, in the order the curve runs. With no argument,
+   * all of them.
+   * @param args - Edge indices, or edge filters to narrow the edges by.
+   */
+  edges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+
+  /**
+   * The point the curve starts at. When the result is several separate
+   * curves, the first one's.
+   */
+  start(): LazyVertex;
+
+  /**
+   * The point the curve ends at. When the result is several separate
+   * curves, the first one's.
+   */
+  end(): LazyVertex;
+}
+
+/**
+ * The curve where two sets of faces meet: `intersect(first, second)`
+ * written outside a sketch. One curve per connected chain of intersection
+ * edges; `edges()` lists them curve after curve, each in the order it runs.
+ */
+export interface IIntersectionCurve extends ICurveResult {}
+
+/**
+ * Curves thrown onto faces: `project(source, target)` written outside a
+ * sketch. One curve per image chain, each running the same way as its
+ * source, images in source order. The options are chained methods, in any
+ * order.
+ */
+export interface IProjectedCurve extends ICurveResult {
+  /**
+   * How each point travels: `'direction'` (the default), every point along
+   * one line, the one `.direction()` gives; `'normal'`, every point to the
+   * closest point of the target.
+   * @param value - `'direction'` or `'normal'`.
+   */
+  mode(value: 'direction' | 'normal'): this;
+
+  /**
+   * The line every point travels along, for mode `'direction'`. It is a
+   * line, not an arrow: the source is projected both ways along it, and
+   * `.keep()` decides which images stay. Left out, it is the normal of the
+   * plane the source lies in.
+   * @param value - `'x'`, `'y'`, `'z'`, an `axis()`, a straight edge or a connector (its Z axis); or `'xy'`, `'xz'`, `'yz'`, a `plane()` or a planar face, for its normal.
+   */
+  direction(value: DirectionInputLike): this;
+
+  /**
+   * Which images stay: `'nearest'` (the default) — along the direction,
+   * what the line through each point of the source meets first, so the far
+   * side of a body is left out and every stretch of the near side stays; in
+   * mode `'normal'`, the image nearest the source — or `'all'`, every image,
+   * the far side of a closed body too.
+   * @param value - `'nearest'` or `'all'`.
+   */
+  keep(value: 'nearest' | 'all'): this;
+}
+
+/**
+ * A curve beside edges at a constant distance, lying on faces:
+ * `offset(distance, edges, { on: faces })` written outside a sketch. One
+ * curve per chain of the edges, each running the same way as its source, in
+ * source order. It has no options beyond its arguments.
+ */
+export interface IOffsetCurve extends ICurveResult {}
+
+/**
+ * A smooth curve between two curve ends: `bridge(from, to)`. One curve of
+ * one edge that leaves `from` the way its curve was heading and arrives at
+ * `to` heading into its curve. The options are chained methods, in any
+ * order.
+ */
+export interface IBridge extends ICurveResult {
+  /**
+   * How the bridge meets its ends: `'g0'` position only, `'g1'` tangent
+   * (the default), `'g2'` curvature. One value sets both ends; two set the
+   * start and the end — `.continuity('g2', 'g0')`. An end that is a plain
+   * point only ever matches position, whatever its value; `'g0'` at both
+   * ends is a straight line between the two points.
+   *
+   * The main use of two values: a solid's corner is written as the end of
+   * an edge through it (`e.endEdges(0).start()`), so the bridge would
+   * continue that edge; `'g0'` at that end matches its position only.
+   * @param start - At the start (`from`), or at both ends when it is the only value: `'g0'`, `'g1'` or `'g2'`.
+   * @param end - At the end (`to`): `'g0'`, `'g1'` or `'g2'`. Left out, the same as `start`.
+   */
+  continuity(start: 'g0' | 'g1' | 'g2', end?: 'g0' | 'g1' | 'g2'): this;
+
+  /**
+   * How far the bridge keeps going straight before it turns, at its start:
+   * 1 by default; larger is fuller, smaller is tighter. Measured against
+   * the distance between the two ends, so a magnitude gives the same shape
+   * at any scale. It does nothing at a `'g0'` end, and must be greater
+   * than zero all the same.
+   * @param value - A number greater than zero.
+   */
+  startMagnitude(value: NumberParam): this;
+
+  /**
+   * The same at its end: how far the bridge runs straight into the `to`
+   * curve. 1 by default; nothing at a `'g0'` end. Must be greater than
+   * zero.
+   * @param value - A number greater than zero.
+   */
+  endMagnitude(value: NumberParam): this;
+}
+
+/**
+ * Several curves and edges joined into one curve object: `curve(...parts)`.
+ * One curve per connected run of the parts, each walked from its first part,
+ * the runs in the order of the first part of each; `edges()` lists the
+ * edges in that order. It has no options beyond its arguments.
+ */
+export interface ICompositeCurve extends ICurveResult {}
+
+/**
+ * What every tool that leaves a surface answers: its faces, and the edges
+ * of its open rim.
+ */
+export interface ISurfaceResult extends ISceneObject {
+  /**
+   * The faces of the surface. With no argument, all of them.
+   * @param args - Face indices, or face filters to narrow the faces by.
+   */
+  faces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * The edges of the surface's open rim: those that bound one face only.
+   * With no argument, all of them.
+   * @param args - Edge indices, or edge filters to narrow the edges by.
+   */
+  boundaryEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+}
+
+/**
+ * A surface at a constant distance from faces: `offset(distance, ...faces)`
+ * written outside a sketch, or with a distance of 0 a copy of the faces.
+ * One surface per set of faces of one body that share edges, so its
+ * `faces()` and `boundaryEdges()` read every surface it made. It has no
+ * options beyond its arguments.
+ */
+export interface IOffsetSurface extends ISurfaceResult {}
+
+/**
+ * A surface of one face inside a closed boundary: `fill(...boundary)`.
+ * Where the boundary runs along the rim of surfaces, the fill is joined to
+ * them: one body, still a surface while it has a rim, a solid once none is
+ * left. `faces()` answers the fill's own face and `boundaryEdges()` the rim
+ * the result still has: the loop it fills when it stands apart, none for a
+ * solid.
+ */
+export interface IFill extends ISurfaceResult {
+  /**
+   * How the fill meets the faces beside its boundary: `'g0'` position (the
+   * default), `'g1'` tangent, `'g2'` curvature. One level holds for every
+   * boundary edge that is matched to a face: a rim edge of a surface is
+   * matched to the surface's face beside it; an edge of a solid, which
+   * lies between two faces, only to the one listed in `.adjacent()`; a
+   * free curve — a sketch, a curve — never. Where the surface cannot reach
+   * the level asked, it is built all the same and the statement carries a
+   * warning saying so.
+   * @param value - `'g0'`, `'g1'` or `'g2'`.
+   */
+  continuity(value: 'g0' | 'g1' | 'g2'): this;
+
+  /**
+   * The faces to be continuous with. Left out, the fill is matched to the
+   * face beside every rim edge of a surface. Given, a boundary edge is
+   * matched only to a face beside it that is listed — which is how an
+   * edge of a solid is matched at all: list the one of its two faces to
+   * continue. Listing both is refused. A listed face that lies beside no
+   * edge of the boundary is told as a warning. It has no effect with
+   * position continuity.
+   * @param faces - Selections of faces, or a surface or a solid for all of its faces; lists of those are taken too.
+   */
+  adjacent(...faces: (ISceneObject | ISceneObject[])[]): this;
+
+  /**
+   * Points and curves the fill must pass through, inside its boundary: a
+   * peak, a crown line.
+   * @param guides - Vertices and sketch points; sketches, curves and selections of edges; lists of those are taken too.
+   */
+  guides(...guides: (ISceneObject | ISceneObject[])[]): this;
+
+  /**
+   * Keeps the fill a surface of its own: it is not joined to the surfaces
+   * whose rim its boundary runs along, which stay as they are.
+   */
+  'new'(): this;
+}
+
+/**
+ * A surface swept from a profile's curves: what `.surface()` answers on the
+ * features that sweep a profile (`extrude(20).surface()`,
+ * `revolve("z", 180).surface()`, `sweep(path).surface()`) and on a loft
+ * (`loft(a, b).surface()`). Its faces, and its edges by where they came
+ * from. It is always a body of its own, so it has none of the methods that
+ * fuse, cut or fill a solid.
+ */
+export interface ISweptSurface extends ISurfaceResult {
+  /**
+   * The swept faces: every face of the surface. One per edge of the
+   * profile, or one per stretch of a sweep's path each edge is carried
+   * along; a loft's, one per stretch of the profiles between the vertices
+   * that change them.
+   * @param args - Face indices, or face filters to narrow the faces by.
+   */
+  sideFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * The edges at the profile's first position: on the sketch plane for an
+   * extrude in one direction, at the start angle for a revolve, at the
+   * start of the path for a sweep, the first profile as it lies on a
+   * loft's surface. A full turn has none, nor has a sweep along a closed
+   * path.
+   * @param args - Edge indices, or edge filters to narrow the edges by.
+   */
+  startEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+
+  /**
+   * The edges at the profile's last position: at the distance for an
+   * extrude in one direction, at the end angle for a revolve, at the end
+   * of the path for a sweep, the last profile as it lies on a loft's
+   * surface. A full turn has none, nor has a sweep along a closed path.
+   * @param args - Edge indices, or edge filters to narrow the edges by.
+   */
+  endEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+
+  /**
+   * The edges the profile's vertices trace: the seams between the faces
+   * and, for an open profile, its two free sides (a revolve's arcs or
+   * circles); a loft's run from profile to profile. A vertex on a
+   * revolve's axis traces none.
+   * @param args - Edge indices, or edge filters to narrow the edges by.
+   */
+  sideEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+}
 
 /**
  * A mate connector attached to a part — a coordinate frame the assembly
@@ -417,15 +728,29 @@ export interface IMacroEdge {
 }
 
 /**
- * An entity of a `region()` declaration: a sketch entity statement (a
- * line, circle, arc, rect, projection…), one edge of a multi-edge statement
- * (`r.top()`, `p.ref(i)`, `o.edge(i)`), or either wrapped in `far()`.
+ * A boundary edge of a `region()` declaration: a sketch entity statement (a
+ * line, circle, arc, rect, projection…) or one edge of a multi-edge
+ * statement — by its accessor (`r.top()`, `p.ref(i)`) or by `s.edge(i)`,
+ * its 0-based position among the statement's edges (an edge of one instance
+ * of a copy, of one outline of a text).
  */
-export type IRegionTarget = ISceneObject | IMacroEdge | IReferenceEntity | IRegionSide;
+export type IRegionEdge = ISceneObject | IMacroEdge | IReferenceEntity;
+
+/**
+ * An argument of a `region()` declaration: a boundary edge
+ * ({@link IRegionEdge}), one wrapped in `far()`, or a `crossing()` naming
+ * a corner of the region.
+ */
+export type IRegionTarget = IRegionEdge | IRegionSide | IRegionCrossing;
 
 /** A `far(entity)` wrapper — the region lies on the entity's far side. */
 export interface IRegionSide {
   readonly target: unknown;
+}
+
+/** A `crossing(a, b, n)` argument — a corner of the region: where `a` meets `b` the `n`-th time along `a`. */
+export interface IRegionCrossing {
+  readonly n: unknown;
 }
 
 /**
@@ -699,9 +1024,14 @@ export interface IOffsetEdge extends ISelect {
   center(): LazyVertex;
 }
 
+/**
+ * Sketch geometry offset by a distance: `offset(distance, ...targets)`
+ * written inside a `sketch(…)` callback. Its edges are sketch geometry like
+ * any other, part of the sketch's profile unless marked `.guide()`.
+ */
 export interface IOffset extends IExtrudableGeometry {
   /**
-   * Closes an open offset by joining it back to the source wire with
+   * Closes an open offset by joining it back to the source curve with
    * straight cap edges at each endpoint. Has no effect when the offset
    * is already closed.
    */
@@ -714,12 +1044,12 @@ export interface IOffset extends IExtrudableGeometry {
    * first source edge in statement order (for an open offset, the offset of
    * the chain's first edge), the walk continues in that edge's own
    * direction, and the arcs an outward offset rounds corners with are
-   * ordinary steps of it. Several separate sources offset to several wires,
-   * numbered wire after wire in statement order; `.close()` appends the cap
-   * at the walk's end, then the cap at its start. Because the indices are
-   * positional, an edit that changes which corners are rounded — flipping
-   * the sign, for one — shifts them, and a reference then resolves to a
-   * different vertex, as any index-based reference does.
+   * ordinary steps of it. Several separate sources offset to several
+   * chains, numbered chain after chain in statement order; `.close()`
+   * appends the cap at the walk's end, then the cap at its start. Because
+   * the indices are positional, an edit that changes which corners are
+   * rounded — flipping the sign, for one — shifts them, and a reference
+   * then resolves to a different vertex, as any index-based reference does.
    * @param index - The 0-based edge index along the offset walk.
    */
   edge(index: number): IOffsetEdge;
@@ -826,7 +1156,7 @@ export interface IExtrude extends IBooleanOperation {
    * Restricts the extrusion to particular regions of the sketch, by the
    * names their `region()` declarations gave them inside the sketch
    * callback — `region('r1', l1, l2, c1)` declares, `.region('r1')`
-   * selects. The Pick regions link of the dialog writes both.
+   * selects. Clicking a region in the dialog's viewport writes both.
    * @param names - Names of regions the sketch declares.
    */
   region(...names: string[]): this;
@@ -846,6 +1176,18 @@ export interface IExtrude extends IBooleanOperation {
    * @param offset2 - The second wall offset distance, in the opposite direction of offset1.
    */
   thin(offset1: NumberParam, offset2: NumberParam): this;
+
+  /**
+   * Makes a surface instead of a solid: the profile's curves are extruded
+   * without being filled, so an open profile works and a closed one has no
+   * caps. One surface per connected chain of curves, always a body of its
+   * own. The profile is the sketch's curves, or a flat curve or a
+   * feature's edges given as the target. Works with `.symmetric()`, two distances,
+   * `.endOffset()` and a negative distance; `.thin()`, `.draft()`,
+   * `.drill()`, `.region()`, `.add()`, `.remove()` and `.scope()` are
+   * refused with it, as are an extrude up to a face and a face target.
+   */
+  surface(): ISweptSurface;
 }
 
 export interface ICut extends ISceneObject {
@@ -980,6 +1322,19 @@ export interface IRevolve extends IBooleanOperation {
    * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
    */
   capEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+
+  /**
+   * Makes a surface instead of a solid: the profile's curves are turned
+   * about the axis without being filled, so an open profile works and a
+   * closed one has no caps. One surface per connected chain of curves,
+   * always a body of its own. The profile is the sketch's curves, or a
+   * curve (it need not be flat) or a feature's edges given as the target;
+   * edges lying on the axis are left out, and the profile may touch the
+   * axis but not cross it. Works with `.symmetric()` and any angle up to
+   * 360; `.thin()`, `.region()`, `.add()`, `.remove()` and `.scope()` are
+   * refused with it, as is a face target.
+   */
+  surface(): ISweptSurface;
 }
 
 /**
@@ -1069,7 +1424,7 @@ export interface ILoft extends IBooleanOperation {
 
   /**
    * Enables thin loft mode — offsets the profile edges of each section to create a
-   * thin-walled shell instead of lofting filled faces. All profiles must be sketches
+   * thin-walled solid instead of lofting filled faces. All profiles must be sketches
    * and share the same topology. Positive values offset outward, negative offsets inward.
    * @param offset - The wall offset distance. Positive = outward, negative = inward.
    */
@@ -1109,6 +1464,23 @@ export interface ILoft extends IBooleanOperation {
    * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
    */
   capEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+
+  /**
+   * Makes a surface instead of a solid: the surface is skinned through the
+   * profiles' curves, in order, on the solid loft's own skin, and left open
+   * at both ends — closed profiles give a tube with no caps, open ones a
+   * surface whose rim is the first and last profile and the two sides
+   * between their ends. Each argument is one profile, read as one
+   * connected curve: a sketch, one entity of a sketch (`s.geometries.c1`),
+   * a curve, or a selection of edges; all open or all closed. Open
+   * profiles are turned to run the same way. Always a body of its own.
+   * With closed profiles it works with `.guides()`, `.connect()`,
+   * `.startCondition()` and `.endCondition()`; open profiles take a
+   * `'normal'` condition from a flat profile, and no guides, connections
+   * or `'tangent'` condition. `.thin()`, `.add()`, `.remove()` and
+   * `.scope()` are refused with it, as is a face profile.
+   */
+  surface(): ISweptSurface;
 }
 
 /** Which end of a sweep path to extend. */
@@ -1176,7 +1548,7 @@ export interface ISweep extends IBooleanOperation {
   endOffset(value: NumberParam): this;
 
   /**
-   * Extends the swept solid beyond the path at the given end by `amount`,
+   * Extends the sweep beyond the path at the given end by `amount`,
    * continuing straight along the path's tangent direction there. Chain twice to
    * extend both ends, e.g. `.extend('start', 10).extend('end', 5)`.
    * @param side - Which end of the path to extend: `'start'` or `'end'`.
@@ -1199,7 +1571,7 @@ export interface ISweep extends IBooleanOperation {
 
   /**
    * Enables thin sweep mode — offsets the profile edges to create a thin-walled
-   * swept shell instead of sweeping filled faces. Positive values offset outward,
+   * swept solid instead of sweeping filled faces. Positive values offset outward,
    * negative values offset inward.
    * @param offset - The wall offset distance. Positive = outward, negative = inward.
    */
@@ -1226,6 +1598,21 @@ export interface ISweep extends IBooleanOperation {
    * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
    */
   capEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+
+  /**
+   * Makes a surface instead of a solid: the profile's curves are carried
+   * along the path without being filled, so an open profile works and a
+   * closed one has no caps. One surface per connected chain of curves,
+   * always a body of its own. The profile is the sketch's curves, or a
+   * curve or a feature's edges given as the target, placed on the path as a
+   * solid sweep's profile is; a profile that spans no plane (a straight
+   * line, a curve in space) is carried as it stands. The path must be
+   * smooth: a sharp corner is refused. A closed path leaves a band with no
+   * start or end edges. Works with `.extend()`; `.thin()`, `.draft()`,
+   * `.endOffset()`, `.drill()`, `.region()`, `.add()`, `.remove()` and
+   * `.scope()` are refused with it, as is a face target.
+   */
+  surface(): ISweptSurface;
 }
 
 /**
@@ -1696,6 +2083,55 @@ export interface IWrap extends IBooleanOperation {
   region(...names: string[]): this;
 }
 
+/**
+ * A surface given a thickness: the solid `thicken()` makes, added to the
+ * model, cut out of it or kept apart like an extrude's.
+ */
+export interface IThicken extends IBooleanOperation {
+  /**
+   * Thickens half the thickness to each side of the surface. The sign of
+   * the thickness no longer matters.
+   */
+  symmetric(): this;
+
+  /**
+   * Selects the faces on the side the thickening starts from: the surface's
+   * own faces, or with `.symmetric()` the faces half the thickness behind it.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  startFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the faces on the offset side, the thickness away from the start faces.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  endFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the wall round the rim, between the start and the end faces.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  sideFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the edges of the start faces.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  startEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the edges of the end faces.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  endEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the edges of the wall that are not on the start or end faces.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  sideEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+}
+
 export type ShellJoinType = 'arc' | 'intersection' | 'tangent';
 
 export interface IShell extends ISceneObject {
@@ -1721,7 +2157,44 @@ export interface IShell extends ISceneObject {
 }
 
 /**
- * A 3D helix wire — a single edge that traces a helix curve on a cylindrical or
+ * What `deleteFace(...faces)` returns: the bodies it changed, in place in
+ * the model's history, and the faces and edges the deletion made.
+ */
+export interface IDeleteFace extends ISceneObject {
+  /**
+   * What happens to the gap the faces leave:
+   *
+   * - `'heal'` (the default): the faces around it are extended until they
+   *   close it, and the body is what it would have been without the
+   *   feature. Select the whole feature — every face of the fillet, hole,
+   *   boss or pocket — or the neighbours cannot meet and the statement is
+   *   refused, naming how many faces could not be removed. Solids only.
+   * - `'cap'`: each opening is closed with one new face through its rim:
+   *   its plane where the rim is flat, else a surface fitted to it. A solid
+   *   stays a solid, a surface a surface.
+   * - `'open'`: nothing replaces the faces. A solid becomes a surface; a
+   *   surface may fall into several.
+   * @param value - `'heal'`, `'cap'` or `'open'`.
+   */
+  mode(value: 'heal' | 'cap' | 'open'): this;
+
+  /**
+   * Selects the new faces closing the openings, one per opening, in
+   * `'cap'` mode; nothing in the other modes.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  capFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the rim the deleted faces leave, in `'open'` mode: every edge
+   * of the result that bounded a deleted face. Nothing in the other modes.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  boundaryEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+}
+
+/**
+ * A 3D helix curve — a single edge that traces a helix on a cylindrical or
  * conical surface. Used as a path for `sweep()` to produce springs, threads, and
  * coils.
  *
@@ -1731,7 +2204,7 @@ export interface IShell extends ISceneObject {
  * - A line edge: axis = the line, height = line length.
  * - A circular edge: axis = circle normal, radius = circle radius.
  */
-export interface IHelix extends ISceneObject {
+export interface IHelix extends ICurveResult {
   /**
    * Axial rise per turn (distance along the helix axis covered per full revolution).
    * If unset, derived from `height / turns`.

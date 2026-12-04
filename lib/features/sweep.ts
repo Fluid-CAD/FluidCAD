@@ -6,12 +6,12 @@ import { Wire } from "../common/wire.js";
 import { Face } from "../common/face.js";
 import { Edge } from "../common/edge.js";
 import { Shape } from "../common/shape.js";
-import { Extrudable } from "../helpers/types.js";
-import { FaceMaker2 } from "../oc/face-maker2.js";
-import { ClassifiedFaces, ExtrudeBase } from "./extrude-base.js";
+import { ClassifiedFaces, ExtrudeBase, type ProfileSource } from "./extrude-base.js";
+import { SweepSurface } from "./sweep-surface.js";
 import { ISweep, SweepSide } from "../core/interfaces.js";
 import { type NumberParam, resolveParam } from "../core/param.js";
-import { cutWithSceneObjects, wireFromSceneObjectEdges } from "../helpers/scene-helpers.js";
+import { cutWithSceneObjects } from "../helpers/scene-helpers.js";
+import { CurveOperand } from "../helpers/curve-operand.js";
 import { ThinFaceMaker, ThinFaceResult } from "../oc/thin-face-maker.js";
 import { Plane } from "../math/plane.js";
 import { requireShapes } from "../common/operand-check.js";
@@ -28,9 +28,9 @@ export class Sweep extends ExtrudeBase implements ISweep {
 
   constructor(
     path: SceneObject,
-    extrudable?: Extrudable,
+    profile?: ProfileSource,
   ) {
-    super(extrudable);
+    super(profile);
     this._path = path;
   }
 
@@ -39,7 +39,7 @@ export class Sweep extends ExtrudeBase implements ISweep {
   }
 
   /**
-   * Extends the swept solid beyond the path at the given end by `amount`,
+   * Extends the sweep beyond the path at the given end by `amount`,
    * continuing straight along the path's tangent there. Chain twice for both ends.
    */
   extend(side: SweepSide, amount: NumberParam): this {
@@ -60,6 +60,15 @@ export class Sweep extends ExtrudeBase implements ISweep {
 
   build(context: BuildSceneObjectContext) {
     const p = context.getProfiler();
+
+    if (this.isSurface()) {
+      p.record('Sweep surface', () => SweepSurface.build(this));
+      this.setFinalShapes(this.getShapes());
+      return;
+    }
+
+    this.requireOneProfile();
+    this.requireSketchSource();
     const plane = this.extrudable.getPlane();
 
     const pickedFaces = p.record('Resolve picked faces', () => this.resolveRegionFaces(plane));
@@ -73,9 +82,7 @@ export class Sweep extends ExtrudeBase implements ISweep {
       ));
       this.buildSweepThin(thinResult, plane, context);
     } else {
-      const profileFaces = pickedFaces ?? p.record('Resolve faces', () =>
-        FaceMaker2.getRegions(this.extrudable.getGeometries(), plane, this.getDrill()),
-      );
+      const profileFaces = pickedFaces ?? p.record('Resolve faces', () => this.sourceRegions(plane));
       this.buildSweep(profileFaces, plane, context);
     }
 
@@ -141,7 +148,7 @@ export class Sweep extends ExtrudeBase implements ISweep {
     }
 
     const p = context.getProfiler();
-    const spineWire = p.record('Get spine wire', () => this.getSpineWire(this._path));
+    const spineWire = p.record('Get spine wire', () => this.spineWire());
     let sweepResult: SweepResult;
     try {
       sweepResult = p.record('Make sweep', () => SweepOps.makeSweep(spineWire, profileFaces, this.extrudable.getPlane()));
@@ -255,8 +262,9 @@ export class Sweep extends ExtrudeBase implements ISweep {
     this.finalizeAndFuse(solids, classified, context, { skipSimplify: true, validateResult: true });
   }
 
-  private getSpineWire(pathObj: SceneObject): Wire {
-    let wire = wireFromSceneObjectEdges(pathObj, "sweep path");
+  /** The path as one wire, with the `.extend()` lead-in and run-out applied. The caller disposes it. */
+  spineWire(): Wire {
+    let wire = CurveOperand.wire(this._path, "sweep path");
     try {
       for (const [side, amount] of [["start", this._extendStart], ["end", this._extendEnd]] as const) {
         if (amount === undefined) continue;
@@ -271,23 +279,17 @@ export class Sweep extends ExtrudeBase implements ISweep {
     }
   }
 
+  protected override hasSurfaceMode(): boolean {
+    return true;
+  }
+
   override getDependencies(): SceneObject[] {
-    const deps: SceneObject[] = [];
-    if (this.extrudable) {
-      deps.push(this.extrudable);
-    }
-    if (this._path) {
-      deps.push(this._path);
-    }
-    return deps;
+    return this._path ? [...this.getSources(), this._path] : this.getSources();
   }
 
   override createCopy(remap: Map<SceneObject, SceneObject>): SceneObject {
-    const extrudable = this.extrudable
-      ? (remap.get(this.extrudable) || this.extrudable) as Extrudable
-      : undefined;
     const path = remap.get(this._path) || this._path;
-    const copy = new Sweep(path, extrudable);
+    const copy = new Sweep(path, this.remappedProfile(remap));
     copy.syncWith(this);
     copy._extendStart = this._extendStart;
     copy._extendEnd = this._extendEnd;
@@ -307,7 +309,7 @@ export class Sweep extends ExtrudeBase implements ISweep {
       return false;
     }
 
-    if (!this.extrudable.compareTo(other.extrudable)) {
+    if (!this.sameProfile(other)) {
       return false;
     }
 
@@ -329,11 +331,13 @@ export class Sweep extends ExtrudeBase implements ISweep {
   serialize() {
     return {
       path: this._path.serialize(),
-      extrudable: this.extrudable.serialize(),
+      extrudable: this.getSource()?.serialize(),
+      ...this.serializeMoreProfiles(),
       operationMode: this._operationMode !== 'add' ? this._operationMode : undefined,
       thin: this._thin,
       extendStart: this._extendStart,
       extendEnd: this._extendEnd,
+      ...this.serializeResultKind(),
       ...this.serializePickFields(),
     };
   }

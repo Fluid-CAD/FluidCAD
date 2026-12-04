@@ -1,11 +1,10 @@
 import { Vector3d } from "../../math/vector3d.js";
 import { findSpan, basisFunctions } from "../../math/bspline-interpolation.js";
 import { Wire } from "../../common/wire.js";
-import { Solid } from "../../common/solid.js";
 import { SectionCompatibility, CompatibleSections } from "./section-compatibility.js";
 import { SectionCurve } from "./section-curve.js";
 import { CurveData, RationalBSplineData } from "./curve-data.js";
-import { Skinning, SkinnedGrid, LoftEndCondition } from "./skinning.js";
+import { Skinning, SkinnedGrid, LoftEndCondition, LoftWall } from "./skinning.js";
 import { evaluateBSplinePoint, closestCurveParameter, flattenKnots } from "./curve-eval.js";
 import { mmTol } from "../../units/tolerance.js";
 import { Point } from "../../math/point.js";
@@ -29,7 +28,8 @@ interface GuideAnchor {
  * 3. move each virtual section rigidly so its rail-contact point rides the
  *    guide (one rail), or map its two contact points onto both rails with a
  *    rotation + axial stretch (two rails) — profiles themselves stay exact,
- * 4. re-skin through the full stack and cap/sew into a solid.
+ * 4. re-skin through the full stack: the wall `Skinning` caps into a solid,
+ *    or sews alone into a surface.
  *
  * Guides must pass through every profile: sections are pinned where they
  * were sketched, so a rail that misses a profile is unsatisfiable.
@@ -55,13 +55,14 @@ export class GuidedLoft {
   /** Fallback condition-falloff radius (in section parameter) for a single guide. */
   private static readonly SINGLE_GUIDE_FALLOFF = 0.25;
 
-  static build(
+  /** The wall skinned through the section wires along the rails. */
+  static skin(
     profileWires: Wire[],
     guideWires: Wire[],
     startCondition?: LoftEndCondition,
     endCondition?: LoftEndCondition,
     connections?: Point[][],
-  ): Solid[] {
+  ): LoftWall {
     if (guideWires.length < 1 || guideWires.length > 2) {
       throw new Error("Guided loft supports one or two guide curves.");
     }
@@ -111,7 +112,7 @@ export class GuidedLoft {
       GuidedLoft.stackField(compatible, anchors, startCondition, base.averageLength, sections, params, false),
       GuidedLoft.stackField(compatible, anchors, endCondition, base.averageLength, sections, params, true),
     );
-    return [Skinning.buildLoftSolid(compatible, skinned.grid, skinned.vBasis)];
+    return { uBasis: compatible, grid: skinned.grid, vBasis: skinned.vBasis };
   }
 
   /**

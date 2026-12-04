@@ -121,6 +121,10 @@ export abstract class SceneObject implements Comparable<SceneObject>, Serializab
     this._id = globalThis.crypto.randomUUID().toString();
   }
 
+  /** State key of {@link getWarnings}. */
+  private static readonly WARNINGS_KEY = 'build-warnings';
+  private static readonly NO_WARNINGS: readonly string[] = Object.freeze([]);
+
   /** The state an object starts with: every shape and record list, empty. */
   private static emptyState(): Map<string, any> {
     const state = new Map<string, any>();
@@ -678,11 +682,11 @@ export abstract class SceneObject implements Comparable<SceneObject>, Serializab
 
   /**
    * Whether a feature's use of this object hides it from the display instead
-   * of consuming it. Sketches, planes and axes are datums other features are
-   * built against: `removeShapes` takes them off the screen from the
-   * consumer on, but any later feature may take them again (see
-   * `removeShapesFromDisplay`). A selection or a sketch geometry a feature
-   * uses is consumed for good. `remove(obj)` forces the hard removal on
+   * of consuming it. Sketches, curves, planes and axes are construction
+   * geometry other features are built against: `removeShapes` takes them
+   * off the screen from the consumer on, but any later feature may take
+   * them again (see `removeShapesFromDisplay`). A selection or a sketch
+   * geometry a feature uses is consumed for good. `remove(obj)` forces the hard removal on
    * every object.
    */
   consumedForDisplayOnly(): boolean {
@@ -721,9 +725,9 @@ export abstract class SceneObject implements Comparable<SceneObject>, Serializab
    * classification, pick matching (`sourceServes`) and cross-part
    * consumers — which all read the source without a scope — keep working.
    *
-   * The datums (sketches, planes, axes — see `consumedForDisplayOnly`) route
-   * every plain `removeShapes` here, so a feature's use of one never takes it
-   * away from later features.
+   * Construction geometry (sketches, curves, planes, axes — see
+   * `consumedForDisplayOnly`) routes every plain `removeShapes` here, so a
+   * feature's use of one never takes it away from later features.
    */
   removeShapesFromDisplay(removedBy: SceneObject) {
     if (this.isContainer()) {
@@ -1027,6 +1031,24 @@ export abstract class SceneObject implements Comparable<SceneObject>, Serializab
     return this.state.get(key);
   }
 
+  /**
+   * The object's non-fatal notices from its last build: it built, and
+   * something about the result is worth telling — a fit that is poor, an
+   * option that had no effect, a value that was overridden. The render
+   * carries them on the object's row as `object.warnings`, where the
+   * timeline marks the row; a preview answers its own beside the ghost.
+   * They are kept with the build's state, so a row served from the build
+   * cache still carries them.
+   */
+  getWarnings(): readonly string[] {
+    return this.getState(SceneObject.WARNINGS_KEY) ?? SceneObject.NO_WARNINGS;
+  }
+
+  /** Sets what {@link getWarnings} answers; a build that has none sets none. */
+  protected setWarnings(warnings: readonly string[]): void {
+    this.setState(SceneObject.WARNINGS_KEY, Object.freeze([...warnings]));
+  }
+
   setOrder(order: number) {
     this._order = order;
   }
@@ -1170,6 +1192,15 @@ export abstract class SceneObject implements Comparable<SceneObject>, Serializab
     return this._fusionScope || 'all';
   }
 
+  /** The objects `.scope(…)` names, in the order written: none for the default scope or a `.new()`. */
+  scopeObjects(): SceneObject[] {
+    const scope = this.getFusionScope();
+    if (scope instanceof SceneObject) {
+      return [scope];
+    }
+    return Array.isArray(scope) ? scope : [];
+  }
+
   getOperationMode(): OperationMode {
     return this._operationMode;
   }
@@ -1179,15 +1210,7 @@ export abstract class SceneObject implements Comparable<SceneObject>, Serializab
   }
 
   resolveFusionScope(sceneObjects: SceneObject[]): SceneObject[] {
-    const scope = this.getFusionScope();
-    if (scope === 'none') {
-      return [];
-    } else if (scope instanceof SceneObject) {
-      return [scope];
-    } else if (Array.isArray(scope)) {
-      return scope;
-    }
-    return sceneObjects;
+    return this.getFusionScope() === 'all' ? sceneObjects : this.scopeObjects();
   }
 
   /**

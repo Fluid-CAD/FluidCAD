@@ -247,7 +247,7 @@ export class RenderChangeTracker {
       }
       let bounds: WorldBounds;
       try {
-        bounds = ShapeInterference.bounds(shape.getShape());
+        bounds = ShapeInterference.exactBounds(shape.getShape());
       } catch (error) {
         // A diagnostic must never fail the render it describes.
         console.warn(`render changes: bounds of ${obj.getUniqueType()} unavailable:`, error);

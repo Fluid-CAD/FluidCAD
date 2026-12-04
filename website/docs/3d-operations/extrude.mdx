@@ -24,12 +24,18 @@ import cutThrough from '!!raw-loader!./_examples/cut-through.js';
 import extrudeScopeBefore from '!!raw-loader!./_examples/extrude-scope-before.js';
 import extrudeScopeAdd from '!!raw-loader!./_examples/extrude-scope-add.js';
 import extrudeThinAdd from '!!raw-loader!./_examples/extrude-thin-add.js';
+import extrudeSurfaceOpenBefore from '!!raw-loader!./_examples/extrude-surface-open-before.js';
+import extrudeSurfaceOpen from '!!raw-loader!./_examples/extrude-surface-open.js';
+import extrudeSurfaceClosed from '!!raw-loader!./_examples/extrude-surface-closed.js';
+import extrudeSurfaceSymmetric from '!!raw-loader!./_examples/extrude-surface-symmetric.js';
+import extrudeSurfaceCurve from '!!raw-loader!./_examples/extrude-surface-curve.js';
+import extrudeSurfaceEdges from '!!raw-loader!./_examples/extrude-surface-edges.js';
 
 # Extrude
 
 <YouTubeVideo id="4BUrN8N0AkU" title="Extrude in FluidCAD" />
 
-Extrude pulls a closed sketch profile along the sketch plane's normal into a solid. It is the operation behind most parts: a plate, a boss on a plate, a pocket in the plate. The same dialog adds material, removes it, or keeps the result as a body of its own.
+Extrude pulls a closed sketch profile along the sketch plane's normal into a solid. It is the operation behind most parts: a plate, a boss on a plate, a pocket in the plate. The same dialog adds material, removes it, or keeps the result as a body of its own. On its [Surface](#surface) tab it sweeps the profile's curves without filling them and leaves a surface, which an open profile can make too.
 
 ## In the viewport
 
@@ -39,17 +45,18 @@ Extrude pulls a closed sketch profile along the sketch plane's normal into a sol
 
 <UiFigure
   src="/img/docs/ui/extrude-dialog.png"
-  alt="The Extrude dialog on the Add tab with a sketch picked and a distance of 30"
+  alt="The Extrude dialog on the Solid and Add tabs with a sketch picked and a distance of 30"
   markers={[
-    {n: 1, x: 5, y: 11, label: 'Add / Remove / New', description: 'What the new material does to the solids already in the scene. Add fuses, New keeps it separate, Remove cuts it away — see Add, New and Remove below.'},
-    {n: 2, x: 5, y: 21, label: 'Sketch', description: 'The profile being extruded, filled with the last sketch. Click another sketch in the timeline, or its wires in the viewport, to change it — or click a flat face of a solid to extrude that face instead. The grey number is the line the sketch was made on; the arrow jumps there.'},
-    {n: 3, x: 5, y: 32, label: 'Direction', description: 'One direction, Symmetric, Two distances, or Up to face — a picked face, the first face or the last face the extrusion meets.'},
-    {n: 4, x: 5, y: 42, label: 'Distance', description: 'A number, an expression, or a parameter name. On the Remove tab this becomes Depth, with a Through all toggle beside it.'},
-    {n: 5, x: 5, y: 52, label: 'Draft angle', description: 'Tilts the walls as the extrusion rises. Positive angles flare them outward, negative angles taper them inward.'},
-    {n: 6, x: 5, y: 62, label: 'End offset', description: 'Pulls the end face back by this much — handy when the distance comes from a face or a parameter and you need to stop a little short. A negative value overshoots instead.'},
-    {n: 7, x: 5, y: 70, label: 'Drill holes / Thin walls', description: 'Drill holes (on by default) treats profiles nested inside others as holes. Thin walls replaces the filled profile with a wall of the thickness you then type.'},
-    {n: 8, x: 5, y: 85, label: 'Scope', description: 'Which solids the Add or Remove applies to. Left as All it touches everything it meets; pick solids to narrow it.'},
-    {n: 9, x: 5, y: 94, label: 'Apply', description: 'Writes the statement and adds the timeline row. Exit closes the dialog and writes nothing.'},
+    {n: 1, x: 5, y: 10, label: 'Solid / Surface', description: 'What the extrusion makes. Solid fills the profile. Surface sweeps its curves without filling them and shows only the controls a surface has — see Surface below.'},
+    {n: 2, x: 5, y: 16.5, label: 'Add / Remove / New', description: 'What the new material does to the solids already in the scene. Add fuses, New keeps it separate, Remove cuts it away — see Add, New and Remove below.'},
+    {n: 3, x: 5, y: 26, label: 'Sketch', description: 'The profile being extruded, filled with the last sketch. Click another sketch in the timeline, or the sketch itself in the viewport, to change it — or click a flat face of a solid to extrude that face instead. The grey number is the line the sketch was made on; the arrow jumps there. Pick regions under it chooses which regions of the sketch to build.'},
+    {n: 4, x: 5, y: 37.5, label: 'Direction', description: 'One direction, Symmetric, Two distances, or Up to face — a picked face, the first face or the last face the extrusion meets.'},
+    {n: 5, x: 5, y: 47, label: 'Distance', description: 'A number, an expression, or a parameter name. On the Remove tab this becomes Depth, with a Through all toggle beside it.'},
+    {n: 6, x: 5, y: 56, label: 'Draft angle', description: 'Tilts the walls as the extrusion rises. Positive angles flare them outward, negative angles taper them inward.'},
+    {n: 7, x: 5, y: 65.5, label: 'End offset', description: 'Pulls the end face back by this much — handy when the distance comes from a face or a parameter and you need to stop a little short. A negative value overshoots instead.'},
+    {n: 8, x: 5, y: 73, label: 'Drill holes / Thin walls', description: 'Drill holes (on by default) treats profiles nested inside others as holes. Thin walls replaces the filled profile with a wall of the thickness you then type.'},
+    {n: 9, x: 5, y: 83.5, label: 'Scope', description: 'Which solids the Add or Remove applies to. Left as All it touches everything it meets; pick solids to narrow it.'},
+    {n: 10, x: 5, y: 95, label: 'Apply', description: 'Writes the statement and adds the timeline row. Exit closes the dialog and writes nothing.'},
   ]}
 />
 
@@ -68,9 +75,34 @@ A rectangle on the ground plane, pulled up 30:
 
 Everything the dialog can do is a chained method on the statement it writes. The sections below go through the dialog controls one by one and show the code each one produces.
 
+### A solid needs a closed profile
+
+A solid fills what its profile encloses. A profile that is open, a chain of curves that never comes back to its start, encloses nothing, so there is nothing to fill. With such a sketch in the **Sketch** slot the dialog draws no preview and says why under the statement:
+
+![The Extrude dialog on the Solid tab over an open sketch, with the message that the profile is open](/img/docs/ui/extrude-open-profile.png)
+
+There are three ways on, and the message names them:
+
+- **Close the profile** in the sketch.
+- Turn on **Thin walls** to extrude a wall along it — see [Open profiles](#open-profiles).
+- Choose the **Surface** tab to sweep the curves as they are — see [Surface](#surface).
+
+A sketch that has a closed region and a stray open line beside it still extrudes: the region is filled and the line is left out.
+
+In code the statement fails the same way, with the same choices in its hint:
+
+```
+extrude: the profile is open, so it encloses nothing to fill.
+Hint: Close the profile, use .thin(t) for a wall, or .surface() for a surface.
+```
+
+:::note
+An extrude of an open profile used to build nothing and say nothing. It is now an error, so a file that carried one shows it on that row.
+:::
+
 ### Using a sketch again
 
-An extrude takes its sketch off the screen, but the sketch is not used up. The Sketch picker lists every sketch a feature already used, named after that feature (`s · used by Extrude`); click its row in the timeline to pick it, and the dialog draws its wires for as long as it holds it. **Apply** binds the sketch to a variable if it has none and writes `extrude(20, s)`. With [region picking](#region-picking) the same sketch drives one feature per region. To see a used sketch outside a dialog, click the eye on its timeline row.
+An extrude takes its sketch off the screen, but the sketch is not used up. The Sketch picker lists every sketch a feature already used, named after that feature (`s · used by Extrude`); click its row in the timeline to pick it, and the dialog draws it for as long as it holds it. **Apply** binds the sketch to a variable if it has none and writes `extrude(20, s)`. With [region picking](#region-picking) the same sketch drives one feature per region. To see a used sketch outside a dialog, click the eye on its timeline row.
 
 ## Symmetric
 
@@ -147,7 +179,7 @@ The face is written as a selector after the distance, so it follows the model wh
 While **Up to face** is the direction, face clicks go to its target slot; click the **Sketch** slot first to pick the profile face instead.
 
 :::note
-A face is extruded as it stands, so **Drill holes**, **Thin walls**, **Pick regions** and **Through all** do not apply to it and leave the dialog while a face is picked. Only planar faces can be extruded.
+A face is extruded as it stands, so **Drill holes**, **Thin walls**, region picking and **Through all** do not apply to it and leave the dialog while a face is picked. Only planar faces can be extruded.
 :::
 
 ## Add, New and Remove
@@ -177,6 +209,8 @@ Three things to know about the Remove tab:
 - It cuts **into** the material — the depth runs opposite the sketch plane's normal, the way a drill entering the face you sketched on does. Add and New go the other way, out along the normal.
 - The dialog writes `cut()`. It is the same feature as `extrude().remove()`, and both accept every modifier on this page (symmetric, draft, thin, up to face, region picking).
 - **Through all** replaces the depth with "as far as the solid goes" — `cut()` with no argument.
+
+A cut needs a closed profile as an Add does, or thin walls: an open one is refused with `cut: the profile is open, so it encloses nothing to cut with.` A cut takes material away, so it has no [Surface](#surface) form.
 
 To limit an Add or Remove to particular solids, chain `.scope(a, b)` after `.add()` or `.remove()`; the dialog exposes this as the **Scope** slot.
 
@@ -249,16 +283,199 @@ Two-direction offset works with open profiles as well — the original curve is 
 
 Thin extrude works with all extrude modes — symmetric, draft, remove, two distances, and face targets.
 
+## Surface
+
+The **Solid / Surface** tabs at the top of the dialog choose what the extrusion makes. **Solid** fills the profile, as everything above does. **Surface** sweeps the profile's curves along the same direction and fills nothing. The result is a [surface](/docs/surfaces/introduction): a body of faces with no thickness and no inside. An open profile works, and a closed one comes out with no caps.
+
+<ModeTable columns={[
+  {title: 'An open profile', code: 'the sketch', image: '/img/docs/3d-operations/extrude-surface-open-before.png', description: 'A line, an arc and a line, end to end. They enclose nothing, so a solid cannot be made from them.'},
+  {title: 'As a surface', code: 'extrude(25).surface()', image: '/img/docs/3d-operations/extrude-surface-open.png', description: 'Each curve swept 25 up: one surface of three faces, a face per curve.'},
+  {title: 'A closed profile', code: 'extrude(25).surface()', image: '/img/docs/3d-operations/extrude-surface-closed.png', description: 'A rectangle gives its four walls only. The inside is not filled, so the tube is open at both ends.'},
+]} />
+
+<ExplainedCode code={extrudeSurfaceOpenBefore} fileName="ribbon.part.js" title="The open sketch" />
+
+<ExplainedCode code={extrudeSurfaceOpen} fileName="ribbon.part.js" title="The surface from it" />
+
+<ExplainedCode code={extrudeSurfaceClosed} fileName="tube.part.js" title="The tube" />
+
+### On the Surface tab
+
+1. Click **Extrude** and choose the **Surface** tab.
+2. The **Profile** row holds the sketch the Solid tab held. Click another sketch, a curve or edges of a body to change it — see [What the profile can be](#what-the-profile-can-be).
+3. Set the **Direction** and the **Distance**. The surface previews in the viewport, and the statement under the dialog ends in `.surface()`.
+4. Click **Apply**. The timeline gains an Extrude row, and the Shapes panel lists the result as a **Surface**.
+
+Select first to skip the first two steps. Click a curve, or edges of a solid or a surface (<kbd>Ctrl</kbd>-click for more than one), then click **Extrude**: the dialog opens on the **Surface** tab with them in the **Profile** row, and the surface previews at once. Curves and edges selected together are taken together. A face selected first opens the dialog on **Solid** with that face as the profile, as in [Extruding a face](#extruding-a-face). With nothing selected the dialog opens on **Solid**, whatever the scene holds. A selection that holds a vertex, or a face beside curves, is not taken: the dialog opens as usual.
+
+<UiFigure
+  src="/img/docs/ui/extrude-surface-dialog.png"
+  alt="The Extrude dialog on the Surface tab, previewing a surface swept from an open sketch"
+  markers={[
+    {n: 1, x: 72, y: 13, label: 'Surface', description: 'The statement ends in .surface(). The Add / Remove / New row and the Scope slot leave the dialog: a surface is always a body of its own.'},
+    {n: 2, x: 72, y: 25, label: 'Profile', description: 'What is swept: a sketch or a curve whole, or edges of a body. A chip’s ✕ takes it out. The row stays armed for the next click.'},
+    {n: 3, x: 72, y: 40, label: 'Direction', description: 'One direction, Symmetric or Two directions. The up-to-face directions are a solid’s and leave the list.'},
+    {n: 4, x: 72, y: 50, label: 'Distance and End offset', description: 'As for a solid. A negative distance sweeps the other way.'},
+    {n: 5, x: 72, y: 65, label: 'Thin walls', description: 'Greyed out: a surface has no walls; thicken it afterwards with Surfaces › Thicken. Draft angle, Drill holes and Through all leave the dialog for the same reason.'},
+    {n: 6, x: 80, y: 79, label: 'Statement', description: 'What Apply writes.'},
+  ]}
+/>
+
+The tab changes which controls the dialog shows:
+
+| Control | On the Surface tab |
+|---------|--------------------|
+| **Add / Remove / New**, **Scope** | Hidden. A surface is never fused with or cut from another body. |
+| **Thin walls** | Greyed out, with the reason in its tooltip. |
+| **Draft angle**, **Drill holes**, **Through all** | Hidden. |
+| **Up to face**, **Up to first face**, **Up to last face** | Off the **Direction** list. A surface runs a distance. |
+| **Pick regions** | Off. A surface sweeps curves, not regions. |
+| **Distance**, **Symmetric**, **Two directions**, **End offset** | Unchanged. |
+
+What the hidden controls held is kept while Surface shows and is there again when you go back to **Solid**. Thin walls is the exception: it is switched off.
+
+### What the profile can be
+
+The **Profile** row is a curve row, like the ones in the [Curves](/docs/curves/introduction) dialogs. While it is armed (blue border):
+
+- **A sketch** is taken whole: click it in the viewport, or click its row in the timeline. Every curve in it is swept, construction geometry left out. Curves that do not touch give a surface each.
+- **A curve** is taken whole: click any edge of a bridge, a composite, an offset or a projected curve, or its row in the timeline. The chip reads its variable's name.
+- **An edge of a solid or a surface** is taken as that edge, and more clicks add more edges. **Double-click** an edge to take its group at once, or **right-click** it for the groups it belongs to. The chips read *Picked edge*.
+- A face is not a profile for a surface.
+
+### Single edges of a sketch
+
+A sketch need not be swept whole. Under the **Profile** row, click **Pick sketch edges**: from then on a click on a sketch in the viewport, or on a line, arc or spline in the timeline, takes that one edge of the sketch instead of the whole sketch. Each edge is a chip of its own, named after what it is and the sketch it is drawn in (*Spline · s*). Click an edge again to take it back off. An edge picked of a sketch the row holds whole takes the whole sketch's place, so the sketch is narrowed to the edges you click. Click **Done** to go back to taking sketches whole; picking the sketch whole again takes the place of its edges.
+
+Only the picked edges are swept and leave the screen. The rest of the sketch stays drawn, and the sketch and its edges stay available to later features. This is the surface's counterpart of **Pick regions** on the Solid tab: a solid picks which regions of a sketch to fill, a surface picks which of its edges to sweep.
+
+In the code, each picked edge is named through its sketch. Apply gives the edge a variable in the sketch, returns it from the sketch callback, and writes it as `s.geometries.<name>`:
+
+```js
+const s = sketch("xy", () => {
+  const l1 = line([0, 0], [40, 0]);
+  const sp1 = spline([40, 0], [60, 20], [90, 10]);
+  circle([20, 60], 30);
+
+  return { l1, sp1 };
+});
+extrude(25, s.geometries.l1, s.geometries.sp1).surface();
+```
+
+An edge can only be named this way when its statement stands on a line of its own inside the sketch. The dialog says so when it does not.
+
+### Several profiles together
+
+The row holds as many of these as you pick, together: a sketch, a curve drawn between two of its ends, edges of a body. Each click adds to what the row holds, and a click on something it already holds takes it back off, as the ✕ on its chip does. The sketch on show under **Solid** comes over when you choose **Surface**; remove its chip when you want only the curves you pick.
+
+The curves of everything in the row are read as one profile. Where a curve ends on the end of another, they are swept as one surface with a face per curve, whichever sketch, curve or body each came from. So a sketch's two open curves and the [bridge](/docs/curves/bridge) drawn between their ends come out as one surface, in one statement:
+
+```js
+extrude(25, s, br).surface()
+```
+
+When a sketch is among the profiles, everything goes the way that sketch faces, a curve that lies in no plane included. Sketches that face different ways (one on `xy`, one on `xz`) have no one direction and are refused; extrude each in a statement of its own.
+
+<ModeTable columns={[
+  {title: 'A curve', code: 'extrude(20, br).surface()', image: '/img/docs/3d-operations/extrude-surface-curve.png', description: 'A bridge between two rails, swept 20 up. The rails are a sketch and stay as they are.'},
+  {title: 'Edges of a body', code: 'extrude(8, block.endEdges()).surface()', image: '/img/docs/3d-operations/extrude-surface-edges.png', description: 'The four edges round the top of a block, swept 8 further up: a collar on its rim. The block is not changed.'},
+]} />
+
+<ExplainedCode code={extrudeSurfaceCurve} fileName="wall.part.js" title="The code behind the curve" />
+
+<ExplainedCode code={extrudeSurfaceEdges} fileName="collar.part.js" title="The code behind the edges">
+The dialog writes picked edges as the selector that names them, such as `block.endEdges(0, 1, 3)` for three of the four.
+</ExplainedCode>
+
+Picked edges have to come to one selection. Edges that no one selector names, such as a top edge and an upright edge of the same block, are refused before anything is written:
+
+```
+the profile must be one curve or one selection of edges — join several with a composite curve first
+```
+
+Join them with [Composite](/docs/curves/composite) and extrude the composite curve.
+
+### Which way it goes
+
+A sketch is swept along its plane's normal, the way its solid would go. A curve or edges that are not sketch geometry are swept square to the plane they lie in, toward the side that points up (+Z; for an upright plane toward +Y, else +X). A negative distance goes the other way.
+
+The profile has to lie in one plane to have that direction. The dialog shows the reason when it does not:
+
+| Profile | Message |
+|---------|---------|
+| A curve that lies in no plane, such as a helix | `extrude: the profile does not lie in a plane, so it has no extrude direction.` |
+| One straight edge that is not sketch geometry | `extrude: the profile is a straight line, which lies in many planes, so it has no extrude direction.` |
+| Curves that fork: three or more ends at one point | `extrude: the profile branches at (x, y, z); a curve cannot fork.` |
+
+### Symmetric, two distances and the end offset
+
+These work on a surface as on a solid, and the surface covers what the solid of the same statement would cover.
+
+![A tube swept symmetrically about its sketch plane](/img/docs/3d-operations/extrude-surface-symmetric.png)
+
+<ExplainedCode code={extrudeSurfaceSymmetric} fileName="tube.part.js" />
+
+### Switching between Solid and Surface
+
+You can switch tabs at any time, in a new dialog and in an edit.
+
+- **The sketch goes with you.** The sketch on show under one tab is the profile under the other.
+- **A face stays with Solid; a curve or edges stay with Surface.** Each is kept while the other tab shows and is back when you return. Only what is on show is written.
+- **Editing.** Double-click an Extrude row: it opens on the tab its statement has. Switch tabs and **Apply** rewrites the statement. From Solid to Surface, the operation, the scope, thin walls, the draft, drill holes and the picked regions go, an up-to-face extrude runs the distance in the field instead, and a `cut(…)` becomes `extrude(…).surface()`. From Surface to Solid, `.surface()` goes and the solid is written as an Add unless you choose another tab.
+- **A profile the other kind cannot use.** An extrude of a face cannot become a surface until you pick curves, and a surface from a curve or from edges cannot become a solid until you pick a sketch. The dialog says so and **Apply** waits.
+
+### In code
+
+`.surface()` takes no arguments, and its place in the chain does not matter. The profile goes after the distance, as for a solid:
+
+```js
+extrude(20).surface()                      // the last sketch
+extrude(20, s).surface()                   // a sketch by its variable
+extrude(20, br).surface()                  // a curve
+extrude(8, block.endEdges()).surface()     // edges of a body
+extrude(20, s, br, block.endEdges()).surface() // several profiles, read as one
+extrude(20, s.geometries.l1, s.geometries.sp1).surface() // single edges of a sketch
+extrude(30).symmetric().surface()          // both ways from the plane
+extrude(10, 5).surface()                   // two distances
+extrude(20).endOffset(2).surface()         // stops 2 short
+```
+
+A surface carries none of the calls that only mean something for a solid. Each is refused with its own message, whatever its place in the chain:
+
+| Statement | Message |
+|-----------|---------|
+| `.surface()` with `.thin()`, `.draft()`, `.drill()` or `.region()` | `extrude: .thin() does not apply to a surface.` |
+| `.surface()` with `.add()`, `.remove()` or `.scope()` | `extrude: a surface is always a separate body; remove .add().` |
+| `cut(…).surface()` | `cut: a cut takes material away, so it cannot make a surface.` |
+| `extrude(face).surface()`, up to a face | `extrude: extruding a surface up to a face is not supported.` |
+| `extrude(20, block.endFaces()).surface()`, a face as the profile | `extrude: .surface() extrudes curves; the profile is a face selection.` |
+| A sketch with nothing drawn in it | `extrude: the profile has no curves to extrude.` |
+
+The result answers its own accessors. The faces and the start and end edges come in the order the profile's curves were drawn, so `sideFaces(0)`, `startEdges(0)` and `endEdges(0)` belong to the same curve:
+
+```js
+const s = extrude(25).surface()
+
+s.sideFaces()      // every face of the surface (faces() is the same list)
+s.startEdges()     // the edges on the sketch plane
+s.endEdges()       // the edges at the distance
+s.sideEdges()      // the edges the profile's corners trace: the seams
+                   // between faces and, for an open profile, its two free sides
+s.boundaryEdges()  // the open rim
+```
+
 ## Region picking
 
 A sketch with overlapping shapes contains several closed regions. By default the extrusion takes all of them, with nested shapes as holes (the **Drill holes** toggle). To extrude particular regions, pick them from the dialog. The same works on cut, revolve, sweep and wrap.
 
 ### Picking in the viewport
 
-1. Open the extrude dialog (or double-click an existing extrude in the timeline to edit it) and choose the sketch.
-2. Click **Pick regions** under the Sketch picker. Every region of the sketch shows in the viewport as a face you can click, and the ghost preview follows your picks.
-3. Click a region to add it; click a selected region again to remove it. The picker counts the picks (**2 regions**) and its **✕** clears them all.
-4. **Done** leaves the mode; the picks stay. **Apply** declares each picked region inside the sketch with `region()` and names them on the extrude with `.region(...)` — with nothing picked the extrude takes every region and nothing is written.
+1. Open the extrude dialog (or double-click an existing extrude in the timeline to edit it) and choose the sketch. The ghost preview shows the whole sketch extruded.
+2. Move the pointer over the sketch: the region under it lights up. Click it to extrude only that region — the ghost preview follows your picks.
+3. Click more regions to add them; click a picked region again to remove it. The line under the Sketch picker counts the picks (**2 regions**) and its **✕** goes back to the whole sketch.
+4. **Apply** declares each picked region inside the sketch with `region()` and names them on the extrude with `.region(...)` — with nothing picked, or every region picked, the extrude takes the whole sketch and nothing is written.
+
+Regions answer the pointer while the Sketch picker holds the viewport (its border is highlighted, the default). Clicking the **Up to face** or **Scope** picker hands the clicks to faces instead; click the Sketch picker to come back.
 
 Two concentric circles make two regions: the ring, and the disc inside the inner circle. Picking the ring writes a `region('r1', outer)` declaration into the sketch and `extrude(20, s).region('r1')`:
 
@@ -273,9 +490,10 @@ The declaration lists the ring's outer loop: the circle `outer`, passed as the v
 `region(name, ...entities)` sits inside the sketch callback and names a region by the sketch entities on its outer loop — the variables themselves, not their names in a string, so the editor checks them and renames them with the rest of the file:
 
 - `region('ring', outer)` — the region whose outer loop is the circle `outer`. Holes never take part: the ring's declaration does not mention `inner`, and cutting a hole into a region later does not change it. The hole is a region of its own, `region('disc', inner)`.
-- `region('plate', b, r, t, l)` — the region closed by the four lines `b`, `r`, `t` and `l`. The order carries no meaning.
+- `region('plate', b, r, t, l)` — the region closed by the four lines `b`, `r`, `t` and `l`. The picker lists them in the order the loop runs, counter-clockwise. The order only matters where two regions have the same entities on the same sides: the one whose loop meets them in the declared order is taken.
 - `region('crescent', c1, far(c2))` — `far()` marks an entity the region lies on the far side of: on the right of the edge's own direction. A circle runs counter-clockwise, so `far(c2)` puts the region outside `c2`, and this is the crescent inside `c1` and outside `c2`. `region('lens', c1, c2)` is the lens inside both. The picker writes `far()` wherever it applies; you never work it out yourself.
-- `region('corner', r.top(), r.right(), far(l))` — one edge of a multi-edge statement: the top and right edges of the `rect()` `r`. A bare `r` stands for every edge of `r` on the region, so `region('inside', r)` names the inside of a rectangle without spelling out its sides. Projected edges read `p.ref(2)`, offset edges `o.edge(0)`.
+- `region('corner', r.top(), r.right(), far(l))` — one edge of a multi-edge statement: the top and right edges of the `rect()` `r`. A bare `r` stands for every edge of `r` on the region, so `region('inside', r)` names the inside of a rectangle without spelling out its sides. Projected edges read `p.ref(2)`. Any other statement with several edges names one with `s.edge(i)`, its position among the statement's edges, counted from 0: `cp.edge(1)` is the second instance of a `copy()` of a circle, `t.edge(0)` the first edge of a `text()`. One such edge is enough to tell one instance or one outline from the others, so `region('second', cp.edge(1))` is the whole declaration.
+- `region('bump', l, far(sp), crossing(l, sp, 5))` — `crossing(a, b, n)` names one corner of the region: the `n`-th point where `a` meets `b`, counted from 1 along `a`. It is only needed where several regions have the same entities, on the same sides, in the same order. A spline that weaves across a line cuts off several bumps, and every one of them is `l, far(sp)`; this is the bump that has the fifth meeting of the line and the spline for a corner. A declaration takes one `crossing()` at most, and the picker writes it only for such a region.
 
 The extrude names the regions it takes: `extrude(20, s).region('lens', 'crescent')`. The picker reuses a declaration that already lists the region it clicked and allocates `r1`, `r2`, … for the rest; rename them in the source if you like, in both places.
 
@@ -283,6 +501,8 @@ The extrude names the regions it takes: `extrude(20, s).region('lens', 'crescent
 A declaration holds no coordinates, so a dimension change never moves a region away from it. It also survives an unrelated entity being added or deleted, and a hole being cut into the region. Deleting an entity it names is a compile error at the declaration, and the sketcher's Delete key drops the entity from the declaration for you.
 
 When the region's own boundary changes — a line drawn across it, a bounding entity redrawn — the feature takes the region that keeps most of the declared boundary, as long as the match is clear. If it is not, the feature reports an error that lists the nearest regions in the same `far()` form. Pick the region again, or paste the right boundary into the declaration.
+
+A `crossing()` is a count, and a count follows the geometry. It holds through dimension changes and through entities drawn elsewhere in the sketch. It shifts when an edit makes the two curves meet more or fewer times before the corner it names, and the declaration then names the neighbouring region, or reports that the corner is gone. Along a full circle the count also shifts when a meeting passes the circle's start point, so the picker counts along a line, an arc, a spline or an ellipse wherever the corner has one. After such an edit, pick the region again.
 :::
 
 ## No-argument extrude

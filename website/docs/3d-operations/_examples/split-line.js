@@ -34,4 +34,4 @@ const s = sketch("xy", () => {
 // The cut plane contains the line and is perpendicular to the sketch.
 // Keep the side its normal points toward; discard the other piece.
 // highlight-next-line
-split(s.geometries.seed, { keep: "front" }, block);
+split(s.geometries.seed, block).keep("front");

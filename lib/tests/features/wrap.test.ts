@@ -5,6 +5,7 @@ import wrap from "../../core/wrap.js";
 import extrude from "../../core/extrude.js";
 import revolve from "../../core/revolve.js";
 import cylinder from "../../core/cylinder.js";
+import fillet from "../../core/fillet.js";
 import select from "../../core/select.js";
 import plane from "../../core/plane.js";
 import { arc, circle, line, text } from "../../core/2d/index.js";
@@ -20,6 +21,7 @@ import { Point } from "../../math/point.js";
 import { Vector3d } from "../../math/vector3d.js";
 import { countShapes } from "../utils.js";
 import { testRect } from "../helpers/profiles.js";
+import { expectSoundSolid, filletLoss } from "../helpers/sound-solids.js";
 
 const CYLINDER_VOLUME = Math.PI * 50 * 50 * 100;
 // A wrapped pad between radii R and R+t with arc width s and height h has
@@ -181,6 +183,22 @@ describe("wrap", () => {
       expect(countShapes(scene)).toBe(2);
       expect(w.getShapes()).toHaveLength(1);
       expect(volumeOf(w)).toBeCloseTo(EMBOSS_PAD_VOLUME, 0);
+    });
+
+    it("keeps a pad a later fillet rounds as a sound solid", () => {
+      const { faceSelection } = setupCylinderScene();
+      const decal = sketch(plane("front", 50), () => {
+          testRect(20, 10);
+        });
+
+      const w = wrap(2, decal, faceSelection).new() as Wrap;
+      const f = fillet(0.5, w.endEdges()) as SceneObject;
+      render();
+
+      expect(f.getError()).toBeNull();
+      expect(f.getShapes()).toHaveLength(1);
+      // The end face: two arcs of 20 / 50 rad at radius 52, and two straight edges of 10.
+      expectSoundSolid(f.getShapes()[0], EMBOSS_PAD_VOLUME - filletLoss(0.5, 2 * (20 / 50) * 52 + 2 * 10));
     });
   });
 

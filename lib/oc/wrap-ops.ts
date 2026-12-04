@@ -7,11 +7,11 @@ import { Convert } from "./convert.js";
 import { Explorer } from "./explorer.js";
 import { FaceOps } from "./face-ops.js";
 import { FaceQuery } from "./face-query.js";
+import { ThickenOps } from "./thicken-ops.js";
 import { WireOps } from "./wire-ops.js";
 import { Edge } from "../common/edge.js";
 import { Face } from "../common/face.js";
 import { Shape } from "../common/shape.js";
-import { ShapeFactory } from "../common/shape-factory.js";
 import { Wire } from "../common/wire.js";
 import { NCollections } from "./ncollection.js";
 import { Plane } from "../math/plane.js";
@@ -101,7 +101,7 @@ export class WrapOps {
         // face; the solid carries its own copy of it.
         const wrappedFace = WrapOps.wrapRegion(region, sketchPlane, development, surface);
         try {
-          const thickened = WrapOps.thicken(wrappedFace, signedOffset);
+          const thickened = ThickenOps.simpleSolids(wrappedFace, signedOffset, "wrap(): thickening the wrapped face");
           WrapOps.classify(thickened, wrappedFace, development, result);
         } finally {
           wrappedFace.delete();
@@ -124,10 +124,10 @@ export class WrapOps {
 
   /** Builds the development mapping for the target face's underlying surface. */
   static createDevelopment(targetFace: Face, sketchPlane: Plane): Development {
-    const surfaceType = FaceQuery.getSurfaceTypeRaw(targetFace.getShape());
+    const surfaceType = FaceQuery.forBuilding.surfaceType(targetFace);
 
     if (surfaceType === 'cylinder') {
-      const cylinder = FaceQuery.getSurfaceAdaptorCylinderRaw(targetFace.getShape());
+      const cylinder = FaceQuery.gpCylinderOf(targetFace);
       const axis = cylinder.Axis();
       const spec = {
         origin: Convert.toPoint(axis.Location(), true),
@@ -140,7 +140,7 @@ export class WrapOps {
     }
 
     if (surfaceType === 'cone') {
-      const cone = FaceQuery.getSurfaceAdaptorConeRaw(targetFace.getShape());
+      const cone = FaceQuery.gpConeOf(targetFace);
       const axis = cone.Axis();
       const spec = {
         origin: Convert.toPoint(axis.Location(), true),
@@ -392,35 +392,6 @@ export class WrapOps {
     disposeKnots();
     disposeMultiplicities();
     return curve;
-  }
-
-  /** Thickens the wrapped face along the surface normal into a solid. */
-  private static thicken(wrappedFace: TopoDS_Face, offset: number): Shape[] {
-    const oc = getOC();
-    const maker = new oc.BRepOffsetAPI_MakeThickSolid();
-    maker.MakeThickSolidBySimple(wrappedFace, offset);
-    if (!maker.IsDone()) {
-      maker.delete();
-      throw new Error("wrap(): thickening the wrapped face failed");
-    }
-    const shape = maker.Shape();
-    maker.delete();
-
-    const SOLID = oc.TopAbs_ShapeEnum.TopAbs_SOLID as TopAbs_ShapeEnum;
-    try {
-      return Explorer.withShapes(shape, SOLID, solids => {
-        if (solids.length === 0) {
-          throw new Error("wrap(): thickening the wrapped face did not produce a solid");
-        }
-        return solids.map(solid => {
-          const typedSolid = oc.TopoDS.Solid(solid);
-          oc.BRepLib.OrientClosedSolid(typedSolid);
-          return ShapeFactory.adopt(typedSolid);
-        });
-      });
-    } finally {
-      shape.delete();
-    }
   }
 
   /**

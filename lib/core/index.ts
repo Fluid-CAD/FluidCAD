@@ -1,9 +1,9 @@
 export type {
-  ISceneObject, ITransformable, IBooleanOperation, IPlane, IAxis, ISelect,
+  ISceneObject, ITransformable, IBooleanOperation, IPlane, IAxis, ISelect, ICurveResult, ISurfaceResult, ISweptSurface, IIntersectionCurve, IProjectedCurve, IOffsetCurve, IBridge, ICompositeCurve,
   IGeometry, IExtrudableGeometry, IReference, IReferenceEntity, ISolvedLine, ISolvedArc, ISolvedCircle, IEllipticalArc, IText,
   IConnector, IPart, ILoadFile, LoadOptions, FontOptions,
-  IExtrude, ICut, ICommon, ISweep, ILoft, LoftConditionType, IRevolve, IDraft, IRib, IHelix, IWrap,
-  IRepeat, IRepeatInstance, RepeatAccessorsOf, RepeatTargetOf, IRegionTarget, IRegionSide, ISection, ISplit,
+  IExtrude, ICut, ICommon, ISweep, ILoft, LoftConditionType, IRevolve, IDraft, IRib, IHelix, IWrap, IThicken,
+  IRepeat, IRepeatInstance, RepeatAccessorsOf, RepeatTargetOf, IRegionTarget, IRegionEdge, IRegionSide, IRegionCrossing, ISection, ISplit,
 } from "./interfaces.js";
 export type { SketchImageOptions, SketchImageSpec } from "../features/2d/sketch-image.js";
 export { default as axis } from "./axis.js";
@@ -32,7 +32,12 @@ export { default as sweep } from "./sweep.js";
 export { default as rib } from "./rib.js";
 export { default as hole, type HolePlacementLike } from "./hole.js";
 export { default as wrap } from "./wrap.js";
+export { default as thicken } from "./thicken.js";
+export { default as fill } from "./fill.js";
+export { default as deleteFace } from "./delete-face.js";
 export { default as helix } from "./helix.js";
+export { default as bridge } from "./bridge.js";
+export { default as curve } from "./curve.js";
 export { default as color } from "./color.js";
 export { default as draft } from "./draft.js";
 export { default as remove } from "./remove.js";

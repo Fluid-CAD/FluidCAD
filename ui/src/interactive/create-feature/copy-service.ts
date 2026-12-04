@@ -17,10 +17,12 @@ import { ConnectorOption, ConnectorOptions } from './connector-options';
 import { ConnectorPicks } from './connector-picks';
 import { PatternOption, PatternOptions, PatternPick } from './pattern-options';
 import { FeatureButton } from './feature-button';
+import { repeatGroup } from './toolbar-groups';
 import { FeatureGhostOverlay } from './feature-ghost';
 import { ApplyRunner } from './apply-runner';
 import { SketchUISuspender } from './sketch-suspender';
 import { OptionRelabeler, refreshScopeVariables } from './option-relabeler';
+import { MODEL_KINDS } from '../../helpers/scene-utils';
 import { collectSolidTargets, solidTargetForRow, solidTargetForShapeId, SolidTargetOption } from './solid-targets';
 import {
   AXIS_UNAVAILABLE_MESSAGE, AxisOption, AxisRefs, axisLineShapeIds, axisOptionForLocation, axisOptionForShape,
@@ -95,7 +97,6 @@ export class CopyFeatureService {
   private panel: CopyPanel;
   private button: FeatureButton;
   private armed = false;
-  private available = false;
   private targetOptions: SolidTargetOption[] = [];
   /**
    * Every connector the scene carries — the targets' and the axis slots'
@@ -141,7 +142,7 @@ export class CopyFeatureService {
   constructor(
     container: HTMLElement,
     private viewer: Viewer,
-    private navbar: Navbar,
+    navbar: Navbar,
     private hooks: {
       /** May return the current selection state — it seeds the dialog. */
       onEnter?: () => CopyEnterSeed | void;
@@ -151,19 +152,16 @@ export class CopyFeatureService {
       onResumeSketchUI?: () => void;
     } = {},
   ) {
-    // Copy joins the repeat group as a second contributor: the two
-    // solid-level replay buttons sit together at the end of the bar with no
-    // divider between them (the navbar only separates groups). The group
-    // shows while either service votes visible, so each button hides itself
-    // when its own targets are gone. Like repeat the group is *not* `immune`:
-    // it hides while the exclusive sketch toolbar owns the bar.
-    const group = navbar.getGroup('repeat') ?? navbar.addGroup('repeat', { visible: false });
+    // Copy joins the repeat group: the two solid-level replay buttons sit
+    // together with no divider between them (the navbar only separates
+    // groups). Like repeat the group is *not* `immune`: it hides while the
+    // exclusive sketch toolbar owns the bar.
+    const group = repeatGroup(navbar);
     this.button = new FeatureButton(group, {
       icon: iconUrl('copy-linear'),
       label: 'Copy',
       tip: 'Copy solids and connectors',
       ariaLabel: 'Copy solids and connectors along an axis or around an axis',
-      hidden: true,
     });
     this.button.onClick = () => {
       if (this.armed) {
@@ -318,7 +316,7 @@ export class CopyFeatureService {
     // At the boundary: rebuild options from the pre-statement scene.
     this.ghost.clear();
     this.sceneObjects = sceneObjects;
-    this.targetOptions = collectSolidTargets(sceneObjects);
+    this.targetOptions = collectSolidTargets(sceneObjects, MODEL_KINDS);
     this.connectors.collect(sceneObjects);
     this.patternOptions = PatternOptions.collect(sceneObjects);
     this.axes = collectAxisOptions(sceneObjects);
@@ -372,24 +370,13 @@ export class CopyFeatureService {
 
   update(sceneObjects: SceneObjectRender[]): void {
     this.sceneObjects = sceneObjects;
-    this.targetOptions = collectSolidTargets(sceneObjects);
+    this.targetOptions = collectSolidTargets(sceneObjects, MODEL_KINDS);
     this.connectors.collect(sceneObjects);
     this.patternOptions = PatternOptions.collect(sceneObjects);
     this.axes = collectAxisOptions(sceneObjects);
     this.sceneSketchActive = collectSketchProfiles(sceneObjects)[0]?.kind === 'active';
-    // A blank document offers the button too (see {@link Viewer.sceneIsEmpty});
-    // the dialog then opens on its empty target list.
-    this.available = this.targetOptions.length > 0
-      || this.connectors.all.some(option => option.slot === undefined)
-      || this.viewer.sceneIsEmpty;
-    this.navbar.setGroupVisible('repeat', this.available, 'copy');
-    this.button.setVisible(this.available);
     this.syncButton();
     if (!this.armed) {
-      return;
-    }
-    if (!this.available) {
-      this.exit({ resume: 'lazy' });
       return;
     }
     // The geometry under the ghost just changed — drop it now and let the

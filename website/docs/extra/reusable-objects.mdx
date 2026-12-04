@@ -11,7 +11,7 @@ import reusableSketch from '!!raw-loader!./_examples/reusable-sketch.js';
 
 Most features in FluidCAD **consume** their inputs. A selection used by `shell()`, `fillet()` or `project()` is gone afterwards, so it can't accidentally be picked up by the next feature.
 
-Sketches, planes and axes are different: their first consumer only takes them **off the screen**. The wires, the quad or the dashed line disappear from that feature on (and come back when you scrub the timeline before it), but the object stays available to every later feature. Pass it by variable and it is used again, no marker needed.
+Sketches, planes and axes are different: their first consumer only takes them **off the screen**. The sketch's lines, the plane's quad or the axis's dashed line disappear from that feature on (and come back when you scrub the timeline before it), but the object stays available to every later feature. Pass it by variable and it is used again, no marker needed.
 
 
 ## Using one sketch twice
@@ -28,7 +28,7 @@ When one sketch holds several closed shapes, declare each one as a `region()` an
 
 <CodeBlock language="js">{sketchRegions}</CodeBlock>
 
-The **Pick regions** link of the extrude, revolve, sweep and wrap dialogs writes these declarations for you — see [region picking](/docs/3d-operations/extrude#region-picking).
+Clicking a region in the viewport while an extrude, revolve, sweep or wrap dialog is open writes these declarations for you — see [region picking](/docs/3d-operations/extrude#region-picking).
 
 ## A solid follows its variable
 

@@ -1,19 +1,21 @@
 import {
-  applyFeature, applyValueFeatureEdit, continueBreakpoint, expandBucket, featureGhostScope, fetchFeatureGhost,
+  applyFeature, applyValueFeatureEdit, continueBreakpoint, featureGhostScope, fetchFeatureGhostResult,
   fetchFeatureSources, parseFeatureAt, removeFeature, setSketchClosed, ApplyFeatureResponse,
   FeatureEditTarget, FeatureExprValue, FeatureGhostRequest, NewVariable, ParsedFeatureStatement, SelectionGroupKind,
   ShellJoinType, SketchSourceRef, ValueExpr,
 } from '../../api';
 import { mergeUniqueEntities } from '../../helpers/entities';
 import { ExpressionMode } from '../create-feature/expression-mode';
-import { findActiveSketch } from '../../helpers/scene-utils';
+import { findActiveSketch, hasSolid } from '../../helpers/scene-utils';
 import { collectPlaneOptions, planeOptionForLocation, PlaneOption, resolvePlaneByShapeId } from '../create-feature/plane-bases';
 import { SketchStartPanel } from '../create-feature/sketch-panel';
 import { FeatureGhostOverlay } from '../create-feature/feature-ghost';
 import { FeatureButton } from '../create-feature/feature-button';
+import { createGroup, modifyGroup } from '../create-feature/toolbar-groups';
 import { SketchUISuspender } from '../create-feature/sketch-suspender';
 import { refreshScopeVariables } from '../create-feature/option-relabeler';
 import { EditSession, EditSessionInfo } from '../edit-session';
+import { expandDoubleClick } from '../pick-expansion';
 import { PickSelection } from '../pick-selection';
 import { SelectionContextMenu } from '../selection-menu';
 import { StandardPlaneId } from '../../scene/standard-planes';
@@ -80,8 +82,10 @@ type SketchSession = {
  * chamfer a face selection means "all edges of that face" — the features
  * explode faces at build time; shell and sketch pick faces only); picks
  * accumulate as a highlighted selection; right-click offers the multi-select
- * menu (tangent chain — a `.withTangents()` selector —, classified bucket,
- * same-type / equal-measure edges, occluded picks); the expression
+ * menu (tangent chain — a `.withTangents()` selector —, loops — a rim loop,
+ * a face's loop, connected faces, each written as the loop —, classified
+ * bucket, same-type / equal-measure edges, occluded picks); a double-click
+ * takes a surface rim edge's loop and any other pick's bucket; the expression
  * row shows the synthesized code before Apply and is editable, with verified
  * alternatives in a dropdown; hovering shows the teach-mode attribution
  * tooltip. Apply asks the server to write the feature call into the source
@@ -190,10 +194,6 @@ export class ModifyPickService {
   private editSceneStale = false;
 
   private buttons = new Map<ModifyFeatureKind, FeatureButton>();
-  /** The last render's modify-group visibility — offset re-derives on highlight changes. */
-  private modifyVisible = false;
-  /** The neutral-mode selection holds a face — the Offset button's gate. */
-  private neutralFaceHighlighted = false;
   private sketchPanel: SketchStartPanel;
   private panel: ModifyPanel;
   /** The rendered selection chip rows — chip index to pick members. */
@@ -222,6 +222,8 @@ export class ModifyPickService {
   private ghostTimer: number | null = null;
   private ghostAbort: AbortController | null = null;
   private ghostSeq = 0;
+  /** The ghost refusal the panel shows now, if any. */
+  private ghostNotice: string | null = null;
 
   private tooltip: TeachTooltip;
   private selectionMenu: SelectionContextMenu;
@@ -248,22 +250,17 @@ export class ModifyPickService {
   ) {
     this.sketchUI = new SketchUISuspender(viewer, hooks);
     this.ghost = new FeatureGhostOverlay(viewer);
-    const group = navbar.addGroup('modify', { visible: false });
-    const createHost = navbar.getGroup('create') ?? navbar.addGroup('create', { visible: false, immune: true });
+    const group = modifyGroup(navbar);
+    const createHost = createGroup(navbar);
     for (const kind of FEATURE_ORDER) {
-      if (kind === 'offset') {
-        // Offset mounts later ({@link mountOffsetButton}) — its group sits
-        // after the boolean group, which doesn't exist yet at this point.
-        continue;
-      }
       const config = FEATURES[kind];
       const button = new FeatureButton(
         // Sketch sits ahead of the Extrude button, so the create group reads
-        // Sketch first. Shell sits with the create tools, between Loft and
-        // Wrap: it keeps the modify group's activation condition, so it hides
-        // itself (see update()) rather than riding that group's visibility —
-        // hidden until the first render reports a solid, matching the modify
-        // group's own `visible: false` start.
+        // Sketch first. Shell sits with the create tools, after Loft (the
+        // services before this one fill the group): it keeps the modify
+        // group's condition — off the bar while a sketch is edited — so it
+        // hides itself (see update()) rather than riding that group's
+        // visibility.
         kind === 'sketch' || kind === 'shell' ? createHost : group,
         {
           icon: iconUrl(kind),
@@ -271,9 +268,6 @@ export class ModifyPickService {
           tip: config.buttonTitle,
           ariaLabel: config.buttonTitle,
           prepend: kind === 'sketch',
-          ...(kind === 'shell'
-            ? { insertBefore: createHost.querySelector('[data-tool="wrap"]'), hidden: true }
-            : {}),
         },
       );
       button.onClick = () => {
@@ -358,7 +352,7 @@ export class ModifyPickService {
 
     // Right-click menu: multi-select groups + sibling buckets ("Select other").
     this.selectionMenu = new SelectionContextMenu(container, 'fluidcad-modify-pick-menu', {
-      kinds: ['tangent', 'classified', 'same-type', 'equal', 'sibling'],
+      kinds: ['tangent', 'loop', 'classified', 'same-type', 'equal', 'sibling'],
       onSelectGroup: (kind, seed, members) => this.applyGroup(kind, seed, members),
       onPreview: (members) => this.previewSelection(members),
       boundary: () => this.session.boundary ?? undefined,
@@ -430,6 +424,7 @@ export class ModifyPickService {
     }
     if (state === 'gone') {
       this.panel.setMessage(null);
+      this.ghostNotice = null;
       this.exit({ editEnd: 'gone' });
       return;
     }
@@ -469,22 +464,17 @@ export class ModifyPickService {
   }
 
   /**
-   * Scene re-rendered: recompute toolbar visibility and drop the now-stale
-   * selection while keeping the mode armed. The modify group needs solids
-   * and no active sketch; the Sketch button (create group) is always offered
-   * — its mode picks a face (starting a new sketch from inside one is a
-   * supported flow) or one of the origin planes, which need no scene at all.
+   * Scene re-rendered: drop the now-stale selection while keeping the mode
+   * armed. Fillet, Chamfer and Shell show whatever the scene holds — with no
+   * solid an armed one waits for its picks — and stay out of the way while a
+   * sketch is being edited. The Sketch button (create group) is always on
+   * the bar — its mode picks a face (starting a new sketch from inside one is
+   * a supported flow) or one of the origin planes, which need no scene at all.
    */
   update(sceneObjects: SceneObjectRender[]): void {
-    const hasSolid = sceneObjects.some(o =>
-      o.sceneShapes?.some(s => s.shapeType === 'solid' && !s.isMetaShape && !s.isGuide));
+    const solid = hasSolid(sceneObjects);
     const active = findActiveSketch(sceneObjects);
     const sketchMode = active !== undefined;
-    // Fillet/Chamfer/Shell need a solid to pick on, and stay out of the way
-    // while a sketch is being edited. A blank document is the exception: it
-    // shows the whole toolbar (see {@link Viewer.sceneIsEmpty}) and can't be
-    // in sketch mode anyway — an active sketch is scene content.
-    const modifyVisible = (hasSolid || this.viewer.sceneIsEmpty) && !sketchMode;
 
     this.tooltip.clearCache();
     this.tooltip.hide();
@@ -494,7 +484,7 @@ export class ModifyPickService {
     this.cancelGhost();
     this.ghost.clear();
     this.sceneSketchActive = sketchMode;
-    this.sketchAvailable = hasSolid;
+    this.sketchAvailable = solid;
     this.planes = collectPlaneOptions(sceneObjects);
     // Shape ids die with every render — a pending plane can't survive one.
     this.pendingPlaneShapeId = null;
@@ -518,24 +508,16 @@ export class ModifyPickService {
     } else if (active) {
       this.adoptActiveSketch(active);
     }
-    this.navbar.setGroupVisible('modify', modifyVisible);
+    this.navbar.setGroupVisible('modify', !sketchMode);
     // Shell rides the create group, so it can't inherit that visibility.
-    this.buttons.get('shell')!.setVisible(modifyVisible);
-    // Offset needs a face to work on: hidden until one is highlighted (or
-    // its own mode is armed — the button must stay togglable while up). A
-    // render kills every highlight (measure drops its selection without
-    // notifying), so the face gate resets with it.
-    this.modifyVisible = modifyVisible;
-    this.neutralFaceHighlighted = false;
-    this.syncOffsetButton();
-    this.navbar.setGroupVisible('create', true, 'sketch');
+    this.buttons.get('shell')!.setVisible(!sketchMode);
     this.syncButtons();
     if (this.feature) {
       // Sketch stays armed regardless of the scene — the origin planes are
-      // always available targets; the pick features need their solids.
-      if (this.feature !== 'sketch' && !modifyVisible) {
-        // Scene-driven exit: the update that brought us here already rendered
-        // the right view, so any sketch-UI resume stays lazy.
+      // always available targets. A pick feature leaves with its button when
+      // a sketch comes to the front: the update that brought us here already
+      // rendered the right view, so any sketch-UI resume stays lazy.
+      if (this.feature !== 'sketch' && sketchMode) {
         this.exit({ resume: 'lazy' });
         return;
       }
@@ -559,7 +541,7 @@ export class ModifyPickService {
    */
   enterEdit(
     target: FeatureEditTarget,
-    parsed: Extract<ParsedFeatureStatement, { feature: 'shell' | 'fillet' | 'chamfer' | 'offset' }>,
+    parsed: Extract<ParsedFeatureStatement, { feature: 'shell' | 'fillet' | 'chamfer' }>,
     info: Omit<EditSessionInfo, 'target'>,
   ): void {
     // A sketch dialog in any state steps aside; its sketch stays. Lazy —
@@ -611,6 +593,7 @@ export class ModifyPickService {
     this.syncExprPrefix();
     this.panel.setVisible(true);
     this.panel.setMessage(null);
+    this.ghostNotice = null;
     this.refresh();
     this.syncButtons();
   }
@@ -632,8 +615,7 @@ export class ModifyPickService {
       return;
     }
     if (result.ok
-      && (result.feature === 'shell' || result.feature === 'fillet' || result.feature === 'chamfer'
-        || result.feature === 'offset')
+      && (result.feature === 'shell' || result.feature === 'fillet' || result.feature === 'chamfer')
       && result.selection.kind === 'entities') {
       this.selection.entities = result.selection.entities.map(e => ({ shapeId: e.shapeId, sub: e.sub }));
       this.selection.chains = [];
@@ -734,6 +716,7 @@ export class ModifyPickService {
     this.syncExprSuffix();
     this.panel.setVisible(true);
     this.panel.setMessage(null);
+    this.ghostNotice = null;
     this.refresh();
     this.viewer.highlightEntities(this.selection.entities);
   }
@@ -772,6 +755,7 @@ export class ModifyPickService {
       this.selectionMenu.hide();
       this.panel.setVisible(false);
       this.panel.setMessage(null);
+      this.ghostNotice = null;
     }
     const seed = this.hooks.onEnter?.();
     const faces = (Array.isArray(seed) ? seed : []).filter(e => e.sub.type === 'face');
@@ -1403,10 +1387,12 @@ export class ModifyPickService {
   }
 
   /**
-   * Double-click: expand the pick to its whole classified bucket ("the whole
-   * top rim"). The gesture's own two single clicks have already toggled the
-   * entity; the expansion merges every surviving bucket member as a plain
-   * pick, so the seed ends up selected either way.
+   * Double-click: expand the pick ({@link expandDoubleClick}) — a surface's
+   * rim edge to its rim loop, kept whole as a loop chain like the menu's
+   * Boundary Loop, so it is written as the loop it is; any other pick to its
+   * whole classified bucket ("the whole top rim"), merged as plain picks.
+   * The gesture's own two single clicks have already toggled the entity;
+   * the seed ends up selected either way.
    */
   async handleDoubleClick(shapeId: string | null, sub: SubSelection): Promise<void> {
     if (!this.feature || !shapeId || !sub || sub.type === 'sketch' || sub.type === 'axis' || sub.type === 'plane' || sub.type === 'connector') {
@@ -1421,7 +1407,7 @@ export class ModifyPickService {
     this.tooltip.hide();
 
     const entity: SelectedEntity = { shapeId, sub };
-    const result = await expandBucket(entity, this.session.boundary ?? undefined);
+    const result = await expandDoubleClick(entity, this.session.boundary ?? undefined);
     if (!this.feature) {
       return;
     }
@@ -1429,8 +1415,12 @@ export class ModifyPickService {
       this.panel.setMessage(result.error);
       return;
     }
+    if (result.kind === 'loop') {
+      this.applyGroup('loop', entity, result.members);
+      return;
+    }
     this.panel.setMessage(null);
-    this.mergeEntities(result.members.map(m => ({ shapeId: m.shapeId, sub: m.sub })));
+    this.mergeEntities(result.members);
   }
 
   /** Merge group members into the selection as plain picks. */
@@ -1468,10 +1458,12 @@ export class ModifyPickService {
     if (!this.feature) {
       return;
     }
-    if (kind === 'tangent') {
-      // Tangent chains stay chains — they synthesize to `.withTangents()`.
+    if (kind === 'tangent' || kind === 'loop') {
+      // Tangent and loop groups stay chains — a tangent chain synthesizes to
+      // `.withTangents()`, a loop to the loop it is (its bucket,
+      // `boundary()`, or a seeded `.withChain()`).
       this.panel.setMessage(null);
-      this.selection.addChain(seed, members);
+      this.selection.addChain(seed, members, kind);
       this.viewer.highlightEntities(this.selection.entities);
       this.refresh();
     } else {
@@ -1560,7 +1552,7 @@ export class ModifyPickService {
       this.panel.setApplyEnabled(false);
       try {
         const result = await applyValueFeatureEdit(
-          this.feature as 'shell' | 'fillet' | 'chamfer' | 'offset',
+          this.feature as 'shell' | 'fillet' | 'chamfer',
           this.editTarget,
           {
             value: value!,
@@ -1716,7 +1708,7 @@ export class ModifyPickService {
     let result: ApplyFeatureResponse;
     try {
       result = this.editTarget
-        ? await applyValueFeatureEdit(this.feature as 'shell' | 'fillet' | 'chamfer' | 'offset', this.editTarget, {
+        ? await applyValueFeatureEdit(this.feature as 'shell' | 'fillet' | 'chamfer', this.editTarget, {
           value: previewValue!,
           joinType: this.shellJoinType() ?? undefined,
           distance2: chamferPreview?.distance2,
@@ -1914,12 +1906,14 @@ export class ModifyPickService {
       return;
     }
 
-    const solids = await fetchFeatureGhost(request, featureGhostScope(this.editTarget), abort.signal)
+    const result = await fetchFeatureGhostResult(request, featureGhostScope(this.editTarget), abort.signal)
       .catch(() => null);
 
     if (seq !== this.ghostSeq || this.ghostFeature() !== feature) {
       return;
     }
+    this.showGhostNotice(result?.notice ?? null);
+    const solids = result?.solids;
     if (solids) {
       // The modify features take material away by default; a body that
       // knows better (a concave fillet, an outward shell) names its own kind.
@@ -1927,6 +1921,20 @@ export class ModifyPickService {
     } else {
       this.ghost.clear();
     }
+  }
+
+  /**
+   * Put a refusal the user can act on in the panel (a pick on a surface,
+   * which the apply would refuse), and take it down again once the picks no
+   * longer draw it. Ordinary refusals carry no notice and leave the panel be.
+   */
+  private showGhostNotice(notice: string | null): void {
+    if (notice) {
+      this.panel.setMessage(notice);
+    } else if (this.ghostNotice) {
+      this.panel.setMessage(null);
+    }
+    this.ghostNotice = notice;
   }
 
   /**
@@ -2020,62 +2028,14 @@ export class ModifyPickService {
     this.ghostSeq++;
   }
 
-  /**
-   * Create the Offset button in its own toolbar group. Called from main.ts
-   * AFTER the boolean service registers its group — navbar groups render in
-   * registration order, and Offset sits right after the boolean tools.
-   */
-  mountOffsetButton(): void {
-    const host = this.navbar.addGroup('offset', { visible: false });
-    const config = FEATURES.offset;
-    const button = new FeatureButton(host, {
-      icon: iconUrl('offset'),
-      label: config.label,
-      tip: config.buttonTitle,
-      ariaLabel: config.buttonTitle,
-    });
-    button.onClick = () => {
-      if (this.feature === 'offset') {
-        this.exit();
-      } else {
-        this.enter('offset');
-      }
-    };
-    this.buttons.set('offset', button);
-    this.syncOffsetButton();
-  }
-
-  /**
-   * The neutral-mode selection changed (measure owns it) — the Offset button
-   * shows exactly while a face is highlighted, so the tool is offered where
-   * it can act and stays out of the toolbar otherwise.
-   */
-  noteNeutralSelection(selection: SelectedEntity[]): void {
-    this.neutralFaceHighlighted = selection.some(e => e.sub.type === 'face');
-    this.syncOffsetButton();
-  }
-
-  /**
-   * Offset's group shows with the modify tools, gated on a highlighted face
-   * (or its own armed mode). A blank document has no face to highlight, so it
-   * shows Offset outright, like the rest of the toolbar (see
-   * {@link Viewer.sceneIsEmpty}).
-   */
-  private syncOffsetButton(): void {
-    this.navbar.setGroupVisible('offset', this.modifyVisible
-      && (this.neutralFaceHighlighted || this.feature === 'offset' || this.viewer.sceneIsEmpty));
-  }
-
   private syncButtons(): void {
     for (const [kind, btn] of this.buttons) {
       btn.setActive(this.feature === kind
         || (kind === 'sketch' && this.sketchSession !== null));
     }
-    // Arming/exiting offset changes its button's visibility gate.
-    this.syncOffsetButton();
-    // The sketch button never hides (it votes its create group visible on
-    // every render); it disables while another feature dialog is up — an
-    // extrude/sweep/loft dialog, or this service's own fillet/chamfer/shell.
+    // The sketch button stays on the bar; it disables while another feature
+    // dialog is up — an extrude/sweep/loft dialog, or this service's own
+    // fillet/chamfer/shell.
     this.buttons.get('sketch')!.setDisabled(this.createDialogActive
       || (this.feature !== null && this.feature !== 'sketch'));
     // Every armed flip lands here — an opening edit session freezes the bar.

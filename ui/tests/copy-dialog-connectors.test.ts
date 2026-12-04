@@ -14,9 +14,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../src/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/api')>()),
   getScopeVariables: vi.fn(async () => []),
-  // Only the flange's `holes` repeat (line 8) is bound to a variable.
-  fetchSketchNames: vi.fn(async (lines: number[], callee?: string) =>
-    lines.map(line => (callee === 'repeat' && line === 8 ? 'holes' : null))),
   fetchFeatureSources: vi.fn(async () => ({ ok: false })),
   fetchFeatureGhostResult: vi.fn(async () => ({ solids: null, frames: [], notice: null })),
   applyCopy: vi.fn(async () => ({ success: true, preview: 'copy(…)' })),
@@ -37,6 +34,7 @@ import { Navbar } from '../src/ui/navbar';
 import type { ParsedFeatureStatement } from '../src/api';
 import type { SceneObjectRender } from '../src/types';
 import type { SelectionModifiers, Viewer } from '../src/viewer';
+import { FakeSelectionServer } from './fixtures/fake-selection-server';
 
 // The toolbar measures itself with a ResizeObserver, which jsdom lacks.
 class ResizeObserverStub {
@@ -50,10 +48,16 @@ if (typeof ResizeObserver === 'undefined') {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  // The name lookup asks the stubbed network: only the flange's `holes`
+  // repeat (line 8) is bound to a variable.
+  new FakeSelectionServer().install().routes.set('api/sketch-names', body => ({
+    names: body.lines.map((line: number) => (body.callee === 'repeat' && line === 8 ? 'holes' : null)),
+  }));
 });
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
   document.body.innerHTML = '';
 });
@@ -126,7 +130,6 @@ function stubViewer() {
     pickAxes: false,
     pickPlanes: false,
     missedSketchRender: false,
-    sceneIsEmpty: false,
     sceneContext: { scene, camera: new PerspectiveCamera(), requestRender: () => {} },
     suspendSketchEditing: () => {},
     resumeSketchEditing: () => {},
@@ -570,7 +573,6 @@ function followViewer() {
     pickAxes: false,
     pickPlanes: false,
     missedSketchRender: false,
-    sceneIsEmpty: false,
     sceneContext: { scene, camera: new PerspectiveCamera(), requestRender: () => {} },
     suspendSketchEditing: () => {},
     resumeSketchEditing: () => {},

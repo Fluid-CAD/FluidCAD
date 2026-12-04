@@ -16,16 +16,27 @@ import { SelectHoist } from '../../select-hoist.ts';
 import { enclosingStatement, rowOfIndex } from '../ast/nodes.ts';
 import { validChamferOptions } from '../features/chamfer.ts';
 import { ColorValues } from '../features/color.ts';
-import { faceProfileRefusal } from '../features/extrude.ts';
+import { extrudeCreateError } from '../features/extrude.ts';
 import { CONNECTOR_NAME, validConnectorAnchor, validConnectorOffset, validConnectorRotate } from '../features/connector.ts';
 import type { CopyAxisSpec } from '../features/copy.ts';
 import { ConnectorAxisSpecs } from '../features/connector-axis.ts';
 import { renderHelixSourceExpr, renderHelixStatement } from '../features/helix.ts';
-import { renderLoftConnections, validEditCondition } from '../features/loft.ts';
+import { intersectionCurveCreateError } from '../features/intersection-curve.ts';
+import { projectedCurveCreateError } from '../features/projected-curve.ts';
+import { offsetCurveCreateError } from '../features/offset-curve.ts';
+import { offsetSurfaceCreateError } from '../features/offset-surface.ts';
+import { bridgeCreateError } from '../features/bridge.ts';
+import { fillCreateError } from '../features/fill.ts';
+import { deleteFaceCreateError } from '../features/delete-face.ts';
+import { COMPOSITE_CURVE_FEATURE, compositeCurveCreateError } from '../features/composite-curve.ts';
+import { thickenCreateError } from '../features/thicken.ts';
+import { loftCreateError } from '../features/loft.ts';
+import { revolveCreateError } from '../features/revolve.ts';
+import { sweepCreateError } from '../features/sweep.ts';
 import type { MirrorAxisSpec } from '../features/mirror.ts';
 import { isLocalAxes, renderPlaneBaseExprs, renderPlaneStatement, validPlaneRotationAxes } from '../features/plane.ts';
 import { renderSectionPlaneExpr, renderSectionStatement, validSectionOptions } from '../features/section.ts';
-import { renderSplitPlaneExpr, renderSplitStatement, validSplitOptions, validSplitPlane } from '../features/split.ts';
+import { renderSplitCutExpr, renderSplitStatement, validSplitCut, validSplitOptions, validSplitTargets } from '../features/split.ts';
 import { PROJECTION_OPS } from '../features/projection.ts';
 import type { RepeatAxisSpec, RepeatPlaneSpec } from '../features/repeat.ts';
 import { textLiteralBlank, validTextStatementOptions } from '../features/text.ts';
@@ -50,7 +61,7 @@ import { importsForRawArgs, MODULE_FOR_IMPORT } from '../render/selectors.ts';
 import { buildStatement, statementCallee } from '../render/statement.ts';
 import { renderNewVariableDecls } from '../render/variable-decls.ts';
 import type { ApplyFeatureEditResult, ApplyFeatureEditSpec } from '../spec.ts';
-import { validCountValue, validEditExtend, validValueExpr } from '../value-expr.ts';
+import { validCountValue, validValueExpr } from '../value-expr.ts';
 import { ValueSlots } from '../value-slots.ts';
 
 /**
@@ -72,38 +83,9 @@ export async function applyCreateEdit(
   // name the file already reads it by or a free one.
   let customImport: CustomFeatureImport | null = null;
   if (spec.feature === 'extrude') {
-    // The profile sketch (implicit consumption or a bound variable) is always
-    // producers[0]. A picked-face target carries exactly one selector part —
-    // the face, whose own producers follow the profile in the list; a distance
-    // or first/last-face extrude carries none beyond its scope targets, which
-    // are bound feature producers trailing the list.
-    // A face profile has no sketch producer: it is one more selector part
-    // (`profilePart`), its producers riding the list like the target's.
-    const ext = spec.extrude;
-    const scope = ext?.scope ?? [];
-    const partAt = (index: number | undefined): boolean =>
-      Number.isInteger(index) && index! >= 0 && index! < spec.parts.length;
-    const selectorTarget = ext?.toFace === 'selector';
-    const faceProfile = ext?.profile === 'face';
-    const toFacePart = ext?.toFacePart ?? 0;
-    const valid = ext !== undefined && spec.producers.length >= 1
-      && ValueSlots.validBoolean(ext.drill)
-      && scope.every(p => isScopeTargetProducer(spec, p))
-      && spec.parts.length === (selectorTarget ? 1 : 0) + (faceProfile ? 1 : 0)
-      && (!selectorTarget || partAt(toFacePart))
-      && (!faceProfile || (partAt(ext.profilePart) && !(selectorTarget && ext.profilePart === toFacePart)))
-      && (selectorTarget || faceProfile || spec.producers.length === 1 + scope.length);
-    if (!valid) {
-      return { newCode: code, error: 'malformed extrude edit spec' };
-    }
-    if (faceProfile) {
-      const refusal = faceProfileRefusal({
-        distance: ext.distance, thin: ext.thin, toFace: ext.toFace,
-        regionCount: (ext.regions?.length ?? 0) + (ext.regionPicks?.length ?? 0),
-      });
-      if (refusal) {
-        return { newCode: code, error: refusal };
-      }
+    const refusal = extrudeCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
     }
   } else if (spec.feature === 'rib') {
     // The spine sketch (implicit consumption or a bound variable) is always
@@ -140,19 +122,9 @@ export async function applyCreateEdit(
       return { newCode: code, error: 'malformed hole edit spec' };
     }
   } else if (spec.feature === 'sweep') {
-    const sw = spec.sweep;
-    const valid = sw !== undefined
-      && spec.producers.length > 0
-      && validEditExtend(sw.extendStart) && validEditExtend(sw.extendEnd)
-      // The path is any wire source (a sketch or a helix); the profile must
-      // be a planar sketch; the scope targets are bound feature producers.
-      && (sw.path.kind === 'selector'
-        ? spec.parts.length >= 1
-        : spec.parts.length === 0 && isWireProducer(spec, sw.path.producer))
-      && (sw.profile === 'implicit' || isSketchProducer(spec, sw.profile.producer))
-      && (sw.scope ?? []).every(p => isScopeTargetProducer(spec, p));
-    if (!valid) {
-      return { newCode: code, error: 'malformed sweep edit spec' };
+    const refusal = sweepCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
     }
   } else if (spec.feature === 'wrap') {
     // The sketch is always a bound producer (wrap never consumes the active
@@ -167,27 +139,9 @@ export async function applyCreateEdit(
       return { newCode: code, error: 'malformed wrap edit spec' };
     }
   } else if (spec.feature === 'revolve') {
-    // The profile sketch (implicit consumption or a bound variable) is always
-    // producers[0]. A standard axis involves no other producer; an axis
-    // statement binds one; a picked edge carries exactly one selector part,
-    // whose own producers follow the profile in the list. Scope targets are
-    // bound feature producers trailing the list.
-    const rev = spec.revolve;
-    const scope = rev?.scope ?? [];
-    const valid = rev !== undefined && spec.producers.length >= 1
-      && spec.producers[0].featureType === 'sketch'
-      && validValueExpr(rev.angle, { nonzero: true })
-      && scope.every(p => isScopeTargetProducer(spec, p))
-      && (rev.axis.kind === 'selector'
-        ? spec.parts.length === 1
-        : spec.parts.length === 0
-          && (rev.axis.kind === 'standard'
-            ? spec.producers.length === 1 + scope.length
-            : rev.axis.kind === 'connector'
-              ? ConnectorAxisSpecs.valid(spec, rev.axis)
-              : isAxisProducer(spec, rev.axis.producer)));
-    if (!valid) {
-      return { newCode: code, error: 'malformed revolve edit spec' };
+    const refusal = revolveCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
     }
   } else if (spec.feature === 'helix') {
     // A helix consumes no sketch: the source is a standard axis (no producer),
@@ -217,40 +171,85 @@ export async function applyCreateEdit(
         spec.activePart,
       );
     }
+  } else if (spec.feature === 'intersection-curve') {
+    // Both arguments hold picks: bound surface producers, or face selector
+    // parts whose own producers ride the list — each part one pick's.
+    const refusal = intersectionCurveCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
+    }
+  } else if (spec.feature === 'projected-curve') {
+    // The source holds curve picks and the target surface picks, a picked
+    // edge or face direction renders its own selector part, and a direction
+    // with mode 'normal' is refused as the engine refuses it.
+    const refusal = projectedCurveCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
+    }
+  } else if (spec.feature === 'offset-curve') {
+    // The edges hold curve picks and `{ on }` surface picks, each a bound
+    // producer or a selector part; a literal zero distance is refused as
+    // the engine refuses it.
+    const refusal = offsetCurveCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
+    }
+  } else if (spec.feature === 'offset-surface') {
+    // The faces hold surface picks, each a bound producer or a face
+    // selector part; any distance is written, zero a copy.
+    const refusal = offsetSurfaceCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
+    }
+  } else if (spec.feature === 'delete-face') {
+    // The faces hold surface picks, each a face selector part or a bound
+    // statement naming faces; the mode is one of the three.
+    const refusal = deleteFaceCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
+    }
+  } else if (spec.feature === 'fill') {
+    // The boundary holds curve picks, the adjacent faces surface picks and
+    // the guides curve picks or points, a sketch point staged; the two
+    // chained rows may be empty.
+    const refusal = fillCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
+    }
+  } else if (spec.feature === 'bridge') {
+    // Each end an edge's selector part or a bound curve with its start or
+    // end, or a staged sketch point; a literal zero or negative magnitude
+    // at an end that writes one is refused as the engine refuses it.
+    const refusal = bridgeCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
+    }
+  } else if (spec.feature === COMPOSITE_CURVE_FEATURE) {
+    // The pieces hold curve picks, each a bound producer or an edge
+    // selector part of its own; none, or a face among them, is refused.
+    const refusal = compositeCurveCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
+    }
+  } else if (spec.feature === 'thicken') {
+    // The surfaces hold surface picks, each a bound producer or a face
+    // selector part, the scope bound solid producers; a literal zero
+    // thickness is refused as the engine refuses it.
+    const refusal = thickenCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
+    }
   } else if (spec.feature === 'chamfer') {
     if (!validChamferOptions(spec.chamfer)) {
       return { newCode: code, error: 'malformed chamfer edit spec' };
     }
   } else if (spec.feature === 'loft') {
-    const lo = spec.loft;
-    const selectorParts = lo?.profiles
-      ?.filter((p): p is { kind: 'selector'; part: number } => p?.kind === 'selector')
-      .map(p => p.part) ?? [];
-    const guides = lo?.guides ?? [];
-    const valid = lo !== undefined
-      && spec.producers.length > 0
-      && Array.isArray(lo.profiles) && lo.profiles.length >= 2
-      && lo.profiles.every(p => p?.kind === 'sketch'
-        ? isSketchProducer(spec, p.producer)
-        : p?.kind === 'selector' && Number.isInteger(p.part) && p.part >= 0 && p.part < spec.parts.length)
-      // Every selector part belongs to exactly one profile.
-      && selectorParts.length === spec.parts.length
-      && new Set(selectorParts).size === selectorParts.length
-      && Array.isArray(guides) && guides.length <= 2
-      // A guide is any wire source (a sketch or a helix).
-      && guides.every(g => g?.kind === 'sketch' && isWireProducer(spec, g.producer))
-      && (lo.scope ?? []).every(p => isScopeTargetProducer(spec, p))
-      // A condition's type is a literal or an expression, like an edit's.
-      && [lo.startCondition, lo.endCondition].every(c => validEditCondition(c));
-    if (!valid) {
-      return { newCode: code, error: 'malformed loft edit spec' };
-    }
-    const connections = renderLoftConnections(lo.connections, lo.profiles.length, i => spec.producers[i]?.bind ? 'producer' : null);
-    if ('error' in connections) {
-      return { newCode: code, error: connections.error };
-    }
-    if (guides.length > 0 && lo.thin) {
-      return { newCode: code, error: 'loft guides cannot be combined with thin walls' };
+    // Profiles one argument each — a solid's sketches and faces, a
+    // surface's curves, entities and edges too — guides, the scope, the
+    // conditions and a connection row per profile.
+    const refusal = loftCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
     }
   } else if (spec.feature === 'plane') {
     const pl = spec.plane;
@@ -502,14 +501,16 @@ export async function applyCreateEdit(
       );
     }
   } else if (spec.feature === 'split') {
-    // Every target is a bound feature producer (solids, like a mirror's) —
-    // none for the implicit split of every solid; the cut is a standard
-    // plane, a plane producer, a picked face's own selector part, or a seed
-    // line already staged into its sketch export (an unstaged seed never
-    // reaches here — see SplitSeeds). Every part must belong to exactly one
-    // input, and for a split that input can only be the cut.
+    // The targets are of one mode: bound feature producers, the solids it
+    // cuts — none for the implicit split of every solid — or the faces it
+    // divides: bound surface producers and face selector parts. The cut is
+    // a standard plane, a plane producer, a picked face's own selector
+    // part, or a seed line already staged into its sketch export (an
+    // unstaged seed never reaches here — see SplitSeeds) — or a surface or
+    // a curve: a bound producer, or the selector part of the faces or edges
+    // picked. Every part must belong to exactly one input: the cut, or a
+    // target.
     const so = spec.split;
-    const targets = so?.targets ?? [];
     const selectorParts: number[] = [];
     const claimPart = (part: number): boolean => {
       if (!Number.isInteger(part) || part < 0 || part >= spec.parts.length) {
@@ -520,11 +521,9 @@ export async function applyCreateEdit(
     };
     const valid = so !== undefined
       && validSplitOptions(so)
-      && Array.isArray(targets)
-      && targets.every(t => isCopyTargetProducer(spec, t.producer))
-      && new Set(targets.map(t => t.producer)).size === targets.length
+      && validSplitTargets(spec, so.targets ?? [], claimPart)
       && so.plane?.kind !== 'sketchEdge'
-      && validSplitPlane(spec, so.plane, claimPart)
+      && validSplitCut(spec, so, claimPart)
       && selectorParts.length === spec.parts.length
       && new Set(selectorParts).size === selectorParts.length;
     if (!valid) {
@@ -537,7 +536,7 @@ export async function applyCreateEdit(
     if (spec.producers.length === 0 && spec.parts.length === 0) {
       return appendTopLevelStatement(
         code,
-        () => renderSplitStatement(so, renderSplitPlaneExpr(so.plane, spec.parts, () => null), []),
+        () => renderSplitStatement(so, renderSplitCutExpr(so, spec.parts, () => null), []),
         'split',
         spec.newVariables,
         spec.activePart,
@@ -741,7 +740,7 @@ export async function applyCreateEdit(
     // The row's name, written with the statement (D2): "<DisplayType> <n>"
     // past every such name the file holds. Nothing inside a sketch body and
     // no callee without a display type takes one.
-    statementText += FeatureNames.chainFor(tree, statementCallee(spec), insertion.index);
+    statementText += FeatureNames.chainFor(tree, statementCallee(spec), insertion.index, spec.feature);
   }
   let useSemicolon = bindings.some(b => b.statement.text.trimEnd().endsWith(';'));
 

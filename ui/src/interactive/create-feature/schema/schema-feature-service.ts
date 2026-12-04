@@ -9,8 +9,11 @@ import type { StandardAxisId } from '../../../scene/standard-axes';
 import type { StandardPlaneId } from '../../../scene/standard-planes';
 import type { SceneObjectRender, SourceLocation, SubSelection } from '../../../types';
 import type { Navbar } from '../../../ui/navbar';
-import type { Viewer } from '../../../viewer';
+import type { SelectedEntity, Viewer } from '../../../viewer';
+import { mergeUniqueEntities } from '../../../helpers/entities';
 import { EditSession } from '../../edit-session';
+import { expandDoubleClick } from '../../pick-expansion';
+import { SelectionContextMenu } from '../../selection-menu';
 import type {
   ConnectorPickDetail, FeatureDialogExit, FeatureDialogService, FeatureEditInfo, ParsedFeatureKind,
 } from '../../feature-dialog-registry';
@@ -20,6 +23,7 @@ import { ApplyRunner } from '../apply-runner';
 import { ConnectorGhostOverlay } from '../connector-ghost';
 import { ConnectorOptions } from '../connector-options';
 import { FeatureButton, type FeatureLauncher } from '../feature-button';
+import { createGroup, modifyGroup } from '../toolbar-groups';
 import { FeatureGhostOverlay } from '../feature-ghost';
 import { refreshScopeVariables } from '../option-relabeler';
 import { enclosingPartLocOf, scopePartLocation, ScopeTargetList } from '../scope-targets';
@@ -29,14 +33,18 @@ import { FeatureSchema } from './feature-schema';
 import { PreviewPreference } from './preview-preference';
 import { SchemaFeaturePanel } from './schema-feature-panel';
 import {
-  NO_CHANNELS, PickHighlight, SCOPE_CHANNELS, type PickOutcome, type PickerScene, type SchemaPicker,
+  applyPickChannels, NO_CHANNELS, PickHighlight, SCOPE_CHANNELS, type PickOutcome, type PickerScene, type SchemaPicker,
 } from './schema-pickers';
 
 type ParsedCustomFeature = Extract<ParsedFeatureStatement, { feature: 'custom' }>;
 
 type CreateRequest = Omit<CustomFeatureApplyOptions, 'preview' | 'signal'>;
-/** One ghost answer: the bodies to draw (null for none), and the values the feature fixed from its picks — null when the ghost didn't build, so nothing is known. */
-type SchemaGhost = { solids: GhostSolid[] | null; derived: Record<string, FeatureScalarValue> | null };
+/**
+ * One ghost answer: the bodies to draw (null for none), the values the
+ * feature fixed from its picks — null when the ghost didn't build, so
+ * nothing is known — and what the build of these values would warn of.
+ */
+type SchemaGhost = { solids: GhostSolid[] | null; derived: Record<string, FeatureScalarValue> | null; warnings: readonly string[] };
 type EditRequest = Omit<CustomFeatureEditOptions, 'preview' | 'signal'>;
 
 /** The hooks every part-mode dialog takes from the page. */
@@ -62,6 +70,12 @@ export type SchemaFeatureHooks = {
  * and an edit rewrites only what the user changed. The re-render is the
  * preview, editor undo the rollback.
  *
+ * A value that holds several faces or edges grows as the built-in pick
+ * dialogs' selections do: a double-click takes a surface rim edge's loop or
+ * any other pick's bucket, and a right-click offers the shared multi-select
+ * menu. Their members join the value as plain picks — a custom feature
+ * writes no tangent or loop chains.
+ *
  * While the dialog previews, the feature's ghost draws in the viewport —
  * built by the engine from the same values and picks. The feature's metadata
  * chooses how: behind a Preview toggle that starts off (a preview runs the
@@ -83,8 +97,6 @@ export class SchemaFeatureService implements FeatureDialogService {
 
   private readonly panel: SchemaFeaturePanel;
   private readonly launcher: FeatureLauncher;
-  /** Its own button sits in the create group, which it votes visible. */
-  private readonly votesCreateGroup: boolean;
   private readonly sketchUI: SketchUISuspender;
   private readonly runner: ApplyRunner<CreateRequest | EditRequest, SchemaGhost>;
   private readonly scope = new ScopeTargetList();
@@ -120,11 +132,13 @@ export class SchemaFeatureService implements FeatureDialogService {
   private readonly pickMenu: ConnectorPickMenu | null;
   /** Picked faces' surfaces as the engine classified them, by shape id and face index — null while asked. */
   private readonly faceSurfaces = new Map<string, FeaturePickedSurface | null>();
+  /** The right-click multi-select menu — only for a feature with a value that holds several faces or edges. */
+  private readonly selectionMenu: SelectionContextMenu | null;
 
   constructor(
     container: HTMLElement,
     private readonly viewer: Viewer,
-    private readonly navbar: Navbar,
+    navbar: Navbar,
     readonly schema: FeatureSchema,
     iconSrc: string,
     private readonly hooks: SchemaFeatureHooks = {},
@@ -141,11 +155,9 @@ export class SchemaFeatureService implements FeatureDialogService {
     if (launcher) {
       this.launcher = launcher;
       this.toolbarButton = null;
-      this.votesCreateGroup = false;
     } else {
-      const groupKey = schema.meta.group === 'modify' ? 'modify' : 'create';
-      const group = navbar.getGroup(groupKey)
-        ?? navbar.addGroup(groupKey, groupKey === 'create' ? { visible: false, immune: true } : { visible: false });
+      const inCreate = schema.meta.group !== 'modify';
+      const group = inCreate ? createGroup(navbar) : modifyGroup(navbar);
       const button = new FeatureButton(group, {
         icon: iconSrc,
         label: schema.label,
@@ -156,11 +168,7 @@ export class SchemaFeatureService implements FeatureDialogService {
       this.launcher = button;
       // Create-group buttons leave the bar while a sketch is up; the modify
       // group hides wholesale then.
-      this.toolbarButton = groupKey === 'create' ? button : null;
-      this.votesCreateGroup = groupKey === 'create';
-      if (this.votesCreateGroup) {
-        navbar.setGroupVisible('create', true, this.id);
-      }
+      this.toolbarButton = inCreate ? button : null;
     }
     this.launcher.onClick = () => {
       if (this.armed) {
@@ -215,6 +223,20 @@ export class SchemaFeatureService implements FeatureDialogService {
 
     const pickers = [...this.panel.pickers.values()];
     this.pickMenu = pickers.some(p => p.takesConnectors) ? new ConnectorPickMenu(container) : null;
+    // Every group is offered, and each lands as plain picks (takeMembers).
+    this.selectionMenu = pickers.some(p => p.isList && (p.takes('face') || p.takes('edge')))
+      ? new SelectionContextMenu(container, `fluidcad-feature-${schema.id.replace(/\W/g, '-')}-select-menu`, {
+        kinds: ['tangent', 'loop', 'classified', 'same-type', 'equal', 'sibling'],
+        onSelectGroup: (_kind, _seed, members) => {
+          const picker = this.expandingPicker();
+          if (picker) {
+            this.land(picker, picker.takeMembers(members));
+          }
+        },
+        onPreview: (members) => this.refreshHighlight(members ?? []),
+        boundary: () => this.session.boundary ?? undefined,
+      })
+      : null;
     if (pickers.some(p => p.takes('anchor'))) {
       this.connectorGhost = new ConnectorGhostOverlay(viewer);
       // A custom feature takes the bare anchor wherever it is — never a
@@ -371,6 +393,7 @@ export class SchemaFeatureService implements FeatureDialogService {
       opts = { ...opts, resume: 'lazy' };
     }
     this.armed = false;
+    this.selectionMenu?.hide();
     this.editTarget = null;
     this.parsed = null;
     this.editSceneStale = false;
@@ -420,9 +443,6 @@ export class SchemaFeatureService implements FeatureDialogService {
     this.exit({ resume: 'lazy' });
     this.ghost?.dispose();
     this.suggestions?.dispose();
-    if (this.votesCreateGroup) {
-      this.navbar.setGroupVisible('create', false, this.id);
-    }
     this.launcher.remove();
     this.panel.destroy();
   }
@@ -538,6 +558,61 @@ export class SchemaFeatureService implements FeatureDialogService {
         return true;
       }
       this.landGeometry(picker, shapeId, sub, null);
+    }
+    return true;
+  }
+
+  /**
+   * The armed value when a double-click or a right-click group grows it: a
+   * list that takes faces or edges as themselves — not one whose clicks
+   * stand for the feature that made them.
+   */
+  private expandingPicker(sub?: SubSelection): SchemaPicker | null {
+    if (!this.armed || this.panel.armedSlot === 'scope') {
+      return null;
+    }
+    const picker = this.panel.armedPicker;
+    if (!picker || picker.takesFeatureRows || (sub !== undefined && !picker.expands(sub))) {
+      return null;
+    }
+    return picker;
+  }
+
+  /**
+   * A double-click on a face or an edge the armed value holds as itself:
+   * the pick expands ({@link expandDoubleClick}) — a surface's rim edge to
+   * its rim loop, any other pick to its classified bucket — and the members
+   * join the value. The gesture's own two clicks have already toggled the
+   * pick; the merge leaves the seed picked either way.
+   */
+  handleDoubleClick(shapeId: string | null, sub: SubSelection): boolean {
+    if (!this.armed) {
+      return false;
+    }
+    const picker = this.expandingPicker(sub);
+    if (picker && shapeId && sub && (sub.type === 'face' || sub.type === 'edge')) {
+      this.selectionMenu?.hide();
+      void expandDoubleClick({ shapeId, sub }, this.session.boundary ?? undefined).then(result => {
+        if (this.expandingPicker() !== picker) {
+          return;
+        }
+        this.land(picker, 'error' in result ? { message: result.error } : picker.takeMembers(result.members));
+      });
+    }
+    return true;
+  }
+
+  /** A right-click on a face or an edge the armed value holds as itself: the multi-select menu for that pick. */
+  handleContextMenu(shapeId: string | null, sub: SubSelection, clientX: number, clientY: number): boolean {
+    if (!this.armed) {
+      return false;
+    }
+    this.selectionMenu?.hide();
+    if (this.selectionMenu && shapeId && sub && (sub.type === 'face' || sub.type === 'edge') && this.expandingPicker(sub)) {
+      // The hover tint would otherwise be stashed as an "original" colour by
+      // the preview highlight and stick around after the preview restores it.
+      this.viewer.clearHover();
+      void this.selectionMenu.open({ shapeId, sub }, clientX, clientY);
     }
     return true;
   }
@@ -779,7 +854,12 @@ export class SchemaFeatureService implements FeatureDialogService {
     return undefined;
   }
 
-  /** The engine's face classification in a `visibleWhen`'s words: a plane (round or not) is planar. */
+  /**
+   * The engine's face classification in a `visibleWhen`'s words: a plane
+   * (round or not) is planar, and a revolved or extruded face is `other`.
+   * A free-form face is told as `freeform`; a condition naming `other`
+   * holds for it too (the engine's `ValueConditions`).
+   */
   private static pickedSurface(props: FaceProperties | null): FeaturePickedSurface {
     switch (props?.surfaceType) {
       case 'plane':
@@ -789,6 +869,7 @@ export class SchemaFeatureService implements FeatureDialogService {
       case 'cone':
       case 'sphere':
       case 'torus':
+      case 'freeform':
         return props.surfaceType;
       default:
         return 'other';
@@ -1031,15 +1112,17 @@ export class SchemaFeatureService implements FeatureDialogService {
     }
     // A ghost that built knows what the feature fixed (nothing, when it
     // says nothing); one that didn't leaves the rows as they were.
-    return { solids: result.solids, derived: result.solids ? result.derived ?? {} : null };
+    return { solids: result.solids, derived: result.solids ? result.derived ?? {} : null, warnings: result.warnings ?? [] };
   }
 
   /**
    * Draw the ghost in the operation's colour — red for what a remove cuts —
    * or clear it; and lock the rows the feature fixed from its picks on the
    * values it fixed, letting the others go. Nothing to draw lets every row go.
+   * What the build would warn of shows beside the bodies it is of.
    */
   private drawGhost(ghost: SchemaGhost | null): void {
+    this.panel.setWarnings(ghost?.solids ? ghost.warnings : []);
     if (ghost?.derived) {
       this.panel.setDerived(ghost.derived);
     } else if (!ghost) {
@@ -1142,13 +1225,7 @@ export class SchemaFeatureService implements FeatureDialogService {
     }
     const armed = this.panel.armedSlot;
     const channels = armed === 'scope' ? SCOPE_CHANNELS : this.panel.armedPicker?.channels() ?? NO_CHANNELS;
-    this.viewer.pickFilter = channels.pickFilter;
-    this.viewer.pickSketchWires = channels.sketchWires;
-    this.viewer.pickAxes = channels.axes;
-    this.viewer.pickPlanes = channels.planes;
-    this.viewer.setConnectorPicking(channels.connectors);
-    this.viewer.setVertexPickScope(null);
-    this.viewer.pickVertices = channels.vertices;
+    applyPickChannels(this.viewer, channels);
     // Another value may take other anchors: what was asked for the last one doesn't hold.
     this.suggestions?.setEnabled(false);
     this.suggestions?.setEnabled(channels.anchors);
@@ -1184,8 +1261,11 @@ export class SchemaFeatureService implements FeatureDialogService {
     this.refreshHighlight();
   }
 
-  /** Light up every value's picks and the scope's solids in one pass. */
-  private refreshHighlight(): void {
+  /**
+   * Light up every value's picks and the scope's solids in one pass — with
+   * `preview`, the members a hovered menu item would add.
+   */
+  private refreshHighlight(preview: SelectedEntity[] = []): void {
     if (!this.armed) {
       return;
     }
@@ -1195,6 +1275,7 @@ export class SchemaFeatureService implements FeatureDialogService {
         picker.highlight(highlight);
       }
     }
+    highlight.entities.push(...mergeUniqueEntities(highlight.entities, preview).slice(highlight.entities.length));
     if (this.panel.scopeSlot?.visible) {
       highlight.solidIds.push(...this.scope.shapeIds());
     }

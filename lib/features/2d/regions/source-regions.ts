@@ -9,9 +9,9 @@ import { Plane } from "../../../math/plane.js";
 import { GeometrySceneObject } from "../geometry.js";
 import { Sketch } from "../sketch.js";
 import { SketchRegion, SketchRegionBuilder } from "./region-builder.js";
-import { DeclaredRegion, RegionRequest, RegionResolution, resolveRegions } from "./region-match.js";
-import { RegionItem, sameItem } from "./region-ref.js";
-import { RegionPick, itemOfRef } from "./region-wire.js";
+import { DeclaredRegion, RegionRequest, RegionResolution, matchItems, resolveRegions } from "./region-match.js";
+import { RegionCrossing, RegionItem, sameItem } from "./region-ref.js";
+import { RegionPick, crossingOfRef, itemOfRef } from "./region-wire.js";
 import { StatementLabels } from "./statement-label.js";
 
 /** The sketch a statement sits in, or null for one outside any sketch. */
@@ -73,7 +73,7 @@ export function sourceDeclarations(sketch: Sketch | null): Map<string, DeclaredR
     return out;
   }
   for (const [name, declaration] of sketch.declaredRegions()) {
-    out.set(name, { name, items: declaration.items, error: declaration.registrationError });
+    out.set(name, { name, items: declaration.items, crossing: declaration.crossing, error: declaration.registrationError });
   }
   return out;
 }
@@ -129,11 +129,16 @@ export function resolveRegionPicks(context: SourceRegionContext, picks: RegionPi
         }
         items.push(item);
       }
+      let crossing: RegionCrossing | null = null;
+      if (!lost && pick.crossing) {
+        crossing = crossingOfRef(pick.crossing, context.sketch);
+        lost = crossing === null;
+      }
       if (lost) {
         problems.push(`region ${pick.name ? `'${pick.name}'` : ''} names a statement that is no longer in the sketch — pick it again`);
         continue;
       }
-      requests.push({ name: pick.name, items });
+      requests.push({ name: pick.name, items, crossing });
     } else if (pick.name) {
       requests.push({ name: pick.name });
     }
@@ -143,20 +148,27 @@ export function resolveRegionPicks(context: SourceRegionContext, picks: RegionPi
 }
 
 /**
- * The name of the declaration that lists exactly one of the given
- * boundaries (a region's full half-edge list, or its writable form), or
- * null when no declaration describes the region.
+ * The name of the declaration that describes `region`: one that lists
+ * exactly one of the given boundaries (the region's full half-edge list, or
+ * its writable form) and resolves to this region — two regions the same
+ * entities bound on the same sides read the same as a set, and only the
+ * one the declaration's order, or the corner its `crossing()` names, picks
+ * carries its name. A declaration resolves to one region, so look-alikes
+ * never share a name. Null when no declaration describes the region.
  */
-export function declaredNameOf(declarations: Map<string, DeclaredRegion>, ...boundaries: RegionItem[][]): string | null {
-  for (const declared of declarations.values()) {
+export function declaredNameOf(
+  context: Pick<SourceRegionContext, 'regions' | 'declarations' | 'labels'>,
+  region: SketchRegion,
+  ...boundaries: RegionItem[][]
+): string | null {
+  for (const declared of context.declarations.values()) {
     if (declared.error) {
       continue;
     }
-    for (const boundary of boundaries) {
-      if (declared.items.length === boundary.length
-        && declared.items.every(item => boundary.some(other => sameItem(item, other)))) {
-        return declared.name;
-      }
+    const listed = boundaries.some(boundary => declared.items.length === boundary.length
+      && declared.items.every(item => boundary.some(other => sameItem(item, other))));
+    if (listed && matchItems(declared.items, context.regions, context.labels, undefined, declared.crossing).region === region) {
+      return declared.name;
     }
   }
   return null;

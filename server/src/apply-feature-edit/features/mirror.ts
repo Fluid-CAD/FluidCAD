@@ -6,7 +6,7 @@ import type { ChainSegment } from '../ast/chain.ts';
 import { renderRepeatPlaneExpr, type RepeatPlaneSpec } from './repeat.ts';
 import type { ChainParse, ParsedFeatureStatement } from '../parse/parsed-statement.ts';
 import { isCopyTargetProducer, isPlaneProducer } from '../producers/predicates.ts';
-import { renderOpChains } from '../render/chains.ts';
+import { readOperation, renderOpChains } from '../render/chains.ts';
 import { renderSelectorPartExpr } from '../render/selectors.ts';
 import type { ApplyFeatureEditSpec, EditRenderSpec } from '../spec.ts';
 
@@ -107,15 +107,14 @@ export function parseMirrorChain(
   if (args.length < 1) {
     return { error: 'the mirror has fewer arguments than the dialog understands' };
   }
-  const ops = (['add', 'remove', 'new'] as const).filter(op => recognized.has(op));
-  if (ops.length > 1) {
-    return { error: 'the statement chains more than one operation — edit it in the source' };
+  const operation = readOperation(recognized);
+  if ('error' in operation) {
+    return operation;
   }
-  const op: 'add' | 'remove' | 'new' = ops[0] ?? 'add';
   return {
     parsed: {
       feature: 'mirror',
-      op,
+      op: operation.op,
       planeText: args[0].text,
       targetTexts: args.slice(1).map(n => n.text),
       targetRefs: args.slice(1).map(n => resolveRepeatTargetRef(n, start)),

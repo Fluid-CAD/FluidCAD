@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// The Color dialog: the Solid tab paints whole solids picked by any face or
-// edge click, the Face tab single faces with the synthesized selectors in
+// The Color dialog: the Shape tab paints whole solids and surfaces picked by
+// any face or edge click, the Face tab single faces with the synthesized selectors in
 // the expression row; the picks wear the chosen colour in the viewport; a
 // selection seeds the tab it fits; the colour field takes hex values,
 // names and swatches and blocks a value that is no colour; and the edit
 // dialog reopens an object paint with its targets and a face paint with the
-// kernel's faces, keeping untouched arguments verbatim.
+// kernel's faces, keeping untouched arguments verbatim. The Face tab's
+// right-click menu offers a face's connected faces, kept as a loop chain.
 
 vi.mock('../src/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/api')>()),
@@ -16,8 +17,6 @@ vi.mock('../src/api', async (importOriginal) => ({
     : { success: true, preview: "color('…')" }),
   applyColorEdit: vi.fn(async () => ({ success: true, preview: "color('…')" })),
   fetchFeatureSources: vi.fn(async () => ({ ok: false, reason: 'unused' })),
-  fetchSelectionGroups: vi.fn(async () => ({ groups: [] })),
-  expandBucket: vi.fn(async () => ({ members: [] })),
   getScopeVariables: vi.fn(async () => []),
   rollback: vi.fn(),
   continueBreakpoint: vi.fn(),
@@ -29,6 +28,7 @@ import { ColorValues } from '../src/interactive/create-feature/color-values';
 import { Navbar } from '../src/ui/navbar';
 import type { SceneObjectRender } from '../src/types';
 import type { SelectedEntity, Viewer } from '../src/viewer';
+import { FakeSelectionServer } from './fixtures/fake-selection-server';
 
 // The toolbar measures itself with a ResizeObserver, which jsdom lacks.
 class ResizeObserverStub {
@@ -73,7 +73,6 @@ function mount(seed: SelectedEntity[] = []) {
     pickFilter: 'all',
     pickSketchWires: false,
     pickAxes: false,
-    sceneIsEmpty: false,
     missedSketchRender: false,
     get currentSceneObjects() {
       return rows;
@@ -100,7 +99,7 @@ function mount(seed: SelectedEntity[] = []) {
     setScene: (next: SceneObjectRender[]) => { rows = next; },
     chips,
     message: () => q('[data-role="message"]').textContent,
-    tab: (label: 'Solid' | 'Face') =>
+    tab: (label: 'Shape' | 'Face') =>
       [...container.querySelectorAll<HTMLButtonElement>('[data-role="tabs"] button')].find(b => b.textContent === label)!.click(),
     value: () => q<HTMLInputElement>('[data-role="value"]'),
     well: () => q<HTMLInputElement>('[data-role="well"]'),
@@ -126,6 +125,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
   document.body.innerHTML = '';
 });
 
@@ -150,7 +150,7 @@ describe('ColorValues', () => {
 });
 
 describe('ColorFeatureService', () => {
-  it('opens on the Solid tab: a face click picks the whole solid, tinted with the colour, and the apply names its statement', async () => {
+  it('opens on the Shape tab: a face click picks the whole solid, tinted with the colour, and the apply names its statement', async () => {
     const rig = mount();
     rig.service.enter();
     expect(rig.viewer.pickFilter).toBe('all');
@@ -220,7 +220,7 @@ describe('ColorFeatureService', () => {
     expect(vi.mocked(applyColor).mock.calls.filter(([options]) => !options.preview)).toHaveLength(0);
   });
 
-  it('seeds the Face tab from a face selection and the Solid tab from anything else', () => {
+  it('seeds the Face tab from a face selection and the Shape tab from anything else', () => {
     const faces = mount([FACE(1), FACE(3)]);
     faces.service.enter();
     expect(faces.chips('faces')).toHaveLength(2);
@@ -333,5 +333,29 @@ describe('ColorFeatureService', () => {
     rig.apply();
     await settle();
     expect(vi.mocked(applyColorEdit).mock.lastCall?.[1]).toMatchObject({ value: { expr: 'tint' } });
+  });
+
+  it('offers a face\'s connected faces on a right-click, previews them, and keeps them as a chain sent as a loop', async () => {
+    const connected = [FACE(1), FACE(2), FACE(3)];
+    const server = new FakeSelectionServer().install();
+    server.groups = [
+      { kind: 'loop', label: 'Connected Planes', members: connected },
+      { kind: 'same-type', label: 'All Planes', members: [...connected, FACE(4)] },
+    ];
+    const rig = mount();
+    rig.service.enter();
+    rig.tab('Face');
+    rig.service.handleContextMenu('s1', { type: 'face', index: 2 }, 10, 10);
+    await vi.advanceTimersByTimeAsync(0);
+    const items = [...rig.container.querySelectorAll<HTMLButtonElement>('#fluidcad-color-selection-menu button')];
+    expect(items.map(b => b.textContent)).toEqual(['Connected Planes (3)', 'All Planes (4)']);
+    items[0].dispatchEvent(new MouseEvent('mouseenter'));
+    expect(rig.lastHighlight()?.entities).toEqual(connected);
+    items[0].click();
+    expect(rig.chips('faces')).toEqual(['Connected faces (3 faces)']);
+    await settle();
+    expect(vi.mocked(applyColor).mock.lastCall?.[0]).toMatchObject({
+      paint: { kind: 'faces', entities: connected, chains: [{ seed: FACE(2), members: connected, kind: 'loop' }] }, preview: true,
+    });
   });
 });

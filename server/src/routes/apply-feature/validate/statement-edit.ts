@@ -1,6 +1,7 @@
 // In-place statement edit request validation: the per-feature option slots an edit dialog commits.
 
 import {
+  COMPOSITE_CURVE_FEATURE,
   faceProfileRefusal,
   shapedConnectorRotate,
   validConnectorAnchor,
@@ -10,6 +11,7 @@ import {
   type ConnectorAnchorSpec,
   type FeatureStatementEditTarget,
   type OffsetEditOptions,
+  type RegionPickSpec,
   type ValueExpr,
 } from '../../../apply-feature-edit/index.ts';
 import {
@@ -18,20 +20,41 @@ import {
   type EditScopeTargetInput,
   type SketchLoc,
 } from '../locations.ts';
-import { validateChains, validatePick, validatePicks, validateSketchPicks, type Pick } from '../picks.ts';
+import { validateChains, validatePick, validatePicks, validateSketchPicks, type Pick, type PickChain } from '../picks.ts';
 import { validateRegionEdits } from '../regions.ts';
 import { normalizePath } from '../../../normalize-path.ts';
 import { validateBooleanEdit } from './boolean.ts';
 import { validateColorEdit } from './color.ts';
-import { isKeepSlot, validateProfileFeature, validateThinOffsets } from './common.ts';
+import { isKeepSlot, isSketchProfileFeature } from './common.ts';
 import { validateCopyEdit, type CopyEditAxisInput } from './copy.ts';
-import { FACE_PROFILE_SHAPE, validateExtrudeOptions, validateFaceProfilePick } from './extrude.ts';
-import { validateHelixOption, validateHelixSource, type HelixSourceInput } from './helix.ts';
 import {
+  extrudeKindRefusal,
+  FACE_PROFILE_SHAPE,
+  validateExtrudeOptions,
+  validateFaceProfilePick,
+} from './extrude.ts';
+import { validateHelixOption, validateHelixSource, type HelixSourceInput } from './helix.ts';
+import { validateIntersectionCurveEdit, type IntersectionCurveEditRequest } from './intersection-curve.ts';
+import { validateProjectedCurveEdit, type ProjectedCurveEditRequest } from './projected-curve.ts';
+import { validateOffsetCurveEdit, type OffsetCurveEditRequest } from './offset-curve.ts';
+import { validateBridgeEdit } from './bridge.ts';
+import { validateCompositeCurveEdit, type CompositeCurveEditRequest } from './composite-curve.ts';
+import { validateThickenEdit, type ThickenEditRequest } from './thicken.ts';
+import { validateOffsetSurfaceEdit, type OffsetSurfaceEditRequest } from './offset-surface.ts';
+import { validateFillEdit, type FillEditRequest } from './fill.ts';
+import { validateDeleteFaceEdit, type DeleteFaceEditRequest } from './delete-face.ts';
+import { EndInputs, type EndInput } from '../end-inputs.ts';
+import { DirectionInputs } from '../direction-inputs.ts';
+import { CurveProfile, type ProfileEditInput } from '../curve-profile.ts';
+import { OperandInputs, type OperandEditInput, type OperandInput } from '../operand-inputs.ts';
+import type { SplitMode, SplitSolidEditInput } from '../split-targets.ts';
+import {
+  loftKindRefusal,
+  loftProfilesPickGeometry,
   validateEditLoftGuides,
-  validateEditLoftProfiles,
-  validateLoftCondition,
   validateLoftConnections,
+  validateLoftOptions,
+  validateLoftProfiles,
   type EditLoftGuideInput,
   type EditLoftProfileInput,
   type LoftConnectionInput,
@@ -46,16 +69,17 @@ import {
 import { validatePlaneEdit, type PlaneEditBaseInput } from './plane.ts';
 import { MAX_PROJECT_SKETCHES, validateProjectSketches } from './project.ts';
 import { validateRepeatEdit, type RepeatEditAxisInput, type RepeatPlaneInput } from './repeat.ts';
-import { validateRevolveAxis, type RevolveAxisInput } from './revolve.ts';
+import { revolveKindRefusal, validateRevolveAxis, validateRevolveOptions, type RevolveAxisInput } from './revolve.ts';
 import { validateRibOptions } from './rib.ts';
 import { validateHoleFasten, validateHoleOptions, validateHolePlacements, type HoleFastenInput, type HolePlacementInput } from './hole.ts';
 import { validateRotateEdit } from './rotate.ts';
 import { validateTranslateEdit } from './translate.ts';
 import { validateSplitEdit, type SplitPlaneInput } from './split.ts';
-import { validateSweepExtend } from './sweep.ts';
+import { SurfaceRequests } from './surface.ts';
+import { sweepKindRefusal, sweepPathIsProfile, validateSweepOptions, validateSweepPath, type SweepPathInput } from './sweep.ts';
 
 /** Features whose statements the dialogs can rewrite in place. */
-const EDITABLE_FEATURES = new Set(['extrude', 'sweep', 'loft', 'shell', 'fillet', 'chamfer', 'revolve', 'text', 'wrap', 'sketch', 'repeat', 'copy', 'mirror', 'rotate', 'translate', 'boolean', 'helix', 'plane', 'offset', 'project', 'rib', 'connector', 'hole', 'split', 'color']);
+const EDITABLE_FEATURES = new Set(['extrude', 'sweep', 'loft', 'shell', 'fillet', 'chamfer', 'revolve', 'text', 'wrap', 'sketch', 'repeat', 'copy', 'mirror', 'rotate', 'translate', 'boolean', 'helix', 'plane', 'offset', 'project', 'rib', 'connector', 'hole', 'split', 'color', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face']);
 
 export type StatementEditRequest = {
   feature: ApplyFeatureEditSpec['feature'];
@@ -67,7 +91,7 @@ export type StatementEditRequest = {
   offset?: OffsetEditOptions;
   /** Re-picked selection for shell/fillet/chamfer; absent keeps the args. */
   picks?: Pick[];
-  chains?: { seed: Pick; members: Pick[] }[];
+  chains?: PickChain[];
   /**
    * A re-sourced projection's whole-sketch references (`project(s1)`), by
    * call site; set together with `picks` (either may be empty). Absent
@@ -77,9 +101,18 @@ export type StatementEditRequest = {
   /** Re-picked sketch edges for a 2D offset; absent keeps the args. */
   sketchPicks?: { shapeId: string }[];
   /** Re-sourced extrude profile sketch; absent keeps the statement's. */
-  extrudeProfile?: SketchLoc & { feature: 'sketch' | 'offset' };
+  extrudeProfile?: SketchLoc;
   /** Re-picked extrude profile face (`extrude(d, <face>)`); excludes `extrudeProfile`. */
   extrudeProfileFace?: Pick;
+  /**
+   * A surface's re-picked profile when it is no sketch, for every profile
+   * feature whose surface takes one profile (extrude, revolve, sweep): the
+   * picks of a curve operand's row — one curve by its statement, or edges
+   * of a body (`extrude(d, <curves>).surface()`, `revolve(a, n,
+   * <curves>).surface()`, `sweep(p, <curves>).surface()`); excludes the
+   * feature's other re-sourced profile slots.
+   */
+  profileCurves?: ProfileEditInput[];
   /** Re-picked extrude up-to-face target; the keep case rides the edit target. */
   extrudeToFace?: Pick;
   /** Re-sourced rib spine sketch; absent keeps the statement's. */
@@ -88,12 +121,11 @@ export type StatementEditRequest = {
    * Full replacement `.scope(…)` list, mixing kept targets (`verbatim` by
    * source index) with re-picked solid statements; absent keeps the
    * statement's own chain, `[]` drops it. Shared by every feature dialog
-   * that writes the chain (rib, extrude, sweep, loft, revolve).
+   * that writes the chain (rib, extrude, sweep, loft, revolve, thicken).
    */
   scope?: EditScopeTargetInput[];
   /** Re-sourced sweep path; absent keeps the statement's. */
-  sweepPath?: ({ kind: 'sketch' } & SketchLoc)
-    | { kind: 'edges'; picks: Pick[]; chains: { seed: Pick; members: Pick[] }[] };
+  sweepPath?: SweepPathInput;
   /** Re-sourced sweep profile sketch; absent keeps the statement's. */
   sweepProfile?: SketchLoc;
   /** Re-sourced wrap sketch; absent keeps the statement's. */
@@ -106,7 +138,33 @@ export type StatementEditRequest = {
   revolveAxis?: RevolveAxisInput;
   /** Re-sourced helix source (axis-family or face); absent keeps the statement's. */
   helixSource?: HelixSourceInput;
-  /** Full replacement loft profile list; absent keeps the statement's. */
+  /** The intersection curve's re-picked rows; an absent row keeps the statement's argument. */
+  intersectionCurve?: IntersectionCurveEditRequest;
+  /**
+   * The projected curve's re-picked rows and its direction (new, or
+   * `cleared`); each absent keeps the statement's own. The mode and what is
+   * kept ride the edit target itself.
+   */
+  projectedCurve?: Omit<ProjectedCurveEditRequest, 'mode' | 'keep'>;
+  /** The offset curve's re-picked rows; an absent row keeps the statement's argument. The distance rides the edit target itself. */
+  offsetCurve?: Omit<OffsetCurveEditRequest, 'distance'>;
+  /** The bridge's new ends; an absent end keeps the statement's own. The continuities and magnitudes ride the edit target itself. */
+  bridge?: { from?: EndInput; to?: EndInput };
+  /** The composite curve's new list of pieces, kept ones by their place; absent keeps the statement's argument list. */
+  compositeCurve?: CompositeCurveEditRequest;
+  /** The thicken's re-picked surfaces; absent keeps the statement's argument. Its values ride the edit target itself, its scope `scope`. */
+  thicken?: { rows: ThickenEditRequest['rows'] };
+  /** The offset surface's new list of faces; absent keeps the statement's arguments. The distance rides the edit target itself. */
+  offsetSurface?: Omit<OffsetSurfaceEditRequest, 'distance'>;
+  /** The fill's re-picked rows; an absent row keeps the statement's arguments. The continuity and the operation ride the edit target itself. */
+  fill?: { rows: FillEditRequest['rows'] };
+  /** The delete face's new list of faces; absent keeps the statement's arguments. The mode rides the edit target itself. */
+  deleteFace?: Omit<DeleteFaceEditRequest, 'mode'>;
+  /**
+   * Full replacement loft profile list, one argument each — kept, a sketch,
+   * a face, or a surface's curves (`loft(a, b, …).surface()`); absent keeps
+   * the statement's.
+   */
   loftProfiles?: EditLoftProfileInput[];
   /** Full replacement loft guide list; absent keeps the statement's. */
   loftGuides?: EditLoftGuideInput[];
@@ -171,10 +229,16 @@ export type StatementEditRequest = {
   mirrorSketchTargets?: { shapeId: string }[];
   /** The 2D mirror's line pick — exactly one for a sketch-edge axis. */
   mirrorAxisPicks?: { shapeId: string }[];
-  /** Edited split's cut; keep stays the statement's own text. */
+  /** Edited split's cut as a plane or a sketched edge; keep stays the statement's own text. */
   splitPlane?: { kind: 'keep' } | SplitPlaneInput;
-  /** Full replacement split target list; absent keeps the statement's, empty makes the split implicit. */
-  splitTargets?: ({ kind: 'verbatim'; sourceIndex: number } | { kind: 'feature'; loc: SketchLoc })[];
+  /** Edited split's cut re-picked as a surface or a curve: the cut row's picks; absent leaves `splitPlane` to say. */
+  splitCut?: OperandInput[];
+  /** Edited split's tab: what its re-picked targets are read as — solid when the request leaves it out. */
+  splitMode?: SplitMode;
+  /** Full replacement solid target list (the Solid tab); absent keeps the statement's, empty makes the split implicit. */
+  splitTargets?: SplitSolidEditInput[];
+  /** Full replacement face target list (the Face tab): kept targets by their place, surfaces and faces picked; never empty. */
+  splitFaceTargets?: OperandEditInput[];
   /** Edited rotate's axis; keep stays the statement's own text. */
   rotateAxis?: { kind: 'keep' } | RevolveAxisInput;
   /** Full replacement rotate target list; absent keeps the statement's. */
@@ -201,6 +265,74 @@ export type StatementEditRequest = {
 };
 
 /**
+ * What the edit of every profile feature with a surface mode reads alike —
+ * extrude, revolve and sweep: how the profile is re-sourced, the scope and
+ * the region picks an edit writes, a re-picked curves profile. A loft's
+ * profiles are its own list, one argument each.
+ */
+const SurfaceEdits = {
+  /**
+   * The `mode` of a re-sourced profile, or null when the edit keeps the
+   * statement's own — which the build reads, so the result kind's refusal
+   * weighs it as a sketch.
+   */
+  profileMode(body: any): unknown {
+    return isKeepSlot(body?.profile) ? null : body.profile?.mode;
+  },
+
+  /**
+   * The region picks an edit writes: none for a surface — the chain the
+   * statement had goes, with the declarations it alone referenced, as an
+   * emptied list drops them — else the dialog's.
+   */
+  regionPicks<T>(surface: boolean | undefined, picks: T): T | [] {
+    return surface ? [] : picks;
+  },
+
+  /**
+   * The scope and the region picks of a profile feature's edit, read onto
+   * `result` and onto `edited`, the feature's own options: the scope as
+   * every dialog that writes the chain sends it, the region picks as
+   * {@link regionPicks} writes them, beside the profile sketch they belong
+   * to. The refusal of either field, or null.
+   */
+  placement(
+    body: any,
+    result: StatementEditRequest,
+    edited: { surface?: boolean; regionPicks?: RegionPickSpec[]; regionSketch?: { line: number; column: number } },
+    regionSketch: { line: number; column: number } | undefined,
+  ): { error: string } | null {
+    const scopeResult = validateScopeEdits(body);
+    if ('error' in scopeResult) {
+      return scopeResult;
+    }
+    result.scope = scopeResult.scope;
+    const regionResult = validateRegionEdits(body);
+    if ('error' in regionResult) {
+      return regionResult;
+    }
+    edited.regionPicks = SurfaceEdits.regionPicks(edited.surface, regionResult.regions);
+    edited.regionSketch = regionSketch;
+    return null;
+  },
+
+  /**
+   * A re-picked curves profile — `{mode: "curves", picks}`: curves by their
+   * statements, edges synthesized against the scene before the statement,
+   * and arguments of the statement kept as written — onto `result`.
+   */
+  curves(profile: any, result: StatementEditRequest): StatementEditRequest | { error: string } {
+    const picks = CurveProfile.validateEdit(profile.picks);
+    if ('error' in picks) {
+      return picks;
+    }
+    result.profileCurves = picks;
+    result.needsPicks = result.needsPicks || CurveProfile.picksGeometry(picks);
+    return result;
+  },
+};
+
+/**
  * The in-place edit request's shape: the statement location plus the
  * dialog-editable options for that feature, plus optional re-sourced slots —
  * a re-picked selection, profile, path, or profile/guide list. Slots the
@@ -210,7 +342,7 @@ export type StatementEditRequest = {
 export function validateStatementEdit(body: any): StatementEditRequest | { error: string } {
   const { feature, selectorOverride } = body ?? {};
   if (typeof feature !== 'string' || !EDITABLE_FEATURES.has(feature)) {
-    return { error: 'feature must be "extrude", "rib", "sweep", "wrap", "loft", "revolve", "helix", "plane", "shell", "fillet", "chamfer", "text", "sketch", "repeat", "copy", "mirror", "rotate", "translate", "boolean", "offset", "project", "hole" or "split" for an edit' };
+    return { error: 'feature must be "extrude", "rib", "sweep", "wrap", "loft", "revolve", "helix", "plane", "shell", "fillet", "chamfer", "text", "sketch", "repeat", "copy", "mirror", "rotate", "translate", "boolean", "offset", "project", "hole", "split", "intersection-curve", "projected-curve", "offset-curve", "bridge", "curve", "thicken", "offset-surface", "fill" or "delete-face" for an edit' };
   }
   const target = validateSketchLoc(body?.edit);
   if (!target) {
@@ -252,6 +384,19 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
     }
     edit.extrude = options;
     const result: StatementEditRequest = base;
+    // The result kind against the rest of the request, as a create's is
+    // checked: a surface refuses what the engine refuses beside
+    // `.surface()`, a solid refuses curves as its profile. A kept profile
+    // is the statement's own, which the build reads.
+    const profileMode = SurfaceEdits.profileMode(body);
+    const kindRefusal = extrudeKindRefusal(options, {
+      toFace: hasToFace,
+      ...SurfaceRequests.picked(body),
+      profile: profileMode === 'face' || profileMode === 'curves' ? profileMode : 'sketch',
+    });
+    if (kindRefusal) {
+      return { error: kindRefusal };
+    }
     const scopeResult = validateScopeEdits(body);
     if ('error' in scopeResult) {
       return scopeResult;
@@ -261,7 +406,7 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
     if ('error' in regionResult) {
       return regionResult;
     }
-    edit.extrude.regionPicks = regionResult.regions;
+    edit.extrude.regionPicks = SurfaceEdits.regionPicks(options.surface, regionResult.regions);
     edit.extrude.regionSketch = regionSketch;
     if (hasToFace) {
       if (toFaceRaw.kind === 'keep' || toFaceRaw.kind === 'first-face' || toFaceRaw.kind === 'last-face') {
@@ -298,12 +443,14 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
       result.needsPicks = true;
       return result;
     }
-    const loc = validateSketchLoc(body.profile);
-    const profileFeature = validateProfileFeature(body.profile?.feature);
-    if (body.profile?.mode !== 'bound' || !loc || !profileFeature) {
-      return { error: 'an edited profile must be {mode: "bound", filePath, line} of the sketch or offset, or {mode: "face", entity} of a picked face' };
+    if (body.profile?.mode === 'curves') {
+      return SurfaceEdits.curves(body.profile, result);
     }
-    return { ...result, extrudeProfile: { ...loc, feature: profileFeature } };
+    const loc = validateSketchLoc(body.profile);
+    if (body.profile?.mode !== 'bound' || !loc || !isSketchProfileFeature(body.profile?.feature)) {
+      return { error: 'an edited profile must be {mode: "bound", filePath, line} of the sketch, {mode: "face", entity} of a picked face, or {mode: "curves", picks} of a surface\'s curve or edges' };
+    }
+    return { ...result, extrudeProfile: loc };
   }
 
   if (feature === 'rib') {
@@ -428,33 +575,25 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
   }
 
   if (feature === 'revolve') {
-    const { op, angle, symmetric } = body ?? {};
-    if (op !== 'add' && op !== 'remove' && op !== 'new') {
-      return { error: 'op must be "add", "remove" or "new"' };
+    const options = validateRevolveOptions(body);
+    if ('error' in options) {
+      return options;
     }
-    if (!validValueExpr(angle, { nonzero: true })) {
-      return { error: 'angle must be a nonzero sweep angle in degrees' };
-    }
-    if (symmetric !== undefined && typeof symmetric !== 'boolean') {
-      return { error: 'symmetric must be a boolean' };
-    }
-    const thin = validateThinOffsets(body?.thin);
-    if ('error' in thin) {
-      return thin;
-    }
-    edit.revolve = { op, angle, symmetric: symmetric === true, thin: thin.offsets };
+    edit.revolve = options;
     const result: StatementEditRequest = base;
-    const scopeResult = validateScopeEdits(body);
-    if ('error' in scopeResult) {
-      return scopeResult;
+    // The result kind against the rest of the request, as a create's is
+    // checked. A kept profile is the statement's own, which the build reads.
+    const kindRefusal = revolveKindRefusal(options, {
+      ...SurfaceRequests.picked(body),
+      curvesProfile: SurfaceEdits.profileMode(body) === 'curves',
+    });
+    if (kindRefusal) {
+      return { error: kindRefusal };
     }
-    result.scope = scopeResult.scope;
-    const regionResult = validateRegionEdits(body);
-    if ('error' in regionResult) {
-      return regionResult;
+    const misplaced = SurfaceEdits.placement(body, result, edit.revolve, regionSketch);
+    if (misplaced) {
+      return misplaced;
     }
-    edit.revolve.regionPicks = regionResult.regions;
-    edit.revolve.regionSketch = regionSketch;
     if (!isKeepSlot(body?.axis)) {
       const axis = validateRevolveAxis(body.axis);
       if ('error' in axis) {
@@ -466,9 +605,12 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
     if (isKeepSlot(body?.profile)) {
       return result;
     }
+    if (body.profile?.mode === 'curves') {
+      return SurfaceEdits.curves(body.profile, result);
+    }
     const loc = validateSketchLoc(body.profile);
     if (body.profile?.mode !== 'bound' || !loc) {
-      return { error: 'an edited profile must be {mode: "bound", filePath, line} of the sketch' };
+      return { error: 'an edited profile must be {mode: "bound", filePath, line} of the sketch, or {mode: "curves", picks} of a surface\'s curve or edges' };
     }
     return { ...result, revolveProfile: loc };
   }
@@ -524,96 +666,206 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
     return result;
   }
 
-  if (feature === 'sweep' || feature === 'loft') {
-    const { op } = body ?? {};
-    if (op !== 'add' && op !== 'remove' && op !== 'new') {
-      return { error: 'op must be "add", "remove" or "new"' };
+  if (feature === 'intersection-curve') {
+    // No options: an edit re-picks either argument, or neither.
+    const request = validateIntersectionCurveEdit(body);
+    if ('error' in request) {
+      return request;
     }
-    const thin = validateThinOffsets(body?.thin);
-    if ('error' in thin) {
-      return thin;
+    edit.intersectionCurve = {};
+    return { ...base, intersectionCurve: request, needsPicks: OperandInputs.rowsPickGeometry(request.rows) };
+  }
+
+  if (feature === 'projected-curve') {
+    // Each row kept or re-picked, the mode and what is kept replaced when
+    // sent, the direction kept, cleared or new.
+    const request = validateProjectedCurveEdit(body);
+    if ('error' in request) {
+      return request;
     }
-    if (feature === 'sweep') {
-      const extend = validateSweepExtend(body);
-      if ('error' in extend) {
-        return extend;
+    const { mode, keep, ...slots } = request;
+    edit.projectedCurve = {
+      ...(mode !== undefined ? { mode } : {}),
+      ...(keep !== undefined ? { keep } : {}),
+      ...(slots.direction?.kind === 'cleared' ? { direction: { kind: 'cleared' as const } } : {}),
+    };
+    const result: StatementEditRequest = { ...base, projectedCurve: slots };
+    result.needsPicks = OperandInputs.rowsPickGeometry(slots.rows)
+      || (slots.direction !== undefined && slots.direction.kind !== 'cleared' && DirectionInputs.picksGeometry(slots.direction));
+    return result;
+  }
+
+  if (feature === 'offset-curve') {
+    // Each row kept or re-picked, the distance replaced when sent.
+    const request = validateOffsetCurveEdit(body);
+    if ('error' in request) {
+      return request;
+    }
+    const { distance, ...slots } = request;
+    edit.offsetCurve = distance !== undefined ? { distance } : {};
+    return { ...base, offsetCurve: slots, needsPicks: OperandInputs.rowsPickGeometry(slots.rows) };
+  }
+
+  if (feature === 'offset-surface') {
+    // The faces kept or given anew, the distance replaced when sent.
+    const request = validateOffsetSurfaceEdit(body);
+    if ('error' in request) {
+      return request;
+    }
+    const { distance, ...slots } = request;
+    edit.offsetSurface = distance !== undefined ? { distance } : {};
+    return { ...base, offsetSurface: slots, needsPicks: OperandInputs.rowsPickGeometry(slots.rows) };
+  }
+
+  if (feature === 'fill') {
+    // Each row kept or given anew, a chained one emptied by an empty list;
+    // the continuity and the operation replaced when sent.
+    const request = validateFillEdit(body);
+    if ('error' in request) {
+      return request;
+    }
+    const { rows, ...options } = request;
+    edit.fill = options;
+    return { ...base, fill: { rows }, needsPicks: OperandInputs.rowsPickGeometry(rows) };
+  }
+
+  if (feature === 'delete-face') {
+    // The faces kept or given anew, the mode replaced when sent — heal
+    // drops the `.mode()` chain.
+    const request = validateDeleteFaceEdit(body);
+    if ('error' in request) {
+      return request;
+    }
+    const { mode, ...slots } = request;
+    edit.deleteFace = mode !== undefined ? { mode } : {};
+    return { ...base, deleteFace: slots, needsPicks: OperandInputs.rowsPickGeometry(slots.rows) };
+  }
+
+  if (feature === 'bridge') {
+    // Each end kept or re-picked, the continuity at each end and each
+    // magnitude replaced when sent.
+    const request = validateBridgeEdit(body);
+    if ('error' in request) {
+      return request;
+    }
+    const { from, to, ...options } = request;
+    edit.bridge = options;
+    return {
+      ...base,
+      bridge: { ...(from ? { from } : {}), ...(to ? { to } : {}) },
+      needsPicks: EndInputs.picksGeometry(from) || EndInputs.picksGeometry(to),
+    };
+  }
+
+  if (feature === COMPOSITE_CURVE_FEATURE) {
+    // No options: an edit gives the pieces anew, in their new order, or
+    // keeps them.
+    const request = validateCompositeCurveEdit(body);
+    if ('error' in request) {
+      return request;
+    }
+    edit.compositeCurve = {};
+    return { ...base, compositeCurve: request, needsPicks: OperandInputs.rowsPickGeometry(request.rows) };
+  }
+
+  if (feature === 'thicken') {
+    // The surfaces kept or re-picked; the thickness, the operation and
+    // .symmetric() replaced when sent; the scope the shared list.
+    const request = validateThickenEdit(body);
+    if ('error' in request) {
+      return request;
+    }
+    const { rows, scope, ...options } = request;
+    edit.thicken = options;
+    return {
+      ...base,
+      thicken: { rows },
+      ...(scope !== undefined ? { scope } : {}),
+      needsPicks: OperandInputs.rowsPickGeometry(rows),
+    };
+  }
+
+  if (feature === 'sweep') {
+    const options = validateSweepOptions(body);
+    if ('error' in options) {
+      return options;
+    }
+    edit.sweep = options;
+    const result: StatementEditRequest = base;
+    // The result kind against the rest of the request, as a create's is
+    // checked. A kept profile is the statement's own, which the build reads.
+    const kindRefusal = sweepKindRefusal(options, {
+      ...SurfaceRequests.picked(body),
+      curvesProfile: SurfaceEdits.profileMode(body) === 'curves',
+    });
+    if (kindRefusal) {
+      return { error: kindRefusal };
+    }
+    const misplaced = SurfaceEdits.placement(body, result, edit.sweep, regionSketch);
+    if (misplaced) {
+      return misplaced;
+    }
+    if (!isKeepSlot(body?.path)) {
+      const path = validateSweepPath(body.path);
+      if ('error' in path) {
+        return path;
       }
-      edit.sweep = { op, thin: thin.offsets, ...extend };
-      const result: StatementEditRequest = base;
-      const scopeResult = validateScopeEdits(body);
-      if ('error' in scopeResult) {
-        return scopeResult;
-      }
-      result.scope = scopeResult.scope;
-      const regionResult = validateRegionEdits(body);
-      if ('error' in regionResult) {
-        return regionResult;
-      }
-      edit.sweep.regionPicks = regionResult.regions;
-      edit.sweep.regionSketch = regionSketch;
-      if (!isKeepSlot(body?.path)) {
-        if (body.path?.kind === 'sketch') {
-          const loc = validateSketchLoc(body.path);
-          if (!loc) {
-            return { error: 'a sketch path must carry the sketch {filePath, line}' };
-          }
-          result.sweepPath = { kind: 'sketch', ...loc };
-        } else if (body.path?.kind === 'edges') {
-          const picks = validatePicks(body.path.entities);
-          if (!picks) {
-            return { error: 'path entities must be a non-empty array of {shapeId, sub:{type, index}} picks' };
-          }
-          const chains = validateChains(body.path.chains);
-          if (!chains) {
-            return { error: 'path chains must be {seed, members} pick groups' };
-          }
-          result.sweepPath = { kind: 'edges', picks, chains };
-          result.needsPicks = true;
-        } else {
-          return { error: 'path must be {kind: "sketch", filePath, line} or {kind: "edges", entities}' };
-        }
-      }
-      if (!isKeepSlot(body?.profile)) {
-        const loc = validateSketchLoc(body.profile);
-        if (body.profile?.kind !== 'sketch' || !loc) {
-          return { error: 'an edited sweep profile must be {kind: "sketch", filePath, line}' };
-        }
-        if (result.sweepPath?.kind === 'sketch' && result.sweepPath.line === loc.line
-          && result.sweepPath.filePath === loc.filePath) {
-          return { error: 'the profile and path must be different sketches' };
-        }
-        result.sweepProfile = loc;
-      }
+      result.sweepPath = path;
+      result.needsPicks ||= path.kind === 'edges';
+    }
+    if (isKeepSlot(body?.profile)) {
       return result;
     }
-    const startResult = validateLoftCondition('startCondition', body?.startCondition);
-    if ('error' in startResult) {
-      return startResult;
+    /** `result`, unless its re-sourced path is one of the statements the re-sourced profile names. */
+    const besidePath = (profile: SketchLoc[]): StatementEditRequest | { error: string } => {
+      const same = result.sweepPath ? sweepPathIsProfile(result.sweepPath, profile) : null;
+      return same ? { error: same } : result;
+    };
+    if (body.profile?.mode === 'curves') {
+      const curves = SurfaceEdits.curves(body.profile, result);
+      return 'error' in curves ? curves : besidePath(CurveProfile.statements(result.profileCurves ?? []));
     }
-    const endResult = validateLoftCondition('endCondition', body?.endCondition);
-    if ('error' in endResult) {
-      return endResult;
+    // A sketch travels as the path does (`kind: "sketch"`), or as every profile dialog sends one (`mode: "bound"`).
+    const loc = validateSketchLoc(body.profile);
+    if ((body.profile?.kind !== 'sketch' && body.profile?.mode !== 'bound') || !loc) {
+      return { error: 'an edited sweep profile must be {kind: "sketch", filePath, line} of the sketch, or {mode: "curves", picks} of a surface\'s curve or edges' };
+    }
+    result.sweepProfile = loc;
+    return besidePath([loc]);
+  }
+
+  if (feature === 'loft') {
+    const options = validateLoftOptions(body);
+    if ('error' in options) {
+      return options;
     }
     edit.loft = {
-      op,
-      thin: thin.offsets,
-      startCondition: startResult.condition ?? undefined,
-      endCondition: endResult.condition ?? undefined,
+      op: options.op,
+      ...(options.surface ? { surface: true } : {}),
+      thin: options.thin,
+      startCondition: options.startCondition ?? undefined,
+      endCondition: options.endCondition ?? undefined,
     };
     const result: StatementEditRequest = base;
+    if (body?.profiles !== undefined && body?.profiles !== null) {
+      const parsed = validateLoftProfiles(body.profiles, options.surface === true, true);
+      if ('error' in parsed) {
+        return parsed;
+      }
+      result.loftProfiles = parsed.profiles;
+      result.needsPicks ||= loftProfilesPickGeometry(parsed.profiles);
+    }
+    // The result kind against the rest of the request, as a create's is
+    // checked. A kept profile is the statement's own, which the build reads.
+    const kindRefusal = loftKindRefusal(options, { scope: SurfaceRequests.picked(body).scope, profiles: result.loftProfiles ?? [] });
+    if (kindRefusal) {
+      return { error: kindRefusal };
+    }
     const scopeResult = validateScopeEdits(body);
     if ('error' in scopeResult) {
       return scopeResult;
     }
     result.scope = scopeResult.scope;
-    if (body?.profiles !== undefined && body?.profiles !== null) {
-      const parsed = validateEditLoftProfiles(body.profiles);
-      if ('error' in parsed) {
-        return parsed;
-      }
-      result.loftProfiles = parsed.profiles;
-      result.needsPicks ||= parsed.profiles.some(p => p.kind === 'face');
-    }
     if (body?.guides !== undefined && body?.guides !== null) {
       const parsed = validateEditLoftGuides(body.guides, result.loftProfiles);
       if ('error' in parsed) {
@@ -794,12 +1046,11 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
     return result;
   }
 
-  // Offset: the distance, both toggles, and either an edited target list
-  // (the expression row) or a re-picked selection. A sketch offset re-picks
-  // sketch edges (`sketchEntities` — no boundary: the double-click paused the
-  // build at the edited statement, so the rendered sketch already IS the
-  // world it sees); a top-level face offset re-picks 3D faces (`entities`),
-  // synthesized boundary-scoped like the fillet/shell edit dialogs'.
+  // Offset (2D): the distance, the toggle, and either an edited target list
+  // (the expression row) or a re-picked set of sketch edges
+  // (`sketchEntities` — no boundary: the double-click paused the build at
+  // the edited statement, so the rendered sketch already IS the world it
+  // sees).
   if (feature === 'offset') {
     const { value } = body ?? {};
     if (!validValueExpr(value, { nonzero: true })) {
@@ -825,18 +1076,6 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
         return { error: 'sketchEntities must be a non-empty array of {shapeId} picks' };
       }
       result.sketchPicks = picks;
-    } else if (body?.entities !== undefined && body?.entities !== null) {
-      const picks = validatePicks(body.entities);
-      if (!picks) {
-        return { error: 'entities must be a non-empty array of {shapeId, sub:{type, index}} picks' };
-      }
-      const chains = validateChains(body?.chains);
-      if (!chains) {
-        return { error: 'chains must be {seed, members} pick groups' };
-      }
-      result.picks = picks;
-      result.chains = chains;
-      result.needsPicks = true;
     }
     return result;
   }

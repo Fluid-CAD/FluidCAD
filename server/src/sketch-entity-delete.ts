@@ -16,7 +16,7 @@
 // solved positions first, so the substituted literals agree with what the
 // user saw.
 
-import { isRegionDeclarationStatement, type SketchPositionEdit, type TSNode } from './code-editor/index.ts';
+import { isRegionCornerArgument, isRegionDeclarationStatement, type SketchPositionEdit, type TSNode } from './code-editor/index.ts';
 import { calleeName, chainBase } from './sketch-solved-edit/index.ts';
 import { SketchEntityRewrite, fmt, type Edit } from './sketch-entity-rewrite.ts';
 
@@ -124,8 +124,9 @@ export class SketchEntityDelete extends SketchEntityRewrite {
     const edits: Edit[] = [];
     const listDrops = new Map<number, { list: TSNode; statement: TSNode; dropped: Set<number> }>();
     // A region declaration lists its entities like a list literal: the
-    // deleted one drops out (with its `far()` wrapper), the row goes when
-    // no entity is left.
+    // deleted one drops out (with its `far()` wrapper), and so does a
+    // `crossing()` that counts along it or against it — the corner it named
+    // is gone with the entity. The row goes when no entity is left.
     const regionDrops = new Map<number, { list: TSNode; statement: TSNode; dropped: Set<number> }>();
     const sweep = (statement: TSNode): void => {
       const entry = doom(statement, 'dependent', SketchEntityDelete.kindOf(statement));
@@ -151,8 +152,11 @@ export class SketchEntityDelete extends SketchEntityRewrite {
               ?? { list: regionArg.list, statement: ref.statement, dropped: new Set<number>() };
             drop.dropped.add(regionArg.arg.startIndex);
             regionDrops.set(ref.statement.startIndex, drop);
-            // The first argument is the name; the rest are the entities.
-            if (drop.dropped.size >= regionArg.list.namedChildren.length - 1) {
+            // The first argument is the name; the rest are the entities,
+            // and a corner that bounds nothing on its own.
+            const entities = regionArg.list.namedChildren.slice(1)
+              .filter(arg => arg.type !== 'comment' && !isRegionCornerArgument(arg));
+            if (entities.every(arg => drop.dropped.has(arg.startIndex))) {
               doom(ref.statement, 'constraint', 'region');
             }
             continue;
@@ -208,7 +212,7 @@ export class SketchEntityDelete extends SketchEntityRewrite {
    * When `statement` is a `region('name', …)` declaration and `node` is a
    * reference inside its argument list: the arguments node and the whole
    * top-level argument the reference sits in (`l1`, `far(l1)`, `r1.top()`,
-   * `far(r1.top())`). Null otherwise.
+   * `far(r1.top())`, `crossing(l1, c1, 2)`). Null otherwise.
    */
   private static regionArgumentOf(node: TSNode, statement: TSNode): { list: TSNode; arg: TSNode } | null {
     if (!isRegionDeclarationStatement(statement)) {

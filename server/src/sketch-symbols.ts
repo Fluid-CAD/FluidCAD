@@ -78,7 +78,10 @@ export const ANCHOR_CALLEES = new Set<string>(['text', 'bezier', 'spline']);
 /**
  * The region declaration statement (`region('r1', l1, far(c1))`): the tail
  * of a solved sketch body after the derived ops — it references geometry
- * and derived ops alike, so it lands after both. `far` is its side wrapper.
+ * and derived ops alike, so it lands after both. `far` is its side wrapper;
+ * `crossing` its corner argument (`crossing(l1, sp1, 5)`), which names a
+ * corner of the region rather than an entity of its loop.
  */
 export const REGION_DECLARATION_CALLEE = 'region';
 export const REGION_SIDE_CALLEE = 'far';
+export const REGION_CORNER_CALLEE = 'crossing';

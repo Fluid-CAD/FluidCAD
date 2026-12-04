@@ -6,10 +6,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 // the viewport (the ghost's reference) and the rest step aside; the edge type
 // shows none; and a shown base quad clicks off, which reopens the list.
 
+// The name lookup stays real: unanswered, it names nothing. A mocked one
+// would outlive this file in the modules it loads first (operand-options),
+// leaving later files' chips unnamed.
 vi.mock('../src/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/api')>()),
   getScopeVariables: vi.fn(async () => []),
-  fetchSketchNames: vi.fn(async (lines: number[]) => lines.map(() => null)),
   fetchFeatureGhost: vi.fn(async () => null),
   fetchFeatureSources: vi.fn(async () => ({ ok: false })),
   applyPlane: vi.fn(async () => ({ success: true })),
@@ -20,7 +22,7 @@ vi.mock('../src/api', async (importOriginal) => ({
 
 import { Scene } from 'three';
 import * as api from '../src/api';
-import { PlaneFeatureService } from '../src/interactive/create-feature/plane-service';
+import { CURVE_OF_SEVERAL_EDGES, PlaneFeatureService } from '../src/interactive/create-feature/plane-service';
 import { Navbar } from '../src/ui/navbar';
 import type { SelectedEntity, Viewer } from '../src/viewer';
 import type { StandardPlaneId } from '../src/scene/standard-planes';
@@ -257,6 +259,47 @@ describe('PlaneFeatureService — a rotation-axes expression', () => {
       const applied = vi.mocked(api.applyPlaneEdit).mock.calls.find(([, options]) => !options.preview)!;
       expect(applied[0]).toEqual(target);
       expect(applied[1]).toEqual(expected);
+      service.exit();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+// A from-edge plane on one curve of a curve object that holds several (an
+// intersection's loops): a click on a curve of a single edge takes that edge,
+// written as the curve's own selector; a curve of several edges is refused in
+// the plane's words, the base it holds kept.
+describe('PlaneFeatureService — one curve of a curve object as the edge', () => {
+  const MESH = { vertices: [0, 0, 0, 1, 0, 0], normals: [], indices: [0, 1] };
+  /** An intersection of two curves: a closed loop of one edge, and an open run of two. */
+  const SCENE = [{
+    id: 'ic', type: 'intersect', name: 'Intersection Curve 1', ownShapes: [],
+    sourceLocation: { filePath: '/ws/plane.fluid.js', line: 4, column: 0 },
+    sceneShapes: [
+      { shapeId: 'ic-loop', shapeType: 'wire', meshes: [{ ...MESH, edgeIndex: 0 }] },
+      { shapeId: 'ic-run', shapeType: 'wire', meshes: [{ ...MESH, edgeIndex: 0 }, { ...MESH, edgeIndex: 1 }] },
+    ],
+  }] as unknown as SceneObjectRender[];
+  const edge = (shapeId: string, index: number): SelectedEntity => ({ shapeId, sub: { type: 'edge', index } });
+  const chips = () => [...document.querySelectorAll<HTMLElement>('[data-role="bases-slot"] span.truncate[title]')].map(el => el.textContent);
+  const message = () => document.querySelector('#fluidcad-plane-panel [data-role="message"]')!.textContent;
+
+  it('takes a curve of one edge as that edge, and refuses a curve of several with the plane\'s message', async () => {
+    vi.useFakeTimers();
+    try {
+      const { service, setType, clickFace } = mount();
+      service.update(SCENE);
+      service.enter();
+      setType('edge');
+      clickFace(edge('ic-loop', 0));
+      expect(chips()).toEqual(['Curve 1 · Intersection Curve 1']);
+      await vi.runAllTimersAsync();
+      expect(vi.mocked(api.applyPlane).mock.lastCall![0].bases).toEqual([{ kind: 'pick', entity: edge('ic-loop', 0) }]);
+
+      clickFace(edge('ic-run', 1));
+      expect(message()).toBe(CURVE_OF_SEVERAL_EDGES);
+      expect(chips()).toEqual(['Curve 1 · Intersection Curve 1']);
       service.exit();
     } finally {
       vi.useRealTimers();

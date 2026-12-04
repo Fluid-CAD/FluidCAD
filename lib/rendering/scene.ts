@@ -9,23 +9,30 @@ import { EntryFile } from "./entry-file.js";
 import type { LengthUnit } from "../units/units.js";
 
 export type SceneObjectMesh = {
+  /**
+   * `solid-faces` and `solid-edges` mark the faces and edges of any body, a
+   * surface's as well as a solid's. The names are the wire format the UI
+   * splits a body on and mesh keys digest, so they stay as they are.
+   */
   label?: string;
   vertices: number[];
   normals: number[];
   indices: number[];
   color?: string;
   faceMapping?: number[];  // faceMapping[triangleIdx] = OCC face index (solid-faces meshes only)
-  edgeIndex?: number;      // solid-edges meshes only
+  edgeIndex?: number;      // solid-edges meshes and a wire's edge meshes — the edge's explorer index in its shape
   smooth?: boolean;        // solid-edges meshes only — a tangent (G1) junction between two faces (dimmed when dimTangentEdges is on)
+  boundary?: boolean;      // solid-edges meshes only — the edge bounds one face: the open rim of a surface
   faceSides?: number[];    // solid-edges meshes only — per segment, the vectors into the face triangles either side (see oc/edge-face-sides.ts)
 }
 
 export type RenderedShape = {
   shapeId: string;
   /**
-   * A solid's identity across renders — the feature that created it, its
-   * ordinal there and the branches since (see BodyLineage) — where `shapeId`
-   * is minted afresh whenever the holder rebuilds. Solids only.
+   * A body's identity across renders, a solid's or a surface's — the
+   * feature that created it, its ordinal there and the branches since (see
+   * BodyLineage) — where `shapeId` is minted afresh whenever the holder
+   * rebuilds. Bodies only.
    */
   lineageKey?: string;
   /**
@@ -74,15 +81,15 @@ export type SceneObjectRender = {
   referencedShapes?: RenderedShape[];
   /**
    * The shapes a consumer hid (display-only consumption) — a plane's quad, an
-   * axis's line, a sketch entity's wires: off the screen in this world, still
-   * readable by later features. The viewer draws them when the object is
+   * axis's line, a sketch entity's wires, a curve's edges: off the screen in
+   * this world, still readable by later features. The viewer draws them when the object is
    * shown again (the timeline eye, a dialog revealing its pick). Absent when
    * nothing is hidden.
    */
   hiddenShapes?: RenderedShape[];
   /**
-   * On the row of a sketch, plane or axis its consumer hid: the id of the
-   * feature that took it first in this world. Absent while it still renders.
+   * On the row of a sketch, curve, plane or axis its consumer hid: the id of
+   * the feature that took it first in this world. Absent while it still renders.
    */
   consumedBy?: string;
 
@@ -727,28 +734,23 @@ export class Scene {
   }
 
   getLastExtrudable(): Extrudable | null {
+    return this.getLastStatement(object => object.isExtrudable()) as Extrudable | null;
+  }
+
+  /**
+   * The last statement of the scope being written that `test` accepts:
+   * inside a part, among the part's direct children; outside every part,
+   * among the top-level objects. Null when none does.
+   */
+  getLastStatement(test: (object: SceneObject) => boolean): SceneObject | null {
     const activePart = this.getActivePart();
-    let count = this.sceneObjects.length;
-
-    while (count--) {
-      const object = this.sceneObjects[count];
-      if (!object.isExtrudable()) {
-        continue;
-      }
-
-      if (activePart) {
-        // Inside a Part: find extrudables that are direct children of this Part
-        if (object.getParent() === activePart) {
-          return object as Extrudable;
-        }
-      } else {
-        // Outside any Part: original behavior (top-level only)
-        if (!object.parentId) {
-          return object as Extrudable;
-        }
+    for (let i = this.sceneObjects.length - 1; i >= 0; i--) {
+      const object = this.sceneObjects[i];
+      const inScope = activePart ? object.getParent() === activePart : !object.parentId;
+      if (inScope && test(object)) {
+        return object;
       }
     }
-
     return null;
   }
 

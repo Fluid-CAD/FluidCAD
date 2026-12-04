@@ -315,7 +315,7 @@ describe('instance content', () => {
       ...rows.map(r => r.id),
       ...rows.flatMap(r => (r.sceneShapes as { shapeId?: string }[]).map(shape => shape.shapeId!)),
     ]);
-    const tree = buildObjectMesh(rows[0], rows, null, camera, false);
+    const tree = buildObjectMesh(rows[0], rows, null, camera);
     const stamped = new Set<string>();
     tree.traverse((o) => {
       for (const [key, value] of Object.entries(o.userData)) {

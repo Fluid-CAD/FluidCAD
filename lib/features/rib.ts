@@ -11,7 +11,7 @@ import { Explorer } from "../oc/explorer.js";
 import { FaceQuery } from "../oc/face-query.js";
 import { RibOps } from "../oc/rib-ops.js";
 import { WireOps } from "../oc/wire-ops.js";
-import { curveEdgesOf } from "../helpers/scene-helpers.js";
+import { CurveOperand } from "../helpers/curve-operand.js";
 import { Shape } from "../common/shape.js";
 import { requireShapes } from "../common/operand-check.js";
 import { mmTol } from "../units/tolerance.js";
@@ -272,8 +272,15 @@ export class Rib extends ExtrudeBase implements IRib {
     }
   }
 
+  /**
+   * The spine as the one wire the rib is built on. A spine that forks is
+   * refused, naming the point: the wall is built along one walk of the
+   * wire, which leaves an arm of a T or a Y out.
+   */
   private getSpineWire(pathObj: SceneObject): Wire {
-    return WireOps.makeWireFromEdges(curveEdgesOf(pathObj));
+    const edges = CurveOperand.edges(pathObj, "rib path");
+    CurveOperand.refuseFork(edges, "rib spine");
+    return WireOps.makeWireFromEdges(edges);
   }
 
 
@@ -355,7 +362,7 @@ export class Rib extends ExtrudeBase implements IRib {
 function findFacesAlignedWith(faces: Face[], direction: Vector3d): Face[] {
   const out: Face[] = [];
   for (const f of faces) {
-    if (FaceQuery.getSurfaceType(f) !== "plane") {
+    if (!FaceQuery.forBuilding.isPlanar(f)) {
       continue;
     }
     const pl = FaceQuery.getSurfacePlane(f);
@@ -374,7 +381,7 @@ function findScopeCoincidentFaces(ribSideFaces: Face[], scopeShapes: Shape[]): F
     const rawFaces = Explorer.findShapes(scope.getShape(), Explorer.getOcShapeType("face"));
     for (const rf of rawFaces) {
       const wrapped = Face.fromTopoDSFace(Explorer.toFace(rf));
-      if (FaceQuery.getSurfaceType(wrapped) !== "plane") {
+      if (!FaceQuery.forBuilding.isPlanar(wrapped)) {
         continue;
       }
       const pl = FaceQuery.getSurfacePlane(wrapped);
@@ -383,7 +390,7 @@ function findScopeCoincidentFaces(ribSideFaces: Face[], scopeShapes: Shape[]): F
   }
   const tol = mmTol(1e-4);
   for (const rf of ribSideFaces) {
-    if (FaceQuery.getSurfaceType(rf) !== "plane") {
+    if (!FaceQuery.forBuilding.isPlanar(rf)) {
       continue;
     }
     const rPl = FaceQuery.getSurfacePlane(rf);

@@ -4,20 +4,28 @@ import { Edge } from "../common/edge.js";
 import { Face } from "../common/face.js";
 import { Plane } from "../math/plane.js";
 import { FaceOps } from "../oc/face-ops.js";
+import { FaceProps } from "../oc/face-props.js";
+import { Shape } from "../common/shape.js";
+import type { BodyShape } from "../common/body-shape.js";
+import { FilterBuilderBase } from "../filters/filter-builder-base.js";
 import { ShapeFilter } from "../filters/filter.js";
 import { EdgeFilterBuilder } from "../filters/edge/edge-filter.js";
 import { FaceFilterBuilder } from "../filters/face/face-filter.js";
 import { MirrorIndex } from "../filters/mirror-index.js";
 import { SelectionIndex, BucketRecord, SubShapeKind } from "./selection-index.js";
-import { PickAttribution } from "./attribution.js";
-import { ParameterLink, FaceSource, FromSource } from "./atoms.js";
-import { PickRef, SelectionScene } from "./types.js";
+import { PickAttribution, inPartScope, pickPartScope } from "./attribution.js";
+import { ParameterLink, EdgeSource, FaceSource, FromSource, kindFilterName } from "./atoms.js";
+import { PickChainKind, PickRef, SelectionScene } from "./types.js";
 import {
   bucketContext,
+  curveContext,
   globalContext,
   induceFilterArgs,
   induceFilterCandidates,
+  newBuilder,
   resolvesExactly,
+  InducedFilter,
+  InductionContext,
 } from "./filter-search.js";
 import { mmTol } from "../units/tolerance.js";
 
@@ -39,6 +47,8 @@ export type SelectorPart = {
   wholeRefs?: SceneObject[];
   /** Geometry constants the filter bakes that no user parameter tracks (filter forms). */
   bakedConstants?: number;
+  /** The accessor reads a bucket of whole bodies (`BucketDef.bodies`, a split's pieces). */
+  bodies?: boolean;
   tier: 0 | 1 | 2 | 3 | 4;
 };
 
@@ -70,10 +80,15 @@ export type SelectorGroup = {
   alternatives: SelectorPart[];
 };
 
-/** A tangent-chain pick: the edge the user right-clicked plus the expansion. */
+/**
+ * A chain pick: the edge or face the user right-clicked plus the group it
+ * expanded to, and how it is written (see `PickChainKind`); absent `kind`
+ * is a tangent chain.
+ */
 export type SelectorChain = {
   seed: PickAttribution;
   members: PickAttribution[];
+  kind?: PickChainKind;
 };
 
 export type SelectorSynthesis =
@@ -157,9 +172,16 @@ export function synthesizeSelectors(
   // feature's picks that exactly fill one of its buckets are named by it.
   const bucketGroups = new Map<BucketRecord, PickAttribution[]>();
   const globalPools: { edge: PickAttribution[]; face: PickAttribution[] } = { edge: [], face: [] };
+  // A curve's edges stand outside the scene-wide universe: they route
+  // through the curve object, never a bare select().
+  const curvePools = new Map<SceneObject, PickAttribution[]>();
 
-  for (const attr of ExactFill.apply(index, attributions)) {
-    if (attr.producer && canBindProducer(index, attr.producer.bucket.feature, stmtBindable)) {
+  for (const attr of ExactFill.apply(index, WholeBodies.apply(scene, index, attributions, stmtBindable))) {
+    if (isCurveEdgePick(attr)) {
+      const list = curvePools.get(attr.solidOwner!) ?? [];
+      list.push(attr);
+      curvePools.set(attr.solidOwner!, list);
+    } else if (attr.producer && canBindProducer(index, attr.producer.bucket.feature, stmtBindable)) {
       const bucket = attr.producer.bucket;
       let list = bucketGroups.get(bucket);
       if (!list) {
@@ -196,7 +218,10 @@ export function synthesizeSelectors(
     return null;
   };
 
-  const faceSources = collectFaceSources(index, stmtBindable);
+  const groupSources: GroupSources = {
+    faces: collectFaceSources(index, stmtBindable),
+    edges: collectEdgeSources(index, stmtBindable),
+  };
 
   // Bucket groups synthesize first but commit last: a global pool that can't
   // resolve on its own may need to absorb same-kind bucket picks (see below),
@@ -229,7 +254,7 @@ export function synthesizeSelectors(
       // leads when it needs no baked constant.
       if (wholeFamilies.length > 0) {
         const attempt = synthesizeGlobalCandidates(
-          scene, index, kind, [...pool, ...wholeFamilies.flatMap(e => e.attrs)], params, faceSources, stmtBindable,
+          scene, index, kind, [...pool, ...wholeFamilies.flatMap(e => e.attrs)], params, groupSources, stmtBindable,
         );
         if (attempt.ok && (attempt.candidates[0].bakedConstants ?? 0) === 0) {
           result = attempt;
@@ -239,7 +264,7 @@ export function synthesizeSelectors(
 
       let alone: GroupResult | null = null;
       if (!result) {
-        alone = synthesizeGlobalCandidates(scene, index, kind, pool, params, faceSources, stmtBindable);
+        alone = synthesizeGlobalCandidates(scene, index, kind, pool, params, groupSources, stmtBindable);
         if (alone.ok) {
           result = alone;
         }
@@ -265,7 +290,7 @@ export function synthesizeSelectors(
           }
           tried.add(key);
           const mergedPool = [...pool, ...merge.flatMap(e => e.attrs)];
-          const retry = synthesizeGlobalCandidates(scene, index, kind, mergedPool, params, faceSources, stmtBindable);
+          const retry = synthesizeGlobalCandidates(scene, index, kind, mergedPool, params, groupSources, stmtBindable);
           if (retry.ok) {
             result = retry;
             merged = merge;
@@ -282,7 +307,7 @@ export function synthesizeSelectors(
         // geometric form because ownership moves to whichever later feature
         // rebuilds the solid, which a geometric filter survives.
         const owned = synthesizeGlobalCandidates(
-          scene, index, kind, pool, params, faceSources, stmtBindable, true,
+          scene, index, kind, pool, params, groupSources, stmtBindable, true,
         );
         if (owned.ok) {
           result = owned;
@@ -310,7 +335,7 @@ export function synthesizeSelectors(
     // partial family keeps its instance addresses.
     for (const family of collectWholeFamilies(sameKind()).values()) {
       const familyPool = family.flatMap(e => e.attrs);
-      const merged = synthesizeGlobalCandidates(scene, index, kind, familyPool, params, faceSources, stmtBindable);
+      const merged = synthesizeGlobalCandidates(scene, index, kind, familyPool, params, groupSources, stmtBindable);
       if (merged.ok && (merged.candidates[0].bakedConstants ?? 0) === 0) {
         for (const e of family) {
           absorbed.add(e.bucket);
@@ -337,8 +362,15 @@ export function synthesizeSelectors(
     }
   }
 
+  for (const [curve, curveAttrs] of curvePools) {
+    const failure = addGroup(synthesizeCurveCandidates(scene, index, curve, curveAttrs, params, preferBucketIndices, stmtBindable));
+    if (failure) {
+      return failure;
+    }
+  }
+
   for (const chain of chains) {
-    const failure = addGroup(synthesizeChainCandidates(scene, index, chain, params, faceSources, stmtBindable));
+    const failure = addGroup(synthesizeChainCandidates(scene, index, chain, params, groupSources, stmtBindable));
     if (failure) {
       return failure;
     }
@@ -367,7 +399,10 @@ const PLANE_SOURCE_TOLERANCE = 1e-7;
  * bucket with its as-built members, plus the members' shared plane when
  * they have one (`onPlane`/`above`/`below` references). The plane is the
  * first member's — exactly what the emitted `onPlane(<var>.<accessor>())`
- * resolves — and requiring the rest coplanar with a same-side normal keeps
+ * resolves, which is the plane a feature may build on (`resolvePlaneRef`
+ * takes `face.getPlane()`), so a group whose faces are flat for a filter
+ * only offers no plane reference: the filter written from it could not
+ * resolve — and requiring the rest coplanar with a same-side normal keeps
  * the reference meaningful under member reordering. Consumption doesn't
  * disqualify a group: a bucket accessor resolves its recorded as-built
  * faces, and a reference only reads them (the same contract sketch-on-face
@@ -420,6 +455,41 @@ function collectFaceSources(
   // their original. A reference should name the original's group
   // (`e.endFaces()`, not `r.instance(2).endFaces()`) when both describe the
   // same plane, so originals lead; the sort is stable within each half.
+  return sources.sort((a, b) => Number(a.accessor.startsWith('instance(')) - Number(b.accessor.startsWith('instance(')));
+}
+
+/** The bindable features' face and edge groups a filter may reference (`onPlane(e.endFaces())`, `adjacentTo(s.boundaryEdges())`). */
+type GroupSources = { faces: FaceSource[]; edges: EdgeSource[] };
+
+/**
+ * Edge groups usable as filter references — `adjacentTo(s.boundaryEdges())`
+ * — every bindable feature's edge bucket with its as-built members, the
+ * edge counterpart of {@link collectFaceSources}, originals ahead of a
+ * repeat's copies.
+ */
+function collectEdgeSources(
+  index: SelectionIndex,
+  stmtBindable?: StatementBindable,
+): EdgeSource[] {
+  const sources: EdgeSource[] = [];
+  for (const bucket of index.buckets) {
+    if (bucket.def.kind !== 'edge' || bucket.members.length === 0
+      || checkBindable(index, bucket.feature) !== null
+      || !(stmtBindable?.(bucket.feature) ?? true)) {
+      continue;
+    }
+    const members = bucket.members.filter((m): m is Edge => m instanceof Edge);
+    if (members.length !== bucket.members.length) {
+      continue;
+    }
+    const binding = producerBinding(bucket.feature);
+    sources.push({
+      feature: binding.producer,
+      accessor: `${binding.accessorPrefix}${bucket.def.accessor}`,
+      members,
+      resolve: () => binding.resolveAccessor(bucket.def.accessor),
+    });
+  }
   return sources.sort((a, b) => Number(a.accessor.startsWith('instance(')) - Number(b.accessor.startsWith('instance(')));
 }
 
@@ -505,6 +575,64 @@ export function producerBinding(feature: SceneObject): ProducerBinding {
 
 function callAccessor(target: object, accessor: string, args: unknown[]): SceneObject {
   return (target as unknown as Record<string, (...a: unknown[]) => SceneObject>)[accessor](...args);
+}
+
+/**
+ * The whole-body rule: picks that are every face of one body a bucket lists
+ * whole (`BucketDef.bodies` — a split's pieces) are named through that
+ * bucket, whatever bucket each face would take on its own. A split leaves
+ * the faces its cut did not reach with the feature that made them, whose
+ * bucket attribution prefers, so a whole piece would otherwise be written
+ * partly through that feature and partly through the split. The first such
+ * bucket in index order wins — the latest feature, then its preference
+ * order: a side before every piece — among those of the pick's own part()
+ * scope whose feature the emitted code can bind. {@link ExactFill} then
+ * names the picks by the bucket alone when they are all of it; otherwise
+ * the bucket's tiers narrow it to them.
+ */
+class WholeBodies {
+
+  /** `attributions` with each whole body's face picks re-attributed to the bucket that lists it. */
+  static apply(
+    scene: SelectionScene,
+    index: SelectionIndex,
+    attributions: PickAttribution[],
+    stmtBindable?: StatementBindable,
+  ): PickAttribution[] {
+    const byBody = new Map<Shape, PickAttribution[]>();
+    for (const attr of attributions) {
+      if (attr.ref.sub.type !== 'face' || attr.pickedKey === null || !attr.solidShape?.isBody()) {
+        continue;
+      }
+      const list = byBody.get(attr.solidShape) ?? [];
+      list.push(attr);
+      byBody.set(attr.solidShape, list);
+    }
+
+    const moved = new Map<PickAttribution, PickAttribution>();
+    for (const [body, attrs] of byBody) {
+      const picked = new Set(attrs.map(attr => attr.pickedKey!));
+      const faceKeys = (body as BodyShape).getFaces().map(face => index.keyOf(face));
+      if (!faceKeys.every(key => picked.has(key))) {
+        continue;
+      }
+      const scope = pickPartScope(scene, attrs[0].solidOwner);
+      const hit = index.findHits(attrs[0].pickedKey!, 'face').find(({ bucket }) =>
+        bucket.def.bodies === true
+        && faceKeys.every(key => bucket.memberKeys.includes(key))
+        && inPartScope(scene, bucket.feature, scope)
+        && canBindProducer(index, bucket.feature, stmtBindable));
+      if (!hit) {
+        continue;
+      }
+      for (const attr of attrs) {
+        if (attr.producer?.bucket !== hit.bucket) {
+          moved.set(attr, { ...attr, producer: { bucket: hit.bucket, index: hit.bucket.memberKeys.indexOf(attr.pickedKey!) } });
+        }
+      }
+    }
+    return attributions.map(attr => moved.get(attr) ?? attr);
+  }
 }
 
 /**
@@ -811,12 +939,13 @@ function synthesizeBucketCandidates(
   const accessor = `${accessorPrefix}${bucket.def.accessor}`;
   const args = BucketArguments.of(index, bucket);
   const candidates: SelectorPart[] = [];
+  const bodies = bucket.def.bodies === true ? { bodies: true } : {};
 
   const wholeBucket = bucket.memberKeys.length === pickKeys.size
     && bucket.memberKeys.every(k => pickKeys.has(k));
   if (wholeBucket && resolvesExactly(index, new ShapeFilter(bucket.members).apply(), pickKeys)) {
     candidates.push({
-      producer: feature, accessor, indices: null, filterArgs: null, tier: 0,
+      producer: feature, accessor, indices: null, filterArgs: null, tier: 0, ...bodies,
     });
   }
 
@@ -833,6 +962,7 @@ function synthesizeBucketCandidates(
         indices: null,
         filterArgs: induced.filterArgs,
         tier: induced.constants === 0 ? 1 : 2,
+        ...bodies,
       };
       part.bakedConstants = induced.bakedConstants;
       candidates.push(part);
@@ -842,7 +972,7 @@ function synthesizeBucketCandidates(
   const indices = args.indicesFor(groupAttrs, pickKeys);
   if (indices) {
     candidates.push({
-      producer: feature, accessor, indices, filterArgs: null, tier: 4,
+      producer: feature, accessor, indices, filterArgs: null, tier: 4, ...bodies,
     });
   }
 
@@ -878,7 +1008,7 @@ function synthesizeGlobalCandidates(
   kind: 'edge' | 'face',
   pool: PickAttribution[],
   params: ParameterLink[],
-  faceSources: FaceSource[],
+  sources: GroupSources,
   stmtBindable?: StatementBindable,
   scopeByOwner = false,
 ): GroupResult {
@@ -889,7 +1019,7 @@ function synthesizeGlobalCandidates(
 
   const pickKeys = new Set(pool.map(a => a.pickedKey!));
   const ctx = globalContext(
-    scene, index, kind, params, scope.part, faceSources, fromSources(index, pool, scopeByOwner, stmtBindable),
+    scene, index, kind, params, scope.part, sources.faces, fromSources(index, pool, scopeByOwner, stmtBindable), sources.edges,
   );
   const induced = induceFilterCandidates(index, ctx, pool, pickKeys);
   if (induced.length === 0) {
@@ -897,167 +1027,519 @@ function synthesizeGlobalCandidates(
   }
   return {
     ok: true,
-    candidates: induced.map(candidate => ({
-      producer: null,
-      accessor: 'select',
-      indices: null,
-      filterArgs: candidate.filterArgs,
-      refs: candidate.refs,
-      wholeRefs: candidate.wholeRefs,
-      bakedConstants: candidate.bakedConstants,
-      tier: 3,
-    })),
+    candidates: induced.map(candidate => selectPart(candidate)),
   };
 }
 
 /**
- * Tangent-chain candidates. When every member classifies into one bindable
- * bucket: tier 0 if the chain covers it exactly, then a seed-isolating filter
- * with `.withTangents()` (the runtime `ShapeFilter` expands tangency over the
- * same bucket array), then a plain member conjunction, then indices.
- * Otherwise the same ladder runs over the scene-wide `select()` universe.
- * Every `.withTangents()` candidate is verified by running the real filter —
- * expansion included — and requiring it to resolve to exactly the chain.
+ * Whether a pick is an edge of a curve standing on its own — a helix, a
+ * curve tool's result, a loaded curve: the shape it was made on is an edge
+ * or a wire, which is what `select(edge().from(c))` takes of an object and
+ * {@link curveContext} searches. The one test that sends a pick, free or a
+ * chain's seed, down the curve routes.
+ */
+export function isCurveEdgePick(attr: PickAttribution): boolean {
+  return attr.ref.sub.type === 'edge' && attr.solidOwner !== null
+    && attr.solidShape !== null && (attr.solidShape.isEdge() || attr.solidShape.isWire());
+}
+
+/** A scene-wide or curve-wide `select()` form of an induced filter; `suffix` is chained after it. */
+function selectPart(induced: InducedFilter, suffix = ''): SelectorPart {
+  return {
+    producer: null,
+    accessor: 'select',
+    indices: null,
+    filterArgs: `${induced.filterArgs}${suffix}`,
+    refs: induced.refs,
+    wholeRefs: induced.wholeRefs,
+    bakedConstants: induced.bakedConstants,
+    tier: 3,
+  };
+}
+
+/**
+ * Candidates for picks on one curve object's edges, in route order: the
+ * forms over the object's `edges` bucket (`c.edges(2)`), found by the caller
+ * when its statement binds for an accessor, then the `select(edge().from(c)…)`
+ * forms `selectForms` finds among the curve's own edges, which name the
+ * curve whole. A curve is never in the scene-wide universe, so no bare
+ * `select()` is tried. A repeat's copy of a curve has no variable of its own
+ * to name in `from()`. `unresolved` is the refusal when the curve can be
+ * named and no form resolves.
+ */
+function synthesizeCurveRoutes(
+  scene: SelectionScene,
+  index: SelectionIndex,
+  curve: SceneObject,
+  attrs: PickAttribution[],
+  params: ParameterLink[],
+  bucketForms: SelectorPart[],
+  selectForms: (ctx: InductionContext) => SelectorPart[],
+  unresolved: string,
+  stmtBindable?: StatementBindable,
+): GroupResult {
+  const candidates = [...bucketForms];
+  const named = !curve.getCloneSource() && canBindProducer(index, curve, stmtBindable, true);
+  if (named) {
+    const scope = resolvePartScope(scene, attrs);
+    if (scope.ok === false) {
+      return scope;
+    }
+    candidates.push(...selectForms(curveContext(scene, index, curve, params, scope.part)));
+  }
+
+  if (candidates.length === 0) {
+    return {
+      ok: false,
+      reason: named ? unresolved
+        : `the picked edges belong to a ${curve.getType()}() curve, which a selection names through its variable `
+          + `(its edges(), or select(edge().from(…))) — that statement cannot be bound to one`,
+      pick: attrs[0].ref,
+    };
+  }
+  return { ok: true, candidates };
+}
+
+/** {@link synthesizeCurveRoutes} for free picks on one curve object's edges. */
+function synthesizeCurveCandidates(
+  scene: SelectionScene,
+  index: SelectionIndex,
+  curve: SceneObject,
+  attrs: PickAttribution[],
+  params: ParameterLink[],
+  preferIndices: boolean,
+  stmtBindable?: StatementBindable,
+): GroupResult {
+  const bucketForms: SelectorPart[] = [];
+  const bucket = attrs[0].producer ? attrs[0].producer.bucket : null;
+  if (bucket && attrs.every(a => a.producer?.bucket === bucket)
+    && canBindProducer(index, bucket.feature, stmtBindable)) {
+    const result = synthesizeBucketCandidates(index, bucket, attrs, params, preferIndices);
+    if (result.ok) {
+      bucketForms.push(...result.candidates);
+    }
+  }
+
+  const pickKeys = new Set(attrs.map(a => a.pickedKey!));
+  return synthesizeCurveRoutes(
+    scene, index, curve, attrs, params, bucketForms,
+    ctx => induceFilterCandidates(index, ctx, attrs, pickKeys).map(induced => selectPart(induced)),
+    `no geometric filter distinguishes the picked edges from the rest of the ${curve.getType()}() curve — `
+      + `select them in code instead`,
+    stmtBindable,
+  );
+}
+
+/**
+ * A chain's forms over one bucket, when every member classifies into one
+ * bindable bucket: tier 0 if the chain covers it exactly, then a
+ * seed-isolating filter with `.withTangents()` (the runtime `ShapeFilter`
+ * expands tangency over the same bucket array), then a plain member
+ * conjunction, then indices. Empty when the members share no such bucket,
+ * or the chain crosses what the bucket can express.
+ */
+function bucketChainForms(
+  index: SelectionIndex,
+  chain: SelectorChain,
+  params: ParameterLink[],
+  stmtBindable?: StatementBindable,
+): SelectorPart[] {
+  const members = chain.members;
+  const memberKeys = new Set(members.map(a => a.pickedKey!));
+  const buckets = members.map(a => a.producer ? a.producer.bucket : null);
+  const bucket = buckets[0];
+  if (!bucket || !buckets.every(b => b === bucket) || !canBindProducer(index, bucket.feature, stmtBindable)) {
+    return [];
+  }
+
+  const candidates: SelectorPart[] = [];
+  const { producer: feature, accessorPrefix } = producerBinding(bucket.feature);
+  const accessor = `${accessorPrefix}${bucket.def.accessor}`;
+  const args = BucketArguments.of(index, bucket);
+  const bodies = bucket.def.bodies === true ? { bodies: true } : {};
+
+  const wholeBucket = bucket.memberKeys.length === memberKeys.size
+    && bucket.memberKeys.every(k => memberKeys.has(k));
+  if (wholeBucket && resolvesExactly(index, new ShapeFilter(bucket.members).apply(), memberKeys)) {
+    candidates.push({
+      producer: feature, accessor, indices: null, filterArgs: null, tier: 0, ...bodies,
+    });
+  }
+
+  const ctx = bucketContext(bucket, false, params);
+  const seedInduced = induceFilterArgs(index, ctx, [chain.seed], new Set([chain.seed.pickedKey!]));
+  if (seedInduced) {
+    for (const builder of seedInduced.builders) {
+      builder.withTangents();
+    }
+    if (resolvesExactly(index, ctx.evaluate(seedInduced.builders), memberKeys) && args.verifies(seedInduced.builders, memberKeys)) {
+      candidates.push({
+        producer: feature,
+        accessor,
+        indices: null,
+        filterArgs: `${seedInduced.filterArgs}.withTangents()`,
+        tier: seedInduced.constants === 0 ? 1 : 2,
+        ...bodies,
+      });
+    }
+  }
+
+  if (!wholeBucket) {
+    const plain = induceFilterArgs(index, ctx, members, memberKeys);
+    if (plain && args.verifies(plain.builders, memberKeys)) {
+      candidates.push({
+        producer: feature,
+        accessor,
+        indices: null,
+        filterArgs: plain.filterArgs,
+        tier: plain.constants === 0 ? 1 : 2,
+        ...bodies,
+      });
+    }
+  }
+
+  const indices = args.indicesFor(members, memberKeys);
+  if (indices) {
+    candidates.push({
+      producer: feature, accessor, indices, filterArgs: null, tier: 4, ...bodies,
+    });
+  }
+  return candidates;
+}
+
+/**
+ * A chain's `select()` forms over one universe: a seed-isolating filter with
+ * `.withTangents()`, kept when running the real filter — expansion included
+ * — resolves to exactly the chain, then a plain conjunction over the members.
+ */
+function selectChainForms(index: SelectionIndex, ctx: InductionContext, chain: SelectorChain): SelectorPart[] {
+  const memberKeys = new Set(chain.members.map(a => a.pickedKey!));
+  const candidates: SelectorPart[] = [];
+
+  const seedInduced = induceFilterArgs(index, ctx, [chain.seed], new Set([chain.seed.pickedKey!]));
+  if (seedInduced) {
+    for (const builder of seedInduced.builders) {
+      builder.withTangents();
+    }
+    if (resolvesExactly(index, ctx.evaluate(seedInduced.builders), memberKeys)) {
+      candidates.push(selectPart(seedInduced, '.withTangents()'));
+    }
+  }
+
+  const plain = induceFilterArgs(index, ctx, chain.members, memberKeys);
+  if (plain) {
+    candidates.push(selectPart(plain));
+  }
+  return candidates;
+}
+
+/** One step of a written filter: its code and the builder call it makes, kept in lockstep. */
+type FilterStep = { code: string; addTo: (builder: FilterBuilderBase<Shape>) => void };
+
+type RankSeedBuilder = {
+  nearest(axis: 'x' | 'y' | 'z'): unknown;
+  farthest(axis: 'x' | 'y' | 'z'): unknown;
+  largest(measure?: 'size' | 'radius'): unknown;
+  smallest(measure?: 'size' | 'radius'): unknown;
+};
+
+const rankStep = (code: string, call: (builder: RankSeedBuilder) => unknown): FilterStep =>
+  ({ code, addTo: builder => { call(builder as unknown as RankSeedBuilder); } });
+
+/**
+ * The ranks a loop's seed may be planted by, written as the filter's last
+ * stage, plainest reading first: the loop at the bottom, at an end, the one
+ * of the longest or shortest edges, the largest or smallest faces.
+ */
+const LOOP_SEED_RANKS: FilterStep[] = [
+  ...(['z', 'x', 'y'] as const).flatMap(axis => [
+    rankStep(`.nearest('${axis}')`, b => b.nearest(axis)),
+    rankStep(`.farthest('${axis}')`, b => b.farthest(axis)),
+  ]),
+  rankStep('.largest()', b => b.largest()),
+  rankStep('.smallest()', b => b.smallest()),
+  rankStep(".largest('radius')", b => b.largest('radius')),
+  rankStep(".smallest('radius')", b => b.smallest('radius')),
+];
+
+/** How many rank-seeded forms a loop lists: the winner and a runner-up. */
+const MAX_RANK_SEEDED_FORMS = 2;
+
+/**
+ * A loop chain — a right-click `loop` group the UI keeps whole — written as
+ * a loop rather than member by member:
+ *
+ * 1. the loop is a whole bucket (a one-loop surface's `boundaryEdges()`) or
+ *    all its territory holds (`select(edge().boundary())`): that, plainly;
+ * 2. else, for a rim loop or a run of connected faces, a filter for the
+ *    territory the loop runs through — the bucket itself, the rim
+ *    (`edge().boundary()`), the seed's face kind (`face().cylinderCurve()`)
+ *    — with a seed rule and `.withChain()`: a
+ *    rank as the last stage (`boundaryEdges(edge().smallest().withChain())`,
+ *    the loop of the shortest rim edges), else `at(k)`, the seed's place
+ *    among what the territory holds. A `.withChain()` without a seed rule
+ *    throws where it is written, so every form carries one;
+ * 3. the loop's members described outright, as any picks are; a face's loop
+ *    on a solid is here, where `outerOf(ref)` / `holeOf(ref)` name it;
+ * 4. in a bucket, its indices.
+ *
+ * A constant-free description (3) ranks above `at(k)`, an index into the
+ * territory's order, as a filter ranks above bucket indices; one baking a
+ * dimension below it. Every form is verified by running its builders as
+ * the emitted code runs them — `withChain()`'s seed check included — and
+ * kept only when they resolve to exactly the loop.
+ */
+class LoopForms {
+
+  /** The loop's forms over the bucket all its members share, when that bucket binds; empty otherwise. */
+  static inBucket(
+    index: SelectionIndex,
+    chain: SelectorChain,
+    params: ParameterLink[],
+    stmtBindable?: StatementBindable,
+  ): SelectorPart[] {
+    const members = chain.members;
+    const memberKeys = new Set(members.map(a => a.pickedKey!));
+    const buckets = members.map(a => a.producer ? a.producer.bucket : null);
+    const bucket = buckets[0];
+    if (!bucket || !buckets.every(b => b === bucket) || !canBindProducer(index, bucket.feature, stmtBindable)) {
+      return [];
+    }
+    const { producer: feature, accessorPrefix } = producerBinding(bucket.feature);
+    const accessor = `${accessorPrefix}${bucket.def.accessor}`;
+    const args = BucketArguments.of(index, bucket);
+    const part = (filterArgs: string | null, tier: SelectorPart['tier'], indices: number[] | null = null): SelectorPart =>
+      ({ producer: feature, accessor, indices, filterArgs, tier });
+
+    const wholeBucket = bucket.memberKeys.length === memberKeys.size
+      && bucket.memberKeys.every(k => memberKeys.has(k));
+    if (wholeBucket && resolvesExactly(index, new ShapeFilter(bucket.members).apply(), memberKeys)) {
+      return [part(null, 0), ...LoopForms.indexForms(args, members, memberKeys, part)];
+    }
+
+    const ctx = bucketContext(bucket, false, params);
+    const chained = LoopForms.chained(index, ctx, chain, LoopForms.territories(chain, 'bucket'),
+      builders => args.verifies(builders, memberKeys));
+    const plain = induceFilterArgs(index, ctx, members, memberKeys);
+    const plainPart = plain && args.verifies(plain.builders, memberKeys)
+      ? { ...part(plain.filterArgs, plain.constants === 0 ? 1 : 2), bakedConstants: plain.bakedConstants }
+      : null;
+    return LoopForms.ranked(
+      chained.whole ? [] : chained.ranked.map(code => part(code, 1)),
+      plainPart,
+      chained.atSeed ? part(chained.atSeed, 1) : null,
+      LoopForms.indexForms(args, members, memberKeys, part),
+    );
+  }
+
+  /**
+   * The loop's `select()` forms over one universe: the scene's, or a curve's
+   * (`select(edge().from(c)…)`), where a curve has no rim and no face, so
+   * only a description of the members is tried.
+   */
+  static inSelect(index: SelectionIndex, ctx: InductionContext, chain: SelectorChain): SelectorPart[] {
+    const memberKeys = new Set(chain.members.map(a => a.pickedKey!));
+    const select = (filterArgs: string): SelectorPart => ({
+      producer: null, accessor: 'select', indices: null, filterArgs, refs: [], wholeRefs: [], bakedConstants: 0, tier: 3,
+    });
+    const chained = (ctx.prefix ?? []).length === 0
+      ? LoopForms.chained(index, ctx, chain, LoopForms.territories(chain, 'select'), () => true)
+      : { whole: null, ranked: [], atSeed: null };
+    const plain = induceFilterArgs(index, ctx, chain.members, memberKeys);
+    return LoopForms.ranked(
+      chained.whole ? [select(chained.whole)] : chained.ranked.map(select),
+      plain ? selectPart(plain) : null,
+      chained.atSeed ? select(chained.atSeed) : null,
+      [],
+    );
+  }
+
+  /** Forms in the ladder's order (see the class comment), each filter text once. */
+  private static ranked(
+    loops: SelectorPart[],
+    plain: SelectorPart | null,
+    atSeed: SelectorPart | null,
+    indices: SelectorPart[],
+  ): SelectorPart[] {
+    const robustPlain = plain && (plain.bakedConstants ?? 0) === 0 ? [plain] : [];
+    const bakedPlain = plain && (plain.bakedConstants ?? 0) > 0 ? [plain] : [];
+    const seen = new Set<string>();
+    return [...loops, ...robustPlain, ...(atSeed ? [atSeed] : []), ...bakedPlain, ...indices].filter(part => {
+      const key = `${part.filterArgs}|${part.indices?.join(',')}`;
+      if (seen.has(key)) {
+        return false;
+      }
+      seen.add(key);
+      return true;
+    });
+  }
+
+  /** The bucket's index form for the members, when one names them. */
+  private static indexForms(
+    args: BucketArguments,
+    members: PickAttribution[],
+    memberKeys: Set<number>,
+    part: (filterArgs: string | null, tier: SelectorPart['tier'], indices?: number[] | null) => SelectorPart,
+  ): SelectorPart[] {
+    const indices = args.indicesFor(members, memberKeys);
+    return indices ? [part(null, 4, indices)] : [];
+  }
+
+  /**
+   * The territories a loop may be grown through, most specific last: in a
+   * bucket the bucket itself, then the rim (edges) or the seed's kind
+   * (faces) within it; scene-wide the rim, or the seed's kind. The loop of
+   * a face an edge bounds — on a solid, or inside a surface — grows through
+   * none: `outerOf(ref)` / `holeOf(ref)` and the other atoms describe it,
+   * as they describe any picks.
+   */
+  private static territories(chain: SelectorChain, where: 'bucket' | 'select'): FilterStep[][] {
+    if (chain.seed.ref.sub.type === 'edge') {
+      if (!chain.members.every(attr => LoopForms.isRimEdge(attr))) {
+        return [];
+      }
+      const boundary: FilterStep = { code: '.boundary()', addTo: b => { (b as unknown as EdgeFilterBuilder).boundary(); } };
+      return where === 'bucket' ? [[], [boundary]] : [[boundary]];
+    }
+    const kinds = chain.members.map(attr => attr.picked instanceof Face ? kindFilterName(FaceProps.of(attr.picked)) : null);
+    const kind = kinds[0];
+    if (!kind || !kinds.every(k => k === kind)) {
+      return where === 'bucket' ? [[]] : [];
+    }
+    const step: FilterStep = { code: `.${kind}()`, addTo: b => { (b as unknown as FaceFilterBuilder)[kind](); } };
+    return where === 'bucket' ? [[], [step]] : [[step]];
+  }
+
+  /** Whether a picked edge is on the open rim of the surface it was picked on. */
+  private static isRimEdge(attr: PickAttribution): boolean {
+    const body = attr.solidShape;
+    return !!body && body.isSheet() && attr.picked instanceof Edge
+      && (body as unknown as BodyShape).isBoundaryEdge(attr.picked.getShape());
+  }
+
+  /**
+   * Over the first territory that holds the whole loop: `whole`, the
+   * territory's own filter when it holds nothing else; else the verified
+   * rank-seeded `.withChain()` forms, and the `at(k)` one.
+   */
+  private static chained(
+    index: SelectionIndex,
+    ctx: InductionContext,
+    chain: SelectorChain,
+    territories: FilterStep[][],
+    verify: (builders: FilterBuilderBase<Shape>[]) => boolean,
+  ): { whole: string | null; ranked: string[]; atSeed: string | null } {
+    const memberKeys = new Set(chain.members.map(a => a.pickedKey!));
+    const render = (steps: FilterStep[], chained: boolean) =>
+      `${ctx.kindFn}()${steps.map(step => step.code).join('')}${chained ? '.withChain()' : ''}`;
+    const run = (steps: FilterStep[], chained: boolean): { builder: FilterBuilderBase<Shape>; shapes: Shape[] } | null => {
+      const builder = newBuilder(ctx.kindFn);
+      for (const step of steps) {
+        step.addTo(builder);
+      }
+      if (chained) {
+        builder.withChain();
+      }
+      try {
+        return { builder, shapes: ctx.evaluate([builder]) };
+      } catch {
+        return null;
+      }
+    };
+    const holdsLoop = (steps: FilterStep[], chained: boolean) => {
+      const result = run(steps, chained);
+      return !!result && resolvesExactly(index, result.shapes, memberKeys) && verify([result.builder]);
+    };
+
+    for (const territory of territories) {
+      const held = run(territory, false);
+      if (!held) {
+        continue;
+      }
+      const keys = held.shapes.map(shape => index.keyOf(shape));
+      if (![...memberKeys].every(key => keys.includes(key))) {
+        continue;
+      }
+      if (territory.length > 0 && holdsLoop(territory, false)) {
+        return { whole: render(territory, false), ranked: [], atSeed: null };
+      }
+      const ranked: string[] = [];
+      for (const rank of LOOP_SEED_RANKS) {
+        if (ranked.length >= MAX_RANK_SEEDED_FORMS) {
+          break;
+        }
+        if (holdsLoop([...territory, rank], true)) {
+          ranked.push(render([...territory, rank], true));
+        }
+      }
+      const k = keys.indexOf(chain.seed.pickedKey!);
+      const at: FilterStep = { code: `.at(${k})`, addTo: b => { b.at(k); } };
+      const atSeed = k >= 0 && holdsLoop([...territory, at], true) ? render([...territory, at], true) : null;
+      if (ranked.length > 0 || atSeed) {
+        return { whole: null, ranked, atSeed };
+      }
+    }
+    return { whole: null, ranked: [], atSeed: null };
+  }
+}
+
+/**
+ * Chain candidates: the chain's forms over its members' bucket, else the
+ * same ladder over the scene-wide `select()` universe — a tangent chain's
+ * ({@link bucketChainForms}, {@link selectChainForms}) or a loop's
+ * ({@link LoopForms}). A chain whose seed is a curve's edge takes the curve
+ * routes, as free picks on it do: the bucket forms, then the ladder over
+ * `select(edge().from(c)…)`.
  */
 function synthesizeChainCandidates(
   scene: SelectionScene,
   index: SelectionIndex,
   chain: SelectorChain,
   params: ParameterLink[],
-  faceSources: FaceSource[],
+  sources: GroupSources,
   stmtBindable?: StatementBindable,
 ): GroupResult {
   const kind = chain.seed.ref.sub.type;
+  const loop = chain.kind === 'loop';
   if (kind === 'vertex') {
-    return { ok: false, reason: 'Tangent chains require faces or edges.', pick: chain.seed.ref };
+    return { ok: false, reason: loop ? 'Loops require faces or edges.' : 'Tangent chains require faces or edges.', pick: chain.seed.ref };
   }
-  const members = chain.members;
-  const memberKeys = new Set(members.map(a => a.pickedKey!));
-  const seedKeys = new Set([chain.seed.pickedKey!]);
+  const unresolved = loop
+    ? `no filter names the loop the picked ${kind} lies on — select it in code with a filter that holds it `
+      + `(edge().boundary(), face().<kind>()), a seed (at(i), first(), a rank) and .withChain()`
+    : `no geometric filter isolates the tangent chain's seed ${kind} — `
+      + `select the chain in code with a geometric filter and .withTangents()`;
+  const selectForms = (ctx: InductionContext) => loop ? LoopForms.inSelect(index, ctx, chain) : selectChainForms(index, ctx, chain);
 
-  const buckets = members.map(a => a.producer ? a.producer.bucket : null);
-  const bucket = buckets[0];
-  const sameBindableBucket = bucket !== null
-    && buckets.every(b => b === bucket)
-    && canBindProducer(index, bucket.feature, stmtBindable);
-
-  if (sameBindableBucket) {
-    const candidates: SelectorPart[] = [];
-    const { producer: feature, accessorPrefix } = producerBinding(bucket.feature);
-    const accessor = `${accessorPrefix}${bucket.def.accessor}`;
-    const args = BucketArguments.of(index, bucket);
-
-    const wholeBucket = bucket.memberKeys.length === memberKeys.size
-      && bucket.memberKeys.every(k => memberKeys.has(k));
-    if (wholeBucket && resolvesExactly(index, new ShapeFilter(bucket.members).apply(), memberKeys)) {
-      candidates.push({
-        producer: feature, accessor, indices: null, filterArgs: null, tier: 0,
-      });
-    }
-
-    const ctx = bucketContext(bucket, false, params);
-    const seedInduced = induceFilterArgs(index, ctx, [chain.seed], seedKeys);
-    if (seedInduced) {
-      for (const builder of seedInduced.builders) {
-        builder.withTangents();
-      }
-      if (resolvesExactly(index, ctx.evaluate(seedInduced.builders), memberKeys) && args.verifies(seedInduced.builders, memberKeys)) {
-        candidates.push({
-          producer: feature,
-          accessor,
-          indices: null,
-          filterArgs: `${seedInduced.filterArgs}.withTangents()`,
-          tier: seedInduced.constants === 0 ? 1 : 2,
-        });
-      }
-    }
-
-    if (!wholeBucket) {
-      const plain = induceFilterArgs(index, ctx, members, memberKeys);
-      if (plain && args.verifies(plain.builders, memberKeys)) {
-        candidates.push({
-          producer: feature,
-          accessor,
-          indices: null,
-          filterArgs: plain.filterArgs,
-          tier: plain.constants === 0 ? 1 : 2,
-        });
-      }
-    }
-
-    const indices = args.indicesFor(members, memberKeys);
-    if (indices) {
-      candidates.push({
-        producer: feature, accessor, indices, filterArgs: null, tier: 4,
-      });
-    }
-
-    if (candidates.length > 0) {
-      return { ok: true, candidates };
-    }
-    // The chain crosses what the bucket can express — fall through to the
-    // scene-wide universe.
+  const bucketForms = loop ? LoopForms.inBucket(index, chain, params, stmtBindable) : bucketChainForms(index, chain, params, stmtBindable);
+  if (isCurveEdgePick(chain.seed)) {
+    return synthesizeCurveRoutes(
+      scene, index, chain.seed.solidOwner!, [chain.seed, ...chain.members], params, bucketForms,
+      selectForms, unresolved, stmtBindable,
+    );
+  }
+  if (bucketForms.length > 0) {
+    return { ok: true, candidates: bucketForms };
   }
 
+  // The chain crosses what a bucket can express: the scene-wide universe.
   const scope = resolvePartScope(scene, [chain.seed]);
   if (scope.ok === false) {
     return scope;
   }
-
-  const globalCandidates = (scopeByOwner: boolean): SelectorPart[] => {
-    const globalCtx = globalContext(
-      scene, index, kind, params, scope.part, faceSources,
-      fromSources(index, [chain.seed, ...members], scopeByOwner, stmtBindable),
-    );
-    const candidates: SelectorPart[] = [];
-
-    const seedInduced = induceFilterArgs(index, globalCtx, [chain.seed], seedKeys);
-    if (seedInduced) {
-      for (const builder of seedInduced.builders) {
-        builder.withTangents();
-      }
-      if (resolvesExactly(index, globalCtx.evaluate(seedInduced.builders), memberKeys)) {
-        candidates.push({
-          producer: null,
-          accessor: 'select',
-          indices: null,
-          filterArgs: `${seedInduced.filterArgs}.withTangents()`,
-          refs: seedInduced.refs,
-          wholeRefs: seedInduced.wholeRefs,
-          tier: 3,
-        });
-      }
-    }
-
-    const plain = induceFilterArgs(index, globalCtx, members, memberKeys);
-    if (plain) {
-      candidates.push({
-        producer: null,
-        accessor: 'select',
-        indices: null,
-        filterArgs: plain.filterArgs,
-        refs: plain.refs,
-        wholeRefs: plain.wholeRefs,
-        tier: 3,
-      });
-    }
-    return candidates;
-  };
+  const globalForms = (scopeByOwner: boolean): SelectorPart[] => selectForms(globalContext(
+    scene, index, kind, params, scope.part, sources.faces,
+    fromSources(index, [chain.seed, ...chain.members], scopeByOwner, stmtBindable), sources.edges,
+  ));
 
   // Owner scopes only as a last resort, exactly as for free picks (see
   // `synthesizeSelectors`).
-  let candidates = globalCandidates(false);
+  let candidates = globalForms(false);
   if (candidates.length === 0) {
-    candidates = globalCandidates(true);
+    candidates = globalForms(true);
   }
-
   if (candidates.length === 0) {
-    return {
-      ok: false,
-      reason: `no geometric filter isolates the tangent chain's seed ${kind} — `
-        + `select the chain in code with a geometric filter and .withTangents()`,
-      pick: chain.seed.ref,
-    };
+    return { ok: false, reason: unresolved, pick: chain.seed.ref };
   }
   return { ok: true, candidates };
 }

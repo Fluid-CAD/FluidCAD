@@ -17,15 +17,18 @@ export type GhostBody = {
   translation?: unknown;
   value?: unknown;
   isAngle?: unknown;
+  /** Fillet / chamfer: the picked edges. The offset curve: its edges row's picks. */
   edges?: unknown;
   axis?: { kind?: unknown; axis?: unknown; filePath?: unknown; line?: unknown; shapeId?: unknown; index?: unknown };
-  profile?: { filePath?: unknown; line?: unknown; kind?: unknown; shapeId?: unknown; index?: unknown };
+  profile?: { filePath?: unknown; line?: unknown; kind?: unknown; shapeId?: unknown; index?: unknown; edges?: unknown };
+  /** A feature of `SURFACE_FEATURES`: asks for the surfaces `.surface()` makes, in place of the solid. Not the `surface` mark of a refused answer. */
+  surface?: unknown;
   /** Extrude: the "Up to face" target — a picked face or a first/last-face literal. */
   toFace?: unknown;
   thickness?: unknown;
   /** Shell: how the offset walls meet at a corner. */
   joinType?: unknown;
-  /** Shell: the faces to leave open. */
+  /** Shell: the faces to leave open. The offset surface: the picks of its faces row (`distance` its distance). */
   faces?: unknown;
   parallel?: unknown;
   extend?: unknown;
@@ -48,6 +51,30 @@ export type GhostBody = {
   startCondition?: unknown;
   endCondition?: unknown;
   source?: unknown;
+  /** The intersection curve: the picks of its first and second rows. */
+  first?: unknown;
+  second?: unknown;
+  /** The projected curve: the target row's picks (`source` is its source row), its mode and its direction. */
+  target?: unknown;
+  /** The offset curve: the `{ on }` row's picks (`edges` is its edges row, `distance` its distance). */
+  on?: unknown;
+  /** The composite curve: the picks of its pieces, in the order the curve is walked. */
+  parts?: unknown;
+  /** The thicken: the picks of its surfaces row (`thickness` its thickness, `symmetric` half to each side). */
+  surfaces?: unknown;
+  /** The fill: the picks of its boundary and adjacent faces rows (`guides` is its guides row), and how it meets the faces beside it; `op` joins it or keeps it apart. */
+  boundary?: unknown;
+  adjacent?: unknown;
+  continuity?: unknown;
+  /** The bridge: its two ends, how it meets each, and the magnitude at each. */
+  from?: unknown;
+  to?: unknown;
+  startContinuity?: unknown;
+  endContinuity?: unknown;
+  startMagnitude?: unknown;
+  endMagnitude?: unknown;
+  mode?: unknown;
+  direction?: unknown;
   radius?: unknown;
   endRadius?: unknown;
   pitch?: unknown;
@@ -71,8 +98,10 @@ export type GhostBody = {
   rotationAxes?: unknown;
   position?: unknown;
   skip?: unknown;
-  /** Split: the side kept — a literal, or an expression resolved at the statement. */
+  /** Split: the side kept — a literal, or an expression resolved at the statement. The projected curve: which images stay. */
   keep?: unknown;
+  /** Split: the picks of a surface or a curve to cut with, in place of `plane`. */
+  cut?: unknown;
   /** The copy's "Along a repeat" kind: the `repeat()` it follows, by call site. */
   pattern?: unknown;
   close?: unknown;
@@ -86,11 +115,33 @@ export type GhostBody = {
 export const FEATURES = [
   'extrude', 'revolve', 'sweep', 'loft', 'fillet', 'chamfer', 'helix', 'repeat', 'copy', 'mirror',
   'rotate', 'translate', 'plane', 'rib', 'hole', 'offset', 'fillet2d', 'copy2d', 'mirror2d', 'split',
-  'shell',
+  'shell', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill',
+  'delete-face',
 ];
+
+/** How a bridge meets an end — its `.continuity()` words; 'g1' is the default. */
+export const BRIDGE_CONTINUITIES = ['g0', 'g1', 'g2'] as const;
+
+/** The projected curve's modes — `.mode()`; the first is the default. */
+export const PROJECTION_MODES = ['direction', 'normal'] as const;
+
+/** The projected curve's keep choices — `.keep()`; the first is the default. */
+export const PROJECTION_KEEPS = ['nearest', 'all'] as const;
 
 /** The split's keep choices. */
 export const SPLIT_KEEPS = ['both', 'front', 'back'];
+
+/**
+ * The features whose edit preview names its own statement — `exclude` — so
+ * the kernel reads the scene as of just before it: the moves and copies,
+ * whose targets the applied statement already moved, the rib and the hole,
+ * which read the solids they cut or fuse, the thicken, whose surface the
+ * applied statement consumed, the offset surface, whose faces a later
+ * statement may have changed, the fill, which reads the bodies beside
+ * its boundary, and the delete face, whose faces the applied statement
+ * took away.
+ */
+export const EXCLUDING_FEATURES = ['rib', 'hole', 'copy', 'mirror', 'rotate', 'translate', 'split', 'thicken', 'offset-surface', 'fill', 'delete-face'];
 
 /** The features that modify edges of an existing solid rather than sweep a profile. */
 export const BAND_FEATURES = ['fillet', 'chamfer'];
@@ -100,6 +151,14 @@ export const SHELL_JOINS = ['arc', 'intersection', 'tangent'];
 
 /** The features that sweep one profile — the only ones carrying a profile ref. */
 export const PROFILE_FEATURES = ['extrude', 'revolve', 'sweep'];
+
+/**
+ * The profile features with a surface mode — `.surface()`: their preview
+ * takes the `surface` flag, which asks for the surfaces the profile's curves
+ * sweep, and picked edges as the profile (`{kind: "edges", edges}`; a
+ * loft's, as one of its sections).
+ */
+export const SURFACE_FEATURES = ['extrude', 'revolve', 'sweep', 'loft'];
 
 export const OPS = ['add', 'remove', 'new'];
 

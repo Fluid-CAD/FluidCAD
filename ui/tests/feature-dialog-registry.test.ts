@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   FeatureDialogRegistry, ServiceDialog, type FeatureDialogExit,
@@ -30,6 +32,9 @@ class FakeService {
   axisPicking = false;
   connectorPicking = false;
   planePicking = false;
+  directionPicking = false;
+  curvePicking = false;
+  hoverPicking = false;
   calls: string[] = [];
   edits: unknown[][] = [];
   readonly toolbarButton: FeatureButton;
@@ -76,6 +81,18 @@ class FakeService {
 
   get isConnectorPicking(): boolean {
     return this.armed && this.connectorPicking;
+  }
+
+  get isDirectionPicking(): boolean {
+    return this.armed && this.directionPicking;
+  }
+
+  get isCurvePicking(): boolean {
+    return this.armed && this.curvePicking;
+  }
+
+  get isHoverPicking(): boolean {
+    return this.armed && this.hoverPicking;
   }
 
   /** What every real service does: the onEnter hook runs, then it arms. */
@@ -138,8 +155,9 @@ class FakeService {
 }
 
 const PART_ORDER = [
-  'extrude', 'rib', 'hole', 'revolve', 'sweep', 'wrap', 'loft', 'helix',
-  'repeat', 'copy', 'mirror', 'translate', 'rotate', 'split', 'connector', 'boolean', 'color', 'plane', 'text',
+  'extrude', 'rib', 'hole', 'revolve', 'sweep', 'wrap', 'loft', 'helix', 'intersection-curve', 'projected-curve',
+  'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'repeat', 'copy', 'mirror', 'translate',
+  'rotate', 'split', 'connector', 'boolean', 'color', 'plane', 'text',
 ] as const;
 type PartId = typeof PART_ORDER[number];
 
@@ -272,7 +290,17 @@ describe('PartFeatureDialogs', () => {
     fakes = Object.fromEntries(PART_ORDER.map((id) => [
       id, new FakeService(id, () => registry.exitAll({ except: id })),
     ])) as Record<PartId, FakeService>;
-    PartFeatureDialogs.register(registry, fakes as unknown as PartDialogServices);
+    // The services are keyed as main.ts names them; the dialogs by their ids.
+    const services = {
+      ...fakes,
+      intersectionCurve: fakes['intersection-curve'],
+      projectedCurve: fakes['projected-curve'],
+      offsetCurve: fakes['offset-curve'],
+      compositeCurve: fakes.curve,
+      offsetSurface: fakes['offset-surface'],
+      deleteFace: fakes['delete-face'],
+    };
+    PartFeatureDialogs.register(registry, services as unknown as PartDialogServices);
   });
 
   /** Arm one dialog, with whatever pick state the case needs. */
@@ -388,7 +416,9 @@ describe('PartFeatureDialogs', () => {
       fakes[id].calls = [];
     }
 
-    const sketchTakers: PartId[] = ['extrude', 'rib', 'revolve', 'sweep', 'wrap', 'loft', 'split', 'plane'];
+    const sketchTakers: PartId[] = [
+      'extrude', 'rib', 'revolve', 'sweep', 'wrap', 'loft', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'fill', 'split', 'plane',
+    ];
     for (const id of PART_ORDER) {
       arm(id);
       expect(registry.routeSketchPick('w1'), id).toBe(sketchTakers.includes(id));
@@ -425,7 +455,7 @@ describe('PartFeatureDialogs', () => {
     fakes.sweep.exit();
     fakes.sweep.edgePicking = false;
 
-    // The Color dialog's Face tab takes both as well; its Solid tab does not.
+    // The Color dialog's Face tab takes both as well; its Shape tab does not.
     arm('color');
     expect(registry.routeContextMenu('s1', FACE, 1, 2)).toBe(false);
     expect(registry.routeDoubleClick('s1', FACE)).toBe(false);
@@ -497,15 +527,17 @@ describe('PartFeatureDialogs', () => {
     expect(registry.sketchUISuspended).toBe(true);
   });
 
-  it('hands Finish Sketch the create-group buttons', () => {
+  it('hands Finish Sketch the create-group buttons (Helix opens from the Curves menu, which hides whole)', () => {
     const names = registry.toolbarButtons.map((b) => (b as unknown as { name: string }).name);
-    expect(names).toEqual(['extrude', 'rib', 'hole', 'revolve', 'sweep', 'wrap', 'loft', 'helix', 'plane']);
+    expect(names).toEqual(['extrude', 'rib', 'hole', 'revolve', 'sweep', 'wrap', 'loft', 'plane']);
   });
 
   it('edits the rows each dialog owns, and opens the dialog for its parsed kind', () => {
     const rowTypes = [
-      'extrude', 'cut', 'rib', 'hole', 'revolve', 'sweep', 'wrap', 'loft', 'helix',
-      'repeat-linear', 'repeat-circular', 'repeat-matrix', 'copy-linear', 'copy-circular', 'copy-pattern',
+      'extrude', 'cut', 'rib', 'hole', 'revolve', 'sweep', 'wrap', 'loft', 'helix', 'intersection-curve', 'projected-curve',
+      'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'repeat-linear', 'repeat-circular', 'repeat-matrix',
+      'copy-linear',
+      'copy-circular', 'copy-pattern',
       'mirror', 'translate', 'rotate', 'split', 'connector', 'fuse', 'subtract', 'common', 'color', 'plane', 'text',
     ];
     for (const type of rowTypes) {
@@ -516,7 +548,10 @@ describe('PartFeatureDialogs', () => {
     }
     const kinds: [ParsedFeatureStatement['feature'], PartId][] = [
       ['extrude', 'extrude'], ['rib', 'rib'], ['hole', 'hole'], ['revolve', 'revolve'], ['sweep', 'sweep'],
-      ['wrap', 'wrap'], ['loft', 'loft'], ['helix', 'helix'], ['repeat', 'repeat'], ['copy', 'copy'],
+      ['wrap', 'wrap'], ['loft', 'loft'], ['helix', 'helix'], ['intersection-curve', 'intersection-curve'],
+      ['projected-curve', 'projected-curve'], ['offset-curve', 'offset-curve'], ['bridge', 'bridge'], ['curve', 'curve'],
+      ['thicken', 'thicken'], ['offset-surface', 'offset-surface'], ['fill', 'fill'], ['delete-face', 'delete-face'], ['repeat', 'repeat'],
+      ['copy', 'copy'],
       ['mirror', 'mirror'], ['translate', 'translate'], ['rotate', 'rotate'], ['split', 'split'], ['connector', 'connector'], ['boolean', 'boolean'],
       ['color', 'color'], ['plane', 'plane'], ['text', 'text'],
     ];
@@ -530,6 +565,383 @@ describe('PartFeatureDialogs', () => {
     for (const kind of ['shell', 'fillet', 'chamfer', 'offset', 'project', 'slot', 'sketch'] as const) {
       expect(registry.forParsedFeature(kind), kind).toBeNull();
     }
+  });
+
+  it('registers Intersect for intersection-curve rows, opened from the Curves menu with its icon, with the claims of two surface rows', () => {
+    const dialog = registry.get('intersection-curve')!;
+    expect(dialog.editRowTypes).toEqual(['intersection-curve']);
+    expect(registry.forParsedFeature('intersection-curve')).toBe(dialog);
+    // A curve tool has no create-group button: its cell in the Curves menu opens it.
+    expect(dialog.toolbarButton).toBeNull();
+    const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
+    expect(main).toMatch(/new IntersectionCurveFeatureService\(container, viewer, navbar,\s*curvesMenu\.add\(\{\s*id: 'intersection-curve',\s*label: 'Intersect',\s*iconSrc: iconUrl\('intersection-curve'\),[^}]*order: 10,/);
+    expect(existsSync(fileURLToPath(new URL('../public/icons/intersection-curve.png', import.meta.url)))).toBe(true);
+
+    // Armed, both rows pick faces: a click, the right-click menu, a
+    // double-click and a surface's timeline row are its own.
+    expect(dialog.isPicking).toBe(false);
+    expect(registry.routeClick('s1', FACE)).toBe(false);
+    const service = arm('intersection-curve');
+    expect(dialog.isPicking).toBe(true);
+    expect(registry.routeClick('s1', FACE)).toBe(true);
+    expect(registry.routeContextMenu('s1', FACE, 1, 2)).toBe(true);
+    expect(registry.routeDoubleClick('s1', FACE)).toBe(true);
+    expect(registry.routeTimelinePick(ROW)).toBe(true);
+    expect(service.calls).toEqual(['click', 'context', 'dblclick', 'timeline']);
+    // No axis, plane, connector, sketch wire or hover: a surface row takes none of them.
+    Object.assign(service, { axisPicking: true, planePicking: true, connectorPicking: true });
+    expect(registry.routeAxisPick('a1', AXIS)).toBe(false);
+    expect(registry.routePlanePick('q1')).toBe(false);
+    expect(registry.routeConnectorPick('c1', {})).toBe(false);
+    expect(registry.routeSketchPick('w1')).toBe(false);
+    expect(registry.routeHover('s1', FACE, 1, 2)).toBe(false);
+    expect(takers('click')).toEqual(['intersection-curve']);
+    // Nor does it pin the sketch toolbar: it finishes no sketch.
+    service.suspended = true;
+    expect(registry.pinsSketchToolbar).toBe(false);
+  });
+
+  it('registers Project for projected-curve rows, opened from the Curves menu with its icon, with the claims of a curve row, a surface row and a direction', () => {
+    const dialog = registry.get('projected-curve')!;
+    expect(dialog.editRowTypes).toEqual(['projected-curve']);
+    expect(registry.forParsedFeature('projected-curve')).toBe(dialog);
+    // A curve tool has no create-group button: its cell in the Curves menu opens it.
+    expect(dialog.toolbarButton).toBeNull();
+    const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
+    expect(main).toMatch(/new ProjectedCurveFeatureService\(container, viewer, navbar,\s*curvesMenu\.add\(\{\s*id: 'projected-curve',\s*label: 'Project',\s*iconSrc: iconUrl\('projected-curve'\),[^}]*tip: 'Project a curve onto faces',\s*order: 20,/);
+    expect(existsSync(fileURLToPath(new URL('../public/icons/projected-curve.png', import.meta.url)))).toBe(true);
+
+    // Armed, a click lands in the armed row, an edge or a face of a body
+    // grows its operand row by the right-click menu or a double-click, and a
+    // timeline row lands there too.
+    expect(dialog.isPicking).toBe(false);
+    expect(registry.routeClick('s1', FACE)).toBe(false);
+    const service = arm('projected-curve');
+    expect(dialog.isPicking).toBe(true);
+    expect(registry.routeClick('s1', FACE)).toBe(true);
+    expect(registry.routeContextMenu('s1', FACE, 1, 2)).toBe(true);
+    expect(registry.routeDoubleClick('s1', FACE)).toBe(true);
+    expect(registry.routeTimelinePick(ROW)).toBe(true);
+    // The curve row takes a sketch's wire.
+    expect(registry.routeSketchPick('w1')).toBe(true);
+    expect(service.calls).toEqual(['click', 'context', 'dblclick', 'timeline', 'sketch']);
+    // Axis lines, plane quads and connector gizmos are the Direction row's,
+    // only while it is armed.
+    expect(registry.routeAxisPick('a1', AXIS)).toBe(false);
+    expect(registry.routePlanePick('q1')).toBe(false);
+    expect(registry.routeConnectorPick('c1', {})).toBe(false);
+    service.directionPicking = true;
+    service.calls = [];
+    expect(registry.routeAxisPick('a1', AXIS)).toBe(true);
+    expect(registry.routePlanePick('q1')).toBe(true);
+    expect(registry.routeConnectorPick('c1', {})).toBe(true);
+    // An axis line reaches the service's own click handler, as for every dialog.
+    expect(service.calls).toEqual(['click', 'plane', 'connector']);
+    expect(registry.routeHover('s1', FACE, 1, 2)).toBe(false);
+    expect(takers('click')).toEqual(['projected-curve']);
+    // Nor does it pin the sketch toolbar: it finishes no sketch.
+    service.suspended = true;
+    expect(registry.pinsSketchToolbar).toBe(false);
+  });
+
+  it('registers Offset for offset-curve rows only, opened from the Curves menu with its icon, with the claims of a curve row and a surface row', () => {
+    const dialog = registry.get('offset-curve')!;
+    expect(dialog.editRowTypes).toEqual(['offset-curve']);
+    expect(registry.forParsedFeature('offset-curve')).toBe(dialog);
+    // The sketch tool's `offset` rows are no row of its own.
+    expect(registry.editsRowType('offset')).toBe(false);
+    expect(registry.forParsedFeature('offset')).toBeNull();
+    // A curve tool has no create-group button: its cell in the Curves menu opens it.
+    expect(dialog.toolbarButton).toBeNull();
+    const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
+    expect(main).toMatch(/new OffsetCurveFeatureService\(container, viewer, navbar,\s*curvesMenu\.add\(\{\s*id: 'offset-curve',\s*label: 'Offset',\s*iconSrc: iconUrl\('offset-curve'\),[^}]*tip: 'Offset a curve along faces',\s*order: 30,/);
+    expect(existsSync(fileURLToPath(new URL('../public/icons/offset-curve.png', import.meta.url)))).toBe(true);
+
+    // Armed, a click lands in the armed row, an edge or a face of a body
+    // grows it by the right-click menu or a double-click, a timeline row
+    // lands there too, and the curve row takes a sketch's wire.
+    expect(dialog.isPicking).toBe(false);
+    expect(registry.routeClick('s1', FACE)).toBe(false);
+    const service = arm('offset-curve');
+    expect(dialog.isPicking).toBe(true);
+    expect(registry.routeClick('s1', FACE)).toBe(true);
+    expect(registry.routeContextMenu('s1', FACE, 1, 2)).toBe(true);
+    expect(registry.routeDoubleClick('s1', FACE)).toBe(true);
+    expect(registry.routeTimelinePick(ROW)).toBe(true);
+    expect(registry.routeSketchPick('w1')).toBe(true);
+    expect(service.calls).toEqual(['click', 'context', 'dblclick', 'timeline', 'sketch']);
+    // No axis, plane, connector or hover: neither row takes them.
+    Object.assign(service, { axisPicking: true, planePicking: true, connectorPicking: true, directionPicking: true });
+    expect(registry.routeAxisPick('a1', AXIS)).toBe(false);
+    expect(registry.routePlanePick('q1')).toBe(false);
+    expect(registry.routeConnectorPick('c1', {})).toBe(false);
+    expect(registry.routeHover('s1', FACE, 1, 2)).toBe(false);
+    expect(takers('click')).toEqual(['offset-curve']);
+    // Nor does it pin the sketch toolbar: it finishes no sketch.
+    service.suspended = true;
+    expect(registry.pinsSketchToolbar).toBe(false);
+  });
+
+  it('registers Bridge for bridge rows, opened from the Curves menu with its icon, with the claims of two end rows', () => {
+    const dialog = registry.get('bridge')!;
+    expect(dialog.editRowTypes).toEqual(['bridge']);
+    expect(registry.forParsedFeature('bridge')).toBe(dialog);
+    // A curve tool has no create-group button: its cell in the Curves menu opens it.
+    expect(dialog.toolbarButton).toBeNull();
+    const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
+    expect(main).toMatch(/new BridgeFeatureService\(container, viewer, navbar,\s*curvesMenu\.add\(\{\s*id: 'bridge',\s*label: 'Bridge',\s*iconSrc: iconUrl\('bridge'\),[^}]*tip: 'Join two curve ends smoothly',\s*order: 40,/);
+    expect(existsSync(fileURLToPath(new URL('../public/icons/bridge.png', import.meta.url)))).toBe(true);
+
+    // Armed, a click lands in the armed end row, a sketch's wire too (a
+    // sketch's edge is picked by it), the right-click menu and a
+    // double-click are its own (and grow nothing), and a timeline row
+    // reaches it to be refused in its words.
+    expect(dialog.isPicking).toBe(false);
+    expect(registry.routeClick('s1', FACE)).toBe(false);
+    const service = arm('bridge');
+    expect(dialog.isPicking).toBe(true);
+    expect(registry.routeClick('s1', FACE)).toBe(true);
+    expect(registry.routeContextMenu('s1', FACE, 1, 2)).toBe(true);
+    expect(registry.routeDoubleClick('s1', FACE)).toBe(true);
+    expect(registry.routeTimelinePick(ROW)).toBe(true);
+    expect(registry.routeSketchPick('w1')).toBe(true);
+    expect(service.calls).toEqual(['click', 'context', 'dblclick', 'timeline', 'sketch']);
+    // The hover floats the hovered edge's nearer end while an end row is armed.
+    expect(registry.routeHover('s1', FACE, 1, 2)).toBe(false);
+    service.hoverPicking = true;
+    expect(registry.routeHover('s1', FACE, 1, 2)).toBe(true);
+    expect(service.calls.at(-1)).toBe('hover');
+    // No axis, plane or connector: an end row takes none of them.
+    Object.assign(service, { axisPicking: true, planePicking: true, connectorPicking: true, directionPicking: true });
+    expect(registry.routeAxisPick('a1', AXIS)).toBe(false);
+    expect(registry.routePlanePick('q1')).toBe(false);
+    expect(registry.routeConnectorPick('c1', {})).toBe(false);
+    expect(takers('click')).toEqual(['bridge']);
+    // Nor does it pin the sketch toolbar: it finishes no sketch.
+    service.suspended = true;
+    expect(registry.pinsSketchToolbar).toBe(false);
+  });
+
+  it('registers Composite for curve rows, opened last from the Curves menu with its icon, with the claims of one curve row', () => {
+    const dialog = registry.get('curve')!;
+    expect(dialog.editRowTypes).toEqual(['curve']);
+    expect(registry.forParsedFeature('curve')).toBe(dialog);
+    // A curve tool has no create-group button: its cell in the Curves menu opens it.
+    expect(dialog.toolbarButton).toBeNull();
+    const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
+    expect(main).toMatch(/new CompositeCurveFeatureService\(container, viewer, navbar,\s*curvesMenu\.add\(\{\s*id: 'curve',\s*label: 'Composite',\s*iconSrc: iconUrl\('curve'\),\s*tip: 'Join curves and edges into one curve',\s*order: 50,/);
+    expect(existsSync(fileURLToPath(new URL('../public/icons/curve.png', import.meta.url)))).toBe(true);
+    // Its cell is the menu's last: no other cell is ordered at or after it.
+    const orders = [...main.matchAll(/curvesMenu\.add\(\{[^}]*?order: (\d+),/g)].map(match => Number(match[1]));
+    expect(orders).toEqual([0, 10, 20, 30, 40, 50]);
+
+    // Armed, a click lands in the row, an edge of a body grows it by the
+    // right-click menu or a double-click, a timeline row lands there too,
+    // and the row takes a sketch's wire.
+    expect(dialog.isPicking).toBe(false);
+    expect(registry.routeClick('s1', FACE)).toBe(false);
+    const service = arm('curve');
+    expect(dialog.isPicking).toBe(true);
+    expect(registry.routeClick('s1', FACE)).toBe(true);
+    expect(registry.routeContextMenu('s1', FACE, 1, 2)).toBe(true);
+    expect(registry.routeDoubleClick('s1', FACE)).toBe(true);
+    expect(registry.routeTimelinePick(ROW)).toBe(true);
+    expect(registry.routeSketchPick('w1')).toBe(true);
+    expect(service.calls).toEqual(['click', 'context', 'dblclick', 'timeline', 'sketch']);
+    // No axis, plane, connector or hover: a curve row takes none of them.
+    Object.assign(service, { axisPicking: true, planePicking: true, connectorPicking: true, directionPicking: true, hoverPicking: true });
+    expect(registry.routeAxisPick('a1', AXIS)).toBe(false);
+    expect(registry.routePlanePick('q1')).toBe(false);
+    expect(registry.routeConnectorPick('c1', {})).toBe(false);
+    expect(registry.routeHover('s1', FACE, 1, 2)).toBe(false);
+    expect(takers('click')).toEqual(['curve']);
+    // Nor does it pin the sketch toolbar: it finishes no sketch.
+    service.suspended = true;
+    expect(registry.pinsSketchToolbar).toBe(false);
+  });
+
+  it('registers Thicken for thicken rows, opened first from the Surfaces menu with its icon, with the claims of a surface row and a scope', () => {
+    const dialog = registry.get('thicken')!;
+    expect(dialog.editRowTypes).toEqual(['thicken']);
+    expect(registry.forParsedFeature('thicken')).toBe(dialog);
+    // A surface tool has no create-group button: its cell in the Surfaces menu opens it.
+    expect(dialog.toolbarButton).toBeNull();
+    const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
+    expect(main).toMatch(/new ThickenFeatureService\(container, viewer, navbar,\s*surfacesMenu\.add\(\{\s*id: 'thicken',\s*label: 'Thicken',\s*iconSrc: iconUrl\('thicken'\),\s*tip: 'Give a surface a thickness: make a solid of it',\s*order: 10,/);
+    expect(existsSync(fileURLToPath(new URL('../public/icons/thicken.png', import.meta.url)))).toBe(true);
+    // Its cell is the Surfaces menu's first.
+    const orders = [...main.matchAll(/surfacesMenu\.add\(\{[^}]*?order: (\d+),/g)].map(match => Number(match[1]));
+    expect(orders).toEqual([10, 20, 30, 60]);
+
+    // Armed, a click lands in the armed row, a face of a solid grows the
+    // surface row by the right-click menu or a double-click, and a timeline
+    // row lands there too. A surface row takes no sketch's wire.
+    expect(dialog.isPicking).toBe(false);
+    expect(registry.routeClick('s1', FACE)).toBe(false);
+    const service = arm('thicken');
+    expect(dialog.isPicking).toBe(true);
+    expect(registry.routeClick('s1', FACE)).toBe(true);
+    expect(registry.routeContextMenu('s1', FACE, 1, 2)).toBe(true);
+    expect(registry.routeDoubleClick('s1', FACE)).toBe(true);
+    expect(registry.routeTimelinePick(ROW)).toBe(true);
+    expect(registry.routeSketchPick('w1')).toBe(false);
+    expect(service.calls).toEqual(['click', 'context', 'dblclick', 'timeline']);
+    // No axis, plane, connector or hover: neither row takes them.
+    Object.assign(service, { axisPicking: true, planePicking: true, connectorPicking: true, directionPicking: true, hoverPicking: true });
+    expect(registry.routeAxisPick('a1', AXIS)).toBe(false);
+    expect(registry.routePlanePick('q1')).toBe(false);
+    expect(registry.routeConnectorPick('c1', {})).toBe(false);
+    expect(registry.routeHover('s1', FACE, 1, 2)).toBe(false);
+    expect(takers('click')).toEqual(['thicken']);
+    // Nor does it pin the sketch toolbar: it finishes no sketch.
+    service.suspended = true;
+    expect(registry.pinsSketchToolbar).toBe(false);
+  });
+
+  it('registers Offset for offset-surface rows, opened second from the Surfaces menu with its icon, with the claims of a surface row', () => {
+    const dialog = registry.get('offset-surface')!;
+    expect(dialog.editRowTypes).toEqual(['offset-surface']);
+    expect(registry.forParsedFeature('offset-surface')).toBe(dialog);
+    // The sketch tool's `offset` rows are no row of its own.
+    expect(registry.editsRowType('offset')).toBe(false);
+    // A surface tool has no create-group button: its cell in the Surfaces menu opens it.
+    expect(dialog.toolbarButton).toBeNull();
+    const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
+    expect(main).toMatch(/new OffsetSurfaceFeatureService\(container, viewer, navbar,\s*surfacesMenu\.add\(\{\s*id: 'offset-surface',\s*label: 'Offset',\s*iconSrc: iconUrl\('offset-surface'\),[^}]*tip: 'Offset faces into a new surface',\s*order: 20,/);
+    expect(existsSync(fileURLToPath(new URL('../public/icons/offset-surface.png', import.meta.url)))).toBe(true);
+
+    // Armed, a click lands in its row, a face of a solid grows it by the
+    // right-click menu or a double-click, and a timeline row lands there
+    // too. A surface row takes no sketch's wire.
+    expect(dialog.isPicking).toBe(false);
+    expect(registry.routeClick('s1', FACE)).toBe(false);
+    const service = arm('offset-surface');
+    expect(dialog.isPicking).toBe(true);
+    expect(registry.routeClick('s1', FACE)).toBe(true);
+    expect(registry.routeContextMenu('s1', FACE, 1, 2)).toBe(true);
+    expect(registry.routeDoubleClick('s1', FACE)).toBe(true);
+    expect(registry.routeTimelinePick(ROW)).toBe(true);
+    expect(registry.routeSketchPick('w1')).toBe(false);
+    expect(service.calls).toEqual(['click', 'context', 'dblclick', 'timeline']);
+    // No axis, plane, connector or hover: a surface row takes none of them.
+    Object.assign(service, { axisPicking: true, planePicking: true, connectorPicking: true, directionPicking: true, hoverPicking: true });
+    expect(registry.routeAxisPick('a1', AXIS)).toBe(false);
+    expect(registry.routePlanePick('q1')).toBe(false);
+    expect(registry.routeConnectorPick('c1', {})).toBe(false);
+    expect(registry.routeHover('s1', FACE, 1, 2)).toBe(false);
+    expect(takers('click')).toEqual(['offset-surface']);
+    // Nor does it pin the sketch toolbar: it finishes no sketch.
+    service.suspended = true;
+    expect(registry.pinsSketchToolbar).toBe(false);
+  });
+
+  it('registers Fill for fill rows, opened third from the Surfaces menu with its icon, with the claims of curve and face rows', () => {
+    const dialog = registry.get('fill')!;
+    expect(dialog.editRowTypes).toEqual(['fill']);
+    expect(registry.forParsedFeature('fill')).toBe(dialog);
+    // A surface tool has no create-group button: its cell in the Surfaces menu opens it.
+    expect(dialog.toolbarButton).toBeNull();
+    const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
+    expect(main).toMatch(/new FillFeatureService\(container, viewer, navbar,\s*surfacesMenu\.add\(\{\s*id: 'fill',\s*label: 'Fill',\s*iconSrc: iconUrl\('fill'\),\s*tip: 'Fill a closed loop of edges with a surface',\s*order: 30,/);
+    // The cells of the menu, in the order it shows them.
+    expect([...main.matchAll(/surfacesMenu\.add\(\{\s*id: '([a-z-]+)'[^}]*order: (\d+),/g)].map(match => [match[1], Number(match[2])]))
+      .toEqual([['thicken', 10], ['offset-surface', 20], ['fill', 30], ['delete-face', 60]]);
+    expect(existsSync(fileURLToPath(new URL('../public/icons/fill.png', import.meta.url)))).toBe(true);
+
+    // Armed, a click lands in its armed row, an edge or a face grows it by
+    // the right-click menu or a double-click, and a timeline row and a
+    // sketch's wire land in a curve row.
+    expect(dialog.isPicking).toBe(false);
+    expect(registry.routeClick('s1', FACE)).toBe(false);
+    const service = arm('fill');
+    expect(dialog.isPicking).toBe(true);
+    expect(registry.routeClick('s1', FACE)).toBe(true);
+    expect(registry.routeContextMenu('s1', FACE, 1, 2)).toBe(true);
+    expect(registry.routeDoubleClick('s1', FACE)).toBe(true);
+    expect(registry.routeTimelinePick(ROW)).toBe(true);
+    expect(registry.routeSketchPick('w1')).toBe(true);
+    expect(service.calls).toEqual(['click', 'context', 'dblclick', 'timeline', 'sketch']);
+    // No axis, plane, connector or hover: its rows take none of them.
+    Object.assign(service, { axisPicking: true, planePicking: true, connectorPicking: true, directionPicking: true, hoverPicking: true });
+    expect(registry.routeAxisPick('a1', AXIS)).toBe(false);
+    expect(registry.routePlanePick('q1')).toBe(false);
+    expect(registry.routeConnectorPick('c1', {})).toBe(false);
+    expect(registry.routeHover('s1', FACE, 1, 2)).toBe(false);
+    expect(takers('click')).toEqual(['fill']);
+    // Nor does it pin the sketch toolbar: it finishes no sketch.
+    service.suspended = true;
+    expect(registry.pinsSketchToolbar).toBe(false);
+  });
+
+  it('registers Delete face for delete-face rows, opened last from the Surfaces menu with its icon, with the claims of a row of single faces', () => {
+    const dialog = registry.get('delete-face')!;
+    expect(dialog.editRowTypes).toEqual(['delete-face']);
+    expect(registry.forParsedFeature('delete-face')).toBe(dialog);
+    // A surface tool has no create-group button: its cell in the Surfaces menu opens it.
+    expect(dialog.toolbarButton).toBeNull();
+    const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
+    expect(main).toMatch(/new DeleteFaceFeatureService\(container, viewer, navbar,\s*surfacesMenu\.add\(\{\s*id: 'delete-face',\s*label: 'Delete face',\s*iconSrc: iconUrl\('delete-face'\),\s*tip: 'Delete faces of a solid or a surface: heal the gap, cap it or leave it open',\s*order: 60,/);
+    expect(existsSync(fileURLToPath(new URL('../public/icons/delete-face.png', import.meta.url)))).toBe(true);
+
+    // Armed, a click lands in its row, a face grows it by the right-click
+    // menu or a double-click, and a timeline row is routed to it — to be
+    // refused there, a body being no face. It takes no sketch's wire.
+    expect(dialog.isPicking).toBe(false);
+    expect(registry.routeClick('s1', FACE)).toBe(false);
+    const service = arm('delete-face');
+    expect(dialog.isPicking).toBe(true);
+    expect(registry.routeClick('s1', FACE)).toBe(true);
+    expect(registry.routeContextMenu('s1', FACE, 1, 2)).toBe(true);
+    expect(registry.routeDoubleClick('s1', FACE)).toBe(true);
+    expect(registry.routeTimelinePick(ROW)).toBe(true);
+    expect(registry.routeSketchPick('w1')).toBe(false);
+    expect(service.calls).toEqual(['click', 'context', 'dblclick', 'timeline']);
+    Object.assign(service, { axisPicking: true, planePicking: true, connectorPicking: true, directionPicking: true, hoverPicking: true });
+    expect(registry.routeAxisPick('a1', AXIS)).toBe(false);
+    expect(registry.routePlanePick('q1')).toBe(false);
+    expect(registry.routeConnectorPick('c1', {})).toBe(false);
+    expect(registry.routeHover('s1', FACE, 1, 2)).toBe(false);
+    expect(takers('click')).toEqual(['delete-face']);
+    // Nor does it pin the sketch toolbar: it finishes no sketch.
+    service.suspended = true;
+    expect(registry.pinsSketchToolbar).toBe(false);
+  });
+
+  it('registers Split for split rows, opened from its own button only, with the claims of a cut and the targets of two tabs', () => {
+    const dialog = registry.get('split')!;
+    expect(dialog.editRowTypes).toEqual(['split']);
+    expect(registry.forParsedFeature('split')).toBe(dialog);
+    // Its button sits beside Boolean in the boolean group; no menu cell opens it.
+    const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
+    expect(main).toMatch(/new SplitFeatureService\(container, viewer, navbar, \{/);
+    expect(main).not.toMatch(/trim-surface/);
+    expect(existsSync(fileURLToPath(new URL('../public/icons/split.png', import.meta.url)))).toBe(true);
+
+    // Armed, a click lands in the armed row, a timeline row lands in the row
+    // that takes it, Cut takes a sketch's wire, and a plane quad while Cut is
+    // armed. The Face tab's Targets, a surface row, grows by a double-click
+    // or the right-click menu.
+    expect(dialog.isPicking).toBe(false);
+    expect(registry.routeClick('s1', FACE)).toBe(false);
+    const service = arm('split');
+    expect(dialog.isPicking).toBe(true);
+    expect(registry.routeClick('s1', FACE)).toBe(true);
+    expect(registry.routeContextMenu('s1', FACE, 1, 2)).toBe(true);
+    expect(registry.routeDoubleClick('s1', FACE)).toBe(true);
+    expect(registry.routeTimelinePick(ROW)).toBe(true);
+    expect(registry.routeSketchPick('w1')).toBe(true);
+    expect(registry.routePlanePick('q1')).toBe(false);
+    service.planePicking = true;
+    expect(registry.routePlanePick('q1')).toBe(true);
+    // No axis, connector or hover.
+    Object.assign(service, { axisPicking: true, connectorPicking: true, directionPicking: true, hoverPicking: true });
+    expect(registry.routeAxisPick('a1', AXIS)).toBe(false);
+    expect(registry.routeConnectorPick('c1', {})).toBe(false);
+    expect(registry.routeHover('s1', FACE, 1, 2)).toBe(false);
+    expect(takers('click')).toEqual(['split']);
+    // Nor does it pin the sketch toolbar: it finishes no sketch.
+    service.suspended = true;
+    expect(registry.pinsSketchToolbar).toBe(false);
   });
 
   it("opens a connector edit with the frame its row carries, or none for a failed build", () => {

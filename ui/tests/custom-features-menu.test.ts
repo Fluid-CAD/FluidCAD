@@ -2,6 +2,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CustomFeaturesMenu, type CustomFeatureCellSpec } from '../src/interactive/create-feature/schema/custom-features-menu';
 import { FinishSketchButton } from '../src/interactive/create-feature/finish-sketch-button';
+import { ToolbarPins } from '../src/ui/toolbar-pins';
 import { Navbar } from '../src/ui/navbar/navbar';
 import { viewportChrome } from '../src/ui/viewport-chrome';
 import { TOOLBAR_BTN_ACTIVE, TOOLBAR_BTN_BASE } from '../src/ui/toolbar-styles';
@@ -34,7 +35,7 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-function mount() {
+function mount(pins?: ToolbarPins) {
   const container = document.createElement('div');
   document.body.appendChild(container);
   const navbar = new Navbar(container);
@@ -45,7 +46,7 @@ function mount() {
     repeat: navbar.addGroup('repeat'),
     connector: navbar.addGroup('connector', { mode: 'all' }),
   };
-  const menu = new CustomFeaturesMenu(navbar);
+  const menu = new CustomFeaturesMenu(navbar, pins ? { pins } : {});
   mounted.push(menu);
   const wrap = container.querySelector<HTMLElement>('[data-tool="custom-features"]')!;
   const button = wrap.querySelector('button')!;
@@ -314,7 +315,7 @@ describe('the Custom features button', () => {
 });
 
 describe('features from packages', () => {
-  it('lists the workspace first, then each package under its own heading, with a pin', () => {
+  it('lists the workspace first, then each package under its own heading', () => {
     const h = mount();
     h.menu.add(spec('acme.boss', 'Boss', { package: { name: '@acme/kit', version: '0.1.0', availability: 'dependency' } }));
     h.menu.add(spec('ws.taper', 'Taper'));
@@ -328,7 +329,7 @@ describe('features from packages', () => {
     expect(groups.every(g => g.className.includes('grid-cols-[repeat(3,'))).toBe(true);
     const headings = [...panel.querySelectorAll<HTMLElement>('[data-group-heading]')];
     expect(headings.map(x => x.textContent!.trim())).toEqual(['This project', '@acme/kit0.1.0', '@beta/gears2.0.0']);
-    expect(headings.map(x => x.querySelector('[data-ref="pin"]') !== null)).toEqual([false, true, true]);
+    expect(headings.map(x => x.querySelector('[data-ref="pin"]') !== null)).toEqual([false, false, false]);
     expect(panel.querySelector('[data-ref="not-in-project"]')).toBeNull();
   });
 
@@ -351,74 +352,95 @@ describe('features from packages', () => {
   });
 });
 
-describe('packages pinned to the toolbar', () => {
+describe('features pinned to the toolbar', () => {
   const kit = { name: '@acme/kit', version: '0.1.0', availability: 'dependency' as const };
   const gears = { name: '@beta/gears', version: '2.0.0', availability: 'library' as const };
-  /** The bar's groups that show, by key-ish marker: a pinned package's name, else the Custom button's. */
+  /** The bar's groups that show, by key-ish marker: a pinned group's source, else the Custom button's. */
   const barOrder = (container: HTMLElement) => [...container.querySelectorAll<HTMLElement>('[data-package], [data-tool="custom-features"]')]
     .filter(el => !hidden(el.dataset.package ? el : el.parentElement!))
     .map(el => el.dataset.package ?? 'custom');
+  /** The tools on a pinned group, by its source. */
+  const pinnedTools = (container: HTMLElement, source: string) =>
+    [...container.querySelectorAll<HTMLElement>(`[data-package="${source}"] [data-tool]`)].map(el => el.dataset.tool);
+  const listedTools = (panel: HTMLElement) => [...panel.querySelectorAll<HTMLElement>('[data-tool]')].map(el => el.dataset.tool);
 
   function pinnedMount() {
-    const h = mount();
+    const pins = new ToolbarPins();
+    const changes = vi.fn();
+    pins.onChange = changes;
+    const h = mount(pins);
     h.menu.add(spec('ws.taper', 'Taper'));
     h.menu.add(spec('acme.boss', 'Boss', { package: kit }));
     h.menu.add(spec('beta.gear', 'Gear', { package: gears, tip: 'Gear — A spur gear', description: 'A spur gear' }));
     h.menu.add(spec('beta.rack', 'Rack', { package: gears }));
-    return h;
+    const pinOf = (tool: string) => h.panel()!.querySelector<HTMLElement>(`[data-tool="${tool}"] [data-ref="pin"]`)!;
+    return { ...h, pins, changes, pinOf };
   }
 
-  it("pins a package from its heading: its features leave the dropdown for a group of their own before the Custom button", () => {
+  it('pins a feature from its cell: it leaves the dropdown for its package\'s group before the Custom button', () => {
     const h = pinnedMount();
-    const changes = vi.fn();
-    h.menu.onToolbarPackagesChange = changes;
     h.button.click();
-    h.panel()!.querySelector<HTMLElement>('[data-group-heading="@beta/gears"] [data-ref="pin"]')!.click();
-    expect(changes).toHaveBeenLastCalledWith(['@beta/gears']);
-    expect(h.panel()!.querySelector('[data-group="@beta/gears"]')).toBeNull();
+    expect(listedTools(h.panel()!)).toEqual(['feature:ws.taper', 'feature:acme.boss', 'feature:beta.gear', 'feature:beta.rack']);
+    h.pinOf('feature:beta.gear').click();
+    expect(h.changes).toHaveBeenLastCalledWith(['custom:@beta/gears/feature:beta.gear'], []);
+    // Only the one feature: its package's other stays in the dropdown.
+    expect(listedTools(h.panel()!)).toEqual(['feature:ws.taper', 'feature:acme.boss', 'feature:beta.rack']);
+    expect(pinnedTools(h.container, '@beta/gears')).toEqual(['feature:beta.gear']);
     const group = h.container.querySelector<HTMLElement>('[data-package="@beta/gears"]')!;
-    expect([...group.querySelectorAll<HTMLElement>('[data-tool]')].map(el => el.dataset.tool)).toEqual(['feature:beta.gear', 'feature:beta.rack']);
     const gear = group.querySelector<HTMLElement>('[data-tool="feature:beta.gear"]')!;
     expect(gear.className).toContain('tooltip');
     // The description alone, as a built-in tool's tooltip — no label, no package.
     expect(gear.dataset.tip).toBe('A spur gear');
     expect(gear.hasAttribute('title')).toBe(false);
     expect(gear.querySelector('button')!.className).toBe(TOOLBAR_BTN_BASE);
+    expect(hidden(gear.querySelector<HTMLElement>('[data-ref="pin"]')!)).toBe(true);
     // Its own group, between dividers, right before the Custom button's.
     expect(group.nextElementSibling).toBe(h.host.previousElementSibling);
     expect(group.previousElementSibling!.className).toContain('w-px');
-    expect(barOrder(h.container)).toEqual(['@beta/gears', 'custom']);
 
-    h.menu.pin('@acme/kit');
-    expect(barOrder(h.container)).toEqual(['@acme/kit', '@beta/gears', 'custom']);
-    expect(changes).toHaveBeenLastCalledWith(['@acme/kit', '@beta/gears']);
-    // The workspace's own stay, now with no package beside them: no headings.
-    expect(h.panel()!.querySelector('[data-group-heading]')).toBeNull();
-    expect([...h.panel()!.querySelectorAll<HTMLElement>('[data-tool]')].map(el => el.dataset.tool)).toEqual(['feature:ws.taper']);
+    // The rack joins the gear in the gears' group; the project's own lead the bar.
+    h.pinOf('feature:beta.rack').click();
+    h.pinOf('feature:ws.taper').click();
+    h.pinOf('feature:acme.boss').click();
+    expect(pinnedTools(h.container, '@beta/gears')).toEqual(['feature:beta.gear', 'feature:beta.rack']);
+    expect(barOrder(h.container)).toEqual(['workspace', '@acme/kit', '@beta/gears']);
+    expect(h.changes).toHaveBeenLastCalledWith([
+      'custom:@acme/kit/feature:acme.boss',
+      'custom:@beta/gears/feature:beta.gear',
+      'custom:@beta/gears/feature:beta.rack',
+      'custom:feature:ws.taper',
+    ], []);
   });
 
-  it('unpins from a right-click on the group, putting the features back in the dropdown', () => {
+  it('unpins from a right-click on the pinned feature, putting it alone back in the dropdown', () => {
     const h = pinnedMount();
-    const changes = vi.fn();
-    h.menu.onToolbarPackagesChange = changes;
-    h.menu.setToolbarPackages(['@beta/gears']);
-    expect(changes).not.toHaveBeenCalled();
-    const group = h.container.querySelector<HTMLElement>('[data-package="@beta/gears"]')!;
-    group.querySelector('button')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 30 }));
+    h.pins.set(['custom:@beta/gears/feature:beta.gear', 'custom:@beta/gears/feature:beta.rack']);
+    expect(h.changes).not.toHaveBeenCalled();
+    const gearButton = h.container.querySelector<HTMLElement>('[data-package="@beta/gears"] [data-tool="feature:beta.gear"] button')!;
+    gearButton.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 30 }));
     const rows = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
     expect(rows.map(r => r.textContent!.trim())).toEqual(['Unpin']);
     rows[0].click();
-    expect(changes).toHaveBeenLastCalledWith([]);
-    expect(h.container.querySelector('[data-package]')).toBeNull();
+    expect(h.changes).toHaveBeenLastCalledWith(['custom:@beta/gears/feature:beta.rack'], []);
+    expect(pinnedTools(h.container, '@beta/gears')).toEqual(['feature:beta.rack']);
     h.button.click();
     const gear = h.panel()!.querySelector<HTMLElement>('[data-group="@beta/gears"] [data-tool="feature:beta.gear"]')!;
     expect(gear.title).toBe('A spur gear');
     expect(gear.dataset.tip).toBeUndefined();
   });
 
+  it('opens no unpin menu on a right-click in the dropdown', () => {
+    const h = pinnedMount();
+    h.button.click();
+    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    h.cellButton('beta.gear').dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(document.querySelector('[role="menuitem"]')).toBeNull();
+  });
+
   it('arms the pinned button, not the Custom one, while its dialog is open', () => {
     const h = pinnedMount();
-    h.menu.setToolbarPackages(['@acme/kit']);
+    h.pins.set(['custom:@acme/kit/feature:acme.boss']);
     const boss = h.menu.entries.find(c => c.spec.id === 'acme.boss')!;
     const onClick = vi.fn();
     boss.onClick = onClick;
@@ -430,9 +452,9 @@ describe('packages pinned to the toolbar', () => {
     expect(h.button.className).toBe(TOOLBAR_BTN_BASE);
   });
 
-  it('hides the pinned groups during a sketch, and drops a group whose package leaves the catalog', () => {
+  it('hides the pinned groups during a sketch, and drops a group whose features leave the catalog', () => {
     const h = pinnedMount();
-    h.menu.setToolbarPackages(['@beta/gears']);
+    h.pins.set(['custom:@beta/gears/feature:beta.gear']);
     const group = h.container.querySelector<HTMLElement>('[data-package="@beta/gears"]')!;
     h.menu.setSketchHidden(true);
     expect(hidden(group)).toBe(true);
@@ -442,22 +464,43 @@ describe('packages pinned to the toolbar', () => {
       cell.remove();
     }
     expect(h.container.querySelector('[data-package]')).toBeNull();
-    // Still pinned: the package's features return to the bar once offered again.
-    expect(h.menu.pinnedPackages).toEqual(['@beta/gears']);
+    // Still pinned: the feature returns to the bar once offered again.
+    expect(h.pins.pinnedTools).toEqual(['custom:@beta/gears/feature:beta.gear']);
     h.menu.add(spec('beta.gear', 'Gear', { package: gears }));
-    expect(h.container.querySelector('[data-package="@beta/gears"] [data-tool="feature:beta.gear"]')).not.toBeNull();
+    expect(pinnedTools(h.container, '@beta/gears')).toEqual(['feature:beta.gear']);
   });
 
   it('with every feature pinned, the Custom button says so — or leaves the bar with no way to the hub', () => {
-    const h = mount();
+    const pins = new ToolbarPins();
+    const h = mount(pins);
     h.menu.add(spec('acme.boss', 'Boss', { package: kit }));
-    h.menu.setToolbarPackages(['@acme/kit']);
+    pins.pin('custom:@acme/kit/feature:acme.boss');
     expect(h.menu.isVisible).toBe(false);
     expect(hidden(h.host)).toBe(true);
     h.menu.setEmptyAction(() => undefined);
     expect(hidden(h.host)).toBe(false);
     h.button.click();
     expect(h.panel()!.querySelector('[data-ref="empty"]')!.textContent).toContain('Every custom feature is pinned to the toolbar');
+  });
+
+  it('keeps a package pinned whole from before: each of its features becomes a pin of its own, the first unpin retiring the package', () => {
+    const h = pinnedMount();
+    h.pins.set([], ['@beta/gears']);
+    expect(pinnedTools(h.container, '@beta/gears')).toEqual(['feature:beta.gear', 'feature:beta.rack']);
+    expect(h.changes).toHaveBeenLastCalledWith(
+      ['custom:@beta/gears/feature:beta.gear', 'custom:@beta/gears/feature:beta.rack'], ['@beta/gears']);
+    h.menu.unpinCell(h.menu.entries.find(c => c.spec.id === 'beta.rack')!);
+    expect(h.changes).toHaveBeenLastCalledWith(['custom:@beta/gears/feature:beta.gear'], []);
+    expect(pinnedTools(h.container, '@beta/gears')).toEqual(['feature:beta.gear']);
+  });
+
+  it('gives an entry that cannot be offered no pin', () => {
+    const h = pinnedMount();
+    h.menu.add({ id: null, label: 'Broken', iconSrc: 'x', tip: 'Broken can\'t be offered', group: 'create', disabled: true });
+    h.button.click();
+    const broken = h.menu.entries.find(c => c.spec.label === 'Broken')!.el;
+    expect(h.panel()!.contains(broken)).toBe(true);
+    expect(hidden(broken.querySelector<HTMLElement>('[data-ref="pin"]')!)).toBe(true);
   });
 });
 

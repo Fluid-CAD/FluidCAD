@@ -308,7 +308,7 @@ region(...names: string[]): this
 Restricts the extrusion to particular regions of the sketch, by the
 names their `region()` declarations gave them inside the sketch
 callback — `region('r1', l1, l2, c1)` declares, `.region('r1')`
-selects. The Pick regions link of the dialog writes both.
+selects. Clicking a region in the dialog's viewport writes both.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
@@ -345,4 +345,23 @@ the second offset is automatically flipped.
 |-----------|------|-------------|
 | `offset1` | NumberParam | The first wall offset distance. Positive = outward, negative = inward. |
 | `offset2` | NumberParam | The second wall offset distance, in the opposite direction of offset1. |
+
+---
+
+### surface()
+
+```ts
+surface(): SweptSurface
+```
+
+Makes a surface instead of a solid: the profile's curves are extruded
+without being filled, so an open profile works and a closed one has no
+caps. One surface per connected chain of curves, always a body of its
+own. The profile is the sketch's curves, or a flat curve or a
+feature's edges given as the target. Works with `.symmetric()`, two distances,
+`.endOffset()` and a negative distance; `.thin()`, `.draft()`,
+`.drill()`, `.region()`, `.add()`, `.remove()` and `.scope()` are
+refused with it, as are an extrude up to a face and a face target.
+
+**Returns**: [`SweptSurface`](/docs/api/types/swept-surface)
 

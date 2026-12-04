@@ -14,6 +14,7 @@ import { EditSession, EditSessionInfo } from '../edit-session';
 import type { ConnectorPickDetail } from '../feature-dialog-registry';
 import { RepeatDirection, RepeatPanel } from './repeat-panel';
 import { FeatureButton } from './feature-button';
+import { repeatGroup } from './toolbar-groups';
 import { FeatureGhostOverlay } from './feature-ghost';
 import { ApplyRunner } from './apply-runner';
 import { ConnectorOption } from './connector-options';
@@ -82,7 +83,6 @@ export class RepeatFeatureService {
   private panel: RepeatPanel;
   private button: FeatureButton;
   private armed = false;
-  private available = false;
   private targetOptions: RepeatTargetOption[] = [];
   /** The chosen targets, kept in timeline order — the repeat's argument order. */
   private targets: RepeatTargetChoice[] = [];
@@ -132,7 +132,7 @@ export class RepeatFeatureService {
   constructor(
     container: HTMLElement,
     private viewer: Viewer,
-    private navbar: Navbar,
+    navbar: Navbar,
     private hooks: {
       /** May return the current selection state — it seeds the dialog. */
       onEnter?: () => RepeatEnterSeed | void;
@@ -143,14 +143,12 @@ export class RepeatFeatureService {
     } = {},
   ) {
     // Repeat rides its own group, registered after the create and modify
-    // rails so its button renders last — the navbar draws the separator
-    // before it whenever a visible group precedes. The copy service joins
-    // this group as a second contributor (no divider between the two replay
-    // buttons), so each button hides itself when its own targets are gone.
-    // Unlike the create rail it is *not* `immune`: repeating features is a
-    // solid-level operation, so the button hides while the exclusive sketch
-    // toolbar owns the bar.
-    const group = navbar.addGroup('repeat', { visible: false });
+    // rails so its button renders after them — the navbar draws the
+    // separator before it. The copy service joins this group (no divider
+    // between the two replay buttons). Unlike the create rail it is *not*
+    // `immune`: repeating features is a solid-level operation, so the button
+    // hides while the exclusive sketch toolbar owns the bar.
+    const group = repeatGroup(navbar);
     this.button = new FeatureButton(group, {
       icon: iconUrl('repeat-linear'),
       label: 'Repeat',
@@ -376,17 +374,8 @@ export class RepeatFeatureService {
     this.connectors.collect(sceneObjects);
     this.planes = collectPlaneOptions(sceneObjects);
     this.sceneSketchActive = collectSketchProfiles(sceneObjects)[0]?.kind === 'active';
-    // A blank document offers the button too (see {@link Viewer.sceneIsEmpty});
-    // the dialog then opens on its empty target list.
-    this.available = this.targetOptions.length > 0 || this.viewer.sceneIsEmpty;
-    this.navbar.setGroupVisible('repeat', this.available);
-    this.button.setVisible(this.available);
     this.syncButton();
     if (!this.armed) {
-      return;
-    }
-    if (!this.available) {
-      this.exit({ resume: 'lazy' });
       return;
     }
     // The geometry under the ghost just changed — drop it now and let the

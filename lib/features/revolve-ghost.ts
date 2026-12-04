@@ -1,3 +1,4 @@
+import { RevolveProfile } from "./revolve-profile.js";
 import { Edge } from "../common/edge.js";
 import { Face } from "../common/face.js";
 import { Shape } from "../common/shape.js";
@@ -10,6 +11,8 @@ import { RevolveOps } from "../oc/revolve-ops.js";
 import { FaceMaker2 } from "../oc/face-maker2.js";
 import { ShapeOps } from "../oc/shape-ops.js";
 import { ThinFaceMaker } from "../oc/thin-face-maker.js";
+import { RevolveTurn } from "./revolve-surface.js";
+import { UnfillableProfile } from "./unfillable-profile.js";
 
 /** The dialog values a ghost revolution is built from, all resolved. */
 export type RevolveGhostOptions = {
@@ -36,6 +39,12 @@ export type RevolveGhostSolids = {
   solids: Shape[];
   /** Everything built on the way there; dispose it alongside `solids`. */
   scratch: Shape[];
+  /**
+   * Why there is nothing to turn, where the apply would fail the same way
+   * and the dialog should say so: a profile that is open. A profile with no
+   * curve yet, or an angle still at zero, is not one: it is only not drawn.
+   */
+  refusal?: string;
 };
 
 /**
@@ -61,8 +70,8 @@ export function buildRevolveGhostSolids(
   const scratch: Shape[] = [];
   const solids: Shape[] = [];
   try {
-    collectSolids(profile, options, solids, scratch);
-    return { solids, scratch };
+    const refusal = collectSolids(profile, options, solids, scratch);
+    return refusal ? { solids, scratch, refusal } : { solids, scratch };
   } catch (err) {
     // A throw strands everything built so far out of the caller's reach —
     // free it here so a failed ghost costs nothing. One region can revolve
@@ -74,28 +83,38 @@ export function buildRevolveGhostSolids(
   }
 }
 
+/** Turns the profile's faces into `solids`; answers why there is none to turn, when the build would refuse it. */
 function collectSolids(
   profile: { getGeometries(): Edge[]; getPlane(): Plane },
   options: RevolveGhostOptions,
   solids: Shape[],
   scratch: Shape[],
-): void {
+): string | undefined {
   const plane = profile.getPlane();
   const geometries = profile.getGeometries();
   if (!plane || geometries.length === 0 || !options.angle) {
-    return;
+    return undefined;
   }
 
   const faces = profileFaces(geometries, plane, options, scratch);
   if (faces.length === 0) {
-    return;
+    // Picked regions that resolved to none, or thin offsets that leave no
+    // wall, have nothing to show. A profile read whole that encloses no
+    // region is open: the build refuses it, in these words.
+    return options.faces || options.thin ? undefined : UnfillableProfile.open('revolve').diagnostic;
+  }
+
+  const profiles = fusedProfileFaces(faces, scratch);
+  const crossing = RevolveProfile.facesCrossing(profiles, options.axis, 'revolve');
+  if (crossing) {
+    return crossing.diagnostic;
   }
 
   const angle = rad(options.angle);
   const symmetricMatrix = options.symmetric
-    ? Matrix4.fromRotationAroundAxis(options.axis.origin, options.axis.direction, -angle / 2)
+    ? Matrix4.fromRotationAroundAxis(options.axis.origin, options.axis.direction, RevolveTurn.startOf(options.angle, true))
     : null;
-  for (const face of fusedProfileFaces(faces, scratch)) {
+  for (const face of profiles) {
     // History off: the ghost wants the body, not the start/end/side-face
     // classification the real revolve builds its selection accessors from.
     let solid = RevolveOps.makeRevol(face, options.axis, angle, { history: false }).solid;
@@ -105,6 +124,7 @@ function collectSolids(
     }
     solids.push(solid);
   }
+  return undefined;
 }
 
 /**

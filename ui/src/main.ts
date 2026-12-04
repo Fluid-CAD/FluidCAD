@@ -5,6 +5,7 @@ import { SetMaterialDialog } from './ui/set-material-dialog';
 import { SetAppearanceDialog } from './ui/set-appearance-dialog';
 import { SelectionInfoOverlay } from './ui/selection-info-overlay';
 import { TimelinePanel } from './ui/timeline-panel';
+import { iconUrl } from './ui/icon-url';
 import { PartsPanel } from './ui/parts-panel';
 import { JointsPanel } from './ui/joints-panel';
 import { ConnectorsPanel } from './ui/connectors-panel';
@@ -50,6 +51,13 @@ import { SweepFeatureService } from './interactive/create-feature/sweep-service'
 import { LoftFeatureService } from './interactive/create-feature/loft-service';
 import { WrapFeatureService } from './interactive/create-feature/wrap-service';
 import { HelixFeatureService } from './interactive/create-feature/helix-service';
+import { IntersectionCurveFeatureService } from './interactive/create-feature/intersection-curve-service';
+import { ProjectedCurveFeatureService } from './interactive/create-feature/projected-curve-service';
+import { OffsetCurveFeatureService } from './interactive/create-feature/offset-curve-service';
+import { FillFeatureService } from './interactive/create-feature/fill-service';
+import { DeleteFaceFeatureService } from './interactive/create-feature/delete-face-service';
+import { OffsetSurfaceFeatureService } from './interactive/create-feature/offset-surface-service';
+import { BridgeFeatureService } from './interactive/create-feature/bridge-service';
 import { RepeatFeatureService } from './interactive/create-feature/repeat-service';
 import { CopyFeatureService } from './interactive/create-feature/copy-service';
 import { MirrorFeatureService } from './interactive/create-feature/mirror-service';
@@ -59,10 +67,14 @@ import { SplitFeatureService } from './interactive/create-feature/split-service'
 import { ConnectorFeatureService } from './interactive/create-feature/connector-service';
 import { BooleanFeatureService } from './interactive/create-feature/boolean-service';
 import { ColorFeatureService } from './interactive/create-feature/color-service';
+import { CompositeCurveFeatureService } from './interactive/create-feature/composite-curve-service';
+import { ThickenFeatureService } from './interactive/create-feature/thicken-service';
 import { PlaneFeatureService } from './interactive/create-feature/plane-service';
 import { isPlaneStatementRow } from './interactive/create-feature/plane-bases';
 import { FinishSketchButton } from './interactive/create-feature/finish-sketch-button';
 import { FeatureCatalogDialogs } from './interactive/create-feature/schema/feature-catalog-dialogs';
+import { ToolMenu } from './interactive/create-feature/tool-menu';
+import { ToolbarPins } from './ui/toolbar-pins';
 import { SchemaFeatureService } from './interactive/create-feature/schema/schema-feature-service';
 import { PartToolButton } from './interactive/create-feature/part-tool';
 import { ActivePartTracker } from './interactive/active-part-tracker';
@@ -306,8 +318,7 @@ function applyLoadedPreferences(prefs: UserPreferences): void {
   applyGlobalMaterialsPreferences(prefs);
   applyPackagePreferences(prefs);
   applyAgentPreferences(prefs);
-  featureCatalog.menu.setToolbarPackages(prefs.toolbarPackages ?? []);
-  generatedMenu.menu.setToolbarPackages(prefs.toolbarPackages ?? []);
+  toolbarPins.set(prefs.toolbarTools ?? [], prefs.toolbarPackages ?? []);
   quickFindPins.set(prefs.quickFindPins ?? null);
   pendingShowBuildTimings = !!prefs.showBuildTimings;
   if (currentRail?.kind === 'part') {
@@ -479,6 +490,18 @@ let currentRail: LeftRail | null = null;
 const fileImporter = new FileImporter(container, {
   showLoading: (text) => loadingOverlay.show(text),
   hideLoading: () => loadingOverlay.hide(),
+  // The import writes a load() into the open model, and load() is part
+  // design: said here, before the picker, and held to by the server.
+  refusal: () => {
+    const doc = sceneDocument.current;
+    if (!doc) {
+      return 'Open a part first: a STEP file is imported into the part that is open.';
+    }
+    if (doc.kind === 'assembly') {
+      return 'A STEP file is imported into a part, not an assembly. Open a part, import the file there, then insert that part into the assembly.';
+    }
+    return null;
+  },
 });
 
 // Always the live part-rail TimelinePanel — rebuilt (and re-wired) whenever
@@ -1672,6 +1695,16 @@ function shapesExportTarget(shapeIds: ShapeSelection): ExportTarget {
   return ExportDialog.shapesTarget(shapeIds, sceneDocument.current);
 }
 
+// The tools pinned to the toolbar from its dropdowns (Curves, Surfaces,
+// Transform, Custom, the assembly bar's Generate Parts): one preference, so
+// a pin rides every bench and project that offers the tool. The packages
+// pinned whole before pins were per tool are kept until their first unpin.
+const toolbarPins = new ToolbarPins();
+toolbarPins.onChange = (tools, packages) => {
+  savePreference('toolbarTools', tools);
+  savePreference('toolbarPackages', packages);
+};
+
 // Assembly workbench groups (Insert / Translate / mates), shown instead of
 // the part-design tools whenever the scene kind is assembly (navbar.setMode
 // in the scene-rendered handler). Insert opens the part-catalog browser;
@@ -1711,7 +1744,7 @@ new AssemblyToolbar(navbar, {
 // over the definition's values, previewing the real result as it is
 // edited (G4). A generated tile of the Insert dialog and Edit parameters on
 // a generated occurrence or part open the same dialog.
-const generatedMenu = new GeneratedDefinitionsMenu(navbar);
+const generatedMenu = new GeneratedDefinitionsMenu(navbar, undefined, toolbarPins);
 const generatedDialog = new GeneratedDialog(container, {
   onEnter: () => {
     // One assembly dialog at a time, and the viewport free of selection.
@@ -1738,12 +1771,6 @@ generatedMenu.onOpen = (definition) => {
 };
 // With nothing generated to list, the dropdown sends the user to the Hub panel.
 generatedMenu.setEmptyAction(() => hubPanel.show());
-// The toolbar pins are one preference: a package pinned on either bench's
-// dropdown rides both bars.
-generatedMenu.menu.onToolbarPackagesChange = (names) => {
-  savePreference('toolbarPackages', names);
-  featureCatalog.menu.setToolbarPackages(names);
-};
 // A generated tile of the Insert dialog opens the definition's dialog.
 insertPartDialog.onGenerated = (definition) => openGeneratedCreate(definition);
 insertPartDialog.sceneBounds = () => viewer.getGeometryBounds();
@@ -1837,10 +1864,9 @@ const syncSketchButtonBlocked = () => {
   syncEditFreeze();
 };
 // A feature edit session (timeline double-click) owns the view: it rolls the
-// model back to just before the edited statement, and at that rollback every
-// idle service hides its tools — a rolled-back model offers none to add. The
-// bar keeps the full model's tools instead, frozen and inert, until the
-// session ends and a full render lands (runSceneServices unfreezes there).
+// model back to just before the edited statement. The bar keeps the layout of
+// the last full render meanwhile, frozen and inert, until the session ends
+// and a full render lands (runSceneServices unfreezes there).
 // Only the freeze is driven from the services' armed flips; the unfreeze
 // waits for that render so the bar never flashes the rolled-back layout.
 const featureEditOpen = () => modifyService.isEditing || featureDialogs.isEditing;
@@ -1865,7 +1891,8 @@ const resumeSketchForFeature = () => {
 // extruding the active sketch is the primary flow.
 const extrudeService = new ExtrudeFeatureService(container, viewer, navbar, {
   // The current selection seeds the dialog: one selected face opens as the
-  // profile. enterPartDialog captures it before its exits clear it.
+  // profile, a curve or edges of a body as the profile of a surface.
+  // enterPartDialog captures it before its exits clear it.
   onEnter: () => {
     const { selection } = enterPartDialog('extrude');
     return { seed: selection };
@@ -1877,63 +1904,37 @@ const extrudeService = new ExtrudeFeatureService(container, viewer, navbar, {
 // Constructed right after Extrude so its button lands between Extrude and
 // Sweep in the create group.
 const revolveService = new RevolveFeatureService(container, viewer, navbar, {
+  // The current selection seeds the dialog: a curve or edges of a body open
+  // it on Surface as the profile. enterPartDialog captures it before its
+  // exits clear it.
   onEnter: () => {
-    enterPartDialog('revolve');
+    const { selection } = enterPartDialog('revolve');
+    return { seed: selection };
   },
   onActiveChange: syncSketchButtonBlocked,
   onSuspendSketchUI: suspendSketchForFeature,
   onResumeSketchUI: resumeSketchForFeature,
 });
 const sweepService = new SweepFeatureService(container, viewer, navbar, {
+  // The current selection seeds the dialog: a closed curve or a loop of
+  // edges opens it on Surface as the profile, a helix, an open curve or an
+  // open chain of edges is the path. enterPartDialog captures it before its
+  // exits clear it.
   onEnter: () => {
-    enterPartDialog('sweep');
+    const { selection } = enterPartDialog('sweep');
+    return { seed: selection };
   },
   onActiveChange: syncSketchButtonBlocked,
   onSuspendSketchUI: suspendSketchForFeature,
   onResumeSketchUI: resumeSketchForFeature,
 });
 const loftService = new LoftFeatureService(container, viewer, navbar, {
+  // The current selection seeds the dialog: two or more curves or chains of
+  // edges open it on Surface as its profiles, two or more faces on Solid.
+  // enterPartDialog captures it before its exits clear it.
   onEnter: () => {
-    enterPartDialog('loft');
-  },
-  onActiveChange: syncSketchButtonBlocked,
-  onSuspendSketchUI: suspendSketchForFeature,
-  onResumeSketchUI: resumeSketchForFeature,
-});
-// Constructed after Loft so its button lands at the end of the create group.
-const wrapService = new WrapFeatureService(container, viewer, navbar, {
-  onEnter: () => {
-    enterPartDialog('wrap');
-  },
-  onActiveChange: syncSketchButtonBlocked,
-  onSuspendSketchUI: suspendSketchForFeature,
-  onResumeSketchUI: resumeSketchForFeature,
-});
-// Constructed after Wrap so its Helix button lands at the end of the create
-// feature row (Extrude, Revolve, Sweep, Loft, Wrap, Helix).
-const helixService = new HelixFeatureService(container, viewer, navbar, {
-  onEnter: () => {
-    enterPartDialog('helix');
-  },
-  onActiveChange: syncSketchButtonBlocked,
-  onSuspendSketchUI: suspendSketchForFeature,
-  onResumeSketchUI: resumeSketchForFeature,
-});
-// Constructed after Helix so its Rib button lands at the end of the create
-// feature row (Extrude, Revolve, Sweep, Loft, Wrap, Helix, Rib).
-const ribService = new RibFeatureService(container, viewer, navbar, {
-  onEnter: () => {
-    enterPartDialog('rib');
-  },
-  onActiveChange: syncSketchButtonBlocked,
-  onSuspendSketchUI: suspendSketchForFeature,
-  onResumeSketchUI: resumeSketchForFeature,
-});
-// Constructed after Rib so its Hole button lands at the end of the create
-// feature row.
-const holeService = new HoleFeatureService(container, viewer, navbar, {
-  onEnter: () => {
-    enterPartDialog('hole');
+    const { selection } = enterPartDialog('loft');
+    return { seed: selection };
   },
   onActiveChange: syncSketchButtonBlocked,
   onSuspendSketchUI: suspendSketchForFeature,
@@ -2108,11 +2109,11 @@ function isMirror2DRow(obj: SceneObjectRender): boolean {
 
 /**
  * Timeline rows edited outside the registry's dialogs: the modify tools'
- * (shell, fillet, chamfer — and a face-target offset), and the 2D ops that
- * sit under their sketch and re-open over it there (offset, 2D fillet,
- * projection; an intersect row parses as the project feature and shares its
- * dialog). Slot rows are deliberately absent — the slot edit dialog was
- * removed; a slot statement is edited in code or redrawn.
+ * (shell, fillet, chamfer), and the 2D ops that sit under their sketch and
+ * re-open over it there (offset, 2D fillet, projection; an intersect row
+ * parses as the project feature and shares its dialog). Slot rows are
+ * deliberately absent — the slot edit dialog was removed; a slot statement
+ * is edited in code or redrawn.
  */
 const OTHER_EDITABLE_ROW_TYPES = new Set([
   'shell', 'fillet', 'chamfer',
@@ -2261,24 +2262,15 @@ async function openFeatureEditor(
     return;
   }
   if (parsed.feature === 'offset') {
-    const parent = SceneIndex.of(viewer.currentSceneObjects).parent(obj);
-    const parentSketch = parent?.type === 'sketch' ? parent : undefined;
-    if (parentSketch) {
-      // A 2D op lives inside a sketch body: pausing the build just BEFORE its
-      // statement puts the sketch its arguments see on screen — the offset's
-      // result absent, a removed original visible and re-pickable — the 2D
-      // counterpart of EditSession's pre-statement rollback.
-      closeFeatureDialogs();
-      pauseBeforeSketchStatement(obj, index);
-      sketchService.enterOffsetEdit(target, parsed, result.statement, { insideSketch: true });
-    } else {
-      // A top-level (face-target) offset edits on the modify rails like
-      // fillet/shell — real 3D face re-picking against the pre-statement
-      // rollback. The gesture owes the classic after-the-statement pause the
-      // timeline deferred for offset rows.
-      addBreakpoint(target);
-      modifyService.enterEdit(target, parsed, info);
-    }
+    // A 2D op lives inside a sketch body: pausing the build just BEFORE its
+    // statement puts the sketch its arguments see on screen — the offset's
+    // result absent, a removed original visible and re-pickable — the 2D
+    // counterpart of EditSession's pre-statement rollback. (The forms of
+    // `offset` outside a sketch make offset-surface and offset-curve rows,
+    // which the registry's dialogs edit.)
+    closeFeatureDialogs();
+    pauseBeforeSketchStatement(obj, index);
+    sketchService.enterOffsetEdit(target, parsed, result.statement);
   } else if (parsed.feature === 'fillet' && obj.type === 'fillet2d') {
     // A fillet statement parses identically in 2D and 3D — the row's type
     // tells them apart. The 2D one follows the offset's pause-before
@@ -2692,9 +2684,37 @@ const modifyService = new ModifyPickService(container, viewer, navbar, {
 // The dialogs dock at top-[196px] right-4: the sketch dialog steps aside
 // while a 2D op dialog (fillet, offset) is open and returns when it closes.
 sketchService.onOpDialogToggle = (open) => modifyService.setSketchPanelSuspended(open);
-// Constructed after the modify service so its solo navbar group registers
-// after every other tool group — the Repeat button renders last, behind the
-// separator the navbar draws between visible groups.
+// Wrap, Rib and Hole share a navbar group of their own, built after the
+// modify service so it follows Fillet, Chamfer and Draft and comes ahead of
+// Repeat and Copy (…, Loft, Shell, | Fillet, Chamfer, Draft, | Wrap, Rib,
+// Hole, | Repeat, Copy). Wrap registers the group; Rib and Hole join it in
+// construction order.
+const wrapService = new WrapFeatureService(container, viewer, navbar, {
+  onEnter: () => {
+    enterPartDialog('wrap');
+  },
+  onActiveChange: syncSketchButtonBlocked,
+  onSuspendSketchUI: suspendSketchForFeature,
+  onResumeSketchUI: resumeSketchForFeature,
+});
+const ribService = new RibFeatureService(container, viewer, navbar, {
+  onEnter: () => {
+    enterPartDialog('rib');
+  },
+  onActiveChange: syncSketchButtonBlocked,
+  onSuspendSketchUI: suspendSketchForFeature,
+  onResumeSketchUI: resumeSketchForFeature,
+});
+const holeService = new HoleFeatureService(container, viewer, navbar, {
+  onEnter: () => {
+    enterPartDialog('hole');
+  },
+  onActiveChange: syncSketchButtonBlocked,
+  onSuspendSketchUI: suspendSketchForFeature,
+  onResumeSketchUI: resumeSketchForFeature,
+});
+// Constructed after the Wrap, Rib and Hole group so its solo navbar group
+// registers after it — Repeat and Copy follow Hole on the bar.
 const repeatService = new RepeatFeatureService(container, viewer, navbar, {
   // The current selection state seeds the dialog: a pending plane or one
   // face opens the Mirror type with it as the plane, one edge the Linear type
@@ -2722,68 +2742,8 @@ const copyService = new CopyFeatureService(container, viewer, navbar, {
   onSuspendSketchUI: suspendSketchForFeature,
   onResumeSketchUI: resumeSketchForFeature,
 });
-// Constructed after the copy service so the transform group registers next
-// (…, Repeat, Copy, | separator |, Mirror) — the first of the transform
-// tools; siblings join it ahead of the boolean group.
-const mirrorService = new MirrorFeatureService(container, viewer, navbar, {
-  // The current selection state seeds the dialog: every selected face/edge
-  // resolves to its owning solid, opening as a target chip, and a pending
-  // plane fills the plane slot. enterPartDialog captures both before its
-  // exits clear them.
-  onEnter: () => {
-    const { selection, pendingPlane } = enterPartDialog('mirror', { clearPendingPlane: true });
-    return { seed: selection, pendingPlaneShapeId: pendingPlane };
-  },
-  onActiveChange: syncSketchButtonBlocked,
-  onSuspendSketchUI: suspendSketchForFeature,
-  onResumeSketchUI: resumeSketchForFeature,
-});
-// Constructed after the mirror service so the transform tools sit together
-// in one group (…, Repeat, Copy, | Mirror, Translate).
-const translateService = new TranslateFeatureService(container, viewer, navbar, {
-  // The current selection seeds the dialog: every selected face/edge
-  // resolves to its owning solid, opening as a target chip. enterPartDialog
-  // captures it before its exits clear it.
-  onEnter: () => {
-    const { selection } = enterPartDialog('translate', { clearPendingPlane: true });
-    return { seed: selection };
-  },
-  onActiveChange: syncSketchButtonBlocked,
-  onSuspendSketchUI: suspendSketchForFeature,
-  onResumeSketchUI: resumeSketchForFeature,
-});
-// Constructed after the translate service so the transform tools sit
-// together in one group (…, Repeat, Copy, | Mirror, Translate, Rotate).
-const rotateService = new RotateFeatureService(container, viewer, navbar, {
-  // The current selection seeds the dialog: every selected face/edge
-  // resolves to its owning solid, opening as a target chip. enterPartDialog
-  // captures it before its exits clear it.
-  onEnter: () => {
-    const { selection } = enterPartDialog('rotate', { clearPendingPlane: true });
-    return { seed: selection };
-  },
-  onActiveChange: syncSketchButtonBlocked,
-  onSuspendSketchUI: suspendSketchForFeature,
-  onResumeSketchUI: resumeSketchForFeature,
-});
-// Constructed after the rotate service so the transform tools sit together
-// in one group (…, Repeat, Copy, | Mirror, Translate, Rotate, Split).
-const splitService = new SplitFeatureService(container, viewer, navbar, {
-  // The current selection seeds the dialog: every selected face/edge
-  // resolves to its owning solid, opening as a target chip, and a pending
-  // plane fills the cut slot. enterPartDialog captures both before its exits
-  // clear them.
-  onEnter: () => {
-    const { selection, pendingPlane } = enterPartDialog('split', { clearPendingPlane: true });
-    return { seed: selection, pendingPlaneShapeId: pendingPlane };
-  },
-  onActiveChange: syncSketchButtonBlocked,
-  onSuspendSketchUI: suspendSketchForFeature,
-  onResumeSketchUI: resumeSketchForFeature,
-  filePath: () => currentSceneAbsPath,
-});
-// Constructed after the transform services so its own navbar group registers
-// after theirs (…, | Mirror, Translate, Rotate, Split, | separator |, Boolean).
+// Constructed after the copy service so its own navbar group follows the
+// repeat group (…, Repeat, Copy, | Boolean, Split, | Transform ▾).
 const booleanService = new BooleanFeatureService(container, viewer, navbar, {
   // The current selection seeds the dialog: every selected face/edge
   // resolves to its owning solid, opening as a target chip. enterPartDialog
@@ -2796,12 +2756,315 @@ const booleanService = new BooleanFeatureService(container, viewer, navbar, {
   onSuspendSketchUI: suspendSketchForFeature,
   onResumeSketchUI: resumeSketchForFeature,
 });
+// Constructed after the boolean service so Split joins its group, right
+// after the Boolean button: the tools that combine or part bodies.
+const splitService = new SplitFeatureService(container, viewer, navbar, {
+  // The current selection seeds the dialog: every selected face/edge
+  // resolves to its owning solid or surface, opening as a target chip, and
+  // a pending plane fills the cut slot. enterPartDialog captures both before
+  // its exits clear them.
+  onEnter: () => {
+    const { selection, pendingPlane } = enterPartDialog('split', { clearPendingPlane: true });
+    return { seed: selection, pendingPlaneShapeId: pendingPlane };
+  },
+  onActiveChange: syncSketchButtonBlocked,
+  onSuspendSketchUI: suspendSketchForFeature,
+  onResumeSketchUI: resumeSketchForFeature,
+  filePath: () => currentSceneAbsPath,
+});
+// The toolbar's dropdowns: Transform after the boolean group, then Curves and
+// Surfaces, each in a group of its own (`… Repeat, Copy | Boolean, Split |
+// Transform ▾ | Curves ▾ | Surfaces ▾ | Color …`), in the order built here.
+// Each tool in them is a hand-wired dialog service opened from the cell its
+// menu's `add()` returns, with the cell's label, tip, icon and order written
+// there. A tool pinned from its dropdown sits on the bar right after the
+// menu's button (`toolbarPins`, shared with the Custom dropdowns).
+const transformMenu = new ToolMenu(navbar, {
+  group: 'transform',
+  label: 'Transform',
+  icon: 'transform',
+  tip: 'Transform tools',
+  tool: 'transform',
+  bench: 'Transform',
+  quickFindPrefix: 'part',
+  emptyText: 'No tools yet',
+  pins: toolbarPins,
+});
+// The Transform dropdown's tools, in its order: Mirror, Translate, Rotate.
+const mirrorService = new MirrorFeatureService(container, viewer, navbar,
+  transformMenu.add({
+    id: 'mirror',
+    label: 'Mirror',
+    iconSrc: iconUrl('mirror'),
+    tip: 'Mirror solids across a plane',
+    order: 0,
+  }),
+  {
+    // The current selection state seeds the dialog: every selected face/edge
+    // resolves to its owning solid, opening as a target chip, and a pending
+    // plane fills the plane slot. enterPartDialog captures both before its
+    // exits clear them.
+    onEnter: () => {
+      const { selection, pendingPlane } = enterPartDialog('mirror', { clearPendingPlane: true });
+      return { seed: selection, pendingPlaneShapeId: pendingPlane };
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+  });
+const translateService = new TranslateFeatureService(container, viewer, navbar,
+  transformMenu.add({
+    id: 'translate',
+    label: 'Translate',
+    iconSrc: iconUrl('translate'),
+    tip: 'Translate solids along the world axes',
+    order: 10,
+  }),
+  {
+    // The current selection seeds the dialog: every selected face/edge
+    // resolves to its owning solid, opening as a target chip. enterPartDialog
+    // captures it before its exits clear it.
+    onEnter: () => {
+      const { selection } = enterPartDialog('translate', { clearPendingPlane: true });
+      return { seed: selection };
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+  });
+const rotateService = new RotateFeatureService(container, viewer, navbar,
+  transformMenu.add({
+    id: 'rotate',
+    label: 'Rotate',
+    iconSrc: iconUrl('rotate'),
+    tip: 'Rotate solids around an axis',
+    order: 20,
+  }),
+  {
+    // The current selection seeds the dialog: every selected face/edge
+    // resolves to its owning solid, opening as a target chip. enterPartDialog
+    // captures it before its exits clear it.
+    onEnter: () => {
+      const { selection } = enterPartDialog('rotate', { clearPendingPlane: true });
+      return { seed: selection };
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+  });
+// The Curves and Surfaces dropdowns, built after the transform tools so
+// their groups sit between the Transform dropdown and Color.
+const curvesMenu = new ToolMenu(navbar, {
+  group: 'curves',
+  label: 'Curves',
+  icon: 'curves',
+  tip: 'Curve tools',
+  tool: 'curves',
+  bench: 'Curves',
+  quickFindPrefix: 'part',
+  emptyText: 'No tools yet',
+  pins: toolbarPins,
+});
+const surfacesMenu = new ToolMenu(navbar, {
+  group: 'surfaces',
+  label: 'Surfaces',
+  icon: 'surfaces',
+  tip: 'Surface tools',
+  tool: 'surfaces',
+  bench: 'Surfaces',
+  quickFindPrefix: 'part',
+  emptyText: 'No tools yet',
+  pins: toolbarPins,
+});
+const helixService = new HelixFeatureService(container, viewer, navbar,
+  curvesMenu.add({
+    id: 'helix',
+    label: 'Helix',
+    iconSrc: iconUrl('helix'),
+    tip: 'Build a helix around an axis or on a cylindrical face',
+    order: 0,
+  }),
+  {
+    onEnter: () => {
+      enterPartDialog('helix');
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+  });
+const intersectionCurveService = new IntersectionCurveFeatureService(container, viewer, navbar,
+  curvesMenu.add({
+    id: 'intersection-curve',
+    label: 'Intersect',
+    iconSrc: iconUrl('intersection-curve'),
+    tip: 'The curve where two sets of faces or surfaces meet',
+    order: 10,
+  }),
+  {
+    onEnter: () => {
+      enterPartDialog('intersection-curve');
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+  });
+const projectedCurveService = new ProjectedCurveFeatureService(container, viewer, navbar,
+  curvesMenu.add({
+    id: 'projected-curve',
+    label: 'Project',
+    iconSrc: iconUrl('projected-curve'),
+    // The sketch's own Project tool keeps its tip: this one throws curves
+    // onto faces, that one lays geometry onto the sketch plane.
+    tip: 'Project a curve onto faces',
+    order: 20,
+  }),
+  {
+    onEnter: () => {
+      enterPartDialog('projected-curve');
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+  });
+const offsetCurveService = new OffsetCurveFeatureService(container, viewer, navbar,
+  curvesMenu.add({
+    id: 'offset-curve',
+    label: 'Offset',
+    iconSrc: iconUrl('offset-curve'),
+    // The sketch's Offset and Surfaces › Offset keep their own tips: this
+    // one runs a curve beside edges, along the faces they lie on.
+    tip: 'Offset a curve along faces',
+    order: 30,
+  }),
+  {
+    onEnter: () => {
+      enterPartDialog('offset-curve');
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+  });
+const bridgeService = new BridgeFeatureService(container, viewer, navbar,
+  curvesMenu.add({
+    id: 'bridge',
+    label: 'Bridge',
+    iconSrc: iconUrl('bridge'),
+    tip: 'Join two curve ends smoothly',
+    order: 40,
+  }),
+  {
+    onEnter: () => {
+      enterPartDialog('bridge');
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+  });
+const compositeCurveService = new CompositeCurveFeatureService(container, viewer, navbar,
+  curvesMenu.add({
+    id: 'curve',
+    label: 'Composite',
+    iconSrc: iconUrl('curve'),
+    tip: 'Join curves and edges into one curve',
+    order: 50,
+  }),
+  {
+    onEnter: () => {
+      enterPartDialog('curve');
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+  });
+const thickenService = new ThickenFeatureService(container, viewer, navbar,
+  surfacesMenu.add({
+    id: 'thicken',
+    label: 'Thicken',
+    iconSrc: iconUrl('thicken'),
+    tip: 'Give a surface a thickness: make a solid of it',
+    order: 10,
+  }),
+  {
+    // The current selection seeds the dialog: surfaces and faces of solids
+    // selected before it opens fill its Surfaces row. enterPartDialog
+    // captures it before its exits clear it.
+    onEnter: () => {
+      const { selection } = enterPartDialog('thicken');
+      return { seed: selection };
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+  });
+const offsetSurfaceService = new OffsetSurfaceFeatureService(container, viewer, navbar,
+  surfacesMenu.add({
+    id: 'offset-surface',
+    label: 'Offset',
+    iconSrc: iconUrl('offset-surface'),
+    // The sketch's Offset and Curves › Offset keep their own tips: this one
+    // lays a surface beside faces.
+    tip: 'Offset faces into a new surface',
+    order: 20,
+  }),
+  {
+    // The current selection seeds the dialog: faces of solids and surfaces
+    // selected before it opens fill its Faces row. enterPartDialog captures
+    // it before its exits clear it.
+    onEnter: () => {
+      const { selection } = enterPartDialog('offset-surface');
+      return { seed: selection };
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+  });
+const fillService = new FillFeatureService(container, viewer, navbar,
+  surfacesMenu.add({
+    id: 'fill',
+    label: 'Fill',
+    iconSrc: iconUrl('fill'),
+    tip: 'Fill a closed loop of edges with a surface',
+    order: 30,
+  }),
+  {
+    // The current selection seeds the dialog: edges selected before it
+    // opens fill its Boundary row. enterPartDialog captures it before its
+    // exits clear it.
+    onEnter: () => {
+      const { selection } = enterPartDialog('fill');
+      return { seed: selection };
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+  });
+const deleteFaceService = new DeleteFaceFeatureService(container, viewer, navbar,
+  surfacesMenu.add({
+    id: 'delete-face',
+    label: 'Delete face',
+    iconSrc: iconUrl('delete-face'),
+    tip: 'Delete faces of a solid or a surface: heal the gap, cap it or leave it open',
+    order: 60,
+  }),
+  {
+    // The current selection seeds the dialog: faces selected before it
+    // opens fill its Faces row. enterPartDialog captures it before its
+    // exits clear it.
+    onEnter: () => {
+      const { selection } = enterPartDialog('delete-face');
+      return { seed: selection };
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+  });
 
-// Constructed after the boolean service so its own navbar group follows the
-// Boolean button — appearance after the shape tools (…, | Boolean, | Color).
+// Constructed after the curve and surface tools so its own navbar group
+// follows the Surfaces dropdown — appearance after the shape tools
+// (…, | Boolean, Split, | Curves ▾, | Surfaces ▾, | Color).
 const colorService = new ColorFeatureService(container, viewer, navbar, {
   // The current selection seeds the dialog: faces alone open the Face tab
-  // picked; anything else resolves to its solids on the Solid tab.
+  // picked; anything else resolves to its solids on the Shape tab.
   // enterPartDialog captures it before its exits clear it.
   onEnter: () => {
     const { selection } = enterPartDialog('color', { clearPendingPlane: true });
@@ -2812,13 +3075,9 @@ const colorService = new ColorFeatureService(container, viewer, navbar, {
   onResumeSketchUI: resumeSketchForFeature,
 });
 
-// The Offset button's group renders right after the color group — navbar
-// groups sit in registration order, so it mounts here.
-modifyService.mountOffsetButton();
-
 // Constructed after every other part-mode tool — the connector is assembly
 // prep rather than modelling, so its group registers last and the Connector
-// button sits at the very end of the bar (…, | Boolean, | Color, | Offset, | Connector).
+// button sits at the very end of the bar (…, | Surfaces ▾, | Color, | Connector).
 const connectorService = new ConnectorFeatureService(container, viewer, navbar, {
   onEnter: () => {
     enterPartDialog('connector', { clearPendingPlane: true });
@@ -2839,6 +3098,15 @@ PartFeatureDialogs.register(featureDialogs, {
   wrap: wrapService,
   loft: loftService,
   helix: helixService,
+  intersectionCurve: intersectionCurveService,
+  projectedCurve: projectedCurveService,
+  offsetCurve: offsetCurveService,
+  bridge: bridgeService,
+  compositeCurve: compositeCurveService,
+  thicken: thickenService,
+  offsetSurface: offsetSurfaceService,
+  fill: fillService,
+  deleteFace: deleteFaceService,
   repeat: repeatService,
   copy: copyService,
   mirror: mirrorService,
@@ -2867,15 +3135,10 @@ const featureCatalog = new FeatureCatalogDialogs(featureDialogs, navbar, (schema
     onActiveChange: syncSketchButtonBlocked,
     onSuspendSketchUI: suspendSketchForFeature,
     onResumeSketchUI: resumeSketchForFeature,
-  }, launcher));
+  }, launcher), toolbarPins);
 // With no custom features the Custom dropdown stays on the bar (H11): it says
 // none are installed and opens the Hub panel.
 featureCatalog.menu.setEmptyAction(() => hubPanel.show());
-// A package pinned from the dropdown rides the toolbar in every project.
-featureCatalog.menu.onToolbarPackagesChange = (names) => {
-  savePreference('toolbarPackages', names);
-  generatedMenu.menu.setToolbarPackages(names);
-};
 
 // While a sketch is active, a green "Finish Sketch" button heads the create
 // group and the create-feature buttons leave the bar. It marks the sketch
@@ -2887,6 +3150,8 @@ const finishSketchButton = new FinishSketchButton(navbar.getGroup('create')!, ()
   ...featureDialogs.toolbarButtons,
   ...featureCatalog.brokenButtons,
   featureCatalog.menu,
+  curvesMenu,
+  surfacesMenu,
   modifyService.sketchButton,
   partTool.button,
 ]);
@@ -3330,6 +3595,9 @@ viewer.setContextMenuHandler((shapeId, sub, clientX, clientY, instanceId) => {
 viewer.setDoubleClickHandler((shapeId, sub) => {
   if (modifyService.isActive) {
     modifyService.handleDoubleClick(shapeId, sub);
+  } else if (projectionService.isPicking) {
+    // The armed Project tool: a rim edge takes its loop, any other pick its bucket.
+    void projectionService.handleDoubleClick(shapeId, sub);
   } else {
     featureDialogs.routeDoubleClick(shapeId, sub);
   }
@@ -3545,8 +3813,6 @@ async function resolveTimelinePick(entity: SelectedEntity, signal: AbortSignal):
 }
 
 measureController.onSelectionChanged = (selection) => {
-  // The Offset toolbar button shows exactly while a face is highlighted.
-  modifyService.noteNeutralSelection(selection);
   if (selection.length === 1) {
     const entity = selection[0];
     shapePropertiesModal.setSelectedShape(entity.shapeId);

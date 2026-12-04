@@ -9,6 +9,11 @@ import { SectionCompatibility, CompatibleSections, CompatibleSection } from "./s
 import { CurveData } from "./curve-data.js";
 import { TakeoffField } from "./takeoff-field.js";
 import { mmTol } from "../../units/tolerance.js";
+import { SheetOps } from "../sheet-ops.js";
+import { EdgeOps } from "../edge-ops.js";
+import { SweptSurface, type SweptEdgePlace, type SweptSurfaceParts } from "../swept-surface.js";
+import type { Edge } from "../../common/edge.js";
+import { Point } from "../../math/point.js";
 
 /** How a loft leaves (or arrives at) an end profile. */
 export type LoftConditionKind = "normal" | "tangent";
@@ -30,6 +35,18 @@ export interface LoftSurfaceBasis {
   creases?: number[];
 }
 
+/**
+ * A skinned loft wall, before it is cut into faces: the section basis in u,
+ * the pole grid, the column basis in v. A solid caps it, a surface keeps it
+ * open.
+ */
+export interface LoftWall {
+  uBasis: LoftSurfaceBasis;
+  /** Surface poles, indexed [uIndex][vIndex]. */
+  grid: number[][][];
+  vBasis: BSplineCurveData;
+}
+
 export interface SkinnedGrid {
   /** Surface poles, indexed [uIndex][vIndex] — u runs around the sections, v along the loft. */
   grid: number[][][];
@@ -45,8 +62,9 @@ export interface SkinnedGrid {
  * The shared loft-skinning pipeline: interpolates matching pole columns of
  * compatible sections along the loft (optionally with end-derivative
  * constraints) and assembles the resulting `Geom_BSplineSurface` plus exact
- * boundary caps into a sewn solid. Used by `SkinnedLoft` (plain lofts,
- * connections, conditions) and `GuidedLoft` (virtual sections along rails).
+ * boundary caps into a sewn solid, or sews it alone into a surface. Used by
+ * `SkinnedLoft` (plain lofts, connections, conditions) and `GuidedLoft`
+ * (virtual sections along rails).
  */
 export class Skinning {
   /** 1e-6 mm, in the active unit. */
@@ -55,6 +73,14 @@ export class Skinning {
   }
   /** Knots closer than this (sections live on [0, 1]) are treated as one. */
   private static readonly KNOT_TOLERANCE = 1e-9;
+  /**
+   * How far an edge of a lofted surface may lie from a section and still
+   * lie along it, in the active unit: the edge is the section, rebuilt by
+   * the kernel, so far below any feature of a profile.
+   */
+  private static get SECTION_TOLERANCE(): number {
+    return mmTol(1e-5);
+  }
   /** How many times a span may be halved for a tangent condition's takeoff field. */
   private static readonly TAKEOFF_REFINEMENTS = 6;
 
@@ -275,6 +301,95 @@ export class Skinning {
     }
   }
 
+  /**
+   * The wall of a skinned grid as one surface: the faces
+   * {@link buildLoftSolid} caps, sewn on their own as the solid's are. The
+   * first and last v-columns of the grid are the first and last sections
+   * as the wall carries them: an edge along one of them is a start or an
+   * end edge, and every other edge runs from section to section — a seam
+   * between faces, or a free side of an open wall. Each list runs along the
+   * sections.
+   */
+  static buildLoftSheet(
+    uBasis: LoftSurfaceBasis,
+    grid: number[][][],
+    vBasis: BSplineCurveData,
+  ): SweptSurfaceParts {
+    ({ uBasis, grid } = Skinning.relaxSmoothKnots(uBasis, grid, vBasis));
+    const section = (column: number) => CurveData.build({ ...uBasis, poles: grid.map(row => row[column]) });
+    const first = section(0);
+    const last = section(grid[0].length - 1);
+    try {
+      const faces = Skinning.sideFaces(uBasis, grid, vBasis);
+      let sewn: TopoDS_Shape;
+      try {
+        sewn = SheetOps.sewRaw(faces, Skinning.SEWING_TOLERANCE).sewn;
+      } finally {
+        Explorer.deleteAll(faces);
+      }
+      return SweptSurface.placed(sewn, Skinning.placeOnWall(first, last));
+    } finally {
+      first.delete();
+      last.delete();
+    }
+  }
+
+  /**
+   * Where an edge of a lofted wall lies, read off the wall's first and
+   * last sections: along one of them, at the parameter of its middle, or
+   * running between them from where it leaves the first. On a closed
+   * section the parameter of the seam is 0, not 1. The sections stay the
+   * caller's.
+   */
+  private static placeOnWall(first: Geom_BSplineCurve, last: Geom_BSplineCurve): (edge: Edge) => SweptEdgePlace {
+    const tolerance = Skinning.SECTION_TOLERANCE;
+    const closed = Skinning.pointOn(first, 0).distanceTo(Skinning.pointOn(first, 1)) <= tolerance;
+    const along = (t: number) => (closed && t > 1 - Skinning.KNOT_TOLERANCE ? 0 : t);
+
+    return edge => {
+      const middle = EdgeOps.getEdgeMidPoint(edge);
+      const onFirst = Skinning.nearestOn(first, middle);
+      if (onFirst.distance <= tolerance) {
+        return { at: 'start', rank: along(onFirst.t) };
+      }
+      const onLast = Skinning.nearestOn(last, middle);
+      if (onLast.distance <= tolerance) {
+        return { at: 'end', rank: along(onLast.t) };
+      }
+      const [a, b] = [edge.getFirstPoint(), edge.getLastPoint()].map(end => Skinning.nearestOn(first, end));
+      return { at: 'side', rank: along((a.distance <= b.distance ? a : b).t) };
+    };
+  }
+
+  /** The point of a section nearest `point`, by its parameter, and how far it is: the feet of the perpendiculars, and the section's ends. */
+  private static nearestOn(section: Geom_BSplineCurve, point: Point): { t: number; distance: number } {
+    const oc = getOC();
+    let nearest = [0, 1]
+      .map(t => ({ t, distance: Skinning.pointOn(section, t).distanceTo(point) }))
+      .reduce((a, b) => (b.distance < a.distance ? b : a));
+    const target = new oc.gp_Pnt(point.x, point.y, point.z);
+    const projection = new oc.GeomAPI_ProjectPointOnCurve(target, section, 0, 1);
+    try {
+      if (projection.NbPoints() > 0 && projection.LowerDistance() < nearest.distance) {
+        nearest = { t: projection.LowerDistanceParameter(), distance: projection.LowerDistance() };
+      }
+      return nearest;
+    } finally {
+      projection.delete();
+      target.delete();
+    }
+  }
+
+  /** The point of a section at parameter `t`. */
+  private static pointOn(section: Geom_BSplineCurve, t: number): Point {
+    const point = section.Value(t);
+    try {
+      return new Point(point.X(), point.Y(), point.Z());
+    } finally {
+      point.delete();
+    }
+  }
+
   /** The wall surface of a skinned grid: the section basis in u, the column basis in v. */
   private static wallSurface(
     uBasis: LoftSurfaceBasis,
@@ -433,21 +548,11 @@ export class Skinning {
 
   /** Sews faces into a watertight shell and wraps it into a solid. */
   static sewSolid(faces: TopoDS_Shape[]): Solid {
-    const oc = getOC();
-    const sewing = new oc.BRepBuilderAPI_Sewing(Skinning.SEWING_TOLERANCE, true, true, true, false);
-    for (const face of faces) {
-      sewing.Add(face);
+    const { sewn, freeEdges } = SheetOps.sewRaw(faces, Skinning.SEWING_TOLERANCE);
+    if (freeEdges > 0) {
+      sewn.delete();
+      throw new Error("Loft surface and caps did not close into a watertight solid.");
     }
-    const progress = new oc.Message_ProgressRange();
-    sewing.Perform(progress);
-    progress.delete();
-
-    if (sewing.NbFreeEdges() > 0) {
-      sewing.delete();
-      throw new Error("Loft surface and caps did not close into a watertight shell.");
-    }
-    const sewn = sewing.SewedShape();
-    sewing.delete();
 
     try {
       return Skinning.solidFromShell(sewn);
@@ -548,7 +653,7 @@ export class Skinning {
       shells.push(...Explorer.findShapes(sewn, oc.TopAbs_ShapeEnum.TopAbs_SHELL as TopAbs_ShapeEnum));
       if (shells.length !== 1) {
         Explorer.deleteAll(shells);
-        throw new Error("Loft sewing did not produce a single shell.");
+        throw new Error("Loft sewing did not produce one closed surface.");
       }
       shellShape = shells[0];
     }

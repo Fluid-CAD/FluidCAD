@@ -15,10 +15,15 @@ import loftConditions from '!!raw-loader!./_examples/loft-conditions.js';
 import loftConnections from '!!raw-loader!./_examples/loft-connections.js';
 import loftScopeAdd from '!!raw-loader!./_examples/loft-scope-add.js';
 import loftThinAdd from '!!raw-loader!./_examples/loft-thin-add.js';
+import loftSurfaceOpenBefore from '!!raw-loader!./_examples/loft-surface-open-before.js';
+import loftSurfaceOpen from '!!raw-loader!./_examples/loft-surface-open.js';
+import loftSurfaceClosed from '!!raw-loader!./_examples/loft-surface-closed.js';
+import loftSurfaceEdges from '!!raw-loader!./_examples/loft-surface-edges.js';
+import loftSurfaceHelices from '!!raw-loader!./_examples/loft-surface-helices.js';
 
 # Loft
 
-Loft blends two or more sketch profiles on different planes into one smooth solid. Reach for it when the cross-section changes along the length — a vase, a duct that goes from rectangular to round, a hopper.
+Loft blends two or more sketch profiles on different planes into one smooth solid. Reach for it when the cross-section changes along the length — a vase, a duct that goes from rectangular to round, a hopper. On its [Surface](#surface) tab it skins a surface through the profiles' curves instead and fills nothing, so open profiles work too.
 
 ## In the viewport
 
@@ -26,18 +31,22 @@ Loft blends two or more sketch profiles on different planes into one smooth soli
 2. Click each profile in the timeline or the viewport. They stack up in the **Sketches** slot in the order you pick them, and that order is the order the surface passes through them — drag the chips to change it.
 3. Click **Apply**.
 
+To pick the profiles first, select two or more faces of a solid (<kbd>Ctrl</kbd>-click) before you click **Loft**: each is a profile, in the order selected. Two or more curves, or chains of edges of a body, open the dialog on the **Surface** tab — see [On the Surface tab](#on-the-surface-tab).
+
 <UiFigure
   src="/img/docs/ui/loft-dialog.png"
   alt="The Loft dialog with two sketches picked in loft order"
   markers={[
-    {n: 1, x: 5, y: 12, label: 'Add / Remove / New', description: 'What the lofted solid does to the model — fuse, cut, or stand alone. See Add, New and Remove below.'},
-    {n: 2, x: 5, y: 27, label: 'Sketches — in loft order', description: 'Two or more sections, numbered in pick order. The surface runs through them in that order, so a wrong order gives a twisted or self-crossing solid; drag a chip by its handle to reorder.'},
-    {n: 3, x: 5, y: 43, label: 'Guides', description: 'Up to two open curves the surface must follow along its sides. Each guide has to pass through every profile. Optional — see Guide curves below.'},
-    {n: 4, x: 5, y: 54, label: 'Start condition', description: 'How the surface leaves the first profile: None, Normal (perpendicular to the profile plane) or Tangent (bulging out inside the plane), with a magnitude.'},
-    {n: 5, x: 5, y: 65, label: 'End condition', description: 'The same for the last profile. The two ends are set independently.'},
-    {n: 6, x: 5, y: 71, label: 'Thin walls', description: 'Lofts a wall of the thickness you type instead of a filled solid. Cannot be combined with guides.'},
-    {n: 7, x: 5, y: 84, label: 'Scope', description: 'Which solids the Add or Remove applies to.'},
-    {n: 8, x: 5, y: 94, label: 'Apply', description: 'Writes the statement and adds the timeline row; Exit writes nothing.'},
+    {n: 1, x: 5, y: 9.5, label: 'Solid / Surface', description: 'What the loft makes. Solid fills the profiles. Surface skins through their curves without filling them and shows only the controls a surface has — see Surface below.'},
+    {n: 2, x: 5, y: 15.1, label: 'Add / Remove / New', description: 'What the lofted solid does to the model — fuse, cut, or stand alone. See Add, New and Remove below.'},
+    {n: 3, x: 5, y: 25.4, label: 'Sketches — in loft order', description: 'Two or more sections, numbered in pick order. The surface runs through them in that order, so a wrong order gives a twisted or self-crossing solid; drag a chip by its handle to reorder.'},
+    {n: 4, x: 5, y: 37.5, label: 'Guides', description: 'Up to two open curves the surface must follow along its sides. Each guide has to pass through every profile. Optional — see Guide curves below.'},
+    {n: 5, x: 5, y: 47.6, label: 'Connections', description: 'Which vertices of the profiles belong together: click one vertex per profile to add a connection. Optional — see Vertex connections from code below.'},
+    {n: 6, x: 5, y: 57.6, label: 'Start condition', description: 'How the surface leaves the first profile: None, Normal (perpendicular to the profile plane) or Tangent (bulging out inside the plane), with a magnitude.'},
+    {n: 7, x: 5, y: 66.5, label: 'End condition', description: 'The same for the last profile. The two ends are set independently.'},
+    {n: 8, x: 5, y: 73, label: 'Thin walls', description: 'Lofts a wall of the thickness you type instead of a filled solid. Cannot be combined with guides.'},
+    {n: 9, x: 5, y: 80.6, label: 'Scope', description: 'Which solids the Add or Remove applies to.'},
+    {n: 10, x: 5, y: 90.7, label: 'Apply', description: 'Writes the statement and adds the timeline row; Exit writes nothing.'},
   ]}
 />
 
@@ -55,6 +64,27 @@ A vase is four circles on planes 40 apart, each a different diameter. Loft passe
 <ExplainedCode code={loftVase} title="The complete file">
 The sketches go into `loft()` in the order the surface should pass through them — the same order the chips take in the **Sketches** slot.
 </ExplainedCode>
+
+### A solid needs closed profiles
+
+A solid fills what each profile encloses. An open profile, a chain of curves that never comes back to its start, encloses nothing, so there is nothing to fill. With such a sketch among the profiles the dialog draws no preview and says why under the statement:
+
+![The Loft dialog on the Solid tab over three open curves, with the message that profile 1 is open](/img/docs/ui/loft-open-profile.png)
+
+There are three ways on, and the message names them:
+
+- **Close the profile** in its sketch.
+- Turn on **Thin walls** to loft a wall along it — see [Thin walls](#thin-walls).
+- Choose the **Surface** tab to skin the curves as they are — see [Surface](#surface).
+
+In code the statement fails the same way, with the same choices in its hint:
+
+```
+loft: profile 1 is open, so it encloses nothing to fill.
+Hint: Close the profile, use .thin(t) for a wall, or .surface() for a surface.
+```
+
+A curve or edges given as a profile of a solid are refused too, with `loft: the source has no face to loft.` Add `.surface()` to loft them as a surface.
 
 ## Multiple profiles
 
@@ -97,6 +127,8 @@ Here the bezier and its mirror form two rails; the square's corners ride them al
 ```js
 loft(p1, p2).guides(rightRail, leftRail)
 ```
+
+A guide that forks is refused, naming the point: `loft guide 1 branches at (x, y, z); a curve cannot fork.` A fork is three or more curve ends meeting at one point, as in a T. Curves in a guide sketch that meet without sharing an end are not a fork: a line that ends on the middle of another, a line touching a circle and two curves that cross each count as separate guides. A rail made of different pieces, such as an edge of the model and a bridge, is joined into one guide with [Composite](/docs/curves/composite).
 
 Guides compose with start/end conditions: the condition fades out around each guide's contact point, so the rails keep their sides of the surface while the condition shapes the rest. Guides cannot be combined with thin walls.
 
@@ -162,7 +194,7 @@ loft(p1, p2).startCondition('normal')        // conditions can differ per end
           .endCondition('tangent')
 ```
 
-Conditions require closed profiles and work with thin walls (both walls follow the condition).
+Conditions work with thin walls (both walls follow the condition). A solid needs closed profiles anyway; on a [surface](#open-and-closed-profiles) from open profiles, `'normal'` works and `'tangent'` does not.
 
 ## Add, New and Remove
 
@@ -192,7 +224,7 @@ loft(s1, s2).thin(-5)    // 5 units inward
 loft(s1, s2).thin(5, -3) // dual offset
 ```
 
-All profiles must be sketches with matching topology (same number of wires).
+All profiles must be sketches with matching topology (the same number of loops).
 
 ### Thin in the three modes
 
@@ -205,6 +237,143 @@ The same loft with **Thin** on and a wall of 2:
 ]} />
 
 <ExplainedCode code={loftThinAdd} title="The Add column's code" />
+
+## Surface
+
+The **Solid / Surface** tabs at the top of the dialog choose what the loft makes. **Solid** fills the profiles, as everything above does. **Surface** skins through the same profiles' curves and fills nothing. The result is a [surface](/docs/surfaces/introduction): a body of faces with no thickness and no inside. Closed profiles give the wall of a tube with open ends; open profiles, which a solid cannot use, give a patch whose rim is the first profile, the last one and the two sides that run between their ends.
+
+<ModeTable columns={[
+  {title: 'Open profiles', code: 'loft(low, mid, high).surface()', image: '/img/docs/3d-operations/loft-surface-open.png', description: 'An arc, a line and a wider arc on planes 40 apart: one surface through all three, with a four-sided rim.'},
+  {title: 'Closed profiles', code: 'loft(ringLow, ringHigh).surface()', image: '/img/docs/3d-operations/loft-surface-closed.png', description: 'Two circles give the wall of a flared tube, open at both ends: no caps.'},
+]} />
+
+<ExplainedCode code={loftSurfaceOpenBefore} fileName="skin.part.js" title="The three open curves" />
+
+<ExplainedCode code={loftSurfaceOpen} fileName="skin.part.js" title="The skin" />
+
+<ExplainedCode code={loftSurfaceClosed} fileName="flare.part.js" title="The tube wall" />
+
+Open profiles have two ends each, and the surface joins the ends of one profile to the ends of the next. Which end comes first does not matter: each profile is turned to run the way the one before it runs, so a curve drawn from right to left gives the same surface as one drawn from left to right, untwisted. Profiles made of a different number of pieces — a line, then an arc–line–arc chain — still make one surface: each piece's ends split the other profiles where they land, by distance along each one.
+
+### Open and closed profiles
+
+All the profiles of one loft are open, or all are closed. The options a closed profile takes are not all open to an open one yet:
+
+| Option | Closed profiles | Open profiles |
+|--------|-----------------|---------------|
+| **Start / End condition** — Normal | Yes | Yes, when that end's profile lies in one plane and is not a straight line |
+| **Start / End condition** — Tangent | Yes | No: an open profile has no outward side to leave by |
+| **Guides** | Yes | No, not yet |
+| **Connections** | Yes, as for a solid: planar, one region each | No, not yet |
+
+The dialog reads whether each profile is open from the curves it draws. While one is, the **Guides** and **Connections** slots are greyed out with the reason — *Guides need closed profiles: profile 2 is open.* — and take no clicks, and **Tangent** is greyed out in the condition lists. What the two slots held stays there, greyed, and is not written; it comes back into use once every profile is closed again. A condition set to Tangent is set back to None. Whatever the dialog cannot tell, the preview says under the statement in the engine's words, with what to do.
+
+### On the Surface tab
+
+1. Click **Loft** and choose the **Surface** tab.
+2. Click the profiles, in the order the surface should pass through them — see [What a profile can be](#what-a-profile-can-be). The surface previews in the viewport, and the statement under the dialog ends in `.surface()`.
+3. Set guides, connections and conditions as for a solid, where the profiles take them.
+4. Click **Apply**. The timeline gains a Loft row, and the Shapes panel lists the result as a **Surface**.
+
+Select first to skip the first two steps: two or more curves, or chains of edges of a solid or a surface (<kbd>Ctrl</kbd>-click), selected before you click **Loft** open the dialog on the **Surface** tab with each as a profile, in the order you selected them. Edges that join end to end are one profile; edges apart from each other, profiles of their own. One curve or one chain selected alone is not taken — it may be meant as a guide — nor is a selection that holds faces beside curves, a vertex or a fork: the dialog opens as usual. Two or more faces open it on **Solid**, each face a profile.
+
+<UiFigure
+  src="/img/docs/ui/loft-surface-dialog.png"
+  alt="The Loft dialog on the Surface tab, previewing a skin through three open curves, with the guides and connections greyed out"
+  markers={[
+    {n: 1, x: 72, y: 18.5, label: 'Surface', description: 'The statement ends in .surface(). The Add / Remove / New row and the Scope slot leave the dialog: a surface is always a body of its own.'},
+    {n: 2, x: 72, y: 32.1, label: 'Profiles — in loft order', description: 'One profile per row, numbered, in the order the surface passes through them: a sketch or a curve whole, a single edge of a sketch, or edges of a body. Drag a row by its handle to move it; its ✕ takes it out.'},
+    {n: 3, x: 85.5, y: 41.6, label: 'Pick sketch edges', description: 'Makes a click on a sketch take the one line, arc or spline as a profile instead of the whole sketch. Done goes back to whole sketches.'},
+    {n: 4, x: 72, y: 48.5, label: 'Guides', description: 'Greyed out while a profile is open, with the reason. With closed profiles, as for a solid.'},
+    {n: 5, x: 72, y: 59.3, label: 'Connections', description: 'Greyed out while a profile is open, with the reason. With closed profiles, as for a solid.'},
+    {n: 6, x: 72, y: 69.1, label: 'Start / End condition', description: 'None, Normal or Tangent, as for a solid; Tangent is greyed out while a profile is open.'},
+    {n: 7, x: 72, y: 84, label: 'Thin walls', description: 'Greyed out: a surface has no walls. Thicken it afterwards with Surfaces › Thicken.'},
+    {n: 8, x: 78, y: 96.5, label: 'Statement', description: 'What Apply writes.'},
+  ]}
+/>
+
+The tab changes which controls the dialog shows:
+
+| Control | On the Surface tab |
+|---------|--------------------|
+| **Add / Remove / New**, **Scope** | Hidden. A surface is never fused with or cut from another body. |
+| **Thin walls** | Greyed out, with the reason in its tooltip. |
+| **Guides**, **Connections**, Tangent | As for a solid with closed profiles; greyed out while a profile is open. |
+| The profile list | Named **Profiles — in loft order**, and takes curves as well as sketches. |
+
+### What a profile can be
+
+Each row of the list is one profile, and one argument of `loft()`. While the list is armed (blue border), a click adds a profile at the end, and a click on something the list holds takes it back off, as the ✕ on its chip does:
+
+- **A sketch** is taken whole: click it in the viewport, or click its row in the timeline. Its curves, construction geometry left out, must make one connected curve, open or closed.
+- **A curve** is taken whole: click any edge of a bridge, a composite, a projected curve, a helix or another curve, or its row in the timeline. It need not lie in a plane.
+- **A single edge of a sketch**: click **Pick sketch edges** under the list, then a line, arc or spline of a sketch, or an entity's row in the timeline. The edge is a profile of its own, written as `s.geometries.<name>`; an edge picked of a sketch the list holds whole takes the sketch's place. **Done** goes back to taking sketches whole.
+- **Edges of a solid or a surface** are taken as themselves and make one profile while they run on: an edge that carries on the curve of the last row joins it, and any other edge starts the next profile. Pick the edges of one profile one after another; **double-click** an edge to take its rim loop or its group as one profile at once, or **right-click** it for the groups it belongs to. A click on a picked edge takes it out of its profile.
+- A face is not a profile for a surface. With a face among the profiles the dialog says so and **Apply** waits; take it off or choose **Solid**.
+
+The edges of one profile are written as one selection; edges that need two (an edge of a block and an edge of another feature) are refused: join them into a [composite curve](/docs/curves/composite) first.
+
+<ModeTable columns={[
+  {title: 'Edges of a body', code: 'loft(block.endEdges(), ring).surface()', image: '/img/docs/3d-operations/loft-surface-edges.png', description: 'The four edges round a block\'s top face are one profile, a circle 50 above it the other: a square-to-round hood standing on the block, which is not changed.'},
+  {title: 'Curves of their own', code: 'loft(inner, outer).surface()', image: '/img/docs/3d-operations/loft-surface-helices.png', description: 'Two helices of one turn, radius 20 and 50: the skin between them is a spiral ramp. Profiles need not lie in a plane.'},
+]} />
+
+<ExplainedCode code={loftSurfaceEdges} fileName="hood.part.js" title="The hood" />
+
+<ExplainedCode code={loftSurfaceHelices} fileName="ramp.part.js" title="The ramp" />
+
+### Switching between Solid and Surface
+
+You can switch tabs at any time, in a new dialog and in an edit.
+
+- **The list goes with you.** The profiles keep their rows and their order under both tabs, and so do the guides, the connections and the conditions.
+- **A profile the other kind cannot use keeps its row.** A curve, an edge of a sketch or edges of a body under **Solid**, a face under **Surface**: the dialog names the profile — *Profile 2 is a curve, and a solid fills what its profiles enclose. Take it off, or choose Surface.* — and **Apply** waits until it is taken off or the tab changed back. In an edit, a curve the statement already has stays a profile under **Solid**: a closed one is lofted into a solid by its outline, and an open one is refused in the preview's message.
+- **What only a solid has stays with Solid.** The operation and the scope are kept while Surface shows and are back with Solid. Thin walls is switched off.
+- **Editing.** Double-click a Loft row: it opens on the tab its statement has, each profile and guide on a chip of its own that lights what it names. Change the conditions alone and the profiles are written as they were; the conditions are written as the dialog shows them every time. Switch tabs and **Apply** rewrites the statement: from Solid to Surface, the operation, the scope and thin walls go; from Surface to Solid, `.surface()` goes and the solid is written as an Add unless you choose another tab.
+
+### In code
+
+`.surface()` takes no arguments, and its place in the chain does not matter. Each profile is one argument; `.guides()`, `.connect()` and the conditions are written before `.surface()`:
+
+```js
+loft(a, b, c).surface()                                  // sketches, open or closed
+loft(ring1, ring2).guides(rail).surface()                // closed profiles with a guide
+loft(s, br).surface()                                    // a sketch and a curve
+loft(block.endEdges(), ring).surface()                   // edges of a body
+loft(s.geometries.a1, s2.geometries.a2).surface()        // single edges of sketches
+loft(arcLow, arcHigh).startCondition('normal').surface() // a normal takeoff from an open profile
+```
+
+A surface carries none of the calls that only mean something for a solid, and open profiles not yet all those a closed one takes. Each is refused with its own message, whatever its place in the chain:
+
+| Statement | Message |
+|-----------|---------|
+| `.surface()` with `.thin()` | `loft: .thin() does not apply to a surface.` |
+| `.surface()` with `.add()`, `.remove()` or `.scope()` | `loft: a surface is always a separate body; remove .add().` |
+| A face selection as a profile | `loft: .surface() lofts curves; profile 1 is a face selection.` |
+| A solid or a surface given whole as a profile | `loft: profile 1 is a solid; pick the edges to use.` |
+| A profile of several separate curves | `loft: profile 2 is 2 separate curves, not one connected curve.` |
+| Open and closed profiles together | `loft: profiles 1 and 3 differ: one is open, the other closed.` |
+| `.guides()` or `.connect()` with open profiles | `loft: .guides() needs closed profiles.` |
+| A tangent condition with open profiles | `loft: .startCondition('tangent') needs closed profiles.` |
+| A normal condition from a straight line, or a profile in no one plane | `loft: profile 1 is a straight line, which lies in many planes, so .startCondition('normal') has no plane to leave.` |
+| An open profile without `.surface()` | `loft: profile 1 is open, so it encloses nothing to fill.` |
+| A curve or edges without `.surface()` | `loft: the source has no face to loft.` |
+
+The result answers its own accessors:
+
+```js
+const s = loft(a, b, c).surface()
+
+s.sideFaces()      // every face of the surface (faces() is the same list)
+s.startEdges()     // the first profile, as it lies on the surface
+s.endEdges()       // the last profile
+s.sideEdges()      // the edges running from profile to profile: the seams between
+                   // faces and, for open profiles, the two free sides
+s.boundaryEdges()  // the open rim
+```
+
+The surface's edges are rebuilt by the skin: they lie on the profiles but are not the profiles' own edges. A smooth closed wall, two circles, has no side edge: its seam is not an edge of the surface.
 
 ## Accessing geometry
 

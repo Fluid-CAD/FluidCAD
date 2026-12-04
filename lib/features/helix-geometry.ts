@@ -5,6 +5,7 @@ import { HelixOps } from "../oc/helix-ops.js";
 import { FaceQuery } from "../oc/face-query.js";
 import { EdgeQuery } from "../oc/edge-query.js";
 import { EdgeOps } from "../oc/edge-ops.js";
+import { CurveClassifier } from "../oc/curve-classifier.js";
 import { Convert } from "../oc/convert.js";
 import { CoordinateSystem } from "../math/coordinate-system.js";
 import { Vector3d } from "../math/vector3d.js";
@@ -230,27 +231,27 @@ export function resolveHelixGeometry(
 
 /** A cylindrical or conical face, read as the frame a helix coils around. */
 export function resolveHelixFaceSource(face: Face): HelixSourceKind {
-  const surfaceType = FaceQuery.getSurfaceType(face);
+  const surfaceType = FaceQuery.forBuilding.surfaceType(face);
 
   if (surfaceType === 'cylinder') {
-    const cylinder = FaceQuery.getSurfaceAdaptorCylinderRaw(face.getShape());
+    const cylinder = FaceQuery.gpCylinderOf(face);
     const ax3 = cylinder.Position();
     const cs = Convert.toCoordinateSystemFromGpAx3(ax3, true);
     const radius = cylinder.Radius();
     cylinder.delete();
-    const { vMin, vMax } = FaceQuery.getSurfaceVBoundsRaw(face.getShape());
+    const { vMin, vMax } = FaceQuery.getSurfaceVBounds(face);
     const canon = canonicalizeAxialBounds(cs, vMin, vMax);
     return { kind: 'cylinder-face', cs: canon.cs, radius, vMin: canon.vMin, vMax: canon.vMax };
   }
 
   if (surfaceType === 'cone') {
-    const cone = FaceQuery.getSurfaceAdaptorConeRaw(face.getShape());
+    const cone = FaceQuery.gpConeOf(face);
     const ax3 = cone.Position();
     const cs = Convert.toCoordinateSystemFromGpAx3(ax3, true);
     const semiAngle = cone.SemiAngle();
     const refRadius = cone.RefRadius();
     cone.delete();
-    const { vMin, vMax } = FaceQuery.getSurfaceVBoundsRaw(face.getShape());
+    const { vMin, vMax } = FaceQuery.getSurfaceVBounds(face);
     // For a cone, the V-axis lies along the slant; canonicalizing the
     // CS direction here doesn't simplify the math the same way it does for
     // a cylinder, so leave the cone's frame alone.
@@ -268,8 +269,8 @@ export function resolveHelixEdgeSource(edge: Edge): HelixSourceKind {
 
   if (curveType === 'line') {
     const axis = EdgeOps.edgeToAxis(edge);
-    const params = EdgeQuery.getEdgeCurveParams(edge);
-    const length = Math.abs(params.last - params.first);
+    // Not the parameter range: a straight B-spline's parameters are not lengths.
+    const length = CurveClassifier.classify(edge).length;
     return { kind: 'line-edge', axis, length };
   }
 

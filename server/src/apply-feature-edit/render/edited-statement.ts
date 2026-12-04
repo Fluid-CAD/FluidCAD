@@ -13,13 +13,28 @@ import {
 } from '../features/connector.ts';
 import { renderEditedCopy } from '../features/copy.ts';
 import { ConnectorAxisSpecs } from '../features/connector-axis.ts';
-import { faceProfileRefusal, renderExtrudeStatement, renderFaceTargetExpr, type ExtrudeTargetKind } from '../features/extrude.ts';
+import {
+  faceProfileRefusal,
+  renderExtrudeStatement,
+  renderFaceTargetExpr,
+  surfaceShapeError,
+  type ExtrudeTargetKind,
+} from '../features/extrude.ts';
+import { Directions } from '../features/direction.ts';
 import { renderHelixSourceExpr, renderHelixStatement } from '../features/helix.ts';
+import { renderEditedIntersectionCurve } from '../features/intersection-curve.ts';
 import { renderLoftConnections, renderLoftStatement, resolveLoftSources, validEditCondition } from '../features/loft.ts';
 import { renderEditedMirror } from '../features/mirror.ts';
 import { renderOffsetStatement } from '../features/offset.ts';
 import { renderEditedPlane } from '../features/plane.ts';
-import { renderEditedRepeat, type RepeatEditTargetSource } from '../features/repeat.ts';
+import { renderEditedProjectedCurve } from '../features/projected-curve.ts';
+import { renderEditedOffsetCurve } from '../features/offset-curve.ts';
+import { renderEditedOffsetSurface } from '../features/offset-surface.ts';
+import { renderEditedBridge } from '../features/bridge.ts';
+import { renderEditedFill } from '../features/fill.ts';
+import { renderEditedDeleteFace } from '../features/delete-face.ts';
+import { COMPOSITE_CURVE_FEATURE, renderEditedCompositeCurve } from '../features/composite-curve.ts';
+import { renderEditedRepeat } from '../features/repeat.ts';
 import { renderRevolveAxisExpr, renderRevolveStatement } from '../features/revolve.ts';
 import { renderRibStatement } from '../features/rib.ts';
 import { renderHolePlacementExprs, renderHoleStatement, validHoleFasten, validHoleOptions, type HoleFastenSpec } from '../features/hole.ts';
@@ -27,13 +42,16 @@ import { renderEditedRotate } from '../features/rotate.ts';
 import { renderEditedTranslate } from '../features/translate.ts';
 import { renderEditedSplit } from '../features/split.ts';
 import { renderShellJoinChain, validShellJoin } from '../features/shell.ts';
-import { renderSweepStatement } from '../features/sweep.ts';
+import { OperandPicks } from '../features/operand-picks.ts';
+import { SurfaceProfiles } from '../features/surface-profile.ts';
+import { renderSweepStatement, sweepPathEdit } from '../features/sweep.ts';
 import { renderTextStatement, textLiteralBlank, textOptionsNeedPath, validTextStatementOptions } from '../features/text.ts';
+import { renderEditedThicken } from '../features/thicken.ts';
 import { renderWrapStatement } from '../features/wrap.ts';
 import { CustomFeatureStatement } from '../features/custom.ts';
-import type { ParsedFeatureStatement } from '../parse/parsed-statement.ts';
-import { isAxisProducer, isPlaneProducer, isScopeTargetProducer } from '../producers/predicates.ts';
-import { editedSelectorArgs, editSourceVar } from './edit-sources.ts';
+import { profileArguments, type ParsedFeatureStatement } from '../parse/parsed-statement.ts';
+import { isAxisProducer, isPlaneProducer } from '../producers/predicates.ts';
+import { editedSelectorArgs, editSourceVar, resolveEditedScopeExprs } from './edit-sources.ts';
 import { renderSelectorPartExpr } from './selectors.ts';
 import { validEditOp, type ApplyFeatureEditSpec, type EditRenderSpec } from '../spec.ts';
 import {
@@ -48,23 +66,6 @@ import {
 import { ValueSlots } from '../value-slots.ts';
 
 /**
- * Render the statement `spec`'s dialog options produce over the parsed
- * statement, keeping the expressions the dialog doesn't edit verbatim.
- * Re-sourced slots (a re-picked profile/path/selection) render from
- * `producers`/`parts` through `varFor` — the transform passes its bindings'
- * names, the route's preview passes its namer's, so both emit identical
- * text. Shared with the route's preview so the previewed text is exactly
- * what the transform writes.
- */
-/**
- * Resolve an edited statement's replacement `.scope(…)` list into rendered
- * expressions: `verbatim` keeps re-read the statement's own argument texts
- * by position, re-picked solids render their bound producers' variables. An
- * absent list keeps the statement's own texts; an EMPTY list is legal — it
- * drops the chain (whole-scene fusion). Shared by every feature that writes
- * the chain (rib, extrude, sweep, loft, revolve).
- */
-/**
  * The `.region(…)` list an edit writes: the dialog's full replacement when
  * it sent one (an empty list drops the chain), else the statement's own
  * picks, kept verbatim.
@@ -73,41 +74,15 @@ function editedRegions(edited: RegionName[] | undefined, parsed: RegionName[]): 
   return edited ?? parsed;
 }
 
-function resolveEditedScopeExprs(
-  spec: EditRenderSpec,
-  feature: string,
-  scope: RepeatEditTargetSource[] | undefined,
-  scopeTexts: string[],
-  varFor: (producer: number) => string | null,
-): { exprs: string[] } | { error: string } {
-  if (scope === undefined) {
-    return { exprs: scopeTexts };
-  }
-  if (!Array.isArray(scope)) {
-    return { error: `malformed ${feature} edit spec` };
-  }
-  const usedVerbatim = new Set<number>();
-  const exprs: string[] = [];
-  for (const target of scope) {
-    if (target?.kind === 'verbatim') {
-      if (!Number.isInteger(target.sourceIndex) || target.sourceIndex < 0
-        || target.sourceIndex >= scopeTexts.length || usedVerbatim.has(target.sourceIndex)) {
-        return { error: `malformed ${feature} edit spec: a kept scope target no longer matches the statement` };
-      }
-      usedVerbatim.add(target.sourceIndex);
-      exprs.push(scopeTexts[target.sourceIndex]);
-    } else if (target?.kind === 'feature') {
-      if (!isScopeTargetProducer(spec as ApplyFeatureEditSpec, target.producer)) {
-        return { error: `malformed ${feature} edit spec: a scope target references a non-feature producer` };
-      }
-      exprs.push(varFor(target.producer) ?? spec.producers[target.producer].nameHint ?? 'f');
-    } else {
-      return { error: `malformed ${feature} edit spec: unknown scope target kind` };
-    }
-  }
-  return { exprs };
-}
-
+/**
+ * Render the statement `spec`'s dialog options produce over the parsed
+ * statement, keeping the expressions the dialog doesn't edit verbatim.
+ * Re-sourced slots (a re-picked profile/path/selection) render from
+ * `producers`/`parts` through `varFor` — the transform passes its bindings'
+ * names, the route's preview passes its namer's, so both emit identical
+ * text. Shared with the route's preview so the previewed text is exactly
+ * what the transform writes.
+ */
 export function renderEditedStatement(
   parsed: ParsedFeatureStatement,
   spec: EditRenderSpec,
@@ -141,11 +116,30 @@ export function renderEditedStatement(
     if (!opts || !validEditOp(opts.op) || !validEditThin(opts.thin)
       || !validNonzeroOrNull(opts.distance2) || !validNonzeroOrNull(opts.draft)
       || !validNonzeroOrNull(opts.endOffset)
+      || (opts.surface !== undefined && typeof opts.surface !== 'boolean')
       || typeof opts.symmetric !== 'boolean' || !ValueSlots.validBoolean(opts.drill, kept)) {
       return { error: 'malformed extrude edit spec' };
     }
+    const surface = opts.surface === true;
+    // A surface's re-picked curves: bound sketches or curves, the edges'
+    // selector parts, and the statement's own arguments kept as written.
+    const curves = SurfaceProfiles.edited(opts.profile, spec, profileArguments(parsed));
+    if ('error' in curves) {
+      return { error: `malformed extrude edit spec: ${curves.error}` };
+    }
+    const curvesPicks = curves.picks;
+    const shape = surfaceShapeError({
+      surface,
+      toFace: opts.toFace !== undefined,
+      faceProfile: opts.profile?.kind === 'selector',
+      curvesProfile: curvesPicks !== null,
+      scoped: (opts.scope?.length ?? 0) > 0,
+    });
+    if (shape) {
+      return { error: `malformed extrude edit spec: ${shape}` };
+    }
     // The re-picked faces — the target and a face profile — are one selector
-    // part each, addressed by index.
+    // part each, addressed by index; so are a surface's re-picked edges.
     const partExpr = (index: number): string => {
       const part = spec.parts[index];
       return renderSelectorPartExpr(part, part.producer === null ? null : varFor(part.producer), varFor);
@@ -154,10 +148,11 @@ export function renderEditedStatement(
       Number.isInteger(index) && (index as number) >= 0 && (index as number) < spec.parts.length;
     const faceProfilePart = opts.profile?.kind === 'selector' ? opts.profile.part : null;
     const targetPart = opts.toFace?.kind === 'selector' ? opts.toFace.part ?? 0 : null;
-    if (spec.parts.length !== (faceProfilePart === null ? 0 : 1) + (targetPart === null ? 0 : 1)
+    const curvesParts = SurfaceProfiles.partsOf(curvesPicks ?? []);
+    if (spec.parts.length !== (faceProfilePart === null ? 0 : 1) + (targetPart === null ? 0 : 1) + curvesParts.length
       || (faceProfilePart !== null && (!partAt(faceProfilePart) || faceProfilePart === targetPart))) {
       return {
-        error: targetPart === null && faceProfilePart === null
+        error: targetPart === null && faceProfilePart === null && curvesParts.length === 0
           ? 'malformed extrude edit spec: selector parts without a re-picked face'
           : 'malformed extrude edit spec: a re-picked face is exactly one part',
       };
@@ -213,14 +208,17 @@ export function renderEditedStatement(
         return { error: refusal };
       }
       profileText = partExpr(faceProfilePart);
+    } else if (curvesPicks !== null) {
+      profileText = SurfaceProfiles.render(curvesPicks, spec.parts, OperandPicks.editNamer(spec, varFor), profileArguments(parsed));
     } else if (opts.profile !== undefined && opts.profile.kind === 'sketch') {
-      const varName = editSourceVar(spec, opts.profile.producer, varFor, true);
+      const varName = editSourceVar(spec, opts.profile.producer, varFor);
       if (typeof varName !== 'string') {
         return varName;
       }
       profileText = varName;
     }
-    const scope = resolveEditedScopeExprs(spec, 'extrude', opts.scope, parsed.scopeTexts, varFor);
+    // A surface writes no scope: the statement's own goes with the solid it was.
+    const scope = surface ? { exprs: [] } : resolveEditedScopeExprs(spec, 'extrude', opts.scope, parsed.scopeTexts, varFor);
     if ('error' in scope) {
       return scope;
     }
@@ -302,43 +300,64 @@ export function renderEditedStatement(
   if (parsed.feature === 'sweep') {
     const opts = spec.edit?.sweep;
     if (!opts || !validEditOp(opts.op) || !validEditThin(opts.thin)
+      || (opts.surface !== undefined && typeof opts.surface !== 'boolean')
       || !validEditExtend(opts.extendStart) || !validEditExtend(opts.extendEnd)) {
       return { error: 'malformed sweep edit spec' };
     }
-    let pathText = parsed.pathText;
-    if (opts.path !== undefined && opts.path.kind !== 'keep') {
-      if (opts.path.kind === 'selector') {
-        if (spec.parts.length !== 1) {
-          return { error: 'malformed sweep edit spec: a selector path is exactly one part' };
-        }
-        const part = spec.parts[0];
-        pathText = renderSelectorPartExpr(part, part.producer === null ? null : varFor(part.producer), varFor);
-      } else {
-        const varName = editSourceVar(spec, opts.path.producer, varFor);
-        if (typeof varName !== 'string') {
-          return varName;
-        }
-        pathText = varName;
-      }
-    } else if (spec.parts.length > 0) {
-      return { error: 'malformed sweep edit spec: selector parts without a re-sourced path' };
+    const surface = opts.surface === true;
+    // A surface's re-picked curves: bound sketches or curves, the edges'
+    // selector parts — parts after a re-picked path's, the first — and the
+    // statement's own arguments kept as written.
+    const curves = SurfaceProfiles.edited(opts.profile, spec, profileArguments(parsed));
+    if ('error' in curves) {
+      return { error: `malformed sweep edit spec: ${curves.error}` };
     }
+    const curvesPicks = curves.picks;
+    const shape = SurfaceProfiles.shapeError({
+      surface, curvesProfile: curvesPicks !== null, scoped: (opts.scope?.length ?? 0) > 0,
+    });
+    if (shape) {
+      return { error: `malformed sweep edit spec: ${shape}` };
+    }
+    // The path is one curve operand: kept, a wire statement, or the first
+    // selector part; re-picked edges of the profile are the parts after it.
+    const path = sweepPathEdit(opts.path);
+    const profileParts = SurfaceProfiles.partsOf(curvesPicks ?? []);
+    if (path.kind === 'keep' || path.picks[0].kind !== 'selector') {
+      if (spec.parts.length !== profileParts.length) {
+        return { error: 'malformed sweep edit spec: selector parts without a re-sourced path' };
+      }
+    } else if (spec.parts.length !== 1 + profileParts.length || profileParts.includes(0)) {
+      return { error: 'malformed sweep edit spec: a selector path is exactly one part' };
+    }
+    if (path.kind !== 'keep') {
+      const picks = OperandPicks.validate('curve', path.picks, 'the path', spec);
+      if ('error' in picks) {
+        return { error: `malformed sweep edit spec: ${picks.error}` };
+      }
+    }
+    const [pathText] = OperandPicks.edited(
+      path, [parsed.pathText], spec.parts, producer => varFor(producer) ?? spec.producers[producer].nameHint ?? 's',
+    );
     let profileText = parsed.profileText;
-    if (opts.profile !== undefined && opts.profile.kind !== 'keep') {
+    if (curvesPicks !== null) {
+      profileText = SurfaceProfiles.render(curvesPicks, spec.parts, OperandPicks.editNamer(spec, varFor), profileArguments(parsed));
+    } else if (opts.profile !== undefined && opts.profile.kind === 'sketch') {
       const varName = editSourceVar(spec, opts.profile.producer, varFor);
       if (typeof varName !== 'string') {
         return varName;
       }
       profileText = varName;
     }
-    const scope = resolveEditedScopeExprs(spec, 'sweep', opts.scope, parsed.scopeTexts, varFor);
+    // A surface writes no scope: the statement's own goes with the solid it was.
+    const scope = surface ? { exprs: [] } : resolveEditedScopeExprs(spec, 'sweep', opts.scope, parsed.scopeTexts, varFor);
     if ('error' in scope) {
       return scope;
     }
     return {
       statement: renderSweepStatement(
         {
-          op: opts.op, thin: opts.thin, extendStart: opts.extendStart, extendEnd: opts.extendEnd,
+          op: opts.op, thin: opts.thin, extendStart: opts.extendStart, extendEnd: opts.extendEnd, surface,
           regions: editedRegions(opts.regions, parsed.regions),
         },
         pathText, profileText, scope.exprs,
@@ -379,16 +398,39 @@ export function renderEditedStatement(
     const opts = spec.edit?.revolve;
     if (!opts || !validEditOp(opts.op) || !validEditThin(opts.thin)
       || !validValueExpr(opts.angle, { nonzero: true })
+      || (opts.surface !== undefined && typeof opts.surface !== 'boolean')
       || typeof opts.symmetric !== 'boolean') {
       return { error: 'malformed revolve edit spec' };
     }
+    const surface = opts.surface === true;
+    // A surface's re-picked curves: bound sketches or curves, the edges'
+    // selector parts — parts after a re-picked axis's, the first — and the
+    // statement's own arguments kept as written.
+    const curves = SurfaceProfiles.edited(opts.profile, spec, profileArguments(parsed));
+    if ('error' in curves) {
+      return { error: `malformed revolve edit spec: ${curves.error}` };
+    }
+    const curvesPicks = curves.picks;
+    const shape = SurfaceProfiles.shapeError({
+      surface, curvesProfile: curvesPicks !== null, scoped: (opts.scope?.length ?? 0) > 0,
+    });
+    if (shape) {
+      return { error: `malformed revolve edit spec: ${shape}` };
+    }
+    // A re-picked axis is the first selector part; re-picked edges of the
+    // profile are the parts after it.
+    const profileParts = SurfaceProfiles.partsOf(curvesPicks ?? []);
+    const curvesParts = profileParts.length;
+    if (opts.axis?.kind === 'selector') {
+      if (spec.parts.length !== 1 + curvesParts || profileParts.includes(0)) {
+        return { error: 'malformed revolve edit spec: a re-picked axis is exactly one part' };
+      }
+    } else if (opts.axis === undefined && spec.parts.length !== curvesParts) {
+      return { error: 'malformed revolve edit spec: selector parts without a re-sourced axis' };
+    }
     let axisExpr = parsed.axisText;
     if (opts.axis !== undefined) {
-      if (opts.axis.kind === 'selector') {
-        if (spec.parts.length !== 1) {
-          return { error: 'malformed revolve edit spec: a re-picked axis is exactly one part' };
-        }
-      } else if (opts.axis.kind === 'axis' && !isAxisProducer(spec as ApplyFeatureEditSpec, opts.axis.producer)) {
+      if (opts.axis.kind === 'axis' && !isAxisProducer(spec as ApplyFeatureEditSpec, opts.axis.producer)) {
         return { error: 'malformed revolve edit spec: the axis references a non-axis producer' };
       } else if (opts.axis.kind === 'connector' && !ConnectorAxisSpecs.valid(spec, opts.axis)) {
         return { error: 'malformed revolve edit spec: the axis references a non-connector producer' };
@@ -397,25 +439,26 @@ export function renderEditedStatement(
         return { error: 'malformed revolve edit spec: bad standard axis' };
       }
       axisExpr = renderRevolveAxisExpr(opts.axis, spec.parts, varFor);
-    } else if (spec.parts.length > 0) {
-      return { error: 'malformed revolve edit spec: selector parts without a re-sourced axis' };
     }
     let profileText = parsed.profileText;
-    if (opts.profile !== undefined && opts.profile.kind !== 'keep') {
+    if (curvesPicks !== null) {
+      profileText = SurfaceProfiles.render(curvesPicks, spec.parts, OperandPicks.editNamer(spec, varFor), profileArguments(parsed));
+    } else if (opts.profile !== undefined && opts.profile.kind === 'sketch') {
       const varName = editSourceVar(spec, opts.profile.producer, varFor);
       if (typeof varName !== 'string') {
         return varName;
       }
       profileText = varName;
     }
-    const scope = resolveEditedScopeExprs(spec, 'revolve', opts.scope, parsed.scopeTexts, varFor);
+    // A surface writes no scope: the statement's own goes with the solid it was.
+    const scope = surface ? { exprs: [] } : resolveEditedScopeExprs(spec, 'revolve', opts.scope, parsed.scopeTexts, varFor);
     if ('error' in scope) {
       return scope;
     }
     return {
       statement: renderRevolveStatement(
         {
-          op: opts.op, angle: opts.angle, symmetric: opts.symmetric, thin: opts.thin,
+          op: opts.op, angle: opts.angle, symmetric: opts.symmetric, thin: opts.thin, surface,
           regions: editedRegions(opts.regions, parsed.regions),
         },
         axisExpr, profileText, scope.exprs,
@@ -436,20 +479,17 @@ export function renderEditedStatement(
     }
     let sourceExpr = parsed.sourceText;
     if (opts.source !== undefined) {
-      if (opts.source.kind === 'edge' || opts.source.kind === 'face') {
-        if (spec.parts.length !== 1) {
-          return { error: 'malformed helix edit spec: a re-picked source is exactly one part' };
-        }
-      } else if (opts.source.kind === 'axis'
-        && !isAxisProducer(spec as ApplyFeatureEditSpec, opts.source.producer)) {
-        return { error: 'malformed helix edit spec: the source references a non-axis producer' };
-      } else if (opts.source.kind === 'connector' && !ConnectorAxisSpecs.valid(spec, opts.source)) {
-        return { error: 'malformed helix edit spec: the source references a non-connector producer' };
-      } else if (opts.source.kind === 'standard'
-        && opts.source.axis !== 'x' && opts.source.axis !== 'y' && opts.source.axis !== 'z') {
-        return { error: 'malformed helix edit spec: bad standard axis' };
+      if ((opts.source.kind === 'edge' || opts.source.kind === 'face') && spec.parts.length !== 1) {
+        return { error: 'malformed helix edit spec: a re-picked source is exactly one part' };
       }
-      sourceExpr = renderHelixSourceExpr(opts.source, spec.parts, varFor);
+      const source = Directions.validate(opts.source, spec, 'source');
+      if ('error' in source) {
+        return { error: `malformed helix edit spec: ${source.error}` };
+      }
+      if (source.kind === 'standard-plane' || source.kind === 'plane') {
+        return { error: 'malformed helix edit spec: a helix source is an axis or a face, not a plane' };
+      }
+      sourceExpr = renderHelixSourceExpr(source, spec.parts, varFor);
     } else if (spec.parts.length > 0) {
       return { error: 'malformed helix edit spec: selector parts without a re-sourced source' };
     }
@@ -458,8 +498,14 @@ export function renderEditedStatement(
   if (parsed.feature === 'loft') {
     const opts = spec.edit?.loft;
     if (!opts || !validEditOp(opts.op) || !validEditThin(opts.thin)
+      || (opts.surface !== undefined && typeof opts.surface !== 'boolean')
       || !validEditCondition(opts.startCondition, kept) || !validEditCondition(opts.endCondition, kept)) {
       return { error: 'malformed loft edit spec' };
+    }
+    const surface = opts.surface === true;
+    const shape = SurfaceProfiles.shapeError({ surface, curvesProfile: false, scoped: (opts.scope?.length ?? 0) > 0 });
+    if (shape) {
+      return { error: `malformed loft edit spec: ${shape}` };
     }
     const sources = resolveLoftSources(parsed, spec, varFor);
     if ('error' in sources) {
@@ -470,17 +516,19 @@ export function renderEditedStatement(
       return connections;
     }
     // The guides⊕thin exclusion holds for the statement being WRITTEN — the
-    // edited guide list when one rides the spec, not the stale parsed one.
-    if (sources.guideExprs.length > 0 && opts.thin) {
+    // edited guide list when one rides the spec, not the stale parsed one; a
+    // surface writes no thin walls.
+    if (sources.guideExprs.length > 0 && opts.thin && !surface) {
       return { error: 'loft guides cannot be combined with thin walls' };
     }
-    const scope = resolveEditedScopeExprs(spec, 'loft', opts.scope, parsed.scopeTexts, varFor);
+    // A surface writes no scope: the statement's own goes with the solid it was.
+    const scope = surface ? { exprs: [] } : resolveEditedScopeExprs(spec, 'loft', opts.scope, parsed.scopeTexts, varFor);
     if ('error' in scope) {
       return scope;
     }
     return {
       statement: renderLoftStatement(
-        { op: opts.op, thin: opts.thin, startCondition: opts.startCondition, endCondition: opts.endCondition },
+        { op: opts.op, thin: opts.thin, surface, startCondition: opts.startCondition, endCondition: opts.endCondition },
         sources.profileExprs,
         sources.guideExprs,
         scope.exprs,
@@ -548,6 +596,33 @@ export function renderEditedStatement(
   }
   if (parsed.feature === 'plane') {
     return renderEditedPlane(parsed, spec, varFor);
+  }
+  if (parsed.feature === 'intersection-curve') {
+    return renderEditedIntersectionCurve(parsed, spec, varFor);
+  }
+  if (parsed.feature === 'projected-curve') {
+    return renderEditedProjectedCurve(parsed, spec, varFor);
+  }
+  if (parsed.feature === 'offset-curve') {
+    return renderEditedOffsetCurve(parsed, spec, varFor);
+  }
+  if (parsed.feature === 'offset-surface') {
+    return renderEditedOffsetSurface(parsed, spec, varFor);
+  }
+  if (parsed.feature === 'fill') {
+    return renderEditedFill(parsed, spec, varFor);
+  }
+  if (parsed.feature === 'delete-face') {
+    return renderEditedDeleteFace(parsed, spec, varFor);
+  }
+  if (parsed.feature === 'bridge') {
+    return renderEditedBridge(parsed, spec, varFor);
+  }
+  if (parsed.feature === COMPOSITE_CURVE_FEATURE) {
+    return renderEditedCompositeCurve(parsed, spec, varFor);
+  }
+  if (parsed.feature === 'thicken') {
+    return renderEditedThicken(parsed, spec, varFor);
   }
   if (parsed.feature === 'text') {
     const opts = spec.edit?.text;

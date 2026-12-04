@@ -111,7 +111,7 @@ import { PackageRoots } from '../packages/package-roots.ts';
 import { PackageAssetRoots } from '../packages/package-asset-roots.ts';
 import { PackageManifests } from '../packages/package-manifests.ts';
 import type { PackageResolveError, ResolvedPackage } from '../packages/resolver.ts';
-import { AssemblySummary } from './scene-summary.ts';
+import { AssemblySummary, sceneShapeKindOf } from './scene-summary.ts';
 import type { SceneSummary, SceneSummaryObject, SceneSummaryShape, ShapeList, ShapeListEntry } from './scene-summary.ts';
 import { ShapeLabels } from '../../../lib/dist/rendering/shape-labels.js';
 import { ShapeExportSelection, type ShapeExportRefusal, type ShapeSelection } from './shape-export-selection.ts';
@@ -1984,6 +1984,8 @@ export class FluidCadServer {
             solids: (result.solids ?? []) as GhostSolid[],
             ...(result.frames?.length ? { frames: result.frames as GhostFrame[] } : {}),
             ...(result.derived && Object.keys(result.derived).length ? { derived: { ...result.derived } } : {}),
+            ...(result.warnings?.length ? { warnings: [...result.warnings] as string[] } : {}),
+            ...(typeof result.approximate === 'string' ? { approximate: result.approximate } : {}),
           };
         }
         if (result?.paused === true) {
@@ -2102,7 +2104,7 @@ export class FluidCadServer {
 
   synthesizeApplyFeature(
     refs: { shapeId: string; sub: { type: 'edge' | 'face'; index: number } }[],
-    feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'wrap' | 'helix' | 'project' | 'offset' | 'connector' | 'expose' | 'hole' | 'color',
+    feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'wrap' | 'helix' | 'project' | 'connector' | 'expose' | 'hole' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'split' | 'delete-face',
     value: number | string | undefined,
     chains: {
       seed: { shapeId: string; sub: { type: 'edge' | 'face'; index: number } };
@@ -2238,6 +2240,26 @@ export class FluidCadServer {
       return null;
     }
     return this.sceneManager.resolveStatementPart(scene, loc) ?? null;
+  }
+
+  /**
+   * What the statement at `loc` left in the rendered scene: a curve of its
+   * own (what a wire slot may name whole), a surface (what a surface slot
+   * may). Null when there is no scene, the scene built nothing at that
+   * site, or the workspace kernel predates the question — the code-writing
+   * layer then reads the call itself.
+   */
+  statementProduct(
+    loc: { filePath: string; line: number; column?: number },
+  ): { curve: boolean; surface: boolean } | null {
+    if (!this.sceneManager || !this.sceneManager.resolveStatementProduct) {
+      return null;
+    }
+    const scene = this.previousScenes.get(this.currentFileName);
+    if (!scene) {
+      return null;
+    }
+    return this.sceneManager.resolveStatementProduct(scene, loc) ?? null;
   }
 
   /**
@@ -2432,6 +2454,28 @@ export class FluidCadServer {
       return null;
     }
     return this.sceneManager.expandBucket(scene, ref, before);
+  }
+
+  /**
+   * Whether a picked edge is on a surface's open rim, and its rim loop when
+   * it is — the double-click on an edge. A workspace kernel predating it
+   * answers with a reason.
+   */
+  expandLoop(
+    ref: { shapeId: string; sub: { type: 'edge' | 'face'; index: number } },
+    before?: SelectionBoundary,
+  ): any {
+    if (!this.sceneManager) {
+      return null;
+    }
+    if (!this.sceneManager.expandLoop) {
+      return { ok: false, reason: "the workspace's FluidCAD version does not support loop selection — update its fluidcad dependency" };
+    }
+    const scene = this.previousScenes.get(this.currentFileName);
+    if (!scene) {
+      return null;
+    }
+    return this.sceneManager.expandLoop(scene, ref, before);
   }
 
   listSelectionGroups(
@@ -3518,19 +3562,35 @@ export class FluidCadServer {
         shapes.push({ ...FluidCadServer.summaryShape(s, labels), sceneObjectId: r.id });
       }
     }
+    const measured = shapes.filter(shape => shape.kind && !shape.isMetaShape).map(shape => shape.shapeId);
+    const sizes = measured.length > 0 ? this.sceneManager?.getShapeSizes?.(scene, measured) : undefined;
+    if (sizes) {
+      for (const shape of shapes) {
+        const size = sizes[shape.shapeId];
+        if (size?.area !== undefined) {
+          shape.area = size.area;
+        }
+        if (size?.length !== undefined) {
+          shape.length = size.length;
+        }
+      }
+    }
     return { shapes };
   }
 
   /**
-   * One rendered shape as the summary and the shape list report it: its id
-   * and type, the Shapes panel's `<Type> <n>` label and part (none on a meta
-   * shape, which has no row) and, for a solid, its lineage key.
+   * One rendered shape as the summary and the shape list report it: its id,
+   * type and kind (solid, surface or curve), the Shapes panel's `<Type> <n>`
+   * label and part (none on a meta shape, which has no row) and, for a solid
+   * or a surface, its lineage key.
    */
   private static summaryShape(shape: any, labels: ReadonlyMap<string, { label: string; part: string | null }>): SceneSummaryShape {
     const labelled = labels.get(shape.shapeId);
+    const kind = sceneShapeKindOf(shape.shapeType);
     return {
       shapeId: shape.shapeId,
       type: shape.shapeType,
+      ...(kind ? { kind } : {}),
       ...(labelled ? { label: labelled.label, part: labelled.part } : {}),
       ...(typeof shape.lineageKey === 'string' ? { lineageKey: shape.lineageKey } : {}),
       ...(shape.isMetaShape ? { isMetaShape: true as const } : {}),

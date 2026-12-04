@@ -309,7 +309,6 @@ export abstract class Feature<V extends FeatureValues = FeatureValues, N extends
   private chosenOperation: FeatureOperation | null = null;
   /** What {@link derive} fixed last, and the values with them in place; null while it fixed none. */
   private derivedValues: Readonly<Record<string, FeatureScalar>> = Object.freeze({});
-  private derivedWarnings: readonly string[] = Object.freeze([]);
   private mergedValues: Readonly<V> | null = null;
 
   constructor(values: V) {
@@ -483,9 +482,6 @@ export abstract class Feature<V extends FeatureValues = FeatureValues, N extends
    *   });
    * }
    * ```
-   *
-   * The binding can't free every internal allocation even so — its
-   * `delete()` skips C++ destructors — see `fluidcad/sdk/occt`.
    */
   protected occ<T>(fn: (scope: OccScope) => T): T {
     return OccScope.run(fn, { survivors: () => this.heldShapes() });
@@ -634,11 +630,6 @@ export abstract class Feature<V extends FeatureValues = FeatureValues, N extends
     return this.derivedValues;
   }
 
-  /** The row's non-fatal notices from the last build or preview: a statement's value {@link derive} ignored. */
-  getWarnings(): readonly string[] {
-    return this.derivedWarnings;
-  }
-
   /**
    * Run {@link derive} and take what it fixed into `this.values`: each name
    * a typed-in value of the class, each value a scalar its declaration
@@ -685,7 +676,7 @@ export abstract class Feature<V extends FeatureValues = FeatureValues, N extends
 
   private setDerived(values: Record<string, FeatureScalar>, warnings: string[]): void {
     this.derivedValues = Object.freeze({ ...values });
-    this.derivedWarnings = Object.freeze([...warnings]);
+    this.setWarnings(warnings);
     this.mergedValues = Object.keys(values).length === 0 ? null : Object.freeze({ ...this.inputs.values, ...values }) as Readonly<V>;
   }
 
@@ -1143,12 +1134,6 @@ export abstract class Feature<V extends FeatureValues = FeatureValues, N extends
     return name.charAt(0).toUpperCase() + name.slice(1);
   }
 
-  /**
-   * The scalars and the references by type and id — and, when
-   * {@link derive} fixed values, those under `derived`, with the row's
-   * `warnings` for any the statement passed as well: the editor reads both
-   * off the row.
-   */
   /** Its type, its unit and its typed-in values — those {@link derive} fixed in place of the statement's. */
   override describe(): Readonly<Record<string, unknown>> {
     const scalars = Object.fromEntries(Object.entries(this.values).filter(([, value]) => !(value instanceof SceneObject)
@@ -1156,12 +1141,17 @@ export abstract class Feature<V extends FeatureValues = FeatureValues, N extends
     return Object.freeze({ type: this.getType(), unit: this.getUnit(), ...scalars });
   }
 
+  /**
+   * The scalars and the references by type and id — and, when
+   * {@link derive} fixed values, those under `derived`. The warnings for
+   * any the statement passed as well ride the row beside them
+   * (`getWarnings`): the editor reads both off the row.
+   */
   serialize() {
     const derived = this.derivedValues;
     return {
       ...this.inputs.serialize(),
       ...(Object.keys(derived).length > 0 ? { derived } : {}),
-      ...(this.derivedWarnings.length > 0 ? { warnings: this.derivedWarnings } : {}),
     };
   }
 

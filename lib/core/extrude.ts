@@ -4,11 +4,12 @@ import { Extrude } from "../features/extrude.js";
 import { ExtrudeTwoDistances } from "../features/extrude-two-distances.js";
 import { ExtrudeToFace } from "../features/extrude-to-face.js";
 import { SelectSceneObject } from "../features/select.js";
-import { ExtrudeBase } from "../features/extrude-base.js";
+import { ExtrudeBase, type ProfileSource } from "../features/extrude-base.js";
 import { Extrudable } from "../helpers/types.js";
 import { IExtrude, ISceneObject } from "./interfaces.js";
 import { FaceFilterBuilder } from "../filters/face/face-filter.js";
 import { type NumberParam, isNumberParam, resolveParam } from "./param.js";
+import { ProfileArgument } from "./profile-argument.js";
 
 interface ExtrudeFunction {
   /**
@@ -17,11 +18,20 @@ interface ExtrudeFunction {
    */
   (target?: ISceneObject): IExtrude;
   /**
-   * Extrudes by a given distance.
+   * Extrudes by a given distance. Chain `.surface()` to extrude the
+   * profile's curves without filling them, leaving a surface.
    * @param distance - The extrusion distance
-   * @param target - The sketch or face-bearing scene object to extrude
+   * @param target - The sketch or face-bearing scene object to extrude; with `.surface()`, a sketch, one of its entities (`s.geometries.l1`), a flat curve or a selection of edges
    */
   (distance: NumberParam, target?: ISceneObject): IExtrude;
+  /**
+   * Extrudes several profiles into surfaces in one statement, with
+   * `.surface()`: the curves of them all are one profile, chained together
+   * where they meet.
+   * @param distance - The extrusion distance
+   * @param profiles - The profiles: sketches, single entities of a sketch (`s.geometries.l1`), curves, selections of edges
+   */
+  (distance: NumberParam, ...profiles: ISceneObject[]): IExtrude;
   /**
    * Extrudes between two distances.
    * @param distance1 - The first extrusion distance
@@ -32,9 +42,17 @@ interface ExtrudeFunction {
    * Extrudes between two distances.
    * @param distance1 - The first extrusion distance
    * @param distance2 - The second extrusion distance
-   * @param target - The sketch or face-bearing scene object to extrude
+   * @param target - The sketch or face-bearing scene object to extrude; with `.surface()`, a sketch, one of its entities, a flat curve or a selection of edges
    */
   (distance1: NumberParam, distance2: NumberParam, target: ISceneObject): IExtrude;
+  /**
+   * Extrudes several profiles into surfaces between two distances, with
+   * `.surface()`.
+   * @param distance1 - The first extrusion distance
+   * @param distance2 - The second extrusion distance
+   * @param profiles - The profiles: sketches, single entities of a sketch, curves, selections of edges
+   */
+  (distance1: NumberParam, distance2: NumberParam, ...profiles: ISceneObject[]): IExtrude;
   /**
    * Extrudes up to a specific face.
    * @param face - A face selection to extrude up to
@@ -67,26 +85,9 @@ interface ExtrudeFunction {
   (face: 'last-face', ...filtersAndTarget: [...FaceFilterBuilder[], ISceneObject]): IExtrude;
 }
 
-function isExtrudable(obj: any): obj is Extrudable {
-  return obj instanceof SceneObject && obj.isExtrudable();
-}
-
-function isFaceSource(obj: any): boolean {
-  if (!(obj instanceof SceneObject)) {
-    return false;
-  }
-  if (isExtrudable(obj)) {
-    return false;
-  }
-  if (obj instanceof SelectSceneObject) {
-    return obj.shapeType() === 'face';
-  }
-  return true;
-}
-
 function build(context: SceneParserContext): ExtrudeFunction {
 
-  function doExtrude(params: any[], extrudable?: Extrudable | SceneObject): ExtrudeBase {
+  function doExtrude(params: any[], extrudable?: ProfileSource): ExtrudeBase {
     const defaultDistance = 25;
 
     if (params.length === 0) {
@@ -125,18 +126,7 @@ function build(context: SceneParserContext): ExtrudeFunction {
   //@ts-ignore
   return function extrude() {
     const args = [...arguments];
-
-    let extrudable: Extrudable | SceneObject | undefined;
-    const last = args.length > 0 ? args[args.length - 1] : undefined;
-    if (last !== undefined && isExtrudable(last)) {
-      extrudable = args.pop() as Extrudable;
-    } else if (last !== undefined && args.length >= 2 && isFaceSource(last)) {
-      extrudable = args.pop() as SceneObject;
-      context.addSceneObject(extrudable);
-    } else {
-      extrudable = context.getLastExtrudable() || undefined;
-    }
-
+    const extrudable = ProfileArgument.take(args, context);
     const result = doExtrude(args, extrudable);
     context.addSceneObject(result);
     return result;

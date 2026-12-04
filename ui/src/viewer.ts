@@ -31,8 +31,11 @@ import { STANDARD_PLANE_IDS, StandardPlaneId, StandardPlanes } from './scene/sta
 import { StandardAxes, StandardAxisId } from './scene/standard-axes';
 import { SectionClipper } from './scene/section-clipper';
 import { collectPickCandidates, pickInstanceId } from './interactive/pick-candidates';
+import type { PickOverlay } from './interactive/pick-overlay';
 import { VertexPicking, type VertexPickScope } from './interactive/vertex-picking';
-import { hitIsClipped, hitIsSectioned, pointIsVisible } from './interactive/pick-visibility';
+import {
+  chooseEdgeHit, hitIsClipped, hitIsOnSurface, hitIsSectioned, pointIsVisible, type VisibleEdgeHit,
+} from './interactive/pick-visibility';
 import { EntityGeometry } from './meshes/entity-geometry';
 import { SceneIndex } from './helpers/scene-index';
 import { carryShownKeys, findActiveSketch, isSceneEmpty, isShowableConsumedRow, sourceLocKey } from './helpers/scene-utils';
@@ -115,6 +118,22 @@ type PickResult =
   | { standardPlane: StandardPlaneId }
   | { standardAxis: StandardAxisId };
 
+/**
+ * Whether a construction plane under the cursor — a `plane()` quad, or a
+ * shown origin plane — is the pick. Planes are the lowest-priority targets of
+ * every pick, hover and click alike: they reach well past the model, so
+ * wherever one lies in front of it it would otherwise take the faces, edges
+ * and vertices behind it. Anything else under the cursor wins whatever its
+ * depth — a vertex dot, a connector, a sketch wire, an axis, an edge (a plane
+ * hides none of them), and a visible face, pickable or not under the current
+ * filter. Between the two kinds a `plane()` quad comes first. By the time
+ * this is asked every other target has been tried, so what is left to ask is
+ * whether a face is there.
+ */
+export function planeTakes(planeUnderCursor: boolean, faceUnderCursor: boolean): boolean {
+  return planeUnderCursor && !faceUnderCursor;
+}
+
 function isPlanePick(result: PickResult | null): result is { standardPlane: StandardPlaneId } {
   return result !== null && 'standardPlane' in result;
 }
@@ -128,6 +147,15 @@ function isDatumPick(
   result: PickResult | null,
 ): result is { standardPlane: StandardPlaneId } | { standardAxis: StandardAxisId } {
   return isPlanePick(result) || isAxisPick(result);
+}
+
+/**
+ * A scene pick the pick overlay does not take the pointer from: anything
+ * finer than a face. A face — or nothing — under the pointer yields to an
+ * overlay target there.
+ */
+function outranksPickOverlay(result: PickResult | null): boolean {
+  return result !== null && (isDatumPick(result) || result.sub?.type !== 'face');
 }
 
 // Sketch-wire, axis, plane and connector picks route a dialog action and are
@@ -210,7 +238,6 @@ export class Viewer {
   private fitPolicy: FitPolicy = { ...DEFAULT_FIT_POLICY };
   /** Set by the visitor's first camera gesture — see {@link FitPolicy.refit}. */
   private cameraIsTheVisitors = false;
-  isRegionPicking = false;
   isDrawing = false;
   /**
    * Restricts what pickAt() returns while a pick mode is active (e.g. edge-only
@@ -284,12 +311,6 @@ export class Viewer {
    * the consumer.
    */
   pickSketchWires = false;
-  /**
-   * Opt-in: top-level offset outlines resolve as profile picks (the extrude
-   * dialog). Separate from `pickSketchWires` so the other wire-arming dialogs
-   * (sweep, loft) keep offset edges pickable as plain edges.
-   */
-  pickProfileWires = false;
   /**
    * Makes axis lines (the dashed `axis(…)` guides) pickable, independent of
    * `pickFilter` — the armed revolve dialog enables it so clicking an axis
@@ -407,6 +428,10 @@ export class Viewer {
    */
   private readonly clickInterceptors = new Set<() => boolean>();
   private readonly hoverSuppressors = new Set<() => boolean>();
+  /** The layer of pick targets a dialog draws over the scene — see {@link setPickOverlay}. */
+  private pickOverlay: PickOverlay | null = null;
+  /** The pointer rests on a target of {@link pickOverlay}. */
+  private pickOverlayHovered = false;
   /**
    * Fired after every change to the scene's geometry tree — a render, a mesh
    * rebuild, a visibility or opacity change: what a layer built over the
@@ -439,7 +464,7 @@ export class Viewer {
     // geometry an object of this scene still uses.
     this.unwatchMeshes = meshCache.watch(this.ctx.scene);
     this.connectorPicker = new ConnectorGizmoPicker(() => this.ctx.camera, this.ctx.renderer.domElement);
-    this.vertexPicking = new VertexPicking(this.ctx, () => this.standardPlanes.pickTargets);
+    this.vertexPicking = new VertexPicking(this.ctx);
     this.modeManager = new SceneModeManager(this.ctx);
     this.referenceImage = new ReferenceImageController(this.ctx.scene, new ReferenceImageLoader(), () => this.ctx.requestRender());
     new DialogViewOffset(this.ctx);
@@ -555,14 +580,13 @@ export class Viewer {
 
   /**
    * The document is blank — nothing modelled, only construction geometry at
-   * most. Every feature service ORs this into its own availability rule, so an
-   * empty scene offers the *whole* toolbar (each dialog then opens on its own
-   * empty prompt) instead of collapsing to Import / Sketch / Plane and hiding
-   * what FluidCAD can do from someone starting out.
+   * most. The Curves menu's Helix cell, which greys while the scene offers
+   * nothing to build a helix on, stays live here: a blank document builds one
+   * around a world axis.
    *
    * A rolled-back view is never empty: the services are handed an empty list
-   * on rollbacks (see their `handleSceneRendered`) to hide their buttons, and
-   * that truncated scene must keep hiding them.
+   * on rollbacks (see their `handleSceneRendered`), and that truncated scene
+   * is no blank document.
    */
   get sceneIsEmpty(): boolean {
     return !this.lastRenderIsRollback && isSceneEmpty(this.sceneObjects);
@@ -906,7 +930,7 @@ export class Viewer {
       if (e.button !== 0) {
         return;
       }
-      if (!this.selectionHandler || this.isRegionPicking || this.sketchOwnsPointer) {
+      if (!this.selectionHandler || this.sketchOwnsPointer) {
         return;
       }
       // A gizmo gesture (drag, handle click, typed commit) owns this click
@@ -951,6 +975,10 @@ export class Viewer {
         clientY: e.clientY,
       };
       const result = this.pickAt(e.clientX, e.clientY);
+      if (this.pickOverlayHolds(result, e.clientX, e.clientY)) {
+        this.pickOverlay!.clickAt(e.clientX, e.clientY);
+        return;
+      }
       if (isPlanePick(result)) {
         this.standardPlanePickHandler?.(result.standardPlane);
         return;
@@ -973,7 +1001,7 @@ export class Viewer {
     // fired by the time this arrives (DOM event order), so the handler sees
     // the selection as the clicks left it.
     canvas.addEventListener('dblclick', (e) => {
-      if (!this.doubleClickHandler || this.isRegionPicking || this.sketchOwnsPointer) {
+      if (!this.doubleClickHandler || this.sketchOwnsPointer) {
         return;
       }
       const dx = e.clientX - downX;
@@ -982,7 +1010,9 @@ export class Viewer {
         return; // was a drag (> 8px)
       }
       const result = this.pickAt(e.clientX, e.clientY);
-      if (isDatumPick(result)) {
+      // The two clicks already went to the overlay — the shape behind it is
+      // not what was double-clicked.
+      if (isDatumPick(result) || this.pickOverlayHolds(result, e.clientX, e.clientY)) {
         return;
       }
       this.doubleClickHandler(result?.shapeId ?? null, result?.sub ?? null);
@@ -991,7 +1021,7 @@ export class Viewer {
     // Non-drag right-click. OrbitControls suppresses the browser menu on the
     // canvas; this hook adds pick-aware context actions on top.
     canvas.addEventListener('contextmenu', (e) => {
-      if (!this.contextMenuHandler || this.isRegionPicking || this.sketchOwnsPointer) {
+      if (!this.contextMenuHandler || this.sketchOwnsPointer) {
         return;
       }
       const dx = e.clientX - downX;
@@ -1001,7 +1031,7 @@ export class Viewer {
       }
       e.preventDefault();
       const result = this.pickAt(e.clientX, e.clientY);
-      if (isDatumPick(result)) {
+      if (isDatumPick(result) || this.pickOverlayHolds(result, e.clientX, e.clientY)) {
         return;
       }
       const instanceId = result?.instanceId ?? null;
@@ -1049,7 +1079,6 @@ export class Viewer {
 
     const candidates = collectPickCandidates(this.ctx.scene, {
       sketchWires: this.pickSketchWires,
-      profileWires: this.pickProfileWires,
       axes: this.pickAxes,
       planes: this.pickPlanes,
     });
@@ -1108,9 +1137,10 @@ export class Viewer {
 
   /**
    * Client-side raycaster picking across all shapes.  Returns the closest
-   * front-facing face or edge hit together with its shapeId — or, while the
-   * origin planes are shown and one is the closest visible target, that
-   * plane.
+   * front-facing face or edge hit together with its shapeId — or the
+   * `plane()` quad or shown origin plane under the cursor where nothing else
+   * is: a plane is the lowest-priority target and never hides anything
+   * behind it (see {@link planeTakes}).
    */
   private pickAt(clientX: number, clientY: number): PickResult | null {
     // Connector gizmos render on top of everything (depth-test off), so while
@@ -1181,6 +1211,7 @@ export class Viewer {
     // view removed is skipped — the screen shows what lies behind it. Once
     // a section view has cut a solid open, the first kept hit is what the
     // screen shows even when it is the inside of a far wall (back-facing).
+    // A surface has no inside: its back side is on screen like its front.
     const viewDir = new Vector3();
     camera.getWorldDirection(viewDir);
     let bestFace: (typeof faceHits)[number] | undefined;
@@ -1188,7 +1219,7 @@ export class Viewer {
       if (hitIsClipped(hit)) {
         continue;
       }
-      if (!hit.face || hitIsSectioned(hit)) {
+      if (!hit.face || hitIsSectioned(hit) || hitIsOnSurface(hit)) {
         bestFace = hit;
         break;
       }
@@ -1200,23 +1231,26 @@ export class Viewer {
     }
 
     // Edge visibility test: an edge candidate wins iff the closest point on
-    // it is itself visible — no face (or shown origin plane) strictly in
-    // front of that point along the sight line through it. Testing against
+    // it is itself visible — no face strictly in front of that point along
+    // the sight line through it (a plane hides nothing). Testing against
     // the cursor ray's own face hit instead rejects every concave edge: near
     // a shelled pocket's floor edge the cursor lands on an adjacent face
     // that really is closer than the corner, so only a sub-pixel band over
     // the line ever passed. Through the edge point the adjacent faces sit at
     // the edge's own depth, so a visible concave edge ties within tolerance
     // while an edge behind other geometry stays strictly occluded.
-    const faceDist = bestFace != null ? bestFace.distance : Infinity;
-    const planeDist = planeHits.length > 0 ? planeHits[0].distance : Infinity;
-    const planeQuadDist = planeQuadHits.length > 0 ? planeQuadHits[0].distance : Infinity;
-    const occluders: Object3D[] = [...faceTargets, ...this.standardPlanes.pickTargets];
+    const occluders: Object3D[] = faceTargets;
     // ~2px worth of world units: forgiving of tessellation putting an
     // adjacent face marginally in front of the edge polyline, while a real
     // occluder (a wall between camera and edge) still rejects the edge.
     const tolerance = this.computeEdgePickThreshold() / 4;
     if (this.pickFilter === 'all' || this.pickFilter === 'edge') {
+      // While a dialog takes curves whole (its sketch wires are armed), a
+      // curve of its own lying on the nearest edge wins over it, so the
+      // visible hits behind the nearest are read too; any other pick is the
+      // nearest visible edge.
+      const curvesWhole = this.pickSketchWires;
+      const visible: VisibleEdgeHit[] = [];
       for (const edgeHit of edgeHits) {
         // LineSegments2 hits expose `pointOnLine` (closest point on the
         // segment in world space); legacy Line hits carry it as `point`.
@@ -1225,17 +1259,20 @@ export class Viewer {
         if (hitIsClipped(edgeHit, pointOnLine)) {
           continue;
         }
-        if (this.isPointVisible(pointOnLine, occluders, tolerance)) {
-          const edgeIndex = edgeHit.object.userData.edgeIndex as number;
-          const shapeId = this.findShapeIdForObject(edgeHit.object);
-          if (shapeId) {
-            return {
-              shapeId,
-              sub: { type: 'edge', index: edgeIndex },
-              instanceId: this.findInstanceIdForObject(edgeHit.object),
-            };
+        if (this.isPointVisible(pointOnLine, occluders, tolerance) && this.findShapeIdForObject(edgeHit.object)) {
+          visible.push({ hit: edgeHit, point: pointOnLine });
+          if (!curvesWhole) {
+            break;
           }
         }
+      }
+      const edge = chooseEdgeHit(visible, curvesWhole, tolerance)?.hit;
+      if (edge) {
+        return {
+          shapeId: this.findShapeIdForObject(edge.object),
+          sub: { type: 'edge', index: edge.object.userData.edgeIndex as number },
+          instanceId: this.findInstanceIdForObject(edge.object),
+        };
       }
     }
 
@@ -1251,19 +1288,16 @@ export class Viewer {
       }
     }
 
-    // A construction-plane quad behaves like an origin plane: it wins only
-    // where it is the closest visible target — ties go to coplanar geometry
-    // and to the origin planes (a plane coincident with 'xy' sketches as 'xy').
-    if (planeQuadHits.length > 0 && planeQuadDist < faceDist - 1e-3 && planeQuadDist < planeDist - 1e-3) {
+    // Last of all the planes, only where nothing else is under the cursor,
+    // whatever lies nearer the camera: a `plane()` quad, then an origin plane.
+    const faceUnderCursor = bestFace !== undefined;
+    if (planeTakes(planeQuadHits.length > 0, faceUnderCursor)) {
       const shapeId = this.findShapeIdForObject(planeQuadHits[0].object);
       if (shapeId) {
         return { shapeId, sub: { type: 'plane', index: 0 } };
       }
     }
-
-    // An origin plane wins where it is the closest visible target; the tie
-    // goes to coplanar geometry (sketching on the face that lies ON a plane).
-    if (planeHits.length > 0 && planeDist < faceDist - 1e-3) {
+    if (planeTakes(planeHits.length > 0, faceUnderCursor)) {
       const planeId = this.standardPlanes.planeIdFor(planeHits[0].object);
       if (planeId) {
         return { standardPlane: planeId };
@@ -1574,7 +1608,7 @@ export class Viewer {
     if (!isRollback) {
       const activeObject = findActiveSketch(sceneObjects);
 
-      // A disabled mode manager (suspendSketchEditing / region picking) makes
+      // A disabled mode manager (suspendSketchEditing) makes
       // a trailing sketch render like any other scene — no camera lock, no
       // ghosting — so faces stay pickable in the free 3D view. A trailing
       // sketch that carries `.close()` never enters (findActiveSketch).
@@ -1607,7 +1641,7 @@ export class Viewer {
         : null;
     }
 
-    const mesh = buildSceneMesh(sceneObjects, this.activeSketchId, this.ctx.camera, this.isRegionPicking, isRollback, this.shownIds());
+    const mesh = buildSceneMesh(sceneObjects, this.activeSketchId, this.ctx.camera, isRollback, this.shownIds());
     this.ctx.scene.add(mesh);
     this.syncReferenceImages(sceneObjects);
     this.applyShapeOverridesAndPrune(sceneObjects);
@@ -1632,7 +1666,7 @@ export class Viewer {
     // mode (skip if viewport barely changed).
     // Skip when in sketch mode on first render — positionCameraForSketch already centered on origin.
     const autoRefit = this.fitPolicy.refit === 'auto' && !this.cameraIsTheVisitors;
-    if (autoRefit || (!this.hasRendered && !this.modeManager.isSketchMode) || (this.modeManager.isSketchMode && !this.sketchCameraHeld && !isRollback && !this.isRegionPicking && !this.isDrawing)) {
+    if (autoRefit || (!this.hasRendered && !this.modeManager.isSketchMode) || (this.modeManager.isSketchMode && !this.sketchCameraHeld && !isRollback && !this.isDrawing)) {
       const parts = geometryPartsOf(mesh);
       const box = unionBox(parts);
       if (!box.isEmpty() && this.shouldAutoFit(box)) {
@@ -1718,6 +1752,53 @@ export class Viewer {
     return () => {
       this.hoverSuppressors.delete(fn);
     };
+  }
+
+  /**
+   * Install (or, with null, remove) the layer of pick targets a dialog draws
+   * over the scene. Its targets are see-through, so they share the pointer
+   * with the scene instead of suspending its picking: a target under the
+   * pointer takes the hover and the click ahead of the face behind it — or
+   * of nothing at all — while the finer scene picks (an edge, a vertex, a
+   * sketch wire, an axis, a datum) keep theirs. Everywhere else the scene
+   * picks as usual.
+   */
+  setPickOverlay(overlay: PickOverlay | null): void {
+    if (this.pickOverlay === overlay) {
+      return;
+    }
+    this.releasePickOverlayHover();
+    this.pickOverlay = overlay;
+  }
+
+  /** The overlay, not the scene pick `result`, owns the pointer at this position. */
+  private pickOverlayHolds(result: PickResult | null, clientX: number, clientY: number): boolean {
+    return this.pickOverlay !== null && !outranksPickOverlay(result) && this.pickOverlay.contains(clientX, clientY);
+  }
+
+  /** Move the overlay's hover to the pointer; true when the overlay holds it. */
+  private hoverPickOverlay(result: PickResult | null, clientX: number, clientY: number): boolean {
+    if (!this.pickOverlayHolds(result, clientX, clientY)) {
+      this.releasePickOverlayHover();
+      return false;
+    }
+    // Nothing of the scene stays lit under a pointer the overlay holds.
+    if (this.hoverState) {
+      this.clearSceneHover();
+    }
+    this.pickOverlay!.hoverAt(clientX, clientY);
+    this.pickOverlayHovered = true;
+    this.ctx.renderer.domElement.style.cursor = 'pointer';
+    return true;
+  }
+
+  private releasePickOverlayHover(): void {
+    if (!this.pickOverlayHovered) {
+      return;
+    }
+    this.pickOverlayHovered = false;
+    this.pickOverlay?.clearHover();
+    this.ctx.renderer.domElement.style.cursor = '';
   }
 
   private clickIntercepted(): boolean {
@@ -1864,7 +1945,7 @@ export class Viewer {
     this.ctx.render();
   }
 
-  /** Tint one whole shape (all faces of a solid, or its edges) in place. */
+  /** Tint one whole shape (all faces of a body, or its edges) in place. */
   private applyShapeHighlight(shapeId: string, instanceId: string | null = null, tint: Color | null = null): void {
     const part = this.findShapeById(shapeId);
     if (!part) return;
@@ -1874,7 +1955,7 @@ export class Viewer {
     const group = this.findMeshByShapeId(shapeId, scope);
     if (!group) return;
 
-    const isFaceHighlight = part.shapeType === 'solid' || part.shapeType === 'face';
+    const isFaceHighlight = part.shapeType === 'solid' || part.shapeType === 'surface' || part.shapeType === 'face';
 
     group.traverse((child) => {
       if (!(child as any).material) return;
@@ -2047,6 +2128,7 @@ export class Viewer {
       switch (part.shapeType) {
         case 'face':
         case 'solid':
+        case 'surface':
           group = new FaceMesh(part, { color });
           break;
         case 'edge':
@@ -2249,17 +2331,7 @@ export class Viewer {
       const overlayGeo = new BufferGeometry();
       overlayGeo.setAttribute('position', new BufferAttribute(positions, 3));
 
-      // No depth write, and slotted between solid faces (renderOrder 1) and
-      // edge lines (renderOrder 2): edges depth-test against the pushed-back
-      // base face and draw on top, so boundaries between two highlighted
-      // faces stay visible.
-      const overlayMat = new MeshPhongMaterial({
-        color: tint ?? themeColors.highlightColor,
-        depthWrite: false,
-        polygonOffset: true,
-        polygonOffsetFactor: -2,
-        polygonOffsetUnits: -1,
-      });
+      const overlayMat = EntityGeometry.faceOverlayMaterial(tint ?? themeColors.highlightColor);
       overlayMat.clippingPlanes = this.overlayClipPlanes;
 
       const overlayMesh = new Mesh(overlayGeo, overlayMat);
@@ -2331,7 +2403,7 @@ export class Viewer {
     });
 
     canvas.addEventListener('mousemove', (e) => {
-      if (this.isMouseDown || this.isRegionPicking || this.sketchOwnsPointer) {
+      if (this.isMouseDown || this.sketchOwnsPointer) {
         return;
       }
       // Authoritative drag-active gate. `isMouseDown` above is mouse-event
@@ -2374,7 +2446,7 @@ export class Viewer {
     // The pointer sits on a tool handle (gizmo) — part hover must not paint
     // underneath it.
     if (this.hoverSuppressed()) {
-      if (this.hoverState) {
+      if (this.hoverState || this.pickOverlayHovered) {
         this.clearHover();
       }
       return;
@@ -2411,6 +2483,10 @@ export class Viewer {
     if (this.standardAxes.setHover(null)) {
       this.ctx.renderer.domElement.style.cursor = '';
       this.ctx.requestRender();
+    }
+
+    if (this.hoverPickOverlay(result, clientX, clientY)) {
+      return;
     }
 
     // Track which instance the cursor is on. The controller reveals its
@@ -2492,6 +2568,12 @@ export class Viewer {
   }
 
   clearHover(): void {
+    this.releasePickOverlayHover();
+    this.clearSceneHover();
+  }
+
+  /** Drop the hover the scene's own shapes wear — the pick overlay keeps its own. */
+  private clearSceneHover(): void {
     this.vertexPicking?.setHover(null);
     this.removeHoverDecorations();
 
@@ -2562,17 +2644,7 @@ export class Viewer {
       const overlayGeo = new BufferGeometry();
       overlayGeo.setAttribute('position', new BufferAttribute(new Float32Array(newPositions), 3));
 
-      // No depth write, and slotted between solid faces (renderOrder 1) and
-      // edge lines (renderOrder 2): edges depth-test against the pushed-back
-      // base face and draw on top, so boundaries between two highlighted
-      // faces stay visible.
-      const overlayMat = new MeshPhongMaterial({
-        color: themeColors.highlightColor,
-        depthWrite: false,
-        polygonOffset: true,
-        polygonOffsetFactor: -2,
-        polygonOffsetUnits: -1,
-      });
+      const overlayMat = EntityGeometry.faceOverlayMaterial(themeColors.highlightColor);
       overlayMat.clippingPlanes = this.overlayClipPlanes;
 
       const overlayMesh = new Mesh(overlayGeo, overlayMat);
@@ -2584,14 +2656,18 @@ export class Viewer {
     this.ctx.requestRender();
   }
 
+  /**
+   * Tint the hovered edge. While a dialog takes curves (its sketch wires
+   * armed), a click on an edge of a curve of its own takes that curve — the
+   * whole wire the edge is drawn in: one loop of an intersection, a helix,
+   * a composite — so hovering one edge of it lights all of it.
+   */
   private applyHoverEdge(shapeId: string, edgeIndex: number, instanceId: string | null): void {
     const scope = this.resolveScope(instanceId);
     if (!scope) return;
+    const lines: Object3D[] = [];
     scope.traverse((obj) => {
       if (!(obj as LineSegments).isLine && !obj.userData.isEdgeLine) {
-        return;
-      }
-      if (obj.userData.edgeIndex !== edgeIndex) {
         return;
       }
 
@@ -2604,15 +2680,20 @@ export class Viewer {
         }
         cur = cur.parent;
       }
-      if (!belongsToShape) {
-        return;
+      if (belongsToShape) {
+        lines.push(obj);
       }
-
+    });
+    const hovered = lines.filter(line => line.userData.edgeIndex === edgeIndex);
+    const lit = this.pickSketchWires && hovered.some(line => line.userData.curveEdge)
+      ? lines.filter(line => line.userData.curveEdge)
+      : hovered;
+    for (const obj of lit) {
       obj.userData.hoverOriginalColor = (obj as any).material.color.getHex();
       (obj as any).material.color.set(themeColors.highlightColor);
       obj.userData.hoverOriginalLineWidth = (obj as any).material.linewidth;
       (obj as any).material.linewidth = HOVER_EDGE_LINE_WIDTH;
-    });
+    }
 
     this.ctx.requestRender();
   }
@@ -2852,7 +2933,7 @@ export class Viewer {
       return;
     }
     this.removeCompiledMesh();
-    const mesh = buildSceneMesh(this.sceneObjects, this.activeSketchId, this.ctx.camera, this.isRegionPicking, this.lastRenderIsRollback, this.shownIds());
+    const mesh = buildSceneMesh(this.sceneObjects, this.activeSketchId, this.ctx.camera, this.lastRenderIsRollback, this.shownIds());
     this.ctx.scene.add(mesh);
     this.syncReferenceImages(this.sceneObjects);
     this.applyShapeOverridesAndPrune(this.sceneObjects);
@@ -3073,13 +3154,13 @@ export class Viewer {
     }
   }
 
-  private tintForGhosting(node: Object3D, bg: Color, insideSolid: boolean): void {
+  private tintForGhosting(node: Object3D, bg: Color, insideBody: boolean): void {
     if (node.userData.isSketchRoot) { return; }
     if (node.renderOrder >= 999) { return; }
-    const factor = insideSolid && node.userData.isEdgeLine
+    const factor = insideBody && node.userData.isEdgeLine
       ? SKETCH_GHOST_EDGE_TINT_FACTOR
       : SKETCH_GHOST_TINT_FACTOR;
-    insideSolid = insideSolid || !!node.userData.isSolid;
+    insideBody = insideBody || !!node.userData.isSolid || !!node.userData.isSurface;
 
     const mat = (node as any).material;
     if (mat) {
@@ -3094,7 +3175,7 @@ export class Viewer {
     }
 
     for (const c of node.children) {
-      this.tintForGhosting(c, bg, insideSolid);
+      this.tintForGhosting(c, bg, insideBody);
     }
   }
 

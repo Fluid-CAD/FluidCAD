@@ -16,7 +16,7 @@ Fillet rounds edges with a given radius, replacing the sharp edge with a smooth 
 ## In the viewport
 
 1. Click **Fillet** on the toolbar. A small panel opens beside the model.
-2. Click the edges to round. Hold <kbd>Ctrl</kbd> or <kbd>Shift</kbd> to add edges one by one, double-click an edge to take the whole bucket it belongs to, or right-click a pick for the multi-select menu: the **tangent chain** the edge belongs to, edges of the **same type** or equal length, the producing feature's buckets (*Extrude End Edges*, *Side Edges* …) and *Select other*. Hovering a menu item previews what it would select.
+2. Click the edges to round. Hold <kbd>Ctrl</kbd> or <kbd>Shift</kbd> to add edges one by one, double-click an edge to take the whole bucket it belongs to, or right-click a pick for the multi-select menu: the **tangent chain** the edge belongs to, the **loop** of each face the edge bounds (*Outer Loop of Planar Face* …), edges of the **same type** or equal length, the producing feature's buckets (*Extrude End Edges*, *Side Edges* …) and *Select other*. Hovering a menu item previews what it would select.
 3. Type the radius and click **Apply**.
 
 <UiFigure
@@ -64,6 +64,15 @@ fillet(5)                      // fillets the selected vertical edges
 ```
 
 See [Selection and filters](/docs/3d-operations/selection-and-filters) for the filters.
+
+:::note[Only edges of solids]
+Fillet rounds solids. In a model that also holds a surface — from an [imported STEP file](/docs/import-export/import) — an unscoped `select(edge())` picks up the surface's edges too, and the fillet stops with `fillet: edge selection 1 holds a surface edge; fillet works on solids.` Add `.ofSolid()` to the filter to keep only the solids' edges:
+
+```js
+select(edge().ofSolid().verticalTo("xy"))
+fillet(5)
+```
+:::
 
 :::tip[Rounding a sketch corner instead]
 This page is about rounding the edges of a solid. To round a corner *inside* a sketch — trimming two lines and inserting a tangent arc before anything is extruded — use the sketcher's own tool, described on the [sketch Fillet tool](/docs/sketching/tools/fillet) page.

@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { CONFIGURATIONS_AFTER_PARAM_MESSAGE, lintFluidJs } from '../src/lint-fluid-js.ts';
+import { CONFIGURATIONS_AFTER_PARAM_MESSAGE, lintFluidJs, listEngineSymbols } from '../src/lint-fluid-js.ts';
 import { CONFIGURATIONS_IN_PARAMS_FILE_MESSAGE } from '../src/global-params/lint.ts';
 import { PartRules } from '../../lib/dist/index.js';
+import * as core from '../../lib/dist/core/index.js';
 
 describe('lintFluidJs', () => {
   it('reports every FluidCAD symbol used without an import', async () => {
@@ -151,6 +152,27 @@ describe('lintFluidJs', () => {
     expect(result.missing).toEqual([{ symbol: 'axis', module: 'fluidcad/core', line: 8, column: 9 }]);
   });
 
+  it('treats the parameters of a function declaration as bindings inside it', async () => {
+    const code = [
+      'function area(sketch, { plane }, ...extrude) { return [sketch.geometries, plane, extrude]; }',
+      'function* each(line) { yield line; }',
+      'console.log(area, each);',
+      '',
+    ].join('\n');
+    const result = await lintFluidJs(code);
+    expect(result.missing).toEqual([]);
+  });
+
+  it('still reports a symbol used outside the function declaration whose parameter has its name', async () => {
+    const code = [
+      'function area(sketch) { return sketch.geometries; }',
+      'area(sketch("xy", () => {}));',
+      '',
+    ].join('\n');
+    const result = await lintFluidJs(code);
+    expect(result.missing).toEqual([{ symbol: 'sketch', module: 'fluidcad/core', line: 1, column: 5 }]);
+  });
+
   it('records the first occurrence line/column for each missing symbol', async () => {
     const code = [
       '// line 0',
@@ -262,6 +284,22 @@ describe('lintFluidJs — unit() placement diagnostics', () => {
     expect(result.diagnostics[0].message).toBe("Unknown length unit 'yd'. Use one of: mm, cm, m, in, ft.");
   });
 
+  it("does not count a call of the file's own function as geometry, whatever engine statement shares its name", async () => {
+    const declared = await lintFluidJs(
+      `import { unit, extrude } from 'fluidcad/core';\nfunction line(a, b) { return [a, b]; }\nconst point = (x) => [x, 0];\nconst ends = line(point(0), point(1));\nunit('mm');\nextrude(ends.length);\n`,
+    );
+    expect(declared.diagnostics).toEqual([]);
+    const imported = await lintFluidJs(
+      `import { unit } from 'fluidcad/core';\nimport { line } from './helpers.js';\nconst ends = line(0, 1);\nunit('mm');\n`,
+    );
+    expect(imported.diagnostics).toEqual([]);
+    // The engine's own statement still counts, imported as it is or under another name.
+    const engine = await lintFluidJs(
+      `import { unit, sketch, line as edge } from 'fluidcad/core';\nsketch('xy', () => { edge([0, 0], [1, 0]); });\nunit('mm');\n`,
+    );
+    expect(engine.diagnostics.map((d) => d.line)).toEqual([2]);
+  });
+
   it("leaves a user's own unit binding alone", async () => {
     const result = await lintFluidJs(
       `import { extrude } from 'fluidcad/core';\nfunction unit(v) { return v; }\nextrude(5);\nunit('whatever');\nunit(3);\n`,
@@ -280,6 +318,135 @@ describe('lintFluidJs — sketch curve symbols', () => {
     const result = await lintFluidJs(code);
     expect(result.missing.map((m) => m.symbol).sort()).toEqual(['bezier', 'sketch', 'spline']);
     expect(result.suggestion).toBe('import { bezier, sketch, spline } from "fluidcad/core";');
+  });
+});
+
+describe('lintFluidJs — curve, a name models already use', () => {
+  it('asks for the import when curve() is called without one', async () => {
+    const code = [
+      'import { sketch, line } from "fluidcad/core";',
+      'const a = sketch("xy", () => { line([0, 0], [10, 0]); });',
+      'const path = curve(a);',
+      '',
+    ].join('\n');
+    const result = await lintFluidJs(code);
+    expect(result.missing).toEqual([{ symbol: 'curve', module: 'fluidcad/core', line: 2, column: 13 }]);
+    expect(result.suggestion).toBe('import { curve } from "fluidcad/core";');
+  });
+
+  it('accepts curve() with its import', async () => {
+    const code = [
+      'import { sketch, line, curve } from "fluidcad/core";',
+      'const a = sketch("xy", () => { line([0, 0], [10, 0]); });',
+      'const path = curve(a);',
+      '',
+    ].join('\n');
+    expect((await lintFluidJs(code)).missing).toEqual([]);
+  });
+
+  it('leaves a variable named curve alone: declared at the top level and read through', async () => {
+    const code = [
+      'import { sketch, line, extrude, project, sweep } from "fluidcad/core";',
+      'const s = sketch("xy", () => { line([0, 0], [10, 0]); });',
+      'const body = extrude(5);',
+      'const curve = project(s, body.endFaces());',
+      'const end = curve.end();',
+      'sweep(curve, s);',
+      'const list = [curve, { curve }, { path: curve }];',
+      '',
+    ].join('\n');
+    expect((await lintFluidJs(code)).missing).toEqual([]);
+  });
+
+  it('leaves a variable named curve alone inside a part body, and let, var and destructured ones', async () => {
+    const code = [
+      'import { part, sketch, line, helix, sweep } from "fluidcad/core";',
+      'export const spring = part("Spring", () => {',
+      '  const curve = helix("z");',
+      '  const s = sketch("xy", () => { line([0, 0], [10, 0]); });',
+      '  sweep(curve, s);',
+      '  return { start: curve.start() };',
+      '});',
+      'export const other = part("Other", () => {',
+      '  let curve;',
+      '  curve = helix("z");',
+      '  var again = curve.end();',
+      '  const { curve: renamed, ...rest } = { curve };',
+      '  return [again, renamed, rest];',
+      '});',
+      'export const third = part("Third", () => {',
+      '  const { curve } = { curve: helix("z") };',
+      '  const [first = curve] = [];',
+      '  return first;',
+      '});',
+      '',
+    ].join('\n');
+    expect((await lintFluidJs(code)).missing).toEqual([]);
+  });
+
+  it('leaves a parameter named curve alone: of a function, an arrow, a method, a callback and a loop', async () => {
+    const code = [
+      'import { helix } from "fluidcad/core";',
+      'function lengthOf(curve) { return curve.edges(); }',
+      'const ends = (curve) => [curve.start(), curve.end()];',
+      'const first = curve => curve.edges(0);',
+      'const tools = { read(curve) { return curve.start(); } };',
+      'const withDefault = (curve = helix("z")) => curve;',
+      'const spread = (...curve) => curve.length;',
+      'const named = ({ curve }) => curve;',
+      'for (const curve of [helix("z")]) { lengthOf(curve); }',
+      '[helix("z")].forEach((curve, i) => ends(curve)[i]);',
+      'try { first(null); } catch (curve) { console.log(curve); }',
+      'console.log(tools, withDefault, spread, named);',
+      '',
+    ].join('\n');
+    expect((await lintFluidJs(code)).missing).toEqual([]);
+  });
+
+  it('leaves a function of the file named curve alone, and a property or a key of that name', async () => {
+    const code = [
+      'import { sketch, spline } from "fluidcad/core";',
+      'function curve(t) { return [10 * Math.cos(t), 10 * Math.sin(t)]; }',
+      'const options = { curve: 3 };',
+      'sketch("xy", () => { spline(curve(0), curve(1), curve(2)); });',
+      'console.log(options.curve, options["curve"]);',
+      '',
+    ].join('\n');
+    expect((await lintFluidJs(code)).missing).toEqual([]);
+  });
+
+  it('still asks for the import outside the scope that declares the name', async () => {
+    const code = [
+      'import { part, helix } from "fluidcad/core";',
+      'export const a = part("A", () => {',
+      '  const curve = helix("z");',
+      '  return curve;',
+      '});',
+      'export const b = part("B", () => curve(helix("z")));',
+      '',
+    ].join('\n');
+    expect((await lintFluidJs(code)).missing).toEqual([{ symbol: 'curve', module: 'fluidcad/core', line: 5, column: 33 }]);
+  });
+
+  it("does not count a call of the file's own curve function as geometry before unit()", async () => {
+    const own = [
+      'import { unit, sketch, spline } from "fluidcad/core";',
+      'const curve = (t) => [10 * Math.cos(t), 10 * Math.sin(t)];',
+      'const points = [0, 1, 2].map((t) => curve(t));',
+      'const first = curve(0);',
+      "unit('mm');",
+      'sketch("xy", () => { spline(...points, first); });',
+      '',
+    ].join('\n');
+    expect((await lintFluidJs(own)).diagnostics).toEqual([]);
+
+    const engine = [
+      'import { unit, helix, curve } from "fluidcad/core";',
+      'const path = curve(helix("z"));',
+      "unit('mm');",
+      '',
+    ].join('\n');
+    expect((await lintFluidJs(engine)).diagnostics.map((d) => d.line)).toEqual([2]);
   });
 });
 
@@ -466,5 +633,30 @@ describe('lintFluidJs — generated definitions', () => {
       ['Generator', 'fluidcad/sdk'],
     ]);
     expect(result.suggestion).toBe('import { defineAssembly, definePart, Generator } from "fluidcad/sdk";');
+  });
+});
+
+describe('lintFluidJs — the core symbol list', () => {
+  /** Exports of fluidcad/core that are engine helpers, not statements a model calls. */
+  const ENGINE_HELPERS = new Set(['resolveParam', 'isNumberParam', 'isBooleanParam']);
+
+  it('lists every public export of lib/core/index.ts, and nothing else', () => {
+    const exported = Object.keys(core).filter((name) => !ENGINE_HELPERS.has(name)).sort();
+    const listed = listEngineSymbols()
+      .filter((symbol) => symbol.module === 'fluidcad/core')
+      .map((symbol) => symbol.name)
+      .sort();
+    expect(listed).toEqual(exported);
+  });
+
+  it('asks for the import of helix, wrap and text', async () => {
+    const result = await lintFluidJs('helix("z", 10, 2);\nwrap(1);\nsketch("xy", () => text("A"));\n');
+    expect(result.missing.map((m) => m.symbol).sort()).toEqual(['helix', 'sketch', 'text', 'wrap']);
+  });
+
+  it('asks for the import of param, and still lets it precede unit()', async () => {
+    const result = await lintFluidJs("const w = param('w', 4);\nunit('in');\n");
+    expect(result.missing.map((m) => m.symbol).sort()).toEqual(['param', 'unit']);
+    expect(result.diagnostics ?? []).toEqual([]);
   });
 });

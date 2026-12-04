@@ -1,12 +1,12 @@
 import { BuildSceneObjectContext, SceneObject } from "../common/scene-object.js";
 import { Edge, Face, Shape } from "../common/shapes.js";
-import { ExtrudeBase } from "./extrude-base.js";
+import { ExtrudeBase, type ProfileSource } from "./extrude-base.js";
+import { ExtrudeSurface } from "./extrude-surface.js";
 import { disposeBuildTemporaries } from "./build-temporaries.js";
 import { FaceBoundedSweep } from "./face-bounded-sweep.js";
 import { fuseWithSceneObjects, cutWithSceneObjects } from "../helpers/scene-helpers.js";
 import { Explorer } from "../oc/explorer.js";
 import { Extrudable } from "../helpers/types.js";
-import { FaceMaker2 } from "../oc/face-maker2.js";
 import { ThinFaceMaker } from "../oc/thin-face-maker.js";
 import { FaceFilterBuilder } from "../filters/face/face-filter.js";
 import { ShapeFilter } from "../filters/filter.js";
@@ -14,13 +14,19 @@ import { ShapeFilter } from "../filters/filter.js";
 export class ExtrudeToFace extends ExtrudeBase {
   constructor(
     public face: SceneObject | 'first-face' | 'last-face',
-    source?: Extrudable | SceneObject,
+    source?: ProfileSource,
     private faceFilters: FaceFilterBuilder[] = []) {
 
     super(source);
   }
 
   build(context: BuildSceneObjectContext) {
+    if (this.isSurface()) {
+      ExtrudeSurface.refuseUpToFace(this);
+    }
+
+    this.requireOneProfile();
+    this.requireFillableSource();
     const allSceneObjects = context.getSceneObjects();
     const sceneObjects = this.resolveFusionScope(allSceneObjects);
     const plane = this.getSourcePlane();
@@ -56,7 +62,7 @@ export class ExtrudeToFace extends ExtrudeBase {
       inwardEdges = thinResult.inwardEdges;
       outwardEdges = thinResult.outwardEdges;
     } else {
-      faces = pickedFaces ?? FaceMaker2.getRegions(this.extrudable.getGeometries(), plane, this.getDrill());
+      faces = pickedFaces ?? this.sourceRegions(plane);
       builtFaces = pickedFaces ? [] : faces;
     }
 
@@ -246,14 +252,17 @@ export class ExtrudeToFace extends ExtrudeBase {
     return this.face instanceof SceneObject ? [this.face] : [];
   }
 
+  /** It takes `.surface()` so the build can say why an extrude up to a face makes none. */
+  protected override hasSurfaceMode(): boolean {
+    return true;
+  }
+
   override createCopy(remap: Map<SceneObject, SceneObject>): SceneObject {
     const newFace = this.face instanceof SceneObject
       ? (remap.get(this.face) || this.face)
       : this.face;
-    const source = this.getSource();
-    const remapped = source ? (remap.get(source) || source) : undefined;
     const remappedFilters = this.faceFilters.map(f => f.remap(remap) as FaceFilterBuilder);
-    return new ExtrudeToFace(newFace, remapped, remappedFilters).syncWith(this);
+    return new ExtrudeToFace(newFace, this.remappedProfile(remap), remappedFilters).syncWith(this);
   }
 
   compareTo(other: ExtrudeToFace): boolean {
@@ -312,11 +321,13 @@ export class ExtrudeToFace extends ExtrudeBase {
     return {
       sheptType: 'wire',
       extrudable: this.getSource()?.serialize(),
+      ...this.serializeMoreProfiles(),
       draft: this.getDraft(),
       endOffset: this.getEndOffset(),
       face: typeof (this.face) === 'string' ? this.face : 'selection',
       faceFilterCount: this.faceFilters.length,
       thin: this._thin,
+      ...this.serializeResultKind(),
       ...this.serializePickFields(),
     }
   }

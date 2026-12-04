@@ -37,6 +37,15 @@ import type { CopyEditAxis, CopyEditOptions, CopyEditPattern } from './features/
 import type { ExposeEditOptions, ForeignExposureRef } from './features/expose.ts';
 import type { ExtrudeEditOptions, ExtrudeTargetKind } from './features/extrude.ts';
 import type { HelixEditOptions, HelixSourceSpec } from './features/helix.ts';
+import type { IntersectionCurveEdit, IntersectionCurveEditOptions } from './features/intersection-curve.ts';
+import type { ProjectedCurveEdit, ProjectedCurveEditOptions } from './features/projected-curve.ts';
+import type { OffsetCurveEdit, OffsetCurveEditOptions } from './features/offset-curve.ts';
+import type { OffsetSurfaceEdit, OffsetSurfaceEditOptions } from './features/offset-surface.ts';
+import type { BridgeEdit, BridgeEditOptions } from './features/bridge.ts';
+import type { FillEdit, FillEditOptions } from './features/fill.ts';
+import type { DeleteFaceEdit, DeleteFaceEditOptions } from './features/delete-face.ts';
+import type { CompositeCurveEdit, CompositeCurveEditOptions } from './features/composite-curve.ts';
+import type { ProfileEditPick } from './features/surface-profile.ts';
 import type {
   EditLoftGuide,
   EditLoftProfile,
@@ -46,7 +55,7 @@ import type {
 } from './features/loft.ts';
 import type { MirrorAxisSpec, MirrorEditOptions } from './features/mirror.ts';
 import type { SectionEditOptions } from './features/section.ts';
-import type { SplitEditOptions, SplitEditPlane } from './features/split.ts';
+import type { SplitEditOptions, SplitEditPlane, SplitEditTarget } from './features/split.ts';
 import type { OffsetEditOptions } from './features/offset.ts';
 import type { PlaneEditBase, PlaneEditOptions, PlaneValueOptions } from './features/plane.ts';
 import type { ProjectEditOptions } from './features/projection.ts';
@@ -63,6 +72,7 @@ import type { TranslateEditOptions, TranslationSpec } from './features/translate
 import type { ShellEditOptions, ShellJoinSlot } from './features/shell.ts';
 import type { SweepEditOptions } from './features/sweep.ts';
 import type { TextStatementOptions } from './features/text.ts';
+import type { ThickenEdit, ThickenEditOptions } from './features/thicken.ts';
 import type { WrapEditOptions } from './features/wrap.ts';
 import type { HoleFastenSpec, HolePlacementSpec, HoleValueOptions } from './features/hole.ts';
 import type { HoleEditOptions } from './features/hole.ts';
@@ -76,7 +86,7 @@ import type { BooleanSlot, TextSlot } from './value-slots.ts';
  * here so the transform stays a dependency-free string function.
  */
 export type ApplyFeatureEditSpec = {
-  feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'text' | 'wrap' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'project' | 'offset' | 'rib' | 'connector' | 'expose' | 'part' | 'section' | 'hole' | 'split' | 'color' | 'custom';
+  feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'text' | 'wrap' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'project' | 'offset' | 'rib' | 'connector' | 'expose' | 'part' | 'section' | 'hole' | 'split' | 'color' | 'custom' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face';
   /** Numeric parameter (radius/distance/thickness); absent for sketch. */
   value?: ValueExpr;
   /**
@@ -136,6 +146,62 @@ export type ApplyFeatureEditSpec = {
   revolve?: RevolveEditOptions;
   /** Helix-only payload; `parts` (if any) render the source (axis-edge or face) selector. */
   helix?: HelixEditOptions;
+  /**
+   * Intersection-curve-only payload: the picks of its two arguments, each a
+   * bound surface producer or a face selector rendered from `parts`.
+   */
+  intersectionCurve?: IntersectionCurveEditOptions;
+  /**
+   * Projected-curve-only payload: the picks of its source (bound curve
+   * producers or edge selector parts) and its target (bound surface
+   * producers or face selector parts), its mode, its direction (a picked
+   * edge or face renders its own selector part) and what it keeps.
+   */
+  projectedCurve?: ProjectedCurveEditOptions;
+  /**
+   * Offset-curve-only payload: its distance and the picks of its edges
+   * (bound curve producers or edge selector parts) and of its `{ on }`
+   * (bound surface producers or face selector parts).
+   */
+  offsetCurve?: OffsetCurveEditOptions;
+  /**
+   * Offset-surface-only payload: its distance and the picks of its faces
+   * (bound surface producers or face selector parts), each written as an
+   * argument of its own.
+   */
+  offsetSurface?: OffsetSurfaceEditOptions;
+  /**
+   * Bridge-only payload: its two ends (an edge end renders its own selector
+   * part, a curve end binds its statement, a sketch point is staged into its
+   * export first), the continuity at each end and the two magnitudes.
+   */
+  bridge?: BridgeEditOptions;
+  /**
+   * Fill-only payload: the picks of its boundary (bound curve producers or
+   * edge selector parts), of its adjacent faces (bound surface producers or
+   * face selector parts) and of its guides (curve picks, and points — a
+   * sketch point is staged into its export first), its continuity and its
+   * operation (`'new'` writes `.new()`).
+   */
+  fill?: FillEditOptions;
+  /**
+   * Delete-face-only payload: the picks of its faces (face selector parts,
+   * or bound statements naming faces), each written as an argument of its
+   * own, and its mode — `.mode('cap' | 'open')`, nothing at heal.
+   */
+  deleteFace?: DeleteFaceEditOptions;
+  /**
+   * Composite-curve-only payload (the feature `'curve'`): the picks of its
+   * pieces, in the order the curve is walked — bound curve producers or
+   * edge selector parts, each written as an argument of its own.
+   */
+  compositeCurve?: CompositeCurveEditOptions;
+  /**
+   * Thicken-only payload: its thickness, the picks of its surfaces (bound
+   * surface producers or face selector parts), `.symmetric()`, the
+   * operation and the `.scope(…)` targets (bound solid producers).
+   */
+  thicken?: ThickenEditOptions;
   /** Repeat-only payload; `parts` (if any) render the axis/plane selector. */
   repeat?: RepeatEditOptions;
   /** Copy-only payload; `parts` (if any) render the axis selector. */
@@ -144,7 +210,7 @@ export type ApplyFeatureEditSpec = {
   mirror?: MirrorEditOptions;
   /** Section-only payload; `parts` (if any) render the plane selector. */
   section?: SectionEditOptions;
-  /** Split-only payload; `parts` (if any) render the plane selector, a seed line is staged into an expression first. */
+  /** Split-only payload; `parts` (if any) render the plane's or the cut's selector, a seed line is staged into an expression first. */
   split?: SplitEditOptions;
   /** Rotate-only payload; `parts` (if any) render the axis-edge selector. */
   rotate?: RotateEditOptions;
@@ -521,6 +587,15 @@ export type FeatureStatementEditTarget = {
   expectedStatement?: string;
   extrude?: {
     op: 'add' | 'remove' | 'new';
+    /**
+     * `.surface()`: the statement is rewritten as a surface's — `.surface()`
+     * last, the callee `extrude`, and none of the chains a surface cannot
+     * carry, whatever the statement had (`.thin()`, `.draft()`, `.drill()`,
+     * `.region()`, `.new()`, `.scope()`). Absent or false writes a solid's
+     * statement, without `.surface()`. It excludes `toFace` and a face
+     * profile.
+     */
+    surface?: boolean;
     distance: ValueExpr | null;
     distance2: ValueExpr | null;
     symmetric: boolean;
@@ -532,10 +607,13 @@ export type FeatureStatementEditTarget = {
     thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
     /**
      * Re-sourced profile: a bound sketch, or — `selector` — a re-picked face
-     * rendered from `parts[part]` and swept as it stands. Absent keeps the
-     * statement's profile text.
+     * rendered from `parts[part]` and swept as it stands, or — `curves`, a
+     * surface's alone — a curve operand's picks, one argument each: a bound
+     * sketch or curve, a selector part of re-picked edges, or an argument of
+     * the statement kept as written. Absent keeps the statement's profile
+     * text.
      */
-    profile?: EditSketchSource | { kind: 'selector'; part: number };
+    profile?: EditSketchSource | { kind: 'selector'; part: number } | { kind: 'curves'; picks: ProfileEditPick[] };
     /**
      * Up-to-face target: `keep` re-emits the statement's own target text,
      * `selector` renders the re-picked face from `parts[part]` (the first
@@ -597,15 +675,29 @@ export type FeatureStatementEditTarget = {
   };
   sweep?: {
     op: 'add' | 'remove' | 'new';
+    /**
+     * `.surface()`: the statement is rewritten as a surface's — `.surface()`
+     * last, after the `.extend(…)` chains, and none of the chains a surface
+     * cannot carry, whatever the statement had (`.thin()`, `.region()`,
+     * `.remove()`, `.new()`, `.scope()`). Absent or false writes a solid's
+     * statement, without `.surface()`.
+     */
+    surface?: boolean;
     thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
     /** `.extend('start', …)` lead-in before the path; null or absent writes none. */
     extendStart?: ValueExpr | null;
     /** `.extend('end', …)` run-out past the path; null or absent writes none. */
     extendEnd?: ValueExpr | null;
-    /** Re-sourced path; absent keeps the statement's path text. */
+    /** Re-sourced path; absent keeps the statement's path text. A selector path is always the first part. */
     path?: EditPathSource;
-    /** Re-sourced profile; absent keeps the statement's profile text. */
-    profile?: EditSketchSource;
+    /**
+     * Re-sourced profile: a bound sketch, or — `curves`, a surface's alone —
+     * a curve operand's picks, one argument each: a bound sketch or curve, a
+     * selector part of re-picked edges (a part after a re-picked path's,
+     * which is always the first), or an argument of the statement kept as
+     * written. Absent keeps the statement's profile text.
+     */
+    profile?: EditSketchSource | { kind: 'curves'; picks: ProfileEditPick[] };
     /** Full replacement `.scope(…)` list; absent keeps, `[]` drops the chain. */
     scope?: RepeatEditTargetSource[];
     /** Full replacement `.region(…)` list; absent keeps, `[]` drops the chain. */
@@ -684,10 +776,23 @@ export type FeatureStatementEditTarget = {
   };
   loft?: {
     op: 'add' | 'remove' | 'new';
+    /**
+     * `.surface()`: the statement is rewritten as a surface's — `.surface()`
+     * last, after the guides, the connections and the conditions, and none
+     * of the chains a surface cannot carry, whatever the statement had
+     * (`.thin()`, `.remove()`, `.new()`, `.scope()`). Absent or false writes
+     * a solid's statement, without `.surface()`.
+     */
+    surface?: boolean;
     thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
     startCondition?: LoftConditionSpec;
     endCondition?: LoftConditionSpec;
-    /** Full replacement profile list; absent keeps all statement profiles. */
+    /**
+     * Full replacement profile list, one argument each: a profile of the
+     * statement kept as written, a bound sketch, a selector part — a
+     * solid's face, a surface's edges — or, a surface's alone, a bound
+     * curve or one entity of a sketch. Absent keeps all statement profiles.
+     */
     profiles?: EditLoftProfile[];
     /**
      * Full replacement guide list; absent keeps the statement's guides,
@@ -701,13 +806,27 @@ export type FeatureStatementEditTarget = {
   };
   revolve?: {
     op: 'add' | 'remove' | 'new';
+    /**
+     * `.surface()`: the statement is rewritten as a surface's — `.surface()`
+     * last, and none of the chains a surface cannot carry, whatever the
+     * statement had (`.thin()`, `.region()`, `.remove()`, `.new()`,
+     * `.scope()`). Absent or false writes a solid's statement, without
+     * `.surface()`.
+     */
+    surface?: boolean;
     /** Sweep angle in degrees; 360 renders no angle argument. */
     angle: ValueExpr;
     /** `.symmetric()` — the sweep splits equally across the sketch plane. */
     symmetric: boolean;
     thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
-    /** Re-sourced profile; absent keeps the statement's profile text. */
-    profile?: EditSketchSource;
+    /**
+     * Re-sourced profile: a bound sketch, or — `curves`, a surface's alone —
+     * a curve operand's picks, one argument each: a bound sketch or curve, a
+     * selector part of re-picked edges (a part after a re-picked axis's,
+     * which is always the first), or an argument of the statement kept as
+     * written. Absent keeps the statement's profile text.
+     */
+    profile?: EditSketchSource | { kind: 'curves'; picks: ProfileEditPick[] };
     /** Re-sourced axis; absent keeps the statement's axis text. */
     axis?: RevolveAxisSpec;
     /** Full replacement `.scope(…)` list; absent keeps, `[]` drops the chain. */
@@ -745,6 +864,71 @@ export type FeatureStatementEditTarget = {
     /** Re-sourced source; absent keeps the statement's own source text. */
     source?: HelixSourceSpec;
   };
+  /**
+   * Intersection curve slots: each `keep` (or absent) re-emits the
+   * statement's own argument verbatim; `picks` writes the re-picked surfaces
+   * and faces from `producers`/`parts`.
+   */
+  intersectionCurve?: IntersectionCurveEdit;
+  /**
+   * Projected curve: each argument `keep` (or absent) re-emits the
+   * statement's own text verbatim, `picks` writes the re-picked curves or
+   * faces; the mode and what is kept replace the statement's when given; the
+   * direction is kept as written (absent or `keep`), dropped (`cleared`) or
+   * a new direction.
+   */
+  projectedCurve?: ProjectedCurveEdit;
+  /**
+   * Offset curve: each row `keep` (or absent) re-emits the statement's own
+   * text verbatim, `picks` writes the re-picked curves or faces; the
+   * distance replaces the statement's when given, else stays as written.
+   */
+  offsetCurve?: OffsetCurveEdit;
+  /**
+   * Offset surface: the faces `keep` (or absent) re-emit the statement's
+   * own arguments verbatim — none stay none — `picks` writes the new list,
+   * kept operands by their place among the re-picked surfaces and faces;
+   * the distance replaces the statement's when given, else stays as
+   * written.
+   */
+  offsetSurface?: OffsetSurfaceEdit;
+  /**
+   * Bridge: each end `keep` (or absent) re-emits the statement's own text
+   * verbatim, a new end writes its expression; the continuity at each end
+   * and each magnitude replace the statement's when given, else stay as
+   * written.
+   */
+  bridge?: BridgeEdit;
+  /**
+   * Fill: each row `keep` (or absent) re-emits the statement's own
+   * arguments verbatim, `picks` writes the new list, kept operands by their
+   * place — an empty one removes a chained row; the continuity and the
+   * operation replace the statement's when given, else stay as written.
+   */
+  fill?: FillEdit;
+  /**
+   * Delete face: the faces `keep` (or absent) re-emit the statement's own
+   * arguments verbatim — none stay none, the selection before the call —
+   * `picks` writes the new list, kept operands by their place among the
+   * re-picked faces; the mode replaces the statement's when given, else
+   * stays as written, and heal writes no `.mode()` chain.
+   */
+  deleteFace?: DeleteFaceEdit;
+  /**
+   * Composite curve: the pieces `keep` (or absent) re-emit the statement's
+   * own argument list verbatim; else the whole new list in its new order,
+   * each entry one of the statement's own pieces by its place or a new
+   * pick.
+   */
+  compositeCurve?: CompositeCurveEdit;
+  /**
+   * Thicken: the surfaces `keep` (or absent) re-emit the statement's own
+   * argument verbatim, `picks` writes the re-picked surfaces and faces; the
+   * thickness, the operation and `.symmetric()` replace the statement's when
+   * given, else stay as written; the scope is the shared full-replacement
+   * list (absent keeps, `[]` drops the chain).
+   */
+  thicken?: ThickenEdit;
   /**
    * Sketch retarget (the sketch dialog's re-pick): rewrite the statement's
    * target argument — an origin-plane literal, a bound `plane(…)` producer,
@@ -849,18 +1033,22 @@ export type FeatureStatementEditTarget = {
    * Split options. The cut slot carries a keep entry that re-reads the
    * statement's own cut text at apply time; a re-sourced cut renders from
    * producers/parts like create mode, a seed line staged into its sketch
-   * export first. The target list mixes `verbatim` keeps with re-picked
-   * feature statements; an absent list keeps every statement target, an
-   * empty one makes the split implicit. `keep` rewrites the options object
-   * wholesale.
+   * export first, a surface or a curve re-picked in `cut`. The target list
+   * mixes `verbatim` keeps with re-picked targets of one mode — solid
+   * statements, or surfaces and faces; an absent list keeps every statement
+   * target, an empty one makes the split implicit. `keep` writes the
+   * `.keep()` chain — the statement's own side when absent, whichever form
+   * wrote it.
    */
   split?: {
-    /** The cut; `keep` re-emits the statement's own expression. */
+    /** The cut as a plane or a sketched edge; `keep` (or absent) re-emits the statement's own expression. */
     plane?: SplitEditPlane;
-    /** The pieces kept — a side, or an expression computing it (`{ keep: side }`). */
-    keep: SplitEditOptions['keep'];
+    /** The cut re-picked as a surface or a curve, in place of the statement's own; never beside a re-sourced `plane`. */
+    cut?: SplitEditOptions['cut'];
+    /** The pieces kept — a side, or an expression computing it (`.keep(side)`); absent keeps the statement's own. */
+    keep?: SplitEditOptions['keep'];
     /** Full replacement target list; absent keeps the statement's targets. */
-    targets?: RepeatEditTargetSource[];
+    targets?: SplitEditTarget[];
   };
   /**
    * Rotate options. The axis slot carries a keep entry that re-reads the

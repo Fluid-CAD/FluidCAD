@@ -30,9 +30,44 @@ export function hitIsClipped(hit: Intersection, point: Vector3 = hit.point): boo
   return material !== null && clippedByMaterial(point, material);
 }
 
+/**
+ * True when the hit landed on a surface body (`userData.isSurface` on an
+ * ancestor): a surface has no inside, so either side of it is a front.
+ */
+export function hitIsOnSurface(hit: Intersection): boolean {
+  for (let node: Object3D | null = hit.object; node; node = node.parent) {
+    if (node.userData.isSurface) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** True when a section view clips the hit's material at all — its kept side is a cut-open view. */
 export function hitIsSectioned(hit: Intersection): boolean {
   return (hitMaterial(hit)?.clippingPlanes?.length ?? 0) > 0;
+}
+
+/** One visible edge under the cursor: the line the raycast hit, and the closest point on it. */
+export type VisibleEdgeHit = { hit: Intersection; point: Vector3 };
+
+/**
+ * The edge a click means among the visible edge hits under the cursor,
+ * nearest first. The nearest wins — unless curves are being taken whole
+ * (`curvesWhole`: a dialog has sketch wires armed) and a curve of its own
+ * (`userData.curveEdge`: a helix, a composite curve) lies on that edge where
+ * the cursor is. The curve is drawn over the edge, so it is what the click
+ * means there, as a sketch's wire lying on a body's edge is: a composite
+ * curve made of a body's edge is picked whole along that edge too. Any
+ * other pick — a fillet's edge — keeps the body's.
+ */
+export function chooseEdgeHit(visible: VisibleEdgeHit[], curvesWhole: boolean, tolerance: number): VisibleEdgeHit | undefined {
+  const nearest = visible[0];
+  if (!nearest || !curvesWhole || nearest.hit.object.userData.curveEdge) {
+    return nearest;
+  }
+  return visible.find(other => other.hit.object.userData.curveEdge && other.point.distanceTo(nearest.point) <= tolerance)
+    ?? nearest;
 }
 
 /**

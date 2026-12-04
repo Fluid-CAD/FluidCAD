@@ -34,22 +34,25 @@ type TSNode = {
 // `lib/core/index.ts`, `lib/core/2d/index.ts`, `lib/filters/index.ts`, and
 // `lib/features/2d/constraints/geometry-qualifier.ts`. If a new public symbol
 // is added there, add it here too — the import lint is the wall the LLM
-// hits, so keep it accurate.
+// hits, so keep it accurate. A test compares the core list with the exports
+// of `lib/core/index.ts`.
 const CORE_SYMBOLS = new Set<string>([
   'axis', 'plane', 'sketch', 'fuse', 'subtract', 'common',
   'cut', 'revolve', 'extrude', 'sphere', 'cylinder', 'select', 'shell',
   'chamfer', 'fillet', 'translate', 'rotate', 'mirror', 'copy', 'repeat',
-  'load', 'loft', 'sweep', 'rib', 'hole', 'color', 'draft', 'remove',
+  'load', 'loft', 'sweep', 'rib', 'hole', 'wrap', 'thicken', 'fill', 'helix', 'bridge', 'curve', 'color', 'draft', 'remove', 'deleteFace',
   'part', 'assembly', 'breakpoint', 'connector', 'expose', 'property', 'insert', 'mate', 'replicate', 'relation', 'section', 'split',
   'configurations',
   'line', 'circle', 'ellipse', 'arc', 'eArc', 'offset', 'project', 'intersect',
-  'bezier', 'spline', 'point',
+  'bezier', 'spline', 'point', 'text', 'image',
   // Sketch datum accessors (origin + axes, constraint sketches).
   'origin', 'xAxis', 'yAxis',
-  // Region declarations inside a sketch and their far-side wrapper.
-  'region', 'far',
+  // Region declarations inside a sketch, their far-side wrapper and their corner argument.
+  'region', 'far', 'crossing',
   // Document unit declaration — metadata, not a feature (unit-lint.ts).
   'unit',
+  // A value declaration: it builds nothing, so it may precede unit().
+  'param',
 ]);
 
 /**
@@ -107,14 +110,20 @@ for (const s of SDK_SYMBOLS) {
 
 /**
  * Statements that start geometry for the unit-order rule: every engine
- * statement except the unit declaration itself and `breakpoint()`, which
- * builds nothing. Sketch-only symbols are included — they can't legally
+ * statement except the unit declaration itself, and `breakpoint()` and
+ * `param()`, which build nothing. Sketch-only symbols are included — they can't legally
  * precede `unit()` either.
  */
 const GEOMETRY_CALLEES = new Set<string>(
   [...CORE_SYMBOLS, ...FILTER_SYMBOLS, ...CONSTRAINT_SYMBOLS, ...SHAPE_SYMBOLS]
-    .filter((s) => s !== 'unit' && s !== 'breakpoint'),
+    .filter((s) => s !== 'unit' && s !== 'breakpoint' && s !== 'param'),
 );
+
+/** The geometry callees of one file: {@link GEOMETRY_CALLEES} less the names the file gives its own meaning. */
+function geometryCalleesOf(root: TSNode): ReadonlySet<string> {
+  const own = collectOwnNames(root);
+  return own.size === 0 ? GEOMETRY_CALLEES : new Set([...GEOMETRY_CALLEES].filter((name) => !own.has(name)));
+}
 
 /**
  * The runtime's first-statement rule for `configurations()`
@@ -447,6 +456,27 @@ function collectTopLevelDeclaredNames(root: TSNode, into: Set<string>): void {
   }
 }
 
+/**
+ * The names the file itself gives a meaning: its top-level declarations,
+ * and what it imports from a module that is not the engine's. A call of one
+ * is the file's own function, whatever engine statement shares its name —
+ * `const curve = (t) => …` is not `curve()` from fluidcad/core.
+ */
+function collectOwnNames(root: TSNode): Set<string> {
+  const own = new Set<string>();
+  collectTopLevelDeclaredNames(root, own);
+  for (const stmt of root.namedChildren) {
+    if (stmt.type !== 'import_statement') {
+      continue;
+    }
+    const source = stmt.childForFieldName('source');
+    if (!source || !/^['"]fluidcad(\/|['"])/.test(source.text)) {
+      collectImportedNames(stmt, own);
+    }
+  }
+  return own;
+}
+
 /** The nodes a name is declared in: a block, a function (its parameters), a loop head, a catch. */
 const SCOPE_TYPES = new Set([
   'program', 'statement_block', 'arrow_function', 'function_expression', 'function', 'function_declaration',
@@ -520,12 +550,20 @@ function collectScopedNames(root: TSNode): Map<string, Set<string>> {
       patternNames(n.childForFieldName('name'), names);
       const isVar = n.parent?.type === 'variable_declaration';
       declare(enclosing(n, isVar ? FUNCTION_SCOPE_TYPES : SCOPE_TYPES), names);
-    } else if (n.type === 'function_declaration' || n.type === 'generator_function_declaration' || n.type === 'class_declaration') {
+    } else if (n.type === 'class_declaration') {
       const name = n.childForFieldName('name');
       if (name) {
         declare(enclosing(n, SCOPE_TYPES), [name.text]);
       }
     } else if (FUNCTION_SCOPE_TYPES.has(n.type) && n.type !== 'program') {
+      if (n.type === 'function_declaration' || n.type === 'generator_function_declaration') {
+        // A declaration names itself in the scope around it, and its
+        // parameters inside it like any other function.
+        const name = n.childForFieldName('name');
+        if (name) {
+          declare(enclosing(n, SCOPE_TYPES), [name.text]);
+        }
+      }
       const names: string[] = [];
       const params = n.childForFieldName('parameters');
       if (params) {
@@ -630,7 +668,7 @@ export async function lintFluidJs(code: string, options: LintFluidJsOptions = {}
   const diagnostics = options.filePath && isParamsFile(options.filePath)
     ? lintParamsTree(tree as any, options.filePath)
     : [
-      ...lintUnitStatements(root, options.filePath, GEOMETRY_CALLEES),
+      ...lintUnitStatements(root, options.filePath, geometryCalleesOf(root)),
       ...lintConfigurationStatements(root),
       ...PartDeclarationLint.lint(root as any),
       ...(options.globalUnits ? lintGlobalParamUnits(root, options.filePath, options.globalUnits) : []),

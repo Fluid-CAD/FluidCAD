@@ -14,7 +14,6 @@ import { AnchorSuggestions, LockedAnchor, anchorChipLabel } from './anchor-sugge
 import { FeatureButton } from './feature-button';
 import { ApplyRunner } from './apply-runner';
 import { SketchUISuspender } from './sketch-suspender';
-import { collectSolidTargets } from './solid-targets';
 import { collectSketchProfiles } from './sketch-profiles';
 import { iconUrl } from '../../ui/icon-url';
 
@@ -35,7 +34,6 @@ export class ConnectorFeatureService {
   private panel: ConnectorPanel;
   private button: FeatureButton;
   private armed = false;
-  private available = false;
   private sceneSketchActive = false;
   private sketchUI: SketchUISuspender;
   private ghost: ConnectorGhostOverlay;
@@ -66,7 +64,7 @@ export class ConnectorFeatureService {
   constructor(
     container: HTMLElement,
     private viewer: Viewer,
-    private navbar: Navbar,
+    navbar: Navbar,
     private hooks: {
       onEnter?: () => void;
       /** Armed or disarmed — lets the Sketch button owner re-check `isActive`. */
@@ -82,13 +80,12 @@ export class ConnectorFeatureService {
     // only: connectors are declared on the part, and assemblies mate through
     // those part-owned connectors — the assembly bar has no Connector tool.
     const group = navbar.getGroup('connector')
-      ?? navbar.addGroup('connector', { visible: false, mode: 'part' });
+      ?? navbar.addGroup('connector', { mode: 'part' });
     this.button = new FeatureButton(group, {
       icon: iconUrl('mate-connector'),
       label: 'Connector',
       tip: 'Add a mate connector',
       ariaLabel: 'Add a named mate connector to the part',
-      hidden: true,
     });
     this.button.onClick = () => {
       if (this.armed) {
@@ -203,17 +200,8 @@ export class ConnectorFeatureService {
 
   update(sceneObjects: SceneObjectRender[]): void {
     this.sceneSketchActive = collectSketchProfiles(sceneObjects)[0]?.kind === 'active';
-    // A connector anchors on a solid; a blank document offers the button too
-    // (see {@link Viewer.sceneIsEmpty}).
-    this.available = collectSolidTargets(sceneObjects).length > 0 || this.viewer.sceneIsEmpty;
-    this.navbar.setGroupVisible('connector', this.available, 'connector');
-    this.button.setVisible(this.available);
     this.syncButton();
     if (!this.armed) {
-      return;
-    }
-    if (!this.available) {
-      this.exit({ resume: 'lazy' });
       return;
     }
     // A render can put a sketch back in front (live editing) — the armed

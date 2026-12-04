@@ -1,6 +1,10 @@
 // extrude request validation.
 
+import { ExtrudeSurface } from '../../../../../lib/dist/features/extrude-surface.js';
+import { SurfaceMode } from '../../../../../lib/dist/features/surface-mode.js';
+import { UnfillableProfile } from '../../../../../lib/dist/features/unfillable-profile.js';
 import {
+  extrudeCallee,
   faceProfileRefusal,
   validValueExpr,
   ValueSlots,
@@ -10,13 +14,18 @@ import {
   type ValueExpr,
 } from '../../../apply-feature-edit/index.ts';
 import { validateScopeLocs, validateSketchLoc, type SketchLoc } from '../locations.ts';
+import { CurveProfile, type ProfileInput } from '../curve-profile.ts';
 import { validatePick, type Pick } from '../picks.ts';
 import { validateRegionPicks } from '../regions.ts';
-import { validateProfileFeature, validateThinOffsets } from './common.ts';
+import { isSketchProfileFeature, validateThinOffsets } from './common.ts';
+import { SurfaceRequests } from './surface.ts';
 
 /** The dialog-editable extrude options, shared by the create and edit paths. */
 type ExtrudeOptionSet = {
+  /** The operation; `new` with `surface`, a surface being always a body of its own. */
   op: 'add' | 'remove' | 'new';
+  /** `.surface()`: the profile's curves extruded without being filled. Present only when asked for. */
+  surface?: true;
   distance: ValueExpr | null;
   distance2: ValueExpr | null;
   symmetric: boolean;
@@ -30,15 +39,18 @@ type ExtrudeOptionSet = {
 /**
  * The extrude request's shape. The profile is a sketch — `active` consumes it
  * implicitly, `bound` binds it to a variable — or a `face` picked on a
- * solid, which the statement sweeps as it stands. `toFace` is the optional
- * up-to-face target, which replaces the distance(s): a picked face to
- * synthesize a selector from, or the `'first-face'` / `'last-face'` literal
- * the kernel resolves itself.
+ * solid, which the statement sweeps as it stands, or — for a surface alone
+ * — `curves`: the picks of a curve operand's row, one curve by its
+ * statement or edges of a body, written as the one argument after the
+ * distance(s). `toFace` is the optional up-to-face target, which replaces
+ * the distance(s): a picked face to synthesize a selector from, or the
+ * `'first-face'` / `'last-face'` literal the kernel resolves itself.
  */
 type ExtrudeRequest = ExtrudeOptionSet & {
   profile:
-    | ({ mode: 'active' | 'bound'; feature: 'sketch' | 'offset' } & SketchLoc)
-    | { mode: 'face'; pick: Pick };
+    | ({ mode: 'active' | 'bound' } & SketchLoc)
+    | { mode: 'face'; pick: Pick }
+    | { mode: 'curves'; picks: ProfileInput[] };
   toFace?: Pick | ExtrudeFaceTarget;
   /** Solid statements the boolean is scoped to; empty writes no `.scope(…)`. */
   scope: SketchLoc[];
@@ -54,12 +66,18 @@ type ExtrudeRequest = ExtrudeOptionSet & {
  * exclude each other; a through-all remove has no explicit distances to pair.
  * `toFace` (the create path's up-to-face mode) replaces the distances
  * entirely and excludes the symmetric direction mode; `endOffset` survives it
- * — it shifts the target face the extrusion stops on.
+ * — it shifts the target face the extrusion stops on. The `surface` flag is
+ * read here; what it cannot be sent with is {@link extrudeKindRefusal}'s to
+ * say, once the rest of the request is read.
  */
 export function validateExtrudeOptions(body: any, toFace = false): ExtrudeOptionSet | { error: string } {
   const { op, distance, distance2, symmetric, draft, endOffset, drill, thin } = body ?? {};
   if (op !== 'add' && op !== 'remove' && op !== 'new') {
     return { error: 'op must be "add", "remove" or "new"' };
+  }
+  const kind = SurfaceRequests.flag(body?.surface);
+  if ('error' in kind) {
+    return kind;
   }
   if (toFace) {
     if (distance !== undefined && distance !== null) {
@@ -107,6 +125,7 @@ export function validateExtrudeOptions(body: any, toFace = false): ExtrudeOption
   }
   return {
     op,
+    ...(kind.surface ? { surface: true as const } : {}),
     distance: distance ?? null,
     distance2: distance2 ?? null,
     symmetric: symmetric === true,
@@ -115,6 +134,42 @@ export function validateExtrudeOptions(body: any, toFace = false): ExtrudeOption
     drill: drill ?? true,
     thin: thinResult.offsets,
   };
+}
+
+/**
+ * Why the request's result kind and the rest of it do not go together, in
+ * the engine's words, or null. A surface: a cut, a target face, the options
+ * a surface cannot carry — thin walls, a taper, drilled holes left solid,
+ * region picks, an operation that fuses, a scope — and a face as the
+ * profile, each refused as the build refuses the statement it would write,
+ * in the build's order. A solid: curves as the profile, which hold no face
+ * to fill. `scope` and `regions` count what the request picks.
+ */
+export function extrudeKindRefusal(
+  options: ExtrudeOptionSet,
+  request: { toFace: boolean; scope: number; regions: number; profile: 'sketch' | 'face' | 'curves' },
+): string | null {
+  const surface = options.surface === true;
+  if (surface && options.op === 'remove') {
+    return ExtrudeSurface.cutRefusal().diagnostic;
+  }
+  if (surface && request.toFace) {
+    return ExtrudeSurface.upToFaceRefusal().diagnostic;
+  }
+  return SurfaceRequests.kindRefusal(ExtrudeSurface.NAME, {
+    surface,
+    curvesProfile: request.profile === 'curves',
+    op: options.op,
+    thin: options.thin,
+    scope: request.scope,
+    regions: request.regions,
+    extra: [
+      ...(options.draft !== null ? ['draft' as const] : []),
+      // True is the API default and writes no call; anything else writes `.drill(…)`.
+      ...(options.drill !== true ? ['drill' as const] : []),
+    ],
+  }, () => UnfillableProfile.noFace(extrudeCallee(options)))
+    ?? (surface && request.profile === 'face' ? SurfaceMode.faceProfileRefusal(ExtrudeSurface.NAME).diagnostic : null);
 }
 
 export function validateExtrude(body: any): ExtrudeRequest | { error: string } {
@@ -132,16 +187,28 @@ export function validateExtrude(body: any): ExtrudeRequest | { error: string } {
       return { error: FACE_PROFILE_SHAPE };
     }
     profile = { mode, pick };
+  } else if (mode === 'curves') {
+    const picks = CurveProfile.validate(body.profile.picks);
+    if ('error' in picks) {
+      return picks;
+    }
+    profile = { mode, picks };
   } else {
     const loc = validateSketchLoc(body?.profile);
-    const profileFeature = validateProfileFeature(body?.profile?.feature);
-    if ((mode !== 'active' && mode !== 'bound') || !loc || !profileFeature) {
-      return { error: 'profile must be {mode: "active"|"bound", filePath, line} of the sketch or offset, or {mode: "face", entity} of a picked face' };
+    if ((mode !== 'active' && mode !== 'bound') || !loc || !isSketchProfileFeature(body?.profile?.feature)) {
+      return { error: 'profile must be {mode: "active"|"bound", filePath, line} of the sketch, {mode: "face", entity} of a picked face, or {mode: "curves", picks} of a surface\'s curve or edges' };
     }
-    if (profileFeature === 'offset' && mode !== 'bound') {
-      return { error: 'an offset profile is always bound to a variable' };
-    }
-    profile = { mode, feature: profileFeature, ...loc };
+    profile = { mode, ...loc };
+  }
+  // Said before the scope and the regions are read: a surface's refusal of
+  // them is the engine's, not the solid's rule about a separate body.
+  const kindRefusal = extrudeKindRefusal(options, {
+    toFace: hasToFace,
+    ...SurfaceRequests.picked(body),
+    profile: profile.mode === 'face' || profile.mode === 'curves' ? profile.mode : 'sketch',
+  });
+  if (kindRefusal) {
+    return { error: kindRefusal };
   }
   const scopeResult = validateScopeLocs(body, options.op);
   if ('error' in scopeResult) {

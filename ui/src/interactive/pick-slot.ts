@@ -88,6 +88,8 @@ export class PickSlot {
   private chips: PickSlotChip[] = [];
   private prompt: string | null = null;
   private armed = false;
+  /** Why the slot takes no picks for now, or null while it does. */
+  private blocked: string | null = null;
   private multiple: boolean;
   /** Opt a single-pick slot into the bordered container box (heights then
    * match a sibling multi slot — the sweep dialog's profile beside its path);
@@ -99,7 +101,7 @@ export class PickSlot {
   private rows: HTMLElement[] = [];
 
   constructor(
-    host: HTMLElement,
+    private readonly host: HTMLElement,
     opts: { label: string; multiple: boolean; reorderable?: boolean; boxed?: boolean; sublabel?: string },
   ) {
     this.multiple = opts.multiple;
@@ -128,7 +130,11 @@ export class PickSlot {
     } else {
       host.append(header, this.listEl);
     }
-    host.addEventListener('click', () => this.onArm?.());
+    host.addEventListener('click', () => {
+      if (this.blocked === null) {
+        this.onArm?.();
+      }
+    });
     this.render();
   }
 
@@ -160,6 +166,28 @@ export class PickSlot {
     this.render();
   }
 
+  /**
+   * Block the slot while the dialog's other inputs exclude what it holds
+   * (a loft's guides beside an open profile), or lift the block (null).
+   * Blocked, the slot is greyed with `reason` as its tooltip and in its
+   * prompt's place, and a click does not arm it; its chips stay on show,
+   * and their ✕ still takes them off.
+   */
+  setBlocked(reason: string | null): void {
+    if (this.blocked === reason) {
+      return;
+    }
+    this.blocked = reason;
+    this.host.classList.toggle('opacity-50', reason !== null);
+    this.host.title = reason ?? '';
+    this.render();
+  }
+
+  /** Whether the slot takes no picks for now ({@link setBlocked}). */
+  get isBlocked(): boolean {
+    return this.blocked !== null;
+  }
+
   /** Mark the slot as the live pick target. */
   setArmed(armed: boolean): void {
     if (this.armed === armed) {
@@ -181,7 +209,7 @@ export class PickSlot {
     this.rows = this.chips.map((chip, index) => this.renderChip(chip, index));
     // A single slot never shows chip and prompt together; a container keeps
     // the prompt under its chips while more picks are wanted.
-    const promptWanted = this.prompt !== null && (this.multiple || this.rows.length === 0);
+    const promptWanted = (this.blocked ?? this.prompt) !== null && (this.multiple || this.rows.length === 0);
     const promptEl = promptWanted ? this.renderPrompt() : null;
     if (this.boxed) {
       this.listEl.className = `${LIST_BASE} ${this.armed ? LIST_ARMED : LIST_IDLE}`;
@@ -224,7 +252,7 @@ export class PickSlot {
       : `${PROMPT_BARE_BASE} ${this.armed ? PROMPT_BARE_ARMED : PROMPT_BARE_IDLE}`;
     const text = document.createElement('span');
     text.className = 'leading-snug';
-    text.textContent = this.prompt ?? '';
+    text.textContent = this.blocked ?? this.prompt ?? '';
     el.appendChild(text);
     return el;
   }

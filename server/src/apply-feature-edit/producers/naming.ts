@@ -9,7 +9,7 @@ import {
   type TSTree,
 } from '../../code-editor/index.ts';
 import { bindingNameHint, resolveStatement, type ProducerStatement } from './bindings.ts';
-import { FeatureCallees } from './callees.ts';
+import { FeatureCallees, type ProducerSite } from './callees.ts';
 
 /**
  * Build a synchronous producer→name lookup over `code` for the synthesis
@@ -72,17 +72,17 @@ export async function makeProducerNamer(
 function resolveBindableStatementAt(
   tree: TSTree,
   lines: string[],
-  producer: { line: number; featureType?: string },
+  producer: ProducerSite,
   callees: FeatureCallees,
 ): ProducerStatement | null {
   const call = findEditableCallAt(tree, lines, producer.line);
   if (!call) {
     return null;
   }
-  // Sketch/plane/wire producers must name their own call — the pick
+  // Sketch/plane/wire producers must name their own statement — the pick
   // features never attribute to one, so the looser callee stays scoped
   // by type.
-  if (!callees.produces(producer.featureType ?? '', chainRootCallee(call))) {
+  if (!callees.binds(producer, call)) {
     return null;
   }
   const resolved = resolveStatement(call);
@@ -131,7 +131,8 @@ export async function makeProducerBoundProbe(
  * The variable names statements of `callee` are bound to, for dialog labels:
  * `const spine = sketch(…)` at one of `lines` resolves to `'spine'`; a bare
  * statement, a different callee at the line, or an unparsable one resolves to
- * null. Purely cosmetic — the transform re-resolves bindings at apply time.
+ * null. `'any'` takes the statement at the line whatever its callee — a
+ * curve the scene holds, from a load, a copy or a curve tool. Purely cosmetic — the transform re-resolves bindings at apply time.
  */
 export async function resolveSketchNames(
   code: string,
@@ -143,7 +144,7 @@ export async function resolveSketchNames(
   const srcLines = splitLines(code);
   return lines.map(line => {
     const call = findEditableCallAt(tree, srcLines, line);
-    if (!call || chainRootCallee(call) !== callee) {
+    if (!call || (callee !== 'any' && chainRootCallee(call) !== callee)) {
       return null;
     }
     const resolved = resolveStatement(call);

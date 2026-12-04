@@ -1,10 +1,14 @@
 // revolve request validation, including the axis inputs other features reuse.
 
+import { RevolveSurface } from '../../../../../lib/dist/features/revolve-surface.js';
+import { UnfillableProfile } from '../../../../../lib/dist/features/unfillable-profile.js';
 import { validValueExpr, type RegionPickSpec, type ValueExpr } from '../../../apply-feature-edit/index.ts';
 import { validateScopeLocs, validateSketchLoc, type SketchLoc } from '../locations.ts';
+import { CurveProfile, type ProfileRequest } from '../curve-profile.ts';
 import { validatePick, type Pick } from '../picks.ts';
 import { validateRegionPicks } from '../regions.ts';
 import { validateThinOffsets } from './common.ts';
+import { SurfaceRequests } from './surface.ts';
 import { AxisInputs } from '../axis-inputs.ts';
 
 /**
@@ -21,18 +25,29 @@ export type RevolveAxisInput =
   | { kind: 'edge'; pick: Pick }
   | { kind: 'connector'; loc: SketchLoc; slot?: number };
 
-/**
- * The revolve request's shape: the profile is a sketch (like extrude); the
- * axis is a standard world axis, an existing axis statement, or a picked
- * edge. The angle is in degrees — 360 (the API default) renders no argument.
- */
-type RevolveRequest = {
+/** The dialog-editable revolve options, shared by the create and edit paths. */
+type RevolveOptionSet = {
+  /** The operation; `new` with `surface`, a surface being always a body of its own. */
   op: 'add' | 'remove' | 'new';
+  /** `.surface()`: the profile's curves turned without being filled. Present only when asked for. */
+  surface?: true;
   angle: ValueExpr;
   /** `.symmetric()` — the sweep splits equally across the sketch plane. */
   symmetric: boolean;
   thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
-  profile: { mode: 'active' | 'bound' } & SketchLoc;
+};
+
+/**
+ * The revolve request's shape: the profile is a sketch (like extrude) —
+ * `active` consumes it implicitly, `bound` binds it to a variable — or, for
+ * a surface alone, `curves`: the picks of a curve operand's row, one curve
+ * by its statement or edges of a body, written as the one argument after
+ * the axis and the angle. The axis is a standard world axis, an existing
+ * axis statement, a connector or a picked edge. The angle is in degrees —
+ * 360 (the API default) renders no argument.
+ */
+type RevolveRequest = RevolveOptionSet & {
+  profile: ProfileRequest;
   axis: RevolveAxisInput;
   /** Solid statements the boolean is scoped to; empty writes no `.scope(…)`. */
   scope: SketchLoc[];
@@ -76,10 +91,20 @@ export function validateRevolveAxis(raw: any): RevolveAxisInput | { error: strin
   return { error: 'axis must be {kind: "standard"|"axis"|"edge"|"connector", …}' };
 }
 
-export function validateRevolve(body: any): RevolveRequest | { error: string } {
-  const { op, angle, symmetric, thin, profile } = body ?? {};
+/**
+ * Validate the option fields both revolve requests carry: the boolean op,
+ * the `surface` flag, the angle, `.symmetric()` and the thin offsets. What
+ * the flag cannot be sent with is {@link revolveKindRefusal}'s to say, once
+ * the rest of the request is read.
+ */
+export function validateRevolveOptions(body: any): RevolveOptionSet | { error: string } {
+  const { op, angle, symmetric } = body ?? {};
   if (op !== 'add' && op !== 'remove' && op !== 'new') {
     return { error: 'op must be "add", "remove" or "new"' };
+  }
+  const kind = SurfaceRequests.flag(body?.surface);
+  if ('error' in kind) {
+    return kind;
   }
   if (!validValueExpr(angle, { nonzero: true })) {
     return { error: 'angle must be a nonzero sweep angle in degrees' };
@@ -87,24 +112,63 @@ export function validateRevolve(body: any): RevolveRequest | { error: string } {
   if (symmetric !== undefined && typeof symmetric !== 'boolean') {
     return { error: 'symmetric must be a boolean' };
   }
-  const thinResult = validateThinOffsets(thin);
-  if ('error' in thinResult) {
-    return thinResult;
+  const thin = validateThinOffsets(body?.thin);
+  if ('error' in thin) {
+    return thin;
   }
-  const mode = profile?.mode;
-  const profileLoc = validateSketchLoc(profile);
-  if ((mode !== 'active' && mode !== 'bound') || !profileLoc) {
-    return { error: 'profile must be {mode: "active"|"bound", filePath, line} of the sketch' };
+  return {
+    op,
+    ...(kind.surface ? { surface: true as const } : {}),
+    angle,
+    symmetric: symmetric === true,
+    thin: thin.offsets,
+  };
+}
+
+/**
+ * Why the request's result kind and the rest of it do not go together, in
+ * the engine's words, or null: for a surface, what it cannot carry — thin
+ * walls, region picks, an operation that fuses or cuts, a scope — refused
+ * as the build refuses the statement it would write; for a solid, curves as
+ * the profile, which hold no face to fill. `scope` and `regions` count what
+ * the request picks.
+ */
+export function revolveKindRefusal(
+  options: RevolveOptionSet,
+  request: { scope: number; regions: number; curvesProfile: boolean },
+): string | null {
+  return SurfaceRequests.kindRefusal(
+    RevolveSurface.NAME,
+    { ...request, surface: options.surface === true, op: options.op, thin: options.thin },
+    () => UnfillableProfile.noFace(RevolveSurface.NAME, false),
+  );
+}
+
+export function validateRevolve(body: any): RevolveRequest | { error: string } {
+  const options = validateRevolveOptions(body);
+  if ('error' in options) {
+    return options;
+  }
+  const profile = CurveProfile.request(body?.profile);
+  if ('error' in profile) {
+    return profile;
   }
   const axis = validateRevolveAxis(body?.axis);
   if ('error' in axis) {
     return axis;
   }
   const axisFile = AxisInputs.fileOf(axis);
-  if (axisFile !== null && axisFile !== profileLoc.filePath) {
-    return { error: 'the axis and the profile sketch live in different files' };
+  const profileFile = CurveProfile.fileOf(profile);
+  if (axisFile !== null && profileFile !== undefined && axisFile !== profileFile) {
+    return { error: profile.mode === 'curves' ? 'the axis and the profile live in different files' : 'the axis and the profile sketch live in different files' };
   }
-  const scopeResult = validateScopeLocs(body, op);
+  // Said before the scope and the regions are read: a surface's refusal of
+  // them is the engine's, not the solid's rule about a separate body.
+  const kindRefusal = revolveKindRefusal(options, { ...SurfaceRequests.picked(body), curvesProfile: profile.mode === 'curves' });
+  if (kindRefusal) {
+    return { error: kindRefusal };
+  }
+  const scopeResult = validateScopeLocs(body, options.op);
   if ('error' in scopeResult) {
     return scopeResult;
   }
@@ -112,10 +176,5 @@ export function validateRevolve(body: any): RevolveRequest | { error: string } {
   if ('error' in regionResult) {
     return regionResult;
   }
-  return {
-    op, angle, symmetric: symmetric === true,
-    thin: thinResult.offsets, profile: { mode, ...profileLoc }, axis,
-    scope: scopeResult.scope,
-    regions: regionResult.regions,
-  };
+  return { ...options, profile, axis, scope: scopeResult.scope, regions: regionResult.regions };
 }

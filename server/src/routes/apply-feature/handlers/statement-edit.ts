@@ -2,37 +2,61 @@
 
 import type { Request, Response } from 'express';
 import {
+  BridgeEnds,
+  SurfaceProfiles,
+  COMPOSITE_CURVE_FEATURE,
+  COMPOSITE_CURVE_ROWS,
   enclosingSketchLine,
   extractNumericParams,
+  FILL_ROWS,
+  FILL_EXPORTS,
   HolePlacements,
+  INTERSECTION_CURVE_ROWS,
   LoftConnections,
   makeProducerNamer,
+  OFFSET_CURVE_ROWS,
+  OFFSET_SURFACE_ROWS,
+  DELETE_FACE_ROWS,
   parseFeatureStatement,
+  PROJECTED_CURVE_ROWS,
   renderEditedStatement,
   resolveEditedStatementLine,
   resolveParamValues,
   SplitSeeds,
+  THICKEN_ROWS,
   type ApplyFeatureEditSpec,
   type ConnectorAnchorSpec,
   type CopyEditAxis,
   type FeatureStatementEditTarget,
+  type FillGuideRow,
+  type FillRow,
   type RepeatEditAxis,
   type RotateEditAxis,
   type ValueExpr,
 } from '../../../apply-feature-edit/index.ts';
 import { normalizePath } from '../../../normalize-path.ts';
 import type { SketchLoc } from '../locations.ts';
-import { validateBoundary, type Pick } from '../picks.ts';
+import { validateBoundary, type Pick, type PickChain } from '../picks.ts';
 import { allocateProducerVars, makeProducerMerger } from '../synthesis.ts';
 import { AxisInputs } from '../axis-inputs.ts';
+import { CurveProfile } from '../curve-profile.ts';
+import { DirectionInputs } from '../direction-inputs.ts';
+import { EndInputs, type PointSynthesisContext } from '../end-inputs.ts';
+import { OperandInputs } from '../operand-inputs.ts';
+import type { OperandRowFeature } from '../operand-row-create.ts';
+import { SplitCutInputs } from '../split-cut-inputs.ts';
+import { SplitTargets } from '../split-targets.ts';
 import type { CopyEditAxisInput } from '../validate/copy.ts';
-import { loftProfileOwners, synthesizeLoftConnections } from '../validate/loft.ts';
+import { LOFT_PROFILE_SELECTION, loftProfileOwners, loftProfileStatements, synthesizeLoftConnections } from '../validate/loft.ts';
 import { projectSketchRefusal } from '../validate/project.ts';
 import type { RepeatEditAxisInput } from '../validate/repeat.ts';
 import { validateStatementEdit } from '../validate/statement-edit.ts';
 import { resolveHolePlacements } from './hole.ts';
 import { handleCustomFeatureEdit } from './custom-feature.ts';
 import type { ApplyFeatureRequestContext } from '../context.ts';
+
+/** The refusal of a surface profile's re-picked edge that the edited statement's file does not hold. */
+const REPICKED_EDGE_CROSS_FILE = 'a re-picked edge lives in a different file than the edited statement';
 
 // In-place statement edit (timeline double-click → edit dialog): the
 // statement at the location is re-parsed from the live buffer and its
@@ -72,6 +96,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
     }
     const sketchLocs: SketchLoc[] = [
       ...(request.extrudeProfile ? [request.extrudeProfile] : []),
+      ...CurveProfile.statements(request.profileCurves ?? []),
       ...(request.ribSpine ? [request.ribSpine] : []),
       ...(request.scope ?? []).flatMap(t => t.kind === 'feature' ? [t.loc] : []),
       ...(request.sweepPath?.kind === 'sketch' ? [request.sweepPath] : []),
@@ -80,7 +105,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       ...(request.revolveProfile ? [request.revolveProfile] : []),
       ...(request.revolveAxis?.kind === 'axis' || request.revolveAxis?.kind === 'connector' ? [request.revolveAxis.loc] : []),
       ...(request.helixSource?.kind === 'axis' || request.helixSource?.kind === 'connector' ? [request.helixSource.loc] : []),
-      ...(request.loftProfiles ?? []).filter((p): p is { kind: 'sketch' } & SketchLoc => p.kind === 'sketch'),
+      ...loftProfileStatements(request.loftProfiles ?? []),
       ...(request.loftGuides ?? []).filter((g): g is { kind: 'sketch' } & SketchLoc => g.kind === 'sketch'),
       ...(request.sketchTarget?.kind === 'planeRef' ? [request.sketchTarget.loc] : []),
       ...(request.repeatDirections ?? []).flatMap(d => d.axis.kind === 'axis' || d.axis.kind === 'connector' ? [d.axis.loc] : []),
@@ -96,12 +121,27 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       ...(request.splitPlane?.kind === 'plane' ? [request.splitPlane.loc] : []),
       ...(request.splitPlane?.kind === 'sketchEdge' ? [request.splitPlane.sketch, request.splitPlane.line] : []),
       ...(request.splitTargets ?? []).flatMap(t => t.kind === 'feature' ? [t.loc] : []),
+      ...OperandInputs.statements(request.splitFaceTargets ?? []),
+      ...OperandInputs.statements(request.splitCut ?? []),
       ...(request.rotateAxis?.kind === 'axis' || request.rotateAxis?.kind === 'connector' ? [request.rotateAxis.loc] : []),
       ...(request.rotateTargets ?? []).flatMap(t => t.kind === 'feature' ? [t.loc] : []),
       ...(request.translateTargets ?? []).flatMap(t => t.kind === 'feature' ? [t.loc] : []),
       ...(request.booleanTargets ?? []).flatMap(t => t.kind === 'feature' ? [t.loc] : []),
       ...(request.colorTargets ?? []).flatMap(t => t.kind === 'feature' ? [t.loc] : []),
       ...(request.planeBases ?? []).flatMap(b => b.kind === 'plane' || b.kind === 'wire' ? [b.loc] : []),
+      ...OperandInputs.rowStatements(request.intersectionCurve?.rows),
+      ...OperandInputs.rowStatements(request.projectedCurve?.rows),
+      ...OperandInputs.rowStatements(request.offsetCurve?.rows),
+      ...OperandInputs.rowStatements(request.compositeCurve?.rows),
+      ...OperandInputs.rowStatements(request.thicken?.rows),
+      ...OperandInputs.rowStatements(request.offsetSurface?.rows),
+      ...OperandInputs.rowStatements(request.fill?.rows),
+      ...OperandInputs.rowStatements(request.deleteFace?.rows),
+      ...(request.projectedCurve?.direction && request.projectedCurve.direction.kind !== 'cleared'
+        ? [DirectionInputs.statement(request.projectedCurve.direction)].filter((loc): loc is SketchLoc => loc !== null)
+        : []),
+      ...[EndInputs.statement(request.bridge?.from), EndInputs.statement(request.bridge?.to)]
+        .filter((loc): loc is SketchLoc => loc !== null),
     ];
     for (const loc of sketchLocs) {
       if (normalizePath(loc.filePath) !== normalizePath(request.target.filePath)) {
@@ -145,9 +185,9 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
     /** Synthesize one re-picked slot against the pre-statement scene. */
     const synthesizeSlot = (
       picks: Pick[],
-      kind: 'extrude' | 'sweep' | 'loft' | 'revolve' | 'fillet' | 'chamfer' | 'shell' | 'wrap' | 'sketch' | 'plane' | 'helix' | 'project' | 'offset' | 'connector' | 'color',
+      kind: 'extrude' | 'sweep' | 'loft' | 'revolve' | 'fillet' | 'chamfer' | 'shell' | 'wrap' | 'sketch' | 'plane' | 'helix' | 'project' | 'connector' | 'color' | OperandRowFeature,
       value: ValueExpr | undefined,
-      chains: { seed: Pick; members: Pick[] }[],
+      chains: PickChain[],
       extra?: { connector?: { anchor?: ConnectorAnchorSpec } },
     ): any | null => {
       const synthesis = fluidCadServer.synthesizeApplyFeature(
@@ -178,6 +218,32 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       }
       return parts.length - synthesis.spec.parts.length;
     };
+    /**
+     * The synthesis of a re-picked operand row: its edges or faces together
+     * (an ordered row's, one at a time), against the pre-statement scene,
+     * folded into the spec; the indices of
+     * the parts it added. A pick in another file than the edited statement
+     * is refused with `crossFile`. `one` asks for picks that are one
+     * argument (a loft's profile), with the tangent-chain groups they were
+     * picked in: more than one selector part is refused with `one.multi`.
+     */
+    const synthesizeRepickedRow = (kind: OperandRowFeature, crossFile: string, one?: { multi: string; chains: PickChain[] }) =>
+      (entities: Pick[]): number[] | null => {
+        const synthesis = synthesizeSlot(entities, kind, undefined, one?.chains ?? []);
+        if (!synthesis) {
+          return null;
+        }
+        if (one && synthesis.spec.parts.length !== 1) {
+          res.status(422).json({ success: false, reason: one.multi });
+          return null;
+        }
+        if (normalizePath(synthesis.spec.filePath) !== normalizePath(request.target.filePath)) {
+          res.status(422).json({ success: false, reason: crossFile });
+          return null;
+        }
+        const firstPart = foldSynthesis(synthesis);
+        return synthesis.spec.parts.map((_: unknown, i: number) => firstPart + i);
+      };
     const sketchRef = (loc: SketchLoc, nameHint: string): number => mergeProducer({
       line: loc.line, column: loc.column, featureType: 'sketch', nameHint, bind: true,
     });
@@ -189,13 +255,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
 
     const edit = request.edit;
     if (request.extrudeProfile) {
-      // An offset profile binds under its own callee guard and hint.
-      const producer = request.extrudeProfile.feature === 'offset'
-        ? mergeProducer({
-          line: request.extrudeProfile.line, column: request.extrudeProfile.column,
-          featureType: 'offset', nameHint: 'o', bind: true,
-        })
-        : sketchRef(request.extrudeProfile, 's');
+      const producer = sketchRef(request.extrudeProfile, 's');
       edit.extrude!.profile = { kind: 'sketch', producer };
       edit.extrude!.regionSketch = { line: request.extrudeProfile.line, column: request.extrudeProfile.column };
     }
@@ -241,7 +301,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
             featureType: 'feature', nameHint: 'f', bind: true,
           }),
         });
-      const scoped = edit.rib ?? edit.extrude ?? edit.sweep ?? edit.loft ?? edit.revolve ?? edit.hole;
+      const scoped = edit.rib ?? edit.extrude ?? edit.sweep ?? edit.loft ?? edit.revolve ?? edit.hole ?? edit.thicken;
       if (scoped) {
         scoped.scope = scopeTargets;
       }
@@ -332,6 +392,24 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
         edit.revolve!.axis = { kind: 'selector' };
       }
     }
+    if (request.profileCurves) {
+      // A surface's profile, for every profile feature with a surface mode:
+      // curves bound by call site, edges synthesized together against the
+      // pre-statement scene — their parts after a re-picked axis's or path's — and the
+      // statement's own arguments kept as written, one argument each.
+      const picks = await CurveProfile.resolve(
+        request.profileCurves,
+        { producers, merge: mergeProducer },
+        synthesizeRepickedRow(CurveProfile.SYNTHESIS, REPICKED_EDGE_CROSS_FILE),
+      );
+      if (picks === null) {
+        return;
+      }
+      const surfaced = edit.extrude ?? edit.revolve ?? edit.sweep;
+      if (surfaced) {
+        surfaced.profile = { kind: 'curves', picks };
+      }
+    }
     if (request.helixSource) {
       if (request.helixSource.kind !== 'edge' && request.helixSource.kind !== 'face') {
         edit.helix!.source = AxisInputs.bind(request.helixSource, mergeProducer);
@@ -362,6 +440,20 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
         }
         if (profile.kind === 'sketch') {
           profiles.push({ kind: 'sketch', producer: sketchRef(profile, 's') });
+          continue;
+        }
+        if (profile.kind === 'curves') {
+          // A surface's profile: one curve or entity bound by its
+          // statement, or edges synthesized into one selector of their own.
+          const picks = await CurveProfile.resolve(
+            profile.picks,
+            { producers, merge: mergeProducer },
+            synthesizeRepickedRow(CurveProfile.SYNTHESIS, REPICKED_EDGE_CROSS_FILE, { multi: LOFT_PROFILE_SELECTION, chains: profile.chains }),
+          );
+          if (picks === null) {
+            return;
+          }
+          profiles.push(picks[0]);
           continue;
         }
         // Face picks synthesize ONE AT A TIME — the kernel groups picks
@@ -470,7 +562,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       // the re-picked source reads exactly like a freshly created one.
       const synthesis = synthesizeSlot(
         request.picks,
-        request.feature as 'fillet' | 'chamfer' | 'shell' | 'project' | 'offset' | 'connector' | 'color',
+        request.feature as 'fillet' | 'chamfer' | 'shell' | 'project' | 'connector' | 'color',
         request.feature === 'connector' ? edit.connector!.name : request.value,
         request.chains ?? [],
         request.feature === 'connector' ? { connector: { anchor: request.connectorAnchor } } : undefined,
@@ -846,6 +938,52 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
           so.plane = { kind: 'selector', part };
         }
       }
+      if (request.splitCut) {
+        // A surface or a curve: whole by call site, or its faces or edges
+        // synthesized together against the pre-statement scene into the
+        // one selector the cut argument is.
+        const inputs = request.splitCut;
+        const picks = await OperandInputs.resolve(
+          inputs, SplitCutInputs.kindOf(inputs, await ctx.currentCallees()), { producers, merge: mergeProducer },
+          synthesizeRepickedRow('split', 'a re-picked cut lives in a different file than the edited statement', {
+            multi: SplitCutInputs.NOT_ONE, chains: [],
+          }),
+        );
+        if (!picks) {
+          return;
+        }
+        const cut = SplitCutInputs.one(picks);
+        if ('error' in cut) {
+          res.status(422).json({ success: false, reason: cut.error });
+          return;
+        }
+        so.cut = cut;
+      }
+      // A re-picked statement of the other tab's kind is refused before
+      // anything is synthesized; a target kept as written is the statement's own.
+      const mode = request.splitMode ?? 'solid';
+      const statements = mode === 'face'
+        ? (request.splitFaceTargets ?? []).map(target => target.kind === 'statement' ? target : null)
+        : (request.splitTargets ?? []).map(target => target.kind === 'feature' ? target.loc : null);
+      const callees = await ctx.currentCallees();
+      const refusal = SplitTargets.kindRefusal(mode, statements, loc => callees.product(loc));
+      if (refusal) {
+        res.status(422).json({ success: false, reason: refusal });
+        return;
+      }
+      if (request.splitFaceTargets) {
+        // The faces divided: the statement's own kept by their place,
+        // surfaces bound by call site, faces synthesized together against
+        // the pre-statement scene as a surface tool's face row is.
+        const targets = await OperandInputs.resolveElements(
+          request.splitFaceTargets, 'surface', { producers, merge: mergeProducer },
+          synthesizeRepickedRow(SplitTargets.SYNTHESIS, 'a re-picked target lives in a different file than the edited statement'),
+        );
+        if (!targets) {
+          return;
+        }
+        so.targets = targets;
+      }
       if (request.splitTargets) {
         so.targets = request.splitTargets.map(target => target.kind === 'verbatim'
           ? { kind: 'verbatim' as const, sourceIndex: target.sourceIndex }
@@ -1013,6 +1151,171 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
           }),
         });
     }
+    if (request.feature === 'intersection-curve' && request.intersectionCurve) {
+      // Each re-picked argument: whole surfaces bound by call site, its faces
+      // synthesized together against the pre-statement scene.
+      const rows = await OperandInputs.resolveRowEdits(
+        request.intersectionCurve.rows, INTERSECTION_CURVE_ROWS.kinds, { producers, merge: mergeProducer },
+        synthesizeRepickedRow('intersection-curve', 'a re-picked face lives in a different file than the edited statement'),
+      );
+      if (!rows) {
+        return;
+      }
+      edit.intersectionCurve = rows;
+    }
+    if (request.feature === 'projected-curve' && request.projectedCurve) {
+      // Each re-picked row: whole sketches, curves and surfaces bound by
+      // call site, a row's edges or faces synthesized together against the
+      // pre-statement scene; a new direction a literal, a bound statement,
+      // or a picked edge or face synthesized on its own.
+      const target = edit.projectedCurve!;
+      const synthesizePicks = synthesizeRepickedRow(
+        'projected-curve', 'a re-picked edge or face lives in a different file than the edited statement',
+      );
+      const rows = await OperandInputs.resolveRowEdits(
+        request.projectedCurve.rows, PROJECTED_CURVE_ROWS.kinds, { producers, merge: mergeProducer }, synthesizePicks,
+      );
+      if (!rows) {
+        return;
+      }
+      Object.assign(target, rows);
+      const direction = request.projectedCurve.direction;
+      if (direction && direction.kind !== 'cleared') {
+        const spec = await DirectionInputs.resolve(direction, mergeProducer, synthesizePicks, reason => {
+          res.status(422).json({ success: false, reason });
+        });
+        if (!spec) {
+          return;
+        }
+        target.direction = spec;
+      }
+    }
+    if (request.feature === 'offset-curve' && request.offsetCurve) {
+      // Each re-picked row: whole sketches, curves and surfaces bound by
+      // call site, a row's edges or faces synthesized together against the
+      // pre-statement scene.
+      const rows = await OperandInputs.resolveRowEdits(
+        request.offsetCurve.rows, OFFSET_CURVE_ROWS.kinds, { producers, merge: mergeProducer },
+        synthesizeRepickedRow('offset-curve', 'a re-picked edge or face lives in a different file than the edited statement'),
+      );
+      if (!rows) {
+        return;
+      }
+      Object.assign(edit.offsetCurve!, rows);
+    }
+    if (request.feature === 'thicken' && request.thicken) {
+      // The re-picked surfaces: whole surfaces bound by call site, faces of
+      // surfaces and solids synthesized together against the pre-statement
+      // scene.
+      const rows = await OperandInputs.resolveRowEdits(
+        request.thicken.rows, THICKEN_ROWS.kinds, { producers, merge: mergeProducer },
+        synthesizeRepickedRow('thicken', 'a re-picked face lives in a different file than the edited statement'),
+      );
+      if (!rows) {
+        return;
+      }
+      Object.assign(edit.thicken!, rows);
+    }
+    if (request.feature === 'offset-surface' && request.offsetSurface) {
+      // The new list of faces: the statement's own kept by their place,
+      // whole surfaces bound by call site, faces of bodies synthesized
+      // together against the pre-statement scene.
+      const rows = await OperandInputs.resolveRowEdits(
+        request.offsetSurface.rows, OFFSET_SURFACE_ROWS.kinds, { producers, merge: mergeProducer },
+        synthesizeRepickedRow('offset-surface', 'a re-picked face lives in a different file than the edited statement'),
+      );
+      if (!rows) {
+        return;
+      }
+      Object.assign(edit.offsetSurface!, rows);
+    }
+    if (request.feature === 'delete-face' && request.deleteFace) {
+      // The new list of faces: the statement's own kept by their place,
+      // faces of bodies synthesized together under the tool's own kind
+      // against the pre-statement scene, a statement naming faces bound by
+      // call site.
+      const rows = await OperandInputs.resolveRowEdits(
+        request.deleteFace.rows, DELETE_FACE_ROWS.kinds, { producers, merge: mergeProducer },
+        synthesizeRepickedRow('delete-face', 'a re-picked face lives in a different file than the edited statement'),
+      );
+      if (!rows) {
+        return;
+      }
+      Object.assign(edit.deleteFace!, rows);
+    }
+    if (request.feature === COMPOSITE_CURVE_FEATURE && request.compositeCurve) {
+      // The new list of pieces, in its order: a piece the statement keeps
+      // by its place, a whole sketch or curve bound by call site, an edge
+      // synthesized on its own against the pre-statement scene.
+      const rows = await OperandInputs.resolveRowEdits(
+        request.compositeCurve.rows, COMPOSITE_CURVE_ROWS.kinds, { producers, merge: mergeProducer },
+        synthesizeRepickedRow(COMPOSITE_CURVE_FEATURE, 'a re-picked edge lives in a different file than the edited statement'),
+        COMPOSITE_CURVE_ROWS.ordered,
+      );
+      if (!rows) {
+        return;
+      }
+      edit.compositeCurve = rows;
+    }
+    /** How a re-picked vertex is named as a point, against the pre-statement scene. */
+    const pointSynthesis: PointSynthesisContext = {
+      server: fluidCadServer,
+      code,
+      callees: ctx.currentCallees,
+      before: before ?? undefined,
+      refuse: (status, reason, pick) => {
+        res.status(status).json({ success: false, reason, ...(pick !== undefined ? { pick } : {}) });
+      },
+    };
+    /** Refuses the request when a re-picked end or point lives in another file than the edited statement; whether it did. */
+    const repickedElsewhere = (files: string[], crossFile: string): boolean => {
+      if (files.every(file => normalizePath(file) === normalizePath(request.target.filePath))) {
+        return false;
+      }
+      res.status(422).json({ success: false, reason: crossFile });
+      return true;
+    };
+    if (request.feature === 'fill' && request.fill) {
+      // Each re-picked row: the statement's own operands kept by their
+      // place, whole sketches, curves and surfaces bound by call site, the
+      // boundary's edges and the adjacent faces synthesized together, each
+      // guide edge on its own and each guide vertex through the point
+      // synthesis, against the pre-statement scene.
+      const crossFile = 'a re-picked edge, face or vertex lives in a different file than the edited statement';
+      const rows = await OperandInputs.resolveRowEdits<FillRow, FillGuideRow>(
+        request.fill.rows, FILL_ROWS.kinds, { producers, merge: mergeProducer },
+        synthesizeRepickedRow('fill', crossFile),
+        FILL_ROWS.ordered,
+        async vertices => {
+          const files: string[] = [];
+          const points = await EndInputs.points(vertices, { merge: mergeProducer, parts, imports: importSet, files }, pointSynthesis);
+          return points && !repickedElsewhere(files, crossFile) ? points : null;
+        },
+      );
+      if (!rows) {
+        return;
+      }
+      Object.assign(edit.fill!, rows);
+    }
+    if (request.feature === 'bridge' && request.bridge) {
+      // Each new end: a curve's start or end bound by call site, an edge's
+      // synthesized on its own and a vertex through the point synthesis,
+      // against the pre-statement scene.
+      const slots = (['from', 'to'] as const).filter(slot => request.bridge![slot] !== undefined);
+      const files: string[] = [];
+      const ends = await EndInputs.resolve(slots.map(slot => request.bridge![slot]!), {
+        merge: mergeProducer, parts, imports: importSet, files,
+      }, { ...pointSynthesis, feature: 'bridge' });
+      if (!ends) {
+        return;
+      }
+      if (repickedElsewhere(files, 'a re-picked end lives in a different file than the edited statement')) {
+        return;
+      }
+      slots.forEach((slot, i) => {
+        edit.bridge![slot] = ends[i];
+      });
+    }
     if (request.feature === 'color' && request.colorTargets) {
       // The Solid tab's list, the boolean's way; an empty list makes the
       // paint implicit again.
@@ -1073,7 +1376,13 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
           ? await HolePlacements.prepare(code, spec, ctx.applyEdit)
           : spec.feature === 'split'
             ? await SplitSeeds.prepare(code, spec)
-            : { code, spec };
+            : spec.feature === 'bridge'
+              ? await BridgeEnds.prepare(code, spec)
+              : spec.feature === 'fill'
+                ? await FILL_EXPORTS.prepare(code, spec)
+                : SurfaceProfiles.needsStaging(spec)
+                ? await SurfaceProfiles.prepare(code, spec)
+                : { code, spec };
       if ('error' in staged) {
         res.status(422).json({ success: false, reason: staged.error });
         return;

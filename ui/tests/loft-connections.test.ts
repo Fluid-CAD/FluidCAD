@@ -7,7 +7,6 @@ import { WebGLProperties } from 'three/src/renderers/webgl/WebGLProperties.js';
 vi.mock('../src/api', async importOriginal => ({
   ...(await importOriginal<typeof import('../src/api')>()),
   getScopeVariables: vi.fn(async () => []),
-  fetchSketchNames: vi.fn(async (lines: number[]) => lines.map(() => null)),
   fetchFeatureGhostResult: vi.fn(async () => ({ solids: [], notice: null })),
   fetchFeatureSources: vi.fn(async () => ({ ok: false })),
   applyLoft: vi.fn(async () => ({ success: true, preview: 'loft(a, b)' })),
@@ -23,13 +22,9 @@ import { FeatureGhostOverlay } from '../src/interactive/create-feature/feature-g
 import { Navbar } from '../src/ui/navbar';
 import type { SceneObjectRender } from '../src/types';
 import type { Viewer } from '../src/viewer';
+import { stubResizeObserver } from './fixtures/profile-dialog-rig';
 
-class ResizeObserverStub {
-  observe(): void {}
-  unobserve(): void {}
-  disconnect(): void {}
-}
-vi.stubGlobal('ResizeObserver', ResizeObserverStub);
+stubResizeObserver();
 const filePath = '/ws/loft.fluid.js';
 const live: LoftFeatureService[] = [];
 
@@ -63,7 +58,7 @@ function mount(scene = fixture()) {
   const container = document.createElement('div');
   document.body.append(container);
   const viewer = {
-    sceneIsEmpty: false, pickFilter: 'all', pickSketchWires: false,
+    pickFilter: 'all', pickSketchWires: false,
     sceneContext: { scene: new Scene(), requestRender: vi.fn() },
     suspendSketchEditing: vi.fn(), resumeSketchEditing: vi.fn(),
     highlightEntities: vi.fn(), clearHighlight: vi.fn(),

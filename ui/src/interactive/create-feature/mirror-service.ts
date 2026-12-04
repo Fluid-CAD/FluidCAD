@@ -11,11 +11,12 @@ import { StandardPlaneId } from '../../scene/standard-planes';
 import { EditSession, EditSessionInfo } from '../edit-session';
 import { SolidPickSelection } from '../solid-pick';
 import { MirrorPanel } from './mirror-panel';
-import { FeatureButton } from './feature-button';
+import { detachedLauncher, type FeatureLauncher } from './feature-button';
 import { FeatureGhostOverlay } from './feature-ghost';
 import { ApplyRunner } from './apply-runner';
 import { SketchUISuspender } from './sketch-suspender';
 import { OptionRelabeler } from './option-relabeler';
+import { MODEL_KINDS } from '../../helpers/scene-utils';
 import { collectSolidTargets, solidTargetForRow, solidTargetForShapeId, SolidTargetOption } from './solid-targets';
 import {
   PLANE_UNAVAILABLE_MESSAGE, collectPlaneOptions, labelWithPlaneNames, PlaneOption,
@@ -23,7 +24,6 @@ import {
   resolvePlaneByShapeId, standardPlaneFromText,
 } from './plane-bases';
 import { collectSketchProfiles, sourceChip } from './sketch-profiles';
-import { iconUrl } from '../../ui/icon-url';
 
 /** What the seeding hook hands over when the dialog arms. */
 export type MirrorEnterSeed = {
@@ -70,9 +70,8 @@ function sourceStatement(slot: SourceSlotRef | undefined | null): { filePath: st
  */
 export class MirrorFeatureService {
   private panel: MirrorPanel;
-  private button: FeatureButton;
+  private button: FeatureLauncher;
   private armed = false;
-  private available = false;
   private targetOptions: SolidTargetOption[] = [];
   /** The chosen targets, in pick order — the mirror's argument order. */
   private targets: MirrorTargetChoice[] = [];
@@ -106,7 +105,8 @@ export class MirrorFeatureService {
   constructor(
     container: HTMLElement,
     private viewer: Viewer,
-    private navbar: Navbar,
+    navbar: Navbar,
+    launcher: FeatureLauncher = detachedLauncher(),
     private hooks: {
       /** May return the current selection state — it seeds the dialog. */
       onEnter?: () => MirrorEnterSeed | void;
@@ -116,17 +116,9 @@ export class MirrorFeatureService {
       onResumeSketchUI?: () => void;
     } = {},
   ) {
-    // Mirror opens the transform group — the tools that reposition or
-    // reflect existing bodies. Like the repeat group it is not `immune`: it
-    // hides while the exclusive sketch toolbar owns the bar.
-    const group = navbar.getGroup('transform') ?? navbar.addGroup('transform', { visible: false });
-    this.button = new FeatureButton(group, {
-      icon: iconUrl('mirror'),
-      label: 'Mirror',
-      tip: 'Mirror solids',
-      ariaLabel: 'Mirror solids across a plane',
-      hidden: true,
-    });
+    // The dialog opens from the cell of the toolbar's Transform dropdown (or,
+    // pinned, its button on the bar) that main.ts hands in.
+    this.button = launcher;
     this.button.onClick = () => {
       if (this.armed) {
         this.exit();
@@ -255,7 +247,7 @@ export class MirrorFeatureService {
     // At the boundary: rebuild options from the pre-statement scene.
     this.ghost.clear();
     this.sceneObjects = sceneObjects;
-    this.targetOptions = collectSolidTargets(sceneObjects);
+    this.targetOptions = collectSolidTargets(sceneObjects, MODEL_KINDS);
     this.planes = collectPlaneOptions(sceneObjects);
     if (this.editSceneStale) {
       this.editSceneStale = false;
@@ -294,19 +286,11 @@ export class MirrorFeatureService {
 
   update(sceneObjects: SceneObjectRender[]): void {
     this.sceneObjects = sceneObjects;
-    this.targetOptions = collectSolidTargets(sceneObjects);
+    this.targetOptions = collectSolidTargets(sceneObjects, MODEL_KINDS);
     this.planes = collectPlaneOptions(sceneObjects);
     this.sceneSketchActive = collectSketchProfiles(sceneObjects)[0]?.kind === 'active';
-    // A blank document offers the button too (see {@link Viewer.sceneIsEmpty}).
-    this.available = this.targetOptions.length > 0 || this.viewer.sceneIsEmpty;
-    this.navbar.setGroupVisible('transform', this.available);
-    this.button.setVisible(this.available);
     this.syncButton();
     if (!this.armed) {
-      return;
-    }
-    if (!this.available) {
-      this.exit({ resume: 'lazy' });
       return;
     }
     // The geometry under the ghost just changed — drop it now and let the

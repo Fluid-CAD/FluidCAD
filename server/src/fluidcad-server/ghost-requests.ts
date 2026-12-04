@@ -1,6 +1,6 @@
 // Feature ghost (live preview) requests, their geometry references, and the sketch-region preview contracts.
 
-import type { RegionItemRefSpec, RegionPickSpec } from '../apply-feature-edit/value-expr.ts';
+import type { RegionCrossingRefSpec, RegionItemRefSpec, RegionPickSpec } from '../apply-feature-edit/value-expr.ts';
 
 /**
  * A live dialog geometry request ("ghost"), every dialog value already
@@ -18,6 +18,15 @@ export type FeatureGhostRequest =
   | FilletGhostRequest
   | ShellGhostRequest
   | HelixGhostRequest
+  | IntersectionCurveGhostRequest
+  | ProjectedCurveGhostRequest
+  | OffsetCurveGhostRequest
+  | BridgeGhostRequest
+  | CompositeCurveGhostRequest
+  | ThickenGhostRequest
+  | OffsetSurfaceGhostRequest
+  | FillGhostRequest
+  | DeleteFaceGhostRequest
   | RepeatGhostRequest
   | CopyGhostRequest
   | MirrorGhostRequest
@@ -45,9 +54,25 @@ export type ExtrudeGhostRequest = {
   thin: [number] | [number, number] | null;
   /**
    * The profile to extrude: a sketch by its producing statement, or a face
-   * picked on a scene solid, swept as it stands (`extrude(d, <face>)`).
+   * picked on a scene solid, swept as it stands (`extrude(d, <face>)`). In
+   * surface mode, a sketch or a curve by its statement, or picked edges.
    */
   profile: GhostExtrudeProfileRef;
+  /**
+   * Surface mode — `extrude(…).surface()`: the answer is the surfaces the
+   * profile's curves sweep, as bodies of kind `surface`. The distances,
+   * `symmetric` and `endOffset` are read as for a solid; `op` and `drill`
+   * are not read. What the build refuses beside `.surface()` — thin
+   * offsets, a draft, region picks (the field present at all), a target
+   * face, a face as the profile — the kernel refuses in the build's words,
+   * as a reason marked for the user. Absent asks for a solid.
+   *
+   * This is the REQUEST's flag: it asks for a surface. It is not
+   * {@link FeatureGhostOutcome.surface}, the mark on a refused ANSWER that
+   * says its reason is worth showing — an older name that means "surface
+   * this reason to the user", whatever kind of body was asked for.
+   */
+  surface?: boolean;
   /**
    * The dialog's region picks — declared names and/or boundaries of the
    * regions to build. Absent builds every region; an empty list is the bare
@@ -61,10 +86,27 @@ export type ExtrudeGhostRequest = {
   toFace?: GhostExtrudeTargetRef;
 };
 
-/** An extrude's profile: a sketch statement, or a picked face of a scene solid. */
+/**
+ * An extrude's profile: a statement by its call site — a sketch, or in
+ * surface mode a curve as well — a picked face of a scene solid, or, for
+ * surface mode, picked edges of the scene's bodies and curves.
+ */
 export type GhostExtrudeProfileRef =
-  | { filePath: string; line: number }
+  | GhostCurveProfileRef
   | { kind: 'face'; shapeId: string; index: number };
+
+/**
+ * The profile of a feature that sweeps a sketch, or in surface mode its
+ * curves: a statement by its call site — a sketch, or in surface mode a
+ * curve as well — or, for surface mode, picked edges of the scene's bodies
+ * and curves, or several of these read as one profile (`curves`): the
+ * statements — a sketch, a curve, one entity of a sketch by its own line —
+ * and the picked edges together.
+ */
+export type GhostCurveProfileRef =
+  | { filePath: string; line: number }
+  | { kind: 'edges'; edges: { shapeId: string; index: number }[] }
+  | { kind: 'curves'; statements: { filePath: string; line: number }[]; edges: { shapeId: string; index: number }[] };
 
 /**
  * Where an up-to-face extrude ends: a picked face on a scene solid, or the
@@ -118,9 +160,26 @@ export type RevolveGhostRequest = {
   /** `.symmetric()` — the sweep splits equally across the sketch plane. */
   symmetric: boolean;
   thin: [number] | [number, number] | null;
-  /** The producing statement of the profile to revolve. */
-  profile: { filePath: string; line: number };
+  /**
+   * The profile to revolve: a sketch by its producing statement. In surface
+   * mode, a sketch or a curve by its statement, or picked edges.
+   */
+  profile: GhostCurveProfileRef;
   axis: GhostAxisRef;
+  /**
+   * Surface mode — `revolve(…).surface()`: the answer is the surfaces the
+   * profile's curves turn into, as bodies of kind `surface`. `angle`,
+   * `symmetric` and `axis` are read as for a solid; an angle of zero shows
+   * nothing. `op` is not read. What the build refuses beside `.surface()` —
+   * thin offsets, region picks (the field present at all) — and a profile
+   * with no curve, one that forks, lies on the axis or crosses it, the
+   * kernel refuses in the build's words, as a reason marked for the user.
+   * Absent asks for a solid.
+   *
+   * This is the REQUEST's flag, as {@link ExtrudeGhostRequest.surface} is;
+   * not {@link FeatureGhostOutcome.surface}, the mark on a refused ANSWER.
+   */
+  surface?: boolean;
   /**
    * The dialog's region picks — declared names and/or boundaries of the
    * regions to build. Absent builds every region; an empty list is the bare
@@ -147,13 +206,29 @@ export type SweepGhostRequest = {
   feature: 'sweep';
   op: 'add' | 'remove' | 'new';
   thin: [number] | [number, number] | null;
-  /** The producing statement of the profile to sweep. */
-  profile: { filePath: string; line: number };
+  /**
+   * The profile to sweep: a sketch by its producing statement. In surface
+   * mode, a sketch or a curve by its statement, or picked edges.
+   */
+  profile: GhostCurveProfileRef;
   path: GhostPathRef;
   /** `.extend('start', …)` lead-in before the path, or null. */
   extendStart?: number | null;
   /** `.extend('end', …)` run-out past the path, or null. */
   extendEnd?: number | null;
+  /**
+   * Surface mode — `sweep(…).surface()`: the answer is the surfaces the
+   * profile's curves trace along the path, as bodies of kind `surface`.
+   * `path` and the extend amounts are read as for a solid. `op` is not
+   * read. What the build refuses beside `.surface()` — thin offsets, region
+   * picks (the field present at all) — and a profile with no curve or one
+   * that forks, or a path with a sharp corner, the kernel refuses in the
+   * build's words, as a reason marked for the user. Absent asks for a solid.
+   *
+   * This is the REQUEST's flag, as {@link ExtrudeGhostRequest.surface} is;
+   * not {@link FeatureGhostOutcome.surface}, the mark on a refused ANSWER.
+   */
+  surface?: boolean;
   /**
    * The dialog's region picks — declared names and/or boundaries of the
    * regions to build. Absent builds every region; an empty list is the bare
@@ -172,6 +247,29 @@ export type GhostPathRef =
   | { kind: 'wire'; filePath: string; line: number }
   | { kind: 'edges'; entities: { shapeId: string; index: number }[] };
 
+/**
+ * One pick of a curve or surface operand on the wire, as the dialog's row
+ * holds it: a whole object by its statement's call site — a sketch, a curve
+ * object, an object holding a surface — or an edge or a face of a body by
+ * its viewport address. A kept chip the client could not address never
+ * travels.
+ */
+export type GhostOperandRef =
+  | { kind: 'statement'; filePath: string; line: number }
+  | { kind: 'edge' | 'face'; shapeId: string; index: number };
+
+/**
+ * A direction slot on the wire: the axis forms of {@link GhostAxisRef} — a
+ * world axis, an `axis()` statement, a connector, a picked straight edge —
+ * plus the plane forms, each standing for its normal: an origin plane, a
+ * `plane()` statement, a picked planar face.
+ */
+export type GhostDirectionRef =
+  | GhostAxisRef
+  | { kind: 'standard-plane'; plane: 'xy' | 'xz' | 'yz' }
+  | { kind: 'plane'; filePath: string; line: number }
+  | { kind: 'face'; shapeId: string; index: number };
+
 export type LoftGhostRequest = {
   feature: 'loft';
   op: 'add' | 'remove' | 'new';
@@ -184,16 +282,35 @@ export type LoftGhostRequest = {
   endCondition: GhostLoftCondition | null;
   /** World-space points, one per profile in each connection. */
   connections?: [number, number, number][][];
+  /**
+   * Surface mode — `loft(…).surface()`: the answer is the surface skinned
+   * through the sections' curves, as a body of kind `surface`. Each section
+   * is one profile: a statement read as its curves, or picked edges;
+   * `guides`, `connections` and the conditions are read as for a solid.
+   * `op` is not read. What the build refuses — thin offsets, a face as a
+   * profile, a profile that is no one curve, open and closed profiles
+   * mixed, a guide, a connection or a tangent takeoff with open profiles —
+   * the kernel refuses in the build's words, as a reason marked for the
+   * user. Absent asks for a solid.
+   *
+   * This is the REQUEST's flag, as {@link ExtrudeGhostRequest.surface} is;
+   * not {@link FeatureGhostOutcome.surface}, the mark on a refused ANSWER.
+   */
+  surface?: boolean;
 };
 
 /**
  * One loft section on the wire: a sketch by call site, or faces picked in the
  * viewport. A chip holds a single pick, but an edit dialog's kept argument
- * resolves to whatever faces its `select()` named — hence the list.
+ * resolves to whatever faces its `select()` named — hence the list. In
+ * surface mode, the statement is any that holds curves (a sketch, a curve,
+ * one entity of a sketch by its own line), and the edges picked in the
+ * viewport are one profile.
  */
 export type GhostSectionRef =
   | { kind: 'sketch'; filePath: string; line: number }
-  | { kind: 'faces'; entities: { shapeId: string; index: number }[] };
+  | { kind: 'faces'; entities: { shapeId: string; index: number }[] }
+  | { kind: 'edges'; entities: { shapeId: string; index: number }[] };
 
 /** A takeoff condition as the dialog states it (`.startCondition(type, mag)`). */
 export type GhostLoftCondition = { type: 'normal' | 'tangent'; magnitude: number };
@@ -261,6 +378,184 @@ export type HelixGhostRequest = {
   startOffset: number | null;
   endOffset: number | null;
 };
+
+/**
+ * The intersection curve — `intersect(first, second)` outside a sketch. Like
+ * the helix it is a curve, so its ghost is that curve: no `op`, just the
+ * picks of its two rows in pick order, each a surface (or, on the second
+ * row, a `plane()`) by its statement or a face by its viewport address.
+ */
+export type IntersectionCurveGhostRequest = {
+  feature: 'intersection-curve';
+  first: GhostOperandRef[];
+  second: GhostOperandRef[];
+};
+
+/**
+ * The projected curve — `project(source, target)` outside a sketch. A curve,
+ * like the intersection curve: no `op`, the picks of its source row (a
+ * sketch or a curve by its statement, an edge by its viewport address) and
+ * its target row (a surface by its statement, a face by its viewport
+ * address) in pick order, then its options. `direction` is null when left
+ * out — the normal of the plane the source lies in — and must be null with
+ * mode `'normal'`, as the engine refuses the pair.
+ */
+export type ProjectedCurveGhostRequest = {
+  feature: 'projected-curve';
+  source: GhostOperandRef[];
+  target: GhostOperandRef[];
+  mode: 'direction' | 'normal';
+  direction: GhostDirectionRef | null;
+  keep: 'nearest' | 'all';
+};
+
+/**
+ * The offset curve — `offset(distance, edges, { on: faces })` outside a
+ * sketch. A curve, like the projected curve: no `op`, its distance resolved
+ * to a number (signed: positive to the left of the edges), and the picks of
+ * its edges row (a sketch or a curve by its statement, an edge by its
+ * viewport address) and its `on` row (a surface by its statement, a face by
+ * its viewport address) in pick order. The engine refuses a zero distance,
+ * and says why.
+ */
+export type OffsetCurveGhostRequest = {
+  feature: 'offset-curve';
+  distance: number;
+  edges: GhostOperandRef[];
+  on: GhostOperandRef[];
+};
+
+/**
+ * The bridge — `bridge(from, to)`. A curve: no `op`; each end as the dialog
+ * picked it ({@link GhostEndRef}), how the bridge meets each, and the two
+ * magnitudes resolved to numbers. The engine checks both magnitudes above
+ * zero whatever the continuity, so an end met at `'g0'` — where its
+ * magnitude does nothing and the statement writes none — is sent one the
+ * engine takes. It refuses two ends at one point, and says why.
+ */
+export type BridgeGhostRequest = {
+  feature: 'bridge';
+  from: GhostEndRef;
+  to: GhostEndRef;
+  startContinuity: 'g0' | 'g1' | 'g2';
+  endContinuity: 'g0' | 'g1' | 'g2';
+  startMagnitude: number;
+  endMagnitude: number;
+};
+
+/**
+ * The composite curve — `curve(...parts)`. A curve: no `op`; the picks of
+ * its one row (a sketch or a curve by its statement, an edge by its
+ * viewport address) in pick order, which is the order the statement writes
+ * them in and the curve is walked in. The engine refuses pieces that fork,
+ * and says where.
+ */
+export type CompositeCurveGhostRequest = {
+  feature: 'curve';
+  parts: GhostOperandRef[];
+};
+
+/**
+ * The thicken — `thicken(thickness, surfaces)`. A solid: its operation, its
+ * thickness resolved to a number (signed: positive along the faces'
+ * normals), whether half goes to each side, and the picks of its surfaces
+ * row (a surface or a solid's face selection by its statement, a face by
+ * its viewport address) in pick order. The solid comes back drawn as added
+ * material, or removed for `'remove'`. An edit's preview names its own
+ * statement in `exclude`, so the surface the applied statement consumed is
+ * read as the surface it was. The engine refuses a zero thickness, a closed
+ * surface and a thickness past a bend, and says why.
+ */
+export type ThickenGhostRequest = {
+  feature: 'thicken';
+  op: 'add' | 'remove' | 'new';
+  thickness: number;
+  symmetric: boolean;
+  surfaces: GhostOperandRef[];
+  exclude?: { filePath: string; line: number };
+};
+
+/**
+ * The offset surface — `offset(distance, ...faces)` outside a sketch. A
+ * surface: no `op`; its distance resolved to a number (signed: positive
+ * along the faces' normals, zero a copy) and the picks of its faces row (a
+ * surface or a solid's face selection by its statement, a face by its
+ * viewport address) in pick order. An edit's preview names its own
+ * statement in `exclude`, so the faces are read as they were just before
+ * it. The engine refuses edges, a distance past the faces' tightest bend
+ * and an offset it cannot make, and says why.
+ */
+export type OffsetSurfaceGhostRequest = {
+  feature: 'offset-surface';
+  distance: number;
+  faces: GhostOperandRef[];
+  exclude?: { filePath: string; line: number };
+};
+
+/**
+ * The fill — `fill(...boundary)`. Its `operation`: `add` (the default)
+ * joins it to the surfaces whose rim it runs along, as the statement does,
+ * `new` keeps it apart (`.new()`); the boundary row's picks in pick order,
+ * each one piece (a sketch, a curve or an edge selection by its statement,
+ * an edge by its viewport address), how the fill meets the faces beside
+ * it, the faces to be continuous with (none matches the faces along a
+ * surface's rim, as the build does) and the guides. An edit's preview
+ * names its own statement in `exclude`, so the bodies beside the boundary
+ * are read as they were just before it. The engine refuses an open
+ * boundary, several loops and a surface it cannot fit, and says why; what
+ * the build would warn of comes back beside the surface. The surface is
+ * drawn alone either way; a join the build would refuse comes back with it
+ * as `approximate`.
+ */
+export type FillGhostRequest = {
+  feature: 'fill';
+  operation?: 'add' | 'new';
+  boundary: GhostOperandRef[];
+  continuity: 'g0' | 'g1' | 'g2';
+  adjacent: GhostOperandRef[];
+  guides: GhostGuideRef[];
+  exclude?: { filePath: string; line: number };
+};
+
+/**
+ * The delete face — `deleteFace(...faces).mode(mode)`. A modifier: no
+ * `op`; the faces row's picks in pick order (a face by its viewport
+ * address, a statement naming faces by its call site) and what happens to
+ * the gap they leave. An edit's preview names its own statement in
+ * `exclude`, so the bodies are read as they were just before it. What
+ * comes back: the faces to delete (kind `remove`), the caps in cap mode
+ * (kind `surface`), the rim in open mode (kind `wire`); no picks is an
+ * empty preview. A refusal of the build — an incomplete heal, an opening
+ * no face fits, every face of a body — comes back as the faces alone with
+ * the refusal as `approximate`; a pick not in the scene, and any other
+ * refusal, as a failure (the latter to be said out loud).
+ */
+export type DeleteFaceGhostRequest = {
+  feature: 'delete-face';
+  faces: GhostOperandRef[];
+  mode: 'heal' | 'cap' | 'open';
+  exclude?: { filePath: string; line: number };
+};
+
+/**
+ * One guide of a fill on the wire: a curve as a pick of a curve row is
+ * ({@link GhostOperandRef}), or a vertex by its viewport address, read as
+ * the point it lies at.
+ */
+export type GhostGuideRef =
+  | GhostOperandRef
+  | { kind: 'vertex'; shapeId: string; index: number };
+
+/**
+ * One end of a bridge on the wire: the start or the end of an edge (of a
+ * solid, a surface, a curve or a sketch) by its viewport address, `end` in
+ * the edge's own sense; where a curve object starts or ends, by its
+ * statement; or a picked vertex, read as the point synthesis writes it.
+ */
+export type GhostEndRef =
+  | { kind: 'edge-end'; shapeId: string; index: number; end: 'start' | 'end' }
+  | { kind: 'curve-end'; filePath: string; line: number; end: 'start' | 'end' }
+  | { kind: 'vertex'; shapeId: string; index: number };
 
 /**
  * The helix dialog's source slot on the wire: the axis family (a world axis,
@@ -367,20 +662,38 @@ export type MirrorGhostRequest = {
 };
 
 /**
- * The split — the cut plane `split()` would part the bodies along, sized to
- * them, plus the pieces a dropped side loses, in the cut's red.
+ * The split — the cut `split()` would part the bodies along, sized to them,
+ * then the pieces: a solid's dropped side in the cut's red; a surface's
+ * kept pieces as surfaces, its dropped ones red; a solid's faces divided in
+ * place as the cut's edges on them (`wire`). A build that would divide no
+ * face answers its warning; one the build refuses (solids mixed with faces,
+ * a side kept on a solid's faces) its refusal.
  */
-export type SplitGhostRequest = {
+export type SplitGhostRequest = SplitGhostCut & {
   feature: 'split';
   /** The pieces the split keeps. */
   keep: 'both' | 'front' | 'back';
-  /** The solid-bearing statements being split, by call site; empty for every solid in the scene. */
-  targets: { filePath: string; line: number }[];
-  /** The plane to cut along, or the sketched edge seeding the cut. */
-  plane: GhostPlaneRef;
+  /**
+   * The targets, in the order written: solid statements by call site,
+   * empty for every solid in the scene; or the faces divided — surfaces
+   * and face selections by statement, faces of bodies by viewport address.
+   */
+  targets: SplitGhostTarget[];
   /** Edit mode: the edited statement's own call site — its targets read as of just before it. */
   exclude?: { filePath: string; line: number };
 };
+
+/** One target of a split preview: a statement by call site (bare, or as an operand ref), or a picked face. */
+export type SplitGhostTarget = { filePath: string; line: number } | GhostOperandRef;
+
+/**
+ * The cut of a split preview, named once: `plane`, the plane to cut along or
+ * the sketched edge seeding the cut; or `cut`, the cut row's picks of a
+ * surface or a curve — read as the build reads its cut argument.
+ */
+export type SplitGhostCut =
+  | { plane: GhostPlaneRef; cut?: undefined }
+  | { cut: GhostOperandRef[]; plane?: undefined };
 
 /**
  * The rotate — the transform sibling of the mirror: the target solids' own
@@ -617,7 +930,12 @@ export type KernelGhostRequest = Exclude<FeatureGhostRequest, CustomGhostRequest
  */
 export type GhostSolid = {
   meshes: any[];
-  kind?: 'add' | 'remove';
+  /**
+   * `wire` draws the meshes as lines: a curve tool's result, or a curve a
+   * move or a copy carries along with the bodies. `surface` draws a surface
+   * tool's result: a body with no inside, seen from both sides.
+   */
+  kind?: 'add' | 'remove' | 'wire' | 'surface';
   /** Loft side-edge polylines, packed xyz. */
   matchLines?: number[][];
   plane?: { normal: { x: number; y: number; z: number }; center: { x: number; y: number; z: number } };
@@ -654,6 +972,8 @@ export type SketchRegionPreview = {
   name: string | null;
   /** The boundary a pick writes into a `region()` declaration. */
   items: RegionItemRefSpec[];
+  /** The corner a pick writes beside it, for a region its boundary does not tell from another. */
+  crossing?: RegionCrossingRefSpec;
   selected: boolean;
   meshes: any[];
 };
@@ -704,11 +1024,21 @@ export type FeatureGhostOutcome = {
   frames?: GhostFrame[];
   /** A custom feature's values its `derive()` fixed from the picks, by name: the dialog locks their rows. */
   derived?: Record<string, number | string | boolean>;
+  /** What the build of these values would warn of, for the dialog to show beside the preview. Absent when there is nothing. */
+  warnings?: string[];
+  /** The bodies are a stand-in for what the build refuses, in these words (a fill's boundary still open): the dialog shows both. */
+  approximate?: string;
   reason?: string;
   /**
    * The reason is worth putting in front of the user — a limit they can act
    * on, not one of the many ordinary mid-composition refusals a dialog would
    * only flash noise about. Unset means the client clears and says nothing.
+   *
+   * "Surface" as in "bring to the surface": the mark says nothing of the
+   * kind of body asked for. The request's flag that asks for a surface body
+   * is {@link ExtrudeGhostRequest.surface} / {@link RevolveGhostRequest.surface} /
+   * {@link SweepGhostRequest.surface} / {@link LoftGhostRequest.surface};
+   * a refused solid preview is marked by this field too.
    */
   surface?: boolean;
   /** The build took longer than a live preview may: the dialog pauses its previews. */

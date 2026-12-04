@@ -22,11 +22,11 @@ export type ProfileSlotSelection = SketchSlotSelection | { kind: 'face'; label: 
  * re-matching the choice after re-renders (by kind + source location — scene
  * ids change every render), seeding/reverting to the edited statement's own
  * profile, and wearing the shared empty-slot prompts. The panel owns arming
- * policy. `regions` adds the region row under the chip — the "Pick regions"
- * link and pick count the swept features carry (a rib's spine has no
- * regions to pick). `faces` lets the slot hold a picked face instead of a
- * sketch (extrude sweeps a face as it stands): the service owns the entity
- * and pushes its chip through {@link selectFace}.
+ * policy. `regions` adds the region row under the chip — the hint and pick
+ * count the swept features carry (a rib's spine has no regions to pick).
+ * `faces` lets the slot hold a picked face instead of a sketch (extrude
+ * sweeps a face as it stands): the service owns the entity and pushes its
+ * chip through {@link selectFace}.
  */
 export class SketchSlotControl {
   /** The slot was clicked — the panel arms it as the pick target. */
@@ -215,6 +215,19 @@ export class SketchSlotControl {
   /** Mark the slot as the live pick target (the primary border). */
   setArmed(armed: boolean): void {
     this.slot.setArmed(armed);
+  }
+
+  /**
+   * Show or hide the whole slot, its region row with it: a dialog that
+   * takes its profile through another slot for now (a surface's curves)
+   * parks this one. A hidden slot keeps what it holds, but reveals no
+   * consumed sketch for it.
+   */
+  setVisible(visible: boolean): void {
+    // `.flex` outranks `.hidden` in the stylesheet — toggle both.
+    this.host.classList.toggle('hidden', !visible);
+    this.host.classList.toggle('flex', visible);
+    consumedReveal.refresh();
   }
 
   /** The keep state a cleared slot reverts to; null in create mode. */

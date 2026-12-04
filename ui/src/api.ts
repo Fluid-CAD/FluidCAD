@@ -37,24 +37,39 @@ export type SourceLocationParam = { filePath?: string; line: number; column: num
  * Lengths/areas are in the document's unit (`unit` names it): `areaMm2` is a
  * field NAME kept for compatibility, not a promise of mm².
  */
+/**
+ * The surface or the curve a picked face or edge belongs to, measured whole.
+ * Absent for a solid's faces and edges, and from servers that predate it.
+ */
+export type OwnerMeasure = { kind: 'surface'; area: number } | { kind: 'curve'; length: number };
+
 export type FaceProperties = {
-  surfaceType: 'plane' | 'circle' | 'cylinder' | 'sphere' | 'torus' | 'cone' | 'other';
+  surfaceType: 'plane' | 'circle' | 'cylinder' | 'sphere' | 'torus' | 'cone' | 'revolved' | 'extruded' | 'freeform';
+  /** True when the kind was recovered from a free-form surface: a flat or round face a loft or an import stores as a B-spline. Absent on servers predating it. */
+  recovered?: boolean;
   areaMm2?: number;
   radius?: number;
   majorRadius?: number;
   minorRadius?: number;
   halfAngleDeg?: number;
+  owner?: OwnerMeasure;
   /** The document unit the values are in; absent on servers predating units (mm). */
   unit?: LengthUnit;
 };
 
 /** Lengths are in the document's unit (`unit` names it). */
 export type EdgeProperties = {
-  curveType: 'line' | 'circle' | 'arc' | 'ellipse' | 'other';
+  /** `other` is a hyperbola, a parabola or an offset curve. */
+  curveType: 'line' | 'circle' | 'arc' | 'ellipse' | 'spline' | 'other';
+  /** The edge returns to its start: a full circle, a full ellipse, a closed spline. Absent on servers predating it. */
+  closed?: boolean;
+  /** The edge lies in one plane. Absent on servers predating it. */
+  planar?: boolean;
   length?: number;
   radius?: number;
   majorRadius?: number;
   minorRadius?: number;
+  owner?: OwnerMeasure;
   /** The document unit the values are in; absent on servers predating units (mm). */
   unit?: LengthUnit;
 };
@@ -115,9 +130,16 @@ export type PartProperties = {
  * reports in³ / in² under them.
  */
 export type ShapeProperties = {
-  volumeMm3: number;
-  surfaceAreaMm2: number;
+  /** What the shape is; absent on servers that measured solids only. */
+  kind?: 'solid' | 'surface' | 'face' | 'curve' | 'vertex';
+  /** Solids only: a surface encloses no volume. */
+  volumeMm3?: number;
+  /** Solids, surfaces and faces. */
+  surfaceAreaMm2?: number;
+  /** Curves only. */
+  length?: number;
   centroid: { x: number; y: number; z: number };
+  boundingBox?: { min: { x: number; y: number; z: number }; max: { x: number; y: number; z: number } };
   /** The document unit the values are in; absent on servers predating units (mm). */
   unit?: LengthUnit;
 };
@@ -128,6 +150,8 @@ export type ImportResult = {
   error?: string;
   /** Solids the import produced (absent from older servers). */
   solidCount?: number;
+  /** Solids, surfaces and curves the import produced (absent from older engines). */
+  contents?: { solids: number; surfaces: number; curves: number };
   /** Unit names the STEP file declared (absent from older servers). */
   sourceUnits?: { length: string[]; angle: string[] };
 };
@@ -210,7 +234,7 @@ export function parseExportWarnings(header: string | null): string[] {
   }
 }
 
-/** `shapeIds: "all"` — every solid of the scene the export comes from (a configuration's own render when it is not on screen). */
+/** `shapeIds: "all"` — every solid and surface of the scene the export comes from (a configuration's own render when it is not on screen). */
 export const EVERY_SOLID = 'all' as const;
 
 /** A shapes export's selector: ids of the scene on screen, or {@link EVERY_SOLID}. */
@@ -218,9 +242,9 @@ export type ShapeSelection = string[] | typeof EVERY_SOLID;
 
 /**
  * The body of `POST /api/export`. Exactly one selector: `shapeIds` exports
- * the listed solids each in its own frame (a part template, a solid of a
- * part scene), or with {@link EVERY_SOLID} every solid of the scene
- * exported — so a configuration row that adds or drops a body exports its
+ * the listed bodies each in its own frame (a part template, a solid or a
+ * surface of a part scene), or with {@link EVERY_SOLID} every solid and
+ * surface of the scene exported — so a configuration row that adds or drops a body exports its
  * own set, where listed ids it does not build are refused; `assembly`
  * exports every instance of the current assembly where it sits. `poses` must
  * cover every instance — they are this viewer's live world poses, the parts
@@ -338,8 +362,10 @@ export interface UserPreferences {
   packageLibraryPath?: string;
   /** Settings → Packages "New packages go to". Default 'library'. */
   packageInstallTarget?: PackageTarget;
-  /** The packages whose custom features are pinned to the toolbar, by name. Default none. */
+  /** The packages whose custom features were pinned to the toolbar whole, by name (before pins were per tool). Default none. */
   toolbarPackages?: string[];
+  /** The tools pinned to the toolbar from a dropdown, by pin key. Default none. */
+  toolbarTools?: string[];
   /** The tools Quick Find shows before a word is typed, by tool id; null (or absent) means its defaults. */
   quickFindPins?: string[] | null;
   /** The in-app agent panel (Settings → Agent). */
@@ -668,6 +694,15 @@ export type FeatureGhostRequest =
   | FilletGhostRequest
   | ShellGhostRequest
   | HelixGhostRequest
+  | IntersectionCurveGhostRequest
+  | ProjectedCurveGhostRequest
+  | OffsetCurveGhostRequest
+  | BridgeGhostRequest
+  | CompositeCurveGhostRequest
+  | ThickenGhostRequest
+  | OffsetSurfaceGhostRequest
+  | FillGhostRequest
+  | DeleteFaceGhostRequest
   | RepeatGhostRequest
   | CopyGhostRequest
   | MirrorGhostRequest
@@ -681,8 +716,8 @@ export type FeatureGhostRequest =
   | Mirror2DGhostRequest
   | CustomGhostRequest;
 
-/** One half-edge of a region's boundary, by the source line of the statement that drew it. */
-export type RegionItemRef = {
+/** One edge of a sketch, by the source line of the statement that drew it. */
+export type RegionEdgeRef = {
   line: number;
   /** 0-based run index when a loop executed the statement more than once. */
   occurrence?: number;
@@ -690,17 +725,30 @@ export type RegionItemRef = {
   callee: string;
   /** Sub-edge of a multi-edge statement: a macro slot (`top`) or `e<n>`. */
   edge?: string;
+};
+
+/** One half-edge of a region's boundary, by the source line of the statement that drew it. */
+export type RegionItemRef = RegionEdgeRef & {
   /** The region lies on the far side of the edge — written `far(entity)`. */
   far: boolean;
 };
 
 /**
+ * One corner of a region: meeting `n` (from 1) of `a` with `b`, counted
+ * along `a` — written `crossing(a, b, n)`. What tells apart regions the
+ * same entities bound on the same sides.
+ */
+export type RegionCrossingRef = { a: RegionEdgeRef; b: RegionEdgeRef; n: number };
+
+/**
  * One region a dialog picked: by the name a `region()` declaration of the
  * sketch already gives it, by its boundary (a clicked region, declared or
- * not), or both. Apply declares the boundaries that have no declaration
- * yet and writes the names into `.region(…)`.
+ * not), or both — with the corner the server listed for it, when its
+ * boundary alone reads like another region's. Apply declares the
+ * boundaries that have no declaration yet and writes the names into
+ * `.region(…)`.
  */
-export type RegionPick = { name?: string; items?: RegionItemRef[] };
+export type RegionPick = { name?: string; items?: RegionItemRef[]; crossing?: RegionCrossingRef };
 
 export type ExtrudeGhostRequest = {
   feature: 'extrude';
@@ -718,7 +766,9 @@ export type ExtrudeGhostRequest = {
   profile: GhostExtrudeProfileRef;
   /**
    * The dialog's region picks — the regions to build. Absent builds every
-   * region; an empty list is the bare `.region()`, which builds nothing.
+   * region; an empty list is the bare `.region()`, which builds nothing. A
+   * surface's request leaves the field out: its presence alone, empty or
+   * not, reads as `.region()`, which a surface refuses.
    */
   regions?: RegionPick[];
   /**
@@ -726,17 +776,42 @@ export type ExtrudeGhostRequest = {
    * distance fields are not read. Absent is the distance form.
    */
   toFace?: GhostExtrudeTargetRef;
-};
+} & SurfaceRequestFlag;
+
+/**
+ * The flag of a request that asks for a surface (`.surface()`): the profile's
+ * curves swept without being filled. Absent or false is a solid. A request
+ * that sets it carries nothing a surface refuses: the operation is `new`,
+ * and it names no thin walls, no scope and no regions.
+ *
+ * Not to be confused with the `surface` field of a refused preview's
+ * *answer*, which marks a reason worth showing and says nothing of surfaces
+ * ({@link markedGhostRefusal}).
+ */
+export type SurfaceRequestFlag = { surface?: boolean };
 
 /**
  * The profile an extrude ghost sweeps: a sketch by its producing statement,
  * or a face picked on a solid by its viewport address on the rendered (edit
  * mode: rolled-back) scene — swept as it stands, so it carries no regions
- * and no thin offsets.
+ * and no thin offsets — or, for a surface, its curves
+ * ({@link GhostCurveProfileRef}).
  */
 export type GhostExtrudeProfileRef =
+  | { kind: 'face'; shapeId: string; index: number }
+  | GhostCurveProfileRef;
+
+/**
+ * The profile of a surface on the ghost wire: the statement whose curves it
+ * sweeps — a sketch, as for a solid, or a curve object — or edges picked on
+ * a body, by their viewport addresses on the rendered (edit mode:
+ * rolled-back) scene — or several of these read as one profile (`curves`):
+ * the statements and the picked edges together.
+ */
+export type GhostCurveProfileRef =
   | { filePath: string; line: number }
-  | { kind: 'face'; shapeId: string; index: number };
+  | { kind: 'edges'; edges: { shapeId: string; index: number }[] }
+  | { kind: 'curves'; statements: { filePath: string; line: number }[]; edges: { shapeId: string; index: number }[] };
 
 /**
  * Where an up-to-face extrude ends, as the ghost endpoint resolves it: the
@@ -796,14 +871,20 @@ export type RevolveGhostRequest = {
   /** `.symmetric()` — the sweep splits equally across the sketch plane. */
   symmetric: boolean;
   thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
-  profile: { filePath: string; line: number };
+  /**
+   * The sketch a solid turns by its producing statement — or, for a
+   * surface, its curves ({@link GhostCurveProfileRef}).
+   */
+  profile: GhostCurveProfileRef;
   axis: GhostAxisRef;
   /**
    * The dialog's region picks — the regions to build. Absent builds every
-   * region; an empty list is the bare `.region()`, which builds nothing.
+   * region; an empty list is the bare `.region()`, which builds nothing. A
+   * surface's request leaves the field out: its presence alone, empty or
+   * not, reads as `.region()`, which a surface refuses.
    */
   regions?: RegionPick[];
-};
+} & SurfaceRequestFlag;
 
 /**
  * An axis slot on the ghost wire — the apply request's
@@ -824,7 +905,11 @@ export type SweepGhostRequest = {
   feature: 'sweep';
   op: 'add' | 'remove' | 'new';
   thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
-  profile: { filePath: string; line: number };
+  /**
+   * The sketch a solid sweeps by its producing statement — or, for a
+   * surface, its curves ({@link GhostCurveProfileRef}).
+   */
+  profile: GhostCurveProfileRef;
   path: GhostPathRef;
   /** `.extend('start', …)` lead-in before the path, or null. */
   extendStart?: ValueExpr | null;
@@ -832,10 +917,12 @@ export type SweepGhostRequest = {
   extendEnd?: ValueExpr | null;
   /**
    * The dialog's region picks — the regions to build. Absent builds every
-   * region; an empty list is the bare `.region()`, which builds nothing.
+   * region; an empty list is the bare `.region()`, which builds nothing. A
+   * surface's request leaves the field out: its presence alone, empty or
+   * not, reads as `.region()`, which a surface refuses.
    */
   regions?: RegionPick[];
-};
+} & SurfaceRequestFlag;
 
 /**
  * The sweep dialog's path slot on the ghost wire — the apply request's own
@@ -850,9 +937,11 @@ export type GhostPathRef =
 
 /**
  * The loft dialog's chips on the ghost wire. Both lists are already resolved:
- * a kept (verbatim) chip travels as the sketch or the faces its argument
- * currently names, so "keep" itself never reaches the server — the same
- * create/edit unification the other ghosts use for their single profile.
+ * a kept (verbatim) chip travels as the sketch, the faces or the edges its
+ * argument currently names, so "keep" itself never reaches the server — the
+ * same create/edit unification the other ghosts use for their single
+ * profile. `surface` asks for the surface skinned through the sections'
+ * curves (`loft(…).surface()`); `op` is then not read.
  */
 export type LoftGhostRequest = {
   feature: 'loft';
@@ -866,12 +955,17 @@ export type LoftGhostRequest = {
   endCondition: LoftConditionRef | null;
   /** World-space points, one per profile in each connection. */
   connections?: [number, number, number][][];
-};
+} & SurfaceRequestFlag;
 
-/** One loft section: a sketch by call site, or faces picked in the viewport. */
+/**
+ * One loft section: a statement by call site — a sketch, or for a surface a
+ * curve or one entity of a sketch by its own line — faces picked in the
+ * viewport, or for a surface edges picked as one profile.
+ */
 export type GhostSectionRef =
   | { kind: 'sketch'; filePath: string; line: number }
-  | { kind: 'faces'; entities: { shapeId: string; index: number }[] };
+  | { kind: 'faces'; entities: { shapeId: string; index: number }[] }
+  | { kind: 'edges'; entities: { shapeId: string; index: number }[] };
 
 /**
  * The fillet/chamfer dialog on the ghost wire. These features modify a solid
@@ -931,6 +1025,314 @@ export type HelixGhostRequest = {
   startOffset: ValueExpr | null;
   endOffset: ValueExpr | null;
 };
+
+/**
+ * The intersection curve dialog on the ghost wire — `intersect(first,
+ * second)` outside a sketch. A curve, like the helix: no op, just the picks
+ * of its two rows in pick order. The server refuses a row with no pick.
+ */
+export type IntersectionCurveGhostRequest = {
+  feature: 'intersection-curve';
+  first: GhostOperandRef[];
+  second: GhostOperandRef[];
+};
+
+/** How a projected curve's points travel — `.mode()`: along one direction (the default), or to the closest point of the target. */
+export type ProjectionMode = 'direction' | 'normal';
+
+/** Which images a projected curve keeps — `.keep()`: the nearest to each source curve (the default), or all. */
+export type ProjectionKeep = 'nearest' | 'all';
+
+/**
+ * The projected curve dialog on the ghost wire — `project(source, target)`
+ * outside a sketch. A curve: no op; the picks of its curve row (sketches and
+ * curves by statement, edges by viewport address) and its surface row
+ * (surfaces by statement, faces) in pick order, the mode, the direction —
+ * null when left out (the normal of the plane the source lies in), and null
+ * with mode `'normal'`, which the engine refuses with a direction ("project:
+ * .direction() is for mode 'direction'.", a `surface` refusal) — and what is
+ * kept. The server refuses a row with no pick.
+ */
+export type ProjectedCurveGhostRequest = {
+  feature: 'projected-curve';
+  source: GhostOperandRef[];
+  target: GhostOperandRef[];
+  mode: ProjectionMode;
+  direction: GhostDirectionRef | null;
+  keep: ProjectionKeep;
+};
+
+/**
+ * The offset curve dialog on the ghost wire — `offset(distance, edges, {
+ * on })` outside a sketch. A curve: no op; its distance — a number or an
+ * expression the server resolves where the statement sits, its sign the
+ * side (positive to the left of the edges) — and the picks of its curve row
+ * (sketches and curves by statement, edges by viewport address) and its
+ * surface row (surfaces by statement, faces) in pick order. The server
+ * refuses a row with no pick ("Invalid offset selections") and a missing
+ * distance ("Invalid offset distance"); the engine refuses a zero distance
+ * ("offset: the distance is zero.") and a curve it cannot build — edges off
+ * the faces, a curve that leaves them, a bend too tight — as a `surface`
+ * refusal.
+ */
+export type OffsetCurveGhostRequest = {
+  feature: 'offset-curve';
+  distance: ValueExpr;
+  edges: GhostOperandRef[];
+  on: GhostOperandRef[];
+};
+
+/**
+ * How a bridge meets one of its ends — `.continuity()`: `'g0'` its position
+ * only, `'g1'` its tangent too (the default), `'g2'` its curvature too. An
+ * end that offers less (a plain point offers position only) is met at what
+ * it offers.
+ */
+export type BridgeContinuity = 'g0' | 'g1' | 'g2';
+
+/**
+ * One end of a bridge on the ghost wire, as the end row holds it:
+ *
+ * - `edge-end` — the start or the end of an edge of a solid, a surface or a
+ *   curve, by its viewport address, `end` in the edge's own sense (by its
+ *   curve's parameter, the anchors the hover rail offers);
+ * - `curve-end` — where a curve object starts or ends, by its statement;
+ * - `vertex` — a picked vertex, read as the point synthesis writes it: a
+ *   solid's corner as the end of the edge whose selector names it (so with
+ *   that edge's tangent unless its end is met at `'g0'`), a sketch's vertex
+ *   as its sketch point (a line's end with the line's tangent).
+ *
+ * The apply route takes the same values ({@link EndInputRef}), a curve end
+ * with its statement's column.
+ */
+export type GhostEndRef =
+  | { kind: 'edge-end'; shapeId: string; index: number; end: 'start' | 'end' }
+  | { kind: 'curve-end'; filePath: string; line: number; end: 'start' | 'end' }
+  | { kind: 'vertex'; shapeId: string; index: number };
+
+/**
+ * The bridge dialog on the ghost wire — `bridge(from, to)`. A curve: no op;
+ * its two ends, how it meets each ('g1' when left out), and the magnitude at
+ * each — a number or an expression the server resolves where the statement
+ * sits, 1 when left out. At an end met at `'g0'` the magnitude is not
+ * written and does nothing, so whatever its field holds is not checked and
+ * stands as 1 unless it reads as a positive number. The server refuses an
+ * end it cannot read ("Invalid bridge ends"), a continuity outside its words
+ * ("Invalid bridge continuity") and a magnitude that is no value ("Invalid
+ * dimension"); one it cannot evaluate answers `success: false` with "That
+ * value is not a number the preview can resolve.". The engine refuses a
+ * magnitude not above zero ("bridge: a magnitude must be greater than
+ * zero.") and two ends at one point ("bridge: the two ends are at the same
+ * point.") as `surface` refusals.
+ */
+export type BridgeGhostRequest = {
+  feature: 'bridge';
+  from: GhostEndRef;
+  to: GhostEndRef;
+  startContinuity: BridgeContinuity;
+  endContinuity: BridgeContinuity;
+  startMagnitude: ValueExpr;
+  endMagnitude: ValueExpr;
+};
+
+/**
+ * The composite curve dialog on the ghost wire — `curve(...parts)`. A curve:
+ * no op; the picks of its one row (sketches and curves by statement, edges
+ * by viewport address) in pick order, which is the order the statement
+ * writes them in and the curve is walked in — the run starts at the first
+ * piece's free end. The answer holds one curve per run: pieces that do not
+ * touch are several. The server refuses a row with no pick, or a face in it
+ * ("Invalid curve pieces"); the engine refuses pieces that fork ("curve:
+ * the pieces branch at (x, y, z); a curve cannot fork.") and a statement
+ * that holds no curve ("curve: piece N is a solid; pick the edges to use.")
+ * as `surface` refusals.
+ */
+export type CompositeCurveGhostRequest = {
+  feature: 'curve';
+  parts: GhostOperandRef[];
+};
+
+/**
+ * The thicken dialog on the ghost wire — `thicken(thickness, surfaces)`.
+ * The surfaces row's picks in pick order (a surface whole by statement, a
+ * face of a surface or of a solid by viewport address), the thickness — a
+ * number or an expression the server resolves where the statement sits, its
+ * sign the side (positive along the faces' normals) — whether it goes half to
+ * each side, and the operation: the solid comes back drawn as removed
+ * material for `'remove'`, as added material for `'add'` and `'new'`. No
+ * scope: the preview draws the thick shape, not the boolean. An edit sends
+ * the edited statement's call site (`exclude`), so the surface the applied
+ * statement consumed is read as the surface it was.
+ *
+ * The server refuses a malformed request (400 "Invalid thickness", "Invalid
+ * thicken surfaces" — an edge among the picks —, "Invalid op", "Invalid
+ * exclude reference"), picks the rendered scene no longer holds (422,
+ * unmarked) and a value it cannot evaluate (200, `success: false`); the
+ * engine's refusals — a zero thickness, a thickness past the surface's
+ * tightest bend, a closed surface, a whole solid, a solid it could not
+ * build — come back as `surface` refusals.
+ */
+export type ThickenGhostRequest = {
+  feature: 'thicken';
+  op: FeatureOpKind;
+  thickness: ValueExpr;
+  symmetric: boolean;
+  surfaces: GhostOperandRef[];
+  exclude?: { filePath: string; line: number };
+};
+
+/**
+ * The offset surface dialog on the ghost wire — `offset(distance,
+ * ...faces)` outside a sketch. A surface: no op; its distance — a number or
+ * an expression the server resolves where the statement sits, its sign the
+ * side (positive along the faces' normals), zero a copy of the faces — and
+ * the faces row's picks in pick order (a surface whole by statement, a face
+ * of a surface or of a solid by viewport address). An edit sends the edited
+ * statement's call site (`exclude`), so the faces are read as they were just
+ * before it.
+ *
+ * The server refuses a malformed request (400 "Invalid offset distance",
+ * "Invalid offset faces" — no pick, or an edge among them —, "Invalid
+ * exclude reference"), picks the rendered scene no longer holds (422,
+ * unmarked) and a value it cannot evaluate (200, `success: false`); the
+ * engine's refusals — a distance past the faces' tightest bend, an offset
+ * it could not make — come back as `surface` refusals. A success draws the
+ * offset as `surface` bodies.
+ */
+export type OffsetSurfaceGhostRequest = {
+  feature: 'offset-surface';
+  distance: ValueExpr;
+  faces: GhostOperandRef[];
+  exclude?: { filePath: string; line: number };
+};
+
+/**
+ * The fill dialog on the ghost wire — `fill(...boundary)`. Its operation —
+ * joined to the surfaces whose rim it runs along (`'add'`, the default when
+ * omitted) or kept a surface of its own (`'new'`, which checks no join);
+ * the boundary row's picks in pick order, each one piece of the loop (a
+ * sketch, a curve or an edge selection by its statement, an edge by its
+ * viewport address); how the fill meets the faces beside it; the faces to
+ * be continuous with — none matches the faces along a surface's rim, as the
+ * build does — and the guides, curves as the boundary's and vertices. An
+ * edit sends the edited statement's call site (`exclude`), so the bodies
+ * beside the boundary are read as they were just before it.
+ *
+ * The server refuses a malformed request (400 "Invalid fill picks" — no
+ * boundary, or a pick of a kind its row does not take —, "Invalid fill
+ * continuity", "Invalid op", "Invalid exclude reference") and picks the
+ * rendered scene no longer holds (422, unmarked); the engine's refusals —
+ * an open boundary with its two open ends, several loops, a surface it
+ * could not fit — come back as `surface` refusals. A success draws the fill
+ * alone as a `surface` body, joined or not, and carries what the build
+ * would warn of ({@link fetchFeatureGhostResult}'s `warnings`); a join the
+ * build would refuse comes back with it in `approximate`.
+ */
+export type FillGhostRequest = {
+  feature: 'fill';
+  op?: FillOpKind;
+  boundary: GhostOperandRef[];
+  continuity: FillContinuity;
+  adjacent: GhostOperandRef[];
+  guides: GhostGuideRef[];
+  exclude?: { filePath: string; line: number };
+};
+
+/** How a fill meets the faces beside its boundary: position (the default), tangent or curvature. */
+export type FillContinuity = 'g0' | 'g1' | 'g2';
+
+/**
+ * What a fill does beside the surfaces whose rim it runs along: joins them
+ * (`'add'`, the default, which writes no chain) — one surface, a solid once
+ * that closes them — or keeps a surface of its own (`'new'`, `.new()`). A
+ * fill removes nothing.
+ */
+export type FillOpKind = Extract<FeatureOpKind, 'add' | 'new'>;
+
+/**
+ * What happens to the gap a delete face leaves: the faces around it grown
+ * until they close it (heal, the default), one new face per opening (cap),
+ * or nothing (open). The order of the dialog's tabs.
+ */
+export type DeleteFaceMode = 'heal' | 'cap' | 'open';
+
+/** The delete face modes, in the order of the dialog's tabs; the first is the default, which the statement leaves out. */
+export const DELETE_FACE_MODES: readonly DeleteFaceMode[] = ['heal', 'cap', 'open'];
+
+/**
+ * The delete face dialog on the ghost wire — `deleteFace(...faces)`. A
+ * modifier: no op; the faces row's picks in pick order (a face of a solid
+ * or a surface by its viewport address, a statement naming faces by its
+ * call site) and the mode, heal when omitted. An edit sends the edited
+ * statement's call site (`exclude`), so the bodies are read as they were
+ * just before it.
+ *
+ * An empty row previews nothing (a success with no bodies). The server
+ * refuses a malformed request (400 "Invalid delete face picks" — an edge
+ * among them —, "Invalid delete face mode", "Invalid exclude reference")
+ * and picks the rendered scene no longer holds (422 "Those picks are not in
+ * the rendered scene.", unmarked); a build it cannot make otherwise comes
+ * back as a `surface` refusal. A success draws the faces to delete as
+ * `remove` bodies, the caps (cap) as `surface` bodies and the rim (open) as
+ * `wire` bodies. A build the engine refuses — a heal missing some faces of
+ * the feature, an opening no face fits, a band between two rims (cap),
+ * every face of a body — is still a success, the faces alone, with the
+ * refusal in `approximate` ({@link fetchFeatureGhostResult}).
+ */
+export type DeleteFaceGhostRequest = {
+  feature: 'delete-face';
+  faces: GhostOperandRef[];
+  mode: DeleteFaceMode;
+  exclude?: { filePath: string; line: number };
+};
+
+/**
+ * One guide of a fill on the ghost wire: a curve as a pick of a curve row is
+ * ({@link GhostOperandRef}), or a vertex by its viewport address, read as
+ * the point it lies at.
+ */
+export type GhostGuideRef =
+  | GhostOperandRef
+  | { kind: 'vertex'; shapeId: string; index: number };
+
+/**
+ * A direction slot on the ghost wire, flat like every ref on that wire: the
+ * axis forms of {@link GhostAxisRef} — a world axis, an `axis()` statement,
+ * a connector, a picked straight edge — plus the plane forms, each standing
+ * for its normal: an origin plane, a `plane()` statement, a picked planar
+ * face. A kept statement's own direction resolves to one of these before it
+ * ships. Mirrors the server's `GhostDirectionRef`.
+ */
+export type GhostDirectionRef =
+  | GhostAxisRef
+  | { kind: 'standard-plane'; plane: 'xy' | 'xz' | 'yz' }
+  | { kind: 'plane'; filePath: string; line: number }
+  | { kind: 'face'; shapeId: string; index: number };
+
+/**
+ * One pick of a curve or surface operand row on the ghost wire: a whole
+ * object by its statement's call site — a surface for a surface row, a
+ * sketch or a curve for a curve row (and, on the intersection's second row,
+ * a `plane()`) — or an edge (curve row) or a face (surface row) of a body by
+ * its viewport address, or one curve's edges as one pick (curve row,
+ * {@link EdgesRef}). A keep chip resolves to one of these client-side.
+ */
+export type GhostOperandRef =
+  | { kind: 'statement'; filePath: string; line: number }
+  | { kind: 'edge' | 'face'; shapeId: string; index: number }
+  | EdgesRef;
+
+/**
+ * The edges of one curve picked as one, in a curve or a guide row: one curve
+ * of a curve object that holds several (the two loops of an intersection),
+ * every edge of its wire by the wire's shapeId and each edge's index in it.
+ * One pick — one element of an ordered row, where each lone edge is an
+ * element of its own — written as the one selector that names the curve
+ * through its object (`ic.edges(edge().open())`, else `ic.edges(1, 2)`),
+ * the object's statement bound when it has no variable. Mirrors the
+ * server's `EdgesInput`; the ghost wire takes it too, as those edges.
+ */
+export type EdgesRef = { kind: 'edges'; shapeId: string; indices: number[] };
 
 /**
  * The helix source slot, flattened to what the kernel can resolve without
@@ -1069,19 +1471,22 @@ export type MirrorGhostRequest = {
 };
 
 /**
- * The split on the ghost wire: the cut plane the statement would part the
- * bodies along, sized to them, plus — when one side is dropped — the pieces
- * that go, in the cut's red. The kept pieces are never drawn; they are the
- * geometry already on screen.
+ * The split on the ghost wire: the cut the statement would part the bodies
+ * along, sized to them — drawn first, with its front (`plane: {normal,
+ * center}`), a curve as `kind: 'wire'` — then the pieces: a solid's dropped
+ * side in the cut's red (its kept pieces are the geometry already on
+ * screen); a surface's kept pieces as `kind: 'surface'`, its dropped ones
+ * red (`remove`); a solid's faces divided in place as the cut's edges on
+ * them, `kind: 'wire'`. A cut that would divide none of the faces answers
+ * the build's warning (`warnings`). What the build refuses is a refusal
+ * the dialog says (`surface: true`): a surface or a curve given a solid,
+ * a side kept on a solid's faces, and a statement of the other tab's kind
+ * (a solid in the Face tab, a surface in the Solid tab).
  */
-export type SplitGhostRequest = {
+export type SplitGhostRequest = SplitGhostCut & SplitGhostTargets & {
   feature: 'split';
   /** The pieces the split keeps — a side, or a reference or an expression the preview resolves to one. */
   keep: SplitKeepSide | FeatureRefValue | FeatureExprValue;
-  /** The solid-bearing statements being split, by call site; empty for every solid in the scene. */
-  targets: { filePath: string; line: number }[];
-  /** The plane to cut along, or the sketched edge seeding the cut. */
-  plane: GhostPlaneRef;
   /**
    * Edit mode: the edited statement's own call site. The scene holds the
    * applied statement mid-edit; the kernel reads the targets as of just
@@ -1089,6 +1494,28 @@ export type SplitGhostRequest = {
    */
   exclude?: { filePath: string; line: number };
 };
+
+/**
+ * The cut of a split preview, named once: `plane` — the plane to cut along
+ * or the sketched edge seeding the cut — or `cut`, the cut row's picks of a
+ * surface or a curve (a surface, a curve or a sketch by statement, faces
+ * alone or edges alone by viewport address), read as the build reads its
+ * cut argument: faces all flat on one plane stand for that plane.
+ */
+export type SplitGhostCut =
+  | { plane: GhostPlaneRef; cut?: undefined }
+  | { cut: GhostOperandRef[]; plane?: undefined };
+
+/**
+ * A split preview's targets, in the dialog's tab (`mode`): the Solid tab's
+ * solid statements by call site — empty for every solid in the scene, the
+ * mode left out reading as solid; the Face tab's surface-row picks — a
+ * surface or a face selection by statement, faces of solids and surfaces
+ * by viewport address — at least one.
+ */
+export type SplitGhostTargets =
+  | { mode?: 'solid'; targets: { filePath: string; line: number }[] }
+  | { mode: 'face'; targets: GhostOperandRef[] };
 
 /**
  * The rotate on the ghost wire — the transform sibling of the mirror: the
@@ -1336,7 +1763,12 @@ export type CustomGhostRequest = {
  */
 export type GhostSolid = {
   meshes: SceneObjectMesh[];
-  kind?: 'add' | 'remove';
+  /**
+   * `wire` draws the meshes as lines: a curve tool's result, or a curve a
+   * move or a copy carries along with the bodies. `surface` draws a surface
+   * tool's result: a body with no inside, seen from both sides.
+   */
+  kind?: 'add' | 'remove' | 'wire' | 'surface';
   /** Loft side-edge polylines, packed xyz. */
   matchLines?: number[][];
   /**
@@ -1418,14 +1850,22 @@ function statementGhostScope(target: FeatureEditTarget): GhostValueScope {
  * The bodies the dialog's current values would produce, meshed server-side.
  * Null whenever there is nothing to draw — an unresolvable expression, an
  * empty profile, a scene that moved on — so callers just clear the overlay.
- * An abort propagates, matching the statement-preview fetch.
+ * `onNotice` hears the one kind of refusal worth reading out, for a dialog
+ * that draws the bodies and says that reason ({@link fetchFeatureGhostResult}
+ * answers it beside them). An abort propagates, matching the
+ * statement-preview fetch.
  */
 export async function fetchFeatureGhost(
   request: FeatureGhostRequest,
   valueScope: GhostValueScope | null,
   signal: AbortSignal,
+  onNotice?: (notice: string) => void,
 ): Promise<GhostSolid[] | null> {
-  return (await fetchFeatureGhostResult(request, valueScope, signal)).solids;
+  const result = await fetchFeatureGhostResult(request, valueScope, signal);
+  if (result.notice !== null) {
+    onNotice?.(result.notice);
+  }
+  return result.solids;
 }
 
 /**
@@ -1451,12 +1891,27 @@ export async function fetchFeatureGhostResult(
   paused?: string;
   /** A custom feature's values its `derive()` fixed from the picks, by name — the dialog locks their rows. Absent when it fixed none. */
   derived?: Record<string, FeatureScalarValue>;
+  /** What the build of these values would warn of (a fill that could not reach the continuity asked, a split that divides none of its surfaces), for the dialog to say beside the preview. Absent when there is nothing. */
+  warnings?: string[];
+  /**
+   * The bodies are a stand-in for what the build refuses, in these words (a
+   * fill's boundary still open, drawn closed by straight sides): the dialog
+   * draws them as feedback, says the refusal beside them, and holds Apply
+   * back. Absent for a true preview.
+   */
+  approximate?: string;
 }> {
   const answer = await postFeatureGhost(request, valueScope, signal);
   if ('body' in answer) {
     const body = answer.body;
     const derived = body.derived && typeof body.derived === 'object' && !Array.isArray(body.derived) ? body.derived as Record<string, FeatureScalarValue> : undefined;
-    return { solids: body.solids ?? [], frames: body.frames ?? [], notice: null, ...(derived ? { derived } : {}) };
+    const warnings = Array.isArray(body.warnings) ? (body.warnings as unknown[]).filter((warning): warning is string => typeof warning === 'string') : [];
+    return {
+      solids: body.solids ?? [], frames: body.frames ?? [], notice: null,
+      ...(derived ? { derived } : {}),
+      ...(warnings.length > 0 ? { warnings } : {}),
+      ...(typeof body.approximate === 'string' ? { approximate: body.approximate } : {}),
+    };
   }
   if ('paused' in answer) {
     return { solids: null, frames: [], notice: null, paused: answer.paused };
@@ -1514,7 +1969,7 @@ async function postFeatureGhost(
     if (body?.paused === true) {
       return { paused: typeof body.reason === 'string' ? body.reason : 'Building it took longer than a live preview may.' };
     }
-    return { notice: body?.surface === true && typeof body?.reason === 'string' ? body.reason : null };
+    return { notice: markedGhostRefusal(body) };
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
       throw err;
@@ -1523,16 +1978,29 @@ async function postFeatureGhost(
   }
 }
 
+/**
+ * The reason of a refused preview when the server marks it as one to show,
+ * else null. The mark is the answer's `surface` field: "surface this reason
+ * in the dialog". It is an older name than surface bodies and has nothing to
+ * do with a request's `surface` flag ({@link SurfaceRequestFlag}): a solid's
+ * refusal carries it as well, and this is the one place that reads it.
+ */
+function markedGhostRefusal(body: any): string | null {
+  return body?.surface === true && typeof body?.reason === 'string' ? body.reason : null;
+}
+
 /** One region of a profile as the picker draws it: its label, name, boundary, pick state and mesh. */
 export type SketchRegionEntry = {
-  /** A readable label of the boundary — the overlay's toggle key, display only. */
+  /** A readable label of the boundary — display only; regions that read the same share it. */
   key: string;
-  /** Position in the canonical region list. */
+  /** Position in the canonical region list — unique, what the overlay toggles a region by. */
   index: number;
-  /** The name a `region()` declaration of the sketch already gives this boundary, or null. */
+  /** The name of the `region()` declaration of the sketch that resolves to this region, or null. */
   name: string | null;
   /** The boundary a pick writes into a declaration; empty when the region cannot be declared from the dialog. */
   items: RegionItemRef[];
+  /** The corner a pick writes beside the boundary, for a region its boundary does not tell from another. */
+  crossing?: RegionCrossingRef;
   /** One of the request's picks resolved to this region. */
   selected: boolean;
   meshes: SceneObjectMesh[];
@@ -1803,10 +2271,15 @@ export type ApplyFeatureEntity = {
   sub: { type: 'edge' | 'face' | 'vertex'; index: number };
 };
 
-/** A tangent chain: the right-clicked pick plus its full expansion. */
+/**
+ * A chain a right-click group keeps whole: the right-clicked pick plus the
+ * group's members. `kind` says how it is written: `'tangent'` (the default)
+ * with `.withTangents()`, `'loop'` (a `loop` group) as a loop.
+ */
 export type ApplyFeatureChain = {
   seed: ApplyFeatureEntity;
   members: ApplyFeatureEntity[];
+  kind?: 'tangent' | 'loop';
 };
 
 /**
@@ -1881,7 +2354,7 @@ export type ApplyFeatureOptions = {
  * reason the selection couldn't be expressed as code.
  */
 export async function applyFeature(
-  feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'offset',
+  feature: 'fillet' | 'chamfer' | 'shell' | 'sketch',
   value: ValueExpr | null,
   entities: ApplyFeatureEntity[],
   options: ApplyFeatureOptions = {},
@@ -2857,18 +3330,34 @@ async function postSketchCut<Result extends { success: boolean; reason?: string 
  * location, or a face picked on a solid — synthesized into a face selector
  * server-side and swept as it stands (`extrude(25, e.endFaces())`).
  */
-export type ExtrudeProfileRef = ExtrudeSketchProfileRef | { mode: 'face'; entity: ApplyFeatureEntity };
+export type ExtrudeProfileRef = ExtrudeSketchProfileRef | { mode: 'face'; entity: ApplyFeatureEntity } | CurvesProfileRef;
+
+/**
+ * The profile of a surface given as curves, where it is no one sketch:
+ * curve objects and sketches whole, each by its statement, and edges of
+ * bodies — the picks of a curve operand row ({@link OperandInputRef}), as
+ * many as the row holds — and single entities of a sketch
+ * ({@link ProfilePickRef}). The statement takes each whole object as an
+ * argument of its own and the edges as the selectors the engine names them
+ * by, and the engine reads the curves of them all as one profile. An edit
+ * may name, among them, arguments of the statement kept as written. A
+ * solid takes none: curves enclose nothing to fill.
+ */
+export type CurvesProfileRef = { mode: 'curves'; picks: (ProfilePickRef | { kind: 'verbatim'; sourceIndex: number })[] };
+
+/**
+ * One pick of a `curves` profile: a curve operand row's pick
+ * ({@link OperandInputRef}) — a sketch or a curve whole, an edge of a body
+ * — or one entity of a sketch on its own, by its sketch's call site and its
+ * own statement's. The server exports the entity through the sketch
+ * callback's return value and names it there (`s.geometries.l1`).
+ */
+export type ProfilePickRef = OperandInputRef;
 
 /** A sketch profile, addressed by its source location. */
 export type ExtrudeSketchProfileRef = {
   /** `active` consumes the sketch implicitly; `bound` binds it to a variable. */
   mode: 'active' | 'bound';
-  /**
-   * The producing statement's callee — a sketch, or a top-level face offset
-   * (extrude only; absent reads as sketch). Drives the bound variable's
-   * callee guard and name hint server-side.
-   */
-  feature?: 'sketch' | 'offset';
   filePath: string;
   line: number;
   column: number;
@@ -2897,7 +3386,7 @@ export type ExtrudeOptionValues = {
   thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
   /** Declarations the dialog's expression fields committed (`myVar = 50`). */
   newVariables?: NewVariable[];
-};
+} & SurfaceRequestFlag;
 
 /**
  * The face an up-to-face extrude ends on when it is not a picked one: the
@@ -2937,6 +3426,7 @@ export async function applyExtrude(options: ExtrudeApplyOptions): Promise<ApplyF
     endOffset: options.endOffset,
     drill: options.drill,
     thin: options.thin,
+    surface: options.surface,
     newVariables: options.newVariables,
     profile: options.profile,
     toFace: options.toFace,
@@ -3131,7 +3621,7 @@ export type RevolveOptionValues = {
   thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
   /** Declarations the dialog's expression fields committed (`myVar = 50`). */
   newVariables?: NewVariable[];
-};
+} & SurfaceRequestFlag;
 
 /**
  * An axis slot's request field, as every axis dialog sends it (revolve,
@@ -3148,8 +3638,27 @@ export type RevolveAxisRef =
   | { kind: 'edge'; entity: ApplyFeatureEntity }
   | ({ kind: 'connector'; slot?: number } & SketchSourceRef);
 
+/**
+ * What a direction slot holds, as an apply request names it — one kind per
+ * kind of the server's direction spec: the axis forms of
+ * {@link RevolveAxisRef} (a world axis, an `axis()` statement or a connector
+ * by call site, a picked straight edge), an origin plane, a `plane()`
+ * statement by call site, or a picked planar face. The server writes a
+ * picked edge or face as its selector; an axis gives its own direction, a
+ * plane its normal.
+ */
+export type DirectionRef =
+  | RevolveAxisRef
+  | { kind: 'standard-plane'; plane: 'xy' | 'xz' | 'yz' }
+  | ({ kind: 'plane' } & SketchSourceRef)
+  | { kind: 'face'; entity: ApplyFeatureEntity };
+
 export type RevolveApplyOptions = RevolveOptionValues & {
-  profile: ExtrudeSketchProfileRef;
+  /**
+   * The sketch to turn — or, for a surface alone, its curves: one curve
+   * object whole or edges of a body, written after the axis and the angle.
+   */
+  profile: ExtrudeSketchProfileRef | CurvesProfileRef;
   axis: RevolveAxisRef;
   /** The solid statements the `.scope(…)` chain names; empty writes no chain. */
   scope?: SketchSourceRef[];
@@ -3172,6 +3681,7 @@ export async function applyRevolve(options: RevolveApplyOptions): Promise<ApplyF
     angle: options.angle,
     symmetric: options.symmetric,
     thin: options.thin,
+    surface: options.surface,
     newVariables: options.newVariables,
     profile: options.profile,
     axis: options.axis,
@@ -3244,7 +3754,394 @@ export async function applyHelix(options: HelixApplyOptions): Promise<ApplyFeatu
   }, options.signal);
 }
 
-export type SweepApplyOptions = {
+/**
+ * One pick of a curve or surface operand row as the apply route takes it:
+ * the ghost's {@link GhostOperandRef} with a statement's column, so a row
+ * sends one list to both; a sketch entity on its own, and one curve's edges
+ * as one pick ({@link EdgesRef}).
+ */
+export type OperandInputRef =
+  | { kind: 'statement'; filePath: string; line: number; column: number }
+  | { kind: 'edge' | 'face'; shapeId: string; index: number }
+  | EdgesRef
+  | SketchEntityRef;
+
+/**
+ * One entity of a sketch picked on its own in a curve row — a line, an arc,
+ * a spline where its sketch was not taken whole: its sketch's call site and
+ * its own statement's. The server exports the entity through the sketch
+ * callback's return value and names it there (`s.geometries.l1`). On the
+ * ghost wire the same pick is a statement ref at the entity's own line.
+ */
+export type SketchEntityRef = { kind: 'sketch-entity'; sketch: SketchSourceRef; entity: SketchSourceRef };
+
+/**
+ * One element of an operand row an edit replaces, in the order the statement
+ * is to hold them: a new pick, or one of the statement's own operands kept
+ * as written, by its place in the row (the index into the parsed
+ * `<row>Texts`). Every row takes it; the dialogs send it for a row whose
+ * elements are kept one by one (a composite curve's pieces), and a list of
+ * kept elements alone in the statement's order rewrites nothing.
+ */
+export type OperandEditRef =
+  | { kind: 'verbatim'; sourceIndex: number }
+  | OperandInputRef;
+
+/**
+ * One pick of a guide row as the apply route takes it: a curve as a pick of
+ * a curve row is, or a vertex by its viewport address — the ghost's
+ * {@link GhostGuideRef} with a statement's column. A vertex is written as
+ * the point it names: a solid's corner as the end of the edge that names it
+ * (`e.endEdges(0).start()`), a sketch's vertex as its sketch point
+ * (`s.geometries.p1`), exported from the sketch first.
+ */
+export type GuideInputRef =
+  | OperandInputRef
+  | { kind: 'vertex'; shapeId: string; index: number };
+
+/** One element of a guide row an edit replaces: a new pick, or one of the statement's own guides kept as written, by its place. */
+export type GuideEditRef =
+  | { kind: 'verbatim'; sourceIndex: number }
+  | GuideInputRef;
+
+export type IntersectionCurveApplyOptions = {
+  /** The first row's picks, in pick order: surfaces by statement, faces by viewport address. */
+  first: OperandInputRef[];
+  /** The second row's picks. */
+  second: OperandInputRef[];
+  /** Render the statement preview without applying. */
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Ask the server to write (or, with `preview`, just render) an intersection
+ * curve — `intersect(first, second)` outside a sketch. Same endpoint and
+ * response shape as {@link applyFeature}.
+ */
+export async function applyIntersectionCurve(options: IntersectionCurveApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'intersection-curve',
+    first: options.first,
+    second: options.second,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type ProjectedCurveApplyOptions = {
+  /** The curve row's picks, in pick order: sketches and curves by statement, edges by viewport address. */
+  source: OperandInputRef[];
+  /** The surface row's picks: surfaces by statement, faces by viewport address. */
+  target: OperandInputRef[];
+  mode: ProjectionMode;
+  /**
+   * The direction, or null to leave `.direction()` out (the normal of the
+   * plane the source lies in). Must be null with mode `'normal'`: the server
+   * refuses the pair in the engine's words.
+   */
+  direction: DirectionRef | null;
+  keep: ProjectionKeep;
+  /** Render the statement preview without applying. */
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Ask the server to write (or, with `preview`, just render) a projected
+ * curve — `project(source, target)` outside a sketch, with `.mode('normal')`,
+ * `.direction(…)` and `.keep('all')` each written only off its default.
+ * Same endpoint and response shape as {@link applyFeature}.
+ */
+export async function applyProjectedCurve(options: ProjectedCurveApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'projected-curve',
+    source: options.source,
+    target: options.target,
+    mode: options.mode,
+    direction: options.direction,
+    keep: options.keep,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type OffsetCurveApplyOptions = {
+  /**
+   * The distance: a number or an expression, its sign the side (positive to
+   * the left of the edges). A literal zero is refused (400) in the engine's
+   * words, "offset: the distance is zero.".
+   */
+  distance: ValueExpr;
+  /** The curve row's picks, in pick order: sketches and curves by statement, edges by viewport address. */
+  edges: OperandInputRef[];
+  /** The surface row's picks — `{ on }`: surfaces by statement, faces by viewport address. */
+  on: OperandInputRef[];
+  /** Declarations the distance's expression field committed (`myVar = 50`). */
+  newVariables?: NewVariable[];
+  /** Render the statement preview without applying. */
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Ask the server to write (or, with `preview`, just render) an offset curve
+ * — `offset(distance, edges, { on: faces })` outside a sketch, each row one
+ * pick bare or several as a list. Same endpoint and response shape as
+ * {@link applyFeature}.
+ */
+export async function applyOffsetCurve(options: OffsetCurveApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'offset-curve',
+    distance: options.distance,
+    edges: options.edges,
+    on: options.on,
+    newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
+/**
+ * One end of a bridge as the apply route takes it: the ghost's
+ * {@link GhostEndRef} with a curve end's statement column, so an end row
+ * sends one value to both. An edge end is written as the edge's selector
+ * with `.start()` / `.end()`; a curve end as its variable with `.start()` /
+ * `.end()`; a vertex as the point synthesis writes it — a solid's corner
+ * `e.sideEdges(…).start()` (send its end's continuity `'g0'` to meet it at
+ * its position only), a sketch point `s.geometries.p1`, a sketch line's end
+ * `s.geometries.l1.end()` (exported from the sketch by the transform). An
+ * edge of a sketch has no selector: send the vertex at its end instead.
+ */
+export type EndInputRef =
+  | { kind: 'edge-end'; shapeId: string; index: number; end: 'start' | 'end' }
+  | { kind: 'curve-end'; filePath: string; line: number; column: number; end: 'start' | 'end' }
+  | { kind: 'vertex'; shapeId: string; index: number };
+
+export type BridgeApplyOptions = {
+  /** Where the bridge starts. */
+  from: EndInputRef;
+  /** Where it ends. The same pick as `from` is refused (400), "bridge: the two ends are at the same point.". */
+  to: EndInputRef;
+  /** How it meets its start ('g1' is the default, written as no chain). */
+  startContinuity: BridgeContinuity;
+  /** How it meets its end. */
+  endContinuity: BridgeContinuity;
+  /**
+   * How far it keeps going straight at its start, against the gap: a number
+   * or an expression, not written at 1 (the default). At a start met at
+   * `'g0'` it is not written, whatever it holds; elsewhere a literal zero or
+   * negative number is refused (400) in the engine's words, "bridge: a
+   * magnitude must be greater than zero.".
+   */
+  startMagnitude: ValueExpr;
+  /** The same at its end. */
+  endMagnitude: ValueExpr;
+  /** Declarations the magnitudes' expression fields committed (`myVar = 50`). */
+  newVariables?: NewVariable[];
+  /** Render the statement preview without applying. */
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Ask the server to write (or, with `preview`, just render) a bridge —
+ * `bridge(from, to)` then `.continuity(…)` (left out when both ends are
+ * `'g1'`, one value when alike, two when they differ),
+ * `.startMagnitude(n)` and `.endMagnitude(n)` (each left out at 1 and at an
+ * end met at `'g0'`), named `Bridge n`. Same endpoint and response shape as
+ * {@link applyFeature}; a picked edge or vertex the synthesis cannot name
+ * is refused (422) in its words.
+ */
+export async function applyBridge(options: BridgeApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'bridge',
+    from: options.from,
+    to: options.to,
+    startContinuity: options.startContinuity,
+    endContinuity: options.endContinuity,
+    startMagnitude: options.startMagnitude,
+    endMagnitude: options.endMagnitude,
+    newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type CompositeCurveApplyOptions = {
+  /**
+   * The pieces, in pick order — the order the curve is walked in: sketches
+   * and curves by statement, edges by viewport address. Each is written as
+   * an argument of its own; the same pick twice is written once, where it
+   * is first given.
+   */
+  parts: OperandInputRef[];
+  /** Render the statement preview without applying. */
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Ask the server to write (or, with `preview`, just render) a composite
+ * curve — `curve(<part>, <part>, …)`, named `Composite Curve n`: a sketch or
+ * a curve whole by its statement's variable (a statement no variable names
+ * gains a `const`), an edge of a body by a selector of its own. Same
+ * endpoint and response shape as {@link applyFeature}; no piece or a face
+ * among them is refused (400), an edge the synthesis cannot name (422) in
+ * its words.
+ */
+export async function applyCompositeCurve(options: CompositeCurveApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'curve',
+    parts: options.parts,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type ThickenApplyOptions = {
+  /** The operation: fused with what it touches, cut out of the model, or kept as a body of its own. */
+  op: FeatureOpKind;
+  /**
+   * The thickness: a number or an expression, its sign the side (positive
+   * along the faces' normals). A literal zero is refused (400) in the
+   * engine's words, "thicken: the thickness is zero.".
+   */
+  thickness: ValueExpr;
+  /** `.symmetric()`: half the thickness to each side. */
+  symmetric: boolean;
+  /** The surfaces row's picks, in pick order: surfaces whole by statement, faces of a surface or a solid by viewport address. */
+  surfaces: OperandInputRef[];
+  /** The `.scope(…)` solids by statement, 0–16 of them, each once; none for `'new'` (refused, 400). */
+  scope?: SketchSourceRef[];
+  /** Declarations the thickness's expression field committed (`myVar = 50`). */
+  newVariables?: NewVariable[];
+  /** Render the statement preview without applying. */
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Ask the server to write (or, with `preview`, just render) a thicken —
+ * `thicken(thickness, surfaces)`, one pick bare and several as a list, then
+ * `.symmetric()`, `.remove()` / `.new()` and `.scope(…)`, each only when set,
+ * named `Thicken n`: a surface whole by its statement's variable (an unnamed
+ * one gains a `const`), faces by a selector. Same endpoint and response
+ * shape as {@link applyFeature}; a face the synthesis cannot name is refused
+ * (422) in its words.
+ */
+export async function applyThicken(options: ThickenApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'thicken',
+    op: options.op,
+    thickness: options.thickness,
+    symmetric: options.symmetric,
+    surfaces: options.surfaces,
+    scope: options.scope,
+    newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type OffsetSurfaceApplyOptions = {
+  /**
+   * The distance: a number or an expression, its sign the side (positive
+   * along the faces' normals); zero copies the faces.
+   */
+  distance: ValueExpr;
+  /** The faces row's picks, in pick order: surfaces whole by statement, faces of a surface or a solid by viewport address. */
+  faces: OperandInputRef[];
+  /** Declarations the distance's expression field committed (`myVar = 50`). */
+  newVariables?: NewVariable[];
+  /** Render the statement preview without applying. */
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Ask the server to write (or, with `preview`, just render) an offset
+ * surface — `offset(distance, ...faces)` outside a sketch, named `Offset
+ * Surface n`: each pick an argument of its own, a surface whole by its
+ * statement's variable (an unnamed one gains a `const`), the faces picked
+ * on one body together by a selector. Same endpoint and response shape as
+ * {@link applyFeature}; a face the synthesis cannot name is refused (422)
+ * in its words.
+ */
+export async function applyOffsetSurface(options: OffsetSurfaceApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'offset-surface',
+    distance: options.distance,
+    faces: options.faces,
+    newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type DeleteFaceApplyOptions = {
+  /** The faces row's picks, in pick order: faces of a solid or a surface by viewport address (a statement naming faces by call site). At least one. */
+  faces: OperandInputRef[];
+  /** What happens to the gap; heal when omitted, which writes no `.mode()`. */
+  mode?: DeleteFaceMode;
+  /** Render the statement preview without applying. */
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Ask the server to write (or, with `preview`, just render) a delete face —
+ * `deleteFace(...faces)`, named `Delete Face n`, then `.mode('cap')` or
+ * `.mode('open')`, nothing at heal. The faces picked on one body are
+ * written together by a selector, each selector an argument of its own.
+ * Same endpoint and response shape as {@link applyFeature}; a pick that is
+ * not a face is refused (400 for an edge, 422 "deleteFace takes faces —
+ * pick faces only" from the synthesis), and a face the synthesis cannot
+ * name (422) in its words.
+ */
+export async function applyDeleteFace(options: DeleteFaceApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'delete-face',
+    faces: options.faces,
+    mode: options.mode,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type FillApplyOptions = {
+  /** The boundary row's picks: sketches and curves whole by statement, edges of a surface or a solid by viewport address. At least one. */
+  boundary: OperandInputRef[];
+  /** How the fill meets the faces beside its boundary; position when omitted. */
+  continuity?: FillContinuity;
+  /** The faces to be continuous with: surfaces and solids whole by statement, faces by viewport address. Not written at position continuity. */
+  adjacent?: OperandInputRef[];
+  /** The guides, in pick order: sketches and curves whole by statement, edges and vertices by viewport address. */
+  guides?: GuideInputRef[];
+  /** Joined to the surfaces whose rim it runs along when omitted (`'add'`, no chain); `'new'` writes `.new()`. Anything else is refused (400). */
+  op?: FillOpKind;
+  /** Render the statement preview without applying. */
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Ask the server to write (or, with `preview`, just render) a fill —
+ * `fill(...boundary)`, named `Fill n`, then `.continuity('g1' | 'g2')`,
+ * `.adjacent(...faces)`, `.guides(...guides)` and `.new()`, each only when
+ * set, the adjacent faces never at position continuity. A sketch or a
+ * curve picked whole is written by its statement's variable (an unnamed one
+ * gains a `const`), the edges or the faces picked on one body together by a
+ * selector, each guide on its own. Same endpoint and response shape as
+ * {@link applyFeature}; a pick the synthesis cannot name is refused (422)
+ * in its words.
+ */
+export async function applyFill(options: FillApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'fill',
+    boundary: options.boundary,
+    continuity: options.continuity,
+    adjacent: options.adjacent,
+    guides: options.guides,
+    op: options.op,
+    preview: options.preview,
+  }, options.signal);
+}
+
+/** The sweep options the dialog edits, shared by create and edit applies. */
+export type SweepOptionValues = {
   op: 'add' | 'remove' | 'new';
   /** `.thin()` offsets, or null for a plain sweep. */
   thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
@@ -3254,11 +4151,21 @@ export type SweepApplyOptions = {
   extendEnd: ValueExpr | null;
   /** Declarations the dialog's expression fields committed (`myVar = 50`). */
   newVariables?: NewVariable[];
-  profile: ExtrudeSketchProfileRef;
-  /** The path: another sketch, or picked edges to synthesize a selector from. */
-  path:
-    | ({ kind: 'sketch' } & SketchSourceRef)
-    | { kind: 'edges'; entities: ApplyFeatureEntity[]; chains?: ApplyFeatureChain[] };
+} & SurfaceRequestFlag;
+
+/** A sweep's path as an apply request names it: a wire statement (a sketch, a curve object), or picked edges to synthesize a selector from. */
+export type SweepPathRef =
+  | ({ kind: 'sketch' } & SketchSourceRef)
+  | { kind: 'edges'; entities: ApplyFeatureEntity[]; chains?: ApplyFeatureChain[] };
+
+export type SweepApplyOptions = SweepOptionValues & {
+  /**
+   * The sketch to sweep — or, for a surface alone, its curves: curve
+   * objects, single entities of a sketch or edges of a body, written after
+   * the path.
+   */
+  profile: ExtrudeSketchProfileRef | CurvesProfileRef;
+  path: SweepPathRef;
   /** The solid statements the `.scope(…)` chain names; empty writes no chain. */
   scope?: SketchSourceRef[];
   /** The picked profile regions — declared in the sketch and named in `.region(…)`; empty writes no chain. */
@@ -3280,6 +4187,7 @@ export async function applySweep(options: SweepApplyOptions): Promise<ApplyFeatu
     thin: options.thin,
     extendStart: options.extendStart,
     extendEnd: options.extendEnd,
+    surface: options.surface,
     newVariables: options.newVariables,
     profile: options.profile,
     path: options.path,
@@ -3328,10 +4236,18 @@ export async function applyWrap(options: WrapApplyOptions): Promise<ApplyFeature
   }, options.signal);
 }
 
-/** One ordered loft profile: a sketch, or a face picked in the 3D view. */
+/**
+ * One ordered loft profile, one argument of the statement: a sketch (for a
+ * surface, any statement holding curves: a curve object too), or a face
+ * picked in the 3D view — a solid's — or a surface's single entity of a
+ * sketch, written through the sketch, or edges of bodies picked as one
+ * profile, written as one selector.
+ */
 export type LoftProfileRef =
   | ({ kind: 'sketch' } & SketchSourceRef)
-  | { kind: 'face'; entity: ApplyFeatureEntity };
+  | { kind: 'face'; entity: ApplyFeatureEntity }
+  | SketchEntityRef
+  | { kind: 'edges'; entities: ApplyFeatureEntity[] };
 
 /**
  * A `.startCondition()`/`.endCondition()` takeoff constraint; null = none.
@@ -3349,7 +4265,7 @@ export type LoftConnectionRef =
   | { kind: 'verbatim'; sourceIndex: number }
   | { kind: 'points'; points: LoftConnectionPointRef[] };
 
-export type LoftApplyOptions = {
+export type LoftApplyOptions = SurfaceRequestFlag & {
   op: 'add' | 'remove' | 'new';
   /** `.thin()` offsets, or null for a plain loft. */
   thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
@@ -3379,6 +4295,7 @@ export async function applyLoft(options: LoftApplyOptions): Promise<ApplyFeature
   return postApplyFeature({
     feature: 'loft',
     op: options.op,
+    surface: options.surface,
     thin: options.thin,
     newVariables: options.newVariables,
     profiles: options.profiles,
@@ -3617,24 +4534,59 @@ export async function applyMirror(options: MirrorApplyOptions): Promise<ApplyFea
 }
 
 /**
- * The cut of a split request: the mirror's plane shapes, or a sketched edge
- * — the edge statement's call site inside its sketch plus the sketch
- * statement's own, so the server can export the edge through the sketch
- * callback's return value (`s.geometries.l`).
- * A line seeds a plane; a curve seeds the sheet it sweeps out of the sketch.
+ * The cut of a split request when it is a plane or a sketched edge: the
+ * mirror's plane shapes, or a sketched edge — the edge statement's call
+ * site inside its sketch plus the sketch statement's own, so the server can
+ * export the edge through the sketch callback's return value
+ * (`s.geometries.l`). A line seeds a plane; a curve seeds the sheet it
+ * sweeps out of the sketch.
  */
 export type SplitPlaneRef =
   | RepeatPlaneRef
   | { kind: 'sketchEdge'; sketch: SketchSourceRef; line: SketchSourceRef };
 
+/**
+ * The cut of a split request, named once: `plane` for a plane or a
+ * sketched edge ({@link SplitPlaneRef}); `cut` for a surface or a curve —
+ * the cut row's picks, the same list the preview takes: one surface, curve
+ * or sketch by statement (written as its variable), or faces alone or edges
+ * alone of one body by viewport address (written as their one selector).
+ * Several objects, faces of two bodies, faces with edges or a sketch entity
+ * are refused; faces all flat on one plane build as that plane.
+ */
+export type SplitCutRef =
+  | { plane: SplitPlaneRef; cut?: undefined }
+  | { cut: OperandInputRef[]; plane?: undefined };
+
 export type SplitKeepSide = 'both' | 'front' | 'back';
 
-export type SplitApplyOptions = {
-  /** The solid-bearing statements being split (whole-solid picks), in order; empty splits every solid in scope. */
-  targets: SketchSourceRef[];
-  /** The cut — a plane, or a sketched edge seeding one (a line's plane, a curve's sheet). */
-  plane: SplitPlaneRef;
-  /** The pieces the split keeps — a side, or an expression the statement writes bare in its place. */
+/** What a split does, as its dialog's tab says (the edit sources' `mode`): cut solids, or divide faces. */
+export type SplitMode = 'solid' | 'face';
+
+/**
+ * A split request's targets, in the dialog's tab (`mode`, solid when left
+ * out): the Solid tab's solid statements (whole-body picks) in order,
+ * empty for every solid in scope; or the Face tab's surface-row picks —
+ * a surface by statement (written as its variable), faces of solids and
+ * surfaces by viewport address (synthesized together into the selectors
+ * the engine names them by: `b.endFaces()`, `sp.front()`,
+ * `select(face()…)`) — at least one. A statement of the other tab's kind
+ * is refused (422) before anything is written; so is an edge in the Face
+ * tab and a face in the Solid tab (400).
+ */
+export type SplitApplyTargets =
+  | { mode?: 'solid'; targets: SketchSourceRef[] }
+  | { mode: 'face'; targets: OperandInputRef[] };
+
+/** What a split's cut was built as (the edit sources' `cutKind`): a plane, a sketched edge's sheet, a surface or a curve. */
+export type SplitCutKind = 'plane' | 'sheet' | 'surface' | 'curve';
+
+export type SplitApplyOptions = SplitCutRef & SplitApplyTargets & {
+  /**
+   * The pieces the split keeps — a side, or an expression the statement
+   * writes bare in its place — written `.keep(side)`, nothing for `both`.
+   * A kept side on a solid's faces is the build's refusal.
+   */
   keep: SplitKeepSide | FeatureRefValue | FeatureExprValue;
   /** The file the statement lands in. */
   filePath: string;
@@ -3645,14 +4597,19 @@ export type SplitApplyOptions = {
 
 /**
  * Ask the server to write (or, with `preview`, just render) a split
- * statement parting the target solids at a plane. Same endpoint and
- * response shape as {@link applyFeature}.
+ * statement — `split(cut, …targets).keep(side)` — cutting the target
+ * solids, or dividing the target faces and surfaces, at a plane, a
+ * sketched edge's sweep, a surface or a curve. Same endpoint and response
+ * shape as {@link applyFeature}; a surface or a curve given a solid target
+ * is written, and its build refuses it.
  */
 export async function applySplit(options: SplitApplyOptions): Promise<ApplyFeatureResponse> {
   return postApplyFeature({
     feature: 'split',
+    mode: options.mode,
     targets: options.targets,
     plane: options.plane,
+    cut: options.cut,
     keep: options.keep,
     filePath: options.filePath,
     preview: options.preview,
@@ -3757,7 +4714,7 @@ export async function applyBoolean(options: BooleanApplyOptions): Promise<ApplyF
 
 /**
  * What a colour paints: whole objects — the solid-bearing statements picked
- * in the viewport, by call site (the dialog's Solid tab) — or picked faces
+ * in the viewport, by call site (the dialog's Shape tab) — or picked faces
  * synthesized into selectors like a shell's (the Face tab).
  */
 export type ColorPaint =
@@ -3833,8 +4790,23 @@ export type SourceSlotRef =
   | { kind: 'connector'; filePath: string; line: number; column: number; slot?: number }
   | { kind: 'opaque' };
 
+/**
+ * One end of an edited bridge, resolved for dialog seeding: the start or
+ * the end of an edge — of a pre-statement solid or surface, or of a curve
+ * or a sketch — as a viewport entity with the end in the edge's own sense;
+ * where a curve object starts or ends (`c.start()`, `c.end()`), by the
+ * curve's call site; or `opaque` — a point (a sketch point, a corner the
+ * statement names as an edge's end the scene no longer shows), so the
+ * dialog keeps the end's verbatim text (the parsed `fromText` / `toText`).
+ */
+export type EndSourceSlotRef =
+  | { kind: 'edge-end'; entity: ApplyFeatureEntity; end: 'start' | 'end' }
+  | { kind: 'curve-end'; filePath: string; line: number; column: number; end: 'start' | 'end' }
+  | { kind: 'opaque' };
+
 export type FeatureSourcesResult =
-  | { ok: true; feature: 'extrude' | 'cut'; profile: SourceSlotRef; toFace?: SourceSlotRef }
+  /** `profiles`: of a surface, every profile the statement gives, in the order written; `profile` is the first. */
+  | { ok: true; feature: 'extrude' | 'cut'; profile: SourceSlotRef; profiles?: SourceSlotRef[]; toFace?: SourceSlotRef }
   /**
    * A rib: its spine sketch, plus the solid statements its `.scope(…)` names
    * — empty when the rib fuses with the whole scene.
@@ -3845,12 +4817,82 @@ export type FeatureSourcesResult =
    * anything else opaque — plus the solid statements its `.scope(…)` names.
    */
   | { ok: true; feature: 'hole'; placements: SourceSlotRef[]; scope: SourceSlotRef[] }
-  | { ok: true; feature: 'sweep'; profile: SourceSlotRef; path: SourceSlotRef }
+  | { ok: true; feature: 'sweep'; profile: SourceSlotRef; profiles?: SourceSlotRef[]; path: SourceSlotRef }
   | { ok: true; feature: 'wrap'; sketch: SourceSlotRef; face: SourceSlotRef }
   | { ok: true; feature: 'loft'; profiles: SourceSlotRef[]; guides: SourceSlotRef[]; connections: [number, number, number][][] }
-  | { ok: true; feature: 'revolve'; profile: SourceSlotRef; axis: SourceSlotRef }
+  | { ok: true; feature: 'revolve'; profile: SourceSlotRef; profiles?: SourceSlotRef[]; axis: SourceSlotRef }
   | { ok: true; feature: 'helix'; source: SourceSlotRef }
-  | { ok: true; feature: 'shell' | 'fillet' | 'chamfer' | 'offset'; selection: SourceSlotRef }
+  /**
+   * An intersection curve: one slot per operand of each argument, in its
+   * order — a face selection as entities on the pre-statement solids and
+   * surfaces, a solid, a surface or a `plane()` by its statement's call site.
+   */
+  | { ok: true; feature: 'intersection-curve'; first: SourceSlotRef[]; second: SourceSlotRef[] }
+  /**
+   * A projected curve: one slot per operand of each argument, in its order —
+   * a sketch or a curve by its statement's call site, an edge selection as
+   * entities on the pre-statement solids and surfaces; the target as an
+   * intersection curve's row — and the direction `.direction()` holds, null
+   * when it is left out: an `axis()` or a `plane()` by call site, a
+   * connector, a picked edge or face as entities, and a world axis or origin
+   * plane literal `opaque` (read it off the parsed `directionText`).
+   */
+  | { ok: true; feature: 'projected-curve'; source: SourceSlotRef[]; target: SourceSlotRef[]; direction: SourceSlotRef | null }
+  /**
+   * An offset curve: one slot per operand of its edges argument and of its
+   * `{ on }`, in its order — the edges as a projected curve's source, the
+   * faces as its target. The distance is read off the parsed statement.
+   */
+  | { ok: true; feature: 'offset-curve'; edges: SourceSlotRef[]; on: SourceSlotRef[] }
+  /**
+   * A bridge: each end ({@link EndSourceSlotRef}). The continuities and the
+   * magnitudes are read off the parsed statement.
+   */
+  | { ok: true; feature: 'bridge'; from: EndSourceSlotRef; to: EndSourceSlotRef }
+  /**
+   * A composite curve: one slot per piece, in the order written — the order
+   * the curve is walked in, and the order of the parsed `partsTexts`. A
+   * sketch or a curve by the statement that built it, an edge selection as
+   * entities on the pre-statement solids and surfaces.
+   */
+  | { ok: true; feature: 'curve'; parts: SourceSlotRef[] }
+  /**
+   * A thicken: one slot per operand of its surfaces argument, in the order
+   * written — a surface by the statement that built it, a face selection as
+   * entities on the pre-statement solids and surfaces — and one per
+   * `.scope(…)` argument. The thickness, the operation and `.symmetric()`
+   * are read off the parsed statement.
+   */
+  | { ok: true; feature: 'thicken'; surfaces: SourceSlotRef[]; scope: SourceSlotRef[] }
+  /**
+   * An offset surface: one slot per face operand, in the order written — a
+   * surface by the statement that built it, a face selection as entities on
+   * the pre-statement solids and surfaces — the order of the parsed
+   * `facesTexts`. A statement of no faces (the `select(…)` before it) has
+   * one slot, the selection, and empty parsed lists. The distance is read
+   * off the parsed statement.
+   */
+  | { ok: true; feature: 'offset-surface'; faces: SourceSlotRef[] }
+  /**
+   * A fill: one slot per piece of its boundary, per `.adjacent(…)` operand
+   * and per `.guides(…)` operand, each in the order written — the order of
+   * the parsed `boundaryTexts`, `adjacentTexts` and `guidesTexts`: a sketch,
+   * a curve or a surface by the statement that built it, an edge or a face
+   * selection as entities on the pre-statement bodies, a guide point
+   * `opaque` (kept as written). The continuity is read off the parsed
+   * statement.
+   */
+  | { ok: true; feature: 'fill'; boundary: SourceSlotRef[]; adjacent: SourceSlotRef[]; guides: SourceSlotRef[] }
+  /**
+   * A delete face: one slot per face operand, in the order written — a face
+   * selection as entities on the pre-statement solids and surfaces, a
+   * statement by the call that built it — the order of the parsed
+   * `facesTexts`. A statement of no faces (the `select(…)` before it) has
+   * one slot, the selection, and empty parsed lists: the row shows
+   * "Current: last selection". The mode is read off the parsed statement.
+   */
+  | { ok: true; feature: 'delete-face'; faces: SourceSlotRef[] }
+  | { ok: true; feature: 'shell' | 'fillet' | 'chamfer'; selection: SourceSlotRef }
   /**
    * A colour: the faces it paints, as entities on the pre-statement solids
    * (`opaque` when it paints whole objects or nothing pickable), plus the
@@ -3891,11 +4933,21 @@ export type FeatureSourcesResult =
    */
   | { ok: true; feature: 'mirror'; targets: SourceSlotRef[]; plane: SourceSlotRef }
   /**
-   * A split: the solids it cuts, by call site — empty for an implicit split
-   * of every solid in scope — plus the cut: a plane the way a mirror's
-   * resolves, or the sketched line seeding it, by the line's call site.
+   * A split: what it does (`mode`, the dialog's tab) — `solid`, its targets
+   * the solids it cuts by call site (empty for an implicit split of every
+   * solid in scope); `face`, its targets the faces it divides as a surface
+   * row's picks resolve (a surface by the statement that built it, a face
+   * selection as viewport entities on the pre-statement solids and
+   * surfaces) — plus the cut, in `plane` whatever it is: a plane the way a
+   * mirror's resolves, the sketched edge seeding it by the edge's call
+   * site, a surface or a curve by the statement that built it, a face or an
+   * edge selection as viewport entities; what the cut was built as
+   * (`cutKind`): a `plane` or a sketched edge's `sheet` is the dialog's
+   * plane slot, sent back as `plane`; a `surface` or a `curve` its operand
+   * picks, sent back as `cut`; and the side kept (`keep`), whichever form
+   * wrote it (`.keep()` or the deprecated `{ keep }` object).
    */
-  | { ok: true; feature: 'split'; targets: SourceSlotRef[]; plane: SourceSlotRef }
+  | { ok: true; feature: 'split'; mode: SplitMode; targets: SourceSlotRef[]; plane: SourceSlotRef; cutKind: SplitCutKind; keep: SplitKeepSide }
   /**
    * A standalone rotate: the solids it turns, by call site, plus the axis it
    * turns them around. A world-axis literal is `opaque` as it is for a
@@ -4005,7 +5057,20 @@ export type ParsedFeatureStatement =
       /** `.drill(flag)`: the flag, or the expression computing it; true when the chain is absent or bare. */
       drill: boolean | FeatureExprValue;
       thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
+      /**
+       * `.surface()`: the statement makes a surface. Present, and true, only
+       * on a surface — a solid's reading carries no such field.
+       */
+      surface?: true;
+      /**
+       * The profile argument as written — a sketch's or a curve's variable,
+       * a selection of faces (a solid) or of edges (a surface) — or null for
+       * the last sketch, taken implicitly. Of a surface given several
+       * profiles, all of them as the statement writes them.
+       */
       profileText: string | null;
+      /** Of a surface given several profiles, the arguments one by one, in the order written; absent for one profile or none. */
+      profileTexts?: string[];
       /** Up-to-face target argument text, or null for a distance extrude. */
       toFaceText: string | null;
       /**
@@ -4056,8 +5121,22 @@ export type ParsedFeatureStatement =
       extendStart: ValueExpr | null;
       /** `.extend('end', …)` run-out, or null when the chain is absent. */
       extendEnd: ValueExpr | null;
+      /**
+       * `.surface()`: the statement makes a surface. Present, and true, only
+       * on a surface — a solid's reading carries no such field.
+       */
+      surface?: true;
       pathText: string;
+      /**
+       * The profile argument as written — a sketch's or a curve's variable,
+       * a sketch's entity (`s.geometries.l1`) or a selection of edges (a
+       * surface) — or null for the last sketch, taken implicitly. Of a
+       * surface given several profiles, all of them as the statement writes
+       * them.
+       */
       profileText: string | null;
+      /** Of a surface given several profiles, the arguments one by one, in the order written; absent for one profile or none. */
+      profileTexts?: string[];
     })
   | (ParsedRegionChain & {
       feature: 'wrap';
@@ -4077,9 +5156,22 @@ export type ParsedFeatureStatement =
       /** `.symmetric()` chained on the statement. */
       symmetric: boolean;
       thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
+      /**
+       * `.surface()`: the statement makes a surface. Present, and true, only
+       * on a surface — a solid's reading carries no such field.
+       */
+      surface?: true;
       /** Axis argument text, verbatim (`'z'`, `a`, `axis(e.edges(3))`). */
       axisText: string;
+      /**
+       * The profile argument as written — a sketch's or a curve's variable,
+       * or a selection of edges (a surface) — or null for the last sketch,
+       * taken implicitly. Of a surface given several profiles, all of them
+       * as the statement writes them.
+       */
       profileText: string | null;
+      /** Of a surface given several profiles, the arguments one by one, in the order written; absent for one profile or none. */
+      profileTexts?: string[];
     })
   | {
       feature: 'helix';
@@ -4095,9 +5187,176 @@ export type ParsedFeatureStatement =
       startOffset: ValueExpr | null;
       endOffset: ValueExpr | null;
     }
+  | {
+      feature: 'intersection-curve';
+      /** The first argument's operands, verbatim: a list's elements, or the bare expression. */
+      firstTexts: string[];
+      /** The statement each first operand names, by call site, or null (same length). */
+      firstRefs: ({ line: number; column: number } | null)[];
+      /** The second argument's operands, verbatim. */
+      secondTexts: string[];
+      /** The statement each second operand names, or null (same length). */
+      secondRefs: ({ line: number; column: number } | null)[];
+      /** The first argument as written — what a kept row writes back. */
+      firstArg: string;
+      /** The second argument as written. */
+      secondArg: string;
+    }
+  | {
+      feature: 'projected-curve';
+      /** The source argument's operands, verbatim: a list's elements, or the bare expression. */
+      sourceTexts: string[];
+      /** The statement each source operand names, by call site, or null (same length). */
+      sourceRefs: ({ line: number; column: number } | null)[];
+      /** The target argument's operands, verbatim. */
+      targetTexts: string[];
+      /** The statement each target operand names, or null (same length). */
+      targetRefs: ({ line: number; column: number } | null)[];
+      /** The source argument as written — what a kept row writes back. */
+      sourceArg: string;
+      /** The target argument as written. */
+      targetArg: string;
+      /** `.mode(…)`: 'direction' when the chain is absent. */
+      mode: ProjectionMode;
+      /** The `.direction(…)` argument, verbatim, or null when the chain is absent. */
+      directionText: string | null;
+      /** `.keep(…)`: 'nearest' when the chain is absent. */
+      keep: ProjectionKeep;
+    }
+  | {
+      feature: 'offset-curve';
+      /** The distance — a number, or the expression computing it; its sign picks the side. */
+      distance: ValueExpr;
+      /** The distance argument as written. */
+      distanceArg: string;
+      /** The edges argument's operands, verbatim: a list's elements, or the bare expression. */
+      edgesTexts: string[];
+      /** The statement each edges operand names, by call site, or null (same length). */
+      edgesRefs: ({ line: number; column: number } | null)[];
+      /** The `on` option's operands, verbatim; a shorthand `{ on }` reads as its variable. */
+      onTexts: string[];
+      /** The statement each `on` operand names, or null (same length). */
+      onRefs: ({ line: number; column: number } | null)[];
+      /** The edges argument as written — what a kept row writes back. */
+      edgesArg: string;
+      /** The `on` option's value as written (`on` for the shorthand). */
+      onArg: string;
+    }
+  | {
+      /** The composite curve, `curve(...parts)`. */
+      feature: 'curve';
+      /** The pieces, verbatim, one per argument, in the order written: the order the curve is walked in. */
+      partsTexts: string[];
+      /** The statement each piece names, by call site, or null (same length). */
+      partsRefs: ({ line: number; column: number } | null)[];
+      /** The argument list as written, from the first piece to the last — what an edit that keeps the pieces writes back. */
+      partsArg: string;
+    }
+  | (ParsedScopeChain & {
+      /** The thicken, `thicken(thickness, surfaces)`. */
+      feature: 'thicken';
+      /** The operation its chains name; an add when neither `.remove()` nor `.new()` (`.add()` reads as it). */
+      op: FeatureOpKind;
+      /** The thickness — a number, or the expression computing it; its sign picks the side (positive along the faces' normals). */
+      thickness: ValueExpr;
+      /** The thickness argument as written. */
+      thicknessArg: string;
+      /** `.symmetric()` chained on the statement: half the thickness to each side. */
+      symmetric: boolean;
+      /** The surfaces argument's operands, verbatim: a list's elements, or the bare expression. */
+      surfacesTexts: string[];
+      /** The statement each surfaces operand names, by call site, or null (same length). */
+      surfacesRefs: ({ line: number; column: number } | null)[];
+      /** The surfaces argument as written — what a kept row writes back. */
+      surfacesArg: string;
+    })
+  | {
+      /** The offset surface, `offset(distance, ...faces)` outside a sketch. */
+      feature: 'offset-surface';
+      /** The distance — a number, or the expression computing it; its sign picks the side (positive along the faces' normals), zero a copy. */
+      distance: ValueExpr;
+      /** The distance argument as written. */
+      distanceArg: string;
+      /**
+       * The faces, verbatim: each argument after the distance, a list's
+       * elements; none for a statement that offsets the `select(…)`
+       * written before it.
+       */
+      facesTexts: string[];
+      /** The statement each face operand names, by call site, or null (same length). */
+      facesRefs: ({ line: number; column: number } | null)[];
+      /** The arguments after the distance as written, empty for none — what a kept row writes back. */
+      facesArg: string;
+    }
+  | {
+      /** The delete face, `deleteFace(...faces)`. */
+      feature: 'delete-face';
+      /** What happens to the gap the faces leave: 'heal' when `.mode()` is absent. */
+      mode: DeleteFaceMode;
+      /**
+       * The faces, verbatim: each argument, a list's elements; none for a
+       * statement that deletes the `select(…)` written before it.
+       */
+      facesTexts: string[];
+      /** The statement each face operand names, by call site, or null (same length). */
+      facesRefs: ({ line: number; column: number } | null)[];
+      /** The arguments as written, empty for none — what a kept row writes back. */
+      facesArg: string;
+    }
+  | {
+      /** The fill, `fill(...boundary)`. */
+      feature: 'fill';
+      /** How the fill meets the faces beside its boundary: 'g0' when `.continuity()` is absent. */
+      continuity: FillContinuity;
+      /** 'new' when it chains `.new()` (a surface of its own), else 'add' (joined to the surfaces whose rim it runs along). */
+      op: FillOpKind;
+      /** The boundary's pieces, verbatim: each argument, a list's elements. */
+      boundaryTexts: string[];
+      /** The statement each boundary piece names, by call site, or null (same length). */
+      boundaryRefs: ({ line: number; column: number } | null)[];
+      /** The arguments as written, from the first piece to the last — what a kept row writes back. */
+      boundaryArg: string;
+      /** The `.adjacent(…)` faces, verbatim: each argument, a list's elements; none when the chain is absent. */
+      adjacentTexts: string[];
+      /** The statement each adjacent operand names, by call site, or null (same length). */
+      adjacentRefs: ({ line: number; column: number } | null)[];
+      /** The `.adjacent(…)` arguments as written, empty when the chain is absent. */
+      adjacentArg: string;
+      /** The `.guides(…)` points and curves, verbatim, in the order written; none when the chain is absent. */
+      guidesTexts: string[];
+      /** The statement each guide names, by call site, or null (same length). */
+      guidesRefs: ({ line: number; column: number } | null)[];
+      /** The `.guides(…)` arguments as written, empty when the chain is absent. */
+      guidesArg: string;
+    }
+  | {
+      feature: 'bridge';
+      /** The from end, verbatim: an edge's or a curve's `.start()` / `.end()`, or a point. */
+      fromText: string;
+      /** The to end, verbatim. */
+      toText: string;
+      /** The statement a bare-variable from end names, by call site, or null. */
+      fromRef: { line: number; column: number } | null;
+      /** The statement a bare-variable to end names, by call site, or null. */
+      toRef: { line: number; column: number } | null;
+      /** How the bridge meets its start: 'g1' when `.continuity()` is absent; one value there sets both ends. */
+      startContinuity: BridgeContinuity;
+      /** How the bridge meets its end. */
+      endContinuity: BridgeContinuity;
+      /** `.startMagnitude(…)` — a number, or the expression computing it; 1 when the chain is absent. */
+      startMagnitude: ValueExpr;
+      /** `.endMagnitude(…)`; 1 when the chain is absent. */
+      endMagnitude: ValueExpr;
+      /** The `.startMagnitude(…)` argument as written, or null when absent. */
+      startMagnitudeArg: string | null;
+      /** The `.endMagnitude(…)` argument as written, or null when absent. */
+      endMagnitudeArg: string | null;
+    }
   | (ParsedScopeChain & {
       feature: 'loft';
       op: FeatureOpKind;
+      /** `.surface()` ends the statement; absent on a solid. */
+      surface?: boolean;
       thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
       profileTexts: string[];
       guideTexts: string[];
@@ -4279,11 +5538,16 @@ export type ParsedFeatureStatement =
     }
   | {
       feature: 'split';
-      /** The cut argument text — a plane or a seed edge — verbatim. */
+      /** The cut argument text — a plane, a seed edge, a surface or a curve — verbatim; what it is, the sources' `cutKind` says. */
       planeText: string;
-      /** The pieces the statement keeps — a side, or the reference or expression computing it; `both` when the option is absent. */
+      /**
+       * The pieces the statement keeps — a side, or the reference or
+       * expression computing it — from its `.keep()` chain or the
+       * deprecated `{ keep }` object (an edit rewrites it as the chain);
+       * `both` when it names none.
+       */
       keep: SplitKeepSide | FeatureRefValue | FeatureExprValue;
-      /** Trailing target texts, verbatim; empty splits every solid in scope. */
+      /** Trailing target texts, verbatim — solids, or faces and surfaces (the sources' `mode` says which); empty splits every solid in scope. */
       targetTexts: string[];
       /**
        * Per-target source location of the statement a plain-identifier target
@@ -4456,14 +5720,23 @@ export type ScopeTargetRef =
   | { kind: 'verbatim'; sourceIndex: number }
   | ({ kind: 'feature' } & SketchSourceRef);
 
+/** An edit's profile re-sourced to a sketch by call site. */
+export type BoundSketchProfileRef = { mode: 'bound' } & SketchSourceRef;
+
+/** An edit's profile kept: the statement's own argument, written back as it was. */
+export type KeptProfileRef = { mode: 'keep' };
+
 export type ExtrudeEditOptions = ExtrudeOptionValues & EditSessionFields & {
   /**
-   * Re-sourced profile — a sketch or a top-level offset by call site, or a
-   * face picked on the pre-statement scene (`before` carries the boundary);
-   * omitted keeps the statement's own.
+   * Re-sourced profile — a sketch by call site, a
+   * face picked on the pre-statement scene, or a surface's curves (`before`
+   * carries the boundary a picked face or edge resolves against); omitted,
+   * or `keep`, keeps the statement's own argument as written.
    */
-  profile?: ({ mode: 'bound'; feature?: 'sketch' | 'offset' } & SketchSourceRef)
-    | { mode: 'face'; entity: ApplyFeatureEntity };
+  profile?: BoundSketchProfileRef
+    | { mode: 'face'; entity: ApplyFeatureEntity }
+    | CurvesProfileRef
+    | KeptProfileRef;
   /**
    * Up-to-face target: `keep` re-emits the statement's own target text,
    * `face` re-picks it, `first-face`/`last-face` swap it for that literal.
@@ -4505,6 +5778,7 @@ export async function applyExtrudeEdit(
     endOffset: options.endOffset,
     drill: options.drill,
     thin: options.thin,
+    surface: options.surface,
     newVariables: options.newVariables,
     profile: options.profile,
     toFace: options.toFace,
@@ -4549,20 +5823,18 @@ export async function applyRibEdit(
   }, options.signal);
 }
 
-export type SweepEditOptions = EditSessionFields & {
-  op: FeatureOpKind;
-  thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
-  /** `.extend('start', …)` lead-in before the path, or null for none. */
-  extendStart: ValueExpr | null;
-  /** `.extend('end', …)` run-out past the path, or null for none. */
-  extendEnd: ValueExpr | null;
-  /** Declarations the dialog's expression fields committed (`myVar = 50`). */
-  newVariables?: NewVariable[];
-  /** Re-sourced path; omitted keeps the statement's own. */
-  path?: ({ kind: 'sketch' } & SketchSourceRef)
-    | { kind: 'edges'; entities: ApplyFeatureEntity[]; chains: ApplyFeatureChain[] };
-  /** Re-sourced profile sketch; omitted keeps the statement's own. */
-  profile?: { kind: 'sketch' } & SketchSourceRef;
+export type SweepEditOptions = SweepOptionValues & EditSessionFields & {
+  /**
+   * Re-sourced path; omitted keeps the statement's own. The extend amounts
+   * are always sent: an edit that leaves them out drops the chains.
+   */
+  path?: SweepPathRef;
+  /**
+   * Re-sourced profile — a sketch by call site, or a surface's curves
+   * (`before` carries the boundary picked edges resolve against); omitted,
+   * or `keep`, keeps the statement's own argument as written.
+   */
+  profile?: ({ kind: 'sketch' } & SketchSourceRef) | BoundSketchProfileRef | CurvesProfileRef | KeptProfileRef;
   /**
    * Full replacement scope list; omitted keeps the statement's own chain,
    * an empty list drops it (back to whole-scene fusion).
@@ -4594,6 +5866,7 @@ export async function applySweepEdit(
     thin: options.thin,
     extendStart: options.extendStart,
     extendEnd: options.extendEnd,
+    surface: options.surface,
     newVariables: options.newVariables,
     path: options.path,
     profile: options.profile,
@@ -4646,8 +5919,12 @@ export async function applyWrapEdit(
 }
 
 export type RevolveEditOptions = RevolveOptionValues & EditSessionFields & {
-  /** Re-sourced profile sketch; omitted keeps the statement's own. */
-  profile?: { mode: 'bound' } & SketchSourceRef;
+  /**
+   * Re-sourced profile — a sketch by call site, or a surface's curves
+   * (`before` carries the boundary picked edges resolve against); omitted,
+   * or `keep`, keeps the statement's own argument as written.
+   */
+  profile?: BoundSketchProfileRef | CurvesProfileRef | KeptProfileRef;
   /** Re-sourced axis; omitted keeps the statement's own. */
   axis?: RevolveAxisRef;
   /**
@@ -4681,6 +5958,7 @@ export async function applyRevolveEdit(
     angle: options.angle,
     symmetric: options.symmetric,
     thin: options.thin,
+    surface: options.surface,
     newVariables: options.newVariables,
     profile: options.profile,
     axis: options.axis,
@@ -4721,18 +5999,366 @@ export async function applyHelixEdit(
   }, options.signal);
 }
 
-/** One profile of an edited loft, in argument order. */
-export type LoftEditProfileRef =
-  | { kind: 'verbatim'; sourceIndex: number }
-  | ({ kind: 'sketch' } & SketchSourceRef)
-  | { kind: 'face'; entity: ApplyFeatureEntity };
+export type IntersectionCurveEditOptions = EditSessionFields & {
+  /** The first row's new picks; omitted keeps the statement's own argument. A face needs `before`. */
+  first?: OperandEditRef[];
+  /** The second row's new picks; omitted keeps the statement's own argument. */
+  second?: OperandEditRef[];
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/** Rewrite the intersection curve statement at `edit` in place. */
+export async function applyIntersectionCurveEdit(
+  edit: FeatureEditTarget,
+  options: IntersectionCurveEditOptions,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'intersection-curve',
+    edit,
+    expectedStatement: options.expectedStatement,
+    before: options.before,
+    first: options.first,
+    second: options.second,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type ProjectedCurveEditOptions = EditSessionFields & {
+  /** The curve row's new picks; omitted keeps the statement's own argument. An edge needs `before`. */
+  source?: OperandEditRef[];
+  /** The surface row's new picks; omitted keeps the statement's own argument. A face needs `before`. */
+  target?: OperandEditRef[];
+  /** The new mode; omitted keeps the statement's. */
+  mode?: ProjectionMode;
+  /**
+   * Omitted (or `{ kind: 'keep' }`) keeps the statement's own `.direction(…)`
+   * as written; `{ kind: 'cleared' }` drops it; anything else is the new
+   * direction (a picked edge or face needs `before`). With mode `'normal'` a
+   * new direction is refused (400) and so is a kept one (422), both in the
+   * engine's words: send `cleared` when the statement has one.
+   */
+  direction?: DirectionRef | { kind: 'keep' } | { kind: 'cleared' };
+  /** What is kept; omitted keeps the statement's. */
+  keep?: ProjectionKeep;
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/** Rewrite the projected curve statement at `edit` in place; its chains are written back in their own order. */
+export async function applyProjectedCurveEdit(
+  edit: FeatureEditTarget,
+  options: ProjectedCurveEditOptions,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'projected-curve',
+    edit,
+    expectedStatement: options.expectedStatement,
+    before: options.before,
+    source: options.source,
+    target: options.target,
+    mode: options.mode,
+    direction: options.direction,
+    keep: options.keep,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type OffsetCurveEditOptions = EditSessionFields & {
+  /** The new distance; omitted keeps the statement's own as written. A literal zero is refused (400) in the engine's words. */
+  distance?: ValueExpr;
+  /** The curve row's new picks; omitted keeps the statement's own argument. An edge needs `before`. */
+  edges?: OperandEditRef[];
+  /** The surface row's new picks; omitted keeps the statement's own `{ on }` value. A face needs `before`. */
+  on?: OperandEditRef[];
+  /** Declarations the distance's expression field committed (`myVar = 50`). */
+  newVariables?: NewVariable[];
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/** Rewrite the offset curve statement at `edit` in place; what the edit leaves out stays as written. */
+export async function applyOffsetCurveEdit(
+  edit: FeatureEditTarget,
+  options: OffsetCurveEditOptions,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'offset-curve',
+    edit,
+    expectedStatement: options.expectedStatement,
+    before: options.before,
+    distance: options.distance,
+    edges: options.edges,
+    on: options.on,
+    newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type BridgeEditOptions = EditSessionFields & {
+  /** The new start; omitted keeps the statement's own as written. A picked edge or vertex needs `before`. */
+  from?: EndInputRef;
+  /** The new end; omitted keeps the statement's own. */
+  to?: EndInputRef;
+  /** How it meets its start; omitted keeps the statement's own. Setting `'g0'` drops the start's magnitude from the statement. */
+  startContinuity?: BridgeContinuity;
+  /** How it meets its end; omitted keeps the statement's own. */
+  endContinuity?: BridgeContinuity;
+  /**
+   * The new start magnitude; omitted keeps the statement's own text. Not
+   * written at 1, nor at a start met at `'g0'`; a literal zero or negative
+   * number at a start that writes one is refused in the engine's words —
+   * 400 when the edit sets that end's continuity, else 422 once the
+   * statement says it is not `'g0'`.
+   */
+  startMagnitude?: ValueExpr;
+  /** The same at its end. */
+  endMagnitude?: ValueExpr;
+  /** Declarations the magnitudes' expression fields committed (`myVar = 50`). */
+  newVariables?: NewVariable[];
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Rewrite the bridge statement at `edit` in place: the chains rewritten in
+ * canonical order with their defaults left out, a kept magnitude with its
+ * own text; what the edit leaves out stays as written, a trailing
+ * `.name(…)` too.
+ */
+export async function applyBridgeEdit(
+  edit: FeatureEditTarget,
+  options: BridgeEditOptions,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'bridge',
+    edit,
+    expectedStatement: options.expectedStatement,
+    before: options.before,
+    from: options.from,
+    to: options.to,
+    startContinuity: options.startContinuity,
+    endContinuity: options.endContinuity,
+    startMagnitude: options.startMagnitude,
+    endMagnitude: options.endMagnitude,
+    newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
+/**
+ * One piece of an edited composite curve, in the order the statement is to
+ * hold them: a piece the statement has, by its place among its arguments
+ * (the index into the parsed `partsTexts`), kept as written — or a new pick.
+ */
+export type CompositeCurveEditPartRef = OperandEditRef;
+
+export type CompositeCurveEditOptions = EditSessionFields & {
+  /**
+   * The whole new list of pieces, in its new order; omitted keeps the
+   * statement's own argument list. A kept piece keeps its text, so adding,
+   * removing or moving a piece rewrites only the argument list, and a list
+   * sent back as the statement has it writes nothing. A piece given twice
+   * is written once. An empty list is refused (400); a new edge needs
+   * `before`.
+   */
+  parts?: CompositeCurveEditPartRef[];
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Rewrite the composite curve statement at `edit` in place: only its
+ * argument list — the `const` it is bound to and a trailing `.name(…)` stay
+ * as written.
+ */
+export async function applyCompositeCurveEdit(
+  edit: FeatureEditTarget,
+  options: CompositeCurveEditOptions,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'curve',
+    edit,
+    expectedStatement: options.expectedStatement,
+    before: options.before,
+    parts: options.parts,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type ThickenEditOptions = EditSessionFields & {
+  /** The new thickness; omitted keeps the statement's own as written. A literal zero is refused (400) in the engine's words. */
+  thickness?: ValueExpr;
+  /** The new operation; omitted keeps the statement's own. */
+  op?: FeatureOpKind;
+  /** `.symmetric()` on or off; omitted keeps the statement's own. Off takes out that chain alone. */
+  symmetric?: boolean;
+  /**
+   * The whole new list of surfaces, in its new order: the statement's own
+   * operands kept by their place (`verbatim`) mixed with new picks;
+   * omitted keeps the statement's own argument. A face needs `before`.
+   */
+  surfaces?: OperandEditRef[];
+  /**
+   * The `.scope(…)` chain's full replacement list: kept targets by their
+   * place, re-picked solids by statement; omitted keeps the chain as
+   * written, `[]` drops it — what a switch to `'new'` sends, which this
+   * route does not check.
+   */
+  scope?: ScopeTargetRef[];
+  /** Declarations the thickness's expression field committed (`myVar = 50`). */
+  newVariables?: NewVariable[];
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Rewrite the thicken statement at `edit` in place: its chains in canonical
+ * order, each only when set; what the edit leaves out stays as written, a
+ * trailing `.name(…)` too.
+ */
+export async function applyThickenEdit(
+  edit: FeatureEditTarget,
+  options: ThickenEditOptions,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'thicken',
+    edit,
+    expectedStatement: options.expectedStatement,
+    before: options.before,
+    thickness: options.thickness,
+    op: options.op,
+    symmetric: options.symmetric,
+    surfaces: options.surfaces,
+    scope: options.scope,
+    newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type OffsetSurfaceEditOptions = EditSessionFields & {
+  /** The new distance; omitted keeps the statement's own as written. Zero is taken: a copy. */
+  distance?: ValueExpr;
+  /**
+   * The whole new list of faces, in its new order: the statement's own
+   * operands kept by their place (`verbatim`) mixed with new picks;
+   * omitted keeps the statement's own arguments — a statement of none
+   * keeps offsetting the selection before it. A face needs `before`.
+   */
+  faces?: OperandEditRef[];
+  /** Declarations the distance's expression field committed (`myVar = 50`). */
+  newVariables?: NewVariable[];
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/** Rewrite the offset surface statement at `edit` in place; what the edit leaves out stays as written, a trailing `.name(…)` too. */
+export async function applyOffsetSurfaceEdit(
+  edit: FeatureEditTarget,
+  options: OffsetSurfaceEditOptions,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'offset-surface',
+    edit,
+    expectedStatement: options.expectedStatement,
+    before: options.before,
+    distance: options.distance,
+    faces: options.faces,
+    newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type DeleteFaceEditOptions = EditSessionFields & {
+  /**
+   * The whole new list of faces, in its new order: the statement's own
+   * operands kept by their place (`verbatim`) mixed with new picks — at
+   * least one; omitted keeps the statement's own arguments, as written — a
+   * statement of none keeps deleting the selection before it. A face needs
+   * `before`.
+   */
+  faces?: OperandEditRef[];
+  /** The new mode; omitted keeps the statement's own. Heal removes `.mode()` from the statement and leaves the faces as written. */
+  mode?: DeleteFaceMode;
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/** Rewrite the delete face statement at `edit` in place; what the edit leaves out stays as written, a trailing `.name(…)` too. */
+export async function applyDeleteFaceEdit(
+  edit: FeatureEditTarget,
+  options: DeleteFaceEditOptions,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'delete-face',
+    edit,
+    expectedStatement: options.expectedStatement,
+    before: options.before,
+    faces: options.faces,
+    mode: options.mode,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type FillEditOptions = EditSessionFields & {
+  /**
+   * The whole new list of boundary pieces: the statement's own operands kept
+   * by their place (`verbatim`) mixed with new picks; omitted keeps the
+   * statement's own arguments. An edge needs `before`.
+   */
+  boundary?: OperandEditRef[];
+  /**
+   * The new continuity; omitted keeps the statement's own. Position removes
+   * `.continuity()` and `.adjacent()` from the statement and leaves
+   * `.guides()` as written.
+   */
+  continuity?: FillContinuity;
+  /**
+   * The whole new list of adjacent faces, as `boundary`; an empty list
+   * removes `.adjacent()`; omitted keeps the statement's own. A face needs
+   * `before`. Not written when the edit sets position continuity.
+   */
+  adjacent?: OperandEditRef[];
+  /**
+   * The whole new list of guides, in its new order, as `boundary`; an empty
+   * list removes `.guides()`; omitted keeps the statement's own. An edge or
+   * a vertex needs `before`.
+   */
+  guides?: GuideEditRef[];
+  /** The new operation; omitted keeps the statement's own. `'new'` adds `.new()`, `'add'` takes it out, the rest of the statement as written. */
+  op?: FillOpKind;
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/** Rewrite the fill statement at `edit` in place; what the edit leaves out stays as written, a trailing `.name(…)` too. */
+export async function applyFillEdit(
+  edit: FeatureEditTarget,
+  options: FillEditOptions,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'fill',
+    edit,
+    expectedStatement: options.expectedStatement,
+    before: options.before,
+    boundary: options.boundary,
+    continuity: options.continuity,
+    adjacent: options.adjacent,
+    guides: options.guides,
+    op: options.op,
+    preview: options.preview,
+  }, options.signal);
+}
+
+/** One profile of an edited loft, in argument order: one of the statement's kept as written, or a new one. */
+export type LoftEditProfileRef = { kind: 'verbatim'; sourceIndex: number } | LoftProfileRef;
 
 /** One guide of an edited loft — like profiles, but never a face. */
 export type LoftEditGuideRef =
   | { kind: 'verbatim'; sourceIndex: number }
   | ({ kind: 'sketch' } & SketchSourceRef);
 
-export type LoftEditOptions = EditSessionFields & {
+export type LoftEditOptions = EditSessionFields & SurfaceRequestFlag & {
   op: FeatureOpKind;
   thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
   /** Declarations the dialog's expression fields committed (`myVar = 50`). */
@@ -4765,6 +6391,7 @@ export async function applyLoftEdit(
     expectedStatement: options.expectedStatement,
     before: options.before,
     op: options.op,
+    surface: options.surface,
     thin: options.thin,
     newVariables: options.newVariables,
     startCondition: options.startCondition,
@@ -4978,25 +6605,50 @@ export type RotateEditTargetRef =
   | { kind: 'verbatim'; sourceIndex: number }
   | ({ kind: 'feature' } & SketchSourceRef);
 
-/** The cut slot of an edited split: keep the statement's own text, or any create-mode cut. */
+/** The plane slot of an edited split: keep the statement's own text, or any create-mode plane or sketched edge. */
 export type SplitEditPlaneRef = { kind: 'keep' } | SplitPlaneRef;
 
+/**
+ * The cut of an edited split: omitted (or `plane: {kind: 'keep'}`) keeps the
+ * statement's own, whatever it is; `plane` re-sources it as a plane or a
+ * sketched edge; `cut` re-picks it as a surface or a curve — faces or
+ * edges need `before`. Never both.
+ */
+export type SplitEditCutRef =
+  | { plane?: SplitEditPlaneRef; cut?: undefined }
+  | { cut: OperandInputRef[]; plane?: undefined };
+
+/** One solid target of an edited split (the Solid tab): one of the statement's own by its place, or a solid statement re-picked. */
 export type SplitEditTargetRef =
   | { kind: 'verbatim'; sourceIndex: number }
   | ({ kind: 'feature' } & SketchSourceRef);
 
-export type SplitEditOptions = EditSessionFields & {
-  /** The cut; `keep` re-emits the statement's own expression. */
-  plane: SplitEditPlaneRef;
-  /** The pieces the split keeps — a side, or an expression the statement writes bare in its place. */
-  keep: SplitKeepSide | FeatureRefValue | FeatureExprValue;
-  /** Full replacement target list; omitted keeps the statement's own, empty makes the split implicit. */
-  targets?: SplitEditTargetRef[];
+/**
+ * The full replacement target list of an edited split, read in the
+ * dialog's tab (`mode`, solid when left out); omitted keeps the
+ * statement's own. The Solid tab's: kept targets and re-picked solid
+ * statements, empty making the split implicit. The Face tab's: kept
+ * targets and surface-row picks (a surface by statement, faces by viewport
+ * address — those need `before`), at least one. A re-picked statement of
+ * the other tab's kind is refused (422).
+ */
+export type SplitEditTargets =
+  | { mode?: 'solid'; targets?: SplitEditTargetRef[] }
+  | { mode: 'face'; targets?: OperandEditRef[] };
+
+export type SplitEditOptions = EditSessionFields & SplitEditCutRef & SplitEditTargets & {
+  /**
+   * The pieces the split keeps — a side, or an expression the statement
+   * writes bare in its place; omitted keeps the statement's own. Either
+   * way the side is written as the `.keep()` chain, a deprecated
+   * `{ keep }` object rewritten, nothing for `both`.
+   */
+  keep?: SplitKeepSide | FeatureRefValue | FeatureExprValue;
   preview?: boolean;
   signal?: AbortSignal;
 };
 
-/** Rewrite the split statement at `edit` in place. */
+/** Rewrite the split statement at `edit` in place; what the edit leaves out stays as written. */
 export async function applySplitEdit(
   edit: FeatureEditTarget,
   options: SplitEditOptions,
@@ -5007,7 +6659,9 @@ export async function applySplitEdit(
     expectedStatement: options.expectedStatement,
     before: options.before,
     plane: options.plane,
+    cut: options.cut,
     keep: options.keep,
+    mode: options.mode,
     targets: options.targets,
     preview: options.preview,
   }, options.signal);
@@ -5120,7 +6774,7 @@ export async function applyBooleanEdit(
 }
 
 /**
- * One target of an edited colour's Solid tab, in argument order: an
+ * One target of an edited colour's Shape tab, in argument order: an
  * untouched target by its position in the statement's own argument list, or
  * a re-picked solid statement by call site.
  */
@@ -5132,7 +6786,7 @@ export type ColorEditOptions = EditSessionFields & {
   /** The CSS colour to write, or the expression computing it; the dialog owns it outright. */
   value: string | FeatureExprValue;
   /**
-   * What replaces the statement's arguments, if anything: the Solid tab's
+   * What replaces the statement's arguments, if anything: the Shape tab's
    * full target list (empty makes the paint implicit), or the Face tab's
    * re-picked faces and/or edited expression. Absent keeps the statement's
    * own arguments.
@@ -5313,7 +6967,7 @@ export type ValueFeatureEditOptions = EditSessionFields & {
 
 /** Rewrite the shell/fillet/chamfer statement at `edit` in place. */
 export async function applyValueFeatureEdit(
-  feature: 'shell' | 'fillet' | 'chamfer' | 'offset',
+  feature: 'shell' | 'fillet' | 'chamfer',
   edit: FeatureEditTarget,
   options: ValueFeatureEditOptions,
 ): Promise<ApplyFeatureResponse> {
@@ -5335,13 +6989,27 @@ export async function applyValueFeatureEdit(
 }
 
 /**
+ * The callees the name lookup finds a statement by — the `/sketch-names`
+ * endpoint's vocabulary. `'any'` takes the statement at the line whatever
+ * its callee.
+ */
+const NAME_LOOKUP_CALLEES = ['sketch', 'plane', 'axis', 'helix', 'offset', 'repeat', 'any'] as const;
+
+export type NameLookupCallee = typeof NAME_LOOKUP_CALLEES[number];
+
+/** Whether the name lookup can find a statement of this callee. */
+export function isNameLookupCallee(callee: string | undefined): callee is NameLookupCallee {
+  return (NAME_LOOKUP_CALLEES as readonly string[]).includes(callee ?? '');
+}
+
+/**
  * Variable names of the sketch (or plane) statements at the given source
  * lines (dialog labels). Unbound or unresolvable lines come back null;
  * failures degrade to all-null — the labels are cosmetic.
  */
 export async function fetchSketchNames(
   lines: number[],
-  callee: 'sketch' | 'plane' | 'axis' | 'helix' | 'offset' | 'repeat' = 'sketch',
+  callee: NameLookupCallee = 'sketch',
 ): Promise<(string | null)[]> {
   try {
     const res = await fetch('api/sketch-names', {
@@ -5401,8 +7069,12 @@ async function postApplyFeature(
   }
 }
 
-/** `sibling` = the producing feature's other classified buckets ("Select other"). */
-export type SelectionGroupKind = 'tangent' | 'classified' | 'same-type' | 'equal' | 'sibling';
+/**
+ * `sibling` = the producing feature's other classified buckets ("Select
+ * other"); `loop` = a rim loop, a face's loop an edge lies on, or a face's
+ * connected faces of its kind — kept as a chain like `tangent`.
+ */
+export type SelectionGroupKind = 'tangent' | 'classified' | 'same-type' | 'equal' | 'sibling' | 'loop';
 
 /** One right-click multi-select option: what it's called and what it selects. */
 export type SelectionGroup = {
@@ -5425,6 +7097,18 @@ export async function expandBucket(
   before?: SelectionBoundaryRef,
 ): Promise<{ members: ApplyFeatureEntity[] } | { error: string }> {
   return selectionQuery('api/selection/expand-bucket', entity, before);
+}
+
+/**
+ * Whether a picked edge is on a surface's open rim, and the rim loop that
+ * holds it when it is (seed included); `members` is empty when `rim` is
+ * false — a solid's edge, a surface's interior edge, a face.
+ */
+export async function expandLoop(
+  entity: ApplyFeatureEntity,
+  before?: SelectionBoundaryRef,
+): Promise<{ rim: boolean; members: ApplyFeatureEntity[] } | { error: string }> {
+  return selectionQuery('api/selection/expand-loop', entity, before);
 }
 
 /** Every multi-select group a pick can expand to (the right-click menu). */
@@ -5868,13 +7552,16 @@ export async function moveToPart(
 // ---------------------------------------------------------------------------
 
 export async function importFile(fileName: string, data: string): Promise<ImportResult> {
+  // The timeline's active part rides along as it does on an apply: the
+  // load() the import writes lands in that part's body.
+  const part = activePartProvider?.() ?? null;
   // A failed import carries the engine's message in the error body; only a
   // request that never reached the server is a network error.
   try {
     const res = await fetch('api/import-file', {
       method: 'POST',
       headers: JSON_HEADERS,
-      body: JSON.stringify({ fileName, data }),
+      body: JSON.stringify(part ? { fileName, data, part } : { fileName, data }),
     });
     const body = (await res.json().catch(() => null)) as ImportResult | null;
     if (!res.ok || !body) {
@@ -7459,7 +9146,7 @@ export type FeatureRefValue = { ref: string };
 export type FeatureExprValue = { expr: string };
 
 /** What a picked face is, as a custom feature's `visibleWhen` tells picks apart (mirror of the engine's `PickedSurface`). */
-export type FeaturePickedSurface = 'planar' | 'cylinder' | 'cone' | 'sphere' | 'torus' | 'other';
+export type FeaturePickedSurface = 'planar' | 'cylinder' | 'cone' | 'sphere' | 'torus' | 'freeform' | 'other';
 
 /**
  * A condition on a picked value (mirror of the engine's `PickCondition`):
@@ -7610,11 +9297,11 @@ export type FeaturePickerParam = FeatureParamCommon & {
   /** sketch: helices and other wire sources too. */
   wire?: boolean;
   /** face: only faces of this surface (the engine checks). */
-  surface?: 'planar' | 'cylinder' | 'cone' | 'torus';
+  surface?: 'planar' | 'cylinder' | 'cone' | 'sphere' | 'torus' | 'freeform';
   /** face: only faces of the model's own file. */
   sameFile?: boolean;
   /** edge: only edges of this curve (the engine checks). */
-  curve?: 'line' | 'circle' | 'arc';
+  curve?: 'line' | 'circle' | 'arc' | 'ellipse' | 'spline';
   /** edge: a picked face stands for all of its edges. */
   facesAsEdges?: boolean;
   /** feature: only features of these types or ids. */

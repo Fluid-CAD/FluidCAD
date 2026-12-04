@@ -148,6 +148,31 @@ describe('statement values', () => {
     expect(picker.isEmpty).toBe(true);
   });
 
+  it('take a curve object whole for a wire value, whichever of its curves the click lies on', () => {
+    /** An intersection of two curves: a closed loop of one edge, and an open run of two. */
+    const ic = {
+      id: 'ic', type: 'intersect', name: 'Intersection Curve 1', parentId: 'part', ownShapes: [], sourceLocation: at(15, 13),
+      sceneShapes: [
+        { shapeId: 'ic-loop', shapeType: 'wire', meshes: [{ vertices: [0, 0, 0, 1, 0, 0], normals: [], indices: [0, 1], edgeIndex: 0 }] },
+        {
+          shapeId: 'ic-run', shapeType: 'wire',
+          meshes: [0, 1].map(edgeIndex => ({ vertices: [0, 0, 0, 1, 0, 0], normals: [], indices: [0, 1], edgeIndex })),
+        },
+      ],
+    } as SceneObjectRender;
+    const picker = mount({ picker: 'sketch', wire: true, label: 'Rail' });
+    picker.setScene(inPart([...scene(), ic]), { dropEntities: true });
+    const IC = [{ kind: 'statement', filePath: FILE, line: 15, column: 13 }];
+
+    expect(picker.takeSketchWire('ic-run')).toBe('taken');
+    expect(picker.request()).toEqual(IC);
+    // The other curve of it is the same pick: a wire value names statements only.
+    expect(picker.takeSketchWire('ic-loop')).toBe('taken');
+    expect(picker.isEmpty).toBe(true);
+    expect(picker.takeRow(ic)).toBe('taken');
+    expect(picker.request()).toEqual(IC);
+  });
+
   it('take a world axis, an axis statement or an edge as an axis', () => {
     const picker = mount({ picker: 'axis', label: 'Around' });
     expect(picker.channels()).toMatchObject({ pickFilter: 'edge', axes: true, standardAxes: true, standardPlanes: false });
@@ -210,6 +235,37 @@ describe('statement values', () => {
     expect(picker.takeRow(row('boss'))).toEqual({ message: 'Follow takes fillet features.' });
     expect(picker.takeRow(row('fil'))).toBe('taken');
     expect(chips(picker)).toEqual(['Fillet']);
+  });
+
+  it('light every body and curve a picked feature holds, not its solids alone', () => {
+    const objects: SceneObjectRender[] = [
+      ...scene(),
+      {
+        id: 'coil', type: 'helix', name: 'Helix', parentId: 'part', ownShapes: [], sourceLocation: at(14, 14),
+        sceneShapes: [{ shapeId: 'coil-edge', shapeType: 'edge', meshes: MESH }],
+      },
+      {
+        id: 'skin', type: 'loft', name: 'Loft', parentId: 'part', ownShapes: [], sourceLocation: at(15, 14),
+        sceneShapes: [
+          { shapeId: 'skin-surface', shapeType: 'surface', meshes: MESH },
+          { shapeId: 'skin-quad', shapeType: 'face', isMetaShape: true, meshes: MESH },
+        ],
+      },
+    ];
+    const picker = mount({ picker: 'feature', multiple: true, label: 'Follow' });
+    picker.setScene(inPart(objects), { dropEntities: true });
+    expect(picker.takeRow(row('coil', objects))).toBe('taken');
+    expect(picker.takeRow(row('skin', objects))).toBe('taken');
+    expect(picker.takeRow(row('boss', objects))).toBe('taken');
+    const lit = new PickHighlight();
+    picker.highlight(lit);
+    expect(lit.solidIds).toEqual(['coil-edge', 'skin-surface', 'boss-solid']);
+
+    // A solid value still takes solids only: a curve's row is not one.
+    const bodies = mount({ picker: 'solid', multiple: true, label: 'Bodies' });
+    bodies.setScene(inPart(objects), { dropEntities: true });
+    expect(bodies.takeRow(row('coil', objects))).toBe('ignored');
+    expect(bodies.takeRow(row('skin', objects))).toBe('ignored');
   });
 
   it('open on the sketch being edited, and refuse it while it is empty where the value wants geometry', () => {

@@ -1,27 +1,47 @@
 ---
 sidebar_position: 20
 title: "split"
-description: "Splits solids with a plane: every solid the plane crosses becomes the pieces on either side, each a body of its own with a flat cap on the plane. Without targets every solid in scope is a candidate; a solid the plane misses is left as it is."
+description: "Divides faces with a surface, or along a curve lying on them. The targets are faces — a face selection (`block.endFaces()`, `select(face()…)`, `sp.front()`) or a surface (all of its faces) — and the cut divides those faces alone: a solid's faces are divided in place, the solid staying one solid; a surface falls apart into the surfaces either side where the cut parts it, and stays one surface, its faces divided, where it does not. A cut that divides no target face leaves everything as it is, and the statement warns. A solid named whole is refused: a surface or a curve parts no solid."
 ---
 
 # split()
 
-Splits solids with a plane: every solid the plane crosses becomes the
-pieces on either side, each a body of its own with a flat cap on the
-plane. Without targets every solid in scope is a candidate; a solid the
-plane misses is left as it is.
+Divides faces with a surface, or along a curve lying on them. The
+targets are faces — a face selection (`block.endFaces()`,
+`select(face()…)`, `sp.front()`) or a surface (all of its faces) — and
+the cut divides those faces alone: a solid's faces are divided in
+place, the solid staying one solid; a surface falls apart into the
+surfaces either side where the cut parts it, and stays one surface, its
+faces divided, where it does not. A cut that divides no target face
+leaves everything as it is, and the statement warns. A solid named
+whole is refused: a surface or a curve parts no solid.
 
 ```js
-split('xz');                                   // every body, at the XZ plane
-split(p, boss);                                // one body, at a plane() statement
-split(select(face().onPlane('xy', 30)));       // at a planar face
-split('yz', { keep: 'front' }, body);          // keep the normal side only
-split(plane('xy', 12));                        // 12 above XY
+split(other, s);                               // s is cut where `other` crosses it
+split(other, s).keep('back');                  // and the back side kept: a trim
+const pc = project(sk, s);
+split(pc, s).keep('front');                    // trim s along the projected curve
+split(ic, s);                                  // an intersection curve works the same way
+split(project(sk, box.endFaces()), box.endFaces()); // a solid's end face divided in place
 
 ```
-`keep` drops the pieces on one side — `front` is the side the plane
-normal points to. To cut away from a plane, offset the plane itself
-(`plane('xy', 12)`, `plane(select(face()…), -8)`).
+`front` is the side a cutting surface's normals point to; for a curve,
+to the right of the curve travelled the way it runs, seen from the
+
+faces' outer side (tangent × the face's normal) — for a closed curve
+
+drawn counter-clockwise on a face facing you, the outside. A curve
+
+projected along a direction is seen along that direction instead, as
+
+its sketch is: the same side is front on the near and the far side of
+
+a body, and the outside of a circle drawn counter-clockwise. `.keep()`
+removes a surface's pieces on the other side (a solid's faces keep
+both). A cutting surface stays in the scene (the usual next step is to
+trim it the other way); a curve leaves the screen and stays readable.
+To cut with a finite flat surface, pass the surface object: a selection
+of planar faces on one plane means that whole plane.
 
 **Returns**: [**`Split`**](/docs/api/types/split)
 
@@ -32,30 +52,97 @@ See the [guide](/docs/3d-operations/split) for detailed usage examples.
 ## Signatures
 
 ```ts
+split(cut: CurveResult | SurfaceResult, ...targets: SceneObject[]): Split
+```
+
+Divides faces with a surface, or along a curve lying on them. The
+targets are faces — a face selection (`block.endFaces()`,
+`select(face()…)`, `sp.front()`) or a surface (all of its faces) — and
+the cut divides those faces alone: a solid's faces are divided in
+place, the solid staying one solid; a surface falls apart into the
+surfaces either side where the cut parts it, and stays one surface, its
+faces divided, where it does not. A cut that divides no target face
+leaves everything as it is, and the statement warns. A solid named
+whole is refused: a surface or a curve parts no solid.
+
+```js
+split(other, s);                               // s is cut where `other` crosses it
+split(other, s).keep('back');                  // and the back side kept: a trim
+const pc = project(sk, s);
+split(pc, s).keep('front');                    // trim s along the projected curve
+split(ic, s);                                  // an intersection curve works the same way
+split(project(sk, box.endFaces()), box.endFaces()); // a solid's end face divided in place
+
+```
+`front` is the side a cutting surface's normals point to; for a curve,
+to the right of the curve travelled the way it runs, seen from the
+
+faces' outer side (tangent × the face's normal) — for a closed curve
+
+drawn counter-clockwise on a face facing you, the outside. A curve
+
+projected along a direction is seen along that direction instead, as
+
+its sketch is: the same side is front on the near and the far side of
+
+a body, and the outside of a circle drawn counter-clockwise. `.keep()`
+removes a surface's pieces on the other side (a solid's faces keep
+both). A cutting surface stays in the scene (the usual next step is to
+trim it the other way); a curve leaves the screen and stays readable.
+To cut with a finite flat surface, pass the surface object: a selection
+of planar faces on one plane means that whole plane.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `cut` | [CurveResult](/docs/api/types/curve-result) \| [SurfaceResult](/docs/api/types/surface-result) | A surface (an object that built one, or a selection of faces not all flat on one plane), or a curve lying on the target faces (a projected or intersection curve, an edge selection). |
+| `...targets` | [SceneObject](/docs/api/types/scene-object)[] | The faces to divide: face selections, or surfaces. *(optional)* |
+
+---
+
+```ts
+split(cut: CurveResult | SurfaceResult, options: SplitOptions, ...targets: SceneObject[]): Split
+```
+
+The options object is deprecated: chain `.keep()` instead.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `cut` | [CurveResult](/docs/api/types/curve-result) \| [SurfaceResult](/docs/api/types/surface-result) | A surface, or a curve lying on the target faces. |
+| `options` | SplitOptions | `keep` (`'both'`, `'front'`, `'back'`). |
+| `...targets` | [SceneObject](/docs/api/types/scene-object)[] | The faces to divide: face selections, or surfaces. *(optional)* |
+
+---
+
+```ts
 split(plane: SceneObject | PlaneLike, ...targets: SceneObject[]): Split
 ```
 
-Splits solids with a plane: every solid the plane crosses becomes the
-pieces on either side, each a body of its own with a flat cap on the
-plane. Without targets every solid in scope is a candidate; a solid the
-plane misses is left as it is.
+Splits solids, or divides faces, with a plane. Solid targets — or none,
+for every solid in scope — are cut into the pieces either side, each a
+solid of its own with a flat cap on the plane. Face targets (a face
+selection, a surface) have those faces divided along the plane: a
+solid's in place, a surface falling apart into the surfaces either
+side. A body the plane misses is left as it is. Solids and faces in one
+split are refused.
 
 ```js
-split('xz');                                   // every body, at the XZ plane
-split(p, boss);                                // one body, at a plane() statement
+split('xz');                                   // every solid, at the XZ plane
+split(p, boss);                                // one solid, at a plane() statement
 split(select(face().onPlane('xy', 30)));       // at a planar face
-split('yz', { keep: 'front' }, body);          // keep the normal side only
+split('yz', body).keep('front');               // keep the normal side only
 split(plane('xy', 12));                        // 12 above XY
+split('xz', s);                                // a surface: two surfaces
+split('yz', box.endFaces());                   // the box's end faces divided in place
 
 ```
-`keep` drops the pieces on one side — `front` is the side the plane
-normal points to. To cut away from a plane, offset the plane itself
-(`plane('xy', 12)`, `plane(select(face()…), -8)`).
+`.keep()` drops the pieces on one side — `front` is the side the plane
+normal points to; a solid's faces keep both. To cut away from a plane,
+offset the plane itself (`plane('xy', 12)`, `plane(select(face()…), -8)`).
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | `plane` | [SceneObject](/docs/api/types/scene-object) \| [PlaneLike](/docs/api/types/plane-like) | An origin plane (`'xy'`, `'xz'`, `'yz'`), a `plane()` statement, or a planar face selection. |
-| `...targets` | [SceneObject](/docs/api/types/scene-object)[] | The solids to split; none for every solid in scope. *(optional)* |
+| `...targets` | [SceneObject](/docs/api/types/scene-object)[] | The solids to split, or the faces and surfaces to divide; none for every solid in scope. *(optional)* |
 
 ---
 
@@ -63,13 +150,13 @@ normal points to. To cut away from a plane, offset the plane itself
 split(plane: SceneObject | PlaneLike, options: SplitOptions, ...targets: SceneObject[]): Split
 ```
 
-Splits solids with a plane, with options.
+The options object is deprecated: chain `.keep()` instead.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | `plane` | [SceneObject](/docs/api/types/scene-object) \| [PlaneLike](/docs/api/types/plane-like) | An origin plane (`'xy'`, `'xz'`, `'yz'`), a `plane()` statement, or a planar face selection. |
 | `options` | SplitOptions | `keep` (`'both'`, `'front'`, `'back'`). |
-| `...targets` | [SceneObject](/docs/api/types/scene-object)[] | The solids to split; none for every solid in scope. *(optional)* |
+| `...targets` | [SceneObject](/docs/api/types/scene-object)[] | The solids to split, or the faces and surfaces to divide; none for every solid in scope. *(optional)* |
 
 ---
 
@@ -77,14 +164,16 @@ Splits solids with a plane, with options.
 split(edge: Geometry, ...targets: SceneObject[]): Split
 ```
 
-Splits solids along a sketched edge, as if the edge were extruded out
-of its sketch both ways. A straight line seeds the infinite plane that
-contains it and stands normal to its sketch; any other edge — an arc,
-a circle, an ellipse, an elliptical arc, a spline — sweeps a curved sheet that cuts the
-solids it passes through (a curve that stops inside a body does not
-split it). The sketch is consumed for display like an extrude's
-profile (the timeline eye shows it again); the edge stays readable, so
-a construction edge is the usual seed.
+Splits solids, or divides faces, along a sketched edge, as if the edge
+were extruded out of its sketch both ways. A straight line seeds the
+infinite plane that contains it and stands normal to its sketch; any
+other edge — an arc, a circle, an ellipse, an elliptical arc, a spline —
+sweeps a curved surface that cuts what it passes through (a curve that
+stops inside a body does not split it). The targets decide as for a
+plane: solids (or none) are cut, faces divided. The sketch is consumed
+for display like an extrude's profile (the timeline eye shows it
+again); the edge stays readable, so a construction edge is the usual
+seed.
 
 ```js
 let seed;
@@ -92,13 +181,18 @@ sketch('xy', () => { seed = line([0, -50], [0, 50]).guide(); … });
 extrude(20);
 split(seed);                                   // at the plane the line sweeps
 sketch('xy', () => { seed = arc([-50, 0], [50, 0], [0, 30]).guide(); … });
-split(seed, { keep: 'back' });                 // along the arc's curved sheet
+split(seed).keep('back');                      // along the arc's curved surface
+split(seed, s).keep('front');                  // trim a surface along the arc's sweep
+
 ```
+`front` is the side to the right of the edge when travelling it from
+the sketch's front (edge tangent × sketch normal) — for a circle drawn
+counter-clockwise, the outside.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | `edge` | [Geometry](/docs/api/types/geometry) | A `line()`, `arc()`, `circle()`, `ellipse()`, `eArc()` or spline of a sketch. |
-| `...targets` | [SceneObject](/docs/api/types/scene-object)[] | The solids to split; none for every solid in scope. *(optional)* |
+| `...targets` | [SceneObject](/docs/api/types/scene-object)[] | The solids to split, or the faces and surfaces to divide; none for every solid in scope. *(optional)* |
 
 ---
 
@@ -106,13 +200,10 @@ split(seed, { keep: 'back' });                 // along the arc's curved sheet
 split(edge: Geometry, options: SplitOptions, ...targets: SceneObject[]): Split
 ```
 
-Splits solids along a sketched edge, with options. `front` is the side
-to the right of the edge when travelling it from the sketch's front
-(edge tangent × sketch normal) — for a circle drawn counter-clockwise,
-the outside.
+The options object is deprecated: chain `.keep()` instead.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | `edge` | [Geometry](/docs/api/types/geometry) | A `line()`, `arc()`, `circle()`, `ellipse()`, `eArc()` or spline of a sketch. |
 | `options` | SplitOptions | `keep` (`'both'`, `'front'`, `'back'`). |
-| `...targets` | [SceneObject](/docs/api/types/scene-object)[] | The solids to split; none for every solid in scope. *(optional)* |
+| `...targets` | [SceneObject](/docs/api/types/scene-object)[] | The solids to split, or the faces and surfaces to divide; none for every solid in scope. *(optional)* |

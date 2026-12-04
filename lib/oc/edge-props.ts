@@ -1,78 +1,88 @@
 import type { TopoDS_Shape } from "ocjs-fluidcad";
 import { getOC } from "./init.js";
-import { EdgeQuery } from "./edge-query.js";
+import type { Edge } from "../common/edge.js";
+import { CurveClass, CurveClassifier } from "./curve-classifier.js";
 
 export interface EdgeProperties {
-  curveType: 'line' | 'circle' | 'arc' | 'ellipse' | 'other';
+  /** The curve's kind; `other` is a hyperbola, a parabola or an offset curve. */
+  curveType: 'line' | 'circle' | 'arc' | 'ellipse' | 'spline' | 'other';
+  /** The edge returns to its start: a full circle, a full ellipse, a closed spline. */
+  closed: boolean;
+  /** The edge lies in one plane. */
+  planar: boolean;
   length?: number;
   radius?: number;
   majorRadius?: number;
   minorRadius?: number;
 }
 
+export type EdgeEndpoints = {
+  start: { x: number; y: number; z: number };
+  end: { x: number; y: number; z: number };
+};
+
 export class EdgeProps {
-  static getProperties(edge: TopoDS_Shape): EdgeProperties {
+  /**
+   * Where an edge starts and ends, in the edge's own direction (a reversed
+   * edge starts at its curve's last point). A closed edge — a full circle —
+   * starts and ends at the same point.
+   */
+  static endpoints(edge: TopoDS_Shape): EdgeEndpoints {
     const oc = getOC();
     const ocEdge = oc.TopoDS.Edge(edge);
-    const adaptor = new oc.BRepAdaptor_Curve(ocEdge);
-    // The adaptor holds its own reference to the edge; the typed copy goes.
-    ocEdge.delete();
-
-    const curveType = adaptor.GetType();
-    const first = adaptor.FirstParameter();
-    const last = adaptor.LastParameter();
-
-    if (curveType === oc.GeomAbs_CurveType.GeomAbs_Line) {
-      const length = Math.abs(last - first);
-      adaptor.delete();
-      return { curveType: 'line', length };
+    const first = oc.TopExp.FirstVertex(ocEdge, true);
+    const last = oc.TopExp.LastVertex(ocEdge, true);
+    const firstPnt = oc.BRep_Tool.Pnt(first);
+    const lastPnt = oc.BRep_Tool.Pnt(last);
+    try {
+      return {
+        start: { x: firstPnt.X(), y: firstPnt.Y(), z: firstPnt.Z() },
+        end: { x: lastPnt.X(), y: lastPnt.Y(), z: lastPnt.Z() },
+      };
+    } finally {
+      firstPnt.delete();
+      lastPnt.delete();
+      first.delete();
+      last.delete();
+      ocEdge.delete();
     }
+  }
 
-    if (curveType === oc.GeomAbs_CurveType.GeomAbs_Circle) {
-      const circle = adaptor.Circle();
-      const radius = circle.Radius();
-      circle.delete();
+  /**
+   * The edge's kind and sizes, read off its {@link CurveClassifier} class —
+   * the classification the edge filters read too, so a probe and the
+   * predicate it instantiates agree on every edge.
+   *
+   * Reads the wrapper's kept class; a spline's planarity and a length that
+   * needs integrating are computed only when read.
+   */
+  static of(edge: Edge): EdgeProperties {
+    return EdgeProps.fromClass(CurveClassifier.classify(edge));
+  }
 
-      if (adaptor.IsClosed()) {
-        adaptor.delete();
-        return { curveType: 'circle', radius };
-      } else {
-        const length = radius * Math.abs(last - first);
-        adaptor.delete();
-        return { curveType: 'arc', radius, length };
-      }
+  /** {@link of} for a raw edge: classified afresh, with every property read at once. */
+  static getProperties(edge: TopoDS_Shape): EdgeProperties {
+    // Spread out: the properties may outlive the raw edge, which a lazy length or planarity would still read.
+    return { ...EdgeProps.fromClass(CurveClassifier.classifyRaw(edge)) };
+  }
+
+  /** A curve class as the properties shown for the edge; `planar` and `length` are read off the class on demand. */
+  private static fromClass(curve: CurveClass): EdgeProperties {
+    const closed = curve.closed;
+    switch (curve.kind) {
+      case 'line':
+        return { curveType: 'line', closed, get planar() { return curve.planar; }, get length() { return curve.length; } };
+      case 'circle':
+        return { curveType: 'circle', closed, get planar() { return curve.planar; }, radius: curve.radius };
+      case 'arc':
+        return { curveType: 'arc', closed, get planar() { return curve.planar; }, radius: curve.radius, get length() { return curve.length; } };
+      case 'ellipse':
+        return {
+          curveType: 'ellipse', closed, get planar() { return curve.planar; },
+          majorRadius: curve.majorRadius, minorRadius: curve.minorRadius,
+        };
+      default:
+        return { curveType: curve.kind, closed, get planar() { return curve.planar; }, get length() { return curve.length; } };
     }
-
-    if (curveType === oc.GeomAbs_CurveType.GeomAbs_Ellipse) {
-      const ellipse = adaptor.Ellipse();
-      const majorRadius = ellipse.MajorRadius();
-      const minorRadius = ellipse.MinorRadius();
-      ellipse.delete();
-      adaptor.delete();
-      return { curveType: 'ellipse', majorRadius, minorRadius };
-    }
-
-    adaptor.delete();
-
-    // Fallback: use BRepGProp.LinearProperties for length
-    const linearProps = new oc.GProp_GProps();
-    oc.BRepGProp.LinearProperties(edge, linearProps, false, false);
-    const length = linearProps.Mass();
-    linearProps.delete();
-
-    // A B-spline standing for a line or circular arc (loft sections, fillet
-    // rims on a lofted wall) classifies by the geometry it approximates —
-    // the same recovery the line()/arc()/circle() filters run, so a probe
-    // and the predicate it instantiates agree on every edge.
-    const geometry = EdgeQuery.getEdgeGeometryRaw(edge);
-    if (geometry.kind === 'line') {
-      return { curveType: 'line', length };
-    }
-    if (geometry.kind === 'circle') {
-      return geometry.closed
-        ? { curveType: 'circle', radius: geometry.radius }
-        : { curveType: 'arc', radius: geometry.radius, length };
-    }
-    return { curveType: 'other', length };
   }
 }

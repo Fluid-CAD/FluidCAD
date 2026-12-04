@@ -1010,7 +1010,7 @@ export class AssemblyController {
     group.position.set(inst.position.x, inst.position.y, inst.position.z);
     group.quaternion.set(inst.quaternion.x, inst.quaternion.y, inst.quaternion.z, inst.quaternion.w);
 
-    const partMesh = buildObjectMesh(partTemplate, this.allObjects, null, this.camera, false);
+    const partMesh = buildObjectMesh(partTemplate, this.allObjects, null, this.camera);
     group.add(partMesh);
     setConnectorsVisible(group, false);
     applyInstanceOpacity(group, 1 - this.transparencyOf(inst));

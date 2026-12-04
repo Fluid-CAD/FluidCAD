@@ -26,6 +26,12 @@ direction: positive forward, negative backward. Chain methods:
 Plus the standard face/edge accessors (`startFaces`, `endFaces`,
 `sideFaces`, etc.).
 
+The spine is one open chain: a line, or lines and arcs joined end to end.
+A spine that forks — three or more ends at one point, as in a T or a Y —
+is refused, naming the point: `rib spine branches at (x, y, z); a curve
+cannot fork.` Hint: `Remove one of the curves that meet there, or use each
+branch on its own.` Build the arms as separate ribs, one sketch each.
+
 ## Example
 
 ```fluid.js

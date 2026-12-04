@@ -6,10 +6,11 @@ import { RevolveOps, RevolResult } from "../oc/revolve-ops.js";
 import { Explorer } from "../oc/explorer.js";
 import { Shape } from "../common/shape.js";
 import { disposeBuildTemporaries } from "./build-temporaries.js";
+import { RevolveProfile } from "./revolve-profile.js";
 import { Extrudable } from "../helpers/types.js";
 import { AxisObjectBase } from "./axis-renderable-base.js";
 import { FaceMaker2 } from "../oc/face-maker2.js";
-import { ClassifiedFaces, ExtrudeBase } from "./extrude-base.js";
+import { ClassifiedFaces, ExtrudeBase, type ProfileSource } from "./extrude-base.js";
 import { IRevolve } from "../core/interfaces.js";
 import { BooleanOps } from "../oc/boolean-ops.js";
 import { Face } from "../common/face.js";
@@ -21,6 +22,8 @@ import { Convert } from "../oc/convert.js";
 import { ShapeFactory } from "../common/shape-factory.js";
 import { getOC } from "../oc/init.js";
 import type { TopoDS_Shape } from "ocjs-fluidcad";
+import { RevolveSurface, RevolveTurn } from "./revolve-surface.js";
+import { UnfillableProfile } from "./unfillable-profile.js";
 
 /**
  * What one build makes for itself: the wrappers it frees once its state is
@@ -37,12 +40,21 @@ export class Revolve extends ExtrudeBase implements IRevolve {
   constructor(
     public axis: AxisObjectBase,
     public angle: number,
-    extrudable?: Extrudable) {
-    super(extrudable);
+    source?: ProfileSource) {
+    super(source);
   }
 
   build(context: BuildSceneObjectContext) {
     const p = context.getProfiler();
+
+    if (this.isSurface()) {
+      p.record('Revolve surface', () => RevolveSurface.build(this));
+      this.setFinalShapes(this.getShapes());
+      return;
+    }
+
+    this.requireOneProfile();
+    this.requireSketchSource();
     const plane = this.extrudable.getPlane();
 
     const pickedFaces = p.record('Resolve picked faces', () => this.resolveRegionFaces(plane));
@@ -60,9 +72,7 @@ export class Revolve extends ExtrudeBase implements IRevolve {
         scratch.shapes.push(...thinResult.faces, ...thinResult.walls.map(wall => wall.source));
         this.buildRevolveThin(thinResult, plane, context, scratch);
       } else {
-        const faces = pickedFaces ?? p.record('Resolve faces', () =>
-          FaceMaker2.getRegions(this.extrudable.getGeometries(), plane),
-        );
+        const faces = pickedFaces ?? p.record('Resolve faces', () => this.profileRegions(plane));
         // Region faces built here are this build's profiles; picked faces
         // belong to their owners.
         if (pickedFaces === null) {
@@ -76,6 +86,14 @@ export class Revolve extends ExtrudeBase implements IRevolve {
       for (const revol of scratch.revols) revol.dispose();
       disposeBuildTemporaries(this, scratch.shapes);
     }
+  }
+
+  /** The sketch's regions; a profile that has curves and encloses none is refused (see `UnfillableProfile`). */
+  private profileRegions(plane: Plane): Face[] {
+    const edges = this.extrudable.getGeometries();
+    const regions = FaceMaker2.getRegions(edges, plane);
+    UnfillableProfile.refuseOpen(regions, edges, this.getType());
+    return regions;
   }
 
   /** Plain revolve: classify by inner-wire detection on the source plane. */
@@ -165,6 +183,11 @@ export class Revolve extends ExtrudeBase implements IRevolve {
     }
 
     const axis = this.axis.getAxis();
+    // The kernel fails on a profile that crosses the axis, or sweeps it through itself.
+    const crossing = RevolveProfile.facesCrossing(fusedFaces as Face[], axis, this.getType());
+    if (crossing) {
+      throw crossing;
+    }
 
     const solids: Solid[] = [];
     const startFaces: Face[] = [];
@@ -178,7 +201,7 @@ export class Revolve extends ExtrudeBase implements IRevolve {
       scratch.shapes.push(revol.solid, ...revol.faces);
 
       if (this._symmetric) {
-        const matrix = Matrix4.fromRotationAroundAxis(axis.origin, axis.direction, -rad(this.angle) / 2);
+        const matrix = Matrix4.fromRotationAroundAxis(axis.origin, axis.direction, RevolveTurn.startOf(this.angle, true));
         revol = this.applySymmetricTransform(revol, matrix);
         scratch.shapes.push(revol.solid, ...revol.faces);
       }
@@ -324,15 +347,16 @@ export class Revolve extends ExtrudeBase implements IRevolve {
     this.finalizeAndFuse(solids, classified, context);
   }
 
+  protected override hasSurfaceMode(): boolean {
+    return true;
+  }
+
   override getDependencies(): SceneObject[] {
-    return this.extrudable ? [this.extrudable] : [];
+    return this.getSources();
   }
 
   override createCopy(remap: Map<SceneObject, SceneObject>): SceneObject {
-    const extrudable = this.extrudable
-      ? (remap.get(this.extrudable) || this.extrudable) as Extrudable
-      : undefined;
-    return new Revolve(this.axis, this.angle, extrudable).syncWith(this);
+    return new Revolve(this.axis, this.angle, this.remappedProfile(remap)).syncWith(this);
   }
 
   compareTo(other: Revolve): boolean {
@@ -352,7 +376,7 @@ export class Revolve extends ExtrudeBase implements IRevolve {
       return false;
     }
 
-    if (!this.extrudable.compareTo(other.extrudable)) {
+    if (!this.sameProfile(other)) {
       return false;
     }
 
@@ -367,9 +391,11 @@ export class Revolve extends ExtrudeBase implements IRevolve {
     return {
       angle: this.angle,
       axis: this.axis.serialize(),
+      ...this.serializeMoreProfiles(),
       operationMode: this._operationMode !== 'add' ? this._operationMode : undefined,
       symmetric: this._symmetric || undefined,
       thin: this._thin,
+      ...this.serializeResultKind(),
       ...this.serializePickFields(),
     }
   }

@@ -7,6 +7,7 @@ import { themeColors } from '../../scene/theme-colors';
 import { viewerSettings } from '../../scene/viewer-settings';
 import { LineResolutionRegistry } from './line-resolution';
 import { createEdgeLineMaterial, faceSidesOf, FaceEdgeGeometry } from './face-edge-line';
+import { CurveLineMaterial } from './curve-line';
 
 /**
  * How far a tangent-junction edge's color is pulled from the edge color
@@ -21,6 +22,7 @@ const DEFAULTS: Required<EdgeMeshOptions> = {
   depthWrite: true,
   transparent: false,
   sharedGeometry: false,
+  curve: false,
 };
 
 export class EdgeMesh extends Group {
@@ -33,15 +35,24 @@ export class EdgeMesh extends Group {
         ? meshCache.geometryOf(meshData, () => EdgeMesh.buildGeometry(meshData))
         : EdgeMesh.buildGeometry(meshData);
 
-      const material = createEdgeLineMaterial(geometry, {
-        color: EdgeMesh.lineColor(meshData.smooth === true, opts.color),
+      // A surface's open rim draws as a model edge of a solid does, in the
+      // plain edge colour at the same width: it is never dimmed as a tangent
+      // junction, and a colour of its own would read as a selection.
+      const smooth = meshData.smooth === true && meshData.boundary !== true;
+      const parameters = {
+        color: EdgeMesh.lineColor(smooth, opts.color),
         linewidth: opts.lineWidth,
         transparent: opts.transparent || opts.opacity < 1,
         opacity: opts.opacity,
         side: DoubleSide,
         depthWrite: opts.depthWrite,
         depthTest: opts.depthWrite,
-      });
+      };
+      // A curve's line tests its centerline against the faces' depth; one
+      // drawn over everything (a ghost) has nothing to test.
+      const material = opts.curve && opts.depthWrite
+        ? new CurveLineMaterial(parameters)
+        : createEdgeLineMaterial(geometry, parameters);
       LineResolutionRegistry.register(material);
 
       const ls = new LineSegments2(geometry, material);
@@ -51,6 +62,14 @@ export class EdgeMesh extends Group {
       }
       if (meshData.smooth) {
         ls.userData.smoothEdge = true;
+      }
+      if (meshData.boundary) {
+        ls.userData.boundaryEdge = true;
+      }
+      if (opts.curve) {
+        // A line of a curve of its own: where it lies on a body's edge, a
+        // dialog taking curves whole picks it ahead of that edge.
+        ls.userData.curveEdge = true;
       }
       this.add(ls);
     }

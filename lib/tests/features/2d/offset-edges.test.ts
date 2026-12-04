@@ -7,7 +7,7 @@ import sketch from "../../../core/sketch.js";
 import plane from "../../../core/plane.js";
 import extrude from "../../../core/extrude.js";
 import loft from "../../../core/loft.js";
-import { line, offset, origin } from "../../../core/2d/index.js";
+import { line, offset, origin, project } from "../../../core/2d/index.js";
 import { coincident, horizontal, vertical, distance } from "../../../core/constraints/index.js";
 import { Offset } from "../../../features/2d/offset.js";
 import { Loft } from "../../../features/loft.js";
@@ -168,10 +168,13 @@ describe("offset edge accessors", () => {
     expect(o.edge(1).start().serialize()).toMatchObject({ kind: 'sketch-point', ownerType: 'offset', role: 'start', edgeIndex: 1 });
   });
 
-  it("names points of a face-target offset outside any sketch", () => {
+  it("names points of an offset of a face's projection, in a sketch on the face", () => {
     sketch("xy", () => testRect(30, 20));
     const body = extrude(20) as Extrude;
-    const o = offset(3, body.endFaces()) as unknown as Offset;
+    let o!: Offset;
+    sketch(body.endFaces(), () => {
+      o = offset(3, project(body.endFaces()).guide()) as unknown as Offset;
+    });
     render();
     expect(o.getError()).toBeNull();
     const start = PointResolver.toWorld(o.edge(0).start());

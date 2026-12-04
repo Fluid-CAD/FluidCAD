@@ -8,7 +8,6 @@ import { SceneObjectRender, SubSelection } from '../../types';
 import { SelectedEntity, Viewer } from '../../viewer';
 import { Navbar } from '../../ui/navbar';
 import { VariableInfo } from '../../ui/expression-core';
-import { iconUrl } from '../../ui/icon-url';
 import { roundToUnitDecimals } from '../../units/units';
 import { sceneUnit } from '../../units/scene-unit';
 import { EditSession, EditSessionInfo } from '../edit-session';
@@ -20,11 +19,12 @@ import { TranslateGizmo } from './translate-gizmo';
 import {
   distanceValue, ghostDistance, isAtRest, TRANSLATE_AXES, TranslateAxis, TranslationStamp,
 } from './translate-distances';
-import { FeatureButton } from './feature-button';
+import { detachedLauncher, type FeatureLauncher } from './feature-button';
 import { FeatureGhostOverlay } from './feature-ghost';
 import { ApplyRunner } from './apply-runner';
 import { SketchUISuspender } from './sketch-suspender';
 import { refreshScopeVariables } from './option-relabeler';
+import { MODEL_KINDS } from '../../helpers/scene-utils';
 import { collectSolidTargets, solidTargetForRow, solidTargetForShapeId, SolidTargetOption } from './solid-targets';
 import { collectSketchProfiles, sourceChip } from './sketch-profiles';
 
@@ -78,9 +78,8 @@ const AT_REST_MESSAGE = 'Drag the gizmo, or enter a distance to move the solids 
  */
 export class TranslateFeatureService {
   private panel: TranslatePanel;
-  private button: FeatureButton;
+  private button: FeatureLauncher;
   private armed = false;
-  private available = false;
   private targetOptions: SolidTargetOption[] = [];
   /** The chosen targets, in pick order — the translate's argument order. */
   private targets: TranslateTargetChoice[] = [];
@@ -119,7 +118,8 @@ export class TranslateFeatureService {
   constructor(
     container: HTMLElement,
     private viewer: Viewer,
-    private navbar: Navbar,
+    navbar: Navbar,
+    launcher: FeatureLauncher = detachedLauncher(),
     private hooks: {
       /** May return the current selection state — it seeds the dialog. */
       onEnter?: () => TranslateEnterSeed | void;
@@ -129,17 +129,9 @@ export class TranslateFeatureService {
       onResumeSketchUI?: () => void;
     } = {},
   ) {
-    // Translate joins the transform group beside Mirror and Rotate: the tools
-    // that reposition or reflect existing bodies. The group shows while any
-    // of them votes visible, and hides while the sketch toolbar owns the bar.
-    const group = navbar.getGroup('transform') ?? navbar.addGroup('transform', { visible: false });
-    this.button = new FeatureButton(group, {
-      icon: iconUrl('translate'),
-      label: 'Translate',
-      tip: 'Translate solids',
-      ariaLabel: 'Translate solids along the world axes',
-      hidden: true,
-    });
+    // The dialog opens from the cell of the toolbar's Transform dropdown (or,
+    // pinned, its button on the bar) that main.ts hands in.
+    this.button = launcher;
     this.button.onClick = () => {
       if (this.armed) {
         this.exit();
@@ -252,7 +244,7 @@ export class TranslateFeatureService {
     // At the boundary: rebuild options from the pre-statement scene.
     this.clearGhost();
     this.stamp = null;
-    this.targetOptions = collectSolidTargets(sceneObjects);
+    this.targetOptions = collectSolidTargets(sceneObjects, MODEL_KINDS);
     if (this.editSceneStale) {
       // A scene rebuild may have moved what the kept chips name — re-fetch
       // the statement's own sources.
@@ -281,18 +273,10 @@ export class TranslateFeatureService {
   }
 
   update(sceneObjects: SceneObjectRender[]): void {
-    this.targetOptions = collectSolidTargets(sceneObjects);
+    this.targetOptions = collectSolidTargets(sceneObjects, MODEL_KINDS);
     this.sceneSketchActive = collectSketchProfiles(sceneObjects)[0]?.kind === 'active';
-    // A blank document offers the button too (see {@link Viewer.sceneIsEmpty}).
-    this.available = this.targetOptions.length > 0 || this.viewer.sceneIsEmpty;
-    this.navbar.setGroupVisible('transform', this.available, 'translate');
-    this.button.setVisible(this.available);
     this.syncButton();
     if (!this.armed) {
-      return;
-    }
-    if (!this.available) {
-      this.exit({ resume: 'lazy' });
       return;
     }
     // The geometry under the ghost just changed, and so may the values its

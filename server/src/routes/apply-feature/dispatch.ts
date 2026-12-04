@@ -12,6 +12,15 @@ import { handleSweep } from './handlers/sweep.ts';
 import { handleWrap } from './handlers/wrap.ts';
 import { handleRevolve } from './handlers/revolve.ts';
 import { handleHelix } from './handlers/helix.ts';
+import { handleIntersectionCurve } from './handlers/intersection-curve.ts';
+import { handleProjectedCurve } from './handlers/projected-curve.ts';
+import { handleOffsetCurve } from './handlers/offset-curve.ts';
+import { handleBridge } from './handlers/bridge.ts';
+import { handleCompositeCurve } from './handlers/composite-curve.ts';
+import { handleThicken } from './handlers/thicken.ts';
+import { handleOffsetSurface } from './handlers/offset-surface.ts';
+import { handleFill } from './handlers/fill.ts';
+import { handleDeleteFace } from './handlers/delete-face.ts';
 import { handleLoft } from './handlers/loft.ts';
 import { handlePlane } from './handlers/plane.ts';
 import { handleRepeat } from './handlers/repeat.ts';
@@ -31,7 +40,7 @@ import { handleSketchEntities } from './handlers/sketch-entities.ts';
 import { handleSelectorFeature } from './handlers/selector-feature.ts';
 import { handleCustomFeature } from './handlers/custom-feature.ts';
 import type { ApplyFeatureRequestContext, ApplyFeatureServices } from './context.ts';
-import { FeatureCallees } from '../../apply-feature-edit/index.ts';
+import { COMPOSITE_CURVE_FEATURE, FeatureCallees } from '../../apply-feature-edit/index.ts';
 
 export function registerApplyFeatureEndpoint(router: Router, services: ApplyFeatureServices): void {
   // Synthesize the selector expressions for the picked edges and relay the
@@ -159,10 +168,92 @@ export function registerApplyFeatureEndpoint(router: Router, services: ApplyFeat
       return;
     }
 
+    // The intersection curve — `intersect(first, second)` outside a sketch —
+    // takes two rows of surface picks: a surface whole (its statement, bound
+    // to a variable) or faces of bodies, each row's faces synthesized
+    // together into selectors.
+    if (feature === 'intersection-curve') {
+      await handleIntersectionCurve(ctx, req, res);
+      return;
+    }
+
+    // The projected curve — `project(source, target)` outside a sketch —
+    // takes a row of curve picks and a row of surface picks, each a whole
+    // object by its statement or edges / faces synthesized a row at a time,
+    // then its mode, its direction (a literal, a statement, or a picked edge
+    // or face synthesized on its own) and what it keeps.
+    if (feature === 'projected-curve') {
+      await handleProjectedCurve(ctx, req, res);
+      return;
+    }
+
+    // The offset curve — `offset(distance, edges, { on: faces })` outside a
+    // sketch — takes its distance, a row of curve picks and a row of surface
+    // picks, each a whole object by its statement or edges / faces
+    // synthesized a row at a time.
+    if (feature === 'offset-curve') {
+      await handleOffsetCurve(ctx, req, res);
+      return;
+    }
+
+    // The bridge — `bridge(from, to)` — takes two ends, each an edge's or a
+    // curve's start or end, or a picked vertex named by the point synthesis,
+    // then the continuity at each end and the two magnitudes.
+    if (feature === 'bridge') {
+      await handleBridge(ctx, req, res);
+      return;
+    }
+
+    // The composite curve — `curve(...parts)` — takes one ordered row of
+    // curve picks, each a whole object by its statement or an edge
+    // synthesized on its own: every pick is an argument of its own, in the
+    // order the curve is walked.
+    if (feature === COMPOSITE_CURVE_FEATURE) {
+      await handleCompositeCurve(ctx, req, res);
+      return;
+    }
+
+    // The thicken — `thicken(thickness, surfaces)` — takes its thickness and
+    // one row of surface picks, each a surface whole by its statement or
+    // faces of surfaces and solids synthesized together, then
+    // `.symmetric()`, the operation and the solids its scope names.
+    if (feature === 'thicken') {
+      await handleThicken(ctx, req, res);
+      return;
+    }
+
+    // The offset surface — `offset(distance, ...faces)` outside a sketch —
+    // takes its distance and one row of surface picks, each a surface whole
+    // by its statement or faces of bodies synthesized together, every pick
+    // an argument of its own.
+    if (feature === 'offset-surface') {
+      await handleOffsetSurface(ctx, req, res);
+      return;
+    }
+
+    // The fill — `fill(...boundary)` — takes its boundary, a row of curve
+    // picks, then how it meets the faces beside it, the faces to be
+    // continuous with and its guides — curves and picked vertices — the
+    // last two written as chains when they hold a pick.
+    if (feature === 'fill') {
+      await handleFill(ctx, req, res);
+      return;
+    }
+
+    // The delete face — `deleteFace(...faces)` — takes one row of face
+    // picks, synthesized together, every selector an argument of its own,
+    // then what happens to the gap they leave, `.mode()` at cap and open.
+    if (feature === 'delete-face') {
+      await handleDeleteFace(ctx, req, res);
+      return;
+    }
+
     // Loft takes an ordered list of profiles — sketches and picked faces
-    // mixed freely. Face picks run synthesis ONE AT A TIME: the kernel groups
-    // picks by (producer, bucket), so a batched call would merge same-bucket
-    // faces into one part and destroy profile order and arity.
+    // mixed freely, or a surface's curves, sketch entities and picked edges,
+    // one argument each. Picks run synthesis ONE PROFILE AT A TIME: the
+    // kernel groups picks by (producer, bucket), so a batched call would
+    // merge same-bucket faces into one part and destroy profile order and
+    // arity.
     if (feature === 'loft') {
       await handleLoft(ctx, req, res);
       return;

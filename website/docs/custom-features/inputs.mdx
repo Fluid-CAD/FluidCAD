@@ -288,7 +288,8 @@ depth: { type: 'length', default: 2, min: 0.1, visibleWhen: { through: false } }
 - Every value it names must match. A value may also match one of a list: `{ size: ['m3', 'm4'] }`.
 - When one object can't say it, give a list of objects: the row shows while any one of them holds. A cabinet's handle row shows for a wardrobe with doors, or for any base cabinet: `visibleWhen: [{ type: 'wardrobe', doors: true }, { type: 'base' }]`.
 - A hidden row writes nothing. Its value still reaches the feature: `depth` is 2 while the cut goes through, and `buildTool()` decides whether to read it.
-- It may name a picked value, with a condition on what is picked: `picked: true`, a `count` of picks, the `surface` of the picked faces (`'planar'`, `'cylinder'`, `'cone'`, `'sphere'`, `'torus'`), or `not: { … }` for the opposite.
+- It may name a picked value, with a condition on what is picked: `picked: true`, a `count` of picks, the `surface` of the picked faces, or `not: { … }` for the opposite.
+- A `surface` is `'planar'`, `'cylinder'`, `'cone'`, `'sphere'`, `'torus'`, `'freeform'` or `'other'`, or a list of them. `'other'` is every face that is none of the first five: a revolved face, an extruded one, and a free-form one too. `'freeform'` holds for the free-form faces alone (a loft's wall, a fillet along a spline).
 
 ```js
 at: { picker: ['face', 'axis'], optional: true },
@@ -315,8 +316,8 @@ A picked value is clicked in the viewport, or chosen from a History row. The dia
 
 More fields narrow what the dialog takes:
 
-- **A list of picks:** `multiple: true`, or `max: 3` for at most three. The feature always gets a list, `[]` for none. `ordered: true` lets the user drag the picks into order. An `axis` or a `plane` is always one pick.
-- **What kind:** `surface: 'planar' | 'cylinder' | 'cone' | 'torus'` on a face, `curve: 'line' | 'circle' | 'arc'` on an edge. The dialog refuses anything else with the reason (**On face: the picked face is not planar**). A call written by hand is not checked: check in `buildTool()` when it matters.
+- **A list of picks:** `multiple: true`, or `max: 3` for at most three. The feature always gets a list, `[]` for none. `ordered: true` lets the user drag the picks into order. An `axis` or a `plane` is always one pick. A list of faces or edges grows as the Fillet tool's picks do: a double-click takes the whole bucket a pick belongs to, or the rim loop of a surface's rim edge, and a right-click opens the multi-select menu; every edge or face they add is a pick of its own.
+- **What kind:** `surface: 'planar' | 'cylinder' | 'cone' | 'sphere' | 'torus' | 'freeform'` on a face, `curve: 'line' | 'circle' | 'arc' | 'ellipse' | 'spline'` on an edge. The dialog refuses anything else with the reason (**On face: the picked face is not planar**). A call written by hand is not checked: check in `buildTool()` when it matters.
 - **A sketch:** `hasGeometry: true` refuses an empty one. `implicitDefault: true` lets the call leave it out.
 - **An anchor:** `anchors: ['center']` suggests the centres only (`'center'`, `'start'`, `'end'`, `'offset'`).
 

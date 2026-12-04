@@ -55,7 +55,7 @@ describe('split statement templates', () => {
       `const f = extrude(30)`,
       `sketch('xy', () => { ellipse(10, 10) })`,
       `const f2 = cut(5)`,
-      `split('yz', { keep: 'front' }, f, f2).name('Split 1')`,
+      `split('yz', f, f2).keep('front').name('Split 1')`,
       ``,
     ].join('\n'));
   });
@@ -108,7 +108,7 @@ describe('split statement templates', () => {
         activePart,
       }));
       expect(result.error).toBeUndefined();
-      expect(result.newCode.endsWith(`  extrude(30)\n  split(p, { keep: 'front' }).name('Split 1')\n})\n`)).toBe(true);
+      expect(result.newCode.endsWith(`  extrude(30)\n  split(p).keep('front').name('Split 1')\n})\n`)).toBe(true);
     });
 
     it('keeps a split with a target beside that target inside the part', async () => {
@@ -179,7 +179,7 @@ describe('split statement templates', () => {
       `  const l1 = line([0, -60], [0, 60]).guide()`,
       `  return { l1 };`,
       `})`,
-      `split(s.geometries.l1, { keep: 'back' }, e).name('Split 1')`,
+      `split(s.geometries.l1, e).keep('back').name('Split 1')`,
       ``,
     ].join('\n'));
   });
@@ -206,7 +206,7 @@ describe('split statement templates', () => {
       ],
     }));
     expect(result.error).toBeUndefined();
-    expect(result.newCode).toContain(`  const c1 = circle([0, 0], 40).guide()\n  return { c1 };\n})\nsplit(s.geometries.c1, { keep: 'front' }, e).name('Split 1')\n`);
+    expect(result.newCode).toContain(`  const c1 = circle([0, 0], 40).guide()\n  return { c1 };\n})\nsplit(s.geometries.c1, e).keep('front').name('Split 1')\n`);
   });
 
   it('exports a bezier seed, which is geometry but no solver entity', async () => {
@@ -318,6 +318,39 @@ describe('parseFeatureStatement — split', () => {
     });
   });
 
+  it('reads the side from the .keep() chain, .name() surviving after it', async () => {
+    const code = `${splitEditBase}\nsplit('yz', e, c).keep('front').name('Halves')\n`;
+    const result = await parseFeatureStatement(code, 7);
+    expect(result).toEqual({
+      ok: true,
+      parsed: {
+        feature: 'split', planeText: `'yz'`, keep: 'front', targetTexts: ['e', 'c'],
+        targetRefs: [{ line: 4, column: 10 }, { line: 6, column: 10 }],
+      },
+      // The span the dialog edits: `.name()` survives after it.
+      statement: `split('yz', e, c).keep('front')`,
+    });
+    const named = await parseFeatureStatement(`${splitEditBase}\nsplit('yz', e).keep(side)\n`, 7);
+    expect(named).toMatchObject({ ok: true, parsed: { keep: { ref: 'side' }, targetTexts: ['e'] } });
+    const computed = await parseFeatureStatement(`${splitEditBase}\nsplit('yz', e).keep(flag ? 'front' : 'back')\n`, 7);
+    expect(computed).toMatchObject({ ok: true, parsed: { keep: { expr: "flag ? 'front' : 'back'" } } });
+  });
+
+  it('refuses a .keep() it cannot show, and a side named both ways', async () => {
+    for (const chain of [`.keep('top')`, `.keep()`, `.keep('front', 'back')`]) {
+      const result = await parseFeatureStatement(`${splitEditBase}\nsplit('yz', e)${chain}\n`, 7);
+      expect(result, chain).toMatchObject({ ok: false });
+    }
+    const twice = await parseFeatureStatement(`${splitEditBase}\nsplit('yz', { keep: 'front' }, e).keep('back')\n`, 7);
+    expect(twice).toMatchObject({ ok: false, reason: expect.stringContaining('names its side twice') });
+    // The chain the dialog edits comes first, as every tool's does.
+    const late = await parseFeatureStatement(`${splitEditBase}\nsplit('yz', e).name('Halves').keep('back')\n`, 7);
+    expect(late).toMatchObject({ ok: false });
+    // An empty options object names no side: the chain is the one that does.
+    const empty = await parseFeatureStatement(`${splitEditBase}\nsplit('yz', {}, e).keep('back')\n`, 7);
+    expect(empty).toMatchObject({ ok: true, parsed: { keep: 'back', targetTexts: ['e'] } });
+  });
+
   it('refuses options the dialog cannot read back', async () => {
     const unknown = await parseFeatureStatement(`${splitEditBase}\nsplit('yz', { flip: true }, e)\n`, 7);
     expect(unknown).toMatchObject({ ok: false });
@@ -332,6 +365,9 @@ describe('parseFeatureStatement — split', () => {
   });
 });
 
+// The statements below are written in the deprecated `{ keep }` form: an
+// edit rewrites the side as the `.keep()` chain, the cut and the targets as
+// written.
 describe('split in-place edits', () => {
   const code = `${splitEditBase}\nsplit('yz', { keep: 'front' }, e)\n`;
 
@@ -351,10 +387,10 @@ describe('split in-place edits', () => {
     };
   }
 
-  it('rewrites the options object keeping the cut and targets', async () => {
+  it('rewrites the options object as the .keep() chain, keeping the cut and targets', async () => {
     const result = await applyFeatureEdit(code, editSpec({ plane: { kind: 'keep' }, keep: 'back' }));
     expect(result.error).toBeUndefined();
-    expect(result.newCode).toContain(`split('yz', { keep: 'back' }, e)\n`);
+    expect(result.newCode).toContain(`split('yz', e).keep('back')\n`);
     const plain = await applyFeatureEdit(code, editSpec({ plane: { kind: 'keep' }, keep: 'both' }));
     expect(plain.newCode).toContain(`split('yz', e)\n`);
   });
@@ -368,22 +404,44 @@ describe('split in-place edits', () => {
       producers: [{ line: 6, column: 10, featureType: 'feature', nameHint: 'f', bind: true }],
     }));
     expect(result.error).toBeUndefined();
-    expect(result.newCode).toContain(`split('xz', { keep: 'back' }, e, c)\n`);
+    expect(result.newCode).toContain(`split('xz', e, c).keep('back')\n`);
   });
 
   it('makes the split implicit with an empty target list', async () => {
     const result = await applyFeatureEdit(code, editSpec({ plane: { kind: 'keep' }, keep: 'front', targets: [] }));
     expect(result.error).toBeUndefined();
-    expect(result.newCode).toContain(`split('yz', { keep: 'front' })\n`);
+    expect(result.newCode).toContain(`split('yz').keep('front')\n`);
+  });
+
+  it('rewrites the side the edit leaves out as the chain too', async () => {
+    const result = await applyFeatureEdit(code, editSpec({ plane: { kind: 'standard', plane: 'xz' } }));
+    expect(result.error).toBeUndefined();
+    expect(result.newCode).toContain(`split('xz', e).keep('front')\n`);
+  });
+
+  it('edits a chained statement in place, .name() kept after the chain', async () => {
+    const statement = `split('yz', e).keep('front')`;
+    const chained = `${splitEditBase}\n${statement}.name('Halves')\n`;
+    const spec = (split: NonNullable<NonNullable<ApplyFeatureEditSpec['edit']>['split']>) => ({
+      ...editSpec(split), edit: { line: 7, column: 0, expectedStatement: statement, split },
+    });
+    const back = await applyFeatureEdit(chained, spec({ plane: { kind: 'keep' }, keep: 'back' }));
+    expect(back.error).toBeUndefined();
+    expect(back.newCode).toContain(`split('yz', e).keep('back').name('Halves')\n`);
+    const both = await applyFeatureEdit(chained, spec({ plane: { kind: 'keep' }, keep: 'both' }));
+    expect(both.newCode).toContain(`split('yz', e).name('Halves')\n`);
+    const kept = await applyFeatureEdit(chained, spec({ plane: { kind: 'standard', plane: 'xy' } }));
+    expect(kept.newCode).toContain(`split('xy', e).keep('front').name('Halves')\n`);
   });
 });
 
 // The Keep dropdown is a typed-in slot: a statement computing the side
-// (`{ keep: flag ? 'front' : 'back' }`) opens in the dialog with the
-// expression, an edit of another row writes it back as it was (whatever its
-// text — two lines included), a typed expression replaces it bare, a side
-// writes as before (the default `both` eliding the object only as a
-// literal), and typed text is checked as a number row's expression is.
+// (`{ keep: flag ? 'front' : 'back' }`, the deprecated form) opens in the
+// dialog with the expression, an edit of another row writes it back as it
+// was (whatever its text — two lines included) in the `.keep()` chain, a
+// typed expression replaces it bare, a side writes as before (the default
+// `both` eliding the chain only as a literal), and typed text is checked as
+// a number row's expression is.
 describe('split keep as an expression', () => {
   function editSpec(split: NonNullable<NonNullable<ApplyFeatureEditSpec['edit']>['split']>, expectedStatement: string): ApplyFeatureEditSpec {
     return {
@@ -404,18 +462,18 @@ describe('split keep as an expression', () => {
 
     const kept = await applyFeatureEdit(code, editSpec({ plane: { kind: 'keep' }, keep: { expr: "flag ? 'front' : 'back'" }, targets: [] }, statement));
     expect(kept.error).toBeUndefined();
-    expect(kept.newCode).toContain(`split('yz', { keep: flag ? 'front' : 'back' })\n`);
+    expect(kept.newCode).toContain(`split('yz').keep(flag ? 'front' : 'back')\n`);
     const typed = await applyFeatureEdit(code, editSpec({ plane: { kind: 'keep' }, keep: { expr: 'side' } }, statement));
-    expect(typed.newCode).toContain(`split('yz', { keep: side }, e)\n`);
+    expect(typed.newCode).toContain(`split('yz', e).keep(side)\n`);
     const named = await applyFeatureEdit(code, editSpec({ plane: { kind: 'keep' }, keep: { ref: 'side' } }, statement));
-    expect(named.newCode).toContain(`split('yz', { keep: side }, e)\n`);
+    expect(named.newCode).toContain(`split('yz', e).keep(side)\n`);
     const literal = await applyFeatureEdit(code, editSpec({ plane: { kind: 'keep' }, keep: 'back' }, statement));
-    expect(literal.newCode).toContain(`split('yz', { keep: 'back' }, e)\n`);
+    expect(literal.newCode).toContain(`split('yz', e).keep('back')\n`);
     const plain = await applyFeatureEdit(code, editSpec({ plane: { kind: 'keep' }, keep: 'both' }, statement));
     expect(plain.newCode).toContain(`split('yz', e)\n`);
-    // Only the literal default drops the object — an expression may come to anything.
+    // Only the literal default drops the chain — an expression may come to anything.
     const defaulted = await applyFeatureEdit(code, editSpec({ plane: { kind: 'keep' }, keep: { expr: "'both'" } }, statement));
-    expect(defaulted.newCode).toContain(`split('yz', { keep: 'both' }, e)\n`);
+    expect(defaulted.newCode).toContain(`split('yz', e).keep('both')\n`);
     const bad = await applyFeatureEdit(code, editSpec({ plane: { kind: 'keep' }, keep: { expr: 'a, b' } }, statement));
     expect(bad.error).toBeTruthy();
     const unknown = await applyFeatureEdit(code, editSpec({ plane: { kind: 'keep' }, keep: 'top' as never }, statement));
@@ -429,7 +487,7 @@ describe('split keep as an expression', () => {
     expect(read).toMatchObject({ ok: true, parsed: { keep: { expr: "flag\n  ? 'front' : 'back'" } } });
     const kept = await applyFeatureEdit(code, editSpec({ plane: { kind: 'keep' }, keep: { expr: "flag\n  ? 'front' : 'back'" }, targets: [] }, statement));
     expect(kept.error).toBeUndefined();
-    expect(kept.newCode).toContain(`split('yz', { keep: flag\n  ? 'front' : 'back' })\n`);
+    expect(kept.newCode).toContain(`split('yz').keep(flag\n  ? 'front' : 'back')\n`);
   });
 
   it('still refuses a spread and an options object that is no literal', async () => {

@@ -86,6 +86,14 @@ export interface Preferences {
    */
   toolbarPackages: string[];
   /**
+   * The tools the toolbar shows as buttons of their own, pinned from a
+   * dropdown (Curves, Surfaces, Transform, Custom), by pin key
+   * (`part:helix`, `custom:@acme/kit/feature:acme.boss`) — in every project
+   * that offers them. A package in {@link toolbarPackages} (the pins before
+   * they were per tool) still pins all of its features until one is unpinned.
+   */
+  toolbarTools: string[];
+  /**
    * The tools Quick Find (the <kbd>S</kbd> popover) shows before a word is
    * typed, by tool id (`part:extrude`, `sketch:line`…) — in every project.
    * Null until the user pins or unpins one: the UI's defaults then, so a
@@ -438,6 +446,26 @@ export function parseToolbarPackages(value: unknown): string[] | null {
   );
   return [...new Set(names.map(name => name.trim()))].sort().slice(0, MAX_TOOLBAR_PACKAGES);
 }
+
+/** Most tools the toolbar keeps pinned, and the longest pin key one may have (a package name and a tool id). */
+const MAX_TOOLBAR_TOOLS = 200;
+const MAX_TOOLBAR_TOOL_KEY_CHARS = MAX_PACKAGE_NAME_CHARS + MAX_TOOL_ID_CHARS + 16;
+
+/**
+ * A list of pinned tool keys as stored: unique non-empty strings no longer
+ * than a key may be, sorted (the bar orders them by their menus); null when
+ * `value` is no list.
+ */
+export function parseToolbarTools(value: unknown): string[] | null {
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  const keys = value.filter(
+    (key): key is string => typeof key === 'string' && key.trim() !== '' && key.length <= MAX_TOOLBAR_TOOL_KEY_CHARS,
+  );
+  return [...new Set(keys.map(key => key.trim()))].sort().slice(0, MAX_TOOLBAR_TOOLS);
+}
+
 export type PackageInstallTarget = (typeof PACKAGE_INSTALL_TARGETS)[number];
 
 export const TIMELINE_SKETCH_CHILDREN = ['all', 'editable'] as const;
@@ -471,6 +499,7 @@ const DEFAULTS: Preferences = {
   packageLibraryPath: '',
   packageInstallTarget: 'library',
   toolbarPackages: [],
+  toolbarTools: [],
   quickFindPins: null,
   agent: { defaultAgent: null, permissionMode: 'ask' },
 };
@@ -482,6 +511,7 @@ export function defaultPreferences(): Preferences {
     gridFixedSpacing: { ...DEFAULTS.gridFixedSpacing },
     materials: {},
     toolbarPackages: [],
+    toolbarTools: [],
     quickFindPins: null,
     agent: { ...DEFAULTS.agent },
   };
@@ -538,6 +568,7 @@ function parsePreferences(data: string): Preferences {
     gridFixedSpacing: { ...DEFAULTS.gridFixedSpacing, ...(parsed.gridFixedSpacing ?? {}) },
     materials: 'materials' in materials ? materials.materials : {},
     toolbarPackages: parseToolbarPackages(parsed.toolbarPackages) ?? [],
+    toolbarTools: parseToolbarTools(parsed.toolbarTools) ?? [],
     quickFindPins: parseQuickFindPins(parsed.quickFindPins) ?? null,
     agent: mergeAgentPreferences({ ...DEFAULTS.agent }, parsed.agent),
   };

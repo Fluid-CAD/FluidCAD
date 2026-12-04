@@ -8,7 +8,7 @@ The export is of the scene as served. Confirm `render.state` is `rendered` with 
 
 ## STL, for printing
 
-- `export` with `format: "stl"` and the `shapeIds` from `list_shapes` (or `assembly: true` in an assembly file, which flattens every placed part into one mesh).
+- `export` with `format: "stl"` and the `shapeIds` from `list_shapes` (or `assembly: true` in an assembly file, which flattens every placed part into one mesh). An STL holds solids only: surfaces in the list are left out with a `warnings` entry, a list of surfaces alone is refused. A surface that should print is thickened into a solid first (`thicken(t, s)`).
 - **Units.** STL carries no unit. By default the mesh is scaled into millimetres, which is what slicers expect, whatever the document unit; `scaleTo: "document"` keeps the document's numbers when the consumer wants them. Say which one you used.
 - **Resolution.** `"medium"` by default. `"fine"` is the cleanest mesh and slow; use it when the user asks for fidelity or the part has small curved features that print. `"coarse"` for a quick fit check only.
 - **Where.** Always pass `saveAsPath` (inside the workspace). The encoded bytes can be multi-megabyte and must not round-trip through the conversation.
@@ -16,7 +16,7 @@ The export is of the scene as served. Confirm `render.state` is `rendered` with 
 
 ## STEP, for sharing and other CAD tools
 
-- `export` with `format: "step"`, `saveAsPath`, and `includeColors: true` when the colors carry meaning.
+- `export` with `format: "step"`, `saveAsPath`, and `includeColors: true` when the colors carry meaning. STEP writes surfaces as well as solids; curves are never exported (a curve in `shapeIds` is skipped). An assembly STEP writes the parts' solids only.
 - STEP files carry their unit, so the export is physically correct in any document unit; no scaling option applies.
 - In an assembly, `assembly: true` writes one STEP assembly: shared part prototypes, one component per instance, sub-assemblies nested, names carried. The result's `posesSource` is `"solved"`: every part sits where the mates put it, as the engine solves them from the `insert().translate()/.rotate()` poses. `"statement"` means the mates could not be solved and parts sit on those poses: tell the user. A mechanism the user has dragged to another position exports that position only from the viewer's own Export.
 

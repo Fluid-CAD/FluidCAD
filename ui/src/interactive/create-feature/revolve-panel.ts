@@ -11,7 +11,11 @@ import { ExpressionField, collectNewVariables } from '../../ui/expression-field'
 import { VariableInfo } from '../../ui/expression-core';
 import { PickSlotChip } from '../pick-slot';
 import { RegionPickControl } from './region-pick-control';
+import { ProfileKindControl } from './profile-kind';
+import type { KeptProfileKind } from './surface-profile-picker';
+import type { SurfaceProfileSlot } from './surface-profile-slot';
 import { iconUrl } from '../../ui/icon-url';
+import type { SelectedEntity } from '../../viewer';
 
 /** Validated form values, or the message to show when a field is invalid. */
 export type RevolveValues = RevolveOptionValues | { error: string };
@@ -20,7 +24,8 @@ export type RevolveValues = RevolveOptionValues | { error: string };
 export type RevolveAxisSelection = AxisSelection;
 
 /**
- * The revolve dialog: an Add / Remove / New tab row (the boolean operation),
+ * The revolve dialog: a Solid / Surface tab row (what the statement makes),
+ * an Add / Remove / New tab row (the boolean operation),
  * the profile pick slot (a single chip — filled by clicking a sketch in the
  * timeline or its wires in 3D), the axis pick slot (a single chip — a world
  * axis, an axis statement or an edge picked in 3D), the sweep angle in
@@ -30,6 +35,15 @@ export type RevolveAxisSelection = AxisSelection;
  * rows are typed and always route, re-arming their slot. Pure DOM + form
  * state — the service owns scene data, the picked edge entity, previews,
  * and the apply call.
+ *
+ * Surface (`.surface()`) turns the profile's curves without filling them
+ * and leaves a body of its own, so it shows only what such a body has: the
+ * profile, as a curve slot that takes a sketch, a curve or edges of a body
+ * ({@link SurfaceProfileSlot}), the axis, the angle and symmetric. The
+ * operation row, the scope, thin walls and the regions are a solid's:
+ * hidden, and out of the values, while Surface shows. What they held stays
+ * parked and comes back with Solid — but for thin walls, which a block
+ * unchecks. The axis is the same for both kinds.
  */
 export class RevolvePanel extends FeaturePanel {
   /** The axis slot left edge mode (✕, a standard/axis pick) — drop the entity. */
@@ -42,6 +56,8 @@ export class RevolvePanel extends FeaturePanel {
   /** The slot 3D picks land in — the one last clicked. */
   armedSlot: 'profile' | 'axis' | 'scope' = 'axis';
 
+  /** The Solid / Surface row, the surface's own profile slot, and — edit mode — what the statement's own profile is. */
+  private kind: ProfileKindControl;
   private tabs: OpTabs;
   private thin: ThinControl;
   private profileSlot: SketchSlotControl;
@@ -56,8 +72,10 @@ export class RevolvePanel extends FeaturePanel {
       title: 'Revolve',
       icon: iconUrl('revolve'),
       bodyHtml: `
+        <div data-role="kind-tabs" class="join w-full"></div>
         <div data-role="tabs" class="join w-full"></div>
         <div data-role="profile-slot"></div>
+        <div data-role="surface-profile-slot"></div>
         <div data-role="axis-slot"></div>
         <label class="flex flex-col gap-1.5" title="Sweep angle in degrees — 360 is a full revolution">
           <span class="text-base-content/70">Angle (°)</span>
@@ -80,7 +98,7 @@ export class RevolvePanel extends FeaturePanel {
       { op: 'new', label: 'New', title: 'Keep the revolved solid as a separate body — revolve().new()' },
     ]);
     this.tabs.onChange = () => {
-      this.syncScopeVisible();
+      this.syncControls();
       this.onChange?.();
     };
     this.thin = new ThinControl(this.role('thin-host'));
@@ -100,6 +118,25 @@ export class RevolvePanel extends FeaturePanel {
     this.scopeSlot.onRemove = (index) => this.onRemoveScope?.(index);
     this.scopeSlot.onArm = () => this.armSlot('scope');
 
+    this.kind = new ProfileKindControl({
+      tabsHost: this.role('kind-tabs'),
+      slotHost: this.role('surface-profile-slot'),
+      sketches: this.profileSlot,
+      opTabs: this.tabs,
+      opTabsHost: this.role('tabs'),
+      thin: this.thin,
+      scope: this.scopeSlot,
+      // One edge selected alone may be meant as the axis.
+      loneEdgeIsProfile: false,
+    });
+    this.kind.onChange = () => {
+      this.syncControls();
+      this.onChange?.();
+    };
+    // The profile of a surface, shown in the sketch slot's place while Surface is.
+    this.kind.slot.onChange = () => this.onChange?.();
+    this.kind.slot.onArm = () => this.armSlot('profile');
+
     this.angleField = this.enhance('angle');
     this.symmetricCheckbox = this.role('symmetric');
     this.symmetricCheckbox.addEventListener('change', () => this.onChange?.());
@@ -111,7 +148,15 @@ export class RevolvePanel extends FeaturePanel {
     this.thin.setVariables(variables);
   }
 
-  show(profiles: SketchProfileOption[], axes: AxisOption[]): void {
+  /**
+   * Open for a new statement, on Solid — or on Surface with `preselection`,
+   * the selection made before the tool was opened, in its Profile row when
+   * that selection is the profile of a surface (a curve, edges of a body —
+   * but one edge alone, which may be meant as the axis; see {@link
+   * ProfileKindControl.open}). The surface's profile slot must have the
+   * scene already.
+   */
+  show(profiles: SketchProfileOption[], axes: AxisOption[], opts: { preselection?: readonly SelectedEntity[] } = {}): void {
     // A fresh arming starts from defaults — the previous session's choices
     // would otherwise be revived by source-line matching. The profile opens
     // on the first offered sketch (the active one, in sketch mode); the axis
@@ -122,12 +167,14 @@ export class RevolvePanel extends FeaturePanel {
     this.symmetricCheckbox.checked = false;
     this.thin.reset();
     this.profileSlot.reset(profiles);
+    this.kind.open(opts.preselection);
     this.axisSlot.reset();
     this.axisSlot.setOptions(axes);
     this.axisSlot.selectStandard('z');
     this.scopeSlot.setChips([]);
-    this.syncScopeVisible();
-    // The profile pre-fills; the axis is the explicit next step.
+    this.syncControls();
+    // The profile pre-fills — the first sketch, or the selection a surface
+    // opened on — and the axis is the explicit next step.
     this.armSlot('axis');
     this.shell.show();
   }
@@ -137,21 +184,25 @@ export class RevolvePanel extends FeaturePanel {
    * on a "Current: …" chip that keeps the statement's own expression
    * verbatim; picking another sketch (or a world axis/axis/edge) re-sources
    * that slot, and its ✕ reverts to the kept expression. The op tabs, angle
-   * and thin controls edit in place.
+   * and thin controls edit in place. A statement that ends in `.surface()`
+   * opens on Surface, its profile on the same kind of keep chip in the
+   * surface's own slot.
    */
   showEdit(state: RevolveOptionValues & {
     thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
     axisLabel: string;
     profileLabel: string | null;
+    /** The profile arguments one by one: several, of a surface, are a chip each in the surface's slot. */
+    profileLabels?: readonly string[];
   }): void {
     this.shell.setTitle('Edit revolve');
-    this.tabs.setOp(state.op);
     this.angleField.setValue(state.angle);
     this.symmetricCheckbox.checked = state.symmetric;
     this.thin.setValues(state.thin);
     this.profileSlot.seedKeep(state.profileLabel);
+    this.kind.openEdit({ surface: state.surface, op: state.op, profileText: state.profileLabel, profileTexts: state.profileLabels });
     this.axisSlot.seedKeep(state.axisLabel);
-    this.syncScopeVisible();
+    this.syncControls();
     this.armSlot('axis');
     this.shell.show();
   }
@@ -180,6 +231,31 @@ export class RevolvePanel extends FeaturePanel {
   /** The profile slot's state, `keep` included (edit mode only). */
   profileSelection(): SketchSlotSelection | null {
     return this.profileSlot.selection();
+  }
+
+  /** The Surface tab is on show: the statement ends in `.surface()`. */
+  get surface(): boolean {
+    return this.kind.surface;
+  }
+
+  /** The profile slot of a surface — the service routes the picks in and reads it back. */
+  get surfaceProfile(): SurfaceProfileSlot {
+    return this.kind.slot;
+  }
+
+  /** The result kind whole, the surface's profile slot and the kept profile among it. */
+  get profileKind(): ProfileKindControl {
+    return this.kind;
+  }
+
+  /** Edit mode: what the statement's own profile turned out to be (the sources query resolved it). */
+  setKeptProfile(kind: KeptProfileKind): void {
+    this.kind.setKept(kind);
+  }
+
+  /** A pick landed in the profile slot of a surface (its timeline row): it takes the border. No change event fires. */
+  armProfile(): void {
+    this.armSlot('profile');
   }
 
   axisSelection(): RevolveAxisSelection | null {
@@ -258,17 +334,22 @@ export class RevolvePanel extends FeaturePanel {
       return thin;
     }
     return {
-      op: this.tabs.op,
+      op: this.op,
       angle: angleRead.value,
       symmetric: this.symmetricCheckbox.checked,
       thin: thin.thin,
       newVariables: collectNewVariables([angleRead, thin]),
+      ...this.kind.flag(),
     };
   }
 
-  /** The boolean operation tab — gates the scope section (New writes none). */
+  /**
+   * The boolean operation the statement is written with: the tab's, or New
+   * for a surface, always a body of its own — gates the scope section (New
+   * writes none).
+   */
   get op(): 'add' | 'remove' | 'new' {
-    return this.tabs.op;
+    return this.kind.op();
   }
 
   /** The scope chips (the service owns the choices). */
@@ -278,10 +359,13 @@ export class RevolvePanel extends FeaturePanel {
 
   /**
    * A separate body has no boolean to scope — the section hides on the New
-   * tab, handing the armed border back to the axis slot.
+   * tab — and a surface has none of the operation, the scope or thin walls,
+   * and shows its own profile slot in the sketch slot's place. A hidden
+   * scope slot hands the armed border back to the axis slot.
    */
-  private syncScopeVisible(): void {
+  private syncControls(): void {
     this.scopeSlot.setVisible(this.tabs.op !== 'new');
+    this.kind.apply();
     if (!this.scopeSlot.visible && this.armedSlot === 'scope') {
       this.armSlot('axis');
     }
@@ -296,6 +380,7 @@ export class RevolvePanel extends FeaturePanel {
     const changed = this.armedSlot !== slot;
     this.armedSlot = slot;
     this.profileSlot.setArmed(slot === 'profile');
+    this.kind.slot.setArmed(slot === 'profile');
     this.axisSlot.setArmed(slot === 'axis');
     this.scopeSlot.setArmed(slot === 'scope');
     if (changed) {

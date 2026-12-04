@@ -1,0 +1,69 @@
+---
+sidebar_position: 7
+title: "From profiles to a solid"
+---
+
+import {ExplainedCode} from '@site/src/components/docs/ExplainedCode';
+import workflowProfiles from '!!raw-loader!./_examples/workflow-profiles.js';
+import workflowLoft from '!!raw-loader!./_examples/workflow-loft.js';
+import workflowFill from '!!raw-loader!./_examples/workflow-fill.js';
+import workflowThicken from '!!raw-loader!./_examples/workflow-thicken.js';
+
+# From profiles to a solid
+
+A vase from start to finish, the way most surface work goes: draw the profiles, make a surface through them, close what should be closed, then thicken it into a part. The foot is a circle and the mouth an ellipse, so the wall between them is free-form: no plane, cylinder or cone. A solid loft would fill the space between the profiles; a surface loft makes the wall alone, which you then close and thicken as you choose.
+
+## 1. Draw the profiles
+
+1. Click **Sketch** and pick the XY plane. Draw a **Circle** on the origin and give it a diameter of 40 with **Dimension**. **Finish sketch**.
+2. Click **Plane**, keep **Offset**, pick the XY plane as the **Base** and set the **Distance** to 60. **Apply**.
+3. Click **Sketch** and pick the new plane. Draw an [Ellipse](/docs/sketching/primitives/ellipse) on the origin, make it **Horizontal**, and dimension its two semi-radii 35 and 20. **Finish sketch**.
+
+![A circle 40 across on the XY plane and an ellipse 70 by 40 sixty above it](/img/docs/surfaces/workflow-profiles.png)
+
+<ExplainedCode code={workflowProfiles} fileName="vase.part.js" />
+
+## 2. Loft a surface through them
+
+1. Click **Loft** and choose the **Surface** tab.
+2. Click the circle, then the ellipse, in the viewport or by their rows in the timeline. Each is one profile, in the order clicked.
+3. **Apply**. The timeline gains a **Loft** row, and the Shapes panel a **Surface**.
+
+The wall is open at both ends: its rim is the two profiles, drawn as edges like a solid's.
+
+![The loft surface between the circle and the ellipse, open at both ends](/img/docs/surfaces/workflow-loft.png)
+
+<ExplainedCode code={workflowLoft} fileName="vase.part.js" />
+
+## 3. Close the bottom with a fill
+
+1. Open the **Surfaces** menu and click **Fill**.
+2. Click the wall's bottom rim, the circle. **Boundary** takes it, and since it closes on itself the flat face previews at once.
+3. Leave **Join** chosen at the top of the dialog and click **Apply**.
+
+The fill runs along the wall's rim, so it joins the wall: the Shapes panel still lists one **Surface**, now a vase with only its mouth open. Seen from below:
+
+![The vase seen from below, its bottom closed by the fill](/img/docs/surfaces/workflow-fill.png)
+
+<ExplainedCode code={workflowFill} fileName="vase.part.js" />
+
+[Fill](/docs/surfaces/fill#joining-the-surface-it-fills) has the rest: tangent and curvature-continuous fills, guides, and `.new()` to keep the fill apart.
+
+## 4. Thicken it into a solid
+
+1. Open the **Surfaces** menu and click **Thicken**.
+2. Click the **Fill** row in the timeline. The row holds the vase, so **Surfaces** takes the whole of it; a click on one face in the viewport would take that face alone.
+3. Set the **Thickness** to `-2` and click **Apply**.
+
+The faces' normals point out of the vase, so a positive thickness would grow the wall outward, past the sketched sizes. A negative one grows it inward: the outside stays 40 across at the foot and 70 by 40 at the mouth, and the wall is 2 thick inside it. The preview shows the side before you apply. The vase is now one solid, ready for [fillet](/docs/3d-operations/fillet), [shell](/docs/3d-operations/shell) or an [STL export](/docs/import-export/export) like any other.
+
+![The thickened vase: one solid with a 2 mm wall](/img/docs/surfaces/workflow-thicken.png)
+
+<ExplainedCode code={workflowThicken} fileName="vase.part.js" />
+
+## Where to go from here
+
+- Other ways to make the wall: the **Surface** tab of [Extrude](/docs/3d-operations/extrude#surface), [Revolve](/docs/3d-operations/revolve#surface) and [Sweep](/docs/3d-operations/sweep#surface), and [Offset](/docs/surfaces/offset) from faces.
+- To cut a surface before closing it, [trim it with Split](/docs/surfaces/trim). To open a solid instead, [delete a face](/docs/surfaces/delete-face#leave-open) and leave the gap open.
+- Curves give a surface its edges: [intersect](/docs/curves/intersect) two bodies, [project](/docs/curves/project) a sketch onto a face, [bridge](/docs/curves/bridge) two ends. See [Curves](/docs/curves/introduction).
+- Free-form faces have no plane or axis to name them by: [Selecting free-form geometry](/docs/3d-operations/selection-and-filters#selecting-free-form-geometry) names them by how they connect.

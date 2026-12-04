@@ -6,13 +6,13 @@ import { getOC } from "../../oc/init.js";
 import { Primitives } from "../../oc/primitives.js";
 import { BooleanBuilders } from "../../oc/boolean-builders.js";
 
-// The ocjs binding's delete() frees an OCCT algorithm without running its
-// C++ destructor, so a boolean released with delete() alone left its
-// intersection data on the wasm heap — ~150 kB a boolean, every fuse, cut,
-// section and split. The lib suite shares one heap: it filled the 4 GB
-// ceiling, and the next large allocation trapped with "memory access out
-// of bounds", failing whichever files ran after it. These pin the release
-// path and keep every boolean on it.
+// A boolean's intersection data — ~150 kB a boolean, every fuse, cut,
+// section and split — must leave the wasm heap with it. The lib suite
+// shares one heap: on a binding whose delete() skipped the C++ destructor
+// (before ocjs-fluidcad 1.9.1), booleans released with delete() alone
+// filled the 4 GB ceiling, and the next large allocation trapped with
+// "memory access out of bounds", failing whichever files ran after it.
+// These pin the release path and keep every boolean on it.
 
 const LIB = join(import.meta.dirname, "../..");
 

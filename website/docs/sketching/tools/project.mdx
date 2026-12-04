@@ -13,7 +13,7 @@ Project flattens 3D edges and faces — or the geometry of a previous sketch —
 ## In the viewport
 
 1. Click **Project** on the sketch toolbar. The Project dialog opens with one **Selection** slot.
-2. Click the 3D edges and faces to bring in — a face projects its outline, an edge projects itself. Click the geometry of a previous sketch to bring in that whole sketch. Picks accumulate as chips.
+2. Click the 3D edges and faces to bring in — a face projects its outline, an edge projects itself. Click the geometry of a previous sketch to bring in that whole sketch. Picks accumulate as chips. A double-click takes the whole bucket an edge or face belongs to, or, on an edge of a surface's open rim, the rim loop; a right-click opens the multi-select menu the Fillet tool offers, loops included.
 
 A face's outline is what you would see of it from the sketch plane: its boundary edges plus, for a curved face, the silhouette where the surface turns past the view. A cylinder seen from the side comes in as a rectangle, seen along its axis as a circle; a circle seen edge-on becomes a line across its diameter. Seams are never projected.
 3. **Apply** writes the `project(…)` statement at the top of the sketch body, where the references it creates are available to every constraint after it.
@@ -21,6 +21,8 @@ A face's outline is what you would see of it from the sketch plane: its boundary
 ![A gasket drawn from the projected lid outline](/img/docs/sketching/tool-project-basic.png)
 
 <ExplainedCode code={toolProjectBasic} fileName="plate.part.js" />
+
+Written outside a sketch, `project(source, target)` is a different tool: it throws [curves onto faces](/docs/curves/project), from the toolbar's **Curves** menu.
 
 ## From another part
 
@@ -72,6 +74,8 @@ project(layout, e.endEdges())      // a previous sketch next to 3D sources
 ```
 
 Projections usually carry `.guide()` so the outline stays out of the profile and only the geometry built against it is extruded or cut.
+
+A curve made of several edges projects every edge. A surface from an [imported STEP file](/docs/import-export/import), passed whole, projects its open rim — its boundary edges. Projecting a solid or a surface never uses it up: it stays in the model for later features.
 
 ## Constraining against a projection
 

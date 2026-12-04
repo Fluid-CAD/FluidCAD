@@ -9,7 +9,6 @@
 import { LazySelectionSceneObject } from "../lazy-scene-object.js";
 import { SketchPointVertex } from "../sketch-point-ref.js";
 import type { SceneObject } from "../../common/scene-object.js";
-import type { Plane } from "../../math/plane.js";
 import type { Offset } from "./offset.js";
 
 export type OffsetEdgeRole = 'start' | 'end' | 'center';
@@ -59,11 +58,6 @@ export class OffsetEdgePointRef extends SketchPointVertex {
 
   get edgeIndex(): number {
     return this.edge.index;
-  }
-
-  /** A face-target offset has no sketch: the plane is the offset's own. */
-  override getPlane(): Plane | null {
-    return this.edge.offsetOwner.getPlane();
   }
 
   override createCopy(remap: Map<SceneObject, SceneObject>): SceneObject {

@@ -29,7 +29,7 @@ Offset copies sketch geometry inward or outward by a distance: walls, clearances
 The offset is **constrained geometry**: the four offset curves are ordinary statements you can pick, dimension and constrain further, and `offsetFrom` keeps each one 5 from the edge it follows. The stadium's junctions are all tangent, so the offsets meet on their own and no corner coincidents are written. Double-click the offset's label to change the distance; delete the statement to keep the curves as free geometry.
 </ExplainedCode>
 
-Lines, arcs and circles are written this way. A selection that includes an ellipse, an elliptical arc, a bezier or a spline is written as one `offset()` statement instead (below): the offset of those curves is not a sketch primitive, so the derived operation carries it exactly, at the cost of geometry you cannot constrain further. For text, or to offset a face outline outside a sketch, write `offset()` by hand.
+Lines, arcs and circles are written this way. A selection that includes an ellipse, an elliptical arc, a bezier or a spline is written as one `offset()` statement instead (below): the offset of those curves is not a sketch primitive, so the derived operation carries it exactly, at the cost of geometry you cannot constrain further. For text, write `offset()` by hand. To offset the outline of a face, sketch on the face and offset its [projection](/docs/sketching/tools/project), as shown in [Offsetting faces before this version](/docs/surfaces/offset#offsetting-faces-before-this-version); outside a sketch, `offset(d, faces)` makes an [offset surface](/docs/surfaces/offset).
 
 ## In code: the offset() operation
 
@@ -78,7 +78,7 @@ const base = sketch("xy", () => {
 loft(base, top).connect(base.geometries.o.edge(0).start(), top.geometries.r.start())
 ```
 
-The indices walk the result: index 0 is the offset of the first source edge in statement order (for an open offset, the offset of the chain's first edge), the walk continues in that edge's own direction, and `o.edge(i).end()` is `o.edge(i + 1).start()`. The arcs an outward offset rounds corners with are ordinary steps of the walk; separate sources offset to separate wires numbered one after the other; **Close ends** appends the cap at the walk's end, then the cap at its start. Because the indices are positional, an edit that changes which corners are rounded — flipping the sign, for one — shifts them, and a reference then points at a different vertex, as any index-based reference does.
+The indices walk the result: index 0 is the offset of the first source edge in statement order (for an open offset, the offset of the chain's first edge), the walk continues in that edge's own direction, and `o.edge(i).end()` is `o.edge(i + 1).start()`. The arcs an outward offset rounds corners with are ordinary steps of the walk; separate sources offset to separate chains numbered one after the other; **Close ends** appends the cap at the walk's end, then the cap at its start. Because the indices are positional, an edit that changes which corners are rounded — flipping the sign, for one — shifts them, and a reference then points at a different vertex, as any index-based reference does.
 
 ## Combining with other shapes
 
@@ -92,4 +92,4 @@ sketch("xy", () => {
 })
 ```
 
-Outside a sketch, the toolbar's **Offset** pick tool offsets the outline of picked faces instead — see [Selection and filters](/docs/3d-operations/selection-and-filters).
+Outside a sketch, the toolbar's **Offset** pick tool offsets the outline of picked faces instead — see [Selection and filters](/docs/3d-operations/selection-and-filters). Outside a sketch with a trailing `{ on: faces }`, `offset(distance, edges, { on: faces })` makes a curve beside edges, lying on the faces — see [Offset in the Curves menu](/docs/curves/offset).

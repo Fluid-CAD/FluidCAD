@@ -163,6 +163,10 @@ const fakeServer = {
     queryCalls.push({ method: 'expandBucket', before });
     return currentQueryResult;
   },
+  expandLoop: (_pick: unknown, before?: unknown) => {
+    queryCalls.push({ method: 'expandLoop', before });
+    return currentQueryResult;
+  },
   listSelectionGroups: (_pick: unknown, before?: unknown) => {
     queryCalls.push({ method: 'listSelectionGroups', before });
     return currentQueryResult;
@@ -259,32 +263,6 @@ describe('apply-feature route validation', () => {
     const { status, body } = await post({ feature: 'shell', value: 0, entities: [PICK] });
     expect(status).toBe(400);
     expect(body.error).toContain('nonzero');
-  });
-
-  it('accepts a negative offset distance (the offset-inward idiom)', async () => {
-    const { status } = await post({ feature: 'offset', value: -5, entities: [PICK], preview: true });
-    expect(status).toBe(200);
-    expect(synthesizeCalls).toEqual([{ feature: 'offset', value: -5 }]);
-  });
-
-  it('rejects a zero offset distance', async () => {
-    const { status, body } = await post({ feature: 'offset', value: 0, entities: [PICK] });
-    expect(status).toBe(400);
-    expect(body.error).toContain('nonzero');
-  });
-
-  it('relays a face-picked offset spec to the extension', async () => {
-    currentSynthesis = {
-      ...fakeSynthesis,
-      spec: { ...fakeSynthesis.spec, feature: 'offset', value: 5 },
-      preview: 'offset(5, e.endFaces())',
-      args: 'e.endFaces()',
-    };
-    const { status, body } = await post({ feature: 'offset', value: 5, entities: [PICK] });
-    expect(status).toBe(200);
-    expect(body.preview).toBe('offset(5, e.endFaces())');
-    expect(relayed).toHaveLength(1);
-    expect(relayed[0].spec.feature).toBe('offset');
   });
 
   it('rejects an unknown shell join type', async () => {
@@ -823,6 +801,19 @@ describe('apply-feature route validation', () => {
     expect(status).toBe(400);
     expect(body.error).toContain('mutually exclusive');
     expect(relayed).toHaveLength(0);
+  });
+
+  it('forwards a chain with its kind, a loop group kept whole, and refuses an unknown kind', async () => {
+    const EDGE = { shapeId: 'shape-1', sub: { type: 'edge', index: 2 } };
+    const loop = { seed: EDGE, members: [EDGE, { shapeId: 'shape-1', sub: { type: 'edge', index: 3 } }], kind: 'loop' };
+    const tangent = { seed: EDGE, members: [EDGE] };
+    const { status } = await post({ feature: 'fillet', value: 3, entities: loop.members, chains: [loop, tangent], preview: true });
+    expect(status).toBe(200);
+    expect(synthesizeInputs[0].chains).toEqual([loop, tangent]);
+
+    const refused = await post({ feature: 'fillet', value: 3, entities: loop.members, chains: [{ ...loop, kind: 'ring' }] });
+    expect(refused.status).toBe(400);
+    expect(refused.body.error).toContain('chains must be');
   });
 
   it('still rejects empty picks for the other features', async () => {
@@ -2486,6 +2477,24 @@ describe('apply-feature route validation', () => {
     expect((await res.json()).names).toEqual([null, 'holes', null]);
   });
 
+  it('resolves a bound name whatever the callee with the any callee — a loaded or copied curve', async () => {
+    currentCode = [
+      `import { load, copy } from 'fluidcad/core'`,
+      ``,
+      `const rail = load('rail.step')`,
+      `const rails = copy('linear', 'x', { count: 2, offset: 40 }, rail)`,
+      `load('other.step')`,
+      ``,
+    ].join('\n');
+    const res = await fetch(`${baseUrl}/api/sketch-names`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lines: [3, 4, 5], callee: 'any' }),
+    });
+    expect(res.status).toBe(200);
+    expect((await res.json()).names).toEqual(['rail', 'rails', null]);
+  });
+
   it('returns all-null sketch names without a code buffer', async () => {
     const res = await fetch(`${baseUrl}/api/sketch-names`, {
       method: 'POST',
@@ -3378,51 +3387,6 @@ describe('apply-feature route validation', () => {
         expect(relayed[0].spec.rawArgs).toBeUndefined();
       });
 
-      it('re-picks a face offset selection: synthesis with the boundary, parts on the spec', async () => {
-        currentCode = [
-          `import { sketch, circle, extrude, offset } from 'fluidcad/core'`,
-          ``,
-          `sketch('xy', () => { circle([0, 0], 100) })`,
-          `const e = extrude(30)`,
-          `offset(-5, e.endFaces())`,
-          ``,
-        ].join('\n');
-        currentSynthesis = {
-          ok: true,
-          spec: {
-            feature: 'offset',
-            value: -5,
-            filePath: '/ws/m.fluid.js',
-            producers: [{ line: 4, column: 0, featureType: 'extrude', nameHint: 'e', bind: true }],
-            parts: [{ producer: 0, accessor: 'startFaces', indices: null, filterArgs: null }],
-            imports: [],
-          },
-          preview: 'offset(-5, e.startFaces())',
-          args: 'e.startFaces()',
-          alternatives: [],
-        };
-        const offsetBefore = { index: 2, type: 'offset', line: 5, column: 0 };
-        const { status, body } = await post({
-          feature: 'offset',
-          edit: { filePath: '/ws/m.fluid.js', line: 5, column: 0 },
-          value: -5,
-          entities: [FACE_PICK],
-          before: offsetBefore,
-        });
-        expect(status).toBe(200);
-        expect(body.success).toBe(true);
-        expect(synthesizeCalls).toEqual([{ feature: 'offset', value: -5 }]);
-        expect(synthesizeBoundaries).toEqual([offsetBefore]);
-        expect(relayed[0].spec).toMatchObject({
-          feature: 'offset',
-          value: -5,
-          producers: [{ line: 4, featureType: 'extrude', bind: true }],
-          parts: [{ producer: 0, accessor: 'startFaces' }],
-          edit: { line: 5, column: 0 },
-          clearBreakpoints: true,
-        });
-      });
-
       it('sets clearBreakpoints on a value-only edit spec too', async () => {
         const { status } = await post({
           feature: 'extrude',
@@ -3874,6 +3838,14 @@ describe('apply-feature route validation', () => {
       const { status } = await postTo('/selection/explain', { entities: [PICK], before: BEFORE });
       expect(status).toBe(200);
       expect(queryCalls.map(c => c.before)).toEqual([BEFORE, BEFORE, BEFORE, BEFORE]);
+    });
+
+    it('passes the boundary through to expand-loop, and answers with whether the edge is a rim edge', async () => {
+      currentQueryResult = { ok: true, rim: true, members: [PICK] };
+      const { status, body } = await postTo('/selection/expand-loop', { entity: PICK, before: BEFORE });
+      expect(status).toBe(200);
+      expect(body).toEqual({ rim: true, members: [PICK] });
+      expect(queryCalls).toEqual([{ method: 'expandLoop', before: BEFORE }]);
     });
 
     it('omits the boundary when the request carries none', async () => {
@@ -5763,7 +5735,7 @@ describe('apply-feature route validation', () => {
       };
       const preview = await post({ ...splitBody, preview: true });
       expect(preview.status).toBe(200);
-      expect(preview.body.preview).toBe("split('yz', { keep: 'front' }, f, f2)");
+      expect(preview.body.preview).toBe("split('yz', f, f2).keep('front')");
       expect(relayed).toEqual([]);
 
       const { status, body } = await post(splitBody);
@@ -5824,7 +5796,7 @@ describe('apply-feature route validation', () => {
       });
       expect(status).toBe(200);
       expect(synthesizeCalls).toEqual([{ feature: 'plane', value: undefined }]);
-      expect(body.preview).toContain("split(plane(e.endFaces(0)), { keep: 'back' }, ");
+      expect(body.preview).toBe("split(plane(e.endFaces(0)), f).keep('back')");
       expect(relayed[0].spec.split.plane).toEqual({ kind: 'selector', part: 0 });
       expect(relayed[0].spec.imports).toContain('plane');
     });
@@ -5864,12 +5836,14 @@ describe('apply-feature route validation', () => {
     ].join('\n');
     const EDIT = { filePath: '/ws/m.fluid.js', line: 7, column: 0 };
 
+    // EDIT_CODE names its side in the deprecated `{ keep }` object: every
+    // edit writes it back as the `.keep()` chain.
     it('relays an options change keeping the plane and targets, and previews it', async () => {
       currentCode = EDIT_CODE;
       currentFileName = '/ws/m.fluid.js';
       const { status, body } = await post({ feature: 'split', edit: EDIT, keep: 'back' });
       expect(status).toBe(200);
-      expect(body.preview).toBe("split('yz', { keep: 'back' }, e)");
+      expect(body.preview).toBe("split('yz', e).keep('back')");
       expect(relayed[0].spec).toMatchObject({
         feature: 'split',
         producers: [],
@@ -5891,7 +5865,7 @@ describe('apply-feature route validation', () => {
         ],
       });
       expect(status).toBe(200);
-      expect(body.preview).toBe("split('xz', { keep: 'back' }, e, c)");
+      expect(body.preview).toBe("split('xz', e, c).keep('back')");
       expect(relayed[0].spec.edit.split).toMatchObject({
         plane: { kind: 'standard', plane: 'xz' },
         targets: [{ kind: 'verbatim', sourceIndex: 0 }, { kind: 'feature', producer: 0 }],
@@ -5934,11 +5908,11 @@ describe('apply-feature route validation', () => {
 
       const same = await post({ feature: 'split', edit, keep: 'front', plane: seed(6), preview: true });
       expect(same.status).toBe(200);
-      expect(same.body.preview).toBe("split(s.geometries.l1, { keep: 'front' }, e)");
+      expect(same.body.preview).toBe("split(s.geometries.l1, e).keep('front')");
 
       const other = await post({ feature: 'split', edit, keep: 'back', plane: seed(7) });
       expect(other.status).toBe(200);
-      expect(other.body.preview).toBe("split(s.geometries.l2, { keep: 'back' }, e)");
+      expect(other.body.preview).toBe("split(s.geometries.l2, e).keep('back')");
       expect(relayed[0].spec.edit.split.plane).toEqual({ kind: 'sketchEdge', producer: 0, target: { line: 7 } });
       expect(relayed[0].spec.producers[0]).toMatchObject({ line: 5, column: 0, featureType: 'sketch', bind: true });
     });

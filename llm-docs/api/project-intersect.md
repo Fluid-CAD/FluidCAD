@@ -1,10 +1,10 @@
 ---
 id: api/project-intersect
 title: project / intersect
-summary: Reduce 3D geometry to 2D sketch wires. `project` flattens edges along the sketch normal; `intersect` cuts the sketch plane through 3D objects.
+summary: Reduce 3D geometry to 2D sketch edges. `project` flattens edges along the sketch normal; `intersect` cuts the sketch plane through 3D objects.
 tags: [api, 2d, modifier, projection]
 symbols: [project, intersect]
-seeAlso: [api/sketch, api/offset, api/constraints]
+seeAlso: [api/sketch, api/offset, api/constraints, api/intersection-curve, api/projected-curve]
 ---
 
 # project / intersect
@@ -20,12 +20,21 @@ intersect(targetPlane, sourceObjects)
 ```
 
 Both operate inside a sketch context and return `ExtrudableGeometry`.
+Outside a sketch, each is another tool, building a 3D curve (a curve
+object with `edges()`, `start()`, `end()`): `intersect(first, second)`,
+the curve where two sets of faces meet — see [[api/intersection-curve]];
+`project(source, target)`, curves thrown onto faces along a line or to
+the closest point — see [[api/projected-curve]].
 
 - `project(obj)` projects the edges of 3D faces or edges down to the
-  active sketch plane along the normal — the resulting 2D wire matches
+  active sketch plane along the normal — the resulting 2D edges match
   the silhouette of `obj`.
 - `intersect(obj)` cuts the sketch plane through `obj` and returns the
   cross-section edges where they meet.
+
+`project()` of a curve made of several edges projects every edge. `project()` of a surface (an imported STEP surface
+from [[api/load]]) projects its open rim — its boundary edges. Projecting
+a body never consumes it: the solid or surface stays in the model.
 
 In a constraint sketch the result registers as a **fixed reference
 entity**: the solver never moves it, and your sketch geometry can be
@@ -82,5 +91,5 @@ sketch("xy", () => {
 extrude(3);
 ```
 
-See [[api/offset]] for offsetting the resulting wire and [[api/sketch]]
+See [[api/offset]] for offsetting the resulting edges and [[api/sketch]]
 for the sketch context.

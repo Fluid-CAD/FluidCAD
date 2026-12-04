@@ -1,9 +1,13 @@
 import type { FeatureScalar } from "../sdk/feature-inputs.js";
+import type { TopoDS_Face } from "ocjs-fluidcad";
+import type { BodyShape } from "../common/body-shape.js";
 import { Edge } from "../common/edge.js";
 import { Face } from "../common/face.js";
 import { ShapeFactory } from "../common/shape-factory.js";
 import { SceneObject } from "../common/scene-object.js";
 import { Shape } from "../common/shape.js";
+import type { Sheet } from "../common/sheet.js";
+import type { SweptSurfaceParts } from "../oc/swept-surface.js";
 import { Wire } from "../common/wire.js";
 import { Solid } from "../common/solid.js";
 import { AxisObjectBase } from "../features/axis-renderable-base.js";
@@ -15,30 +19,62 @@ import { RepeatBase } from "../features/repeat-base.js";
 import {
   buildCircularCopyGhostMatrices, buildLinearCopyGhostMatrices,
 } from "../features/copy-ghost.js";
-import { buildExtrudeGhostSolids, type ExtrudeGhostTarget } from "../features/extrude-ghost.js";
+import { buildExtrudeGhostSolids, ghostExtent, type ExtrudeGhostTarget } from "../features/extrude-ghost.js";
+import { ExtrudeSurface } from "../features/extrude-surface.js";
+import { SurfaceMode, type SurfaceProfile } from "../features/surface-mode.js";
+import { RevolveSurface, RevolveTurn } from "../features/revolve-surface.js";
+import { UnfillableProfile } from "../features/unfillable-profile.js";
 import { buildRibGhostSolids } from "../features/rib-ghost.js";
 import { buildHoleTool, fastenedAxis, resolveHoleDimensions, type HoleDimensions } from "../features/hole/hole-profile.js";
-import { liveSolidsIn } from "../helpers/live-solids.js";
+import { liveBodiesIn, liveOperandShapes, liveSolidsIn, type LiveSolidOptions } from "../helpers/live-solids.js";
+import { offSolidPart, offSolidRefusal, type SolidReshaper } from "../common/operand-check.js";
 import { Vector3d } from "../math/vector3d.js";
 import { buildFilletGhostBands } from "../features/fillet-ghost.js";
 import { buildShellGhostWalls } from "../features/shell-ghost.js";
 import { buildHelixGhostWires } from "../features/helix-ghost.js";
 import {
+  buildIntersectionWires, intersectionFaces, type IntersectionFaces, type IntersectionSide,
+} from "../features/intersection-curve-geometry.js";
+import { buildProjectedWires, naturalDirection } from "../features/projected-curve-geometry.js";
+import { buildOffsetCurveWires } from "../features/offset-curve-geometry.js";
+import { Bridge } from "../features/bridge.js";
+import { CompositeCurve } from "../features/composite-curve.js";
+import { Thicken } from "../features/thicken.js";
+import { OffsetSurface } from "../features/offset-surface.js";
+import { DeleteFace, type DeleteFaceGroup } from "../features/delete-face.js";
+import { buildDeleteFaceGhostParts } from "../features/delete-face-ghost.js";
+import type { DeleteFaceMode } from "../oc/delete-face-ops.js";
+import { Fill, type FillGuides } from "../features/fill.js";
+import { CurveObject } from "../features/curve-object.js";
+import { CurveEndVertex, type CurveEnds as RecordedCurveEnds } from "../features/curve-end-vertex.js";
+import { CurveEnds, type CurveEnd } from "../helpers/curve-end.js";
+import { VertexPointSynthesizer } from "../selection/vertex-synthesis.js";
+import { sketchGeometryOwner } from "../features/2d/projection.js";
+import { FaceOperand, type BodyFaces, type HeldFace } from "../helpers/face-operand.js";
+import { DirectionInput } from "../helpers/direction-input.js";
+import { BuildError } from "../common/build-error.js";
+import { describeError } from "../common/describe-error.js";
+import {
   HelixSourceKind, resolveHelixEdgeSource, resolveHelixFaceSource,
 } from "../features/helix-geometry.js";
-import { buildLoftGhostSolids, loftMatchLines, LoftGhostProfile } from "../features/loft-ghost.js";
+import { buildLoftGhostSolids, buildLoftGhostSurfaces, loftMatchLines, LoftGhostOptions, LoftGhostProfile } from "../features/loft-ghost.js";
+import { LoftSurface } from "../features/loft-surface.js";
 import { buildOffsetGhostWires } from "../features/2d/offset-ghost.js";
 import { buildFillet2DGhostArcs } from "../features/fillet2d-ghost.js";
 import { Sketch } from "../features/2d/sketch.js";
 import { buildPlaneGhostQuad, PlaneGhostBase, PlaneGhostSource } from "../features/plane-ghost.js";
 import { PlaneObjectBase } from "../features/plane-renderable-base.js";
 import { sketchEdgeCutter } from "../features/cutter-from-sketch-edge.js";
+import { SplitCutSource, type ResolvedCut } from "../features/split-cutter.js";
+import { SplitStock, type SplitMode, type SplitTarget, type StockBody } from "../features/split-stock.js";
+import { Split } from "../features/split.js";
 import {
   buildCircularGhostMatrices, buildLinearGhostMatrices, buildMirrorGhostMatrices,
   buildRotateGhostMatrices, linearGhostInstanceCount, RepeatGhostDirection, RepeatGhostSweep,
 } from "../features/repeat-ghost.js";
 import { buildRevolveGhostSolids } from "../features/revolve-ghost.js";
-import { buildSweepGhostSolids } from "../features/sweep-ghost.js";
+import { buildSweepGhostSolids, extendedSpine } from "../features/sweep-ghost.js";
+import { SweepSurface } from "../features/sweep-surface.js";
 import { BoundingBox, Extrudable } from "../helpers/types.js";
 import { GeometrySceneObject } from "../features/2d/geometry.js";
 import type { RegionPick } from "../features/2d/regions/region-wire.js";
@@ -58,11 +94,14 @@ import type { LoftEndCondition } from "../oc/loft-ops.js";
 import type { MeshSettings } from "../oc/mesh.js";
 import { ShapeProps } from "../oc/props.js";
 import { ShapeOps } from "../oc/shape-ops.js";
-import { SplitOps, type SplitCutter } from "../oc/split-ops.js";
+import { SheetOps } from "../oc/sheet-ops.js";
+import { SplitOps } from "../oc/split-ops.js";
 import { FaceOps } from "../oc/face-ops.js";
-import { WireOps } from "../oc/wire-ops.js";
+import { CurveOperand } from "../helpers/curve-operand.js";
+import { Producers } from "../selection/producers.js";
 import { MeshBuilder } from "./mesh-builder.js";
 import { ColorTransfer } from "../oc/color-transfer.js";
+import { ShapeHistoryTracker, type ShapeHistory } from "../common/shape-history-tracker.js";
 import { transformMeshes } from "./mesh-transform.js";
 import { MeshPieces } from "./mesh-pieces.js";
 import { renderFacePatch } from "./render-face.js";
@@ -87,6 +126,15 @@ export type FeatureGhostRequest =
   | FilletGhostRequest
   | ShellGhostRequest
   | HelixGhostRequest
+  | IntersectionCurveGhostRequest
+  | ProjectedCurveGhostRequest
+  | OffsetCurveGhostRequest
+  | BridgeGhostRequest
+  | CompositeCurveGhostRequest
+  | ThickenGhostRequest
+  | OffsetSurfaceGhostRequest
+  | FillGhostRequest
+  | DeleteFaceGhostRequest
   | RepeatGhostRequest
   | CopyGhostRequest
   | MirrorGhostRequest
@@ -116,9 +164,24 @@ export type ExtrudeGhostRequest = {
   /**
    * The profile to extrude: a sketch by its producing statement, or a face
    * picked on a scene solid — `extrude(d, <face>)`, which sweeps the face
-   * itself and so takes no regions and no thin offsets.
+   * itself and so takes no regions and no thin offsets. In surface mode, a
+   * sketch or a curve by its statement, or picked edges.
    */
   profile: GhostExtrudeProfileRef;
+  /**
+   * Surface mode — `extrude(…).surface()`: the answer is the surfaces the
+   * profile's curves sweep, as bodies of kind `surface`, built by the call
+   * the feature's build makes. `distance`, `distance2`, `symmetric` and
+   * `endOffset` are read as for a solid. `op` and `drill` are not read: a
+   * surface is always a body of its own, and the dialog has no way to say
+   * the statement wrote either. What the build refuses is refused here in
+   * its words: thin offsets, a draft, region picks, an up-to-face target, a
+   * face as the profile.
+   *
+   * (This flag asks for a surface. The `surface` field of a refused answer
+   * is another thing: it marks a reason worth showing to the user.)
+   */
+  surface?: boolean;
   /**
    * The dialog's region picks: the declared names and/or boundaries of the
    * regions to build. Absent builds every region; an empty list is the
@@ -132,10 +195,27 @@ export type ExtrudeGhostRequest = {
   toFace?: GhostExtrudeTargetRef;
 };
 
-/** An extrude's profile: a sketch statement, or a picked face of a scene solid. */
+/**
+ * An extrude's profile: a statement by its call site — a sketch, or in
+ * surface mode a curve as well — a picked face of a scene solid, or, for
+ * surface mode, picked edges of the scene's bodies and curves.
+ */
 export type GhostExtrudeProfileRef =
-  | { filePath: string; line: number }
+  | GhostCurveProfileRef
   | { kind: 'face'; shapeId: string; index: number };
+
+/**
+ * The profile of a feature that sweeps a sketch, or in surface mode its
+ * curves: a statement by its call site — a sketch, or in surface mode a
+ * curve as well — or, for surface mode, picked edges of the scene's bodies
+ * and curves, or several of these read as one profile (`curves`): the
+ * statements — a sketch, a curve, one entity of a sketch by its own line —
+ * and the picked edges together.
+ */
+export type GhostCurveProfileRef =
+  | { filePath: string; line: number }
+  | { kind: 'edges'; edges: { shapeId: string; index: number }[] }
+  | { kind: 'curves'; statements: { filePath: string; line: number }[]; edges: { shapeId: string; index: number }[] };
 
 /**
  * Where an up-to-face extrude ends, as the dialog addresses it: a picked face
@@ -204,9 +284,25 @@ export type RevolveGhostRequest = {
   /** `.symmetric()` — the sweep splits equally across the sketch plane. */
   symmetric: boolean;
   thin: [number] | [number, number] | null;
-  /** The producing statement of the profile to revolve. */
-  profile: { filePath: string; line: number };
+  /**
+   * The profile to revolve: a sketch by its producing statement. In surface
+   * mode, a sketch or a curve by its statement, or picked edges.
+   */
+  profile: GhostCurveProfileRef;
   axis: GhostAxisRef;
+  /**
+   * Surface mode — `revolve(…).surface()`: the answer is the surfaces the
+   * profile's curves turn into, as bodies of kind `surface`, built by the
+   * call the feature's build makes. `angle`, `symmetric` and `axis` are
+   * read as for a solid; an angle of zero shows nothing. `op` is not read:
+   * a surface is always a body of its own. What the build refuses is
+   * refused here in its words: thin offsets, region picks, a profile with
+   * no curve, one that forks, lies on the axis or crosses it.
+   *
+   * (This flag asks for a surface. The `surface` field of a refused answer
+   * is another thing: it marks a reason worth showing to the user.)
+   */
+  surface?: boolean;
   /**
    * The dialog's region picks: the declared names and/or boundaries of the
    * regions to build. Absent builds every region; an empty list is the
@@ -236,13 +332,29 @@ export type SweepGhostRequest = {
   feature: 'sweep';
   op: 'add' | 'remove' | 'new';
   thin: [number] | [number, number] | null;
-  /** The producing statement of the profile to sweep. */
-  profile: { filePath: string; line: number };
+  /**
+   * The profile to sweep: a sketch by its producing statement. In surface
+   * mode, a sketch or a curve by its statement, or picked edges.
+   */
+  profile: GhostCurveProfileRef;
   path: GhostPathRef;
   /** `.extend('start', …)` lead-in before the path, or null. */
   extendStart?: number | null;
   /** `.extend('end', …)` run-out past the path, or null. */
   extendEnd?: number | null;
+  /**
+   * Surface mode — `sweep(…).surface()`: the answer is the surfaces the
+   * profile's curves leave along the path, as bodies of kind `surface`,
+   * built by the call the feature's build makes. `path`, `extendStart` and
+   * `extendEnd` are read as for a solid. `op` is not read: a surface is
+   * always a body of its own. What the build refuses is refused here in its
+   * words: thin offsets, region picks, a profile with no curve or one that
+   * forks, a path with a sharp corner.
+   *
+   * (This flag asks for a surface. The `surface` field of a refused answer
+   * is another thing: it marks a reason worth showing to the user.)
+   */
+  surface?: boolean;
   /**
    * The dialog's region picks: the declared names and/or boundaries of the
    * regions to build. Absent builds every region; an empty list is the
@@ -274,16 +386,35 @@ export type LoftGhostRequest = {
   endCondition: GhostLoftCondition | null;
   /** World-space points, one per profile in each connection. */
   connections?: [number, number, number][][];
+  /**
+   * Surface mode — `loft(…).surface()`: the answer is the surface skinned
+   * through the profiles' curves, as a body of kind `surface`, built by the
+   * call the feature's build makes. Each section is a statement read as
+   * curves — a sketch, a curve, one entity of a sketch by its own line — or
+   * picked edges, one profile each; `guides`, `connections` and the
+   * conditions are read as for a solid. `op` is not read: a surface is
+   * always a body of its own. What the build refuses is refused here in its
+   * words: thin offsets, a face as a profile, a profile with no curve, one
+   * of several chains or one that forks, open and closed profiles mixed.
+   *
+   * (This flag asks for a surface. The `surface` field of a refused answer
+   * is another thing: it marks a reason worth showing to the user.)
+   */
+  surface?: boolean;
 };
 
 /**
  * One loft section on the wire: a sketch by call site, or faces picked in the
  * viewport. A chip holds a single pick, but an edit dialog's kept argument
- * resolves to whatever faces its `select()` named — hence the list.
+ * resolves to whatever faces its `select()` named — hence the list. In
+ * surface mode, the statement is any that holds curves (a sketch, a curve,
+ * one entity of a sketch by its own line), and the edges picked in the
+ * viewport are one profile.
  */
 export type GhostSectionRef =
   | { kind: 'sketch'; filePath: string; line: number }
-  | { kind: 'faces'; entities: { shapeId: string; index: number }[] };
+  | { kind: 'faces'; entities: { shapeId: string; index: number }[] }
+  | { kind: 'edges'; entities: { shapeId: string; index: number }[] };
 
 /** A takeoff condition as the dialog states it (`.startCondition(type, mag)`). */
 export type GhostLoftCondition = { type: 'normal' | 'tangent'; magnitude: number };
@@ -365,6 +496,242 @@ export type GhostHelixSourceRef =
   | { kind: 'axis-edge'; shapeId: string; index: number }
   | { kind: 'edge'; shapeId: string; index: number }
   | { kind: 'face'; shapeId: string; index: number };
+
+/**
+ * The intersection curve — `intersect(first, second)` outside a sketch: the
+ * curve where the two rows' picks meet, built by the call the feature's
+ * build makes. Each row lists its picks in pick order, the order the
+ * statement writes them in.
+ */
+export type IntersectionCurveGhostRequest = {
+  feature: 'intersection-curve';
+  first: GhostOperandRef[];
+  second: GhostOperandRef[];
+};
+
+/**
+ * The projected curve — `project(source, target)` outside a sketch: the
+ * source row's curves thrown onto the target row's faces, built by the call
+ * the feature's build makes. Each row lists its picks in pick order, the
+ * order the statement writes them in. `direction` is what `.direction()`
+ * holds, null when it is left out (the normal of the plane the source lies
+ * in); with mode `'normal'` it must be null, and a direction sent with it is
+ * refused as the build refuses it.
+ */
+export type ProjectedCurveGhostRequest = {
+  feature: 'projected-curve';
+  source: GhostOperandRef[];
+  target: GhostOperandRef[];
+  mode: 'direction' | 'normal';
+  direction: GhostDirectionRef | null;
+  keep: 'nearest' | 'all';
+};
+
+/**
+ * The offset curve — `offset(distance, edges, { on })` outside a sketch: a
+ * curve beside the `edges` row's curves at `distance` (signed: positive to
+ * the left), lying on the `on` row's faces, built by the call the feature's
+ * build makes. Each row lists its picks in pick order, the order the
+ * statement writes them in. A zero distance is refused as the build
+ * refuses it.
+ */
+export type OffsetCurveGhostRequest = {
+  feature: 'offset-curve';
+  distance: number;
+  edges: GhostOperandRef[];
+  on: GhostOperandRef[];
+};
+
+/**
+ * The bridge — `bridge(from, to)`: a smooth curve between two ends, built by
+ * the call the feature's build makes. Each end as the dialog picked it
+ * ({@link GhostEndRef}), with the continuity it meets that end at. The
+ * magnitudes are checked as the build checks them, whatever the
+ * continuity: a magnitude that is not above zero is refused.
+ */
+export type BridgeGhostRequest = {
+  feature: 'bridge';
+  from: GhostEndRef;
+  to: GhostEndRef;
+  startContinuity: 'g0' | 'g1' | 'g2';
+  endContinuity: 'g0' | 'g1' | 'g2';
+  startMagnitude: number;
+  endMagnitude: number;
+};
+
+/**
+ * The composite curve — `curve(...parts)`: the picks of its one row joined
+ * into one curve, built by the call the feature's build makes. The picks
+ * come in pick order, the order the statement writes them in — it is the
+ * order the curve is walked in. A fork, or a pick that is not a curve (a
+ * face, a solid), is refused as the build refuses it.
+ */
+export type CompositeCurveGhostRequest = {
+  feature: 'curve';
+  parts: GhostOperandRef[];
+};
+
+/**
+ * One end of a bridge on the wire:
+ *
+ * - `edge-end` — the start or the end of an edge of a solid, a surface, a
+ *   curve or a sketch, by its viewport address, `end` in the edge's own
+ *   sense (`.start()` / `.end()`, the anchors the hover rail offers); the
+ *   statement writes the edge's selector with that accessor;
+ * - `curve-end` — where a curve object starts or ends (`c.start()`,
+ *   `c.end()`), by its statement;
+ * - `vertex` — a picked vertex, read as the point synthesis writes it: a
+ *   solid's as the end of the edge that names it (`e.endEdges(0).start()`,
+ *   so with that edge's tangent), a sketch's as its sketch point.
+ */
+export type GhostEndRef =
+  | { kind: 'edge-end'; shapeId: string; index: number; end: 'start' | 'end' }
+  | { kind: 'curve-end'; filePath: string; line: number; end: 'start' | 'end' }
+  | { kind: 'vertex'; shapeId: string; index: number };
+
+/**
+ * A direction slot on the wire: the axis forms of {@link GhostAxisRef} — a
+ * world axis, an `axis()` statement, a connector, a picked straight edge —
+ * plus the plane forms, each standing for its normal: an origin plane, a
+ * `plane()` statement, a picked planar face. Mirrors the server's
+ * `GhostDirectionRef`.
+ */
+export type GhostDirectionRef =
+  | GhostAxisRef
+  | { kind: 'standard-plane'; plane: 'xy' | 'xz' | 'yz' }
+  | { kind: 'plane'; filePath: string; line: number }
+  | { kind: 'face'; shapeId: string; index: number };
+
+/**
+ * One pick of a curve or surface operand row on the wire: a whole object by
+ * its statement's call site — a solid, a surface, a face selection, a curve,
+ * a sketch, or (on the intersection's second row) a `plane()` — or an edge
+ * or a face of a body by its viewport address.
+ */
+export type GhostOperandRef =
+  | { kind: 'statement'; filePath: string; line: number }
+  | { kind: 'edge' | 'face'; shapeId: string; index: number };
+
+/**
+ * The thicken — `thicken(thickness, surfaces)`: the surfaces row's picks
+ * given the thickness, built by the call the feature's build makes. A
+ * statement pick stands for the faces the build reads off it (a whole
+ * surface, a face selection, the faces of a solid), a picked face for that
+ * face; picked faces that meet are thickened as one. The solid comes back
+ * drawn as removed material for `op` 'remove', as added material for 'add'
+ * and 'new'. A refusal of the build — a zero thickness, a closed surface, a
+ * thickness past a bend — is said.
+ */
+export type ThickenGhostRequest = {
+  feature: 'thicken';
+  op: 'add' | 'remove' | 'new';
+  /** Signed: positive along the faces' normals, negative against them. */
+  thickness: number;
+  /** Half the thickness to each side. */
+  symmetric: boolean;
+  /** The surfaces row's picks, in pick order. */
+  surfaces: GhostOperandRef[];
+  /**
+   * Edit mode: the edited statement's own call site. The surfaces are read
+   * as of just before it, so a surface the applied statement consumed is
+   * read as the surface it was.
+   */
+  exclude?: { filePath: string; line: number };
+};
+
+/**
+ * The offset surface — `offset(distance, ...faces)` outside a sketch: the
+ * faces row's picks given the distance, built by the call the feature's
+ * build makes. A statement pick stands for the faces the build reads off it
+ * (a face selection, every face of a surface or a solid), a picked face for
+ * that face; picked faces that meet are offset as one surface. A refusal of
+ * the build — a distance past a bend — is said.
+ */
+export type OffsetSurfaceGhostRequest = {
+  feature: 'offset-surface';
+  /** Signed: positive along the faces' normals, negative against them, 0 for a copy. */
+  distance: number;
+  /** The faces row's picks, in pick order. */
+  faces: GhostOperandRef[];
+  /**
+   * Edit mode: the edited statement's own call site. The faces are read as
+   * of just before it, so a body a later feature changed is read as the
+   * body the statement offsets.
+   */
+  exclude?: { filePath: string; line: number };
+};
+
+/**
+ * The fill — `fill(...boundary)`: the boundary row's picks filled with a
+ * surface, built by the call the feature's build makes. The boundary comes
+ * in pick order, each pick one piece: a statement pick stands for the
+ * curves the build reads off it (a sketch, a curve, an edge selection), a
+ * picked edge for that edge. `adjacent` is the faces to be continuous with,
+ * empty where the row is: the faces along a surface's rim are then matched
+ * as the build matches them. A refusal of the build — several loops, a
+ * surface the kernel cannot fit — is said. What the build would warn of
+ * comes back beside the surface, as `warnings`. A boundary still open is
+ * drawn closed by a straight segment across each gap, as feedback while it
+ * is picked, with the build's refusal beside it (`approximate`); where no
+ * such stand-in can be fitted, the refusal alone. Joined to the surfaces
+ * whose rim the boundary runs along (`operation` `add`), the fill is still
+ * drawn alone, and a join the build would refuse is said the same way.
+ */
+export type FillGhostRequest = {
+  feature: 'fill';
+  /**
+   * `add` (the default): the fill is sewn into the surfaces whose rim it
+   * runs along, as the statement does; `new`: it stands apart (`.new()`).
+   */
+  operation?: 'add' | 'new';
+  /** The boundary row's picks, in pick order. */
+  boundary: GhostOperandRef[];
+  continuity: 'g0' | 'g1' | 'g2';
+  /** The adjacent faces row's picks: single faces, or statements that hold faces. */
+  adjacent: GhostOperandRef[];
+  /** The guides row's picks, in pick order. */
+  guides: GhostGuideRef[];
+  /**
+   * Edit mode: the edited statement's own call site. The bodies beside the
+   * boundary are read as of just before it.
+   */
+  exclude?: { filePath: string; line: number };
+};
+
+/**
+ * The delete face — `deleteFace(...faces).mode(mode)`: the faces row's
+ * picks deleted from the bodies that own them, built by the call the
+ * feature's build makes. A statement pick stands for the faces the build
+ * reads off it (a face selection, an accessor such as `e.endFaces()`), a
+ * picked face for that face. What comes back: the faces to delete, kind
+ * `remove`; in cap mode the faces that would close the openings, kind
+ * `surface`; in open mode the rim left open, kind `wire`. No picks is an
+ * empty preview. A refusal of the build — a feature that will not heal
+ * because some of its faces are left out, an opening no face fits, every
+ * face of a body — comes back as the faces alone, with the refusal as
+ * `approximate`.
+ */
+export type DeleteFaceGhostRequest = {
+  feature: 'delete-face';
+  /** The faces row's picks, in pick order. */
+  faces: GhostOperandRef[];
+  mode: DeleteFaceMode;
+  /**
+   * Edit mode: the edited statement's own call site. The bodies are read
+   * as of just before it, so a body the applied statement changed is read
+   * as the body it changes.
+   */
+  exclude?: { filePath: string; line: number };
+};
+
+/**
+ * One guide of a fill on the wire: a curve as a pick of a curve row is
+ * ({@link GhostOperandRef}), or a vertex by its viewport address, read as
+ * the point it lies at.
+ */
+export type GhostGuideRef =
+  | GhostOperandRef
+  | { kind: 'vertex'; shapeId: string; index: number };
 
 /**
  * The repeat. Alone among the features it builds nothing: the instances it
@@ -498,20 +865,51 @@ export type MirrorGhostRequest = {
 };
 
 /**
- * The split — the modifier that parts bodies at a plane. Its ghost is the
- * cut itself: the plane quad `split()` would cut along, sized to the bodies
- * it reaches, plus — when one side is dropped — the pieces that go, in the
- * cut's red. The kept pieces are never drawn: they are the geometry already
- * on screen, cap faces aside.
+ * The split — the modifier that cuts solids or divides faces along a cut;
+ * the targets decide which (`SplitStock`). Its ghost is the cut itself,
+ * with its front marked (the `plane` frame's normal points to the front
+ * side): the plane quad `split()` would cut along or a sketched curve's
+ * sheet, sized to the bodies it reaches; a cutting surface's faces; a
+ * curve's edges, drawn as lines (`wire`). Then what the cut makes:
+ *
+ * - solids: when one side is dropped, the pieces that go, in the cut's red
+ *   — the kept pieces are never drawn, they are the geometry already on
+ *   screen;
+ * - a solid's faces: the division, the edges the cut draws on them, as
+ *   lines (`wire`) — the solid itself does not change;
+ * - a surface's faces: every surface it falls into (one, its faces
+ *   divided, where the cut does not part it), as surface previews
+ *   (`surface`), and the faces a kept side drops in red (`remove`).
+ *
+ * A refusal of the build — a surface or a curve given solids, solids mixed
+ * with faces, a side kept on a solid's faces, a curve given no faces or
+ * ones it does not lie on, a surface cutting itself — is said. When faces
+ * are divided and the cut divides none of them, the build's warning comes
+ * back beside the cut (`warnings`).
  */
 export type SplitGhostRequest = {
   feature: 'split';
   /** The pieces the split keeps. */
   keep: 'both' | 'front' | 'back';
-  /** The solid-bearing statements being split, by call site; empty for every solid in the scene. */
-  targets: { filePath: string; line: number }[];
-  /** The plane to cut along, or the sketched line seeding it. */
-  plane: GhostPlaneRef;
+  /**
+   * The targets, in the order written; empty for every solid in the scene.
+   * A statement by call site — written `{ filePath, line }` or `{ kind:
+   * 'statement', filePath, line }` — stands for what it holds: solids to
+   * cut, or a surface or a face selection to divide. A face picked on a
+   * body (`{ kind: 'face', shapeId, index }`) is a face to divide.
+   */
+  targets: SplitGhostTarget[];
+  /** The plane to cut along, or the sketched edge seeding the cut. Absent when `cut` names the cut. */
+  plane?: GhostPlaneRef;
+  /**
+   * The cut row's picks, when the cut is a surface or a curve — read as the
+   * build reads its cut argument (`SplitCutSource`): a statement as what it
+   * holds (a surface, a curve, a sketch, a face or an edge selection), a
+   * picked face or edge as itself. Faces of selections and picked faces all
+   * flat on one plane stand for that plane, as a planar face selection
+   * does. Absent when `plane` names the cut.
+   */
+  cut?: GhostOperandRef[];
   /**
    * Edit mode: the edited statement's own call site. Its targets are read as
    * of just before it — a body it (or anything after it) took from a target
@@ -520,6 +918,9 @@ export type SplitGhostRequest = {
    */
   exclude?: { filePath: string; line: number };
 };
+
+/** One target of a split preview: a statement by call site (bare, or as an operand ref), or a picked face. */
+export type SplitGhostTarget = { filePath: string; line: number } | GhostOperandRef;
 
 /**
  * The rotate — the transform sibling of the mirror, and like it a ghost that
@@ -752,7 +1153,12 @@ export type Mirror2DGhostRequest = {
  */
 export type GhostSolid = {
   meshes: SceneObjectMesh[];
-  kind?: 'add' | 'remove';
+  /**
+   * `wire` draws the meshes as lines: a curve tool's result, or a curve a
+   * move or a copy carries along with the bodies. `surface` draws a surface
+   * tool's result: a body with no inside, seen from both sides.
+   */
+  kind?: 'add' | 'remove' | 'wire' | 'surface';
   /** Loft side-edge polylines, packed xyz. */
   matchLines?: number[][];
   /**
@@ -786,6 +1192,15 @@ export type FeatureGhostResult =
     frames?: GhostFrame[];
     /** A custom feature's values its `derive()` fixed from the picks, by name — the dialog locks their rows. Absent when it fixed none. */
     derived?: Record<string, FeatureScalar>;
+    /** What the build of these values would warn of (`SceneObject.getWarnings`), for the dialog to show beside the preview. Absent when there is nothing. */
+    warnings?: string[];
+    /**
+     * The bodies are a stand-in, not what the build would make: the build
+     * refuses these values, in these words (a fill's boundary still open,
+     * drawn closed by straight segments). The dialog shows the bodies as
+     * feedback and the refusal beside them. Absent for a true preview.
+     */
+    approximate?: string;
   }
   | {
     ok: false;
@@ -840,6 +1255,18 @@ function buildFeatureGhostInUnit(
 ): FeatureGhostResult {
   // Each arm tests its own feature so the union narrows — `FilletGhostRequest`
   // is keyed on TWO literals, which a negative test can't rule out.
+  if (request.feature === 'extrude' && request.surface) {
+    return buildExtrudeSurfaceGhost(scene, request, meshConfig);
+  }
+  if (request.feature === 'revolve' && request.surface) {
+    return buildRevolveSurfaceGhost(scene, request, meshConfig);
+  }
+  if (request.feature === 'sweep' && request.surface) {
+    return buildSweepSurfaceGhost(scene, request, meshConfig);
+  }
+  if (request.feature === 'loft' && request.surface) {
+    return buildLoftSurfaceGhost(scene, request, meshConfig);
+  }
   if (request.feature === 'extrude' || request.feature === 'revolve') {
     return meshGhostBodies(buildProfileGhost(scene, request), meshConfig);
   }
@@ -857,6 +1284,33 @@ function buildFeatureGhostInUnit(
   }
   if (request.feature === 'helix') {
     return meshGhostBodies(buildHelixGhost(scene, request), meshConfig);
+  }
+  if (request.feature === 'intersection-curve') {
+    return buildIntersectionCurveGhost(scene, request, meshConfig);
+  }
+  if (request.feature === 'projected-curve') {
+    return buildProjectedCurveGhost(scene, request, meshConfig);
+  }
+  if (request.feature === 'offset-curve') {
+    return buildOffsetCurveGhost(scene, request, meshConfig);
+  }
+  if (request.feature === 'bridge') {
+    return buildBridgeGhost(scene, request, meshConfig);
+  }
+  if (request.feature === 'curve') {
+    return buildCompositeCurveGhost(scene, request, meshConfig);
+  }
+  if (request.feature === 'thicken') {
+    return buildThickenGhost(scene, request, meshConfig);
+  }
+  if (request.feature === 'offset-surface') {
+    return buildOffsetSurfaceGhost(scene, request, meshConfig);
+  }
+  if (request.feature === 'fill') {
+    return buildFillGhost(scene, request, meshConfig);
+  }
+  if (request.feature === 'delete-face') {
+    return buildDeleteFaceGhost(scene, request, meshConfig);
   }
   if (request.feature === 'repeat') {
     return buildRepeatGhost(scene, request, meshConfig);
@@ -901,8 +1355,68 @@ function buildFeatureGhostInUnit(
 }
 
 /**
- * Mesh the features that build their own geometry — the swept bodies and the
- * helix's curve — then free every shape they were built from.
+ * The preview of a curve tool: each curve (a wire or an edge) as one ghost
+ * body of kind `wire`. Every shape handed in is freed here once meshed —
+ * the curves, and `scratch`, whatever was built on the way to them.
+ */
+export function ghostOfCurves(curves: Shape[], meshConfig: MeshSettings, scratch: Shape[] = []): FeatureGhostResult {
+  return meshGhostBodies({ solids: curves, scratch, kind: 'wire' }, meshConfig);
+}
+
+/**
+ * The preview of a curve tool built from its dialog's rows of picks:
+ * `build` resolves the rows as the feature's build reads its arguments and
+ * builds the curves, keeping whatever it makes on the way in `scratch`, or
+ * answers null when a pick names what the scene no longer holds. A refusal
+ * of the build (a `BuildError`) is said, since changing a pick or an option
+ * is what the user can do about it. Every shape is freed, whatever the
+ * outcome.
+ */
+export function ghostOfPickedCurves(meshConfig: MeshSettings, build: (scratch: Shape[]) => Shape[] | null): FeatureGhostResult {
+  return ghostOfPicked(meshConfig, build, ghostOfCurves);
+}
+
+/** {@link ghostOfPickedCurves} for a tool that leaves surfaces: `build` answers the sheets. */
+export function ghostOfPickedSheets(meshConfig: MeshSettings, build: (scratch: Shape[]) => Sheet[] | null): FeatureGhostResult {
+  return ghostOfPicked(meshConfig, build, ghostOfSheets);
+}
+
+/** What `build` made of the dialog's picks, drawn by `draw`, or why it made nothing: see {@link ghostOfPickedCurves}. */
+function ghostOfPicked<S extends Shape>(
+  meshConfig: MeshSettings,
+  build: (scratch: Shape[]) => S[] | null,
+  draw: (shapes: S[], meshConfig: MeshSettings, scratch: Shape[]) => FeatureGhostResult,
+): FeatureGhostResult {
+  const scratch: Shape[] = [];
+  let shapes: S[] | null;
+  try {
+    shapes = build(scratch);
+  } catch (error) {
+    scratch.forEach(shape => shape.dispose());
+    return error instanceof BuildError
+      ? { ok: false, reason: error.diagnostic, surface: true }
+      : { ok: false, reason: describeError(error) };
+  }
+  if (!shapes) {
+    scratch.forEach(shape => shape.dispose());
+    return { ok: false, reason: 'Those picks are not in the rendered scene.' };
+  }
+  return draw(shapes, meshConfig, scratch);
+}
+
+/**
+ * The preview of a surface tool: each surface as one ghost body of kind
+ * `surface`. Every shape handed in is freed here once meshed — the sheets,
+ * and `scratch`, whatever was built on the way to them.
+ */
+export function ghostOfSheets(sheets: Sheet[], meshConfig: MeshSettings, scratch: Shape[] = []): FeatureGhostResult {
+  return meshGhostBodies({ solids: sheets, scratch, kind: 'surface' }, meshConfig);
+}
+
+/**
+ * Mesh the features that build their own geometry — the swept bodies, a
+ * curve tool's curves, a surface tool's surfaces — then free every shape
+ * they were built from.
  */
 function meshGhostBodies(built: GhostBuild, meshConfig: MeshSettings): FeatureGhostResult {
   if ('reason' in built) {
@@ -915,7 +1429,11 @@ function meshGhostBodies(built: GhostBuild, meshConfig: MeshSettings): FeatureGh
     for (const solid of built.solids) {
       const meshes = builder.build(solid);
       if (meshes) {
-        solids.push({ meshes, ...(built.matchLines ? { matchLines: built.matchLines(solid) } : {}) });
+        solids.push({
+          meshes,
+          ...(built.kind ? { kind: built.kind } : {}),
+          ...(built.matchLines ? { matchLines: built.matchLines(solid) } : {}),
+        });
       }
     }
     return { ok: true, solids };
@@ -941,6 +1459,10 @@ function buildBandGhost(
   request: FilletGhostRequest,
   meshConfig: MeshSettings,
 ): FeatureGhostResult {
+  const surfaceRefusal = offSolidPickRefusal(scene, request.feature, request.edges);
+  if (surfaceRefusal) {
+    return { ok: false, reason: surfaceRefusal, surface: true };
+  }
   const groups = resolvePickedEdgeGroups(scene, request.edges);
   if (!groups) {
     return { ok: false, reason: 'Those edges are not in the rendered scene.' };
@@ -980,6 +1502,27 @@ function buildBandGhost(
       }
     }
   }
+}
+
+/**
+ * Why the build would refuse the picks for lying off a solid — on a surface
+ * or a curve — or null. The statement takes the picks as one selection, its
+ * first, so the dialog reads the words the apply would give, rather than
+ * drawing nothing with no reason.
+ */
+function offSolidPickRefusal(
+  scene: Scene,
+  feature: SolidReshaper,
+  refs: readonly GhostEntityRef[],
+): string | null {
+  for (const ref of refs) {
+    const owner = findShapeById(scene, ref.shapeId);
+    const given = owner ? offSolidPart(owner, ref.kind) : null;
+    if (given) {
+      return offSolidRefusal(feature, given).diagnostic;
+    }
+  }
+  return null;
 }
 
 /**
@@ -1068,6 +1611,10 @@ function buildShellGhost(
   request: ShellGhostRequest,
   meshConfig: MeshSettings,
 ): FeatureGhostResult {
+  const surfaceRefusal = offSolidPickRefusal(scene, 'shell', request.faces.map(face => ({ ...face, kind: 'face' as const })));
+  if (surfaceRefusal) {
+    return { ok: false, reason: surfaceRefusal, surface: true };
+  }
   const groups = resolvePickedFaceGroups(scene, request.faces);
   if (!groups) {
     return { ok: false, reason: 'Those faces are not in the rendered scene.' };
@@ -1280,7 +1827,7 @@ function resolvePlaneGhostBase(
     return null;
   }
   const face = resolvePickedFace(scene, ref, scratch);
-  if (!face || !FaceQuery.isPlanarFace(face)) {
+  if (!face || !FaceQuery.forBuilding.isPlanar(face)) {
     return null;
   }
   try {
@@ -2202,25 +2749,23 @@ function buildCopyGhost(
   // A copy that follows a repeat copies connectors only — the statement
   // refuses anything else, so nothing else is ever stamped.
   const following = request.kind === 'pattern';
-  const meshes = following ? [] : stampMeshes(
-    copyTargetSolids(scene, targets.filter(target => !(target instanceof Connector)), request.exclude),
+  const stamp = following ? EMPTY_STAMP : targetStamp(
+    copyTargetShapes(scene, targets.filter(target => !(target instanceof Connector)), request.exclude),
     new MeshBuilder(meshConfig),
   );
-  if (meshes.length === 0 && seeds.length === 0) {
+  if (isEmptyStamp(stamp) && seeds.length === 0) {
     return {
       ok: false,
-      reason: following ? 'That statement has no connector to copy.' : 'That statement has no solid to copy.',
+      reason: following ? 'That statement has no connector to copy.' : 'That statement has nothing to copy.',
     };
   }
-  // Every target rides in one body per instance: they move together, and the
-  // overlay draws a mesh list whatever it was gathered from. A connector
-  // target comes back as frames instead — each copy is its seed's frame
-  // moved by the slot's matrix, exactly what `ConnectorCopy.build` does.
+  // Every target rides in the same bodies per instance: they move together,
+  // and the overlay draws a mesh list whatever it was gathered from. A
+  // connector target comes back as frames instead — each copy is its seed's
+  // frame moved by the slot's matrix, exactly what `ConnectorCopy.build` does.
   return {
     ok: true,
-    solids: meshes.length === 0
-      ? []
-      : placed.matrices.map(matrix => ({ meshes: transformMeshes(meshes, matrix) })),
+    solids: placed.matrices.flatMap(matrix => placeStamp(stamp, matrix)),
     frames: placed.matrices.flatMap(matrix => seeds.map(frame => toGhostFrame(frame.applyMatrix(matrix)))),
   };
 }
@@ -2343,8 +2888,71 @@ function followedRepeatMatrices(
 }
 
 /**
- * The bodies a copy's, mirror's or rotate's targets hand it — what the
- * statement reads at its own point in the file. A named target stands for
+ * What a move or a copy carries, meshed once and split by how the overlay
+ * draws it: solids, surfaces, and curves drawn as lines.
+ */
+type TargetStamp = { solids: SceneObjectMesh[]; surfaces: SceneObjectMesh[]; curves: SceneObjectMesh[] };
+
+const EMPTY_STAMP: TargetStamp = { solids: [], surfaces: [], curves: [] };
+
+function targetStamp(shapes: Shape[], builder: MeshBuilder): TargetStamp {
+  return {
+    solids: stampMeshes(shapes.filter(shape => shape.isSolid()), builder),
+    surfaces: stampMeshes(shapes.filter(shape => shape.isBody() && !shape.isSolid()), builder),
+    curves: stampMeshes(shapes.filter(shape => !shape.isBody()), builder),
+  };
+}
+
+function isEmptyStamp(stamp: TargetStamp): boolean {
+  return stamp.solids.length === 0 && stamp.surfaces.length === 0 && stamp.curves.length === 0;
+}
+
+/**
+ * One instance of a stamp under `matrix`. `solidKind` colours the solids
+ * (and the surfaces, except red: a surface has no material to cut, so a
+ * removing mirror adds its image like any other); without it the overlay's
+ * own kind applies.
+ */
+function placeStamp(stamp: TargetStamp, matrix: Matrix4, solidKind?: 'add' | 'remove'): GhostSolid[] {
+  const placed: GhostSolid[] = [];
+  if (stamp.solids.length > 0) {
+    placed.push({ meshes: transformMeshes(stamp.solids, matrix), ...(solidKind ? { kind: solidKind } : {}) });
+  }
+  if (stamp.surfaces.length > 0) {
+    const kind = solidKind === 'remove' ? 'add' : solidKind;
+    placed.push({ meshes: transformMeshes(stamp.surfaces, matrix), ...(kind ? { kind } : {}) });
+  }
+  if (stamp.curves.length > 0) {
+    placed.push({ meshes: transformMeshes(stamp.curves, matrix), kind: 'wire' });
+  }
+  return placed;
+}
+
+/**
+ * The shapes a move or a copy takes from its targets, read as
+ * {@link copyTargetSolids} reads solids: every body — solids and surfaces —
+ * wherever the features since left it, and the curves each target shows at
+ * the statement's point (a helix a sweep used and hid is not carried).
+ */
+function copyTargetShapes(
+  scene: Scene,
+  targets: SceneObject[],
+  exclude: { filePath: string; line: number } | undefined,
+): Shape[] {
+  const blocked = builtFrom(scene, exclude);
+  const live = liveBodiesIn(targets, readBefore(blocked));
+  const bodies = live.length > 0
+    ? live.map(held => held.body)
+    : targets.flatMap(target => target.getShapes(undefined, undefined, new Set<SceneObject>()).filter(shape => shape.isBody()));
+  const shown = new Set(scene.getAllSceneObjects().filter(obj => !blocked?.has(obj)));
+  const curves = targets.flatMap(target => target.getShapes(undefined, undefined, shown)
+    .filter(shape => shape.isEdge() || shape.isWire()));
+  return [...new Set([...bodies, ...curves])];
+}
+
+/**
+ * The solids a statement's targets hand it — what the statement reads at its
+ * own point in the file. A named target stands for
  * the body it built wherever the features since left it (`liveOperandShapes`
  * in the build; `liveSolidsIn` here), so a target a later fillet or move
  * took is read as that feature left it. The ghost reads the finished scene,
@@ -2366,8 +2974,7 @@ function copyTargetSolids(
   targets: SceneObject[],
   exclude: { filePath: string; line: number } | undefined,
 ): Shape[] {
-  const blocked = builtFrom(scene, exclude);
-  const live = liveSolidsIn(targets, blocked ? { through: remover => !blocked.has(remover) } : {});
+  const live = liveSolidsIn(targets, readBefore(builtFrom(scene, exclude)));
   if (live.length > 0) {
     return [...new Set(live.map(held => held.solid))];
   }
@@ -2376,6 +2983,16 @@ function copyTargetSolids(
     solids.push(...target.getShapes(undefined, 'solid', new Set<SceneObject>()));
   }
   return [...new Set(solids)];
+}
+
+/**
+ * How a ghost follows its operands' bodies: through every removal, or —
+ * re-authoring a statement, with `blocked` that statement and everything
+ * built after it ({@link builtFrom}) — through none of theirs, so the
+ * operands read as of just before it.
+ */
+function readBefore(blocked: Set<SceneObject> | null): LiveSolidOptions {
+  return blocked ? { through: remover => !blocked.has(remover) } : {};
 }
 
 /**
@@ -2402,7 +3019,7 @@ function builtFrom(scene: Scene, ref: { filePath: string; line: number } | undef
  * (mirror-shape.ts:78-86), so the stamp is the targets' own meshes through
  * `transformMeshes` — which flips the winding a negative-determinant matrix
  * inverts, exactly as the applied mirror's mesh path does. The targets read
- * through {@link copyTargetSolids}: a body a later feature took is read as
+ * through {@link copyTargetShapes}: a body a later feature took is read as
  * that feature left it, and in the edit dialog `exclude` keeps the applied
  * mirror — whose default op FUSES the very bodies its ghost draws — from
  * handing the ghost its own result.
@@ -2425,20 +3042,14 @@ function buildMirrorGhost(
     if (targets.length === 0) {
       return { ok: false, reason: 'That solid is not in the rendered scene.' };
     }
-    const meshes = stampMeshes(copyTargetSolids(scene, targets, request.exclude), new MeshBuilder(meshConfig));
-    if (meshes.length === 0) {
-      return { ok: false, reason: 'That statement has no solid to mirror.' };
+    const stamp = targetStamp(copyTargetShapes(scene, targets, request.exclude), new MeshBuilder(meshConfig));
+    if (isEmptyStamp(stamp)) {
+      return { ok: false, reason: 'That statement has nothing to mirror.' };
     }
     const [matrix] = buildMirrorGhostMatrices(plane);
-    return {
-      ok: true,
-      solids: [{
-        meshes: transformMeshes(meshes, matrix),
-        // A removing mirror carves its reflection out of the scene — the
-        // ghost wears the cut's red. Fused and standalone bodies both arrive.
-        kind: request.op === 'remove' ? 'remove' : 'add',
-      }],
-    };
+    // A removing mirror carves its reflection out of the scene — the ghost
+    // wears the cut's red. Fused and standalone bodies both arrive.
+    return { ok: true, solids: placeStamp(stamp, matrix, request.op === 'remove' ? 'remove' : 'add') };
   } finally {
     for (const shape of scratch) {
       shape.dispose();
@@ -2469,34 +3080,76 @@ function resolveSketchEdgeCutter(
 }
 
 /**
- * What a split ghost cuts with: a sketched edge's plane or sheet, else the
- * plane the slot names, resolved as a mirror's is.
+ * What a split ghost cuts with: the cut row's picks read as the build reads
+ * its cut argument ({@link resolveSplitCutPicks}); else a sketched edge's
+ * plane or sheet, or the plane the slot names, resolved as a mirror's is.
+ * Null when the scene no longer holds what the request names.
  */
-function resolveSplitCutter(scene: Scene, ref: GhostPlaneRef, scratch: Shape[]): SplitCutter | null {
+function resolveSplitCutter(scene: Scene, request: SplitGhostRequest, scratch: Shape[]): ResolvedCut | null {
+  if (request.cut) {
+    return resolveSplitCutPicks(scene, request.cut, request.exclude, scratch);
+  }
+  const ref = request.plane;
+  if (!ref) {
+    return null;
+  }
   if (ref.kind === 'sketchEdge') {
     const cutter = resolveSketchEdgeCutter(scene, ref);
-    if (!cutter) {
-      return null;
-    }
-    return cutter.kind === 'plane'
-      ? { kind: 'plane', plane: cutter.plane }
-      : { kind: 'sheet', edges: cutter.edges.map(edge => edge.getShape()), normal: cutter.normal };
+    return cutter ? SplitCutSource.ofSketchEdge(cutter) : null;
   }
   const plane = resolveGhostPlane(scene, ref, scratch);
   return plane ? { kind: 'plane', plane } : null;
 }
 
 /**
- * The split branch. The cut resolves the way a mirror's plane does — plus
- * the seed edge's own forms, a line's plane and a curve's sheet; the targets read
- * through {@link copyTargetSolids} (every solid of the scene when the
- * statement names none), so the body a later feature took is read as that
- * feature left it, and in the edit dialog `exclude` keeps the applied split —
- * which CONSUMES its targets' bodies for its pieces — from handing the ghost
- * its own pieces. The quad spans the bounds of the bodies the plane crosses
- * (all the targets, when it crosses none, so the user sees where it is). A
- * dropped side runs the real splitter on each body, so what the ghost paints
- * red is exactly what the apply removes.
+ * The cut row's picks as the build reads its cut argument
+ * (`SplitCutSource.ofOperands`): each statement as the object at its call
+ * site that holds a curve, faces or a body — read as of just before the
+ * statement `exclude` names — and the faces and edges picked one by one.
+ * Null when a pick names nothing the scene holds.
+ */
+function resolveSplitCutPicks(
+  scene: Scene,
+  refs: GhostOperandRef[],
+  exclude: { filePath: string; line: number } | undefined,
+  scratch: Shape[],
+): ResolvedCut | null {
+  if (refs.length === 0) {
+    return null;
+  }
+  const objects: SceneObject[] = [];
+  const picked: Shape[] = [];
+  for (const ref of refs) {
+    const pick = ref.kind === 'statement'
+      ? curveRowHolder(scene, ref) ?? findByLocation(scene, ref, obj => !obj.isContainer() && !(obj instanceof PlaneObjectBase)
+        && obj.getShapes(undefined, undefined, new Set<SceneObject>()).some(shape => shape.isBody() || shape.isFace()))
+      : ref.kind === 'face'
+        ? resolvePickedFace(scene, ref, scratch)
+        : resolvePickedEdge(scene, ref, scratch);
+    if (!pick) {
+      return null;
+    }
+    if (pick instanceof SceneObject) {
+      objects.push(pick);
+    } else {
+      picked.push(pick);
+    }
+  }
+  return SplitCutSource.ofOperands(objects, picked, allObjects(scene), readBefore(builtFrom(scene, exclude)));
+}
+
+/**
+ * The split branch. The cut resolves the way the build reads its argument
+ * ({@link resolveSplitCutter}); the targets read as the build reads them
+ * (`SplitStock`, through {@link splitGhostStock}) — their solids, or the
+ * bodies owning the faces they name, or every solid of the scene when the
+ * statement names none — so the body a later feature took is read as that
+ * feature left it, and in the edit dialog `exclude` keeps the applied split
+ * — which CONSUMES its targets' bodies — from handing the ghost its own
+ * result. The build's refusals come first (`SplitCutSource.refuse`). Each
+ * body runs the real kernel call, so what the ghost paints is exactly what
+ * the apply makes. The cut is drawn over the bodies it divides (all the
+ * targets, when it divides none, so the user sees where it is).
  */
 function buildSplitGhost(
   scene: Scene,
@@ -2505,55 +3158,54 @@ function buildSplitGhost(
 ): FeatureGhostResult {
   const scratch: Shape[] = [];
   try {
-    const cutter = resolveSplitCutter(scene, request.plane, scratch);
+    const cutter = resolveSplitCutter(scene, request, scratch);
     if (!cutter) {
       return { ok: false, reason: 'That cut is not in the rendered scene.' };
     }
-
-    let solids: Shape[];
-    if (request.targets.length === 0) {
-      solids = copyTargetSolids(scene, allObjects(scene).filter(obj => !obj.isContainer()), request.exclude);
-    } else {
-      const targets = targetObjectsAt(scene, request.targets);
-      if (targets.length === 0) {
-        return { ok: false, reason: 'That solid is not in the rendered scene.' };
-      }
-      solids = copyTargetSolids(scene, targets, request.exclude);
+    const stock = splitGhostStock(scene, request, scratch);
+    if (!stock) {
+      return { ok: false, reason: 'That target is not in the rendered scene.' };
     }
-    solids = solids.filter(shape => shape.isSolid());
-    if (solids.length === 0) {
+    const { mode, bodies } = stock;
+    SplitCutSource.refuse(cutter, { mode, bodies, named: request.targets.length > 0, keep: request.keep });
+    if (bodies.length === 0) {
       return { ok: false, reason: 'That statement has no solid to split.' };
     }
 
     const builder = new MeshBuilder(meshConfig);
     const out: GhostSolid[] = [];
-    const crossed: Shape[] = [];
-    for (const solid of solids) {
-      const { pieces } = SplitOps.splitSolid(ColorTransfer.plain(solid), cutter);
-      if (pieces.length === 0) {
+    const divided: Shape[] = [];
+    for (const body of bodies) {
+      const pieces = mode === 'solid'
+        ? splitGhostSolid(body, cutter, request.keep, scratch)
+        : splitGhostFaces(body, cutter, request.keep, scratch);
+      if (!pieces) {
         continue;
       }
-      crossed.push(solid);
-      for (const piece of pieces) {
-        scratch.push(piece.solid);
-        if (request.keep !== 'both' && piece.side !== request.keep) {
-          const meshes = builder.build(piece.solid);
-          if (meshes) {
-            out.push({ meshes, kind: 'remove' });
-          }
+      divided.push(body.shape);
+      for (const { shapes, kind } of pieces) {
+        const meshes = shapes.flatMap(shape => builder.build(shape) ?? []);
+        if (meshes.length > 0) {
+          out.push({ meshes, kind });
         }
       }
     }
 
-    const tool = splitGhostTool(cutter, crossed.length > 0 ? crossed : solids);
-    scratch.push(tool.shape);
-    const meshes = builder.build(tool.shape);
-    if (meshes) {
-      out.unshift({ meshes, plane: { normal: toVector3Wire(tool.normal), center: toVector3Wire(tool.center) } });
+    const tool = splitGhostTool(cutter, divided.length > 0 ? divided : bodies.map(body => body.shape), scratch);
+    const meshes = tool.shapes.flatMap(shape => builder.build(shape) ?? []);
+    if (meshes.length > 0) {
+      out.unshift({
+        meshes,
+        ...(tool.kind ? { kind: tool.kind } : {}),
+        plane: { normal: toVector3Wire(tool.normal), center: toVector3Wire(tool.center) },
+      });
     }
-    return { ok: true, solids: out };
+    const undivided = divided.length === 0 && mode === 'face';
+    return { ok: true, solids: out, ...(undivided ? { warnings: [Split.NOT_DIVIDED] } : {}) };
   } catch (error) {
-    return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+    return error instanceof BuildError
+      ? { ok: false, reason: error.diagnostic, surface: true }
+      : { ok: false, reason: error instanceof Error ? error.message : String(error) };
   } finally {
     for (const shape of scratch) {
       shape.dispose();
@@ -2561,35 +3213,167 @@ function buildSplitGhost(
   }
 }
 
+/** One thing a split ghost draws of a body — a piece, or a division's edges — meshed as one ghost solid of `kind`. */
+type SplitGhostPiece = { shapes: Shape[]; kind: 'remove' | 'surface' | 'wire' };
+
 /**
- * The tool a split ghost draws, with the frame its normal arrow stands on
- * (the arrow points at the front side). A plane draws as a square centred
- * on the projection of the bodies' joint bounds centre, reaching a little
- * past their farthest corner so the cut reads as going all the way
- * through; a sheet draws as the very sheet the split cuts with, sized to
- * the same bounds, its arrow on the curve nearest that centre.
+ * A solid cut in the ghost: when one side is dropped, the pieces that go
+ * (the kept ones are on screen already). Null when the cut does not divide
+ * it. Every shape made joins the scratch; the history and the colours the
+ * kernel call carried are freed here.
  */
-function splitGhostTool(cutter: SplitCutter, solids: Shape[]): { shape: Shape; normal: Vector3d; center: Point } {
-  const bbox = ShapeOps.unionBoundingBoxes(solids.map(solid => ShapeOps.getBoundingBox(solid)));
+function splitGhostSolid(body: StockBody, cutter: ResolvedCut, keep: SplitGhostRequest['keep'], scratch: Shape[]): SplitGhostPiece[] | null {
+  const { pieces, history, colors } = SplitOps.splitSolid(ColorTransfer.plain(body.shape), cutter);
+  scratch.push(...pieces.map(piece => piece.body));
+  releaseSplitRecords(history, colors);
+  if (pieces.length === 0) {
+    return null;
+  }
+  return pieces
+    .filter(piece => keep !== 'both' && piece.side !== keep)
+    .map(piece => ({ shapes: [piece.body], kind: 'remove' as const }));
+}
+
+/**
+ * A body's faces divided in the ghost: for a solid, the edges the cut drew
+ * on them (`wire`); for a surface, the surfaces it fell into (`surface`)
+ * and the faces a kept side dropped (`remove`). Null when the cut divides
+ * none of them. Every shape made joins the scratch; the history and the
+ * colours are freed here, the drawn edges copied out first.
+ */
+function splitGhostFaces(body: StockBody, cutter: ResolvedCut, keep: SplitGhostRequest['keep'], scratch: Shape[]): SplitGhostPiece[] | null {
+  const { shape, faces, whole, name } = body;
+  const targets = shape.isSheet() && whole ? null : faces!.map(face => face.getShape() as TopoDS_Face);
+  const result = SplitOps.splitFaces(ColorTransfer.plain(shape), targets, cutter, { keep, name });
+  const made = result.bodies.map(divided => divided.body);
+  scratch.push(...made, ...result.dropped);
+  try {
+    if (!result.history) {
+      return null;
+    }
+    if (shape.isSolid()) {
+      const division = result.history.addedEdges.map(edge => Edge.fromTopoDSEdge(Explorer.toEdge(edge.getShape())));
+      scratch.push(...division);
+      return [{ shapes: division, kind: 'wire' }];
+    }
+    // What the apply holds: each surface merged back where the cut left a periodic face in fragments.
+    const surfaces = result.bodies.map(divided => {
+      const merge = SplitOps.mergeFragments(divided);
+      if (!merge) {
+        return divided.body;
+      }
+      merge.cleanup.dispose();
+      scratch.push(merge.divided.body);
+      return merge.divided.body;
+    });
+    return [
+      ...surfaces.map(sheet => ({ shapes: [sheet], kind: 'surface' as const })),
+      ...result.dropped.map(sheet => ({ shapes: [sheet], kind: 'remove' as const })),
+    ];
+  } finally {
+    releaseSplitRecords(result.history, result.colors);
+  }
+}
+
+/** Frees what a split's kernel call recorded that a preview has no use for: its history's wrappers and the colours it carried. */
+function releaseSplitRecords(history: ShapeHistory | null, colors: Parameters<typeof ColorTransfer.disposeCarried>[0]): void {
+  if (history) {
+    for (const wrapper of ShapeHistoryTracker.shapesOf(history)) {
+      wrapper.dispose();
+    }
+  }
+  ColorTransfer.disposeCarried(colors);
+}
+
+/**
+ * The mode and the bodies a split ghost works on, read as the build reads
+ * its targets (`SplitStock`), as of just before the statement `exclude`
+ * names: each target statement — of the objects at its call site, those
+ * holding bodies or faces — or picked face; without targets, every solid of
+ * the scene. Null when a target names nothing the scene holds.
+ */
+function splitGhostStock(scene: Scene, request: SplitGhostRequest, scratch: Shape[]): { mode: SplitMode; bodies: StockBody[] } | null {
+  const options = readBefore(builtFrom(scene, request.exclude));
+  if (request.targets.length === 0) {
+    const objects = allObjects(scene).filter(obj => !obj.isContainer());
+    const seen = new Set<Shape>();
+    const solids = liveSolidsIn(objects, options).filter(({ solid }) => !seen.has(solid) && !!seen.add(solid));
+    return { mode: 'solid', bodies: SplitStock.inScope(solids) };
+  }
+  const targets: SplitTarget[] = [];
+  for (const ref of request.targets) {
+    if ('kind' in ref && ref.kind !== 'statement') {
+      const face = ref.kind === 'face' ? resolvePickedFace(scene, ref, scratch) : null;
+      if (!face) {
+        return null;
+      }
+      targets.push(face);
+      continue;
+    }
+    const objects = targetObjectsAt(scene, [ref]);
+    if (objects.length === 0) {
+      return null;
+    }
+    const holding = objects.filter(obj => liveOperandShapes(obj, undefined, undefined, options).some(({ shape }) => shape.isBody() || shape.isFace()));
+    targets.push(...(holding.length > 0 ? holding : objects));
+  }
+  return SplitStock.read(targets, allObjects(scene), options);
+}
+
+/**
+ * The cut a split ghost draws — the shapes, which join `scratch`, and the
+ * frame its front arrow stands on (the arrow points at the front side). A
+ * plane draws as a square centred on the projection of the bodies' joint
+ * bounds centre, reaching a little past their farthest corner so the cut
+ * reads as going all the way through; a sheet draws as the very sheet the
+ * split cuts with, sized to the same bounds, its arrow on the curve nearest
+ * that centre. A cutting surface draws as its faces, its arrow along the
+ * normal of the face nearest that centre; a curve as its edges (`wire`),
+ * its arrow across the curve on the surface it cuts.
+ */
+function splitGhostTool(
+  cutter: ResolvedCut,
+  bodies: Shape[],
+  scratch: Shape[],
+): { shapes: Shape[]; normal: Vector3d; center: Point; kind?: 'wire' } {
+  const bbox = ShapeOps.unionBoundingBoxes(bodies.map(body => ShapeOps.getBoundingBox(body)));
   const middle = new Point(
     (bbox.minX + bbox.maxX) / 2,
     (bbox.minY + bbox.maxY) / 2,
     (bbox.minZ + bbox.maxZ) / 2,
   );
+  const drawn = <S extends Shape>(shapes: S[]): S[] => {
+    scratch.push(...shapes);
+    return shapes;
+  };
   if (cutter.kind === 'sheet') {
-    const shape = ShapeFactory.fromShape(SplitOps.makeSheetTool(cutter, bbox));
+    const [shape] = drawn([ShapeFactory.adopt(SplitOps.makeSheetTool(cutter, bbox))]);
     const { foot, front } = SplitOps.sheetFrontAt(middle, cutter);
     // The arrow sits on the sheet at the height of the bounds' centre.
     const lift = middle.subtract(foot).toVector3d().dot(cutter.normal);
-    return { shape, normal: front, center: foot.add(cutter.normal.multiply(lift)) };
+    return { shapes: [shape], normal: front, center: foot.add(cutter.normal.multiply(lift)) };
+  }
+  if (cutter.kind === 'surface') {
+    const faces = drawn(cutter.faces.map(face => Face.fromTopoDSFace(Explorer.toFace(face))));
+    const near = FaceOps.nearestOnSurfaceRaw(FaceOps.nearest(middle, cutter.faces)!, middle);
+    return { shapes: drawn(SheetOps.fromFaces(faces)), normal: near?.normal ?? new Vector3d(0, 0, 1), center: near?.point ?? middle };
+  }
+  if (cutter.kind === 'curve') {
+    const edges = drawn(cutter.edges.map(edge => Edge.fromTopoDSEdge(Explorer.toEdge(edge))));
+    const surfaceFaces = bodies.flatMap(body => body.isBody() ? (body as BodyShape).getFaces() : []);
+    const { foot } = SplitOps.nearestOnCurve(middle, cutter.edges);
+    const face = FaceOps.nearest(foot, surfaceFaces);
+    const normal = (face ? FaceOps.nearestOnSurfaceRaw(face.getShape() as TopoDS_Face, foot)?.normal : null) ?? new Vector3d(0, 0, 1);
+    const { front } = SplitOps.curveFrontAt(middle, cutter.edges, SplitOps.seenFrom(cutter, normal));
+    return { shapes: edges, normal: front, center: foot, kind: 'wire' };
   }
   const plane = cutter.plane;
   const center = plane.projectPoint(middle);
   const reach = Math.max(...ShapeOps.boundingBoxCorners(bbox).map(corner => corner.distanceTo(center)));
   const halfSize = (Number.isFinite(reach) && reach > 0 ? reach : mmTol(50)) * 1.1;
   const quadPlane = new Plane(center, plane.xDirection, plane.normal);
-  const face = Face.fromTopoDSFace(FaceOps.makeSquareFace(quadPlane, halfSize));
-  return { shape: face, normal: plane.normal, center };
+  const [face] = drawn([Face.fromTopoDSFace(FaceOps.makeSquareFace(quadPlane, halfSize))]);
+  return { shapes: [face], normal: plane.normal, center };
 }
 
 /**
@@ -2598,7 +3382,7 @@ function splitGhostTool(cutter: SplitCutter, solids: Shape[]): { shape: Shape; n
  * (rotate.ts:63-78), so the stamp is the targets' own meshes through
  * `transformMeshes` — the exact `ghostRotation` matrix the repeat's rotate
  * kind stamps with, which is itself the apply's `Matrix4.fromRotationAroundAxis`.
- * The targets read through {@link copyTargetSolids}: a body a later feature
+ * The targets read through {@link copyTargetShapes}: a body a later feature
  * took is read as that feature left it, and in the edit dialog `exclude`
  * keeps the applied rotate — a move CONSUMES its targets' bodies — from
  * handing the ghost its own turned body. A full-turn angle stamps nothing — the bodies land exactly where they
@@ -2627,18 +3411,15 @@ function buildRotateGhost(
   if (targets.length === 0) {
     return { ok: false, reason: 'That solid is not in the rendered scene.' };
   }
-  const meshes = stampMeshes(copyTargetSolids(scene, targets, request.exclude), new MeshBuilder(meshConfig));
-  if (meshes.length === 0) {
-    return { ok: false, reason: 'That statement has no solid to rotate.' };
+  const stamp = targetStamp(copyTargetShapes(scene, targets, request.exclude), new MeshBuilder(meshConfig));
+  if (isEmptyStamp(stamp)) {
+    return { ok: false, reason: 'That statement has nothing to rotate.' };
   }
-  return {
-    ok: true,
-    solids: [{ meshes: transformMeshes(meshes, matrix), kind: 'add' }],
-  };
+  return { ok: true, solids: placeStamp(stamp, matrix, 'add') };
 }
 
 /**
- * The translate: the target solids' own bodies, every target stamped into one
+ * The translate: the targets' own bodies and curves, every target stamped into one
  * instance under the single translation the apply itself uses. Targets are
  * read where the features since left them, and in the edit dialog `exclude`
  * keeps the applied translate — a move CONSUMES its targets' bodies — from
@@ -2659,29 +3440,41 @@ function buildTranslateGhost(
   if (targets.length === 0) {
     return { ok: false, reason: 'That solid is not in the rendered scene.' };
   }
-  const meshes = stampMeshes(copyTargetSolids(scene, targets, request.exclude), new MeshBuilder(meshConfig));
-  if (meshes.length === 0) {
-    return { ok: false, reason: 'That statement has no solid to translate.' };
+  const stamp = targetStamp(copyTargetShapes(scene, targets, request.exclude), new MeshBuilder(meshConfig));
+  if (isEmptyStamp(stamp)) {
+    return { ok: false, reason: 'That statement has nothing to translate.' };
   }
   const [x, y, z] = request.translation;
-  return {
-    ok: true,
-    solids: [{ meshes: transformMeshes(meshes, Matrix4.fromTranslation(x, y, z)), kind: 'add' }],
-  };
+  return { ok: true, solids: placeStamp(stamp, Matrix4.fromTranslation(x, y, z), 'add') };
 }
 
 /** The bodies to mesh, or why the request names something the scene lost. */
-type GhostBuild = { solids: Shape[]; scratch: Shape[]; matchLines?: (solid: Shape) => number[][] } | { reason: string; surface?: boolean };
+type GhostBuild =
+  | {
+    solids: Shape[];
+    scratch: Shape[];
+    /** What every body is drawn as, when the dialog's own add/remove color is not it. */
+    kind?: GhostSolid['kind'];
+    matchLines?: (solid: Shape) => number[][];
+  }
+  | { reason: string; surface?: boolean };
 
 /** The single-profile features: one sketch in, its swept body out. */
 function buildProfileGhost(
   scene: Scene,
   request: ExtrudeGhostRequest | RevolveGhostRequest,
 ): GhostBuild {
-  if (request.feature === 'extrude' && 'kind' in request.profile) {
-    return buildFaceExtrudeGhost(scene, request, request.profile);
+  if ('kind' in request.profile) {
+    if (request.feature === 'extrude' && request.profile.kind === 'face') {
+      return buildFaceExtrudeGhost(scene, request, request.profile);
+    }
+    // Edges are a surface's profile: a solid has no face to sweep from them.
+    const refusal = request.feature === 'revolve'
+      ? UnfillableProfile.noFace('revolve', false)
+      : UnfillableProfile.noFace(request.op === 'remove' ? 'cut' : 'extrude');
+    return { reason: refusal.diagnostic, surface: true };
   }
-  const profile = findProfile(scene, request.profile as { filePath: string; line: number });
+  const profile = findProfile(scene, request.profile);
   if (!profile) {
     return { reason: 'That sketch is not in the rendered scene.' };
   }
@@ -2702,14 +3495,14 @@ function buildProfileGhost(
       if (!axis) {
         return { reason: 'That axis is not in the rendered scene.' };
       }
-      return withPickedScratch(buildRevolveGhostSolids(source, {
+      return refusedOrBuilt(withPickedScratch(buildRevolveGhostSolids(source, {
         op: request.op,
         angle: request.angle,
         symmetric: request.symmetric,
         thin: request.thin,
         axis,
         faces: picked?.faces,
-      }), picked);
+      }), picked));
     }
     const target = request.toFace ? resolveExtrudeTarget(scene, request.toFace, profile, targetScratch) : undefined;
     if (request.toFace && !target) {
@@ -2730,11 +3523,7 @@ function buildProfileGhost(
     }), picked);
     built.scratch.push(...targetScratch);
     targetScratch.length = 0;
-    if (built.refusal) {
-      disposeBuilt(built);
-      return { reason: built.refusal, surface: true };
-    }
-    return built;
+    return refusedOrBuilt(built);
   } catch (err) {
     disposePicked(picked);
     throw err;
@@ -2745,6 +3534,114 @@ function buildProfileGhost(
       shape.dispose();
     }
   }
+}
+
+/**
+ * A solid preview's bodies, or the refusal the build would give in their
+ * place, marked for the dialog to show. A refused build's shapes are freed.
+ */
+function refusedOrBuilt(built: { solids: Shape[]; scratch: Shape[]; refusal?: string }): GhostBuild {
+  if (built.refusal) {
+    disposeBuilt(built);
+    return { reason: built.refusal, surface: true };
+  }
+  return built;
+}
+
+/**
+ * What a feature's surface build makes of a profile read either way — a
+ * scene object, or edges — by the call the build makes: the one thing the
+ * previews of the features that sweep a profile into a surface hand
+ * {@link surfaceProfileSheets}.
+ */
+type ProfileSurfaces = (profile: SurfaceProfile) => SweptSurfaceParts;
+
+/**
+ * The surfaces a feature in surface mode makes of the dialog's profile,
+ * read as the build reads it: a statement's curves, the picked edges
+ * (whose wrappers join `scratch`), or several statements and the picked
+ * edges together. Null when the profile names what the
+ * scene no longer holds. What the build refuses is thrown, in its words.
+ */
+function surfaceProfileSheets(
+  scene: Scene,
+  profile: GhostCurveProfileRef,
+  scratch: Shape[],
+  surfaces: ProfileSurfaces,
+): Sheet[] | null {
+  const statements = 'kind' in profile ? (profile.kind === 'curves' ? profile.statements : []) : [profile];
+  const sources = statements.map(ref => curveRowHolder(scene, ref));
+  if (sources.some(source => source === null)) {
+    return null;
+  }
+  const refs = 'kind' in profile ? profile.edges : [];
+  const picked = refs.length > 0 ? resolvePickedEdges(scene, refs, scratch) : [];
+  return picked ? surfaces({ sources: sources as SceneObject[], picked }).sheets : null;
+}
+
+/**
+ * The extrude's preview in surface mode: the profile read as the build
+ * reads it — a statement's curves, or the picked edges — and swept across
+ * the statement's extent by the call the build makes (`ExtrudeSurface`). A
+ * profile naming what the scene no longer holds shows nothing, and so do
+ * distances that describe no extent yet; what the build refuses — an option
+ * a surface cannot carry, a face as the profile, a profile with no curve,
+ * one that forks or lies in no plane — is said, since changing a pick or an
+ * option is what the user can do about it.
+ */
+function buildExtrudeSurfaceGhost(
+  scene: Scene,
+  request: ExtrudeGhostRequest,
+  meshConfig: MeshSettings,
+): FeatureGhostResult {
+  return ghostOfPickedSheets(meshConfig, scratch => {
+    const profile = request.profile;
+    ExtrudeSurface.refuseSolidValues({
+      thin: request.thin !== null,
+      draft: !!request.draft,
+      region: request.regions !== undefined,
+      upToFace: request.toFace !== undefined,
+      faceProfile: 'kind' in profile && profile.kind === 'face',
+    });
+    const extent = ghostExtent({ ...request, op: 'new', throughAllLength: 0 });
+    if (!extent?.span()) {
+      return [];
+    }
+    // A face was refused above.
+    return surfaceProfileSheets(scene, profile as GhostCurveProfileRef, scratch, read => ExtrudeSurface.of(read, extent));
+  });
+}
+
+/**
+ * The revolve's preview in surface mode: the profile read as the build
+ * reads it — a statement's curves, or the picked edges — and turned about
+ * the axis by the call the build makes (`RevolveSurface`). A profile or an
+ * axis naming what the scene no longer holds shows nothing, and so does an
+ * angle still at zero; what the build refuses — an option a surface cannot
+ * carry, a profile with no curve, one that forks, lies on the axis or
+ * crosses it — is said, since changing a pick or an option is what the
+ * user can do about it.
+ */
+function buildRevolveSurfaceGhost(
+  scene: Scene,
+  request: RevolveGhostRequest,
+  meshConfig: MeshSettings,
+): FeatureGhostResult {
+  return ghostOfPickedSheets(meshConfig, scratch => {
+    RevolveSurface.refuseSolidValues({
+      thin: request.thin !== null,
+      region: request.regions !== undefined,
+    });
+    if (!request.angle) {
+      return [];
+    }
+    const axis = resolveGhostAxis(scene, request.axis);
+    if (!axis) {
+      return null;
+    }
+    const turn = RevolveTurn.of(axis, request.angle, request.symmetric);
+    return surfaceProfileSheets(scene, request.profile, scratch, read => RevolveSurface.of(read, turn));
+  });
 }
 
 /**
@@ -3069,7 +3966,8 @@ function buildRibGhost(scene: Scene, request: RibGhostRequest): GhostBuild {
   }
 
   const geometries = profileEdges(spine);
-  return buildRibGhostSolids(
+  // A spine that forks is the build's refusal, said in the dialog.
+  const built = sayingRefusal(() => buildRibGhostSolids(
     { getGeometries: () => geometries, getPlane: () => plane },
     scopeShapes,
     {
@@ -3078,7 +3976,8 @@ function buildRibGhost(scene: Scene, request: RibGhostRequest): GhostBuild {
       extend: request.extend,
       draft: request.draft,
     },
-  );
+  ));
+  return 'reason' in built ? built : built.answer;
 }
 
 /**
@@ -3088,6 +3987,10 @@ function buildRibGhost(scene: Scene, request: RibGhostRequest): GhostBuild {
  * the caller, or freed on the spot when the answer is a refusal.
  */
 function buildSweepGhost(scene: Scene, request: SweepGhostRequest): GhostBuild {
+  if ('kind' in request.profile) {
+    // Edges are a surface's profile: a solid has no face to sweep from them.
+    return { reason: UnfillableProfile.noFace('sweep', false).diagnostic, surface: true };
+  }
   const profile = findProfile(scene, request.profile);
   if (!profile) {
     return { reason: 'That sketch is not in the rendered scene.' };
@@ -3100,7 +4003,11 @@ function buildSweepGhost(scene: Scene, request: SweepGhostRequest): GhostBuild {
   const scratch: Shape[] = [];
   let solids: Shape[] | null = null;
   try {
-    const path = resolveGhostPath(scene, request.path, scratch);
+    const resolved = sayingRefusal(() => resolveGhostPath(scene, request.path, scratch));
+    if ('reason' in resolved) {
+      return resolved;
+    }
+    const path = resolved.answer;
     if (!path) {
       return { reason: 'That path is not in the rendered scene.' };
     }
@@ -3121,6 +4028,9 @@ function buildSweepGhost(scene: Scene, request: SweepGhostRequest): GhostBuild {
       },
     );
     scratch.push(...built.scratch);
+    if (built.refusal) {
+      return { reason: built.refusal, surface: true };
+    }
     solids = built.solids;
     return { solids, scratch };
   } finally {
@@ -3135,14 +4045,44 @@ function buildSweepGhost(scene: Scene, request: SweepGhostRequest): GhostBuild {
 }
 
 /**
- * The spine a ghost sweep runs along, as `Sweep.getSpineWire` would build it
- * (sweep.ts:224 → `wireFromSceneObjectEdges`): every edge the slot names,
- * joined into one wire. A named source reads back the edges the edited sweep
+ * The sweep's preview in surface mode: the profile read as the build reads
+ * it — a statement's curves, or the picked edges — and carried along the
+ * path, extended as the dialog says, by the call the build makes
+ * (`SweepSurface`). A profile or a path naming what the scene no longer
+ * holds shows nothing, and so do path picks that do not join into one chain
+ * yet; what the build refuses — an option a surface cannot carry, a profile
+ * with no curve or one that forks, a path that forks or has a sharp corner —
+ * is said, since changing a pick or an option is what the user can do about
+ * it.
+ */
+function buildSweepSurfaceGhost(
+  scene: Scene,
+  request: SweepGhostRequest,
+  meshConfig: MeshSettings,
+): FeatureGhostResult {
+  return ghostOfPickedSheets(meshConfig, scratch => {
+    SweepSurface.refuseSolidValues({
+      thin: request.thin !== null,
+      region: request.regions !== undefined,
+    });
+    const path = resolveGhostPath(scene, request.path, scratch);
+    if (!path) {
+      return null;
+    }
+    const spine = extendedSpine({ path, extendStart: request.extendStart, extendEnd: request.extendEnd }, scratch);
+    return surfaceProfileSheets(scene, request.profile, scratch, read => SweepSurface.of(read, spine));
+  });
+}
+
+/**
+ * The spine a ghost sweep runs along, chained as `Sweep.spineWire` chains
+ * it (`CurveOperand`): every edge the slot names, joined into one wire. A named source reads back the edges the edited sweep
  * has already consumed, for the same reason {@link profileEdges} does; picked
  * edges are wrapped fresh off the shapes they were picked on. Null means the
- * scene no longer holds what the slot names — and a throw out of the wire
- * maker means the picks don't join up, which mid-composition is ordinary: the
- * apply would refuse it too, so the dialog just shows no ghost.
+ * scene no longer holds what the slot names, or that the picks don't join
+ * into one chain, which mid-composition is ordinary: the apply would refuse
+ * it too, so the dialog just shows no ghost. Picks that fork are thrown as
+ * the build's own refusal (`CurveOperand.chain`), for the dialog to say.
  */
 function resolveGhostPath(scene: Scene, ref: GhostPathRef, scratch: Shape[]): Wire | null {
   const edges: Edge[] = [];
@@ -3153,20 +4093,35 @@ function resolveGhostPath(scene: Scene, ref: GhostPathRef, scratch: Shape[]): Wi
     }
     edges.push(...wireSourceEdges(source));
   } else {
-    for (const entity of ref.entities) {
-      const edge = resolvePickedEdge(scene, entity, scratch);
-      if (!edge) {
-        return null;
-      }
-      edges.push(edge);
+    const picked = resolvePickedEdges(scene, ref.entities, scratch);
+    if (!picked) {
+      return null;
     }
+    edges.push(...picked);
   }
   if (edges.length === 0) {
     return null;
   }
-  const wire = WireOps.makeWireFromEdges(edges);
-  scratch.push(wire);
-  return wire;
+  const wires = CurveOperand.chain(edges, 'sweep path');
+  scratch.push(...wires);
+  return wires.length === 1 ? wires[0] : null;
+}
+
+/**
+ * What `resolve` answers, or — when it refuses as the build would (a
+ * `BuildError`: a path, a guide or a spine that forks) — the refusal for
+ * the dialog to say, since changing the pick is what the user can do about
+ * it.
+ */
+function sayingRefusal<T>(resolve: () => T): { answer: T } | { reason: string; surface: true } {
+  try {
+    return { answer: resolve() };
+  } catch (error) {
+    if (error instanceof BuildError) {
+      return { reason: error.diagnostic, surface: true };
+    }
+    throw error;
+  }
 }
 
 /**
@@ -3177,6 +4132,10 @@ function resolveGhostPath(scene: Scene, ref: GhostPathRef, scratch: Shape[]): Wi
  * freed on the spot when the answer is a refusal.
  */
 function buildLoftGhost(scene: Scene, request: LoftGhostRequest): GhostBuild {
+  if (request.profiles.some(ref => ref.kind === 'edges')) {
+    // Edges are a surface's profile: a solid has no face to loft from them.
+    return { reason: UnfillableProfile.noFace(LoftSurface.NAME).diagnostic, surface: true };
+  }
   const scratch: Shape[] = [];
   let solids: Shape[] | null = null;
   try {
@@ -3184,19 +4143,19 @@ function buildLoftGhost(scene: Scene, request: LoftGhostRequest): GhostBuild {
     if (!profiles) {
       return { reason: 'That profile is not in the rendered scene.', surface: !!request.connections?.length };
     }
-    const guides = resolveGuideWires(scene, request.guides, scratch);
+    const resolved = sayingRefusal(() => resolveGuideWires(scene, request.guides, scratch));
+    if ('reason' in resolved) {
+      return resolved;
+    }
+    const guides = resolved.answer;
     if (!guides) {
       return { reason: 'That guide is not in the rendered scene.' };
     }
-    const built = buildLoftGhostSolids(profiles, {
-      op: request.op,
-      thin: request.thin,
-      guides,
-      connections: request.connections?.map(connection => connection.map(point => new Point(...point))),
-      startCondition: toEndCondition(request.startCondition),
-      endCondition: toEndCondition(request.endCondition),
-    });
+    const built = buildLoftGhostSolids(profiles, loftGhostOptions(request, guides));
     scratch.push(...built.scratch);
+    if (built.refusal) {
+      return { reason: built.refusal, surface: true };
+    }
     solids = built.solids;
     return { solids, scratch, matchLines: solid => solid instanceof Solid
       ? loftMatchLines(solid, profiles[0], profiles[profiles.length - 1]) : [] };
@@ -3216,7 +4175,75 @@ function buildLoftGhost(scene: Scene, request: LoftGhostRequest): GhostBuild {
   }
 }
 
-/** The loft's sections, in argument order — null if any is no longer there. */
+/**
+ * The loft's preview in surface mode: each section read as the build reads
+ * a profile — a statement's curves, or the picked edges — and skinned with
+ * the dialog's guides, connections and conditions by the call the build
+ * makes (`LoftSurface`). A section or a guide naming what the scene no
+ * longer holds shows nothing, and so does a dialog still short of two
+ * profiles; what the build refuses — an option a surface cannot carry, a
+ * face as a profile, a profile that is no one curve, open and closed
+ * profiles mixed, a guide or a connection with open profiles — is said,
+ * since changing a pick or an option is what the user can do about it.
+ */
+function buildLoftSurfaceGhost(
+  scene: Scene,
+  request: LoftGhostRequest,
+  meshConfig: MeshSettings,
+): FeatureGhostResult {
+  return ghostOfPickedSheets(meshConfig, scratch => {
+    LoftSurface.refuseSolidValues({ thin: request.thin !== null });
+    const profiles = resolveSurfaceSections(scene, request.profiles, scratch);
+    if (!profiles) {
+      return null;
+    }
+    const guides = resolveGuideWires(scene, request.guides, scratch);
+    return guides ? buildLoftGhostSurfaces(profiles, loftGhostOptions(request, guides)) : null;
+  });
+}
+
+/** The dialog's loft values with its rails resolved, as the ghost builders take them. */
+function loftGhostOptions(request: LoftGhostRequest, guides: Wire[]): LoftGhostOptions {
+  return {
+    op: request.op,
+    thin: request.thin,
+    guides,
+    connections: request.connections?.map(connection => connection.map(point => new Point(...point))),
+    startCondition: toEndCondition(request.startCondition),
+    endCondition: toEndCondition(request.endCondition),
+  };
+}
+
+/**
+ * The loft's sections in surface mode, in argument order, each one profile
+ * read as curves: a statement's, or the picked edges (whose wrappers join
+ * `scratch`). Faces are refused as the build refuses them. Null if any
+ * names what the scene no longer holds.
+ */
+function resolveSurfaceSections(scene: Scene, refs: GhostSectionRef[], scratch: Shape[]): SurfaceProfile[] | null {
+  const profiles: SurfaceProfile[] = [];
+  for (const [k, ref] of refs.entries()) {
+    if (ref.kind === 'faces') {
+      throw SurfaceMode.faceProfileRefusal(LoftSurface.NAME, k);
+    }
+    if (ref.kind === 'sketch') {
+      const source = curveRowHolder(scene, ref);
+      if (!source) {
+        return null;
+      }
+      profiles.push({ sources: [source] });
+      continue;
+    }
+    const picked = resolvePickedEdges(scene, ref.entities, scratch);
+    if (!picked) {
+      return null;
+    }
+    profiles.push({ sources: [], picked });
+  }
+  return profiles;
+}
+
+/** The loft's sections, in argument order — null if any is no longer there. Picked edges are refused before. */
 function resolveSections(
   scene: Scene,
   refs: GhostSectionRef[],
@@ -3224,6 +4251,9 @@ function resolveSections(
 ): LoftGhostProfile[] | null {
   const profiles: LoftGhostProfile[] = [];
   for (const ref of refs) {
+    if (ref.kind === 'edges') {
+      return null;
+    }
     if (ref.kind === 'sketch') {
       const profile = findProfile(scene, ref);
       const plane = profile?.getPlane();
@@ -3265,9 +4295,10 @@ function resolvePickedFace(
 
 /**
  * The rails, as the wires `loft.guides()` would build from each statement's
- * edges (loft.ts:229 → `wiresFromSceneObjectEdges`). One guide argument can
+ * edges (`CurveOperand.wires`). One guide argument can
  * carry several separate curves, and each connected chain counts as its own
  * rail — the kernel refuses more than two, and so does the ghost builder.
+ * A rail that forks is thrown as the build's own refusal, naming the guide.
  */
 function resolveGuideWires(
   scene: Scene,
@@ -3275,7 +4306,7 @@ function resolveGuideWires(
   scratch: Shape[],
 ): Wire[] | null {
   const wires: Wire[] = [];
-  for (const ref of refs) {
+  for (const [i, ref] of refs.entries()) {
     const source = findWireSource(scene, ref);
     if (!source) {
       return null;
@@ -3284,7 +4315,7 @@ function resolveGuideWires(
     if (edges.length === 0) {
       return null;
     }
-    const connected = WireOps.connectEdgesToWires(edges);
+    const connected = CurveOperand.chain(edges, `loft guide ${i + 1}`);
     scratch.push(...connected);
     wires.push(...connected);
   }
@@ -3381,6 +4412,667 @@ function resolveHelixGhostSource(
 }
 
 /**
+ * The intersection curve's preview: both rows resolved to faces (or, alone
+ * on the second row, a plane), then the curve the feature would build, as
+ * lines. A row naming what the scene no longer holds shows nothing; a
+ * refusal of the build — the picks do not cross, a face is in both rows —
+ * is said, since changing a pick is what the user can do about it.
+ */
+function buildIntersectionCurveGhost(
+  scene: Scene,
+  request: IntersectionCurveGhostRequest,
+  meshConfig: MeshSettings,
+): FeatureGhostResult {
+  return ghostOfPickedCurves(meshConfig, scratch => {
+    const first = resolveIntersectionSide(scene, request.first, 'first', scratch);
+    const second = resolveIntersectionSide(scene, request.second, 'second', scratch);
+    return first && second ? buildIntersectionWires(first as IntersectionFaces, second) : null;
+  });
+}
+
+/**
+ * One row of the intersection dialog as the build reads its argument: a
+ * statement as the faces `FaceOperand` reads off it, a picked face as that
+ * face, in pick order. The second row may instead be one `plane()`
+ * statement. Null when a pick names nothing the scene holds, or is not a
+ * face (an edge, a plane where none is taken).
+ */
+function resolveIntersectionSide(
+  scene: Scene,
+  refs: GhostOperandRef[],
+  side: 'first' | 'second',
+  scratch: Shape[],
+): IntersectionSide | null {
+  if (refs.length === 0) {
+    return null;
+  }
+  const only = refs[0];
+  if (side === 'second' && refs.length === 1 && only.kind === 'statement') {
+    const plane = findByLocation(scene, only, obj => obj instanceof PlaneObjectBase);
+    if (plane) {
+      return (plane as PlaneObjectBase).getPlane();
+    }
+  }
+  return resolveFaceRow(scene, refs, `intersect: the ${side} selection`, scratch);
+}
+
+/**
+ * A row of faces as the build reads its argument: a statement as the faces
+ * `FaceOperand` reads off it, a picked face as that face, in pick order.
+ * Null when a pick names nothing the scene holds, or is not a face. `label`
+ * names the argument in the tool's refusals.
+ */
+function resolveFaceRow(
+  scene: Scene,
+  refs: GhostOperandRef[],
+  label: string,
+  scratch: Shape[],
+): IntersectionFaces | null {
+  if (refs.length === 0) {
+    return null;
+  }
+  const scope = allObjects(scene);
+  const held: HeldFace[] = [];
+  for (const ref of refs) {
+    if (ref.kind === 'statement') {
+      const holder = findByLocation(scene, ref, obj => !obj.isContainer() && !(obj instanceof PlaneObjectBase)
+        && obj.getShapes().some(shape => shape.isBody() || shape.isFace()));
+      if (!holder) {
+        return null;
+      }
+      held.push(...FaceOperand.faces(holder, scope, label));
+    } else if (ref.kind === 'face') {
+      const face = resolvePickedFace(scene, ref, scratch);
+      if (!face) {
+        return null;
+      }
+      held.push({ face, body: null, holder: null });
+    } else {
+      return null;
+    }
+  }
+  return intersectionFaces(held, label);
+}
+
+/**
+ * The projected curve's preview: the source row resolved to its curves, the
+ * target row to its faces, the direction to the line it stands for (or, left
+ * out, the normal of the plane the source lies in), then the curves the
+ * feature would build, as lines. A row naming what the scene no longer holds
+ * shows nothing; a refusal of the build — the projection misses, the source
+ * has no natural direction, a curved edge given as the direction — is said,
+ * since changing a pick or an option is what the user can do about it.
+ */
+function buildProjectedCurveGhost(
+  scene: Scene,
+  request: ProjectedCurveGhostRequest,
+  meshConfig: MeshSettings,
+): FeatureGhostResult {
+  return ghostOfPickedCurves(meshConfig, scratch => {
+    if (request.mode === 'normal' && request.direction) {
+      throw new BuildError(`project: .direction() is for mode 'direction'.`);
+    }
+    const source = resolveCurveRow(scene, request.source, 'project: the source', scratch);
+    const target = resolveFaceRow(scene, request.target, 'project: the target', scratch);
+    const direction = request.mode === 'direction' && request.direction
+      ? resolveGhostDirection(scene, request.direction, scratch)
+      : null;
+    if (!source || !target || (request.mode === 'direction' && request.direction && !direction)) {
+      return null;
+    }
+    const along = request.mode === 'normal' ? null : direction ?? naturalDirection(source.planes, source.edges);
+    const sources = CurveOperand.chain(source.edges, 'project: the source');
+    scratch.push(...sources);
+    return buildProjectedWires(sources, target, { mode: request.mode, direction: along, keep: request.keep });
+  });
+}
+
+/**
+ * The offset curve's preview: the edges row resolved to its curves, the on
+ * row to its faces, then the curve the feature would build, as lines. A row
+ * naming what the scene no longer holds shows nothing; a refusal of the
+ * build — a zero distance, edges off the faces, a curve that leaves the
+ * faces or folds — is said, since changing a pick or the distance is what
+ * the user can do about it.
+ */
+function buildOffsetCurveGhost(
+  scene: Scene,
+  request: OffsetCurveGhostRequest,
+  meshConfig: MeshSettings,
+): FeatureGhostResult {
+  return ghostOfPickedCurves(meshConfig, scratch => {
+    const source = resolveCurveRow(scene, request.edges, 'offset: the source', scratch);
+    const support = resolveFaceRow(scene, request.on, 'offset: { on }', scratch);
+    if (!source || !support) {
+      return null;
+    }
+    const sources = CurveOperand.chain(source.edges, 'offset: the source');
+    scratch.push(...sources);
+    return buildOffsetCurveWires(sources, support, request.distance);
+  });
+}
+
+/**
+ * The bridge's preview: each end read as the build reads it, then the curve
+ * the feature would build, as lines. An end naming what the scene no longer
+ * holds shows nothing; a refusal — a magnitude not above zero, two ends at
+ * one point — is said, since changing a pick or a number is what the user
+ * can do about it.
+ */
+function buildBridgeGhost(
+  scene: Scene,
+  request: BridgeGhostRequest,
+  meshConfig: MeshSettings,
+): FeatureGhostResult {
+  return ghostOfPickedCurves(meshConfig, scratch => {
+    Bridge.checkMagnitudes(request.startMagnitude, request.endMagnitude);
+    const from = resolveBridgeEnd(scene, request.from, scratch);
+    const to = resolveBridgeEnd(scene, request.to, scratch);
+    if (!from || !to) {
+      return null;
+    }
+    return [Bridge.wireBetween(from, to, request)];
+  });
+}
+
+/**
+ * The composite curve's preview: each pick read as the build reads a part,
+ * in pick order, then the joined curve the feature would build, as lines.
+ * A pick naming what the scene no longer holds shows nothing; a refusal of
+ * the build — the pieces fork, a pick is a face or a solid — is said, since
+ * changing a pick is what the user can do about it.
+ */
+function buildCompositeCurveGhost(
+  scene: Scene,
+  request: CompositeCurveGhostRequest,
+  meshConfig: MeshSettings,
+): FeatureGhostResult {
+  return ghostOfPickedCurves(meshConfig, scratch => {
+    const pieces = resolveCurvePieces(scene, request.parts, CompositeCurve.TOOL, scratch);
+    return pieces ? CurveOperand.chainAsGiven(pieces, CompositeCurve.TOOL) : null;
+  });
+}
+
+/**
+ * The thicken's preview: the surfaces row read as the build reads its
+ * argument, then the solids the feature would build, in the operation's
+ * colour. A pick naming what the scene no longer holds shows nothing; a
+ * refusal of the build is said, since changing the thickness, its side or a
+ * pick is what the user can do about it. Solids an addition would refuse to
+ * join — surfaces meeting at a sharp edge, thickened away from it, that
+ * only touch along it — are drawn all the same, marked `approximate` with
+ * that refusal. That is read from their fuse with every solid of the scene,
+ * which joins them wherever the build's narrower `.scope(…)` would: what is
+ * refused here, the build refuses too.
+ */
+function buildThickenGhost(
+  scene: Scene,
+  request: ThickenGhostRequest,
+  meshConfig: MeshSettings,
+): FeatureGhostResult {
+  const kind = request.op === 'remove' ? 'remove' : 'add';
+  let refusal: BuildError | null = null;
+  const ghost = ghostOfPicked(
+    meshConfig,
+    scratch => {
+      const sheets = resolveFaceRowSheets(scene, request.surfaces, Thicken.TOOL, request.exclude, scratch, (groups, made) =>
+        Thicken.sheetsOf(groups).map(({ sheet, holder }) => {
+          if (holder === null) {
+            made.push(sheet);
+          }
+          return sheet;
+        }));
+      if (!sheets) {
+        return null;
+      }
+      const solids = Thicken.thickenAll(sheets, request.thickness, request.symmetric).map(result => result.solid);
+      if (request.op === 'add') {
+        const stock = ghostStockSolids(scene, [], request.exclude);
+        try {
+          refusal = Thicken.refusalOfAdding(Array.isArray(stock) ? stock : [], solids, request.thickness);
+        } catch {
+          // A fuse the preview cannot run says nothing: the build answers for it.
+        }
+      }
+      return solids;
+    },
+    (solids, config, scratch) => meshGhostBodies({ solids, scratch, kind }, config),
+  );
+  return refusal && ghost.ok ? { ...ghost, approximate: (refusal as BuildError).diagnostic } : ghost;
+}
+
+/**
+ * The offset surface's preview: the faces row read as the build reads its
+ * argument, then the surfaces the feature would build. A pick naming what
+ * the scene no longer holds shows nothing; a refusal of the build is said,
+ * since changing the distance, its side or a pick is what the user can do
+ * about it.
+ */
+function buildOffsetSurfaceGhost(
+  scene: Scene,
+  request: OffsetSurfaceGhostRequest,
+  meshConfig: MeshSettings,
+): FeatureGhostResult {
+  return ghostOfPickedSheets(meshConfig, scratch => {
+    const sheets = resolveFaceRowSheets(scene, request.faces, OffsetSurface.TOOL, request.exclude, scratch, (groups, made) => {
+      const wrappers = OffsetSurface.sheetsOf(groups);
+      made.push(...wrappers);
+      return wrappers;
+    });
+    return sheets ? OffsetSurface.offsetAll(sheets, request.distance) : null;
+  });
+}
+
+/**
+ * The fill's preview: the boundary read piece by piece as the build reads
+ * it, the faces beside it found among the bodies in scope as of just
+ * before the statement `exclude` names, the adjacent faces and the guides
+ * read off their rows, then the surface the feature would build, with the
+ * warnings its row would carry. A pick naming what the scene no longer
+ * holds shows nothing; a refusal of the build is said, since changing a
+ * pick or the continuity is what the user can do about it. A boundary the
+ * picks leave open is closed for the preview alone
+ * (`CurveOperand.loopOrStandIn`): the surface over that stand-in comes back
+ * marked `approximate` with the build's refusal, and a stand-in nothing
+ * fits is that refusal. A closed boundary along the rim of surfaces is
+ * sewn into them as the build sews it (`Fill.refusalOfJoining`), unless the
+ * request keeps it apart: the surface is drawn alone either way, marked
+ * `approximate` with the refusal of a join the build would refuse.
+ */
+function buildFillGhost(
+  scene: Scene,
+  request: FillGhostRequest,
+  meshConfig: MeshSettings,
+): FeatureGhostResult {
+  let warnings: string[] = [];
+  let open: BuildError | null = null;
+  let unjoined: BuildError | null = null;
+  const ghost = ghostOfPickedSheets(meshConfig, scratch => {
+    const pieces = resolveCurvePieces(scene, request.boundary, Fill.TOOL, scratch);
+    const guides = resolveFillGuides(scene, request.guides, scratch);
+    const row = resolveFaceRowPicks(scene, request.adjacent, scratch);
+    if (!pieces || !guides || !row) {
+      return null;
+    }
+    const scope = allObjects(scene);
+    const before = readBefore(builtFrom(scene, request.exclude));
+    const adjacent = [
+      ...row.holders.flatMap(holder => Fill.listed(holder, FaceOperand.faces(holder, scope, Fill.ADJACENT, before).map(held => held.face))),
+      ...row.picked.map(face => [face]),
+    ];
+    const boundary = CurveOperand.loopOrStandIn(pieces, Fill.TOOL, scratch);
+    open = boundary.open;
+    const held = FaceOperand.bodiesIn(scope, before);
+    const input = {
+      loop: boundary.loop,
+      continuity: request.continuity,
+      bodies: held.map(({ body }) => body as BodyShape),
+      adjacent: adjacent.length > 0 ? adjacent : null,
+      ...guides,
+    };
+    if (!open) {
+      const outcome = Fill.sheetOf(input);
+      warnings = outcome.warnings;
+      try {
+        unjoined = request.operation === 'new' ? null : Fill.refusalOfJoining(outcome, boundary.loop, held);
+      } catch (error) {
+        outcome.sheet.dispose();
+        throw error;
+      }
+      return [outcome.sheet];
+    }
+    try {
+      // What a stand-in misses is no news: its warnings are left out.
+      return [Fill.sheetOf(input).sheet];
+    } catch {
+      throw open;
+    }
+  });
+  if (!ghost.ok) {
+    return ghost;
+  }
+  const refusal = open ?? unjoined;
+  return {
+    ...ghost,
+    ...(warnings.length > 0 ? { warnings } : {}),
+    ...(refusal ? { approximate: (refusal as BuildError).diagnostic } : {}),
+  };
+}
+
+/**
+ * The delete face's preview: the faces row read by body as the build reads
+ * it, as of just before the statement `exclude` names, then what the build
+ * would make of it ({@link buildDeleteFaceGhostParts}). A pick naming what
+ * the scene no longer holds shows nothing; a refusal of how the row reads —
+ * an edge among the faces — is said.
+ */
+function buildDeleteFaceGhost(
+  scene: Scene,
+  request: DeleteFaceGhostRequest,
+  meshConfig: MeshSettings,
+): FeatureGhostResult {
+  if (request.faces.length === 0) {
+    return { ok: true, solids: [] };
+  }
+  const scratch: Shape[] = [];
+  try {
+    const groups = resolveDeleteFaceGroups(scene, request, scratch);
+    if (!groups) {
+      return { ok: false, reason: 'Those picks are not in the rendered scene.' };
+    }
+    const parts = buildDeleteFaceGhostParts(groups, request.mode);
+    scratch.push(...parts.scratch);
+    const builder = new MeshBuilder(meshConfig);
+    const solids: GhostSolid[] = [];
+    const patch = (face: Face, kind: 'remove' | 'surface') => {
+      const meshes = renderFacePatch(face, builder.resolveConfig(face));
+      if (meshes.length > 0) {
+        solids.push({ meshes, kind });
+      }
+    };
+    parts.removed.forEach(face => patch(face, 'remove'));
+    parts.caps.forEach(face => patch(face, 'surface'));
+    for (const edge of parts.rim) {
+      const meshes = builder.build(edge);
+      if (meshes) {
+        solids.push({ meshes, kind: 'wire' });
+      }
+    }
+    return { ok: true, solids, ...(parts.refusal ? { approximate: parts.refusal.diagnostic } : {}) };
+  } catch (error) {
+    return error instanceof BuildError
+      ? { ok: false, reason: error.diagnostic, surface: true }
+      : { ok: false, reason: describeError(error) };
+  } finally {
+    scratch.forEach(shape => shape.dispose());
+  }
+}
+
+/**
+ * The faces row of the delete face dialog grouped by the body owning each,
+ * as the build groups its argument: a statement's faces read by
+ * `FaceOperand.byBody` as of just before the statement `exclude` names, a
+ * picked face matched to the body in scope that has it. A face picked
+ * twice counts once. Null when a pick names nothing the scene holds.
+ */
+function resolveDeleteFaceGroups(scene: Scene, request: DeleteFaceGhostRequest, scratch: Shape[]): DeleteFaceGroup[] | null {
+  const row = resolveFaceRowPicks(scene, request.faces, scratch);
+  if (!row) {
+    return null;
+  }
+  const scope = allObjects(scene);
+  const before = readBefore(builtFrom(scene, request.exclude));
+  const groups: DeleteFaceGroup[] = row.holders.length > 0
+    ? FaceOperand.byBody(row.holders, scope, DeleteFace.TOOL, before).map(({ body, holder, faces }) => ({ body, holder, faces }))
+    : [];
+  const bodies = FaceOperand.bodiesIn(scope, before);
+  for (const face of row.picked) {
+    const owner = bodies.find(({ body }) => (body as BodyShape).hasFace(face.getShape() as TopoDS_Face));
+    if (!owner) {
+      return null;
+    }
+    let group = groups.find(entry => entry.body === owner.body);
+    if (!group) {
+      group = { body: owner.body as BodyShape, holder: owner.holder, faces: [] };
+      groups.push(group);
+    }
+    if (!group.faces.some(known => known.getShape().IsSame(face.getShape()))) {
+      group.faces.push(face);
+    }
+  }
+  return groups;
+}
+
+/**
+ * The guides row of the fill dialog, each pick as the build reads that
+ * guide (`Fill.readGuide`): a statement's point or curves, a picked edge
+ * as that edge, a picked vertex as the point it lies at. A picked face is
+ * the build's own refusal of a face among curves. Null when a pick names
+ * nothing the scene holds.
+ */
+function resolveFillGuides(scene: Scene, refs: GhostGuideRef[], scratch: Shape[]): FillGuides | null {
+  const read: FillGuides = { guidePoints: [], guideCurves: [] };
+  for (const [i, ref] of refs.entries()) {
+    if (ref.kind === 'statement') {
+      const holder = curveRowHolder(scene, ref)
+        ?? findByLocation(scene, ref, obj => !obj.isContainer() && obj.getShapes().length > 0);
+      if (!holder) {
+        return null;
+      }
+      Fill.readGuide(holder, i, read);
+    } else if (ref.kind === 'edge') {
+      const edge = resolvePickedEdge(scene, ref, scratch);
+      if (!edge) {
+        return null;
+      }
+      read.guideCurves.push(edge);
+    } else if (ref.kind === 'vertex') {
+      const point = GhostScene.pickedVertexPoint(scene, ref);
+      if (!point) {
+        return null;
+      }
+      read.guidePoints.push(point);
+    } else {
+      throw CurveOperand.faceRefusal(Fill.guideLabel(i));
+    }
+  }
+  return read;
+}
+
+/**
+ * A row of faces as its picks name them, for a tool that reads the row
+ * against the scene as of an earlier point: the objects its statement
+ * picks stand for — whatever at that call site holds faces or bodies, or
+ * held them before a later feature took them — and the faces picked one by
+ * one. Null when a pick names nothing the scene holds, or is no face.
+ */
+function resolveFaceRowPicks(
+  scene: Scene,
+  refs: GhostOperandRef[],
+  scratch: Shape[],
+): { holders: SceneObject[]; picked: Face[] } | null {
+  const holders: SceneObject[] = [];
+  const picked: Face[] = [];
+  for (const ref of refs) {
+    if (ref.kind === 'statement') {
+      const holder = findByLocation(scene, ref, obj => !obj.isContainer() && !(obj instanceof PlaneObjectBase)
+        && obj.getShapes(undefined, undefined, new Set<SceneObject>()).some(shape => shape.isBody() || shape.isFace()));
+      if (!holder) {
+        return null;
+      }
+      holders.push(holder);
+    } else if (ref.kind === 'face') {
+      const face = resolvePickedFace(scene, ref, scratch);
+      if (!face) {
+        return null;
+      }
+      picked.push(face);
+    } else {
+      return null;
+    }
+  }
+  return { holders, picked };
+}
+
+/**
+ * The sheets a surface tool's face row stands for: its statements' faces
+ * read by body as the build reads them (`FaceOperand.byBody`, refusing in
+ * `tool`'s words), as of just before the statement `exclude` names, made
+ * into sheets as the tool's build makes them (`sheetsOf`, which hands
+ * those it makes to the scratch), then the picked faces, one sheet per
+ * connected set. Every sheet made here joins the scratch. Null when the
+ * row is empty or a pick of it resolves to nothing ({@link resolveFaceRowPicks}).
+ */
+function resolveFaceRowSheets(
+  scene: Scene,
+  refs: GhostOperandRef[],
+  tool: string,
+  exclude: { filePath: string; line: number } | undefined,
+  scratch: Shape[],
+  sheetsOf: (groups: BodyFaces[], scratch: Shape[]) => Sheet[],
+): Sheet[] | null {
+  const row = refs.length > 0 ? resolveFaceRowPicks(scene, refs, scratch) : null;
+  if (!row) {
+    return null;
+  }
+  const sheets = row.holders.length > 0
+    ? sheetsOf(FaceOperand.byBody(row.holders, allObjects(scene), tool, readBefore(builtFrom(scene, exclude))), scratch)
+    : [];
+  const made = SheetOps.fromFaces(row.picked);
+  scratch.push(...made);
+  return [...sheets, ...made];
+}
+
+/**
+ * The picks of a row whose order matters (the composite curve's parts),
+ * each as the build reads that part: a statement's edges as `CurveOperand`
+ * reads them, a picked edge as that edge — one list per pick, in pick
+ * order, where {@link resolveCurveRow} reads a row as one argument. A
+ * statement that holds faces or a body, and a picked face, are the build's
+ * own refusals, naming the pick's place. Null when a pick names nothing the
+ * scene holds, or the row is empty.
+ */
+function resolveCurvePieces(
+  scene: Scene,
+  refs: GhostOperandRef[],
+  tool: string,
+  scratch: Shape[],
+): Edge[][] | null {
+  if (refs.length === 0) {
+    return null;
+  }
+  const pieces: Edge[][] = [];
+  for (const [i, ref] of refs.entries()) {
+    const label = CurveOperand.pieceLabel(tool, i);
+    if (ref.kind === 'statement') {
+      const holder = curveRowHolder(scene, ref)
+        ?? findByLocation(scene, ref, obj => !obj.isContainer() && obj.getShapes().length > 0);
+      if (!holder) {
+        return null;
+      }
+      pieces.push(CurveOperand.edges(holder, label));
+    } else if (ref.kind === 'edge') {
+      const edge = resolvePickedEdge(scene, ref, scratch);
+      if (!edge) {
+        return null;
+      }
+      pieces.push([edge]);
+    } else {
+      throw CurveOperand.faceRefusal(label);
+    }
+  }
+  return pieces;
+}
+
+/**
+ * The object a statement pick of a row of curves names: a sketch or a
+ * curve producer whole, else whatever at that call site holds edges (a
+ * sketch statement, an edge selection).
+ */
+function curveRowHolder(scene: Scene, ref: { filePath: string; line: number }): SceneObject | null {
+  return findWireSource(scene, ref)
+    ?? findByLocation(scene, ref, obj => !obj.isContainer()
+      && obj.getShapes().some(shape => shape.isEdge() || shape.isWire()));
+}
+
+/**
+ * One end of the bridge dialog as the build reads its argument (see
+ * {@link GhostEndRef}). Null when the scene no longer holds what it names.
+ */
+function resolveBridgeEnd(scene: Scene, ref: GhostEndRef, scratch: Shape[]): CurveEnd | null {
+  if (ref.kind === 'edge-end') {
+    const edge = resolvePickedEdge(scene, ref, scratch);
+    return edge ? CurveEnds.ofEdge(edge, ref.end) : null;
+  }
+  if (ref.kind === 'curve-end') {
+    const curve = findByLocation(scene, ref, obj => obj instanceof CurveObject);
+    const ends = curve?.getState(CurveEndVertex.STATE_KEY) as RecordedCurveEnds | undefined;
+    return ends ? CurveEnds.ofEdge(ends[ref.end].edge, ends[ref.end].kind) : null;
+  }
+  const written = VertexPointSynthesizer.writtenPoint(scene, { shapeId: ref.shapeId, sub: { type: 'vertex', index: ref.index } });
+  if (!written) {
+    return null;
+  }
+  if (written.kind === 'edge') {
+    scratch.push(written.edge);
+    return CurveEnds.ofEdge(written.edge, written.role);
+  }
+  return CurveEnds.read(written.point);
+}
+
+/**
+ * A row of curves (the projected curve's source, the offset curve's edges)
+ * as the build reads its argument: the statements' edges as `CurveOperand`
+ * reads them (a sketch, a curve, a sketch statement, an edge selection),
+ * then the picked edges in pick order, with the plane of the sketch each
+ * pick belongs to (null for anything that is not sketch geometry). Null
+ * when a pick names nothing the scene holds, or is not a curve. `label`
+ * names the argument in the tool's refusals.
+ */
+function resolveCurveRow(
+  scene: Scene,
+  refs: GhostOperandRef[],
+  label: string,
+  scratch: Shape[],
+): { edges: Edge[]; planes: (Plane | null)[] } | null {
+  if (refs.length === 0) {
+    return null;
+  }
+  const objects: SceneObject[] = [];
+  const picked: Edge[] = [];
+  const planes: (Plane | null)[] = [];
+  for (const ref of refs) {
+    if (ref.kind === 'statement') {
+      const holder = curveRowHolder(scene, ref);
+      if (!holder) {
+        return null;
+      }
+      objects.push(holder);
+      planes.push(sketchGeometryOwner(holder)?.getPlane() ?? null);
+    } else if (ref.kind === 'edge') {
+      const edge = resolvePickedEdge(scene, ref, scratch);
+      if (!edge) {
+        return null;
+      }
+      picked.push(edge);
+      planes.push(null);
+    } else {
+      return null;
+    }
+  }
+  const read = objects.length > 0 ? CurveOperand.edges(objects, label) : [];
+  return { edges: [...read, ...picked], planes };
+}
+
+/**
+ * The line a direction slot stands for, read as the build reads
+ * `.direction()` (`DirectionInput`): a world axis, an `axis()` statement or a
+ * connector by its axis, a picked straight edge by its canonical direction,
+ * an origin plane, a `plane()` statement or a picked planar face by its
+ * normal. Null when the scene no longer holds what the slot names; a curved
+ * edge or face is the build's refusal.
+ */
+function resolveGhostDirection(scene: Scene, ref: GhostDirectionRef, scratch: Shape[]): Vector3d | null {
+  const label = 'project: the direction';
+  if (ref.kind === 'standard-plane') {
+    return toPlane(ref.plane).normal.normalize();
+  }
+  if (ref.kind === 'plane') {
+    const obj = findByLocation(scene, ref, o => o instanceof PlaneObjectBase);
+    return (obj as PlaneObjectBase | null)?.getPlane()?.normal.normalize() ?? null;
+  }
+  if (ref.kind === 'face') {
+    const face = resolvePickedFace(scene, ref, scratch);
+    return face ? DirectionInput.ofShape(face, label) : null;
+  }
+  if (ref.kind === 'edge') {
+    const edge = resolvePickedEdge(scene, ref, scratch);
+    return edge ? DirectionInput.ofShape(edge, label) : null;
+  }
+  return resolveGhostAxis(scene, ref)?.direction.normalize() ?? null;
+}
+
+/**
  * The edge a viewport pick names, as a fresh wrapper over the scene solid's
  * geometry — the edge sibling of {@link resolvePickedFace}. Every edge of that
  * solid is wrapped to reach the indexed one, so all of them join the scratch;
@@ -3392,6 +5084,23 @@ function resolvePickedEdge(
   scratch: Shape[],
 ): Edge | null {
   return GhostScene.pickedEdge(scene, ref, scratch);
+}
+
+/** The edges a list of viewport picks names, in pick order ({@link resolvePickedEdge}), or null when the scene no longer holds one of them. */
+function resolvePickedEdges(
+  scene: Scene,
+  refs: readonly { shapeId: string; index: number }[],
+  scratch: Shape[],
+): Edge[] | null {
+  const edges: Edge[] = [];
+  for (const ref of refs) {
+    const edge = resolvePickedEdge(scene, ref, scratch);
+    if (!edge) {
+      return null;
+    }
+    edges.push(edge);
+  }
+  return edges;
 }
 
 /** An omitted dialog field, in the kernel's wording — null in, default out. */
@@ -3427,13 +5136,15 @@ export function findProfile(
 }
 
 /**
- * The wire statement a loft guide or a sweep path names: a sketch or a helix,
- * the two things `loft.guides()` accepts (feature-sources.ts:178) and the two
- * the sweep dialog's path slot offers.
+ * The wire statement a loft guide or a sweep path names: a sketch, or a
+ * curve producer (a helix, a curve tool's result, an imported curve). The
+ * question is asked with no removal applied, as the edges are read: the
+ * statement being edited has consumed its own path.
  */
 function findWireSource(scene: Scene, ref: { filePath: string; line: number }): SceneObject | null {
+  const unconsumed = new Set<SceneObject>();
   return objectsAt(scene, ref)
-    .find(obj => obj.getType() === 'sketch' || obj.getType() === 'helix') ?? null;
+    .find(obj => obj.getType() === 'sketch' || Producers.isCurveProducer(obj, unconsumed)) ?? null;
 }
 
 /**
@@ -3528,7 +5239,7 @@ function resolveGhostPlane(scene: Scene, ref: GhostPlaneRef, scratch: Shape[]): 
     return cutter?.kind === 'plane' ? cutter.plane : null;
   }
   const face = resolvePickedFace(scene, ref, scratch);
-  if (!face || !FaceQuery.isPlanarFace(face)) {
+  if (!face || !FaceQuery.forBuilding.isPlanar(face)) {
     return null;
   }
   try {
@@ -3606,8 +5317,14 @@ export function profileEdgesWithOwner(profile: Extrudable): Map<Edge, GeometrySc
  * them would show a surface the apply never produces.
  */
 function wireSourceEdges(source: SceneObject): Edge[] {
-  const edges = onlyEdges(source.getShapes(undefined, 'edge'));
-  return edges.length > 0 ? edges : unconsumedEdges(source);
+  const edges = curveEdges(source.getShapes());
+  return edges.length > 0 ? edges : curveEdges(source.getShapes(undefined, undefined, new Set<SceneObject>()));
+}
+
+/** The edges of the curves among `shapes`: an edge itself, and a wire's edges in its walk. */
+function curveEdges(shapes: Shape[]): Edge[] {
+  return [...new Set(shapes.flatMap(shape => (shape instanceof Wire ? shape.getEdges() : [shape])))]
+    .filter((shape): shape is Edge => shape instanceof Edge);
 }
 
 /** The object's edges read as if no consumer had removed anything. */

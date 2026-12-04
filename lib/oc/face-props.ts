@@ -1,10 +1,12 @@
-import type { TopAbs_ShapeEnum, TopoDS_Face, TopoDS_Shape } from "ocjs-fluidcad";
-import { getOC } from "./init.js";
-import { Explorer } from "./explorer.js";
-import { FaceQuery } from "./face-query.js";
+import type { TopoDS_Shape } from "ocjs-fluidcad";
+import type { Face } from "../common/face.js";
+import { FaceCircle, FaceQuery } from "./face-query.js";
+import { SurfaceClass, SurfaceClassifier } from "./surface-classifier.js";
 
 export interface FaceProperties {
-  surfaceType: 'plane' | 'circle' | 'cylinder' | 'sphere' | 'torus' | 'cone' | 'other';
+  surfaceType: 'plane' | 'circle' | 'cylinder' | 'sphere' | 'torus' | 'cone' | 'revolved' | 'extruded' | 'freeform';
+  /** True when the kind was recovered from a non-analytic surface: a flat or round face a loft or an import stores as a B-spline. */
+  recovered: boolean;
   areaMm2?: number;
   radius?: number;
   /**
@@ -20,108 +22,58 @@ export interface FaceProperties {
 }
 
 export class FaceProps {
-  static getProperties(face: TopoDS_Shape): FaceProperties {
-    const oc = getOC();
-    // The typed copy only serves this read.
-    const ocFace = oc.TopoDS.Face(face);
-    try {
-      return FaceProps.read(ocFace);
-    } finally {
-      ocFace.delete();
-    }
+  /**
+   * The face's kind and sizes, read off its {@link SurfaceClassifier} class
+   * — the classification the face filters read too, so a probe and the
+   * predicate it instantiates agree on every face. A flat face with a full
+   * circle for its outer boundary is a `circle` of that circle's radius,
+   * as `face().circle()` has it (see {@link FaceQuery.circlesOf}).
+   *
+   * Reads the wrapper's kept class, and integrates the area only when it is
+   * read.
+   */
+  static of(face: Face): FaceProperties {
+    return FaceProps.fromClass(
+      SurfaceClassifier.classify(face),
+      () => FaceQuery.circlesOf(face).disc,
+      () => FaceQuery.hasClosedCircularRim(face),
+    );
   }
 
-  private static read(ocFace: TopoDS_Face): FaceProperties {
-    const oc = getOC();
-    const adaptor = new oc.BRepAdaptor_Surface(ocFace, true);
-    const type = adaptor.GetType();
+  /** {@link of} for a raw face: classified afresh, with every property read at once. */
+  static getProperties(face: TopoDS_Shape): FaceProperties {
+    const surface = SurfaceClassifier.classifyRaw(face);
+    // Spread out: the properties may outlive the raw face, which a lazy area would still read.
+    return {
+      ...FaceProps.fromClass(
+        surface,
+        () => FaceQuery.circlesOfRaw(face, surface).disc,
+        () => FaceQuery.hasClosedCircularRimRaw(face),
+      ),
+    };
+  }
 
-    if (type === oc.GeomAbs_SurfaceType.GeomAbs_Plane) {
-      adaptor.delete();
-      // Check if it's a circular face (plane with a single closed circular edge)
-      let isCircle = false;
-      let circleRadius = 0;
-
-      // The explorer copies and the typed casts are this read's own.
-      Explorer.withShapes(ocFace, oc.TopAbs_ShapeEnum.TopAbs_EDGE as TopAbs_ShapeEnum, edges => {
-        if (edges.length === 0) {
-          return;
+  /** A surface class as the properties shown for its face, given the face's disc circle and whether a cylinder closes. */
+  private static fromClass(surface: SurfaceClass, disc: () => FaceCircle | null, closedRim: () => boolean): FaceProperties {
+    const recovered = surface.recovered;
+    switch (surface.kind) {
+      case 'plane': {
+        const rim = disc();
+        if (rim !== null) {
+          return { surfaceType: 'circle', recovered, radius: rim.radius };
         }
-        let allCircular = true;
-        let closedCircleFound = false;
-
-        for (const e of edges) {
-          const typed = oc.TopoDS.Edge(e);
-          const curveAdaptor = new oc.BRepAdaptor_Curve(typed);
-          typed.delete();
-          const curveType = curveAdaptor.GetType();
-          if (curveType !== oc.GeomAbs_CurveType.GeomAbs_Circle) {
-            allCircular = false;
-            curveAdaptor.delete();
-            break;
-          }
-          if (curveAdaptor.IsClosed()) {
-            const circle = curveAdaptor.Circle();
-            circleRadius = circle.Radius();
-            circle.delete();
-            closedCircleFound = true;
-          }
-          curveAdaptor.delete();
-        }
-
-        isCircle = allCircular && closedCircleFound;
-      });
-
-      if (isCircle) {
-        return { surfaceType: 'circle', radius: circleRadius };
+        return { surfaceType: 'plane', recovered, get areaMm2() { return surface.areaMm2; } };
       }
-
-      const surfaceProps = new oc.GProp_GProps();
-      oc.BRepGProp.SurfaceProperties(ocFace, surfaceProps, false, false);
-      const areaMm2 = surfaceProps.Mass();
-      surfaceProps.delete();
-      return { surfaceType: 'plane', areaMm2 };
+      case 'cylinder':
+        return { surfaceType: 'cylinder', recovered, radius: surface.radius, closed: closedRim() };
+      case 'sphere':
+        return { surfaceType: 'sphere', recovered, radius: surface.radius };
+      case 'torus':
+        return { surfaceType: 'torus', recovered, majorRadius: surface.majorRadius, minorRadius: surface.minorRadius };
+      case 'cone':
+        return { surfaceType: 'cone', recovered, halfAngleDeg: (surface.semiAngle ?? 0) * (180 / Math.PI) };
+      default:
+        return { surfaceType: surface.kind, recovered, get areaMm2() { return surface.areaMm2; } };
     }
-
-    if (type === oc.GeomAbs_SurfaceType.GeomAbs_Cylinder) {
-      const cylinder = adaptor.Cylinder();
-      const radius = cylinder.Radius();
-      cylinder.delete();
-      adaptor.delete();
-      return { surfaceType: 'cylinder', radius, closed: FaceQuery.hasClosedCircularRimRaw(ocFace) };
-    }
-
-    if (type === oc.GeomAbs_SurfaceType.GeomAbs_Sphere) {
-      const sphere = adaptor.Sphere();
-      const radius = sphere.Radius();
-      sphere.delete();
-      adaptor.delete();
-      return { surfaceType: 'sphere', radius };
-    }
-
-    if (type === oc.GeomAbs_SurfaceType.GeomAbs_Torus) {
-      const torus = adaptor.Torus();
-      const majorRadius = torus.MajorRadius();
-      const minorRadius = torus.MinorRadius();
-      torus.delete();
-      adaptor.delete();
-      return { surfaceType: 'torus', majorRadius, minorRadius };
-    }
-
-    if (type === oc.GeomAbs_SurfaceType.GeomAbs_Cone) {
-      const cone = adaptor.Cone();
-      const halfAngleDeg = cone.SemiAngle() * (180 / Math.PI);
-      cone.delete();
-      adaptor.delete();
-      return { surfaceType: 'cone', halfAngleDeg };
-    }
-
-    adaptor.delete();
-
-    const surfaceProps = new oc.GProp_GProps();
-    oc.BRepGProp.SurfaceProperties(ocFace, surfaceProps, false, false);
-    const areaMm2 = surfaceProps.Mass();
-    surfaceProps.delete();
-    return { surfaceType: 'other', areaMm2 };
   }
 }

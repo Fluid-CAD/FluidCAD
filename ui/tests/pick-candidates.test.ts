@@ -117,7 +117,7 @@ describe('collectPickCandidates', () => {
     };
 
     const root = new Object3D();
-    root.add(new ShapeGroup(helix, false));
+    root.add(new ShapeGroup(helix));
 
     const candidates = collectPickCandidates(root, NO_CHANNELS);
     expect(candidates.edges).toHaveLength(1);

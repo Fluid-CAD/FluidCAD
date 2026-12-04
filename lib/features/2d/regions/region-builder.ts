@@ -14,8 +14,14 @@
 // depends on where the geometry sits, only on which statements bound it. The
 // statements are held as the objects they are; a `region()` declaration is
 // matched against them by identity (region-match.ts).
+//
+// The same pass records where the edges meet (region-meetings.ts): every
+// vertex of the arrangement, the source edges it lies on with its parameter
+// along each, and the vertices on each region's outer loop — what a
+// `crossing(a, b, n)` counts to tell apart the regions the same entities
+// bound on the same sides.
 
-import type { TopAbs_ShapeEnum, TopoDS_Edge, TopoDS_Face, TopoDS_Shape, TopoDS_Wire } from "ocjs-fluidcad";
+import type { TopAbs_ShapeEnum, TopoDS_Edge, TopoDS_Face, TopoDS_Shape, TopoDS_Vertex, TopoDS_Wire } from "ocjs-fluidcad";
 import { Edge } from "../../../common/edge.js";
 import { Face } from "../../../common/face.js";
 import { Plane } from "../../../math/plane.js";
@@ -26,10 +32,13 @@ import { Explorer } from "../../../oc/explorer.js";
 import { Convert } from "../../../oc/convert.js";
 import { FaceOps } from "../../../oc/face-ops.js";
 import { EdgeOps } from "../../../oc/edge-ops.js";
+import { EdgeQuery } from "../../../oc/edge-query.js";
 import { ShapeOps } from "../../../oc/shape-ops.js";
 import { mmTol } from "../../../units/tolerance.js";
 import { GeometrySceneObject } from "../geometry.js";
-import { RegionItem } from "./region-ref.js";
+import { MacroShapeBase } from "../solved/macros/base.js";
+import { RegionItem, edgeSubKey } from "./region-ref.js";
+import { MeetingEdge, RegionMeetings } from "./region-meetings.js";
 import { StatementLabels } from "./statement-label.js";
 import { BooleanBuilders } from "../../../oc/boolean-builders.js";
 
@@ -42,12 +51,21 @@ export type SketchRegion = {
   items: RegionItem[];
   /** Position in the canonical order. */
   index: number;
+  /** The arrangement vertices on the outer loop, in loop order — ids into `meetings`. */
+  corners: number[];
+  /** Where the sketch's edges meet — one table, shared by every region of the build. */
+  meetings: RegionMeetings;
 };
 
 /** Edge roles that only say "the statement's one edge" — no sub-key needed. */
 const DEFAULT_ROLES = new Set(['body', 'perimeter']);
 
 type HalfEdge = RegionItem & { order: number };
+
+/** A source edge as the arrangement names it: its half-edge label and its place in its statement. */
+type SourceLabel = HalfEdge & { index: number };
+
+type Described = { face: Face; halfEdges: HalfEdge[]; corners: number[] };
 
 type PieceTable = {
   /** Hashed by IsSame — piece i (1-based) was cut from `sources[i]`. */
@@ -60,7 +78,7 @@ type PieceTable = {
 
 export class SketchRegionBuilder {
   private readonly ownerOf: Map<Edge, GeometrySceneObject>;
-  private readonly labelCache = new Map<Edge, HalfEdge | null>();
+  private readonly labelCache = new Map<Edge, SourceLabel | null>();
 
   constructor(
     edgesWithOwner: Map<Edge, GeometrySceneObject>,
@@ -76,13 +94,64 @@ export class SketchRegionBuilder {
       return [];
     }
     const pieces = this.splitAtCrossings(sources);
+    const vertices = new ArrangementVertices();
     try {
       const faces = this.partitionPlane(pieces);
-      const regions = faces.map(face => this.describe(face, pieces));
-      return canonicalize(regions, this.labels);
+      const meetings = this.meetingsOf(pieces, vertices);
+      const regions = faces.map(face => this.describe(face, pieces, vertices));
+      return canonicalize(regions, this.labels, meetings);
     } finally {
+      vertices.dispose();
       pieces.dispose();
     }
+  }
+
+  /**
+   * Where the source edges meet: for every source edge, the arrangement
+   * vertices its pieces end at, in order along the edge's own direction.
+   * A piece shares its source's curve, so its end parameters are parameters
+   * on the source (see {@link EdgeGeometry.endsOnSource} for when it does
+   * not). A closed source reaches its start point twice — at its first and
+   * its last parameter — and keeps it where the walk first meets it.
+   */
+  private meetingsOf(pieces: PieceTable, vertices: ArrangementVertices): RegionMeetings {
+    const oc = getOC();
+    const stops = new Map<Edge, { vertex: number; parameter: number }[]>();
+    for (let i = 1; i <= pieces.count; i++) {
+      const piece = oc.TopoDS.Edge(pieces.index.FindKey(i));
+      for (const source of pieces.sources[i] ?? []) {
+        const list = stops.get(source) ?? [];
+        stops.set(source, list);
+        for (const end of EdgeGeometry.endsOnSource(piece, oc.TopoDS.Edge(source.getShape()))) {
+          try {
+            list.push({ vertex: vertices.idOf(end.vertex, true), parameter: end.parameter });
+          } finally {
+            end.vertex.delete();
+          }
+        }
+      }
+    }
+
+    const edges: MeetingEdge[] = [];
+    for (const [source, list] of stops) {
+      const label = this.labelOf(source);
+      if (!label) {
+        continue;
+      }
+      const forward = source.getShape().Orientation() !== oc.TopAbs_Orientation.TopAbs_REVERSED;
+      list.sort((x, y) => forward ? x.parameter - y.parameter : y.parameter - x.parameter);
+      const closed = source.isClosed();
+      edges.push({
+        owner: label.owner,
+        path: label.path,
+        ...(label.alias !== undefined ? { alias: label.alias } : {}),
+        index: label.index,
+        closed,
+        circular: closed && EdgeQuery.isCircleEdge(source),
+        vertices: [...new Set(list.map(stop => stop.vertex))],
+      });
+    }
+    return new RegionMeetings(edges, vertices.points);
   }
 
   /**
@@ -242,7 +311,7 @@ export class SketchRegionBuilder {
   }
 
   /** The region a cell is: its outer loop as half-edges of source statements. */
-  private describe(raw: TopoDS_Face, pieces: PieceTable): { face: Face; halfEdges: HalfEdge[] } {
+  private describe(raw: TopoDS_Face, pieces: PieceTable, vertices: ArrangementVertices): Described {
     const oc = getOC();
     const WIRE = oc.TopAbs_ShapeEnum.TopAbs_WIRE as TopAbs_ShapeEnum;
     const EDGE = oc.TopAbs_ShapeEnum.TopAbs_EDGE as TopAbs_ShapeEnum;
@@ -253,6 +322,7 @@ export class SketchRegionBuilder {
 
     const outer = oc.BRepTools.OuterWire(raw);
     const halfEdges: HalfEdge[] = [];
+    const corners: number[] = [];
     const seen = new Set<string>();
     try {
       const wire = Explorer.findShapes<TopoDS_Wire>(raw, WIRE).find(w => w.IsSame(outer));
@@ -263,13 +333,19 @@ export class SketchRegionBuilder {
       const edges = wire ? walkWire(oc.TopoDS.Wire(wire), raw, oriented) : [];
       for (const edge of edges) {
         const traversalForward = edge.Orientation() !== oc.TopAbs_Orientation.TopAbs_REVERSED;
+        for (const corner of vertices.endsOf(edge, traversalForward)) {
+          if (corner >= 0 && !corners.includes(corner)) {
+            corners.push(corner);
+          }
+        }
         for (const source of this.sourcesOf(edge, pieces)) {
           const label = this.labelOf(source);
           if (!label) {
             continue;
           }
           const agrees = traversalAgreesWithSource(edge, oc.TopoDS.Edge(source.getShape()), traversalForward);
-          const halfEdge: HalfEdge = { ...label, right: cellLeftOfTraversal !== agrees };
+          const { index: _index, ...item } = label;
+          const halfEdge: HalfEdge = { ...item, right: cellLeftOfTraversal !== agrees };
           const text = this.labels.formatItem(halfEdge);
           if (!seen.has(text)) {
             seen.add(text);
@@ -284,8 +360,9 @@ export class SketchRegionBuilder {
     // points the other way was walked clockwise.
     if (!cellLeftOfTraversal) {
       halfEdges.reverse();
+      corners.reverse();
     }
-    return { face: Face.fromTopoDSFace(raw), halfEdges };
+    return { face: Face.fromTopoDSFace(raw), halfEdges, corners };
   }
 
   /** The source edge(s) a cell boundary edge was cut from. */
@@ -308,7 +385,7 @@ export class SketchRegionBuilder {
   /** The statement a source edge belongs to plus its sub-key inside a
    * multi-edge statement; null for an edge without an owner (never for a
    * sketch child, kept for safety). */
-  private labelOf(source: Edge): HalfEdge | null {
+  private labelOf(source: Edge): SourceLabel | null {
     const cached = this.labelCache.get(source);
     if (cached !== undefined) {
       return cached;
@@ -318,9 +395,9 @@ export class SketchRegionBuilder {
       this.labelCache.set(source, null);
       return null;
     }
-    const label: HalfEdge = {
+    const label: SourceLabel = {
       owner,
-      path: edgePath(owner, source),
+      ...edgeNameOf(owner, source),
       right: false,
       order: this.labels.orderOf(owner),
     };
@@ -361,19 +438,77 @@ function walkWire(wire: TopoDS_Wire, face: TopoDS_Face, oriented: TopoDS_Edge[])
   return ordered;
 }
 
-/** Sub-key of an edge inside its statement: none for a single-edge
- * statement, its role for a named edge (`top`), else its build index (`e3`). */
-function edgePath(owner: GeometrySceneObject, edge: Edge): string[] {
-  const edges = owner.getShapes({ excludeMeta: true, excludeGuide: false })
-    .filter((s): s is Edge => s instanceof Edge);
-  if (edges.length <= 1) {
-    return [];
-  }
-  if (edge.role !== undefined && !DEFAULT_ROLES.has(edge.role)) {
-    return [`${edge.role}${edge.roleIndex ?? ''}`];
-  }
+/**
+ * How an edge is named inside its statement, and its place in it. The path
+ * is nothing for a single-edge statement, the slot for an edge of a macro
+ * shape (`top` — what `r.top()` names), else the build index (`e3` — what
+ * `s.edge(2)` names). The alias is the edge's other name: its build index
+ * where the path is a slot or nothing, its role where the path is the
+ * index — so `r.edge(0)` and `cp.edge('top')` find their edge too. Only a
+ * macro's slots are paths: a copy or a mirror hands its source's roles to
+ * every instance, where they no longer name one edge.
+ */
+function edgeNameOf(owner: GeometrySceneObject, edge: Edge): { path: string[]; alias?: string; index: number } {
+  const edges = GeometrySceneObject.edgesInBuildOrder(owner);
   const index = edges.indexOf(edge);
-  return [`e${index + 1}`];
+  const byIndex = edgeSubKey(index);
+  if (edges.length <= 1) {
+    return { path: [], alias: byIndex, index };
+  }
+  const role = edge.role !== undefined && !DEFAULT_ROLES.has(edge.role)
+    ? `${edge.role}${edge.roleIndex ?? ''}`
+    : undefined;
+  if (role !== undefined && owner instanceof MacroShapeBase) {
+    return { path: [role], alias: byIndex, index };
+  }
+  return { path: [byIndex], ...(role !== undefined ? { alias: role } : {}), index };
+}
+
+/**
+ * The vertices of the arrangement, numbered as they are first seen. A
+ * vertex is the shape it is (`IsSame`); one the splitter rebuilt is the
+ * vertex already standing at its point.
+ */
+class ArrangementVertices {
+  private readonly index = new (getOC().TopTools_IndexedMapOfShape)();
+  /** Where each vertex lies; a vertex's id is its position here. */
+  readonly points: Point[] = [];
+
+  /** The id of `vertex`, numbering it when `add`; -1 for one never seen. */
+  idOf(vertex: TopoDS_Shape, add: boolean): number {
+    const oc = getOC();
+    const known = this.index.FindIndex(vertex);
+    if (known > 0) {
+      return known - 1;
+    }
+    const point = Convert.toPoint(oc.BRep_Tool.Pnt(oc.TopoDS.Vertex(vertex)), true);
+    const tol = mmTol(1e-6);
+    const near = this.points.findIndex(p => p.distanceTo(point) < tol);
+    if (near >= 0 || !add) {
+      return near;
+    }
+    this.index.Add(vertex);
+    this.points.push(point);
+    return this.points.length - 1;
+  }
+
+  /** The ids of an edge's two ends, in the order its traversal meets them. */
+  endsOf(edge: TopoDS_Edge, traversalForward: boolean): number[] {
+    const oc = getOC();
+    const first = oc.TopExp.FirstVertex(edge, false);
+    const last = oc.TopExp.LastVertex(edge, false);
+    try {
+      const ids = [first, last].filter(v => !v.IsNull()).map(v => this.idOf(v, false));
+      return traversalForward ? ids : ids.reverse();
+    } finally {
+      last.delete();
+      first.delete();
+    }
+  }
+
+  dispose(): void {
+    this.index.delete();
+  }
 }
 
 /**
@@ -406,6 +541,47 @@ function traversalAgreesWithSource(piece: TopoDS_Edge, source: TopoDS_Edge, trav
 }
 
 class EdgeGeometry {
+  /**
+   * The two ends of a piece with their parameters on the source edge it was
+   * cut from. The piece keeps its source's curve, so its own first and last
+   * parameters are the source's — checked like the traversal direction, by
+   * evaluating the source at the piece's mid parameter; when the curves
+   * differ each end is projected onto the source instead. The caller frees
+   * the vertices.
+   */
+  static endsOnSource(piece: TopoDS_Edge, source: TopoDS_Edge): { vertex: TopoDS_Vertex; parameter: number }[] {
+    const oc = getOC();
+    const pieceAdaptor = new oc.BRepAdaptor_Curve(piece);
+    const sourceAdaptor = new oc.BRepAdaptor_Curve(source);
+    try {
+      const first = pieceAdaptor.FirstParameter();
+      const last = pieceAdaptor.LastParameter();
+      const tMid = (first + last) / 2;
+      const onPiece = Convert.toPoint(pieceAdaptor.Value(tMid), true);
+      const onSource = Convert.toPoint(sourceAdaptor.Value(tMid), true);
+      const sharesCurve = onPiece.distanceTo(onSource) < mmTol(1e-6);
+      const ends = [
+        { vertex: oc.TopExp.FirstVertex(piece, false), parameter: first },
+        { vertex: oc.TopExp.LastVertex(piece, false), parameter: last },
+      ];
+      const out: { vertex: TopoDS_Vertex; parameter: number }[] = [];
+      for (const end of ends) {
+        if (end.vertex.IsNull()) {
+          end.vertex.delete();
+          continue;
+        }
+        const parameter = sharesCurve
+          ? end.parameter
+          : EdgeGeometry.closestParameter(Convert.toPoint(pieceAdaptor.Value(end.parameter), true), source);
+        out.push({ vertex: end.vertex, parameter });
+      }
+      return out;
+    } finally {
+      sourceAdaptor.delete();
+      pieceAdaptor.delete();
+    }
+  }
+
   static midPoint(edge: TopoDS_Edge): Point {
     const oc = getOC();
     const adaptor = new oc.BRepAdaptor_Curve(edge);
@@ -492,7 +668,7 @@ class EdgeGeometry {
  * a new region sorts before it: a split of older geometry). The order is
  * what the picker lists; nothing selects by it.
  */
-function canonicalize(regions: { face: Face; halfEdges: HalfEdge[] }[], labels: StatementLabels): SketchRegion[] {
+function canonicalize(regions: Described[], labels: StatementLabels, meetings: RegionMeetings): SketchRegion[] {
   const compareItems = (a: HalfEdge, b: HalfEdge) => {
     if (a.order !== b.order) {
       return a.order - b.order;
@@ -505,7 +681,7 @@ function canonicalize(regions: { face: Face; halfEdges: HalfEdge[] }[], labels: 
     return Number(a.right) - Number(b.right);
   };
 
-  const described = regions.map(({ face, halfEdges }) => {
+  const described = regions.map(({ face, halfEdges, corners }) => {
     let first = 0;
     for (let i = 1; i < halfEdges.length; i++) {
       if (compareItems(halfEdges[i], halfEdges[first]) < 0) {
@@ -514,7 +690,7 @@ function canonicalize(regions: { face: Face; halfEdges: HalfEdge[] }[], labels: 
     }
     const loopOrder = [...halfEdges.slice(first), ...halfEdges.slice(0, first)];
     const sorted = [...halfEdges].sort(compareItems);
-    return { face, loopOrder, sorted };
+    return { face, loopOrder, sorted, corners };
   });
 
   described.sort((a, b) => {
@@ -528,9 +704,11 @@ function canonicalize(regions: { face: Face; halfEdges: HalfEdge[] }[], labels: 
     return a.sorted.length - b.sorted.length;
   });
 
-  return described.map(({ face, loopOrder }, index) => {
-    const items = loopOrder.map(({ owner, path, right }) => ({ owner, path, right }));
-    return { face, items, key: labels.formatItems(items), index };
+  return described.map(({ face, loopOrder, corners }, index) => {
+    const items = loopOrder.map(({ owner, path, right, alias }): RegionItem => (
+      { owner, path, right, ...(alias !== undefined ? { alias } : {}) }
+    ));
+    return { face, items, key: labels.formatItems(items), index, corners, meetings };
   });
 }
 

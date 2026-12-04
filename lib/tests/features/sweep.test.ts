@@ -124,6 +124,77 @@ describe("sweep", () => {
     });
   });
 
+  describe("a path that forks", () => {
+    const profile = () => sketch("yz", () => {
+        circle([0, 0], 2);
+      });
+    const forks = (point: string) =>
+      `sweep path branches at ${point}; a curve cannot fork.\nHint: Remove one of the curves that meet there, or use each branch on its own.`;
+
+    it("is refused naming the point where three lines meet, whichever was drawn first", () => {
+      const lines: [[number, number], [number, number]][] = [[[0, 0], [30, 0]], [[30, 0], [60, 0]], [[30, 0], [30, 30]]];
+      const swept = [[0, 1, 2], [2, 0, 1]].map(order => {
+        const path = sketch("xy", () => {
+            order.forEach(i => line(...lines[i]));
+          });
+        return sweep(path, profile()) as Sweep;
+      });
+
+      render();
+
+      for (const s of swept) {
+        expect(s.getError()).toBe(forks("(30, 0, 0)"));
+        expect(s.getShapes()).toHaveLength(0);
+      }
+    });
+
+    it("is refused for a loop with a tail on its corner", () => {
+      const path = sketch("xy", () => {
+          line([0, 0], [40, 0]);
+          testRect(40, 40, { at: [40, 0] });
+        });
+
+      const s = sweep(path, profile()) as Sweep;
+
+      render();
+
+      expect(s.getError()).toBe(forks("(40, 0, 0)"));
+      expect(s.getShapes()).toHaveLength(0);
+    });
+
+    it("is two separate curves where a line ends on a circle, on its seam as anywhere else, in either drawing order", () => {
+      // The seam of the circle, where its two ends are, is (20, 0); (0, 20) is its middle.
+      const paths = [
+        () => { circle([0, 0], 40); line([20, 0], [50, 0]); },
+        () => { line([20, 0], [50, 0]); circle([0, 0], 40); },
+        () => { circle([0, 0], 40); line([0, 20], [0, 50]); },
+      ].map(draw => sketch("xy", draw));
+      const swept = paths.map(path => sweep(path, profile()) as Sweep);
+
+      render();
+
+      for (const s of swept) {
+        expect(s.getError()).toMatch(/^sweep path is 2 separate curves, not one connected curve\.\n/);
+        expect(s.getShapes()).toHaveLength(0);
+      }
+    });
+
+    it("is two separate curves, as before, where one line only ends on the middle of the other", () => {
+      const path = sketch("xy", () => {
+          line([0, 0], [60, 0]);
+          line([30, 0], [30, 30]);
+        });
+
+      const s = sweep(path, profile()) as Sweep;
+
+      render();
+
+      expect(s.getError()).toMatch(
+        /^sweep path is 2 separate curves, not one connected curve; the nearest ends, \(0, 0, 0\) and \(30, 0, 0\), are 30 apart\./,
+      );
+    });
+  });
+
   describe("sweep with hollow profile", () => {
     it("should sweep two nested circles preserving the hole", () => {
       const profile = sketch("xy", () => {

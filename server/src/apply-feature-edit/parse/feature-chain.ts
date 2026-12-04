@@ -10,31 +10,42 @@ import {
 } from '../ast/args.ts';
 import { decomposeChain, type ChainSegment } from '../ast/chain.ts';
 import { parseBooleanChain, type BooleanKind } from '../features/boolean.ts';
+import { parseBridgeChain } from '../features/bridge.ts';
+import { parseFillChain } from '../features/fill.ts';
+import { parseDeleteFaceChain } from '../features/delete-face.ts';
 import { parseColorChain } from '../features/color.ts';
+import { COMPOSITE_CURVE_FEATURE, parseCompositeCurveChain } from '../features/composite-curve.ts';
 import { parseConnectorChain } from '../features/connector.ts';
 import { parseCopyChain } from '../features/copy.ts';
 import type { ExtrudeTargetKind } from '../features/extrude.ts';
 import { classifyHelixSource } from '../features/helix.ts';
+import { parseIntersectionCurveChain } from '../features/intersection-curve.ts';
 import { parseConditionSegment } from '../features/loft.ts';
 import { parseMirrorChain } from '../features/mirror.ts';
 import { parsePlaneChain } from '../features/plane.ts';
+import { parseProjectedCurveChain } from '../features/projected-curve.ts';
+import { parseOffsetCurveChain } from '../features/offset-curve.ts';
+import { parseOffsetSurfaceChain } from '../features/offset-surface.ts';
 import type { ProjectionOp } from '../features/projection.ts';
 import { parseRepeatChain } from '../features/repeat.ts';
 import { parseRotateChain } from '../features/rotate.ts';
 import { parseTranslateChain } from '../features/translate.ts';
 import { parseSplitChain } from '../features/split.ts';
 import { parseJoinSegment } from '../features/shell.ts';
+import { SYMMETRIC } from '../features/flag-option.ts';
 import { parseSweepExtendSegments } from '../features/sweep.ts';
 import { parseTextChain } from '../features/text.ts';
+import { parseThickenChain } from '../features/thicken.ts';
 import { parseHoleChain } from '../features/hole.ts';
 import { CustomFeatureStatement } from '../features/custom.ts';
 import { FeatureCallees } from '../producers/callees.ts';
 import {
-  EDITABLE_CALLEES,
+  editableKindOf,
   OPTION_MEMBERS,
   type ChainParse,
   type ParsedRegionChain,
   type ParsedScopeChain,
+  type ParsedSurfaceChain,
 } from './parsed-statement.ts';
 import type { RegionName, ValueExpr } from '../value-expr.ts';
 import { ValueSlots, type BooleanSlot } from '../value-slots.ts';
@@ -69,6 +80,55 @@ function parseScopeSegment(recognized: Map<string, ChainSegment>, start: number)
 }
 
 /**
+ * The chained calls no surface carries, as the engine refuses them beside
+ * `.surface()` (its `SurfaceMode`): those that shape a solid's walls or what
+ * it is filled from, and those that fuse it with other solids or cut it
+ * from them. `.new()` is not one: a surface is a body of its own already.
+ */
+const SOLID_ONLY_MEMBERS: readonly string[] = ['thin', 'draft', 'drill', 'region', 'add', 'remove', 'scope'];
+
+/** The calls a sweep takes for a solid alone, beyond those no surface takes: the engine refuses them beside `.surface()`. */
+const SWEEP_SOLID_ONLY_MEMBERS: readonly string[] = ['endOffset'];
+
+/**
+ * The `.surface()` chain of a profile feature's statement — extrude,
+ * revolve, sweep and loft. It takes no arguments, and a
+ * statement that chains it beside a call a surface cannot carry — one of
+ * {@link SOLID_ONLY_MEMBERS}, or of `alsoRefused`, the calls this feature
+ * takes for a solid alone (a sweep's `.endOffset()`) — is not one a dialog
+ * can show: it is left to the source, where the build says the engine's
+ * refusal. Every chained call is read, recognized or not, so `.add()`, which
+ * no dialog writes, counts wherever it stands.
+ */
+function parseSurfaceSegment(
+  chain: { root: ChainSegment; members: ChainSegment[] },
+  recognized: Map<string, ChainSegment>,
+  alsoRefused: readonly string[] = [],
+): ParsedSurfaceChain | { error: string } {
+  const segment = recognized.get('surface');
+  if (!segment) {
+    return {};
+  }
+  if (segment.args.length > 0) {
+    return { error: 'the .surface() chain takes no arguments — edit the statement in the source' };
+  }
+  const refused = chain.members.find(member => SOLID_ONLY_MEMBERS.includes(member.name) || alsoRefused.includes(member.name));
+  if (refused) {
+    return { error: `a surface ${chain.root.name}() cannot chain .${refused.name}() — edit it in the source` };
+  }
+  return { surface: true };
+}
+
+/**
+ * The operation a statement reads as beside its `.surface()` chain: `new`
+ * for a surface, which is always a body of its own, with or without
+ * `.new()`; else the one its chains say.
+ */
+function resultOp(op: 'add' | 'remove' | 'new', surface: ParsedSurfaceChain): 'add' | 'remove' | 'new' {
+  return surface.surface ? 'new' : op;
+}
+
+/**
  * Read a feature call chain into its dialog-editable options. `callees` are
  * the custom features the file imports: a call to one reads by its call
  * shape, ahead of the built-in names (an import may shadow one).
@@ -95,7 +155,7 @@ export function parseFeatureChain(
     }
     return CustomFeatureStatement.parse(chain, call, bindings, { id: custom.id, shape: custom.shape });
   }
-  const feature = EDITABLE_CALLEES[chain.root.name];
+  const feature = editableKindOf(chain, call);
   if (!feature) {
     return { error: `${chain.root.name}() is not an editable feature statement` };
   }
@@ -291,7 +351,7 @@ export function parseFeatureChain(
   }
 
   if (feature === 'split') {
-    return parseSplitChain(args, start, end);
+    return parseSplitChain(args, recognized, start, end);
   }
 
   if (feature === 'boolean') {
@@ -299,7 +359,43 @@ export function parseFeatureChain(
   }
 
   if (feature === 'plane') {
-    return parsePlaneChain(args, start, end, bindings);
+    return parsePlaneChain(args, start, end, bindings, callees);
+  }
+
+  if (feature === 'intersection-curve') {
+    return parseIntersectionCurveChain(args, start, end);
+  }
+
+  if (feature === 'projected-curve') {
+    return parseProjectedCurveChain(args, recognized, start, end);
+  }
+
+  if (feature === 'offset-curve') {
+    return parseOffsetCurveChain(args, start, end);
+  }
+
+  if (feature === 'offset-surface') {
+    return parseOffsetSurfaceChain(args, start, end);
+  }
+
+  if (feature === 'fill') {
+    return parseFillChain(args, recognized, start, end);
+  }
+
+  if (feature === 'delete-face') {
+    return parseDeleteFaceChain(args, recognized, start, end);
+  }
+
+  if (feature === 'bridge') {
+    return parseBridgeChain(args, recognized, start, end);
+  }
+
+  if (feature === COMPOSITE_CURVE_FEATURE) {
+    return parseCompositeCurveChain(args, start, end);
+  }
+
+  if (feature === 'thicken') {
+    return parseThickenChain(args, recognized, start, end, parseScopeSegment(recognized, start));
   }
 
   const isCut = chain.root.name === 'cut';
@@ -346,7 +442,9 @@ export function parseFeatureChain(
       distances.push(value);
     }
     const rest = args.slice(distances.length);
-    const restLimit = distances.length === 0 ? 2 : 1;
+    // After a distance a surface takes several profiles, one argument each;
+    // a solid takes one.
+    const restLimit = distances.length === 0 ? 2 : recognized.has('surface') ? Infinity : 1;
     if (rest.length > restLimit || rest.some(arg => numericValueArg(arg, bindings) !== null)) {
       return { error: 'the extrude has more arguments than the dialog understands' };
     }
@@ -359,6 +457,7 @@ export function parseFeatureChain(
     let toFaceText: string | null = null;
     let toFaceKind: ExtrudeTargetKind | null = null;
     let profileText: string | null = null;
+    let profileTexts: string[] | null = null;
     if (rest[0]?.type === 'string') {
       // extrude/cut('first-face' | 'last-face'[, <profile>]). The target may
       // carry face filters — `face()…` chains the dialog cannot represent —
@@ -387,7 +486,8 @@ export function parseFeatureChain(
       toFaceText = rest[0].text;
       toFaceKind = 'selector';
     } else {
-      profileText = rest.length === 1 ? rest[0].text : null;
+      profileTexts = rest.map(arg => arg.text);
+      profileText = profileTexts.length > 0 ? profileTexts.join(', ') : null;
     }
     const distance = distances[0] ?? null;
     const distance2 = distances[1] ?? null;
@@ -401,16 +501,30 @@ export function parseFeatureChain(
       };
     }
 
-    const symmetricSeg = recognized.get('symmetric');
-    if (symmetricSeg && symmetricSeg.args.length > 0) {
-      return { error: 'the .symmetric() chain has arguments the dialog cannot edit' };
+    const symmetricRead = SYMMETRIC.read(recognized.get('symmetric'));
+    if ('error' in symmetricRead) {
+      return symmetricRead;
     }
-    const symmetric = symmetricSeg !== undefined;
+    const symmetric = symmetricRead.value;
     if (symmetric && distance2 !== null) {
       return { error: `a two-distance ${chain.root.name}() cannot chain .symmetric() — edit it in the source` };
     }
     if (symmetric && toFaceText !== null) {
       return { error: `a to-face ${chain.root.name}() cannot chain .symmetric() — edit it in the source` };
+    }
+
+    // A surface: the extrude's own refusals first, as the engine says them
+    // first — no cut, which takes material away, and no target face to run
+    // up to — then the chains no surface carries.
+    if (recognized.has('surface') && isCut) {
+      return { error: 'a cut() cannot chain .surface() — edit it in the source' };
+    }
+    if (recognized.has('surface') && toFaceText !== null) {
+      return { error: `a to-face ${chain.root.name}() cannot chain .surface() — edit it in the source` };
+    }
+    const surfaceParse = parseSurfaceSegment(chain, recognized);
+    if ('error' in surfaceParse) {
+      return surfaceParse;
     }
 
     let draft: ValueExpr | null = null;
@@ -458,10 +572,11 @@ export function parseFeatureChain(
     }
     return {
       parsed: {
-        feature, op, distance, distance2, symmetric, draft, endOffset, drill, thin,
-        profileText, toFaceText, toFaceKind,
+        feature, op: resultOp(op, surfaceParse), distance, distance2, symmetric, draft, endOffset, drill, thin,
+        profileText, ...severalProfiles(profileTexts ?? []), toFaceText, toFaceKind,
         ...parseScopeSegment(recognized, start),
         ...regionParse,
+        ...surfaceParse,
       },
       start,
       end,
@@ -525,12 +640,21 @@ export function parseFeatureChain(
   }
 
   if (feature === 'sweep') {
-    if (args.length < 1 || args.length > 2) {
+    // sweep(<path>[, <profile>]): the path is always first, kept verbatim.
+    // A surface takes several profiles after it, one argument each; a solid
+    // takes one.
+    const profileLimit = recognized.has('surface') ? Infinity : 1;
+    if (args.length < 1 || args.length > 1 + profileLimit) {
       return { error: 'the sweep has more arguments than the dialog understands' };
     }
+    const profileTexts = args.slice(1).map(arg => arg.text);
     const extend = parseSweepExtendSegments(extensions);
     if ('error' in extend) {
       return extend;
+    }
+    const surfaceParse = parseSurfaceSegment(chain, recognized, SWEEP_SOLID_ONLY_MEMBERS);
+    if ('error' in surfaceParse) {
+      return surfaceParse;
     }
     const regionParse = parseRegionSegment(recognized);
     if ('error' in regionParse) {
@@ -538,9 +662,11 @@ export function parseFeatureChain(
     }
     return {
       parsed: {
-        feature, op, thin, ...extend, pathText: args[0].text, profileText: args[1]?.text ?? null,
+        feature, op: resultOp(op, surfaceParse), thin, ...extend, pathText: args[0].text,
+        ...profileReading(profileTexts),
         ...parseScopeSegment(recognized, start),
         ...regionParse,
+        ...surfaceParse,
       },
       start,
       end,
@@ -573,10 +699,14 @@ export function parseFeatureChain(
     // kept verbatim; a numeric-valued second argument is the angle (360 when
     // omitted) — a literal, known numeric variable, or arithmetic; a
     // trailing non-numeric argument is the bound profile expression, kept
-    // verbatim — the create dialog's own shape. An unknown identifier is
-    // indistinguishable from a profile, so it reads as one; the rule mirrors
-    // extrude's distances.
-    if (args.length < 1 || args.length > 3) {
+    // verbatim — the create dialog's own shape, a sketch's variable or, of a
+    // surface, a curve's or the selector of its edges, which the engine reads
+    // as the profile there. An unknown identifier is indistinguishable from
+    // a profile, so it reads as one; the rule mirrors extrude's distances.
+    // A surface takes several profiles after the axis and the angle, one
+    // argument each; a solid takes one.
+    const profileLimit = recognized.has('surface') ? Infinity : 1;
+    if (args.length < 1 || args.length > 2 + profileLimit) {
       return { error: 'the revolve has more arguments than the dialog understands' };
     }
     const axisText = args[0].text;
@@ -589,23 +719,29 @@ export function parseFeatureChain(
         rest = rest.slice(1);
       }
     }
-    if (rest.length > 1 || (rest.length === 1 && numericValueArg(rest[0], bindings) !== null)) {
+    if (rest.length > profileLimit || rest.some(arg => numericValueArg(arg, bindings) !== null)) {
       return { error: 'the revolve has more arguments than the dialog understands' };
     }
-    const symmetricSeg = recognized.get('symmetric');
-    if (symmetricSeg && symmetricSeg.args.length > 0) {
-      return { error: 'the .symmetric() chain has arguments the dialog cannot edit' };
+    const profileTexts = rest.map(arg => arg.text);
+    const symmetric = SYMMETRIC.read(recognized.get('symmetric'));
+    if ('error' in symmetric) {
+      return symmetric;
     }
-    const symmetric = symmetricSeg !== undefined;
+    const surfaceParse = parseSurfaceSegment(chain, recognized);
+    if ('error' in surfaceParse) {
+      return surfaceParse;
+    }
     const regionParse = parseRegionSegment(recognized);
     if ('error' in regionParse) {
       return regionParse;
     }
     return {
       parsed: {
-        feature, op, angle, symmetric, thin, axisText, profileText: rest[0]?.text ?? null,
+        feature, op: resultOp(op, surfaceParse), angle, symmetric: symmetric.value, thin, axisText,
+        ...profileReading(profileTexts),
         ...parseScopeSegment(recognized, start),
         ...regionParse,
+        ...surfaceParse,
       },
       start,
       end,
@@ -680,7 +816,8 @@ export function parseFeatureChain(
     };
   }
 
-  // Loft: every root argument is a profile expression, in order.
+  // Loft: every root argument is a profile expression, in order — a
+  // surface's as a solid's, each one profile.
   if (args.length < 2) {
     return { error: 'the loft has fewer than two profiles' };
   }
@@ -699,10 +836,14 @@ export function parseFeatureChain(
   if ('error' in endParse) {
     return endParse;
   }
+  const surfaceParse = parseSurfaceSegment(chain, recognized);
+  if ('error' in surfaceParse) {
+    return surfaceParse;
+  }
   return {
     parsed: {
       feature: 'loft',
-      op,
+      op: resultOp(op, surfaceParse),
       thin,
       profileTexts: args.map(a => a.text),
       connectionTexts: connections.map(connection => connection.args.map(arg => arg.text)),
@@ -711,8 +852,28 @@ export function parseFeatureChain(
       startCondition: startParse.condition,
       endCondition: endParse.condition,
       ...parseScopeSegment(recognized, start),
+      ...surfaceParse,
     },
     start,
     end,
   };
+}
+
+/**
+ * The profile arguments of a statement one by one, carried only when it
+ * gives several — a surface's alone — so the reading of a statement with
+ * one profile, or none, is what it was.
+ */
+function severalProfiles(texts: string[]): { profileTexts?: string[] } {
+  return texts.length > 1 ? { profileTexts: texts } : {};
+}
+
+/**
+ * The profile arguments that close a statement's argument list as its
+ * reading carries them: joined as written (`profileText`, null for implicit
+ * consumption), and one by one when it gives several
+ * ({@link severalProfiles}).
+ */
+function profileReading(texts: string[]): { profileText: string | null; profileTexts?: string[] } {
+  return { profileText: texts.length > 0 ? texts.join(', ') : null, ...severalProfiles(texts) };
 }

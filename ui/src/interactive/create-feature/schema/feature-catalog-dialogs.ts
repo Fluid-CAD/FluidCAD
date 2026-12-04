@@ -1,3 +1,4 @@
+import type { ToolbarPins } from '../../../ui/toolbar-pins';
 import {
   featureAssetUrl, getFeatureCatalog, type FeatureCatalogEntry, type FeatureMetaSnapshot,
 } from '../../../api';
@@ -7,6 +8,7 @@ import { CustomFeatureTypes } from '../../../ui/custom-feature-types';
 import type { Navbar } from '../../../ui/navbar';
 import type { FeatureDialogRegistry } from '../../feature-dialog-registry';
 import { FeatureButton, type FeatureLauncher } from '../feature-button';
+import { createGroup } from '../toolbar-groups';
 import { CustomFeaturesMenu, type CustomFeatureCell } from './custom-features-menu';
 import { FeatureSchema } from './feature-schema';
 import type { SchemaFeatureService } from './schema-feature-service';
@@ -67,8 +69,9 @@ export class FeatureCatalogDialogs {
     private readonly registry: FeatureDialogRegistry,
     private readonly navbar: Navbar,
     private readonly create: SchemaDialogFactory,
+    pins?: ToolbarPins,
   ) {
-    this.menu = new CustomFeaturesMenu(navbar);
+    this.menu = new CustomFeaturesMenu(navbar, pins ? { pins } : {});
   }
 
   /** The registered dialogs, by feature id. */
@@ -255,8 +258,7 @@ export class FeatureCatalogDialogs {
         ...(entry.package ? { package: entry.package } : {}),
       });
     }
-    const group = this.navbar.getGroup('create') ?? this.navbar.addGroup('create', { visible: false, immune: true });
-    const button = new FeatureButton(group, {
+    const button = new FeatureButton(createGroup(this.navbar), {
       icon: DEFAULT_ICON_SRC,
       label,
       tip,

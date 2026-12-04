@@ -1,5 +1,5 @@
 import { BuildSceneObjectContext, SceneObject } from "../common/scene-object.js";
-import { ExtrudeBase } from "./extrude-base.js";
+import { ExtrudeBase, type ProfileSource } from "./extrude-base.js";
 import { disposeBuildTemporaries } from "./build-temporaries.js";
 import { fuseWithSceneObjects, cutWithSceneObjects } from "../helpers/scene-helpers.js";
 import { BooleanOps } from "../oc/boolean-ops.js";
@@ -9,9 +9,10 @@ import { Edge } from "../common/edge.js";
 import { Face } from "../common/face.js";
 import { Shape } from "../common/shape.js";
 import { Extrudable } from "../helpers/types.js";
-import { FaceMaker2 } from "../oc/face-maker2.js";
 import { EdgeOps } from "../oc/edge-ops.js";
 import { Extruder } from "./simple-extruder.js";
+import { ExtrudeExtent } from "./extrude-extent.js";
+import { ExtrudeSurface } from "./extrude-surface.js";
 import { ThinFaceMaker, ThinFaceResult } from "../oc/thin-face-maker.js";
 import { Plane } from "../math/plane.js";
 import { mmTol } from "../units/tolerance.js";
@@ -21,7 +22,7 @@ export class ExtrudeTwoDistances extends ExtrudeBase {
   constructor(
     public distance1: number,
     public distance2: number,
-    source?: Extrudable | SceneObject) {
+    source?: ProfileSource) {
 
     super(source);
   }
@@ -29,6 +30,14 @@ export class ExtrudeTwoDistances extends ExtrudeBase {
   build(context: BuildSceneObjectContext) {
     const p = context.getProfiler();
 
+    if (this.isSurface()) {
+      p.record('Extrude surface', () => ExtrudeSurface.build(this, this.extent()));
+      this.setFinalShapes(this.getShapes());
+      return;
+    }
+
+    this.requireOneProfile();
+    this.requireFillableSource();
     const plane = p.record('Get source plane', () => this.getSourcePlane());
 
     const pickedFaces = p.record('Resolve picked faces', () => this.resolveRegionFaces(plane));
@@ -53,7 +62,7 @@ export class ExtrudeTwoDistances extends ExtrudeBase {
         outwardEdges = thinResult.outwardEdges;
         return thinResult.faces;
       } else {
-        return pickedFaces ?? FaceMaker2.getRegions(this.extrudable.getGeometries(), plane, this.getDrill());
+        return pickedFaces ?? this.sourceRegions(plane);
       }
     });
 
@@ -71,6 +80,11 @@ export class ExtrudeTwoDistances extends ExtrudeBase {
     }
   }
 
+  /** Where the extrude runs: the first distance along the normal, the second against it. A cut sweeps the same two-sided tool. */
+  private extent(): ExtrudeExtent {
+    return ExtrudeExtent.twoWay(this.distance1, this.distance2, this.getEndOffset());
+  }
+
   private buildFromFaces(
     faces: Face[],
     plane: Plane,
@@ -83,11 +97,13 @@ export class ExtrudeTwoDistances extends ExtrudeBase {
     const draft1 = draft ? [draft[0], draft[0]] as [number, number] : undefined;
     const draft2 = draft ? [draft[1], draft[1]] as [number, number] : undefined;
 
-    const extruder1 = new Extruder(faces, plane, this.distance1, draft1, this.getEndOffset(), p);
+    const extent = this.extent();
+    const [along, against] = extent.legs;
+    const extruder1 = new Extruder(faces, plane, along, draft1, extent.endOffset, p);
     const extrusions1 = p.record('Extrude direction 1', () => extruder1.extrude());
     const startFaces = extruder1.getEndFaces();
 
-    const extruder2 = new Extruder(faces, plane, -this.distance2, draft2, this.getEndOffset(), p);
+    const extruder2 = new Extruder(faces, plane, against, draft2, extent.endOffset, p);
     const extrusions2 = p.record('Extrude direction 2', () => extruder2.extrude());
     const endFaces = extruder2.getEndFaces();
 
@@ -248,14 +264,16 @@ export class ExtrudeTwoDistances extends ExtrudeBase {
     disposeBuildTemporaries(this, extrusions);
   }
 
+  protected override hasSurfaceMode(): boolean {
+    return true;
+  }
+
   override getDependencies(): SceneObject[] {
     return this.getSourceDependencies();
   }
 
   override createCopy(remap: Map<SceneObject, SceneObject>): SceneObject {
-    const source = this.getSource();
-    const remapped = source ? (remap.get(source) || source) : undefined;
-    return new ExtrudeTwoDistances(this.distance1, this.distance2, remapped).syncWith(this);
+    return new ExtrudeTwoDistances(this.distance1, this.distance2, this.remappedProfile(remap)).syncWith(this);
   }
 
   compareTo(other: ExtrudeTwoDistances): boolean {
@@ -271,12 +289,7 @@ export class ExtrudeTwoDistances extends ExtrudeBase {
       return false;
     }
 
-    const thisSource = this.getSource();
-    const otherSource = other.getSource();
-    if (!thisSource !== !otherSource) {
-      return false;
-    }
-    if (thisSource && otherSource && !thisSource.compareTo(otherSource)) {
+    if (!this.sameProfile(other)) {
       return false;
     }
 
@@ -293,10 +306,12 @@ export class ExtrudeTwoDistances extends ExtrudeBase {
   serialize() {
     return {
       extrudable: this.getSource()?.serialize(),
+      ...this.serializeMoreProfiles(),
       distance1: this.distance1,
       distance2: this.distance2,
       operationMode: this._operationMode !== 'add' ? this._operationMode : undefined,
       thin: this._thin,
+      ...this.serializeResultKind(),
       ...this.serializePickFields(),
     }
   }

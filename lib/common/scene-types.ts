@@ -16,10 +16,11 @@
 export class SceneTypes {
   static readonly ENGINE: ReadonlySet<string> = new Set([
     // Features and operations
-    'chamfer', 'color', 'common', 'copy-circular', 'copy-linear', 'copy-pattern', 'cut', 'cylinder',
-    'draft', 'extrude', 'fillet', 'fuse', 'helix', 'hole', 'load', 'loft', 'mirror', 'remove',
-    'repeat-circular', 'repeat-linear', 'repeat-matrix', 'revolve', 'rib', 'rotate', 'section',
-    'shell', 'sphere', 'split', 'split-cutter', 'subtract', 'sweep', 'translate', 'wrap',
+    'bridge', 'chamfer', 'color', 'common', 'copy-circular', 'copy-linear', 'copy-pattern', 'curve', 'cut', 'cylinder',
+    'delete-face', 'draft', 'extrude', 'fill', 'fillet', 'fuse', 'helix', 'hole', 'intersection-curve', 'load', 'loft',
+    'mirror', 'offset-curve', 'offset-surface', 'projected-curve', 'remove', 'repeat-circular', 'repeat-linear',
+    'repeat-matrix', 'revolve', 'rib', 'rotate', 'section', 'shell', 'sphere', 'split', 'split-cutter', 'subtract',
+    'sweep', 'thicken', 'translate', 'wrap',
     // Selections, datums and references
     'axis', 'connector', 'exposed', 'fixed-location', 'frozen-geometry', 'lazy-vertex', 'plane',
     'select', 'static',

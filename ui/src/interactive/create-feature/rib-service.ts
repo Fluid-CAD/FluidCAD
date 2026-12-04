@@ -1,5 +1,5 @@
 import {
-  applyRib, applyRibEdit, featureGhostScope, fetchFeatureGhost, fetchFeatureSources, FeatureEditTarget, GhostSolid,
+  applyRib, applyRibEdit, featureGhostScope, fetchFeatureGhostResult, fetchFeatureSources, FeatureEditTarget, GhostSolid,
   ParsedFeatureStatement, RibApplyOptions, RibEditOptions, SourceSlotRef,
 } from '../../api';
 import { SceneObjectRender, SourceLocation, SubSelection } from '../../types';
@@ -9,11 +9,12 @@ import { EditSession, EditSessionInfo } from '../edit-session';
 import { SolidPickSelection } from '../solid-pick';
 import { RibPanel } from './rib-panel';
 import { FeatureButton } from './feature-button';
+import { detailGroup } from './toolbar-groups';
 import { ApplyRunner } from './apply-runner';
 import { FeatureGhostOverlay, GhostKind } from './feature-ghost';
 import { SketchUISuspender } from './sketch-suspender';
 import { OptionRelabeler, refreshScopeVariables } from './option-relabeler';
-import { collectSolidTargets, SolidTargetOption } from './solid-targets';
+import type { SolidTargetOption } from './solid-targets';
 import { enclosingPartLocOf, ScopeTargetList, scopePartLocation } from './scope-targets';
 import {
   collectSketchProfiles, labelWithSketchNames, optionsSignature, resolveSketchByShapeId, resolveSketchRow,
@@ -37,10 +38,8 @@ export class RibFeatureService {
   private panel: RibPanel;
   private button: FeatureButton;
   private armed = false;
-  private available = false;
   private options: SketchProfileOption[] = [];
   /** Scene-wide solid count — the button's availability, not the picker's pool. */
-  private targetOptions: SolidTargetOption[] = [];
   /** The `.scope(…)` targets, part-restricted whole-solid picks. */
   private scope = new ScopeTargetList();
   /** The edited statement's enclosing part — the scope picker's restriction. */
@@ -70,7 +69,7 @@ export class RibFeatureService {
   constructor(
     container: HTMLElement,
     private viewer: Viewer,
-    private navbar: Navbar,
+    navbar: Navbar,
     private hooks: {
       onEnter?: () => void;
       /** Armed or disarmed — lets the Sketch button owner re-check `isActive`. */
@@ -81,9 +80,9 @@ export class RibFeatureService {
       onResumeSketchUI?: () => void;
     } = {},
   ) {
-    // Rib joins the create group as another contributor — constructed after
-    // Extrude in main.ts, so the group exists and the button lands beside it.
-    const group = navbar.getGroup('create') ?? navbar.addGroup('create', { visible: false, immune: true });
+    // Rib joins Wrap's group — constructed after Wrap in main.ts, so the
+    // button lands beside it.
+    const group = detailGroup(navbar);
     this.button = new FeatureButton(group, {
       icon: iconUrl('rib'),
       label: 'Rib',
@@ -219,7 +218,6 @@ export class RibFeatureService {
     this.ghost.clear();
     this.sceneObjects = sceneObjects;
     this.options = collectSketchProfiles(sceneObjects);
-    this.targetOptions = collectSolidTargets(sceneObjects);
     this.scope.setScene(sceneObjects, this.scopePartLoc(), { resolveKeeps: true });
     this.viewer.pickSketchWires = true;
     this.panel.setOptions(this.options);
@@ -232,27 +230,15 @@ export class RibFeatureService {
   }
 
   /**
-   * Scene re-rendered: recompute the offered sketches/solids and button
-   * visibility. The dialog stays open across re-renders.
+   * Scene re-rendered: recompute the offered sketches. The dialog stays
+   * open across re-renders.
    */
   update(sceneObjects: SceneObjectRender[]): void {
     this.sceneObjects = sceneObjects;
     this.options = collectSketchProfiles(sceneObjects);
-    this.targetOptions = collectSolidTargets(sceneObjects);
     this.sceneSketchActive = this.options[0]?.kind === 'active';
-    // A rib needs surrounding solids to conform to — no solids, no button,
-    // except on a blank document (see {@link Viewer.sceneIsEmpty}), where the
-    // dialog opens on its own empty prompt.
-    this.available = this.targetOptions.length > 0 || this.viewer.sceneIsEmpty;
-    // The group is shared with Extrude and the Sketch button — vote via our
-    // own slot; the group shows while any contributor needs it.
-    this.navbar.setGroupVisible('create', this.available, 'rib');
     this.syncButton();
     if (!this.armed) {
-      return;
-    }
-    if (!this.available) {
-      this.exit({ resume: 'lazy' });
       return;
     }
     // The geometry under the ghost just changed — drop it now and let the
@@ -526,7 +512,6 @@ export class RibFeatureService {
 
   private syncButton(): void {
     this.button.setActive(this.armed);
-    this.button.setVisible(this.available);
     // Every armed flip lands here — the Sketch button disables while a
     // create dialog is up.
     this.hooks.onActiveChange?.();
@@ -545,7 +530,8 @@ export class RibFeatureService {
    * where the create and edit dialogs converge: both hand the server explicit
    * `{filePath, line}` refs, so the endpoint never has to know which mode
    * asked. A slot the ghost can't address (no spine yet, a keep chip over an
-   * expression) means no ghost.
+   * expression) means no ghost. A refusal the server marks as worth saying —
+   * a spine that forks, with the point — shows in the dialog.
    */
   private async fetchGhost(signal: AbortSignal): Promise<GhostSolid[] | null> {
     const values = this.panel.values();
@@ -560,7 +546,7 @@ export class RibFeatureService {
     if (!scope) {
       return null;
     }
-    return fetchFeatureGhost({
+    const result = await fetchFeatureGhostResult({
       feature: 'rib',
       op: values.op,
       thickness: values.thickness,
@@ -575,6 +561,10 @@ export class RibFeatureService {
         ? { filePath: this.editTarget.filePath, line: this.editTarget.line }
         : undefined,
     }, featureGhostScope(this.editTarget), signal);
+    if (result.notice && !signal.aborted && this.armed) {
+      this.panel.setMessage(result.notice);
+    }
+    return result.solids;
   }
 
   /** The sketch the ghost ribs from, or null while there is nothing to build. */

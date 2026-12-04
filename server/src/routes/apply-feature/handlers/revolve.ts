@@ -2,24 +2,26 @@
 
 import type { Request, Response } from 'express';
 import {
-  extractNumericParams,
-  makeProducerNamer,
+  renderCreatedRevolve,
   renderRevolveAxisExpr,
-  renderRevolveStatement,
-  resolveParamValues,
   type ApplyFeatureEditSpec,
+  type ProfilePick,
   type RevolveEditOptions,
 } from '../../../apply-feature-edit/index.ts';
 import { RegionDeclarations } from '../../../apply-feature-edit/region-declarations.ts';
+import { CurveProfile } from '../curve-profile.ts';
 import { scopeCrossFileError } from '../locations.ts';
-import { allocateProducerVars, mergeScopeProducers } from '../synthesis.ts';
+import { makeProducerMerger, makeSelectorSynthesizer, mergeScopeProducers } from '../synthesis.ts';
 import { validateRevolve } from '../validate/revolve.ts';
 import { AxisInputs } from '../axis-inputs.ts';
 import type { ApplyFeatureRequestContext } from '../context.ts';
 
-// Revolve composes a profile sketch around an axis — a standard world
-// axis, an existing axis statement bound to a variable, a connector (its Z
-// axis), or a picked edge synthesized into `axis(<selector>)`.
+// Revolve composes a profile around an axis — a standard world axis, an
+// existing axis statement bound to a variable, a connector (its Z axis), or
+// a picked edge synthesized into `axis(<selector>)`. The profile is a sketch
+// statement, or, for a surface, curves: a curve bound by its statement or
+// picked edges synthesized into their one selector, through the curve
+// operand layer.
 export async function handleRevolve(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
   const { fluidCadServer, dispatcher, preview, newVariables, activePartFor } = ctx;
   const request = validateRevolve(req.body);
@@ -27,71 +29,74 @@ export async function handleRevolve(ctx: ApplyFeatureRequestContext, req: Reques
     res.status(400).json({ error: request.error });
     return;
   }
-  const crossFile = scopeCrossFileError(request.scope, request.profile.filePath);
-  if (crossFile) {
-    res.status(422).json({ success: false, reason: crossFile });
-    return;
-  }
+  const sketchProfile = request.profile.mode === 'curves' ? null : request.profile;
   try {
     const code = fluidCadServer.getCurrentCode();
-    // The profile stays producers[0] in both modes — the transform's
-    // revolve contract; the axis producer / selector producers follow it.
-    const producers: ApplyFeatureEditSpec['producers'] = [{
-      line: request.profile.line,
-      column: request.profile.column,
-      featureType: 'sketch',
-      nameHint: 's',
-      bind: request.profile.mode === 'bound',
-    }];
-    let parts: ApplyFeatureEditSpec['parts'] = [];
-    let imports: string[] = [];
+    // A sketch profile stays producers[0] — the transform's revolve
+    // contract; the axis producer / selector producers follow it, merged by
+    // call site.
+    const merger = makeProducerMerger();
+    const { producers, merge: mergeProducer } = merger;
+    if (sketchProfile) {
+      mergeProducer({
+        line: sketchProfile.line,
+        column: sketchProfile.column,
+        featureType: 'sketch',
+        nameHint: 's',
+        bind: sketchProfile.mode === 'bound',
+      });
+    }
+    const parts: ApplyFeatureEditSpec['parts'] = [];
+    const imports = new Set<string>();
+    // A sketch profile names the file up front, and so do a curve picked
+    // whole and an axis statement; picked edges' comes from the statements
+    // their selector reads.
+    const synthesis = makeSelectorSynthesizer({
+      res, fluidCadServer, code, parts, imports, mergeProducer,
+      filePath: CurveProfile.fileOf(request.profile) ?? AxisInputs.fileOf(request.axis),
+      callees: ctx.currentCallees,
+    });
+
+    // The axis first: a picked one is the first selector part.
     let axis: RevolveEditOptions['axis'];
     let axisArgs: string | null = null;
     let alternatives: string[] | undefined;
-
     if (request.axis.kind === 'edge') {
-      const options = code
-        ? {
-          namer: await makeProducerNamer(code, await ctx.currentCallees()),
-          params: resolveParamValues(
-            await extractNumericParams(code),
-            fluidCadServer.getParamDefinitions(),
-          ),
-        }
-        : undefined;
-      const synthesis = fluidCadServer.synthesizeApplyFeature(
-        [request.axis.pick], 'revolve', undefined, [], options,
-      );
-      if (!synthesis) {
-        res.status(404).json({ success: false, reason: 'No rendered scene' });
+      const folded = await synthesis.synthesize([request.axis.pick], 'revolve', {
+        // The axis argument is ONE SceneObject — a multi-part selection has
+        // no single-expression rendering.
+        multi: 'the revolve axis must be a single edge selection',
+        crossFile: sketchProfile
+          ? 'the axis edge and the profile sketch come from different files'
+          : 'the axis edge and the profile come from different files',
+      });
+      if (!folded) {
         return;
       }
-      if (!synthesis.ok) {
-        res.status(422).json({ success: false, reason: synthesis.reason, pick: synthesis.pick });
-        return;
-      }
-      // The axis argument is ONE SceneObject — a multi-part selection
-      // has no single-expression rendering.
-      if (synthesis.spec.parts.length !== 1) {
-        res.status(422).json({ success: false, reason: 'the revolve axis must be a single edge selection' });
-        return;
-      }
-      if (synthesis.spec.filePath !== request.profile.filePath) {
-        res.status(422).json({ success: false, reason: 'the axis edge and the profile sketch come from different files' });
-        return;
-      }
-      parts = synthesis.spec.parts.map((part: ApplyFeatureEditSpec['parts'][number]) => ({
-        ...part,
-        producer: part.producer === null ? null : part.producer + producers.length,
-        refs: part.refs ? part.refs.map(i => i + producers.length) : part.refs,
-      }));
-      producers.push(...synthesis.spec.producers);
-      imports = [...synthesis.spec.imports, 'axis'];
-      axisArgs = synthesis.args;
-      alternatives = synthesis.alternatives;
+      imports.add('axis');
+      axisArgs = folded.args;
+      alternatives = folded.alternatives;
       axis = { kind: 'selector' };
     } else {
-      axis = AxisInputs.bind(request.axis, AxisInputs.appender(producers));
+      axis = AxisInputs.bind(request.axis, mergeProducer);
+    }
+    let profilePicks: ProfilePick[] | undefined;
+    if (request.profile.mode === 'curves') {
+      const picks = await CurveProfile.resolveCreated(request.profile.picks, merger, synthesis);
+      if (picks === null) {
+        return;
+      }
+      profilePicks = picks;
+    }
+    const filePath = synthesis.filePath();
+    if (filePath === null) {
+      res.status(422).json({ success: false, reason: 'the revolve has no profile' });
+      return;
+    }
+    const crossFile = scopeCrossFileError(request.scope, filePath);
+    if (crossFile) {
+      res.status(422).json({ success: false, reason: crossFile });
+      return;
     }
 
     const scope = mergeScopeProducers(producers, request.scope);
@@ -100,43 +105,46 @@ export async function handleRevolve(ctx: ApplyFeatureRequestContext, req: Reques
       angle: request.angle,
       symmetric: request.symmetric,
       thin: request.thin,
-      profile: request.profile.mode === 'bound' ? 'bound' : 'implicit',
+      ...(request.surface ? { surface: true } : {}),
+      profile: sketchProfile ? (sketchProfile.mode === 'bound' ? 'bound' : 'implicit') : 'curves',
+      ...(profilePicks !== undefined ? { profilePicks } : {}),
       axis,
       scope,
-      regionPicks: request.regions,
-      regionSketch: { line: request.profile.line, column: request.profile.column },
-      // The preview shows the names the transform will write.
-      regions: await RegionDeclarations.planNames(code, request.profile.line, request.regions),
+      // Curves enclose no region to declare.
+      ...(sketchProfile
+        ? {
+          regionPicks: request.regions,
+          regionSketch: { line: sketchProfile.line, column: sketchProfile.column },
+          // The preview shows the names the transform will write.
+          regions: await RegionDeclarations.planNames(code, sketchProfile.line, request.regions),
+        }
+        : {}),
     };
 
-    // Truthful preview names: the same resolution the transform runs
-    // (reused consts, collision-suffixed hints) in one pass, so
-    // collision suffixes stay consistent across every input.
-    const producerVars = await allocateProducerVars(producers, code, await ctx.currentCallees());
-    const axisExpr = axis.kind === 'selector'
-      ? `axis(${axisArgs})`
-      : renderRevolveAxisExpr(axis, parts, i => producerVars[i]);
-    const statement = renderRevolveStatement(
-      options,
-      axisExpr,
-      request.profile.mode === 'bound' ? producerVars[0] ?? 's' : null,
-      scope.map(index => producerVars[index] ?? 'f'),
+    const activePart = activePartFor(filePath);
+    const spec: ApplyFeatureEditSpec = {
+      feature: 'revolve',
+      revolve: options,
+      filePath,
+      producers,
+      parts,
+      imports: [...imports],
+      newVariables,
+      ...(activePart ? { activePart } : {}),
+    };
+    const staged = await CurveProfile.stageCreated(res, code, spec, ctx.currentCallees);
+    if (!staged) {
+      return;
+    }
+    const statement = renderCreatedRevolve(
+      staged.spec.revolve!, staged.spec.parts, staged.varFor, staged.scopeVars(scope),
+      axisArgs !== null ? `axis(${axisArgs})` : renderRevolveAxisExpr(axis, staged.spec.parts, staged.varFor),
     );
     if (preview === true) {
       res.json({ success: true, preview: statement, args: axisArgs ?? undefined, alternatives });
       return;
     }
-    const activePart = activePartFor(request.profile.filePath);
-    await dispatcher.dispatch(res, {
-      feature: 'revolve',
-      revolve: options,
-      filePath: request.profile.filePath,
-      producers,
-      parts,
-      imports,
-      newVariables,
-      ...(activePart ? { activePart } : {}),
-    }, { success: true, preview: statement });
+    await dispatcher.dispatch(res, spec, { success: true, preview: statement });
   } catch (err: any) {
     res.status(500).json({ success: false, reason: err?.message ?? String(err) });
   }

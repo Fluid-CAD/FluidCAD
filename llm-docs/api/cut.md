@@ -33,6 +33,12 @@ Same chain set as `extrude` except no `.add()` / `.new()`: `.symmetric()`,
 `.region(name)` selects a region the sketch declares with `region()` —
 see [[api/region]] and [[api/extrude]].
 
+The profile must enclose a region. An open one is refused:
+`cut: the profile is open, so it encloses nothing to cut with.` (hint:
+`Close the profile, or use .thin(t) to cut a slot along it.`). A cut has no
+surface mode: `cut(…).surface()` is refused with
+`cut: a cut takes material away, so it cannot make a surface.`
+
 ## Direction convention
 
 `cut` is the mirror of `extrude` — it goes *into* the material, not

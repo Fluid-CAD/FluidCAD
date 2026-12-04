@@ -2,6 +2,7 @@ import { Sketch } from "./sketch.js";
 import { SceneObject } from "../../common/scene-object.js";
 import { LazyVertex } from "../lazy-vertex.js";
 import { LazySelectionSceneObject } from "../lazy-scene-object.js";
+import { StatementEdge } from "./statement-edge.js";
 import { Edge } from "../../common/edge.js";
 import { Wire } from "../../common/wire.js";
 import { Shape } from "../../common/shape.js";
@@ -69,23 +70,17 @@ export abstract class GeometrySceneObject extends SceneObject implements IGeomet
   /**
    * Uniform edge accessor: `edge('top')` selects by role (optionally
    * disambiguated by roleIndex, e.g. `edge('corner-arc', 2)`), `edge(1)`
-   * selects by build-order index over this feature's real edges.
+   * selects by build-order index over this feature's real edges. The handle
+   * remembers the statement and the edge it names, so a `region()`
+   * declaration can take it as one boundary edge (`region('r1', cp.edge(1))`).
    */
   edge(roleOrIndex: string | number, roleIndex?: number): LazySelectionSceneObject {
     const suffix = typeof roleOrIndex === 'number'
       ? `${roleOrIndex}`
       : roleOrIndex + (roleIndex !== undefined ? `-${roleIndex}` : '');
 
-    return new LazySelectionSceneObject(this.generateUniqueName(`edge-${suffix}`), (parent) => {
-      // Resolve against the live shape list; when a consumer (extrude) has
-      // removed every live shape, fall back to what the build added — a late
-      // resolution (e.g. a connector on a consumed profile) still needs the
-      // edge the build produced. Guides count: naming an edge of a
-      // `.guide()` primitive is as intentional as naming the primitive.
-      let edges = parent.getShapes({ excludeGuide: false }).filter((s): s is Edge => s instanceof Edge);
-      if (edges.length === 0) {
-        edges = parent.getAddedShapes().filter((s): s is Edge => s instanceof Edge && !s.isMetaShape());
-      }
+    return new StatementEdge(this.generateUniqueName(`edge-${suffix}`), (parent) => {
+      const edges = GeometrySceneObject.edgesInBuildOrder(parent);
       if (typeof roleOrIndex === 'number') {
         const indexed = edges[roleOrIndex];
         return indexed ? [indexed] : [];
@@ -96,7 +91,24 @@ export abstract class GeometrySceneObject extends SceneObject implements IGeomet
         matches = matches.filter(e => e.roleIndex === roleIndex);
       }
       return matches;
-    }, this);
+    }, this, typeof roleOrIndex === 'number' ? roleOrIndex : { role: roleOrIndex, roleIndex });
+  }
+
+  /**
+   * A statement's real edges in build order — the list `edge(i)` indexes
+   * (0-based) and a region boundary numbers (`e<i + 1>`, region-builder.ts),
+   * so the two always name the same edge. Read against the live shape list;
+   * when a consumer (extrude) has removed every live shape, what the build
+   * added — a late resolution (e.g. a connector on a consumed profile) still
+   * needs the edge the build produced. Guides count: naming an edge of a
+   * `.guide()` primitive is as intentional as naming the primitive.
+   */
+  static edgesInBuildOrder(statement: SceneObject): Edge[] {
+    const edges = statement.getShapes({ excludeGuide: false }).filter((s): s is Edge => s instanceof Edge);
+    if (edges.length > 0) {
+      return edges;
+    }
+    return statement.getAddedShapes().filter((s): s is Edge => s instanceof Edge && !s.isMetaShape());
   }
 
   /**

@@ -244,12 +244,22 @@ export const SERVER_INSTRUCTIONS = [
   'FluidCAD symbol without an import (code: "missing-imports"). The error',
   '`details.suggestion` is a copy-pasteable block of the imports to add.',
   '',
-  'write_file, edit_range, recompute, rollback_to, and import_step are',
-  'synchronous: they return once the render settles. write_file and',
+  'write_file, edit_range, recompute and rollback_to are synchronous:',
+  'they return once the render settles. import_step returns once the',
+  'file is cached; the load() line it adds renders after it, so call',
+  'wait_for_idle before inspecting. write_file and',
   'edit_range additionally carry the outcome under `render` — check',
   '`render.state === "rendered"` before calling screenshot or',
   'inspection. On `compile-error`, the previous scene is still being',
   'served; fix the source and retry.',
+  '',
+  'Besides solids, a model holds surfaces (connected faces enclosing no',
+  'volume: `.surface()` on extrude, revolve, sweep or loft, an offset of',
+  'faces, fill) and curves (intersect, project, bridge, curve, helix).',
+  'For a shape the solid tools cannot describe (a free-form skin, a cap,',
+  'a patch), read_doc "concepts/curves-and-surfaces" first; the fluidcad',
+  'skill has the route: curves, surfaces, trim and fill, thicken to a',
+  'solid. validate and interfere check solids only.',
   '',
   'A `*.feature.js` module defines a custom feature (fluidcad/sdk) that',
   'models import and call. Writing a file that is not a model (.fluid.js,',
@@ -585,7 +595,7 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
     {
       title: 'Get the feature tree for a workspace',
       description:
-        'Returns a JSON projection of the current scene: every scene object with its index, id, kind, parameters, source location, and the shape ids it produced, plus `unit` — the document unit (mm/cm/m/in/ft) every length in the parameters is in. `name` is the object\'s display label — the text of its `.name(\'…\')` chain when `hasCustomName` is true, else the default `<Type> <n>` ("Extrude 2") the timeline shows; `.name()` is optional and the UI writes it for statements it creates. `shapes` lists the same shapes as `shapeIds` with `label` + `part` ("Solid 2" of "Bracket", the Shapes panel\'s row; `part` null = the top-level "Model" group) and, for solids, `lineageKey` — the body\'s identity across renders, stable through your own edits where `shapeId` is not. A `part` object also carries `material` (the id its `.material()` assigned, or null), `appearance` (the look its `.appearance()` assigned — `oak`, `steel`, `brass`, … — or null; a face painted with color() keeps its colour over it) and, when that id is in neither the built-in nor the project materials table, `warnings: ["Unknown material: <id>"]` — the part still built; only its mass is unknown. `globalParams` lists the project parameters of every `*.params.js` file as `{ name, label, value, file }` — `name` is the identifier a model imports (`import { name } from "./<file>"`), `file` is workspace-relative, `value` is the declared literal (a derived export\'s evaluated value, or null when it is only computed at render) in the project unit; the list is the whole project\'s, whether or not the open model imports them. A model with a `configurations()` table adds `configurations: { active, names, rows, modified }` — the named value sets of its params (`rows[name]` maps a param label to its value; `active` is the row on screen, "Default" for the param() literals; `modified` = session tweaks on top); switch with select_configuration, or pass `configuration` to export/screenshot. Use this before list_shapes when you need feature-tree context. ' +
+        'Returns a JSON projection of the current scene: every scene object with its index, id, kind, parameters, source location, and the shape ids it produced, plus `unit` — the document unit (mm/cm/m/in/ft) every length in the parameters is in. `name` is the object\'s display label — the text of its `.name(\'…\')` chain when `hasCustomName` is true, else the default `<Type> <n>` ("Extrude 2") the timeline shows; `.name()` is optional and the UI writes it for statements it creates. `shapes` lists the same shapes as `shapeIds` with `kind` (solid, surface or curve; absent on a selected face or a point), `label` + `part` ("Solid 2" of "Bracket", the Shapes panel\'s row; `part` null = the top-level "Model" group) and, for solids and surfaces, `lineageKey` — the body\'s identity across renders, stable through your own edits where `shapeId` is not. An object\'s `kind` is its statement type (`loft`, `fill`, `thicken`, `intersection-curve`, …); an extrude, revolve, sweep or loft in surface mode has `params.surface: true`. An object whose surface a later statement used up (a `thicken`, a `fill` that joined it) lists no shapes: the body is listed on that statement\'s row. Any object may carry `warnings`, notices that failed nothing (a `fill` that missed the continuity it was asked for). A `part` object also carries `material` (the id its `.material()` assigned, or null), `appearance` (the look its `.appearance()` assigned — `oak`, `steel`, `brass`, … — or null; a face painted with color() keeps its colour over it) and, when that id is in neither the built-in nor the project materials table, `warnings: ["Unknown material: <id>"]` — the part still built; only its mass is unknown. `globalParams` lists the project parameters of every `*.params.js` file as `{ name, label, value, file }` — `name` is the identifier a model imports (`import { name } from "./<file>"`), `file` is workspace-relative, `value` is the declared literal (a derived export\'s evaluated value, or null when it is only computed at render) in the project unit; the list is the whole project\'s, whether or not the open model imports them. A model with a `configurations()` table adds `configurations: { active, names, rows, modified }` — the named value sets of its params (`rows[name]` maps a param label to its value; `active` is the row on screen, "Default" for the param() literals; `modified` = session tweaks on top); switch with select_configuration, or pass `configuration` to export/screenshot. Use this before list_shapes when you need feature-tree context. ' +
         'In an assembly file it also returns `instances`, one per inserted instance (sub-assemblies\' included): `instanceId` (what ' +
         'validate, interfere, measure, resolve_selection and the screenshot `hide`/`focus`/`fitTo` take), `name`, `partId`/`partName` ' +
         '(the `part` row it inserts; `partId` feeds get_shape_properties), `owner` (the sub-assembly occurrence path, "" at the root), ' +
@@ -638,7 +648,7 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
     {
       title: 'List all shapes in the current scene',
       description:
-        'Returns a flat list of `{ shapeId, type, sceneObjectId, label, part, lineageKey? }`: `label` + `part` is the row the Shapes panel shows ("Solid 2" of "Bracket"; `part` null = the top-level "Model" group; both absent on a meta shape), `lineageKey` (solids only) stays the same across your own edits where `shapeId` is minted afresh. Cheaper than get_scene_summary when you only need ids — use this before calling shape/face/edge property tools.',
+        'Returns a flat list of `{ shapeId, type, kind?, sceneObjectId, label, part, lineageKey?, area?, length? }`: `kind` is what the shape is — `solid`, `surface` (connected faces enclosing no volume: an extrude, revolve, sweep or loft with `.surface()`, an offset of faces, a fill, an imported surface) or `curve` (edges standing on their own: a curve tool\'s result, where each curve of an object holding several is its own entry, "Curve 1", "Curve 2"; a helix; an imported curve; the edges of a sketch while it is shown, "Edge 1") — absent on a selected face or a point; `area` (solids and surfaces) and `length` (curves) are the shape\'s size in the document unit, quick figures for telling shapes apart (get_shape_properties gives the exact ones). `label` + `part` is the row the Shapes panel shows ("Solid 2" of "Bracket"; `part` null = the top-level "Model" group; both absent on a meta shape), `lineageKey` (solids and surfaces) stays the same across your own edits where `shapeId` is minted afresh. Cheaper than get_scene_summary when you only need ids — use this before calling shape/face/edge property tools.',
       inputSchema: workspaceArg,
     },
     async ({ workspace }) => toMcp(await listShapes(target(workspace))),
@@ -671,7 +681,7 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
     {
       title: 'Get geometric properties of a shape or a part',
       description:
-        'With `shapeId`: volume, surface area, and center of mass for a single shape. With `partId` (a `part` object id from get_scene_summary, or an assembly instance\'s `partId`) instead: the same summed over the part\'s final solids (`shapeIds`, `solidCount`, volume-weighted `centroid`), plus `material` (id, name, density, `densityGcm3`, `source` built-in|project) and `massG` in grams when the part\'s `.material(id)` resolves, or `warning: "Unknown material: <id>"` and no mass when it does not; `material` is null for a part without one. Values are in the document unit, returned as `unit` (the `volumeMm3`/`surfaceAreaMm2` field names are historical — an inch document reports in³/in² under them; `massG` is always grams).',
+        'With `shapeId`: one shape measured as what it is — `kind` solid (`volumeMm3`, `surfaceAreaMm2`), surface or face (`surfaceAreaMm2`, no volume: a surface encloses none), curve (`length`) or vertex — with its `centroid` (centre of the volume, area or length) and exact `boundingBox` { min, max }. With `partId` (a `part` object id from get_scene_summary, or an assembly instance\'s `partId`) instead: the same summed over the part\'s final solids (`shapeIds`, `solidCount`, volume-weighted `centroid`), plus `material` (id, name, density, `densityGcm3`, `source` built-in|project) and `massG` in grams when the part\'s `.material(id)` resolves, or `warning: "Unknown material: <id>"` and no mass when it does not; `material` is null for a part without one. Values are in the document unit, returned as `unit` (the `volumeMm3`/`surfaceAreaMm2` field names are historical — an inch document reports in³/in² under them; `massG` is always grams).',
       inputSchema: {
         ...workspaceArg,
         shapeId: shapeIdArg.optional(),
@@ -687,7 +697,7 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
     {
       title: 'Get geometric properties of a face',
       description:
-        'Returns the surface kind and size of a single face on a shape, as `surfaceType` plus that kind\'s fields: plane (`areaMm2`); circle, a flat face bounded only by circular edges (`radius`, no area); cylinder (`radius`, and `closed` — true when it wraps fully around its axis like a bore or a boss wall, false for a fillet or a partial wall); sphere (`radius`); torus (`majorRadius`, `minorRadius`); cone (`halfAngleDeg`); other (`areaMm2`). It returns no normal, center or axis, and no area for a circle or a curved analytic face: resolve_selection with `picks: [{ shapeId, kind: "face", index: faceIndex }]` summarizes the face with its center, normal (a planar face\'s points out of its solid) or axis, and area. Lengths and areas are in the document unit, returned as `unit` (`areaMm2` is a historical field name).',
+        'Returns the surface kind and size of a single face of a solid or a surface, as `surfaceType` plus that kind\'s fields: plane (`areaMm2`); circle, a flat face bounded only by circular edges (`radius`, no area); cylinder (`radius`, and `closed` — true when it wraps fully around its axis like a bore or a boss wall, false for a fillet or a partial wall); sphere (`radius`); torus (`majorRadius`, `minorRadius`); cone (`halfAngleDeg`); revolved, a surface turned around an axis that is none of those; extruded, one swept along a straight line that is no plane or cylinder; freeform, any other surface such as a loft or a sculpted import (each with `areaMm2`). `recovered` is true when the kind was recognised on a surface stored as a B-spline (a flat or round face of a loft or an import): face().planar(), cylinder() and the other predicates match it like a native one. On a face of a surface, `owner` is `{ kind: "surface", area }`, the whole surface\'s area. It returns no normal, center or axis, and no area for a circle or a curved analytic face: resolve_selection with `picks: [{ shapeId, kind: "face", index: faceIndex }]` summarizes the face with its center, normal (a planar face\'s points out of its solid) or axis, and area. Lengths and areas are in the document unit, returned as `unit` (`areaMm2` is a historical field name).',
       inputSchema: {
         ...workspaceArg,
         shapeId: shapeIdArg,
@@ -703,7 +713,12 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
     {
       title: 'Get geometric properties of an edge',
       description:
-        'Returns length, curve kind, endpoints, and related measurements for a single edge on a shape. Lengths are in the document unit, returned as `unit`.',
+        'Returns the curve kind and size of a single edge of a solid, a surface or a curve: `curveType` (line, circle, arc, ellipse — a full ellipse or an arc of one, ' +
+        'spline — a free-form curve, other — a hyperbola, parabola or offset curve), `closed` (the edge returns to its start: a full circle, a full ellipse, a closed spline), ' +
+        '`planar` (the edge lies in one plane; false for a helix), ' +
+        '`length` (absent on a full circle and an ellipse), `radius` for circles and arcs, `majorRadius`/`minorRadius` for ellipses, and its ' +
+        'endpoints `start` and `end` { x, y, z } in the edge\'s own direction (equal on a closed edge). On an edge of a surface or a curve, `owner` measures ' +
+        'that whole: `{ kind: "surface", area }` or `{ kind: "curve", length }`. Lengths are in the document unit, returned as `unit`.',
       inputSchema: {
         ...workspaceArg,
         shapeId: shapeIdArg,
@@ -753,10 +768,15 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
       description:
         'Two inputs, one of them: `expression` — a filter expression evaluated with exactly the candidate set a select() statement ' +
         'would see at the given scope; or `picks` — explicit face/edge/vertex refs (from hit_test, the rendered topology, or an earlier ' +
-        'match). Returns every match with its shapeId/kind/index (faces/edges are usable in measure and hit_test), owning ' +
-        'sceneObjectId and part, and a compact summary: form (plane/cylinder/cone/sphere/torus/surface or line/circle/arc/ellipse/curve), ' +
+        'match). Returns every match with its shapeId/kind/index (faces/edges are usable in measure and hit_test), `bodyKind` — `surface` or ' +
+        '`curve` when the face/edge is part of one, absent on a solid\'s — owning sceneObjectId and part, and a compact summary: form (plane/cylinder/cone/sphere/torus/surface or line/circle/arc/ellipse/curve; ' +
+        'a `surface` form carries `surfaceType` revolved/extruded/freeform and a `curve` form `curveType` spline/other, the fields and words get_face_properties and get_edge_properties give ' +
+        'and face().revolved(), edge().spline() and the other filters use; a match\'s own `kind` is always face/edge/vertex), ' +
         'center [x,y,z], normal (a planar face\'s points out of its solid) or axis, area or length, diameter for ' +
-        'cylinders/spheres/circles. Lengths are in the document unit ' +
+        'cylinders/spheres/circles. An `ellipse` or `curve` form carries `closed` (true for a full ellipse or a closed spline, false for an ' +
+        'elliptical arc or an open curve; a line, an arc and a circle say it by their form), a `curve` form `planar` (it lies in one plane, as ' +
+        'every other edge form does), and a face `recovered: true` when its form was recognised on a surface stored as a B-spline (a flat or ' +
+        'round face of a loft or an import; absent on a native surface). Lengths are in the document unit ' +
         '(returned as `unit`), rounded to its meaningful precision. Vertex summaries have form vertex and a world-space center; ' +
         'vertex source synthesis is not yet available. Zero matches is a normal result with count 0 — check it before ' +
         'writing a fillet/chamfer/color on that filter, which would silently do nothing.\n\n' +
@@ -774,8 +794,8 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
         '`before` is the statement boundary: the scene-object `index` (get_scene_summary) of the statement the selection is written ' +
         'before — the statement you are editing, or the one a new statement is inserted in front of. Only objects strictly before it ' +
         'exist then (the world rollback_to(before - 1) renders), so the selector resolves and synthesizes against the geometry that ' +
-        'statement actually sees, with picks addressed on that world\'s solids. Omit it for a statement appended at the end. ' +
-        'A `warning` names selected shapes no solid in the visible world carries (a later feature consumed them): re-select on the ' +
+        'statement actually sees, with picks addressed on that world\'s solids, surfaces and curves. Omit it for a statement appended at the end. ' +
+        'A `warning` names selected shapes no solid, surface or curve in the visible world carries (a later feature consumed them): re-select on the ' +
         'visible geometry. An expression that fails to evaluate, an unknown scope, a part name shared by several variants, an ' +
         'out-of-range boundary or a pick that does not exist in that world is an error naming the problem.',
       inputSchema: {
@@ -809,11 +829,11 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
     {
       title: 'Check the rendered geometry is sound (closed, oriented, valid topology)',
       description:
-        'Kernel soundness checks on the solids the scene renders. `render.state === "rendered"` is not a geometry claim: an open ' +
+        'Kernel soundness checks on the solids the scene renders — solids only: surfaces and curves are never checked by default (a surface is open by design). `render.state === "rendered"` is not a geometry claim: an open ' +
         'five-face box and an inside-out solid both render and screenshot fine. Run this on every new solid before measuring or ' +
         'screenshotting it. Each finding names the shapeId, the owning sceneObjectId and part, the instance ids it applies to in an ' +
-        'assembly, a `kind` and a short message. Kinds: `invalidTopology` (BRepCheck_Analyzer found a defect: a wire that does not ' +
-        'close, pcurves off their surface, an edge without faces); `openShell` (a shell with a free edge, so no enclosed volume); ' +
+        'assembly, a `kind` and a short message. Kinds: `invalidTopology` (BRepCheck_Analyzer found a defect: a face boundary that does not ' +
+        'close, pcurves off their surface, an edge without faces); `openShell` (the solid\'s skin has a free edge, so it encloses no volume); ' +
         '`nonPositiveVolume` (signed volume <= 0 — inversion is caught by the volume sign ONLY, because the analyzer accepts a ' +
         'reversed solid as valid; measured per solid, never summed, so +1000 and -1000 cannot cancel); `noSolid` (the shape holds ' +
         'no solid at all); `nonFiniteGeometry` (unbounded/non-finite geometry bounds or signed volume). Self-intersection is NOT checked ' +
@@ -855,7 +875,7 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
     {
       title: 'Check whether any two bodies occupy the same space',
       description:
-        'Interference check over the solids the scene renders: every candidate pair is bounds-rejected, then the surviving pairs run ' +
+        'Interference check over the solids the scene renders — solids only: surfaces and curves enclose no volume and are never compared. Every candidate pair is bounds-rejected, then the surviving pairs run ' +
         'a boolean common and report the volume they share. The unit of the verdict is the PART: in an assembly, a pair of bodies from ' +
         'two different instances that share more than `tolerance` is a `clash`; two bodies inside one instance (a multi-solid part) ' +
         'are listed under `intraPart` and never fail. In a part file with several part() blocks the same rule applies per part; with no ' +
@@ -1093,7 +1113,9 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
         'Each entity is either an index reference { shapeId, kind, index, instanceId? } or a filter { expression, scope? } as in ' +
         'resolve_selection; a filter must resolve to exactly one face/edge — several matches are refused with the candidates listed, ' +
         'none is an error — and the measured entity reports the expression, sceneObjectId and part it resolved to. Every measured entity ' +
-        'carries the same compact `summary` (form, center, normal/axis, area/length, diameter) resolve_selection returns. ' +
+        'carries the same compact `summary` (form, `surfaceType`/`curveType` on a surface/curve form, center, normal/axis, area/length, diameter, ' +
+        '`closed`, `planar`, `recovered`) resolve_selection returns, and `bodyKind`: ' +
+        'whether the face/edge is part of a solid, a surface or a curve. A curve\'s edges are addressed on its own shapeId (list_shapes lists each curve). ' +
         'Pass `image` to get a picture of the measurement as well.',
       inputSchema: {
         ...workspaceArg,
@@ -1132,7 +1154,7 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
         autoCrop: z.boolean().optional(),
         fitToModel: z.boolean().optional(),
         margin: marginArg,
-        solidsOnly: z.boolean().optional().describe('Render only the model\'s solids: hides sketches, construction planes/axes, connectors and overlays, and lifts sketch-mode ghosting. Fitting frames the solids alone.'),
+        solidsOnly: z.boolean().optional().describe('Render only the model\'s bodies — its solids and its surfaces: hides sketches, curves, construction planes/axes, connectors and overlays, and lifts sketch-mode ghosting. Fitting frames the bodies alone.'),
         showDimensions: z.boolean().optional().describe('Show sketch dimensional-constraint annotations (distance, angle, radius, diameter). Default true; pass false to declutter a sketch capture.'),
         showPositional: z.boolean().optional().describe('Show sketch positional-constraint badges and coincidence dots. Default true.'),
         framePlanes: z.boolean().optional().describe('Include construction-plane quads (plane(…) features) in the bounds that fitting and auto-crop frame. Default false: a plane quad is 200 mm square whatever the model, so it is left out unless the picture is about the planes.'),
@@ -1241,7 +1263,9 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
     {
       title: 'Ray-test a shape',
       description:
-        'Cast a ray against a shape and return the face/edge it hits (if any). `rayOrigin` and `rayDir` are world-space [x, y, z]. `edgeThreshold` is a screen-space tolerance for edge hits.',
+        'Cast a ray against a shape — a solid, a surface or a curve — and return the face/edge it hits (if any) as `{ type, index, bodyKind }`, ' +
+        '`bodyKind` naming what the shape is (solid, surface or curve). A curve has no faces: only an edge hit within `edgeThreshold` finds it. ' +
+        '`rayOrigin` and `rayDir` are world-space [x, y, z]. `edgeThreshold` is a screen-space tolerance for edge hits.',
       inputSchema: {
         ...workspaceArg,
         shapeId: shapeIdArg,
@@ -1477,7 +1501,7 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
     {
       title: 'Import a STEP file into the workspace',
       description:
-        'Reads `path` from disk, base64-encodes the bytes, and posts to the server\'s import pipeline. The imported geometry shows up as a new shape in the current scene. The reply reports `solidCount` and `sourceUnits` (the unit names the STEP file declared, e.g. `INCH`); the cached geometry is always mm and `load()` scales it into the loading document\'s unit, so no unit argument is needed.',
+        'Reads `path` from disk, base64-encodes the bytes, and posts to the server\'s import pipeline. The imported geometry shows up as a new shape in the current scene: the file\'s solids, its surfaces (faces that enclose no volume) and its curves (edges that bound no face), with face colours. A STEP curve made of several edges comes in as one curve per edge. The current file must be a part: the call is refused, and nothing is imported, with no model open or with an assembly open. The reply reports `solidCount`, `contents` (`{ solids, surfaces, curves }`) and `sourceUnits` (the unit names the STEP file declared, e.g. `INCH`); the cached geometry is always mm and `load()` scales it into the loading document\'s unit, so no unit argument is needed. The reply comes once the file is cached: the `load(\'<name>\')` line is appended by the editor (the FluidCAD page or the editor extension) and renders after it, so call wait_for_idle before list_shapes or a screenshot.',
       inputSchema: {
         ...workspaceArg,
         path: z
@@ -1494,12 +1518,12 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
     {
       title: 'Export shapes or the whole assembly to STEP or STL, or a 2D drawing of them to DXF or SVG',
       description:
-        'Exports the listed shapes — or, with `assembly: true`, the whole current assembly (every inserted part where it sits: one STEP assembly with shared part prototypes, or one STL mesh) — to a STEP or STL file. Pass exactly one of `shapeIds` / `assembly`. Prefer `saveAsPath` (must resolve inside the workspace root) — the encoded bytes can be multi-MB and shouldn\'t round-trip through the agent\'s context. Returns `{ savedTo, bytesWritten }` when saved, or `{ format, mimeType, base64, bytes }` otherwise; assembly exports add `posesSource`: "solved" means every part sits where the mates put it (the engine\'s own solve from the insert() poses, the rest configuration get_scene_summary reports); "statement" means the mates were NOT applied and parts sit where their insert() chains place them (the solve could not run, or the workspace\'s engine predates it) — tell the user. STEP files are physically correct whatever the document\'s unit. STL carries no unit: by default the mesh is scaled into mm (what slicers expect); `scaleTo: "document"` keeps the document\'s numbers. For STL, `resolution: "fine"` produces the cleanest mesh but is slow; default to `"medium"` unless the user asks for higher fidelity. ' +
+        'Exports the listed shapes — or, with `assembly: true`, the whole current assembly (every inserted part where it sits: one STEP assembly with shared part prototypes, or one STL mesh) — to a STEP or STL file. Pass exactly one of `shapeIds` / `assembly`. STEP writes solids and surfaces; STL, DXF and SVG write the solids only and add a `warnings` entry saying how many surfaces they left out (a list of surfaces alone is refused: export them as STEP, or make solids of them with `thicken(t, s)` first). Curves are never exported: a curve in `shapeIds` is skipped, a list of curves alone is refused. `assembly: true` writes the parts\' solids only. Prefer `saveAsPath` (must resolve inside the workspace root) — the encoded bytes can be multi-MB and shouldn\'t round-trip through the agent\'s context. Returns `{ savedTo, bytesWritten }` when saved, or `{ format, mimeType, base64, bytes }` otherwise; assembly exports add `posesSource`: "solved" means every part sits where the mates put it (the engine\'s own solve from the insert() poses, the rest configuration get_scene_summary reports); "statement" means the mates were NOT applied and parts sit where their insert() chains place them (the solve could not run, or the workspace\'s engine predates it) — tell the user. STEP files are physically correct whatever the document\'s unit. STL carries no unit: by default the mesh is scaled into mm (what slicers expect); `scaleTo: "document"` keeps the document\'s numbers. For STL, `resolution: "fine"` produces the cleanest mesh but is slow; default to `"medium"` unless the user asks for higher fidelity. ' +
         '`format: "dxf"` writes a 2D drawing instead of the solids: the listed shapes as seen on a standard plane, hidden lines removed — what a laser cutter, a router or a 2D CAD tool takes. `plane` is required for it and names the view: `top` (looking down the Z axis, X to the right and Y up), `bottom`, `front` (from the −Y side, X right and Z up), `back`, `right` (from the +X side), `left`; the axis names `xy`, `-xy`, `xz`, `-xz`, `yz`, `-yz` are the same six. The drawing keeps model coordinates in the document\'s unit (a point at (12, 7, z) is at (12, 7) in a top view; nothing is recentred or scaled) and holds real LINE, ARC, CIRCLE, ELLIPSE and SPLINE entities on a VISIBLE layer. Several shapes are drawn together, the nearer hiding the farther; `assembly: true` draws the whole assembly the same way, every part where it sits (the result carries `posesSource` as for STEP). `hiddenLines: true` adds the edges behind the model on a dashed HIDDEN layer; `tangentEdges: true` adds smooth edges such as a fillet\'s borders on a TANGENT layer; leave both off for a cutting outline. Pick the plane the part is flat on: a plate modelled on XY is cut from its `top` view. Name the file after the view (`plate-top.dxf`), one export per view. `resolution`, `includeColors` and `scaleTo` do not apply to a drawing and are refused with it. The result may add `warnings` (curves that had to be approximated by polylines): pass them on to the user. ' +
         '`format: "svg"` writes that same drawing as an SVG — same `plane`, `hiddenLines` and `tangentEdges`, same views. It is also a compact, exact 2D view you can read back as text to check a profile: without `saveAsPath` the result is `{ format, mimeType, text, bytes }` with the SVG source in `text`, one `<path>` per joined outline (`M`/`L` straight sides, `A` arcs with their radii, `C`/`Q` splines, `Z` closing a loop) and a `<circle cx cy r>` per full circle, in the document\'s own numbers, grouped by layer (`<g id="visible">`, `"hidden"`, `"tangent"`). One SVG unit is one document unit and the page (`width`/`height`) has the drawing\'s physical size, so it prints and cuts 1:1. SVG\'s Y runs down the page: X is the model\'s own, and Y is measured down from the drawing\'s top edge — a point at height y in the view is at `top − y`, where `top` is the view\'s highest Y; with `margin: 0` the `viewBox` is exactly the drawing\'s bounds (`viewBox="minX 0 width height"`). `strokeWidth` (default 0.25) and `margin` (default 5) are millimetres on paper whatever the document\'s unit and are refused with any other format; hidden and tangent edges are drawn at half the stroke. The file holds no script, style sheet or external reference. Use DXF for CAD/CAM tools and SVG for laser software, documents, the web, or to look at a view yourself.',
       inputSchema: {
         ...workspaceArg,
-        format: z.enum(['step', 'stl', 'dxf', 'svg']).describe('Output format: "step" or "stl" write the solids; "dxf" or "svg" writes a 2D drawing of their view on `plane`.'),
+        format: z.enum(['step', 'stl', 'dxf', 'svg']).describe('Output format: "step" writes the solids and surfaces, "stl" the solids; "dxf" or "svg" writes a 2D drawing of the solids\' view on `plane`.'),
         shapeIds: z
           .array(z.string().min(1))
           .min(1)

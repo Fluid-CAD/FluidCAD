@@ -1,6 +1,6 @@
 # FluidCAD traps
 
-Read before a fillet, chamfer, shell, cut, repeat, `plane()` offset, a sketch on a face, or a breakpoint. Each entry: the operation, the silent failure signature, the evidence, the fix. Evidence marked "observed in sessions" comes from agent sessions rather than the docs or the code.
+Read before a fillet, chamfer, shell, cut, repeat, `plane()` offset, an `offset()` of faces, a `fill()`, a sketch on a face, or a breakpoint. Each entry: the operation, the silent failure signature, the evidence, the fix. Evidence marked "observed in sessions" comes from agent sessions rather than the docs or the code.
 
 ## `cut` and `extrude` have opposite sign conventions
 
@@ -26,6 +26,18 @@ Read before a fillet, chamfer, shell, cut, repeat, `plane()` offset, a sketch on
 - **Signature.** A circle drawn at `[0, 0]` in a sketch on `e.endFaces()` lands off-center of the face, or off the face entirely.
 - **Evidence.** `api/sketch` and `api/cut`: "The face plane's origin is not guaranteed to be the face centroid; anchor geometry to a projected reference instead of raw coordinates."
 - **Fix.** `const outline = project(e.endFaces()).guide();` then constrain to it (`offset(-10, outline)`, `concentric`, `coincident` against `outline.center()` or `outline.ref(i)`), or sketch on the datum plane at the face's height when the face is a full planar slab.
+
+## `offset(d, faces)` outside a sketch is a surface, not an outline
+
+- **Signature.** An `extrude`, `cut`, `revolve` or `sweep` of an `offset(d, faces)` written outside a sketch (or written with no profile right after one) fails in `objectErrors` with `offset(distance, faces) now makes an offset surface, not an outline to extrude.` The offset itself builds: a surface `d` off the faces.
+- **Evidence.** `api/offset`: outside a sketch `offset(distance, ...faces)` moves the faces along their normals into a surface (`0` copies them); it used to trace the faces' outline as edges to extrude, which is drawn in a sketch on the face now.
+- **Fix.** Sketch on the face and offset its projection, kept out of the profile: `sketch(face, () => { offset(d, project(face).guide()) })`, then extrude. A face with holes grows its outer loop and shrinks its holes: `const outer = select(edge().outerOf(face)), holes = select(edge().holeOf(face)); sketch(face, () => { offset(d, project(outer).guide()); offset(-d, project(holes).guide()) })`.
+
+## A `fill` builds even when it misses the continuity asked
+
+- **Signature.** No error: `fill(rim).continuity("g1")` renders, flat or creased where a smooth cap was meant, and its row in `get_scene_summary` carries `warnings` — `fill: edge 2 lies between two faces and was matched by position only; list one of them in .adjacent().`, `fill: the surface is up to 12° off tangent to its adjacent faces.`, `fill: the surface does not match the curvature of its adjacent faces.`, `fill: a face in .adjacent() is not beside the boundary.` A boundary that is not one closed loop does fail, naming its open ends; so does `.adjacent(select(...))` or `.guides(select(...))`, with `fill() uses a select() that runs after it`.
+- **Evidence.** `api/fill`: a rim edge of a surface is matched to the surface's face on its own, an edge of a solid only to the one of its two faces listed in `.adjacent()`, a sketch or a curve never; a tangent or curvature join is reached where the faces can be continued across the opening: the end of a round tube domes over; the end of a square tube, whose four flat walls cannot all be continued, is refused with `fill: could not fit a surface to this boundary (...)`. Where the join is only missed, the fill is built all the same, with a warning.
+- **Fix.** Read the row's `warnings` after every fill. List one face per solid edge in `.adjacent(e.sideFaces())`, never both. Declare a selection before the fill (`const wall = select(face().cylinder()); fill(rim).continuity("g1").adjacent(wall)`). Where the warning stays, lower the continuity, split the boundary into simpler patches, or accept the crease. Along a surface's rim the fill is joined to that surface, a solid once no opening is left, and a variable naming the surface reaches the result; chain `.new()` for a lid of its own, to `thicken` with the walls into a shell or to use as a tool.
 
 ## Repeat direction and options
 

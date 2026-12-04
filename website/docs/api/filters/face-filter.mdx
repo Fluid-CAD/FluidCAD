@@ -27,6 +27,10 @@ face is only read to derive its plane (no plane feature is created, and
 the referenced geometry is not consumed), so the reference stays valid
 even when a later feature reshaped or consumed the face.
 
+Only a flat face lies on a plane, and geometry decides what is flat,
+as for `planar`: a flat wall a loft or an import stores as a
+B-spline surface is kept. A curved face is on no plane.
+
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | `plane` | [SceneObject](/docs/api/types/scene-object) \| [PlaneLike](/docs/api/types/plane-like) | The reference plane, plane feature, or face selection. |
@@ -54,11 +58,17 @@ as `onPlane`, including a face selection to read the plane from.
 .circle(diameter?: number): this
 ```
 
-Selects circular (flat, disc-shaped) faces, optionally matching a specific diameter.
+Selects round flat faces: flat faces whose outer boundary is one full
+circle. Holes are ignored, so a washer and a disc with a square hole
+are kept along with a plain disc, and the diameter matched is the
+outer circle's. A half disc, or a disc whose rim a cut has split into
+arcs, has no full circle around it and is left out.
+Geometry decides, not the kernel's storage: a B-spline face that lies flat,
+bounded by a B-spline edge that traces a circle, counts as one.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `diameter` | number | Optional diameter to match. *(optional)* |
+| `diameter` | number | Optional diameter of the outer circle to match. *(optional)* |
 
 ### .notCircle()
 
@@ -83,7 +93,9 @@ Excludes circular (flat, disc-shaped) faces, optionally matching a specific diam
 Selects full cylindrical faces — ones that wrap all the way around their
 axis and so carry a circular rim: a hole's bore, a boss's wall.
 A partial cylinder (a fillet face, a bore cut open by a slot) is a
-`cylinderCurve`.
+`cylinderCurve`. Geometry decides, not the kernel's storage: a
+B-spline face that traces a cylinder — a lofted or swept wall, an
+imported STEP face — counts as one.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
@@ -112,7 +124,8 @@ matching a specific diameter.
 
 Selects partial cylindrical faces — ones that do not wrap all the way
 around their axis: a fillet along an edge, a rounded corner of a pad, a
-bore cut open by a slot. A full bore is a `cylinder`.
+bore cut open by a slot. A full bore is a `cylinder`. A B-spline
+face that traces a cylinder counts, as for `cylinder`.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
@@ -139,7 +152,9 @@ optionally matching a specific diameter.
 .parallelTo(plane: PlaneLike): this
 ```
 
-Selects faces whose normal is parallel to the given plane.
+Selects flat faces that are parallel to the given plane. A B-spline
+face that lies flat counts as flat, as for `planar`; a curved
+face is parallel to no plane.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
@@ -166,6 +181,7 @@ Excludes faces whose normal is parallel to the given plane.
 ```
 
 Selects toroidal faces, optionally matching major and/or minor radius.
+A B-spline face that traces a torus counts as one.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
@@ -193,7 +209,9 @@ Excludes toroidal faces, optionally matching major and/or minor radius.
 .planar(): this
 ```
 
-Selects planar (flat) faces.
+Selects planar (flat) faces. Geometry decides, not the kernel's storage:
+a B-spline face that lies flat — a lofted or swept wall, an imported
+STEP face — counts as one.
 
 ### .notPlanar()
 
@@ -211,7 +229,7 @@ Excludes planar (flat) faces.
 .cone(): this
 ```
 
-Selects conical faces.
+Selects conical faces. A B-spline face that traces a cone counts as one.
 
 ### .notCone()
 
@@ -220,6 +238,138 @@ Selects conical faces.
 ```
 
 Excludes conical faces.
+
+---
+
+### .sphere()
+
+```ts
+.sphere(diameter?: number): this
+```
+
+Selects spherical faces — a ball, a domed cap, a ball-end fillet's
+corner — optionally matching a specific diameter. A B-spline face that
+traces a sphere counts as one.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `diameter` | number | Optional diameter to match: exactly for a true sphere, and within 0.001 mm for one traced by a B-spline, as `cylinder` matches its diameter. *(optional)* |
+
+### .notSphere()
+
+```ts
+.notSphere(diameter?: number): this
+```
+
+Excludes spherical faces, optionally matching a specific diameter.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `diameter` | number | Optional diameter to exclude. *(optional)* |
+
+---
+
+### .freeform()
+
+```ts
+.freeform(): this
+```
+
+Selects free-form faces — a loft between unlike sections, a sweep along
+a winding path, an imported sculpted surface — that are no plane,
+cylinder, cone, sphere or torus, and no `revolved` or
+`extruded` surface. A B-spline face that traces one of the
+elementary shapes is that shape, not free-form.
+
+### .notFreeform()
+
+```ts
+.notFreeform(): this
+```
+
+Excludes free-form faces.
+
+---
+
+### .revolved()
+
+```ts
+.revolved(): this
+```
+
+Selects revolved faces — a spline profile turned around an axis, a
+vase's wall — that are no plane, cylinder, cone, sphere or torus (those
+have their own predicates).
+
+### .notRevolved()
+
+```ts
+.notRevolved(): this
+```
+
+Excludes revolved faces.
+
+---
+
+### .extruded()
+
+```ts
+.extruded(): this
+```
+
+Selects extruded faces — the wall a spline or an ellipse sweeps when
+pushed along a straight line — that are no plane or cylinder (those
+have their own predicates).
+
+### .notExtruded()
+
+```ts
+.notExtruded(): this
+```
+
+Excludes extruded faces.
+
+---
+
+### .facing()
+
+```ts
+.facing(direction: DirectionLike, within?: number): this
+```
+
+Selects faces that face a direction. A face faces along its mean
+outward normal — the average of its normals over its whole surface,
+weighted by area — and is kept when that lies within `within` degrees
+of the direction. A flat face faces along its normal, a half-round end
+faces its middle, a dome faces straight out of its pole. It works on
+every kind of face, so it is the way to say "the top of this free-form
+shape": `face().facing('z')` keeps a box's top and a dome, and leaves
+out the walls.
+
+A face whose normals cancel out faces nowhere and is never kept,
+whatever the angle: a bore, the wall of a round boss, a whole sphere
+or torus. A surface's faces face the way the surface is oriented. Under
+a repeat or a mirror the direction moves with the copy.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `direction` | DirectionLike | `'x'`, `'y'`, `'z'`, `'-x'`, `'-y'`, `'-z'`, a vector, or an axis. A plane name such as `'xy'` is not a direction and throws. |
+| `within` | number | The largest angle, in degrees, between the face's mean normal and the direction (default 45). *(optional)* |
+
+### .notFacing()
+
+```ts
+.notFacing(direction: DirectionLike, within?: number): this
+```
+
+Excludes faces that face a direction (see `facing`). A face that
+faces nowhere — a bore, a whole sphere — faces no direction, so it is
+kept.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `direction` | DirectionLike | `'x'`, `'y'`, `'z'`, `'-x'`, `'-y'`, `'-z'`, a vector, or an axis. A plane name such as `'xy'` is not a direction and throws. |
+| `within` | number | The largest angle, in degrees, between the face's mean normal and the direction (default 45). *(optional)* |
 
 ---
 
@@ -246,6 +396,49 @@ Excludes faces that intersect with the given plane.
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | `plane` | [PlaneLike](/docs/api/types/plane-like) | The reference plane to test intersection against. |
+
+---
+
+### .adjacentTo()
+
+```ts
+.adjacentTo(...refs: AdjacentArg[][]): this
+```
+
+Selects faces next to the given faces or edges: a face that shares an
+edge with a referenced face, or that a referenced edge bounds. The
+referenced faces themselves do not match.
+
+```js
+face().adjacentTo(fl.faces())                 // the neighbours of a fill
+face().adjacentTo(select(edge().boundary()))  // the faces along the rim
+face().adjacentTo(face().freeform())          // by description
+```
+
+Takes face filter builders, edge filter builders, or references to faces
+or edges — a bucket accessor or a select(); a face of any one counts.
+A filter builder names what `select(builder)` would name among the
+bodies in scope. A face reference is read from the faces as they are
+now, by identity or by the surface it lies on, so a later fillet that
+rebuilt the face does not break the selection; an edge reference names
+the edge itself. Pure topology — no size, no position.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...refs` | AdjacentArg[] | Face or edge filter builders, or scene objects whose faces or edges are the reference. *(optional)* |
+
+### .notAdjacentTo()
+
+```ts
+.notAdjacentTo(...refs: AdjacentArg[][]): this
+```
+
+Excludes faces next to the given faces or edges, taken as for
+`adjacentTo()`. The referenced faces themselves survive.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...refs` | AdjacentArg[] | Face or edge filter builders, or scene objects whose faces or edges are the reference. *(optional)* |
 
 ---
 
@@ -311,6 +504,14 @@ a face works as the reference — a bucket accessor like `base.endFaces()`
 — so the half-space follows the referenced feature through edits. The
 offset runs along the resolved plane's normal.
 
+A face on a plane, cylinder, cone, sphere or torus that is bounded by
+lines and circular edges is judged by the vertices of its boundary.
+Any other face — one bounded by a spline or an ellipse, or a free-form
+one — is judged by how far it reaches along the plane's normal, so a
+face that bulges below the plane between its corners is not above it.
+A flat face lying in the plane is on neither side. With `partial`, a
+face is kept when any of it is above.
+
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | `plane` | [SceneObject](/docs/api/types/scene-object) \| [PlaneLike](/docs/api/types/plane-like) | The reference plane, plane feature, or face selection. |
@@ -328,7 +529,10 @@ Selects faces that are entirely below the given plane (opposite to its normal di
 standard plane or a plane feature, any scene object whose first shape is
 a face works as the reference — a bucket accessor like `base.endFaces()`
 — so the half-space follows the referenced feature through edits. The
-offset runs along the resolved plane's normal.
+offset runs along the resolved plane's normal. Faces are judged as for
+`above`: by their boundary's vertices when the surface is a
+plane, cylinder, cone, sphere or torus bounded by lines and circular
+edges, and by how far they reach along the plane's normal otherwise.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
@@ -349,6 +553,30 @@ Recursive: passing a container picks up faces from its descendants.
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | `...sceneObjects` | [SceneObject](/docs/api/types/scene-object)[] | Scene objects whose faces (and faces of their sub-shapes) are matched against. *(optional)* |
+
+---
+
+### .ofSolid()
+
+```ts
+.ofSolid(): this
+```
+
+Selects faces of solids only, leaving out the faces of surfaces —
+`select(face().planar().ofSolid())` in a model that also holds an
+imported surface. The complement of `ofSurface`.
+
+---
+
+### .ofSurface()
+
+```ts
+.ofSurface(): this
+```
+
+Selects faces of surfaces only — bodies of faces that enclose no
+volume, such as an imported surface — leaving out the faces of solids.
+The complement of `ofSolid`.
 
 ---
 

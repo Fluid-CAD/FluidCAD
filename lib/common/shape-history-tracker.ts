@@ -12,6 +12,14 @@ export type ShapeHistoryRecord<T> = {
   results: T[];
 };
 
+/**
+ * What the history and colour readers ask of an operation: its result, and
+ * what became of each face and edge of its input. A kernel maker answers
+ * it; so does a history recorded by hand over a finished result (see
+ * `DeleteFaceOps`), for an operation no single maker performs.
+ */
+export type ShapeMaker = Pick<BRepBuilderAPI_MakeShape, 'Shape' | 'Modified' | 'Generated' | 'IsDeleted'>;
+
 export type ShapeHistory = {
   addedFaces: Face[];
   modifiedFaces: ShapeHistoryRecord<Face>[];
@@ -33,6 +41,45 @@ export class ShapeHistoryTracker {
     }
     out.push(...history.addedFaces, ...history.removedFaces, ...history.addedEdges, ...history.removedEdges);
     return out;
+  }
+
+  /**
+   * A history collected over several inputs, split by input: for each, the
+   * records about its own faces and edges — what each became, or that it
+   * went — and, apart, what belongs to none of them: the additions. For an
+   * operation whose inputs have different owners, each of which records
+   * its own share of the lineage. The wrappers are the history's, shared.
+   */
+  static partition(history: ShapeHistory, inputs: readonly Shape[]): { parts: ShapeHistory[]; rest: ShapeHistory } {
+    const oc = getOC();
+    const empty = (): ShapeHistory => ({
+      addedFaces: [], modifiedFaces: [], generatedFaces: [], removedFaces: [],
+      addedEdges: [], modifiedEdges: [], generatedEdges: [], removedEdges: [],
+    });
+    const parts = inputs.map(empty);
+    const rest: ShapeHistory = { ...empty(), addedFaces: history.addedFaces, addedEdges: history.addedEdges };
+    const owned = inputs.map(input => {
+      const map = new oc.TopTools_MapOfShape();
+      for (const kind of [oc.TopAbs_ShapeEnum.TopAbs_FACE, oc.TopAbs_ShapeEnum.TopAbs_EDGE] as TopAbs_ShapeEnum[]) {
+        Explorer.withShapes(input.getShape(), kind, raws => raws.forEach(raw => map.Add(raw)));
+      }
+      return map;
+    });
+    try {
+      const ownerOf = (source: Shape): ShapeHistory => {
+        const at = owned.findIndex(map => map.Contains(source.getShape()));
+        return at < 0 ? rest : parts[at];
+      };
+      history.modifiedFaces.forEach(record => ownerOf(record.sources[0]).modifiedFaces.push(record));
+      history.generatedFaces.forEach(record => ownerOf(record.sources[0]).generatedFaces.push(record));
+      history.modifiedEdges.forEach(record => ownerOf(record.sources[0]).modifiedEdges.push(record));
+      history.generatedEdges.forEach(record => ownerOf(record.sources[0]).generatedEdges.push(record));
+      history.removedFaces.forEach(face => ownerOf(face).removedFaces.push(face));
+      history.removedEdges.forEach(edge => ownerOf(edge).removedEdges.push(edge));
+      return { parts, rest };
+    } finally {
+      owned.forEach(map => map.delete());
+    }
   }
 
   /**
@@ -90,7 +137,7 @@ export class ShapeHistoryTracker {
    * `opts.resultFaces` so the output is indexed once.
    */
   static collect(
-    maker: BRepBuilderAPI_MakeShape,
+    maker: ShapeMaker,
     inputs: Shape[],
     opts: { skipAdded?: boolean; resultFaces?: OrientedFaces } = {},
   ): ShapeHistory {
@@ -144,7 +191,7 @@ export class ShapeHistoryTracker {
   }
 
   private static collectForType<T extends Shape>(
-    maker: BRepBuilderAPI_MakeShape,
+    maker: ShapeMaker,
     inputs: Shape[],
     type: TopAbs_ShapeEnum,
     outputRaws: TopoDS_Shape[],

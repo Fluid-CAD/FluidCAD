@@ -630,7 +630,7 @@ export class SceneRenderer {
     const grouped = this.getOrBuildMeshes(shape, holder, scope, profiler);
     return {
       shapeId: shape.id,
-      lineageKey: shape.getType() === 'solid' && !shape.isMetaShape() && !shape.isGuideShape()
+      lineageKey: shape.isBody() && !shape.isMetaShape() && !shape.isGuideShape()
         ? this.lineageKeys.get(shape)
         : undefined,
       meshKey: grouped
@@ -778,6 +778,13 @@ export class SceneRenderer {
       hasError = true;
       errorMessage = errorMessage || message;
       serialized = {};
+    }
+
+    // The object's notices ride its row as `object.warnings`: the one place
+    // a render's warnings are collected from, whatever kind of object.
+    const warnings = obj.getWarnings();
+    if (warnings.length > 0) {
+      serialized = { ...serialized, warnings: [...warnings] };
     }
 
     // A copy, never a mutation of the stamped location — occurrence is a

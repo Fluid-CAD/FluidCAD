@@ -1,4 +1,11 @@
 /**
+ * How a disabled toolbar button or menu cell looks: faded whole. daisyUI's
+ * own disabled colour does not show here — the muted text colour the
+ * buttons set wins over it, and the icons are images.
+ */
+export const TOOLBAR_BTN_DISABLED = 'disabled:opacity-40';
+
+/**
  * Class strings shared by every button that rides the {@link Navbar}: the
  * create/modify feature buttons, the sketch tools, and the Import button.
  *
@@ -7,8 +14,10 @@
  * the breathing space is carried by the dividers the navbar draws between
  * groups rather than by padding on every button. Past that point the bar
  * scrolls — see `ToolbarScroller`.
+ *
+ * A disabled button fades whole ({@link TOOLBAR_BTN_DISABLED}).
  */
-const TOOLBAR_BTN_SHAPE = 'btn btn-sm h-auto flex-col gap-0.5 px-1.5 py-1 shrink-0';
+const TOOLBAR_BTN_SHAPE = `btn btn-sm h-auto flex-col gap-0.5 px-1.5 py-1 shrink-0 ${TOOLBAR_BTN_DISABLED}`;
 
 /** An idle toolbar button. */
 export const TOOLBAR_BTN_BASE = `${TOOLBAR_BTN_SHAPE} btn-ghost text-base-content/60`;

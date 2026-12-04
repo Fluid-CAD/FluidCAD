@@ -2,14 +2,16 @@ import type { TopoDS_Shape } from "ocjs-fluidcad";
 import { getOC } from "./init.js";
 import { Point } from "../math/point.js";
 import { Shape } from "../common/shape.js";
+import type { Edge } from "../common/edge.js";
+import type { Face } from "../common/face.js";
 import { EdgeProps } from "./edge-props.js";
 import { FaceProps } from "./face-props.js";
 
 /**
- * Mass-property measures the rank filters compare shapes by. Edges measure
- * through `LinearProperties` (length, center of the curve), faces through
- * `SurfaceProperties` (area, center of the surface). The center is the center
- * of mass, not a bounding extreme: a box's four rim edges and its vertical
+ * Mass-property measures the rank filters compare shapes by. Edges and
+ * curves measure through `LinearProperties` (length, center of the curve),
+ * faces and bodies through `SurfaceProperties` (area, center of the
+ * surface). The center is the center of mass, not a bounding extreme: a box's four rim edges and its vertical
  * edges all touch the top plane, but only the rim's centers lie on it, which
  * is what makes `farthest('z')` return the rim.
  */
@@ -22,33 +24,29 @@ export class ShapeMeasure {
   private static radii = new WeakMap<Shape, number | null>();
 
   static centerOfMass(shape: Shape): Point {
-    const cached = ShapeMeasure.centers.get(shape);
-    if (cached) {
-      return cached;
-    }
+    return ShapeMeasure.centers.get(shape) ?? ShapeMeasure.measure(shape).center;
+  }
+
+  /** Edge length, or face area — the shape's natural size measure. */
+  static size(shape: Shape): number {
+    return ShapeMeasure.sizes.get(shape) ?? ShapeMeasure.measure(shape).size;
+  }
+
+  /**
+   * The centre and the size come out of one integration, which on a
+   * free-form face costs milliseconds: whichever is asked for first keeps
+   * both.
+   */
+  private static measure(shape: Shape): { center: Point; size: number } {
     const props = ShapeMeasure.properties(shape);
     try {
       const cog = props.CentreOfMass();
       const center = new Point(cog.X(), cog.Y(), cog.Z());
       cog.delete();
-      ShapeMeasure.centers.set(shape, center);
-      return center;
-    } finally {
-      props.delete();
-    }
-  }
-
-  /** Edge length, or face area — the shape's natural size measure. */
-  static size(shape: Shape): number {
-    const cached = ShapeMeasure.sizes.get(shape);
-    if (cached !== undefined) {
-      return cached;
-    }
-    const props = ShapeMeasure.properties(shape);
-    try {
       const size = props.Mass();
+      ShapeMeasure.centers.set(shape, center);
       ShapeMeasure.sizes.set(shape, size);
-      return size;
+      return { center, size };
     } finally {
       props.delete();
     }
@@ -70,11 +68,11 @@ export class ShapeMeasure {
 
   private static measureRadius(shape: Shape): number | null {
     if (shape.isEdge()) {
-      const props = EdgeProps.getProperties(shape.getShape());
+      const props = EdgeProps.of(shape as Edge);
       return props.radius ?? null;
     }
     if (shape.isFace()) {
-      const props = FaceProps.getProperties(shape.getShape());
+      const props = FaceProps.of(shape as Face);
       if (props.radius !== undefined) {
         return props.radius;
       }
@@ -87,7 +85,7 @@ export class ShapeMeasure {
     const oc = getOC();
     const props = new oc.GProp_GProps();
     const raw: TopoDS_Shape = shape.getShape();
-    if (shape.isEdge()) {
+    if (shape.isEdge() || shape.isWire()) {
       oc.BRepGProp.LinearProperties(raw, props, false, false);
     } else {
       oc.BRepGProp.SurfaceProperties(raw, props, false, false);

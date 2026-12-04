@@ -15,6 +15,8 @@ export interface FeatureEntry {
   functionName?: string;
   returnType: string;
   relatedGuide?: string;
+  /** Override relatedGuide per category (for multi-category features whose forms have guides of their own) */
+  relatedGuides?: Partial<Record<FeatureCategory, string>>;
   sidebarPosition: number;
   /** Override sidebarPosition per category (for multi-category features) */
   sidebarPositions?: Partial<Record<FeatureCategory, number>>;
@@ -91,10 +93,11 @@ export const features: FeatureEntry[] = [
   // 2D Sketching — Region declarations (what a 3D operation's .region() names)
   { name: 'region', displayName: 'region', category: '2d', sourceFile: 'core/2d/region.ts', interfaceName: 'RegionFunction', returnType: 'ISceneObject', relatedGuide: '/docs/3d-operations/extrude#region-picking', sidebarPosition: 13 },
   { name: 'far', displayName: 'far', category: '2d', sourceFile: 'core/2d/region.ts', interfaceName: null, functionName: 'far', returnType: 'IRegionSide', relatedGuide: '/docs/3d-operations/extrude#region-picking', sidebarPosition: 14 },
+  { name: 'crossing', displayName: 'crossing', category: '2d', sourceFile: 'core/2d/region.ts', interfaceName: null, functionName: 'crossing', returnType: 'IRegionCrossing', relatedGuide: '/docs/3d-operations/extrude#region-picking', sidebarPosition: 14.5 },
   // 2D Sketching — Reference pictures (editor-only, no geometry)
   { name: 'image', displayName: 'image', category: '2d', sourceFile: 'core/2d/image.ts', interfaceName: 'ImageFunction', returnType: 'ISceneObject', relatedGuide: '/docs/sketching/tools/reference-image', sidebarPosition: 15 },
   // 2D Sketching — Advanced Operations
-  { name: 'offset', displayName: 'offset', category: '2d', sourceFile: 'core/2d/offset.ts', interfaceName: 'OffsetFunction', returnType: 'IOffset', relatedGuide: '/docs/sketching/tools/offset', sidebarPosition: 23 },
+  { name: 'offset', displayName: 'offset', category: ['2d', '3d'], sourceFile: 'core/2d/offset.ts', interfaceName: 'OffsetFunction', returnType: 'IOffsetCurve | IOffset | IOffsetSurface', relatedGuide: '/docs/sketching/tools/offset', relatedGuides: { '3d': '/docs/surfaces/offset' }, sidebarPosition: 18.7, sidebarPositions: { '2d': 23 } },
 
   // 3D Operations
   { name: 'sketch', displayName: 'sketch', category: '3d', sourceFile: 'core/sketch.ts', interfaceName: 'SketchFunction', returnType: 'ISketch', relatedGuide: '/docs/sketching/introduction', sidebarPosition: 1 },
@@ -115,6 +118,11 @@ export const features: FeatureEntry[] = [
   { name: 'rib', displayName: 'rib', category: '3d', sourceFile: 'core/rib.ts', interfaceName: 'RibFunction', returnType: 'IRib', relatedGuide: '/docs/3d-operations/rib', sidebarPosition: 16 },
   { name: 'wrap', displayName: 'wrap', category: '3d', sourceFile: 'core/wrap.ts', interfaceName: 'WrapFunction', returnType: 'IWrap', relatedGuide: '/docs/3d-operations/wrap', sidebarPosition: 17 },
   { name: 'helix', displayName: 'helix', category: '3d', sourceFile: 'core/helix.ts', interfaceName: 'HelixFunction', returnType: 'IHelix', relatedGuide: '/docs/3d-operations/helix', sidebarPosition: 18 },
+  { name: 'bridge', displayName: 'bridge', category: '3d', sourceFile: 'core/bridge.ts', interfaceName: 'BridgeFunction', returnType: 'IBridge', relatedGuide: '/docs/curves/bridge', sidebarPosition: 18.8 },
+  { name: 'curve', displayName: 'curve', category: '3d', sourceFile: 'core/curve.ts', interfaceName: 'CurveFunction', returnType: 'ICompositeCurve', relatedGuide: '/docs/curves/composite', sidebarPosition: 18.9 },
+  { name: 'thicken', displayName: 'thicken', category: '3d', sourceFile: 'core/thicken.ts', interfaceName: 'ThickenFunction', returnType: 'IThicken', relatedGuide: '/docs/surfaces/thicken', sidebarPosition: 18.95 },
+  { name: 'fill', displayName: 'fill', category: '3d', sourceFile: 'core/fill.ts', interfaceName: 'FillFunction', returnType: 'IFill', relatedGuide: '/docs/surfaces/fill', sidebarPosition: 18.97 },
+  { name: 'deleteFace', displayName: 'deleteFace', category: '3d', sourceFile: 'core/delete-face.ts', interfaceName: 'DeleteFaceFunction', returnType: 'IDeleteFace', sidebarPosition: 18.98 },
   { name: 'hole', displayName: 'hole', category: '3d', sourceFile: 'core/hole.ts', interfaceName: 'HoleFunction', returnType: 'IHole', relatedGuide: '/docs/3d-operations/hole', sidebarPosition: 19 },
   { name: 'split', displayName: 'split', category: '3d', sourceFile: 'core/split.ts', interfaceName: 'SplitFunction', returnType: 'ISplit', relatedGuide: '/docs/3d-operations/split', sidebarPosition: 20 },
 
@@ -133,8 +141,8 @@ export const features: FeatureEntry[] = [
   { name: 'axis', displayName: 'axis', category: 'utilities', sourceFile: 'core/axis.ts', interfaceName: 'AxisFunction', returnType: 'IAxis', sidebarPosition: 5 },
   { name: 'plane', displayName: 'plane', category: 'utilities', sourceFile: 'core/plane.ts', interfaceName: 'PlaneFunction', returnType: 'IPlane', sidebarPosition: 6 },
   { name: 'section', displayName: 'section', category: 'utilities', sourceFile: 'core/section.ts', interfaceName: 'SectionFunction', returnType: 'ISection', relatedGuide: '/docs/3d-operations/section-views', sidebarPosition: 7 },
-  { name: 'project', displayName: 'project', category: '2d', sourceFile: 'core/2d/project.ts', interfaceName: 'ProjectFunction', returnType: 'IReference', relatedGuide: '/docs/sketching/tools/project', sidebarPosition: 25 },
-  { name: 'intersect', displayName: 'intersect', category: '2d', sourceFile: 'core/2d/intersect.ts', interfaceName: 'IntersectFunction', returnType: 'IReference', sidebarPosition: 26 },
+  { name: 'project', displayName: 'project', category: ['2d', '3d'], sourceFile: 'core/2d/project.ts', interfaceName: 'ProjectFunction', returnType: 'IProjectedCurve | IReference', relatedGuide: '/docs/curves/project', sidebarPosition: 18.6, sidebarPositions: { '2d': 25 } },
+  { name: 'intersect', displayName: 'intersect', category: ['2d', '3d'], sourceFile: 'core/2d/intersect.ts', interfaceName: 'IntersectFunction', returnType: 'IIntersectionCurve | IReference', relatedGuide: '/docs/curves/intersect', sidebarPosition: 18.5, sidebarPositions: { '2d': 26 } },
 
   // Parts & Assemblies
   { name: 'part', displayName: 'part', category: 'assembly', sourceFile: 'core/part.ts', interfaceName: null, functionName: 'part', returnType: 'PartDefinition', relatedGuide: '/docs/part/part-definition', sidebarPosition: 1 },
@@ -183,7 +191,19 @@ export const types: TypeEntry[] = [
   { name: 'IDraft', displayName: 'Draft', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 29 },
   { name: 'IRib', displayName: 'Rib', sourceFile: 'core/interfaces.ts', extendsType: 'IBooleanOperation', sidebarPosition: 12.5 },
   { name: 'IWrap', displayName: 'Wrap', sourceFile: 'core/interfaces.ts', extendsType: 'IBooleanOperation', sidebarPosition: 12.6 },
-  { name: 'IHelix', displayName: 'Helix', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.7 },
+  { name: 'ICurveResult', displayName: 'CurveResult', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.65 },
+  { name: 'ISurfaceResult', displayName: 'SurfaceResult', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.66 },
+  { name: 'ISweptSurface', displayName: 'SweptSurface', sourceFile: 'core/interfaces.ts', extendsType: 'ISurfaceResult', sidebarPosition: 12.67 },
+  { name: 'IHelix', displayName: 'Helix', sourceFile: 'core/interfaces.ts', extendsType: 'ICurveResult', sidebarPosition: 12.7 },
+  { name: 'IIntersectionCurve', displayName: 'IntersectionCurve', sourceFile: 'core/interfaces.ts', extendsType: 'ICurveResult', sidebarPosition: 12.75 },
+  { name: 'IProjectedCurve', displayName: 'ProjectedCurve', sourceFile: 'core/interfaces.ts', extendsType: 'ICurveResult', sidebarPosition: 12.76 },
+  { name: 'IOffsetCurve', displayName: 'OffsetCurve', sourceFile: 'core/interfaces.ts', extendsType: 'ICurveResult', sidebarPosition: 12.77 },
+  { name: 'IBridge', displayName: 'Bridge', sourceFile: 'core/interfaces.ts', extendsType: 'ICurveResult', sidebarPosition: 12.78 },
+  { name: 'ICompositeCurve', displayName: 'CompositeCurve', sourceFile: 'core/interfaces.ts', extendsType: 'ICurveResult', sidebarPosition: 12.79 },
+  { name: 'IThicken', displayName: 'Thicken', sourceFile: 'core/interfaces.ts', extendsType: 'IBooleanOperation', sidebarPosition: 12.795 },
+  { name: 'IOffsetSurface', displayName: 'OffsetSurface', sourceFile: 'core/interfaces.ts', extendsType: 'ISurfaceResult', sidebarPosition: 12.797 },
+  { name: 'IFill', displayName: 'Fill', sourceFile: 'core/interfaces.ts', extendsType: 'ISurfaceResult', sidebarPosition: 12.798 },
+  { name: 'IDeleteFace', displayName: 'DeleteFace', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.799 },
   { name: 'IHole', displayName: 'Hole', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.8 },
   { name: 'IText', displayName: 'Text', sourceFile: 'core/interfaces.ts', extendsType: 'IExtrudableGeometry', sidebarPosition: 17.5 },
   { name: 'IOffset', displayName: 'Offset', sourceFile: 'core/interfaces.ts', extendsType: 'IExtrudableGeometry', sidebarPosition: 32 },
@@ -198,6 +218,7 @@ export const types: TypeEntry[] = [
   { name: 'PointLike', displayName: 'PointLike', sourceFile: 'math/point.ts', sidebarPosition: 24 },
   { name: 'PlaneLike', displayName: 'PlaneLike', sourceFile: 'math/plane.ts', sidebarPosition: 25 },
   { name: 'AxisLike', displayName: 'AxisLike', sourceFile: 'math/axis.ts', sidebarPosition: 26 },
+  { name: 'DirectionInputLike', displayName: 'DirectionInputLike', sourceFile: 'math/plane.ts', sidebarPosition: 26.5 },
   { name: 'LazyVertex', displayName: 'Vertex', sourceFile: 'features/lazy-vertex.ts', sidebarPosition: 27 },
   { name: 'LinearRepeatOptions', displayName: 'LinearRepeatOptions', sourceFile: 'features/repeat-linear.ts', sidebarPosition: 28 },
   { name: 'CircularRepeatOptions', displayName: 'CircularRepeatOptions', sourceFile: 'features/repeat-circular.ts', sidebarPosition: 29 },
@@ -357,7 +378,19 @@ export const typeDisplayNameMap: Record<string, string> = {
   'IDraft': 'Draft',
   'IRib': 'Rib',
   'IWrap': 'Wrap',
+  'ICurveResult': 'CurveResult',
+  'ISurfaceResult': 'SurfaceResult',
+  'ISweptSurface': 'SweptSurface',
   'IHelix': 'Helix',
+  'IIntersectionCurve': 'IntersectionCurve',
+  'IProjectedCurve': 'ProjectedCurve',
+  'IOffsetCurve': 'OffsetCurve',
+  'IBridge': 'Bridge',
+  'ICompositeCurve': 'CompositeCurve',
+  'IThicken': 'Thicken',
+  'IOffsetSurface': 'OffsetSurface',
+  'IFill': 'Fill',
+  'IDeleteFace': 'DeleteFace',
   'IHole': 'Hole',
   'IText': 'Text',
   'IOffset': 'Offset',
@@ -381,6 +414,7 @@ export const typeDisplayNameMap: Record<string, string> = {
   'PlaneObjectBase': 'PlaneLike',
   'AxisLike': 'AxisLike',
   'AxisObjectBase': 'AxisLike',
+  'DirectionInputLike': 'DirectionInputLike',
   'LazyVertex': 'Vertex',
   'ISolvedLine': 'SolvedLine',
   'ISolvedArc': 'SolvedArc',

@@ -3,7 +3,8 @@ import { registerBuilder, SceneParserContext } from "../index.js";
 import { Extrude } from "../features/extrude.js";
 import { ExtrudeToFace } from "../features/extrude-to-face.js";
 import { ExtrudeTwoDistances } from "../features/extrude-two-distances.js";
-import { ExtrudeBase } from "../features/extrude-base.js";
+import { ExtrudeBase, type ProfileSource } from "../features/extrude-base.js";
+import { implicitProfile } from "../features/offset-outline-guard.js";
 import { SelectSceneObject } from "../features/select.js";
 import { Extrudable } from "../helpers/types.js";
 import { ICut, ISceneObject } from "./interfaces.js";
@@ -95,23 +96,23 @@ function isFaceSource(obj: any): boolean {
 
 function build(context: SceneParserContext): CutFunction {
 
-  function doCut(params: any[], extrudable?: Extrudable | SceneObject): ExtrudeBase {
+  function doCut(params: any[], extrudable?: ProfileSource): ExtrudeBase {
     if (params.length === 0) {
-      return new Extrude(0, extrudable).remove();
+      return new Extrude(0, extrudable).asCut();
     }
     else if (params.length === 1) {
       if (isNumberParam(params[0])) {
-        return new Extrude(resolveParam(params[0] as NumberParam), extrudable).remove();
+        return new Extrude(resolveParam(params[0] as NumberParam), extrudable).asCut();
       }
       else if (params[0] === 'first-face') {
-        return new ExtrudeToFace('first-face', extrudable).remove();
+        return new ExtrudeToFace('first-face', extrudable).asCut();
       }
       else if (params[0] === 'last-face') {
-        return new ExtrudeToFace('last-face', extrudable).remove();
+        return new ExtrudeToFace('last-face', extrudable).asCut();
       }
       else if (params[0] instanceof SceneObject) {
         context.addSceneObject(params[0] as SceneObject);
-        return new ExtrudeToFace(params[0] as SceneObject, extrudable).remove();
+        return new ExtrudeToFace(params[0] as SceneObject, extrudable).asCut();
       }
       else {
         throw new Error("Invalid parameter for cut function.");
@@ -119,7 +120,7 @@ function build(context: SceneParserContext): CutFunction {
     }
     else if (params.length === 2) {
       if (isNumberParam(params[0]) && isNumberParam(params[1])) {
-        return new ExtrudeTwoDistances(resolveParam(params[0] as NumberParam), resolveParam(params[1] as NumberParam), extrudable).remove();
+        return new ExtrudeTwoDistances(resolveParam(params[0] as NumberParam), resolveParam(params[1] as NumberParam), extrudable).asCut();
       }
     }
 
@@ -129,7 +130,7 @@ function build(context: SceneParserContext): CutFunction {
   return function cut() {
     const args = [...arguments];
 
-    let extrudable: Extrudable | SceneObject | undefined;
+    let extrudable: ProfileSource | undefined;
     const last = args.length > 0 ? args[args.length - 1] : undefined;
     if (last !== undefined && isExtrudable(last)) {
       extrudable = args.pop() as Extrudable;
@@ -139,7 +140,7 @@ function build(context: SceneParserContext): CutFunction {
       extrudable = args.pop() as SceneObject;
       context.addSceneObject(extrudable);
     } else {
-      extrudable = context.getLastExtrudable() || undefined;
+      extrudable = implicitProfile(context);
     }
 
     const result = doCut(args, extrudable);

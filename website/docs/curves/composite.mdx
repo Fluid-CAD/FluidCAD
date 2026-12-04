@@ -1,0 +1,169 @@
+---
+sidebar_position: 6
+title: "Composite"
+---
+
+import {ExplainedCode} from '@site/src/components/docs/ExplainedCode';
+import {ModeTable} from '@site/src/components/docs/ModeTable';
+import {UiFigure} from '@site/src/components/docs/UiFigure';
+import compositeBasic from '!!raw-loader!./_examples/composite-basic.js';
+import compositeSweep from '!!raw-loader!./_examples/composite-sweep.js';
+import compositeOffset from '!!raw-loader!./_examples/composite-offset.js';
+
+# Composite
+
+Composite joins several curves and edges into one [curve](/docs/curves/introduction). Some inputs take exactly one curve: a sweep path, a loft guide, the source of an offset or a projected curve that should be treated as one run. A real path is rarely one piece: it runs along an edge of the model, across a bridge, and on along a sketch. A composite curve makes those pieces one curve, picked with one click and used wherever one curve is expected.
+
+It also gives a run of edges a name that stays put. The run is selected once and reused, where every tool that needs it would otherwise select it again.
+
+<ModeTable columns={[
+  {title: 'Three pieces, one curve', code: 'curve(rim, br, tail)', image: '/img/docs/curves/composite-basic.png', description: 'An edge of the block, a bridge from its end and a sketched line, joined into one curve.'},
+  {title: 'One sweep along it', code: 'sweep(path, profile)', image: '/img/docs/curves/composite-sweep.png', description: 'A circle swept along the whole run: along the edge, round the bridge and out along the line.'},
+]} />
+
+<ExplainedCode code={compositeBasic} fileName="rail.part.js" title="The code behind the curve">
+The dialog writes a picked edge as a selector of its own, such as `block.endEdges(edge().onPlane('xz'))`; any edge selection works in its place.
+</ExplainedCode>
+
+<ExplainedCode code={compositeSweep} fileName="rail.part.js" title="The code behind the sweep" />
+
+## In the viewport
+
+1. Open the **Curves** menu on the toolbar and click **Composite**. The **Composite Curve** dialog opens with its one row, **Pieces**, armed (blue border).
+2. Click the pieces in the order the curve runs. Each click adds a chip to the row, and the curve joined so far previews in blue from the first pick on.
+3. Click **Apply**. The timeline gains a **Composite Curve** row and the statement is written to the file.
+
+<UiFigure
+  src="/img/docs/ui/composite-dialog.png"
+  alt="The Composite Curve dialog with an edge of a body, a bridge and a sketch in its Pieces row"
+  markers={[
+    {n: 1, x: 5, y: 17, label: 'Pieces', description: 'The curves and edges to join. The row takes any number of picks and stays armed for the next one.'},
+    {n: 2, x: 5, y: 40, label: 'Chips', description: 'One chip per piece, in the order picked: that is the order the statement writes them in and the curve is walked in. A chip’s ✕ takes its piece out; a sketch’s or a curve’s chip shows the line of its statement.'},
+    {n: 3, x: 5, y: 76, label: 'Where it starts', description: 'The curve starts at the first piece. See The order of the pieces below.'},
+    {n: 4, x: 5, y: 92, label: 'Apply', description: 'Writes curve(piece, piece, …). The row needs at least one piece. Exit closes the dialog without writing anything.'},
+  ]}
+/>
+
+### What a click takes
+
+While **Pieces** is armed:
+
+- **A sketch or a curve** is taken whole: click a sketch in the viewport, any edge of a curve (a bridge, a helix, a projected, offset or intersection curve, another composite), or its row in the timeline. The chip reads its variable's name.
+- **An edge of a solid or a surface** is taken as that edge. The chip reads *Picked edge*.
+- **Right-click** an edge of a solid or a surface for the groups it belongs to, such as its tangent chain and the loops it lies on; **double-click** it to take its group at once. Every edge of the group becomes a piece of its own.
+- A click on a piece the row already holds takes it back out. A face is not a piece.
+
+## The order of the pieces
+
+The order of the chips is the order the curve is walked in, and it sets where the curve starts.
+
+- When the first piece sits at an end of the run, with one end free and the other meeting the next piece, the curve starts at that free end. Picked edge, bridge, line, the curve above starts at the far end of the block's edge; picked line, bridge, edge, it starts at the far end of the line.
+- When that leaves a choice, the first piece's own direction decides: a piece given alone, a first piece in the middle of the run, or a closed loop.
+
+The start matters to what reads the curve afterwards: `path.start()` and `path.end()`, the plane a sweep profile is set on, and the side an [offset](#offsetting-a-composite-curve) goes to.
+
+## What a composite curve is not
+
+- **It does not smooth anything.** Pieces that meet at a corner still meet at a corner. [Bridge](/docs/curves/bridge) makes a smooth join between two ends; the bridge is then one of the pieces.
+- **It does not merge the pieces into one spline.** Each edge of the result is a copy of an edge you gave: a line stays a line, an arc an arc.
+- **It does not use up solids.** An edge of a body leaves the body as it is. A sketch or a curve used as a piece hides, as when any tool uses it, and stays readable: a later statement can read it again, and a dialog that takes curves offers it again.
+
+It makes no new geometry. Ends that nearly meet are joined, within the tolerance sketch profiles close with.
+
+## Pieces that do not touch
+
+Pieces whose ends meet form one curve. Pieces that do not touch form one curve per connected run, and the composite holds them all. That is not an error: the dialog notes *The pieces form 2 separate curves.* under the row and **Apply** stays available.
+
+Whether several curves are acceptable is for the tool that uses the result to say. A sweep path has to be one curve, so a sweep along such a composite fails with:
+
+```
+sweep path is 2 separate curves, not one connected curve; the nearest ends, (0, 0, 10) and (0, 40, 10), are 40 apart.
+```
+
+The message gives the two ends nearest each other: that is the gap to close, with a bridge or by moving a piece.
+
+## A fork
+
+A curve cannot branch. Pieces that fork are refused, and the dialog shows the message in place of the preview:
+
+```
+curve: the pieces branch at (40, 0, 10); a curve cannot fork.
+```
+
+The point is where the branch is. A fork is three or more ends meeting at one point, a tail on a corner of a closed loop, or a piece that ends on the middle of another. Take out one of the pieces that meet there, or give each branch a composite of its own. Pieces that only cross, away from their ends, are separate curves.
+
+## Using a composite curve
+
+A click on any edge of a composite takes its curve wherever a dialog takes curves, also where it lies on the edge of the body it was made from. Pieces that form separate curves make a composite of several, and a click then takes the one it lies on, as [Picking a curve](/docs/curves/introduction#picking-a-curve) describes:
+
+- the **Path** of a [Sweep](/docs/3d-operations/sweep);
+- the **Guides** of a [Loft](/docs/3d-operations/loft);
+- the **Edges** of [Offset](/docs/curves/offset) and the **Curves** of [Project](/docs/curves/project), which then treat it as one run;
+- the **Pieces** of another composite.
+
+The **From** and **To** rows of [Bridge](/docs/curves/bridge) offer the ends of its edges.
+
+### Offsetting a composite curve
+
+An [offset](/docs/curves/offset#distance-and-side) of a composite goes by the way the composite is walked. Stand on the outside of the faces and walk along the curve in the order of its pieces: a positive distance is to the **left**, a negative one to the **right**. So the order of the pieces sets the side, and the preview shows which one you get.
+
+The rule for a rim, where a positive distance goes onto the faces from their own border edges, does not apply to a composite, even one made of those edges.
+
+Two top edges of a block joined round a corner, offset 3 onto the top face:
+
+![A line 3 inside two top edges of a block, round their corner](/img/docs/curves/composite-offset.png)
+
+<ExplainedCode code={compositeOffset} fileName="block.part.js" />
+
+## Editing
+
+Double-click the **Composite Curve** row in the timeline. The view rolls back to just before the statement and the dialog reopens with one chip per piece, in the order written, each showing the piece as it is written and lit in the viewport.
+
+- A chip's ✕ takes its piece out. A click adds a piece at the end of the row.
+- To put a new piece between two others, take the later ones out, pick the new piece, then pick the later ones again. A piece put back this way is still the statement's own: it is written back as it was.
+- **Apply** rewrites only the list of pieces. Pieces you did not touch keep their text; a dialog left untouched writes nothing.
+
+A statement that passes its pieces as a list, `curve(pieces)` or `curve(...pieces)`, cannot be shown piece by piece; it is edited in the source.
+
+## In code
+
+```js
+import { curve } from 'fluidcad/core';
+
+const path = curve(rim, br, tail);
+```
+
+| Argument | Takes |
+|----------|-------|
+| `...parts` | Any number of curves, at least one, in the order the curve is walked: a sketch, one line of a sketch (`s.geometries.l`), a curve (a helix, a bridge, an intersection, projected or offset curve, another composite), a selection of edges (`select(edge()…)`, `body.endEdges()`, `c.edges(0)`). A list is the same as its items written out. |
+
+The tool has no options. `curve` is written outside a sketch; inside one, edges that meet already form one curve.
+
+The result holds one curve per connected run:
+
+```js
+path.edges()      // every edge, in the order the curve is walked
+path.edges(0)     // one edge
+path.start()      // where the (first) run starts
+path.end()        // where it ends: an end for a bridge
+```
+
+An edge given twice counts once. The edges are the composite's own copies, so changing the body an edge came from later leaves the curve as it was built.
+
+## Errors
+
+| Situation | Message |
+|-----------|---------|
+| No pieces | `curve: give at least one curve or edge.` |
+| The pieces fork | `curve: the pieces branch at (x, y, z); a curve cannot fork.` |
+| A piece is a face selection | `curve: piece 1 is a face selection; pick its edges.` |
+| A piece is a solid or a surface | `curve: piece 2 is a solid; pick the edges to use.` |
+| A piece holds no edge, such as an empty sketch | `curve: piece 3 has no edges to build a curve from.` |
+| Written inside a sketch | `curve: is written outside a sketch; inside one, edges that meet already form one curve.` |
+
+Pieces are counted in the order written.
+
+## See also
+
+- Before: the pieces: edges of a body, sketches, and curves such as a [bridge](/docs/curves/bridge) between two of them
+- After: [sweep](/docs/3d-operations/sweep) along the curve, guide a [loft](/docs/3d-operations/loft) with it, or [fill](/docs/surfaces/fill) the loop it closes

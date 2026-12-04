@@ -20,7 +20,7 @@ See the [guide](/docs/3d-operations/extrude#region-picking) for detailed usage e
 ## Signatures
 
 ```ts
-far(entity: IRegionTarget): IRegionSide
+far(entity: IRegionEdge): IRegionSide
 ```
 
 Marks an entity of a `region()` declaration as one the region lies on the
@@ -30,4 +30,4 @@ outside `c2`; without `far()` the region lies inside, on the entity's left.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `entity` | IRegionTarget | A sketch entity or one of its edges |
+| `entity` | IRegionEdge | A sketch entity or one of its edges |

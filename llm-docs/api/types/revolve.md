@@ -1,7 +1,7 @@
 ---
 id: api/types/revolve
 title: Revolve
-summary: "The Revolve type. Extends BooleanOperation; adds 7 methods."
+summary: "The Revolve type. Extends BooleanOperation; adds 8 methods."
 tags: [api, type, interface]
 symbols: [Revolve, IRevolve]
 seeAlso: [api/revolve, api/types/boolean-operation]
@@ -18,6 +18,7 @@ interface Revolve extends BooleanOperation {
   internalEdges(...args: (number | EdgeFilter)[]): ISelection;
   capFaces(...args: (number | FaceFilter)[]): ISelection;
   capEdges(...args: (number | EdgeFilter)[]): ISelection;
+  surface(): SweptSurface;
 }
 ```
 
@@ -95,6 +96,20 @@ Selects edges on the cap faces of a thin-walled revolve from an open profile.
 | Parameter | Type | Description |
 | --- | --- | --- |
 | `...args` | (`number` \| `EdgeFilter`)[] | Numeric indices or EdgeFilterBuilder instances to filter the selection. *(optional)* |
+
+### `surface()`
+
+Makes a surface instead of a solid: the profile's curves are turned
+about the axis without being filled, so an open profile works and a
+closed one has no caps. One surface per connected chain of curves,
+always a body of its own. The profile is the sketch's curves, or a
+curve (it need not be flat) or a feature's edges given as the target;
+edges lying on the axis are left out, and the profile may touch the
+axis but not cross it. Works with `.symmetric()` and any angle up to
+360; `.thin()`, `.region()`, `.add()`, `.remove()` and `.scope()` are
+refused with it, as is a face target.
+
+**Returns**: [[api/types/swept-surface]].
 
 ## Inherited
 

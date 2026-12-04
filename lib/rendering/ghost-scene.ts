@@ -2,13 +2,16 @@ import { Edge } from "../common/edge.js";
 import { Face } from "../common/face.js";
 import { SceneObject } from "../common/scene-object.js";
 import { Shape } from "../common/shape.js";
+import type { Point } from "../math/point.js";
 import { Explorer } from "../oc/explorer.js";
+import { pickedVertexPoint } from "../selection/vertex-pick.js";
 import { Scene } from "./scene.js";
 
 /**
  * How a ghost reads the rendered scene it previews against: the objects a
  * statement's call site names, the shape a viewport pick's id names, and the
- * face or edge its index names — the lookups every feature's ghost shares.
+ * face, edge or vertex its index names — the lookups every feature's ghost
+ * shares.
  */
 export class GhostScene {
 
@@ -90,6 +93,12 @@ export class GhostScene {
     scratch.push(...edges);
     const edge = edges[ref.index];
     return edge instanceof Edge ? edge : null;
+  }
+
+  /** Where the vertex a viewport pick names lies, or null when the scene no longer holds it. */
+  static pickedVertexPoint(scene: Scene, ref: { shapeId: string; index: number }): Point | null {
+    const shape = GhostScene.findShapeById(scene, ref.shapeId);
+    return shape ? pickedVertexPoint(shape, ref.index) : null;
   }
 
   /** Paths travel with a `virtual:live-render:` prefix mid-edit; ids don't. */

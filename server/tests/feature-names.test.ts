@@ -6,7 +6,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { FeatureNames } from '../src/feature-names.ts';
-import { DISPLAY_TYPE_BY_CALLEE } from '../src/apply-feature-edit/parse/parsed-statement.ts';
+import { DISPLAY_TYPE_BY_CALLEE, displayTypeOf, PLACED_CALLEES } from '../src/apply-feature-edit/parse/parsed-statement.ts';
 import { getJavaScriptParser, splitLines } from '../src/code-editor/index.ts';
 import { applyFeatureEdit, type ApplyFeatureEditSpec } from '../src/apply-feature-edit/index.ts';
 import { applyInsertPartEdit } from '../src/part-catalog/insert-edit.ts';
@@ -44,6 +44,15 @@ import { Fuse } from '../../lib/features/fuse.js';
 import { Subtract } from '../../lib/features/subtract.js';
 import { Common } from '../../lib/features/common.js';
 import { Helix } from '../../lib/features/helix.js';
+import { IntersectionCurve } from '../../lib/features/intersection-curve.js';
+import { ProjectedCurve } from '../../lib/features/projected-curve.js';
+import { OffsetCurve } from '../../lib/features/offset-curve.js';
+import { OffsetSurface } from '../../lib/features/offset-surface.js';
+import { Bridge } from '../../lib/features/bridge.js';
+import { CompositeCurve } from '../../lib/features/composite-curve.js';
+import { Thicken } from '../../lib/features/thicken.js';
+import { Fill } from '../../lib/features/fill.js';
+import { DeleteFace } from '../../lib/features/delete-face.js';
 import { PlaneObject } from '../../lib/features/plane.js';
 import { AxisObject } from '../../lib/features/axis.js';
 
@@ -107,6 +116,11 @@ describe('DISPLAY_TYPE_BY_CALLEE', () => {
       subtract: [{ cls: Subtract }],
       common: [{ cls: Common }],
       helix: [{ cls: Helix }],
+      bridge: [{ cls: Bridge }],
+      curve: [{ cls: CompositeCurve }],
+      thicken: [{ cls: Thicken }],
+      fill: [{ cls: Fill }],
+      deleteFace: [{ cls: DeleteFace }],
       plane: [{ cls: PlaneObject }],
       axis: [{ cls: AxisObject }],
     };
@@ -115,6 +129,27 @@ describe('DISPLAY_TYPE_BY_CALLEE', () => {
       for (const { cls, fields } of list) {
         expect(libDisplayType(cls, fields), callee).toBe(DISPLAY_TYPE_BY_CALLEE[callee]);
       }
+    }
+  });
+
+  it("matches the lib getDisplayType() of each part-scope tool a callee shares with a sketch tool, by the tool's kind", () => {
+    // The class each form builds outside a sketch. Inside one the callee is
+    // the sketch tool, which is never named and keeps its own type
+    // ("Intersect", "Projection", "Offset").
+    const classes: Record<string, Record<string, { prototype: unknown }>> = {
+      intersect: { 'intersection-curve': IntersectionCurve },
+      project: { 'projected-curve': ProjectedCurve },
+      offset: { 'offset-curve': OffsetCurve, 'offset-surface': OffsetSurface },
+    };
+    expect(Object.keys(classes).sort()).toEqual(Object.keys(PLACED_CALLEES).sort());
+    for (const [callee, placed] of Object.entries(PLACED_CALLEES)) {
+      expect(placed.part.map(form => form.kind).sort(), callee).toEqual(Object.keys(classes[callee]).sort());
+      for (const form of placed.part) {
+        expect(libDisplayType(classes[callee][form.kind]), form.kind).toBe(form.displayType);
+        expect(displayTypeOf(callee, form.kind), form.kind).toBe(form.displayType);
+      }
+      expect(displayTypeOf(callee, placed.sketch), `${callee} in a sketch`).toBeUndefined();
+      expect(displayTypeOf(callee), callee).toBeUndefined();
     }
   });
 });

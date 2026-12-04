@@ -1,8 +1,12 @@
 // extrude(): option types and statement rendering.
 
-import { renderRegionChain, renderScopeChain } from '../render/chains.ts';
+import { isScopeTargetProducer } from '../producers/predicates.ts';
+import { renderOpChains, renderRegionChain } from '../render/chains.ts';
+import { renderSelectorPartExpr } from '../render/selectors.ts';
+import type { ApplyFeatureEditSpec } from '../spec.ts';
 import { formatValue, type RegionName, type RegionPickSpec, type ValueExpr } from '../value-expr.ts';
 import { ValueSlots, type BooleanSlot } from '../value-slots.ts';
+import { SurfaceProfiles, type ProfilePick } from './surface-profile.ts';
 
 /**
  * The face an up-to-face extrude ends on when it is not a picked one: the
@@ -29,11 +33,24 @@ export function renderFaceTargetExpr(target: ExtrudeFaceTarget): string {
  * last sketch (`extrude(25)`); `bound` binds the sketch to a variable
  * (`const s = …; extrude(25, s)`). A `face` profile is a picked face instead
  * — the selector part at `profilePart`, rendered as the trailing argument
- * (`extrude(25, e.endFaces())`), which the kernel sweeps as it stands. Every
- * form inserts at end of scope.
+ * (`extrude(25, e.endFaces())`), which the kernel sweeps as it stands. A
+ * `curves` profile is what a surface is swept from when it is no sketch: a
+ * curve picked whole or edges of a body, or several of these beside each
+ * other and beside sketches, as a curve operand's picks (`profilePicks`) —
+ * `extrude(25, c).surface()`, `extrude(25, s, c, e.endEdges()).surface()`.
+ * Every form inserts at end of scope.
  */
 export type ExtrudeEditOptions = {
+  /** The operation; a surface is always a body of its own, so `surface` writes none. */
   op: 'add' | 'remove' | 'new';
+  /**
+   * `.surface()`: the profile's curves are extruded without being filled.
+   * Written last, in place of the chains a surface cannot carry: with it no
+   * `.thin()`, `.draft()`, `.drill()`, `.region()`, `.new()` or `.scope()`
+   * is written and the callee is `extrude`, whatever the other options hold.
+   * It excludes `toFace` and a `face` profile.
+   */
+  surface?: boolean;
   /** Extrusion distance; null renders a through-all `cut()` (remove only). */
   distance: ValueExpr | null;
   /**
@@ -55,12 +72,20 @@ export type ExtrudeEditOptions = {
   drill: BooleanSlot;
   /** `.thin(a)` / `.thin(a, b)` offsets, or null for a plain extrude. */
   thin: [ValueExpr] | [ValueExpr, ValueExpr] | null;
-  profile: 'implicit' | 'bound' | 'face';
+  profile: 'implicit' | 'bound' | 'face' | 'curves';
   /**
    * The selector part a `face` profile renders from. A face is swept as it
    * stands, so it excludes `thin`, `regions` and a through-all `distance`.
    */
   profilePart?: number;
+  /**
+   * The picks a `curves` profile renders from, one argument each: a sketch
+   * or a curve bound by its statement, a selector part of picked edges, or
+   * one entity of a sketch, named through the sketch's return value once
+   * its export is staged. Curves enclose nothing a solid could be filled
+   * from, so they go with `surface` alone.
+   */
+  profilePicks?: ProfilePick[];
   /**
    * Up-to-face mode: the target renders as the call's first argument — a
    * selector part (a picked face) for `selector`, the literal for
@@ -101,8 +126,11 @@ export type ExtrudeEditOptions = {
  * face's selector) / `extrude(<faceExpr>)` for an up-to-face extrude — a
  * picked face's selector or a `'first-face'` / `'last-face'` literal — plus
  * `.symmetric()` / `.draft(…)` / `.endOffset(…)` / `.drill(false)` /
- * `.thin(…)` / `.new()` chains. Shared with the route's preview so the
- * previewed text is exactly what the transform writes.
+ * `.thin(…)` / `.new()` chains. A surface — `extrude(25).surface()`,
+ * `extrude(10, 5, c).symmetric().endOffset(1).surface()` — keeps the
+ * distances, the profile, `.symmetric()` and `.endOffset(…)`, and ends with
+ * `.surface()` in place of every other chain. Shared with the route's
+ * preview so the previewed text is exactly what the transform writes.
  */
 export function renderExtrudeStatement(
   ext: ExtrudeEditOptions,
@@ -110,7 +138,7 @@ export function renderExtrudeStatement(
   faceExpr: string | null = null,
   scopeExprs: string[] = [],
 ): string {
-  const callee = ext.op === 'remove' ? 'cut' : 'extrude';
+  const callee = extrudeCallee(ext);
   const callArgs: string[] = [];
   if (faceExpr !== null) {
     callArgs.push(faceExpr);
@@ -120,30 +148,154 @@ export function renderExtrudeStatement(
       callArgs.push(formatValue(ext.distance2));
     }
   }
-  if (ext.profile === 'bound' || ext.profile === 'face') {
+  if (ext.profile === 'bound' || ext.profile === 'face' || ext.profile === 'curves') {
     callArgs.push(profileExpr ?? 's');
   }
-  let statement = `${callee}(${callArgs.join(', ')})` + renderRegionChain(ext.regions);
+  // What shapes a solid — its regions, its taper, its drilled holes — is
+  // left out of a surface's statement, as the chains that close it are.
+  const solid = ext.surface !== true;
+  let statement = `${callee}(${callArgs.join(', ')})` + renderRegionChain(ext.regions, !solid);
   if (ext.symmetric) {
     statement += '.symmetric()';
   }
-  if (ext.draft !== null) {
+  if (solid && ext.draft !== null) {
     statement += `.draft(${formatValue(ext.draft)})`;
   }
   if (ext.endOffset !== null) {
     statement += `.endOffset(${formatValue(ext.endOffset)})`;
   }
-  if (ext.drill !== true) {
+  if (solid && ext.drill !== true) {
     // True is the API default, so only the opt-out — or an expression — is written.
     statement += `.drill(${ValueSlots.source(ext.drill, String)})`;
   }
-  if (ext.thin) {
-    statement += `.thin(${ext.thin.map(formatValue).join(', ')})`;
+  // The removal is the callee's to say (`cut`), never a chained `.remove()`.
+  return statement + renderOpChains(ext, scopeExprs, 'callee');
+}
+
+/**
+ * The function an extrude statement calls: an extrude that removes material
+ * is a `cut(…)`; a surface is always an `extrude(…)` — a cut takes material
+ * away and leaves none.
+ */
+export function extrudeCallee(ext: Pick<ExtrudeEditOptions, 'op' | 'surface'>): 'extrude' | 'cut' {
+  return ext.op === 'remove' && ext.surface !== true ? 'cut' : 'extrude';
+}
+
+/**
+ * Render a create spec's extrude statement, its arguments read off the spec:
+ * the up-to-face target a selector part or its literal, the profile the
+ * bound sketch (`producers[0]`, the extrude contract), a face's selector
+ * part, or the pick of a `curves` profile, each producer under `varFor`'s
+ * variable. Shared by the transform, which passes its bindings' names, and
+ * the route's preview, which passes its namer's.
+ */
+export function renderCreatedExtrude(
+  ext: ExtrudeEditOptions,
+  parts: ApplyFeatureEditSpec['parts'],
+  varFor: (producer: number) => string | null,
+  scopeExprs: string[],
+): string {
+  const partExpr = (index: number): string => {
+    const part = parts[index];
+    return renderSelectorPartExpr(part, part.producer === null ? null : varFor(part.producer), varFor);
+  };
+  let faceExpr: string | null = null;
+  if (ext.toFace === 'selector') {
+    faceExpr = partExpr(ext.toFacePart ?? 0);
+  } else if (ext.toFace !== undefined) {
+    faceExpr = renderFaceTargetExpr(ext.toFace);
   }
-  if (ext.op === 'new') {
-    statement += '.new()';
+  return renderExtrudeStatement(ext, profileExpr(), faceExpr, scopeExprs);
+
+  function profileExpr(): string | null {
+    if (ext.profile === 'face') {
+      return partExpr(ext.profilePart!);
+    }
+    if (ext.profile === 'curves') {
+      return SurfaceProfiles.render(ext.profilePicks!, parts, varFor);
+    }
+    // A sketch profile is producers[0].
+    return varFor(0);
   }
-  return statement + renderScopeChain(scopeExprs);
+}
+
+/**
+ * Why a create spec's extrude cannot be written, or null. The profile
+ * sketch (implicit consumption or a bound variable) is always producers[0].
+ * A picked-face target carries exactly one selector part — the face, whose
+ * own producers follow the profile in the list; a distance or
+ * first/last-face extrude carries none beyond its scope targets, which are
+ * bound feature producers trailing the list. A face profile has no sketch
+ * producer: it is one more selector part (`profilePart`), its producers
+ * riding the list like the target's. A curves profile has none either: each
+ * of its picks is a bound sketch or curve producer, or one more selector
+ * part naming edges.
+ *
+ * What a surface cannot be written with is refused here by its shape
+ * ({@link surfaceShapeError}); the chains its statement leaves out are the
+ * renderer's to leave out.
+ */
+export function extrudeCreateError(spec: ApplyFeatureEditSpec): string | null {
+  const malformed = 'malformed extrude edit spec';
+  const ext = spec.extrude;
+  const scope = ext?.scope ?? [];
+  const partAt = (index: number | undefined): boolean =>
+    Number.isInteger(index) && index! >= 0 && index! < spec.parts.length;
+  const selectorTarget = ext?.toFace === 'selector';
+  const faceProfile = ext?.profile === 'face';
+  const curvesProfile = ext?.profile === 'curves';
+  const toFacePart = ext?.toFacePart ?? 0;
+  const curves = SurfaceProfiles.createdParts(ext ?? {}, spec);
+  if ('error' in curves) {
+    return `${malformed}: ${curves.error}`;
+  }
+  const curvesParts = curves.parts;
+  const valid = ext !== undefined && spec.producers.length >= 1
+    && ValueSlots.validBoolean(ext.drill)
+    && (ext.surface === undefined || typeof ext.surface === 'boolean')
+    && scope.every(p => isScopeTargetProducer(spec, p))
+    && spec.parts.length === (selectorTarget ? 1 : 0) + (faceProfile ? 1 : 0) + curvesParts.length
+    && (!selectorTarget || partAt(toFacePart))
+    && (!faceProfile || (partAt(ext.profilePart) && !(selectorTarget && ext.profilePart === toFacePart)))
+    && !(selectorTarget && curvesParts.includes(toFacePart))
+    && (selectorTarget || faceProfile || curvesProfile || spec.producers.length === 1 + scope.length);
+  if (!valid) {
+    return malformed;
+  }
+  const shape = surfaceShapeError({
+    surface: ext.surface === true, toFace: ext.toFace !== undefined, faceProfile, curvesProfile, scoped: scope.length > 0,
+  });
+  if (shape) {
+    return `${malformed}: ${shape}`;
+  }
+  if (faceProfile) {
+    return faceProfileRefusal({
+      distance: ext.distance, thin: ext.thin, toFace: ext.toFace,
+      regionCount: (ext.regions?.length ?? 0) + (ext.regionPicks?.length ?? 0),
+    });
+  }
+  return null;
+}
+
+/**
+ * What a spec gets wrong about a surface by its shape, as the detail of a
+ * malformed spec, or null: a surface runs a distance, from curves, and is
+ * fused with nothing; curves are the profile of a surface alone
+ * ({@link SurfaceProfiles.shapeError}, with what an extrude itself refuses
+ * of a surface). The routes refuse each of these first, in the engine's
+ * words; this is the transform's own guard.
+ */
+export function surfaceShapeError(shape: {
+  surface: boolean;
+  toFace: boolean;
+  faceProfile: boolean;
+  curvesProfile: boolean;
+  scoped: boolean;
+}): string | null {
+  const own = shape.toFace
+    ? 'a surface is extruded a distance, not up to a face'
+    : shape.faceProfile ? 'a surface is extruded from curves, not from a face' : null;
+  return SurfaceProfiles.shapeError(shape, own);
 }
 
 /**

@@ -137,7 +137,7 @@ describe("following a reference: propertiesOf, framesOf and derive", () => {
     expect(p.getDerived()).toEqual({ size: 'M6' });
     expect(p.getWarnings()).toEqual([]);
     expect(p.serialize()).toMatchObject({ values: { size: 'M5', head: 'socket', length: 10 }, derived: { size: 'M6' } });
-    expect(p.serialize()).not.toHaveProperty('warnings');
+    expect(scene.getRenderedObject(p)!.object).not.toHaveProperty('warnings');
     // Its own properties show the fixed value, so a feature picked at the probe reads M6.
     expect(p.describe()).toEqual({ type: 'acme.probe', unit: 'mm', size: 'M6', head: 'socket', length: 10 });
     // Two pegs, one per placement.
@@ -158,7 +158,9 @@ describe("following a reference: propertiesOf, framesOf and derive", () => {
       `'size' is "M6", fixed by what the feature was picked at — the statement's "M5" is ignored`,
       `'head' is "flat", fixed by what the feature was picked at — the statement's "socket" is ignored`,
     ]);
-    expect(p.serialize()).toMatchObject({ derived: { size: 'M6', head: 'flat' }, warnings: [expect.stringContaining("'size' is"), expect.stringContaining("'head' is")] });
+    // The row carries them beside the derived values, as every object's warnings ride its row.
+    expect(scene.getRenderedObject(p)!.object).toMatchObject({ derived: { size: 'M6', head: 'flat' }, warnings: [expect.stringContaining("'size' is"), expect.stringContaining("'head' is")] });
+    expect(p.serialize()).not.toHaveProperty('warnings');
   });
 
   it("fixes nothing at a connector: the statement's values stand, and the row carries no derived values", () => {

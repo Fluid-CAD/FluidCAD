@@ -9,6 +9,7 @@ import { SelectedEntity, Viewer } from '../../viewer';
 import { Navbar } from '../../ui/navbar';
 import { WrapPanel } from './wrap-panel';
 import { FeatureButton } from './feature-button';
+import { detailGroup } from './toolbar-groups';
 import { ApplyRunner } from './apply-runner';
 import { SketchUISuspender } from './sketch-suspender';
 import { RegionPicker, RegionProfileRef } from './region-picker';
@@ -36,10 +37,8 @@ export class WrapFeatureService {
   private panel: WrapPanel;
   private button: FeatureButton;
   private armed = false;
-  private available = false;
   private options: SketchProfileOption[] = [];
   private sceneObjects: SceneObjectRender[] = [];
-  private hasSolid = false;
   private sceneSketchActive = false;
   private sketchUI: SketchUISuspender;
   /** The picked target face, or null while the slot wants a pick. */
@@ -60,7 +59,7 @@ export class WrapFeatureService {
   constructor(
     container: HTMLElement,
     private viewer: Viewer,
-    private navbar: Navbar,
+    navbar: Navbar,
     private hooks: {
       onEnter?: () => void;
       /** Armed or disarmed — lets the Sketch button owner re-check `isActive`. */
@@ -69,13 +68,13 @@ export class WrapFeatureService {
       onResumeSketchUI?: () => void;
     } = {},
   ) {
-    const group = navbar.getGroup('create') ?? navbar.addGroup('create', { visible: false, immune: true });
+    const group = detailGroup(navbar);
     this.button = new FeatureButton(group, {
       icon: iconUrl('wrap'),
       label: 'Wrap',
       tip: 'Wrap a sketch onto a curved face',
       ariaLabel: 'Wrap a sketch onto a curved face',
-      // Anchors the Shell button, which slots in just ahead of Wrap.
+      // Its Quick Find id, part:wrap.
       datasetTool: 'wrap',
     });
     this.button.onClick = () => {
@@ -102,18 +101,18 @@ export class WrapFeatureService {
       this.refreshHighlight();
       this.runner.schedulePreview();
     };
-    this.panel.onArmedSlotChange = () => {
-      // The face slot took the viewport — region picking hands it over.
-      if (this.panel.armedSlot !== 'sketch') {
-        this.regions.stop();
-      }
-    };
+    this.panel.onArmedSlotChange = () => this.regions.sync();
     this.regions = new RegionPicker(viewer, this.panel.regionControl, {
       profile: () => this.regionProfile(),
       onChange: () => {
         this.panel.setMessage(null);
         this.runner.schedulePreview();
       },
+      // Face clicks set the target the whole time the dialog is armed. While
+      // the face slot still waits for its face, a region must not take the
+      // click meant for the face behind it; once the wrap has one — or the
+      // sketch slot holds the viewport — the regions answer.
+      pickable: () => this.panel.armedSlot === 'sketch' || this.panel.faceSelection() !== null,
     });
 
     this.runner = new ApplyRunner({
@@ -223,19 +222,8 @@ export class WrapFeatureService {
     this.sceneObjects = sceneObjects;
     this.options = collectSketchProfiles(sceneObjects);
     this.sceneSketchActive = this.options[0]?.kind === 'active';
-    this.hasSolid = sceneObjects.some(o =>
-      o.sceneShapes?.some(s => s.shapeType === 'solid' && !s.isMetaShape && !s.isGuide));
-    // Offered whenever the scene has a solid to wrap onto — the target face
-    // lives on one — and on a blank document (see {@link Viewer.sceneIsEmpty}).
-    // The dialog itself explains what else is missing.
-    this.available = this.hasSolid || this.viewer.sceneIsEmpty;
-    this.navbar.setGroupVisible('create', this.available, 'wrap');
     this.syncButton();
     if (!this.armed) {
-      return;
-    }
-    if (!this.available) {
-      this.exit({ resume: 'lazy' });
       return;
     }
     // A render can put a sketch back in front (live editing) — the armed
@@ -321,7 +309,7 @@ export class WrapFeatureService {
       ? { sketch: result.sketch, face: result.face }
       : { sketch: { kind: 'opaque' }, face: { kind: 'opaque' } };
     this.refreshHighlight();
-    // The keep chip's sketch is now known — the region row can offer it.
+    // The keep chip's sketch is now known — its regions can go up.
     this.regions.sync();
   }
 
@@ -468,7 +456,7 @@ export class WrapFeatureService {
   /**
    * The sketch whose regions the picker reads: the chosen one, or an edit
    * session's kept sketch once `loadEditSources` has resolved it. Null while
-   * neither is known — the region row then offers nothing to pick.
+   * neither is known — there are then no regions to pick.
    */
   private regionProfile(): RegionProfileRef | null {
     const selection = this.panel.sketchSelection();
@@ -560,7 +548,6 @@ export class WrapFeatureService {
 
   private syncButton(): void {
     this.button.setActive(this.armed);
-    this.button.setVisible(this.available);
     // Every armed flip lands here — the Sketch button disables while a
     // create dialog is up.
     this.hooks.onActiveChange?.();

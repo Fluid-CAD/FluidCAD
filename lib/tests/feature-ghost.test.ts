@@ -526,6 +526,77 @@ describe("feature ghost — regions", () => {
     expect(result.solids).toHaveLength(1);
     expect(bounds(result).maxX).toBeCloseTo(10, 0);
   });
+
+  /**
+   * A spline weaving across a line: three bumps over it that all read
+   * `line#1 far(spline#1)`. Their boundaries are the same; each travels
+   * with the corner that tells it apart.
+   */
+  function wavy(declarations = ''): { line: number; scene: Scene } {
+    const { s } = runFluid(`
+      const s = sketch("xy", () => {
+        const l1 = line([-100, 0], [100, 0]);
+        const sp1 = spline([-90, -20], [-60, 20], [-30, -20], [0, 20], [30, -20], [60, 20], [90, -20]);
+        ${declarations}
+      });
+      return { s };
+    `) as { s: Sketch };
+    return { line: s.getSourceLocation()!.line, scene: render() };
+  }
+
+  it("lists look-alike regions under one key, each with its own index, corner and name", () => {
+    const { line, scene } = wavy(`region('last', l1, far(sp1), crossing(l1, sp1, 5));`);
+
+    const result = buildSketchRegions(scene, { profile: { filePath: FLUID_FILE, line }, picks: [] }, DEFAULT_MESH_CONFIG);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    const l1 = { line: line + 1, callee: 'line' };
+    const sp1 = { line: line + 2, callee: 'spline' };
+    const bumps = result.regions.filter(r => r.key === 'line#1 far(spline#1)');
+    expect(bumps).toHaveLength(3);
+    expect(new Set(result.regions.map(r => r.index)).size).toBe(result.regions.length);
+    for (const bump of bumps) {
+      expect(bump.items).toEqual([{ ...l1, far: false }, { ...sp1, far: true }]);
+    }
+    expect(bumps.map(r => [r.crossing, r.name])).toEqual([
+      [{ a: l1, b: sp1, n: 1 }, null],
+      [{ a: l1, b: sp1, n: 5 }, 'last'],
+      [{ a: l1, b: sp1, n: 3 }, null],
+    ]);
+  });
+
+  it("marks and builds the one look-alike a pick's corner names", () => {
+    const { line, scene } = wavy();
+    const l1 = { line: line + 1, callee: 'line' };
+    const sp1 = { line: line + 2, callee: 'spline' };
+    const items = [{ ...l1, far: false }, { ...sp1, far: true }];
+    const pick = { items, crossing: { a: l1, b: sp1, n: 5 } };
+
+    const listed = buildSketchRegions(scene, { profile: { filePath: FLUID_FILE, line }, picks: [pick] }, DEFAULT_MESH_CONFIG);
+    expect(listed.ok).toBe(true);
+    if (!listed.ok) {
+      return;
+    }
+    const selected = listed.regions.filter(r => r.selected);
+    expect(selected).toHaveLength(1);
+    expect(selected[0].crossing).toEqual(pick.crossing);
+
+    const ghost = ghostWithRegions(scene, line, [pick]);
+    expect(ghost.ok).toBe(true);
+    if (!ghost.ok) {
+      return;
+    }
+    expect(ghost.solids).toHaveLength(1);
+    expect(bounds(ghost).minX).toBeCloseTo(48.9, 0);
+    expect(bounds(ghost).maxX).toBeCloseTo(86.0, 0);
+
+    // The same boundary without its corner names three regions, so none.
+    const bare = buildSketchRegions(scene, { profile: { filePath: FLUID_FILE, line }, picks: [{ items }] }, DEFAULT_MESH_CONFIG);
+    expect(bare.ok && bare.regions.filter(r => r.selected)).toEqual([]);
+  });
 });
 
 describe("feature ghost — revolve", () => {
@@ -872,6 +943,24 @@ describe("feature ghost — loft", () => {
 
     expect(result.ok).toBe(false);
   });
+
+  /** The loft refuses a rail that forks, so the dialog says it instead of riding part of the rail. */
+  it("says a rail that forks is refused, naming the rail and the point", () => {
+    circleStack();
+    locatedSketch(6, () => { line([-40, 0], [-40, 60]); }, 'xz');
+    locatedSketch(7, () => {
+      line([40, 0], [40, 30]);
+      line([40, 30], [40, 60]);
+      line([40, 30], [55, 30]);
+    }, 'xz');
+    const scene = render();
+
+    const result = loftGhost(scene, [sketchRef(5), sketchRef(9)], {
+      guides: [{ filePath: FILE, line: 6 }, { filePath: FILE, line: 7 }],
+    });
+
+    expect(result).toEqual({ ok: false, surface: true, reason: 'loft guide 2 branches at (40, 0, 30); a curve cannot fork.' });
+  });
 });
 
 /**
@@ -1031,6 +1120,41 @@ describe("feature ghost — sweep", () => {
     const scene = render();
 
     expect(sweepGhost(scene, 5, wireRef(99)).ok).toBe(false);
+  });
+
+  /** The sweep refuses a path that forks, so the dialog says it instead of sweeping along part of the path. */
+  it("says a path that forks is refused, naming the point, drawn or picked", () => {
+    locatedSketch(2, () => { testRect(20, 20, { at: [-30, -30] }); });
+    extrude(20);
+    locatedSketch(5, () => { circle([0, 0], 10); });
+    locatedSketch(3, () => {
+      line([0, 0], [0, 25]);
+      line([0, 25], [0, 50]);
+      line([0, 25], [20, 25]);
+    }, 'xz');
+    const scene = render();
+
+    expect(sweepGhost(scene, 5, wireRef(3))).toEqual({
+      ok: false, surface: true, reason: 'sweep path branches at (0, 0, 25); a curve cannot fork.',
+    });
+
+    // The three edges of the box that meet at its corner (-30, -30, 20), and one that reaches none of them.
+    const solid = scene.getAllSceneObjects().flatMap(obj => obj.getAddedShapes()).find(shape => shape.isSolid())!;
+    const edges = Explorer.findEdgesWrapped(solid);
+    const reach = edges.map(e => [e.getFirstPoint(), e.getLastPoint()].map(end => Math.hypot(end.x + 30, end.y + 30, end.z - 20)));
+    edges.forEach(e => e.dispose());
+    const pick = (index: number) => ({ shapeId: solid.id, index });
+    const meeting = reach.flatMap((ends, index) => (Math.min(...ends) < 1e-6 ? [pick(index)] : []));
+    const apart = pick(reach.findIndex(ends => Math.min(...ends) > 25));
+    expect(meeting).toHaveLength(3);
+
+    expect(sweepGhost(scene, 5, { kind: 'edges', entities: meeting })).toEqual({
+      ok: false, surface: true, reason: 'sweep path branches at (-30, -30, 20); a curve cannot fork.',
+    });
+    // Two chains stay the quiet refusal they were: the picks are not a path yet.
+    expect(sweepGhost(scene, 5, { kind: 'edges', entities: [meeting[0], apart] })).toEqual({
+      ok: false, reason: 'That path is not in the rendered scene.',
+    });
   });
 
   it("sweeps a thin profile as its offset shell", () => {
@@ -2268,14 +2392,16 @@ describe("feature ghost — copy", () => {
     expect(copyGhost(scene, [99]).ok).toBe(false);
   });
 
-  it("refuses a target with nothing solid to clone", () => {
-    locatedSketch(7, () => { testRect(20, 20); });
+  it("refuses a target with nothing to clone", () => {
+    // A construction plane holds no solid, surface or curve: nothing to copy.
+    const datum = plane("xy", { offset: 5 }) as unknown as SceneObject;
+    datum.setSourceLocation({ filePath: FILE, line: 7, column: 0 });
     const scene = render();
 
     const result = copyGhost(scene, [7]);
 
     expect(result.ok).toBe(false);
-    expect(refusal(result)).toContain('no solid');
+    expect(refusal(result)).toContain('nothing to copy');
     // Ordinary refusals stay silent — the dialog clears and says nothing.
     expect('surface' in result && result.surface).toBeFalsy();
   });
@@ -2788,6 +2914,26 @@ describe("feature ghost — rib", () => {
     spine.setSourceLocation({ filePath: FILE, line: 7, column: 0 });
     return { box: sh };
   }
+
+  /** The rib refuses a spine that forks, so the dialog says it instead of walling part of the spine. */
+  it("says a spine that forks is refused, naming the point", () => {
+    locatedSketch(3, () => { testRect(100, 50, { at: [-50, -25] }); }, 'xy');
+    const box = extrude(30);
+    shell(-4, (box as any).endFaces());
+    locatedSketch(7, () => {
+      line([-20, 15], [0, 15]);
+      line([0, 15], [20, 15]);
+      line([0, 15], [0, 25]);
+    }, 'xz');
+    const scene = render();
+
+    expect(ribGhost(scene, 7)).toEqual({
+      ok: false, surface: true, reason: 'rib spine branches at (0, 0, 15); a curve cannot fork.',
+    });
+    expect(ribGhost(scene, 7, { extend: true, parallel: true })).toEqual({
+      ok: false, surface: true, reason: 'rib spine branches at (0, 0, 15); a curve cannot fork.',
+    });
+  });
 
   it("meshes the conformed wall inside the cavity", () => {
     shelledBoxWithSpine();

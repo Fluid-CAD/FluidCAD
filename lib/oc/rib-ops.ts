@@ -698,7 +698,7 @@ export class RibOps {
 
     if (!maker.IsDone()) {
       maker.delete();
-      throw new Error("Failed to offset wire for rib profile");
+      throw new Error("Failed to offset the rib profile");
     }
 
     const result = maker.Shape();
@@ -712,7 +712,7 @@ export class RibOps {
 
       return Explorer.withShapes(result, oc.TopAbs_ShapeEnum.TopAbs_WIRE as any, wires => {
         if (wires.length === 0) {
-          throw new Error("Rib offset produced no usable wire");
+          throw new Error("The rib offset produced no usable curve");
         }
         return Wire.fromTopoDSWire(oc.TopoDS.Wire(wires[0]));
       });

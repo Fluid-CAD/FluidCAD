@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Every axis slot takes a connector — its Z axis through its origin. While
 // the Revolve, Rotate or Helix dialog has its axis slot armed, every
@@ -10,12 +10,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // connector's chip and keeps the statement's text. (Repeat and Copy are
 // covered in copy-dialog-connectors.test.ts: each dialog service keeps to one
 // test file, since the shared worker binds a service to the first file's api
-// mock.)
+// mock.) Rotate and Helix are imported under module ids of their own:
+// surface-scene-tools.test.ts and helix-menu.test.ts load the plain ids
+// first, bound to their own mocks.
 
 vi.mock('../src/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/api')>()),
   getScopeVariables: vi.fn(async () => []),
-  fetchSketchNames: vi.fn(async (lines: number[]) => lines.map(() => null)),
   fetchFeatureSources: vi.fn(async () => ({ ok: false })),
   fetchFeatureGhost: vi.fn(async () => null),
   applyRevolve: vi.fn(async () => ({ success: true, preview: 'revolve(…)' })),
@@ -28,12 +29,22 @@ vi.mock('../src/api', async (importOriginal) => ({
 
 import { PerspectiveCamera, Scene } from 'three';
 import * as api from '../src/api';
-import { HelixFeatureService } from '../src/interactive/create-feature/helix-service';
+import type { HelixFeatureService as HelixFeatureServiceType } from '../src/interactive/create-feature/helix-service';
 import { RevolveFeatureService } from '../src/interactive/create-feature/revolve-service';
-import { RotateFeatureService } from '../src/interactive/create-feature/rotate-service';
+import type { RotateFeatureService as RotateFeatureServiceType } from '../src/interactive/create-feature/rotate-service';
 import { Navbar } from '../src/ui/navbar';
 import type { SceneObjectRender } from '../src/types';
 import type { Viewer } from '../src/viewer';
+
+let HelixFeatureService: typeof HelixFeatureServiceType;
+let RotateFeatureService: typeof RotateFeatureServiceType;
+
+beforeAll(async () => {
+  ({ HelixFeatureService } = await import('../src/interactive/create-feature/helix-service?axis-connectors') as
+    { HelixFeatureService: typeof HelixFeatureServiceType });
+  ({ RotateFeatureService } = await import('../src/interactive/create-feature/rotate-service?axis-connectors') as
+    { RotateFeatureService: typeof RotateFeatureServiceType });
+});
 
 // The toolbar measures itself with a ResizeObserver, which jsdom lacks.
 class ResizeObserverStub {
@@ -124,6 +135,7 @@ function stubViewer() {
     missedSketchRender: false,
     sceneIsEmpty: false,
     sceneContext: { scene, camera: new PerspectiveCamera(), requestRender: () => {} },
+    setPickOverlay: () => {},
     suspendSketchEditing: () => {},
     resumeSketchEditing: () => {},
     highlightEntities: () => {},
@@ -249,7 +261,7 @@ describe('Revolve — a connector axis', () => {
 
 describe('Rotate — a connector axis', () => {
   const rotate = () => mount((container, viewer) => {
-    const service = new RotateFeatureService(container, viewer, new Navbar(container), { onEnter: () => ({ seed: [] }) });
+    const service = new RotateFeatureService(container, viewer, new Navbar(container), undefined, { onEnter: () => ({ seed: [] }) });
     service.update(flangeScene());
     return service;
   });

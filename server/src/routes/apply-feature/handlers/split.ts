@@ -2,125 +2,154 @@
 
 import type { Request, Response } from 'express';
 import {
-  renderSplitPlaneExpr,
+  renderSplitCutExpr,
   renderSplitStatement,
+  renderSplitTargetExprs,
   SplitSeeds,
   type ApplyFeatureEditSpec,
+  type OperandPick,
   type SplitEditOptions,
   type SplitPlaneSpec,
 } from '../../../apply-feature-edit/index.ts';
-import type { Pick } from '../picks.ts';
-import { allocateProducerVars, makePickSynthesizer, makeProducerMerger } from '../synthesis.ts';
-import { validateSplit } from '../validate/split.ts';
+import type { SketchLoc } from '../locations.ts';
+import type { RowInputs, RowKinds } from '../operand-inputs.ts';
+import { createFromOperandRows, type RowSynthesis } from '../operand-row-create.ts';
+import { SplitCutInputs } from '../split-cut-inputs.ts';
+import { SplitTargets } from '../split-targets.ts';
+import { validateSplit, type SplitPlaneInput } from '../validate/split.ts';
 import type { ApplyFeatureRequestContext } from '../context.ts';
+
+/** The rows a split resolves as operand rows: its cut when it is a surface or a curve, and the faces it divides. */
+type SplitRow = 'cut' | 'targets';
 
 // A split names its cut — a standard origin plane, an existing plane feature,
 // a picked face synthesized into `plane(<selector>)`, or a sketched edge
-// exported from its sketch as `s.geometries.l` — plus the solids it parts
-// (none for every solid in scope) and the side it keeps.
+// exported from its sketch as `s.geometries.l`; or a surface or a curve,
+// whole by its variable or as the selector of faces or edges of one body —
+// what it does, the dialog's tab — cut the solid statements it names (none
+// for every solid in scope), or divide the surfaces and faces it names,
+// synthesized together into the selectors the engine names them by — and
+// the side it keeps, written `.keep(side)`.
 // A split of every solid cuts the solids built before it in its scope, so
 // with no target pinning a scope it lands at the end of the timeline's
 // active part (a top-level split would build before the lazy part and see
 // nothing); anything naming a statement lands after its producers.
+// Every create runs as an operand-row tool's: its rows — a surface or curve
+// cut, the faces divided — resolved first, then its solids and a plane cut,
+// then a seed edge staged into its export for the preview.
 export async function handleSplit(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
-  const { fluidCadServer, dispatcher, preview, newVariables, activePartFor } = ctx;
   const request = validateSplit(req.body);
   if ('error' in request) {
     res.status(400).json({ error: request.error });
     return;
   }
-  try {
-    const code = fluidCadServer.getCurrentCode();
-    const filePath = request.filePath;
-    const { producers, merge: mergeProducer } = makeProducerMerger();
-    const parts: ApplyFeatureEditSpec['parts'] = [];
-    const imports = new Set<string>();
-
-    const targets: SplitEditOptions['targets'] = request.targets.map(loc => ({
-      producer: mergeProducer({
-        line: loc.line, column: loc.column,
-        featureType: 'feature', nameHint: 'f', bind: true,
-      }),
-    }));
-
-    const synthesizePick = makePickSynthesizer({
-      res, fluidCadServer, code, filePath, mergeProducer, parts, imports, callees: ctx.currentCallees,
-    });
-    const synthesizeFace = (pick: Pick): Promise<number | null> =>
-      synthesizePick(pick, 'plane', {
-        multi: 'the split plane must be a single face selection',
-        crossFile: 'the split face and the targets come from different files',
-      });
-
-    let plane: SplitPlaneSpec;
-    // The preview's rendering of the cut: the staged seed's expression is
-    // only known after a dry run of the export.
-    let previewPlaneExpr: string | null = null;
-    const input = request.plane;
-    if (input.kind === 'standard') {
-      plane = { kind: 'standard', plane: input.plane };
-    } else if (input.kind === 'plane') {
-      plane = {
-        kind: 'plane',
-        producer: mergeProducer({
-          line: input.loc.line, column: input.loc.column,
-          featureType: 'plane', nameHint: 'p', bind: true,
-        }),
-      };
-    } else if (input.kind === 'face') {
-      const part = await synthesizeFace(input.pick);
-      if (part === null) {
-        return;
-      }
-      plane = { kind: 'selector', part };
-    } else {
-      plane = {
-        kind: 'sketchEdge',
-        producer: mergeProducer({
-          line: input.sketch.line, column: input.sketch.column,
-          featureType: 'sketch', nameHint: 's', bind: true,
-        }),
-        target: { line: input.line.line },
-      };
-      if (!code) {
-        res.status(404).json({ success: false, reason: 'No rendered scene' });
-        return;
-      }
-      const expression = await SplitSeeds.previewExpression(
-        code, filePath, { line: input.sketch.line, column: input.sketch.column }, { line: input.line.line },
-      );
-      if (typeof expression !== 'string') {
-        res.status(422).json({ success: false, reason: expression.error });
-        return;
-      }
-      previewPlaneExpr = expression;
-    }
-
-    const options: SplitEditOptions = { plane, keep: request.keep, targets };
-    // Truthful preview: the same allocation walk the transform runs.
-    const producerVars = await allocateProducerVars(producers, code, await ctx.currentCallees());
-    const varFor = (i: number): string | null => producerVars[i];
-    const statement = renderSplitStatement(
-      options,
-      previewPlaneExpr ?? renderSplitPlaneExpr(plane, parts, varFor),
-      targets.map(t => producerVars[t.producer] ?? 'f'),
-    );
-    if (preview === true) {
-      res.json({ success: true, preview: statement });
-      return;
-    }
-    const activePart = activePartFor(filePath);
-    await dispatcher.dispatch(res, {
-      feature: 'split',
-      split: options,
-      filePath,
-      producers,
-      parts,
-      imports: [...imports],
-      newVariables,
-      ...(activePart ? { activePart } : {}),
-    }, { success: true, preview: statement });
-  } catch (err: any) {
-    res.status(500).json({ success: false, reason: err?.message ?? String(err) });
+  const callees = await ctx.currentCallees();
+  const statements = request.mode === 'face'
+    ? request.targets.map(target => target.kind === 'statement' ? target : null)
+    : request.targets;
+  const refusal = SplitTargets.kindRefusal(request.mode, statements, loc => callees.product(loc));
+  if (refusal) {
+    res.status(422).json({ success: false, reason: refusal });
+    return;
   }
+  if (request.plane?.kind === 'sketchEdge' && !ctx.fluidCadServer.getCurrentCode()) {
+    res.status(404).json({ success: false, reason: 'No rendered scene' });
+    return;
+  }
+  // The rows the request holds, in argument order: a plane cut and solid
+  // targets are no rows.
+  const kinds = {
+    ...(request.cut ? { cut: SplitCutInputs.kindOf(request.cut, callees) } : {}),
+    ...(request.mode === 'face' ? { targets: 'surface' as const } : {}),
+  } as RowKinds<SplitRow>;
+  const rows = {
+    ...(request.cut ? { cut: request.cut } : {}),
+    ...(request.mode === 'face' ? { targets: request.targets } : {}),
+  } as RowInputs<SplitRow>;
+  await createFromOperandRows<SplitRow, SplitEditOptions>(ctx, res, {
+    feature: 'split',
+    kinds,
+    rows,
+    rowSynthesis: { targets: SplitTargets.SYNTHESIS },
+    sites: [...(request.mode === 'solid' ? request.targets : []), ...planeSites(request.plane)],
+    filePath: request.filePath,
+    differentFiles: 'the split cut and the targets come from different files',
+    payload: async (picks, synthesis): Promise<SplitEditOptions | null> => {
+      const targets = request.mode === 'face'
+        // A surface row comes to whole surfaces and face selectors alone.
+        ? picks.targets as OperandPick[]
+        : request.targets.map(loc => ({ producer: synthesis.merge(solidProducer(loc)) }));
+      if (request.cut) {
+        const cut = SplitCutInputs.one(picks.cut);
+        if ('error' in cut) {
+          synthesis.refuse(cut.error);
+          return null;
+        }
+        return { cut, keep: request.keep, targets };
+      }
+      const plane = await planeCut(request.plane, synthesis);
+      return plane && { plane, keep: request.keep, targets };
+    },
+    // A seed edge is named through its sketch's export, which the
+    // transform authors first: the preview stages the same.
+    stage: async (code, spec) => {
+      const staged = await SplitSeeds.prepare(code, spec);
+      return 'error' in staged ? staged : { ...staged, payload: staged.spec.split! };
+    },
+    statement: (so, parts, varFor) => renderSplitStatement(
+      so, renderSplitCutExpr(so, parts, varFor), renderSplitTargetExprs(so.targets, parts, varFor),
+    ),
+    spec: split => ({ split }),
+  });
+}
+
+/** A solid target statement as the producer the split binds it as: a feature statement holding solids. */
+const solidProducer = (loc: SketchLoc): ApplyFeatureEditSpec['producers'][number] => ({
+  line: loc.line, column: loc.column, featureType: 'feature', nameHint: 'f', bind: true,
+});
+
+/** The statements a plane cut names, for the same-file check: a plane feature, a seed edge's sketch and line. */
+function planeSites(plane: SplitPlaneInput | undefined): SketchLoc[] {
+  if (plane?.kind === 'plane') {
+    return [plane.loc];
+  }
+  return plane?.kind === 'sketchEdge' ? [plane.sketch, plane.line] : [];
+}
+
+/**
+ * A plane or sketched-edge cut as the spec carries it, through the
+ * request's merger and synthesis: an origin plane as itself, a plane
+ * feature and a seed edge's sketch bound, a picked face synthesized on its
+ * own through the plane kind into the one selector `plane(…)` wraps. Null
+ * once it has refused the request.
+ */
+async function planeCut(input: SplitPlaneInput, { merge, synthesize, imports, refuse }: RowSynthesis): Promise<SplitPlaneSpec | null> {
+  if (input.kind === 'standard') {
+    return { kind: 'standard', plane: input.plane };
+  }
+  if (input.kind === 'plane') {
+    return {
+      kind: 'plane',
+      producer: merge({ line: input.loc.line, column: input.loc.column, featureType: 'plane', nameHint: 'p', bind: true }),
+    };
+  }
+  if (input.kind === 'sketchEdge') {
+    return {
+      kind: 'sketchEdge',
+      producer: merge({ line: input.sketch.line, column: input.sketch.column, featureType: 'sketch', nameHint: 's', bind: true }),
+      target: { line: input.line.line },
+    };
+  }
+  const parts = await synthesize([input.pick], 'plane');
+  if (!parts) {
+    return null;
+  }
+  // The plane argument is ONE SceneObject — a multi-part selection has no
+  // single-expression rendering.
+  if (parts.length !== 1) {
+    refuse('the split plane must be a single face selection');
+    return null;
+  }
+  imports.add('plane');
+  return { kind: 'selector', part: parts[0] };
 }

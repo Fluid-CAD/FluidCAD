@@ -9,6 +9,8 @@ import { OrientedFaces } from "./oriented-faces.js";
 import { Shape } from "../common/shape.js";
 import { ShapeFactory } from "../common/shape-factory.js";
 import { ShapeOps } from "./shape-ops.js";
+import { SweptSurface, type SweptSurfaceParts } from "./swept-surface.js";
+import type { Wire } from "../common/wire.js";
 
 export class ExtrudeOps {
   static makePrism(shape: Shape, direction: Vector3d, distance: number): Shape {
@@ -19,6 +21,43 @@ export class ExtrudeOps {
     prism.delete();
     disposeVec();
     return ShapeFactory.adopt(result);
+  }
+
+  /**
+   * A wire swept along `direction` without being filled: one surface, with
+   * a face per edge of the wire (edges that meet tangentially keep a face
+   * each) and no caps.
+   *
+   * The profile's first position is the wire moved `start` along
+   * `direction`, its last `length` further (against the direction when
+   * negative): the start edges lie at the first, the end edges at the last.
+   * The kernel always sweeps along `direction`, from the lower of the two
+   * positions, so the faces face the same way whatever the sign of
+   * `length`. The wire itself is copied, never part of the surface.
+   */
+  static prismOfWire(wire: Wire, direction: Vector3d, start: number, length: number): SweptSurfaceParts {
+    const oc = getOC();
+    const along = direction.normalize();
+    const low = Math.min(start, start + length);
+    const profile = low === 0
+      ? wire
+      : ShapeOps.transform(wire, Matrix4.fromTranslationVector(along.multiply(low)));
+    const [vec, disposeVec] = Convert.toGpVec(along.multiply(Math.abs(length)));
+    const prism = new oc.BRepPrimAPI_MakePrism(profile.getShape(), vec, true, true);
+    try {
+      if (!prism.IsDone()) {
+        throw new Error("Extrusion failed");
+      }
+      const parts = SweptSurface.ofMaker(prism, profile.getShape());
+      // Swept from the far end: the kernel's first position is the profile's last.
+      return length < 0 ? SweptSurface.reversed(parts) : parts;
+    } finally {
+      prism.delete();
+      disposeVec();
+      if (profile !== wire) {
+        profile.dispose();
+      }
+    }
   }
 
   /**

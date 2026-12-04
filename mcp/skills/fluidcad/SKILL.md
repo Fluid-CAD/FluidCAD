@@ -1,6 +1,6 @@
 ---
 name: fluidcad
-description: "Workflow and best practices for designing parts in FluidCAD through its MCP server. Use this skill whenever the user wants to model, design, build, edit, fix, or modify any part in FluidCAD, whenever they mention FluidCAD, a `.fluid.js` or `.part.js` file, or ask for CAD, parametric modeling, or 3D printing work that involves sketches, constraints, extrudes, cuts, revolves, sweeps, lofts, fillets, chamfers, shells, holes, bosses, ribs, patterns, repeats, mirrors, splits, faces, edges, shape filters, measuring, STEP or STL export. Trigger this even if the user does not explicitly say \"FluidCAD\": any time the FluidCAD MCP tools (`mcp__FluidCAD__*`) are available and the task involves 3D part design, follow this skill."
+description: "Workflow and best practices for designing parts in FluidCAD through its MCP server. Use this skill whenever the user wants to model, design, build, edit, fix, or modify any part in FluidCAD, whenever they mention FluidCAD, a `.fluid.js` or `.part.js` file, or ask for CAD, parametric modeling, or 3D printing work that involves sketches, constraints, extrudes, cuts, revolves, sweeps, lofts, fillets, chamfers, shells, holes, bosses, ribs, patterns, repeats, mirrors, splits, curves, surfaces, fills, trims, thickening, faces, edges, shape filters, measuring, STEP or STL export. Trigger this even if the user does not explicitly say \"FluidCAD\": any time the FluidCAD MCP tools (`mcp__FluidCAD__*`) are available and the task involves 3D part design, follow this skill."
 ---
 
 Provenance: maintained in the FluidCAD repo (`https://github.com/Fluid-CAD/FluidCAD`), under `mcp/skills/`. The installed local skill files are the runtime source of truth.
@@ -21,7 +21,7 @@ You are driving a live FluidCAD workspace through the FluidCAD MCP. The MCP is t
 
 If your client can run sub-agents, turn that reading into one agent per API area and launch them concurrently, so the API knowledge is waiting when you start writing code.
 
-- **Two waves, so the reading overlaps the thinking.** The baseline (sketching and the 2D primitives, `extrude` and `cut`, plane and face references) is needed by almost every part: launch it as soon as you know roughly what the part is. Once the plan names its operations, launch one agent per operation mapped to its FluidCAD counterpart: revolved feature to `revolve`, fastener holes (clearance, tapped, counterbored, countersunk) to `hole()`, patterned holes to `hole()` + `repeat`, edge break to `fillet` / `chamfer`, hollowing to `shell`, swept or lofted geometry to `sweep` / `loft`, a body parted at a plane or along a sketched line to `split`, plus the face and edge filters the plan's selections will need.
+- **Two waves, so the reading overlaps the thinking.** The baseline (sketching and the 2D primitives, `extrude` and `cut`, plane and face references) is needed by almost every part: launch it as soon as you know roughly what the part is. Once the plan names its operations, launch one agent per operation mapped to its FluidCAD counterpart: revolved feature to `revolve`, fastener holes (clearance, tapped, counterbored, countersunk) to `hole()`, patterned holes to `hole()` + `repeat`, edge break to `fillet` / `chamfer`, hollowing to `shell`, swept or lofted geometry to `sweep` / `loft`, a body parted at a plane or along a sketched line to `split`, a free-form skin, cap or patch to the curve and surface tools (`concepts/curves-and-surfaces` first), plus the face and edge filters the plan's selections will need.
 - **Launch each wave in a single message** so its agents actually run concurrently.
 - **One agent per API area, not per doc page.** Each returns a compact digest: the exact signature verbatim from `get_api_signature`, every type in it resolved via `get_type_definition`, one minimal snippet with its imports, and the documented gotchas and limitations, including anything the docs say is not supported.
 - **Sub-agents read, they never build.** No `write_file`, `edit_range`, `recompute` or `rollback_to`. The MCP drives one live scene; concurrent writes race, and a rollback fired by a sub-agent truncates the scene you are looking at. Only the main agent touches the model.
@@ -46,7 +46,7 @@ Take these unless the user, the drawing, or the project says otherwise. Every on
 
 Ask **one focused question, once, batched with any others**, only when the gap makes the model:
 
-- **impossible** to build as described (contradictory dimensions, a feature that needs surface modeling or 3D curves),
+- **impossible** to build as described (contradictory dimensions, a feature that needs sheet metal),
 - **fit-critical** (a bore, a shaft, a mating distance, a hole pattern that must match another part with no number given),
 - **safety-critical** (load-bearing wall thickness, a guard, a pressure boundary), or
 - **compliance-bound** (a standard the user named without the values it fixes).
@@ -132,7 +132,7 @@ From there, work down the plan's steps in order, one plan step (one feature, or 
 
 ### `try_build`: a candidate built without writing it
 
-`try_build` builds a candidate version of a model file in a throwaway scene and reports what it would produce: `state` (with `objectErrors` on a `build-error`), solid count, total volume, exact bounds and the `validate` verdict. It changes nothing: no file is written, the model on screen and the Parameters panel stay as they are, and no approval is asked. The candidate is `content` (the whole file), `edits` (replacements in the file on disk, each as `edit_range` takes one) or `params` (values by label), and it passes the guards a write passes, so a candidate that builds is one `write_file` accepts.
+`try_build` builds a candidate version of a model file in a throwaway scene and reports what it would produce: `state` (with `objectErrors` on a `build-error`), solid count, total volume, overall bounds and the `validate` verdict. It changes nothing: no file is written, the model on screen and the Parameters panel stay as they are, and no approval is asked. The candidate is `content` (the whole file), `edits` (replacements in the file on disk, each as `edit_range` takes one) or `params` (values by label), and it passes the guards a write passes, so a candidate that builds is one `write_file` accepts.
 
 **The default is not to call it.** Write the edit: `write_file` and `edit_range` already report the render.
 
@@ -219,7 +219,7 @@ A screenshot serves two purposes with different cadences: a **verification gate 
 **Gate on a screenshot when the feature is complex**, meaning its result is not fully predictable from the code:
 
 - anything driven by a **selection filter**: fillet, chamfer, shell, face and edge picks. Filters over-match and under-match; you need to see which entities were caught.
-- **kernel-heavy features**: revolve, sweep, loft, helix, wrap, draft, rib, text.
+- **kernel-heavy features**: revolve, sweep, loft, helix, wrap, draft, rib, text, and every curve and surface tool (intersect, project, bridge, `.surface()`, offset of faces, fill, split, delete face, thicken).
 - **booleans between non-trivial bodies**, and anything that can quietly do less than asked: a shell that fails to offset, a cut that misses material, an offset that collapses.
 - **the first sketch on a new face or plane**: orientation and in-plane axis errors appear here and every later feature inherits them.
 - **repeats and patterns**: count, spacing, and especially direction sign.
@@ -336,9 +336,34 @@ When you do use one: say so before doing it and strip it with `clear_breakpoints
 
 `write_file` and `edit_range` refuse to clobber a buffer the editor has unsaved changes for (code `dirty-buffer`). Surface the conflicting paths to the user and ask before retrying with `force: true`. Overwriting their in-progress work without checking is a serious failure.
 
+## Curves and surfaces
+
+Reach for them when the shape is one the solid tools cannot describe: a free-form skin through profiles, a cap over an opening, a patch between walls, a panel trimmed to an outline. A part the solid tools describe stays solid. A **surface** is connected faces that enclose no volume, with an open rim; a **curve** is edges standing on their own, construction geometry like a sketch. `shell()` hollows a solid and makes no surface.
+
+**`read_doc concepts/curves-and-surfaces` before the first one**: the vocabulary, what each tool takes and leaves, what a tool does with the curves and surfaces it is given, each result's accessors, and the tools that take solids only. This section does not repeat it. Then read each tool's own page.
+
+The route, one step per write as for any part:
+
+1. **Curves.** A sketch, open or closed, or a curve in space: `intersect`, `project` and `offset(d, edges, { on })` outside a sketch, `bridge`, `curve`, `helix`.
+2. **Surfaces** from them: `.surface()` on `extrude`, `revolve`, `sweep` or `loft` (open profiles welcome); `offset(d, faces)` outside a sketch, a surface `d` off the faces; `fill(boundary)` inside one closed loop of edges and curves.
+3. **Trim, close, open.** `split(cut, s).keep('front' | 'back')` trims; `fill(s.endEdges())` closes an opening and joins the surface it runs along (`.new()` keeps it apart); `deleteFace(faces).mode('open')` opens a solid into a surface.
+4. **A solid**: `thicken(t, s)`, or the `fill` that closes the last opening.
+
+Rules that bite:
+
+- **What a tool does with what it is given.** A curve or a sketch it uses is hidden and stays usable by variable; `thicken` uses a whole surface up; `fill` joins the surfaces whose rim it runs along; `deleteFace` changes the body in place. A variable that named a surface reaches what a tool made of it, so `thicken(t, s)` after a fill along `s`'s rim thickens the joined body.
+- **A surface is never fused with a solid.** `fuse`, `subtract` and `common` refuse it as an operand, `fillet`, `chamfer`, `shell` and `draft` refuse its faces and edges (add `.ofSolid()` to a filter that reaches both); `cut`, `rib` and `wrap` have no `.surface()`. Combine through `thicken(t, s)`, which fuses with what it touches (`.remove()` cuts).
+- **An open profile in a solid `extrude`, `revolve`, `sweep` or `loft` is a build error** whose hint points to `.surface()`.
+- **Thicken goes along the faces' normals**, positive with them, and a loft's or a fill's normals are not predictable from the source. A thicken that fails one way often builds the other: a wall that flares outward thickens inward more easily. Try both signs (`try_build`) and keep the one whose `boundingBox` (`get_shape_properties`) keeps the sizes that matter.
+- **One curve of a curve object.** A curve tool can leave several curves in one object (a plane through a post and a fence: a circle and a line); `list_shapes` lists them as "Curve 1", "Curve 2". `ic.edges()` lists every edge, curve after curve; name one curve with a filter, `ic.edges(edge().closed())`, or with its edges' indices, `ic.edges(1, 2)`. `start()` and `end()` are the first curve's ends.
+
+Checking them: `list_shapes` and `get_scene_summary` give each shape's `kind` (`solid`, `surface`, `curve`) and its area or length. `validate` and `interfere` check solids only (`checked: 0` on a scene of surfaces is no verdict), so a surface is checked by its area, its `boundingBox` and a screenshot until it becomes a solid, which is then validated as any solid. After a `fill`, read its row's `warnings` (`references/traps.md`). STEP export writes surfaces; STL, DXF and SVG write solids only; curves are never exported.
+
+**Select free-form geometry by topology, not coordinates.** A position or size filter on a loft or a fill breaks when a profile moves. After the feature's own accessors (`s.boundaryEdges()`, `s.endEdges()`, `fl.faces()`), use the predicates that read topology: `edge().boundary()` (an open rim), `edge().between(a, b)` (where two face groups meet), `edge().boundaryOf(faces)` (a face group's perimeter), `face().adjacentTo(refs)`, `.ofSurface()` / `.ofSolid()`, and `withChain()` to grow a seed through what is connected to it (`edge().boundary().nearest("z").withChain()`: the rim loop at the bottom). By kind: `edge().spline()`, `.ellipse()`, `.closed()`, `.open()`, `.planar()`; `face().freeform()`, `.revolved()`, `.extruded()`, `.sphere()`, `.facing(direction)`. Each has its line in `api/edge-filter` and `api/face-filter`; `resolve_selection` still decides.
+
 ## Known limitations
 
-FluidCAD does not currently support **3D curves** (work around by sketching on several planes and combining), or **surface modeling and sheet metal**. If the request fundamentally needs them, say so up front rather than faking it with solids.
+FluidCAD does not currently support **sheet metal**. If the request fundamentally needs it, say so up front rather than faking it with solids; a thickened surface has no bends or flat pattern.
 
 ## Progressive references
 

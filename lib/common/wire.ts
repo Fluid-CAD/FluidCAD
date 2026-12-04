@@ -129,6 +129,18 @@ export class Wire extends Shape<TopoDS_Wire> {
     return new Wire(wire);
   }
 
+  /**
+   * A wire that lists its edges as its builder walked them: `edges` are the
+   * wire's own edges, in that order. {@link getEdges} then answers that walk
+   * as it is, where a wire read off the kernel starts a closed walk at the
+   * edge with the smallest midpoint.
+   */
+  static alongWalk(wire: TopoDS_Wire, edges: Edge[]): Wire {
+    const walked = new Wire(wire);
+    walked.edges = edges;
+    return walked;
+  }
+
   isClosed(): boolean {
     return this.getShape().Closed();
   }

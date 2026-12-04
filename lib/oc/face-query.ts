@@ -1,30 +1,29 @@
-import type { gp_Ax1, gp_Pln, gp_Cylinder, gp_Cone, TopAbs_ShapeEnum, TopoDS_Shape } from "ocjs-fluidcad";
+import type { gp_Pln, gp_Cylinder, gp_Cone, TopAbs_ShapeEnum, TopoDS_Face, TopoDS_Shape } from "ocjs-fluidcad";
 import { getOC } from "./init.js";
 import { Explorer } from "./explorer.js";
 import { FaceOps } from "./face-ops.js";
+import { ShapeOps } from "./shape-ops.js";
 import { Convert } from "./convert.js";
 import { Vector3d } from "../math/vector3d.js";
 import { Point } from "../math/point.js";
 import { Plane } from "../math/plane.js";
 import { Shape } from "../common/shape.js";
 import { Face } from "../common/face.js";
+import type { Wire } from "../common/wire.js";
 import { mmTol } from "../units/tolerance.js";
-import { SurfaceFrames } from "./surface-frames.js";
+import { SurfaceFrame, SurfaceFrames } from "./surface-frames.js";
+import { SurfaceClass, SurfaceClassifier } from "./surface-classifier.js";
+import { CurveClass, CurveClassifier } from "./curve-classifier.js";
 
 /**
- * What the surface-class filters (`planar()`, `cylinder()`,
- * `cylinderCurve()`) read off one face, kept per wrapper. A wrapper's OC
- * shape never changes while it lives, so the answers hold for its lifetime
- * — and selector synthesis asks them of the same scene faces once per
- * candidate atom, per request (every edge's adjacent faces, for each
- * `belongsToFace(face()…)` atom). Fields fill lazily: the rim walk only
- * runs for cylinders.
+ * What `facing()` reads off one face, kept per wrapper. A wrapper's OC
+ * shape never changes while it lives, so the answer holds for its lifetime.
+ * What depends on the face's class (the rim walks) is kept with the class
+ * instead; see {@link SurfaceClassifier.derived}.
  */
 type SurfaceFacts = {
-  planar?: boolean;
-  /** The cylinder's radius, null when the face is not a cylinder. */
-  cylinderRadius?: number | null;
-  closedRim?: boolean;
+  /** The mean outward normal; null for a face that faces nowhere. */
+  meanNormal?: Vector3d | null;
 };
 
 const surfaceFacts = new WeakMap<Shape, SurfaceFacts>();
@@ -38,57 +37,123 @@ function surfaceFactsOf(face: Shape): SurfaceFacts {
   return facts;
 }
 
+/** A circle bounding a flat face; see {@link FaceCircles}. */
+export type FaceCircle = {
+  center: Point;
+  radius: number;
+  /** True when an edge tracing it is a B-spline recovered as a circle, so its radius holds to the recovery tolerance only. */
+  recovered: boolean;
+};
+
+/**
+ * The circles of a flat face, read once for the `circle()` filter, the
+ * face's properties and measure; see {@link FaceQuery.circlesOf}.
+ */
+export type FaceCircles = {
+  /**
+   * What makes the face a `circle()` face, and the circle that filter's
+   * diameter is matched against: the face's outer boundary when that is one
+   * full circle, whatever its holes (a disc, a washer, a disc with a square
+   * hole). Null for any other flat face — but for one whose outer boundary
+   * is circular arcs only: there the first hole that is not arcs alone
+   * decides, and a full circle makes the face a circle of that hole's size.
+   * That last rule is odd, and kept because it is what `circle()` has
+   * always selected.
+   */
+  disc: FaceCircle | null;
+  /**
+   * The circle the outer boundary traces — one closed edge, or several arcs
+   * sharing centre and radius (a revolve seam or a boolean splits a disc's
+   * rim without changing what it bounds). Null when it traces anything else.
+   */
+  outer: FaceCircle | null;
+};
+
+const NO_CIRCLES: FaceCircles = { disc: null, outer: null };
+
+// Relative part of the match between arcs of one outer circle; the absolute
+// floor is 1 mm read in the active unit.
+const CARRIER_FIT_TOL = 1e-6;
+
 export class FaceQuery {
-  // Wrapper methods (public API for external callers)
+  // Wrapper methods (public API for external callers). The predicates name
+  // a face: they read its class as SurfaceClassifier.classify gives it. A
+  // feature that builds on a face asks through `forBuilding` and the
+  // geometry readers below it instead.
+
+  /** {@link isCircleFaceRaw}, answered from the wrapper's cached class. */
   static isCircleFace(face: Shape, diameter?: number): boolean {
-    return FaceQuery.isCircleFaceRaw(face.getShape(), diameter);
+    return FaceQuery.isCircleOf(FaceQuery.circlesOf(face).disc, diameter);
   }
 
+  /** {@link isConeFaceRaw}, answered from the wrapper's cached class. */
   static isConeFace(face: Shape): boolean {
-    return FaceQuery.isConeFaceRaw(face.getShape());
+    return FaceQuery.classOf(face).kind === 'cone';
   }
 
-  /** {@link isCylinderFaceRaw}, answered from the wrapper's cached surface facts. */
+  /** {@link isCylinderFaceRaw}, answered from the wrapper's cached class and rim. */
   static isCylinderFace(face: Shape, diameter?: number): boolean {
-    const radius = FaceQuery.cachedCylinderRadius(face);
-    if (radius === null || !FaceQuery.cylinderRadiusMatches(radius, diameter)) {
+    if (!FaceQuery.isCylinderOf(FaceQuery.classOf(face), diameter)) {
       return false;
     }
-    return FaceQuery.cachedClosedRim(face);
+    return FaceQuery.hasClosedCircularRim(face);
   }
 
-  /** {@link isCylinderCurveFaceRaw}, answered from the wrapper's cached surface facts. */
+  /** {@link isCylinderCurveFaceRaw}, answered from the wrapper's cached class and rim. */
   static isCylinderCurveFace(face: Shape, diameter?: number): boolean {
-    const radius = FaceQuery.cachedCylinderRadius(face);
-    if (radius === null || !FaceQuery.cylinderRadiusMatches(radius, diameter)) {
+    if (!FaceQuery.isCylinderOf(FaceQuery.classOf(face), diameter)) {
       return false;
     }
-    return !FaceQuery.cachedClosedRim(face);
+    return !FaceQuery.hasClosedCircularRim(face);
   }
 
-  private static cachedCylinderRadius(face: Shape): number | null {
+  /** The wrapper's {@link SurfaceClassifier} class, kept per wrapper there. */
+  private static classOf(face: Shape): SurfaceClass {
+    return SurfaceClassifier.classify(face as Face);
+  }
+
+  /** The class a feature may build on; see {@link SurfaceClassifier.forBuilding}. */
+  private static buildingClassOf(face: Shape): SurfaceClass {
+    return SurfaceClassifier.forBuilding(face as Face);
+  }
+
+  /**
+   * {@link hasClosedCircularRimRaw}, read off the wrapper's edges and their
+   * cached classes, and kept with the face's class.
+   */
+  static hasClosedCircularRim(face: Shape): boolean {
+    return SurfaceClassifier.derived(face as Face, 'closedRim', () =>
+      (face as Face).getEdges().some(edge => CurveClassifier.classify(edge).kind === 'circle'));
+  }
+
+  /** {@link isSphereFaceRaw}, answered from the wrapper's cached class. */
+  static isSphereFace(face: Shape, diameter?: number): boolean {
+    return FaceQuery.isSphereOf(FaceQuery.classOf(face), diameter);
+  }
+
+  /**
+   * The direction the face faces as a whole — the area-weighted mean of
+   * its outward normals (see {@link FaceOps.meanOutwardNormalRaw}), kept
+   * per wrapper; null for a face that faces nowhere, such as a bore or a
+   * whole sphere. The face must carry its orientation in its body.
+   */
+  static meanNormal(face: Shape): Vector3d | null {
     const facts = surfaceFactsOf(face);
-    if (facts.cylinderRadius === undefined) {
-      facts.cylinderRadius = FaceQuery.cylinderRadiusRaw(face.getShape());
+    if (facts.meanNormal === undefined) {
+      facts.meanNormal = FaceOps.meanOutwardNormalRaw(face.getShape() as TopoDS_Face);
     }
-    return facts.cylinderRadius;
+    return facts.meanNormal;
   }
 
-  private static cachedClosedRim(face: Shape): boolean {
-    const facts = surfaceFactsOf(face);
-    if (facts.closedRim === undefined) {
-      facts.closedRim = FaceQuery.hasClosedCircularRimRaw(face.getShape());
-    }
-    return facts.closedRim;
-  }
-
+  /** {@link isTorusFaceRaw}, answered from the wrapper's cached class. */
   static isTorusFace(face: Shape, majorRadius?: number, minorRadius?: number): boolean {
-    return FaceQuery.isTorusFaceRaw(face.getShape(), majorRadius, minorRadius);
+    return FaceQuery.isTorusOf(FaceQuery.classOf(face), majorRadius, minorRadius);
   }
 
+  /** {@link isFaceOnPlaneRaw}, answered from the wrapper's cached class. */
   static isFaceOnPlane(face: Shape, plane: Plane): boolean {
     const [gpPln, dispose] = Convert.toGpPln(plane);
-    const result = FaceQuery.isFaceOnPlaneRaw(face.getShape(), gpPln);
+    const result = FaceQuery.isOnPlaneOf(FaceQuery.classOf(face), gpPln);
     dispose();
     return result;
   }
@@ -114,121 +179,166 @@ export class FaceQuery {
     return result;
   }
 
+  /** {@link isFaceParallelToPlaneRaw}, answered from the wrapper's cached class. */
   static isFaceParallelToPlane(face: Shape, plane: Plane): boolean {
     const [gpPln, dispose] = Convert.toGpPln(plane);
-    const result = FaceQuery.isFaceParallelToPlaneRaw(face.getShape(), gpPln);
+    const result = FaceQuery.isParallelOf(FaceQuery.classOf(face), gpPln);
     dispose();
     return result;
   }
 
-  /** {@link isPlanarFaceRaw}, answered from the wrapper's cached surface facts. */
+  /** {@link isPlanarFaceRaw}, answered from the wrapper's cached class. */
   static isPlanarFace(face: Shape): boolean {
-    const facts = surfaceFactsOf(face);
-    if (facts.planar === undefined) {
-      facts.planar = FaceQuery.isPlanarFaceRaw(face.getShape());
-    }
-    return facts.planar;
+    return FaceQuery.classOf(face).kind === 'plane';
   }
 
+  /** {@link getSurfaceTypeRaw}, answered from the wrapper's cached class. */
   static getSurfaceType(face: Shape): string {
-    return FaceQuery.getSurfaceTypeRaw(face.getShape());
+    return FaceQuery.surfaceTypeOf(FaceQuery.classOf(face));
   }
+
+  /**
+   * True when both faces lie on the same underlying surface — coplanar
+   * planes, coaxial equal-radius cylinders, coaxial cones sharing apex and
+   * semi-angle, or the same sphere or torus. Trim and orientation
+   * differences are ignored: this is surface identity, for consumers that
+   * resolve the infinite surface rather than the bounded face. A surface
+   * recovered from a B-spline (see {@link SurfaceClassifier}) compares like
+   * a native one, within the tolerance it was recovered at; free-form faces
+   * are never the same surface as another face.
+   */
+  static isSameSurface(face1: Shape, face2: Shape): boolean {
+    return FaceQuery.sameSurface(FaceQuery.classOf(face1), FaceQuery.classOf(face2), SurfaceClassifier.tolerance());
+  }
+
+  /**
+   * The questions above as a feature asks them before it builds on a face:
+   * a face recovered from a B-spline counts as its plane, cylinder or cone
+   * only when it matches within {@link SurfaceClassifier.buildingTolerance}
+   * (see there for why naming and building differ). Whatever takes a
+   * plane, an axis or a radius off a face to construct geometry asks here,
+   * and then reads the geometry with the readers below, which hold to the
+   * same rule.
+   */
+  static readonly forBuilding = {
+    /** {@link FaceQuery.getSurfaceType} for building. */
+    surfaceType: (face: Shape): string => FaceQuery.surfaceTypeOf(FaceQuery.buildingClassOf(face)),
+
+    /** {@link FaceQuery.isPlanarFace} for building: a guard for `face.getPlane()` and {@link FaceQuery.getSurfacePlane}. */
+    isPlanar: (face: Shape): boolean => FaceQuery.buildingClassOf(face).kind === 'plane',
+
+    /** {@link FaceQuery.isSameSurface} for building, within the building tolerance once either face was recovered. */
+    isSameSurface: (face1: Shape, face2: Shape): boolean => FaceQuery.sameSurface(
+      FaceQuery.buildingClassOf(face1), FaceQuery.buildingClassOf(face2), SurfaceClassifier.buildingTolerance()),
+  };
+
+  // Geometry readers. Each hands a feature the plane, cylinder or cone to
+  // build with, so each reads the face's building class (kept per wrapper:
+  // a recovered face is recovered once, however many of these are asked)
+  // and throws for a face that is not of that kind for building.
 
   static getSurfacePlane(face: Shape): Plane {
-    const gpPln = FaceQuery.getSurfaceAdaptorPlaneRaw(face.getShape());
-    const result = Convert.toPlane(gpPln);
-    gpPln.delete();
-    return result;
+    return Convert.toPlane(FaceQuery.gpPlaneOf(face), true);
   }
 
   static areFacePlanesParallel(face1: Shape, face2: Shape): boolean {
-    const plane1 = FaceQuery.getSurfaceAdaptorPlaneRaw(face1.getShape());
-    const plane2 = FaceQuery.getSurfaceAdaptorPlaneRaw(face2.getShape());
+    const plane1 = FaceQuery.gpPlaneOf(face1);
+    const plane2 = FaceQuery.gpPlaneOf(face2);
     const result = FaceQuery.arePlanesParallelRaw(plane1, plane2);
     plane1.delete();
     plane2.delete();
     return result;
   }
 
-  /**
-   * True when both faces lie on the same underlying surface — coplanar
-   * planes, coaxial equal-radius cylinders, or coaxial cones sharing apex
-   * and semi-angle. Trim and orientation differences are ignored: this is
-   * surface identity, for consumers that resolve the infinite surface
-   * rather than the bounded face.
-   */
-  static isSameSurface(face1: Shape, face2: Shape): boolean {
-    const type = FaceQuery.getSurfaceTypeRaw(face1.getShape());
-    if (type !== FaceQuery.getSurfaceTypeRaw(face2.getShape())) {
+  /** `recoveredTolerance` is the distance bound once either class was recovered; native surfaces compare at 1e-7 mm. */
+  private static sameSurface(a: SurfaceClass, b: SurfaceClass, recoveredTolerance: number): boolean {
+    if (a.kind !== b.kind || !SurfaceClassifier.isAnalytic(a.kind)) {
       return false;
     }
     // Distances (plane offset, radius, apex, axis offset): 1e-7 mm in the
-    // active unit. The angular half of the coplanar test is unit-free.
-    const tolerance = mmTol(1e-7);
-    if (type === 'plane') {
-      return FaceQuery.getSurfacePlane(face1)
-        .isCoplanarWith(FaceQuery.getSurfacePlane(face2), tolerance, 1e-7);
+    // active unit between native surfaces, the recovery tolerance once
+    // either was recovered. The angular bounds are unit-free.
+    const recovered = a.recovered || b.recovered;
+    const tolerance = recovered ? recoveredTolerance : mmTol(1e-7);
+    const angular = recovered ? FaceQuery.RECOVERED_ANGULAR_TOLERANCE : 1e-7;
+    const axisAngular = recovered ? FaceQuery.RECOVERED_ANGULAR_TOLERANCE : 1e-9;
+    if (a.kind === 'plane') {
+      if (!a.origin || !a.normal || !b.origin || !b.normal) {
+        return false;
+      }
+      return a.normal.isParallelTo(b.normal, angular)
+        && Math.abs(b.origin.subtract(a.origin).toVector3d().dot(a.normal.normalize())) <= tolerance;
     }
-    if (type === 'cylinder') {
-      const c1 = FaceQuery.getSurfaceAdaptorCylinderRaw(face1.getShape());
-      const c2 = FaceQuery.getSurfaceAdaptorCylinderRaw(face2.getShape());
-      const axis1 = FaceQuery.extractAxisFrame(c1.Axis());
-      const axis2 = FaceQuery.extractAxisFrame(c2.Axis());
-      const sameRadius = Math.abs(c1.Radius() - c2.Radius()) < tolerance;
-      c1.delete();
-      c2.delete();
-      return sameRadius && FaceQuery.areAxesCollinear(axis1, axis2, tolerance);
+    if (a.kind === 'cylinder') {
+      if (a.radius === undefined || b.radius === undefined || !a.axis || !b.axis) {
+        return false;
+      }
+      return Math.abs(a.radius - b.radius) < tolerance
+        && FaceQuery.areAxesCollinear(a.axis, b.axis, tolerance, axisAngular);
     }
-    if (type === 'cone') {
-      const c1 = FaceQuery.getSurfaceAdaptorConeRaw(face1.getShape());
-      const c2 = FaceQuery.getSurfaceAdaptorConeRaw(face2.getShape());
-      const axis1 = FaceQuery.extractAxisFrame(c1.Axis());
-      const axis2 = FaceQuery.extractAxisFrame(c2.Axis());
-      const apex1 = Convert.toPoint(c1.Apex(), true);
-      const apex2 = Convert.toPoint(c2.Apex(), true);
-      const sameShape = Math.abs(Math.abs(c1.SemiAngle()) - Math.abs(c2.SemiAngle())) < 1e-9
-        && apex1.distanceTo(apex2) < tolerance;
-      c1.delete();
-      c2.delete();
-      return sameShape && FaceQuery.areAxesCollinear(axis1, axis2, tolerance);
+    if (a.kind === 'cone') {
+      if (a.semiAngle === undefined || b.semiAngle === undefined || !a.apex || !b.apex || !a.axis || !b.axis) {
+        return false;
+      }
+      return Math.abs(Math.abs(a.semiAngle) - Math.abs(b.semiAngle)) < (recovered ? angular : 1e-9)
+        && a.apex.distanceTo(b.apex) < tolerance
+        && FaceQuery.areAxesCollinear(a.axis, b.axis, tolerance, axisAngular);
     }
-    if (type === 'sphere' || type === 'torus') {
-      // A sphere's frame is only a parametrization — two faces of one sphere
-      // may carry any pole axis (a rotated copy, a mirrored half) — and a
-      // torus is its axis and two radii: compare the geometry the frames
-      // define, handedness aside.
-      const a = SurfaceFrames.of(face1.getShape());
-      const b = SurfaceFrames.of(face2.getShape());
-      return a !== null && b !== null && SurfaceFrames.same(a, b, { lin: tolerance, ang: 1e-7 });
-    }
-    return false;
+    // A sphere's frame is only a parametrization — two faces of one sphere
+    // may carry any pole axis (a rotated copy, a mirrored half) — and a
+    // torus is its axis and two radii: compare the geometry the frames
+    // define, handedness aside.
+    const frameA = FaceQuery.frameOf(a);
+    const frameB = FaceQuery.frameOf(b);
+    return frameA !== null && frameB !== null
+      && SurfaceFrames.same(frameA, frameB, { lin: tolerance, ang: angular });
   }
 
-  private static extractAxisFrame(axis: gp_Ax1): { origin: Point; dir: Vector3d } {
-    const frame = {
-      origin: Convert.toPoint(axis.Location(), true),
-      dir: Convert.toVector3dFromGpDir(axis.Direction(), true),
-    };
-    axis.delete();
-    return frame;
+  /**
+   * How far apart the directions of two recovered surfaces may be and still
+   * be one surface: recovery fits the frame to the B-spline's poles, which
+   * lands it within a few 1e-15 of the original on the models measured.
+   */
+  private static readonly RECOVERED_ANGULAR_TOLERANCE = 1e-6;
+
+  /** The frame a sphere or torus class defines, in the form {@link SurfaceFrames.same} compares. */
+  private static frameOf(surface: SurfaceClass): SurfaceFrame | null {
+    if (surface.kind === 'sphere' && surface.center && surface.radius !== undefined) {
+      const { x, y, z } = surface.center;
+      return { type: 'sphere', direct: true, loc: [x, y, z], xdir: [1, 0, 0], radius: surface.radius, extra: 0 };
+    }
+    if (surface.kind === 'torus' && surface.axis && surface.majorRadius !== undefined && surface.minorRadius !== undefined) {
+      const { origin, direction } = surface.axis;
+      return {
+        type: 'torus',
+        direct: true,
+        loc: [origin.x, origin.y, origin.z],
+        dir: [direction.x, direction.y, direction.z],
+        xdir: [1, 0, 0],
+        radius: surface.majorRadius,
+        extra: surface.minorRadius,
+      };
+    }
+    return null;
   }
 
   /** Collinear = parallel directions (either sense) with origins on one line. */
   private static areAxesCollinear(
-    a: { origin: Point; dir: Vector3d },
-    b: { origin: Point; dir: Vector3d },
+    a: { origin: Point; direction: Vector3d },
+    b: { origin: Point; direction: Vector3d },
     tolerance: number,
+    angular: number,
   ): boolean {
-    if (!a.dir.isParallelTo(b.dir, 1e-9)) {
+    if (!a.direction.isParallelTo(b.direction, angular)) {
       return false;
     }
     const offset = b.origin.subtract(a.origin).toVector3d();
-    return offset.cross(a.dir).length() < tolerance;
+    return offset.cross(a.direction.normalize()).length() < tolerance;
   }
 
   static getSignedPlaneDistance(startFace: Shape, targetFace: Shape): number {
-    const startPlane = FaceQuery.getSurfaceAdaptorPlaneRaw(startFace.getShape());
-    const targetPlane = FaceQuery.getSurfaceAdaptorPlaneRaw(targetFace.getShape());
+    const startPlane = FaceQuery.gpPlaneOf(startFace);
+    const targetPlane = FaceQuery.gpPlaneOf(targetFace);
     const result = FaceQuery.getSignedPlaneDistanceRaw(startPlane, targetPlane);
     startPlane.delete();
     targetPlane.delete();
@@ -236,14 +346,14 @@ export class FaceQuery {
   }
 
   static findFarthestCornerDistanceFromFace(targetFace: Shape, sourceFace: Shape): number {
-    const sourcePlane = FaceQuery.getSurfaceAdaptorPlaneRaw(sourceFace.getShape());
+    const sourcePlane = FaceQuery.gpPlaneOf(sourceFace);
     const result = FaceQuery.findFarthestCornerDistanceRaw(targetFace.getShape(), sourcePlane);
     sourcePlane.delete();
     return result;
   }
 
   static makeInfinitePlanarFace(face: Shape, offset?: number, offsetDirection?: Vector3d): Face {
-    const gpPln = FaceQuery.getSurfaceAdaptorPlaneRaw(face.getShape());
+    const gpPln = FaceQuery.gpPlaneOf(face);
 
     if (offset && offsetDirection) {
       const [vec, disposeVec] = Convert.toGpVec(offsetDirection);
@@ -259,7 +369,7 @@ export class FaceQuery {
 
   static makeInfiniteCylindricalFace(face: Shape, offset?: number): Face {
     const oc = getOC();
-    const cylinder = FaceQuery.getSurfaceAdaptorCylinderRaw(face.getShape());
+    const cylinder = FaceQuery.gpCylinderOf(face);
     const cylMaker = new oc.gce_MakeCylinder(cylinder, offset || 0);
     const rawFace = FaceOps.makeFaceFromCylinder(cylMaker.Value());
     cylinder.delete();
@@ -268,7 +378,7 @@ export class FaceQuery {
   }
 
   static makeInfiniteConicalFace(face: Shape, offset?: number): Face {
-    const cone = FaceQuery.getSurfaceAdaptorConeRaw(face.getShape());
+    const cone = FaceQuery.gpConeOf(face);
     if (offset) {
       // The parallel surface at normal distance `offset` is the coaxial cone
       // with the same semi-angle and a reference radius enlarged by
@@ -285,65 +395,170 @@ export class FaceQuery {
     return Face.fromTopoDSFace(rawFace);
   }
 
-  // Raw methods (for oc-internal and common/ use)
-  static isCircleFaceRaw(face: TopoDS_Shape, diameter?: number): boolean {
-    const oc = getOC();
-    const ocFace = oc.TopoDS.Face(face);
-    const faceAdaptor = new oc.BRepAdaptor_Surface(ocFace, true);
-    ocFace.delete();
-    const type = faceAdaptor.GetType();
-    faceAdaptor.delete();
+  /** The face's plane for OCCT, native or recovered; the caller deletes it. Throws for a face that is no plane to build on. */
+  static gpPlaneOf(face: Shape): gp_Pln {
+    return SurfaceClassifier.gpPlane(FaceQuery.buildingClassOf(face));
+  }
 
-    if (type !== oc.GeomAbs_SurfaceType.GeomAbs_Plane) {
+  /** The face's cylinder for OCCT, native or recovered; the caller deletes it. Throws for a face that is no cylinder to build on. */
+  static gpCylinderOf(face: Shape): gp_Cylinder {
+    return SurfaceClassifier.gpCylinder(FaceQuery.buildingClassOf(face));
+  }
+
+  /** The face's cone for OCCT, native or recovered; the caller deletes it. Throws for a face that is no cone to build on. */
+  static gpConeOf(face: Shape): gp_Cone {
+    return SurfaceClassifier.gpCone(FaceQuery.buildingClassOf(face));
+  }
+
+  /**
+   * The V-bounds of `face` on its surface. For a cylindrical surface V is
+   * the axial coordinate; for a conical surface V is along the slant
+   * (caller multiplies by `cos(semiAngle)` to get axial Z). A cylinder or
+   * cone recovered from a B-spline has no parameters of its own on the
+   * recovered surface, so its bounds are the face's exact extent along the
+   * recovered axis.
+   */
+  static getSurfaceVBounds(face: Shape): { vMin: number; vMax: number } {
+    const surface = FaceQuery.buildingClassOf(face);
+    if (surface.recovered && surface.axis && (surface.kind === 'cylinder' || surface.kind === 'cone')) {
+      const slant = surface.kind === 'cone' ? Math.cos(surface.semiAngle ?? 0) : 1;
+      const across = Plane.fromPointAndNormal(surface.axis.origin, surface.axis.direction);
+      const extent = ShapeOps.extentAlongRaw(face.getShape(), across);
+      return { vMin: extent.min / slant, vMax: extent.max / slant };
+    }
+    const oc = getOC();
+    const typed = oc.TopoDS.Face(face.getShape());
+    const adaptor = new oc.BRepAdaptor_Surface(typed, true);
+    try {
+      return { vMin: adaptor.FirstVParameter(), vMax: adaptor.LastVParameter() };
+    } finally {
+      adaptor.delete();
+      typed.delete();
+    }
+  }
+
+  // Raw methods (for oc-internal and common/ use). Each classifies the face
+  // afresh through SurfaceClassifier; the wrapper forms above read the class
+  // kept per wrapper.
+
+  /**
+   * A flat, disc-shaped face: planar (see {@link SurfaceClassifier}) with a
+   * full circle for its outer boundary (see {@link FaceCircles.disc}), of
+   * the given diameter when one is asked for.
+   */
+  static isCircleFaceRaw(face: TopoDS_Shape, diameter?: number): boolean {
+    return FaceQuery.isCircleOf(FaceQuery.circlesOfRaw(face, SurfaceClassifier.classifyRaw(face)).disc, diameter);
+  }
+
+  /** A disc of the given diameter, if one is asked for: to OCCT's own precision for a native circle, to the recovery tolerance for one recovered from a B-spline. */
+  private static isCircleOf(disc: FaceCircle | null, diameter?: number): boolean {
+    if (!disc) {
       return false;
     }
+    if (diameter === undefined) {
+      return true;
+    }
+    const tolerance = disc.recovered ? CurveClassifier.tolerance() : getOC().Precision.Confusion();
+    return Math.abs(disc.radius - diameter / 2) <= tolerance;
+  }
 
-    // The explorer copies and the typed casts are this read's own.
-    return Explorer.withShapes(face, oc.TopAbs_ShapeEnum.TopAbs_EDGE as TopAbs_ShapeEnum, edges => {
-      for (const e of edges) {
-        const edge = oc.TopoDS.Edge(e);
-        const curveAdaptor = new oc.BRepAdaptor_Curve(edge);
-        edge.delete();
-
-        const curveType = curveAdaptor.GetType();
-        if (curveType !== oc.GeomAbs_CurveType.GeomAbs_Circle) {
-          curveAdaptor.delete();
-          return false;
-        }
-
-        if (curveAdaptor.IsClosed()) {
-          if (diameter === undefined) {
-            curveAdaptor.delete();
-            return true;
-          }
-
-          const circle = curveAdaptor.Circle();
-          const r = circle.Radius();
-          circle.delete();
-          curveAdaptor.delete();
-          return Math.abs(r - diameter / 2) <= oc.Precision.Confusion();
-        }
-
-        curveAdaptor.delete();
+  /**
+   * The circles of a flat face (see {@link FaceCircles}), read off the
+   * wrapper's wires and their edges' cached classes, and kept with the
+   * face's class. The one reading the `circle()` filter, the face's
+   * properties and measure share, so they name the same circle.
+   */
+  static circlesOf(face: Shape): FaceCircles {
+    return SurfaceClassifier.derived(face as Face, 'circles', () => {
+      if (FaceQuery.classOf(face).kind !== 'plane') {
+        return NO_CIRCLES;
       }
-
-      return false;
+      const typed = face as Face;
+      const outer = typed.getOuterWire();
+      const classes = (wire: Wire) => wire.getEdges().map(edge => CurveClassifier.classify(edge));
+      return FaceQuery.circlesFrom(outer ? classes(outer) : [], typed.getHoleWires().map(classes));
     });
   }
 
-  static isConeFaceRaw(face: TopoDS_Shape): boolean {
+  /** {@link circlesOf} for a raw face of class `surface`, asked of OCCT every time. */
+  static circlesOfRaw(face: TopoDS_Shape, surface: SurfaceClass): FaceCircles {
+    if (surface.kind !== 'plane') {
+      return NO_CIRCLES;
+    }
     const oc = getOC();
-    const ocFace = oc.TopoDS.Face(face);
-    const faceAdaptor = new oc.BRepAdaptor_Surface(ocFace, true);
-    ocFace.delete();
-    const type = faceAdaptor.GetType();
-    faceAdaptor.delete();
-    return type === oc.GeomAbs_SurfaceType.GeomAbs_Cone;
+    const typed = oc.TopoDS.Face(face);
+    const outerWire = oc.BRepTools.OuterWire(typed);
+    try {
+      // The explorer copies are this read's own.
+      const classes = (wire: TopoDS_Shape) => Explorer.withShapes(wire, oc.TopAbs_ShapeEnum.TopAbs_EDGE as TopAbs_ShapeEnum, edges =>
+        edges.map(edge => CurveClassifier.classifyRaw(edge)));
+      return Explorer.withShapes(face, oc.TopAbs_ShapeEnum.TopAbs_WIRE as TopAbs_ShapeEnum, wires => FaceQuery.circlesFrom(
+        outerWire.IsNull() ? [] : classes(outerWire),
+        wires.filter(wire => !wire.IsSame(outerWire)).map(classes),
+      ));
+    } finally {
+      outerWire.delete();
+      typed.delete();
+    }
+  }
+
+  /** The circles of a flat face given its loops' edges, the outer loop apart from the holes (in stored order). */
+  private static circlesFrom(outer: CurveClass[], holes: CurveClass[][]): FaceCircles {
+    return { disc: FaceQuery.firstFullCircle([outer, ...holes]), outer: FaceQuery.oneCircle(outer) };
+  }
+
+  /**
+   * The first full circle met walking the loops in order, every edge before
+   * it an arc; null once any other edge is met first, or none is found.
+   */
+  private static firstFullCircle(loops: CurveClass[][]): FaceCircle | null {
+    for (const curve of loops.flat()) {
+      if (curve.kind === 'circle') {
+        return FaceQuery.circleOf(curve);
+      }
+      if (curve.kind !== 'arc') {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  /** The circle a loop traces: one closed edge, or arcs sharing centre and radius. */
+  private static oneCircle(loop: CurveClass[]): FaceCircle | null {
+    let found: FaceCircle | null = null;
+    for (const curve of loop) {
+      const rim = FaceQuery.circleOf(curve);
+      if (!rim) {
+        return null;
+      }
+      if (!found) {
+        found = rim;
+        continue;
+      }
+      const tolerance = CARRIER_FIT_TOL * (mmTol(1) + rim.radius);
+      if (rim.center.distanceTo(found.center) > tolerance || Math.abs(rim.radius - found.radius) > tolerance) {
+        return null;
+      }
+      found = { ...found, recovered: found.recovered || rim.recovered };
+    }
+    return found;
+  }
+
+  private static circleOf(curve: CurveClass): FaceCircle | null {
+    if ((curve.kind !== 'circle' && curve.kind !== 'arc') || !curve.center || curve.radius === undefined) {
+      return null;
+    }
+    return { center: curve.center, radius: curve.radius, recovered: curve.recovered };
+  }
+
+  static isConeFaceRaw(face: TopoDS_Shape): boolean {
+    return SurfaceClassifier.classifyRaw(face).kind === 'cone';
   }
 
   /**
    * Whether a cylindrical face wraps all the way around its axis: it then
-   * carries at least one closed circular edge (a rim). Partial wraps — a
+   * carries at least one closed circular edge (a rim; see
+   * {@link CurveClassifier}, so a B-spline rim counts). Partial wraps — a
    * fillet, a rounded pad corner, a bore cut open by a slot — have none;
    * their bounding edges are lines, arcs, ellipses or B-splines depending
    * on the adjacent geometry. This is the one rule that splits
@@ -352,54 +567,41 @@ export class FaceQuery {
    */
   static hasClosedCircularRimRaw(face: TopoDS_Shape): boolean {
     const oc = getOC();
-    // The explorer copies and the typed casts are this read's own.
-    return Explorer.withShapes(face, oc.TopAbs_ShapeEnum.TopAbs_EDGE as TopAbs_ShapeEnum, edges => {
-      for (const edge of edges) {
-        const typed = oc.TopoDS.Edge(edge);
-        const curveAdaptor = new oc.BRepAdaptor_Curve(typed);
-        typed.delete();
-        const isClosedCircle = curveAdaptor.GetType() === oc.GeomAbs_CurveType.GeomAbs_Circle && curveAdaptor.IsClosed();
-        curveAdaptor.delete();
-        if (isClosedCircle) {
-          return true;
-        }
-      }
-      return false;
-    });
+    // The explorer copies are this read's own.
+    return Explorer.withShapes(face, oc.TopAbs_ShapeEnum.TopAbs_EDGE as TopAbs_ShapeEnum, edges =>
+      edges.some(edge => CurveClassifier.classifyRaw(edge).kind === 'circle'));
   }
 
   /**
-   * The radius of a cylindrical face's surface, or null when the face is not
-   * a cylinder. Reads the surface itself, so a partial wrap with no circular
-   * rim still reports its radius.
+   * The radius of a cylindrical face's surface (native or recovered), or
+   * null when the face is not a cylinder. Reads the surface itself, so a
+   * partial wrap with no circular rim still reports its radius.
    */
   static cylinderRadiusRaw(face: TopoDS_Shape): number | null {
-    const oc = getOC();
-    const ocFace = oc.TopoDS.Face(face);
-    const faceAdaptor = new oc.BRepAdaptor_Surface(ocFace, true);
-    // The adaptor holds its own reference to the face; the typed copy goes.
-    ocFace.delete();
-    const type = faceAdaptor.GetType();
-    if (type !== oc.GeomAbs_SurfaceType.GeomAbs_Cylinder) {
-      faceAdaptor.delete();
-      return null;
-    }
-    const cylinder = faceAdaptor.Cylinder();
-    const radius = cylinder.Radius();
-    cylinder.delete();
-    faceAdaptor.delete();
-    return radius;
+    const surface = SurfaceClassifier.classifyRaw(face);
+    return surface.kind === 'cylinder' ? surface.radius ?? null : null;
   }
 
-  private static cylinderRadiusMatches(radius: number, diameter?: number): boolean {
-    const oc = getOC();
-    return diameter === undefined || Math.abs(radius - diameter / 2) <= oc.Precision.Confusion();
+  /**
+   * A cylinder of the given diameter, if one is asked for: to OCCT's own
+   * precision for a native cylinder, to the recovery tolerance for one
+   * recovered from a B-spline.
+   */
+  private static isCylinderOf(surface: SurfaceClass, diameter?: number): boolean {
+    if (surface.kind !== 'cylinder' || surface.radius === undefined) {
+      return false;
+    }
+    return diameter === undefined || Math.abs(surface.radius - diameter / 2) <= FaceQuery.sizeTolerance(surface);
+  }
+
+  /** How closely a face's radius must match a requested one; see {@link isCylinderOf}. */
+  private static sizeTolerance(surface: SurfaceClass): number {
+    return surface.recovered ? SurfaceClassifier.tolerance() : getOC().Precision.Confusion();
   }
 
   /** A full cylindrical face (see {@link hasClosedCircularRimRaw}), optionally of the given diameter. */
   static isCylinderFaceRaw(face: TopoDS_Shape, diameter?: number): boolean {
-    const radius = FaceQuery.cylinderRadiusRaw(face);
-    if (radius === null || !FaceQuery.cylinderRadiusMatches(radius, diameter)) {
+    if (!FaceQuery.isCylinderOf(SurfaceClassifier.classifyRaw(face), diameter)) {
       return false;
     }
     return FaceQuery.hasClosedCircularRimRaw(face);
@@ -407,164 +609,112 @@ export class FaceQuery {
 
   /** A partial cylindrical face (see {@link hasClosedCircularRimRaw}), optionally of the given diameter. */
   static isCylinderCurveFaceRaw(face: TopoDS_Shape, diameter?: number): boolean {
-    const radius = FaceQuery.cylinderRadiusRaw(face);
-    if (radius === null || !FaceQuery.cylinderRadiusMatches(radius, diameter)) {
+    if (!FaceQuery.isCylinderOf(SurfaceClassifier.classifyRaw(face), diameter)) {
       return false;
     }
     return !FaceQuery.hasClosedCircularRimRaw(face);
   }
 
+  /** A spherical face (native or recovered), optionally of the given diameter. */
+  static isSphereFaceRaw(face: TopoDS_Shape, diameter?: number): boolean {
+    return FaceQuery.isSphereOf(SurfaceClassifier.classifyRaw(face), diameter);
+  }
+
+  /** A sphere of the given diameter, if one is asked for, its radius matched as {@link isCylinderOf} matches a cylinder's. */
+  private static isSphereOf(surface: SurfaceClass, diameter?: number): boolean {
+    if (surface.kind !== 'sphere' || surface.radius === undefined) {
+      return false;
+    }
+    return diameter === undefined || Math.abs(surface.radius - diameter / 2) <= FaceQuery.sizeTolerance(surface);
+  }
+
   static isTorusFaceRaw(face: TopoDS_Shape, majorRadius?: number, minorRadius?: number): boolean {
-    const oc = getOC();
-    const ocFace = oc.TopoDS.Face(face);
-    const faceAdaptor = new oc.BRepAdaptor_Surface(ocFace, true);
-    ocFace.delete();
-    const type = faceAdaptor.GetType();
+    return FaceQuery.isTorusOf(SurfaceClassifier.classifyRaw(face), majorRadius, minorRadius);
+  }
 
-    if (type !== oc.GeomAbs_SurfaceType.GeomAbs_Torus) {
-      faceAdaptor.delete();
+  private static isTorusOf(surface: SurfaceClass, majorRadius?: number, minorRadius?: number): boolean {
+    if (surface.kind !== 'torus') {
       return false;
     }
-
-    if (majorRadius === undefined && minorRadius === undefined) {
-      faceAdaptor.delete();
-      return true;
-    }
-
-    const torus = faceAdaptor.Torus();
-    const actualMajor = torus.MajorRadius();
-    const actualMinor = torus.MinorRadius();
-    torus.delete();
-    faceAdaptor.delete();
-
-    const tol = oc.Precision.Confusion();
-    if (majorRadius !== undefined && Math.abs(actualMajor - majorRadius) > tol) {
+    const tolerance = FaceQuery.sizeTolerance(surface);
+    if (majorRadius !== undefined && Math.abs((surface.majorRadius ?? 0) - majorRadius) > tolerance) {
       return false;
     }
-    if (minorRadius !== undefined && Math.abs(actualMinor - minorRadius) > tol) {
+    if (minorRadius !== undefined && Math.abs((surface.minorRadius ?? 0) - minorRadius) > tolerance) {
       return false;
     }
     return true;
   }
 
+  /** A planar face (native or recovered) lying on `plane`: parallel to it, a point of it on the plane. */
   static isFaceOnPlaneRaw(face: TopoDS_Shape, plane: gp_Pln): boolean {
+    return FaceQuery.isOnPlaneOf(SurfaceClassifier.classifyRaw(face), plane);
+  }
+
+  /**
+   * A plane class lying on `plane`: its origin on the plane, its normal
+   * along the plane's (either way round, by the dot of the two as this
+   * test has always been made). A native plane's origin is held to OCCT's
+   * confusion tolerance; a recovered one may sit as far off as recovery let
+   * it stray from the face.
+   */
+  private static isOnPlaneOf(surface: SurfaceClass, plane: gp_Pln): boolean {
+    if (surface.kind !== 'plane' || !surface.origin || !surface.normal) {
+      return false;
+    }
     const oc = getOC();
-    const typed = oc.TopoDS.Face(face);
+    const [origin, dispose] = Convert.toGpPnt(surface.origin);
+    const axis = plane.Axis();
+    const normal = axis.Direction();
     try {
-      return FaceOps.faceOnPlane(typed, plane);
+      if (plane.Distance(origin) > FaceQuery.sizeTolerance(surface)) {
+        return false;
+      }
+      const dot = normal.X() * surface.normal.x + normal.Y() * surface.normal.y + normal.Z() * surface.normal.z;
+      return Math.abs(Math.abs(dot) - 1.0) < oc.Precision.Angular();
     } finally {
-      typed.delete();
+      normal.delete();
+      axis.delete();
+      dispose();
     }
   }
 
-  // In each adaptor read below the adaptor holds its own reference to the
-  // face, so the typed copy it was built from goes as soon as it exists.
+  /** A planar face (native or recovered) whose normal is parallel to `plane`'s. Curved faces never are. */
   static isFaceParallelToPlaneRaw(face: TopoDS_Shape, plane: gp_Pln): boolean {
-    const oc = getOC();
-    const ocFace = oc.TopoDS.Face(face);
-    const faceAdaptor = new oc.BRepAdaptor_Surface(ocFace, true);
-    ocFace.delete();
-    // Plane() raises Standard_NoSuchObject on any other surface — a wasm
-    // exception per cylinder per evaluation. A non-planar face is not
-    // parallel to a plane; say so without asking the adaptor for one.
-    if (faceAdaptor.GetType() !== oc.GeomAbs_SurfaceType.GeomAbs_Plane) {
-      faceAdaptor.delete();
+    return FaceQuery.isParallelOf(SurfaceClassifier.classifyRaw(face), plane);
+  }
+
+  private static isParallelOf(surface: SurfaceClass, plane: gp_Pln): boolean {
+    if (surface.kind !== 'plane' || !surface.normal) {
       return false;
     }
-
-    const facePlane = faceAdaptor.Plane();
-    const faceAxis = facePlane.Axis();
+    const oc = getOC();
+    const { x, y, z } = surface.normal;
+    const faceNormal = new oc.gp_Dir(x, y, z);
     const targetAxis = plane.Axis();
-    const faceNormal = faceAxis.Direction();
     const targetNormal = targetAxis.Direction();
-
     const result = faceNormal.IsParallel(targetNormal, oc.Precision.Angular());
-
-    faceNormal.delete();
     targetNormal.delete();
-    faceAxis.delete();
     targetAxis.delete();
-    facePlane.delete();
-    faceAdaptor.delete();
-
+    faceNormal.delete();
     return result;
   }
 
   static isPlanarFaceRaw(face: TopoDS_Shape): boolean {
-    const oc = getOC();
-    const ocFace = oc.TopoDS.Face(face);
-    const adaptor = new oc.BRepAdaptor_Surface(ocFace, true);
-    ocFace.delete();
-    const result = adaptor.GetType() === oc.GeomAbs_SurfaceType.GeomAbs_Plane;
-    adaptor.delete();
-    return result;
-  }
-
-  static getSurfaceTypeRaw(face: TopoDS_Shape): string {
-    const oc = getOC();
-    const ocFace = oc.TopoDS.Face(face);
-    const adaptor = new oc.BRepAdaptor_Surface(ocFace, true);
-    ocFace.delete();
-    const type = adaptor.GetType();
-    adaptor.delete();
-    if (type === oc.GeomAbs_SurfaceType.GeomAbs_Plane) return "plane";
-    if (type === oc.GeomAbs_SurfaceType.GeomAbs_Cylinder) return "cylinder";
-    if (type === oc.GeomAbs_SurfaceType.GeomAbs_Cone) return "cone";
-    if (type === oc.GeomAbs_SurfaceType.GeomAbs_Sphere) return "sphere";
-    if (type === oc.GeomAbs_SurfaceType.GeomAbs_Torus) return "torus";
-    return "other";
-  }
-
-  static getSurfaceAdaptorPlaneRaw(face: TopoDS_Shape): gp_Pln {
-    const oc = getOC();
-    const ocFace = oc.TopoDS.Face(face);
-    const adaptor = new oc.BRepAdaptor_Surface(ocFace, true);
-    ocFace.delete();
-    try {
-      return adaptor.Plane();
-    } finally {
-      adaptor.delete();
-    }
-  }
-
-  static getSurfaceAdaptorCylinderRaw(face: TopoDS_Shape): gp_Cylinder {
-    const oc = getOC();
-    const ocFace = oc.TopoDS.Face(face);
-    const adaptor = new oc.BRepAdaptor_Surface(ocFace, true);
-    ocFace.delete();
-    try {
-      return adaptor.Cylinder();
-    } finally {
-      adaptor.delete();
-    }
-  }
-
-  static getSurfaceAdaptorConeRaw(face: TopoDS_Shape): gp_Cone {
-    const oc = getOC();
-    const ocFace = oc.TopoDS.Face(face);
-    const adaptor = new oc.BRepAdaptor_Surface(ocFace, true);
-    ocFace.delete();
-    try {
-      return adaptor.Cone();
-    } finally {
-      adaptor.delete();
-    }
+    return SurfaceClassifier.classifyRaw(face).kind === 'plane';
   }
 
   /**
-   * Returns the parametric V-bounds of `face`'s underlying surface. For a
-   * cylindrical surface V is the axial coordinate; for a conical surface V is
-   * along the slant (caller multiplies by `cos(semiAngle)` to get axial Z).
+   * The face's surface kind (see {@link SurfaceClassifier}): `plane`,
+   * `cylinder`, `cone`, `sphere` or `torus` — native or recovered from a
+   * B-spline — else `other`.
    */
-  static getSurfaceVBoundsRaw(face: TopoDS_Shape): { vMin: number; vMax: number } {
-    const oc = getOC();
-    const ocFace = oc.TopoDS.Face(face);
-    const adaptor = new oc.BRepAdaptor_Surface(ocFace, true);
-    ocFace.delete();
-    const vMin = adaptor.FirstVParameter();
-    const vMax = adaptor.LastVParameter();
-    adaptor.delete();
-    return { vMin, vMax };
+  static getSurfaceTypeRaw(face: TopoDS_Shape): string {
+    return FaceQuery.surfaceTypeOf(SurfaceClassifier.classifyRaw(face));
+  }
+
+  private static surfaceTypeOf(surface: SurfaceClass): string {
+    return SurfaceClassifier.isAnalytic(surface.kind) ? surface.kind : 'other';
   }
 
   static findFarthestCornerDistanceRaw(face: TopoDS_Shape, plane: gp_Pln): number {

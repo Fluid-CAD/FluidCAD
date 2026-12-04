@@ -9,16 +9,22 @@
 // into at that moment — see region-match.ts. Registration problems (no
 // sketch around the statement, a name declared twice, an entity of another
 // sketch) are stashed and surface as the statement's own build error, so one
-// bad declaration never aborts module evaluation.
+// bad declaration never aborts module evaluation. So do the problems of a
+// `crossing()` it carries (a second one, a side marker inside it, a count
+// that is not a positive whole number).
 
 import { SceneObject } from "../../../common/scene-object.js";
 import { BuildError } from "../../../common/build-error.js";
 import type { Sketch } from "../sketch.js";
-import { RegionItem, RegionTarget, regionItemOf, remapItems, sameItem } from "./region-ref.js";
+import {
+  RegionCornerRef, RegionCrossing, RegionItem, RegionTarget,
+  regionCrossingOf, regionItemOf, remapCrossing, remapItems, sameItem,
+} from "./region-ref.js";
 
 export class SketchRegionDeclaration extends SceneObject {
 
   private _items: RegionItem[] = [];
+  private _crossing: RegionCrossing | null = null;
   private _sketch: Sketch | null = null;
   private _registrationError: string | null = null;
 
@@ -52,19 +58,32 @@ export class SketchRegionDeclaration extends SceneObject {
       this._registrationError = taken;
       return;
     }
-    if (targets.length === 0) {
+    // A crossing names a corner, not a boundary entity: it is read apart
+    // from the loop, and a declaration takes one at most.
+    const corners = targets.filter((target): target is RegionCornerRef => target instanceof RegionCornerRef);
+    const entities = targets.filter(target => !(target instanceof RegionCornerRef));
+    if (entities.length === 0) {
       this._registrationError = `region('${this.regionName}') names no entity — list the sketch entities on the region's outer loop`;
       return;
     }
+    if (corners.length > 1) {
+      this._registrationError = `region('${this.regionName}') names ${corners.length} crossings — a region takes one crossing() at most, the corner that tells it from its look-alikes`;
+      return;
+    }
     try {
-      this._items = targets.map(regionItemOf);
+      this._items = entities.map(regionItemOf);
+      this._crossing = corners.length === 1 ? regionCrossingOf(corners[0]) : null;
     } catch (error) {
       this._registrationError = error instanceof Error ? error.message : String(error);
       return;
     }
-    for (const item of this._items) {
-      if (!belongsTo(item.owner, sk)) {
-        this._registrationError = `region('${this.regionName}') names a ${item.owner.getType()} of another sketch — a region is declared by the entities of its own sketch`;
+    const owners = [
+      ...this._items.map(item => item.owner),
+      ...(this._crossing ? [this._crossing.a.owner, this._crossing.b.owner] : []),
+    ];
+    for (const owner of owners) {
+      if (!belongsTo(owner, sk)) {
+        this._registrationError = `region('${this.regionName}') names a ${owner.getType()} of another sketch — a region is declared by the entities of its own sketch`;
         return;
       }
     }
@@ -73,6 +92,11 @@ export class SketchRegionDeclaration extends SceneObject {
   /** The declared boundary: statement identities, sub-keys and sides. */
   get items(): RegionItem[] {
     return this._items;
+  }
+
+  /** The corner a `crossing()` argument names, or null. */
+  get crossing(): RegionCrossing | null {
+    return this._crossing;
   }
 
   get sketch(): Sketch | null {
@@ -91,12 +115,16 @@ export class SketchRegionDeclaration extends SceneObject {
   }
 
   override getDependencies(): SceneObject[] {
-    return [...new Set(this._items.map(item => item.owner))];
+    return [...new Set([
+      ...this._items.map(item => item.owner),
+      ...(this._crossing ? [this._crossing.a.owner, this._crossing.b.owner] : []),
+    ])];
   }
 
   override createCopy(remap: Map<SceneObject, SceneObject>): SceneObject {
     const copy = new SketchRegionDeclaration(this.regionName);
     copy._items = remapItems(this._items, remap);
+    copy._crossing = remapCrossing(this._crossing, remap);
     copy._sketch = (remap.get(this._sketch as unknown as SceneObject) as unknown as Sketch | undefined) ?? this._sketch;
     copy._registrationError = this._registrationError;
     copy._sketch?.addRegionDeclaration(copy);
@@ -129,7 +157,16 @@ export class SketchRegionDeclaration extends SceneObject {
         return false;
       }
     }
-    return true;
+    const corner = this._crossing;
+    const otherCorner = other._crossing;
+    if (!corner || !otherCorner) {
+      return corner === otherCorner;
+    }
+    return corner.n === otherCorner.n
+      && corner.a.path.join('.') === otherCorner.a.path.join('.')
+      && corner.b.path.join('.') === otherCorner.b.path.join('.')
+      && mine.indexOf(corner.a.owner) === theirs.indexOf(otherCorner.a.owner)
+      && mine.indexOf(corner.b.owner) === theirs.indexOf(otherCorner.b.owner);
   }
 
   getType(): string {
@@ -144,6 +181,7 @@ export class SketchRegionDeclaration extends SceneObject {
     return {
       name: this.regionName,
       entities: this._items.length,
+      ...(this._crossing ? { crossing: this._crossing.n } : {}),
     };
   }
 

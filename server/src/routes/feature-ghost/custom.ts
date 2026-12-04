@@ -133,7 +133,14 @@ export class CustomGhostRoute {
     };
     const result = await fluidCadServer.featureGhost(request);
     if (result.solids) {
-      res.json({ success: true, solids: result.solids, ...(result.derived ? { derived: result.derived } : {}) });
+      res.json({
+        success: true,
+        solids: result.solids,
+        ...(result.derived ? { derived: result.derived } : {}),
+        // What the build of these values would warn of: the dialog says it
+        // beside the preview.
+        ...(result.warnings ? { warnings: result.warnings } : {}),
+      });
       return;
     }
     if (result.paused) {

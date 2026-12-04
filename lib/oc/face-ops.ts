@@ -9,63 +9,51 @@ import { Face } from "../common/face.js";
 import { Edge } from "../common/edge.js";
 import { Wire } from "../common/wire.js";
 import { mmTol } from "../units/tolerance.js";
+import { SurfaceClass, SurfaceClassifier } from "./surface-classifier.js";
+import { EdgeOps } from "./edge-ops.js";
 
 export class FaceOps {
+  /**
+   * The plane of a flat face, to build on: a native plane's, or the one
+   * {@link SurfaceClassifier} recovers from a flat B-spline within its
+   * building tolerance. Throws for any other face, saying so when the face
+   * is flat enough to be named planar but not to be built on.
+   */
   static getPlane(face: Face | TopoDS_Face): Plane {
-    const rawFace = face instanceof Face ? face.getShape() as TopoDS_Face : face;
-    return FaceOps.getPlaneRaw(rawFace);
-  }
-
-  static getPlaneRaw(face: TopoDS_Face): Plane {
-    const plane = FaceOps.tryGetPlaneRaw(face);
+    const named = FaceOps.classOf(face);
+    const plane = FaceOps.planeOf(SurfaceClassifier.buildingOf(named), FaceOps.rawOf(face));
     if (!plane) {
-      throw new Error("Face is not planar");
+      throw new Error((named.kind === 'plane' ? SurfaceClassifier.buildingRefusal(named) : null) ?? "Face is not planar");
     }
     return plane;
   }
 
-  /** The face's plane, or null when the face is not planar. Never throws. */
+  /** The face's plane as {@link getPlane} reads it, or null when the face is no plane to build on. Never throws. */
   static tryGetPlane(face: Face | TopoDS_Face): Plane | null {
-    const rawFace = face instanceof Face ? face.getShape() as TopoDS_Face : face;
-    return FaceOps.tryGetPlaneRaw(rawFace);
+    return FaceOps.planeOf(SurfaceClassifier.buildingOf(FaceOps.classOf(face)), FaceOps.rawOf(face));
   }
 
-  static tryGetPlaneRaw(face: TopoDS_Face): Plane | null {
-    const oc = getOC();
-    const topoFace = oc.TopoDS.Face(face);
-    const adaptor = new oc.BRepAdaptor_Surface(topoFace, true);
-    // The adaptor holds its own reference to the face; the typed copy goes.
-    topoFace.delete();
+  private static rawOf(face: Face | TopoDS_Face): TopoDS_Face {
+    return face instanceof Face ? face.getShape() : face;
+  }
 
-    const type = adaptor.GetType();
+  /** A wrapper's class is kept with it; a raw face is classified afresh. */
+  private static classOf(face: Face | TopoDS_Face): SurfaceClass {
+    return face instanceof Face ? SurfaceClassifier.classify(face) : SurfaceClassifier.classifyRaw(face);
+  }
 
-    if (type !== oc.GeomAbs_SurfaceType.GeomAbs_Plane) {
-      adaptor.delete();
-      // OCC stores geometrically-flat walls produced by loft/sweep (and some
-      // imported STEP faces) as B-spline surfaces, so the adaptor type is not
-      // GeomAbs_Plane even though the face lies on a plane. Fall back to
-      // fitting a plane and verifying the surface really is flat.
-      return FaceOps.tryFitPlaneRaw(face);
+  /** The plane a `plane` class describes, facing out of `face`; null for any other class. */
+  private static planeOf(surface: SurfaceClass, face: TopoDS_Face): Plane | null {
+    if (surface.kind !== 'plane' || !surface.origin || !surface.normal) {
+      return null;
     }
-
-    let pln = adaptor.Plane();
-
-    const ax3 = pln.Position();
-    const direction = ax3.Direction();
-    const location = ax3.Location();
-
-    const normal = FaceOps.calculateNormalRaw(face);
-
-    let loc: Vector3d = new Vector3d(location.X(), location.Y(), location.Z());
-
-    const dot = loc.dot(normal);
-    const origin = normal.multiply(dot);
-
-    pln.delete();
-    adaptor.delete();
-    ax3.delete();
-    direction.delete();
-    location.delete();
+    // The surface's own axis carries whatever sign it was built with, and a
+    // reversed face flips it: the outward normal gives the side.
+    const outward = FaceOps.outwardNormalRaw(face);
+    const normal = outward && outward.dot(surface.normal) < 0 ? surface.normal.negate() : surface.normal;
+    // Canonical origin: the foot of the perpendicular from the world origin,
+    // so identical planes compare equal.
+    const origin = normal.multiply(surface.origin.toVector3d().dot(normal));
 
     // The in-plane axes come from the normal, never from the surface's own
     // ax3 X direction: that is whatever the modelling operation happened to
@@ -73,99 +61,6 @@ export class FaceOps {
     // start cap came out rotated 180° from the sketch plane that made it,
     // and a sketch on it rendered upside down.
     return Plane.upright(new Point(origin.x, origin.y, origin.z), normal);
-  }
-
-  /**
-   * Recovers the plane of a face whose parametric surface is not
-   * `GeomAbs_Plane` but is geometrically flat (e.g. a loft or sweep side wall,
-   * which OCC stores as a B-spline). Returns null when no plane fits the
-   * boundary edges, or when the surface interior deviates from that plane — so
-   * a domed face with a planar rim is correctly rejected.
-   */
-  private static tryFitPlaneRaw(face: TopoDS_Face): Plane | null {
-    const oc = getOC();
-    // Use the face's own modelling tolerance (never tighter than the kernel's
-    // confusion tolerance) both to fit the plane and to judge flatness, so a
-    // face built at a looser tolerance is not falsely rejected.
-    const typed = oc.TopoDS.Face(face);
-    let tolerance: number;
-    try {
-      tolerance = Math.max(oc.BRep_Tool.Tolerance(typed), oc.Precision.Confusion());
-    } finally {
-      typed.delete();
-    }
-
-    const finder = new oc.BRepBuilderAPI_FindPlane(face, tolerance);
-    if (!finder.Found()) {
-      finder.delete();
-      return null;
-    }
-
-    const geomPlane = finder.Plane();
-    const pln = geomPlane.Pln();
-    const location = pln.Location();
-
-    const loc = new Vector3d(location.X(), location.Y(), location.Z());
-
-    location.delete();
-    pln.delete();
-    geomPlane.delete();
-    finder.delete();
-
-    // FindPlane only fits the boundary edges; confirm the surface interior lies
-    // on that plane before trusting it as flat.
-    const normal = FaceOps.calculateNormalRaw(face);
-    if (!FaceOps.surfaceLiesOnPlane(face, loc, normal, tolerance)) {
-      return null;
-    }
-
-    // Canonical origin: foot of the perpendicular from the world origin onto
-    // the plane, matching the GeomAbs_Plane path so identical planes compare equal.
-    // FindPlane only fits a least-squares X direction, so — as in that path —
-    // the in-plane axes are derived from the normal instead.
-    const origin = normal.multiply(loc.dot(normal));
-    return Plane.upright(new Point(origin.x, origin.y, origin.z), normal);
-  }
-
-  /**
-   * True when every sampled point of the face's surface lies within `tolerance`
-   * of the plane through `pointOnPlane` with the given `normal`. Samples a UV
-   * grid over the face's trimmed parameter range.
-   */
-  private static surfaceLiesOnPlane(
-    face: TopoDS_Face,
-    pointOnPlane: Vector3d,
-    normal: Vector3d,
-    tolerance: number,
-  ): boolean {
-    const oc = getOC();
-    const adaptor = new oc.BRepAdaptor_Surface(oc.TopoDS.Face(face), true);
-    const u0 = adaptor.FirstUParameter();
-    const u1 = adaptor.LastUParameter();
-    const v0 = adaptor.FirstVParameter();
-    const v1 = adaptor.LastVParameter();
-
-    const steps = 3;
-    let flat = true;
-    for (let i = 0; i <= steps && flat; i++) {
-      for (let j = 0; j <= steps && flat; j++) {
-        const u = u0 + ((u1 - u0) * i) / steps;
-        const v = v0 + ((v1 - v0) * j) / steps;
-        const p = adaptor.Value(u, v);
-        const dist = Math.abs(
-          normal.x * (p.X() - pointOnPlane.x) +
-          normal.y * (p.Y() - pointOnPlane.y) +
-          normal.z * (p.Z() - pointOnPlane.z),
-        );
-        p.delete();
-        if (dist > tolerance) {
-          flat = false;
-        }
-      }
-    }
-
-    adaptor.delete();
-    return flat;
   }
 
   static calculateNormal(face: Face | TopoDS_Face): Vector3d {
@@ -184,31 +79,17 @@ export class FaceOps {
   }
 
   /**
-   * The axis of a face whose surface is a cylinder or a cone — origin at the
-   * surface's own location, direction along its axis — or null for any other
-   * surface. The direction carries the surface's raw sign: for an extruded
-   * circle that is the extrude direction, for a revolve or an imported body
-   * whatever the modeller stored. Callers that need a stable sign apply
-   * {@link Vector3d.canonicalSign}.
+   * The axis of a face whose surface is a cylinder or a cone to build on
+   * (native, or recovered within {@link SurfaceClassifier.buildingTolerance})
+   * — origin at the surface's own location, direction along its axis — or
+   * null for any other surface. The direction carries the surface's raw
+   * sign: for an extruded circle that is the extrude direction, for a
+   * revolve or an imported body whatever the modeller stored. Callers that
+   * need a stable sign apply {@link Vector3d.canonicalSign}.
    */
-  static axialSurfaceAxisRaw(face: TopoDS_Face): Axis | null {
-    const oc = getOC();
-    const adaptor = new oc.BRepAdaptor_Surface(oc.TopoDS.Face(face), true);
-    const type = adaptor.GetType();
-    let axis: Axis | null = null;
-    if (type === oc.GeomAbs_SurfaceType.GeomAbs_Cylinder || type === oc.GeomAbs_SurfaceType.GeomAbs_Cone) {
-      const surface = type === oc.GeomAbs_SurfaceType.GeomAbs_Cylinder ? adaptor.Cylinder() : adaptor.Cone();
-      const ax1 = surface.Axis();
-      const location = ax1.Location();
-      const direction = ax1.Direction();
-      axis = new Axis(Convert.toPoint(location), Convert.toVector3dFromGpDir(direction));
-      direction.delete();
-      location.delete();
-      ax1.delete();
-      surface.delete();
-    }
-    adaptor.delete();
-    return axis;
+  static axialSurfaceAxis(face: Face | TopoDS_Face): Axis | null {
+    const surface = SurfaceClassifier.buildingOf(FaceOps.classOf(face));
+    return surface.kind === 'cylinder' || surface.kind === 'cone' ? surface.axis ?? null : null;
   }
 
   /**
@@ -263,6 +144,145 @@ export class FaceOps {
   }
 
   /**
+   * The direction the face faces as a whole: the mean of its outward unit
+   * normals, each weighted by the area around it, as a unit vector — or
+   * null when the face faces nowhere, its normals cancelling to a mean
+   * shorter than {@link FACES_NOWHERE_BELOW}. A flat face faces along its
+   * normal, a half cylinder its middle, a dome its pole; a bore, a boss
+   * wall and a whole sphere face nowhere. One point cannot say this for a
+   * face that wraps: the middle of its parameters is only the meridian
+   * opposite wherever the kernel put the seam.
+   *
+   * The mean is read on a grid over the face's UV bounds, whatever part of
+   * them the face's boundary trims away. Like {@link outwardNormalRaw}, it
+   * needs the face's orientation in its body.
+   */
+  static meanOutwardNormalRaw(face: TopoDS_Face): Vector3d | null {
+    const oc = getOC();
+    const rawFace = oc.TopoDS.Face(face);
+    const adaptor = new oc.BRepAdaptor_Surface(rawFace, true);
+    const point = new oc.gp_Pnt();
+    const alongU = new oc.gp_Vec();
+    const alongV = new oc.gp_Vec();
+    try {
+      if (adaptor.GetType() === oc.GeomAbs_SurfaceType.GeomAbs_Plane) {
+        // One normal everywhere: read it once, exactly.
+        return FaceOps.outwardNormalRaw(rawFace);
+      }
+      const uMin = adaptor.FirstUParameter();
+      const vMin = adaptor.FirstVParameter();
+      const uStep = (adaptor.LastUParameter() - uMin) / FaceOps.MEAN_NORMAL_GRID;
+      const vStep = (adaptor.LastVParameter() - vMin) / FaceOps.MEAN_NORMAL_GRID;
+      if (!Number.isFinite(uStep) || !Number.isFinite(vStep)) {
+        return null;
+      }
+      // dS/du × dS/dv is the normal scaled by the area its cell covers, so
+      // the sum over the cells is the area-weighted sum of unit normals, and
+      // a degenerate point (a pole, an apex) adds nothing to it.
+      let sum = new Vector3d(0, 0, 0);
+      let area = 0;
+      for (let i = 0; i < FaceOps.MEAN_NORMAL_GRID; i++) {
+        for (let j = 0; j < FaceOps.MEAN_NORMAL_GRID; j++) {
+          adaptor.D1(uMin + (i + 0.5) * uStep, vMin + (j + 0.5) * vStep, point, alongU, alongV);
+          const scaled = new Vector3d(alongU.X(), alongU.Y(), alongU.Z())
+            .cross(new Vector3d(alongV.X(), alongV.Y(), alongV.Z()));
+          sum = sum.add(scaled);
+          area += scaled.length();
+        }
+      }
+      if (!(area > 0) || sum.length() < FaceOps.FACES_NOWHERE_BELOW * area) {
+        return null;
+      }
+      const mean = sum.normalize();
+      return rawFace.Orientation() === oc.TopAbs_Orientation.TopAbs_REVERSED ? mean.negate() : mean;
+    } finally {
+      alongV.delete();
+      alongU.delete();
+      point.delete();
+      adaptor.delete();
+      rawFace.delete();
+    }
+  }
+
+  /**
+   * How long the mean of a face's unit normals must be for the face to
+   * face anywhere — unit: dimensionless. A flat face's is 1, a half
+   * cylinder's 0.64, a hemisphere's 0.5; a cylinder open by a 20° slit
+   * comes to 0.06 and a full wall with 5° of draft to 0.09, and neither
+   * faces a way a person would name.
+   */
+  static readonly FACES_NOWHERE_BELOW = 0.1;
+
+  /**
+   * Cells each way in the grid {@link meanOutwardNormalRaw} reads, at their
+   * middles. Eight equal steps cancel exactly round a full turn, as any
+   * even count does, and the cell middles stay off the seam, the poles and
+   * an apex; on a half cylinder they put the mean's length within 1% and
+   * its direction on the bisector. 64 evaluations cost about a tenth of a
+   * millisecond per face, once.
+   */
+  private static readonly MEAN_NORMAL_GRID = 8;
+
+  /**
+   * The smallest radius the face bends with toward one side: `side` +1 is
+   * the side its outward normal points to ({@link outwardNormalRaw}), −1
+   * the other. It is how far the face can be offset that way before the
+   * offset folds over itself — the inside of a cylinder of radius r gives
+   * r, its outside nothing. Infinity where the face bends nowhere toward
+   * that side, as a plane does.
+   *
+   * Read on a grid of {@link BEND_GRID} cells each way over the face's UV
+   * bounds, at the cells' middles, both principal curvatures at each; a
+   * point where the curvature is undefined (a pole, an apex) is skipped.
+   */
+  static tightestBendRaw(face: TopoDS_Face, side: 1 | -1): number {
+    const oc = getOC();
+    const rawFace = oc.TopoDS.Face(face);
+    const surface = oc.BRep_Tool.Surface(rawFace);
+    const props = new oc.GeomLProp_SLProps(surface, 2, mmTol(1e-9));
+    try {
+      const bounds = oc.BRepTools.UVBounds(rawFace);
+      const uStep = (bounds.UMax - bounds.UMin) / FaceOps.BEND_GRID;
+      const vStep = (bounds.VMax - bounds.VMin) / FaceOps.BEND_GRID;
+      if (!Number.isFinite(uStep) || !Number.isFinite(vStep)) {
+        return Infinity;
+      }
+      // The kernel signs a principal curvature positive where the surface
+      // bends toward its parametric normal; a reversed face's outward normal
+      // is that normal turned over.
+      const toward = side * (rawFace.Orientation() === oc.TopAbs_Orientation.TopAbs_REVERSED ? -1 : 1);
+      let tightest = Infinity;
+      for (let i = 0; i < FaceOps.BEND_GRID; i++) {
+        for (let j = 0; j < FaceOps.BEND_GRID; j++) {
+          props.SetParameters(bounds.UMin + (i + 0.5) * uStep, bounds.VMin + (j + 0.5) * vStep);
+          if (!props.IsCurvatureDefined()) {
+            continue;
+          }
+          for (const curvature of [props.MaxCurvature(), props.MinCurvature()]) {
+            const bend = curvature * toward;
+            if (bend > 0) {
+              tightest = Math.min(tightest, 1 / bend);
+            }
+          }
+        }
+      }
+      return tightest;
+    } finally {
+      props.delete();
+      surface.delete();
+      rawFace.delete();
+    }
+  }
+
+  /**
+   * Cells each way in the grid {@link tightestBendRaw} reads, at their
+   * middles: the grid {@link meanOutwardNormalRaw} reads, off the seam, the
+   * poles and an apex. A constant bend is found exactly; a varying one to
+   * within the spacing of the cells.
+   */
+  private static readonly BEND_GRID = 8;
+
+  /**
    * The centre of the face's UV bounds, where {@link outwardNormalRaw}
    * probes by default. A caller that pairs that normal with the surface
    * point passes this to both, so they come from one parameter.
@@ -288,6 +308,46 @@ export class FaceOps {
     } finally {
       adaptor.delete();
       rawFace.delete();
+    }
+  }
+
+  /** The one of `faces` nearest `point` (the first of equals); null when there are none, or the kernel measures none. */
+  static nearest<F extends Face | TopoDS_Face>(point: Point, faces: readonly F[]): F | null {
+    let best: F | null = null;
+    let bestDistance = Infinity;
+    for (const face of faces) {
+      const distance = EdgeOps.distancePointToShapeRaw(point, FaceOps.rawOf(face));
+      if (distance < bestDistance) {
+        best = face;
+        bestDistance = distance;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * The point of the face's surface nearest `point`, with the face's
+   * OUTWARD normal there ({@link outwardNormalRaw}, so the face must carry
+   * its orientation in its body). The surface is read untrimmed: for a point
+   * near the face, its foot on the face. Null when the projection finds no
+   * point or the normal is undefined there.
+   */
+  static nearestOnSurfaceRaw(face: TopoDS_Face, point: Point): { point: Point; normal: Vector3d } | null {
+    const oc = getOC();
+    const surface = oc.BRep_Tool.Surface(face);
+    const at = new oc.gp_Pnt(point.x, point.y, point.z);
+    const projection = new oc.GeomAPI_ProjectPointOnSurf(at, surface, oc.Extrema_ExtAlgo.Extrema_ExtAlgo_Grad);
+    try {
+      if (!projection.IsDone() || projection.NbPoints() === 0) {
+        return null;
+      }
+      const { U, V } = projection.LowerDistanceParameters();
+      const normal = FaceOps.outwardNormalRaw(face, { u: U, v: V });
+      return normal ? { point: Convert.toPoint(projection.NearestPoint(), true), normal } : null;
+    } finally {
+      projection.delete();
+      at.delete();
+      surface.delete();
     }
   }
 
@@ -326,49 +386,6 @@ export class FaceOps {
       rep[Symbol.dispose]?.();
       rawEdge.delete(); rawFace.delete();
     }
-  }
-
-  static faceOnPlane(face: TopoDS_Face, plane: gp_Pln): boolean {
-    const oc = getOC();
-
-    const faceAdaptor = new oc.BRepAdaptor_Surface(face, true);
-    // Every gp_* read below is a fresh copy: all of them go with the adaptor.
-    const scratch: { delete(): void }[] = [faceAdaptor];
-    try {
-      const type = faceAdaptor.GetType();
-
-      if (type !== oc.GeomAbs_SurfaceType.GeomAbs_Plane) {
-        return false;
-      }
-
-      const facePlane = faceAdaptor.Plane();
-      const location = facePlane.Location();
-      scratch.push(facePlane, location);
-
-      if (!plane.Contains(location, oc.Precision.Confusion())) {
-        return false;
-      }
-
-      const planeAxis = plane.Axis();
-      const faceAxis = facePlane.Axis();
-      const axis1 = planeAxis.Direction();
-      const axis2 = faceAxis.Direction();
-      scratch.push(planeAxis, faceAxis, axis1, axis2);
-
-      const dot = axis1.Dot(axis2);
-
-      return Math.abs(Math.abs(dot) - 1.0) < oc.Precision.Angular();
-    } finally {
-      for (const handle of scratch) handle.delete();
-    }
-  }
-
-  static faceOnPlaneWrapped(face: Face, plane: Plane): boolean {
-    const oc = getOC();
-    const [gpPln, dispose] = Convert.toGpPln(plane);
-    const result = FaceOps.faceOnPlane(face.getShape() as TopoDS_Face, gpPln);
-    dispose();
-    return result;
   }
 
   static makeFace(wire: TopoDS_Wire): TopoDS_Face {
@@ -462,7 +479,7 @@ export class FaceOps {
     const oc = getOC();
 
     if (wires.length === 0) {
-      throw new Error("No wires provided to create a face.");
+      throw new Error("No outline given to create a face.");
     }
 
     const MakeFaceFn = new oc.BRepBuilderAPI_MakeFace(wires[0], true);
@@ -475,7 +492,7 @@ export class FaceOps {
       if (MakeFaceFn.IsDone()) {
         return MakeFaceFn.Face();
       } else {
-        throw new Error("Failed to create face from wires: " + MakeFaceFn.Error());
+        throw new Error("Failed to create a face from the outlines: " + MakeFaceFn.Error());
       }
     } finally {
       // The face is a copy of its own; the maker goes.

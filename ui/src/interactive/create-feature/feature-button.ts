@@ -4,14 +4,25 @@ import { TOOLBAR_BTN_ACTIVE, TOOLBAR_BTN_BASE, TOOLBAR_BTN_ICON, TOOLBAR_BTN_LAB
 
 /**
  * What a dialog needs of the control it opens from: the click that toggles
- * it, the armed styling, and taking the control away with the dialog. A
- * {@link FeatureButton} on the bar is one; a cell of the custom features
- * menu (`CustomFeaturesMenu`) is the other.
+ * it, the armed styling, the greyed state while the tool has nothing to work
+ * on, and taking the control away with the dialog. A {@link FeatureButton}
+ * on the bar is one; a cell of a toolbar dropdown (`ToolMenu`, the custom
+ * features menu) is the other.
  */
 export interface FeatureLauncher {
   onClick?: () => void;
   setActive(active: boolean): void;
+  setDisabled(disabled: boolean): void;
   remove(): void;
+}
+
+/** A launcher on no surface: a service built with it opens only through its own `enter()`. */
+export function detachedLauncher(): FeatureLauncher {
+  return {
+    setActive: () => {},
+    setDisabled: () => {},
+    remove: () => {},
+  };
 }
 
 /**
@@ -34,7 +45,7 @@ export class FeatureButton implements FeatureLauncher {
   private readonly wrap: HTMLElement;
   private readonly icon: string;
   private readonly label: string;
-  private _visible: boolean;
+  private _visible = true;
   private _disabled = false;
   private _active = false;
   /** Takes the button out of the Quick Find index ({@link remove}). */
@@ -49,10 +60,6 @@ export class FeatureButton implements FeatureLauncher {
     datasetTool?: string;
     /** Prepend to the group instead of appending (the Plane button). */
     prepend?: boolean;
-    /** Insert before this element instead of appending (the Shell button). */
-    insertBefore?: Element | null;
-    /** Start hidden (buttons gated on the first render's scene). */
-    hidden?: boolean;
   }) {
     this.icon = opts.icon;
     this.label = opts.label;
@@ -68,14 +75,8 @@ export class FeatureButton implements FeatureLauncher {
       this.wrap.dataset.tool = opts.datasetTool;
     }
     this.wrap.appendChild(this.button);
-    this._visible = !opts.hidden;
-    if (opts.hidden) {
-      this.wrap.classList.add('hidden');
-    }
     if (opts.prepend) {
       group.prepend(this.wrap);
-    } else if (opts.insertBefore !== undefined) {
-      group.insertBefore(this.wrap, opts.insertBefore);
     } else {
       group.appendChild(this.wrap);
     }

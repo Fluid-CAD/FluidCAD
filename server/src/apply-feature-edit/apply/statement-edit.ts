@@ -17,7 +17,10 @@ import {
 import { SelectHoist } from '../../select-hoist.ts';
 import { enclosingScope, enclosingSketchStatement, enclosingStatement, sameNode } from '../ast/nodes.ts';
 import { declarationsBefore } from '../insertion.ts';
+import { DELETE_FACE_CALLEE } from '../features/delete-face.ts';
+import { extrudeCallee } from '../features/extrude.ts';
 import { parseFeatureChain } from '../parse/feature-chain.ts';
+import { partToolCallee } from '../parse/parsed-statement.ts';
 import { allocateNames, resolveProducerBindings, type ProducerBinding } from '../producers/bindings.ts';
 import { FeatureCallees } from '../producers/callees.ts';
 import { renderEditedStatement } from '../render/edited-statement.ts';
@@ -214,12 +217,14 @@ export async function applyStatementEdit(
   // edit makes sure the callee it renders is imported from the core.
   if (chain.parsed.feature !== 'custom') {
     const callee = spec.feature === 'extrude'
-      ? (edit.extrude!.op === 'remove' ? 'cut' : 'extrude')
+      ? extrudeCallee(edit.extrude!)
       : spec.feature === 'boolean'
         ? edit.boolean!.kind
         : chain.parsed.feature === 'project'
           ? chain.parsed.op
-          : spec.feature;
+          : chain.parsed.feature === 'delete-face'
+            ? DELETE_FACE_CALLEE
+            : partToolCallee(chain.parsed.feature) ?? spec.feature;
     result = await ensureSymbolImport(result, callee);
   }
   const imports = new Set(spec.imports ?? []);

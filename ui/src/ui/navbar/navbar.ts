@@ -20,14 +20,8 @@ interface ToolbarGroup {
   host: HTMLDivElement;
   /** Divider rendered *before* this group; shown only when a visible group precedes it. */
   divider: HTMLDivElement;
-  /** Intended visibility — true when any contributor slot votes visible. */
+  /** Intended visibility, as its owner last set it. */
   visible: boolean;
-  /**
-   * Per-contributor visibility votes. A group shared by several services
-   * (the create group hosts the Sketch and Extrude buttons from different
-   * owners) shows while any contributor still needs it.
-   */
-  slots: Map<string, boolean>;
   /** When visible, suppresses every non-exclusive group (takes over the bar). */
   exclusive: boolean;
   /**
@@ -123,7 +117,6 @@ export class Navbar {
       host,
       divider,
       visible: opts.visible ?? true,
-      slots: new Map([['default', opts.visible ?? true]]),
       exclusive: opts.exclusive ?? false,
       anchor: opts.anchor ?? 'start',
       immune: opts.immune ?? false,
@@ -149,22 +142,13 @@ export class Navbar {
     return host;
   }
 
-  /**
-   * Show or hide a group as its activation condition changes. A `slot` names
-   * the contributor for groups with several owners — the group shows while
-   * any slot votes visible (each owner still hides its own buttons).
-   */
-  setGroupVisible(key: string, visible: boolean, slot = 'default'): void {
+  /** Show or hide a group as its activation condition changes. */
+  setGroupVisible(key: string, visible: boolean): void {
     const group = this.groups.find((g) => g.key === key);
-    if (!group) {
+    if (!group || group.visible === visible) {
       return;
     }
-    group.slots.set(slot, visible);
-    const next = [...group.slots.values()].some(Boolean);
-    if (group.visible === next) {
-      return;
-    }
-    group.visible = next;
+    group.visible = visible;
     this.reflow();
   }
 
@@ -187,8 +171,8 @@ export class Navbar {
 
   /**
    * Swap the bar to the given workbench. Groups of the other mode disappear
-   * wholesale (their owners' visibility votes are kept, so flipping back
-   * restores the bar exactly as it was).
+   * wholesale (their owners' visibility is kept, so flipping back restores
+   * the bar exactly as it was).
    */
   setMode(mode: NavbarMode): void {
     if (this.mode === mode) {
@@ -226,9 +210,8 @@ export class Navbar {
 
   /**
    * A feature edit session opened: the bar keeps the layout of the last full
-   * render (the session's rollback render would otherwise hide most tools —
-   * a rolled-back model offers none) and takes no clicks until
-   * {@link unfreeze}. The owners' own visibility updates keep flowing
+   * render (the session's rollback render must not reshape it) and takes no
+   * clicks until {@link unfreeze}. The owners' own visibility updates keep flowing
    * underneath as inline overrides, so unfreezing lands on their current
    * state. The group hosts go inert — buttons, tooltips and focus alike —
    * and the dimming rides the `navbar-frozen` class (styles.css).
@@ -294,7 +277,7 @@ export class Navbar {
       return true;
     }
     // An exclusive group in the *other* mode is off-bar and must not
-    // suppress anything (a lingering sketch-group vote while the scene
+    // suppress anything (a sketch group still set visible while the scene
     // flips to assembly would otherwise blank the assembly tools).
     return this.exclusiveActive() ? group.exclusive : true;
   }

@@ -1,6 +1,7 @@
 import { Vector3d } from "../../math/vector3d.js";
 import { findSpan, basisFunctions, solveBanded } from "../../math/bspline-interpolation.js";
 import { evaluateBSplineDerivative, evaluateBSplinePoint, flattenKnots, EvaluableBSpline } from "./curve-eval.js";
+import { mmTol } from "../../units/tolerance.js";
 
 /**
  * The in-plane takeoff of a `tangent` loft condition: how fast, and which
@@ -51,6 +52,9 @@ export class TakeoffField {
     const { degree, poles } = section;
     this.flat = flattenKnots(section.knots, section.multiplicities);
     const last = poles.length - 1;
+    if (Math.hypot(...poles[0].map((value, d) => value - poles[last][d])) > mmTol(1e-6)) {
+      throw new Error("Loft tangent condition needs closed profiles: an open one has no outward side.");
+    }
 
     this.nodes = [];
     for (let i = 0; i <= last; i++) {

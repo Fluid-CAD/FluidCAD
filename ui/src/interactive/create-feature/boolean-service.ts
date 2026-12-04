@@ -7,6 +7,7 @@ import { SelectedEntity, Viewer } from '../../viewer';
 import { Navbar } from '../../ui/navbar';
 import { EditSession, EditSessionInfo } from '../edit-session';
 import { SolidPickSelection } from '../solid-pick';
+import { booleanGroup } from './toolbar-groups';
 import { BooleanPanel } from './boolean-panel';
 import { FeatureButton } from './feature-button';
 import { ApplyRunner } from './apply-runner';
@@ -52,7 +53,6 @@ export class BooleanFeatureService {
   private panel: BooleanPanel;
   private button: FeatureButton;
   private armed = false;
-  private available = false;
   private targetOptions: SolidTargetOption[] = [];
   /** The chosen targets, in argument order — [base, tool] on subtract. */
   private targets: (BooleanTargetChoice | null)[] = [];
@@ -71,7 +71,7 @@ export class BooleanFeatureService {
   constructor(
     container: HTMLElement,
     private viewer: Viewer,
-    private navbar: Navbar,
+    navbar: Navbar,
     private hooks: {
       /** May return the current selection state — it seeds the dialog. */
       onEnter?: () => BooleanEnterSeed | void;
@@ -81,17 +81,16 @@ export class BooleanFeatureService {
       onResumeSketchUI?: () => void;
     } = {},
   ) {
-    // Boolean sits in its own group right after the repeat/copy pair, so the
-    // navbar draws its managed divider between the replay buttons and the
-    // combine button. Like repeat the group is *not* `immune`: it hides while
-    // the exclusive sketch toolbar owns the bar.
-    const group = navbar.addGroup('boolean', { visible: false });
+    // Boolean opens the boolean group, after Repeat and Copy, ahead of the
+    // Transform dropdown — the tools that combine or part bodies (Boolean, Split). Like repeat the
+    // group is *not* `immune`: it hides while the exclusive sketch toolbar
+    // owns the bar.
+    const group = booleanGroup(navbar);
     this.button = new FeatureButton(group, {
       icon: iconUrl('fuse'),
       label: 'Boolean',
       tip: 'Boolean operations',
       ariaLabel: 'Combine solids — fuse, subtract or common',
-      hidden: true,
     });
     this.button.onClick = () => {
       if (this.armed) {
@@ -204,20 +203,8 @@ export class BooleanFeatureService {
   update(sceneObjects: SceneObjectRender[]): void {
     this.targetOptions = collectSolidTargets(sceneObjects);
     this.sceneSketchActive = collectSketchProfiles(sceneObjects)[0]?.kind === 'active';
-    // Visible from the first solid, like Repeat/Copy — a boolean needs two,
-    // but hiding at one made the button vanish right after an applied
-    // boolean consumed its operands; the dialog explains when solids are
-    // missing instead — which is also what a blank document gets (see
-    // {@link Viewer.sceneIsEmpty}).
-    this.available = this.targetOptions.length >= 1 || this.viewer.sceneIsEmpty;
-    this.navbar.setGroupVisible('boolean', this.available);
-    this.button.setVisible(this.available);
     this.syncButton();
     if (!this.armed) {
-      return;
-    }
-    if (!this.available) {
-      this.exit({ resume: 'lazy' });
       return;
     }
     // A render can put a sketch back in front (live editing) — the armed

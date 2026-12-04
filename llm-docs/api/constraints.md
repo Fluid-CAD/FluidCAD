@@ -112,7 +112,7 @@ of the same statement is a sharp corner and slides to where the two rails
 cross; every other end sits straight across from its source's end (open
 ends, tangent junctions — no coincident there). Deleting the statement
 leaves free curves; `offset()` (fluidcad/core) remains the derived op for
-other curves and face outlines.
+other curves, a face's outline projected into the sketch among them.
 
 `angle(a, b, deg)` orients each line toward its **end** unless you pass an
 endpoint accessor — `angle(l1, l2.start(), 45)` points l2 at its start.

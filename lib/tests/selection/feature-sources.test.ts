@@ -21,16 +21,24 @@ import hole from "../../core/hole.js";
 import part from "../../core/part.js";
 import connector from "../../core/connector.js";
 import select from "../../core/select.js";
-import { face } from "../../filters/index.js";
+import fill from "../../core/fill.js";
+import curve from "../../core/curve.js";
+import { edge, face } from "../../filters/index.js";
 import { circle, offset, project, intersect, line } from "../../core/2d/index.js";
 import { Extrude } from "../../features/extrude.js";
 import { Scene } from "../../rendering/scene.js";
 import { Shape } from "../../common/shape.js";
 import { resolveFeatureSources } from "../../selection/feature-sources.js";
 import type { SelectionBoundary } from "../../selection/types.js";
-import { edgeRefsWhere, faceRefsWhere, setLocation } from "./pick-helpers.js";
+import { allEdgeRefs, edgeRefsWhere, faceRefsWhere, setLocation } from "./pick-helpers.js";
 import { horizontal, vertical } from "../../core/constraints/index.js";
 import { testRect } from "../helpers/profiles.js";
+import { useLoadedBodies, loadShapes } from "../helpers/loaded-bodies.js";
+import { chord } from "../helpers/result-fixtures.js";
+import { TestSheets } from "../helpers/sheets.js";
+import { EdgeOps } from "../../oc/edge-ops.js";
+import { Point } from "../../math/point.js";
+import type { SceneObject } from "../../common/scene-object.js";
 
 /** The solid added by the scene's only object of `type`. */
 function solidOf(scene: Scene, type: string): Shape {
@@ -61,8 +69,34 @@ function planeBoundary(scene: Scene, line: number): SelectionBoundary {
   return { index, type: "plane", line, column: 0 };
 }
 
+/**
+ * Two cylinders crossing (lines 1 to 9) and their intersection (line 10):
+ * one object holding two curves, "Curve 1" a closed loop and "Curve 2"
+ * open, ending on the bottom of the upright cylinder.
+ */
+function crossingCylinders() {
+  const s = sketch("xy", () => {
+    circle([80.95, -132.53], 65.57);
+  });
+  setLocation(s, 1);
+  const upright = extrude(150, s) as Extrude;
+  setLocation(upright, 4);
+  const p = plane("yz", { offset: 10, rotateX: 45 });
+  setLocation(p as never, 5);
+  const s2 = sketch(p, () => {
+    circle([-132.55, 100.25], 53.89);
+  });
+  setLocation(s2, 6);
+  const tilted = (extrude(150, s2) as Extrude).symmetric().new();
+  setLocation(tilted, 9);
+  const ic = intersect(upright.sideFaces(), tilted.sideFaces());
+  setLocation(ic, 10);
+  return { upright, ic };
+}
+
 describe("feature sources (edit-dialog seeding)", () => {
   setupOC();
+  useLoadedBodies();
 
   it('returns built loft connection points in world coordinates', () => {
     const a = sketch(plane('yz', { offset: 10 }), () => { testRect(20, 20); });
@@ -98,7 +132,7 @@ describe("feature sources (edit-dialog seeding)", () => {
     }
   });
 
-  it("resolves a face offset's target faces onto the pre-offset solid", () => {
+  it("resolves an offset surface's faces onto the pre-offset solid", () => {
     sketch("xy", () => {
         testRect(100, 100);
       });
@@ -109,12 +143,13 @@ describe("feature sources (edit-dialog seeding)", () => {
 
     const scene = render();
     const box = solidOf(scene, "extrude");
-    const result = resolveFeatureSources(scene, boundaryFor(scene, "offset", 6));
+    const result = resolveFeatureSources(scene, boundaryFor(scene, "offset-surface", 6));
 
     expect(result.ok).toBe(true);
-    if (result.ok && result.feature === "offset") {
+    expect(result.ok && result.feature).toBe("offset-surface");
+    if (result.ok && result.feature === "offset-surface") {
       const topFace = faceRefsWhere(box, m => Math.abs(m.z - 50) < 1e-6);
-      expect(result.selection).toEqual({ kind: "entities", entities: topFace });
+      expect(result.faces).toEqual([{ kind: "entities", entities: topFace }]);
     }
   });
 
@@ -534,6 +569,115 @@ describe("feature sources (edit-dialog seeding)", () => {
     if (result.ok && result.feature === "sweep") {
       expect(result.profile).toEqual({ kind: "sketch", filePath: "/ws/model.fluid.js", line: 4, column: 0 });
       expect(result.path).toEqual({ kind: "sketch", filePath: "/ws/model.fluid.js", line: 2, column: 0 });
+    }
+  });
+
+  it("resolves a loaded curve swept as a path to its call site, in the slot shape of a helix", () => {
+    const spine = loadShapes([EdgeOps.makeLineEdge(new Point(0, 0, 0), new Point(0, 0, 30))]);
+    setLocation(spine, 2);
+    const s = sketch("xy", () => {
+        circle([0, 0], 2);
+      });
+    setLocation(s, 4);
+    const sw = sweep(spine, s).new();
+    setLocation(sw, 7);
+
+    const scene = render();
+    expect((sw as unknown as SceneObject).getError()).toBeNull();
+    const result = resolveFeatureSources(scene, boundaryFor(scene, "sweep", 7));
+
+    expect(result.ok).toBe(true);
+    if (result.ok && result.feature === "sweep") {
+      expect(result.profile).toEqual({ kind: "sketch", filePath: "/ws/model.fluid.js", line: 4, column: 0 });
+      expect(result.path).toEqual({ kind: "sketch", filePath: "/ws/model.fluid.js", line: 2, column: 0 });
+    }
+  });
+
+  it("resolves a curve tool's result to its call site as a sweep path, a loft guide and an edge plane's base", () => {
+    const spine = chord([0, 0, 0], [0, 0, 30]);
+    setLocation(spine, 2);
+    const s = sketch("xy", () => {
+        circle([0, 0], 2);
+      });
+    setLocation(s, 4);
+    const sw = sweep(spine, s).new();
+    setLocation(sw, 7);
+
+    const rail = chord([10, 0, 0], [10, 0, 40]);
+    setLocation(rail, 9);
+    const a = sketch(plane("xy"), () => { testRect(20, 20); });
+    const b = sketch(plane("xy", { offset: 40 }), () => { testRect(20, 20); });
+    setLocation(a, 11);
+    setLocation(b, 13);
+    const l = loft(a, b).guides(rail).new();
+    setLocation(l, 15);
+
+    const base = chord([50, 0, 0], [50, 0, 30]);
+    setLocation(base, 17);
+    const p = plane(base, 0.5);
+    setLocation(p, 19);
+
+    const scene = render();
+    const swept = resolveFeatureSources(scene, boundaryFor(scene, "sweep", 7));
+    expect(swept).toMatchObject({
+      ok: true, feature: "sweep",
+      path: { kind: "sketch", filePath: "/ws/model.fluid.js", line: 2, column: 0 },
+    });
+    const lofted = resolveFeatureSources(scene, boundaryFor(scene, "loft", 15));
+    expect(lofted).toMatchObject({
+      ok: true, feature: "loft",
+      guides: [{ kind: "sketch", filePath: "/ws/model.fluid.js", line: 9, column: 0 }],
+    });
+    const stood = resolveFeatureSources(scene, planeBoundary(scene, 19));
+    expect(stood).toMatchObject({
+      ok: true, feature: "plane",
+      bases: [{ kind: "sketch", filePath: "/ws/model.fluid.js", line: 17, column: 0 }],
+    });
+  });
+
+  it("resolves a helix an earlier sweep hid to its call site when a later sweep runs along it again", () => {
+    const spring = helix("z").radius(30).pitch(10).turns(3);
+    setLocation(spring, 2);
+    const s1 = sketch("xz", () => {
+        circle([30, 0], 2);
+      });
+    setLocation(s1, 4);
+    const first = sweep(spring, s1).new();
+    setLocation(first, 7);
+    const s2 = sketch("xz", () => {
+        circle([30, 0], 4);
+      });
+    setLocation(s2, 9);
+    const second = sweep(spring, s2).new();
+    setLocation(second, 12);
+
+    const scene = render();
+    expect((second as unknown as SceneObject).getError()).toBeNull();
+    const index = scene.getAllSceneObjects().indexOf(second as unknown as SceneObject);
+    const result = resolveFeatureSources(scene, { index, type: "sweep", line: 12, column: 0 });
+
+    expect(result).toMatchObject({
+      ok: true, feature: "sweep",
+      path: { kind: "sketch", filePath: "/ws/model.fluid.js", line: 2, column: 0 },
+    });
+  });
+
+  it("keeps a selection of a curve's edges as entities: it names the curve, it is not one", () => {
+    sketch("xy", () => { testRect(20, 20); });
+    const box = extrude(10).new() as unknown as Extrude;
+    const s = sketch("xy", () => {
+        circle([0, 0], 2);
+      });
+    setLocation(s, 4);
+    const sw = sweep(box.sideEdges(0), s).new();
+    setLocation(sw, 7);
+
+    const scene = render();
+    const result = resolveFeatureSources(scene, boundaryFor(scene, "sweep", 7));
+
+    expect(result.ok).toBe(true);
+    if (result.ok && result.feature === "sweep") {
+      expect(result.path.kind).not.toBe("sketch");
     }
   });
 
@@ -1009,6 +1153,204 @@ describe("feature sources (edit-dialog seeding)", () => {
     if (result.ok && result.feature === "plane") {
       expect(result.bases).toEqual([{ kind: "opaque" }]);
     }
+  });
+
+  it("resolves an intersection curve's two sides: a face selection as entities, a surface and a plane by statement", () => {
+    sketch("xy", () => {
+        testRect(40, 40);
+      });
+    const e = extrude(25) as Extrude;
+    setLocation(e, 4);
+    const sheet = loadShapes([TestSheets.plate(10, 10)]);
+    setLocation(sheet, 5);
+    const p = plane("xy", 10);
+    setLocation(p as never, 6);
+    const ic = intersect([e.endFaces(), sheet as never], p);
+    setLocation(ic, 8);
+
+    const scene = render();
+    const box = solidOf(scene, "extrude");
+    const result = resolveFeatureSources(scene, boundaryFor(scene, "intersection-curve", 8));
+
+    expect(result.ok).toBe(true);
+    if (result.ok && result.feature === "intersection-curve") {
+      expect(result.first).toEqual([
+        { kind: "entities", entities: faceRefsWhere(box, m => Math.abs(m.z - 25) < 1e-6) },
+        { kind: "sketch", filePath: "/ws/model.fluid.js", line: 5, column: 0 },
+      ]);
+      expect(result.second).toEqual([{ kind: "sketch", filePath: "/ws/model.fluid.js", line: 6, column: 0 }]);
+    }
+  });
+
+  it("resolves a face selection on a surface, in an intersection curve, onto the surface", () => {
+    sketch(plane("xy", -10), () => {
+        testRect(40, 40);
+      });
+    const e = extrude(25) as Extrude;
+    setLocation(e, 4);
+    const sheet = loadShapes([TestSheets.plate(60, 60)]);
+    setLocation(sheet, 5);
+    const floor = select(face().ofSurface());
+    setLocation(floor, 6);
+    const ic = intersect(e.sideFaces(), floor);
+    setLocation(ic, 8);
+
+    const scene = render();
+    expect((ic as unknown as SceneObject).getError()).toBeNull();
+    const surface = (sheet as unknown as SceneObject).getShapes()[0];
+    const result = resolveFeatureSources(scene, boundaryFor(scene, "intersection-curve", 8));
+
+    expect(result.ok).toBe(true);
+    if (result.ok && result.feature === "intersection-curve") {
+      expect(result.second).toEqual([
+        { kind: "entities", entities: [{ shapeId: surface.id, sub: { type: "face", index: 0 } }] },
+      ]);
+    }
+  });
+
+  it("resolves a fill boundary on one curve of a curve object to that curve's edges, on its own wire", () => {
+    const { ic } = crossingCylinders();
+    const fl = fill(ic.edges(edge().closed()));
+    setLocation(fl, 12);
+
+    const scene = render();
+    expect((fl as unknown as SceneObject).getError()).toBeNull();
+    const [loop, open] = (ic as unknown as SceneObject).getShapes();
+    expect(allEdgeRefs(loop)).toHaveLength(1);
+    expect(allEdgeRefs(open)).toHaveLength(2);
+    const result = resolveFeatureSources(scene, boundaryFor(scene, "fill", 12));
+
+    expect(result.ok && result.feature).toBe("fill");
+    if (result.ok && result.feature === "fill") {
+      expect(result.boundary).toEqual([{ kind: "entities", entities: allEdgeRefs(loop) }]);
+    }
+  });
+
+  it("resolves each part of a composite on one curve of a curve object to that curve's edges", () => {
+    const { ic } = crossingCylinders();
+    const c = curve(ic.edges(edge().open()), ic.edges(edge().closed()));
+    setLocation(c, 12);
+
+    const scene = render();
+    const [loop, open] = (ic as unknown as SceneObject).getShapes();
+    const result = resolveFeatureSources(scene, boundaryFor(scene, "curve", 12));
+
+    expect(result.ok && result.feature).toBe("curve");
+    if (result.ok && result.feature === "curve") {
+      // The open curve's edges come in the order its selection took them, not the wire's.
+      expect(result.parts).toEqual([
+        { kind: "entities", entities: expect.arrayContaining(allEdgeRefs(open)) },
+        { kind: "entities", entities: allEdgeRefs(loop) },
+      ]);
+      expect(result.parts[0]).toMatchObject({ entities: { length: 2 } });
+    }
+  });
+
+  it("still resolves a curve operand on a solid's or a surface's edges onto that body", () => {
+    const { upright } = crossingCylinders();
+    const sheet = loadShapes([TestSheets.plate(10, 10)]);
+    setLocation(sheet, 11);
+    const c = curve(select(edge().onPlane("xy", 150)), select(edge().ofSurface()));
+    setLocation(c, 13);
+
+    const scene = render();
+    const solid = (upright as unknown as SceneObject).getShapes()[0];
+    const surface = (sheet as unknown as SceneObject).getShapes()[0];
+    const result = resolveFeatureSources(scene, boundaryFor(scene, "curve", 13));
+
+    expect(result.ok && result.feature).toBe("curve");
+    if (result.ok && result.feature === "curve") {
+      expect(result.parts).toEqual([
+        { kind: "entities", entities: edgeRefsWhere(solid, m => Math.abs(m.z - 150) < 1e-6) },
+        { kind: "entities", entities: allEdgeRefs(surface) },
+      ]);
+    }
+  });
+
+  it("resolves a projected curve's source, target and direction: statements by call site, a face selection as entities", () => {
+    sketch("xy", () => {
+        testRect(40, 40);
+      });
+    const e = extrude(25) as Extrude;
+    setLocation(e, 4);
+    const sheet = loadShapes([TestSheets.plate(10, 10)]);
+    setLocation(sheet, 5);
+    const sk = sketch(plane("xy", 50), () => {
+      line([5, 5], [35, 5]);
+    });
+    setLocation(sk, 6);
+    const a = axis("z");
+    setLocation(a, 7);
+    const pc = project(sk, [e.endFaces(), sheet as never]).direction(a);
+    setLocation(pc, 9);
+
+    const scene = render();
+    expect((pc as unknown as SceneObject).getError()).toBeNull();
+    const box = solidOf(scene, "extrude");
+    const result = resolveFeatureSources(scene, boundaryFor(scene, "projected-curve", 9));
+
+    expect(result.ok).toBe(true);
+    if (result.ok && result.feature === "projected-curve") {
+      expect(result.source).toEqual([{ kind: "sketch", filePath: "/ws/model.fluid.js", line: 6, column: 0 }]);
+      expect(result.target).toEqual([
+        { kind: "entities", entities: faceRefsWhere(box, m => Math.abs(m.z - 25) < 1e-6) },
+        { kind: "sketch", filePath: "/ws/model.fluid.js", line: 5, column: 0 },
+      ]);
+      expect(result.direction).toEqual({ kind: "sketch", filePath: "/ws/model.fluid.js", line: 7, column: 0 });
+    }
+  });
+
+  it("resolves a projected curve's edge selection as entities, a world axis direction as opaque, and no direction as null", () => {
+    sketch("xy", () => {
+        testRect(40, 40);
+      });
+    const e = extrude(25) as Extrude;
+    setLocation(e, 4);
+    const sheet = loadShapes([TestSheets.plate(60, 60)]);
+    setLocation(sheet, 5);
+    const rim = select(edge().onPlane("xy", 25).nearest("y"));
+    setLocation(rim, 6);
+    const along = project(rim, sheet as never).direction("z");
+    setLocation(along, 8);
+
+    const scene = render();
+    expect((along as unknown as SceneObject).getError()).toBeNull();
+    const box = solidOf(scene, "extrude");
+    const result = resolveFeatureSources(scene, boundaryFor(scene, "projected-curve", 8));
+
+    expect(result.ok).toBe(true);
+    if (result.ok && result.feature === "projected-curve") {
+      expect(result.source).toEqual([
+        { kind: "entities", entities: edgeRefsWhere(box, m => Math.abs(m.z - 25) < 1e-6 && Math.abs(m.y) < 1e-6) },
+      ]);
+      expect(result.target).toEqual([{ kind: "sketch", filePath: "/ws/model.fluid.js", line: 5, column: 0 }]);
+      expect(result.direction).toEqual({ kind: "opaque" });
+    }
+  });
+
+  it("resolves a projected curve with no direction to a null direction slot", () => {
+    sketch("xy", () => {
+        testRect(40, 40);
+      });
+    const e = extrude(25) as Extrude;
+    setLocation(e, 4);
+    const sk = sketch(plane("xy", 50), () => {
+      line([5, 5], [35, 5]);
+    });
+    setLocation(sk, 5);
+    const pc = project(sk, e);
+    setLocation(pc, 7);
+
+    const scene = render();
+    const result = resolveFeatureSources(scene, boundaryFor(scene, "projected-curve", 7));
+
+    expect(result).toMatchObject({
+      ok: true,
+      feature: "projected-curve",
+      source: [{ kind: "sketch", line: 5 }],
+      target: [{ kind: "sketch", line: 4 }],
+      direction: null,
+    });
   });
 
   it("refuses a stale boundary", () => {

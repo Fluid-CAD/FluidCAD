@@ -1,7 +1,7 @@
 ---
 sidebar_position: 18
 title: "helix"
-description: "Creates a helix wire along the given axis. Use chained methods (.pitch(), .turns(), .height(), .radius(), .endRadius()) to configure geometry."
+description: "Creates a helix curve along the given axis. Use chained methods (.pitch(), .turns(), .height(), .radius(), .endRadius()) to configure geometry."
 ---
 
 import helix_basicExample from '!!raw-loader!../../_examples/helix-basic.js';
@@ -9,7 +9,7 @@ import CodeBlock from '@theme/CodeBlock';
 
 # helix()
 
-Creates a helix wire along the given axis. Use chained methods (.pitch(),
+Creates a helix curve along the given axis. Use chained methods (.pitch(),
 .turns(), .height(), .radius(), .endRadius()) to configure geometry.
 
 **Returns**: [**`Helix`**](/docs/api/types/helix)
@@ -24,7 +24,7 @@ See the [guide](/docs/3d-operations/helix) for detailed usage examples.
 helix(axis: AxisLike | Connector): Helix
 ```
 
-Creates a helix wire along the given axis. Use chained methods (.pitch(),
+Creates a helix curve along the given axis. Use chained methods (.pitch(),
 .turns(), .height(), .radius(), .endRadius()) to configure geometry.
 
 | Parameter | Type | Description |
@@ -37,7 +37,7 @@ Creates a helix wire along the given axis. Use chained methods (.pitch(),
 helix(source: SceneObject): Helix
 ```
 
-Creates a helix wire derived from a scene object's geometry.
+Creates a helix curve derived from a scene object's geometry.
 - A cylindrical or conical face: axis + radii + height come from the face.
 - A line edge: axis = the line, height = line length.
 - A circular edge: axis = circle normal at center, radius = circle radius.

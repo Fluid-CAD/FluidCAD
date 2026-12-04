@@ -3,11 +3,13 @@ import { setupOC, render } from "../setup.js";
 import sketch from "../../core/sketch.js";
 import extrude from "../../core/extrude.js";
 import mirror from "../../core/mirror.js";
+import color from "../../core/color.js";
 import { } from "../../core/2d/index.js";
 import { ExtrudeBase } from "../../features/extrude-base.js";
 import { SceneObject } from "../../common/scene-object.js";
-import { countShapes } from "../utils.js";
+import { countShapes, faceColorsOf } from "../utils.js";
 import { ShapeOps } from "../../oc/shape-ops.js";
+import type { BodyShape } from "../../common/body-shape.js";
 import { testRect } from "../helpers/profiles.js";
 
 describe("mirror (3D)", () => {
@@ -310,6 +312,59 @@ describe("mirror (3D)", () => {
       const scene = render();
 
       expect(countShapes(scene)).toBe(4);
+    });
+  });
+
+  describe("colours", () => {
+    /** A 10 high box on XY from `at`, `w` by `h`. */
+    const box = (at: [number, number], w: number, h: number) => {
+      sketch("xy", () => {
+        testRect(w, h, { at });
+      });
+      return extrude(10).new() as ExtrudeBase;
+    };
+    /** How many faces of the one solid `obj` holds are painted, and in which colours. */
+    const painted = (scene: ReturnType<typeof render>, obj: unknown) => {
+      const [solid] = (obj as SceneObject).getShapes();
+      const colors = faceColorsOf(scene, solid);
+      return { faces: (solid as BodyShape).getFaces().length, painted: colors.size, colors: [...new Set(colors.values())] };
+    };
+
+    it("paints the image of a painted solid that stands apart, the default mode as .new()", () => {
+      const e = box([0, 10], 10, 10);
+      color("red", e);
+      const m = mirror("xz", e);
+
+      const scene = render();
+
+      expect(painted(scene, e)).toEqual({ faces: 6, painted: 6, colors: ["#ff0000"] });
+      expect(painted(scene, m)).toEqual({ faces: 6, painted: 6, colors: ["#ff0000"] });
+    });
+
+    it("keeps the paint where the image fuses with the solid it mirrors", () => {
+      // The box reaches 2 past the mirror plane: the two halves fuse into one box.
+      const e = box([0, -2], 10, 10);
+      color("red", e);
+      const m = mirror("xz", e);
+
+      const scene = render();
+
+      expect(painted(scene, m)).toEqual({ faces: 6, painted: 6, colors: ["#ff0000"] });
+    });
+
+    it("carries the image's own paint into a plain solid it fuses with, which stays plain", () => {
+      const hull = box([0, -5], 30, 10);
+      const e = box([0, 3], 10, 10);
+      color("red", e);
+      const m = mirror("xz", e);
+
+      const scene = render();
+
+      // The image, y from -13 to -3, joins the hull along x from 0 to 10: of the
+      // fused solid's eight faces, the image's five outside the hull are red.
+      expect(hull.getShapes()).toEqual([]);
+      expect(painted(scene, m)).toEqual({ faces: 8, painted: 5, colors: ["#ff0000"] });
+      expect(painted(scene, e)).toEqual({ faces: 6, painted: 6, colors: ["#ff0000"] });
     });
   });
 });

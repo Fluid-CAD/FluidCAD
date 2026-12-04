@@ -71,6 +71,8 @@ export type SceneManager = {
   getShapeProperties(scene: any, shapeId: string): any;
   getFaceProperties(scene: any, shapeId: string, faceIndex: number): any;
   getEdgeProperties(scene: any, shapeId: string, edgeIndex: number): any;
+  // Optional: may predate shape sizes in the shape list (area of a body, length of a curve).
+  getShapeSizes?(scene: any, shapeIds: readonly string[]): Record<string, { area?: number; length?: number }>;
   // Optional: may predate feature picks on geometry (the features whose buckets hold a face or an edge).
   getShapeOwners?(scene: any, shapeId: string, sub: { type: 'face' | 'edge'; index: number }): { id: string; type: string; uniqueType: string; name: string }[];
   measure(scene: any, refs: MeasureRef[]): any;
@@ -97,7 +99,7 @@ export type SceneManager = {
   synthesizeApplyFeature(
     scene: any,
     refs: { shapeId: string; sub: { type: 'edge' | 'face'; index: number } }[],
-    feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'wrap' | 'helix' | 'project' | 'offset' | 'connector' | 'expose' | 'hole' | 'color',
+    feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'wrap' | 'helix' | 'project' | 'connector' | 'expose' | 'hole' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'split' | 'delete-face',
     value: number | string | undefined,
     chains?: {
       seed: { shapeId: string; sub: { type: 'edge' | 'face'; index: number } };
@@ -128,6 +130,12 @@ export type SceneManager = {
     scene: any,
     loc: { filePath: string; line: number; column?: number },
   ): any;
+  // Optional: may predate the curve and surface questions. What the
+  // statement at a call site left: a curve of its own, a surface.
+  resolveStatementProduct?(
+    scene: any,
+    loc: { filePath: string; line: number; column?: number },
+  ): { curve: boolean; surface: boolean } | null;
   // Optional: may predate the cross-part dependency-loop guard.
   resolvePartDependency?(
     scene: any,
@@ -214,6 +222,12 @@ export type SceneManager = {
     before?: SelectionBoundary,
   ): any;
   listSelectionGroups(
+    scene: any,
+    ref: { shapeId: string; sub: { type: 'edge' | 'face'; index: number } },
+    before?: SelectionBoundary,
+  ): any;
+  // Optional: predates the loop selection (double-click on a surface's rim).
+  expandLoop?(
     scene: any,
     ref: { shapeId: string; sub: { type: 'edge' | 'face'; index: number } },
     before?: SelectionBoundary,

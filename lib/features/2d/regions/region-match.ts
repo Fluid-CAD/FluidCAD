@@ -12,20 +12,28 @@
 //   1. exactly — the loop is what it was;
 //   2. as a subset — every item the declaration names bounds exactly one
 //      region (a hand-written `region('disc', c1)`, a region that only grew);
+//      when several regions carry the same entities on the same sides (the
+//      two slivers of a circle that two overlapping circles cut apart), the
+//      one whose loop runs through them in the declared order;
 //   3. by best overlap — the region sharing most of the declared boundary,
 //      when that region is clearly ahead (at least half in common, and no
 //      runner-up as close);
 //   4. otherwise the region is lost: the error names the nearest regions in
 //      the form a declaration would take, so the fix is a re-pick or a paste.
+//
+// A declaration that names a corner (`crossing(a, b, n)`) is matched the same
+// way, among the regions that have that corner on their outer loop only: the
+// corner is what tells apart regions the same entities bound on the same
+// sides, in the same order (the cells a wavy spline cuts off a line).
 
 import type { SketchRegion } from "./region-builder.js";
-import { RegionItem, itemCovers } from "./region-ref.js";
+import { RegionCrossing, RegionItem, itemCovers } from "./region-ref.js";
 import type { StatementLabels } from "./statement-label.js";
 
 /** One way a consumer asks for a region: a declared name, or a boundary given directly. */
 export type RegionRequest =
   | { name: string }
-  | { name?: string; items: RegionItem[] };
+  | { name?: string; items: RegionItem[]; crossing?: RegionCrossing | null };
 
 export type RegionResolution = {
   /** The regions found, in the order they were asked for, without repeats. */
@@ -34,8 +42,8 @@ export type RegionResolution = {
   problems: string[];
 };
 
-/** A declaration as the matcher needs it: its name, its items, or why it is unusable. */
-export type DeclaredRegion = { name: string; items: RegionItem[]; error: string | null };
+/** A declaration as the matcher needs it: its name, its items, the corner it names, or why it is unusable. */
+export type DeclaredRegion = { name: string; items: RegionItem[]; crossing?: RegionCrossing | null; error: string | null };
 
 /** The overlap a best-match needs to count as the same region. */
 const MIN_OVERLAP = 0.5;
@@ -63,8 +71,10 @@ export function resolveRegions(
   for (const request of requests) {
     let items: RegionItem[];
     let label: string;
+    let crossing: RegionCrossing | null = null;
     if ('items' in request && request.items) {
       items = request.items;
+      crossing = request.crossing ?? null;
       label = request.name ? `'${request.name}'` : `'${labels.formatItems(items)}'`;
     } else {
       const name = request.name!;
@@ -84,10 +94,11 @@ export function resolveRegions(
         continue;
       }
       items = declared.items;
+      crossing = declared.crossing ?? null;
       label = `'${name}'`;
     }
 
-    const match = matchItems(items, regions, labels, label);
+    const match = matchItems(items, regions, labels, label, crossing);
     if (match.region) {
       take(match.region);
     } else {
@@ -102,13 +113,17 @@ type Scored = { region: SketchRegion; named: number; covered: number; score: num
 
 /**
  * The one region a boundary names, or the sentence saying why there is
- * none. `label` is how the request reads in that sentence.
+ * none. `label` is how the request reads in that sentence. With a
+ * `crossing`, only the regions that have that corner on their outer loop
+ * are looked at; a corner that is gone (the entities meet fewer times now,
+ * or no region reaches it) is its own sentence.
  */
 export function matchItems(
   items: RegionItem[],
   regions: SketchRegion[],
   labels: StatementLabels,
   label: string = `'${labels.formatItems(items)}'`,
+  crossing: RegionCrossing | null = null,
 ): { region?: SketchRegion; problem?: string } {
   if (regions.length === 0) {
     return { problem: `region ${label}: the sketch has no closed regions` };
@@ -116,7 +131,35 @@ export function matchItems(
   if (items.length === 0) {
     return { problem: `region ${label} names no entity` };
   }
+  if (!crossing) {
+    return matchAmong(items, regions, labels, label);
+  }
 
+  const written = labels.formatCrossing(crossing);
+  const { vertex, count } = regions[0].meetings.vertexOf(crossing);
+  if (vertex === null) {
+    const pair = `${labels.formatKey(crossing.a)} and ${labels.formatKey(crossing.b)}`;
+    return {
+      problem: `region ${label}: ${written} names meeting ${crossing.n} of its entities, and `
+        + (count === 0 ? `${pair} do not meet now` : `${pair} meet only ${count === 1 ? 'once' : `${count} times`} now`)
+        + ' — pick the region again',
+    };
+  }
+  const cornered = regions.filter(region => region.corners.includes(vertex));
+  if (cornered.length === 0) {
+    return { problem: `region ${label}: no region has the corner ${written} names now — pick the region again` };
+  }
+  return matchAmong(items, cornered, labels, label, written);
+}
+
+/** The matching ladder over `regions` — every region, or the ones at a declared corner (`corner`). */
+function matchAmong(
+  items: RegionItem[],
+  regions: SketchRegion[],
+  labels: StatementLabels,
+  label: string,
+  corner: string | null = null,
+): { region?: SketchRegion; problem?: string } {
   const scored: Scored[] = regions.map(region => score(items, region));
   const describe = (s: Scored) => `[${labels.formatItems(s.region.items)}]`;
 
@@ -124,15 +167,25 @@ export function matchItems(
   if (exact.length === 1) {
     return { region: exact[0].region };
   }
+  const exactInOrder = exact.filter(s => loopRunsInOrder(items, s.region));
+  if (exactInOrder.length === 1) {
+    return { region: exactInOrder[0].region };
+  }
 
   const subset = scored.filter(s => s.named === items.length);
   if (subset.length === 1) {
     return { region: subset[0].region };
   }
+  const subsetInOrder = subset.filter(s => loopRunsInOrder(items, s.region));
+  if (subsetInOrder.length === 1) {
+    return { region: subsetInOrder[0].region };
+  }
   if (subset.length > 1) {
     return {
-      problem: `region ${label} is ambiguous — its entities bound ${subset.length} regions; `
-        + `add far() to the entities the region lies on the far side of: `
+      problem: `region ${label} is ambiguous — its entities bound ${subset.length} regions`
+        + (corner ? ` at ${corner}` : '')
+        + '; add far() to the entities the region lies on the far side of'
+        + (corner ? ': ' : ', or name one of its corners with crossing(a, b, n) where the regions read the same: ')
         + subset.map(describe).join(', '),
     };
   }
@@ -147,7 +200,7 @@ export function matchItems(
   const nearest = ranked.filter(s => s.score > 0).slice(0, 3);
   if (nearest.length === 0) {
     return {
-      problem: `region ${label} not found — none of its entities bound a region now. Regions: `
+      problem: `region ${label} not found — none of its entities bound a region${corner ? ` at ${corner}` : ''} now. Regions: `
         + scored.map(describe).join(', '),
     };
   }
@@ -161,6 +214,38 @@ export function matchItems(
     problem: `region ${label} not found — its boundary changed too much. Nearest: `
       + nearest.map(s => `${describe(s)} (${Math.round(s.score * 100)}%)`).join(', '),
   };
+}
+
+/**
+ * Whether the region's outer loop meets the declared items in the order
+ * they were declared, from some starting point — the picker writes a
+ * boundary counter-clockwise, as the loop runs. Sides alone cannot tell
+ * two regions apart when the same entities bound both on the same side;
+ * the order they come in around the loop can. Half-edges no item names are
+ * skipped, and an item covering several half-edges counts where the walk
+ * first meets it.
+ */
+function loopRunsInOrder(items: RegionItem[], region: SketchRegion): boolean {
+  const walk: number[] = [];
+  for (const halfEdge of region.items) {
+    const index = items.findIndex(item => itemCovers(item, halfEdge));
+    if (index >= 0) {
+      walk.push(index);
+    }
+  }
+  for (let start = 0; start < walk.length; start++) {
+    const met: number[] = [];
+    for (let i = 0; i < walk.length; i++) {
+      const index = walk[(start + i) % walk.length];
+      if (!met.includes(index)) {
+        met.push(index);
+      }
+    }
+    if (met.length === items.length && met.every((index, i) => index === (met[0] + i) % items.length)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**

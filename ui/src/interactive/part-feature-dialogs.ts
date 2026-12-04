@@ -1,15 +1,23 @@
 import type { FeatureEditTarget, ParsedFeatureStatement } from '../api';
 import type { ConnectorData, SceneObjectRender } from '../types';
 import type { BooleanFeatureService } from './create-feature/boolean-service';
+import type { BridgeFeatureService } from './create-feature/bridge-service';
 import type { ColorFeatureService } from './create-feature/color-service';
+import type { CompositeCurveFeatureService } from './create-feature/composite-curve-service';
 import type { ConnectorFeatureService } from './create-feature/connector-service';
 import type { CopyFeatureService } from './create-feature/copy-service';
 import type { ExtrudeFeatureService } from './create-feature/extrude-service';
 import type { HelixFeatureService } from './create-feature/helix-service';
 import type { HoleFeatureService } from './create-feature/hole/hole-service';
+import type { IntersectionCurveFeatureService } from './create-feature/intersection-curve-service';
 import type { LoftFeatureService } from './create-feature/loft-service';
 import type { MirrorFeatureService } from './create-feature/mirror-service';
+import type { OffsetCurveFeatureService } from './create-feature/offset-curve-service';
+import type { FillFeatureService } from './create-feature/fill-service';
+import type { DeleteFaceFeatureService } from './create-feature/delete-face-service';
+import type { OffsetSurfaceFeatureService } from './create-feature/offset-surface-service';
 import type { PlaneFeatureService } from './create-feature/plane-service';
+import type { ProjectedCurveFeatureService } from './create-feature/projected-curve-service';
 import type { RepeatFeatureService } from './create-feature/repeat-service';
 import type { RevolveFeatureService } from './create-feature/revolve-service';
 import type { RibFeatureService } from './create-feature/rib-service';
@@ -17,6 +25,7 @@ import type { RotateFeatureService } from './create-feature/rotate-service';
 import type { SplitFeatureService } from './create-feature/split-service';
 import type { SweepFeatureService } from './create-feature/sweep-service';
 import type { TextEditService } from './create-feature/text-edit-service';
+import type { ThickenFeatureService } from './create-feature/thicken-service';
 import type { TranslateFeatureService } from './create-feature/translate-service';
 import type { WrapFeatureService } from './create-feature/wrap-service';
 import {
@@ -34,6 +43,15 @@ export type PartDialogServices = {
   wrap: WrapFeatureService;
   loft: LoftFeatureService;
   helix: HelixFeatureService;
+  intersectionCurve: IntersectionCurveFeatureService;
+  projectedCurve: ProjectedCurveFeatureService;
+  offsetCurve: OffsetCurveFeatureService;
+  bridge: BridgeFeatureService;
+  compositeCurve: CompositeCurveFeatureService;
+  thicken: ThickenFeatureService;
+  offsetSurface: OffsetSurfaceFeatureService;
+  fill: FillFeatureService;
+  deleteFace: DeleteFaceFeatureService;
   repeat: RepeatFeatureService;
   copy: CopyFeatureService;
   mirror: MirrorFeatureService;
@@ -107,9 +125,17 @@ export class PartFeatureDialogs {
       pinsSketchToolbar: true,
       // A face click always has a slot to land in while the dialog is up:
       // the profile slot takes it as the face to extrude, "Up to face" as
-      // the target face, an armed scope slot as a whole solid.
-      picking: (d) => (d.isActive && !d.isEditing) || d.isProfileFacePicking || d.isFacePicking || d.isScopePicking,
-      claims: { click: (d) => d.isProfileFacePicking || d.isFacePicking || d.isScopePicking },
+      // the target face, an armed scope slot as a whole solid. On the
+      // Surface tab the profile slot is a curve row: an edge click lands in
+      // it, and an edge of a body grows it by the right-click menu's groups
+      // or a double-click's rim loop or bucket.
+      picking: (d) => (d.isActive && !d.isEditing) || d.isProfileFacePicking || d.isCurveProfilePicking
+        || d.isFacePicking || d.isScopePicking,
+      claims: {
+        click: (d) => d.isProfileFacePicking || d.isCurveProfilePicking || d.isFacePicking || d.isScopePicking,
+        contextMenu: (d) => d.isCurveProfilePicking,
+        doubleClick: (d) => d.isCurveProfilePicking,
+      },
       timelinePicks: true,
       sketchPicks: true,
     }));
@@ -143,8 +169,17 @@ export class PartFeatureDialogs {
       toolbarButton: s.revolve.toolbarButton,
       pinsSketchToolbar: true,
       picking: (d) => d.isAxisPicking,
-      // An edge, an axis line or (axis slot armed) a connector gizmo is the axis.
-      claims: { click: (d) => d.isAxisPicking, axis: (d) => d.isAxisPicking, connector: (d) => d.isConnectorPicking },
+      // An edge, an axis line or (axis slot armed) a connector gizmo is the
+      // axis. On the Surface tab with the profile slot armed, an edge click
+      // is a curve of the profile instead, and an edge of a body grows it by
+      // the right-click menu's groups or a double-click's rim loop or bucket.
+      claims: {
+        click: (d) => d.isAxisPicking,
+        axis: (d) => d.isAxisPicking,
+        connector: (d) => d.isConnectorPicking,
+        contextMenu: (d) => d.isCurveProfilePicking,
+        doubleClick: (d) => d.isCurveProfilePicking,
+      },
       timelinePicks: true,
       sketchPicks: true,
     }));
@@ -154,7 +189,9 @@ export class PartFeatureDialogs {
       pinsSketchToolbar: true,
       picking: (d) => (d.isActive && !d.isEditing) || d.isEdgePicking,
       // Live path picking owns edge clicks, and the right-click chain and
-      // double-click bucket expansion of the modify tools.
+      // double-click bucket expansion of the modify tools. On the Surface
+      // tab with the profile slot armed, the service hands all three to the
+      // profile instead.
       claims: {
         click: (d) => d.isEdgePicking,
         contextMenu: (d) => d.isEdgePicking,
@@ -178,17 +215,191 @@ export class PartFeatureDialogs {
       toolbarButton: s.loft.toolbarButton,
       pinsSketchToolbar: true,
       picking: (d) => d.isFacePicking,
-      // Face profiles, scoped vertex connections and solid scope picks.
-      claims: { click: (d) => d.isFacePicking },
+      // Face profiles, scoped vertex connections and solid scope picks. On
+      // the Surface tab an edge click is a curve of the profiles, and an
+      // edge of a body grows them by the right-click menu's groups or a
+      // double-click's rim loop or bucket while their list is armed.
+      claims: {
+        click: (d) => d.isFacePicking,
+        contextMenu: (d) => d.isCurveProfilePicking,
+        doubleClick: (d) => d.isCurveProfilePicking,
+      },
       timelinePicks: true,
       sketchPicks: true,
     }));
     registry.register(new ServiceDialog('helix', s.helix, {
       edit: { rowTypes: ['helix'], kind: 'helix', open: (t, p, i) => s.helix.enterEdit(t, p, i) },
-      toolbarButton: s.helix.toolbarButton,
       picking: (d) => d.isPicking,
       // An edge or a connector gizmo (axis mode) or a face (face mode) is the helix's source.
       claims: { click: (d) => d.isPicking, axis: (d) => d.isAxisPicking, connector: (d) => d.isConnectorPicking },
+      timelinePicks: true,
+    }));
+    registry.register(new ServiceDialog('intersection-curve', s.intersectionCurve, {
+      edit: {
+        rowTypes: ['intersection-curve'],
+        kind: 'intersection-curve',
+        open: (t, p, i) => s.intersectionCurve.enterEdit(t, p, i),
+      },
+      picking: (d) => d.isPicking,
+      // Two surface rows: a face is that face for the armed row, of a solid
+      // or a surface, and grows it by the right-click
+      // menu's groups or a double-click's bucket. A surface's row in the
+      // timeline lands there too.
+      claims: {
+        click: (d) => d.isPicking,
+        contextMenu: (d) => d.isPicking,
+        doubleClick: (d) => d.isPicking,
+      },
+      timelinePicks: true,
+    }));
+    registry.register(new ServiceDialog('projected-curve', s.projectedCurve, {
+      edit: {
+        rowTypes: ['projected-curve'],
+        kind: 'projected-curve',
+        open: (t, p, i) => s.projectedCurve.enterEdit(t, p, i),
+      },
+      picking: (d) => d.isPicking,
+      // A curve row, a surface row and a direction. A click lands in the
+      // armed row; an edge or a face of a body grows its operand row by the
+      // right-click menu's groups or a double-click's chain or bucket. The
+      // Direction row takes axis lines, plane quads and connector gizmos
+      // too, and Curves a sketch's wire; a row of the timeline lands in the
+      // armed row as well.
+      claims: {
+        click: (d) => d.isPicking,
+        contextMenu: (d) => d.isPicking,
+        doubleClick: (d) => d.isPicking,
+        axis: (d) => d.isDirectionPicking,
+        plane: (d) => d.isDirectionPicking,
+        connector: (d) => d.isDirectionPicking,
+      },
+      timelinePicks: true,
+      sketchPicks: true,
+    }));
+    registry.register(new ServiceDialog('offset-curve', s.offsetCurve, {
+      // Only the curve form of `offset(…)` (outside a sketch, with `{ on }`)
+      // makes an offset-curve row; the sketch tool's `offset` rows keep
+      // their own dialog, and the surface form opens Surfaces › Offset.
+      edit: {
+        rowTypes: ['offset-curve'],
+        kind: 'offset-curve',
+        open: (t, p, i) => s.offsetCurve.enterEdit(t, p, i),
+      },
+      picking: (d) => d.isPicking,
+      // A curve row and a surface row. A click lands in the armed row; an
+      // edge or a face of a body grows it by the right-click menu's groups
+      // or a double-click's chain, rim loop or bucket. Edges takes a
+      // sketch's wire too, and a row of the timeline lands in the armed row.
+      claims: {
+        click: (d) => d.isPicking,
+        contextMenu: (d) => d.isPicking,
+        doubleClick: (d) => d.isPicking,
+      },
+      timelinePicks: true,
+      sketchPicks: true,
+    }));
+    registry.register(new ServiceDialog('bridge', s.bridge, {
+      edit: { rowTypes: ['bridge'], kind: 'bridge', open: (t, p, i) => s.bridge.enterEdit(t, p, i) },
+      picking: (d) => d.isPicking,
+      // Two end rows. A click lands in the armed one: a vertex as itself,
+      // an edge — a sketch's edge by its wire — as the end its anchor
+      // suggestion floats nearest the click; the hover floats it. The
+      // right-click menu and a double-click grow no end; a timeline row is
+      // refused in the row's words.
+      claims: {
+        click: (d) => d.isPicking,
+        hover: (d) => d.isHoverPicking,
+        contextMenu: (d) => d.isPicking,
+        doubleClick: (d) => d.isPicking,
+      },
+      timelinePicks: true,
+      sketchPicks: true,
+    }));
+    registry.register(new ServiceDialog('curve', s.compositeCurve, {
+      // The composite curve, `curve(...parts)`: its row type and its
+      // statement kind are both `curve`.
+      edit: { rowTypes: ['curve'], kind: 'curve', open: (t, p, i) => s.compositeCurve.enterEdit(t, p, i) },
+      picking: (d) => d.isPicking,
+      // One curve row, its pieces. A click lands in it: an edge of a body as
+      // that edge, a curve or a sketch — by its wire — whole; an edge of a
+      // body grows it by the right-click menu's groups or a double-click's
+      // chain or rim loop, and a row of the timeline lands there too.
+      claims: {
+        click: (d) => d.isPicking,
+        contextMenu: (d) => d.isPicking,
+        doubleClick: (d) => d.isPicking,
+      },
+      timelinePicks: true,
+      sketchPicks: true,
+    }));
+    registry.register(new ServiceDialog('thicken', s.thicken, {
+      edit: { rowTypes: ['thicken'], kind: 'thicken', open: (t, p, i) => s.thicken.enterEdit(t, p, i) },
+      picking: (d) => d.isPicking,
+      // One surface row and the scope beside it. A click lands in the armed
+      // row: a face takes that face, of a solid or a surface — grown by the
+      // right-click menu's groups or a double-click's bucket — and with
+      // Scope armed a face or an edge its solid; a row of the timeline lands
+      // in the armed row too.
+      claims: {
+        click: (d) => d.isPicking,
+        contextMenu: (d) => d.isPicking,
+        doubleClick: (d) => d.isPicking,
+      },
+      timelinePicks: true,
+    }));
+    registry.register(new ServiceDialog('offset-surface', s.offsetSurface, {
+      // The surface form of `offset(…)`: outside a sketch, with no `{ on }`.
+      edit: {
+        rowTypes: ['offset-surface'],
+        kind: 'offset-surface',
+        open: (t, p, i) => s.offsetSurface.enterEdit(t, p, i),
+      },
+      picking: (d) => d.isPicking,
+      // One surface row. A click lands in it: a face takes that face, of a
+      // solid or a surface — grown by the right-click menu's groups or a
+      // double-click's bucket —; a surface's row in the timeline lands there
+      // too, whole.
+      claims: {
+        click: (d) => d.isPicking,
+        contextMenu: (d) => d.isPicking,
+        doubleClick: (d) => d.isPicking,
+      },
+      timelinePicks: true,
+    }));
+    registry.register(new ServiceDialog('fill', s.fill, {
+      edit: { rowTypes: ['fill'], kind: 'fill', open: (t, p, i) => s.fill.enterEdit(t, p, i) },
+      picking: (d) => d.isPicking,
+      // Three rows. A click lands in the armed one. Boundary: an edge of a
+      // body as that edge, a curve or a sketch — by its wire — whole; an
+      // edge grows it by a double-click's rim loop or chain, or by the
+      // right-click menu's groups. Adjacent faces: a face as that face, of
+      // a surface too, grown the same ways. Guides: as Boundary, and a
+      // vertex as the point it lies at. A row of the timeline lands in a
+      // curve row.
+      claims: {
+        click: (d) => d.isPicking,
+        contextMenu: (d) => d.isPicking,
+        doubleClick: (d) => d.isPicking,
+      },
+      timelinePicks: true,
+      sketchPicks: true,
+    }));
+    registry.register(new ServiceDialog('delete-face', s.deleteFace, {
+      edit: {
+        rowTypes: ['delete-face'],
+        kind: 'delete-face',
+        open: (t, p, i) => s.deleteFace.enterEdit(t, p, i),
+      },
+      picking: (d) => d.isPicking,
+      // One row of single faces. A click lands in it: a face takes that
+      // face, of a solid or a surface, never its body — grown by the
+      // right-click menu's groups or a double-click's bucket. A row of the
+      // timeline is refused in the dialog: a body is no face to delete.
+      claims: {
+        click: (d) => d.isPicking,
+        contextMenu: (d) => d.isPicking,
+        doubleClick: (d) => d.isPicking,
+      },
       timelinePicks: true,
     }));
     registry.register(new ServiceDialog('repeat', s.repeat, {
@@ -260,11 +471,20 @@ export class PartFeatureDialogs {
     registry.register(new ServiceDialog('split', s.split, {
       edit: { rowTypes: ['split'], kind: 'split', open: (t, p, i) => s.split.enterEdit(t, p, i) },
       picking: (d) => d.isPicking,
-      // A face or edge selects its whole solid as a target, or (cut slot
-      // armed) a face or a plane quad is the cut plane; the cut slot also
-      // takes one sketched line as the seed of the plane it sweeps out of
-      // its sketch.
-      claims: { click: (d) => d.isPicking, plane: (d) => d.isPlanePicking },
+      // Two tabs, Targets and Cut in each. A click lands in the armed row: in
+      // the Solid tab's Targets a face or an edge takes its solid whole; in
+      // the Face tab's — a surface row — a face takes that face, grown by
+      // the right-click menu's groups or a double-click's bucket; in Cut a
+      // face or an edge of a body takes that face or edge (a curve whole or
+      // its one curve clicked, a surface by its one face, in the Face tab),
+      // a sketch's wire seeds the cut and a plane quad is the cut plane. A
+      // row of the timeline lands in the row that takes it.
+      claims: {
+        click: (d) => d.isPicking,
+        contextMenu: (d) => d.isPicking,
+        doubleClick: (d) => d.isPicking,
+        plane: (d) => d.isPlanePicking,
+      },
       timelinePicks: true,
       sketchPicks: true,
     }));
@@ -295,7 +515,7 @@ export class PartFeatureDialogs {
     registry.register(new ServiceDialog('color', s.color, {
       edit: { rowTypes: ['color'], kind: 'color', open: (t, p, i) => s.color.enterEdit(t, p, i) },
       picking: (d) => d.isPicking,
-      // A face or edge selects its whole solid (Solid tab) or the face
+      // A face or edge selects its whole solid (Shape tab) or the face
       // itself (Face tab); the Face tab also takes the modify tools'
       // right-click groups and double-click bucket expansion.
       claims: {

@@ -1,0 +1,215 @@
+---
+sidebar_position: 2
+title: "Thicken"
+---
+
+import {ExplainedCode} from '@site/src/components/docs/ExplainedCode';
+import {ModeTable} from '@site/src/components/docs/ModeTable';
+import {UiFigure} from '@site/src/components/docs/UiFigure';
+import thickenBasic from '!!raw-loader!./_examples/thicken-basic.js';
+import thickenOpAdd from '!!raw-loader!./_examples/thicken-op-add.js';
+import thickenOpNew from '!!raw-loader!./_examples/thicken-op-new.js';
+import thickenOpRemove from '!!raw-loader!./_examples/thicken-op-remove.js';
+import thickenFaces from '!!raw-loader!./_examples/thicken-faces.js';
+import thickenCorner from '!!raw-loader!./_examples/thicken-corner.js';
+
+# Thicken
+
+Thicken gives a surface a thickness and so turns it into a solid. It is the way out of the surface world: build a shape as a skin, then thicken it into a part. The solid meets the model as an extrude's does: it is fused with what it touches, cut out of it, or kept as a body of its own. Faces of a solid can be thickened too, into a skin standing on them.
+
+## Make a surface, thicken it
+
+1. Make the surface: [Extrude](/docs/3d-operations/extrude#surface), [Revolve](/docs/3d-operations/revolve#surface), [Sweep](/docs/3d-operations/sweep#surface) or [Loft](/docs/3d-operations/loft#surface) on the **Surface** tab, or [import](/docs/import-export/import) one from a STEP file.
+2. Open the **Surfaces** menu on the toolbar and click **Thicken**. The **Thicken** dialog opens on **Add**, with the **Surfaces** row armed (blue border).
+3. Click the surface's row in the timeline to take it whole, or click faces in the viewport: a click takes the face you click, which is the whole surface when the surface is a single face, as an extruded line or arc is.
+4. Set the **Thickness**. As soon as the row holds a surface, the solid previews in green on the side it grows to.
+5. Click **Apply**. The timeline gains a **Thicken** row, and in the **Shapes** panel a **Solid** takes the surface's place.
+
+<UiFigure
+  src="/img/docs/ui/thicken-dialog.png"
+  alt="The Thicken dialog with a surface picked, thickness 2"
+  markers={[
+    {n: 1, x: 10, y: 14, label: 'Add / Remove / New', description: 'How the solid meets the model: fused with the solids it touches, cut out of them, or kept as a body of its own.'},
+    {n: 2, x: 10, y: 28, label: 'Surfaces', description: 'What to thicken. Takes several picks: whole surfaces, and faces of surfaces and of solids. Click a chip’s ✕ to drop it.'},
+    {n: 3, x: 10, y: 46, label: 'Thickness', description: 'A number or an expression, never zero. Positive grows along the surface’s normal, negative against it.'},
+    {n: 4, x: 77, y: 60.5, label: 'Symmetric', description: 'Half the thickness to each side of the surface. The sign then makes no difference.'},
+    {n: 5, x: 10, y: 72, label: 'Scope', description: 'The solids Add and Remove work on; empty means every solid the thick shape meets. Click the slot, then solids. Hidden for New.'},
+    {n: 6, x: 10, y: 86, label: 'Apply', description: 'Writes thicken(thickness, surfaces). Exit closes the dialog without writing anything.'},
+  ]}
+/>
+
+An open profile extruded 25 up as a surface, then thickened 2:
+
+![A ribbon surface thickened into a bent plate](/img/docs/surfaces/thicken-basic.png)
+
+<ExplainedCode code={thickenBasic} fileName="ribbon.part.js">
+The dialog writes `const s = …` on a surface statement no variable names, so it can hand the surface to `thicken`, and names the statement `Thicken n`.
+</ExplainedCode>
+
+Surfaces or faces selected before you click **Thicken** fill the **Surfaces** row. The selection goes in whole or not at all: with an edge or a vertex among it, the row opens empty.
+
+## Which side
+
+A positive thickness grows along the surface's normal, a negative one against it:
+
+- **Faces of a solid** point out of the material, so a positive thickness grows outward, away from the solid.
+- **A surface** points the way it was made. For a surface extruded from a sketch, positive is to the left of each curve as it was drawn, seen from the side the extrusion goes to: a line drawn from `[0, 0]` to `[20, 0]` and extruded up thickens toward +Y. An imported surface points wherever the file made it point.
+
+You do not need to work it out: the preview shows the side before you apply. To go the other way, change the sign; to straddle the surface, turn on **Symmetric**. The ribbon above, seen from the top; its first wall stands on the X axis (the red line):
+
+<ModeTable columns={[
+  {title: 'Thickness 2', code: 'thicken(2, ribbon)', image: '/img/docs/ui/thicken-side-positive.png', description: 'Into the bend: the left of each curve as it was drawn.'},
+  {title: 'Thickness −2', code: 'thicken(-2, ribbon)', image: '/img/docs/ui/thicken-side-negative.png', description: 'Out of the bend: the other side of the surface.'},
+  {title: 'Symmetric', code: 'thicken(2, ribbon).symmetric()', image: '/img/docs/ui/thicken-side-symmetric.png', description: '1 to each side, the surface in the middle.'},
+]} />
+
+A curved surface has a limit on its inside: a wall thicker than the tightest bend there would fold over itself. The dialog then says so instead of drawing a preview (see [Errors](#errors)); thicken to the other side, use **Symmetric**, or give a smaller thickness.
+
+## What a click takes
+
+| You click | The row takes | Written as |
+|-----------|---------------|------------|
+| A face of a surface, in the viewport | That face | A selector, such as `s.sideFaces(1)` |
+| The face of a surface that is a single face, such as an extruded line | The whole surface | Its variable, `s` |
+| The timeline row of a surface | The whole surface: every face, and every surface the statement holds | Its variable |
+| A face of a solid | That face | A selector, such as `box.sideFaces(face().…)` |
+
+On a face, **double-click** to take the whole group it belongs to, such as every side face of an extrude, or **right-click** for a menu of its groups (its tangent faces, the faces of the feature that made it); hover an item to preview it, click it to add it. Several picks are written as a list: `thicken(2, [s, wing])` (see [Several surfaces](#several-surfaces)). A solid's timeline row is not taken: a whole solid has no open rim to thicken from, so pick its faces.
+
+A face of a surface a [split](/docs/3d-operations/split) cut in pieces is written through the split, which the dialog binds to a variable when it has none. A wall with a window cut out of it holds the disc and the holed wall in one statement; a click on the disc takes the disc alone, and the split's timeline row takes both:
+
+```js
+const sp = split(c, wall3).name('Split 2');
+thicken(2, sp.back()).name('Thicken 1');
+```
+
+`sp.front()` names the pieces on the front of the cut, `sp.back()` those behind it.
+
+## What becomes of the surface
+
+| Input | After thickening |
+|-------|------------------|
+| A whole surface | Used up: the solid takes its place. The variable that named the surface names the solid from then on, so a later `fillet(…, s.sideEdges(…))` or `translate(…, s)` reaches the solid. With Remove nothing takes its place: the surface became the void it cut. |
+| Faces of a solid, or some faces of a surface | Left as they are. The solid is built on a copy of the faces. |
+
+## Add, Remove, New and Scope
+
+The tabs work as they do on an extrude. One block and one curved surface standing in it, thickened 2 with each tab:
+
+<ModeTable columns={[
+  {title: 'Add', code: 'thicken(2, wall)', image: '/img/docs/surfaces/thicken-op-add.png', description: 'Fused with the block it meets: one solid, a fin standing on the block.'},
+  {title: 'New', code: 'thicken(2, wall).new()', image: '/img/docs/surfaces/thicken-op-new.png', description: 'A body of its own, overlapping the block.'},
+  {title: 'Remove', code: 'thicken(2, wall).remove()', image: '/img/docs/surfaces/thicken-op-remove.png', description: 'Cut out of the block: a slot the shape of the surface. The part above the block cuts nothing.'},
+]} />
+
+<ExplainedCode code={thickenOpAdd} fileName="block.part.js" title="The code behind Add" />
+
+<ExplainedCode code={thickenOpNew} fileName="block.part.js" title="The code behind New" />
+
+<ExplainedCode code={thickenOpRemove} fileName="block.part.js" title="The code behind Remove" />
+
+**Scope** narrows Add and Remove to the solids you pick: click the **Scope** slot, then a face or an edge of each solid, or its row in the timeline; a second click takes a solid off. Empty, it means every solid the thick shape meets. The slot is hidden on **New**, which has no boolean to narrow. The statement gains `.scope(…)`.
+
+## Faces of a solid
+
+Pick faces of a solid to grow a skin on them: a lining, a cover, a wall to build on. The faces point out of the material, so a positive thickness grows outward. The solid keeps its faces; use **New** to keep the skin apart from it.
+
+![Two side faces of a block thickened outward into an L-shaped skin](/img/docs/surfaces/thicken-faces.png)
+
+<ExplainedCode code={thickenFaces} fileName="block.part.js" />
+
+## Sharp edges
+
+Faces that meet smoothly, as a line and an arc tangent to it do, are thickened face by face. Where faces meet at a sharp edge, offsetting each on its own would leave a gap outside the corner and an overlap inside it, so the thickened faces are extended or trimmed until they meet again: the corner is mitred. Outside a corner the two walls meet in a square corner, as the skin above does; inside a corner they are cut back where they meet.
+
+A free-form face cannot always be extended that far: the lofted wall of a vase, thickened outward round its flat bottom, is one. There the outside corner is rounded instead, with the thickness as its radius.
+
+## Several surfaces
+
+Several surfaces in one statement, `thicken(2, [a, b])`, are not mitred as the faces of one surface are: each is thickened on its own, then the solids are added together. Where two meet smoothly, such as a lid tangent to the wall it closes, or overlap once thickened, they become one solid; surfaces apart stay one solid each.
+
+Two walls standing in an L, each a surface of its own, thickened into the corner they make:
+
+![Two walls in an L, each thickened 2 into the corner, fused into one solid](/img/docs/surfaces/thicken-corner.png)
+
+<ExplainedCode code={thickenCorner} fileName="corner.part.js">
+Both walls point into the L, so a positive thickness grows them into the corner, where they overlap and fuse.
+</ExplainedCode>
+
+Where two surfaces meet at a sharp edge and are thickened away from it, as these walls are with `thicken(-2, [a, b])`, or a box's walls and a lid kept apart on its rim (`fill(…).new()`) are when thickened outward, their solids only touch along that edge. That makes no one solid: the statement is refused (see [Errors](#errors)), and the surfaces stay as they were. The dialog says so in orange beside the preview, which still draws the solids, and **Apply** writes nothing until you change the thickness or the surfaces. Thicken toward the inside of the corner, thicken each surface in its own statement, or choose **New** to keep the solids apart. [Delete face](/docs/surfaces/delete-face#back-to-a-solid) closes an opened box this way, its walls and its lid thickened inward.
+
+## Colours
+
+A colour painted on a surface stays on the solid's start faces, the ones on the surface's side, when a whole surface is thickened to one side into a body that stands on its own: on **New**, or on **Add** with nothing to fuse with. A solid fused with others, a symmetric one, or one built on some faces does not keep it; paint the solid instead.
+
+## Editing
+
+Double-click the **Thicken** row in the timeline. The view rolls back to just before the statement and the dialog reopens: one chip per surface the statement names, as written, and the tab, **Thickness**, **Symmetric** and **Scope** as written. The preview reads the surfaces as they were before the statement used them up. A face written through a split, such as `sp.back()`, reopens on its chip as written; take it off and click a face of the other piece to thicken that one instead.
+
+A chip's ✕ takes a surface off and a pick adds one after the others; the surfaces you leave are written back exactly as they were. **Apply** rewrites only what you changed: turning **Symmetric** off takes `.symmetric()` out and leaves the rest of the statement alone, and switching to **New** drops the `.scope(…)` chain. A statement written in a form the dialog cannot hold, such as a thickness or surfaces that are not plain arguments, opens no dialog: a message says why, and you edit it in the source.
+
+## In code
+
+```js
+import { thicken } from 'fluidcad/core';
+
+thicken(2, s);                          // 2 along the surface's normal, fused with what it touches
+thicken(-2, s);                         // to the other side
+thicken(3, s).symmetric();              // 1.5 to each side
+thicken(2, s).new();                    // a body of its own
+thicken(2, s).remove();                 // cut out of the model
+thicken(2, s).scope(block);             // fused with block only
+thicken(2, [s1, s2]);                   // several surfaces, each thickened, then added together
+thicken(1, box.sideFaces()).new();      // faces of a solid, outward
+```
+
+| Argument | Takes |
+|----------|-------|
+| `thickness` | A length or an expression, not zero. Positive goes along the faces' normals, negative against them. |
+| `surfaces` | A surface (the statement that made it: `extrude(…).surface()`, a `load()` of a STEP surface), a selection of faces of a surface or of a solid (`box.sideFaces()`, `select(face()…)`), or a list of those. |
+
+| Chained method | Meaning |
+|----------------|---------|
+| `.symmetric()` | Half the thickness to each side. |
+| `.add()` | The default: fused with the solids it touches. |
+| `.new()` | Kept as a body of its own. |
+| `.remove()` | Cut out of the solids it passes through, leaving no body of its own. |
+| `.scope(...solids)` | Add or Remove with these solids only. |
+
+The result names its faces and edges as an extrude's do:
+
+```js
+const th = thicken(2, s);
+
+th.startFaces()   // the faces on the surface's side (with .symmetric(), half the thickness behind it)
+th.endFaces()     // the faces on the far side
+th.sideFaces()    // the wall round the rim
+th.startEdges()   // the edges of the start faces
+th.endEdges()     // the edges of the end faces
+th.sideEdges()    // the wall's edges between them
+```
+
+Each takes an index or a filter: `th.endFaces(0)`, `th.sideEdges(edge().line())`. After a fuse they name the faces of the fused solid.
+
+## Errors
+
+| Situation | Message |
+|-----------|---------|
+| The thickness is zero | `thicken: the thickness is zero.` |
+| The thickness reaches past the surface's tightest bend on the side it grows to | `thicken: the thickness is larger than the surface's tightest bend allows on this side.` |
+| A closed surface, with no rim | `thicken: the surface is closed, so thickening it would enclose a void.` |
+| A whole solid | `thicken: a whole solid has no open rim to thicken from.` |
+| The surfaces argument names no faces | `thicken: the surfaces argument holds no faces.` |
+| Several surfaces meeting at a sharp edge, added, thickened away from it so that their solids only touch along it | `thicken: the surfaces meet at a sharp edge; thickened outward they only touch along it.` With a negative thickness it says *inward*: the word names the sign, along the faces' normals or against them. |
+| The kernel could not make a sound solid | `thicken: could not build a solid from this surface (…what went wrong…).` |
+| Edges, a curve or a sketch given as the surfaces | `thicken is an edge selection; it needs faces.` (or *a curve*, *a sketch*) |
+| `.thin()`, `.draft()`, `.drill()`, `.region()` or `.endOffset()` chained on it | `thicken: .thin() does not apply.` |
+| Remove with no solid in scope | `thicken has nothing to remove — no solid is in scope. …` |
+
+The dialog refuses a zero thickness before it asks the engine: *Enter a thickness other than zero: a negative one goes to the other side.* The sharp-edge refusal shows beside the preview, which still draws the solids, and **Apply** holds until the thickness or the surfaces change. The other refusals show in the dialog in place of the preview, in the words above.
+
+## See also
+
+- Before: a surface from the **Surface** tab of [Extrude](/docs/3d-operations/extrude#surface), [Revolve](/docs/3d-operations/revolve#surface), [Sweep](/docs/3d-operations/sweep#surface) or [Loft](/docs/3d-operations/loft#surface), or from [Offset](/docs/surfaces/offset); [trimmed](/docs/surfaces/trim) and [filled](/docs/surfaces/fill) as needed
+- After: the solid takes [fillet](/docs/3d-operations/fillet), [shell](/docs/3d-operations/shell) and an [STL export](/docs/import-export/export) like any other
+- [From profiles to a solid](/docs/surfaces/workflow): a vase from two profiles to a thickened solid

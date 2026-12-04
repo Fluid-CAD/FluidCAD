@@ -22,6 +22,7 @@ import type { FeatureOperation } from "../sdk/call-shape.js";
 import type { FeatureScalar } from "../sdk/feature-inputs.js";
 import { FeatureMetas, type PickerKind, type PickerParamSpec, type ResolvedFeatureMeta } from "../sdk/meta.js";
 import { ValueSchema } from "../sdk/value-schema.js";
+import { Producers } from "../selection/producers.js";
 import { VertexPointSynthesizer } from "../selection/vertex-synthesis.js";
 import type { FeatureGhostResult, GhostEntityRef, GhostSolid } from "./feature-ghost.js";
 import { GhostScene } from "./ghost-scene.js";
@@ -455,7 +456,7 @@ export class CustomFeatureGhost {
       }
     }
     if (kind === 'plane') {
-      if (shapes.length !== 1 || !(shapes[0] instanceof Face) || !FaceQuery.isPlanarFace(shapes[0])) {
+      if (shapes.length !== 1 || !(shapes[0] instanceof Face) || !FaceQuery.forBuilding.isPlanar(shapes[0])) {
         return null;
       }
       return new PlaneObject(shapes[0].getPlane());
@@ -481,7 +482,8 @@ export class CustomFeatureGhost {
       return plane ? new PlaneObject(plane.getPlane()) : null;
     }
     const object = kind === 'sketch'
-      ? candidates.find(obj => obj.getType() === 'sketch' || ((spec as { wire?: boolean }).wire === true && obj.getType() === 'helix'))
+      ? candidates.find(obj => obj.getType() === 'sketch'
+        || ((spec as { wire?: boolean }).wire === true && Producers.isCurveProducer(obj, this.before)))
       : candidates.find(obj => !obj.isInternal() && !(obj instanceof AxisObjectBase) && !(obj instanceof PlaneObjectBase));
     if (!object) {
       return null;
@@ -550,10 +552,11 @@ export class CustomFeatureGhost {
   /**
    * One returned shape's meshes, labelled the way the dialog's overlay draws
    * a ghost body — its triangles as `solid-faces`, its outline as
-   * `solid-edges`. A solid comes out of the mesh builder labelled; a lone
-   * face (a modifier's preview of the faces it changes) is meshed as a patch
-   * with its outline, and an edge or a wire as outline alone: unlabelled,
-   * the overlay would skip them.
+   * `solid-edges`. A body (a solid or a surface) comes out of the mesh
+   * builder labelled, through the body renderer; a lone face (a modifier's
+   * preview of the faces it changes) is meshed as a patch with its outline,
+   * and an edge or a wire as outline alone: unlabelled, the overlay would
+   * skip them.
    */
   private static meshesOf(shape: Shape, builder: MeshBuilder): SceneObjectMesh[] {
     if (shape.isFace()) {

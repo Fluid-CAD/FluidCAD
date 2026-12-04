@@ -21,6 +21,8 @@ export class ChoiceTabs<T extends string> {
   private tabs = new Map<T, HTMLButtonElement>();
   private current: T;
   private readonly initial: T;
+  /** The tabs that take no click ({@link setDisabled}, or `disabled` at construction). */
+  private disabled = new Set<T>();
 
   /**
    * Sizing classes every tab wears: equal widths by default; a compact row
@@ -40,19 +42,20 @@ export class ChoiceTabs<T extends string> {
     this.extra = options.compact ? ' flex-auto text-xs px-2' : ' flex-1';
     for (const { key, label, title, disabled } of choices) {
       const tab = document.createElement('button');
-      tab.className = (key === this.current ? TAB_ACTIVE : TAB_BASE) + this.extra;
       tab.textContent = label;
       tab.title = title;
       if (disabled) {
-        // Visually muted but not `disabled`/pointer-events:none — the title
-        // tooltip must still show on hover.
-        tab.classList.add('opacity-40', 'cursor-not-allowed');
-      } else {
-        tab.addEventListener('click', () => this.set(key));
+        this.disabled.add(key);
       }
+      tab.addEventListener('click', () => {
+        if (!this.disabled.has(key)) {
+          this.set(key);
+        }
+      });
       host.appendChild(tab);
       this.tabs.set(key, tab);
     }
+    this.paint();
   }
 
   get value(): T {
@@ -62,14 +65,30 @@ export class ChoiceTabs<T extends string> {
   /** Programmatic tab choice (edit-mode prefill); no change event fires. */
   setValue(key: T): void {
     this.current = key;
-    for (const [kind, tab] of this.tabs) {
-      tab.className = (kind === key ? TAB_ACTIVE : TAB_BASE) + this.extra;
-    }
+    this.paint();
   }
 
   /** Back to the construction-time tab (fresh-arming defaults); no change event fires. */
   reset(): void {
     this.setValue(this.initial);
+  }
+
+  /**
+   * Mute the tabs `keys`, every other one live again: a muted tab keeps its
+   * title tooltip but takes no click — a choice the row cannot take right
+   * now. The current tab stays as it is and no change event fires.
+   */
+  setDisabled(keys: readonly T[]): void {
+    this.disabled = new Set(keys);
+    this.paint();
+  }
+
+  /** Each tab's face: the current one active; a muted one dimmed, not `disabled`/pointer-events:none, so its title still shows. */
+  private paint(): void {
+    for (const [key, tab] of this.tabs) {
+      tab.className = (key === this.current ? TAB_ACTIVE : TAB_BASE) + this.extra
+        + (this.disabled.has(key) ? ' opacity-40 cursor-not-allowed' : '');
+    }
   }
 
   private set(key: T): void {
@@ -81,18 +100,23 @@ export class ChoiceTabs<T extends string> {
   }
 }
 
-/** The boolean-operation tab row (Add / Remove / New). */
-export class OpTabs extends ChoiceTabs<FeatureOp> {
-  constructor(host: HTMLElement, ops: { op: FeatureOp; label: string; title: string }[]) {
+/**
+ * The boolean-operation tab row (Add / Remove / New), or the part of it a
+ * feature takes: `OpTabs<'add' | 'new'>` for one that removes nothing, its
+ * value then never `'remove'`. Add, the operation a statement writes no
+ * chain for, is always among the tabs and is where the row opens.
+ */
+export class OpTabs<Op extends FeatureOp = FeatureOp> extends ChoiceTabs<'add' | Op> {
+  constructor(host: HTMLElement, ops: { op: 'add' | Op; label: string; title: string }[]) {
     super(host, ops.map(({ op, label, title }) => ({ key: op, label, title })), 'add');
   }
 
-  get op(): FeatureOp {
+  get op(): 'add' | Op {
     return this.value;
   }
 
   /** Programmatic tab choice (edit-mode prefill); no change event fires. */
-  setOp(op: FeatureOp): void {
+  setOp(op: 'add' | Op): void {
     this.setValue(op);
   }
 }
@@ -113,6 +137,8 @@ export class ThinControl {
   private input2: HTMLInputElement;
   private field: ExpressionField;
   private field2: ExpressionField;
+  /** Why the toggle is blocked, by who blocks it: the dialog's own rule, or the result kind. */
+  private readonly blocks = new Map<string, string>();
 
   constructor(container: HTMLElement) {
     const toggle = document.createElement('label');
@@ -169,15 +195,23 @@ export class ThinControl {
   /**
    * Block the toggle while the feature's current inputs exclude thin mode
    * (loft guides). Blocking unchecks — a checked-but-ignored toggle would
-   * lie about the statement being written.
+   * lie about the statement being written. Each `source` blocks on its own
+   * (the dialog's rule, {@link ResultKindEffect}): the toggle stays blocked
+   * while any does, its tooltip the latest blocker's reason.
    */
-  setBlocked(blocked: boolean, reason: string): void {
-    this.checkbox.disabled = blocked;
-    this.toggle.title = blocked ? reason : '';
-    this.toggle.classList.toggle('opacity-50', blocked);
-    this.toggle.classList.toggle('cursor-not-allowed', blocked);
-    this.toggle.classList.toggle('cursor-pointer', !blocked);
-    if (blocked && this.checkbox.checked) {
+  setBlocked(blocked: boolean, reason: string, source = 'dialog'): void {
+    if (blocked) {
+      this.blocks.set(source, reason);
+    } else {
+      this.blocks.delete(source);
+    }
+    const anyBlock = this.blocks.size > 0;
+    this.checkbox.disabled = anyBlock;
+    this.toggle.title = anyBlock ? [...this.blocks.values()].at(-1)! : '';
+    this.toggle.classList.toggle('opacity-50', anyBlock);
+    this.toggle.classList.toggle('cursor-not-allowed', anyBlock);
+    this.toggle.classList.toggle('cursor-pointer', !anyBlock);
+    if (anyBlock && this.checkbox.checked) {
       this.checkbox.checked = false;
       this.sync();
     }
@@ -236,6 +270,143 @@ export class ThinControl {
     const on = this.checkbox.checked;
     this.valuesRow.classList.toggle('hidden', !on);
     this.valuesRow.classList.toggle('flex', on);
+  }
+}
+
+/** What a profile dialog makes: a solid, or a surface (`.surface()`). */
+export type ResultKind = 'solid' | 'surface';
+
+/**
+ * The Solid / Surface row of a profile dialog (extrude, revolve, sweep,
+ * loft), above its operation row. Renders into `host`, a
+ * `<div data-role="kind-tabs" class="join w-full">`.
+ */
+export class ResultKindTabs extends ChoiceTabs<ResultKind> {
+  constructor(host: HTMLElement) {
+    super(host, [
+      { key: 'solid', label: 'Solid', title: 'Make a solid' },
+      { key: 'surface', label: 'Surface', title: "Make a surface: the profile's curves swept without filling them — .surface()" },
+    ], 'solid');
+  }
+
+  get kind(): ResultKind {
+    return this.value;
+  }
+
+  /** Programmatic tab choice (edit-mode prefill); no change event fires. */
+  setKind(kind: ResultKind): void {
+    this.setValue(kind);
+  }
+}
+
+/** Why a surface's thin-wall toggle is blocked. */
+const SURFACE_THIN_REASON = 'A surface has no walls — thicken it afterwards with Surfaces › Thicken';
+
+/**
+ * What a profile dialog shows for each result kind. A surface is a standalone
+ * body with no thickness: the operation row, the scope row and the thin-wall
+ * control do not apply.
+ *
+ * The dialog calls {@link apply} from its `syncControls()`, after its own
+ * rules for the scope row and the thin control and before anything reads
+ * them back. A surface hides the operation row and `solidOnly` (over
+ * whatever the dialog's own rules show), hides the scope row, and blocks the
+ * thin control as a blocker of its own. A solid lifts all of that and
+ * leaves the dialog's own rules standing: a face profile still blocks thin,
+ * and the scope row is as the dialog's rule just left it (New hides it).
+ */
+export class ResultKindEffect {
+  constructor(private readonly parts: {
+    opTabsHost: HTMLElement;
+    thin?: ThinControl;
+    scope?: { setVisible(visible: boolean): void };
+    /** Controls of one dialog that make no sense for a surface (extrude: drill, through-all). */
+    solidOnly?: HTMLElement[];
+  }) {}
+
+  apply(kind: ResultKind): void {
+    const surface = kind === 'surface';
+    // Inline, so the dialog's own `hidden` toggles keep working underneath.
+    for (const el of [this.parts.opTabsHost, ...(this.parts.solidOnly ?? [])]) {
+      el.style.display = surface ? 'none' : '';
+    }
+    this.parts.thin?.setBlocked(surface, SURFACE_THIN_REASON, 'result-kind');
+    if (surface) {
+      this.parts.scope?.setVisible(false);
+    }
+  }
+}
+
+/**
+ * The result kind of a profile dialog, whole: the Solid / Surface row
+ * ({@link ResultKindTabs}), what each kind shows ({@link ResultKindEffect}),
+ * and the kind as the dialog's values carry it. A panel builds one over its
+ * `kind-tabs` host and the controls only a solid has, and then:
+ *
+ * - `show()` calls {@link reset}, `showEdit()` calls {@link set} with the
+ *   parsed statement's `surface`;
+ * - `syncControls()` calls {@link apply} after its own rules for the scope
+ *   row and the thin control, before anything reads them back;
+ * - `values()` writes the operation through {@link op} and spreads
+ *   {@link flag} into what it returns, and reads none of the controls it
+ *   listed as `solidOnly` while {@link surface} is true.
+ *
+ * A surface is always a body of its own, so the operation row is parked
+ * while Surface shows — whatever tab it holds comes back with Solid — and
+ * the statement is written as `new`.
+ */
+export class ResultKindControl {
+  /** The user chose the other kind. */
+  onChange?: () => void;
+
+  private readonly tabs: ResultKindTabs;
+  private readonly effect: ResultKindEffect;
+
+  constructor(host: HTMLElement, parts: ConstructorParameters<typeof ResultKindEffect>[0]) {
+    this.tabs = new ResultKindTabs(host);
+    this.tabs.onChange = () => this.onChange?.();
+    this.effect = new ResultKindEffect(parts);
+  }
+
+  get kind(): ResultKind {
+    return this.tabs.kind;
+  }
+
+  /** The dialog makes a surface: its statement ends in `.surface()`. */
+  get surface(): boolean {
+    return this.tabs.kind === 'surface';
+  }
+
+  /**
+   * A fresh create-mode arming: Solid — or Surface, for a dialog opened over
+   * a selection that is the profile of a surface. No change event fires.
+   */
+  reset(surface = false): void {
+    this.set(surface);
+  }
+
+  /** The kind of the statement an edit opens over; no change event fires. */
+  set(surface: boolean): void {
+    this.tabs.setKind(surface ? 'surface' : 'solid');
+  }
+
+  /** Show what the kind on show has and hide what it has not (see {@link ResultKindEffect}). */
+  apply(): void {
+    this.effect.apply(this.tabs.kind);
+  }
+
+  /** The operation the statement is written with: the operation row's for a solid, `new` for a surface. */
+  op(solid: FeatureOp): FeatureOp {
+    return this.surface ? 'new' : solid;
+  }
+
+  /**
+   * The kind as a request carries it, to spread into the dialog's values:
+   * `surface: true` for a surface and no field at all for a solid, whose
+   * values stay what they were before the kinds.
+   */
+  flag(): { surface?: true } {
+    return this.surface ? { surface: true } : {};
   }
 }
 
@@ -393,10 +564,13 @@ export const DIALOG_DOCK_CLASS =
 /**
  * The dock's inner stack: the body plus the rows docked around it (statement
  * preview, error message, expression row). Reversed on the sheet so those
- * rows stack above the body instead of running off the bottom edge.
+ * rows stack above the body instead of running off the bottom edge. The
+ * float is capped as a whole just above the screen bottom, so a tall
+ * dialog's box gives way — its body scrolls — to the rows under it: a
+ * message is never pushed off the screen by the dialog it is about.
  */
 export const DIALOG_COLUMN_CLASS =
-  'flex flex-col-reverse items-stretch gap-1.5 sm:flex-col sm:items-end';
+  'flex flex-col-reverse items-stretch gap-1.5 sm:flex-col sm:items-end sm:max-h-[calc(100vh-212px)]';
 
 /**
  * The dialog box: the chrome (surface, border, radius, shadow) and the height
@@ -492,7 +666,7 @@ function installEscapeListener(): void {
 /**
  * The floating dialog chrome the create-feature panels share: the docked
  * container, the box with its pinned title row and pinned footer, and the
- * statement-preview and error rows below the box. Panels append their
+ * statement-preview, warning and error rows below the box. Panels append their
  * controls to `body` and their actions to `footer`.
  */
 export class PanelShell {
@@ -503,7 +677,7 @@ export class PanelShell {
   /** The pinned title row (icon, title); a panel may dock a quiet status at its end. */
   readonly header: HTMLDivElement;
   /**
-   * The right-aligned stack holding the box, the preview and the message —
+   * The right-aligned stack holding the box, the preview, the warnings and the message —
    * panels dock extra full-width rows here (the expression-transparency row).
    */
   readonly column: HTMLDivElement;
@@ -511,6 +685,7 @@ export class PanelShell {
   private root: HTMLDivElement;
   private box: HTMLDivElement;
   private preview: HTMLDivElement;
+  private warnings: HTMLDivElement;
   private message: HTMLDivElement;
   private titleText: HTMLSpanElement;
   private iconImg: HTMLImageElement;
@@ -534,6 +709,7 @@ export class PanelShell {
             <span data-role="title" class="font-medium text-sm">${title}</span>`,
         })}
         <div data-role="preview" class="hidden max-sm:hidden sm:max-w-[380px] whitespace-pre-wrap bg-base-100 border border-base-300 rounded-lg px-3 py-1.5 font-mono text-[11px] text-base-content shadow-md"></div>
+        <div data-role="warnings" class="hidden sm:max-w-[380px] flex-col gap-1 bg-warning text-warning-content rounded-lg px-3 py-2 text-xs leading-snug shadow-md"></div>
         <div data-role="message" class="hidden sm:max-w-[380px] bg-error text-error-content rounded-lg px-3 py-2 text-xs leading-snug shadow-md"></div>
       </div>
     `;
@@ -545,6 +721,7 @@ export class PanelShell {
     this.header = this.root.querySelector('[data-role="header"]')!;
     PanelShell.watchScroll(this.box);
     this.preview = this.root.querySelector('[data-role="preview"]')!;
+    this.warnings = this.root.querySelector('[data-role="warnings"]')!;
     this.message = this.root.querySelector('[data-role="message"]')!;
     this.titleText = this.root.querySelector('[data-role="title"]')!;
     this.iconImg = this.root.querySelector('[data-role="icon"]')!;
@@ -649,6 +826,7 @@ export class PanelShell {
 
   show(): void {
     this.setMessage(null);
+    this.setWarnings([]);
     this.setPreview(null);
     this.root.classList.remove('hidden');
     viewportChrome.setDialogOpen(this.root.id, true);
@@ -659,6 +837,7 @@ export class PanelShell {
   hide(): void {
     this.root.classList.add('hidden');
     this.setMessage(null);
+    this.setWarnings([]);
     this.setPreview(null);
     viewportChrome.setDialogOpen(this.root.id, false);
     this.listenForEscapeAnywhere(false);
@@ -696,6 +875,23 @@ export class PanelShell {
       this.preview.textContent = '';
       this.preview.classList.add('hidden');
     }
+  }
+
+  /**
+   * What the dialog's values would build with, but not as asked (a fill
+   * that misses the continuity it was given): one line each, in the warning
+   * colour, between the statement preview and the error message. A warning
+   * holds nothing back — Apply stays open — where a message is a refusal.
+   * None hides the row.
+   */
+  setWarnings(lines: readonly string[]): void {
+    this.warnings.replaceChildren(...lines.map((line) => {
+      const row = document.createElement('div');
+      row.textContent = line;
+      return row;
+    }));
+    this.warnings.classList.toggle('hidden', lines.length === 0);
+    this.warnings.classList.toggle('flex', lines.length > 0);
   }
 
   setMessage(text: string | null): void {

@@ -2,11 +2,11 @@ import type {
   ConnectorAnchor, CustomPickInput, FeaturePickerKind, FeaturePickerParam, GhostCustomRef, ParsedCustomPick, SourceSlotRef,
 } from '../../../api';
 import { sameEntity } from '../../../helpers/entities';
-import { findEnclosingPartRow } from '../../../helpers/scene-utils';
+import { findEnclosingPartRow, modelShapeIdsOf } from '../../../helpers/scene-utils';
 import type { StandardAxisId } from '../../../scene/standard-axes';
 import type { StandardPlaneId } from '../../../scene/standard-planes';
 import type { SceneObjectRender, SourceLocation, SubSelection } from '../../../types';
-import type { SelectedEntity } from '../../../viewer';
+import type { SelectedEntity, Viewer } from '../../../viewer';
 import { PickSlot, type PickSlotChip } from '../../pick-slot';
 import {
   AXIS_UNAVAILABLE_MESSAGE, axisLineShapeIds, axisOptionForLocation, axisOptionForShape, collectAxisOptions,
@@ -41,7 +41,7 @@ export type PickerOption = {
   hasGeometry?: boolean;
   /** A sketch: it is the one being edited. */
   active?: boolean;
-  /** A solid or a feature: its rendered solids, lit while it is picked. */
+  /** A solid: its rendered solids; a feature: every body and curve it holds. Lit while it is picked. */
   shapeIds?: string[];
   /** The kind it is picked as — a value of several kinds offers each kind's statements. */
   picker: FeaturePickerKind;
@@ -100,6 +100,22 @@ export const SCOPE_CHANNELS: PickChannels = {
   connectors: false, vertices: false, anchors: false,
 };
 export const NO_CHANNELS: PickChannels = { ...SCOPE_CHANNELS, pickFilter: 'none' };
+
+/**
+ * Point the viewer's own pick channels at what an armed slot takes: the
+ * face / edge / vertex filter, sketch wires, axis lines, plane quads and
+ * connector gizmos. The standard axes and planes, and the anchor
+ * suggestions, need a dialog's own callbacks, so the dialog shows those.
+ */
+export function applyPickChannels(viewer: Viewer, channels: PickChannels): void {
+  viewer.pickFilter = channels.pickFilter;
+  viewer.pickSketchWires = channels.sketchWires;
+  viewer.pickAxes = channels.axes;
+  viewer.pickPlanes = channels.planes;
+  viewer.setConnectorPicking(channels.connectors);
+  viewer.setVertexPickScope(null);
+  viewer.pickVertices = channels.vertices;
+}
 
 /** The kinds a value picks as statements, by call site. */
 const STATEMENT_KINDS: ReadonlySet<FeaturePickerKind> = new Set(['sketch', 'axis', 'plane', 'solid', 'feature', 'connector']);
@@ -486,6 +502,41 @@ export class SchemaPicker {
     return this.add({ kind: 'entity', entity });
   }
 
+  /**
+   * Whether a double-click or a right-click group on this sub-shape grows
+   * the value: a list that takes the face or the edge as itself — not as a
+   * solid, a feature or an anchor's point.
+   */
+  expands(sub: SubSelection): boolean {
+    const kind = this.clickKind(sub);
+    return this.isList && (kind === 'face' || kind === 'edge');
+  }
+
+  /**
+   * A double-click's expansion or a right-click group's members: every
+   * member the value takes as a face or an edge joins it, as plain picks —
+   * a custom feature writes no chains — and the ones it holds stay. A group
+   * that would overflow the value's `max` is refused whole.
+   */
+  takeMembers(members: SelectedEntity[]): PickOutcome {
+    if (!this.isList) {
+      return 'ignored';
+    }
+    const fresh = members
+      .filter(member => member.sub.type !== 'vertex' && this.expands(member.sub))
+      .map((entity): PickElement => ({ kind: 'entity', entity }))
+      .filter(element => !this.elements.some(held => SchemaPicker.same(held, element)));
+    if (fresh.length === 0) {
+      return 'ignored';
+    }
+    if (this.elements.length + fresh.length > this.capacity) {
+      return { message: `${this.spec.label} takes at most ${this.capacity}.` };
+    }
+    this.elements.push(...fresh);
+    this.render();
+    return 'taken';
+  }
+
   /** A face's or an edge's anchor, locked from the hover suggestions. */
   takeAnchor(locked: LockedAnchor): PickOutcome {
     if (!this.takes('anchor')) {
@@ -545,7 +596,7 @@ export class SchemaPicker {
           : 'ignored';
       }
       case 'solid': {
-        if (!obj.sourceLocation || !SchemaPicker.solidIdsOf(obj).length) {
+        if (!obj.sourceLocation || !modelShapeIdsOf(obj, objects, ['solid']).length) {
           return 'ignored';
         }
         return this.addStatementAt(kind, obj.sourceLocation, 'That solid is in another part — this statement cannot reference it.');
@@ -567,7 +618,7 @@ export class SchemaPicker {
     }
   }
 
-  /** A sketch wire (or helix) clicked in the viewport. */
+  /** A sketch wire (or, for a wire value, a curve object's) clicked in the viewport. */
   takeSketchWire(shapeId: string): PickOutcome {
     if (!this.takes('sketch')) {
       return 'ignored';
@@ -1148,10 +1199,6 @@ export class SchemaPicker {
     return words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}`;
   }
 
-  private static solidIdsOf(obj: SceneObjectRender): string[] {
-    return (obj.sceneShapes ?? []).filter(s => s.shapeId && s.shapeType === 'solid').map(s => s.shapeId!);
-  }
-
   private static typeAllowed(row: SceneObjectRender, types: readonly string[] | undefined): boolean {
     return !types || types.length === 0
       || (row.type !== undefined && types.includes(row.type))
@@ -1189,7 +1236,7 @@ export class SchemaPicker {
       const key = `${loc.filePath}:${loc.line}`;
       const existing = byLine.get(key);
       if (existing) {
-        existing.shapeIds!.push(...SchemaPicker.solidIdsOf(row));
+        existing.shapeIds!.push(...modelShapeIdsOf(row, objects));
         continue;
       }
       byLine.set(key, {
@@ -1197,7 +1244,7 @@ export class SchemaPicker {
         filePath: loc.filePath,
         line: loc.line,
         column: loc.column,
-        shapeIds: SchemaPicker.solidIdsOf(row),
+        shapeIds: modelShapeIdsOf(row, objects),
       });
     }
     return [...byLine.values()];

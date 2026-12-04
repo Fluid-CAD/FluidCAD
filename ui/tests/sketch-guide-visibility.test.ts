@@ -12,7 +12,7 @@ import { themeColors } from '../src/scene/theme-colors';
 import type { SceneObjectRender } from '../src/types';
 
 const loc = { filePath: '/ws/model.fluid.js', line: 1, column: 1 };
-const channels = { sketchWires: false, profileWires: false, axes: false, planes: false, vertices: true };
+const channels = { sketchWires: false, axes: false, planes: false, vertices: true };
 
 const guideShape = {
   shapeId: 'g-e', shapeType: 'edge', isGuide: true, vertices: [-10, 5, 0, 10, 5, 0],
@@ -80,7 +80,7 @@ describe('a sketch with guides', () => {
   });
 
   it('draws the guides again, pickable, when the consumed sketch is shown', () => {
-    const mesh = buildSceneMesh(sketchRows(true), null, camera, false, false, new Set(['sk']));
+    const mesh = buildSceneMesh(sketchRows(true), null, camera, false, new Set(['sk']));
     expect(guideLines(mesh)).toHaveLength(1);
     expect(guideEndpoints(mesh)).toEqual([
       [0, [-10, 5, 0]],

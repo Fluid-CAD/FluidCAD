@@ -8,11 +8,13 @@
 // declaration that already lists it. The pass binds every referenced
 // statement through the sketch's shared rail (an unbound statement gets
 // `const l3 = `, a looped one a collector array), renders the boundary as
-// the declaration's arguments (`l6, l2, far(c1)`, `r1.top()`), reuses a
-// declaration whose arguments already read the same, allocates `r<n>` for
-// the rest and appends their rows at the end of the sketch body. In edit
-// mode the declarations the statement alone referenced and no longer does
-// are removed. The caller's tracked lines are relocated across the edit.
+// the declaration's arguments (`l6, l2, far(c1)`, `r1.top()`, `cp1.edge(2)`)
+// with the pick's corner last (`crossing(l1, sp1, 5)` — what tells apart
+// regions the same entities bound on the same sides), reuses a declaration
+// whose arguments already read the same, allocates `r<n>` for the rest and
+// appends their rows at the end of the sketch body. In edit mode the
+// declarations the statement alone referenced and no longer does are
+// removed. The caller's tracked lines are relocated across the edit.
 
 import {
   ensureSymbolImport,
@@ -21,6 +23,7 @@ import {
   getJavaScriptParser,
   indentOf,
   isBreakpointStatement,
+  isRegionCornerArgument,
   joinLines,
   spliceCode,
   splitLines,
@@ -29,6 +32,7 @@ import {
   type TSNode,
 } from '../code-editor/index.ts';
 import { collectIdentifiers } from '../sketch-names.ts';
+import { REGION_CORNER_CALLEE } from '../sketch-symbols.ts';
 import { EmissionRefusal, calleeName, chainBase } from '../sketch-solved-edit/index.ts';
 import { StatementBinder } from '../sketch-solved-edit/statement-binder.ts';
 import { decomposeChain } from './ast/chain.ts';
@@ -37,7 +41,7 @@ import { stringArgValue } from './ast/args.ts';
 import { relocateCallLines } from './call-site-relocation.ts';
 import { quoteRegionName } from './render/chains.ts';
 import type { ApplyFeatureEditSpec } from './spec.ts';
-import type { RegionItemRefSpec, RegionPickSpec } from './value-expr.ts';
+import type { RegionCrossingRefSpec, RegionEdgeRefSpec, RegionItemRefSpec, RegionPickSpec } from './value-expr.ts';
 
 /** The features whose statements carry a `.region(…)` chain. */
 type RegionFeature = 'extrude' | 'revolve' | 'sweep' | 'wrap';
@@ -46,18 +50,26 @@ const REGION_FEATURES: RegionFeature[] = ['extrude', 'revolve', 'sweep', 'wrap']
 /** Region names the pass allocates: `r1`, `r2`, … past the highest the sketch already declares. */
 const ALLOCATED_NAME = /^r(\d+)$/;
 
-/** Callees whose sub-edges have an accessor the declaration can name. */
+/**
+ * Callees whose sub-edges have an accessor of their own: a macro's slots
+ * (`r.top()`), a reference's entities (`p.ref(i)`). Every other multi-edge
+ * statement (an offset, a copy, a text, a mirror) names an edge by its
+ * build index, `s.edge(i)`.
+ */
 const MACRO_CALLEES = new Set(['rect']);
 const REFERENCE_CALLEES = new Set(['project', 'intersect']);
-const OFFSET_CALLEES = new Set(['offset']);
 
 /** One `region('name', …)` row of the sketch body as the pass reads it. */
 type ExistingDeclaration = {
   name: string;
   /** The row in the source, or null for one this pass is about to write. */
   statement: TSNode | null;
-  /** The argument texts, whitespace-normalized, sorted — the boundary as a set. */
+  /** The entity argument texts, whitespace-normalized, sorted — the boundary as a set. */
   args: string[];
+  /** The same texts in written order — the boundary as the loop runs. */
+  loop: string[];
+  /** The `crossing(…)` argument, whitespace-normalized — the corner the row names — or null. */
+  crossing: string | null;
 };
 
 /** What one create or edit spec asks the pass to do. */
@@ -226,6 +238,7 @@ export class RegionDeclarations {
     const names: string[] = [];
     const rows: string[] = [];
     let usesFar = false;
+    let usesCrossing = false;
     const taken = new Set(existing.map(d => d.name));
     try {
       for (const pick of picks) {
@@ -239,16 +252,27 @@ export class RegionDeclarations {
           }
           continue;
         }
-        const args = items.map(item => renderItem(item, binder));
+        // An entity is written once, however many of its edges the boundary lists.
+        const args = [...new Set(items.map(item => renderItem(item, binder)))];
+        const corner = pick.crossing ? renderCrossing(pick.crossing, binder) : null;
         usesFar = usesFar || items.some(item => item.far);
         const wanted = normalizeArgs(args);
+        const loop = normalizeLoop(args);
+        const crossing = corner === null ? null : normalizeArg(corner);
+        // The name the kernel gave the pick is the declaration that resolves
+        // to this region, in whatever order it was written and whichever
+        // corner it names. Without one, a declaration is the same region
+        // only when its loop runs the same way and it names the same corner
+        // (or none, like the pick): regions the same entities bound on the
+        // same sides read the same as a set and differ in those alone.
         let name = pick.name !== undefined && existing.some(d => d.name === pick.name && sameArgs(d.args, wanted))
           ? pick.name
-          : existing.find(d => sameArgs(d.args, wanted))?.name;
+          : existing.find(d => sameLoop(d.loop, loop) && d.crossing === crossing)?.name;
         if (name === undefined) {
           name = allocateName(taken);
-          existing.push({ name, statement: null, args: wanted });
-          rows.push(`region(${quoteRegionName(name)}, ${args.join(', ')});`);
+          existing.push({ name, statement: null, args: wanted, loop, crossing });
+          rows.push(`region(${quoteRegionName(name)}, ${[...args, ...(corner === null ? [] : [corner])].join(', ')});`);
+          usesCrossing = usesCrossing || corner !== null;
         }
         if (!names.includes(name)) {
           names.push(name);
@@ -327,12 +351,26 @@ export class RegionDeclarations {
     if (usesFar) {
       result = await ensureSymbolImport(result, 'far', 'fluidcad/core');
     }
+    if (usesCrossing) {
+      result = await ensureSymbolImport(result, REGION_CORNER_CALLEE, 'fluidcad/core');
+    }
     return { code: result, names };
   }
 }
 
 /** Render one boundary item as a declaration argument: `l6`, `far(c1)`, `r1.top()`, `prj.ref(2)`. */
 function renderItem(item: RegionItemRefSpec, binder: StatementBinder): string {
+  const expression = renderEdge(item, binder);
+  return item.far ? `far(${expression})` : expression;
+}
+
+/** Render a pick's corner as the declaration's last argument: `crossing(l1, sp1, 5)`. */
+function renderCrossing(crossing: RegionCrossingRefSpec, binder: StatementBinder): string {
+  return `${REGION_CORNER_CALLEE}(${renderEdge(crossing.a, binder)}, ${renderEdge(crossing.b, binder)}, ${crossing.n})`;
+}
+
+/** Render one sketch edge by the name its statement is bound to: `l6`, `r1.top()`, `prj.ref(2)`, `cp1.edge(1)`. */
+function renderEdge(item: RegionEdgeRefSpec, binder: StatementBinder): string {
   const name = binder.bind(item.line, item.occurrence, (entityCall) => {
     const callee = calleeName(chainBase(entityCall));
     if (callee !== item.callee) {
@@ -342,36 +380,29 @@ function renderItem(item: RegionItemRefSpec, binder: StatementBinder): string {
     }
     return callee;
   }, `no statement at line ${item.line} — the source changed since the regions were picked`);
-  let expression = name;
-  if (item.edge) {
-    expression += edgeAccessor(item.callee, item.edge);
-  }
-  return item.far ? `far(${expression})` : expression;
+  return item.edge ? name + edgeAccessor(item.callee, item.edge) : name;
 }
 
 /**
  * The accessor naming one edge of a multi-edge statement: a macro slot's
- * method (`.top()`, `.corner(2)`), a reference's `.ref(i)`, an offset's
- * `.edge(i)`. A statement whose edges have no accessor is named whole — the
- * bare reference covers every edge of it on the region.
+ * method (`.top()`, `.corner(2)`), a reference's `.ref(i)`, and for every
+ * other statement — an offset, a copy, a text, a mirror — `.edge(i)`, the
+ * edge's 0-based build index (the kernel's `e<i + 1>`). A sub-edge that is
+ * neither a slot nor an index has no accessor and is named by its whole
+ * statement, the bare reference covering every edge of it on the region.
  */
 function edgeAccessor(callee: string, edge: string): string {
   const [head] = edge.split('.');
   const index = /^e(\d+)$/.exec(head);
-  if (MACRO_CALLEES.has(callee)) {
-    const corner = /^corner(\d+)$/.exec(head);
-    if (corner) {
-      return `.corner(${corner[1]})`;
-    }
-    return index ? '' : `.${head}()`;
+  if (index) {
+    const at = Number(index[1]) - 1;
+    return REFERENCE_CALLEES.has(callee) ? `.ref(${at})` : `.edge(${at})`;
   }
-  if (index && REFERENCE_CALLEES.has(callee)) {
-    return `.ref(${Number(index[1]) - 1})`;
+  if (!MACRO_CALLEES.has(callee)) {
+    return '';
   }
-  if (index && OFFSET_CALLEES.has(callee)) {
-    return `.edge(${Number(index[1]) - 1})`;
-  }
-  return '';
+  const corner = /^corner(\d+)$/.exec(head);
+  return corner ? `.corner(${corner[1]})` : `.${head}()`;
 }
 
 /** The `region('name', …)` rows directly in a sketch body (or anywhere under `scope`). */
@@ -390,18 +421,54 @@ function readDeclarations(scope: TSNode): ExistingDeclaration[] {
     if (name === null) {
       continue;
     }
-    out.push({ name, statement: node, args: normalizeArgs(args.slice(1).map(a => a.text)) });
+    // The corner is read apart from the loop: it names no boundary entity.
+    const entities = args.slice(1).filter(a => !isRegionCornerArgument(a));
+    const corners = args.slice(1).filter(isRegionCornerArgument);
+    const texts = entities.map(a => a.text);
+    out.push({
+      name,
+      statement: node,
+      args: normalizeArgs(texts),
+      loop: normalizeLoop(texts),
+      crossing: corners.length > 0 ? corners.map(a => normalizeArg(a.text)).join(',') : null,
+    });
   }
   return out;
 }
 
+/** One argument text, whitespace collapsed. */
+function normalizeArg(arg: string): string {
+  return arg.replace(/\s+/g, '');
+}
+
 /** Argument texts as a comparable set: whitespace collapsed, sorted. */
 function normalizeArgs(args: string[]): string[] {
-  return args.map(a => a.replace(/\s+/g, '')).sort();
+  return args.map(normalizeArg).sort();
 }
 
 function sameArgs(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((x, i) => x === b[i]);
+}
+
+/** Argument texts in written order, whitespace collapsed. */
+function normalizeLoop(args: string[]): string[] {
+  return args.map(normalizeArg);
+}
+
+/** Whether two loops list the same arguments in the same order, from any start. */
+function sameLoop(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) {
+    return false;
+  }
+  if (a.length === 0) {
+    return true;
+  }
+  for (let shift = 0; shift < a.length; shift++) {
+    if (a.every((x, i) => x === b[(i + shift) % b.length])) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** `r<n>`, one past the highest `r<n>` in `taken`; added to `taken`. */

@@ -32,4 +32,4 @@ const s = sketch("xy", () => {
 // The circle sweeps a cylinder out of its sketch. A circle is drawn
 // counter-clockwise, so Front is its outside: keep the plate, drop the core.
 // highlight-next-line
-split(s.geometries.ring, { keep: "front" }, plate);
+split(s.geometries.ring, plate).keep("front");

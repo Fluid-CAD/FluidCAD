@@ -49,7 +49,13 @@ export class ShapeInterference {
     };
   }
 
-  /** Exact (non-triangulation) world bounds, so an unmeshed body is still bounded. */
+  /**
+   * World bounds read from the B-rep, not the triangulation, so an unmeshed
+   * body is still bounded. Loose, not exact: `BRepBndLib.Add` boxes a
+   * free-form face by its control points, which can stand well outside it.
+   * That is safe for {@link boundsOverlap}, which only needs a box that holds
+   * the shape.
+   */
   static bounds(shape: TopoDS_Shape): WorldBounds {
     const oc = getOC();
     const box = new oc.Bnd_Box();

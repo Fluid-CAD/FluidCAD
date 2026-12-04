@@ -4,7 +4,7 @@ title: split(cut, ...targets?).keep(side?)
 summary: Splits solids, or divides faces — the targets decide. Solid targets (or none, for every solid in scope) are cut into pieces at a plane — an origin plane, a plane() statement, a planar face — or along a sketched edge's sweep. Face targets — a face selection, faces of solids or of surfaces, or a surface whole — are divided along the cut, which may also be another surface or a curve lying on the faces; a solid's faces are divided in place, a surface falls apart into surfaces where the cut parts it. .keep('front' | 'back') keeps one side (a trim for surfaces).
 tags: [api, 3d, modify, surface, trim]
 symbols: [split]
-seeAlso: [api/types/split, api/plane, api/mirror, api/remove, api/select, api/projected-curve, api/intersection-curve, api/thicken]
+seeAlso: [api/types/split, api/plane, api/mirror, api/remove, api/select, api/projected-curve, api/intersection-curve, api/thicken, concepts/curves-and-surfaces]
 ---
 
 # split

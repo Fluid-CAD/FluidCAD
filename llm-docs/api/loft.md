@@ -4,7 +4,7 @@ title: loft(...profiles)
 summary: Builds a smooth solid that blends between two or more profile sketches at different positions. With .surface() it skins a surface through the profiles' curves without capping it, so open profiles work.
 tags: [api, 3d, solid, surface]
 symbols: [loft]
-seeAlso: [api/sketch, api/sweep, api/extrude, api/types/loft, api/types/swept-surface]
+seeAlso: [api/sketch, api/sweep, api/extrude, api/types/loft, api/types/swept-surface, concepts/curves-and-surfaces]
 ---
 
 # loft

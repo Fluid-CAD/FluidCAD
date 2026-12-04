@@ -4,7 +4,7 @@ title: CurveResult
 summary: "What every tool that leaves a curve answers: its edges, and where it starts and ends."
 tags: [api, type, interface]
 symbols: [CurveResult, ICurveResult]
-seeAlso: [api/types/scene-object]
+seeAlso: [api/types/scene-object, concepts/curves-and-surfaces]
 ---
 # CurveResult
 

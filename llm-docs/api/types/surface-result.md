@@ -4,7 +4,7 @@ title: SurfaceResult
 summary: "What every tool that leaves a surface answers: its faces, and the edges of its open rim."
 tags: [api, type, interface]
 symbols: [SurfaceResult, ISurfaceResult]
-seeAlso: [api/types/scene-object, api/types/swept-surface]
+seeAlso: [api/types/scene-object, api/types/swept-surface, concepts/curves-and-surfaces]
 ---
 # SurfaceResult
 

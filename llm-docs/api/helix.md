@@ -4,7 +4,7 @@ title: helix(axis | source)
 summary: Creates a helical curve around an axis or derived from existing geometry (cylindrical/conical face, line or circular edge) — the path for springs, threads, and coils. Sweep a profile along it to make material.
 tags: [api, 3d, curve, wire]
 symbols: [helix]
-seeAlso: [api/sweep, api/axis, api/select, api/types/helix]
+seeAlso: [api/sweep, api/axis, api/select, api/types/helix, concepts/curves-and-surfaces]
 ---
 
 # helix

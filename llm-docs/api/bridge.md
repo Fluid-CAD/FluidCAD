@@ -4,7 +4,7 @@ title: bridge(from, to)
 summary: A smooth curve between two curve ends — closing the gap between two guide curves so a loft or a sweep has a continuous rail, a transition that leaves one edge and arrives at another, the fourth side of a boundary. Matches position, tangent (default) or curvature, set for both ends or each end; continuity and the two magnitudes are chained methods.
 tags: [api, 3d, curve, wire]
 symbols: [bridge]
-seeAlso: [api/projected-curve, api/intersection-curve, api/helix, api/sweep, api/loft, api/select, api/types/bridge]
+seeAlso: [api/projected-curve, api/intersection-curve, api/helix, api/sweep, api/loft, api/select, api/types/bridge, concepts/curves-and-surfaces]
 ---
 
 # bridge

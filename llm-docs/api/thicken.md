@@ -4,7 +4,7 @@ title: thicken(thickness, surfaces)
 summary: Gives a surface a thickness and so turns it into a solid — the way from a surface back to a solid. Make a surface (an extrude, revolve, sweep or loft with .surface(), an imported surface), then thicken it. The solid is added to the model like an extrude's, or cut out of it with .remove(), or kept apart with .new(); .symmetric() thickens half to each side. Faces of a solid can be thickened too.
 tags: [api, 3d, surface, solid]
 symbols: [thicken]
-seeAlso: [api/extrude, api/revolve, api/sweep, api/loft, api/shell, api/booleans, api/select, api/load, api/types/thicken]
+seeAlso: [api/extrude, api/revolve, api/sweep, api/loft, api/shell, api/booleans, api/select, api/load, api/types/thicken, concepts/curves-and-surfaces]
 ---
 
 # thicken

@@ -3,7 +3,7 @@ id: api/intersection-curve
 title: intersect(first, second)
 summary: Outside a sketch, the 3D curve where two sets of faces meet — a section to sweep along, the seam between two surfaces, a curve that follows a body. One curve per connected chain, in an order that stays put across rebuilds.
 tags: [api, 3d, curve, wire, intersection]
-seeAlso: [api/project-intersect, api/sweep, api/plane, api/select, api/load, api/helix]
+seeAlso: [api/project-intersect, api/sweep, api/plane, api/select, api/load, api/helix, concepts/curves-and-surfaces]
 ---
 
 # intersect (3D curve)

@@ -4,7 +4,7 @@ title: extrude(distance, target?)
 summary: Pulls the last sketch (or an explicit one) along the sketch plane normal. Auto-fuses with any solid it touches. With .surface() it sweeps the profile's curves without filling them and leaves a surface, so an open profile works.
 tags: [api, solid, surface, primitive, 3d]
 symbols: [extrude]
-seeAlso: [api/sketch, api/cut, api/fillet, api/curve, api/types/extrude, api/types/swept-surface, concepts/last-selection]
+seeAlso: [api/sketch, api/cut, api/fillet, api/curve, api/types/extrude, api/types/swept-surface, concepts/last-selection, concepts/curves-and-surfaces]
 ---
 
 # extrude

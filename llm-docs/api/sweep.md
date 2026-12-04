@@ -4,7 +4,7 @@ title: sweep(path)
 summary: Sweeps the active sketch (profile) along a path sketch. The profile is consumed implicitly; the path is passed explicitly. With .surface() it carries the profile's curves along the path without filling them and leaves a surface, so an open profile works.
 tags: [api, 3d, solid, surface]
 symbols: [sweep]
-seeAlso: [api/sketch, api/extrude, api/loft, api/revolve, api/curve, api/types/sweep, api/types/swept-surface]
+seeAlso: [api/sketch, api/extrude, api/loft, api/revolve, api/curve, api/types/sweep, api/types/swept-surface, concepts/curves-and-surfaces]
 ---
 
 # sweep

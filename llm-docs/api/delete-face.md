@@ -4,7 +4,7 @@ title: deleteFace(...faces)
 summary: Removes faces from a solid or a surface. Heal (default) extends the faces around the gap until they close it, taking a fillet, hole, boss or pocket away without touching the history before it — select every face of the feature. .mode('cap') closes each opening with one new face; .mode('open') leaves it open, so a solid becomes a surface whose rim boundaryEdges() answers.
 tags: [api, 3d, surface, modifier, defeature, heal]
 symbols: [deleteFace]
-seeAlso: [api/fill, api/thicken, api/remove, api/shell, api/select, api/face-filter, api/types/delete-face]
+seeAlso: [api/fill, api/thicken, api/remove, api/shell, api/select, api/face-filter, api/types/delete-face, concepts/curves-and-surfaces]
 ---
 
 # deleteFace

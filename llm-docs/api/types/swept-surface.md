@@ -4,7 +4,7 @@ title: SweptSurface
 summary: "A surface swept from a profile's curves: what `.surface()` answers on the features that sweep a profile (`extrude(20).surface()`, `revolve(\"z\", 180).surface()`, `sweep(path).surface()`) and on a loft (`loft(a, b).surface()`)."
 tags: [api, type, interface]
 symbols: [SweptSurface, ISweptSurface]
-seeAlso: [api/extrude, api/revolve, api/types/surface-result]
+seeAlso: [api/extrude, api/revolve, api/types/surface-result, concepts/curves-and-surfaces]
 ---
 # SweptSurface
 

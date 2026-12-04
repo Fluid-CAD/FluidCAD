@@ -4,7 +4,7 @@ title: fill(...boundary)
 summary: A surface of one face inside a closed loop of edges and curves — a cap on an opening of a surface, a patch between curves no extrude, revolve, sweep or loft describes, a flat face inside a closed sketch. Meets the faces beside it in position (default), tangent or curvature with .continuity(), chooses them with .adjacent(), and passes through points and curves given to .guides(). Along the rim of a surface it is joined to that surface — one surface while openings remain, a solid once none is left; .new() keeps it a surface of its own.
 tags: [api, 3d, surface, patch, cap]
 symbols: [fill]
-seeAlso: [api/bridge, api/curve, api/thicken, api/offset, api/extrude, api/loft, api/select, api/edge-filter, api/types/fill]
+seeAlso: [api/bridge, api/curve, api/thicken, api/offset, api/extrude, api/loft, api/select, api/edge-filter, api/types/fill, concepts/curves-and-surfaces]
 ---
 
 # fill

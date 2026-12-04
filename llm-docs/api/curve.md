@@ -4,7 +4,7 @@ title: curve(...parts)
 summary: Joins several curves and edges — an edge of a body, a bridge, a sketch — into one curve object (a composite curve), so a run made of different pieces serves as one sweep path, loft guide or offset source, under one name. It copies the pieces and smooths nothing; the order of the parts sets where the curve starts.
 tags: [api, 3d, curve, wire]
 symbols: [curve]
-seeAlso: [api/bridge, api/sweep, api/loft, api/offset, api/projected-curve, api/intersection-curve, api/helix, api/select, api/types/composite-curve]
+seeAlso: [api/bridge, api/sweep, api/loft, api/offset, api/projected-curve, api/intersection-curve, api/helix, api/select, api/types/composite-curve, concepts/curves-and-surfaces]
 ---
 
 # curve

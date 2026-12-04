@@ -4,7 +4,7 @@ title: revolve(axis, angle?)
 summary: Sweeps the last sketch around an axis. Full 360 by default; supply an angle for partial revolutions. The sketch plane must contain the axis. With .surface() it turns the profile's curves without filling them and leaves a surface, so an open profile works.
 tags: [api, 3d, solid, surface]
 symbols: [revolve]
-seeAlso: [api/sketch, api/sweep, api/extrude, api/curve, api/types/revolve, api/types/swept-surface]
+seeAlso: [api/sketch, api/sweep, api/extrude, api/curve, api/types/revolve, api/types/swept-surface, concepts/curves-and-surfaces]
 ---
 
 # revolve

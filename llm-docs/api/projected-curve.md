@@ -3,7 +3,7 @@ id: api/projected-curve
 title: project(source, target)
 summary: Outside a sketch, curves thrown onto faces — a logo or a parting line drawn flat and laid onto a curved body, a path on a surface, a guide that must lie on a face. Along one line both ways, or each point to the closest point of the faces; the options are chained methods.
 tags: [api, 3d, curve, wire, projection]
-seeAlso: [api/project-intersect, api/intersection-curve, api/helix, api/sweep, api/select, api/axis, api/plane]
+seeAlso: [api/project-intersect, api/intersection-curve, api/helix, api/sweep, api/select, api/axis, api/plane, concepts/curves-and-surfaces]
 ---
 
 # project (3D curve)

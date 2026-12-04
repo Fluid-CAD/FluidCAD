@@ -122,6 +122,63 @@ describe('ToolIndex', () => {
     expect(index.search('   ')).toEqual([]);
   });
 
+  it('finds the curve and surface tools by their names in other CAD tools, and the Surface tab of the four profile tools by surface words', () => {
+    const index = new ToolIndex();
+    // The part bench's profile tools and the Curves and Surfaces menus, with their own captions and tips.
+    for (const [id, label, tip, bench] of [
+      ['part:extrude', 'Extrude', 'Extrude a sketch or a face', 'Part'],
+      ['part:revolve', 'Revolve', 'Revolve a sketch around an axis', 'Part'],
+      ['part:sweep', 'Sweep', 'Sweep a sketch along a path', 'Part'],
+      ['part:loft', 'Loft', 'Loft between two or more profiles', 'Part'],
+      ['part:split', 'Split', 'Split solids, or divide faces', 'Part'],
+      ['part:intersection-curve', 'Intersect', 'The curve where two sets of faces or surfaces meet', 'Curves'],
+      ['part:projected-curve', 'Project', 'Project a curve onto faces', 'Curves'],
+      ['part:offset-curve', 'Offset', 'Offset a curve along faces', 'Curves'],
+      ['part:bridge', 'Bridge', 'Join two curve ends smoothly', 'Curves'],
+      ['part:curve', 'Composite', 'Join curves and edges into one curve', 'Curves'],
+      ['part:thicken', 'Thicken', 'Give a surface a thickness: make a solid of it', 'Surfaces'],
+      ['part:offset-surface', 'Offset', 'Offset faces into a new surface', 'Surfaces'],
+      ['part:fill', 'Fill', 'Fill a closed loop of edges with a surface', 'Surfaces'],
+      ['part:delete-face', 'Delete face', 'Delete faces of a solid or a surface: heal the gap, cap it or leave it open', 'Surfaces'],
+    ] as const) {
+      fake(index, id, label, { tip, bench });
+    }
+    const found = (query: string) => index.search(query).map(m => m.tool.id);
+
+    for (const [query, id] of [
+      ['intersection curve', 'part:intersection-curve'],
+      ['projected curve', 'part:projected-curve'],
+      ['offset curve', 'part:offset-curve'],
+      ['offset surface', 'part:offset-surface'],
+      ['filled surface', 'part:fill'],
+      ['trim surface', 'part:split'],
+      ['delete face', 'part:delete-face'],
+      ['join curves', 'part:curve'],
+    ] as const) {
+      expect(found(query)[0], query).toBe(id);
+    }
+    // The two Offsets part by the word after them.
+    expect(found('offset curve')).not.toContain('part:offset-surface');
+    expect(found('offset surface')).not.toContain('part:offset-curve');
+
+    // Surface mode is the Surface tab of Extrude, Revolve, Sweep and Loft.
+    expect(found('surface mode')).toEqual(['part:extrude', 'part:loft', 'part:revolve', 'part:sweep']);
+    for (const [query, id] of [
+      ['extruded surface', 'part:extrude'],
+      ['revolved surface', 'part:revolve'],
+      ['surface of revolution', 'part:revolve'],
+      ['swept surface', 'part:sweep'],
+      ['lofted surface', 'part:loft'],
+      ['skin', 'part:loft'],
+    ] as const) {
+      expect(found(query)[0], query).toBe(id);
+    }
+    // "surface" lists the tools that make one or make a solid of one, Fill among them.
+    expect(found('surface')).toEqual(expect.arrayContaining([
+      'part:extrude', 'part:revolve', 'part:sweep', 'part:loft', 'part:thicken', 'part:offset-surface', 'part:fill',
+    ]));
+  });
+
   it('a second registration under an id replaces the first, and only the live entry can remove it', () => {
     const index = new ToolIndex();
     const a = fake(index, 'part:x', 'Old');

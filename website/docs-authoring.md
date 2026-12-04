@@ -286,13 +286,20 @@ Max dist / Center dist / Axis dist / Parallel dist / Angle*, plus *Total
 length / Total area*. Works the same on assembly instances. Unit menu:
 document unit / mm / in / *Same as project*.
 
-**Feature toolbar** (part mode) — **Sketch** (pick a face or plane), the
-create tools **Extrude**, **Revolve**, **Sweep**, **Loft**, **Wrap**,
-**Rib**, the pick tools **Fillet**, **Chamfer**, **Shell**, then
-**Plane**, **Repeat**, **Copy**, the
-**Curves** menu (**Helix**, **Intersect**, **Project**, **Offset**, **Bridge**, **Composite**) and the **Surfaces** menu (**Thicken**, **Offset**, **Fill**), **Mirror**,
-**Rotate**, **Boolean** (Fuse / Subtract / Common), and the structure tools
-**Part** (appends `part('Part N', () => {})`) and **Connector**. The pick
+**Feature toolbar** (part mode), left to right — **Undo** / **Redo**,
+**Find** (Quick Find), **Part** (appends `part('Part N', () => {})`), then
+**Sketch** (pick a face or plane), **Plane**, **Extrude**, **Revolve**,
+**Sweep**, **Loft**, **Shell**; the modify tools **Fillet**, **Chamfer**,
+**Draft**; **Wrap**, **Rib**, **Hole**; **Repeat**, **Copy**; **Boolean**
+(Fuse / Subtract / Common), **Split**; the **Transform** menu (**Mirror**,
+**Translate**, **Rotate**), the **Curves** menu (**Helix**, **Intersect**,
+**Project**, **Offset**, **Bridge**, **Composite**), the **Surfaces** menu
+(**Thicken**, **Offset**, **Fill**, **Delete face**); **Color**,
+**Connector**, and the **Custom** menu. Extrude, Revolve, Sweep and Loft
+open on **Solid** / **Surface** tabs. A menu tool pinned from its cell sits
+right after its menu's button. A tool that cannot run now is greyed
+(faded), never hidden: no tool disappears because of what the scene
+holds. The pick
 tools show a small panel with one value (**Radius** / **Distance** /
 **Thickness**, defaults 1 / 1 / -2) and take edge or face clicks in the
 viewport; right-clicking a pick opens the multi-select menu (tangent chain,
@@ -513,7 +520,7 @@ Dialog fields:
   feature it repeated). Repeat refuses connectors and points to Copy.
 - **Rotate**: tabs **Move** (turn in place) / **Copy** (keep originals, add
   turned copies); **Solids** slot; **Axis** slot; **Angle**.
-- **Split** (toolbar button in the transform group, tip *Split solids and
+- **Split** (toolbar button beside Boolean, tip *Split solids and
   surfaces*, Quick Find also by *trim*, *cut surface*, *split surface*; no
   Surfaces menu cell — surfaces are trimmed here with Keep Front / Back;
   dialog title **Split**, edit title **Edit split**; timeline row *Split n*): **Cut** row (prompt *Pick a plane, a

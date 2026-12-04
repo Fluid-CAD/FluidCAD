@@ -209,6 +209,15 @@ select(edge().from(a, b).circle())            // circle edges from either `a` or
 
 One instance of a `repeat()` pattern is a source object too: `select(edge().from(r.instance(1)).circle())` scopes the filter to the second instance of the repeat `r`. When the repeat clones a single feature, the instance also forwards that feature's accessors — `r.instance(1).endEdges()` — see [Selecting one instance](/docs/patterns/repeat#selecting-one-instance).
 
+### Of a solid or a surface
+
+```js
+edge().ofSolid().verticalTo("xy")   // the vertical edges of solids, never a surface's
+edge().ofSurface().circle()         // the circular edges of surfaces only
+```
+
+A model that also holds [surfaces](/docs/surfaces/introduction), an imported one or a skin built on the **Surface** tab, matches them like solids: these keep the filter on one kind. A [curve](/docs/curves/introduction) is of neither kind.
+
 ### Negation
 
 ```js
@@ -267,9 +276,11 @@ Rank filters evaluate over whatever the chain has kept so far: `face().planar().
 
 ```js
 face().circle()                // round flat faces: the outer boundary is one full circle (a washer counts)
+face().planar()                // flat faces
 face().cylinder()              // cylindrical faces
 face().cone()                  // conical faces
 face().sphere(20)              // spherical faces of diameter 20
+face().torus()                 // toroidal faces, such as a fillet along a circular edge
 face().revolved()              // a spline profile turned around an axis
 face().extruded()              // the wall of an extruded spline or ellipse
 face().freeform()              // everything else: a loft between unlike sections, a sculpted surface
@@ -313,6 +324,13 @@ select(face().from(a, b).cylinder())          // cylindrical faces from either o
 
 One instance of a pattern is a source object too: `select(edge().from(r.instance(1)).circle())` scopes the filter to the second instance of the repeat `r`. When the repeat clones a single feature, the instance also forwards that feature's accessors — `r.instance(1).endEdges()` — see [Selecting one instance](/docs/patterns/repeat#selecting-one-instance).
 
+### Of a solid or a surface
+
+```js
+face().planar().ofSolid()      // the flat faces of solids, leaving out a flat surface
+face().ofSurface()             // every face of every surface
+```
+
 ### Negation
 
 ```js
@@ -341,6 +359,24 @@ select(edge().boundary().nearest("z").withChain())  // the rim loops that touch 
 ```
 
 A `withChain()` with no seed at all is an error where it is written, since every match would be a seed and the chain would add nothing.
+
+## Selecting free-form geometry
+
+A lofted wall, a fill or an imported skin has no plane to sit on and no axis to turn about, and its size moves with every dimension upstream. Filters that test where a face or an edge is — `onPlane()`, `above()`, `farthest()` — then pick by coordinates that change when the model does. What stays true through an edit is which faces touch which, so name free-form geometry by its neighbours:
+
+| You want | Topology | Rather than |
+|----------|----------|-------------|
+| The open rim of a surface | `s.boundaryEdges()`, `edge().boundary()` | `edge().onPlane("xy", 60)` at the rim's height |
+| One loop of the rim | `edge().boundary().nearest("z").withChain()` | listing its edges by index |
+| Where a flat cap meets a lofted wall | `edge().between(face().planar(), face().freeform())` | `edge().onPlane(...)` at the cap's height |
+| Where two features meet | `edge().between(wall.sideFaces(), cap.endFaces())` | an edge index, which moves as the faces are rebuilt |
+| The outline of a group of faces | `edge().boundaryOf(pocket.internalFaces())` | the edges one by one |
+| The faces along a rim or next to a feature | `face().adjacentTo(select(edge().boundary()))`, `face().adjacentTo(fl.faces())` | `face().above("xy", 10)` |
+| A free-form face that faces one way | `face().freeform().facing("z")` | `face().farthest("z")` |
+
+Rank and position filters still have their place: within what a topological filter kept, `nearest("z")` picks between two rims of a tube, and a rank written as the last step seeds a [chain](#picking-one-and-growing-a-chain). Lead with how the geometry connects and rank within it, not the other way round.
+
+The [vase](/docs/surfaces/workflow) closes its bottom with `skin.startEdges()`, the bucket of the loft's first profile, and so needs no filter at all: a feature's own buckets are the most stable names a free-form shape has.
 
 ## Using selections
 

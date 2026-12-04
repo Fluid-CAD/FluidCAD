@@ -626,7 +626,7 @@ describe("curve(...parts)", () => {
       const surface = curve(a, seg([10, 0], [20, 0]), sheet) as unknown as CompositeCurve;
       render();
 
-      expect(faces.getError()).toMatch(/^curve: piece 1 is a face selection; pick its edges\.\nHint: Select the edges of those faces/);
+      expect(faces.getError()).toMatch(/^curve: piece 1 is a face selection; pick its edges\.\nHint: Select the edges round those faces, for example select\(edge\(\)\.boundaryOf\(face\(\)…\)\)\.$/);
       expect(solid.getError()).toMatch(/^curve: piece 2 is a solid; pick the edges to use\.\nHint: Select the edges/);
       expect(surface.getError()).toMatch(/^curve: piece 3 is a surface; pick the edges to use\./);
     });

@@ -521,7 +521,7 @@ export class CurveOperand {
   static faceRefusal(label: string): BuildError {
     return new BuildError(
       `${label} is a face selection; pick its edges.`,
-      `Select the edges of those faces, for example select(edge().belongsToFace(face()…)).`,
+      `Select the edges round those faces, for example select(edge().boundaryOf(face()…)).`,
     );
   }
 

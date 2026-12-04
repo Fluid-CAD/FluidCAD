@@ -182,7 +182,7 @@ method: `const g = curve(a, b); loft(p1, p2).guides(g);`.
 | No parts (thrown where the statement is written) | `curve: give at least one curve or edge.` |
 | A part that is no scene object — a number, a string, a filter, a nested list (thrown where the statement is written) | `curve: piece 2 must be a curve — a sketch, a curve or a selection of edges; got 3.` |
 | Inside a sketch (thrown where the statement is written) | `curve: is written outside a sketch; inside one, edges that meet already form one curve.` |
-| A part is a face selection | `curve: piece 1 is a face selection; pick its edges.` Hint: `Select the edges of those faces, for example select(edge().belongsToFace(face()…)).` |
+| A part is a face selection | `curve: piece 1 is a face selection; pick its edges.` Hint: `Select the edges round those faces, for example select(edge().boundaryOf(face()…)).` |
 | A part is a solid or a surface | `curve: piece 2 is a solid; pick the edges to use.` (or `a surface`) Hint: `Select the edges, for example select(edge().from(…)), or draw the curve in a sketch.` |
 | A part holds no edge (an empty sketch, a point) | `curve: piece 3 has no edges to build a curve from.` Hint: `Pass a sketch, a curve or a selection of edges.` |
 | The pieces branch | `curve: the pieces branch at (x, y, z); a curve cannot fork.` Hint: `Leave out one of the pieces that meet there, or give each branch a curve of its own.` |

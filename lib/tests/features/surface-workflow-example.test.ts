@@ -53,6 +53,6 @@ describe("the surface workflow example", () => {
     const { solids, surfaces } = bodies(build("thicken"));
     expect(surfaces).toHaveLength(0);
     expect(solids).toHaveLength(1);
-    expect(ShapeProps.getProperties(solids[0].getShape()).volumeMm3).toBeCloseTo(18986.649, 2);
+    expect(ShapeProps.getProperties(solids[0].getShape()).volumeMm3).toBeCloseTo(19089.9, 0);
   });
 });

@@ -1,4 +1,4 @@
-import type { TopoDS_Shape } from "ocjs-fluidcad";
+import type { GProp_GProps, TopoDS_Shape } from "ocjs-fluidcad";
 import { getOC } from "./init.js";
 import type { Shape } from "../common/shape.js";
 import { ShapeOps } from "./shape-ops.js";
@@ -38,7 +38,28 @@ export interface ShapeProperties {
  */
 export type OwnerMeasure = { kind: 'surface'; area: number } | { kind: 'curve'; length: number };
 
+/** A volume and the centre of it. */
+export type VolumeIntegral = { volume: number; centroid: { x: number; y: number; z: number } };
+
 export class ShapeProps {
+
+  /** The relative error the eps-driven integration of {@link integrateVolume} refines to. */
+  private static readonly VOLUME_EPS = 1e-6;
+
+  /**
+   * The error estimate its Gauss-Kronrod check stops at. The estimate is
+   * generous: at this setting the check measured within 0.04% on every body
+   * tried, in milliseconds.
+   */
+  private static readonly VOLUME_CHECK_EPS = 1e-2;
+
+  /**
+   * How far, relative to the volume, the two integrations may part and
+   * still agree: above what the check itself is off by (0.04% on a wrap()
+   * pad), below what a failed convergence showed (0.5% on a thickened loft).
+   */
+  private static readonly VOLUME_AGREEMENT = 1e-3;
+
   /** {@link OwnerMeasure} of the shape a face or an edge was picked on; undefined for a solid or anything else. */
   static ownerMeasure(owner: Shape): OwnerMeasure | undefined {
     if (owner.isSolid()) {
@@ -102,16 +123,7 @@ export class ShapeProps {
   static getProperties(shape: TopoDS_Shape): SolidProperties {
     const oc = getOC();
 
-    const volumeProps = new oc.GProp_GProps();
-    // Eps-driven adaptive integration: the default fixed-order quadrature
-    // under-integrates faces trimmed by fitted B-spline pcurves (seen with
-    // wrap() pads — ~7% volume error) while this overload stays exact.
-    oc.BRepGProp.VolumeProperties(shape, volumeProps, 1e-6, false, false);
-    const volumeMm3 = volumeProps.Mass();
-    const cog = volumeProps.CentreOfMass();
-    const centroid = { x: cog.X(), y: cog.Y(), z: cog.Z() };
-    cog.delete();
-    volumeProps.delete();
+    const { volume: volumeMm3, centroid } = ShapeProps.integrateVolume(shape);
 
     const surfaceProps = new oc.GProp_GProps();
     oc.BRepGProp.SurfaceProperties(shape, surfaceProps, false, false);
@@ -119,6 +131,49 @@ export class ShapeProps {
     surfaceProps.delete();
 
     return { volumeMm3, surfaceAreaMm2, centroid };
+  }
+
+  /**
+   * Signed volume and centre of mass, integrated two ways and cross-checked,
+   * since no one integration of the kernel's holds on every kind of face:
+   *
+   * - the eps-driven `VolumeProperties` is exact where it converges, faces
+   *   trimmed by fitted B-spline pcurves included (the fixed-order
+   *   quadrature measures a wrap() pad about 7% low). On some free-form
+   *   faces it settles on a wrong value while reporting a tiny error: a
+   *   thickened loft measured 0.5% low, its centre 0.6 off its axis of
+   *   symmetry, and differently at every eps;
+   * - the Gauss-Kronrod `VolumePropertiesGK`, by spans, holds on those
+   *   faces, a little less exactly on the pcurve-trimmed ones, and at a
+   *   tight eps takes minutes on a few.
+   *
+   * So the first is the answer wherever the second, run loosely
+   * ({@link VOLUME_CHECK_EPS}), agrees with it within
+   * {@link VOLUME_AGREEMENT}; where they part, the first did not converge
+   * and the second is the answer.
+   */
+  static integrateVolume(shape: TopoDS_Shape): VolumeIntegral {
+    const oc = getOC();
+    const exact = ShapeProps.integral(props => oc.BRepGProp.VolumeProperties(shape, props, ShapeProps.VOLUME_EPS, false, false));
+    // OnlyClosed, IsUseSpan, CGFlag (the centre is wanted), IFlag (no inertia), SkipShared.
+    const check = ShapeProps.integral(props => oc.BRepGProp.VolumePropertiesGK(
+      shape, props, ShapeProps.VOLUME_CHECK_EPS, false, true, true, false, false,
+    ));
+    const agree = Math.abs(exact.volume - check.volume) <= ShapeProps.VOLUME_AGREEMENT * Math.abs(check.volume);
+    return agree ? exact : check;
+  }
+
+  private static integral(integrate: (props: GProp_GProps) => void): VolumeIntegral {
+    const props = new (getOC().GProp_GProps)();
+    try {
+      integrate(props);
+      const cog = props.CentreOfMass();
+      const centroid = { x: cog.X(), y: cog.Y(), z: cog.Z() };
+      cog.delete();
+      return { volume: props.Mass(), centroid };
+    } finally {
+      props.delete();
+    }
   }
 
   /**

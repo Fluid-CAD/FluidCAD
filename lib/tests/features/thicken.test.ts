@@ -116,9 +116,9 @@ describe("thicken", () => {
     // bottom outside their corner, and cannot offset an offset of the two a
     // second time: the corner is rounded, and both sides start from the vase.
     it.each([
-      ["inward, its inside corner cut back", (s: Chain) => thicken(-2, s), 18986.6, 5],
-      ["outward, its outside corner rounded", (s: Chain) => thicken(2, s), 21320.7, 6],
-      ["half to each side", (s: Chain) => thicken(2, s).symmetric(), 20175.9, 6],
+      ["inward, its inside corner cut back", (s: Chain) => thicken(-2, s), 19089.9, 5],
+      ["outward, its outside corner rounded", (s: Chain) => thicken(2, s), 21421.1, 6],
+      ["half to each side", (s: Chain) => thicken(2, s).symmetric(), 20266.6, 6],
     ] as const)("thickens a free-form surface with a sharp edge %s", (_side, make, volume, faces) => {
       const t = make(vase());
       render();

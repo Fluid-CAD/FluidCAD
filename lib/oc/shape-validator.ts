@@ -1,6 +1,7 @@
 import type { TopAbs_ShapeEnum, TopoDS_Shape } from "ocjs-fluidcad";
 import { getOC } from "./init.js";
 import { Explorer } from "./explorer.js";
+import { ShapeProps } from "./props.js";
 
 /**
  * The closed vocabulary of what a shape check can find. Every kind maps to
@@ -70,12 +71,6 @@ export class ShapeValidator {
   static readonly UNAVAILABLE: Readonly<Record<string, string>> = {
     selfIntersecting: 'not checked: BRepAlgoAPI_Check self-interference analysis is an explicit diagnostic, not an automatic build or inspection check',
   };
-
-  /**
-   * The eps-driven volume integration `ShapeProps` uses — the fixed-order
-   * quadrature under-integrates faces trimmed by fitted pcurves.
-   */
-  private static readonly VOLUME_EPS = 1e-6;
 
   static validate(shape: TopoDS_Shape, expect: ShapeExpectation = 'solid'): ShapeValidation {
     const oc = getOC();
@@ -208,14 +203,7 @@ export class ShapeValidator {
    * common-volume verdict must integrate the way the validator's does.
    */
   static signedVolume(solid: TopoDS_Shape): number {
-    const oc = getOC();
-    const props = new oc.GProp_GProps();
-    try {
-      oc.BRepGProp.VolumeProperties(solid, props, ShapeValidator.VOLUME_EPS, false, false);
-      return props.Mass();
-    } finally {
-      props.delete();
-    }
+    return ShapeProps.integrateVolume(solid).volume;
   }
 
   private static describeContents(faces: number, edges: number, shells: number): string {

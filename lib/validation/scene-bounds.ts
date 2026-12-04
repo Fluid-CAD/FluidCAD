@@ -7,7 +7,7 @@ import { RenderedSolidPool } from "./rendered-pool.js";
 
 /**
  * The overall bounds of what a scene renders: the union of the exact
- * (`Bnd_Box`, not triangulation) bounds of every solid of the default pool
+ * bounds ({@link ShapeInterference.exactBounds}) of every solid of the default pool
  * ({@link RenderedSolidPool}) — so a solid a later cut consumed or a
  * rollback hid is not counted. In an assembly each solid is bounded once
  * per instance showing it, where the mates put that instance
@@ -36,14 +36,14 @@ export class SceneBounds {
     for (const candidate of RenderedSolidPool.renderedSolids(scene)) {
       const shape = candidate.shape.getShape();
       if (!instances) {
-        add(ShapeInterference.bounds(shape));
+        add(ShapeInterference.exactBounds(shape));
         continue;
       }
       const part = scene.findEnclosingPart(candidate.object);
       for (const instanceId of instances.get(part?.id ?? '') ?? []) {
         const posed = ShapeInterference.pose(shape, poses?.get(instanceId));
         try {
-          add(posed.bounds);
+          add(ShapeInterference.exactBounds(posed.shape));
         } finally {
           posed.dispose();
         }

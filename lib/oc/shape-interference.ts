@@ -1,6 +1,7 @@
 import type { BRepAlgoAPI_Common, TopoDS_Shape } from "ocjs-fluidcad";
 import { getOC } from "./init.js";
 import { Convert } from "./convert.js";
+import { ShapeOps } from "./shape-ops.js";
 import { ShapeValidator } from "./shape-validator.js";
 import type { MeasurePose } from "./measure/measure-types.js";
 import { BooleanBuilders } from "./boolean-builders.js";
@@ -53,8 +54,9 @@ export class ShapeInterference {
    * World bounds read from the B-rep, not the triangulation, so an unmeshed
    * body is still bounded. Loose, not exact: `BRepBndLib.Add` boxes a
    * free-form face by its control points, which can stand well outside it.
-   * That is safe for {@link boundsOverlap}, which only needs a box that holds
-   * the shape.
+   * That is cheap, and safe for {@link boundsOverlap}, which only needs a
+   * box that holds the shape; what is reported as a body's size is
+   * {@link exactBounds}.
    */
   static bounds(shape: TopoDS_Shape): WorldBounds {
     const oc = getOC();
@@ -70,6 +72,17 @@ export class ShapeInterference {
     } finally {
       box.delete();
     }
+  }
+
+  /**
+   * The tight world bounds of the shape's geometry
+   * ({@link ShapeOps.getExactBoundingBoxRaw}): the box a render or a scene
+   * summary reports. Slower than {@link bounds} on free-form faces, which
+   * the kernel bounds by search.
+   */
+  static exactBounds(shape: TopoDS_Shape): WorldBounds {
+    const box = ShapeOps.getExactBoundingBoxRaw(shape);
+    return { min: [box.minX, box.minY, box.minZ], max: [box.maxX, box.maxY, box.maxZ] };
   }
 
   /**

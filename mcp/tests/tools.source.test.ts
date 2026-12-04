@@ -1203,8 +1203,9 @@ describe('list_fluid_files', () => {
 
 // The tool descriptions are where an agent learns what `render.changes`
 // means; the skill only says when to read it. Pin the contract: what the
-// summary lists, that bounds are exact and volumes are not included, and
-// the input that turns it off.
+// summary lists, that bounds can be loose around free-form faces (the tight
+// box is get_shape_properties') and volumes are not included, and the input
+// that turns it off.
 describe('change summary descriptions', () => {
   it('write_file, edit_range and recompute describe render.changes and takes includeChanges', async () => {
     const server = buildServer();
@@ -1223,10 +1224,11 @@ describe('change summary descriptions', () => {
         const includeChanges = (tool!.inputSchema as any).properties?.includeChanges;
         expect(includeChanges, `${name}.includeChanges`).toBeDefined();
         expect(includeChanges.description).toContain('Default true');
-        expect(includeChanges.description).toContain('exact bounds');
+        expect(includeChanges.description).toContain('bounds before and after');
         expect(includeChanges.description).toContain('no volumes');
       }
       expect(byName.get('write_file')!.description).toContain('volumes are not included');
+      expect(byName.get('write_file')!.description).toContain('`boundingBox` is the tight one');
       // A params file is a dependency write: the agent learns the state it
       // gets with nothing open and the guard that lints the file's own rules.
       for (const name of ['write_file', 'edit_range']) {

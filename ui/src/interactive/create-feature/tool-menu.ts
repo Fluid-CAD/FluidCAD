@@ -6,7 +6,9 @@ import { ICON_IMG_FALLBACK } from '../../ui/object-icons';
 import { showPopupMenu } from '../../ui/popup-menu';
 import { isShownOnBar, toolIndex, type QuickFindTool } from '../../ui/quick-find/tool-index';
 import type { ToolbarPins } from '../../ui/toolbar-pins';
-import { TOOLBAR_BTN_ACTIVE, TOOLBAR_BTN_BASE, TOOLBAR_BTN_ICON, TOOLBAR_BTN_LABEL } from '../../ui/toolbar-styles';
+import {
+  TOOLBAR_BTN_ACTIVE, TOOLBAR_BTN_BASE, TOOLBAR_BTN_DISABLED, TOOLBAR_BTN_ICON, TOOLBAR_BTN_LABEL,
+} from '../../ui/toolbar-styles';
 import { viewportChrome } from '../../ui/viewport-chrome';
 import type { FeatureLauncher } from './feature-button';
 import type { SketchHideable } from './finish-sketch-button';
@@ -92,7 +94,7 @@ const GRIDS: Record<2 | 3, string> = {
   3: 'grid grid-cols-[repeat(3,minmax(0,5.5rem))] gap-1',
 };
 // The toolbar's own idle and armed looks, stretched to the cell.
-const CELL_SHAPE = 'btn btn-sm h-auto w-full min-w-0 flex-col gap-1 px-1 py-2';
+const CELL_SHAPE = `btn btn-sm h-auto w-full min-w-0 flex-col gap-1 px-1 py-2 ${TOOLBAR_BTN_DISABLED}`;
 const CELL_BASE = `${CELL_SHAPE} btn-ghost text-base-content/70`;
 const CELL_ACTIVE = `${CELL_SHAPE} btn-soft btn-primary`;
 const CELL_LABEL = 'block max-w-full truncate text-[11px] leading-tight';

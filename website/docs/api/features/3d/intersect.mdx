@@ -1,7 +1,7 @@
 ---
 sidebar_position: 18.5
 title: "intersect"
-description: "[3D] The curve where two sets of faces meet, written outside a sketch. The result holds one wire per connected chain of intersection edges, in an order that does not change between rebuilds: `edges()`, `start()` and `end()` read it. The faces are read, not used up."
+description: "[3D] The curve where two sets of faces meet, written outside a sketch. The result holds one curve per connected chain of intersection edges, in an order that does not change between rebuilds: `edges()`, `start()` and `end()` read it. The faces are read, not used up."
 ---
 
 import intersect_curveExample from '!!raw-loader!../../_examples/intersect-curve.js';
@@ -10,7 +10,7 @@ import CodeBlock from '@theme/CodeBlock';
 # intersect()
 
 [3D] The curve where two sets of faces meet, written outside a sketch.
-The result holds one wire per connected chain of intersection edges, in
+The result holds one curve per connected chain of intersection edges, in
 an order that does not change between rebuilds: `edges()`, `start()`
 and `end()` read it. The faces are read, not used up.
 
@@ -30,7 +30,7 @@ intersect(first: SceneObject | SceneObject[], second: SceneObject | SceneObject[
 ```
 
 [3D] The curve where two sets of faces meet, written outside a sketch.
-The result holds one wire per connected chain of intersection edges, in
+The result holds one curve per connected chain of intersection edges, in
 an order that does not change between rebuilds: `edges()`, `start()`
 and `end()` read it. The faces are read, not used up.
 

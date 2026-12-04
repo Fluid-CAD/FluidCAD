@@ -26,7 +26,7 @@ profile's curves along the path without filling them, leaving a surface.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `path` | [SceneObject](/docs/api/types/scene-object) | The path to sweep along (edges/wire) |
+| `path` | [SceneObject](/docs/api/types/scene-object) | The path to sweep along: a sketch, a curve or a selection of edges |
 
 ---
 
@@ -39,7 +39,7 @@ profile's curves along the path without filling them, leaving a surface.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `path` | [SceneObject](/docs/api/types/scene-object) | The path to sweep along (edges/wire) |
+| `path` | [SceneObject](/docs/api/types/scene-object) | The path to sweep along: a sketch, a curve or a selection of edges |
 | `target` | [SceneObject](/docs/api/types/scene-object) | The sketch to sweep; with `.surface()`, a sketch, one of its entities (`s.geometries.l1`), a curve or a selection of edges *(optional)* |
 
 ---
@@ -54,5 +54,5 @@ together where they meet.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `path` | [SceneObject](/docs/api/types/scene-object) | The path to sweep along (edges/wire) |
+| `path` | [SceneObject](/docs/api/types/scene-object) | The path to sweep along: a sketch, a curve or a selection of edges |
 | `...profiles` | [SceneObject](/docs/api/types/scene-object)[] | The profiles: sketches, single entities of a sketch (`s.geometries.l1`), curves, selections of edges *(optional)* |

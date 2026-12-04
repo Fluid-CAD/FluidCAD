@@ -24,8 +24,11 @@ const RENDER_ORDER = 4;
  * hands it the hovers and clicks that land on a region and keeps the rest.
  */
 export class RegionPickOverlay implements PickOverlay {
-  /** A region was clicked: `picked` is the state the click asks for. */
-  onToggle?: (key: string, picked: boolean) => void;
+  /**
+   * A region was clicked: its position in the region list — never its key,
+   * which regions that read the same share — and the state the click asks for.
+   */
+  onToggle?: (index: number, picked: boolean) => void;
 
   private group = new Group();
   private faces: RegionMetaFaceMesh[] = [];
@@ -52,7 +55,7 @@ export class RegionPickOverlay implements PickOverlay {
   set(regions: SketchRegionEntry[]): void {
     // The region under the pointer stays lit across a redraw — a click
     // redraws, and the pointer has not moved.
-    const hoveredKey = this.hovered?.key ?? null;
+    const hoveredIndex = this.hovered?.index ?? null;
     this.clear();
     for (const region of regions) {
       const face = new RegionMetaFaceMesh({
@@ -69,7 +72,7 @@ export class RegionPickOverlay implements PickOverlay {
     // Pick candidates are filtered per node, not per subtree — tag the faces
     // too, so the viewer's own picking never sees the overlay.
     this.group.traverse(node => { node.userData.isMetaShape = true; });
-    this.setHovered(hoveredKey === null ? null : this.faces.find(face => face.key === hoveredKey) ?? null);
+    this.setHovered(hoveredIndex === null ? null : this.faces.find(face => face.index === hoveredIndex) ?? null);
     this.viewer.sceneContext.requestRender();
   }
 
@@ -87,8 +90,8 @@ export class RegionPickOverlay implements PickOverlay {
 
   clickAt(clientX: number, clientY: number): void {
     const face = this.faceAt(clientX, clientY);
-    if (face && face.key !== null) {
-      this.onToggle?.(face.key, !face.isSelected);
+    if (face && face.index !== null) {
+      this.onToggle?.(face.index, !face.isSelected);
     }
   }
 

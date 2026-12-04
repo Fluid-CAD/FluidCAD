@@ -78,7 +78,10 @@ function stubViewer() {
 /** Client coordinates of a world point in the stub viewer's window. */
 const at = (x: number, y: number): [number, number] => [(x + 2) * 100, (2 - y) * 100];
 
-function mount(regions: SketchRegionEntry[]) {
+function mount(listed: SketchRegionEntry[]) {
+  // The server numbers the regions: a position in its list is what tells
+  // one from another, where two can share a key.
+  const regions = listed.map((region, index) => ({ ...region, index }));
   vi.mocked(api.fetchSketchRegions).mockImplementation(async () => regions.map(region => ({ ...region })));
   const { viewer, scene, state } = stubViewer();
   const host = document.createElement('div');
@@ -100,8 +103,19 @@ function mount(regions: SketchRegionEntry[]) {
     });
     return tints;
   };
+  /** The positions of the drawn regions in the region list. */
+  const lit = () => {
+    const indexes = new Set<number>();
+    scene.traverse(node => {
+      const mesh = node as Mesh;
+      if (mesh.isMesh && mesh.visible) {
+        indexes.add((mesh.parent as unknown as { index: number }).index);
+      }
+    });
+    return [...indexes].sort();
+  };
   const settle = () => new Promise(resolve => setTimeout(resolve));
-  return { picker, dialog, state, host, drawn, settle };
+  return { picker, dialog, state, host, drawn, lit, settle };
 }
 
 describe('RegionPicker', () => {
@@ -201,6 +215,55 @@ describe('RegionPicker', () => {
     state.overlay!.clickAt(...at(1, 0.5));
     expect(picker.picks).toEqual([{ name: 'pocket', items: [{ line: 4, callee: 'rect', far: false }] }]);
     expect(Object.keys(drawn())).toEqual(['a']);
+  });
+
+  it('picks one of two regions that read the same, by its place in the list and with its own corner', async () => {
+    // Two bumps a wavy spline cuts off a line: one key, one boundary, and a
+    // corner each that tells them apart.
+    const l1 = { line: 4, callee: 'line' };
+    const sp1 = { line: 5, callee: 'spline' };
+    const items = [{ ...l1, far: false }, { ...sp1, far: true }];
+    const bump = (x: number, n: number) => square('line#1 far(spline#1)', x, { items, crossing: { a: l1, b: sp1, n } });
+    const { picker, state, lit, settle } = mount([bump(-1.5, 1), bump(0.5, 5)]);
+    picker.sync();
+    await settle();
+    const overlay = state.overlay!;
+
+    overlay.hoverAt(...at(1, 0.5));
+    expect(lit()).toEqual([1]);
+    overlay.clearHover();
+    expect(lit()).toEqual([]);
+    overlay.clickAt(...at(1, 0.5));
+    expect(lit()).toEqual([1]);
+    expect(picker.picks).toEqual([{ items, crossing: { a: l1, b: sp1, n: 5 } }]);
+    expect(picker.ghostPicks()).toEqual(picker.picks);
+    // The refetch sends the corner, so the server marks that bump alone.
+    picker.refresh();
+    expect(vi.mocked(api.fetchSketchRegions).mock.calls.at(-1)![0].picks).toEqual(picker.picks);
+
+    // Its twin is picked beside it — every region, so the whole sketch — and dropped alone.
+    overlay.clickAt(...at(-1, 0.5));
+    expect(lit()).toEqual([0, 1]);
+    expect(picker.picks).toEqual([]);
+    overlay.clickAt(...at(1, 0.5));
+    expect(lit()).toEqual([0]);
+    expect(picker.picks).toEqual([{ items, crossing: { a: l1, b: sp1, n: 1 } }]);
+  });
+
+  it('hands the picks out as copies, corner included', async () => {
+    const l1 = { line: 4, callee: 'line' };
+    const sp1 = { line: 5, callee: 'spline' };
+    const { picker, state, settle } = mount([
+      square('a', -1.5, { items: [{ ...l1, far: false }], crossing: { a: l1, b: sp1, n: 2 } }),
+      square('b', 0.5),
+    ]);
+    picker.sync();
+    await settle();
+    state.overlay!.clickAt(...at(-1, 0.5));
+    const first = picker.picks;
+    first[0].crossing!.a.line = 99;
+    first[0].crossing!.n = 7;
+    expect(picker.picks).toEqual([{ items: [{ ...l1, far: false }], crossing: { a: l1, b: sp1, n: 2 } }]);
   });
 
   it('takes the layer off while the dialog picks faces, keeping the picks', async () => {

@@ -1,6 +1,6 @@
 // Region picks (.region(...) and the region() declarations behind it) off the wire, and their limits.
 
-import type { RegionItemRefSpec, RegionPickSpec } from '../../apply-feature-edit/index.ts';
+import type { RegionCrossingRefSpec, RegionEdgeRefSpec, RegionItemRefSpec, RegionPickSpec } from '../../apply-feature-edit/index.ts';
 
 /** How many regions a `.region(…)` chain can name — a dialog pick list, not a bulk API. */
 export const MAX_REGION_PICKS = 64;
@@ -12,8 +12,11 @@ const NAME_PATTERN = /^[^\n\r'\\]{1,128}$/;
 const CALLEE_PATTERN = /^[A-Za-z_$][\w$]*$/;
 const EDGE_PATTERN = /^[\w$]+(?:\.[\w$]+)*$/;
 
-/** One boundary item off the wire, or null for anything malformed. */
-function validateRegionItem(raw: unknown): RegionItemRefSpec | null {
+/** How far a `crossing()` may count — a curve that meets another more often than this is not a dialog pick. */
+const MAX_CROSSING_COUNT = 100_000;
+
+/** One sketch edge off the wire (a statement, or one edge of it), or null for anything malformed. */
+function validateRegionEdge(raw: unknown): RegionEdgeRefSpec | null {
   if (typeof raw !== 'object' || raw === null) {
     return null;
   }
@@ -30,16 +33,35 @@ function validateRegionItem(raw: unknown): RegionItemRefSpec | null {
   if (item.edge !== undefined && (typeof item.edge !== 'string' || !EDGE_PATTERN.test(item.edge))) {
     return null;
   }
-  if (typeof item.far !== 'boolean') {
-    return null;
-  }
   return {
     line: item.line as number,
     ...(item.occurrence !== undefined ? { occurrence: item.occurrence as number } : {}),
     callee: item.callee,
     ...(item.edge !== undefined ? { edge: item.edge as string } : {}),
-    far: item.far,
   };
+}
+
+/** One boundary item off the wire, or null for anything malformed. */
+function validateRegionItem(raw: unknown): RegionItemRefSpec | null {
+  const edge = validateRegionEdge(raw);
+  if (!edge || typeof (raw as Record<string, unknown>).far !== 'boolean') {
+    return null;
+  }
+  return { ...edge, far: (raw as { far: boolean }).far };
+}
+
+/** A pick's corner off the wire (`{a, b, n}`), or null for anything malformed. */
+function validateRegionCrossing(raw: unknown): RegionCrossingRefSpec | null {
+  if (typeof raw !== 'object' || raw === null) {
+    return null;
+  }
+  const crossing = raw as Record<string, unknown>;
+  const a = validateRegionEdge(crossing.a);
+  const b = validateRegionEdge(crossing.b);
+  if (!a || !b || !Number.isInteger(crossing.n) || (crossing.n as number) < 1 || (crossing.n as number) > MAX_CROSSING_COUNT) {
+    return null;
+  }
+  return { a, b, n: crossing.n as number };
 }
 
 /**
@@ -73,6 +95,16 @@ function validateRegionPick(raw: unknown): RegionPickSpec | null {
     }
     out.items = items;
   }
+  if (pick.crossing !== undefined && pick.crossing !== null) {
+    const crossing = validateRegionCrossing(pick.crossing);
+    if (!crossing) {
+      return null;
+    }
+    // The corner belongs to a boundary: beside a bare name it says nothing.
+    if (out.items !== undefined && out.items.length > 0) {
+      out.crossing = crossing;
+    }
+  }
   if (out.name === undefined && (out.items === undefined || out.items.length === 0)) {
     return null;
   }
@@ -93,7 +125,7 @@ export function validateRegionPicks(body: any): { regions: RegionPickSpec[] } | 
   for (const entry of raw) {
     const pick = validateRegionPick(entry);
     if (pick === null) {
-      return { error: 'each region pick names a declared region ({name}) and/or its boundary ({items: [{line, callee, far}]})' };
+      return { error: 'each region pick names a declared region ({name}) and/or its boundary ({items: [{line, callee, far}]}, with an optional corner {crossing: {a, b, n}})' };
     }
     regions.push(pick);
   }

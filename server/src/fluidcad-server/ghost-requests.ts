@@ -1,6 +1,6 @@
 // Feature ghost (live preview) requests, their geometry references, and the sketch-region preview contracts.
 
-import type { RegionItemRefSpec, RegionPickSpec } from '../apply-feature-edit/value-expr.ts';
+import type { RegionCrossingRefSpec, RegionItemRefSpec, RegionPickSpec } from '../apply-feature-edit/value-expr.ts';
 
 /**
  * A live dialog geometry request ("ghost"), every dialog value already
@@ -972,6 +972,8 @@ export type SketchRegionPreview = {
   name: string | null;
   /** The boundary a pick writes into a `region()` declaration. */
   items: RegionItemRefSpec[];
+  /** The corner a pick writes beside it, for a region its boundary does not tell from another. */
+  crossing?: RegionCrossingRefSpec;
   selected: boolean;
   meshes: any[];
 };

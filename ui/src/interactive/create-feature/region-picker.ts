@@ -22,8 +22,9 @@ export type RegionProfileRef = { filePath: string; line: number };
  *
  * The picks are dialog state like the scope chips — nothing is written
  * until Apply. A pick travels as the region's declared name when the sketch
- * already declares it, else as its boundary, which Apply declares. The
- * picks follow the profile: choosing a different sketch drops them (its
+ * already declares it, else as its boundary, which Apply declares — with
+ * the corner that tells the region from one that reads the same, where the
+ * server lists one. The picks follow the profile: choosing a different sketch drops them (its
  * regions mean nothing there), and an edit session's seed — the statement's
  * own names — comes back when the slot returns to that sketch.
  */
@@ -56,7 +57,7 @@ export class RegionPicker {
     },
   ) {
     this.overlay = new RegionPickOverlay(viewer);
-    this.overlay.onToggle = (key, picked) => this.togglePick(key, picked);
+    this.overlay.onToggle = (index, picked) => this.togglePick(index, picked);
     this.control.onClear = () => this.clear();
   }
 
@@ -141,7 +142,11 @@ export class RegionPicker {
 
   /** The picks as the dialog holds them — the regions lit in the viewport. */
   private heldPicks(): RegionPick[] {
-    return this.picked.map(pick => ({ ...pick, ...(pick.items ? { items: pick.items.map(item => ({ ...item })) } : {}) }));
+    return this.picked.map(pick => ({
+      ...pick,
+      ...(pick.items ? { items: pick.items.map(item => ({ ...item })) } : {}),
+      ...(pick.crossing ? { crossing: { a: { ...pick.crossing.a }, b: { ...pick.crossing.b }, n: pick.crossing.n } } : {}),
+    }));
   }
 
   /** Every region of the profile is picked. Unknown until the regions are read. */
@@ -181,11 +186,14 @@ export class RegionPicker {
    * drops out the first time the user touches the set, exactly as the
    * kernel would have ignored it. A lit region travels by its declared name
    * when it has one, else by its boundary; a region whose boundary cannot
-   * be written (no source locations) is left unpicked.
+   * be written (no source locations) is left unpicked. The clicked region
+   * is the one at `index` in the region list: its key is only a label, and
+   * regions that read the same (the cells a wavy spline cuts off a line)
+   * share it.
    */
-  private togglePick(key: string, picked: boolean): void {
+  private togglePick(index: number, picked: boolean): void {
     for (const region of this.regions) {
-      if (region.key === key) {
+      if (region.index === index) {
         region.selected = picked && (region.name !== null || region.items.length > 0);
       }
     }
@@ -194,6 +202,7 @@ export class RegionPicker {
       .map(region => ({
         ...(region.name !== null ? { name: region.name } : {}),
         ...(region.items.length > 0 ? { items: region.items } : {}),
+        ...(region.items.length > 0 && region.crossing ? { crossing: region.crossing } : {}),
       }));
     this.redraw();
     this.render();

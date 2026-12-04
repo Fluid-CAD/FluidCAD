@@ -1,7 +1,7 @@
 ---
 sidebar_position: 13
 title: "region"
-description: "Declares a named region of the sketch: the closed area bounded by the listed entities, which a 3D operation on the sketch selects with `.region(name)`. List the entities on the region's outer loop (holes never count); wrap an entity in `far()` when the region lies on its far side — outside a circle, or on the right of a line's own direction. Clicking a region in the viewport while an extrude, revolve, sweep or wrap dialog is open writes these declarations."
+description: "Declares a named region of the sketch: the closed area bounded by the listed entities, which a 3D operation on the sketch selects with `.region(name)`. List the entities on the region's outer loop (holes never count); wrap an entity in `far()` when the region lies on its far side — outside a circle, or on the right of a line's own direction. One edge of a statement with several is named by its accessor (`r.top()`, `p.ref(i)`) or by `s.edge(i)`, its 0-based position among the statement's edges — an edge of one instance of a copy, of one outline of a text. Where several regions still read the same (the cells a wavy spline cuts off a line), add one `crossing(a, b, n)` naming a corner of the region. Clicking a region in the viewport while an extrude, revolve, sweep or wrap dialog is open writes these declarations."
 ---
 
 # region()
@@ -11,6 +11,12 @@ listed entities, which a 3D operation on the sketch selects with
 `.region(name)`. List the entities on the region's outer loop (holes
 never count); wrap an entity in `far()` when the region lies on its far
 side — outside a circle, or on the right of a line's own direction.
+One edge of a statement with several is named by its accessor
+(`r.top()`, `p.ref(i)`) or by `s.edge(i)`, its 0-based position among
+the statement's edges — an edge of one instance of a copy, of one
+outline of a text.
+Where several regions still read the same (the cells a wavy spline cuts
+off a line), add one `crossing(a, b, n)` naming a corner of the region.
 Clicking a region in the viewport while an extrude, revolve, sweep or
 wrap dialog is open writes these declarations.
 
@@ -31,10 +37,16 @@ listed entities, which a 3D operation on the sketch selects with
 `.region(name)`. List the entities on the region's outer loop (holes
 never count); wrap an entity in `far()` when the region lies on its far
 side — outside a circle, or on the right of a line's own direction.
+One edge of a statement with several is named by its accessor
+(`r.top()`, `p.ref(i)`) or by `s.edge(i)`, its 0-based position among
+the statement's edges — an edge of one instance of a copy, of one
+outline of a text.
+Where several regions still read the same (the cells a wavy spline cuts
+off a line), add one `crossing(a, b, n)` naming a corner of the region.
 Clicking a region in the viewport while an extrude, revolve, sweep or
 wrap dialog is open writes these declarations.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | `name` | string | The region's name, unique within the sketch |
-| `...entities` | IRegionTarget[] | The sketch entities (or edges: `r.top()`, `p.ref(i)`) on the region's outer loop, each optionally wrapped in `far()` *(optional)* |
+| `...entities` | IRegionTarget[] | The sketch entities (or edges: `r.top()`, `p.ref(i)`, `s.edge(i)`) on the region's outer loop, each optionally wrapped in `far()`, and at most one `crossing()` *(optional)* |

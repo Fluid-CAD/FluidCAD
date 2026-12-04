@@ -728,15 +728,29 @@ export interface IMacroEdge {
 }
 
 /**
- * An entity of a `region()` declaration: a sketch entity statement (a
- * line, circle, arc, rect, projection…), one edge of a multi-edge statement
- * (`r.top()`, `p.ref(i)`, `o.edge(i)`), or either wrapped in `far()`.
+ * A boundary edge of a `region()` declaration: a sketch entity statement (a
+ * line, circle, arc, rect, projection…) or one edge of a multi-edge
+ * statement — by its accessor (`r.top()`, `p.ref(i)`) or by `s.edge(i)`,
+ * its 0-based position among the statement's edges (an edge of one instance
+ * of a copy, of one outline of a text).
  */
-export type IRegionTarget = ISceneObject | IMacroEdge | IReferenceEntity | IRegionSide;
+export type IRegionEdge = ISceneObject | IMacroEdge | IReferenceEntity;
+
+/**
+ * An argument of a `region()` declaration: a boundary edge
+ * ({@link IRegionEdge}), one wrapped in `far()`, or a `crossing()` naming
+ * a corner of the region.
+ */
+export type IRegionTarget = IRegionEdge | IRegionSide | IRegionCrossing;
 
 /** A `far(entity)` wrapper — the region lies on the entity's far side. */
 export interface IRegionSide {
   readonly target: unknown;
+}
+
+/** A `crossing(a, b, n)` argument — a corner of the region: where `a` meets `b` the `n`-th time along `a`. */
+export interface IRegionCrossing {
+  readonly n: unknown;
 }
 
 /**

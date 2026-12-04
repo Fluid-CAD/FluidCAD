@@ -526,6 +526,77 @@ describe("feature ghost — regions", () => {
     expect(result.solids).toHaveLength(1);
     expect(bounds(result).maxX).toBeCloseTo(10, 0);
   });
+
+  /**
+   * A spline weaving across a line: three bumps over it that all read
+   * `line#1 far(spline#1)`. Their boundaries are the same; each travels
+   * with the corner that tells it apart.
+   */
+  function wavy(declarations = ''): { line: number; scene: Scene } {
+    const { s } = runFluid(`
+      const s = sketch("xy", () => {
+        const l1 = line([-100, 0], [100, 0]);
+        const sp1 = spline([-90, -20], [-60, 20], [-30, -20], [0, 20], [30, -20], [60, 20], [90, -20]);
+        ${declarations}
+      });
+      return { s };
+    `) as { s: Sketch };
+    return { line: s.getSourceLocation()!.line, scene: render() };
+  }
+
+  it("lists look-alike regions under one key, each with its own index, corner and name", () => {
+    const { line, scene } = wavy(`region('last', l1, far(sp1), crossing(l1, sp1, 5));`);
+
+    const result = buildSketchRegions(scene, { profile: { filePath: FLUID_FILE, line }, picks: [] }, DEFAULT_MESH_CONFIG);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    const l1 = { line: line + 1, callee: 'line' };
+    const sp1 = { line: line + 2, callee: 'spline' };
+    const bumps = result.regions.filter(r => r.key === 'line#1 far(spline#1)');
+    expect(bumps).toHaveLength(3);
+    expect(new Set(result.regions.map(r => r.index)).size).toBe(result.regions.length);
+    for (const bump of bumps) {
+      expect(bump.items).toEqual([{ ...l1, far: false }, { ...sp1, far: true }]);
+    }
+    expect(bumps.map(r => [r.crossing, r.name])).toEqual([
+      [{ a: l1, b: sp1, n: 1 }, null],
+      [{ a: l1, b: sp1, n: 5 }, 'last'],
+      [{ a: l1, b: sp1, n: 3 }, null],
+    ]);
+  });
+
+  it("marks and builds the one look-alike a pick's corner names", () => {
+    const { line, scene } = wavy();
+    const l1 = { line: line + 1, callee: 'line' };
+    const sp1 = { line: line + 2, callee: 'spline' };
+    const items = [{ ...l1, far: false }, { ...sp1, far: true }];
+    const pick = { items, crossing: { a: l1, b: sp1, n: 5 } };
+
+    const listed = buildSketchRegions(scene, { profile: { filePath: FLUID_FILE, line }, picks: [pick] }, DEFAULT_MESH_CONFIG);
+    expect(listed.ok).toBe(true);
+    if (!listed.ok) {
+      return;
+    }
+    const selected = listed.regions.filter(r => r.selected);
+    expect(selected).toHaveLength(1);
+    expect(selected[0].crossing).toEqual(pick.crossing);
+
+    const ghost = ghostWithRegions(scene, line, [pick]);
+    expect(ghost.ok).toBe(true);
+    if (!ghost.ok) {
+      return;
+    }
+    expect(ghost.solids).toHaveLength(1);
+    expect(bounds(ghost).minX).toBeCloseTo(48.9, 0);
+    expect(bounds(ghost).maxX).toBeCloseTo(86.0, 0);
+
+    // The same boundary without its corner names three regions, so none.
+    const bare = buildSketchRegions(scene, { profile: { filePath: FLUID_FILE, line }, picks: [{ items }] }, DEFAULT_MESH_CONFIG);
+    expect(bare.ok && bare.regions.filter(r => r.selected)).toEqual([]);
+  });
 });
 
 describe("feature ghost — revolve", () => {

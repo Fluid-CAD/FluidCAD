@@ -7,8 +7,8 @@
 
 import { Shape } from "../common/shape.js";
 import { declaredNameOf, resolveRegionPicks, sourceRegionContext } from "../features/2d/regions/source-regions.js";
-import { itemRefOf, writableItems } from "../features/2d/regions/region-wire.js";
-import type { RegionItemRef, RegionPick } from "../features/2d/regions/region-wire.js";
+import { crossingRefOf, itemRefOf, writableBoundary } from "../features/2d/regions/region-wire.js";
+import type { RegionCrossingRef, RegionItemRef, RegionPick } from "../features/2d/regions/region-wire.js";
 import type { MeshSettings } from "../oc/mesh.js";
 import { findProfile, profileEdgesWithOwner } from "./feature-ghost.js";
 import { MeshBuilder } from "./mesh-builder.js";
@@ -24,11 +24,11 @@ export type SketchRegionsRequest = {
 
 /** One region of the profile, in the shape the picker draws and toggles. */
 export type SketchRegionPreview = {
-  /** A readable label of the boundary — the overlay's toggle key, display only. */
+  /** A readable label of the boundary — display only; look-alike regions share it. */
   key: string;
-  /** Position in the canonical region list. */
+  /** Position in the canonical region list — what the overlay toggles a region by. */
   index: number;
-  /** The name a `region()` declaration of the sketch already gives this exact boundary, or null. */
+  /** The name of the `region()` declaration of the sketch that resolves to this region, or null. */
   name: string | null;
   /**
    * The boundary a pick writes: whole statements with their sides, edges of
@@ -37,6 +37,12 @@ export type SketchRegionPreview = {
    * region cannot be declared from the dialog.
    */
   items: RegionItemRef[];
+  /**
+   * The corner a pick writes beside the boundary (`crossing(a, b, n)`),
+   * present only for a region its entities and sides do not tell from
+   * another.
+   */
+  crossing?: RegionCrossingRef;
   /** One of the request's picks resolved to this region. */
   selected: boolean;
   meshes: SceneObjectMesh[];
@@ -78,7 +84,7 @@ function buildSketchRegionsInUnit(
     return { ok: false, reason: 'The profile has no plane.' };
   }
   const context = sourceRegionContext(profile, plane, profileEdgesWithOwner(profile));
-  const { sketch, regions, declarations } = context;
+  const { sketch, regions, labels } = context;
   const faces: Shape[] = regions.map(region => region.face);
   try {
     const { selected } = resolveRegionPicks(context, request.picks);
@@ -89,14 +95,16 @@ function buildSketchRegionsInUnit(
       if (!meshes) {
         continue;
       }
-      const writable = writableItems(region, regions);
-      const refs = sketch ? writable.map(item => itemRefOf(item, sketch)) : [];
+      const writable = writableBoundary(region, regions, labels);
+      const refs = sketch ? writable.items.map(item => itemRefOf(item, sketch)) : [];
       const items = refs.every((ref): ref is RegionItemRef => ref !== null) ? refs : [];
+      const crossing = sketch && writable.crossing && items.length > 0 ? crossingRefOf(writable.crossing, sketch) : null;
       previews.push({
         key: region.key,
         index: region.index,
-        name: declaredNameOf(declarations, region.items, writable),
+        name: declaredNameOf(context, region, region.items, writable.items),
         items,
+        ...(crossing ? { crossing } : {}),
         selected: selected.includes(region),
         meshes,
       });

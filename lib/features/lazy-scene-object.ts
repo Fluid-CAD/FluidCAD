@@ -144,11 +144,16 @@ export class LazySelectionSceneObject extends AnchorableSelection {
 
   override createCopy(remap: Map<SceneObject, SceneObject>): SceneObject {
     const remappedParent = remap.get(this.sourceParent) || this.sourceParent;
-    const copy = new LazySelectionSceneObject(this.uniqueName, this.getShapesFn, remappedParent, this.selectionArgs, this.wholeBodies);
+    const copy = this.cloneOnto(remappedParent);
     if (remappedParent !== this.sourceParent) {
       copy._originalParent = this._originalParent || this.sourceParent;
     }
     return copy;
+  }
+
+  /** The same selection read from `parent` — a subclass answers with its own kind. */
+  protected cloneOnto(parent: SceneObject): LazySelectionSceneObject {
+    return new LazySelectionSceneObject(this.uniqueName, this.getShapesFn, parent, this.selectionArgs, this.wholeBodies);
   }
 
   compareTo(other: LazySelectionSceneObject): boolean {

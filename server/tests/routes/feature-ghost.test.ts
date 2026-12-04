@@ -1371,6 +1371,39 @@ describe('feature-ghost route — region picks', () => {
     expect((await postGhost({ ...extrudeBody, regions: [{ items: [{ line: 0, callee: 'circle', far: false }] }] })).status).toBe(400);
   });
 
+  it('passes a pick\'s corner through with its boundary, without the fields it does not know', async () => {
+    const l1 = { line: 4, callee: 'line' };
+    const sp1 = { line: 5, callee: 'spline', edge: 'e2' };
+    const cornered = { items: [{ ...l1, far: false }, { ...sp1, far: true }], crossing: { a: l1, b: sp1, n: 5 } };
+    const { status } = await postGhost({
+      ...extrudeBody,
+      regions: [{ ...cornered, crossing: { a: { ...l1, far: true, stray: 1 }, b: sp1, n: 5 } }, { name: 'outer', crossing: cornered.crossing }],
+    });
+    expect(status).toBe(200);
+    // A corner beside a bare name says nothing and is dropped.
+    expect(received.regions).toEqual([cornered, { name: 'outer' }]);
+
+    const res = await fetch(`${baseUrl}/api/sketch-regions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profile: { filePath: FILE, line: 3 }, picks: [cornered] }),
+    });
+    expect(res.status).toBe(200);
+    expect(received).toEqual({ profile: { filePath: FILE, line: 3 }, picks: [cornered] });
+  });
+
+  it('refuses a malformed corner', async () => {
+    const items = [{ line: 4, callee: 'line', far: false }];
+    const a = { line: 4, callee: 'line' };
+    const b = { line: 5, callee: 'spline' };
+    for (const crossing of [
+      { a, b, n: 0 }, { a, b, n: 1.5 }, { a, b, n: '2' }, { a, b }, { a, n: 1 },
+      { a: { line: 0, callee: 'line' }, b, n: 1 }, { a, b: { line: 5, callee: 'sp line' }, n: 1 }, 'l1',
+    ]) {
+      expect((await postGhost({ ...extrudeBody, regions: [{ items, crossing }] })).status, JSON.stringify(crossing)).toBe(400);
+    }
+  });
+
   it('serves the region picker its faces for a profile', async () => {
     const res = await fetch(`${baseUrl}/api/sketch-regions`, {
       method: 'POST',

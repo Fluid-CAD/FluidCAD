@@ -1,6 +1,6 @@
 // Feature and sketch statements: removing them, naming features, closing sketches, inserting geometry and load calls.
 
-import { DERIVED_OP_CALLEES, REGION_DECLARATION_CALLEE, SOLVED_CONSTRAINT_KINDS, SOLVED_ENTITY_NAME_HINTS } from '../sketch-symbols.ts';
+import { DERIVED_OP_CALLEES, REGION_CORNER_CALLEE, REGION_DECLARATION_CALLEE, SOLVED_CONSTRAINT_KINDS, SOLVED_ENTITY_NAME_HINTS } from '../sketch-symbols.ts';
 import { allocateSolvedName, collectIdentifiers } from '../sketch-names.ts';
 import { isBreakpointStatement } from './breakpoints.ts';
 import { ensureSymbolImport, importLocalName } from './imports.ts';
@@ -67,6 +67,20 @@ export function isRegionDeclarationStatement(node: TSNode): boolean {
   }
   const fn = chainBaseCall(call).childForFieldName('function');
   return !!fn && fn.type === 'identifier' && fn.text === REGION_DECLARATION_CALLEE;
+}
+
+/**
+ * Recognise the corner argument of a region declaration
+ * (`crossing(l1, sp1, 5)`): it names a corner of the region, not an entity
+ * of its loop, so every reader of a `region(…)` row's arguments takes it
+ * apart from the entities.
+ */
+export function isRegionCornerArgument(node: TSNode): boolean {
+  if (node.type !== 'call_expression') {
+    return false;
+  }
+  const fn = node.childForFieldName('function');
+  return !!fn && fn.type === 'identifier' && fn.text === REGION_CORNER_CALLEE;
 }
 
 export function isDerivedOpStatement(node: TSNode): boolean {

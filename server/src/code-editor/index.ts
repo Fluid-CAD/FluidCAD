@@ -69,6 +69,7 @@ export {
   loadsModel,
   isDerivedOpStatement,
   isRegionDeclarationStatement,
+  isRegionCornerArgument,
   isSolvedConstraintStatement,
   isSolvedSketchCall,
   removeStatement,

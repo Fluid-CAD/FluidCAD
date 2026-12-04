@@ -13,6 +13,8 @@ export {
   type ExprValue,
   type RefValue,
   type RegionItemRefSpec,
+  type RegionEdgeRefSpec,
+  type RegionCrossingRefSpec,
   type RegionName,
   type RegionPickSpec,
   type ValueExpr,

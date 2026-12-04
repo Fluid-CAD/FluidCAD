@@ -716,8 +716,8 @@ export type FeatureGhostRequest =
   | Mirror2DGhostRequest
   | CustomGhostRequest;
 
-/** One half-edge of a region's boundary, by the source line of the statement that drew it. */
-export type RegionItemRef = {
+/** One edge of a sketch, by the source line of the statement that drew it. */
+export type RegionEdgeRef = {
   line: number;
   /** 0-based run index when a loop executed the statement more than once. */
   occurrence?: number;
@@ -725,17 +725,30 @@ export type RegionItemRef = {
   callee: string;
   /** Sub-edge of a multi-edge statement: a macro slot (`top`) or `e<n>`. */
   edge?: string;
+};
+
+/** One half-edge of a region's boundary, by the source line of the statement that drew it. */
+export type RegionItemRef = RegionEdgeRef & {
   /** The region lies on the far side of the edge — written `far(entity)`. */
   far: boolean;
 };
 
 /**
+ * One corner of a region: meeting `n` (from 1) of `a` with `b`, counted
+ * along `a` — written `crossing(a, b, n)`. What tells apart regions the
+ * same entities bound on the same sides.
+ */
+export type RegionCrossingRef = { a: RegionEdgeRef; b: RegionEdgeRef; n: number };
+
+/**
  * One region a dialog picked: by the name a `region()` declaration of the
  * sketch already gives it, by its boundary (a clicked region, declared or
- * not), or both. Apply declares the boundaries that have no declaration
- * yet and writes the names into `.region(…)`.
+ * not), or both — with the corner the server listed for it, when its
+ * boundary alone reads like another region's. Apply declares the
+ * boundaries that have no declaration yet and writes the names into
+ * `.region(…)`.
  */
-export type RegionPick = { name?: string; items?: RegionItemRef[] };
+export type RegionPick = { name?: string; items?: RegionItemRef[]; crossing?: RegionCrossingRef };
 
 export type ExtrudeGhostRequest = {
   feature: 'extrude';
@@ -1978,14 +1991,16 @@ function markedGhostRefusal(body: any): string | null {
 
 /** One region of a profile as the picker draws it: its label, name, boundary, pick state and mesh. */
 export type SketchRegionEntry = {
-  /** A readable label of the boundary — the overlay's toggle key, display only. */
+  /** A readable label of the boundary — display only; regions that read the same share it. */
   key: string;
-  /** Position in the canonical region list. */
+  /** Position in the canonical region list — unique, what the overlay toggles a region by. */
   index: number;
-  /** The name a `region()` declaration of the sketch already gives this boundary, or null. */
+  /** The name of the `region()` declaration of the sketch that resolves to this region, or null. */
   name: string | null;
   /** The boundary a pick writes into a declaration; empty when the region cannot be declared from the dialog. */
   items: RegionItemRef[];
+  /** The corner a pick writes beside the boundary, for a region its boundary does not tell from another. */
+  crossing?: RegionCrossingRef;
   /** One of the request's picks resolved to this region. */
   selected: boolean;
   meshes: SceneObjectMesh[];

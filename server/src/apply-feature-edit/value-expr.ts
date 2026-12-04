@@ -17,8 +17,8 @@ export type ValueExpr = number | string;
 /** One `.region(…)` argument: the name a `region()` declaration in the sketch gave the region. */
 export type RegionName = string;
 
-/** One half-edge of a picked region's boundary, by source location — the lib's `RegionItemRef`. */
-export type RegionItemRefSpec = {
+/** One edge of the profile sketch, by source location — the lib's `RegionEdgeRef`. */
+export type RegionEdgeRefSpec = {
   /** 1-indexed line of the statement that drew the edge. */
   line: number;
   /** 0-based run index when a loop executed the statement's call site more than once. */
@@ -27,17 +27,29 @@ export type RegionItemRefSpec = {
   callee: string;
   /** Sub-edge of a multi-edge statement: a macro slot (`top`) or `e<n>`. */
   edge?: string;
+};
+
+/** One half-edge of a picked region's boundary, by source location — the lib's `RegionItemRef`. */
+export type RegionItemRefSpec = RegionEdgeRefSpec & {
   /** The region lies on the far side of the edge — rendered `far(entity)`. */
   far: boolean;
 };
 
 /**
- * One region a dialog picked — the lib's `RegionPick`: by the name a
- * `region()` declaration already gives it, by its boundary, or both. The
- * transform turns picks into declarations in the sketch body and names in
- * the statement's `.region(…)` chain.
+ * One corner of a picked region — the lib's `RegionCrossingRef`: meeting
+ * `n` (from 1) of `a` with `b`, counted along `a`. Rendered
+ * `crossing(a, b, n)`, the declaration's last argument.
  */
-export type RegionPickSpec = { name?: string; items?: RegionItemRefSpec[] };
+export type RegionCrossingRefSpec = { a: RegionEdgeRefSpec; b: RegionEdgeRefSpec; n: number };
+
+/**
+ * One region a dialog picked — the lib's `RegionPick`: by the name a
+ * `region()` declaration already gives it, by its boundary, or both; with
+ * the corner that tells the region from its look-alikes when the boundary
+ * alone does not. The transform turns picks into declarations in the
+ * sketch body and names in the statement's `.region(…)` chain.
+ */
+export type RegionPickSpec = { name?: string; items?: RegionItemRefSpec[]; crossing?: RegionCrossingRefSpec };
 
 /**
  * A dialog value slot bound to a variable rather than holding a literal: the

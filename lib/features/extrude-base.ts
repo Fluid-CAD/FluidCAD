@@ -16,6 +16,7 @@ import { Plane } from "../math/plane.js";
 import { SketchRegion } from "./2d/regions/region-builder.js";
 import { declaredNameOf, sourceRegionContext } from "./2d/regions/source-regions.js";
 import { resolveRegions } from "./2d/regions/region-match.js";
+import { writableItems } from "./2d/regions/region-wire.js";
 import { FaceFilterBuilder } from "../filters/face/face-filter.js";
 import { EdgeFilterBuilder } from "../filters/edge/edge-filter.js";
 import { ShapeFilter } from "../filters/filter.js";
@@ -732,7 +733,7 @@ export abstract class ExtrudeBase extends SceneObject implements IExtrude {
     this.setState('regions', regions.map((region): SerializedRegion => ({
       key: region.key,
       index: region.index,
-      name: declaredNameOf(declarations, region.items),
+      name: declaredNameOf(context, region, region.items, writableItems(region, regions, labels)),
       selected: selected.includes(region),
     })));
 

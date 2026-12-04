@@ -3,7 +3,7 @@ export type {
   IGeometry, IExtrudableGeometry, IReference, IReferenceEntity, ISolvedLine, ISolvedArc, ISolvedCircle, IEllipticalArc, IText,
   IConnector, IPart, ILoadFile, LoadOptions, FontOptions,
   IExtrude, ICut, ICommon, ISweep, ILoft, LoftConditionType, IRevolve, IDraft, IRib, IHelix, IWrap, IThicken,
-  IRepeat, IRepeatInstance, RepeatAccessorsOf, RepeatTargetOf, IRegionTarget, IRegionSide, ISection, ISplit,
+  IRepeat, IRepeatInstance, RepeatAccessorsOf, RepeatTargetOf, IRegionTarget, IRegionEdge, IRegionSide, IRegionCrossing, ISection, ISplit,
 } from "./interfaces.js";
 export type { SketchImageOptions, SketchImageSpec } from "../features/2d/sketch-image.js";
 export { default as axis } from "./axis.js";

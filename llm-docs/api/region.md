@@ -1,19 +1,20 @@
 ---
 id: api/region
-title: region(name, ...entities) / far(entity)
-summary: Declares a named region of a sketch by the entities on its outer loop, for a 3D operation's .region(name); far() marks an entity the region lies on the far side of.
+title: region(name, ...entities) / far(entity) / crossing(a, b, n)
+summary: Declares a named region of a sketch by the entities on its outer loop, for a 3D operation's .region(name); far() marks an entity the region lies on the far side of; crossing() names one corner of the region where several regions read the same.
 tags: [api, 2d, region]
-symbols: [region, far]
+symbols: [region, far, crossing]
 seeAlso: [api/extrude, api/cut, api/revolve, api/sweep, api/wrap, api/sketch]
 ---
 
-# region / far
+# region / far / crossing
 
 Imported from `fluidcad/core`. Written inside a sketch callback.
 
 ```ts
 region(name: string, ...entities: IRegionTarget[])   // a named region of the sketch
-far(entity: IRegionTarget)                            // the region lies on the entity's far side
+far(entity: IRegionEdge)                              // the region lies on the entity's far side
+crossing(a: IRegionEdge, b: IRegionEdge, n: number)   // a corner: the n-th point where a meets b, along a
 ```
 
 A sketch whose shapes overlap has several closed regions. `region()` names
@@ -53,14 +54,57 @@ the halves of a disc a line cuts). The dialog's region picker writes it
 automatically.
 
 Entities: any sketch entity statement (`line`, `circle`, `arc`,
-`project`, `offset`, …), or one edge of a multi-edge statement —
-`p.ref(2)`, `o.edge(0)`.
+`project`, `offset`, …), or one edge of a statement that draws several —
+`p.ref(2)` for a projection, and for any other statement `s.edge(i)`, its
+i-th edge counted from 0. A bare statement stands for every edge of it on
+the region; where several regions differ only in which edge of one
+statement bounds them, one telling edge is the whole declaration:
+
+```js
+const s = sketch('xy', () => {
+  const c = circle([30, 0], 10);
+  const cp = copy('circular', [0, 0], { count: 4, offset: 90 }, c);   // three more circles, one statement
+  region('second', cp.edge(1));      // the second copy; region('any', cp) fits all three and errors
+});
+extrude(10, s).region('second');
+```
+
+The candidates in a feature's error read `copy#1.e2`: `e<n>` counts from 1,
+so that edge is `cp.edge(1)`.
+
+`crossing(a, b, n)` names one corner of the region: the `n`-th point where
+`a` meets `b`, counted from 1 along `a` — through the edges of `a` in the
+order they were built, each in its own direction. It is needed only where
+several regions have the same entities, on the same sides, in the same
+order; a declaration takes one at most, and `a` and `b` are the entities
+themselves, never `far()`:
+
+```js
+const s = sketch('xy', () => {
+  const l = line([-100, 0], [100, 0]);
+  // weaves across the line six times: three bumps above it, two below
+  const sp = spline([-90, -20], [-60, 20], [-30, -20], [0, 20], [30, -20], [60, 20], [90, -20]);
+  region('firstBump', l, far(sp), crossing(l, sp, 1));   // all three bumps read `l, far(sp)`
+  region('lastBump', l, far(sp), crossing(l, sp, 5));    // corners 5 and 6 are the last bump's
+});
+extrude(10, s).region('firstBump', 'lastBump');
+```
+
+The count follows the geometry: it holds through dimension edits and
+entities drawn elsewhere, and shifts when an edit makes `a` and `b` meet
+more or fewer times before that corner — the declaration then names the
+neighbouring region, or the feature reports the corner gone. Along a full
+circle it also shifts when a meeting passes the circle's start point, so
+count along a line, an arc, a spline or an ellipse where the corner has
+one. The dialog's region picker writes `crossing()` only for a region that
+needs it.
 
 A declaration is topological: it survives dimension edits, dragged
 geometry, unrelated entities added or removed, and holes cut into the
 region. Deleting an entity it names is a compile error at the declaration.
 When the entities bound more than one region the consuming feature errors
-and lists the candidates with their `far()` markers; when the region's
+and lists the candidates with their `far()` markers (candidates that read
+exactly the same need a `crossing()`); when the region's
 boundary was redrawn it takes the region keeping most of the declared
 boundary, or errors naming the nearest. A `.region()` with no names on the
 operation builds nothing and lists every region in the feature's `regions`

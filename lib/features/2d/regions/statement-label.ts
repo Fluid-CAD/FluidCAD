@@ -8,7 +8,7 @@
 // label is display only; nothing resolves through it.
 
 import { SceneObject } from "../../../common/scene-object.js";
-import type { RegionItem } from "./region-ref.js";
+import type { RegionCrossing, RegionEdgeKey, RegionItem } from "./region-ref.js";
 
 /** Kernel type → the callee the statement was written with. */
 const CALLEE_BY_TYPE: Record<string, string> = {
@@ -69,10 +69,20 @@ export class StatementLabels {
     return this.order.get(statement) ?? Number.MAX_SAFE_INTEGER;
   }
 
+  /** `circle#2`, `rect#1.top` — an edge without its side. */
+  formatKey(key: RegionEdgeKey): string {
+    return [this.labelOf(key.owner), ...key.path].join('.');
+  }
+
   /** `circle#2`, `rect#1.top`, `far(circle#2)`. */
   formatItem(item: RegionItem): string {
-    const text = [this.labelOf(item.owner), ...item.path].join('.');
+    const text = this.formatKey(item);
     return item.right ? `far(${text})` : text;
+  }
+
+  /** `crossing(line#1, spline#1, 5)`. */
+  formatCrossing(crossing: RegionCrossing): string {
+    return `crossing(${this.formatKey(crossing.a)}, ${this.formatKey(crossing.b)}, ${crossing.n})`;
   }
 
   /** The items of a region as one readable key: `circle#1 far(circle#2)`. */

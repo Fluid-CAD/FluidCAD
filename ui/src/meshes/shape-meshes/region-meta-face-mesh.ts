@@ -21,14 +21,17 @@ const OPACITY_SELECTED_HOVERED = 0.55;
  * finds it.
  */
 export class RegionMetaFaceMesh extends Group {
-  /** The region's label in its sketch's region list. */
+  /** The region's readable label — display only: regions that read the same share it. */
   readonly key: string | null;
+  /** The region's position in its sketch's region list — what identifies it. */
+  readonly index: number | null;
   private hovered = false;
 
   constructor(shape: SceneObjectPart, private readonly selected: boolean) {
     super();
     this.userData.isMetaShape = true;
     this.key = typeof shape.metaData?.key === 'string' ? shape.metaData.key : null;
+    this.index = typeof shape.metaData?.index === 'number' ? shape.metaData.index : null;
 
     for (const meshData of shape.meshes) {
       const geometry = new BufferGeometry();

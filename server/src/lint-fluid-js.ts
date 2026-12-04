@@ -47,8 +47,8 @@ const CORE_SYMBOLS = new Set<string>([
   'bezier', 'spline', 'point', 'text', 'image',
   // Sketch datum accessors (origin + axes, constraint sketches).
   'origin', 'xAxis', 'yAxis',
-  // Region declarations inside a sketch and their far-side wrapper.
-  'region', 'far',
+  // Region declarations inside a sketch, their far-side wrapper and their corner argument.
+  'region', 'far', 'crossing',
   // Document unit declaration — metadata, not a feature (unit-lint.ts).
   'unit',
   // A value declaration: it builds nothing, so it may precede unit().

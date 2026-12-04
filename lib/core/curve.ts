@@ -18,8 +18,8 @@ interface CurveFunction {
    * curve given as a part is hidden and stays readable, an edge of a body
    * leaves the body as it is.
    *
-   * Pieces that connect form one wire; pieces that do not touch form one
-   * wire per connected run, and the tool that reads the curve says whether
+   * Pieces that connect form one curve; pieces that do not touch form one
+   * curve per connected run, and the tool that reads the object says whether
    * several are acceptable. Ends that nearly meet are joined. An edge given
    * twice counts once. Pieces that branch — three ends at one point, or an
    * end on the middle of another piece — are refused, naming the point.

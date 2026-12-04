@@ -17,7 +17,7 @@ interface ProjectFunction {
    * default; in mode `'normal'`, the nearest image) or, with
    * `.keep('all')`, every one.
    *
-   * The result holds one wire per image chain, each running the same way as
+   * The result holds one curve per image chain, each running the same way as
    * its source, images in source order: `edges()`, `start()` and `end()`
    * read it. The source curves are hidden and stay readable; the target is
    * read, not used up.

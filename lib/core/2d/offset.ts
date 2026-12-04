@@ -25,7 +25,7 @@ interface OffsetFunction {
    * each — are walked the way that face's boundary runs, so a positive
    * distance goes onto the faces.
    *
-   * The result holds one wire per chain of the edges, each running the same
+   * The result holds one curve per chain of the edges, each running the same
    * way as its source, in source order: `edges()`, `start()` and `end()`
    * read it. A sketch or a curve given as the edges is hidden and stays
    * readable; the faces are read, not used up.

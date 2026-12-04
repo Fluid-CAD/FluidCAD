@@ -15,7 +15,7 @@ interface IntersectionCurve extends CurveResult {
 ```
 
 The curve where two sets of faces meet: `intersect(first, second)`
-written outside a sketch. One wire per connected chain of intersection
+written outside a sketch. One curve per connected chain of intersection
 edges; `edges()` lists them curve after curve, each in the order it runs.
 
 Extends [[api/types/curve-result]].

@@ -8,7 +8,7 @@ import { OperandArguments, type OperandCall } from "../operand-arguments.js";
 interface IntersectFunction {
   /**
    * [3D] The curve where two sets of faces meet, written outside a sketch.
-   * The result holds one wire per connected chain of intersection edges, in
+   * The result holds one curve per connected chain of intersection edges, in
    * an order that does not change between rebuilds: `edges()`, `start()`
    * and `end()` read it. The faces are read, not used up.
    *

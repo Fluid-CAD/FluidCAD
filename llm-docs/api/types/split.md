@@ -24,8 +24,8 @@ a face selection, a surface — are divided, a solid's in place and a
 surface falling apart into surfaces where the cut parts it. What it made
 are its shapes — the solid pieces, the solid with its faces divided, the
 surfaces — less what `.keep()` dropped; a feature naming the split as a
-target reads all of them. The cut is a plane, the sheet a sketched edge
-sweeps, a surface, or a curve lying on the faces it divides.
+target reads all of them. The cut is a plane, the surface a sketched
+edge sweeps, a surface, or a curve lying on the faces it divides.
 
 What it made is named by side: `front()` and `back()` are the faces on
 each side of the cut, `faces()` all of them. Splitting solids, that is
@@ -47,7 +47,7 @@ Extends [[api/types/scene-object]].
 
 ### `getPlane()`
 
-The cut plane as built (origin, normal, x-direction); null when the cut is no plane — the curved sheet a sketched curve sweeps, a surface, or a curve.
+The cut plane as built (origin, normal, x-direction); null when the cut is no plane — the curved surface a sketched curve sweeps, a surface, or a curve.
 
 **Returns**: [[api/types/plane]].
 

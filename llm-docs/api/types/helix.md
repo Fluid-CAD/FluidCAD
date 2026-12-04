@@ -1,7 +1,7 @@
 ---
 id: api/types/helix
 title: Helix
-summary: "A 3D helix wire — a single edge that traces a helix curve on a cylindrical or conical surface."
+summary: "A 3D helix curve — a single edge that traces a helix on a cylindrical or conical surface."
 tags: [api, type, interface]
 symbols: [Helix, IHelix]
 seeAlso: [api/types/curve-result]
@@ -21,7 +21,7 @@ interface Helix extends CurveResult {
 }
 ```
 
-A 3D helix wire — a single edge that traces a helix curve on a cylindrical or
+A 3D helix curve — a single edge that traces a helix on a cylindrical or
 conical surface. Used as a path for `sweep()` to produce springs, threads, and
 coils.
 

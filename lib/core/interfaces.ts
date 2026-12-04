@@ -210,8 +210,8 @@ export interface ISection extends ISceneObject {
  * surface falling apart into surfaces where the cut parts it. What it made
  * are its shapes — the solid pieces, the solid with its faces divided, the
  * surfaces — less what `.keep()` dropped; a feature naming the split as a
- * target reads all of them. The cut is a plane, the sheet a sketched edge
- * sweeps, a surface, or a curve lying on the faces it divides.
+ * target reads all of them. The cut is a plane, the surface a sketched
+ * edge sweeps, a surface, or a curve lying on the faces it divides.
  *
  * What it made is named by side: `front()` and `back()` are the faces on
  * each side of the cut, `faces()` all of them. Splitting solids, that is
@@ -228,7 +228,7 @@ export interface ISection extends ISceneObject {
  * name.
  */
 export interface ISplit extends ISceneObject {
-  /** The cut plane as built (origin, normal, x-direction); null when the cut is no plane — the curved sheet a sketched curve sweeps, a surface, or a curve. */
+  /** The cut plane as built (origin, normal, x-direction); null when the cut is no plane — the curved surface a sketched curve sweeps, a surface, or a curve. */
   getPlane(): Plane | null;
 
   /**
@@ -351,14 +351,14 @@ export interface ICurveResult extends ISceneObject {
 
 /**
  * The curve where two sets of faces meet: `intersect(first, second)`
- * written outside a sketch. One wire per connected chain of intersection
+ * written outside a sketch. One curve per connected chain of intersection
  * edges; `edges()` lists them curve after curve, each in the order it runs.
  */
 export interface IIntersectionCurve extends ICurveResult {}
 
 /**
  * Curves thrown onto faces: `project(source, target)` written outside a
- * sketch. One wire per image chain, each running the same way as its
+ * sketch. One curve per image chain, each running the same way as its
  * source, images in source order. The options are chained methods, in any
  * order.
  */
@@ -394,13 +394,13 @@ export interface IProjectedCurve extends ICurveResult {
 /**
  * A curve beside edges at a constant distance, lying on faces:
  * `offset(distance, edges, { on: faces })` written outside a sketch. One
- * wire per chain of the edges, each running the same way as its source, in
+ * curve per chain of the edges, each running the same way as its source, in
  * source order. It has no options beyond its arguments.
  */
 export interface IOffsetCurve extends ICurveResult {}
 
 /**
- * A smooth curve between two curve ends: `bridge(from, to)`. One wire of
+ * A smooth curve between two curve ends: `bridge(from, to)`. One curve of
  * one edge that leaves `from` the way its curve was heading and arrives at
  * `to` heading into its curve. The options are chained methods, in any
  * order.
@@ -442,7 +442,7 @@ export interface IBridge extends ICurveResult {
 
 /**
  * Several curves and edges joined into one curve object: `curve(...parts)`.
- * One wire per connected run of the parts, each walked from its first part,
+ * One curve per connected run of the parts, each walked from its first part,
  * the runs in the order of the first part of each; `edges()` lists the
  * edges in that order. It has no options beyond its arguments.
  */
@@ -1017,7 +1017,7 @@ export interface IOffsetEdge extends ISelect {
  */
 export interface IOffset extends IExtrudableGeometry {
   /**
-   * Closes an open offset by joining it back to the source wire with
+   * Closes an open offset by joining it back to the source curve with
    * straight cap edges at each endpoint. Has no effect when the offset
    * is already closed.
    */
@@ -1030,12 +1030,12 @@ export interface IOffset extends IExtrudableGeometry {
    * first source edge in statement order (for an open offset, the offset of
    * the chain's first edge), the walk continues in that edge's own
    * direction, and the arcs an outward offset rounds corners with are
-   * ordinary steps of it. Several separate sources offset to several wires,
-   * numbered wire after wire in statement order; `.close()` appends the cap
-   * at the walk's end, then the cap at its start. Because the indices are
-   * positional, an edit that changes which corners are rounded — flipping
-   * the sign, for one — shifts them, and a reference then resolves to a
-   * different vertex, as any index-based reference does.
+   * ordinary steps of it. Several separate sources offset to several
+   * chains, numbered chain after chain in statement order; `.close()`
+   * appends the cap at the walk's end, then the cap at its start. Because
+   * the indices are positional, an edit that changes which corners are
+   * rounded — flipping the sign, for one — shifts them, and a reference
+   * then resolves to a different vertex, as any index-based reference does.
    * @param index - The 0-based edge index along the offset walk.
    */
   edge(index: number): IOffsetEdge;
@@ -1410,7 +1410,7 @@ export interface ILoft extends IBooleanOperation {
 
   /**
    * Enables thin loft mode — offsets the profile edges of each section to create a
-   * thin-walled shell instead of lofting filled faces. All profiles must be sketches
+   * thin-walled solid instead of lofting filled faces. All profiles must be sketches
    * and share the same topology. Positive values offset outward, negative offsets inward.
    * @param offset - The wall offset distance. Positive = outward, negative = inward.
    */
@@ -1455,7 +1455,7 @@ export interface ILoft extends IBooleanOperation {
    * Makes a surface instead of a solid: the surface is skinned through the
    * profiles' curves, in order, on the solid loft's own skin, and left open
    * at both ends — closed profiles give a tube with no caps, open ones a
-   * sheet whose rim is the first and last profile and the two sides
+   * surface whose rim is the first and last profile and the two sides
    * between their ends. Each argument is one profile, read as one
    * connected curve: a sketch, one entity of a sketch (`s.geometries.c1`),
    * a curve, or a selection of edges; all open or all closed. Open
@@ -1557,7 +1557,7 @@ export interface ISweep extends IBooleanOperation {
 
   /**
    * Enables thin sweep mode — offsets the profile edges to create a thin-walled
-   * swept shell instead of sweeping filled faces. Positive values offset outward,
+   * swept solid instead of sweeping filled faces. Positive values offset outward,
    * negative values offset inward.
    * @param offset - The wall offset distance. Positive = outward, negative = inward.
    */
@@ -2180,7 +2180,7 @@ export interface IDeleteFace extends ISceneObject {
 }
 
 /**
- * A 3D helix wire — a single edge that traces a helix curve on a cylindrical or
+ * A 3D helix curve — a single edge that traces a helix on a cylindrical or
  * conical surface. Used as a path for `sweep()` to produce springs, threads, and
  * coils.
  *

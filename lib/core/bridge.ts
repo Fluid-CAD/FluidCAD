@@ -27,7 +27,7 @@ interface BridgeFunction {
    * keeps going straight before it turns at each end: 1 by default, larger
    * is fuller, smaller is tighter.
    *
-   * The result is a curve object of one wire with one edge: `edges()`,
+   * The result is a curve object of one curve with one edge: `edges()`,
    * `start()` and `end()` read it. The curves the ends lie on are read, not
    * used up.
    * @param from - Where the bridge starts: `.start()` or `.end()` of an edge selection or of a curve (`c.end()`, `c.edges(0).start()`, `e.sideEdges(2).end()`), a sketch entity's end (`sk.geometries.l.end()`), or a point (a sketch point, a vertex).

@@ -167,7 +167,7 @@ thin(offset1: NumberParam, offset2: NumberParam): this
 ```
 
 Enables thin sweep mode — offsets the profile edges to create a thin-walled
-swept shell instead of sweeping filled faces. Positive values offset outward,
+swept solid instead of sweeping filled faces. Positive values offset outward,
 negative values offset inward.
 
 | Parameter | Type | Description |

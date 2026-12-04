@@ -15,7 +15,7 @@ interface CompositeCurve extends CurveResult {
 ```
 
 Several curves and edges joined into one curve object: `curve(...parts)`.
-One wire per connected run of the parts, each walked from its first part,
+One curve per connected run of the parts, each walked from its first part,
 the runs in the order of the first part of each; `edges()` lists the
 edges in that order. It has no options beyond its arguments.
 

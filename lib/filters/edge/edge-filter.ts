@@ -592,7 +592,7 @@ export class EdgeFilterBuilder extends FilterBuilderBase<Edge> {
    * Selects the perimeter of a group of faces: edges that bound exactly one
    * face of the group. For one face that is all of its loops (use
    * `outerOf()` / `holeOf()` to tell them apart); for connected faces it is
-   * their outline — what a fill or a ruled surface is built from; for
+   * their outline — what a fill is built from; for
    * groups apart from each other, the outline of each.
    *
    * ```js

@@ -147,7 +147,7 @@ thin(offset1: NumberParam, offset2: NumberParam): this
 ```
 
 Enables thin loft mode — offsets the profile edges of each section to create a
-thin-walled shell instead of lofting filled faces. All profiles must be sketches
+thin-walled solid instead of lofting filled faces. All profiles must be sketches
 and share the same topology. Positive values offset outward, negative offsets inward.
 
 | Parameter | Type | Description |
@@ -202,7 +202,7 @@ Selects edges on the cap faces of a thin-walled loft from open profiles.
 Makes a surface instead of a solid: the surface is skinned through the
 profiles' curves, in order, on the solid loft's own skin, and left open
 at both ends — closed profiles give a tube with no caps, open ones a
-sheet whose rim is the first and last profile and the two sides
+surface whose rim is the first and last profile and the two sides
 between their ends. Each argument is one profile, read as one
 connected curve: a sketch, one entity of a sketch (`s.geometries.c1`),
 a curve, or a selection of edges; all open or all closed. Open

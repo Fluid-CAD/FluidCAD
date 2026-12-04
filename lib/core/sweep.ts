@@ -8,14 +8,14 @@ interface SweepFunction {
   /**
    * Sweeps the last sketch along a path. Chain `.surface()` to carry the
    * profile's curves along the path without filling them, leaving a surface.
-   * @param path - The path to sweep along (edges/wire)
+   * @param path - The path to sweep along: a sketch, a curve or a selection of edges
    */
   (path: ISceneObject): ISweep;
 
   /**
    * Sweeps the given sketch along a path. Chain `.surface()` to carry the
    * profile's curves along the path without filling them, leaving a surface.
-   * @param path - The path to sweep along (edges/wire)
+   * @param path - The path to sweep along: a sketch, a curve or a selection of edges
    * @param target - The sketch to sweep; with `.surface()`, a sketch, one of its entities (`s.geometries.l1`), a curve or a selection of edges
    */
   (path: ISceneObject, target?: ISceneObject): ISweep;
@@ -24,7 +24,7 @@ interface SweepFunction {
    * Sweeps several profiles along a path into surfaces in one statement,
    * with `.surface()`: the curves of them all are one profile, chained
    * together where they meet.
-   * @param path - The path to sweep along (edges/wire)
+   * @param path - The path to sweep along: a sketch, a curve or a selection of edges
    * @param profiles - The profiles: sketches, single entities of a sketch (`s.geometries.l1`), curves, selections of edges
    */
   (path: ISceneObject, ...profiles: ISceneObject[]): ISweep;

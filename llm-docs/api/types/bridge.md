@@ -16,7 +16,7 @@ interface Bridge extends CurveResult {
 }
 ```
 
-A smooth curve between two curve ends: `bridge(from, to)`. One wire of
+A smooth curve between two curve ends: `bridge(from, to)`. One curve of
 one edge that leaves `from` the way its curve was heading and arrives at
 `to` heading into its curve. The options are chained methods, in any
 order.

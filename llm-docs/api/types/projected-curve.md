@@ -17,7 +17,7 @@ interface ProjectedCurve extends CurveResult {
 ```
 
 Curves thrown onto faces: `project(source, target)` written outside a
-sketch. One wire per image chain, each running the same way as its
+sketch. One curve per image chain, each running the same way as its
 source, images in source order. The options are chained methods, in any
 order.
 

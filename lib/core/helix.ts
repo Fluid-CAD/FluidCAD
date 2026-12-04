@@ -11,14 +11,14 @@ import { IConnector, IHelix, ISceneObject } from "./interfaces.js";
 
 interface HelixFunction {
   /**
-   * Creates a helix wire along the given axis. Use chained methods (.pitch(),
+   * Creates a helix curve along the given axis. Use chained methods (.pitch(),
    * .turns(), .height(), .radius(), .endRadius()) to configure geometry.
    * @param axis - The axis to build the helix around — a world axis, an `axis()`, or a connector (its Z axis through its origin).
    */
   (axis: AxisLike | IConnector): IHelix;
 
   /**
-   * Creates a helix wire derived from a scene object's geometry.
+   * Creates a helix curve derived from a scene object's geometry.
    * - A cylindrical or conical face: axis + radii + height come from the face.
    * - A line edge: axis = the line, height = line length.
    * - A circular edge: axis = circle normal at center, radius = circle radius.

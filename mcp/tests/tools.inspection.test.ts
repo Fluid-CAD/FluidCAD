@@ -815,6 +815,14 @@ describe('inspection tools (over MCP)', () => {
       expect(byName.get('get_edge_properties')).toContain('`start`');
       expect(byName.get('validate')).toContain('solids only');
       expect(byName.get('interfere')).toContain('solids only');
+      // Where surfaces and curves come from, and what each tool does with them.
+      expect(byName.get('list_shapes')).toContain('"Curve 2"');
+      expect(byName.get('get_scene_summary')).toContain('`params.surface: true`');
+      expect(byName.get('get_scene_summary')).toContain('lists no shapes');
+      expect(byName.get('export')).toContain('Curves are never exported');
+      expect(byName.get('export')).toContain('how many surfaces');
+      expect(byName.get('import_step')).toContain('one curve per edge');
+      expect(byName.get('import_step')).toContain('wait_for_idle');
       const shapeIdSchema = JSON.stringify(tools.tools.find((t) => t.name === 'get_shape_properties')!.inputSchema);
       expect(shapeIdSchema).toContain('lineageKey');
     } finally {

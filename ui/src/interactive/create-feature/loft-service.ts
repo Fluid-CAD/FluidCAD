@@ -753,10 +753,6 @@ export class LoftFeatureService {
     if (!this.armed) {
       return;
     }
-    if (option.feature === 'curve') {
-      this.panel.setMessage('A curve can guide a solid loft, but its profiles are sketches or faces — choose Surface to loft through curves.');
-      return;
-    }
     if (this.usesSketch(option.filePath, option.line)) {
       this.panel.setMessage('That sketch is already in the loft — each profile and guide must be different.');
       return;

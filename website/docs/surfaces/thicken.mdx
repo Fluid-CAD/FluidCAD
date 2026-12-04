@@ -205,3 +205,9 @@ Each takes an index or a filter: `th.endFaces(0)`, `th.sideEdges(edge().line())`
 | Remove with no solid in scope | `thicken has nothing to remove — no solid is in scope. …` |
 
 The dialog refuses a zero thickness before it asks the engine: *Enter a thickness other than zero: a negative one goes to the other side.* The sharp-edge refusal shows beside the preview, which still draws the solids, and **Apply** holds until the thickness or the surfaces change. The other refusals show in the dialog in place of the preview, in the words above.
+
+## See also
+
+- Before: a surface from the **Surface** tab of [Extrude](/docs/3d-operations/extrude#surface), [Revolve](/docs/3d-operations/revolve#surface), [Sweep](/docs/3d-operations/sweep#surface) or [Loft](/docs/3d-operations/loft#surface), or from [Offset](/docs/surfaces/offset); [trimmed](/docs/surfaces/trim) and [filled](/docs/surfaces/fill) as needed
+- After: the solid takes [fillet](/docs/3d-operations/fillet), [shell](/docs/3d-operations/shell) and an [STL export](/docs/import-export/export) like any other
+- [From profiles to a solid](/docs/surfaces/workflow): a vase from two profiles to a thickened solid

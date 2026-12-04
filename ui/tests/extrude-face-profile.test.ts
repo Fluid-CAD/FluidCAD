@@ -81,6 +81,7 @@ function stubViewer() {
     pickPlanes: false,
     missedSketchRender: false,
     sceneContext: { scene: new Scene(), camera: new PerspectiveCamera(), requestRender: () => {} },
+    setPickOverlay: () => {},
     suspendSketchEditing: () => {},
     resumeSketchEditing: () => {},
     highlightEntities: (entities: { shapeId: string; sub: SubSelection }[]) => {

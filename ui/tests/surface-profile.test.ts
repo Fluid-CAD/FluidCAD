@@ -1028,20 +1028,20 @@ describe('SurfaceProfilePicker — what every profile dialog shares', () => {
     expect(r.picker.highlight([edge(5)])).toEqual({ entities: [edge(5)], wireIds: [] });
   });
 
-  it('ends region picking when Surface takes over, and the right-click menu when Solid does', async () => {
+  it('has the regions re-read the dialog when the kind changes, and ends the right-click menu when Solid takes over', async () => {
     server.groups = [{ kind: 'tangent', label: 'Tangent Chain', members: [edge(4), edge(5)] }] as SelectionGroup[];
     const r = rig();
     r.slot.showKind('surface');
-    let stops = 0;
-    const regions = { stop: () => { stops++; } };
+    let syncs = 0;
+    const regions = { sync: () => { syncs++; } };
     r.picker.handleContextMenu('box-solid', edge(4).sub, 10, 10);
     await settle();
     expect(r.menuItems()).toHaveLength(1);
     r.picker.syncKind(true, regions);
-    expect(stops).toBe(1);
+    expect(syncs).toBe(1);
     expect(r.menuItems()).toHaveLength(1);
     r.picker.syncKind(false, regions);
-    expect(stops).toBe(1);
+    expect(syncs).toBe(2);
     expect(r.container.querySelector<HTMLElement>('#fluidcad-extrude-profile-menu')?.classList.contains('hidden') ?? true).toBe(true);
   });
 

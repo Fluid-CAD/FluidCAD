@@ -4,9 +4,9 @@ import { RegionPickControl } from '../src/interactive/create-feature/region-pick
 import { SketchSlotControl } from '../src/interactive/create-feature/sketch-slot';
 import './dom-reset';
 
-// The region row under a profile slot: the "Pick regions" link that turns
-// viewport region picking on, the pick count with its ✕ once anything is
-// picked, and nothing at all until a profile is chosen or a pick exists.
+// The region row under a profile slot: a hint that a region can be clicked
+// while the regions answer the pointer, the pick count with its ✕ once
+// anything is picked, and nothing at all while there is neither.
 
 function make() {
   const host = document.createElement('div');
@@ -24,45 +24,36 @@ function text(host: HTMLElement): string {
 }
 
 describe('RegionPickControl', () => {
-  it('shows nothing until a profile is chosen or a pick exists', () => {
+  it('shows nothing until the regions answer the pointer or a pick exists', () => {
     const { host, control } = make();
     expect(host.classList.contains('hidden')).toBe(true);
-    control.setState({ count: 0, active: false, available: true });
+    control.setState({ count: 0, live: true });
     expect(host.classList.contains('hidden')).toBe(false);
-    expect(text(host)).toBe('Pick regions');
+    expect(text(host)).toBe('Click a region to build only it');
   });
 
-  it('counts the picks with a ✕ and flips the link to Done while picking', () => {
+  it('counts the picks with a ✕ in place of the hint', () => {
     const { host, control } = make();
-    control.setState({ count: 2, active: true, available: true });
-    expect(text(host)).toBe('2 regions ✕ Done');
-    control.setState({ count: 1, active: false, available: true });
-    expect(text(host)).toBe('1 region ✕ Pick regions');
+    control.setState({ count: 2, live: true });
+    expect(text(host)).toBe('2 regions ✕');
+    control.setState({ count: 1, live: true });
+    expect(text(host)).toBe('1 region ✕');
   });
 
-  it('hints at the viewport while picking with nothing picked yet', () => {
+  it('keeps the count reachable while the regions cannot be clicked', () => {
     const { host, control } = make();
-    control.setState({ count: 0, active: true, available: true });
-    expect(text(host)).toBe('Click regions in the view Done');
-  });
-
-  it('keeps the count reachable when the profile is unknown, without the link', () => {
-    const { host, control } = make();
-    control.setState({ count: 3, active: false, available: false });
+    control.setState({ count: 3, live: false });
     expect(host.classList.contains('hidden')).toBe(false);
     expect(text(host)).toBe('3 regions ✕');
   });
 
-  it('reports the link and the ✕', () => {
+  it('reports the ✕', () => {
     const { host, control } = make();
-    const events: string[] = [];
-    control.onToggle = () => events.push('toggle');
-    control.onClear = () => events.push('clear');
-    control.setState({ count: 1, active: false, available: true });
-    const buttons = [...host.querySelectorAll('button')];
-    buttons.find(b => b.textContent === 'Pick regions')!.click();
-    buttons.find(b => b.textContent === '✕')!.click();
-    expect(events).toEqual(['toggle', 'clear']);
+    let cleared = 0;
+    control.onClear = () => cleared++;
+    control.setState({ count: 1, live: true });
+    host.querySelector('button')!.click();
+    expect(cleared).toBe(1);
   });
 });
 
@@ -77,7 +68,7 @@ describe('SketchSlotControl regions row', () => {
     document.body.appendChild(withRegions);
     const slot = new SketchSlotControl(withRegions, { regions: true });
     expect(slot.regions).not.toBeNull();
-    slot.regions!.setState({ count: 0, active: false, available: true });
-    expect(withRegions.textContent).toContain('Pick regions');
+    slot.regions!.setState({ count: 0, live: true });
+    expect(withRegions.textContent).toContain('Click a region');
   });
 });

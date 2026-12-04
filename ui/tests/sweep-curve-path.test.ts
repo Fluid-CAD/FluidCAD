@@ -93,6 +93,7 @@ function stubViewer(): Viewer {
     highlightEntities: () => {},
     clearHighlight: () => {},
     clearHover: () => {},
+    setPickOverlay: () => {},
   } as unknown as Viewer;
 }
 

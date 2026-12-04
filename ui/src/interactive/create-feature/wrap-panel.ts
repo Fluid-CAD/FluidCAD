@@ -25,7 +25,7 @@ export type WrapSketchSelection = SketchSlotSelection;
 export class WrapPanel extends FeaturePanel {
   /** The face chip's ✕ — the service owns the picked entity. */
   onRemoveFace?: () => void;
-  /** The armed slot changed — the service ends a region pick the sketch slot owned. */
+  /** The armed slot changed — the service re-reads who the viewport's region clicks belong to. */
   onArmedSlotChange?: () => void;
 
   /** The slot the active state sits on — the one last clicked or filled. */

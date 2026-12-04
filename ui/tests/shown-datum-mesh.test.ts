@@ -43,12 +43,12 @@ describe('a used plane or axis in the scene mesh', () => {
   });
 
   it('draws the hidden quad with its shape id when shown', () => {
-    const mesh = buildSceneMesh([usedPlane()], null, camera, false, false, new Set(['p']));
+    const mesh = buildSceneMesh([usedPlane()], null, camera, false, new Set(['p']));
     expect(shapeIdsIn(mesh)).toEqual(['p-q']);
   });
 
   it('draws the hidden line with its shape id when shown', () => {
-    const mesh = buildSceneMesh([usedAxis()], null, camera, false, false, new Set(['a']));
+    const mesh = buildSceneMesh([usedAxis()], null, camera, false, new Set(['a']));
     expect(shapeIdsIn(mesh)).toEqual(['a-l']);
   });
 });

@@ -333,14 +333,14 @@ export class SurfaceProfilePicker extends CurvePickGestures {
 
   /**
    * The dialog's kind was read again (on every change of the dialog): a
-   * surface picks no regions, so region picking ends when Surface takes
-   * over — the picks stay with the solid's sketch, parked — and a solid has
+   * surface picks no regions, so the regions leave the viewport when
+   * Surface takes over (the dialog's `pickable` says so) — the picks stay
+   * with the solid's sketch, parked — and come back with Solid; a solid has
    * no use for the right-click menu of the surface's profile.
    */
-  syncKind(surface: boolean, regions: { stop(): void }): void {
-    if (surface) {
-      regions.stop();
-    } else {
+  syncKind(surface: boolean, regions: { sync(): void }): void {
+    regions.sync();
+    if (!surface) {
       this.close();
     }
   }

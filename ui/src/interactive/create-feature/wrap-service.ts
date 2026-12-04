@@ -101,18 +101,18 @@ export class WrapFeatureService {
       this.refreshHighlight();
       this.runner.schedulePreview();
     };
-    this.panel.onArmedSlotChange = () => {
-      // The face slot took the viewport — region picking hands it over.
-      if (this.panel.armedSlot !== 'sketch') {
-        this.regions.stop();
-      }
-    };
+    this.panel.onArmedSlotChange = () => this.regions.sync();
     this.regions = new RegionPicker(viewer, this.panel.regionControl, {
       profile: () => this.regionProfile(),
       onChange: () => {
         this.panel.setMessage(null);
         this.runner.schedulePreview();
       },
+      // Face clicks set the target the whole time the dialog is armed. While
+      // the face slot still waits for its face, a region must not take the
+      // click meant for the face behind it; once the wrap has one — or the
+      // sketch slot holds the viewport — the regions answer.
+      pickable: () => this.panel.armedSlot === 'sketch' || this.panel.faceSelection() !== null,
     });
 
     this.runner = new ApplyRunner({
@@ -309,7 +309,7 @@ export class WrapFeatureService {
       ? { sketch: result.sketch, face: result.face }
       : { sketch: { kind: 'opaque' }, face: { kind: 'opaque' } };
     this.refreshHighlight();
-    // The keep chip's sketch is now known — the region row can offer it.
+    // The keep chip's sketch is now known — its regions can go up.
     this.regions.sync();
   }
 
@@ -456,7 +456,7 @@ export class WrapFeatureService {
   /**
    * The sketch whose regions the picker reads: the chosen one, or an edit
    * session's kept sketch once `loadEditSources` has resolved it. Null while
-   * neither is known — the region row then offers nothing to pick.
+   * neither is known — there are then no regions to pick.
    */
   private regionProfile(): RegionProfileRef | null {
     const selection = this.panel.sketchSelection();

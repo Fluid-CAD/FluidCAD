@@ -128,7 +128,7 @@ function pickAtCenter(scene: Scene): ReturnType<Viewer['pickAt']> {
 
 describe('a surface body in the viewport', () => {
   it('ShapeGroup draws a surface as a body marked a surface, not a solid', () => {
-    const group = new ShapeGroup(rowOf(bodyPart('surface')), false);
+    const group = new ShapeGroup(rowOf(bodyPart('surface')));
     const body = group.children[0];
     expect(body.userData.isSurface).toBe(true);
     expect(body.userData.isSolid).toBeUndefined();
@@ -140,11 +140,11 @@ describe('a surface body in the viewport', () => {
   });
 
   it("draws the rim and the shared edge in the edge colour, at the width of a solid's edges", () => {
-    const solidWidths = new Set(linesOf(new ShapeGroup(rowOf(bodyPart('solid')), false)).map(widthOf));
+    const solidWidths = new Set(linesOf(new ShapeGroup(rowOf(bodyPart('solid')))).map(widthOf));
     expect(solidWidths.size).toBe(1);
     const [solidWidth] = solidWidths;
 
-    const lines = linesOf(new ShapeGroup(rowOf(bodyPart('surface')), false));
+    const lines = linesOf(new ShapeGroup(rowOf(bodyPart('surface'))));
     expect(lines).toHaveLength(7);
     const rim = lines.filter(line => line.userData.boundaryEdge);
     expect(rim.map(line => line.userData.edgeIndex)).toEqual([0, 1, 2, 4, 5, 6]);
@@ -156,7 +156,7 @@ describe('a surface body in the viewport', () => {
   });
 
   it('leaves a solid as it was: isSolid, the solid face colour', () => {
-    const group = new ShapeGroup(rowOf(bodyPart('solid')), false);
+    const group = new ShapeGroup(rowOf(bodyPart('solid')));
     expect(group.children[0].userData.isSolid).toBe(true);
     expect(group.children[0].userData.isSurface).toBeUndefined();
     expect(colorOf(faceMeshesOf(group)[0])).toBe(themeColors.faceColor.getHex());
@@ -164,7 +164,7 @@ describe('a surface body in the viewport', () => {
 
   it("collects a surface's faces and edges as pick candidates", () => {
     const root = new Object3D();
-    root.add(new ShapeGroup(rowOf(bodyPart('surface')), false));
+    root.add(new ShapeGroup(rowOf(bodyPart('surface'))));
     const candidates = collectPickCandidates(root, NO_CHANNELS);
     expect(candidates.faces).toHaveLength(1);
     expect(candidates.edges.map(edge => edge.userData.edgeIndex).sort()).toEqual([0, 1, 2, 3, 4, 5, 6]);
@@ -191,7 +191,7 @@ describe('a surface body in the viewport', () => {
       ownShapes: [],
     };
     const root = new Object3D();
-    root.add(new ShapeGroup(wire, false));
+    root.add(new ShapeGroup(wire));
     const candidates = collectPickCandidates(root, NO_CHANNELS);
     expect(candidates.edges.map(edge => edge.userData.edgeIndex)).toEqual([0, 1, 2]);
     expect(EntityGeometry.edgeLines(root, 'wire-shape', 1)).toEqual([candidates.edges[1]]);
@@ -199,20 +199,20 @@ describe('a surface body in the viewport', () => {
 
   it('picks a surface face seen from behind', () => {
     const scene = new Scene();
-    scene.add(new ShapeGroup(rowOf(bodyPart('surface', -1)), false));
+    scene.add(new ShapeGroup(rowOf(bodyPart('surface', -1))));
     expect(pickAtCenter(scene)).toMatchObject({ shapeId: 'surface-1', sub: { type: 'face', index: 0 } });
   });
 
   it('still refuses a solid face seen from behind', () => {
     const scene = new Scene();
-    scene.add(new ShapeGroup(rowOf(bodyPart('solid', -1)), false));
+    scene.add(new ShapeGroup(rowOf(bodyPart('solid', -1))));
     expect(pickAtCenter(scene)).toBeNull();
   });
 
   it("tints a surface's faces for a whole-shape highlight, not its edges", () => {
     const part = bodyPart('surface');
     const scene = new Scene();
-    const group = new ShapeGroup(rowOf(part), false);
+    const group = new ShapeGroup(rowOf(part));
     scene.add(group);
     const fake = Object.assign(Object.create(Viewer.prototype), {
       sceneObjects: [rowOf(part)],

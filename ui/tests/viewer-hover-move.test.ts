@@ -18,6 +18,7 @@ function hoveringEdge() {
     selectionHandler: () => {},
     isMouseDown: false,
     hoverSuppressed: () => false,
+    hoverPickOverlay: () => false,
     pickAt: () => ({ ...edge, instanceId: undefined }),
     standardPlanes: { setHover: () => false },
     standardAxes: { setHover: () => false },

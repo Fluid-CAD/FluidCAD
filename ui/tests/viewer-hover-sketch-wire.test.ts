@@ -15,6 +15,7 @@ function hoveringWire(selectedWires: string[]) {
     selectionHandler: () => {},
     isMouseDown: false,
     hoverSuppressed: () => false,
+    hoverPickOverlay: () => false,
     pickAt: () => ({ shapeId: 'line-3', sub: { type: 'sketch' as const, index: 0 }, instanceId: undefined }),
     standardPlanes: { setHover: () => false },
     standardAxes: { setHover: () => false },

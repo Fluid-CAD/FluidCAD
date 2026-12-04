@@ -10,8 +10,8 @@ interface RegionFunction {
    * `.region(name)`. List the entities on the region's outer loop (holes
    * never count); wrap an entity in `far()` when the region lies on its far
    * side — outside a circle, or on the right of a line's own direction.
-   * The Pick regions link of the extrude, revolve, sweep and wrap dialogs
-   * writes these declarations.
+   * Clicking a region in the viewport while an extrude, revolve, sweep or
+   * wrap dialog is open writes these declarations.
    * @param name - The region's name, unique within the sketch
    * @param entities - The sketch entities (or edges: `r.top()`, `p.ref(i)`) on the region's outer loop, each optionally wrapped in `far()`
    */

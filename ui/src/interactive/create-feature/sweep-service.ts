@@ -150,11 +150,12 @@ export class SweepFeatureService {
     this.panel.onPathModeChange = () => this.syncPathMode();
     this.panel.onArmedSlotChange = () => {
       this.syncPickFilter();
-      // Another slot took the viewport — region picking and the right-click
-      // menu of a surface's profile hand it over; the path's menu goes when
-      // the surface's profile takes it.
+      // The scope slot picks solids by their faces — the regions step aside.
+      this.regions.sync();
+      // Another slot took the viewport — the right-click menu of a
+      // surface's profile hands it over; the path's menu goes when the
+      // surface's profile takes it.
       if (this.panel.armedSlot !== 'profile') {
-        this.regions.stop();
         this.surfaceProfile.close();
       } else if (this.isCurveProfilePicking) {
         this.hideContextMenu();
@@ -199,6 +200,10 @@ export class SweepFeatureService {
         this.panel.setMessage(null);
         this.runner.schedulePreview();
       },
+      // Edge, wire and axis picks keep the pointer over a region on their
+      // own; only the scope slot's face clicks would lose it to one. A
+      // surface picks no regions.
+      pickable: () => !this.panel.surface && this.panel.armedSlot !== 'scope',
     });
     this.surfaceProfile = new SurfaceProfilePicker(container, viewer, this.panel.surfaceProfile, {
       tool: 'sweep',

@@ -108,7 +108,7 @@ wrap(2, decal, target).add().scope(c)   // fuse only with `c`
 
 ## Region picking
 
-Like extrude, the sketch is partitioned into regions first, nested profiles as holes. To wrap particular regions, click **Pick regions** under the Sketch picker of the wrap dialog and click them in the viewport: each click adds the region (the picker counts them, its **✕** clears them), clicking a selected region removes it, and **Done** leaves the mode. **Apply** declares each pick inside the sketch with `region()` and names it on the wrap. `.drill(false)` keeps nested profiles as regions of their own instead of holes:
+Like extrude, the sketch is partitioned into regions first, nested profiles as holes. To wrap particular regions, click them in the viewport once the wrap has its face: the region under the pointer lights up, each click adds it (the line under the Sketch picker counts them, its **✕** goes back to the whole sketch), and clicking a picked region removes it. **Apply** declares each pick inside the sketch with `region()` and names it on the wrap. `.drill(false)` keeps nested profiles as regions of their own instead of holes:
 
 ```js
 const decal = sketch(p, () => {

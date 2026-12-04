@@ -171,7 +171,7 @@ describe('where the curve material is used', () => {
     const row = (sceneShapes: SceneObjectRender['sceneShapes']): SceneObjectRender => (
       { id: 'r', name: 'Row', type: 'curve', visible: true, sceneShapes } as unknown as SceneObjectRender
     );
-    const curve = new ShapeGroup(row([{ shapeId: 's1', shapeType: 'wire', meshes: [{ ...circleMesh(5, 8), edgeIndex: 0 }] }]), false);
+    const curve = new ShapeGroup(row([{ shapeId: 's1', shapeType: 'wire', meshes: [{ ...circleMesh(5, 8), edgeIndex: 0 }] }]));
     expect(firstLine(curve).userData).toMatchObject({ isEdgeLine: true, edgeIndex: 0, curveEdge: true });
 
     const edge = { label: 'solid-edges', vertices: [0, 0, 0, 1, 0, 0], normals: [], indices: [0, 1], edgeIndex: 0, faceSides: [0, 1, 0, 0, 0, 1] };
@@ -186,7 +186,7 @@ describe('where the curve material is used', () => {
     const row = (sceneShapes: SceneObjectRender['sceneShapes']): SceneObjectRender => (
       { id: 'r', name: 'Row', type: 'helix', visible: true, sceneShapes } as unknown as SceneObjectRender
     );
-    const curve = new ShapeGroup(row([{ shapeId: 's1', shapeType: 'edge', meshes: [circleMesh(5, 8)] }]), false);
+    const curve = new ShapeGroup(row([{ shapeId: 's1', shapeType: 'edge', meshes: [circleMesh(5, 8)] }]));
     expect(firstLine(curve).material).toBeInstanceOf(CurveLineMaterial);
     expect((firstLine(curve).material as CurveLineMaterial).color.getHex()).toBe(0x2297ff);
 
@@ -202,7 +202,7 @@ describe('where the curve material is used', () => {
     expect(firstLine(solid).material).not.toBeInstanceOf(CurveLineMaterial);
 
     // A select overlay styles its lines itself, drawn over the model.
-    const selected = new ShapeGroup(row([{ shapeId: 's3', shapeType: 'edge', meshes: [circleMesh(5, 8)] }]), false, {
+    const selected = new ShapeGroup(row([{ shapeId: 's3', shapeType: 'edge', meshes: [circleMesh(5, 8)] }]), {
       edge: { color: '#ff00ff', lineWidth: 3, depthWrite: false },
     });
     expect(firstLine(selected).material).not.toBeInstanceOf(CurveLineMaterial);

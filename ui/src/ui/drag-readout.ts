@@ -24,6 +24,11 @@ export class DragReadout {
   private value: HTMLSpanElement;
   private errorTimer: number | null = null;
   private obstacle: (() => HTMLElement | null) | null = null;
+  /**
+   * A tool's standing line ({@link showText}): what the pill returns to when
+   * a flashed error runs out, instead of hiding.
+   */
+  private resting: { label: string; value: string } | null = null;
 
   constructor(private readonly container: HTMLElement) {
     this.pill = document.createElement('div');
@@ -77,6 +82,12 @@ export class DragReadout {
     this.pill.classList.remove('hidden');
     this.errorTimer = window.setTimeout(() => {
       this.errorTimer = null;
+      const resting = this.resting;
+      if (resting) {
+        this.clearError();
+        this.write(resting.label, resting.value);
+        return;
+      }
       this.hide();
     }, 2500);
   }
@@ -97,20 +108,38 @@ export class DragReadout {
       return;
     }
     this.clearError();
+    this.resting = null;
     if (readout.kind === 'angle') {
-      this.label.textContent = 'Angle';
-      this.value.textContent = `${fmt1(readout.value)}°`;
+      this.write('Angle', `${fmt1(readout.value)}°`);
     } else {
-      this.label.textContent = 'Travel';
-      this.value.textContent = `${fmt1(readout.value)} ${sceneUnit.current}`;
+      this.write('Travel', `${fmt1(readout.value)} ${sceneUnit.current}`);
     }
-    this.place();
-    this.pill.classList.remove('hidden');
+  }
+
+  /**
+   * A tool's standing line — its prompt, or its live values — kept until
+   * {@link hide}. A flashing error stays up to its end and gives way to the
+   * latest line after it.
+   */
+  showText(label: string, value: string): void {
+    this.resting = { label, value };
+    if (this.errorTimer !== null) {
+      return;
+    }
+    this.write(label, value);
   }
 
   hide(): void {
     this.clearError();
+    this.resting = null;
     this.pill.classList.add('hidden');
+  }
+
+  private write(label: string, value: string): void {
+    this.label.textContent = label;
+    this.value.textContent = value;
+    this.place();
+    this.pill.classList.remove('hidden');
   }
 
   dispose(): void {

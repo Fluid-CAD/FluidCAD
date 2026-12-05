@@ -1,4 +1,4 @@
-import { Group, Matrix4, type Object3D, Vector2, type Vector3, Vector4 } from 'three';
+import { Group, Matrix4, type Mesh, type Object3D, Vector2, type Vector3, Vector4 } from 'three';
 import type { SceneContext } from '../scene/scene-context';
 import type { SelectedEntity } from '../viewer';
 import type { SubSelection } from '../types';
@@ -6,7 +6,7 @@ import { entityKey } from '../helpers/entities';
 import { addFrameHook } from '../meshes/frame-hooks';
 import { onThemeChange, themeColors } from '../scene/theme-colors';
 import { worldFromMm } from '../units/scene-scale';
-import { collectVertexSources, expandVertexSource, type VertexCandidate, type VertexSource } from './pick-candidates';
+import { collectVertexSources, expandVertexSource, pickInstanceId, type VertexCandidate, type VertexSource } from './pick-candidates';
 import { viewerSettings } from '../scene/viewer-settings';
 import { OccluderDepthMap, type PointOcclusion } from './occluder-depth';
 import { VertexDots, type VertexDot } from './vertex-dots';
@@ -15,7 +15,7 @@ import { VertexDots, type VertexDot } from './vertex-dots';
 export function vertexPickPx(): number {
   return viewerSettings.current.pickRadiusPx;
 }
-type VertexEntity = SelectedEntity & { sub: Extract<SubSelection, { type: 'vertex' }> };
+export type VertexEntity = SelectedEntity & { sub: Extract<SubSelection, { type: 'vertex' }> };
 /** Coincident vertices (edge endpoints, shared corners) drawn and picked as one dot. */
 type PointGroup = { position: Vector3; members: VertexCandidate[]; keys: string[] };
 type MarkerState = 'candidate' | 'hover' | 'selected';
@@ -27,6 +27,21 @@ const DRAW_ORDER: Record<MarkerState, number> = { candidate: 0, selected: 1, hov
 
 /** Restrict a shape to explicit topology vertices; an omitted list includes all. */
 export type VertexPickScope = string | { shapeId: string; indices: readonly number[] };
+
+/**
+ * Narrow the channel by assembly instance, beside the shape scope: instances
+ * of one part share shape ids, so only the instance tells two of them apart.
+ */
+export type VertexInstanceFilter = {
+  /** Only these instances' vertices are candidates; absent, every instance's. */
+  candidates?: ReadonlySet<string>;
+  /**
+   * Instances left out entirely: neither candidates nor occluders. A part
+   * being moved sits under the cursor, so it must not hide what it is
+   * moved onto.
+   */
+  ignored?: ReadonlySet<string>;
+};
 
 /**
  * Opt-in vertex channel: the candidate dots and the vertex picks, over the
@@ -44,6 +59,7 @@ export class VertexPicking {
   private active = false;
   private scope: ReadonlySet<string> | null = null;
   private indices = new Map<string, Set<number> | null>();
+  private instanceFilter: VertexInstanceFilter | null = null;
   private scopeVersion = 0;
   private selected = new Set<string>();
   private emphasized: Set<string> | null = null;
@@ -109,6 +125,19 @@ export class VertexPicking {
     this.ctx.requestRender();
   }
 
+  /**
+   * null lifts the instance filter. The sets are read as they are now: a
+   * caller whose verdicts change (a render, a part picked up) sets the
+   * filter again, which is what invalidates the merged candidates.
+   */
+  setInstanceFilter(filter: VertexInstanceFilter | null): void {
+    this.instanceFilter = filter;
+    this.scopeVersion++;
+    this.hovered = null;
+    this.displayDirty = true;
+    this.ctx.requestRender();
+  }
+
   /** null uses the ordinary selected tint; a list dims the other selected dots. */
   setEmphasized(entities: SelectedEntity[] | null): void {
     this.emphasized = entities === null ? null : new Set(entities.map(entityKey));
@@ -129,11 +158,12 @@ export class VertexPicking {
   }
 
   /**
-   * The visible dot nearest the cursor within the pick radius (the nearer to
-   * the camera on a tie), or null. Projects every candidate once, then asks
-   * the occlusion about only the ones under the cursor.
+   * The visible dot nearest the cursor within `radiusPx` (the pick radius by
+   * default; the nearer to the camera on a tie), or null. Projects every
+   * candidate once, then asks the occlusion about only the ones under the
+   * cursor.
    */
-  pick(clientX: number, clientY: number): VertexEntity | null {
+  pick(clientX: number, clientY: number, radiusPx: number = vertexPickPx()): VertexEntity | null {
     if (!this.active) {
       return null;
     }
@@ -142,7 +172,7 @@ export class VertexPicking {
     camera.updateMatrixWorld();
     const viewProjection = new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     const rect = this.ctx.renderer.domElement.getBoundingClientRect();
-    const radius = vertexPickPx() ** 2;
+    const radius = radiusPx ** 2;
     const near: { group: PointGroup; distance: number; depth: number }[] = [];
     const clip = new Vector4();
     for (const group of groups) {
@@ -226,11 +256,12 @@ export class VertexPicking {
     // Only what moved: the renderer does the same before drawing, so this is the scene it draws.
     this.ctx.scene.updateMatrixWorld();
     const sketchDots: Object3D[] = [];
-    const { faces, sources } = collectVertexSources(this.ctx.scene, this.scope, obj => {
+    const collected = collectVertexSources(this.ctx.scene, this.scope, obj => {
       if (obj.userData.isVertexDot) {
         sketchDots.push(obj);
       }
     });
+    const { faces, sources } = this.applyInstanceFilter(collected.faces, collected.sources);
     // Faces alone: a plane in front of a vertex hides nothing (see `planeTakes`).
     const occluders: Object3D[] = faces;
     const signature = this.signatureOf(sources);
@@ -239,6 +270,30 @@ export class VertexPicking {
       this.displayDirty = true;
     }
     return { groups: this.cache.groups, occluders, sketchDots };
+  }
+
+  /**
+   * The sources and occluders the instance filter keeps. Per object, never
+   * per vertex — and the sources it drops leave the signature too, so a
+   * part moved under the cursor while ignored costs no re-merge.
+   */
+  private applyInstanceFilter(faces: Mesh[], sources: VertexSource[]): { faces: Mesh[]; sources: VertexSource[] } {
+    const filter = this.instanceFilter;
+    if (!filter) {
+      return { faces, sources };
+    }
+    const { candidates, ignored } = filter;
+    const keepsSource = (id: string | null) => (!ignored || id === null || !ignored.has(id))
+      && (!candidates || (id !== null && candidates.has(id)));
+    return {
+      faces: ignored && ignored.size > 0
+        ? faces.filter(face => {
+          const id = pickInstanceId(face);
+          return id === null || !ignored.has(id);
+        })
+        : faces,
+      sources: sources.filter(source => keepsSource(source.instanceId)),
+    };
   }
 
   /** Everything the candidates depend on, compared by identity and value. */

@@ -23,7 +23,7 @@ import { themeColors } from './theme-colors';
 export type StandardAxisId = 'x' | 'y' | 'z';
 
 /** Axis-colored like the origin planes' normals: x red, y green, z blue. */
-const AXIS_COLORS: Record<StandardAxisId, number> = {
+export const AXIS_COLORS: Record<StandardAxisId, number> = {
   x: 0xd45d5d,
   y: 0x5fad63,
   z: 0x4f83cc,

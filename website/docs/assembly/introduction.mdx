@@ -63,6 +63,26 @@ Parameter overrides go in the second argument: `insert(plate, { Width: 120 })`. 
 
 Click an instance and drag the transform gizmo — arrows translate, rings rotate. When you release, the pose is written back onto the `insert()` statement as `.translate()` / `.rotate()`. A mated part only moves within the freedom its joints leave: dragging a hinged lever swings it about the hinge.
 
+### Snapping a part onto another
+
+To set one part exactly against another without working out the distance, use **Move** (<kbd>M</kbd>) on the assembly toolbar:
+
+1. Click **Move**. The vertices of everything it can move are dotted; hovering one names its part, or its sub-assembly, in the readout at the bottom.
+2. Click a vertex of the part to move. The part follows the pointer, carried by that vertex.
+3. Click a vertex of another part. The two vertices meet and the offset is added to the `insert()` statement's `.translate()`.
+
+Between the two clicks the carried vertex snaps to a vertex under the pointer first, then slides on the face under it, and otherwise moves in the plane facing you. The readout shows the offset (`Δ x, y, z`) and what the vertex landed on. You can also press on the vertex, drag, and release over the target.
+
+- <kbd>X</kbd>, <kbd>Y</kbd> or <kbd>Z</kbd> locks the move to that world axis; press it again to unlock. Over a vertex, a locked move stops in line with it, which lines up one coordinate with another part and leaves the other two alone.
+- Dragging empty space orbits the camera while the part keeps following the pointer.
+- <kbd>Esc</kbd> puts the part back where it was; a second <kbd>Esc</kbd> closes Move.
+
+Move only translates: it adds no joint and leaves `.rotate()` alone. A coordinate the move did not change keeps its expression, so `translate(w, 0, h)` moved along X becomes `translate(35, 0, h)`.
+
+Clicking a vertex of any part inside an inserted [sub-assembly](#sub-assemblies) picks up the whole sub-assembly: all its parts move together and the offset goes into the `.translate()` of its `insert()` in this file. Joints inside the sub-assembly come along unchanged. A sub-assembly you dragged by hand is picked up where it shows, and its `.translate()` gets where it ends up. If you dragged one of its parts away from the others, the rest come back around the vertex you click: its `.translate()` places the sub-assembly whole and can't keep them apart.
+
+Move only places what nothing holds. These are not offered, and clicking one says why: a grounded part or sub-assembly, a part with a joint, a sub-assembly jointed to anything outside it, a replica, and a part a generator made.
+
 ## Joints
 
 1. Click a mate button on the toolbar: **Fastened**, **Revolute**, **Slider**, **Cylindrical**, **Planar** or **Tangent**. The mate dialog docks on the right with its first connector slot armed; every part connector in the scene is shown as a small triad.

@@ -90,6 +90,7 @@ import { setActivePartLocationProvider, isRollbackViewTruncated, sourceLocKey, f
 import { renderVersions } from './render-versions';
 import { consumedReveal } from './interactive/create-feature/consumed-reveal';
 import { AssemblyGizmoDriver } from './interactive/gizmo/assembly-gizmo-driver';
+import { AssemblyMoveTool } from './interactive/assembly-move/move-tool';
 import { GeneratedDialog, type GeneratedEditTarget } from './interactive/generated/generated-dialog';
 import { GeneratedDefinitionsMenu } from './interactive/generated/generated-menu';
 import type { GeneratedDefinition } from './interactive/generated/generated-definition';
@@ -1715,11 +1716,15 @@ const insertPartDialog = new InsertPartDialog(container);
 const editParamsDialog = new EditParamsDialog(container);
 // The Insert dialog reuses `currentSceneAbsPath` (declared with the history
 // toolbar above) to exclude the open assembly from inserting into itself.
-new AssemblyToolbar(navbar, {
+const assemblyToolbar = new AssemblyToolbar(navbar, {
   onInsert: () => {
     generatedDialog.cancel();
+    assemblyMoveTool.exit();
     insertPartDialog.show(currentSceneAbsPath);
   },
+  // The tool is constructed later (it needs the gizmo driver); toolbar
+  // clicks only ever fire after startup completes.
+  onMove: () => assemblyMoveTool.toggle(),
   onConnector: () => void assemblyConnectorService.enter(),
   // The service is constructed later (it needs the gizmo driver); toolbar
   // clicks only ever fire after startup completes.
@@ -1748,6 +1753,7 @@ const generatedMenu = new GeneratedDefinitionsMenu(navbar, undefined, toolbarPin
 const generatedDialog = new GeneratedDialog(container, {
   onEnter: () => {
     // One assembly dialog at a time, and the viewport free of selection.
+    assemblyMoveTool.exit();
     assemblyGizmo.handleSelection(null);
     viewer.clearHighlight();
     viewer.clearInstanceHighlight();
@@ -3315,11 +3321,43 @@ const assemblyGizmo = new AssemblyGizmoDriver({
   },
 });
 
+// The assembly Move tool (toolbar Move, the M key): pick a vertex of a free
+// part or of an inserted sub-assembly, click where it goes — its insert()
+// gets the new .translate() through /api/instance-pose, the gizmo's
+// endpoint. No joint is written.
+const assemblyMoveTool = new AssemblyMoveTool({
+  viewer,
+  assembly: () => lastAssemblyPayload,
+  applyInstancePose,
+  getPoseExpressions: getInstancePoseExpressions,
+  readout: () => (currentRail?.kind === 'assembly' ? currentRail.dragReadout : null),
+  currentFile: () => currentSceneAbsPath,
+  onEnter: () => {
+    // The tool owns the viewport: no triad, no selection, no other dialog.
+    assemblyGizmo.handleSelection(null);
+    viewer.clearHighlight();
+    viewer.clearInstanceHighlight();
+    selectionInfoOverlay.hide();
+    assemblyMateService.exit();
+    assemblyReplicateService.exit();
+    assemblyConnectorCopyService.exit();
+    assemblyRelationService.exit();
+    assemblyConnectorService.exit();
+    generatedDialog.cancel();
+  },
+  onActiveChange: (active) => assemblyToolbar.setMoveActive(active),
+});
+// SketchUp's key for its move. Assembly only: a part scene's letters are the sketcher's.
+globalShortcuts.register('m', () => assemblyMoveTool.toggle(), {
+  when: () => currentRail?.kind === 'assembly' && !sketchService.chordsActive,
+});
+
 // The section views: the viewport's section button lists the scene's
 // section() statements; one clips the scene live, its arrow rewrites the
 // statement's offset, and "New section view…" writes a new statement.
 const sectionViewService = new SectionViewService(container, viewer, {
   onEnter: () => {
+    assemblyMoveTool.exit();
     enterPartDialog(null, { clearPendingPlane: true });
   },
   onActiveChange: syncSketchButtonBlocked,
@@ -3344,6 +3382,7 @@ const assemblyMateService = new AssemblyMateService(container, viewer, {
   onEnter: () => {
     // The dialog owns the viewport: dismiss the transform gizmo and any
     // face/edge selection so picks read unambiguously as connector picks.
+    assemblyMoveTool.exit();
     assemblyGizmo.handleSelection(null);
     viewer.clearHighlight();
     viewer.clearInstanceHighlight();
@@ -3390,6 +3429,7 @@ const connectorPropsEditor = new ConnectorPropsEditor(container, viewer, {
 const assemblyRelationService = new AssemblyRelationService(container, viewer, {
   getAssembly: () => lastAssemblyPayload,
   onEnter: () => {
+    assemblyMoveTool.exit();
     assemblyGizmo.handleSelection(null);
     viewer.clearHighlight();
     viewer.clearInstanceHighlight();
@@ -3418,6 +3458,7 @@ const assemblyConnectorService = new AssemblyConnectorService(container, viewer,
   getAssembly: () => lastAssemblyPayload,
   getCurrentFile: () => currentSceneAbsPath,
   onEnter: () => {
+    assemblyMoveTool.exit();
     assemblyGizmo.handleSelection(null);
     viewer.clearHighlight();
     viewer.clearInstanceHighlight();
@@ -3435,6 +3476,7 @@ const assemblyConnectorCopyService = new AssemblyConnectorCopyService(container,
   getAssembly: () => lastAssemblyPayload,
   getCurrentFile: () => currentSceneAbsPath,
   onEnter: () => {
+    assemblyMoveTool.exit();
     assemblyGizmo.handleSelection(null);
     viewer.clearHighlight();
     viewer.clearInstanceHighlight();
@@ -3470,6 +3512,7 @@ const assemblyConnectorCopyService = new AssemblyConnectorCopyService(container,
 const assemblyReplicateService = new AssemblyReplicateService(container, viewer, {
   getAssembly: () => lastAssemblyPayload,
   onEnter: () => {
+    assemblyMoveTool.exit();
     assemblyGizmo.handleSelection(null);
     viewer.clearHighlight();
     viewer.clearInstanceHighlight();
@@ -3566,9 +3609,11 @@ const createDialogPicking = () => featureDialogs.isPicking || projectionService.
 viewer.setContextMenuHandler((shapeId, sub, clientX, clientY, instanceId) => {
   if (currentRail?.kind === 'assembly') {
     // The multi-select menu over an instance's face/edge; members inherit
-    // the seed's instance. Nothing while the mate dialog owns the viewport.
+    // the seed's instance. Nothing while the mate dialog or the Move tool
+    // owns the viewport.
     if (!assemblyMateService.isPicking && !assemblyReplicateService.isPicking
-      && !assemblyConnectorCopyService.isPicking && !assemblyRelationService.isPicking) {
+      && !assemblyConnectorCopyService.isPicking && !assemblyRelationService.isPicking
+      && !assemblyMoveTool.isActive) {
       measureController.handleContextMenu(shapeId, sub, clientX, clientY, instanceId);
     }
     return;
@@ -4182,6 +4227,9 @@ function applySceneRendered(msg: any): void {
     // The mate dialog re-resolves its picks against the re-minted scene
     // ids (or closes, when the render switched to a part scene).
     assemblyMateService.handleSceneRendered(sceneKind);
+    // The Move tool closes on a part scene or another file, and re-reads
+    // which parts may move (a render can ground or mate one).
+    assemblyMoveTool.handleSceneRendered(sceneKind);
     assemblyConnectorService.handleSceneRendered(sceneKind);
     assemblyReplicateService.handleSceneRendered(sceneKind);
     assemblyConnectorCopyService.handleSceneRendered(sceneKind);

@@ -1,13 +1,15 @@
 import { Navbar } from './navbar';
 import { ICON_IMG_FALLBACK } from './object-icons';
 import { isShownOnBar, toolIndex, toolSlug } from './quick-find/tool-index';
-import { TOOLBAR_BTN_BASE, TOOLBAR_BTN_ICON, TOOLBAR_BTN_LABEL } from './toolbar-styles';
+import { TOOLBAR_BTN_ACTIVE, TOOLBAR_BTN_BASE, TOOLBAR_BTN_ICON, TOOLBAR_BTN_LABEL } from './toolbar-styles';
 import type { AssemblyMateType, AssemblyRelationType } from '../api';
 import { iconUrl } from './icon-url';
 
 /** The click handlers main.ts wires the implemented assembly tools to. */
 export type AssemblyToolbarHandlers = {
   onInsert?: () => void;
+  /** The Move button — opens (or closes) the snap-move tool. */
+  onMove?: () => void;
   /** The Connector button — opens the assembly-connector dialog. */
   onConnector?: () => void;
   /** The Replicate button — opens the replicate dialog on the selection, or arms a seed pick. */
@@ -24,7 +26,8 @@ export type AssemblyToolbarHandlers = {
  * every part-design group) whenever the scene kind flips to assembly — see
  * `Navbar.setMode`.
  *
- * Insert opens the part-catalog dialog; the mate buttons open the mate
+ * Insert opens the part-catalog dialog; Move the snap-move tool (pick a
+ * vertex of a part, click where it goes); the mate buttons open the mate
  * dialog with a type preselected; Replicate the replicate dialog on the
  * selected seed; Connector (last) the assembly-connector dialog (a mate
  * frame placed freely in the assembly's space). Buttons without a
@@ -32,12 +35,21 @@ export type AssemblyToolbarHandlers = {
  * announce themselves as unimplemented when clicked.
  */
 export class AssemblyToolbar {
+  private moveButton: HTMLButtonElement | null = null;
+
   constructor(navbar: Navbar, handlers: AssemblyToolbarHandlers = {}) {
     const insertGroup = navbar.addGroup('assembly-insert', { mode: 'assembly' });
     if (handlers.onInsert) {
       this.addButton(insertGroup, { icon: 'insert', label: 'Insert', tip: 'Insert part' }, handlers.onInsert);
     } else {
       this.addPlaceholder(insertGroup, { icon: 'insert', label: 'Insert', tip: 'Insert part' });
+    }
+    // Move sits with Insert: placing parts, before joining them.
+    const moveOpts = { icon: 'move', label: 'Move', tip: 'Move a part by snapping one of its vertices onto another part (M)' };
+    if (handlers.onMove) {
+      this.moveButton = this.addButton(insertGroup, moveOpts, handlers.onMove);
+    } else {
+      this.addPlaceholder(insertGroup, moveOpts);
     }
     // One button per mate type the solver implements (JOINT_SPECS in
     // lib/assembly-solver/joint-model.ts). Types the solver doesn't support yet are
@@ -96,13 +108,21 @@ export class AssemblyToolbar {
     }
   }
 
+  /** The Move button shows the tool open. */
+  setMoveActive(active: boolean): void {
+    if (this.moveButton) {
+      this.moveButton.className = active ? TOOLBAR_BTN_ACTIVE : TOOLBAR_BTN_BASE;
+      this.moveButton.setAttribute('aria-pressed', String(active));
+    }
+  }
+
   /** Standard toolbar button markup: icon over muted caption in a tooltip wrapper. */
   private addButton(
     group: HTMLElement,
     opts: { icon: string; label: string; tip: string },
     onClick: () => void,
     tipSuffix = '',
-  ): void {
+  ): HTMLButtonElement {
     const button = document.createElement('button');
     button.className = TOOLBAR_BTN_BASE;
     button.setAttribute('aria-label', opts.tip);
@@ -124,6 +144,7 @@ export class AssemblyToolbar {
       isAvailable: () => isShownOnBar(wrap),
       run: onClick,
     });
+    return button;
   }
 
   /** A not-yet-implemented tool: real-looking button that only warns on click. */

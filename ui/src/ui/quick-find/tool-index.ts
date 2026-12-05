@@ -125,6 +125,7 @@ export const TOOL_SYNONYMS: Readonly<Record<string, readonly string[]>> = Object
   'constraint:dimension': ['distance', 'length', 'measure', 'size', 'radius', 'diameter', 'smart dimension'],
   'constraint:angle': ['degrees', 'angular dimension'],
   'assembly:insert': ['place', 'add part', 'import part', 'instance'],
+  'assembly:move': ['snap', 'translate', 'position', 'align', 'place part', 'vertex to vertex'],
   'assembly:fastened': ['fixed', 'rigid', 'lock', 'weld'],
   'assembly:revolute': ['hinge', 'pin', 'rotate', 'revolute joint'],
   'assembly:slider': ['prismatic', 'slide', 'translate', 'linear'],

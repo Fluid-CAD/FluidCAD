@@ -158,6 +158,12 @@ export class AssemblyController {
    */
   private matePicking = false;
   /**
+   * A viewport tool owns the pointer (the Move tool): pointerdown never
+   * claims a part drag, so the tool's own pick and the camera get every
+   * press. Set via {@link setPointerDragSuspended}.
+   */
+  private pointerDragSuspended = false;
+  /**
    * How armed picking reveals gizmos: `true` (create mode) shows every
    * connector; `false` (edit mode) reveals on hover, plus the slot-filling
    * connectors pinned so the mate's current endpoints stay in view.
@@ -194,7 +200,16 @@ export class AssemblyController {
    * same isDragging / update()-skip guards so a mid-drag render doesn't
    * snap the manipulated part back.
    */
-  private externalDrag: { instanceId: string } | null = null;
+  /**
+   * A programmatic drag's claim: the gizmo's or the Move tool's on one
+   * instance, or the Move tool's rigid translation of a sub-assembly's
+   * instances ({@link beginExternalGroupDrag}), whose `members` hold each
+   * one's pose at the claim.
+   */
+  private externalDrag: {
+    instanceId: string;
+    members?: Map<string, { position: Vector3; quaternion: Quaternion }>;
+  } | null = null;
 
   /**
    * The mate dialog's live preview: a not-yet-committed mate solved alongside
@@ -465,7 +480,7 @@ export class AssemblyController {
       // and force a rebuild if anything in it was re-built this render.
       const subtreeFresh = this.partSubtreeWasRebuilt(inst.partId);
       const isDragging = this.dragState?.instanceId === inst.instanceId
-        || this.externalDrag?.instanceId === inst.instanceId;
+        || this.isExternallyDragged(inst.instanceId);
       // partId-changed guard: instance ids are counter-based, so commenting
       // out an earlier insert() shifts a later instance onto an id whose
       // existing group was built from a different part. Without this check
@@ -1129,6 +1144,8 @@ export class AssemblyController {
     // so the gesture must bubble to the viewer's click path (and camera nav)
     // instead of being claimed as a drag.
     if (this.matePicking) return;
+    // A viewport tool picks with the press (the Move tool's point picks).
+    if (this.pointerDragSuspended) return;
     const ndc = this.toNDC(e);
     const raycaster = this.createPickingRaycaster(ndc.x, ndc.y);
     // Compute the locked set once: both the precise pick and the
@@ -1314,6 +1331,26 @@ export class AssemblyController {
       this.dragValueHandler?.(null);
     }
     this.postDragSuppress = null;
+  }
+
+  /**
+   * Suspend (or restore) pointer drags of parts: while suspended a press on
+   * a part is never claimed, and a gesture already claimed is cancelled —
+   * the tool taking the pointer mid-gesture must not leave a claim behind.
+   * Programmatic drags ({@link beginExternalDrag}) are unaffected.
+   */
+  setPointerDragSuspended(suspended: boolean): void {
+    if (this.pointerDragSuspended === suspended) {
+      return;
+    }
+    this.pointerDragSuspended = suspended;
+    if (suspended) {
+      this.cancelPointerGesture();
+    }
+  }
+
+  isPointerDragSuspended(): boolean {
+    return this.pointerDragSuspended;
   }
 
   setDragReleaseHandler(handler: InstanceDragReleaseHandler | null): void {
@@ -1842,6 +1879,18 @@ export class AssemblyController {
   }
 
   /**
+   * Whether a committed mate the solver runs takes the instance as a side —
+   * read off the solver's own records, so it agrees with what holds the
+   * part on screen.
+   */
+  isInstanceMated(instanceId: string): boolean {
+    return this.mates.some(m => m.connectorA?.instanceId === instanceId
+      || m.connectorB?.instanceId === instanceId
+      || m.geometryA?.instanceId === instanceId
+      || m.geometryB?.instanceId === instanceId);
+  }
+
+  /**
    * How the instance may move relative to ground — the transform gizmo
    * shows only the handles this leaves usable (a part revolute-mated to
    * the origin keeps its hinge ring and loses the translate handles).
@@ -1872,6 +1921,104 @@ export class AssemblyController {
   }
 
   /**
+   * Claim a rigid translation of several instances at once: an inserted
+   * sub-assembly moved by its `insert()`. The frame they hang off moves, so
+   * every one of them moves by the same offset and the joints between them
+   * hold as they are; no solve runs, the caller having made sure nothing
+   * outside the set holds any of them. The first id leads:
+   * {@link endExternalDrag} reads its pose. Refused (false) when the list
+   * is empty, an id is unknown or grounded, or any drag is already active.
+   */
+  beginExternalGroupDrag(instanceIds: readonly string[]): boolean {
+    if (this.dragState || this.externalDrag || instanceIds.length === 0) {
+      return false;
+    }
+    const members = new Map<string, { position: Vector3; quaternion: Quaternion }>();
+    for (const id of instanceIds) {
+      const state = this.instances.get(id);
+      if (!state || state.data.grounded) {
+        return false;
+      }
+      members.set(id, { position: state.group.position.clone(), quaternion: state.group.quaternion.clone() });
+    }
+    this.externalDrag = { instanceId: instanceIds[0], members };
+    return true;
+  }
+
+  /**
+   * Move every instance of the group drag by `offset` from where the claim
+   * found it (the container's space). False when no group drag is active
+   * or one of its instances left the scene (the caller should cancel).
+   */
+  updateExternalGroupTranslate(offset: Vector3): boolean {
+    const members = this.externalDrag?.members;
+    if (!members) {
+      return false;
+    }
+    for (const id of members.keys()) {
+      if (!this.instances.has(id)) {
+        return false;
+      }
+    }
+    for (const [id, start] of members) {
+      this.instances.get(id)!.group.position.copy(start.position).add(offset);
+    }
+    this.requestRender();
+    return true;
+  }
+
+  /**
+   * Put the instances back where the last render placed them — the poses
+   * their statements give — and re-solve, as the next render that changes a
+   * pose will: a part dragged by hand and never written (one in a
+   * sub-assembly, or held by a joint) snaps back then. The Move tool does it
+   * before it picks a sub-assembly up, so what it shows moving is what its
+   * write will render. False when an id is unknown or a drag is active.
+   */
+  restoreRenderedPoses(instanceIds: readonly string[]): boolean {
+    const poses = new Map<string, { position: Vector3; quaternion: Quaternion }>();
+    for (const id of instanceIds) {
+      const state = this.instances.get(id);
+      if (!state) {
+        return false;
+      }
+      const { position: p, quaternion: q } = state.data;
+      poses.set(id, { position: new Vector3(p.x, p.y, p.z), quaternion: new Quaternion(q.x, q.y, q.z, q.w) });
+    }
+    return this.placeInstances(poses);
+  }
+
+  /**
+   * Put the instances at the given on-screen poses and re-solve: the Move
+   * tool gives back what a hand drag had shown (live, never written) when
+   * a sub-assembly it picked up is put down again. False, placing nothing,
+   * when an id is unknown or a drag is active.
+   */
+  placeInstances(poses: ReadonlyMap<string, { position: Vector3; quaternion: Quaternion }>): boolean {
+    if (this.dragState || this.externalDrag) {
+      return false;
+    }
+    for (const id of poses.keys()) {
+      if (!this.instances.has(id)) {
+        return false;
+      }
+    }
+    for (const [id, pose] of poses) {
+      const group = this.instances.get(id)!.group;
+      group.position.copy(pose.position);
+      group.quaternion.copy(pose.quaternion);
+    }
+    this.runSolverRefresh();
+    return true;
+  }
+
+  /** Whether the external drag's claim covers the instance. */
+  private isExternallyDragged(instanceId: string): boolean {
+    const drag = this.externalDrag;
+    return drag !== null && (drag.instanceId === instanceId || drag.members?.has(instanceId) === true);
+  }
+
+  /**
    * Solver-in-the-loop translation toward `targetOrigin` (world). The grab
    * point is the body origin itself (`draggedGrabLocal` zero), so free
    * bodies land exactly on the target and mate-aware handlers steer the
@@ -1880,7 +2027,7 @@ export class AssemblyController {
    */
   updateExternalDragTranslate(targetOrigin: Vector3): SolverOutput | null {
     const drag = this.externalDrag;
-    if (!drag || !this.instances.has(drag.instanceId)) {
+    if (!drag || drag.members || !this.instances.has(drag.instanceId)) {
       return null;
     }
     const input: SolverInput = {
@@ -1906,7 +2053,7 @@ export class AssemblyController {
    */
   updateExternalDragRotate(quaternion: Quaternion): SolverOutput | null {
     const drag = this.externalDrag;
-    if (!drag) {
+    if (!drag || drag.members) {
       return null;
     }
     const state = this.instances.get(drag.instanceId);
@@ -1999,7 +2146,8 @@ export class AssemblyController {
   /**
    * Abandon the external drag and restore the pose the gesture started
    * from (the caller holds it — typically the serialized payload values),
-   * then re-solve so followers settle back too.
+   * then re-solve so followers settle back too. A group drag puts every
+   * other instance back where its claim found it.
    */
   cancelExternalDrag(pose: { position: Vector3; quaternion: Quaternion }): void {
     const drag = this.externalDrag;
@@ -2007,12 +2155,16 @@ export class AssemblyController {
     if (!drag) {
       return;
     }
-    const state = this.instances.get(drag.instanceId);
-    if (!state) {
-      return;
+    for (const [id, start] of drag.members ?? []) {
+      const member = this.instances.get(id);
+      member?.group.position.copy(start.position);
+      member?.group.quaternion.copy(start.quaternion);
     }
-    state.group.position.copy(pose.position);
-    state.group.quaternion.copy(pose.quaternion);
+    const state = this.instances.get(drag.instanceId);
+    if (state) {
+      state.group.position.copy(pose.position);
+      state.group.quaternion.copy(pose.quaternion);
+    }
     this.runSolverRefresh();
   }
 

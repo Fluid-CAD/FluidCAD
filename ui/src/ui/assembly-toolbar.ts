@@ -45,7 +45,7 @@ export class AssemblyToolbar {
       this.addPlaceholder(insertGroup, { icon: 'insert', label: 'Insert', tip: 'Insert part' });
     }
     // Move sits with Insert: placing parts, before joining them.
-    const moveOpts = { icon: 'move', label: 'Move', tip: 'Move a part by snapping one of its vertices onto another part (M)' };
+    const moveOpts = { icon: 'snap-move', label: 'Move', tip: 'Move a part by snapping one of its vertices onto another part (M)' };
     if (handlers.onMove) {
       this.moveButton = this.addButton(insertGroup, moveOpts, handlers.onMove);
     } else {

@@ -214,6 +214,27 @@ export function findActiveSketch(sceneObjects: SceneObjectRender[]): SceneObject
 }
 
 /**
+ * Which sketch `sketch` is, in a form that survives the edits made inside it:
+ * its file and its place among that file's sketch rows. Row ids (parent ids
+ * included) are minted fresh by every build, and the statement's source
+ * location moves when an emission adds an import above it, so neither can
+ * tell "the same sketch, edited" from "another sketch, opened".
+ */
+export function sketchIdentityKey(sceneObjects: SceneObjectRender[], sketch: SceneObjectRender): string {
+  const filePath = sketch.sourceLocation?.filePath ?? '';
+  let ordinal = 0;
+  for (const obj of sceneObjects) {
+    if (obj === sketch) {
+      break;
+    }
+    if (obj.type === 'sketch' && obj.sourceLocation?.filePath === filePath) {
+      ordinal++;
+    }
+  }
+  return `${filePath}#${ordinal}`;
+}
+
+/**
  * The rows a part-scoped rollback truncates: the scoped part's row and every
  * descendant. Null without a scope part (global rollback / full render). A
  * single forward pass suffices — parents always precede their descendants in

@@ -38,7 +38,7 @@ import {
 } from './interactive/pick-visibility';
 import { EntityGeometry } from './meshes/entity-geometry';
 import { SceneIndex } from './helpers/scene-index';
-import { carryShownKeys, findActiveSketch, isSceneEmpty, isShowableConsumedRow, sourceLocKey } from './helpers/scene-utils';
+import { carryShownKeys, findActiveSketch, isSceneEmpty, isShowableConsumedRow, sketchIdentityKey, sourceLocKey } from './helpers/scene-utils';
 import { findGeometryRoot, geometryBoundsOf, geometryPartsOf, sceneGeometryBounds, unionBox } from './scene/scene-geometry-bounds';
 import { filterToReferencedParts } from './scene/referenced-parts';
 
@@ -238,7 +238,6 @@ export class Viewer {
   private fitPolicy: FitPolicy = { ...DEFAULT_FIT_POLICY };
   /** Set by the visitor's first camera gesture — see {@link FitPolicy.refit}. */
   private cameraIsTheVisitors = false;
-  isDrawing = false;
   /**
    * Restricts what pickAt() returns while a pick mode is active (e.g. edge-only
    * for fillet/chamfer). Faces still participate in occlusion testing so edges
@@ -389,6 +388,12 @@ export class Viewer {
    * and datum axes untouched — while the scene draws and picks as plain 3D.
    */
   private sketchCameraHeld = false;
+  /**
+   * Which sketch is open in sketch mode, as {@link sketchIdentityKey} names
+   * it: a render ending in a different one opened that sketch, and frames the
+   * scene the way entering sketch mode does. Null outside sketch mode.
+   */
+  private openSketchKey: string | null = null;
   private readonly sectionClipper = new SectionClipper();
   /**
    * The shapes panel's hidden and transparency state, keyed by lineage so
@@ -1500,7 +1505,7 @@ export class Viewer {
         this.modeManager.enterDefaultMode();
       }
       this.settingsPanel.setProjectionLocked(false);
-      this.settingsPanel.setFitButtonVisible(true);
+      this.settingsPanel.setSectionButtonVisible(true);
     }
     this.syncSectionViewVisible();
     this.clearHover();
@@ -1605,6 +1610,9 @@ export class Viewer {
       this.assemblyController.cancelPointerGesture();
     }
 
+    // This render opened a sketch — entered sketch mode, or switched it to
+    // another sketch — rather than editing the one already open.
+    let sketchOpened = false;
     if (!isRollback) {
       const activeObject = findActiveSketch(sceneObjects);
 
@@ -1613,23 +1621,28 @@ export class Viewer {
       // ghosting — so faces stay pickable in the free 3D view. A trailing
       // sketch that carries `.close()` never enters (findActiveSketch).
       if (activeObject?.object?.plane && this.modeManager.sketchEnabled) {
+        const sketchKey = sketchIdentityKey(sceneObjects, activeObject);
         if (!this.modeManager.isSketchMode) {
           this.modeManager.enterSketchMode(activeObject.object.plane);
+          sketchOpened = this.modeManager.isSketchMode;
         } else {
           this.modeManager.enforceSketchNormal(activeObject.object.plane);
+          sketchOpened = sketchKey !== this.openSketchKey;
         }
+        this.openSketchKey = sketchKey;
         this.activeSketchId = activeObject.id;
         this.settingsPanel.setProjectionLocked(true);
-        this.settingsPanel.setFitButtonVisible(false);
+        this.settingsPanel.setSectionButtonVisible(false);
       } else if (this.sketchCameraHeld && activeObject?.object?.plane) {
         // A suspension holding the sketch view: draw as plain 3D, move nothing.
         this.activeSketchId = null;
       } else {
         this.sketchCameraHeld = false;
         this.activeSketchId = null;
+        this.openSketchKey = null;
         this.modeManager.enterDefaultMode();
         this.settingsPanel.setProjectionLocked(false);
-        this.settingsPanel.setFitButtonVisible(true);
+        this.settingsPanel.setSectionButtonVisible(true);
         this.lastFitBox = null;
       }
     } else {
@@ -1662,14 +1675,17 @@ export class Viewer {
       }
     }
 
-    // Auto-fit on first render, under an `auto` framing policy, or in sketch
-    // mode (skip if viewport barely changed).
-    // Skip when in sketch mode on first render — positionCameraForSketch already centered on origin.
+    // Auto-fit on first render (or after a unit change), under an `auto`
+    // framing policy (skip if the viewport barely changed), and when a sketch
+    // opens — always then: the camera has just swung down a new plane, so the
+    // last fit no longer describes what is on screen. Never as an open sketch
+    // is edited: the camera stays where the user put it, and the fit-to-view
+    // button re-frames on demand.
     const autoRefit = this.fitPolicy.refit === 'auto' && !this.cameraIsTheVisitors;
-    if (autoRefit || (!this.hasRendered && !this.modeManager.isSketchMode) || (this.modeManager.isSketchMode && !this.sketchCameraHeld && !isRollback && !this.isDrawing)) {
+    if (autoRefit || !this.hasRendered || sketchOpened) {
       const parts = geometryPartsOf(mesh);
       const box = unionBox(parts);
-      if (!box.isEmpty() && this.shouldAutoFit(box)) {
+      if (!box.isEmpty() && (sketchOpened || this.shouldAutoFit(box))) {
         this.frameScene(box, this.fitPolicy, true, parts);
         this.lastFitBox = box.clone();
         this.hasRendered = true;
@@ -1881,7 +1897,7 @@ export class Viewer {
     this.referenceImage.sync([]);
     this.modeManager.enterDefaultMode();
     this.settingsPanel.setProjectionLocked(false);
-    this.settingsPanel.setFitButtonVisible(true);
+    this.settingsPanel.setSectionButtonVisible(true);
 
     if (!this.assemblyController) {
       this.assemblyController = new AssemblyController(

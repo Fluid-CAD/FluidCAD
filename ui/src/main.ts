@@ -3993,7 +3993,6 @@ function refreshActivePartScope(): void {
     return;
   }
   const { result, rollbackStop } = lastPartRender;
-  viewer.isDrawing = sketchService.hasActiveDrawingTool;
   viewer.updateView(result, false, rollbackStop);
   runSceneServices(result, rollbackStop ?? result.length - 1, false);
 }
@@ -4069,7 +4068,6 @@ function applySceneRendered(msg: any): void {
     } else {
       activePartTracker.clear();
     }
-    viewer.isDrawing = !isRollback && sketchService.hasActiveDrawingTool;
     if (sceneKind === 'assembly') {
       const assembly: SerializedAssembly = msg.assembly ?? { instances: [], mates: [] };
       // Template serialize payloads (name, params, paramValues) keyed by

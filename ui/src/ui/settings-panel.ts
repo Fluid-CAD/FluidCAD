@@ -16,8 +16,8 @@ export class SettingsPanel {
   private paramsEl: HTMLButtonElement;
   private onFitView: (() => void) | null = null;
   private onSectionClick: ((anchor: HTMLElement) => void) | null = null;
-  /** Sketch mode takes fit-to-view away; the host gate can take it for good. */
-  private fitVisibleForScene = true;
+  /** Sketch mode takes the section menu away; the host gate can take it and fit-to-view for good. */
+  private sectionVisibleForScene = true;
   private fitEnabled = true;
   private onParamsToggle: (() => void) | null = null;
 
@@ -142,27 +142,27 @@ export class SettingsPanel {
   }
 
   /**
-   * Per-scene visibility: sketch mode hides fit-to-view, leaving it restores
-   * it. Gated by {@link setFitButtonEnabled} so a host that never wants the
-   * button can't have it handed back by the next render.
+   * Per-scene visibility of the section-views menu: sketch mode hides it (the
+   * sketch owns the clip there), leaving it restores it. Gated by
+   * {@link setFitButtonEnabled} so a host that never wants the button can't
+   * have it handed back by the next render.
    */
-  setFitButtonVisible(visible: boolean): void {
-    this.fitVisibleForScene = visible;
+  setSectionButtonVisible(visible: boolean): void {
+    this.sectionVisibleForScene = visible;
     this.applyFitVisibility();
   }
 
-  /** Host-level gate on the fit-to-view button. */
+  /** Host-level gate on the fit-to-view button and the section-views menu. */
   setFitButtonEnabled(enabled: boolean): void {
     this.fitEnabled = enabled;
     this.applyFitVisibility();
   }
 
   private applyFitVisibility(): void {
-    const shown = this.fitEnabled && this.fitVisibleForScene;
-    this.fitEl.style.display = shown ? '' : 'none';
-    // The section menu shares fit-to-view's life: gone in sketch mode (the
-    // sketch owns the clip there) and under the host gate.
-    this.sectionEl.style.display = shown ? '' : 'none';
+    // Fit-to-view stays in sketch mode too: nothing re-frames a sketch on its
+    // own, so the button is how the user brings it back into view.
+    this.fitEl.style.display = this.fitEnabled ? '' : 'none';
+    this.sectionEl.style.display = this.fitEnabled && this.sectionVisibleForScene ? '' : 'none';
   }
 
   /** The section-views button was clicked; `anchor` is the button, for the menu to hang off. */

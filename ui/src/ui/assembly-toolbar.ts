@@ -26,11 +26,11 @@ export type AssemblyToolbarHandlers = {
  * every part-design group) whenever the scene kind flips to assembly — see
  * `Navbar.setMode`.
  *
- * Insert opens the part-catalog dialog; Move the snap-move tool (pick a
- * vertex of a part, click where it goes); the mate buttons open the mate
+ * Insert opens the part-catalog dialog; the mate buttons open the mate
  * dialog with a type preselected; Replicate the replicate dialog on the
- * selected seed; Connector (last) the assembly-connector dialog (a mate
- * frame placed freely in the assembly's space). Buttons without a
+ * selected seed; Connector the assembly-connector dialog (a mate frame
+ * placed freely in the assembly's space); Move (last) the snap-move tool
+ * (pick a vertex of a part, click where it goes). Buttons without a
  * handler are placeholders that render like the real tools but only
  * announce themselves as unimplemented when clicked.
  */
@@ -43,13 +43,6 @@ export class AssemblyToolbar {
       this.addButton(insertGroup, { icon: 'insert', label: 'Insert', tip: 'Insert part' }, handlers.onInsert);
     } else {
       this.addPlaceholder(insertGroup, { icon: 'insert', label: 'Insert', tip: 'Insert part' });
-    }
-    // Move sits with Insert: placing parts, before joining them.
-    const moveOpts = { icon: 'snap-move', label: 'Move', tip: 'Move a part by snapping one of its vertices onto another part (M)' };
-    if (handlers.onMove) {
-      this.moveButton = this.addButton(insertGroup, moveOpts, handlers.onMove);
-    } else {
-      this.addPlaceholder(insertGroup, moveOpts);
     }
     // One button per mate type the solver implements (JOINT_SPECS in
     // lib/assembly-solver/joint-model.ts). Types the solver doesn't support yet are
@@ -92,7 +85,7 @@ export class AssemblyToolbar {
     }
 
     // Last group, the occasional tools after the daily mates: Replicate
-    // (copies of a mated seed onto new targets) then Connector.
+    // (copies of a mated seed onto new targets), Connector, then Move.
     const connectorGroup = navbar.addGroup('assembly-connector', { mode: 'assembly' });
     const replicateOpts = { icon: 'replicate', label: 'Replicate', tip: 'Replicate a mated part or sub-assembly onto new targets' };
     if (handlers.onReplicate) {
@@ -105,6 +98,12 @@ export class AssemblyToolbar {
       this.addButton(connectorGroup, connectorOpts, handlers.onConnector);
     } else {
       this.addPlaceholder(connectorGroup, connectorOpts);
+    }
+    const moveOpts = { icon: 'snap-move', label: 'Move', tip: 'Move a part by snapping one of its vertices onto another part (M)' };
+    if (handlers.onMove) {
+      this.moveButton = this.addButton(connectorGroup, moveOpts, handlers.onMove);
+    } else {
+      this.addPlaceholder(connectorGroup, moveOpts);
     }
   }
 

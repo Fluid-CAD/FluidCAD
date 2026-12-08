@@ -1,0 +1,123 @@
+---
+sidebar_position: 1
+title: "Introduction"
+---
+
+import {UiFigure} from '@site/src/components/docs/UiFigure';
+
+# Sheet metal
+
+A sheet metal part is made of one sheet of constant thickness, folded along straight bends. Its flat regions are **walls** and the rounded regions that join them are **bends**. Because the sheet keeps its thickness everywhere, the part can be unfolded into a flat outline to cut.
+
+Every sheet metal tool needs the same few values: how thick the sheet is, how tightly it bends and how much it stretches when it does. They are stated once per part, as its **rules**, and every tool of the part follows them.
+
+:::note
+The rules are the first part of sheet metal to land. The tools that build walls and bends, and the flat pattern, follow. Each gets a page in this section as it arrives.
+:::
+
+## The rules
+
+![A bend in section: two walls joined by a bend, with the thickness, the bend radius and the neutral layer](/img/docs/sheet-metal/bend-rules.png)
+
+| Rule | What it is | Default |
+|------|------------|---------|
+| **Thickness** | The thickness of the sheet. The one value that must be given | none |
+| **Bend radius** | The radius of every bend, measured to its **inside** face | The thickness |
+| **K-factor** | Where through the thickness the sheet keeps its length in a bend: 0 is the inside face, 1 the outside face | 0.45 |
+| **Bend relief** | The shape of the cut at the end of a bend that is narrower than its edge: **Rectangle**, **Obround** (a rounded end) or **Tear** (a slit with no width) | Rectangle |
+| **Relief depth** | How far a bend relief runs past the bend | Half the bend radius |
+| **Relief width** | The width of a bend relief | The thickness |
+| **Corner relief** | The shape of the cut where two or more bends meet: **Square**, **Round** or **Closed** (the walls brought together) | Square |
+| **Minimal gap** | The gap kept between two walls that would otherwise touch, at a mitred corner or a rip | 0.1 mm |
+
+### The K-factor
+
+Bending stretches the outside of the sheet and compresses the inside. One layer in between, the neutral layer, keeps its length. The K-factor places it: the neutral layer lies `K-factor × thickness` from the inside face.
+
+The flat length of a bend is the length of the neutral layer through it:
+
+```
+flat length = angle × (bend radius + K-factor × thickness)      (angle in radians)
+```
+
+For a 90° bend of a 2 mm sheet with a bend radius of 2 mm and a K-factor of 0.45, that is `π/2 × (2 + 0.45 × 2) = 4.555 mm`. A lower K-factor gives a shorter flat pattern. Soft materials and tight bends sit near 0.33, most sheet near 0.45; use the value your shop bends to.
+
+## Set the rules
+
+1. Open the part. On the toolbar, open the **Sheet Metal** menu and click **Rules**. The **Sheet Metal Rules** dialog opens.
+2. Type the **Thickness**.
+3. Change any other rule, or leave it blank: a blank field shows the value that will be used, and nothing is written for it.
+4. Click **Apply**. The rules are written at the top of the part, and the timeline gains a **Rules** row.
+
+<UiFigure
+  src="/img/docs/ui/sheet-metal-rules-dialog.png"
+  alt="The Sheet Metal Rules dialog with a thickness of 2"
+  markers={[
+    {n: 1, x: 10, y: 11, label: 'Thickness', description: 'The thickness of the sheet: a number or an expression. Required.'},
+    {n: 2, x: 10, y: 22, label: 'Bend radius, K-factor', description: 'Blank, the bend radius follows the thickness and the K-factor is 0.45. The grey number is the value in use.'},
+    {n: 3, x: 10, y: 33, label: 'Bend relief', description: 'The cut at the end of a bend, with its depth and width below.'},
+    {n: 4, x: 10, y: 58, label: 'Corner relief', description: 'The cut where two or more bends meet.'},
+    {n: 5, x: 10, y: 72.5, label: 'Minimal gap', description: 'The gap kept where two walls would touch.'},
+    {n: 6, x: 10, y: 87, label: 'Apply', description: 'Writes sheetMetal(…) at the top of the part. Exit closes the dialog without writing anything.'},
+  ]}
+/>
+
+<details>
+<summary>The code behind it</summary>
+
+```js
+import { part } from 'fluidcad/core';
+// The sheet metal tools have a module of their own.
+import { sheetMetal } from 'fluidcad/sheet-metal';
+
+export const bracket = part('Bracket', () => {
+  // Sheet Metal › Rules: a 2 mm sheet. Nothing else was set, so the bend
+  // radius is 2 (the thickness) and the K-factor 0.45. The statement builds
+  // no geometry: the sheet metal tools written after it follow it.
+  sheetMetal(2);
+});
+```
+
+Each rule that was set is a chained method:
+
+```js
+sheetMetal(1.5)
+  .radius(2)                               // inside radius of every bend
+  .kFactor(0.4)
+  .relief('obround')                       // 'rectangle' | 'obround' | 'tear'
+  .reliefSize({ depth: 0.5, width: 1.5 })  // either one, or both
+  .cornerRelief('round')                   // 'square' | 'round' | 'closed'
+  .gap(0.2);
+```
+
+</details>
+
+## Change the rules
+
+Click **Sheet Metal** › **Rules** again, or double-click the **Rules** row in the timeline. The dialog opens on the part's rules with the values they state. **Apply** rewrites the statement, and every sheet metal feature of the part rebuilds with the new values.
+
+A part that already has rules gets no second statement from the menu: **Rules** always opens the ones it has.
+
+## More than one set of rules
+
+A part can state its rules more than once in code. A tool follows the nearest rules **before it in the same part**; rules stated in one part are not seen from another.
+
+```js
+sheetMetal(2);            // followed by the tools written here
+sheetMetal(3).radius(1);  // followed by the tools written from here on
+```
+
+## Values that are refused
+
+The dialog holds **Apply** on a value no sheet has and says which. Typed in code, the same value is a build error on the **Rules** row:
+
+| Value | Message |
+|-------|---------|
+| A thickness, bend radius, relief width or gap that is not greater than 0 | `sheetMetal: the thickness must be greater than 0; got -1.` |
+| A K-factor outside 0 to 1 | `sheetMetal: the K-factor must be between 0 and 1; got 1.2.` |
+| A negative relief depth | `sheetMetal: the relief depth must be 0 or more; got -1.` |
+| A relief that is not one of the three | `sheetMetal: "oval" is not a bend relief.` |
+
+`sheetMetal()` belongs in a part: at the top level of an assembly file it is refused.
+
+See the [`sheetMetal()` reference](/docs/api/features/sheet-metal/sheetMetal) for the full signature.

@@ -18,13 +18,14 @@ import { SelectHoist } from '../../select-hoist.ts';
 import { enclosingScope, enclosingSketchStatement, enclosingStatement, sameNode } from '../ast/nodes.ts';
 import { declarationsBefore } from '../insertion.ts';
 import { DELETE_FACE_CALLEE } from '../features/delete-face.ts';
+import { SHEET_METAL_RULES_CALLEE } from '../features/sheet-metal-rules.ts';
 import { extrudeCallee } from '../features/extrude.ts';
 import { parseFeatureChain } from '../parse/feature-chain.ts';
 import { partToolCallee } from '../parse/parsed-statement.ts';
 import { allocateNames, resolveProducerBindings, type ProducerBinding } from '../producers/bindings.ts';
 import { FeatureCallees } from '../producers/callees.ts';
 import { renderEditedStatement } from '../render/edited-statement.ts';
-import { importsForRawArgs, MODULE_FOR_IMPORT } from '../render/selectors.ts';
+import { importsForRawArgs, moduleForImport } from '../render/selectors.ts';
 import { renderNewVariableDecls } from '../render/variable-decls.ts';
 import type { ApplyFeatureEditResult, ApplyFeatureEditSpec } from '../spec.ts';
 
@@ -214,7 +215,7 @@ export async function applyStatementEdit(
   result = landed.newCode;
 
   // A custom feature keeps the callee its statement imports; every other
-  // edit makes sure the callee it renders is imported from the core.
+  // edit makes sure the callee it renders is imported from its module.
   if (chain.parsed.feature !== 'custom') {
     const callee = spec.feature === 'extrude'
       ? extrudeCallee(edit.extrude!)
@@ -224,8 +225,10 @@ export async function applyStatementEdit(
           ? chain.parsed.op
           : chain.parsed.feature === 'delete-face'
             ? DELETE_FACE_CALLEE
-            : partToolCallee(chain.parsed.feature) ?? spec.feature;
-    result = await ensureSymbolImport(result, callee);
+            : chain.parsed.feature === 'sheet-metal-rules'
+              ? SHEET_METAL_RULES_CALLEE
+              : partToolCallee(chain.parsed.feature) ?? spec.feature;
+    result = await ensureSymbolImport(result, callee, moduleForImport(callee));
   }
   const imports = new Set(spec.imports ?? []);
   if (spec.rawArgs?.trim()) {
@@ -237,7 +240,7 @@ export async function applyStatementEdit(
     imports.add(symbol);
   }
   for (const symbol of imports) {
-    result = await ensureSymbolImport(result, symbol, MODULE_FOR_IMPORT[symbol] ?? 'fluidcad/core');
+    result = await ensureSymbolImport(result, symbol, moduleForImport(symbol));
   }
   // The marker's import goes with it once nothing calls `breakpoint` any
   // more — the other half of placing it; a stop still pending further down

@@ -26,6 +26,7 @@ import { projectedCurveCreateError } from '../features/projected-curve.ts';
 import { offsetCurveCreateError } from '../features/offset-curve.ts';
 import { offsetSurfaceCreateError } from '../features/offset-surface.ts';
 import { bridgeCreateError } from '../features/bridge.ts';
+import { renderSheetMetalRulesStatement, sheetMetalRulesError, SHEET_METAL_RULES_CALLEE } from '../features/sheet-metal-rules.ts';
 import { fillCreateError } from '../features/fill.ts';
 import { deleteFaceCreateError } from '../features/delete-face.ts';
 import { COMPOSITE_CURVE_FEATURE, compositeCurveCreateError } from '../features/composite-curve.ts';
@@ -57,7 +58,7 @@ import {
   isSketchProducer,
   isWireProducer,
 } from '../producers/predicates.ts';
-import { importsForRawArgs, MODULE_FOR_IMPORT } from '../render/selectors.ts';
+import { importsForRawArgs, moduleForImport } from '../render/selectors.ts';
 import { buildStatement, statementCallee } from '../render/statement.ts';
 import { renderNewVariableDecls } from '../render/variable-decls.ts';
 import type { ApplyFeatureEditResult, ApplyFeatureEditSpec } from '../spec.ts';
@@ -216,6 +217,23 @@ export async function applyCreateEdit(
     if (refusal) {
       return { newCode: code, error: refusal };
     }
+  } else if (spec.feature === 'sheet-metal-rules') {
+    // The rules reference no existing code: no producers, no selector
+    // parts. The statement lands where the spec's position says.
+    const rules = spec.sheetMetalRules;
+    const refusal = sheetMetalRulesError(rules);
+    if (refusal || spec.producers.length > 0 || spec.parts.length > 0) {
+      return { newCode: code, error: `malformed sheet metal rules edit spec${refusal ? `: ${refusal}` : ''}` };
+    }
+    return appendTopLevelStatement(
+      code,
+      () => renderSheetMetalRulesStatement(rules!),
+      SHEET_METAL_RULES_CALLEE,
+      spec.newVariables,
+      spec.activePart,
+      undefined,
+      spec.position,
+    );
   } else if (spec.feature === 'bridge') {
     // Each end an edge's selector part or a bound curve with its start or
     // end, or a staged sketch point; a literal zero or negative magnitude
@@ -813,7 +831,9 @@ export async function applyCreateEdit(
     return { newCode: code, error: landed.error };
   }
   result = landed.newCode;
-  result = customImport ? await customImport.ensure(result) : await ensureSymbolImport(result, statementCallee(spec));
+  result = customImport
+    ? await customImport.ensure(result)
+    : await ensureSymbolImport(result, statementCallee(spec), moduleForImport(statementCallee(spec)));
   const imports = new Set(spec.imports ?? []);
   if (spec.rawArgs?.trim()) {
     for (const symbol of importsForRawArgs(spec.rawArgs)) {
@@ -824,7 +844,7 @@ export async function applyCreateEdit(
     imports.add(symbol);
   }
   for (const symbol of imports) {
-    result = await ensureSymbolImport(result, symbol, MODULE_FOR_IMPORT[symbol] ?? 'fluidcad/core');
+    result = await ensureSymbolImport(result, symbol, moduleForImport(symbol));
   }
   return { newCode: result };
 }

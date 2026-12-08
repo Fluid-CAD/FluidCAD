@@ -1,4 +1,4 @@
-export type FeatureCategory = '2d' | '3d' | 'transforms' | 'utilities' | 'assembly';
+export type FeatureCategory = '2d' | '3d' | 'transforms' | 'utilities' | 'assembly' | 'sheet-metal';
 
 export interface FeatureEntry {
   name: string;
@@ -65,6 +65,7 @@ export const categoryLabels: Record<FeatureCategory, string> = {
   'transforms': 'Transforms',
   'utilities': 'Utilities',
   'assembly': 'Parts & Assemblies',
+  'sheet-metal': 'Sheet Metal',
 };
 
 export const categoryPositions: Record<FeatureCategory, number> = {
@@ -73,9 +74,13 @@ export const categoryPositions: Record<FeatureCategory, number> = {
   'transforms': 3,
   'utilities': 4,
   'assembly': 5,
+  'sheet-metal': 6,
 };
 
 export const features: FeatureEntry[] = [
+  // Sheet metal (fluidcad/sheet-metal)
+  { name: 'sheetMetal', displayName: 'sheetMetal', category: 'sheet-metal', sourceFile: 'core/sheet-metal/sheet-metal.ts', interfaceName: 'SheetMetalFunction', returnType: 'ISheetMetalRules', relatedGuide: '/docs/sheet-metal/introduction', sidebarPosition: 1 },
+
   // 2D Sketching — Basic Geometry
   { name: 'line', displayName: 'line', category: '2d', sourceFile: 'core/2d/line.ts', interfaceName: 'LineFunction', returnType: 'ISolvedLine', relatedGuide: '/docs/sketching/introduction', sidebarPosition: 1 },
   { name: 'arc', displayName: 'arc', category: '2d', sourceFile: 'core/2d/arc.ts', interfaceName: 'ArcFunction', returnType: 'ISolvedArc', sidebarPosition: 2 },
@@ -204,6 +209,7 @@ export const types: TypeEntry[] = [
   { name: 'IOffsetSurface', displayName: 'OffsetSurface', sourceFile: 'core/interfaces.ts', extendsType: 'ISurfaceResult', sidebarPosition: 12.797 },
   { name: 'IFill', displayName: 'Fill', sourceFile: 'core/interfaces.ts', extendsType: 'ISurfaceResult', sidebarPosition: 12.798 },
   { name: 'IDeleteFace', displayName: 'DeleteFace', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.799 },
+  { name: 'ISheetMetalRules', displayName: 'SheetMetalRules', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.7995 },
   { name: 'IHole', displayName: 'Hole', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.8 },
   { name: 'IText', displayName: 'Text', sourceFile: 'core/interfaces.ts', extendsType: 'IExtrudableGeometry', sidebarPosition: 17.5 },
   { name: 'IOffset', displayName: 'Offset', sourceFile: 'core/interfaces.ts', extendsType: 'IExtrudableGeometry', sidebarPosition: 32 },
@@ -391,6 +397,7 @@ export const typeDisplayNameMap: Record<string, string> = {
   'IOffsetSurface': 'OffsetSurface',
   'IFill': 'Fill',
   'IDeleteFace': 'DeleteFace',
+  'ISheetMetalRules': 'SheetMetalRules',
   'IHole': 'Hole',
   'IText': 'Text',
   'IOffset': 'Offset',

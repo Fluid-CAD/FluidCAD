@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { UNIQUE_TYPE_ICONS, resolveIconName, DEFAULT_ICON_SRC } from '../src/ui/object-icons';
 
@@ -38,8 +38,17 @@ describe('icon artwork', () => {
     expect(existsSync(iconPath(icon))).toBe(true);
   });
 
-  it.each(['curves', 'surfaces'])('has the %s toolbar menu icon on disk', (icon) => {
+  it.each(['curves', 'surfaces', 'sheet-metal'])('has the %s toolbar menu icon on disk', (icon) => {
     expect(existsSync(iconPath(icon))).toBe(true);
+  });
+
+  it('shows a sheet metal rules row with its own artwork, 64 px like the rest of the set', () => {
+    expect(resolveIconName('sheet-metal-rules', 'sheet-metal-rules')).toBe('sheet-metal-rules');
+    for (const icon of ['sheet-metal-rules', 'sheet-metal']) {
+      const png = readFileSync(iconPath(icon));
+      // The PNG header's IHDR chunk: width and height, big-endian, at bytes 16 and 20.
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)], icon).toEqual([64, 64]);
+    }
   });
 
   it('has the default icon on disk, since it backstops every missing PNG', () => {

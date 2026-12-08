@@ -1348,6 +1348,19 @@ export class TimelinePanel {
   }
 
   /**
+   * Open `row`'s edit dialog as its double-click does. False when the
+   * timeline does not list the row or cannot edit it.
+   */
+  editRow(row: SceneObjectRender): boolean {
+    const index = this.sceneObjects.findIndex(listed => listed === row || (row.id != null && listed.id === row.id));
+    if (index < 0 || !this.isFeatureEditable?.(this.sceneObjects[index])) {
+      return false;
+    }
+    this.enterBreakpointAt(index);
+    return true;
+  }
+
+  /**
    * The enter-breakpoint gesture, shared by row double-click and the context
    * menu's "Edit feature": place the breakpoint after the row (unless the
    * feature's edit manages its own pause), jump to the source line, and open

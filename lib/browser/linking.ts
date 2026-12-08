@@ -3,6 +3,7 @@ import * as core from "../core/index.js";
 import * as filters from "../filters/index.js";
 import * as constraints from "../core/constraints/index.js";
 import * as shapes from "../core/shapes/index.js";
+import * as sheetMetal from "../core/sheet-metal/index.js";
 import * as math from "../math/index.js";
 import * as units from "../units/index.js";
 import * as sdk from "../sdk/index.js";
@@ -21,6 +22,7 @@ const ENGINE_NAMESPACES: Record<string, Record<string, unknown>> = {
   "fluidcad/filters": filters as unknown as Record<string, unknown>,
   "fluidcad/constraints": constraints as unknown as Record<string, unknown>,
   "fluidcad/shapes": shapes as unknown as Record<string, unknown>,
+  "fluidcad/sheet-metal": sheetMetal as unknown as Record<string, unknown>,
   "fluidcad/math": math as unknown as Record<string, unknown>,
   "fluidcad/units": units as unknown as Record<string, unknown>,
   "fluidcad/sdk": sdk as unknown as Record<string, unknown>,

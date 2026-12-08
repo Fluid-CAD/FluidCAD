@@ -5329,6 +5329,7 @@ export type ParsedFeatureStatement =
       /** The `.guides(…)` arguments as written, empty when the chain is absent. */
       guidesArg: string;
     }
+  | ({ feature: 'sheet-metal-rules' } & SheetMetalRulesValues)
   | {
       feature: 'bridge';
       /** The from end, verbatim: an edge's or a curve's `.start()` / `.end()`, or a point. */
@@ -5966,6 +5967,74 @@ export async function applyRevolveEdit(
     regions: options.regions,
     regionSketch: options.regionSketch,
     preview: options.preview,
+  }, options.signal);
+}
+
+/** The shape of the cut at the end of a bend; `'rectangle'` is what a statement leaves out. */
+export type BendRelief = 'rectangle' | 'obround' | 'tear';
+
+/** The shape of the cut where bends meet; `'square'` is what a statement leaves out. */
+export type CornerRelief = 'square' | 'round' | 'closed';
+
+/**
+ * A part's sheet metal rules as `sheetMetal(thickness)` and its chains
+ * state them. A null value is left out of the statement, and the engine's
+ * default applies: the radius follows the thickness, the K-factor is 0.45.
+ */
+export type SheetMetalRulesValues = {
+  thickness: ValueExpr;
+  radius: ValueExpr | null;
+  kFactor: ValueExpr | null;
+  relief: BendRelief;
+  reliefDepth: ValueExpr | null;
+  reliefWidth: ValueExpr | null;
+  cornerRelief: CornerRelief;
+  gap: ValueExpr | null;
+};
+
+export type SheetMetalRulesApplyOptions = SheetMetalRulesValues & {
+  /** Declarations the dialog's expression fields committed (`t = 2`). */
+  newVariables?: NewVariable[];
+  /** Render the statement preview without applying. */
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/** The request fields a rules statement is written from, a create's and an edit's alike. */
+function sheetMetalRulesFields(options: SheetMetalRulesApplyOptions): Record<string, unknown> {
+  return {
+    feature: 'sheet-metal-rules',
+    thickness: options.thickness,
+    radius: options.radius,
+    kFactor: options.kFactor,
+    relief: options.relief,
+    reliefDepth: options.reliefDepth,
+    reliefWidth: options.reliefWidth,
+    cornerRelief: options.cornerRelief,
+    gap: options.gap,
+    newVariables: options.newVariables,
+    preview: options.preview,
+  };
+}
+
+/**
+ * Ask the server to write (or, with `preview`, just render) a
+ * `sheetMetal(…)` statement at the top of the active part. Same endpoint
+ * and response shape as {@link applyFeature}.
+ */
+export async function applySheetMetalRules(options: SheetMetalRulesApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature(sheetMetalRulesFields(options), options.signal);
+}
+
+/** Rewrite the rules statement at `edit` in place. */
+export async function applySheetMetalRulesEdit(
+  edit: FeatureEditTarget,
+  options: SheetMetalRulesApplyOptions & EditSessionFields,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    ...sheetMetalRulesFields(options),
+    edit,
+    expectedStatement: options.expectedStatement,
   }, options.signal);
 }
 

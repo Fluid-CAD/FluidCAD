@@ -16,6 +16,7 @@ import { handleIntersectionCurve } from './handlers/intersection-curve.ts';
 import { handleProjectedCurve } from './handlers/projected-curve.ts';
 import { handleOffsetCurve } from './handlers/offset-curve.ts';
 import { handleBridge } from './handlers/bridge.ts';
+import { handleSheetMetalRules } from './handlers/sheet-metal-rules.ts';
 import { handleCompositeCurve } from './handlers/composite-curve.ts';
 import { handleThicken } from './handlers/thicken.ts';
 import { handleOffsetSurface } from './handlers/offset-surface.ts';
@@ -201,6 +202,13 @@ export function registerApplyFeatureEndpoint(router: Router, services: ApplyFeat
     // then the continuity at each end and the two magnitudes.
     if (feature === 'bridge') {
       await handleBridge(ctx, req, res);
+      return;
+    }
+
+    // The sheet metal rules — `sheetMetal(thickness)` and its chains —
+    // reference no geometry and open the part they are written in.
+    if (feature === 'sheet-metal-rules') {
+      await handleSheetMetalRules(ctx, req, res);
       return;
     }
 

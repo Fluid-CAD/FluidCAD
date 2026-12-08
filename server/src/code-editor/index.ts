@@ -104,8 +104,11 @@ export {
   findPartAt,
   freeIdentifiers,
   isPartLevelInitializer,
+  partBodyTopSlot,
+  slotBelow,
   type BareProperty,
   type PartBody,
+  type StatementSlot,
 } from './parts.ts';
 export {
   declareSketchVariable,

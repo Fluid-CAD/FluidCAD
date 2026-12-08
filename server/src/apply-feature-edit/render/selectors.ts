@@ -66,7 +66,13 @@ export const MODULE_FOR_IMPORT: Record<string, string> = {
   axis: 'fluidcad/core',
   plane: 'fluidcad/core',
   param: 'fluidcad/core',
+  sheetMetal: 'fluidcad/sheet-metal',
 };
+
+/** The module a statement the editor writes imports `symbol` from: the core's, unless {@link MODULE_FOR_IMPORT} names another. */
+export function moduleForImport(symbol: string): string {
+  return Object.hasOwn(MODULE_FOR_IMPORT, symbol) ? MODULE_FOR_IMPORT[symbol] : 'fluidcad/core';
+}
 
 /**
  * Symbols a user-edited argument list references. The synthesized path

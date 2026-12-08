@@ -31,6 +31,7 @@ import { renderEditedProjectedCurve } from '../features/projected-curve.ts';
 import { renderEditedOffsetCurve } from '../features/offset-curve.ts';
 import { renderEditedOffsetSurface } from '../features/offset-surface.ts';
 import { renderEditedBridge } from '../features/bridge.ts';
+import { renderSheetMetalRulesStatement, sheetMetalRulesError } from '../features/sheet-metal-rules.ts';
 import { renderEditedFill } from '../features/fill.ts';
 import { renderEditedDeleteFace } from '../features/delete-face.ts';
 import { COMPOSITE_CURVE_FEATURE, renderEditedCompositeCurve } from '../features/composite-curve.ts';
@@ -617,6 +618,14 @@ export function renderEditedStatement(
   }
   if (parsed.feature === 'bridge') {
     return renderEditedBridge(parsed, spec, varFor);
+  }
+  if (parsed.feature === 'sheet-metal-rules') {
+    const rules = spec.edit?.sheetMetalRules;
+    const refusal = sheetMetalRulesError(rules);
+    if (refusal || spec.producers.length > 0 || spec.parts.length > 0) {
+      return { error: `malformed sheet metal rules edit spec${refusal ? `: ${refusal}` : ''}` };
+    }
+    return { statement: renderSheetMetalRulesStatement(rules!) };
   }
   if (parsed.feature === COMPOSITE_CURVE_FEATURE) {
     return renderEditedCompositeCurve(parsed, spec, varFor);

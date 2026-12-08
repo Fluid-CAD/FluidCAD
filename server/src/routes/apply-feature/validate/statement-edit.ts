@@ -43,6 +43,7 @@ import { validateThickenEdit, type ThickenEditRequest } from './thicken.ts';
 import { validateOffsetSurfaceEdit, type OffsetSurfaceEditRequest } from './offset-surface.ts';
 import { validateFillEdit, type FillEditRequest } from './fill.ts';
 import { validateDeleteFaceEdit, type DeleteFaceEditRequest } from './delete-face.ts';
+import { validateSheetMetalRules } from './sheet-metal-rules.ts';
 import { EndInputs, type EndInput } from '../end-inputs.ts';
 import { DirectionInputs } from '../direction-inputs.ts';
 import { CurveProfile, type ProfileEditInput } from '../curve-profile.ts';
@@ -79,7 +80,7 @@ import { SurfaceRequests } from './surface.ts';
 import { sweepKindRefusal, sweepPathIsProfile, validateSweepOptions, validateSweepPath, type SweepPathInput } from './sweep.ts';
 
 /** Features whose statements the dialogs can rewrite in place. */
-const EDITABLE_FEATURES = new Set(['extrude', 'sweep', 'loft', 'shell', 'fillet', 'chamfer', 'revolve', 'text', 'wrap', 'sketch', 'repeat', 'copy', 'mirror', 'rotate', 'translate', 'boolean', 'helix', 'plane', 'offset', 'project', 'rib', 'connector', 'hole', 'split', 'color', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face']);
+const EDITABLE_FEATURES = new Set(['extrude', 'sweep', 'loft', 'shell', 'fillet', 'chamfer', 'revolve', 'text', 'wrap', 'sketch', 'repeat', 'copy', 'mirror', 'rotate', 'translate', 'boolean', 'helix', 'plane', 'offset', 'project', 'rib', 'connector', 'hole', 'split', 'color', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'sheet-metal-rules']);
 
 export type StatementEditRequest = {
   feature: ApplyFeatureEditSpec['feature'];
@@ -342,7 +343,7 @@ const SurfaceEdits = {
 export function validateStatementEdit(body: any): StatementEditRequest | { error: string } {
   const { feature, selectorOverride } = body ?? {};
   if (typeof feature !== 'string' || !EDITABLE_FEATURES.has(feature)) {
-    return { error: 'feature must be "extrude", "rib", "sweep", "wrap", "loft", "revolve", "helix", "plane", "shell", "fillet", "chamfer", "text", "sketch", "repeat", "copy", "mirror", "rotate", "translate", "boolean", "offset", "project", "hole", "split", "intersection-curve", "projected-curve", "offset-curve", "bridge", "curve", "thicken", "offset-surface", "fill" or "delete-face" for an edit' };
+    return { error: 'feature must be "extrude", "rib", "sweep", "wrap", "loft", "revolve", "helix", "plane", "shell", "fillet", "chamfer", "text", "sketch", "repeat", "copy", "mirror", "rotate", "translate", "boolean", "offset", "project", "hole", "split", "intersection-curve", "projected-curve", "offset-curve", "bridge", "curve", "thicken", "offset-surface", "fill", "delete-face" or "sheet-metal-rules" for an edit' };
   }
   const target = validateSketchLoc(body?.edit);
   if (!target) {
@@ -739,6 +740,16 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
     const { mode, ...slots } = request;
     edit.deleteFace = mode !== undefined ? { mode } : {};
     return { ...base, deleteFace: slots, needsPicks: OperandInputs.rowsPickGeometry(slots.rows) };
+  }
+
+  if (feature === 'sheet-metal-rules') {
+    // No picks: the rules as the dialog holds them replace the chains.
+    const rules = validateSheetMetalRules(body);
+    if ('error' in rules) {
+      return rules;
+    }
+    edit.sheetMetalRules = rules;
+    return base;
   }
 
   if (feature === 'bridge') {

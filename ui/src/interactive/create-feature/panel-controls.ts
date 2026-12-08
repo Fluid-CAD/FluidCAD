@@ -27,23 +27,31 @@ export class ChoiceTabs<T extends string> {
   /**
    * Sizing classes every tab wears: equal widths by default; a compact row
    * takes a smaller face and sizes each tab to its label, so long labels
-   * get the room a short one leaves.
+   * get the room a short one leaves; a stacked row sets each tab's
+   * pictogram above its label, equal widths again.
    */
   private readonly extra: string;
 
   constructor(
     host: HTMLElement,
-    choices: { key: T; label: string; title: string; disabled?: boolean }[],
+    choices: { key: T; label: string; title: string; disabled?: boolean; pictogram?: string }[],
     initial: T,
-    options: { compact?: boolean } = {},
+    options: { compact?: boolean; stacked?: boolean } = {},
   ) {
     this.initial = initial;
     this.current = initial;
-    this.extra = options.compact ? ' flex-auto text-xs px-2' : ' flex-1';
-    for (const { key, label, title, disabled } of choices) {
+    this.extra = options.stacked
+      ? ' flex-1 flex-col h-auto min-h-0 gap-0.5 py-1.5 px-1 text-xs'
+      : options.compact ? ' flex-auto text-xs px-2' : ' flex-1';
+    for (const { key, label, title, disabled, pictogram } of choices) {
       const tab = document.createElement('button');
       tab.textContent = label;
       tab.title = title;
+      // A small drawing of the choice ahead of its label: inline SVG markup
+      // the dialog authors, drawn in the tab's own colour.
+      if (pictogram) {
+        tab.insertAdjacentHTML('afterbegin', pictogram);
+      }
       if (disabled) {
         this.disabled.add(key);
       }

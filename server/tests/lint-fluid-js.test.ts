@@ -3,6 +3,7 @@ import { CONFIGURATIONS_AFTER_PARAM_MESSAGE, lintFluidJs, listEngineSymbols } fr
 import { CONFIGURATIONS_IN_PARAMS_FILE_MESSAGE } from '../src/global-params/lint.ts';
 import { PartRules } from '../../lib/dist/index.js';
 import * as core from '../../lib/dist/core/index.js';
+import * as sheetMetalModule from '../../lib/dist/core/sheet-metal/index.js';
 
 describe('lintFluidJs', () => {
   it('reports every FluidCAD symbol used without an import', async () => {
@@ -658,5 +659,42 @@ describe('lintFluidJs — the core symbol list', () => {
     const result = await lintFluidJs("const w = param('w', 4);\nunit('in');\n");
     expect(result.missing.map((m) => m.symbol).sort()).toEqual(['param', 'unit']);
     expect(result.diagnostics ?? []).toEqual([]);
+  });
+});
+
+describe('lintFluidJs — the sheet metal module', () => {
+  it('lists every public export of lib/core/sheet-metal/index.ts, and nothing else', () => {
+    const listed = listEngineSymbols()
+      .filter((symbol) => symbol.module === 'fluidcad/sheet-metal')
+      .map((symbol) => symbol.name)
+      .sort();
+    expect(listed).toEqual(Object.keys(sheetMetalModule).sort());
+  });
+
+  it('asks for the import of sheetMetal from fluidcad/sheet-metal', async () => {
+    const result = await lintFluidJs('sheetMetal(2).radius(2);\n');
+    expect(result.missing.map((m) => [m.symbol, m.module])).toEqual([['sheetMetal', 'fluidcad/sheet-metal']]);
+    expect(result.suggestion).toBe('import { sheetMetal } from "fluidcad/sheet-metal";');
+  });
+
+  it('groups it apart from the core symbols used beside it', async () => {
+    const result = await lintFluidJs('sheetMetal(2);\nsketch("xy", () => {});\n');
+    expect(result.suggestion.split('\n').sort()).toEqual([
+      'import { sheetMetal } from "fluidcad/sheet-metal";',
+      'import { sketch } from "fluidcad/core";',
+    ]);
+  });
+
+  it('accepts the statement with its import', async () => {
+    const imported = await lintFluidJs('import { sheetMetal } from "fluidcad/sheet-metal";\nsheetMetal(2);\n');
+    expect(imported.missing).toEqual([]);
+  });
+
+  it('treats the statement as geometry: unit() cannot follow it', async () => {
+    const result = await lintFluidJs(
+      'import { unit } from "fluidcad/core";\nimport { sheetMetal } from "fluidcad/sheet-metal";\nsheetMetal(2);\nunit("in");\n',
+      { filePath: '/ws/bracket.part.js' },
+    );
+    expect((result.diagnostics ?? []).length).toBe(1);
   });
 });

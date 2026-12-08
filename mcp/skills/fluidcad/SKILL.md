@@ -108,7 +108,7 @@ Show it. When a user is present, pause for them, and confirm before the first fe
 
 ## Writing the code
 
-- **Import every symbol** from `fluidcad/core`, `fluidcad/filters`, `fluidcad/constraints`, `fluidcad/units`. `write_file` and `edit_range` refuse files with missing imports (code `missing-imports`); the error's `details.suggestion` is a paste-ready import block.
+- **Import every symbol** from `fluidcad/core`, `fluidcad/filters`, `fluidcad/constraints`, `fluidcad/units`, `fluidcad/sheet-metal`. `write_file` and `edit_range` refuse files with missing imports (code `missing-imports`); the error's `details.suggestion` is a paste-ready import block.
 - **Every real dimension is a named `const`** at the top of the file, named after the feature it drives. The file then reads as a specification anyone can diff against the requirements.
 - **Derive dependent dimensions instead of retyping them:** `const boltCircleR = plateDia / 2 - edgeMargin;`.
 - **Shared dimensions go in `project.params.js`, imported, never copied.** A value more than one file reads (a wall thickness, a bolt size, a clearance) is a project parameter: `export const wall = param("Wall thickness", 3)` at the top level of `project.params.js` (only imports and `export const` there, numbers in the project unit, no geometry), and `import { wall } from "./project.params.js"` in every model that uses it. Call `list_global_params` (or read `globalParams` in `get_scene_summary`) before writing a number that may already exist. A `*.params.js` write is linted against the file's own rules (code `params-file`) and re-renders the open model, never the params file; `render.state` is `no-model` when nothing is open.
@@ -363,7 +363,7 @@ Checking them: `list_shapes` and `get_scene_summary` give each shape's `kind` (`
 
 ## Known limitations
 
-FluidCAD does not currently support **sheet metal**. If the request fundamentally needs it, say so up front rather than faking it with solids; a thickened surface has no bends or flat pattern.
+FluidCAD does not yet build **sheet metal** parts. Only the rules exist: `sheetMetal(thickness)` from `fluidcad/sheet-metal` (`read_doc api/sheet-metal`) states a part's thickness, bend radius, K-factor and reliefs and builds no geometry; no tool makes walls, bends or a flat pattern yet. If the request fundamentally needs them, say so up front rather than faking it with solids; a thickened surface has no bends or flat pattern.
 
 ## Progressive references
 

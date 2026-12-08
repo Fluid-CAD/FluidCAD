@@ -372,3 +372,16 @@ export {
 export { GlobalImports } from './global-imports.ts';
 export { SketchExports } from './sketch-exports.ts';
 export { LoftConnections } from './loft-connections.ts';
+export {
+  BEND_RELIEF,
+  BEND_RELIEFS,
+  CORNER_RELIEF,
+  CORNER_RELIEFS,
+  SHEET_METAL_RULES_CALLEE,
+  renderSheetMetalRulesStatement,
+  sheetMetalRulesError,
+  sheetMetalRulesFromRequest,
+  type BendRelief,
+  type CornerRelief,
+  type SheetMetalRulesOptions,
+} from './features/sheet-metal-rules.ts';

@@ -1345,8 +1345,11 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       // inside the same transform, so it can't race the rewrite — and the
       // model runs on (to the next pending stop, or its tip). The sketch
       // retarget opens without a double-click, so it has no breakpoint to
-      // lift (and must not touch ones the user placed).
-      clearBreakpoints: request.feature !== 'sketch' ? (fluidCadServer.getActiveBreakpoint?.() ?? true) : false,
+      // lift (and must not touch ones the user placed); neither do the
+      // sheet metal rules, whose dialog picks nothing and pauses nothing.
+      clearBreakpoints: request.feature !== 'sketch' && request.feature !== 'sheet-metal-rules'
+        ? (fluidCadServer.getActiveBreakpoint?.() ?? true)
+        : false,
     };
     // Truthful preview: parse the live buffer and render the exact
     // statement the transform will write, with the same variable names

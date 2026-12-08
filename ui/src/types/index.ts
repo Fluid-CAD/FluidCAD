@@ -133,6 +133,8 @@ export type ObjectType =
   | 'image'
   /** A saved section view — never a timeline row. */
   | 'section'
+  /** A part's sheet metal rules — `sheetMetal(thickness)`; it builds nothing. */
+  | 'sheet-metal-rules'
   // Selection overlay
   | 'select'
   // Primitives

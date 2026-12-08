@@ -32,6 +32,7 @@ import { renderShellJoinChain } from '../features/shell.ts';
 import { renderCreatedSweep } from '../features/sweep.ts';
 import { renderTextStatement } from '../features/text.ts';
 import { renderThickenStatement } from '../features/thicken.ts';
+import { renderSheetMetalRulesStatement, SHEET_METAL_RULES_CALLEE } from '../features/sheet-metal-rules.ts';
 import { renderWrapStatement } from '../features/wrap.ts';
 import { partToolCallee } from '../parse/parsed-statement.ts';
 import type { ProducerBinding } from '../producers/bindings.ts';
@@ -52,6 +53,9 @@ export function statementCallee(spec: ApplyFeatureEditSpec): string {
   }
   if (spec.feature === 'delete-face') {
     return DELETE_FACE_CALLEE;
+  }
+  if (spec.feature === 'sheet-metal-rules') {
+    return SHEET_METAL_RULES_CALLEE;
   }
   return partToolCallee(spec.feature) ?? spec.feature;
 }
@@ -130,6 +134,9 @@ export function buildStatement(
   }
   if (spec.feature === 'bridge') {
     return renderBridgeStatement(spec.bridge!, spec.parts, i => bindings[i].varName);
+  }
+  if (spec.feature === 'sheet-metal-rules') {
+    return renderSheetMetalRulesStatement(spec.sheetMetalRules!);
   }
   if (spec.feature === COMPOSITE_CURVE_FEATURE) {
     return renderCompositeCurveStatement(spec.compositeCurve!, spec.parts, i => bindings[i].varName);

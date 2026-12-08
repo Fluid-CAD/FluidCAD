@@ -11,6 +11,7 @@ import {
 import { decomposeChain, type ChainSegment } from '../ast/chain.ts';
 import { parseBooleanChain, type BooleanKind } from '../features/boolean.ts';
 import { parseBridgeChain } from '../features/bridge.ts';
+import { parseSheetMetalRulesChain } from '../features/sheet-metal-rules.ts';
 import { parseFillChain } from '../features/fill.ts';
 import { parseDeleteFaceChain } from '../features/delete-face.ts';
 import { parseColorChain } from '../features/color.ts';
@@ -388,6 +389,10 @@ export function parseFeatureChain(
 
   if (feature === 'bridge') {
     return parseBridgeChain(args, recognized, start, end);
+  }
+
+  if (feature === 'sheet-metal-rules') {
+    return parseSheetMetalRulesChain(args, recognized, start, end);
   }
 
   if (feature === COMPOSITE_CURVE_FEATURE) {

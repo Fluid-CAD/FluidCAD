@@ -6,12 +6,18 @@ import {
   declareParamStatements,
   ensureSymbolImport,
   findEditableCallAt,
+  findPartAt,
   findSketchBody,
+  findTopLevelDeclarationAnchor,
+  freeIdentifiers,
   getJavaScriptParser,
   indentOf,
   isBreakpointStatement,
+  partBodyTopSlot,
+  slotBelow,
   spliceCode,
   splitLines,
+  type StatementSlot,
   type TSNode,
   type TSTree,
 } from '../code-editor/index.ts';
@@ -25,6 +31,7 @@ import {
 } from './ast/nodes.ts';
 import { FeatureNames } from '../feature-names.ts';
 import type { ProducerBinding } from './producers/bindings.ts';
+import { moduleForImport } from './render/selectors.ts';
 import { renderNewVariableDecls } from './render/variable-decls.ts';
 import type { ApplyFeatureEditResult, ApplyFeatureEditSpec } from './spec.ts';
 
@@ -37,8 +44,10 @@ import type { ApplyFeatureEditResult, ApplyFeatureEditSpec } from './spec.ts';
  * lands at the end of that `part()`'s callback body instead, under the same
  * breakpoint/return rules. `statementFor` receives the insertion indent (for
  * multi-line bodies) and renders without the trailing semicolon. `callee`
- * is imported from the core, unless `importCallee` writes the import itself
- * (a custom feature's builder comes from its own module).
+ * is imported from its module, unless `importCallee` writes the import itself
+ * (a custom feature's builder comes from its own module). With `position`
+ * `'top'` the statement opens its scope instead of closing it (see
+ * {@link StatementPosition}).
  */
 export async function appendTopLevelStatement(
   code: string,
@@ -47,13 +56,15 @@ export async function appendTopLevelStatement(
   newVariables?: ApplyFeatureEditSpec['newVariables'],
   partLoc?: { line: number; column: number },
   importCallee?: (code: string) => Promise<string>,
+  position: StatementPosition = 'end',
 ): Promise<ApplyFeatureEditResult> {
   const parser = await getJavaScriptParser();
   const tree = parser.parse(code);
   const lines = splitLines(code);
   const children = tree.rootNode.namedChildren;
   const last = children.length > 0 ? children[children.length - 1] : null;
-  const useSemicolon = children.some(c => c.text.trimEnd().endsWith(';'));
+  // An empty file has no style to follow and takes the semicolon.
+  const useSemicolon = children.length === 0 || children.some(c => c.text.trimEnd().endsWith(';'));
 
   // Declarations a dialog expression field committed land directly before
   // the statement, at its indent.
@@ -68,7 +79,13 @@ export async function appendTopLevelStatement(
     .join(`\n${indent}`);
 
   let result: string;
-  if (partLoc) {
+  if (position === 'top') {
+    const slot = await resolveScopeTopSlot(code, tree, lines, partLoc, block(''));
+    if ('error' in slot) {
+      return { newCode: code, error: slot.error };
+    }
+    result = spliceCode(code, slot.index, slot.index, slot.wrap(block(slot.indent)));
+  } else if (partLoc) {
     const target = resolvePartBodyInsertion(partLoc, [], lines, tree);
     if ('error' in target) {
       return { newCode: code, error: target.error };
@@ -92,11 +109,46 @@ export async function appendTopLevelStatement(
   if ('error' in landed) {
     return { newCode: code, error: landed.error };
   }
-  result = importCallee ? await importCallee(landed.newCode) : await ensureSymbolImport(landed.newCode, callee);
+  result = importCallee ? await importCallee(landed.newCode) : await ensureSymbolImport(landed.newCode, callee, moduleForImport(callee));
   for (const symbol of declarationImports(declsResult.paramDecls)) {
     result = await ensureSymbolImport(result, symbol);
   }
   return { newCode: result };
+}
+
+/**
+ * Where in its scope — the active part's body, or the file's top level
+ * without one — a statement that references no existing code lands: at the
+ * `'end'`, where every feature goes, or at the `'top'`, for a statement the
+ * features after it follow (a part's sheet metal rules).
+ */
+export type StatementPosition = 'end' | 'top';
+
+/**
+ * The top of the scope a `'top'` statement opens: in a part's body, below
+ * its leading `param()` declarations; at the top level, below the imports
+ * and the file's `unit()`. Either way below the last declaration of a name
+ * `text`, what lands there, reads — a thickness typed as `t` must not run
+ * above `const t = 2`.
+ */
+async function resolveScopeTopSlot(
+  code: string,
+  tree: TSTree,
+  lines: string[],
+  partLoc: { line: number; column: number } | undefined,
+  text: string,
+): Promise<StatementSlot | { error: string }> {
+  const parser = await getJavaScriptParser();
+  const reads = freeIdentifiers(parser.parse(text).rootNode);
+  if (partLoc) {
+    const part = findPartAt(tree, lines, partLoc.line);
+    return 'error' in part ? part : partBodyTopSlot(lines, part.body, reads);
+  }
+  const statements = tree.rootNode.namedChildren.filter(c => c.type !== 'comment');
+  if (statements.length === 0) {
+    return { index: code.length, indent: '', wrap: statement => `${statement}\n` };
+  }
+  return slotBelow(lines, statements, findTopLevelDeclarationAnchor(tree), reads);
 }
 
 /**

@@ -2257,3 +2257,51 @@ export interface IHelix extends ICurveResult {
    */
   ccw(): this;
 }
+
+/**
+ * The rules the sheet metal tools of a part share: the sheet's thickness,
+ * the inside bend radius, the K-factor, the reliefs and the minimal gap.
+ * Made by `sheetMetal()`; it builds nothing. A tool uses the nearest
+ * `sheetMetal()` before it in the same part.
+ */
+export interface ISheetMetalRules extends ISceneObject {
+  /**
+   * The inside radius of every bend. Default: the thickness.
+   * @param radius - The inside bend radius, greater than 0.
+   */
+  radius(radius: number): this;
+
+  /**
+   * Where through the thickness the layer that keeps its length in a bend
+   * lies: 0 is the inside face, 1 the outside face. The flat length of a
+   * bend is `angle × (radius + kFactor × thickness)`. Default 0.45.
+   * @param kFactor - A number from 0 to 1.
+   */
+  kFactor(kFactor: number): this;
+
+  /**
+   * The shape of the cut made at the end of a bend that is narrower than
+   * its edge. Default `"rectangle"`.
+   * @param type - `"rectangle"`, `"obround"` (a rounded end) or `"tear"` (a slit with no width).
+   */
+  relief(type: 'rectangle' | 'obround' | 'tear'): this;
+
+  /**
+   * The size of a bend relief; a value left out keeps its default.
+   * @param size - `depth`: how far the relief runs past the bend, 0 or more (default: half the bend radius). `width`: its width, greater than 0 (default: the thickness).
+   */
+  reliefSize(size: { depth?: number; width?: number }): this;
+
+  /**
+   * The shape of the cut made where two or more bends meet. Default `"square"`.
+   * @param type - `"square"`, `"round"` or `"closed"` (the walls brought together, the minimal gap apart).
+   */
+  cornerRelief(type: 'square' | 'round' | 'closed'): this;
+
+  /**
+   * The gap left between two walls that would otherwise touch: at a mitred
+   * corner, at a rip, in a closed hem. Default 0.1 mm.
+   * @param gap - The gap, greater than 0.
+   */
+  gap(gap: number): this;
+}

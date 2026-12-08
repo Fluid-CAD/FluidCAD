@@ -9,6 +9,7 @@ import * as filters from "../../filters/index.js";
 import * as math from "../../math/index.js";
 import * as constraints from "../../core/constraints/index.js";
 import * as shapes from "../../core/shapes/index.js";
+import * as sheetMetal from "../../core/sheet-metal/index.js";
 import { SceneObject } from "../../common/scene-object.js";
 
 export const FLUID_FILE = "/ws/model.fluid.js";
@@ -19,7 +20,7 @@ export const FLUID_FILE = "/ws/model.fluid.js";
  * functions the snippet calls) ride along under their given names.
  */
 export function runFluid<T = Record<string, SceneObject>>(code: string, extraGlobals: Record<string, unknown> = {}): T {
-  const globals: Record<string, unknown> = { ...core, ...filters, ...math, ...constraints, ...shapes, ...extraGlobals };
+  const globals: Record<string, unknown> = { ...core, ...filters, ...math, ...constraints, ...shapes, ...sheetMetal, ...extraGlobals };
   const paramNames = Object.keys(globals);
   const paramValues = paramNames.map((n) => globals[n]);
   const wrapped = `"use strict";\n${code}\n//# sourceURL=${FLUID_FILE}`;

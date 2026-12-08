@@ -22,6 +22,7 @@ import type { RepeatFeatureService } from './create-feature/repeat-service';
 import type { RevolveFeatureService } from './create-feature/revolve-service';
 import type { RibFeatureService } from './create-feature/rib-service';
 import type { RotateFeatureService } from './create-feature/rotate-service';
+import type { SheetMetalRulesService } from './create-feature/sheet-metal-rules-service';
 import type { SplitFeatureService } from './create-feature/split-service';
 import type { SweepFeatureService } from './create-feature/sweep-service';
 import type { TextEditService } from './create-feature/text-edit-service';
@@ -52,6 +53,7 @@ export type PartDialogServices = {
   offsetSurface: OffsetSurfaceFeatureService;
   fill: FillFeatureService;
   deleteFace: DeleteFaceFeatureService;
+  sheetMetalRules: SheetMetalRulesService;
   repeat: RepeatFeatureService;
   copy: CopyFeatureService;
   mirror: MirrorFeatureService;
@@ -401,6 +403,15 @@ export class PartFeatureDialogs {
         doubleClick: (d) => d.isPicking,
       },
       timelinePicks: true,
+    }));
+    registry.register(new ServiceDialog('sheet-metal-rules', s.sheetMetalRules, {
+      edit: {
+        rowTypes: ['sheet-metal-rules'],
+        kind: 'sheet-metal-rules',
+        open: (t, p, i) => s.sheetMetalRules.enterEdit(t, p, i),
+      },
+      // The rules name no geometry: the dialog takes no pick of any kind.
+      picking: () => false,
     }));
     registry.register(new ServiceDialog('repeat', s.repeat, {
       // `repeat('mirror'|'rotate', …)` rows carry the mirror and rotate

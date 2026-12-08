@@ -156,8 +156,8 @@ class FakeService {
 
 const PART_ORDER = [
   'extrude', 'rib', 'hole', 'revolve', 'sweep', 'wrap', 'loft', 'helix', 'intersection-curve', 'projected-curve',
-  'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'repeat', 'copy', 'mirror', 'translate',
-  'rotate', 'split', 'connector', 'boolean', 'color', 'plane', 'text',
+  'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'sheet-metal-rules', 'repeat', 'copy', 'mirror',
+  'translate', 'rotate', 'split', 'connector', 'boolean', 'color', 'plane', 'text',
 ] as const;
 type PartId = typeof PART_ORDER[number];
 
@@ -299,6 +299,7 @@ describe('PartFeatureDialogs', () => {
       compositeCurve: fakes.curve,
       offsetSurface: fakes['offset-surface'],
       deleteFace: fakes['delete-face'],
+      sheetMetalRules: fakes['sheet-metal-rules'],
     };
     PartFeatureDialogs.register(registry, services as unknown as PartDialogServices);
   });
@@ -427,7 +428,7 @@ describe('PartFeatureDialogs', () => {
   });
 
   it('routes timeline picks to every dialog with timeline slots', () => {
-    const takersOfRows = PART_ORDER.filter((id) => id !== 'connector' && id !== 'text');
+    const takersOfRows = PART_ORDER.filter((id) => id !== 'connector' && id !== 'text' && id !== 'sheet-metal-rules');
     for (const id of PART_ORDER) {
       arm(id);
       expect(registry.routeTimelinePick(ROW), id).toBe(takersOfRows.includes(id));
@@ -535,7 +536,8 @@ describe('PartFeatureDialogs', () => {
   it('edits the rows each dialog owns, and opens the dialog for its parsed kind', () => {
     const rowTypes = [
       'extrude', 'cut', 'rib', 'hole', 'revolve', 'sweep', 'wrap', 'loft', 'helix', 'intersection-curve', 'projected-curve',
-      'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'repeat-linear', 'repeat-circular', 'repeat-matrix',
+      'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'sheet-metal-rules', 'repeat-linear', 'repeat-circular',
+      'repeat-matrix',
       'copy-linear',
       'copy-circular', 'copy-pattern',
       'mirror', 'translate', 'rotate', 'split', 'connector', 'fuse', 'subtract', 'common', 'color', 'plane', 'text',
@@ -550,7 +552,8 @@ describe('PartFeatureDialogs', () => {
       ['extrude', 'extrude'], ['rib', 'rib'], ['hole', 'hole'], ['revolve', 'revolve'], ['sweep', 'sweep'],
       ['wrap', 'wrap'], ['loft', 'loft'], ['helix', 'helix'], ['intersection-curve', 'intersection-curve'],
       ['projected-curve', 'projected-curve'], ['offset-curve', 'offset-curve'], ['bridge', 'bridge'], ['curve', 'curve'],
-      ['thicken', 'thicken'], ['offset-surface', 'offset-surface'], ['fill', 'fill'], ['delete-face', 'delete-face'], ['repeat', 'repeat'],
+      ['thicken', 'thicken'], ['offset-surface', 'offset-surface'], ['fill', 'fill'], ['delete-face', 'delete-face'],
+      ['sheet-metal-rules', 'sheet-metal-rules'], ['repeat', 'repeat'],
       ['copy', 'copy'],
       ['mirror', 'mirror'], ['translate', 'translate'], ['rotate', 'rotate'], ['split', 'split'], ['connector', 'connector'], ['boolean', 'boolean'],
       ['color', 'color'], ['plane', 'plane'], ['text', 'text'],
@@ -758,6 +761,34 @@ describe('PartFeatureDialogs', () => {
     // Nor does it pin the sketch toolbar: it finishes no sketch.
     service.suspended = true;
     expect(registry.pinsSketchToolbar).toBe(false);
+  });
+
+  it('registers the sheet metal Rules for their rows, opened from the Sheet Metal menu with its icons, taking no pick', () => {
+    const dialog = registry.get('sheet-metal-rules')!;
+    expect(dialog.editRowTypes).toEqual(['sheet-metal-rules']);
+    expect(registry.forParsedFeature('sheet-metal-rules')).toBe(dialog);
+    expect(dialog.toolbarButton).toBeNull();
+    const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
+    // The menu follows Surfaces on the bar, and hides with it in sketch mode.
+    expect(main.indexOf('const sheetMetalMenu = new ToolMenu(')).toBeGreaterThan(main.indexOf('const surfacesMenu = new ToolMenu('));
+    expect(main).toMatch(/const sheetMetalMenu = new ToolMenu\(navbar, \{\s*group: 'sheet-metal',\s*label: 'Sheet Metal',\s*icon: 'sheet-metal',/);
+    expect(main).toMatch(/new SheetMetalRulesService\(container, viewer,\s*sheetMetalMenu\.add\(\{\s*id: 'sheet-metal-rules',\s*label: 'Rules',\s*iconSrc: iconUrl\('sheet-metal-rules'\),[^}]*order: 0,/);
+    expect(main).toMatch(/curvesMenu,\s*surfacesMenu,\s*sheetMetalMenu,\s*modifyService\.sketchButton,/);
+    for (const icon of ['sheet-metal', 'sheet-metal-rules']) {
+      expect(existsSync(fileURLToPath(new URL(`../public/icons/${icon}.png`, import.meta.url))), icon).toBe(true);
+    }
+
+    // Armed, it claims nothing of the viewport or the timeline.
+    arm('sheet-metal-rules', {
+      picking: true, axisPicking: true, planePicking: true, connectorPicking: true, hoverPicking: true,
+    } as Partial<FakeService>);
+    expect(dialog.isPicking).toBe(false);
+    expect(registry.routeClick('s1', FACE)).toBe(false);
+    expect(registry.routeAxisPick('a1', AXIS)).toBe(false);
+    expect(registry.routePlanePick('q1')).toBe(false);
+    expect(registry.routeConnectorPick('c1', {})).toBe(false);
+    expect(registry.routeTimelinePick(ROW)).toBe(false);
+    expect(registry.routeSketchPick('w1')).toBe(false);
   });
 
   it('registers Thicken for thicken rows, opened first from the Surfaces menu with its icon, with the claims of a surface row and a scope', () => {

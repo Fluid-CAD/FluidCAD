@@ -5,6 +5,7 @@ import { decomposeChain, type ChainSegment } from '../ast/chain.ts';
 import { insideSketchCallback } from '../ast/nodes.ts';
 import type { BooleanKind } from '../features/boolean.ts';
 import type { BridgeContinuity } from '../features/bridge.ts';
+import type { BendRelief, CornerRelief } from '../features/sheet-metal-rules.ts';
 import type { FillContinuity, FillOp } from '../features/fill.ts';
 import type { DeleteFaceMode } from '../features/delete-face.ts';
 import type { ConnectorOffsetSpec, ConnectorRotateSpec } from '../features/connector.ts';
@@ -22,7 +23,7 @@ import type { RegionName, ValueExpr } from '../value-expr.ts';
 import type { BooleanSlot, ChoiceSlot, TextSlot } from '../value-slots.ts';
 
 /** Feature kinds whose statements the edit dialogs can rewrite in place. */
-export type EditableFeatureKind = 'extrude' | 'sweep' | 'loft' | 'shell' | 'fillet' | 'chamfer' | 'revolve' | 'text' | 'wrap' | 'sketch' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'plane' | 'offset' | 'project' | 'rib' | 'connector' | 'hole' | 'split' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face';
+export type EditableFeatureKind = 'extrude' | 'sweep' | 'loft' | 'shell' | 'fillet' | 'chamfer' | 'revolve' | 'text' | 'wrap' | 'sketch' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'plane' | 'offset' | 'project' | 'rib' | 'connector' | 'hole' | 'split' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face' | 'sheet-metal-rules';
 
 /**
  * A statement's parsed `.scope(…)` chain, shared by every feature that
@@ -326,6 +327,25 @@ export type ParsedFeatureStatement =
     partsRefs: ({ line: number; column: number } | null)[];
     /** The argument list as written, from the first piece to the last — what an edit that keeps the pieces writes back. */
     partsArg: string;
+  }
+  | {
+    feature: 'sheet-metal-rules';
+    /** The thickness — a number, or the expression computing it. */
+    thickness: ValueExpr;
+    /** `.radius(…)`; null when the chain is absent and the radius follows the thickness. */
+    radius: ValueExpr | null;
+    /** `.kFactor(…)`; null when absent. */
+    kFactor: ValueExpr | null;
+    /** `.relief(…)`; `'rectangle'` when absent. */
+    relief: BendRelief;
+    /** The `depth` of `.reliefSize({ … })`; null when absent. */
+    reliefDepth: ValueExpr | null;
+    /** The `width` of `.reliefSize({ … })`; null when absent. */
+    reliefWidth: ValueExpr | null;
+    /** `.cornerRelief(…)`; `'square'` when absent. */
+    cornerRelief: CornerRelief;
+    /** `.gap(…)`; null when absent. */
+    gap: ValueExpr | null;
   }
   | {
     feature: 'bridge';
@@ -726,6 +746,7 @@ const EDITABLE_CALLEES: Record<string, EditableFeatureKind> = {
   thicken: 'thicken',
   fill: 'fill',
   deleteFace: 'delete-face',
+  sheetMetal: 'sheet-metal-rules',
 };
 
 /** A call chain as {@link editableKindOf} reads it: the root call and its chained members. */
@@ -1044,6 +1065,10 @@ export const OPTION_MEMBERS: Record<EditableFeatureKind, Set<string>> = {
   // any order and written in this one. `.name()` and friends are
   // unrecognized members and survive verbatim.
   fill: new Set(['continuity', 'adjacent', 'guides', 'new']),
+  // The thickness is the root call's argument and every other rule a
+  // chained option, read in any order and written in this one. `.name()`
+  // and friends are unrecognized members and survive verbatim.
+  'sheet-metal-rules': new Set(['radius', 'kFactor', 'relief', 'reliefSize', 'cornerRelief', 'gap']),
   // The faces are the root call's arguments; what happens to the gap is the
   // one chained option. `.name()` and friends are unrecognized members and
   // survive verbatim, and a `.mode()` after them is refused.

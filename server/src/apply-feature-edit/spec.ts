@@ -42,6 +42,8 @@ import type { ProjectedCurveEdit, ProjectedCurveEditOptions } from './features/p
 import type { OffsetCurveEdit, OffsetCurveEditOptions } from './features/offset-curve.ts';
 import type { OffsetSurfaceEdit, OffsetSurfaceEditOptions } from './features/offset-surface.ts';
 import type { BridgeEdit, BridgeEditOptions } from './features/bridge.ts';
+import type { SheetMetalRulesOptions } from './features/sheet-metal-rules.ts';
+import type { StatementPosition } from './insertion.ts';
 import type { FillEdit, FillEditOptions } from './features/fill.ts';
 import type { DeleteFaceEdit, DeleteFaceEditOptions } from './features/delete-face.ts';
 import type { CompositeCurveEdit, CompositeCurveEditOptions } from './features/composite-curve.ts';
@@ -86,7 +88,7 @@ import type { BooleanSlot, TextSlot } from './value-slots.ts';
  * here so the transform stays a dependency-free string function.
  */
 export type ApplyFeatureEditSpec = {
-  feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'text' | 'wrap' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'project' | 'offset' | 'rib' | 'connector' | 'expose' | 'part' | 'section' | 'hole' | 'split' | 'color' | 'custom' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face';
+  feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'text' | 'wrap' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'project' | 'offset' | 'rib' | 'connector' | 'expose' | 'part' | 'section' | 'hole' | 'split' | 'color' | 'custom' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face' | 'sheet-metal-rules';
   /** Numeric parameter (radius/distance/thickness); absent for sketch. */
   value?: ValueExpr;
   /**
@@ -144,6 +146,14 @@ export type ApplyFeatureEditSpec = {
   plane?: PlaneEditOptions;
   /** Revolve-only payload; `parts` (if any) render the axis-edge selector. */
   revolve?: RevolveEditOptions;
+  /** Sheet metal rules payload: the thickness and the chained rules. The statement references no existing code. */
+  sheetMetalRules?: SheetMetalRulesOptions;
+  /**
+   * Where a create that references no existing code lands in its scope —
+   * the active part's body, or the file's top level without one: at the
+   * end when absent, as every feature does.
+   */
+  position?: StatementPosition;
   /** Helix-only payload; `parts` (if any) render the source (axis-edge or face) selector. */
   helix?: HelixEditOptions;
   /**
@@ -864,6 +874,8 @@ export type FeatureStatementEditTarget = {
     /** Re-sourced source; absent keeps the statement's own source text. */
     source?: HelixSourceSpec;
   };
+  /** Sheet metal rules: the thickness and every chained rule as the dialog holds them; the chains are rewritten from it. */
+  sheetMetalRules?: SheetMetalRulesOptions;
   /**
    * Intersection curve slots: each `keep` (or absent) re-emits the
    * statement's own argument verbatim; `picks` writes the re-picked surfaces

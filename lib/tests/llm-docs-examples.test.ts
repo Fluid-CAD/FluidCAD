@@ -25,6 +25,7 @@ import * as core from "../core/index.js";
 import * as filters from "../filters/index.js";
 import * as constraints from "../core/constraints/index.js";
 import * as shapes from "../core/shapes/index.js";
+import * as sheetMetal from "../core/sheet-metal/index.js";
 import * as math from "../math/index.js";
 import * as units from "../units/index.js";
 import * as sdk from "../sdk/index.js";
@@ -40,6 +41,7 @@ function buildGlobals(): Record<string, unknown> {
     ...filters,
     ...constraints,
     ...math,
+    ...sheetMetal,
   };
 }
 
@@ -89,6 +91,7 @@ class DocModule {
     "fluidcad/filters": filters,
     "fluidcad/constraints": constraints,
     "fluidcad/shapes": shapes,
+    "fluidcad/sheet-metal": sheetMetal,
     "fluidcad/math": math,
     "fluidcad/units": units,
     "fluidcad/sdk": sdk,

@@ -31,7 +31,8 @@ type TSNode = {
 };
 
 // Authoritative FluidCAD symbol→module map. Mirrors the exports in
-// `lib/core/index.ts`, `lib/core/2d/index.ts`, `lib/filters/index.ts`, and
+// `lib/core/index.ts`, `lib/core/2d/index.ts`, `lib/filters/index.ts`,
+// `lib/core/sheet-metal/index.ts`, and
 // `lib/features/2d/constraints/geometry-qualifier.ts`. If a new public symbol
 // is added there, add it here too — the import lint is the wall the LLM
 // hits, so keep it accurate. A test compares the core list with the exports
@@ -80,6 +81,12 @@ const SHAPE_SYMBOLS = new Set<string>([
 ]);
 
 /**
+ * The sheet metal tools (fluidcad/sheet-metal). A test compares the list
+ * with the exports of `lib/core/sheet-metal/index.ts`.
+ */
+const SHEET_METAL_SYMBOLS = new Set<string>(['sheetMetal']);
+
+/**
  * The SDK's generated definitions (fluidcad/sdk) a model file uses: a
  * `definePart` export in a part file, a `defineAssembly` export (and the
  * `Generator` class it takes) in an assembly file. They declare no
@@ -101,6 +108,9 @@ for (const s of CONSTRAINT_SYMBOLS) {
 for (const s of SHAPE_SYMBOLS) {
   MODULE_FOR_SYMBOL.set(s, 'fluidcad/shapes');
 }
+for (const s of SHEET_METAL_SYMBOLS) {
+  MODULE_FOR_SYMBOL.set(s, 'fluidcad/sheet-metal');
+}
 for (const s of UNIT_HELPER_SYMBOLS) {
   MODULE_FOR_SYMBOL.set(s, 'fluidcad/units');
 }
@@ -115,7 +125,7 @@ for (const s of SDK_SYMBOLS) {
  * precede `unit()` either.
  */
 const GEOMETRY_CALLEES = new Set<string>(
-  [...CORE_SYMBOLS, ...FILTER_SYMBOLS, ...CONSTRAINT_SYMBOLS, ...SHAPE_SYMBOLS]
+  [...CORE_SYMBOLS, ...FILTER_SYMBOLS, ...CONSTRAINT_SYMBOLS, ...SHAPE_SYMBOLS, ...SHEET_METAL_SYMBOLS]
     .filter((s) => s !== 'unit' && s !== 'breakpoint' && s !== 'param'),
 );
 

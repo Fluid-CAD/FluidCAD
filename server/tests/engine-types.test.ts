@@ -20,6 +20,12 @@ describe('engine type shims', () => {
     expect(shim('sdk')?.content).toBe("export * from './lib/dist/sdk/index';\n");
   });
 
+  it('offers the sheet metal module, with its symbol for the auto-import', () => {
+    expect(shim('sheet-metal')?.content).toBe("export * from './lib/dist/core/sheet-metal/index';\n");
+    expect(uris.has('file:///node_modules/fluidcad/lib/dist/core/sheet-metal/index.d.ts')).toBe(true);
+    expect(readEngineTypes().symbols).toContainEqual({ name: 'sheetMetal', module: 'fluidcad/sheet-metal' });
+  });
+
   it('climbs back to the package root from a nested subpath', () => {
     expect(shim('sdk/kernel')?.content).toBe("export * from '../lib/dist/sdk/kernel';\n");
     expect(shim('sdk/occt')?.content).toBe("export * from '../lib/dist/sdk/occt';\n");
@@ -27,7 +33,7 @@ describe('engine type shims', () => {
 
   it('points every shim at a declaration the payload carries', () => {
     const shims = files.filter(file => /^export \* from '[^']+';\n$/.test(file.content));
-    expect(shims.length).toBeGreaterThanOrEqual(9);
+    expect(shims.length).toBeGreaterThanOrEqual(10);
     for (const file of shims) {
       const target = file.content.match(/'([^']+)'/)![1];
       expect(uris.has(new URL(`${target}.d.ts`, file.uri).href), `${file.uri} → ${target}`).toBe(true);

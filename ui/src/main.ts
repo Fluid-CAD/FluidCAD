@@ -69,6 +69,7 @@ import { BooleanFeatureService } from './interactive/create-feature/boolean-serv
 import { ColorFeatureService } from './interactive/create-feature/color-service';
 import { CompositeCurveFeatureService } from './interactive/create-feature/composite-curve-service';
 import { ThickenFeatureService } from './interactive/create-feature/thicken-service';
+import { SheetMetalRulesService, SHEET_METAL_RULES_ROW } from './interactive/create-feature/sheet-metal-rules-service';
 import { PlaneFeatureService } from './interactive/create-feature/plane-service';
 import { isPlaneStatementRow } from './interactive/create-feature/plane-bases';
 import { FinishSketchButton } from './interactive/create-feature/finish-sketch-button';
@@ -2087,7 +2088,10 @@ function wireTimelinePanel(panel: TimelinePanel): void {
   // statement at the top of the body (see enterImageEdit).
   panel.managesOwnBreakpoint = (obj) =>
     (obj.type != null && PAUSE_BEFORE_ROW_TYPES.has(obj.type)) || isCopy2DRow(obj) || isMirror2DRow(obj)
-    || (obj.type === 'sketch' && obj.closed === true) || obj.type === 'image';
+    || (obj.type === 'sketch' && obj.closed === true) || obj.type === 'image'
+    // The sheet metal rules pick nothing: their dialog opens over the whole
+    // model, with no pause at the statement.
+    || obj.type === SHEET_METAL_RULES_ROW;
 }
 
 /** Rows whose edit dialog pauses the build before its own statement. */
@@ -2882,6 +2886,41 @@ const surfacesMenu = new ToolMenu(navbar, {
   emptyText: 'No tools yet',
   pins: toolbarPins,
 });
+// The Sheet Metal dropdown follows Surfaces; each sheet metal tool adds its cell.
+const sheetMetalMenu = new ToolMenu(navbar, {
+  group: 'sheet-metal',
+  label: 'Sheet Metal',
+  icon: 'sheet-metal',
+  tip: 'Sheet metal tools',
+  tool: 'sheet-metal',
+  bench: 'Sheet Metal',
+  quickFindPrefix: 'part',
+  emptyText: 'No tools yet',
+  pins: toolbarPins,
+});
+const sheetMetalRulesService = new SheetMetalRulesService(container, viewer,
+  sheetMetalMenu.add({
+    id: 'sheet-metal-rules',
+    label: 'Rules',
+    iconSrc: iconUrl('sheet-metal-rules'),
+    tip: 'Set the sheet thickness, bend radius, K-factor and reliefs of the part',
+    order: 0,
+  }),
+  {
+    onEnter: () => {
+      enterPartDialog('sheet-metal-rules');
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+    activePart: () => activePartTracker.location,
+    // A part that states its rules already has them edited, not stated twice.
+    onEditRow: (row) => {
+      if (currentRail?.kind !== 'part' || !currentRail.timeline.editRow(row)) {
+        sheetMetalRulesService.enter();
+      }
+    },
+  });
 const helixService = new HelixFeatureService(container, viewer, navbar,
   curvesMenu.add({
     id: 'helix',
@@ -3113,6 +3152,7 @@ PartFeatureDialogs.register(featureDialogs, {
   offsetSurface: offsetSurfaceService,
   fill: fillService,
   deleteFace: deleteFaceService,
+  sheetMetalRules: sheetMetalRulesService,
   repeat: repeatService,
   copy: copyService,
   mirror: mirrorService,
@@ -3158,6 +3198,7 @@ const finishSketchButton = new FinishSketchButton(navbar.getGroup('create')!, ()
   featureCatalog.menu,
   curvesMenu,
   surfacesMenu,
+  sheetMetalMenu,
   modifyService.sketchButton,
   partTool.button,
 ]);

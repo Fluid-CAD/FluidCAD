@@ -28,6 +28,7 @@ export class CheckJs {
     "fluidcad/core": "lib/core/index.ts",
     "fluidcad/filters": "lib/filters/index.ts",
     "fluidcad/constraints": "lib/core/constraints/index.ts",
+    "fluidcad/sheet-metal": "lib/core/sheet-metal/index.ts",
     "fluidcad/math": "lib/math/index.ts",
   };
 

@@ -77,6 +77,8 @@ type RecordIndex = {
 export class SheetRecords {
   /** State key of the pairing and the numbers. */
   private static readonly INDEX_KEY = 'sheet-record';
+  /** State key of the bodies made from a body with material no tool recorded. */
+  private static readonly UNRECORDED_KEY = 'sheet-unrecorded-bodies';
 
   /** Whether `object` is a sheet metal tool that recorded what it built. */
   static has(object: SceneObject): boolean {
@@ -96,6 +98,30 @@ export class SheetRecords {
       bends: record.bends.map(({ a, b, ...numbers }) => ({ ...numbers, a: [a], b: [b] })),
       rim: [...record.rim],
     });
+  }
+
+  /**
+   * Keep `record` as `target`'s as it stands: the record of a body `target`
+   * made from one a sheet metal tool built, each face the image the
+   * operation itself gave of a recorded face — a mirror's image of a part.
+   */
+  static keep(target: SceneObject, record: KeptSheetRecord): void {
+    SheetRecords.store(target, record);
+  }
+
+  /**
+   * Note that `body`, which `target` made from a sheet metal body, came
+   * with material no sheet metal tool recorded: the body it was made from
+   * had some.
+   */
+  static noteUnrecordedMaterial(target: SceneObject, body: Shape): void {
+    const noted = (target.getState(SheetRecords.UNRECORDED_KEY) as Shape[] | undefined) ?? [];
+    target.setState(SheetRecords.UNRECORDED_KEY, [...noted, body]);
+  }
+
+  /** Whether `holder` made `body` from a body holding material no sheet metal tool recorded. */
+  static holdsUnrecordedMaterial(holder: SceneObject, body: Shape): boolean {
+    return ((holder.getState(SheetRecords.UNRECORDED_KEY) as Shape[] | undefined) ?? []).includes(body);
   }
 
   /**

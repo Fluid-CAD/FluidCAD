@@ -114,6 +114,13 @@ export class MirrorFeatureService {
       onActiveChange?: () => void;
       onSuspendSketchUI?: () => void;
       onResumeSketchUI?: () => void;
+      /**
+       * Whether the statement lands in a sheet metal part: the part holding
+       * the statement being edited at `target`, or (`null`) the part a new
+       * statement would be written in. There the image of a solid is kept
+       * as a new body and the dialog's Add tab is ruled out.
+       */
+      inSheetMetalPart?: (target: FeatureEditTarget | null) => boolean;
     } = {},
   ) {
     // The dialog opens from the cell of the toolbar's Transform dropdown (or,
@@ -358,11 +365,14 @@ export class MirrorFeatureService {
     });
     this.syncButton();
     this.sketchUI.suspend();
+    // Asked before the session rolls the scene back to before the statement.
+    const inSheetMetalPart = this.hooks.inSheetMetalPart?.(target) ?? false;
     this.session.begin({ ...info, target });
     this.panel.showEdit({
       op: parsed.op,
       planeLabel: parsed.planeText,
     });
+    this.panel.setSheetMetalPart(inSheetMetalPart);
     this.syncViewport();
     this.refresh();
     this.runner.schedulePreview();
@@ -385,6 +395,7 @@ export class MirrorFeatureService {
     }
     this.syncButton();
     this.panel.show();
+    this.panel.setSheetMetalPart(this.hooks.inSheetMetalPart?.(null) ?? false);
     if (seeded) {
       this.seedFromSelection(seeded);
     }

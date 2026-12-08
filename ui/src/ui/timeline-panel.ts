@@ -34,6 +34,16 @@ const isHiddenRow = isHiddenTimelineRow;
  * grouped behind one "N constraints" toggle row under their sketch —
  * FreeCAD-style — instead of flooding the timeline.
  */
+/**
+ * What the active part's row wears: its tint, its name's colour and its dot.
+ * An ordinary part wears the primary blue; a part that states sheet metal
+ * rules the sheet metal colour (`--color-sheet-metal`).
+ */
+const PART_TONE = {
+  plain: { tint: 'bg-primary/10', text: 'text-primary', dot: 'bg-primary' },
+  sheetMetal: { tint: 'bg-sheet-metal/10', text: 'text-sheet-metal', dot: 'bg-sheet-metal' },
+} as const;
+
 function isConstraintRow(obj: SceneObjectRender): boolean {
   return obj.uniqueType?.startsWith('constraint-') === true;
 }
@@ -1633,8 +1643,13 @@ export class TimelinePanel {
       && obj.type === 'part' && obj.sourceLocation != null && !TimelinePanel.isPackageRow(obj);
     const name = obj.name || 'Unknown';
     let iconSrc = ObjectIcons.srcFor(obj.uniqueType, obj.type);
+    // A part that states sheet metal rules wears the sheet metal colour
+    // wherever a part wears the primary blue, and its cube wears it always:
+    // the row says what kind of part it is before it is made active.
+    const isSheetMetalPart = obj.type === 'part' && this.statesSheetMetalRules(obj);
+    const partTone = isSheetMetalPart ? PART_TONE.sheetMetal : PART_TONE.plain;
     if (obj.type === 'part') {
-      iconSrc = isActivePart ? iconUrl('box-blue') : iconUrl('box');
+      iconSrc = iconUrl(isSheetMetalPart ? 'box-sheet-metal' : isActivePart ? 'box-blue' : 'box');
     }
 
     let itemClass = 'group flex items-center gap-1 px-3 py-1.5 cursor-pointer hover:bg-base-content/[0.06] text-sm';
@@ -1666,11 +1681,13 @@ export class TimelinePanel {
     } else if (highlightCurrent) {
       itemClass += ' border-l-2 border-primary bg-primary/10';
     } else if (isActivePart) {
-      itemClass += ' bg-primary/10';
+      itemClass += ` ${partTone.tint}`;
     }
     if (effectiveError) {
       itemClass += ' text-error';
-    } else if (highlightCurrent || isActivePart) {
+    } else if (isActivePart) {
+      itemClass += ` ${partTone.text}`;
+    } else if (highlightCurrent) {
       itemClass += ' text-primary';
     } else if (unevaluated || isPast || isInvisible) {
       itemClass += ' text-base-content/60';
@@ -1759,7 +1776,7 @@ export class TimelinePanel {
       ? `<span class="shrink-0 text-base-content/45 [&>svg]:size-3.5" data-package-badge="${this.escapeHtml(obj.package.name)}" title="${this.escapeHtml(TimelinePanel.packageNote(obj.package))}">${ICON_PACKAGE}</span>`
       : '';
     const activeDot = isActivePart
-      ? '<span class="ml-0.5 w-1.5 h-1.5 rounded-full bg-primary shrink-0" title="Active part — new features land inside its body"></span>'
+      ? `<span class="ml-0.5 w-1.5 h-1.5 rounded-full ${partTone.dot} shrink-0" title="Active part — new features land inside its body"></span>`
       : '';
     const nameClass = isActivePart ? 'truncate font-semibold' : 'truncate';
     const rowTarget = unevaluated
@@ -1767,7 +1784,7 @@ export class TimelinePanel {
       : `data-index="${index}" data-rollback-index="${rollbackIndex}"`;
 
     return `
-      <div class="${itemClass}" ${rowTarget} data-display-index="${displayIndex}" data-container="${obj.isContainer ?? false}" data-current="${isCurrent}" data-active-part="${isActivePart}" data-picked="${isPicked}"${isDraggable ? ' draggable="true" data-movable="true"' : ''}${isDropTarget ? ' data-drop-part="true"' : ''}>
+      <div class="${itemClass}" ${rowTarget} data-display-index="${displayIndex}" data-container="${obj.isContainer ?? false}" data-current="${isCurrent}" data-active-part="${isActivePart}"${isSheetMetalPart ? ' data-sheet-metal="true"' : ''} data-picked="${isPicked}"${isDraggable ? ' draggable="true" data-movable="true"' : ''}${isDropTarget ? ' data-drop-part="true"' : ''}>
         ${chevron}
         ${errorDot}${warningMark}
         <img src="${iconSrc}" ${ICON_IMG_FALLBACK} class="${imgClass}" alt="" />
@@ -1778,6 +1795,11 @@ export class TimelinePanel {
         ${statusIcon}
       </div>
     `;
+  }
+
+  /** Whether the part row's body holds a `sheetMetal()` statement: a sheet metal part. */
+  private statesSheetMetalRules(part: SceneObjectRender): boolean {
+    return part.id != null && this.sceneObjects.some(row => row.type === 'sheet-metal-rules' && row.parentId === part.id);
   }
 
   // ---------------------------------------------------------------------------

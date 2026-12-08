@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
-import { ResultKindEffect, ResultKindTabs, ThinControl } from '../src/interactive/create-feature/panel-controls';
+import { OpTabs, ResultKindEffect, ResultKindTabs, ThinControl } from '../src/interactive/create-feature/panel-controls';
 
 // The Solid / Surface row the four profile dialogs share, and what a
 // surface does to the rest of a dialog: the operation row, the scope row,
@@ -117,5 +117,52 @@ describe('ResultKindEffect', () => {
     effect.apply('surface');
     effect.apply('solid');
     expect(drill.classList.contains('hidden')).toBe(true);
+  });
+});
+
+describe('OpTabs: a tab the dialog\'s context rules out', () => {
+  const mountTabs = () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const tabs = new OpTabs(host, [
+      { op: 'add', label: 'Add', title: 'Fuse' },
+      { op: 'remove', label: 'Remove', title: 'Cut' },
+      { op: 'new', label: 'New', title: 'Keep apart' },
+    ]);
+    const tab = (label: string) => Array.from(host.querySelectorAll('button')).find(b => b.textContent === label)!;
+    return { tabs, tab };
+  };
+
+  it('takes no click and says why in its tooltip, the other tabs live', () => {
+    const { tabs, tab } = mountTabs();
+    let changes = 0;
+    tabs.onChange = () => { changes++; };
+    tabs.setOp('new');
+    tabs.setBlocked('add', 'Not here');
+
+    expect(tab('Add').title).toBe('Not here');
+    expect(tab('Add').getAttribute('aria-disabled')).toBe('true');
+    expect(tab('Add').className).toContain('cursor-not-allowed');
+    tab('Add').click();
+    expect(tabs.op).toBe('new');
+    expect(changes).toBe(0);
+
+    tab('Remove').click();
+    expect(tabs.op).toBe('remove');
+    expect(changes).toBe(1);
+    expect(tab('Remove').className).not.toContain('cursor-not-allowed');
+  });
+
+  it('comes back with its own tooltip when the block lifts', () => {
+    const { tabs, tab } = mountTabs();
+    tabs.setBlocked('add', 'Not here');
+    tabs.setBlocked('add', null);
+
+    expect(tab('Add').title).toBe('Fuse');
+    expect(tab('Add').getAttribute('aria-disabled')).toBe('false');
+    expect(tab('Add').className).not.toContain('cursor-not-allowed');
+    tabs.setOp('new');
+    tab('Add').click();
+    expect(tabs.op).toBe('add');
   });
 });

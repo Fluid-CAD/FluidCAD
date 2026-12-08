@@ -9,6 +9,7 @@ import { ConnectorCopy, ConnectorCopyRules, ConnectorCopyScope, ConnectorFamily 
 import { Part } from "./part.js";
 import type { CopySlot, CopySlotLayout } from "./copy-layout.js";
 import { type HeldShape, liveOperandShapes } from "../helpers/live-solids.js";
+import { SheetMetalPart } from "./sheet-metal/sheet-metal-part.js";
 
 /**
  * An axis a copy can follow: a concrete Axis, a scene-resident axis object,
@@ -123,6 +124,7 @@ export abstract class CopyBase extends SceneObject {
     // What the copy makes of each original: the original itself, moved over
     // as it is, and its clones — the successors its removal records.
     const held = objects.flatMap(obj => liveOperandShapes(obj));
+    SheetMetalPart.refuseTaking("copy", 'copied', held, context.getSceneObjects());
     const clones = this.stampSlots(held, this.slotLayout().slots);
     const made = (shape: Shape): Shape[] | undefined => {
       const list = clones.get(shape);

@@ -129,6 +129,8 @@ export class ToolMenuCell<S extends ToolMenuCellLook = ToolMenuCellSpec> impleme
   private _active = false;
   /** Greyed by its dialog ({@link setDisabled}): the tool has nothing to work on. */
   private _unavailable = false;
+  /** Why the part at hand cannot take the tool ({@link setBlocked}); null while it can. */
+  private _blocked: string | null = null;
   private _pinned = false;
 
   constructor(
@@ -205,7 +207,12 @@ export class ToolMenuCell<S extends ToolMenuCellLook = ToolMenuCellSpec> impleme
   }
 
   get disabled(): boolean {
-    return this.spec.disabled === true || this._unavailable;
+    return this.spec.disabled === true || this._unavailable || this._blocked !== null;
+  }
+
+  /** Why the cell is refused for the part at hand, when it is. */
+  get blockedReason(): string | null {
+    return this._blocked;
   }
 
   setActive(active: boolean): void {
@@ -224,6 +231,16 @@ export class ToolMenuCell<S extends ToolMenuCellLook = ToolMenuCellSpec> impleme
     this._unavailable = disabled;
     this.button.disabled = this.disabled;
     this.syncClass();
+  }
+
+  setBlocked(reason: string | null): void {
+    if (this._blocked === reason) {
+      return;
+    }
+    this._blocked = reason;
+    this.button.disabled = this.disabled;
+    this.syncClass();
+    this.syncTip();
   }
 
   /** Take the cell out of the menu for good. */
@@ -248,7 +265,7 @@ export class ToolMenuCell<S extends ToolMenuCellLook = ToolMenuCellSpec> impleme
   /** On the bar the tooltip is the toolbar's own; in the grid, the native one. */
   protected syncTip(): void {
     // A greyed entry's tip says why it can't be offered, so it wins.
-    const tip = (!this.spec.disabled && this.spec.description) || this.spec.tip;
+    const tip = this._blocked ?? ((!this.spec.disabled && this.spec.description) || this.spec.tip);
     if (this._pinned) {
       this.el.removeAttribute('title');
       this.el.dataset.tip = tip;
@@ -638,6 +655,7 @@ export class ToolMenu extends ToolMenuBase<ToolMenuCellSpec, ToolMenuCell> {
       iconSrc: spec.iconSrc,
       isAvailable: () => this.cellShown(cell),
       isDisabled: () => cell.disabled,
+      disabledReason: () => cell.blockedReason,
       isActive: () => cell.active,
       run: () => {
         this.close();

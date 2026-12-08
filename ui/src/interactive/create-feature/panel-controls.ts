@@ -23,6 +23,10 @@ export class ChoiceTabs<T extends string> {
   private readonly initial: T;
   /** The tabs that take no click ({@link setDisabled}, or `disabled` at construction). */
   private disabled = new Set<T>();
+  /** The tabs the dialog's context rules out ({@link setBlocked}), each with why. */
+  private blocked = new Map<T, string>();
+  /** Each tab's own tooltip, shown again when its block lifts. */
+  private titles = new Map<T, string>();
 
   /**
    * Sizing classes every tab wears: equal widths by default; a compact row
@@ -47,6 +51,7 @@ export class ChoiceTabs<T extends string> {
       const tab = document.createElement('button');
       tab.textContent = label;
       tab.title = title;
+      this.titles.set(key, title);
       // A small drawing of the choice ahead of its label: inline SVG markup
       // the dialog authors, drawn in the tab's own colour.
       if (pictogram) {
@@ -56,7 +61,7 @@ export class ChoiceTabs<T extends string> {
         this.disabled.add(key);
       }
       tab.addEventListener('click', () => {
-        if (!this.disabled.has(key)) {
+        if (!this.disabled.has(key) && !this.blocked.has(key)) {
           this.set(key);
         }
       });
@@ -91,11 +96,33 @@ export class ChoiceTabs<T extends string> {
     this.paint();
   }
 
+  /**
+   * Rule the tab `key` out, saying why — `reason` replaces its tooltip, as
+   * a blocked toolbar launcher's does — or let it back in (`null`), its own
+   * tooltip restored. Apart from {@link setDisabled}, which a dialog's own
+   * controls drive. The current tab stays as it is and no change event
+   * fires: the caller moves off a tab it blocks.
+   */
+  setBlocked(key: T, reason: string | null): void {
+    const tab = this.tabs.get(key);
+    if (!tab) {
+      return;
+    }
+    if (reason === null) {
+      this.blocked.delete(key);
+    } else {
+      this.blocked.set(key, reason);
+    }
+    tab.title = reason ?? this.titles.get(key) ?? '';
+    tab.setAttribute('aria-disabled', String(reason !== null));
+    this.paint();
+  }
+
   /** Each tab's face: the current one active; a muted one dimmed, not `disabled`/pointer-events:none, so its title still shows. */
   private paint(): void {
     for (const [key, tab] of this.tabs) {
       tab.className = (key === this.current ? TAB_ACTIVE : TAB_BASE) + this.extra
-        + (this.disabled.has(key) ? ' opacity-40 cursor-not-allowed' : '');
+        + (this.disabled.has(key) || this.blocked.has(key) ? ' opacity-40 cursor-not-allowed' : '');
     }
   }
 

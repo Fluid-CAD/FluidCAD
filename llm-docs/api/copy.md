@@ -69,6 +69,10 @@ connector). The value it returns has `instance(k)` only inside a sketch (a
 2D copy's slots); a 3D copy's result has no `instance()` — a connector's
 copies are addressed on the connector, `bolt.instance(k)`.
 
+## In a sheet metal part
+
+A part that states `sheetMetal()` rules (`api/sheet-metal`) is a sheet metal part, and its bodies cannot be copied with `copy()`: the statement fails with `copy: a sheet metal part cannot be copied with copy().`. Repeat its sheet metal features with `repeat()`, or insert the part several times in an assembly. Its connectors are still copied.
+
 ## Example
 
 ```fluid.js

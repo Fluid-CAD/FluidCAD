@@ -37,6 +37,10 @@ removed). Sketch geometry is oriented by constraints: `angle(xAxis(), l,
 the solver turns the connected profile with it. For rotated copies of
 sketch geometry use `copy("circular", …)`.
 
+## In a sheet metal part
+
+A part that states `sheetMetal()` rules (`api/sheet-metal`) is a sheet metal part, and its bodies cannot be turned with `rotate()`: the statement fails with `rotate: a sheet metal part cannot be turned with rotate().` (`copied`, with `copy: true`). Draw the part's first sketch where the part belongs, or place the part in an assembly with `insert()`. Its sketches and curves still turn.
+
 ## Example
 
 ```fluid.js

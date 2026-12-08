@@ -120,4 +120,8 @@ The dialog holds **Apply** on a value no sheet has and says which. Typed in code
 
 `sheetMetal()` belongs in a part: at the top level of an assembly file it is refused.
 
+## Moving and copying a sheet metal part
+
+A part that states rules is a sheet metal part. **Translate**, **Rotate** and **Copy** are greyed in it, and `translate()`, `rotate()` and `copy()` of its bodies are build errors: draw the part's first sketch where the part belongs, repeat its features with **Repeat**, or place the part in an assembly. **Mirror** stays available, as a new body only: the dialog opens on **New** with **Add** greyed, and `mirror(plane, body).new()` gives a second sheet metal body with the same walls and bends. Without `.new()` the statement is a build error; to mirror material into the same body, mirror its features with **Repeat**. In the **History** panel a sheet metal part wears a copper cube, so it is told from an ordinary part at a glance.
+
 See the [`sheetMetal()` reference](/docs/api/features/sheet-metal/sheetMetal) for the full signature.

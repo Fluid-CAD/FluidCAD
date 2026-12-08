@@ -39,6 +39,18 @@ solid fuses, cuts or stays new by the operation mode as usual; the image
 of a surface or a curve is always added as a separate body, never fused,
 whatever the mode.
 
+## In a sheet metal part
+
+A part that states `sheetMetal()` rules (`api/sheet-metal`) is a sheet
+metal part. There a mirrored solid is kept as a body of its own, and the
+statement must say so: `mirror("yz", body).new()`. The image is a sheet
+metal body like the one it mirrors, with the same walls and bends.
+Without `.new()` (the default mode, or `.add()`) the statement fails with
+`mirror: a sheet metal part can only be mirrored as a new body.` To
+mirror material into the same body, mirror the features that built it:
+`repeat("mirror", plane, feature)`. `.remove()`, and the mirror of a
+sketch, a curve or a surface, work as in any part.
+
 **`"x"` is the world X axis, even inside a sketch.** To mirror across
 the sketch plane's own X, use the sketch datum: `mirror(xAxis(), g)`.
 See [[concepts/coordinate-system]] for the full convention.

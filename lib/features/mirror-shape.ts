@@ -12,6 +12,11 @@ import type { Face } from "../common/face.js";
 import { ShapeHistoryTracker, type ShapeHistory } from "../common/shape-history-tracker.js";
 import { requireShapes } from "../common/operand-check.js";
 import { transformTargets } from "../helpers/transform-targets.js";
+import { BuildError } from "../common/build-error.js";
+import type { Solid } from "../common/solid.js";
+import { SheetMetalPart } from "./sheet-metal/sheet-metal-part.js";
+import { SheetModel } from "./sheet-metal/sheet-model.js";
+import { SheetRecords, type KeptSheetRecord } from "./sheet-metal/sheet-record.js";
 
 export class MirrorShape extends SceneObject {
   private _excludedObjects: SceneObject[] = [];
@@ -74,11 +79,25 @@ export class MirrorShape extends SceneObject {
 
     // A named target's body is read wherever the features since left it;
     // the mirror never takes it, so no holder to update.
-    for (const { holder, shape } of transformTargets("mirror", named && exclude(named), exclude(scope), allSceneObjects)) {
+    const held = transformTargets("mirror", named && exclude(named), exclude(scope), allSceneObjects);
+    this.requireNewBodyInSheetMetal(held, allSceneObjects);
+    const sheetRecords: KeptSheetRecord[] = [];
+    for (const { holder, shape } of held) {
       const colors = holder.getFaceColors(shape);
       try {
-        const { shape: transformed, colors: carried } = ShapeOps.transformColored({ shape, colors }, matrix);
+        const sheet = this.sheetModelToCarry(shape, allSceneObjects);
+        const faces = sheet ? sheet.solid.getFaces() : [];
+        const { shape: transformed, colors: carried, images } = ShapeOps.transformColored({ shape, colors }, matrix, faces);
         transformed.setMeshSource(shape, matrix);
+        if (sheet) {
+          // The transform itself says where each face went: the image's
+          // record names those, side for side.
+          const imageOf = new Map(faces.map((face, at) => [face, images[at]]));
+          sheetRecords.push(sheet.imageRecord(face => imageOf.get(face) ?? null));
+          if (sheet.foreign.length > 0) {
+            SheetRecords.noteUnrecordedMaterial(this, transformed);
+          }
+        }
         if (shape.isSolid()) {
           transformedShapes.push(transformed);
           mirroredColors.push(...carried);
@@ -89,6 +108,14 @@ export class MirrorShape extends SceneObject {
       } finally {
         colors.delete();
       }
+    }
+    if (sheetRecords.length > 0) {
+      SheetRecords.keep(this, {
+        rules: sheetRecords[0].rules,
+        walls: sheetRecords.flatMap(record => record.walls),
+        bends: sheetRecords.flatMap(record => record.bends),
+        rim: sheetRecords.flatMap(record => record.rim),
+      });
     }
 
     this.addShapes(standalone);
@@ -126,6 +153,38 @@ export class MirrorShape extends SceneObject {
       }
       this.recordCarriedColors(MirrorShape.throughFuse(mirroredColors, fusionResult.newShapes, fusionResult.toolHistory));
     }
+  }
+
+  /**
+   * In a sheet metal part a mirrored solid is kept as a body of its own:
+   * the image is then a sheet metal body with the record of the one it
+   * mirrors. Joined to the part, the image's material would be material no
+   * sheet metal tool recorded. Surfaces and curves join nothing and pass.
+   */
+  private requireNewBodyInSheetMetal(held: readonly { holder: SceneObject; shape: Shape }[], sceneObjects: readonly SceneObject[]): void {
+    if (this._operationMode !== 'add') {
+      return;
+    }
+    if (!held.some(({ holder, shape }) => shape.isSolid() && SheetMetalPart.holds(holder, sceneObjects))) {
+      return;
+    }
+    throw new BuildError(
+      "mirror: a sheet metal part can only be mirrored as a new body.",
+      "Add `.new()` to keep the image as a body of its own, or mirror the part's sheet metal features with `repeat('mirror', …)`.",
+    );
+  }
+
+  /**
+   * The sheet model the image of `shape` takes over: that of a solid sheet
+   * metal tools built, when the image is kept as a body of its own. Any
+   * other body has none, and its image is an ordinary body.
+   */
+  private sheetModelToCarry(shape: Shape, sceneObjects: SceneObject[]): SheetModel | null {
+    if (this._operationMode !== 'new' || !shape.isSolid()) {
+      return null;
+    }
+    const model = SheetModel.of(shape as Solid, sceneObjects);
+    return SheetModel.isFailure(model) ? null : model;
   }
 
   /**

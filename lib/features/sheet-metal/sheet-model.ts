@@ -13,8 +13,8 @@ import { EdgeConvexityOps } from "../../oc/edge-convexity.js";
 import { FaceIndex } from "../../oc/face-index.js";
 import { FaceOps } from "../../oc/face-ops.js";
 import { FaceQuery } from "../../oc/face-query.js";
-import { Part } from "../part.js";
 import { SheetMetalRules, type ResolvedRules } from "./rules.js";
+import { SheetMetalPart } from "./sheet-metal-part.js";
 import { SheetRecords, type KeptSheetRecord, type SheetSide } from "./sheet-record.js";
 
 /** One flat region of the sheet as it stands in the solid. */
@@ -224,6 +224,30 @@ export class SheetModel {
     }
   }
 
+  /**
+   * The model's record as a feature keeps it for a body it made from this
+   * one, face for face: `imageOf` answers the face the feature itself gave
+   * for a face of this solid (null for one it dropped). Sides stay sides —
+   * the image of a side A face is on side A — so a bend folds towards the
+   * same side in the image as here.
+   */
+  imageRecord(imageOf: (face: Face) => Face | null): KeptSheetRecord {
+    const images = (faces: Face[]) => faces.map(imageOf).filter((face): face is Face => face !== null);
+    return {
+      rules: this.rules,
+      walls: this.walls.map(wall => ({ a: images(wall.facesA), b: images(wall.facesB) })),
+      bends: this.bends.map(bend => ({
+        a: images(bend.facesA),
+        b: images(bend.facesB),
+        radius: bend.radius,
+        angle: bend.angle,
+        kFactor: bend.kFactor,
+        insideOn: bend.up ? 'a' : 'b',
+      })),
+      rim: images(this.rim),
+    };
+  }
+
   private kindOf(face: Face): 'wall' | 'bend' | 'rim' {
     if (this.wallOf(face)) {
       return 'wall';
@@ -255,9 +279,9 @@ export class SheetModel {
     if (!holder) {
       return notSheetMetal;
     }
-    const part = SheetModel.partOf(holder);
+    const part = SheetMetalPart.partOf(holder);
     const statesRules = objects.some(object =>
-      object instanceof SheetMetalRules && object.getResolved() !== null && SheetModel.partOf(object) === part);
+      object instanceof SheetMetalRules && object.getResolved() !== null && SheetMetalPart.partOf(object) === part);
     if (!statesRules) {
       return {
         reason: 'no-rules',
@@ -324,15 +348,6 @@ export class SheetModel {
     } finally {
       index.delete();
     }
-  }
-
-  private static partOf(object: SceneObject): Part | null {
-    for (let parent = object.getParent(); parent; parent = parent.getParent()) {
-      if (parent instanceof Part) {
-        return parent;
-      }
-    }
-    return null;
   }
 
   /**
@@ -448,7 +463,9 @@ export class SheetModel {
    * solid is followed back through every feature that took a body to make
    * it. A feature that is no sheet metal tool brought material of its own
    * when it made a body from nothing, or fused one into the bodies it took;
-   * one that only cut, rounded or moved what it took brought none.
+   * one that only cut, rounded or moved what it took brought none. A
+   * feature that made the body as the image of another (a mirror kept as a
+   * new body) is named when the body it mirrored held such material.
    */
   private static foreignMaterial(solid: Solid, holder: SceneObject, objects: readonly SceneObject[]): ForeignMaterial[] {
     const found = new Set<SceneObject>();
@@ -466,7 +483,10 @@ export class SheetModel {
           }
         }
       }
-      if (!SheetRecords.has(heldBy) && (taken.length === 0 || heldBy.getState(FUSED_INTO_STOCK_KEY) === true)) {
+      const broughtMaterial = SheetRecords.has(heldBy)
+        ? SheetRecords.holdsUnrecordedMaterial(heldBy, body)
+        : taken.length === 0 || heldBy.getState(FUSED_INTO_STOCK_KEY) === true;
+      if (broughtMaterial) {
         found.add(heldBy);
       }
       taken.forEach(source => visit(source.body, source.heldBy));

@@ -379,3 +379,44 @@ describe('editing a rules statement', () => {
     expect(service.isActive).toBe(false);
   });
 });
+
+describe('whether the part at hand is a sheet metal part', () => {
+  const block = { id: 'block', type: 'part', isContainer: true, sceneShapes: [], ownShapes: [], visible: true, sourceLocation: at(20, 22) };
+
+  it('is, in the part that states the rules, and is not in another part or at the top level', () => {
+    let active: { filePath?: string; line: number } | null = { filePath: FILE, line: 3 };
+    const { service } = mount({ activePart: () => active });
+    service.handleSceneRendered([part, rulesRow('rules', 4), block] as SceneObjectRender[], 2, false);
+    expect(service.partStatesRules).toBe(true);
+
+    active = { filePath: FILE, line: 20 };
+    expect(service.partStatesRules).toBe(false);
+    // Stepped out of every part: the rules are the bracket's, not the file's.
+    active = null;
+    expect(service.partStatesRules).toBe(false);
+  });
+
+  it('is, for an existing statement, a matter of the part that holds it — whichever part is active', () => {
+    const active: { filePath?: string; line: number } | null = { filePath: FILE, line: 20 };
+    const { service } = mount({ activePart: () => active });
+    const inBlock = { id: 'boss', type: 'extrude', parentId: 'block', visible: true, sceneShapes: [], ownShapes: [], sourceLocation: at(22, 2) };
+    const nested = { id: 'image', type: 'mirror', parentId: 'plate', visible: true, sceneShapes: [], ownShapes: [], sourceLocation: at(9, 2) };
+    service.handleSceneRendered([part, rulesRow('rules', 4), plate, nested, block, inBlock] as SceneObjectRender[], 5, false);
+
+    // The plate is the bracket's, which states rules; the active part is the block.
+    expect(service.statesRulesAround(at(8, 2))).toBe(true);
+    expect(service.statesRulesAround(at(9, 2))).toBe(true);
+    expect(service.statesRulesAround(at(22, 2))).toBe(false);
+    // A statement the scene shows no row for is read as a new one: in the active part.
+    expect(service.statesRulesAround(at(40, 2))).toBe(false);
+  });
+
+  it('is, at the top level of a file without parts that states rules there, until the rules go', () => {
+    const { service } = mount({ activePart: () => null });
+    const topLevelRules = { ...rulesRow('rules', 2), parentId: undefined };
+    service.handleSceneRendered([topLevelRules] as SceneObjectRender[], 0, false);
+    expect(service.partStatesRules).toBe(true);
+    service.handleSceneRendered([] as SceneObjectRender[], 0, false);
+    expect(service.partStatesRules).toBe(false);
+  });
+});

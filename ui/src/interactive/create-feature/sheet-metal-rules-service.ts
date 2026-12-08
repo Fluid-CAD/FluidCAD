@@ -174,6 +174,35 @@ export class SheetMetalRulesService {
     this.sketchUI.resume(!opts.applied);
   }
 
+  /** Whether the part a new statement would land in states sheet metal rules: a sheet metal part. */
+  get partStatesRules(): boolean {
+    return this.existingRules() !== null;
+  }
+
+  /**
+   * Whether the statement at `target` is written in a sheet metal part: the
+   * part holding its row states rules, or the file's top level does for a
+   * statement no part holds. A statement the scene shows no row for is read
+   * as a new one would be ({@link partStatesRules}).
+   */
+  statesRulesAround(target: { filePath?: string; line: number }): boolean {
+    const row = this.sceneObjects.find(candidate => candidate.type !== SHEET_METAL_RULES_ROW
+      && candidate.sourceLocation?.line === target.line
+      && (target.filePath === undefined || candidate.sourceLocation.filePath === target.filePath));
+    if (!row) {
+      return this.partStatesRules;
+    }
+    const byId = new Map(this.sceneObjects.filter(candidate => candidate.id != null).map(candidate => [candidate.id, candidate]));
+    let part: SceneObjectRender | undefined = row;
+    while (part && part.type !== 'part') {
+      part = part.parentId != null ? byId.get(part.parentId) : undefined;
+    }
+    const scope = part?.id ?? null;
+    return this.sceneObjects.some(candidate => candidate.type === SHEET_METAL_RULES_ROW
+      && candidate.sourceLocation != null && candidate.package == null
+      && (candidate.parentId ?? null) === scope);
+  }
+
   /** The row of the statement at `target`, if the scene still holds one. */
   private rowAt(target: FeatureEditTarget): SceneObjectRender | null {
     return this.sceneObjects.find(row => row.type === SHEET_METAL_RULES_ROW

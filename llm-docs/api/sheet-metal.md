@@ -114,6 +114,10 @@ sheetMetal(2);            // followed by the tools written here
 sheetMetal(3).radius(1);  // followed by the tools written from here on
 ```
 
+## What a sheet metal part cannot take
+
+A part that states rules is a sheet metal part. `translate()`, `rotate()` and `copy()` refuse its bodies (`translate: a sheet metal part cannot be moved with translate().`): draw its first sketch where the part belongs, repeat its features with `repeat()`, or place the part in an assembly with `insert()`. Sketches, curves and connectors of the part still move and copy. `mirror()` of a body works as a new body only: `mirror(plane, body).new()` gives a second sheet metal body with the same walls and bends; without `.new()` it fails (`mirror: a sheet metal part can only be mirrored as a new body.`), since the image joined to the part would be material no sheet metal tool built. Mirror features into the same body with `repeat("mirror", plane, feature)`.
+
 ## Errors
 
 | Situation | Message |

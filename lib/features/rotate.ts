@@ -5,6 +5,7 @@ import { ShapeOps } from "../oc/shape-ops.js";
 import { AxisObjectBase } from "./axis-renderable-base.js";
 import { requireShapes } from "../common/operand-check.js";
 import { transformTargets } from "../helpers/transform-targets.js";
+import { SheetMetalPart } from "./sheet-metal/sheet-metal-part.js";
 
 export class Rotate extends SceneObject {
   private _targetObjects: SceneObject[] | null = null;
@@ -59,7 +60,9 @@ export class Rotate extends SceneObject {
 
     // A named target's body is turned from wherever the features since left
     // it: the holder loses it, not the variable's object.
-    for (const { holder, shape } of transformTargets("rotate", named && exclude(named), exclude(objects), context.getSceneObjects())) {
+    const held = transformTargets("rotate", named && exclude(named), exclude(objects), context.getSceneObjects());
+    SheetMetalPart.refuseTaking("rotate", this.copy ? 'copied' : 'turned', held, context.getSceneObjects());
+    for (const { holder, shape } of held) {
       const colors = holder.getFaceColors(shape);
       try {
         const { shape: transformed, colors: carried } = ShapeOps.transformColored({ shape, colors }, matrix);

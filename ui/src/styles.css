@@ -35,6 +35,7 @@
   --color-variable: #f472b6;
   --color-property: #2dd4bf;
   --color-feature: #a78bfa;
+  --color-sheet-metal: #f0883e;
   --radius-selector: 0.5rem;
   --radius-field: 0.25rem;
   --radius-box: 0.5rem;
@@ -97,6 +98,7 @@
   --color-variable: #db2777;
   --color-property: #0d9488;
   --color-feature: #7c3aed;
+  --color-sheet-metal: #b45309;
   --radius-selector: 0.5rem;
   --radius-field: 0.25rem;
   --radius-box: 0.5rem;
@@ -152,6 +154,16 @@
    nothing else in the UI claims; deepened per theme above. */
 @theme {
   --color-feature: #a78bfa;
+}
+
+/* A sheet metal part's copper, worn by its row in the History panel where
+   any other part wears the primary blue: a part that states `sheetMetal()`
+   rules reads apart from an ordinary one at a glance. A hue of its own, away
+   from the part's blue, the assembly's teal and the error red; deepened for
+   the light theme above. The toolbar icons of the sheet metal tools keep the
+   solids' accent: this is the row's colour only. */
+@theme {
+  --color-sheet-metal: #f0883e;
 }
 
 /* The Hub panel's type scale (the user, 2026-10-12: "increase the font

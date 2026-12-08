@@ -363,7 +363,7 @@ Checking them: `list_shapes` and `get_scene_summary` give each shape's `kind` (`
 
 ## Known limitations
 
-FluidCAD does not yet build **sheet metal** parts. Only the rules exist: `sheetMetal(thickness)` from `fluidcad/sheet-metal` (`read_doc api/sheet-metal`) states a part's thickness, bend radius, K-factor and reliefs and builds no geometry; no tool makes walls, bends or a flat pattern yet. If the request fundamentally needs them, say so up front rather than faking it with solids; a thickened surface has no bends or flat pattern.
+FluidCAD does not yet build **sheet metal** parts. Only the rules exist: `sheetMetal(thickness)` from `fluidcad/sheet-metal` (`read_doc api/sheet-metal`) states a part's thickness, bend radius, K-factor and reliefs and builds no geometry; no tool makes walls, bends or a flat pattern yet. If the request fundamentally needs them, say so up front rather than faking it with solids; a thickened surface has no bends or flat pattern. A part that states `sheetMetal()` is a sheet metal part: `translate()`, `rotate()` and `copy()` refuse its bodies; position it by its first sketch, or in an assembly with `insert()`. `mirror()` of its body must be written `.new()` (the image is a second sheet metal body); joined to the part it is a build error.
 
 ## Progressive references
 

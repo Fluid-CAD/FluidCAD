@@ -70,6 +70,7 @@ import { ColorFeatureService } from './interactive/create-feature/color-service'
 import { CompositeCurveFeatureService } from './interactive/create-feature/composite-curve-service';
 import { ThickenFeatureService } from './interactive/create-feature/thicken-service';
 import { SheetMetalRulesService, SHEET_METAL_RULES_ROW } from './interactive/create-feature/sheet-metal-rules-service';
+import { SheetMetalToolLock } from './interactive/create-feature/sheet-metal-tool-lock';
 import { PlaneFeatureService } from './interactive/create-feature/plane-service';
 import { isPlaneStatementRow } from './interactive/create-feature/plane-bases';
 import { FinishSketchButton } from './interactive/create-feature/finish-sketch-button';
@@ -1992,6 +1993,7 @@ function wireTimelinePanel(panel: TimelinePanel): void {
     if (changed) {
       paramsPanel.syncParts();
       refreshActivePartScope();
+      sheetMetalToolLock.sync();
       // The Shape Properties panel's Part mode shows the timeline's part.
       shapePropertiesModal.syncSelectedPart();
     }
@@ -2821,15 +2823,20 @@ const mirrorService = new MirrorFeatureService(container, viewer, navbar,
     onActiveChange: syncSketchButtonBlocked,
     onSuspendSketchUI: suspendSketchForFeature,
     onResumeSketchUI: resumeSketchForFeature,
+    // A sheet metal part mirrors a body as a new body only: the dialog's
+    // Add tab is ruled out there, for a new statement and an edited one.
+    inSheetMetalPart: (target) => target
+      ? sheetMetalRulesService.statesRulesAround(target)
+      : sheetMetalRulesService.partStatesRules,
   });
-const translateService = new TranslateFeatureService(container, viewer, navbar,
-  transformMenu.add({
-    id: 'translate',
-    label: 'Translate',
-    iconSrc: iconUrl('translate'),
-    tip: 'Translate solids along the world axes',
-    order: 10,
-  }),
+const translateCell = transformMenu.add({
+  id: 'translate',
+  label: 'Translate',
+  iconSrc: iconUrl('translate'),
+  tip: 'Translate solids along the world axes',
+  order: 10,
+});
+const translateService = new TranslateFeatureService(container, viewer, navbar, translateCell,
   {
     // The current selection seeds the dialog: every selected face/edge
     // resolves to its owning solid, opening as a target chip. enterPartDialog
@@ -2842,14 +2849,14 @@ const translateService = new TranslateFeatureService(container, viewer, navbar,
     onSuspendSketchUI: suspendSketchForFeature,
     onResumeSketchUI: resumeSketchForFeature,
   });
-const rotateService = new RotateFeatureService(container, viewer, navbar,
-  transformMenu.add({
-    id: 'rotate',
-    label: 'Rotate',
-    iconSrc: iconUrl('rotate'),
-    tip: 'Rotate solids around an axis',
-    order: 20,
-  }),
+const rotateCell = transformMenu.add({
+  id: 'rotate',
+  label: 'Rotate',
+  iconSrc: iconUrl('rotate'),
+  tip: 'Rotate solids around an axis',
+  order: 20,
+});
+const rotateService = new RotateFeatureService(container, viewer, navbar, rotateCell,
   {
     // The current selection seeds the dialog: every selected face/edge
     // resolves to its owning solid, opening as a target chip. enterPartDialog
@@ -2921,6 +2928,12 @@ const sheetMetalRulesService = new SheetMetalRulesService(container, viewer,
       }
     },
   });
+// A sheet metal part's body cannot be moved, turned or copied as it is: the
+// three tools are off, saying why, while such a part is the active one.
+const sheetMetalToolLock = new SheetMetalToolLock(
+  [translateCell, rotateCell, copyService],
+  () => sheetMetalRulesService.partStatesRules,
+);
 const helixService = new HelixFeatureService(container, viewer, navbar,
   curvesMenu.add({
     id: 'helix',
@@ -4045,6 +4058,9 @@ function runSceneServices(result: SceneObjectRender[], renderStop: number, isRol
   projectionService.handleSceneRendered(result, renderStop, isRollback);
   // Then every registered dialog, in registration order.
   featureDialogs.handleSceneRendered(result, renderStop, isRollback);
+  // The rules dialog now holds this render's rows: the tools a sheet metal
+  // part cannot take follow the part at hand.
+  sheetMetalToolLock.sync();
   // A full render with no edit session open is the bar's resting state:
   // release a freeze the last session left (its exit scheduled this render)
   // and remember the layout for the next one. A full render that lands

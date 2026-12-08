@@ -284,6 +284,11 @@ export class CopyFeatureService {
     return this.sketchUI.suspended;
   }
 
+  /** Refuse the tool from its button for `reason`, or offer it again with null (see `FeatureLauncher.setBlocked`). */
+  setBlocked(reason: string | null): void {
+    this.button.setBlocked(reason);
+  }
+
   /**
    * Every render lands here. An open edit session owns the view: it keeps
    * the viewport rolled back to just before the edited statement, and at

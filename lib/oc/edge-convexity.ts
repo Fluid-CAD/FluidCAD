@@ -6,6 +6,7 @@ import { Vector3d } from "../math/vector3d.js";
 import { TopologyIndex } from "./topology-index.js";
 import type { BodyShape } from "../common/body-shape.js";
 import { Edge } from "../common/edge.js";
+import type { Face } from "../common/face.js";
 
 /**
  * How a solid sits around one of its edges: an outer corner (`convex`), an
@@ -68,11 +69,11 @@ export class EdgeConvexityOps {
       return 'smooth';
     }
 
-    const sign = EdgeConvexityOps.orientationIn(edge, face1);
-    if (sign === 0) {
+    const tangent = EdgeConvexityOps.tangentInRaw(edge, face1);
+    if (!tangent) {
       return null;
     }
-    const turn = n1.cross(n2).dot(EdgeConvexityOps.midTangent(edge).multiply(sign));
+    const turn = n1.cross(n2).dot(tangent);
     if (Math.abs(turn) < TURN_EPSILON) {
       return 'smooth';
     }
@@ -97,6 +98,21 @@ export class EdgeConvexityOps {
       return true;
     }
     return Math.abs(n1.cross(n2).dot(EdgeConvexityOps.midTangent(edge))) < TURN_EPSILON;
+  }
+
+  /**
+   * The edge's unit tangent at its mid-parameter, the way `face`'s outline
+   * runs it — with the face's material on the left, seen from outside the
+   * body — or null when the face does not contain the edge. `face` must
+   * carry its orientation in the body (one of the body's own faces).
+   */
+  static tangentIn(edge: Edge, face: Face): Vector3d | null {
+    return EdgeConvexityOps.tangentInRaw(edge.getShape() as TopoDS_Edge, face.getShape());
+  }
+
+  private static tangentInRaw(edge: TopoDS_Edge, face: TopoDS_Shape): Vector3d | null {
+    const sign = EdgeConvexityOps.orientationIn(edge, face);
+    return sign === 0 ? null : EdgeConvexityOps.midTangent(edge).multiply(sign);
   }
 
   /** The edge's unit tangent at its mid-parameter, in the edge's own direction. */

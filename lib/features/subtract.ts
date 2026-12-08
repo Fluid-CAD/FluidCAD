@@ -1,8 +1,5 @@
 import { BuildSceneObjectContext, SceneObject } from "../common/scene-object.js";
-import { BooleanOps } from "../oc/boolean-ops.js";
-import { Explorer } from "../oc/explorer.js";
-import { ShapeOps } from "../oc/shape-ops.js";
-import { Solid } from "../common/shapes.js";
+import { cutWithSceneObjects } from "../helpers/scene-helpers.js";
 import { BOOLEAN_SURFACE_HINT, requireShapes, requireSolidOperand } from "../common/operand-check.js";
 import { liveOperandShapes } from "../helpers/live-solids.js";
 
@@ -26,25 +23,32 @@ export class Subtract extends SceneObject {
     const stock = liveOperandShapes(this.solid1, {}, 'solid');
     const toBeRemoved = liveOperandShapes(this.solid2, {}, 'solid');
 
-    const stockCompound = ShapeOps.makeCompound(stock.map(held => held.shape));
-    const toBeRemovedCompound = ShapeOps.makeCompound(toBeRemoved.map(held => held.shape));
+    // The cut every removing feature runs: each stock solid the tool
+    // reaches becomes this statement's, with what the cut made of its
+    // faces and edges recorded on the object that held it — a face named
+    // through the feature that built it is followed into what is left.
+    p.record('Cut solids', () => cutWithSceneObjects(
+      stock.map(({ holder, shape }) => ({ holder, solid: shape })),
+      toBeRemoved.map(held => held.shape),
+      null, 0, this, { recordHistoryFor: this },
+    ));
 
-    const result = p.record('Cut solids', () => BooleanOps.cutShapes(stockCompound, toBeRemovedCompound));
-    const shapes = Explorer.findShapes(result.getShape(), Explorer.getOcShapeType("solid"));
+    // A stock solid the tool does not reach is this statement's result all
+    // the same: it is taken over as it stands, its faces the faces they were.
+    for (const { holder, shape } of stock) {
+      if (holder.getRemovedShapes().some(removal => removal.shape === shape && removal.removedBy === this)) {
+        continue;
+      }
+      const taken = shape.copy();
+      holder.removeShape(shape, this, [taken]);
+      this.addShape(taken);
+      this.carryFaceColors(holder, shape, taken);
+    }
 
-    const newShapes = shapes.map(s => ShapeOps.cleanShapeRaw(s)).map(s => Solid.fromTopoDSSolid(Explorer.toSolid(s)));
-
-    // The tool is cut away entirely — nothing is made of it; the stock
-    // becomes the cut result.
+    // The tool is cut away entirely — nothing is made of it.
     for (const { holder, shape } of toBeRemoved) {
       holder.removeShape(shape, this, []);
     }
-
-    for (const { holder, shape } of stock) {
-      holder.removeShape(shape, this, newShapes);
-    }
-
-    this.addShapes(newShapes);
   }
 
   compareTo(other: Subtract): boolean {

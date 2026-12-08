@@ -1,10 +1,9 @@
-import { SceneObject, type ModificationRecord } from "../common/scene-object.js";
-import type { Face } from "../common/face.js";
-import type { Edge } from "../common/edge.js";
+import { SceneObject } from "../common/scene-object.js";
 import { Shape } from "../common/shape.js";
 import { FilterBuilderBase, checkChainSeeds } from "../filters/filter-builder-base.js";
 import { AnchorableSelection } from "./anchored-vertex.js";
 import { withUnit } from "../units/registry.js";
+import { SubShapeLineage } from "../helpers/sub-shape-lineage.js";
 
 export type LazySelectionArg = number | FilterBuilderBase<Shape>;
 
@@ -50,53 +49,9 @@ export class LazySelectionSceneObject extends AnchorableSelection {
     }
     this._resolved = true;
     const shapes = this.getShapesFn(this.sourceParent)
-    this.addShapes(LazySelectionSceneObject.asTheyStand(shapes, this.sourceParent, scope));
-  }
-
-  /**
-   * The parent's bucket members as the features built since left them. A
-   * bucket lists faces and edges as its feature built them; a later feature
-   * that reshapes one — a fill sewn along a surface's rim, a fuse that trims
-   * a wall, a fillet beside a face — records what it made of it on the body's
-   * holder, and takes the body. Each member is followed through those
-   * records, holder to holder, to the faces or edges standing for it now.
-   * A member no feature reshaped is answered as it is, and so is one a
-   * feature removed: it names nothing any more, which its reader says.
-   * `scope` bounds whose records count (a world before a boundary).
-   */
-  private static asTheyStand(shapes: Shape[], parent: SceneObject, scope?: Set<SceneObject>): Shape[] {
-    const holders = [parent];
-    const recordsOf = (holder: SceneObject, shape: Shape): ModificationRecord<Face | Edge>[] =>
-      shape.isFace() ? holder.getModifiedFaces(scope) : shape.isEdge() ? holder.getModifiedEdges(scope) : [];
-    const imagesOf = (shape: Shape): Shape[] | null => {
-      for (const holder of holders) {
-        for (const record of recordsOf(holder, shape)) {
-          if (record.sources.some(source => source.isSame(shape)) && !record.results.some(result => result.isSame(shape))) {
-            if (!holders.includes(record.modifiedBy)) {
-              holders.push(record.modifiedBy);
-            }
-            return record.results;
-          }
-        }
-      }
-      return null;
-    };
-    if (parent.getModifiedFaces(scope).length === 0 && parent.getModifiedEdges(scope).length === 0) {
-      return shapes;
-    }
-    const out: Shape[] = [];
-    const follow = (shape: Shape, depth: number) => {
-      const images = depth < 64 ? imagesOf(shape) : null;
-      if (!images) {
-        if (!out.some(kept => kept === shape || (kept.getType() === shape.getType() && kept.isSame(shape)))) {
-          out.push(shape);
-        }
-        return;
-      }
-      images.forEach(image => follow(image, depth + 1));
-    };
-    shapes.forEach(shape => follow(shape, 0));
-    return out;
+    // A bucket lists its members as its feature built them: read them as the
+    // features since left them.
+    this.addShapes(SubShapeLineage.asTheyStand(shapes, this.sourceParent, { scope }));
   }
 
   override isLazy(): boolean {

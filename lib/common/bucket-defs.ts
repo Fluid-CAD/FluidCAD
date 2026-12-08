@@ -29,6 +29,20 @@ export type BucketDef = {
 export class BucketDefs {
 
   /**
+   * The state keys a sheet metal tool records what it built under: its
+   * walls' faces on each side of the sheet, its bends' faces, and the narrow
+   * faces around them. Only the bends are a bucket a statement can be
+   * addressed through (`bendFaces()`, in {@link FACES}); the other three are
+   * read by the sheet model alone.
+   */
+  static readonly SHEET = {
+    sideA: 'skin-a-faces',
+    sideB: 'skin-b-faces',
+    bends: 'bend-faces',
+    rim: 'rim-faces',
+  } as const;
+
+  /**
    * Edge buckets in attribution-preference order. The specific positional
    * buckets come first; `section-edges` (a cut's superset of all its new
    * edges, a curve's or a surface's every edge) is the fallback so a
@@ -55,6 +69,7 @@ export class BucketDefs {
     { key: 'side-faces', accessor: 'sideFaces', kind: 'face', label: 'Side Faces', deriveFromFaceKey: null },
     { key: 'cap-faces', accessor: 'capFaces', kind: 'face', label: 'Cap Faces', deriveFromFaceKey: null },
     { key: 'internal-faces', accessor: 'internalFaces', kind: 'face', label: 'Internal Faces', deriveFromFaceKey: null },
+    { key: BucketDefs.SHEET.bends, accessor: 'bendFaces', kind: 'face', label: 'Bend Faces', deriveFromFaceKey: null },
     { key: 'faces', accessor: 'faces', kind: 'face', label: 'Faces', deriveFromFaceKey: null },
   ];
 

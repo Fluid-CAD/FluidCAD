@@ -111,7 +111,7 @@ import { PackageRoots } from '../packages/package-roots.ts';
 import { PackageAssetRoots } from '../packages/package-asset-roots.ts';
 import { PackageManifests } from '../packages/package-manifests.ts';
 import type { PackageResolveError, ResolvedPackage } from '../packages/resolver.ts';
-import { AssemblySummary, sceneShapeKindOf } from './scene-summary.ts';
+import { AssemblySummary, sceneShapeKindOf, sheetMetalOf } from './scene-summary.ts';
 import type { SceneSummary, SceneSummaryObject, SceneSummaryShape, ShapeList, ShapeListEntry } from './scene-summary.ts';
 import { ShapeLabels } from '../../../lib/dist/rendering/shape-labels.js';
 import { ShapeExportSelection, type ShapeExportRefusal, type ShapeSelection } from './shape-export-selection.ts';
@@ -3587,12 +3587,14 @@ export class FluidCadServer {
   private static summaryShape(shape: any, labels: ReadonlyMap<string, { label: string; part: string | null }>): SceneSummaryShape {
     const labelled = labels.get(shape.shapeId);
     const kind = sceneShapeKindOf(shape.shapeType);
+    const sheetMetal = sheetMetalOf(shape);
     return {
       shapeId: shape.shapeId,
       type: shape.shapeType,
       ...(kind ? { kind } : {}),
       ...(labelled ? { label: labelled.label, part: labelled.part } : {}),
       ...(typeof shape.lineageKey === 'string' ? { lineageKey: shape.lineageKey } : {}),
+      ...(sheetMetal ? { sheetMetal } : {}),
       ...(shape.isMetaShape ? { isMetaShape: true as const } : {}),
     };
   }

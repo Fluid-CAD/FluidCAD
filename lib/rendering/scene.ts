@@ -59,6 +59,12 @@ export type RenderedShape = {
   role?: string;
   roleIndex?: number;
   provenance?: string;
+  /**
+   * On a solid the sheet metal tools built, in a part that states rules: the
+   * sheet thickness (the rules') and how many walls and bends the tools
+   * recorded on it. Absent on every other shape.
+   */
+  sheetMetal?: { thickness: number; walls: number; bends: number };
 }
 
 export type SketchInteractivity = 'draggable' | 'selectable' | 'construction';

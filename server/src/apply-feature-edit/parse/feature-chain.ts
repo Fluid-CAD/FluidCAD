@@ -39,6 +39,7 @@ import { parseTextChain } from '../features/text.ts';
 import { parseThickenChain } from '../features/thicken.ts';
 import { parseTabChain } from '../features/tab.ts';
 import { parseFlangeChain } from '../features/flange.ts';
+import { parseContourFlangeChain } from '../features/contour-flange.ts';
 import { parseHoleChain } from '../features/hole.ts';
 import { CustomFeatureStatement } from '../features/custom.ts';
 import { FeatureCallees } from '../producers/callees.ts';
@@ -407,6 +408,10 @@ export function parseFeatureChain(
 
   if (feature === 'flange') {
     return parseFlangeChain(args, recognized, start, end);
+  }
+
+  if (feature === 'contour-flange') {
+    return parseContourFlangeChain(args, recognized, start, end);
   }
 
   if (feature === COMPOSITE_CURVE_FEATURE) {

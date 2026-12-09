@@ -50,6 +50,7 @@ import { renderTextStatement, textLiteralBlank, textOptionsNeedPath, validTextSt
 import { renderEditedThicken } from '../features/thicken.ts';
 import { renderEditedTab } from '../features/tab.ts';
 import { renderEditedFlange } from '../features/flange.ts';
+import { renderEditedContourFlange } from '../features/contour-flange.ts';
 import { renderWrapStatement } from '../features/wrap.ts';
 import { CustomFeatureStatement } from '../features/custom.ts';
 import { profileArguments, type ParsedFeatureStatement } from '../parse/parsed-statement.ts';
@@ -640,6 +641,9 @@ export function renderEditedStatement(
   }
   if (parsed.feature === 'flange') {
     return renderEditedFlange(parsed, spec, varFor);
+  }
+  if (parsed.feature === 'contour-flange') {
+    return renderEditedContourFlange(parsed, spec, varFor);
   }
   if (parsed.feature === 'text') {
     const opts = spec.edit?.text;

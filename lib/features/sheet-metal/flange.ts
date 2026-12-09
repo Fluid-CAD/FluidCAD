@@ -37,9 +37,33 @@ import type { SheetRecord } from "./sheet-record.js";
  * they are on, or — for a copy a repeat made — the plan its original worked
  * out, moved with the copy.
  */
-type ResolvedEdges =
+export type ResolvedEdges =
   | { owner: HeldSolid; model: SheetModel; reads: FlangeEdgeRead[] }
   | { owner: HeldSolid; copied: FlangePlan };
+
+/**
+ * How a tool that grows sheet from edges — a flange, a contour flange — is
+ * named in the refusals the edge reading and the wall placement share.
+ */
+export type EdgeToolNames = {
+  /** The statement's callee: `flange`. */
+  callee: string;
+  /** The tool as a sentence names it: `flange`. */
+  noun: string;
+  /** A statement that passes edges, for the hint of a statement that passes something else. */
+  example: string;
+  /** The hint for a curved edge. */
+  curvedHint: string;
+  /** The hint for walls that run into the part. */
+  collisionHint: string;
+};
+
+/**
+ * A tool that grows sheet from edges, as the shared edge reading sees it:
+ * the statement, its edge operands, whether it folds to the other side, and
+ * the state key its plan is kept under for its copies.
+ */
+export type EdgeTool = { feature: SceneObject; edges: readonly SceneObject[]; flip: boolean; planKey: string; names: EdgeToolNames };
 
 /**
  * `flange(length, edges)`: a wall along each of one or more straight edges
@@ -58,6 +82,15 @@ type ResolvedEdges =
 export class Flange extends SheetMetalFeature implements IFlange {
   /** The statement's callee, which every refusal leads with. */
   static readonly TOOL = 'flange';
+
+  /** How the flange is named in the refusals it shares with the contour flange. */
+  static readonly NAMES: EdgeToolNames = {
+    callee: 'flange',
+    noun: 'flange',
+    example: 'flange(40, base.endEdges(0)) or flange(40, [e1, e2])',
+    curvedHint: 'For a curved edge use a contour or lofted flange.',
+    collisionHint: 'Change the angle, flip it, or shorten it.',
+  };
 
   /** State key of the plan the flange worked out from its edges: what a copy rebuilds from. */
   private static readonly PLAN_KEY = 'flange-plan';
@@ -264,7 +297,7 @@ export class Flange extends SheetMetalFeature implements IFlange {
     const p = context.getProfiler();
     const rules = this.resolvedRules();
     const unit = this.getAuthoredUnit();
-    const resolved = p.record('Read the walls at the edges', () => this.readEdges(rules, context));
+    const resolved = p.record('Read the walls at the edges', () => Flange.readEdgesFor(this.edgeTool(), rules, context));
     const plan = p.record('Lay the flange out', () => 'copied' in resolved ? resolved.copied : this.planFor(resolved, rules, unit));
     this.setState(Flange.PLAN_KEY, plan);
     this.setWarnings('copied' in resolved ? [] : plan.warnings);
@@ -273,24 +306,11 @@ export class Flange extends SheetMetalFeature implements IFlange {
     }
 
     const thickness = rules.thickness;
-    let tools: Solid[] = [];
     let walls: TrimmedEdgeWall[] = [];
     try {
-      tools = p.record('Cut the corners', () => Flange.stockCutters(plan, thickness));
-      walls = p.record('Sweep the sections', () => Flange.buildWalls(plan, thickness));
-      this.stock = [resolved.owner];
-      if (tools.length > 0) {
-        const cut = p.record('Trim the wall', () =>
-          cutWithSceneObjects([resolved.owner], tools, null, 0, this, { recordHistoryFor: this }));
-        // The trim's own buckets are a cut's; the flange names its faces below.
-        this.setState('section-edges', []);
-        this.stock = cut.cleanedShapes.filter(shape => shape.isSolid()).map(solid => ({ holder: this as SceneObject, solid }));
-        if (this.stock.length === 0) {
-          throw Flange.tooNarrow();
-        }
-      }
-      Flange.refuseCollision(walls.map(wall => wall.solid), this.stock);
-      Flange.refuseCrossing(walls.map(wall => wall.solid));
+      const placed = Flange.placeWalls(this, plan, resolved.owner, thickness, context, Flange.NAMES);
+      walls = placed.walls;
+      this.stock = placed.stock;
 
       const kFactor = this._kFactor ?? rules.kFactor;
       const record: SheetRecord = { walls: [], bends: [], rim: [] };
@@ -320,12 +340,59 @@ export class Flange extends SheetMetalFeature implements IFlange {
       joins.forEach(face => face.dispose());
       walls = [];
     } finally {
-      for (const tool of tools) tool.dispose();
       this.stock = [];
       // A flange refused before it reached the model leaves nothing behind.
       for (const built of walls) {
         Flange.disposeWall(built);
       }
+    }
+  }
+
+  /** The flange as the shared edge reading sees it. */
+  private edgeTool(): EdgeTool {
+    return { feature: this, edges: this._edges, flip: this._flip, planKey: Flange.PLAN_KEY, names: Flange.NAMES };
+  }
+
+  /**
+   * The walls of `plan` swept and cut by their corners, and the part they
+   * join — `owner` — trimmed for them (each edge's trim, its bend reliefs,
+   * the corners' reliefs) with `feature`'s history: what a tool that grows
+   * sheet from edges places before it records. Refuses walls that run into
+   * the part or into each other. The walls are the caller's.
+   */
+  static placeWalls(
+    feature: SceneObject,
+    plan: FlangePlan,
+    owner: HeldSolid,
+    thickness: number,
+    context: BuildSceneObjectContext,
+    names: EdgeToolNames,
+  ): { stock: HeldSolid[]; walls: TrimmedEdgeWall[] } {
+    const p = context.getProfiler();
+    let tools: Solid[] = [];
+    let walls: TrimmedEdgeWall[] = [];
+    try {
+      tools = p.record('Cut the corners', () => Flange.stockCutters(plan, thickness));
+      walls = p.record('Sweep the sections', () => Flange.buildWalls(plan, thickness));
+      let stock: HeldSolid[] = [owner];
+      if (tools.length > 0) {
+        const cut = p.record('Trim the wall', () =>
+          cutWithSceneObjects([owner], tools, null, 0, feature, { recordHistoryFor: feature }));
+        // The trim's own buckets are a cut's; the tool names its faces itself.
+        feature.setState('section-edges', []);
+        stock = cut.cleanedShapes.filter(shape => shape.isSolid()).map(solid => ({ holder: feature, solid }));
+        if (stock.length === 0) {
+          throw Flange.tooNarrow();
+        }
+      }
+      Flange.refuseCollision(walls.map(wall => wall.solid), stock, names);
+      Flange.refuseCrossing(walls.map(wall => wall.solid), names);
+      const placed = { stock, walls };
+      walls = [];
+      return placed;
+    } finally {
+      for (const tool of tools) tool.dispose();
+      walls.forEach(Flange.disposeWall);
     }
   }
 
@@ -372,7 +439,7 @@ export class Flange extends SheetMetalFeature implements IFlange {
   }
 
   /** The cutters of the part the walls join: each edge's trim and bend reliefs, and the corners' reliefs. */
-  private static stockCutters(plan: FlangePlan, thickness: number): Solid[] {
+  static stockCutters(plan: FlangePlan, thickness: number): Solid[] {
     const tools: Solid[] = [];
     try {
       for (const layout of plan.layouts) {
@@ -492,36 +559,38 @@ export class Flange extends SheetMetalFeature implements IFlange {
    * may since have cut its own edges into pieces, and what is left of them
    * only says which solid the copy joins.
    */
-  private readEdges(rules: ResolvedRules, context: BuildSceneObjectContext): ResolvedEdges {
+  static readEdgesFor(tool: EdgeTool, rules: ResolvedRules, context: BuildSceneObjectContext): ResolvedEdges {
+    const { feature, names } = tool;
     const sceneObjects = context.getSceneObjects();
-    const picked = this._edges.flatMap(edge => edge.getShapes());
+    const unit = feature.getAuthoredUnit();
+    const picked = tool.edges.flatMap(edge => edge.getShapes());
     const bodies = heldBodiesOf(sceneObjects);
     const holding = (shape: Shape) => bodies.find(({ body }) => body.getSubShapes(shape.isFace() ? 'face' : 'edge')
       .some(own => own.isSame(shape)));
 
-    const original = this.getCloneSource();
-    const builtBy = original?.getState(Flange.PLAN_KEY) as FlangePlan | undefined;
+    const original = feature.getCloneSource();
+    const builtBy = original?.getState(tool.planKey) as FlangePlan | undefined;
     if (original) {
       const held = picked.map(holding).find(found => found !== undefined);
       const transform = context.getTransform();
       if (!builtBy || !transform || !held || !held.body.isSolid()) {
         throw new BuildError(
-          "flange: the edge of this copy is no longer in the part.",
-          "A flange over its whole edge takes the edge away; repeat it together with the wall it is on.",
+          `${names.callee}: the edge of this copy is no longer in the part.`,
+          `A ${names.noun} over its whole edge takes the edge away; repeat it together with the wall it is on.`,
         );
       }
       const owner = { holder: held.holder, solid: held.body };
-      this.requireModel(owner.solid as Solid, rules, sceneObjects);
+      Flange.requireModel(owner.solid as Solid, rules, sceneObjects, unit);
       return { owner, copied: FlangeCuts.moved(builtBy, transform) };
     }
 
     if (picked.length === 0) {
-      throw new BuildError("flange: the edge is no longer in the part.", "Pick the edge again: a feature before the flange changed it.");
+      throw new BuildError(`${names.callee}: the edge is no longer in the part.`, `Pick the edge again: a feature before the ${names.noun} changed it.`);
     }
     if (!picked.every(shape => shape.isEdge() || shape.isFace())) {
       throw new BuildError(
-        "flange() takes edges.",
-        "Pass straight edges of a wall, e.g. flange(40, base.endEdges(0)) or flange(40, [e1, e2]).",
+        `${names.callee}() takes edges.`,
+        `Pass straight edges of a wall, e.g. ${names.example}.`,
       );
     }
     const held = picked.map(holding);
@@ -534,12 +603,12 @@ export class Flange extends SheetMetalFeature implements IFlange {
     }
     if (held.some(found => found!.body !== first!.body)) {
       throw new BuildError(
-        "All edges of one flange must be on the same part.",
-        "Give the edges of each part a flange statement of their own.",
+        `All edges of one ${names.noun} must be on the same part.`,
+        `Give the edges of each part a ${names.noun} statement of their own.`,
       );
     }
     const solid = first!.body as Solid;
-    const model = this.requireModel(solid, rules, sceneObjects);
+    const model = Flange.requireModel(solid, rules, sceneObjects, unit);
     const reads: FlangeEdgeRead[] = [];
     for (const shape of picked) {
       const edge = shape.isFace() ? Flange.edgeOfRim(model, shape as Face) : shape as Edge;
@@ -548,26 +617,25 @@ export class Flange extends SheetMetalFeature implements IFlange {
         continue;
       }
       if (!EdgeQuery.isLineEdge(own)) {
-        throw new BuildError("A flange needs a straight edge.", "For a curved edge use a contour or lofted flange.");
+        throw new BuildError(`A ${names.noun} needs a straight edge.`, names.curvedHint);
       }
       const found = SheetModel.wallAtEdge(model, own);
       if (SheetModel.isFailure(found)) {
         throw new BuildError("This edge is not on the outline of a flat wall.", [found.message, found.hint].filter(Boolean).join(' '));
       }
-      const site = FlangeGeometry.siteAt(found, own, rules.thickness, this._flip);
+      const site = FlangeGeometry.siteAt(found, own, rules.thickness, tool.flip);
       reads.push({ edge: own, found, site });
     }
     return { owner: { holder: first!.holder, solid }, model, reads };
   }
 
   /** The sheet model of `solid`, which must be a sheet metal part built by these rules' thickness. */
-  private requireModel(solid: Solid, rules: ResolvedRules, sceneObjects: SceneObject[]): SheetModel {
+  static requireModel(solid: Solid, rules: ResolvedRules, sceneObjects: SceneObject[], unit: string): SheetModel {
     const model = SheetModel.of(solid, sceneObjects);
     if (SheetModel.isFailure(model)) {
       throw new BuildError(model.message, model.hint);
     }
     if (model.thickness !== rules.thickness) {
-      const unit = this.getAuthoredUnit();
       throw new BuildError(
         `This wall was built ${model.thickness} ${unit} thick; these rules say ${rules.thickness} ${unit}.`,
         "Pass the wall's rules with .rules().",
@@ -597,12 +665,12 @@ export class Flange extends SheetMetalFeature implements IFlange {
     return edges[0];
   }
 
-  private static tooNarrow(): BuildError {
+  static tooNarrow(): BuildError {
     return new BuildError("The wall is too narrow for this bend.", "Use position bend-outside or a smaller radius.");
   }
 
   /** Refuses a flange whose trim and reliefs would reach the far side of the wall they are cut from. */
-  private static requireRoom(wallFace: Face, layout: FlangeLayout, unit: string): void {
+  static requireRoom(wallFace: Face, layout: FlangeLayout, unit: string): void {
     const { frame } = layout.site;
     const depth = Math.max(0, ...wallFace.getEdges().flatMap(edge => [edge.getFirstPoint(), edge.getLastPoint()])
       .map(point => -frame.origin.vectorTo(point).dot(frame.outward)));
@@ -621,7 +689,7 @@ export class Flange extends SheetMetalFeature implements IFlange {
   }
 
   /** Refuses a flange that shares volume with the part it joins: it may only touch it where its bends start. */
-  private static refuseCollision(walls: Solid[], stock: HeldSolid[]): void {
+  private static refuseCollision(walls: Solid[], stock: HeldSolid[], names: EdgeToolNames): void {
     for (const wall of walls) {
       for (const { solid } of stock) {
         let shared: number;
@@ -631,14 +699,14 @@ export class Flange extends SheetMetalFeature implements IFlange {
           continue;
         }
         if (shared > mmTol3(1e-6)) {
-          throw new BuildError("The flange runs into the part.", "Change the angle, flip it, or shorten it.");
+          throw new BuildError(`The ${names.noun} runs into the part.`, names.collisionHint);
         }
       }
     }
   }
 
   /** Refuses walls of one statement that share volume with each other. */
-  private static refuseCrossing(walls: Solid[]): void {
+  private static refuseCrossing(walls: Solid[], names: EdgeToolNames): void {
     const bounds = walls.map(wall => ShapeInterference.bounds(wall.getShape()));
     for (let i = 0; i < walls.length; i++) {
       for (let j = i + 1; j < walls.length; j++) {
@@ -653,8 +721,8 @@ export class Flange extends SheetMetalFeature implements IFlange {
         }
         if (shared > mmTol3(1e-6)) {
           throw new BuildError(
-            "The walls of this flange run into each other.",
-            "Change the angle or the position, or give the edges a flange statement each.",
+            `The walls of this ${names.noun} run into each other.`,
+            `Change the angle or the position, or give the edges a ${names.noun} statement each.`,
           );
         }
       }

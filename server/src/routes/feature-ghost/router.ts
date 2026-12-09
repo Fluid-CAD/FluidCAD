@@ -46,6 +46,7 @@ import { MAX_COPY_TARGETS, SplitTargets, validateRegionPicks } from '../apply-fe
 import type { RegionPickSpec } from '../../apply-feature-edit/index.ts';
 import { CONDITION_CHOICES, parseCondition, parseLoftConnections } from './loft.ts';
 import { parseFlange, type RawFlange } from './flange.ts';
+import { parseContourFlange, type RawContourFlange } from './contour-flange.ts';
 import {
   parseAxis,
   parseDirection,
@@ -330,6 +331,18 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         return;
       }
       flange = parsed;
+    }
+    // The contour flange's picked edges (none starting a part) and its
+    // choices; its values resolve with every other below.
+    const isContourFlange = body.feature === 'contour-flange';
+    let contourFlange: RawContourFlange | null = null;
+    if (isContourFlange) {
+      const parsed = parseContourFlange(body);
+      if (typeof parsed === 'string') {
+        res.status(400).json({ success: false, reason: parsed });
+        return;
+      }
+      contourFlange = parsed;
     }
     const isRib = body.feature === 'rib';
     let spineRef: { filePath: string; line: number } | null = null;
@@ -736,6 +749,11 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
       reliefWidth: resolve(flange.reliefWidth),
       gap: resolve(flange.gap),
     };
+    const contourFlangeValues = contourFlange && {
+      width: resolve(contourFlange.width),
+      inset: contourFlange.inset && contourFlange.inset.map(v => resolve(v)) as [number, number],
+      gap: resolve(contourFlange.gap),
+    };
     const holeDiameter = isHole ? resolve(body.diameter) : null;
     const holeDepth = isHole ? resolve(body.depth) : null;
     const holeTip = isHole ? resolve(body.tipAngle) : null;
@@ -1096,6 +1114,25 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         // A statement without `.angle()` bends by the default.
         angle: angle ?? FLANGE_DEFAULT_ANGLE,
         radius,
+        offset,
+      };
+    } else if (isContourFlange) {
+      // Starting a part, the thickness is the rules' of the part, or the one
+      // the dialog will state; along edges, the rules' of the part the edges are on.
+      if (thickness !== null && thickness <= 0) {
+        res.status(400).json({ success: false, reason: 'Invalid thickness' });
+        return;
+      }
+      request = {
+        ...contourFlange!,
+        ...contourFlangeValues!,
+        feature: 'contour-flange',
+        op: body.op as 'add' | 'new',
+        profile: profileRef!,
+        distance,
+        distance2,
+        radius,
+        thickness,
         offset,
       };
     } else if (isRib) {

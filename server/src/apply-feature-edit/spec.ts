@@ -77,6 +77,7 @@ import type { TextStatementOptions } from './features/text.ts';
 import type { ThickenEdit, ThickenEditOptions } from './features/thicken.ts';
 import type { TabEdit, TabEditOptions } from './features/tab.ts';
 import type { FlangeEdit, FlangeEditOptions } from './features/flange.ts';
+import type { ContourFlangeEdit, ContourFlangeEditOptions } from './features/contour-flange.ts';
 import type { WrapEditOptions } from './features/wrap.ts';
 import type { HoleFastenSpec, HolePlacementSpec, HoleValueOptions } from './features/hole.ts';
 import type { HoleEditOptions } from './features/hole.ts';
@@ -90,7 +91,7 @@ import type { BooleanSlot, TextSlot } from './value-slots.ts';
  * here so the transform stays a dependency-free string function.
  */
 export type ApplyFeatureEditSpec = {
-  feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'text' | 'wrap' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'project' | 'offset' | 'rib' | 'connector' | 'expose' | 'part' | 'section' | 'hole' | 'split' | 'color' | 'custom' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face' | 'sheet-metal-rules' | 'tab' | 'flange';
+  feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'text' | 'wrap' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'project' | 'offset' | 'rib' | 'connector' | 'expose' | 'part' | 'section' | 'hole' | 'split' | 'color' | 'custom' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face' | 'sheet-metal-rules' | 'tab' | 'flange' | 'contour-flange';
   /** Numeric parameter (radius/distance/thickness); absent for sketch. */
   value?: ValueExpr;
   /**
@@ -154,6 +155,8 @@ export type ApplyFeatureEditSpec = {
   tab?: TabEditOptions;
   /** Flange-only payload: the edges one or more selector parts, the target an origin plane, a bound plane statement or a selector part. */
   flange?: FlangeEditOptions;
+  /** Contour-flange-only payload: the profile a bound sketch (producers[0]), the edges selector parts — none for one that starts a part. */
+  contourFlange?: ContourFlangeEditOptions;
   /**
    * Where a create that references no existing code lands in its scope —
    * the active part's body, or the file's top level without one: at the
@@ -886,6 +889,8 @@ export type FeatureStatementEditTarget = {
   tab?: TabEdit;
   /** Flange: every option restated; the edge argument and a kept target the statement's own (absent `edges` keeps the argument verbatim). */
   flange?: FlangeEdit;
+  /** Contour flange: every option restated; the profile and the edge argument the statement's own while absent. */
+  contourFlange?: ContourFlangeEdit;
   /**
    * Intersection curve slots: each `keep` (or absent) re-emits the
    * statement's own argument verbatim; `picks` writes the re-picked surfaces

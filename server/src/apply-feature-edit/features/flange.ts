@@ -194,7 +194,7 @@ function malformed(detail?: string | null): string {
 }
 
 /** The width chains: `.width()`, `.width().offset()` or `.inset()`, nothing for the whole edge. */
-function placementChains(placement: FlangePlacement): string {
+export function placementChains(placement: FlangePlacement): string {
   if (placement.kind === 'full') {
     return '';
   }
@@ -270,7 +270,7 @@ function renderTarget(
 }
 
 /** The edge argument of `edges`: the one selector bare, several as a list. */
-function renderEdges(
+export function renderEdges(
   edges: number[],
   parts: ApplyFeatureEditSpec['parts'],
   varFor: (producer: number) => string | null,
@@ -297,7 +297,7 @@ export function renderCreatedFlange(
 }
 
 /** Why a placement cannot be written, or null. */
-function placementError(placement: FlangePlacement | undefined): string | null {
+export function placementError(placement: FlangePlacement | undefined): string | null {
   switch (placement?.kind) {
     case 'full':
       return null;
@@ -427,7 +427,7 @@ export function flangeCreateError(spec: ApplyFeatureEditSpec): string | null {
 }
 
 /** The text of a chain's one plain value, as written; null when the statement leaves the chain out. */
-function readValueText(segment: ChainSegment | undefined, method: string): { text: string | null } | { error: string } {
+export function readValueText(segment: ChainSegment | undefined, method: string): { text: string | null } | { error: string } {
   const value = readChainedValue(segment, method);
   return 'error' in value ? value : { text: segment ? segment.args[0].text : null };
 }
@@ -437,7 +437,7 @@ function readValueText(segment: ChainSegment | undefined, method: string): { tex
  * places a `.width()`, and `.inset()` stands in for both: any other mix is
  * one the engine refuses or ignores, and no dialog shows it.
  */
-function readPlacement(recognized: Map<string, ChainSegment>): { placement: ParsedFlangePlacement } | { error: string } {
+export function readPlacement(recognized: Map<string, ChainSegment>): { placement: ParsedFlangePlacement } | { error: string } {
   const width = readValueText(recognized.get('width'), 'width');
   if ('error' in width) {
     return width;

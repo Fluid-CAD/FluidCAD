@@ -36,6 +36,7 @@ import {
 } from '../features/sheet-metal-rules.ts';
 import { tabCreateError } from '../features/tab.ts';
 import { flangeCreateError } from '../features/flange.ts';
+import { contourFlangeCreateError } from '../features/contour-flange.ts';
 import { relocateCallLines } from '../call-site-relocation.ts';
 import { fillCreateError } from '../features/fill.ts';
 import { deleteFaceCreateError } from '../features/delete-face.ts';
@@ -246,6 +247,13 @@ export async function applyCreateEdit(
     // plane statement or a selector part of its own; a literal the engine
     // refuses is refused as it refuses it.
     const refusal = flangeCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
+    }
+  } else if (spec.feature === 'contour-flange') {
+    // The profile a bound sketch, the edges selector parts — none for one
+    // that starts a part, which alone may state the rules with it.
+    const refusal = contourFlangeCreateError(spec);
     if (refusal) {
       return { newCode: code, error: refusal };
     }
@@ -849,12 +857,15 @@ export async function applyCreateEdit(
   const imported = customImport
     ? await customImport.ensure(result)
     : await ensureSymbolImport(result, statementCallee(spec), moduleForImport(statementCallee(spec)));
-  if (spec.feature === 'tab' && spec.tab!.rules) {
-    // After the tab's own import, so the module's import names the rules
-    // first, as the part does. The part the tab landed in held its line
+  const broughtRules = spec.feature === 'tab' ? spec.tab!.rules
+    : spec.feature === 'contour-flange' ? spec.contourFlange!.rules
+      : undefined;
+  if (broughtRules) {
+    // After the tool's own import, so the module's import names the rules
+    // first, as the part does. The part the tool landed in held its line
     // through every edit before the import: they all went into its body,
     // or onto lines that already existed.
-    const stated = await stateMissingRules(imported, spec.tab!.rules, await relocatedPartLine(result, imported, partLine));
+    const stated = await stateMissingRules(imported, broughtRules, await relocatedPartLine(result, imported, partLine));
     if (stated.error) {
       return { newCode: code, error: stated.error };
     }

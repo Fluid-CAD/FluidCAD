@@ -58,7 +58,7 @@ const POSITION_PICTOGRAMS: Record<FlangePosition, string> = {
 };
 
 /** The placements in the order the Width select lists them. */
-const PLACEMENTS: readonly { kind: FlangePlacementKind; label: string }[] = [
+export const PLACEMENTS: readonly { kind: FlangePlacementKind; label: string }[] = [
   { kind: 'full', label: 'Full' },
   { kind: 'centred', label: 'Centred' },
   { kind: 'start', label: 'From start' },
@@ -67,7 +67,7 @@ const PLACEMENTS: readonly { kind: FlangePlacementKind; label: string }[] = [
 ];
 
 /** How a message names each dimension of a placement, and the range a plain number in its field must keep. */
-const DIMENSIONS: Record<FlangeDimension, { label: string; range: { min: number; exclusive?: boolean } }> = {
+export const DIMENSIONS: Record<FlangeDimension, { label: string; range: { min: number; exclusive?: boolean } }> = {
   width: { label: 'width', range: { min: 0, exclusive: true } },
   start: { label: 'distance from the start', range: { min: 0 } },
   end: { label: 'distance from the end', range: { min: 0 } },

@@ -197,6 +197,15 @@ describe('ToolIndex', () => {
     }
   });
 
+  it('finds the sheet metal Contour Flange by what other CAD tools call a sheet folded from a profile', () => {
+    const index = new ToolIndex();
+    fake(index, 'part:contour-flange', 'Contour Flange', { tip: 'Fold an open sketch profile into walls and bends', bench: 'Sheet Metal' });
+    fake(index, 'part:flange', 'Flange', { tip: 'Bend a wall up from an edge of a wall', bench: 'Sheet Metal' });
+    for (const query of ['contour flange', 'profile', 'extrude sheet', 'channel', 'hat']) {
+      expect(index.search(query).map(m => m.tool.id)[0], query).toBe('part:contour-flange');
+    }
+  });
+
   it('a second registration under an id replaces the first, and only the live entry can remove it', () => {
     const index = new ToolIndex();
     const a = fake(index, 'part:x', 'Old');

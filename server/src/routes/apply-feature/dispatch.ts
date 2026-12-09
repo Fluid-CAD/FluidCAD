@@ -19,6 +19,7 @@ import { handleBridge } from './handlers/bridge.ts';
 import { handleSheetMetalRules } from './handlers/sheet-metal-rules.ts';
 import { handleTab } from './handlers/tab.ts';
 import { handleFlange } from './handlers/flange.ts';
+import { handleContourFlange } from './handlers/contour-flange.ts';
 import { handleCompositeCurve } from './handlers/composite-curve.ts';
 import { handleThicken } from './handlers/thicken.ts';
 import { handleOffsetSurface } from './handlers/offset-surface.ts';
@@ -227,6 +228,15 @@ export function registerApplyFeatureEndpoint(router: Router, services: ApplyFeat
     // its plane — and its chained options; its rules are the part's.
     if (feature === 'flange') {
       await handleFlange(ctx, req, res);
+      return;
+    }
+
+    // The contour flange — `contourFlange(profile[, edges])` — takes a
+    // sketch by call site, and along edges the picked edges of a wall as a
+    // flange does; starting a part it brings the rules along into a part
+    // that states none, as a tab does.
+    if (feature === 'contour-flange') {
+      await handleContourFlange(ctx, req, res);
       return;
     }
 

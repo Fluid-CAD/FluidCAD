@@ -15,6 +15,7 @@ import type { MirrorFeatureService } from './create-feature/mirror-service';
 import type { OffsetCurveFeatureService } from './create-feature/offset-curve-service';
 import type { FillFeatureService } from './create-feature/fill-service';
 import type { FlangeFeatureService } from './create-feature/flange-service';
+import type { ContourFlangeFeatureService } from './create-feature/contour-flange-service';
 import type { DeleteFaceFeatureService } from './create-feature/delete-face-service';
 import type { OffsetSurfaceFeatureService } from './create-feature/offset-surface-service';
 import type { PlaneFeatureService } from './create-feature/plane-service';
@@ -58,6 +59,7 @@ export type PartDialogServices = {
   sheetMetalRules: SheetMetalRulesService;
   tab: TabFeatureService;
   flange: FlangeFeatureService;
+  contourFlange: ContourFlangeFeatureService;
   repeat: RepeatFeatureService;
   copy: CopyFeatureService;
   mirror: MirrorFeatureService;
@@ -448,6 +450,24 @@ export class PartFeatureDialogs {
         hover: (d) => d.isEdgeHovering,
       },
       timelinePicks: true,
+    }));
+    registry.register(new ServiceDialog('contour-flange', s.contourFlange, {
+      edit: { rowTypes: ['contour-flange'], kind: 'contour-flange', open: (t, p, i) => s.contourFlange.enterEdit(t, p, i) },
+      pinsSketchToolbar: true,
+      picking: (d) => d.isPicking,
+      // Two rows. Profile takes a sketch — its wires in the view, its row
+      // in the timeline; Edges an edge of a wall, or the narrow face along
+      // it, added to the list or taken off it, a double-click growing it by
+      // the wall's outline. With several edges the dialog follows the
+      // pointer: the picked edge under it shows its distances.
+      claims: {
+        click: (d) => d.isPicking,
+        contextMenu: (d) => d.isPicking,
+        doubleClick: (d) => d.isPicking,
+        hover: (d) => d.isEdgeHovering,
+      },
+      timelinePicks: true,
+      sketchPicks: true,
     }));
     registry.register(new ServiceDialog('repeat', s.repeat, {
       // `repeat('mirror'|'rotate', …)` rows carry the mirror and rotate

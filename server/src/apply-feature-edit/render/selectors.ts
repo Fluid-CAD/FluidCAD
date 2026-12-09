@@ -69,6 +69,7 @@ export const MODULE_FOR_IMPORT: Record<string, string> = {
   sheetMetal: 'fluidcad/sheet-metal',
   tab: 'fluidcad/sheet-metal',
   flange: 'fluidcad/sheet-metal',
+  contourFlange: 'fluidcad/sheet-metal',
 };
 
 /** The module a statement the editor writes imports `symbol` from: the core's, unless {@link MODULE_FOR_IMPORT} names another. */

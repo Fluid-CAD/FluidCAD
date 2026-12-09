@@ -6,4 +6,5 @@
 export { default as sheetMetal } from './sheet-metal.js';
 export { default as tab } from './tab.js';
 export { default as flange } from './flange.js';
-export type { ISheetMetalRules, ITab, IFlange } from '../interfaces.js';
+export { default as contourFlange } from './contour-flange.js';
+export type { ISheetMetalRules, ITab, IFlange, IContourFlange } from '../interfaces.js';

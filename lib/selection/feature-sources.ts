@@ -14,6 +14,7 @@ import { Revolve } from "../features/revolve.js";
 import { Wrap } from "../features/wrap.js";
 import { Tab } from "../features/sheet-metal/tab.js";
 import { Flange } from "../features/sheet-metal/flange.js";
+import { ContourFlange } from "../features/sheet-metal/contour-flange.js";
 import { Thicken } from "../features/thicken.js";
 import { Helix } from "../features/helix.js";
 import { AxisObjectBase } from "../features/axis-renderable-base.js";
@@ -129,6 +130,13 @@ export type FeatureSources =
    * name, which the dialog keeps as written).
    */
   | { feature: 'flange'; edge: SourceSlot; target?: SourceSlot }
+  /**
+   * A contour flange: its profile sketch by call site and, along edges,
+   * the edges it runs along — every edge of every operand in order, as
+   * viewport entities on the pre-statement solid; absent for one that
+   * starts a part.
+   */
+  | { feature: 'contour-flange'; profile: SourceSlot; edges?: SourceSlot }
   /**
    * A hole: its placements in argument order — a connector by call site,
    * anything else (a sketch point, an anchored vertex) opaque so the dialog
@@ -479,6 +487,16 @@ export function resolveFeatureSources(
         feature: 'rib',
         spine: resolver.sketchSlot(feature.spine instanceof Sketch ? feature.spine : null),
         scope: resolver.statementSlots(feature.scopeObjects()),
+      };
+    }
+    // ContourFlange extends ExtrudeBase — its case must come first.
+    if (feature instanceof ContourFlange) {
+      const edges = feature.edgeOperands;
+      return {
+        ok: true,
+        feature: 'contour-flange',
+        profile: resolver.extrudeProfileSlot(feature),
+        ...(edges.length > 0 ? { edges: resolver.entitiesSlot([...edges]) } : {}),
       };
     }
     // Flange extends ExtrudeBase — its case must come first.

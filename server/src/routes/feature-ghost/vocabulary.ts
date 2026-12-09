@@ -108,7 +108,10 @@ export type GhostBody = {
   entities?: unknown;
   center?: unknown;
   regions?: unknown;
-  /** The tab: the side of the sketch plane its thickness goes to (`thickness` the one its dialog asks for while the part states no rules). */
+  /**
+   * The tab: the side of the sketch plane its thickness goes to (`thickness` the one its dialog asks for while the part states no rules).
+   * The contour flange: the side of the profile its sheet goes to.
+   */
   side?: unknown;
   /**
    * The flange: its picked edges, where its walls end — `length`, or the
@@ -138,7 +141,7 @@ export const FEATURES = [
   'extrude', 'revolve', 'sweep', 'loft', 'fillet', 'chamfer', 'helix', 'repeat', 'copy', 'mirror',
   'rotate', 'translate', 'plane', 'rib', 'hole', 'offset', 'fillet2d', 'copy2d', 'mirror2d', 'split',
   'shell', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill',
-  'delete-face', 'tab', 'flange',
+  'delete-face', 'tab', 'flange', 'contour-flange',
 ];
 
 /** How a bridge meets an end — its `.continuity()` words; 'g1' is the default. */
@@ -172,13 +175,13 @@ export const BAND_FEATURES = ['fillet', 'chamfer'];
 export const SHELL_JOINS = ['arc', 'intersection', 'tangent'];
 
 /** The features that sweep one profile — the only ones carrying a profile ref. */
-export const PROFILE_FEATURES = ['extrude', 'revolve', 'sweep', 'tab'];
+export const PROFILE_FEATURES = ['extrude', 'revolve', 'sweep', 'tab', 'contour-flange'];
 
-/** The operations of a sheet metal wall — a tab, a flange: it is added to a part or starts one, and removes nothing. */
+/** The operations of a sheet metal wall — a tab, a flange, a contour flange: it is added to a part or starts one, and removes nothing. */
 export const WALL_OPS = ['add', 'new'];
 
 /** The sheet metal walls, which take {@link WALL_OPS} alone. */
-export const WALL_FEATURES = ['tab', 'flange'];
+export const WALL_FEATURES = ['tab', 'flange', 'contour-flange'];
 
 /** The tab's sides of its sketch plane — one `.flip()` / `.symmetric()` choice; the first is the default. */
 export const TAB_SIDES = ['one', 'flip', 'symmetric'];

@@ -13,8 +13,15 @@ import { SCOPE_CHANNELS, type PickChannels, type PickOutcome } from './schema/sc
 /** What an Apply with the Edge row empty is told. */
 export const EMPTY_EDGE = 'Pick the edge of a wall the flange grows from.';
 
-/** What a pick of anything but a solid's edge or face is told. */
-const NOT_A_WALL = 'A flange grows from a wall of a sheet metal part — pick an edge of one.';
+/** How the row reads in its dialog: its label, its prompt while empty, and what a pick of anything but a solid's edge or face is told. */
+export type EdgeRowWords = { label: string; prompt: string; notAWall: string };
+
+/** The Flange dialog's words. */
+const FLANGE_WORDS: EdgeRowWords = {
+  label: 'Edge',
+  prompt: 'Pick edges of a wall — double-click for its outline',
+  notAWall: 'A flange grows from a wall of a sheet metal part — pick an edge of one.',
+};
 
 /**
  * The Edge row of the Flange dialog: the edges of a wall the flange grows
@@ -51,8 +58,8 @@ export class FlangeEdgeRow implements ArmableControl, ExtraPickRow {
   /** Edit mode: what the engine resolved the statement's own argument to, once it answered. */
   private kept: SourceSlotRef | null = null;
 
-  constructor(host: HTMLElement) {
-    this.slot = new PickSlot(host, { label: 'Edge', multiple: true });
+  constructor(host: HTMLElement, private readonly words: EdgeRowWords = FLANGE_WORDS) {
+    this.slot = new PickSlot(host, { label: words.label, multiple: true });
     this.slot.onArm = () => this.onArm?.();
     this.slot.onRemove = (index) => {
       if (this.keeping) {
@@ -121,7 +128,7 @@ export class FlangeEdgeRow implements ArmableControl, ExtraPickRow {
       return 'ignored';
     }
     if (modelShapeKindOf(shapeId, this.sceneObjects) !== 'solid') {
-      return { message: NOT_A_WALL };
+      return { message: this.words.notAWall };
     }
     const entity: SelectedEntity = { shapeId, sub };
     this.startPicking();
@@ -144,7 +151,7 @@ export class FlangeEdgeRow implements ArmableControl, ExtraPickRow {
       return 'ignored';
     }
     if (modelShapeKindOf(shapeId, this.sceneObjects) !== 'solid') {
-      return { message: NOT_A_WALL };
+      return { message: this.words.notAWall };
     }
     const scene = this.sceneObjects;
     const expansion = await expandDoubleClick({ shapeId, sub }, before);
@@ -261,7 +268,7 @@ export class FlangeEdgeRow implements ArmableControl, ExtraPickRow {
       }));
     }
     this.slot.setChips(chips);
-    this.slot.setPrompt(chips.length === 0 ? 'Pick edges of a wall — double-click for its outline' : null);
+    this.slot.setPrompt(chips.length === 0 ? this.words.prompt : null);
   }
 
   private static ref(entity: SelectedEntity): FlangeEdgeRef {

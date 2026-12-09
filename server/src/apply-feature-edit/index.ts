@@ -84,6 +84,17 @@ export {
   type FlangeRelief,
 } from './features/flange.ts';
 export {
+  CONTOUR_FLANGE_OPERATION,
+  CONTOUR_FLANGE_SIDE,
+  contourFlangeOptionsError,
+  renderCreatedContourFlange,
+  type ContourFlangeEdit,
+  type ContourFlangeEditOptions,
+  type ContourFlangeExtent,
+  type ContourFlangeOptions,
+  type ContourFlangeSide,
+} from './features/contour-flange.ts';
+export {
   HOLE_FITS,
   HoleRefSlots,
   renderHolePlacementExprs,

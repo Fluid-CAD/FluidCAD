@@ -53,8 +53,10 @@ import { sketchGeometryOwner } from "../features/2d/projection.js";
 import { FaceOperand, type BodyFaces, type HeldFace } from "../helpers/face-operand.js";
 import { DirectionInput } from "../helpers/direction-input.js";
 import { Tab, type WallUnder } from "../features/sheet-metal/tab.js";
-import { Flange } from "../features/sheet-metal/flange.js";
-import { FlangeCorners, type FlangeEdgeRead } from "../features/sheet-metal/flange-corners.js";
+import { Flange, type EdgeToolNames } from "../features/sheet-metal/flange.js";
+import { ContourFlange } from "../features/sheet-metal/contour-flange.js";
+import { ContourProfile, type ContourSide } from "../oc/sheet-metal/contour-section.js";
+import { FlangeCorners, type FlangeEdgeRead, type FlangePlan } from "../features/sheet-metal/flange-corners.js";
 import { FlangeGeometry, type FlangeMeasure, type FlangePosition } from "../features/sheet-metal/flange-geometry.js";
 import { SheetModel } from "../features/sheet-metal/sheet-model.js";
 import { EdgeWallOps } from "../oc/sheet-metal/edge-wall-ops.js";
@@ -130,6 +132,7 @@ export type FeatureGhostRequest =
   | RibGhostRequest
   | TabGhostRequest
   | FlangeGhostRequest
+  | ContourFlangeGhostRequest
   | HoleGhostRequest
   | RevolveGhostRequest
   | SweepGhostRequest
@@ -308,6 +311,46 @@ export type FlangeGhostRequest = {
   /** The statement's own gap between walls that meet at a corner; null follows the rules. */
   gap: number | null;
   /** The statement's own corner relief; null follows the rules. */
+  cornerRelief: CornerReliefType | null;
+};
+
+/**
+ * The contour flange — `contourFlange(profile)` or `contourFlange(profile,
+ * edges)`: the section folded from the open profile, swept along the
+ * sketch plane's normal for one that starts a part, or along the picked
+ * edges with their corners as the build makes them. What the build refuses
+ * is refused here in its words.
+ *
+ * Along edges the answer's `derived` carries each edge's frame as the
+ * flange's does, for the dialog's dimensions on the model.
+ */
+export type ContourFlangeGhostRequest = {
+  feature: 'contour-flange';
+  op: 'add' | 'new';
+  /** The producing statement of the profile sketch. */
+  profile: { filePath: string; line: number };
+  /** The picked edges of a wall, or narrow faces of one, on the solid they were picked on; empty for a contour flange that starts a part. */
+  edges: GhostEntityRef[];
+  /** Starting a part: the distance as written — along the normal; with `distance2`, against it too. */
+  distance: number | null;
+  distance2: number | null;
+  symmetric: boolean;
+  /** Starting a part: the side of the profile the sheet goes to; null is the left. */
+  side: ContourSide | null;
+  /** The statement's own radius of the sharp corners; null follows the rules. */
+  radius: number | null;
+  /**
+   * Starting a part while the part states no rules: the thickness the
+   * dialog will write the `sheetMetal()` with. Null reads the rules.
+   */
+  thickness: number | null;
+  /** Along edges: the width options as the statement writes them; all null is the whole edge. */
+  width: number | null;
+  offset: number | null;
+  offsetFrom: 'start' | 'end';
+  inset: [number, number] | null;
+  miter: boolean;
+  gap: number | null;
   cornerRelief: CornerReliefType | null;
 };
 
@@ -1361,6 +1404,9 @@ function buildFeatureGhostInUnit(
   }
   if (request.feature === 'flange') {
     return meshGhostBodies(buildFlangeGhost(scene, request), meshConfig);
+  }
+  if (request.feature === 'contour-flange') {
+    return meshGhostBodies(buildContourFlangeGhost(scene, request), meshConfig);
   }
   if (request.feature === 'hole') {
     return meshGhostBodies(buildHoleGhost(scene, request), meshConfig);
@@ -4103,6 +4149,102 @@ function buildTabGhost(scene: Scene, request: TabGhostRequest): GhostBuild {
 }
 
 /**
+ * The edges a preview grows sheet from, read as the build reads them: the
+ * solid they are on, its sheet model, and each edge's wall and frame —
+ * folded to the other side where `flip` says. `readOf` gives, per requested
+ * edge, the read standing for it (an edge asked for twice is read once).
+ * The wrappers read on the way are pushed onto `scratch`. Refusals are the
+ * build's, thrown; a pick the scene no longer holds is a reason.
+ */
+function ghostEdgeReads(
+  scene: Scene,
+  refs: GhostEntityRef[],
+  flip: boolean,
+  names: EdgeToolNames,
+  scratch: Shape[],
+): { model: SheetModel; reads: FlangeEdgeRead[]; readOf: number[] } | { reason: string; surface?: boolean } {
+  const solid = findShapeById(scene, refs[0].shapeId);
+  if (!(solid instanceof Solid)) {
+    return solid
+      ? { reason: 'This edge is not an edge of a sheet metal part.', surface: true }
+      : { reason: 'That edge is not in the rendered scene.' };
+  }
+  if (refs.some(ref => ref.shapeId !== refs[0].shapeId)) {
+    return { reason: `All edges of one ${names.noun} must be on the same part.`, surface: true };
+  }
+  const model = SheetModel.of(solid, scene);
+  if (SheetModel.isFailure(model)) {
+    throw new BuildError(model.message, model.hint);
+  }
+  const faces = refs.some(ref => ref.kind === 'face') ? Explorer.findFacesWrapped(solid) : [];
+  const edges = refs.some(ref => ref.kind !== 'face') ? Explorer.findEdgesWrapped(solid) : [];
+  scratch.push(...faces, ...edges);
+  const reads: FlangeEdgeRead[] = [];
+  const readOf: number[] = [];
+  for (const ref of refs) {
+    let edge: Edge;
+    if (ref.kind === 'face') {
+      const face = faces[ref.index];
+      if (!face) {
+        return { reason: 'That face is not in the rendered scene.' };
+      }
+      edge = Flange.edgeOfRim(model, face);
+    } else {
+      const picked = edges[ref.index];
+      if (!picked) {
+        return { reason: 'That edge is not in the rendered scene.' };
+      }
+      edge = solid.getEdges().find(own => own.isSame(picked)) ?? picked;
+    }
+    const already = reads.findIndex(read => read.edge.isSame(edge));
+    if (already >= 0) {
+      readOf.push(already);
+      continue;
+    }
+    readOf.push(reads.length);
+    if (!EdgeQuery.isLineEdge(edge)) {
+      throw new BuildError(`A ${names.noun} needs a straight edge.`, names.curvedHint);
+    }
+    const found = SheetModel.wallAtEdge(model, edge);
+    if (SheetModel.isFailure(found)) {
+      throw new BuildError('This edge is not on the outline of a flat wall.', [found.message, found.hint].filter(Boolean).join(' '));
+    }
+    const site = FlangeGeometry.siteAt(found, edge, model.thickness, flip);
+    reads.push({ edge, found, site });
+  }
+  return { model, reads, readOf };
+}
+
+/**
+ * Each requested edge's frame and span as `plan` lays it out, for the
+ * dialog's dimensions on the model: `edgeCount`, then per edge `frame<i>.…`,
+ * the first edge's also without the prefix.
+ */
+function edgeFramesDerived(plan: FlangePlan, readOf: number[]): Record<string, FeatureScalar> {
+  const derived: Record<string, FeatureScalar> = { edgeCount: readOf.length };
+  readOf.forEach((read, at) => {
+    const layout = plan.layouts[read];
+    const { frame } = layout.site;
+    const values: Record<string, number> = {
+      originX: frame.origin.x, originY: frame.origin.y, originZ: frame.origin.z,
+      alongX: frame.along.x, alongY: frame.along.y, alongZ: frame.along.z,
+      outwardX: frame.outward.x, outwardY: frame.outward.y, outwardZ: frame.outward.z,
+      upX: frame.up.x, upY: frame.up.y, upZ: frame.up.z,
+      edgeLength: frame.length,
+      spanStart: layout.range.start,
+      spanLength: layout.range.length,
+    };
+    for (const [name, value] of Object.entries(values)) {
+      derived[`frame${at}.${name}`] = value;
+      if (at === 0) {
+        derived[name] = value;
+      }
+    }
+  });
+  return derived;
+}
+
+/**
  * A flange's preview: the walls the statement would sweep, laid out as the
  * build lays them out from the walls the picked edges are on, with their
  * corners cut as the build cuts them.
@@ -4111,62 +4253,19 @@ function buildFlangeGhost(scene: Scene, request: FlangeGhostRequest): GhostBuild
   if (request.edges.length === 0) {
     return { reason: 'Pick the edge of a wall the flange grows from.' };
   }
-  const solid = findShapeById(scene, request.edges[0].shapeId);
-  if (!(solid instanceof Solid)) {
-    return solid
-      ? { reason: 'This edge is not an edge of a sheet metal part.', surface: true }
-      : { reason: 'That edge is not in the rendered scene.' };
-  }
-  if (request.edges.some(ref => ref.shapeId !== request.edges[0].shapeId)) {
-    return { reason: 'All edges of one flange must be on the same part.', surface: true };
-  }
   const scratch: Shape[] = [];
   try {
-    const model = SheetModel.of(solid, scene);
-    if (SheetModel.isFailure(model)) {
-      throw new BuildError(model.message, model.hint);
+    const read = ghostEdgeReads(scene, request.edges, request.flip, Flange.NAMES, scratch);
+    if ('reason' in read) {
+      for (const shape of scratch) shape.dispose();
+      return read;
     }
-    const faces = request.edges.some(ref => ref.kind === 'face') ? Explorer.findFacesWrapped(solid) : [];
-    const edges = request.edges.some(ref => ref.kind !== 'face') ? Explorer.findEdgesWrapped(solid) : [];
-    scratch.push(...faces, ...edges);
-    const reads: FlangeEdgeRead[] = [];
-    /** Per requested edge, the read standing for it: an edge asked for twice is read once. */
-    const readOf: number[] = [];
-    for (const ref of request.edges) {
-      let edge: Edge;
-      if (ref.kind === 'face') {
-        const face = faces[ref.index];
-        if (!face) {
-          return { reason: 'That face is not in the rendered scene.' };
-        }
-        edge = Flange.edgeOfRim(model, face);
-      } else {
-        const picked = edges[ref.index];
-        if (!picked) {
-          return { reason: 'That edge is not in the rendered scene.' };
-        }
-        edge = solid.getEdges().find(own => own.isSame(picked)) ?? picked;
-      }
-      const already = reads.findIndex(read => read.edge.isSame(edge));
-      if (already >= 0) {
-        readOf.push(already);
-        continue;
-      }
-      readOf.push(reads.length);
-      if (!EdgeQuery.isLineEdge(edge)) {
-        throw new BuildError('A flange needs a straight edge.', 'For a curved edge use a contour or lofted flange.');
-      }
-      const found = SheetModel.wallAtEdge(model, edge);
-      if (SheetModel.isFailure(found)) {
-        throw new BuildError('This edge is not on the outline of a flat wall.', [found.message, found.hint].filter(Boolean).join(' '));
-      }
-      const site = FlangeGeometry.siteAt(found, edge, model.thickness, request.flip);
-      reads.push({ edge, found, site });
-    }
+    const { model, reads, readOf } = read;
     let target: Plane | null = null;
     if (request.length === null) {
       target = request.upTo ? resolveGhostPlane(scene, request.upTo, scratch) : null;
       if (!target) {
+        for (const shape of scratch) shape.dispose();
         return { reason: 'The flange has no target to end on.' };
       }
     }
@@ -4188,7 +4287,7 @@ function buildFlangeGhost(scene: Scene, request: FlangeGhostRequest): GhostBuild
       reliefSize: { depth: request.reliefDepth ?? undefined, width: request.reliefWidth ?? undefined },
       gap: request.gap ?? undefined,
     });
-    const layouts = reads.map(read => FlangeGeometry.layout(read.site, model.thickness, options, scene.unit,
+    const layouts = reads.map(edgeRead => FlangeGeometry.layout(edgeRead.site, model.thickness, options, scene.unit,
       bendEnd => FlangeGeometry.reachToPlane(bendEnd, target!)));
     const plan = FlangeCorners.plan(model, reads, layouts, {
       ...options,
@@ -4199,27 +4298,93 @@ function buildFlangeGhost(scene: Scene, request: FlangeGhostRequest): GhostBuild
     for (const wall of walls) {
       scratch.push(wall.farEnd, ...wall.nearEnd, ...wall.rim, ...wall.runs.flatMap(run => [run.upper, run.lower]));
     }
-    const derived: Record<string, FeatureScalar> = { edgeCount: readOf.length };
-    readOf.forEach((read, at) => {
-      const layout = plan.layouts[read];
-      const { frame } = layout.site;
-      const values: Record<string, number> = {
-        originX: frame.origin.x, originY: frame.origin.y, originZ: frame.origin.z,
-        alongX: frame.along.x, alongY: frame.along.y, alongZ: frame.along.z,
-        outwardX: frame.outward.x, outwardY: frame.outward.y, outwardZ: frame.outward.z,
-        upX: frame.up.x, upY: frame.up.y, upZ: frame.up.z,
-        edgeLength: frame.length,
-        spanStart: layout.range.start,
-        spanLength: layout.range.length,
-      };
-      for (const [name, value] of Object.entries(values)) {
-        derived[`frame${at}.${name}`] = value;
-        if (at === 0) {
-          derived[name] = value;
-        }
+    return { solids: walls.map(wall => wall.solid), scratch, derived: edgeFramesDerived(plan, readOf) };
+  } catch (err) {
+    for (const shape of scratch) shape.dispose();
+    if (err instanceof BuildError) {
+      return { reason: err.diagnostic, surface: true };
+    }
+    throw err;
+  }
+}
+
+/**
+ * A contour flange's preview: the section folded from the profile, swept
+ * along the sketch plane's normal by the rules of the part (or the
+ * thickness the dialog asks for while it states none), or along the picked
+ * edges with their corners as the build cuts them. The trims and relief
+ * holes cut from the wall are the build's alone.
+ */
+function buildContourFlangeGhost(scene: Scene, request: ContourFlangeGhostRequest): GhostBuild {
+  const profile = findProfile(scene, request.profile);
+  const sketch = Tab.sketchOf(profile as unknown as SceneObject | null);
+  if (!profile || !sketch) {
+    return { reason: 'That sketch is not in the rendered scene.' };
+  }
+  const plane = profile.getPlane();
+  if (!plane) {
+    return { reason: 'The profile has no plane.' };
+  }
+  const geometries = profileEdges(profile);
+  const scratch: Shape[] = [];
+  try {
+    if (request.edges.length === 0) {
+      const part = SheetMetalPart.partOf(sketch);
+      const stated = allObjects(scene).filter((object): object is SheetMetalRules =>
+        object instanceof SheetMetalRules && SheetMetalPart.partOf(object) === part && object.getResolved() !== null);
+      const rules = stated.length > 0 ? stated[stated.length - 1].getResolved()! : null;
+      const thickness = rules ? rules.thickness : request.thickness;
+      if (thickness === null || !(thickness > 0)) {
+        return { reason: 'contourFlange() needs sheet metal rules.', surface: true };
       }
-    });
-    return { solids: walls.map(wall => wall.solid), scratch, derived };
+      const distance = request.distance;
+      if (distance === null) {
+        return { reason: 'contourFlange() needs a distance.', surface: true };
+      }
+      let distances: [number, number];
+      if (request.distance2 !== null) {
+        distances = [distance, request.distance2];
+      } else {
+        distances = request.symmetric ? [distance / 2, distance / 2] : [distance, 0];
+      }
+      if (!(distances[0] >= 0) || !(distances[1] >= 0) || !(distances[0] + distances[1] > 0)) {
+        return { reason: 'contourFlange: the distance must be greater than 0.', surface: true };
+      }
+      const pieces = ContourProfile.read(geometries);
+      // A part with no rules yet gets the rules' default radius: the thickness.
+      const section = ContourFlange.baseSection(pieces, plane, request.side ?? 'left', distances, {
+        thickness,
+        radius: request.radius ?? rules?.radius ?? thickness,
+        unit: scene.unit,
+      });
+      const built = EdgeWallOps.build({ frame: section.frame, thickness, start: 0, runs: section.runs, range: section.range });
+      scratch.push(built.nearEnd, built.farEnd, ...built.sides, ...built.runs.flatMap(run => [run.upper, run.lower]));
+      return { solids: [built.solid], scratch };
+    }
+    const read = ghostEdgeReads(scene, request.edges, false, ContourFlange.NAMES, scratch);
+    if ('reason' in read) {
+      for (const shape of scratch) shape.dispose();
+      return read;
+    }
+    const { model, reads, readOf } = read;
+    const plan = ContourFlange.planAlong(model, reads, { edges: geometries, plane }, {
+      radius: request.radius ?? model.rules.radius,
+      placement: request.inset
+        ? { inset: request.inset }
+        : {
+          width: request.width ?? undefined,
+          offset: request.width !== null && request.offset !== null ? request.offset : undefined,
+          from: request.offsetFrom,
+        },
+      gap: request.gap ?? model.rules.gap,
+      miter: request.miter,
+      cornerRelief: request.cornerRelief ?? model.rules.cornerRelief,
+    }, scene.unit);
+    const walls = Flange.buildWalls(plan, model.thickness);
+    for (const wall of walls) {
+      scratch.push(wall.farEnd, ...wall.nearEnd, ...wall.rim, ...wall.runs.flatMap(run => [run.upper, run.lower]));
+    }
+    return { solids: walls.map(wall => wall.solid), scratch, derived: edgeFramesDerived(plan, readOf) };
   } catch (err) {
     for (const shape of scratch) shape.dispose();
     if (err instanceof BuildError) {

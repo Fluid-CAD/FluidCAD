@@ -120,6 +120,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       ...(request.copyPattern?.kind === 'repeat' ? [request.copyPattern.loc] : []),
       ...(request.mirrorPlane?.kind === 'plane' ? [request.mirrorPlane.loc] : []),
       ...(request.flange?.upTo?.kind === 'plane' ? [request.flange.upTo.loc] : []),
+      ...(request.contourFlange?.profile ? [request.contourFlange.profile] : []),
       ...(request.mirrorTargets ?? []).flatMap(t => t.kind === 'feature' ? [t.loc] : []),
       ...(request.splitPlane?.kind === 'plane' ? [request.splitPlane.loc] : []),
       ...(request.splitPlane?.kind === 'sketchEdge' ? [request.splitPlane.sketch, request.splitPlane.line] : []),
@@ -1330,6 +1331,25 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
         flange.upTo = { kind: 'plane', producer: FlangePicks.planeProducer(target.loc, mergeProducer) };
       } else if (target?.kind === 'standard') {
         flange.upTo = { kind: 'standard', plane: target.plane };
+      }
+    }
+    if (request.feature === 'contour-flange' && request.contourFlange) {
+      // Another profile sketch bound by call site; the re-picked edges
+      // synthesized together as the create does, against the pre-statement
+      // scene — an empty list makes it one that starts a part.
+      const contourFlange = edit.contourFlange!;
+      if (request.contourFlange.profile) {
+        contourFlange.profile = { kind: 'sketch', producer: sketchRef(request.contourFlange.profile, 's') };
+      }
+      const edges = request.contourFlange.edges;
+      if (edges && edges.length > 0) {
+        const parts = synthesizeRepickedRow(FlangePicks.EDGES, FLANGE_PICKS.edges.repicked)(edges);
+        if (!parts) {
+          return;
+        }
+        contourFlange.edges = parts;
+      } else if (edges) {
+        contourFlange.edges = [];
       }
     }
     if (request.feature === 'bridge' && request.bridge) {

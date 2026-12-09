@@ -689,6 +689,7 @@ export type FeatureGhostRequest =
   | RibGhostRequest
   | TabGhostRequest
   | FlangeGhostRequest
+  | ContourFlangeGhostRequest
   | HoleGhostRequest
   | RevolveGhostRequest
   | SweepGhostRequest
@@ -911,6 +912,39 @@ export type FlangeGhostRequest = {
   /** The statement's own gap between walls that meet at a corner; null follows the rules. */
   gap: ValueExpr | null;
   /** The statement's own corner relief; null follows the rules. */
+  cornerRelief: CornerRelief | null;
+};
+
+/**
+ * The walls and bends a contour flange would fold from its open profile:
+ * swept along the sketch plane's normal for one that starts a part (by
+ * `distance`, with `distance2` against the normal, or split in two with
+ * `symmetric`, the sheet to `side` of the profile), or along the picked
+ * edges with their corners as the build makes them. `thickness` stands in
+ * for the rules while the part states none (only starting a part). The
+ * answer's `derived` carries each edge's frame along edges, as a flange's
+ * does.
+ */
+export type ContourFlangeGhostRequest = {
+  feature: 'contour-flange';
+  op: 'add' | 'new';
+  /** The producing statement of the profile sketch. */
+  profile: { filePath: string; line: number };
+  /** The picked edges of a wall, or narrow faces of one; empty for one that starts a part. */
+  edges: FlangeEdgeRef[];
+  distance: ValueExpr | null;
+  distance2: ValueExpr | null;
+  symmetric: boolean;
+  side: ContourSide | null;
+  /** The statement's own radius of the sharp corners; null follows the rules. */
+  radius: ValueExpr | null;
+  thickness: string | null;
+  width: ValueExpr | null;
+  offset: ValueExpr | null;
+  offsetFrom: 'start' | 'end';
+  inset: [ValueExpr, ValueExpr] | null;
+  miter: boolean;
+  gap: ValueExpr | null;
   cornerRelief: CornerRelief | null;
 };
 
@@ -3604,6 +3638,81 @@ export async function applyTab(options: TabApplyOptions): Promise<ApplyFeatureRe
 }
 
 // ---------------------------------------------------------------------------
+// Contour flange (sheet metal)
+// ---------------------------------------------------------------------------
+
+/** Which side of its profile a contour flange's sheet goes to, looking along it from its start. */
+export type ContourSide = 'left' | 'right' | 'center';
+
+/** How far a contour flange that starts a part is swept: one distance, two (along the normal, then against it), or one split in two. */
+export type ContourFlangeExtent =
+  | { kind: 'one'; distance: ValueExpr }
+  | { kind: 'two'; distance: ValueExpr; distance2: ValueExpr }
+  | { kind: 'symmetric'; distance: ValueExpr };
+
+/**
+ * The contour flange options the dialog edits, restated whole by a create
+ * and by an edit: starting a part an extent and a side; along edges a
+ * placement and the corners' options. A contour flange removes nothing.
+ */
+export type ContourFlangeOptionValues = {
+  op: 'add' | 'new';
+  /** Starting a part: how far it is swept; null along edges. */
+  extent: ContourFlangeExtent | null;
+  /** Starting a part: the side of the profile; `left` (never written) along edges. */
+  side: ContourSide;
+  /** The radius of the sharp corners' bends, and the K-factor of every bend; null follows the rules. */
+  radius: ValueExpr | null;
+  kFactor: ValueExpr | null;
+  /** Along edges: how much of each edge it takes; `full` starting a part. */
+  placement: FlangePlacement;
+  miter: boolean;
+  gap: ValueExpr | null;
+  cornerRelief: CornerRelief | null;
+  /** Declarations the dialog's expression fields committed (`d = 120`). */
+  newVariables?: NewVariable[];
+};
+
+export type ContourFlangeApplyOptions = ContourFlangeOptionValues & {
+  /** The profile sketch; it is always bound to a variable. */
+  profile: { filePath: string; line: number; column: number };
+  /** The picked edges, in the order picked; empty for one that starts a part. */
+  edges: FlangeEdgeRef[];
+  /**
+   * Starting a part that states no rules: the sheet's thickness, as an
+   * expression. The server then writes `sheetMetal(<thickness>)` first.
+   */
+  thickness?: string;
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Ask the server to write (or, with `preview`, just render) a contour
+ * flange: `contourFlange(s)` or `contourFlange(s, edges)`, then its chains.
+ * Same endpoint and response shape as {@link applyFeature}.
+ */
+export async function applyContourFlange(options: ContourFlangeApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'contour-flange',
+    op: options.op,
+    profile: options.profile,
+    edges: options.edges,
+    extent: options.extent,
+    side: options.side,
+    radius: options.radius,
+    kFactor: options.kFactor,
+    placement: options.placement,
+    miter: options.miter,
+    gap: options.gap,
+    cornerRelief: options.cornerRelief,
+    thickness: options.thickness,
+    newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
+// ---------------------------------------------------------------------------
 // Flange (sheet metal)
 // ---------------------------------------------------------------------------
 
@@ -5037,6 +5146,8 @@ export type FeatureSourcesResult =
    * as an entity, else `opaque`.
    */
   | { ok: true; feature: 'flange'; edge: SourceSlotRef; target?: SourceSlotRef }
+  /** A contour flange: its profile sketch, and along edges the edges it runs along as viewport entities on the pre-statement solid. */
+  | { ok: true; feature: 'contour-flange'; profile: SourceSlotRef; edges?: SourceSlotRef }
   /**
    * A hole: its placements in argument order — a connector by its statement,
    * anything else opaque — plus the solid statements its `.scope(…)` names.
@@ -5594,6 +5705,32 @@ export type ParsedFeatureStatement =
       /** The `.cornerRelief(…)` type; null when the flange follows the rules. */
       cornerRelief: CornerRelief | null;
       /** The `.rules(…)` argument as written, or null when the flange follows the part's rules. */
+      rulesText: string | null;
+    }
+  | {
+      feature: 'contour-flange';
+      op: 'add' | 'new';
+      /** The profile argument as written. */
+      profileText: string;
+      /** The edge argument, verbatim; null for one that starts a part. */
+      edgeText: string | null;
+      /** The distance chains as the one extent they make, each value as written; null along edges. */
+      extent:
+        | { kind: 'one'; distanceText: string }
+        | { kind: 'two'; distanceText: string; distance2Text: string }
+        | { kind: 'symmetric'; distanceText: string }
+        | null;
+      side: ContourSide;
+      radiusText: string | null;
+      kFactorText: string | null;
+      placement:
+        | { kind: 'full' }
+        | { kind: 'centred'; widthText: string }
+        | { kind: 'start' | 'end'; widthText: string; offsetText: string }
+        | { kind: 'both'; startText: string; endText: string };
+      miter: boolean;
+      gapText: string | null;
+      cornerRelief: CornerRelief | null;
       rulesText: string | null;
     }
   | {
@@ -6155,6 +6292,41 @@ export async function applyFlangeEdit(
     kFactor: options.kFactor,
     placement: options.placement,
     relief: options.relief,
+    miter: options.miter,
+    gap: options.gap,
+    cornerRelief: options.cornerRelief,
+    newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type ContourFlangeEditOptions = ContourFlangeOptionValues & EditSessionFields & {
+  /** Another profile sketch; omitted keeps the statement's own. */
+  profile?: { filePath: string; line: number; column: number };
+  /** The re-picked edges (needs `before`); omitted keeps the statement's own edge argument as written. */
+  edges?: FlangeEdgeRef[];
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/** Rewrite the contour flange statement at `edit` in place; its `.rules(…)` and its trailing `.name(…)` stay as written. */
+export async function applyContourFlangeEdit(
+  edit: FeatureEditTarget,
+  options: ContourFlangeEditOptions,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'contour-flange',
+    edit,
+    expectedStatement: options.expectedStatement,
+    before: options.before,
+    op: options.op,
+    profile: options.profile,
+    edges: options.edges,
+    extent: options.extent,
+    side: options.side,
+    radius: options.radius,
+    kFactor: options.kFactor,
+    placement: options.placement,
     miter: options.miter,
     gap: options.gap,
     cornerRelief: options.cornerRelief,

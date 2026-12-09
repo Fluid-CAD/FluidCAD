@@ -13,7 +13,7 @@ import { curveCallees, editableKindOf, partToolCallee, placementOf, readsAsCurve
  * would produce broken code, so we refuse instead.
  */
 const PRODUCER_CALLEES = new Set([
-  'extrude', 'cut', 'revolve', 'sweep', 'loft', 'rib', 'wrap', 'shell', 'hole', 'thicken', 'tab', 'flange',
+  'extrude', 'cut', 'revolve', 'sweep', 'loft', 'rib', 'wrap', 'shell', 'hole', 'thicken', 'tab', 'flange', 'contourFlange',
 ]);
 
 /**

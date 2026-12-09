@@ -57,6 +57,18 @@ export type FlangePlan = {
   warnings: string[];
 };
 
+/** What the corners of a statement are worked out with: the gap, the bend relief past an end, the mitre and the corner relief. */
+export type FlangeCornerOptions = Pick<FlangeOptions, 'gap' | 'relief' | 'reliefSize'> & { miter: boolean; cornerRelief: CornerReliefShape };
+
+/**
+ * The bend of a section that meets its neighbour's at a corner of the wall:
+ * the section's first bend, after the walls that run on in the wall's own
+ * plane. `line` is where it starts along the frame's outward from the edge,
+ * `angle` its turn in degrees — towards the frame's up when positive — and
+ * `radius` its inside radius.
+ */
+export type CornerBend = { line: number; angle: number; radius: number };
+
 /** One end of one of the statement's edges: which edge, which end of its site (0 its start, 1 its end). */
 type End = { flange: number; end: 0 | 1 };
 
@@ -109,7 +121,7 @@ export class FlangeCorners {
     model: SheetModel,
     reads: FlangeEdgeRead[],
     layouts: FlangeLayout[],
-    options: FlangeOptions & { miter: boolean; cornerRelief: CornerReliefShape },
+    options: FlangeCornerOptions,
     unit: string,
   ): FlangePlan {
     const thickness = model.thickness;
@@ -126,7 +138,12 @@ export class FlangeCorners {
     const cornerReach = layouts.map(() => 0);
 
     const frameOf = (at: End) => layouts[at.flange].site.frame;
+    /** Where the section starts: the wall is trimmed back to it, and a bend relief past an end reaches it. */
     const bendLineOf = (at: End) => layouts[at.flange].bendLine;
+    /** Each section's bend at the corner — its own position, turn and radius — or none for a section that never bends. */
+    const cornerBends = layouts.map(layout => FlangeCorners.cornerBend(layout));
+    /** Where the bend that meets at the corner starts: what bend lines cross at, and corner reliefs are set from. */
+    const cornerLineOf = (at: End) => cornerBends[at.flange]?.line ?? bendLineOf(at);
     const reaches = (at: End) => {
       const { range, site } = layouts[at.flange];
       return at.end === 0 ? range.start <= tolerance : range.start + range.length >= site.frame.length - tolerance;
@@ -164,8 +181,12 @@ export class FlangeCorners {
         ...relief,
       });
     };
-    /** The cut that takes the bend of `at` away from past its sweep's end up to `upTo` along the edge from the end. */
+    /** The cut that takes the corner bend of `at` away from past its sweep's end up to `upTo` along the edge from the end. */
     const bendEnd = (at: End, upTo: number) => {
+      const bend = cornerBends[at.flange];
+      if (!bend) {
+        return;
+      }
       const frame = frameOf(at);
       const margin = thickness + Math.max(0, overhang(at));
       const range: EdgeRange = at.end === 0
@@ -173,7 +194,7 @@ export class FlangeCorners {
         : { start: frame.length - upTo, length: upTo + margin };
       wallCuts[at.flange].push({
         kind: 'bend-end',
-        site: { frame, start: bendLineOf(at), bend: options.angle, radius: options.radius, range },
+        site: { frame, start: bend.line, bend: bend.angle, radius: bend.radius, range },
       });
       bendTaken[at.flange][at.end] = Math.max(bendTaken[at.flange][at.end], upTo);
     };
@@ -192,19 +213,37 @@ export class FlangeCorners {
       }
       const corner = pointOf(a);
       // On a's bend line: corner + s·u + bendLine(a)·outward; on the other: (X − origin)·outward' = bendLine'.
-      const along = (other.bendLine - bendLineOf(a) * outward.dot(other.outward) + corner.vectorTo(other.origin).dot(other.outward)) / across;
-      return { along, point: corner.add(u.multiply(along)).add(outward.multiply(bendLineOf(a))) };
+      const line = cornerLineOf(a);
+      const along = (other.bendLine - line * outward.dot(other.outward) + corner.vectorTo(other.origin).dot(other.outward)) / across;
+      return { along, point: corner.add(u.multiply(along)).add(outward.multiply(line)) };
     };
-    const lineOf = (at: End) => ({ origin: pointOf(at), outward: frameOf(at).outward, bendLine: bendLineOf(at) });
+    const lineOf = (at: End) => ({ origin: pointOf(at), outward: frameOf(at).outward, bendLine: cornerLineOf(at) });
     const named = (at: End) => {
       const p = pointOf(at);
       return `(${EdgeSpan.rounded(p.x)}, ${EdgeSpan.rounded(p.y)}, ${EdgeSpan.rounded(p.z)})`;
     };
     /** From where two bend lines cross to the sides of the relief cut there: the larger bend's outside radius. */
     const reliefReach = (radii: number[]) => Math.max(...radii) + thickness;
+    const radiusOf = (at: End) => cornerBends[at.flange]?.radius ?? 0;
     const takeCornerRelief = (at: End, along: number, reach: number) => {
       bendEnd(at, Math.max(0, along) + reach);
-      cornerReach[at.flange] = Math.max(cornerReach[at.flange], -bendLineOf(at) + reach);
+      cornerReach[at.flange] = Math.max(cornerReach[at.flange], -cornerLineOf(at) + reach);
+    };
+    /**
+     * A corner relief cut where bend lines cross: from the part where it
+     * reaches back into it, and — where a section runs on in the wall's
+     * plane before its bend, so the crossing lies out on the new walls —
+     * from the walls of `ends` too.
+     */
+    const cutCornerRelief = (cut: FlangeCut & { kind: 'corner-relief' }, ends: End[]) => {
+      if (ends.some(at => cornerLineOf(at) < cut.site.reach - tolerance)) {
+        stockCuts.push(cut);
+      }
+      for (const at of ends) {
+        if (cornerLineOf(at) > tolerance) {
+          wallCuts[at.flange].push(cut);
+        }
+      }
     };
     /** How an outline that runs on from `at` in `away` turns, seen from the edge: out of the wall (convex), on in line, or into it. */
     const turnOf = (at: End, away: Vector3d): 'convex' | 'straight' | 'concave' => {
@@ -264,13 +303,13 @@ export class FlangeCorners {
             }
           }
         }
-        if (turn === 'convex' && cross && options.cornerRelief !== 'closed') {
-          const reach = reliefReach([options.radius]);
-          stockCuts.push({
+        if (turn === 'convex' && cross && options.cornerRelief !== 'closed' && cornerBends[a.flange] && cornerBends[b.flange]) {
+          const reach = reliefReach([radiusOf(a), radiusOf(b)]);
+          cutCornerRelief({
             kind: 'corner-relief',
             site: { centre: cross.point, along: [uA, uB], up: frameOf(a).up, reach },
             type: options.cornerRelief,
-          });
+          }, [a, b]);
           takeCornerRelief(a, cross.along, reach);
           takeCornerRelief(b, FlangeCorners.alongFrom(pointOf(b), uB, cross.point), reach);
         }
@@ -293,13 +332,13 @@ export class FlangeCorners {
       const seam = FlangeCorners.seamFrame(read, neighbour.seam);
       const shift = FlangeCorners.faceShift(read, thickness);
       const cross = seam && turn === 'convex' ? crossing(a, { origin: seam.origin.add(shift), outward: seam.outward, bendLine: 0 }) : null;
-      if (seam && cross && options.cornerRelief !== 'closed') {
-        const reach = reliefReach([options.radius, neighbour.bend.radius]);
-        stockCuts.push({
+      if (seam && cross && options.cornerRelief !== 'closed' && cornerBends[flange]) {
+        const reach = reliefReach([radiusOf(a), neighbour.bend.radius]);
+        cutCornerRelief({
           kind: 'corner-relief',
           site: { centre: cross.point, along: [uA, neighbour.away], up: frameOf(a).up, reach },
           type: options.cornerRelief,
-        });
+        }, [a]);
         takeCornerRelief(a, cross.along, reach);
         // The earlier bend, cut back as far from the corner, on the face its seam is on.
         const corner = pointOf(a).subtract(shift);
@@ -349,6 +388,24 @@ export class FlangeCorners {
     };
   }
 
+  /**
+   * The bend of `layout`'s section that meets a neighbour's at a corner:
+   * its first bend, set out by the walls before it — none for a flange, a
+   * wall's length in the wall's plane for a contour flange whose profile
+   * leaves the edge straight. Null for a section with no bend.
+   */
+  static cornerBend(layout: FlangeLayout): CornerBend | null {
+    let line = layout.spec.start;
+    for (const run of layout.spec.runs) {
+      if ('wall' in run) {
+        line += run.wall;
+        continue;
+      }
+      return { line, angle: run.bend, radius: run.radius };
+    }
+    return null;
+  }
+
   /** How far along `direction` from `from` the point `to` lies. */
   private static alongFrom(from: Point, direction: Vector3d, to: Point): number {
     return from.vectorTo(to).dot(direction);
@@ -363,7 +420,7 @@ export class FlangeCorners {
   }
 
   /** The shape and size of the bend relief the statement's bends take. */
-  private static bendReliefOf(options: FlangeOptions): { type: BendReliefShape; size: BendReliefSize } {
+  private static bendReliefOf(options: FlangeCornerOptions): { type: BendReliefShape; size: BendReliefSize } {
     return {
       type: options.relief,
       size: options.relief === 'tear' ? { depth: 0, width: options.gap } : options.reliefSize,

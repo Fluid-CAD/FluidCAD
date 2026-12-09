@@ -73,6 +73,7 @@ import { SheetMetalRulesService, SHEET_METAL_RULES_ROW } from './interactive/cre
 import { SheetMetalToolLock } from './interactive/create-feature/sheet-metal-tool-lock';
 import { TabFeatureService, type TabPlace } from './interactive/create-feature/tab-service';
 import { FlangeFeatureService } from './interactive/create-feature/flange-service';
+import { ContourFlangeFeatureService } from './interactive/create-feature/contour-flange-service';
 import { FlangeSpanOverlay } from './interactive/create-feature/flange-span-overlay';
 import { PlaneFeatureService } from './interactive/create-feature/plane-service';
 import { isPlaneStatementRow } from './interactive/create-feature/plane-bases';
@@ -2980,6 +2981,28 @@ const flangeService = new FlangeFeatureService(container, viewer, flangeCell,
 // its dialog is open: each a dimension to type into, each end an arrow to drag.
 const flangeSpanOverlay = new FlangeSpanOverlay(viewer, container, flangeService);
 flangeService.onFrameChanged = () => flangeSpanOverlay.refresh();
+const contourFlangeService = new ContourFlangeFeatureService(container, viewer,
+  sheetMetalMenu.add({
+    id: 'contour-flange',
+    label: 'Contour Flange',
+    iconSrc: iconUrl('contour-flange'),
+    tip: 'Fold an open sketch profile into walls and bends',
+    order: 30,
+  }),
+  {
+    onEnter: () => {
+      enterPartDialog('contour-flange');
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+    // The thickness is the rules': the dialog shows what the part states, or asks for it to start a part without rules.
+    rulesFor: (place) => rulesOfTab(place),
+    onEditRules: (place) => openSheetMetalRules(rulesOfTab(place)),
+  });
+// Along edges a contour flange is placed on them as a flange is: the same dimensions on the model.
+const contourFlangeSpanOverlay = new FlangeSpanOverlay(viewer, container, contourFlangeService);
+contourFlangeService.onFrameChanged = () => contourFlangeSpanOverlay.refresh();
 // A sheet metal part's body cannot be moved, turned or copied as it is: the
 // three tools are off, saying why, while such a part is the active one.
 const sheetMetalToolLock = new SheetMetalToolLock(
@@ -3227,6 +3250,7 @@ PartFeatureDialogs.register(featureDialogs, {
   sheetMetalRules: sheetMetalRulesService,
   tab: tabService,
   flange: flangeService,
+  contourFlange: contourFlangeService,
   repeat: repeatService,
   copy: copyService,
   mirror: mirrorService,

@@ -43,10 +43,10 @@ export type FlangeEditRequest = FlangeOptions & {
 };
 
 /** The refusal of edges that are no list of picks. */
-const EDGES_SHAPE = 'edges must be a list of one or more {kind: "edge"|"face", shapeId, index}: edges of a wall, or narrow faces of one';
+export const EDGES_SHAPE = 'edges must be a list of one or more {kind: "edge"|"face", shapeId, index}: edges of a wall, or narrow faces of one';
 
 /** A field a request leaves out reads as null: the option is left to its default. */
-const optional = (value: unknown): ValueExpr | null => (value === undefined || value === null ? null : value as ValueExpr);
+export const optional = (value: unknown): ValueExpr | null => (value === undefined || value === null ? null : value as ValueExpr);
 
 /** The picked edge — or face — as the synthesis takes a pick; null for any other shape. */
 function validateEdge(raw: any): Pick | null {
@@ -56,7 +56,7 @@ function validateEdge(raw: any): Pick | null {
 }
 
 /** The picked edges, each as {@link validateEdge} reads it; null unless a non-empty list of them. */
-function validateEdges(raw: unknown): Pick[] | null {
+export function validateEdges(raw: unknown): Pick[] | null {
   if (!Array.isArray(raw) || raw.length === 0) {
     return null;
   }
@@ -89,7 +89,7 @@ function validateTarget(raw: any): RepeatPlaneInput | { error: string } {
  * leaves it out takes the whole edge. One of no known kind is passed on for
  * the options' check to refuse.
  */
-function placementOf(raw: any): FlangePlacement {
+export function placementOf(raw: any): FlangePlacement {
   switch (raw?.kind) {
     case 'centred':
       return { kind: raw.kind, width: raw.width };

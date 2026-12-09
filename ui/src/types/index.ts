@@ -139,6 +139,8 @@ export type ObjectType =
   | 'tab'
   /** A sheet metal wall along an edge of a wall, joined to it by a bend — `flange(length, edge)`. */
   | 'flange'
+  /** Walls and bends folded from an open sketch profile — `contourFlange(profile[, edges])`. */
+  | 'contour-flange'
   // Selection overlay
   | 'select'
   // Primitives

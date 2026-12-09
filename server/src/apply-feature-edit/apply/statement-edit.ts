@@ -18,6 +18,7 @@ import { SelectHoist } from '../../select-hoist.ts';
 import { enclosingScope, enclosingSketchStatement, enclosingStatement, sameNode } from '../ast/nodes.ts';
 import { declarationsBefore } from '../insertion.ts';
 import { DELETE_FACE_CALLEE } from '../features/delete-face.ts';
+import { CONTOUR_FLANGE_CALLEE } from '../features/contour-flange.ts';
 import { SHEET_METAL_RULES_CALLEE } from '../features/sheet-metal-rules.ts';
 import { extrudeCallee } from '../features/extrude.ts';
 import { parseFeatureChain } from '../parse/feature-chain.ts';
@@ -227,7 +228,9 @@ export async function applyStatementEdit(
             ? DELETE_FACE_CALLEE
             : chain.parsed.feature === 'sheet-metal-rules'
               ? SHEET_METAL_RULES_CALLEE
-              : partToolCallee(chain.parsed.feature) ?? spec.feature;
+              : chain.parsed.feature === 'contour-flange'
+                ? CONTOUR_FLANGE_CALLEE
+                : partToolCallee(chain.parsed.feature) ?? spec.feature;
     result = await ensureSymbolImport(result, callee, moduleForImport(callee));
   }
   const imports = new Set(spec.imports ?? []);

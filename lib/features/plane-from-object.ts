@@ -13,6 +13,8 @@ import { Plane } from "../math/plane.js";
 import { requireShapes } from "../common/operand-check.js";
 
 export class PlaneFromObject extends PlaneObjectBase {
+  /** State key of the face the plane lies on. */
+  private static readonly FACE_UNDER_KEY = 'face-under';
 
   constructor(
     public sourceObject: SceneObject,
@@ -64,6 +66,9 @@ export class PlaneFromObject extends PlaneObjectBase {
     }
 
     const options = this.faceOptions();
+    // The plane lies on its face only while nothing moves it off: a feature
+    // built on a sketch drawn there can then ask which face that was.
+    this.setState(PlaneFromObject.FACE_UNDER_KEY, sourceFace && !options ? sourceFace : null);
     if (options) {
       // Apply the same transform to the center so the preview face stays on
       // the rotated plane instead of floating at its pre-rotation position.
@@ -161,6 +166,16 @@ export class PlaneFromObject extends PlaneObjectBase {
       throw new Error(`Plane: position '${value}' is only valid for an edge source`);
     }
     return value;
+  }
+
+  /**
+   * The face the plane was taken from, as it stood when the plane built,
+   * while the plane still lies on it: null for a plane given an offset or a
+   * rotation, a plane from an edge or from another plane, and a copy's
+   * plane (which wraps the original's).
+   */
+  getFaceUnder(): Face | null {
+    return this.getState(PlaneFromObject.FACE_UNDER_KEY) ?? null;
   }
 
   getFromSceneObject(sceneObject: SceneObject) {

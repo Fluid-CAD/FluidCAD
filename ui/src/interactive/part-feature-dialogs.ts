@@ -25,6 +25,7 @@ import type { RotateFeatureService } from './create-feature/rotate-service';
 import type { SheetMetalRulesService } from './create-feature/sheet-metal-rules-service';
 import type { SplitFeatureService } from './create-feature/split-service';
 import type { SweepFeatureService } from './create-feature/sweep-service';
+import type { TabFeatureService } from './create-feature/tab-service';
 import type { TextEditService } from './create-feature/text-edit-service';
 import type { ThickenFeatureService } from './create-feature/thicken-service';
 import type { TranslateFeatureService } from './create-feature/translate-service';
@@ -54,6 +55,7 @@ export type PartDialogServices = {
   fill: FillFeatureService;
   deleteFace: DeleteFaceFeatureService;
   sheetMetalRules: SheetMetalRulesService;
+  tab: TabFeatureService;
   repeat: RepeatFeatureService;
   copy: CopyFeatureService;
   mirror: MirrorFeatureService;
@@ -412,6 +414,19 @@ export class PartFeatureDialogs {
       },
       // The rules name no geometry: the dialog takes no pick of any kind.
       picking: () => false,
+    }));
+    // After the rules: on a render the tab reads the thickness off the rows
+    // the rules dialog has just taken.
+    registry.register(new ServiceDialog('tab', s.tab, {
+      edit: { rowTypes: ['tab'], kind: 'tab', open: (t, p, i, row) => s.tab.enterEdit(t, p, i, row) },
+      pinsSketchToolbar: true,
+      // A sketch's wires and its regions are the profile for as long as a
+      // new tab is composed; a face or edge is a whole solid only with the
+      // scope slot armed.
+      picking: (d) => (d.isActive && !d.isEditing) || d.isScopePicking,
+      claims: { click: (d) => d.isScopePicking },
+      timelinePicks: true,
+      sketchPicks: true,
     }));
     registry.register(new ServiceDialog('repeat', s.repeat, {
       // `repeat('mirror'|'rotate', …)` rows carry the mirror and rotate

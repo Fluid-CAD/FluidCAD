@@ -64,6 +64,7 @@ export const TOOL_SYNONYMS: Readonly<Record<string, readonly string[]>> = Object
   'part:bridge': ['bridging curve', 'blend curve', 'connect curves'],
   'part:curve': ['composite', 'composite curve', 'join curves', 'chain', 'path'],
   'part:sheet-metal-rules': ['sheet metal', 'thickness', 'k factor', 'bend radius', 'gauge', 'relief'],
+  'part:tab': ['base', 'base flange', 'face', 'plate', 'wall'],
   'part:thicken': ['thickness', 'solidify', 'surface to solid', 'wall'],
   'part:offset-surface': ['offset face', 'copy face', 'parallel surface', 'extract surface'],
   'part:fill': ['patch', 'cap', 'close hole', 'filled surface', 'n-sided'],

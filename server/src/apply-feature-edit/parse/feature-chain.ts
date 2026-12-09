@@ -37,6 +37,7 @@ import { SYMMETRIC } from '../features/flag-option.ts';
 import { parseSweepExtendSegments } from '../features/sweep.ts';
 import { parseTextChain } from '../features/text.ts';
 import { parseThickenChain } from '../features/thicken.ts';
+import { parseTabChain } from '../features/tab.ts';
 import { parseHoleChain } from '../features/hole.ts';
 import { CustomFeatureStatement } from '../features/custom.ts';
 import { FeatureCallees } from '../producers/callees.ts';
@@ -393,6 +394,14 @@ export function parseFeatureChain(
 
   if (feature === 'sheet-metal-rules') {
     return parseSheetMetalRulesChain(args, recognized, start, end);
+  }
+
+  if (feature === 'tab') {
+    const regionParse = parseRegionSegment(recognized);
+    if ('error' in regionParse) {
+      return regionParse;
+    }
+    return parseTabChain(args, recognized, start, end, parseScopeSegment(recognized, start), regionParse);
   }
 
   if (feature === COMPOSITE_CURVE_FEATURE) {

@@ -64,6 +64,7 @@ export type {
   BridgeGhostRequest,
   CompositeCurveGhostRequest,
   ThickenGhostRequest,
+  TabGhostRequest,
   OffsetSurfaceGhostRequest,
   FillGhostRequest,
   DeleteFaceGhostRequest,

@@ -135,6 +135,8 @@ export type ObjectType =
   | 'section'
   /** A part's sheet metal rules — `sheetMetal(thickness)`; it builds nothing. */
   | 'sheet-metal-rules'
+  /** A sheet metal flat wall filled from a sketch profile — `tab(profile)`. */
+  | 'tab'
   // Selection overlay
   | 'select'
   // Primitives

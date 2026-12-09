@@ -108,6 +108,8 @@ export type GhostBody = {
   entities?: unknown;
   center?: unknown;
   regions?: unknown;
+  /** The tab: the side of the sketch plane its thickness goes to (`thickness` the one its dialog asks for while the part states no rules). */
+  side?: unknown;
   /** Where the dialog's statement sits — see `GhostValueScope`. */
   valueScope?: unknown;
 };
@@ -116,7 +118,7 @@ export const FEATURES = [
   'extrude', 'revolve', 'sweep', 'loft', 'fillet', 'chamfer', 'helix', 'repeat', 'copy', 'mirror',
   'rotate', 'translate', 'plane', 'rib', 'hole', 'offset', 'fillet2d', 'copy2d', 'mirror2d', 'split',
   'shell', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill',
-  'delete-face',
+  'delete-face', 'tab',
 ];
 
 /** How a bridge meets an end — its `.continuity()` words; 'g1' is the default. */
@@ -138,10 +140,10 @@ export const SPLIT_KEEPS = ['both', 'front', 'back'];
  * which read the solids they cut or fuse, the thicken, whose surface the
  * applied statement consumed, the offset surface, whose faces a later
  * statement may have changed, the fill, which reads the bodies beside
- * its boundary, and the delete face, whose faces the applied statement
- * took away.
+ * its boundary, the delete face, whose faces the applied statement took
+ * away, and the tab, whose wall the applied statement merged with.
  */
-export const EXCLUDING_FEATURES = ['rib', 'hole', 'copy', 'mirror', 'rotate', 'translate', 'split', 'thicken', 'offset-surface', 'fill', 'delete-face'];
+export const EXCLUDING_FEATURES = ['rib', 'hole', 'copy', 'mirror', 'rotate', 'translate', 'split', 'thicken', 'offset-surface', 'fill', 'delete-face', 'tab'];
 
 /** The features that modify edges of an existing solid rather than sweep a profile. */
 export const BAND_FEATURES = ['fillet', 'chamfer'];
@@ -150,7 +152,13 @@ export const BAND_FEATURES = ['fillet', 'chamfer'];
 export const SHELL_JOINS = ['arc', 'intersection', 'tangent'];
 
 /** The features that sweep one profile — the only ones carrying a profile ref. */
-export const PROFILE_FEATURES = ['extrude', 'revolve', 'sweep'];
+export const PROFILE_FEATURES = ['extrude', 'revolve', 'sweep', 'tab'];
+
+/** The tab's operations: it adds a wall or starts a part, and removes nothing. */
+export const TAB_OPS = ['add', 'new'];
+
+/** The tab's sides of its sketch plane — one `.flip()` / `.symmetric()` choice; the first is the default. */
+export const TAB_SIDES = ['one', 'flip', 'symmetric'];
 
 /**
  * The profile features with a surface mode — `.surface()`: their preview

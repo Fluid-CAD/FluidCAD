@@ -44,6 +44,7 @@ import { validateOffsetSurfaceEdit, type OffsetSurfaceEditRequest } from './offs
 import { validateFillEdit, type FillEditRequest } from './fill.ts';
 import { validateDeleteFaceEdit, type DeleteFaceEditRequest } from './delete-face.ts';
 import { validateSheetMetalRules } from './sheet-metal-rules.ts';
+import { validateTabOptions } from './tab.ts';
 import { EndInputs, type EndInput } from '../end-inputs.ts';
 import { DirectionInputs } from '../direction-inputs.ts';
 import { CurveProfile, type ProfileEditInput } from '../curve-profile.ts';
@@ -80,7 +81,7 @@ import { SurfaceRequests } from './surface.ts';
 import { sweepKindRefusal, sweepPathIsProfile, validateSweepOptions, validateSweepPath, type SweepPathInput } from './sweep.ts';
 
 /** Features whose statements the dialogs can rewrite in place. */
-const EDITABLE_FEATURES = new Set(['extrude', 'sweep', 'loft', 'shell', 'fillet', 'chamfer', 'revolve', 'text', 'wrap', 'sketch', 'repeat', 'copy', 'mirror', 'rotate', 'translate', 'boolean', 'helix', 'plane', 'offset', 'project', 'rib', 'connector', 'hole', 'split', 'color', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'sheet-metal-rules']);
+const EDITABLE_FEATURES = new Set(['extrude', 'sweep', 'loft', 'shell', 'fillet', 'chamfer', 'revolve', 'text', 'wrap', 'sketch', 'repeat', 'copy', 'mirror', 'rotate', 'translate', 'boolean', 'helix', 'plane', 'offset', 'project', 'rib', 'connector', 'hole', 'split', 'color', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'sheet-metal-rules', 'tab']);
 
 export type StatementEditRequest = {
   feature: ApplyFeatureEditSpec['feature'];
@@ -116,6 +117,8 @@ export type StatementEditRequest = {
   profileCurves?: ProfileEditInput[];
   /** Re-picked extrude up-to-face target; the keep case rides the edit target. */
   extrudeToFace?: Pick;
+  /** Re-sourced tab profile sketch; absent keeps the statement's. */
+  tabProfile?: SketchLoc;
   /** Re-sourced rib spine sketch; absent keeps the statement's. */
   ribSpine?: SketchLoc;
   /**
@@ -343,7 +346,7 @@ const SurfaceEdits = {
 export function validateStatementEdit(body: any): StatementEditRequest | { error: string } {
   const { feature, selectorOverride } = body ?? {};
   if (typeof feature !== 'string' || !EDITABLE_FEATURES.has(feature)) {
-    return { error: 'feature must be "extrude", "rib", "sweep", "wrap", "loft", "revolve", "helix", "plane", "shell", "fillet", "chamfer", "text", "sketch", "repeat", "copy", "mirror", "rotate", "translate", "boolean", "offset", "project", "hole", "split", "intersection-curve", "projected-curve", "offset-curve", "bridge", "curve", "thicken", "offset-surface", "fill", "delete-face" or "sheet-metal-rules" for an edit' };
+    return { error: 'feature must be "extrude", "rib", "sweep", "wrap", "loft", "revolve", "helix", "plane", "shell", "fillet", "chamfer", "text", "sketch", "repeat", "copy", "mirror", "rotate", "translate", "boolean", "offset", "project", "hole", "split", "intersection-curve", "projected-curve", "offset-curve", "bridge", "curve", "thicken", "offset-surface", "fill", "delete-face", "sheet-metal-rules" or "tab" for an edit' };
   }
   const target = validateSketchLoc(body?.edit);
   if (!target) {
@@ -750,6 +753,30 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
     }
     edit.sheetMetalRules = rules;
     return base;
+  }
+
+  if (feature === 'tab') {
+    // The operation and the side replaced; the scope and the region picks
+    // as every profile feature sends them; the profile kept, or another
+    // sketch. A `.rules(…)` is the statement's own and stays as written.
+    const options = validateTabOptions(body);
+    if ('error' in options) {
+      return options;
+    }
+    edit.tab = options;
+    const result: StatementEditRequest = base;
+    const placement = SurfaceEdits.placement(body, result, edit.tab, regionSketch);
+    if (placement) {
+      return placement;
+    }
+    if (isKeepSlot(body?.profile)) {
+      return result;
+    }
+    const loc = validateSketchLoc(body.profile);
+    if (body.profile?.mode !== 'bound' || !loc || !isSketchProfileFeature(body.profile?.feature)) {
+      return { error: 'an edited tab profile must be {mode: "bound", filePath, line} of the sketch' };
+    }
+    return { ...result, tabProfile: loc };
   }
 
   if (feature === 'bridge') {

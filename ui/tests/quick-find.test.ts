@@ -179,6 +179,15 @@ describe('ToolIndex', () => {
     ]));
   });
 
+  it('finds the sheet metal Tab by what other CAD tools call a first wall', () => {
+    const index = new ToolIndex();
+    fake(index, 'part:tab', 'Tab', { tip: 'Make a flat wall of the sheet from a sketch', bench: 'Sheet Metal' });
+    fake(index, 'part:sheet-metal-rules', 'Rules', { tip: 'Set the sheet thickness, bend radius, K-factor and reliefs of the part', bench: 'Sheet Metal' });
+    for (const query of ['tab', 'base', 'base flange', 'face', 'plate', 'wall']) {
+      expect(index.search(query).map(m => m.tool.id)[0], query).toBe('part:tab');
+    }
+  });
+
   it('a second registration under an id replaces the first, and only the live entry can remove it', () => {
     const index = new ToolIndex();
     const a = fake(index, 'part:x', 'Old');

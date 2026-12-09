@@ -42,7 +42,7 @@ function rootCallOf(call: TSNode): TSNode | null {
  * explicitly, in both directions. A missed pairing is non-fatal — it
  * surfaces as that feature's build-error badge, not a compile error.
  */
-const IMPLICIT_SKETCH_CONSUMERS = new Set(['extrude', 'cut', 'revolve']);
+const IMPLICIT_SKETCH_CONSUMERS = new Set(['extrude', 'cut', 'revolve', 'tab']);
 
 /** Scopes whose contents run at call time, not when the statement evaluates. */
 const DEFERRED_SCOPE_TYPES = new Set([

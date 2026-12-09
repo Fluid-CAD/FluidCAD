@@ -18,12 +18,13 @@ import type { ShellJoinSlot } from '../features/shell.ts';
 import type { ParsedHole } from '../features/hole.ts';
 import type { ParsedCustomFeature } from '../features/custom.ts';
 import type { SplitKeepSlot } from '../features/split.ts';
+import type { TabOperation, TabSide } from '../features/tab.ts';
 import type { TextAlignment } from '../features/text.ts';
 import type { RegionName, ValueExpr } from '../value-expr.ts';
 import type { BooleanSlot, ChoiceSlot, TextSlot } from '../value-slots.ts';
 
 /** Feature kinds whose statements the edit dialogs can rewrite in place. */
-export type EditableFeatureKind = 'extrude' | 'sweep' | 'loft' | 'shell' | 'fillet' | 'chamfer' | 'revolve' | 'text' | 'wrap' | 'sketch' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'plane' | 'offset' | 'project' | 'rib' | 'connector' | 'hole' | 'split' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face' | 'sheet-metal-rules';
+export type EditableFeatureKind = 'extrude' | 'sweep' | 'loft' | 'shell' | 'fillet' | 'chamfer' | 'revolve' | 'text' | 'wrap' | 'sketch' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'plane' | 'offset' | 'project' | 'rib' | 'connector' | 'hole' | 'split' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face' | 'sheet-metal-rules' | 'tab';
 
 /**
  * A statement's parsed `.scope(…)` chain, shared by every feature that
@@ -328,6 +329,16 @@ export type ParsedFeatureStatement =
     /** The argument list as written, from the first piece to the last — what an edit that keeps the pieces writes back. */
     partsArg: string;
   }
+  | (ParsedScopeChain & ParsedRegionChain & {
+    feature: 'tab';
+    op: TabOperation;
+    /** `.flip()` / `.symmetric()` as the one choice they make; both read as `symmetric`. */
+    side: TabSide;
+    /** The profile argument text (`s`), or null for implicit consumption. */
+    profileText: string | null;
+    /** The argument of `.rules(…)`, kept as written by an edit; null when the chain is absent. */
+    rulesText: string | null;
+  })
   | {
     feature: 'sheet-metal-rules';
     /** The thickness — a number, or the expression computing it. */
@@ -747,6 +758,7 @@ const EDITABLE_CALLEES: Record<string, EditableFeatureKind> = {
   fill: 'fill',
   deleteFace: 'delete-face',
   sheetMetal: 'sheet-metal-rules',
+  tab: 'tab',
 };
 
 /** A call chain as {@link editableKindOf} reads it: the root call and its chained members. */
@@ -946,6 +958,7 @@ export const DISPLAY_TYPE_BY_CALLEE: Record<string, string> = {
   bridge: 'Bridge',
   curve: 'Composite Curve',
   thicken: 'Thicken',
+  tab: 'Tab',
   fill: 'Fill',
   deleteFace: 'Delete Face',
   plane: 'Plane',
@@ -1069,6 +1082,13 @@ export const OPTION_MEMBERS: Record<EditableFeatureKind, Set<string>> = {
   // chained option, read in any order and written in this one. `.name()`
   // and friends are unrecognized members and survive verbatim.
   'sheet-metal-rules': new Set(['radius', 'kFactor', 'relief', 'reliefSize', 'cornerRelief', 'gap']),
+  // The profile is the root call's one argument; the side, the regions,
+  // the rules, the operation and the scope are the chains, read in any
+  // order and written in this one. `.rules()` is read to be kept: no
+  // dialog writes it. `.add()` is the default operation, read as written
+  // and never written. `.name()` and friends are unrecognized members and
+  // survive verbatim.
+  tab: new Set(['flip', 'symmetric', 'region', 'rules', 'add', 'new', 'scope']),
   // The faces are the root call's arguments; what happens to the gap is the
   // one chained option. `.name()` and friends are unrecognized members and
   // survive verbatim, and a `.mode()` after them is refused.

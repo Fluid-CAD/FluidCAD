@@ -75,6 +75,7 @@ import type { ShellEditOptions, ShellJoinSlot } from './features/shell.ts';
 import type { SweepEditOptions } from './features/sweep.ts';
 import type { TextStatementOptions } from './features/text.ts';
 import type { ThickenEdit, ThickenEditOptions } from './features/thicken.ts';
+import type { TabEdit, TabEditOptions } from './features/tab.ts';
 import type { WrapEditOptions } from './features/wrap.ts';
 import type { HoleFastenSpec, HolePlacementSpec, HoleValueOptions } from './features/hole.ts';
 import type { HoleEditOptions } from './features/hole.ts';
@@ -88,7 +89,7 @@ import type { BooleanSlot, TextSlot } from './value-slots.ts';
  * here so the transform stays a dependency-free string function.
  */
 export type ApplyFeatureEditSpec = {
-  feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'text' | 'wrap' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'project' | 'offset' | 'rib' | 'connector' | 'expose' | 'part' | 'section' | 'hole' | 'split' | 'color' | 'custom' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face' | 'sheet-metal-rules';
+  feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'text' | 'wrap' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'project' | 'offset' | 'rib' | 'connector' | 'expose' | 'part' | 'section' | 'hole' | 'split' | 'color' | 'custom' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face' | 'sheet-metal-rules' | 'tab';
   /** Numeric parameter (radius/distance/thickness); absent for sketch. */
   value?: ValueExpr;
   /**
@@ -148,6 +149,8 @@ export type ApplyFeatureEditSpec = {
   revolve?: RevolveEditOptions;
   /** Sheet metal rules payload: the thickness and the chained rules. The statement references no existing code. */
   sheetMetalRules?: SheetMetalRulesOptions;
+  /** Tab-only payload; the profile is a sketch (producers[0]), the scope bound solid statements. */
+  tab?: TabEditOptions;
   /**
    * Where a create that references no existing code lands in its scope —
    * the active part's body, or the file's top level without one: at the
@@ -876,6 +879,8 @@ export type FeatureStatementEditTarget = {
   };
   /** Sheet metal rules: the thickness and every chained rule as the dialog holds them; the chains are rewritten from it. */
   sheetMetalRules?: SheetMetalRulesOptions;
+  /** Tab: the operation and the side replaced; the profile, the regions and the scope under the extrude's rules (absent keeps). */
+  tab?: TabEdit;
   /**
    * Intersection curve slots: each `keep` (or absent) re-emits the
    * statement's own argument verbatim; `picks` writes the re-picked surfaces

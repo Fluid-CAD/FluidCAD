@@ -2305,3 +2305,96 @@ export interface ISheetMetalRules extends ISceneObject {
    */
   gap(gap: number): this;
 }
+
+/**
+ * A flat wall of sheet metal: what `tab()` makes from a closed sketch
+ * profile, as thick as the part's rules say. It is added to the model like
+ * an extrude's solid (`.add()`, the default), or kept apart (`.new()`).
+ */
+export interface ITab extends ISceneObject {
+  /**
+   * Puts the thickness on the other side of the sketch plane. It has no
+   * effect, and warns, when the sketch lies on a wall: the tab is then
+   * added inside that wall's thickness.
+   */
+  flip(): this;
+
+  /**
+   * Puts half the thickness on each side of the sketch plane. It has no
+   * effect, and warns, when the sketch lies on a wall.
+   */
+  symmetric(): this;
+
+  /**
+   * Fills only the named regions of the sketch, by the names their
+   * `region()` declarations gave them.
+   * @param names - The names of the regions to fill.
+   */
+  region(...names: string[]): this;
+
+  /**
+   * Follows these rules instead of the nearest `sheetMetal()` before the
+   * statement.
+   * @param rules - What `sheetMetal()` returned.
+   */
+  rules(rules: ISheetMetalRules): this;
+
+  /**
+   * Fuses the tab with the bodies it touches (the default). Use `.scope()`
+   * to name the bodies it may fuse with.
+   */
+  add(): this;
+
+  /**
+   * Keeps the tab as a body of its own, even where it touches another.
+   */
+  'new'(): this;
+
+  /**
+   * Limits the bodies the tab fuses with.
+   * @param objects - The bodies it may fuse with.
+   */
+  scope(...objects: ISceneObject[]): this;
+
+  /**
+   * Selects the tab's face on the sketch plane's side.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  startFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the tab's face on the other side, the thickness away from the start face.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  endFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the narrow faces round the thickness: along the outline and round every hole.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  sideFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the faces of the bends the statement built. A tab is flat and has none.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  bendFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the edges of the start face.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  startEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the edges of the end face.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  endEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the edges that run through the thickness, between the start and the end face.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  sideEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+}

@@ -4,4 +4,5 @@
 // fluidcad/core.
 
 export { default as sheetMetal } from './sheet-metal.js';
-export type { ISheetMetalRules } from '../interfaces.js';
+export { default as tab } from './tab.js';
+export type { ISheetMetalRules, ITab } from '../interfaces.js';

@@ -1,0 +1,92 @@
+---
+sidebar_position: 2
+title: "Tab"
+---
+
+import {ExplainedCode} from '@site/src/components/docs/ExplainedCode';
+import {UiFigure} from '@site/src/components/docs/UiFigure';
+import tabBase from '!!raw-loader!./_examples/tab-base.js';
+import tabEar from '!!raw-loader!./_examples/tab-ear.js';
+
+# Tab
+
+A tab is a flat wall: a closed sketch outline filled with sheet, as thick as the part's [rules](/docs/sheet-metal/introduction) say. The first tab of a part is its base, the wall every flange is later bent from. A tab drawn on a wall that is already there adds material to that wall.
+
+A tab has no thickness of its own. Change the thickness in the rules and every tab of the part follows.
+
+## The base of a part
+
+1. State the part's rules: **Sheet Metal ▸ Rules**, set the thickness, **Apply**. (If you skip this, the Tab dialog asks for the thickness and writes the rules for you.)
+2. Sketch a closed outline. Holes are fine: a circle inside the outline becomes a hole in the wall.
+3. Open the **Sheet Metal** menu on the toolbar and click **Tab**. The **Tab** dialog opens with the sketch in its **Profile** row and the wall previewed in green.
+4. Choose the **Side** of the sketch plane the thickness goes to.
+5. Click **Apply**. The timeline gains a **Tab** row, and the part's row turns copper: it is a sheet metal part now.
+
+<UiFigure
+  src="/img/docs/ui/tab-dialog.png"
+  alt="The Tab dialog with a sketch picked in a part whose rules say 2 mm"
+  markers={[
+    {n: 1, x: 10, y: 16, label: 'Add / New', description: 'Add fuses the tab with the bodies it touches. New keeps it as a body of its own.'},
+    {n: 2, x: 10, y: 30, label: 'Profile', description: 'The sketch to fill. Click a sketch in the timeline or its lines in the viewport; click regions of it to fill only those.'},
+    {n: 3, x: 10, y: 47.5, label: 'Side', description: 'Where the thickness goes: one side of the sketch plane, the other, or half to each.'},
+    {n: 4, x: 64.5, y: 55.5, label: 'Thickness', description: 'Read from the rules. The link opens the Rules dialog. In a part with no rules yet, this is a field, and Apply writes the rules with the tab.'},
+    {n: 5, x: 10, y: 71, label: 'Scope', description: 'The bodies Add may fuse with; empty means every body the tab touches. Hidden for New.'},
+    {n: 6, x: 10, y: 84.5, label: 'Apply', description: 'Writes tab(). Exit closes the dialog without writing anything.'},
+  ]}
+/>
+
+A 100 × 60 outline with rules of 2:
+
+![A flat rectangular plate, 2 thick](/img/docs/sheet-metal/tab-base.png)
+
+<ExplainedCode code={tabBase} fileName="bracket.part.js">
+`tab` and `sheetMetal` are imported from `fluidcad/sheet-metal`. The tab takes no thickness: it reads the `sheetMetal()` written before it.
+</ExplainedCode>
+
+## Which side
+
+| Side | Where the sheet goes |
+|---|---|
+| **One side** | From the sketch plane along its normal: up, for a sketch on the top plane. |
+| **Flip** | From the sketch plane the other way. |
+| **Symmetric** | Half the thickness to each side of the sketch plane. |
+
+The preview shows the side before you apply.
+
+## A tab on a wall
+
+To add material to a wall, sketch on it:
+
+1. Click the wall's top or bottom face and start a **Sketch** on it.
+2. Draw the closed outline of what to add. It may run past the wall's edge (an ear), or reach another wall lying in the same plane (a bridge).
+3. **Sheet Metal ▸ Tab**, **Apply**.
+
+The tab is added inside the wall's thickness, whichever of its two faces you sketched on, and merges with the wall: the part is still one sheet. **Side** does not apply here.
+
+![The plate with a square ear standing out from one edge, the same thickness](/img/docs/sheet-metal/tab-ear.png)
+
+<ExplainedCode code={tabEar} fileName="bracket.part.js">
+`base.endFaces()` is the face of the first tab away from its sketch plane: its top. A sketch on that face is what tells the second tab it belongs to the wall.
+</ExplainedCode>
+
+A sketch on a plane that merely lies near the wall does not count: only a sketch drawn on the wall's own face does. On a plane offset from the wall, the tab becomes a wall of its own.
+
+## Add or New
+
+**Add**, the default, fuses the tab with the bodies it touches. **New** keeps it apart as its own body, also where it touches another. A tab has no Remove: to cut a sheet metal part, use [Extrude](/docs/3d-operations/extrude) on **Remove**.
+
+## Editing and repeating
+
+- Double-click a **Tab** row in the timeline to reopen the dialog on it.
+- Change the thickness in **Sheet Metal ▸ Rules**: every tab of the part is rebuilt.
+- A tab can be repeated with [Repeat](/docs/patterns/repeat), linear, circular or mirrored. Each copy is built again as a tab, so it is sheet metal like the original.
+
+## What a tab cannot be made from
+
+| What you see | Why | What to do |
+|---|---|---|
+| `tab() needs sheet metal rules.` | The part states no rules before the tab. | Add them with **Sheet Metal ▸ Rules**. |
+| `tab() needs a closed profile.` | The sketch's lines do not close a region. | Close the outline. |
+| `This body was not made with sheet metal tools.` | The sketch is on a body made with Extrude or imported. Such a body is not sheet metal, whatever its shape. | Start the part with a tab. |
+| `A tab must be drawn on a flat wall.` | The sketch is on a narrow face along the sheet's thickness. | Sketch on the wall's top or bottom face. |
+| `This wall was built 3 mm thick; these rules say 2 mm.` | The part states rules twice, and the wall follows the other ones. | In code, pass the wall's rules: `tab(s).rules(sm)`. |

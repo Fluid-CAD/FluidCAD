@@ -156,7 +156,7 @@ class FakeService {
 
 const PART_ORDER = [
   'extrude', 'rib', 'hole', 'revolve', 'sweep', 'wrap', 'loft', 'helix', 'intersection-curve', 'projected-curve',
-  'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'sheet-metal-rules', 'repeat', 'copy', 'mirror',
+  'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'sheet-metal-rules', 'tab', 'repeat', 'copy', 'mirror',
   'translate', 'rotate', 'split', 'connector', 'boolean', 'color', 'plane', 'text',
 ] as const;
 type PartId = typeof PART_ORDER[number];
@@ -418,7 +418,7 @@ describe('PartFeatureDialogs', () => {
     }
 
     const sketchTakers: PartId[] = [
-      'extrude', 'rib', 'revolve', 'sweep', 'wrap', 'loft', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'fill', 'split', 'plane',
+      'extrude', 'rib', 'revolve', 'sweep', 'wrap', 'loft', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'fill', 'tab', 'split', 'plane',
     ];
     for (const id of PART_ORDER) {
       arm(id);
@@ -504,7 +504,7 @@ describe('PartFeatureDialogs', () => {
       fakes[id].suspended = false;
       return pinned;
     });
-    expect(pinners).toEqual(['extrude', 'rib', 'hole', 'revolve', 'sweep', 'wrap', 'loft', 'connector', 'plane']);
+    expect(pinners).toEqual(['extrude', 'rib', 'hole', 'revolve', 'sweep', 'wrap', 'loft', 'tab', 'connector', 'plane']);
     // Armed but not suspended (armed outside a sketch): no pin.
     arm('extrude');
     expect(registry.pinsSketchToolbar).toBe(false);
@@ -536,7 +536,7 @@ describe('PartFeatureDialogs', () => {
   it('edits the rows each dialog owns, and opens the dialog for its parsed kind', () => {
     const rowTypes = [
       'extrude', 'cut', 'rib', 'hole', 'revolve', 'sweep', 'wrap', 'loft', 'helix', 'intersection-curve', 'projected-curve',
-      'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'sheet-metal-rules', 'repeat-linear', 'repeat-circular',
+      'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'sheet-metal-rules', 'tab', 'repeat-linear', 'repeat-circular',
       'repeat-matrix',
       'copy-linear',
       'copy-circular', 'copy-pattern',
@@ -553,7 +553,7 @@ describe('PartFeatureDialogs', () => {
       ['wrap', 'wrap'], ['loft', 'loft'], ['helix', 'helix'], ['intersection-curve', 'intersection-curve'],
       ['projected-curve', 'projected-curve'], ['offset-curve', 'offset-curve'], ['bridge', 'bridge'], ['curve', 'curve'],
       ['thicken', 'thicken'], ['offset-surface', 'offset-surface'], ['fill', 'fill'], ['delete-face', 'delete-face'],
-      ['sheet-metal-rules', 'sheet-metal-rules'], ['repeat', 'repeat'],
+      ['sheet-metal-rules', 'sheet-metal-rules'], ['tab', 'tab'], ['repeat', 'repeat'],
       ['copy', 'copy'],
       ['mirror', 'mirror'], ['translate', 'translate'], ['rotate', 'rotate'], ['split', 'split'], ['connector', 'connector'], ['boolean', 'boolean'],
       ['color', 'color'], ['plane', 'plane'], ['text', 'text'],
@@ -789,6 +789,35 @@ describe('PartFeatureDialogs', () => {
     expect(registry.routeConnectorPick('c1', {})).toBe(false);
     expect(registry.routeTimelinePick(ROW)).toBe(false);
     expect(registry.routeSketchPick('w1')).toBe(false);
+  });
+
+  it('registers the sheet metal Tab for tab rows, opened from the Sheet Metal menu after Rules, finishing a sketch as Extrude does', () => {
+    const dialog = registry.get('tab')!;
+    expect(dialog.editRowTypes).toEqual(['tab']);
+    expect(registry.forParsedFeature('tab')).toBe(dialog);
+    // A sheet metal tool has no create-group button: its cell in the Sheet Metal menu opens it.
+    expect(dialog.toolbarButton).toBeNull();
+    const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
+    expect(main).toMatch(/new TabFeatureService\(container, viewer,\s*sheetMetalMenu\.add\(\{\s*id: 'tab',\s*label: 'Tab',\s*iconSrc: iconUrl\('tab'\),[^}]*order: 10,/);
+    expect(existsSync(fileURLToPath(new URL('../public/icons/tab.png', import.meta.url)))).toBe(true);
+    // The rules dialog takes each render first: the tab reads its thickness off those rows.
+    expect(registry.ids.indexOf('tab')).toBe(registry.ids.indexOf('sheet-metal-rules') + 1);
+
+    // A new tab holds the viewport for its sketch and regions; a click is its own only with the scope slot armed.
+    const service = arm('tab');
+    expect(dialog.isPicking).toBe(true);
+    expect(registry.routeClick('s1', FACE)).toBe(false);
+    service.scopePicking = true;
+    expect(registry.routeClick('s1', FACE)).toBe(true);
+    expect(takers('click')).toEqual(['tab']);
+    expect(registry.routeSketchPick('w1')).toBe(true);
+    expect(registry.routeTimelinePick(ROW)).toBe(true);
+    // An edit takes picks for its scope alone.
+    Object.assign(service, { editing: true, scopePicking: false });
+    expect(dialog.isPicking).toBe(false);
+    // Armed from a sketch, it keeps the sketch toolbar pinned until it is applied.
+    Object.assign(service, { editing: false, suspended: true });
+    expect(registry.pinsSketchToolbar).toBe(true);
   });
 
   it('registers Thicken for thicken rows, opened first from the Surfaces menu with its icon, with the claims of a surface row and a scope', () => {

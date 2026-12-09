@@ -51,6 +51,12 @@ describe('icon artwork', () => {
     }
   });
 
+  it('shows a tab row with its own artwork, 64 px like the rest of the set', () => {
+    expect(resolveIconName('tab', 'tab')).toBe('tab');
+    const png = readFileSync(iconPath('tab'));
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([64, 64]);
+  });
+
   it('has the default icon on disk, since it backstops every missing PNG', () => {
     expect(existsSync(fileURLToPath(new URL(`../public/${DEFAULT_ICON_SRC}`, import.meta.url)))).toBe(true);
   });

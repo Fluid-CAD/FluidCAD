@@ -687,6 +687,7 @@ export async function getTextPreview(
 export type FeatureGhostRequest =
   | ExtrudeGhostRequest
   | RibGhostRequest
+  | TabGhostRequest
   | HoleGhostRequest
   | RevolveGhostRequest
   | SweepGhostRequest
@@ -840,6 +841,26 @@ export type RibGhostRequest = {
    * Edit mode: the edited rib's own call site — the scene already contains
    * that rib, so the kernel unwinds its fusion before conforming the ghost.
    */
+  exclude?: { filePath: string; line: number };
+};
+
+/**
+ * The flat wall a tab would build: the sketch's regions, as thick as the
+ * rules of the part the statement lands in. `thickness` stands in for those
+ * rules while the part states none (the dialog's own Thickness field, which
+ * Apply writes as the `sheetMetal(…)` statement ahead of the tab).
+ */
+export type TabGhostRequest = {
+  feature: 'tab';
+  op: 'add' | 'new';
+  side: TabSide;
+  /** The producing statement of the profile sketch. */
+  profile: { filePath: string; line: number };
+  /** The region picks, as an extrude's: absent builds every region. */
+  regions?: RegionPick[];
+  /** The thickness to build with while the part has no rules; absent or null otherwise. */
+  thickness?: string | null;
+  /** Edit mode: the edited tab's own call site, whose material the scene already holds. */
   exclude?: { filePath: string; line: number };
 };
 
@@ -3485,6 +3506,54 @@ export async function applyRib(options: RibApplyOptions): Promise<ApplyFeatureRe
 }
 
 // ---------------------------------------------------------------------------
+// Tab (sheet metal)
+// ---------------------------------------------------------------------------
+
+/** The side of the sketch plane a tab's thickness goes to: the sketch normal's, the other (`.flip()`), or half each (`.symmetric()`). */
+export type TabSide = 'one' | 'flip' | 'symmetric';
+
+/** The tab options the dialog edits, shared by create and edit applies. A tab removes nothing. */
+export type TabOptionValues = {
+  op: 'add' | 'new';
+  side: TabSide;
+};
+
+export type TabApplyOptions = TabOptionValues & {
+  profile: ExtrudeSketchProfileRef;
+  /** The picked profile regions, as an extrude's; empty writes no chain. */
+  regions?: RegionPick[];
+  /** The solid statements the `.scope(…)` chain names; empty writes no chain. */
+  scope?: SketchSourceRef[];
+  /**
+   * The sheet's thickness, as an expression: sent only when the part the
+   * statement lands in states no rules. The server then writes
+   * `sheetMetal(<thickness>)` first and the tab after it, in one edit.
+   */
+  thickness?: string;
+  /** Render the statement preview without applying. */
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Ask the server to write (or, with `preview`, just render) a `tab(…)`
+ * statement consuming a sketch profile. Same endpoint and response shape as
+ * {@link applyFeature}.
+ */
+export async function applyTab(options: TabApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'tab',
+    op: options.op,
+    side: options.side,
+    profile: options.profile,
+    regions: options.regions,
+    scope: options.scope,
+    thickness: options.thickness,
+    preview: options.preview,
+  }, options.signal);
+}
+
+// ---------------------------------------------------------------------------
 // Hole
 // ---------------------------------------------------------------------------
 
@@ -4812,6 +4881,8 @@ export type FeatureSourcesResult =
    * — empty when the rib fuses with the whole scene.
    */
   | { ok: true; feature: 'rib'; spine: SourceSlotRef; scope: SourceSlotRef[] }
+  /** A tab: its profile sketch, plus the solid statements its `.scope(…)` names. */
+  | { ok: true; feature: 'tab'; profile: SourceSlotRef; scope: SourceSlotRef[] }
   /**
    * A hole: its placements in argument order — a connector by its statement,
    * anything else opaque — plus the solid statements its `.scope(…)` names.
@@ -5330,6 +5401,15 @@ export type ParsedFeatureStatement =
       guidesArg: string;
     }
   | ({ feature: 'sheet-metal-rules' } & SheetMetalRulesValues)
+  | (ParsedScopeChain & ParsedRegionChain & {
+      feature: 'tab';
+      op: 'add' | 'new';
+      side: TabSide;
+      /** The profile argument as written, or null for the last sketch, taken implicitly. */
+      profileText: string | null;
+      /** The `.rules(…)` argument as written, or null when the tab follows the part's rules. */
+      rulesText: string | null;
+    })
   | {
       feature: 'bridge';
       /** The from end, verbatim: an edge's or a curve's `.start()` / `.end()`, or a point. */
@@ -5820,6 +5900,38 @@ export async function applyRibEdit(
     newVariables: options.newVariables,
     spine: options.spine,
     scope: options.scope,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type TabEditOptions = TabOptionValues & EditSessionFields & {
+  /** Re-sourced profile sketch; omitted keeps the statement's own. */
+  profile?: BoundSketchProfileRef;
+  /** Full replacement scope list, as an extrude edit's: an empty list drops the chain. */
+  scope?: ScopeTargetRef[];
+  /** Full replacement region pick list, as an extrude edit's: an empty list drops the chain. */
+  regions?: RegionPick[];
+  /** The profile sketch the picks belong to — needed when the list changes. */
+  regionSketch?: { filePath: string; line: number };
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/** Rewrite the tab statement at `edit` in place. */
+export async function applyTabEdit(
+  edit: FeatureEditTarget,
+  options: TabEditOptions,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'tab',
+    edit,
+    expectedStatement: options.expectedStatement,
+    op: options.op,
+    side: options.side,
+    profile: options.profile,
+    scope: options.scope,
+    regions: options.regions,
+    regionSketch: options.regionSketch,
     preview: options.preview,
   }, options.signal);
 }

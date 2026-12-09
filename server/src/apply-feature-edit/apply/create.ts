@@ -7,6 +7,7 @@ import {
   ensureSymbolImport,
   findEditableCallAt,
   findEnclosingPart,
+  findPartAt,
   getJavaScriptParser,
   indentOf,
   spliceCode,
@@ -26,7 +27,15 @@ import { projectedCurveCreateError } from '../features/projected-curve.ts';
 import { offsetCurveCreateError } from '../features/offset-curve.ts';
 import { offsetSurfaceCreateError } from '../features/offset-surface.ts';
 import { bridgeCreateError } from '../features/bridge.ts';
-import { renderSheetMetalRulesStatement, sheetMetalRulesError, SHEET_METAL_RULES_CALLEE } from '../features/sheet-metal-rules.ts';
+import {
+  renderSheetMetalRulesStatement,
+  sheetMetalRulesError,
+  SHEET_METAL_RULES_CALLEE,
+  StatedRules,
+  type SheetMetalRulesOptions,
+} from '../features/sheet-metal-rules.ts';
+import { tabCreateError } from '../features/tab.ts';
+import { relocateCallLines } from '../call-site-relocation.ts';
 import { fillCreateError } from '../features/fill.ts';
 import { deleteFaceCreateError } from '../features/delete-face.ts';
 import { COMPOSITE_CURVE_FEATURE, compositeCurveCreateError } from '../features/composite-curve.ts';
@@ -225,15 +234,12 @@ export async function applyCreateEdit(
     if (refusal || spec.producers.length > 0 || spec.parts.length > 0) {
       return { newCode: code, error: `malformed sheet metal rules edit spec${refusal ? `: ${refusal}` : ''}` };
     }
-    return appendTopLevelStatement(
-      code,
-      () => renderSheetMetalRulesStatement(rules!),
-      SHEET_METAL_RULES_CALLEE,
-      spec.newVariables,
-      spec.activePart,
-      undefined,
-      spec.position,
-    );
+    return writeRulesStatement(code, rules!, spec.activePart, spec.position, spec.newVariables);
+  } else if (spec.feature === 'tab') {
+    const refusal = tabCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
+    }
   } else if (spec.feature === 'bridge') {
     // Each end an edge's selector part or a bound curve with its start or
     // end, or a staged sketch point; a literal zero or negative magnitude
@@ -831,9 +837,22 @@ export async function applyCreateEdit(
     return { newCode: code, error: landed.error };
   }
   result = landed.newCode;
-  result = customImport
+  const imported = customImport
     ? await customImport.ensure(result)
     : await ensureSymbolImport(result, statementCallee(spec), moduleForImport(statementCallee(spec)));
+  if (spec.feature === 'tab' && spec.tab!.rules) {
+    // After the tab's own import, so the module's import names the rules
+    // first, as the part does. The part the tab landed in held its line
+    // through every edit before the import: they all went into its body,
+    // or onto lines that already existed.
+    const stated = await stateMissingRules(imported, spec.tab!.rules, await relocatedPartLine(result, imported, partLine));
+    if (stated.error) {
+      return { newCode: code, error: stated.error };
+    }
+    result = stated.newCode;
+  } else {
+    result = imported;
+  }
   const imports = new Set(spec.imports ?? []);
   if (spec.rawArgs?.trim()) {
     for (const symbol of importsForRawArgs(spec.rawArgs)) {
@@ -847,6 +866,58 @@ export async function applyCreateEdit(
     result = await ensureSymbolImport(result, symbol, moduleForImport(symbol));
   }
   return { newCode: result };
+}
+
+/**
+ * Write a rules statement where nothing it reads from exists yet: in the
+ * part at `partLoc`, or the file's top level without one, at `position`.
+ */
+function writeRulesStatement(
+  code: string,
+  rules: SheetMetalRulesOptions,
+  partLoc: { line: number; column: number } | undefined,
+  position: ApplyFeatureEditSpec['position'],
+  newVariables?: ApplyFeatureEditSpec['newVariables'],
+): Promise<ApplyFeatureEditResult> {
+  return appendTopLevelStatement(
+    code,
+    () => renderSheetMetalRulesStatement(rules),
+    SHEET_METAL_RULES_CALLEE,
+    newVariables,
+    partLoc,
+    undefined,
+    position,
+  );
+}
+
+/** The line of the part at `partLine` of `before` once an import was written above it; null for no part. */
+async function relocatedPartLine(before: string, after: string, partLine: number | null): Promise<number | null> {
+  if (partLine === null || before === after) {
+    return partLine;
+  }
+  return (await relocateCallLines(before, after, [partLine]))?.get(partLine) ?? partLine;
+}
+
+/**
+ * State `rules` at the top of the part starting on `partLine` — of the
+ * file, when null — unless that scope states rules already: a tool written
+ * into a part with none brings them, and never a second set.
+ */
+async function stateMissingRules(code: string, rules: SheetMetalRulesOptions, partLine: number | null): Promise<ApplyFeatureEditResult> {
+  const parser = await getJavaScriptParser();
+  const tree = parser.parse(code);
+  let scope = tree.rootNode;
+  if (partLine !== null) {
+    const part = findPartAt(tree, splitLines(code), partLine);
+    if ('error' in part) {
+      return { newCode: code, error: part.error };
+    }
+    scope = part.body;
+  }
+  if (StatedRules.in(scope)) {
+    return { newCode: code };
+  }
+  return writeRulesStatement(code, rules, partLine === null ? undefined : { line: partLine, column: 0 }, 'top');
 }
 
 /**

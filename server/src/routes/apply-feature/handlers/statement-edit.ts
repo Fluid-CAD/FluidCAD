@@ -98,6 +98,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       ...(request.extrudeProfile ? [request.extrudeProfile] : []),
       ...CurveProfile.statements(request.profileCurves ?? []),
       ...(request.ribSpine ? [request.ribSpine] : []),
+      ...(request.tabProfile ? [request.tabProfile] : []),
       ...(request.scope ?? []).flatMap(t => t.kind === 'feature' ? [t.loc] : []),
       ...(request.sweepPath?.kind === 'sketch' ? [request.sweepPath] : []),
       ...(request.sweepProfile ? [request.sweepProfile] : []),
@@ -284,6 +285,10 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       }
       edit.extrude!.profile = { kind: 'selector', part: foldSynthesis(synthesis) };
     }
+    if (request.tabProfile) {
+      edit.tab!.profile = { kind: 'sketch', producer: sketchRef(request.tabProfile, 's') };
+      edit.tab!.regionSketch = { line: request.tabProfile.line, column: request.tabProfile.column };
+    }
     if (request.ribSpine) {
       edit.rib!.spine = { kind: 'sketch', producer: sketchRef(request.ribSpine, 's') };
     }
@@ -301,7 +306,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
             featureType: 'feature', nameHint: 'f', bind: true,
           }),
         });
-      const scoped = edit.rib ?? edit.extrude ?? edit.sweep ?? edit.loft ?? edit.revolve ?? edit.hole ?? edit.thicken;
+      const scoped = edit.rib ?? edit.extrude ?? edit.sweep ?? edit.loft ?? edit.revolve ?? edit.hole ?? edit.thicken ?? edit.tab;
       if (scoped) {
         scoped.scope = scopeTargets;
       }

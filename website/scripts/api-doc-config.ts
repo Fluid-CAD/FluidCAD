@@ -80,6 +80,7 @@ export const categoryPositions: Record<FeatureCategory, number> = {
 export const features: FeatureEntry[] = [
   // Sheet metal (fluidcad/sheet-metal)
   { name: 'sheetMetal', displayName: 'sheetMetal', category: 'sheet-metal', sourceFile: 'core/sheet-metal/sheet-metal.ts', interfaceName: 'SheetMetalFunction', returnType: 'ISheetMetalRules', relatedGuide: '/docs/sheet-metal/introduction', sidebarPosition: 1 },
+  { name: 'tab', displayName: 'tab', category: 'sheet-metal', sourceFile: 'core/sheet-metal/tab.ts', interfaceName: 'TabFunction', returnType: 'ITab', relatedGuide: '/docs/sheet-metal/tab', sidebarPosition: 2 },
 
   // 2D Sketching — Basic Geometry
   { name: 'line', displayName: 'line', category: '2d', sourceFile: 'core/2d/line.ts', interfaceName: 'LineFunction', returnType: 'ISolvedLine', relatedGuide: '/docs/sketching/introduction', sidebarPosition: 1 },
@@ -210,6 +211,7 @@ export const types: TypeEntry[] = [
   { name: 'IFill', displayName: 'Fill', sourceFile: 'core/interfaces.ts', extendsType: 'ISurfaceResult', sidebarPosition: 12.798 },
   { name: 'IDeleteFace', displayName: 'DeleteFace', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.799 },
   { name: 'ISheetMetalRules', displayName: 'SheetMetalRules', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.7995 },
+  { name: 'ITab', displayName: 'Tab', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.7996 },
   { name: 'IHole', displayName: 'Hole', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.8 },
   { name: 'IText', displayName: 'Text', sourceFile: 'core/interfaces.ts', extendsType: 'IExtrudableGeometry', sidebarPosition: 17.5 },
   { name: 'IOffset', displayName: 'Offset', sourceFile: 'core/interfaces.ts', extendsType: 'IExtrudableGeometry', sidebarPosition: 32 },
@@ -398,6 +400,7 @@ export const typeDisplayNameMap: Record<string, string> = {
   'IFill': 'Fill',
   'IDeleteFace': 'DeleteFace',
   'ISheetMetalRules': 'SheetMetalRules',
+  'ITab': 'Tab',
   'IHole': 'Hole',
   'IText': 'Text',
   'IOffset': 'Offset',

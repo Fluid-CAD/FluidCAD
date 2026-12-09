@@ -20,7 +20,7 @@ export class SceneTypes {
     'delete-face', 'draft', 'extrude', 'fill', 'fillet', 'fuse', 'helix', 'hole', 'intersection-curve', 'load', 'loft',
     'mirror', 'offset-curve', 'offset-surface', 'projected-curve', 'remove', 'repeat-circular', 'repeat-linear',
     'repeat-matrix', 'revolve', 'rib', 'rotate', 'section', 'sheet-metal-rules', 'shell', 'sphere', 'split', 'split-cutter',
-    'subtract', 'sweep', 'thicken', 'translate', 'wrap',
+    'subtract', 'sweep', 'tab', 'thicken', 'translate', 'wrap',
     // Selections, datums and references
     'axis', 'connector', 'exposed', 'fixed-location', 'frozen-geometry', 'lazy-vertex', 'plane',
     'select', 'static',

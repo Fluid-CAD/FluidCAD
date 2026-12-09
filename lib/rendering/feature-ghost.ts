@@ -52,6 +52,9 @@ import { VertexPointSynthesizer } from "../selection/vertex-synthesis.js";
 import { sketchGeometryOwner } from "../features/2d/projection.js";
 import { FaceOperand, type BodyFaces, type HeldFace } from "../helpers/face-operand.js";
 import { DirectionInput } from "../helpers/direction-input.js";
+import { Tab, type WallUnder } from "../features/sheet-metal/tab.js";
+import { SheetMetalRules } from "../features/sheet-metal/rules.js";
+import { SheetMetalPart } from "../features/sheet-metal/sheet-metal-part.js";
 import { BuildError } from "../common/build-error.js";
 import { describeError } from "../common/describe-error.js";
 import {
@@ -119,6 +122,7 @@ import { mmTol } from "../units/tolerance.js";
 export type FeatureGhostRequest =
   | ExtrudeGhostRequest
   | RibGhostRequest
+  | TabGhostRequest
   | HoleGhostRequest
   | RevolveGhostRequest
   | SweepGhostRequest
@@ -227,6 +231,29 @@ export type GhostExtrudeTargetRef =
   | { kind: 'first-face' }
   | { kind: 'last-face' }
   | { kind: 'face'; shapeId: string; index: number };
+
+export type TabGhostRequest = {
+  feature: 'tab';
+  op: 'add' | 'new';
+  flip: boolean;
+  symmetric: boolean;
+  /** The producing statement of the profile sketch. */
+  profile: { filePath: string; line: number };
+  /** The dialog's region picks, as an extrude's. */
+  regions?: RegionPick[];
+  /**
+   * The thickness the dialog asks for while the part states no rules: it
+   * will write the `sheetMetal()` with the tab. Null reads the thickness
+   * from the rules the part states.
+   */
+  thickness: number | null;
+  /**
+   * Edit mode: the edited tab's own call site. The wall its sketch was
+   * drawn on has since merged with the tab, so it is read from what that
+   * tab found when it built.
+   */
+  exclude?: { filePath: string; line: number };
+};
 
 export type RibGhostRequest = {
   feature: 'rib';
@@ -1190,7 +1217,7 @@ export type FeatureGhostResult =
     solids: GhostSolid[];
     /** Connector frames the ghost places — only a copy of connectors has any. */
     frames?: GhostFrame[];
-    /** A custom feature's values its `derive()` fixed from the picks, by name — the dialog locks their rows. Absent when it fixed none. */
+    /** A custom feature's values its `derive()` fixed from the picks, by name — the dialog locks their rows; a tab's `onWall` when its sketch lies on a wall. Absent when nothing was fixed. */
     derived?: Record<string, FeatureScalar>;
     /** What the build of these values would warn of (`SceneObject.getWarnings`), for the dialog to show beside the preview. Absent when there is nothing. */
     warnings?: string[];
@@ -1272,6 +1299,9 @@ function buildFeatureGhostInUnit(
   }
   if (request.feature === 'rib') {
     return meshGhostBodies(buildRibGhost(scene, request), meshConfig);
+  }
+  if (request.feature === 'tab') {
+    return meshGhostBodies(buildTabGhost(scene, request), meshConfig);
   }
   if (request.feature === 'hole') {
     return meshGhostBodies(buildHoleGhost(scene, request), meshConfig);
@@ -1436,7 +1466,7 @@ function meshGhostBodies(built: GhostBuild, meshConfig: MeshSettings): FeatureGh
         });
       }
     }
-    return { ok: true, solids };
+    return { ok: true, solids, ...(built.derived ? { derived: built.derived } : {}) };
   } finally {
     for (const shape of built.solids) {
       shape.dispose();
@@ -3456,6 +3486,8 @@ type GhostBuild =
     /** What every body is drawn as, when the dialog's own add/remove color is not it. */
     kind?: GhostSolid['kind'];
     matchLines?: (solid: Shape) => number[][];
+    /** What the build settled from the picks, for the dialog to follow (`FeatureGhostResult.derived`). */
+    derived?: Record<string, FeatureScalar>;
   }
   | { reason: string; surface?: boolean };
 
@@ -3942,6 +3974,73 @@ function ghostStockSolids(
       .flatMap(obj => obj.getShapes(undefined, 'solid', asOf));
   }
   return sceneSolids(scene);
+}
+
+/**
+ * A tab's preview: the profile swept by the thickness of the rules the part
+ * states (or the one the dialog asks for while it states none), to the side
+ * the statement's build would take — into the wall for a sketch drawn on
+ * one. What the build refuses is refused here in its words.
+ */
+function buildTabGhost(scene: Scene, request: TabGhostRequest): GhostBuild {
+  const profile = findProfile(scene, request.profile);
+  const sketch = Tab.sketchOf(profile as unknown as SceneObject | null);
+  if (!profile || !sketch) {
+    return { reason: 'That sketch is not in the rendered scene.' };
+  }
+  const plane = profile.getPlane();
+  if (!plane) {
+    return { reason: 'The profile has no plane.' };
+  }
+  const objects = allObjects(scene);
+  const part = SheetMetalPart.partOf(sketch);
+  const stated = objects.filter((object): object is SheetMetalRules =>
+    object instanceof SheetMetalRules && SheetMetalPart.partOf(object) === part && object.getResolved() !== null);
+  const thickness = stated.length > 0 ? stated[stated.length - 1].getResolved()!.thickness : request.thickness;
+  if (thickness === null || !(thickness > 0)) {
+    return { reason: 'tab() needs sheet metal rules.', surface: true };
+  }
+
+  let wall: WallUnder | null;
+  try {
+    const edited = request.exclude
+      ? objectsAt(scene, request.exclude).find((object): object is Tab => object instanceof Tab && object.getSource() === profile)
+      : undefined;
+    const built = edited?.builtWallUnder();
+    wall = built !== undefined ? built : Tab.wallUnderSketch(sketch, plane, thickness, objects);
+  } catch (err) {
+    if (err instanceof BuildError) {
+      return { reason: err.diagnostic, surface: true };
+    }
+    throw err;
+  }
+
+  const geometries = profileEdges(profile);
+  const picked = pickedRegionFaces(profile, plane, request.regions);
+  const sweep = Tab.sweep(thickness, wall, request.flip, request.symmetric);
+  try {
+    const built = withPickedScratch(buildExtrudeGhostSolids({ getGeometries: () => geometries, getPlane: () => plane }, {
+      op: request.op,
+      distance: sweep.distance,
+      distance2: null,
+      symmetric: sweep.symmetric,
+      draft: null,
+      endOffset: null,
+      drill: true,
+      thin: null,
+      throughAllLength: 0,
+      faces: picked?.faces,
+    }), picked);
+    if (built.refusal) {
+      disposeBuilt(built);
+      return { reason: 'tab() needs a closed profile.', surface: true };
+    }
+    // On a wall the side is the wall's: the dialog takes its Side row away.
+    return wall ? { ...built, derived: { onWall: true } } : built;
+  } catch (err) {
+    disposePicked(picked);
+    throw err;
+  }
 }
 
 function buildRibGhost(scene: Scene, request: RibGhostRequest): GhostBuild {

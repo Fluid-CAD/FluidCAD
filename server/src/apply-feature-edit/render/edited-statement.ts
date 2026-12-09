@@ -48,6 +48,7 @@ import { SurfaceProfiles } from '../features/surface-profile.ts';
 import { renderSweepStatement, sweepPathEdit } from '../features/sweep.ts';
 import { renderTextStatement, textLiteralBlank, textOptionsNeedPath, validTextStatementOptions } from '../features/text.ts';
 import { renderEditedThicken } from '../features/thicken.ts';
+import { renderEditedTab } from '../features/tab.ts';
 import { renderWrapStatement } from '../features/wrap.ts';
 import { CustomFeatureStatement } from '../features/custom.ts';
 import { profileArguments, type ParsedFeatureStatement } from '../parse/parsed-statement.ts';
@@ -632,6 +633,9 @@ export function renderEditedStatement(
   }
   if (parsed.feature === 'thicken') {
     return renderEditedThicken(parsed, spec, varFor);
+  }
+  if (parsed.feature === 'tab') {
+    return renderEditedTab(parsed, spec, varFor);
   }
   if (parsed.feature === 'text') {
     const opts = spec.edit?.text;

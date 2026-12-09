@@ -12,6 +12,7 @@ import { ExtrudeBase } from "../features/extrude-base.js";
 import { ExtrudeToFace } from "../features/extrude-to-face.js";
 import { Revolve } from "../features/revolve.js";
 import { Wrap } from "../features/wrap.js";
+import { Tab } from "../features/sheet-metal/tab.js";
 import { Thicken } from "../features/thicken.js";
 import { Helix } from "../features/helix.js";
 import { AxisObjectBase } from "../features/axis-renderable-base.js";
@@ -116,6 +117,8 @@ export type FeatureSources =
    * `'none'` scope that names no statements).
    */
   | { feature: 'rib'; spine: SourceSlot; scope: SourceSlot[] }
+  /** A tab: its profile sketch by call site, plus the solid statements its `.scope(…)` names. */
+  | { feature: 'tab'; profile: SourceSlot; scope: SourceSlot[] }
   /**
    * A hole: its placements in argument order — a connector by call site,
    * anything else (a sketch point, an anchored vertex) opaque so the dialog
@@ -465,6 +468,15 @@ export function resolveFeatureSources(
         ok: true,
         feature: 'rib',
         spine: resolver.sketchSlot(feature.spine instanceof Sketch ? feature.spine : null),
+        scope: resolver.statementSlots(feature.scopeObjects()),
+      };
+    }
+    // Tab extends ExtrudeBase — its case must come first.
+    if (feature instanceof Tab) {
+      return {
+        ok: true,
+        feature: 'tab',
+        profile: resolver.extrudeProfileSlot(feature),
         scope: resolver.statementSlots(feature.scopeObjects()),
       };
     }

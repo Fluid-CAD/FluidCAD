@@ -84,7 +84,7 @@ const SHAPE_SYMBOLS = new Set<string>([
  * The sheet metal tools (fluidcad/sheet-metal). A test compares the list
  * with the exports of `lib/core/sheet-metal/index.ts`.
  */
-const SHEET_METAL_SYMBOLS = new Set<string>(['sheetMetal']);
+const SHEET_METAL_SYMBOLS = new Set<string>(['sheetMetal', 'tab']);
 
 /**
  * The SDK's generated definitions (fluidcad/sdk) a model file uses: a

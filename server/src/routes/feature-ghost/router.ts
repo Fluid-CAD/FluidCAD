@@ -87,7 +87,7 @@ import { ValueScope } from './value-scope.ts';
 import type { GlobalParamCatalog } from '../../global-params/catalog.ts';
 import { isThin, isValueExpr, isValueExprOrNull, type ValueExpr } from './values.ts';
 import {
-  BAND_FEATURES, BRIDGE_CONTINUITIES, EXCLUDING_FEATURES, FEATURES, OPS, PLANE_TYPES, PROFILE_FEATURES, PROJECTION_KEEPS, PROJECTION_MODES, SHELL_JOINS, SURFACE_FEATURES,
+  BAND_FEATURES, BRIDGE_CONTINUITIES, EXCLUDING_FEATURES, FEATURES, OPS, PLANE_TYPES, PROFILE_FEATURES, PROJECTION_KEEPS, PROJECTION_MODES, SHELL_JOINS, SURFACE_FEATURES, TAB_OPS, TAB_SIDES,
   SPLIT_KEEPS, type GhostBody,
 } from './vocabulary.ts';
 
@@ -304,6 +304,16 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         return;
       }
       toFace = parsed;
+    }
+    // The tab has no cut, and one choice of side where an extrude has flags.
+    const isTab = body.feature === 'tab';
+    if (isTab && !TAB_OPS.includes(body.op as string)) {
+      res.status(400).json({ success: false, reason: 'Invalid op' });
+      return;
+    }
+    if (isTab && (typeof body.side !== 'string' || !TAB_SIDES.includes(body.side))) {
+      res.status(400).json({ success: false, reason: 'Invalid side' });
+      return;
     }
     const isRib = body.feature === 'rib';
     let spineRef: { filePath: string; line: number } | null = null;
@@ -1034,6 +1044,23 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
           }
           : null,
       };
+    } else if (isTab) {
+      // Absent, the thickness is the rules' of the part; given, it is the
+      // one the dialog will state, which the rules refuse at zero or below.
+      if (thickness !== null && thickness <= 0) {
+        res.status(400).json({ success: false, reason: 'Invalid thickness' });
+        return;
+      }
+      request = {
+        feature: 'tab',
+        op: body.op as 'add' | 'new',
+        flip: body.side === 'flip',
+        symmetric: body.side === 'symmetric',
+        profile: profileRef!,
+        regions,
+        thickness,
+        ...(exclude ? { exclude } : {}),
+      };
     } else if (isRib) {
       if (thickness === null || thickness === 0) {
         res.status(400).json({ success: false, reason: 'Invalid thickness' });
@@ -1134,6 +1161,9 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
       // What the build of these values would warn of: the dialog says it
       // beside the preview.
       ...(result.warnings ? { warnings: result.warnings } : {}),
+      // What the build settled from the picks (a tab's sketch lying on a
+      // wall): the dialog follows it.
+      ...(result.derived ? { derived: result.derived } : {}),
       // The bodies stand in for what the build refuses, in these words: the
       // dialog draws them as feedback and says the refusal beside them.
       ...(result.approximate ? { approximate: result.approximate } : {}),

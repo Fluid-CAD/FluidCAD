@@ -17,6 +17,7 @@ import { handleProjectedCurve } from './handlers/projected-curve.ts';
 import { handleOffsetCurve } from './handlers/offset-curve.ts';
 import { handleBridge } from './handlers/bridge.ts';
 import { handleSheetMetalRules } from './handlers/sheet-metal-rules.ts';
+import { handleTab } from './handlers/tab.ts';
 import { handleCompositeCurve } from './handlers/composite-curve.ts';
 import { handleThicken } from './handlers/thicken.ts';
 import { handleOffsetSurface } from './handlers/offset-surface.ts';
@@ -209,6 +210,14 @@ export function registerApplyFeatureEndpoint(router: Router, services: ApplyFeat
     // reference no geometry and open the part they are written in.
     if (feature === 'sheet-metal-rules') {
       await handleSheetMetalRules(ctx, req, res);
+      return;
+    }
+
+    // The tab — `tab(profile)` — takes a sketch as an extrude does, a side
+    // of its plane and an operation; its thickness is the rules', which it
+    // brings along into a part that states none.
+    if (feature === 'tab') {
+      await handleTab(ctx, req, res);
       return;
     }
 

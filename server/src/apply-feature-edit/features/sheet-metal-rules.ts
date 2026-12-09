@@ -1,7 +1,8 @@
 // sheetMetal(thickness): option types, statement rendering, chain parsing and the request check.
 
-import type { TSNode } from '../../code-editor/index.ts';
+import { chainRootCallee, getJavaScriptParser, walkTree, type TSNode } from '../../code-editor/index.ts';
 import { anyValueArg, objectLiteralEntries } from '../ast/args.ts';
+import { sameNode } from '../ast/nodes.ts';
 import type { ChainSegment } from '../ast/chain.ts';
 import type { ChainParse } from '../parse/parsed-statement.ts';
 import { formatValue, validValueExpr, type ValueExpr } from '../value-expr.ts';
@@ -9,6 +10,49 @@ import { WordOption } from './word-option.ts';
 
 /** The callee a rules statement calls. */
 export const SHEET_METAL_RULES_CALLEE = 'sheetMetal';
+
+/**
+ * The rules statements a file holds. Rules are a part's: the tools of a
+ * part follow the ones its body states, the tools outside every part the
+ * ones stated at the top level.
+ */
+export class StatedRules {
+  /**
+   * Whether `scope` — a part's callback body, or the file's root — states
+   * rules. A part's own rules are not the file's: under the root, the
+   * statements of the part bodies are left out.
+   */
+  static in(scope: TSNode): boolean {
+    return StatedRules.calls(scope).some(call => !StatedRules.inPartBelow(call, scope));
+  }
+
+  /** How many rules statements `code` holds, in every scope. */
+  static async count(code: string): Promise<number> {
+    const parser = await getJavaScriptParser();
+    return StatedRules.calls(parser.parse(code).rootNode).length;
+  }
+
+  private static calls(scope: TSNode): TSNode[] {
+    const calls: TSNode[] = [];
+    for (const node of walkTree(scope)) {
+      const fn = node.type === 'call_expression' ? node.childForFieldName('function') : null;
+      if (fn?.type === 'identifier' && fn.text === SHEET_METAL_RULES_CALLEE) {
+        calls.push(node);
+      }
+    }
+    return calls;
+  }
+
+  /** Whether `node` sits in the body of a `part()` that is itself inside `scope`. */
+  private static inPartBelow(node: TSNode, scope: TSNode): boolean {
+    for (let current = node.parent; current && !sameNode(current, scope); current = current.parent) {
+      if (current.type === 'call_expression' && chainRootCallee(current) === 'part') {
+        return true;
+      }
+    }
+    return false;
+  }
+}
 
 /** The shape of the cut at the end of a bend, the default first. */
 export const BEND_RELIEFS = ['rectangle', 'obround', 'tear'] as const;

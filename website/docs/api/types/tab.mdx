@@ -1,0 +1,229 @@
+---
+sidebar_position: 12.7996
+title: "Tab"
+description: "The Tab type. Extends SceneObject."
+---
+
+# Tab
+
+Extends [`SceneObject`](/docs/api/types/scene-object)
+
+
+<details>
+<summary>Inherited from [`SceneObject`](/docs/api/types/scene-object)</summary>
+
+### name()
+
+```ts
+name(value: string): this
+```
+
+Sets a custom display name for this object, overriding the default type-based name.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `value` | string | The display name to assign. |
+
+
+</details>
+
+## Methods
+
+### flip()
+
+```ts
+flip(): this
+```
+
+Puts the thickness on the other side of the sketch plane. It has no
+effect, and warns, when the sketch lies on a wall: the tab is then
+added inside that wall's thickness.
+
+---
+
+### symmetric()
+
+```ts
+symmetric(): this
+```
+
+Puts half the thickness on each side of the sketch plane. It has no
+effect, and warns, when the sketch lies on a wall.
+
+---
+
+### region()
+
+```ts
+region(...names: string[]): this
+```
+
+Fills only the named regions of the sketch, by the names their
+`region()` declarations gave them.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...names` | string[] | The names of the regions to fill. *(optional)* |
+
+---
+
+### rules()
+
+```ts
+rules(rules: SheetMetalRules): this
+```
+
+Follows these rules instead of the nearest `sheetMetal()` before the
+statement.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `rules` | [SheetMetalRules](/docs/api/types/sheet-metal-rules) | What `sheetMetal()` returned. |
+
+---
+
+### add()
+
+```ts
+add(): this
+```
+
+Fuses the tab with the bodies it touches (the default). Use `.scope()`
+to name the bodies it may fuse with.
+
+---
+
+### 'new'()
+
+```ts
+'new'(): this
+```
+
+Keeps the tab as a body of its own, even where it touches another.
+
+---
+
+### scope()
+
+```ts
+scope(...objects: SceneObject[]): this
+```
+
+Limits the bodies the tab fuses with.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...objects` | [SceneObject](/docs/api/types/scene-object)[] | The bodies it may fuse with. *(optional)* |
+
+---
+
+### startFaces()
+
+```ts
+startFaces(...args: (number | FaceFilter)[]): ISelection
+```
+
+Selects the tab's face on the sketch plane's side.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| FaceFilter)[] | Numeric indices or `FaceFilterBuilder` instances to filter the selection. *(optional)* |
+
+---
+
+### endFaces()
+
+```ts
+endFaces(...args: (number | FaceFilter)[]): ISelection
+```
+
+Selects the tab's face on the other side, the thickness away from the start face.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| FaceFilter)[] | Numeric indices or `FaceFilterBuilder` instances to filter the selection. *(optional)* |
+
+---
+
+### sideFaces()
+
+```ts
+sideFaces(...args: (number | FaceFilter)[]): ISelection
+```
+
+Selects the narrow faces round the thickness: along the outline and round every hole.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| FaceFilter)[] | Numeric indices or `FaceFilterBuilder` instances to filter the selection. *(optional)* |
+
+---
+
+### bendFaces()
+
+```ts
+bendFaces(...args: (number | FaceFilter)[]): ISelection
+```
+
+Selects the faces of the bends the statement built. A tab is flat and has none.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| FaceFilter)[] | Numeric indices or `FaceFilterBuilder` instances to filter the selection. *(optional)* |
+
+---
+
+### startEdges()
+
+```ts
+startEdges(...args: (number | EdgeFilter)[]): ISelection
+```
+
+Selects the edges of the start face.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| EdgeFilter)[] | Numeric indices or `EdgeFilterBuilder` instances to filter the selection. *(optional)* |
+
+---
+
+### endEdges()
+
+```ts
+endEdges(...args: (number | EdgeFilter)[]): ISelection
+```
+
+Selects the edges of the end face.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| EdgeFilter)[] | Numeric indices or `EdgeFilterBuilder` instances to filter the selection. *(optional)* |
+
+---
+
+### sideEdges()
+
+```ts
+sideEdges(...args: (number | EdgeFilter)[]): ISelection
+```
+
+Selects the edges that run through the thickness, between the start and the end face.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| EdgeFilter)[] | Numeric indices or `EdgeFilterBuilder` instances to filter the selection. *(optional)* |
+

@@ -186,21 +186,23 @@ export class SheetMetalRulesService {
    * as a new one would be ({@link partStatesRules}).
    */
   statesRulesAround(target: { filePath?: string; line: number }): boolean {
+    return this.rulesAround(target) !== null;
+  }
+
+  /** The rules the statement at `target` follows, read as {@link statesRulesAround} reads them; null when there are none. */
+  rulesAround(target: { filePath?: string; line: number }): SceneObjectRender | null {
     const row = this.sceneObjects.find(candidate => candidate.type !== SHEET_METAL_RULES_ROW
       && candidate.sourceLocation?.line === target.line
       && (target.filePath === undefined || candidate.sourceLocation.filePath === target.filePath));
     if (!row) {
-      return this.partStatesRules;
+      return this.existingRules();
     }
     const byId = new Map(this.sceneObjects.filter(candidate => candidate.id != null).map(candidate => [candidate.id, candidate]));
     let part: SceneObjectRender | undefined = row;
     while (part && part.type !== 'part') {
       part = part.parentId != null ? byId.get(part.parentId) : undefined;
     }
-    const scope = part?.id ?? null;
-    return this.sceneObjects.some(candidate => candidate.type === SHEET_METAL_RULES_ROW
-      && candidate.sourceLocation != null && candidate.package == null
-      && (candidate.parentId ?? null) === scope);
+    return this.lastRulesIn(part?.id ?? null);
   }
 
   /** The row of the statement at `target`, if the scene still holds one. */
@@ -211,12 +213,26 @@ export class SheetMetalRulesService {
   }
 
   /**
+   * The rules a statement written in `part` follows: the last `sheetMetal()`
+   * row that part holds, or the file's top level for null. Null when it
+   * states none, or when the scene shows no such part.
+   */
+  rulesInPart(part: { filePath?: string; line: number } | null): SceneObjectRender | null {
+    const scope = part ? this.partRowAt(part)?.id : null;
+    return scope === undefined ? null : this.lastRulesIn(scope);
+  }
+
+  /**
    * The rules the launcher edits: the last `sheetMetal()` row on screen that
    * a statement of this file wrote — in the active part when there is one,
    * since that is where a new statement would go.
    */
   private existingRules(): SceneObjectRender | null {
-    const scope = this.scopeOfNewStatement();
+    return this.lastRulesIn(this.scopeOfNewStatement());
+  }
+
+  /** The last rules row a statement of this file wrote under `scope` (a part's id, null for the top level), or anywhere for undefined. */
+  private lastRulesIn(scope: string | null | undefined): SceneObjectRender | null {
     for (let i = this.sceneObjects.length - 1; i >= 0; i--) {
       const row = this.sceneObjects[i];
       if (row.type !== SHEET_METAL_RULES_ROW || !row.sourceLocation || row.package != null) {
@@ -227,6 +243,13 @@ export class SheetMetalRulesService {
       }
     }
     return null;
+  }
+
+  /** The row of the `part()` statement at `part`, if the scene shows it. */
+  private partRowAt(part: { filePath?: string; line: number }): SceneObjectRender | undefined {
+    return this.sceneObjects.find(candidate => candidate.type === 'part'
+      && candidate.sourceLocation?.line === part.line
+      && (part.filePath === undefined || candidate.sourceLocation.filePath === part.filePath));
   }
 
   /**
@@ -242,10 +265,7 @@ export class SheetMetalRulesService {
     if (!part) {
       return null;
     }
-    const row = this.sceneObjects.find(candidate => candidate.type === 'part'
-      && candidate.sourceLocation?.line === part.line
-      && (part.filePath === undefined || candidate.sourceLocation.filePath === part.filePath));
-    return row?.id ?? undefined;
+    return this.partRowAt(part)?.id ?? undefined;
   }
 
   private async refreshScopeVariables(): Promise<void> {

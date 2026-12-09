@@ -11,6 +11,7 @@ import type { RegionCrossingRefSpec, RegionItemRefSpec, RegionPickSpec } from '.
 export type FeatureGhostRequest =
   | ExtrudeGhostRequest
   | RibGhostRequest
+  | TabGhostRequest
   | HoleGhostRequest
   | RevolveGhostRequest
   | SweepGhostRequest
@@ -131,6 +132,25 @@ export type RibGhostRequest = {
   /** The `.scope(…)` solids by producing statement; empty means every solid. */
   scope: { filePath: string; line: number }[];
   /** Edit mode: the edited rib's call site — its fusion is unwound. */
+  exclude?: { filePath: string; line: number };
+};
+
+export type TabGhostRequest = {
+  feature: 'tab';
+  op: 'add' | 'new';
+  flip: boolean;
+  symmetric: boolean;
+  /** The producing statement of the profile sketch. */
+  profile: { filePath: string; line: number };
+  /** The dialog's region picks, as an extrude's. */
+  regions?: RegionPickSpec[];
+  /**
+   * The thickness the dialog asks for while the part states no rules: it
+   * will write the `sheetMetal()` with the tab. Null reads the thickness
+   * from the rules the part states.
+   */
+  thickness: number | null;
+  /** Edit mode: the edited tab's own call site — the wall it merged with is read as that tab found it. */
   exclude?: { filePath: string; line: number };
 };
 

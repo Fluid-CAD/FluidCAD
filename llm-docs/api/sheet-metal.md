@@ -4,7 +4,7 @@ title: sheetMetal(thickness)
 summary: States the sheet metal rules of a part — the sheet's thickness, the inside bend radius, the K-factor, the bend and corner reliefs and the minimal gap. It builds no geometry; the sheet metal tools after it in the same part follow it. Imported from fluidcad/sheet-metal, not fluidcad/core.
 tags: [api, 3d, sheet-metal, rules]
 symbols: [sheetMetal]
-seeAlso: [api/part, api/param, api/types/sheet-metal-rules, concepts/units]
+seeAlso: [api/tab, api/part, api/param, api/types/sheet-metal-rules, concepts/units]
 ---
 
 # sheetMetal

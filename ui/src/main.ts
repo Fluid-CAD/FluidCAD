@@ -71,6 +71,7 @@ import { CompositeCurveFeatureService } from './interactive/create-feature/compo
 import { ThickenFeatureService } from './interactive/create-feature/thicken-service';
 import { SheetMetalRulesService, SHEET_METAL_RULES_ROW } from './interactive/create-feature/sheet-metal-rules-service';
 import { SheetMetalToolLock } from './interactive/create-feature/sheet-metal-tool-lock';
+import { TabFeatureService, type TabPlace } from './interactive/create-feature/tab-service';
 import { PlaneFeatureService } from './interactive/create-feature/plane-service';
 import { isPlaneStatementRow } from './interactive/create-feature/plane-bases';
 import { FinishSketchButton } from './interactive/create-feature/finish-sketch-button';
@@ -2922,12 +2923,37 @@ const sheetMetalRulesService = new SheetMetalRulesService(container, viewer,
     onResumeSketchUI: resumeSketchForFeature,
     activePart: () => activePartTracker.location,
     // A part that states its rules already has them edited, not stated twice.
-    onEditRow: (row) => {
-      if (currentRail?.kind !== 'part' || !currentRail.timeline.editRow(row)) {
-        sheetMetalRulesService.enter();
-      }
-    },
+    onEditRow: (row) => openSheetMetalRules(row),
   });
+/** Open the Rules dialog over `rules`, the row of a part's own statement, or for a new statement without one. */
+function openSheetMetalRules(rules: SceneObjectRender | null): void {
+  if (!rules || currentRail?.kind !== 'part' || !currentRail.timeline.editRow(rules)) {
+    sheetMetalRulesService.enter();
+  }
+}
+const tabService = new TabFeatureService(container, viewer,
+  sheetMetalMenu.add({
+    id: 'tab',
+    label: 'Tab',
+    iconSrc: iconUrl('tab'),
+    tip: 'Make a flat wall of the sheet from a sketch',
+    order: 10,
+  }),
+  {
+    onEnter: () => {
+      enterPartDialog('tab');
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+    // The thickness is the rules': the dialog shows what the part states and links to where it is stated.
+    rulesFor: (tab) => rulesOfTab(tab),
+    onEditRules: (tab) => openSheetMetalRules(rulesOfTab(tab)),
+  });
+/** The rules row a tab follows: those around an existing statement, or of the part a new one lands in. */
+function rulesOfTab(tab: TabPlace): SceneObjectRender | null {
+  return 'statement' in tab ? sheetMetalRulesService.rulesAround(tab.statement) : sheetMetalRulesService.rulesInPart(tab.part);
+}
 // A sheet metal part's body cannot be moved, turned or copied as it is: the
 // three tools are off, saying why, while such a part is the active one.
 const sheetMetalToolLock = new SheetMetalToolLock(
@@ -3166,6 +3192,7 @@ PartFeatureDialogs.register(featureDialogs, {
   fill: fillService,
   deleteFace: deleteFaceService,
   sheetMetalRules: sheetMetalRulesService,
+  tab: tabService,
   repeat: repeatService,
   copy: copyService,
   mirror: mirrorService,

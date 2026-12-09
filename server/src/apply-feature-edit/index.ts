@@ -57,6 +57,16 @@ export {
 } from './features/extrude.ts';
 export { renderRibStatement, type RibEditOptions } from './features/rib.ts';
 export {
+  renderCreatedTab,
+  TAB_CALLEE,
+  validTabOperation,
+  validTabSide,
+  type TabEdit,
+  type TabEditOptions,
+  type TabOperation,
+  type TabSide,
+} from './features/tab.ts';
+export {
   HOLE_FITS,
   HoleRefSlots,
   renderHolePlacementExprs,
@@ -381,6 +391,7 @@ export {
   renderSheetMetalRulesStatement,
   sheetMetalRulesError,
   sheetMetalRulesFromRequest,
+  StatedRules,
   type BendRelief,
   type CornerRelief,
   type SheetMetalRulesOptions,

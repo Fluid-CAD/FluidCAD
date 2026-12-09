@@ -14,7 +14,7 @@ export type SheetMetalRulesRead =
 
 /** The engine's default K-factor and, in millimetres, its default minimal gap. */
 const DEFAULT_K_FACTOR = 0.45;
-const DEFAULT_GAP_MM = 0.1;
+export const DEFAULT_GAP_MM = 0.1;
 
 /** What a bend is built with where nothing overrides it; null where the value it follows is not a number. */
 export type BendDefaults = { radius: number | null; kFactor: number; reliefDepth: number | null; reliefWidth: number | null };
@@ -42,7 +42,7 @@ export const BEND_RELIEF_PICTOGRAMS: Record<BendRelief, string> = {
 };
 
 /** The corner reliefs: two flanges leaving the corner of a wall, seen flat, and the cut where their bends meet. */
-const CORNER_RELIEF_PICTOGRAMS: Record<CornerRelief, string> = {
+export const CORNER_RELIEF_PICTOGRAMS: Record<CornerRelief, string> = {
   square: pictogram('M3 3H13V8H10.5V13.5H16V11H21V21'),
   round: pictogram('M3 3H13V8A3.6 3.6 0 1 0 16 11H21V21'),
   closed: pictogram('M3 3H13V11H21V21'),

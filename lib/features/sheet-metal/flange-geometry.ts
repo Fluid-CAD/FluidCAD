@@ -35,7 +35,7 @@ export type FlangeOptions = {
   placement: EdgePlacement;
   relief: BendReliefShape;
   reliefSize: BendReliefSize;
-  /** The width of a tear's cut. */
+  /** The gap kept between walls that meet at a corner, and the width of a tear's cut. */
   gap: number;
 };
 
@@ -52,6 +52,8 @@ export type FlangeLayout = {
   /** The wall's length past the end of the bend. */
   wallLength: number;
   reliefs: FlangeRelief[];
+  /** How far into the wall, from the edge, a corner relief at one of its ends reaches; none without one. */
+  cornerReach?: number;
 };
 
 /**
@@ -96,7 +98,19 @@ export class FlangeGeometry {
    * end, and the range with it.
    */
   static moved(site: FlangeSite, range: EdgeRange, matrix: Matrix4): { site: FlangeSite; range: EdgeRange } {
-    const { frame } = site;
+    const moved = FlangeGeometry.movedFrame(site.frame, matrix);
+    return {
+      site: { frame: moved.frame, side: site.side },
+      range: moved.reversed ? FlangeGeometry.reversedRange(range, site.frame.length) : range,
+    };
+  }
+
+  /**
+   * `frame` moved by `matrix`. A mirror turns the frame's hand, so the
+   * moved frame is read from the other end of its edge (`reversed`): a
+   * position `s` along it is then `frame.length - s` along the moved one.
+   */
+  static movedFrame(frame: EdgeFrame, matrix: Matrix4): { frame: EdgeFrame; reversed: boolean } {
     const origin = frame.origin.transform(matrix);
     const direction = (vector: Vector3d): Vector3d => {
       const tip = new Point(frame.origin.x + vector.x, frame.origin.y + vector.y, frame.origin.z + vector.z).transform(matrix);
@@ -106,14 +120,35 @@ export class FlangeGeometry {
     const outward = direction(frame.outward);
     const up = direction(frame.up);
     if (along.cross(up).dot(outward) > 0) {
-      return { site: { frame: { origin, along, outward, up, length: frame.length }, side: site.side }, range };
+      return { frame: { origin, along, outward, up, length: frame.length }, reversed: false };
     }
     return {
-      site: {
-        frame: { origin: origin.add(along.multiply(frame.length)), along: along.multiply(-1), outward, up, length: frame.length },
-        side: site.side,
-      },
-      range: { start: frame.length - range.start - range.length, length: range.length },
+      frame: { origin: origin.add(along.multiply(frame.length)), along: along.multiply(-1), outward, up, length: frame.length },
+      reversed: true,
+    };
+  }
+
+  /** `range` along an edge of `length`, read from the edge's other end. */
+  static reversedRange(range: EdgeRange, length: number): EdgeRange {
+    return { start: length - range.start - range.length, length: range.length };
+  }
+
+  /** `layout` as a copy moved by `matrix` builds it: its frame, its ranges and its reliefs moved with it. */
+  static movedLayout(layout: FlangeLayout, matrix: Matrix4): FlangeLayout {
+    const length = layout.site.frame.length;
+    const moved = FlangeGeometry.movedFrame(layout.site.frame, matrix);
+    const range = (r: EdgeRange) => moved.reversed ? FlangeGeometry.reversedRange(r, length) : r;
+    return {
+      ...layout,
+      site: { frame: moved.frame, side: layout.site.side },
+      range: range(layout.range),
+      spec: { ...layout.spec, frame: moved.frame, range: range(layout.spec.range) },
+      reliefs: layout.reliefs.map(relief => ({
+        ...relief,
+        site: moved.reversed
+          ? { ...relief.site, frame: moved.frame, at: length - relief.site.at, away: relief.site.away === 1 ? -1 : 1 }
+          : { ...relief.site, frame: moved.frame },
+      })),
     };
   }
 
@@ -290,7 +325,7 @@ export class FlangeGeometry {
   /** How far into the wall, from the edge, the flange's trim and reliefs cut. */
   static cutDepth(layout: FlangeLayout): number {
     const deepest = Math.max(0, ...layout.reliefs.map(relief => ReliefOps.reach(relief.type, relief.size)));
-    return -layout.bendLine + deepest;
+    return Math.max(-layout.bendLine + deepest, layout.cornerReach ?? 0);
   }
 
   /** The rules' values with the statement's overrides over them. */
@@ -300,6 +335,7 @@ export class FlangeGeometry {
       length: number | null; angle: number; position: FlangePosition; measure: FlangeMeasure;
       radius?: number; kFactor?: number; placement: EdgePlacement;
       relief?: BendReliefShape; reliefSize?: { depth?: number; width?: number };
+      gap?: number;
     },
   ): FlangeOptions {
     return {
@@ -315,7 +351,7 @@ export class FlangeGeometry {
         depth: stated.reliefSize?.depth ?? rules.reliefDepth,
         width: stated.reliefSize?.width ?? rules.reliefWidth,
       },
-      gap: rules.gap,
+      gap: stated.gap ?? rules.gap,
     };
   }
 }

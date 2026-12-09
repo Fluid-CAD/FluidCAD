@@ -1,3 +1,4 @@
+import type { SelectionBoundaryRef } from '../../api';
 import type { SceneObjectRender, SubSelection } from '../../types';
 import type { SelectedEntity } from '../../viewer';
 import type { PickChannels, PickOutcome } from './schema/schema-pickers';
@@ -21,8 +22,9 @@ export type ExtraRowHighlight = {
  * something under the cursor ({@link hover}) — the hover into it, and what
  * it answers lands as an operand row's pick does. It hands the border on
  * only when its panel adds it to the hand-on (`armable(…, { handsOn: true })`);
- * a double-click or a right-click group never grows it, and a
- * double-click's two clicks are not read back across it. The picks only it
+ * a right-click group never grows it, a double-click only a row that takes
+ * one ({@link takeDoubleClick}), and a double-click's two clicks are not
+ * read back across it. The picks only it
  * takes (a plane quad, a connector gizmo, a world axis it shows, the end an
  * anchor suggestion locks) it lands itself through {@link onPick}, which
  * the service sets.
@@ -44,6 +46,13 @@ export interface ExtraPickRow {
   aim(armed: boolean): void;
   /** A viewport click while armed; the answer may wait on the engine. */
   takeClick(shapeId: string, sub: NonNullable<SubSelection>): Promise<PickOutcome>;
+  /**
+   * A double-click while armed, after its two clicks have reached
+   * {@link takeClick}: a row that holds a list grows it by the group the
+   * pick belongs to (`before`: an edit session's boundary). A row without
+   * it takes no double-click.
+   */
+  takeDoubleClick?(shapeId: string, sub: NonNullable<SubSelection>, before?: SelectionBoundaryRef): Promise<PickOutcome>;
   /**
    * The cursor rests on (or moves along) a face, an edge or a vertex while
    * the row is armed — `null` when it left them: a row that floats

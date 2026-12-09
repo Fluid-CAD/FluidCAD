@@ -1,7 +1,9 @@
 // flange request validation (create and edit).
 
 import {
+  FLANGE_CORNER_RELIEF,
   FLANGE_FROM,
+  FLANGE_MITER,
   FLANGE_OPERATION,
   FLANGE_POSITION,
   FLIP,
@@ -18,30 +20,30 @@ import { validateHelixOption } from './helix.ts';
 import type { RepeatPlaneInput } from './repeat.ts';
 
 /**
- * The flange request: the one edge of a wall it grows from — or a narrow
- * face of one — picked in the viewport, where its wall ends — at a length,
- * or on a target, the mirror's plane shapes — and its options.
+ * The flange request: the edges of a wall it grows from — or narrow faces
+ * of one — picked in the viewport, one or more, where its walls end — at a
+ * length, or on a target, the mirror's plane shapes — and its options.
  */
 export type FlangeRequest = FlangeOptions & {
-  edge: Pick;
+  edges: Pick[];
   length: ValueExpr | null;
   upTo: RepeatPlaneInput | null;
 };
 
 /**
- * An edit of a flange: every option restated; the edge absent to keep the
- * statement's own argument, else re-picked; the target kept as written,
- * re-sourced, or null for a wall with a length — the request's, else the
- * one the statement has.
+ * An edit of a flange: every option restated; the edges absent to keep the
+ * statement's own argument, else re-picked, the whole argument; the target
+ * kept as written, re-sourced, or null for a wall with a length — the
+ * request's, else the one the statement has.
  */
 export type FlangeEditRequest = FlangeOptions & {
-  edge?: Pick;
+  edges?: Pick[];
   length: ValueExpr | null;
   upTo: { kind: 'keep' } | RepeatPlaneInput | null;
 };
 
-/** The refusal of an edge that is no one pick. */
-const EDGE_SHAPE = 'edge must be {kind: "edge"|"face", shapeId, index}: one edge of a wall, or a narrow face of one';
+/** The refusal of edges that are no list of picks. */
+const EDGES_SHAPE = 'edges must be a list of one or more {kind: "edge"|"face", shapeId, index}: edges of a wall, or narrow faces of one';
 
 /** A field a request leaves out reads as null: the option is left to its default. */
 const optional = (value: unknown): ValueExpr | null => (value === undefined || value === null ? null : value as ValueExpr);
@@ -51,6 +53,15 @@ function validateEdge(raw: any): Pick | null {
   return raw?.kind === 'edge' || raw?.kind === 'face'
     ? validatePick({ shapeId: raw.shapeId, sub: { type: raw.kind, index: raw.index } })
     : null;
+}
+
+/** The picked edges, each as {@link validateEdge} reads it; null unless a non-empty list of them. */
+function validateEdges(raw: unknown): Pick[] | null {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return null;
+  }
+  const picks = raw.map(validateEdge);
+  return picks.every((pick): pick is Pick => pick !== null) ? picks : null;
 }
 
 /** The target a wall ends on: an origin plane, a plane statement by call site, or a picked face. */
@@ -118,6 +129,14 @@ export function validateFlangeOptions(body: any): FlangeOptions | { error: strin
   if ('error' in from) {
     return from;
   }
+  const miter = FLANGE_MITER.fromRequest(body?.miter);
+  if ('error' in miter) {
+    return miter;
+  }
+  const cornerRelief = FLANGE_CORNER_RELIEF.fromRequest(body?.cornerRelief);
+  if ('error' in cornerRelief) {
+    return cornerRelief;
+  }
   const options: FlangeOptions = {
     op: op.value,
     angle: optional(body?.angle),
@@ -128,6 +147,9 @@ export function validateFlangeOptions(body: any): FlangeOptions | { error: strin
     kFactor: optional(body?.kFactor),
     placement: placementOf(body?.placement),
     relief: reliefOf(body?.relief),
+    miter: miter.value,
+    gap: optional(body?.gap),
+    cornerRelief: cornerRelief.value,
   };
   const refusal = flangeOptionsError(options);
   return refusal ? { error: refusal } : options;
@@ -139,9 +161,9 @@ function validateLength(body: any): { value: ValueExpr | null } | { error: strin
 }
 
 export function validateFlange(body: any): FlangeRequest | { error: string } {
-  const edge = validateEdge(body?.edge);
-  if (!edge) {
-    return { error: EDGE_SHAPE };
+  const edges = validateEdges(body?.edges);
+  if (!edges) {
+    return { error: EDGES_SHAPE };
   }
   const options = validateFlangeOptions(body);
   if ('error' in options) {
@@ -156,7 +178,7 @@ export function validateFlange(body: any): FlangeRequest | { error: string } {
   if (extent) {
     return { error: extent };
   }
-  const request: FlangeRequest = { ...options, edge, length: length.value, upTo: null };
+  const request: FlangeRequest = { ...options, edges, length: length.value, upTo: null };
   if (!hasTarget) {
     return request;
   }
@@ -165,8 +187,8 @@ export function validateFlange(body: any): FlangeRequest | { error: string } {
 }
 
 /**
- * An edit's fields: the options as a create sends them; the edge absent to
- * keep the statement's own; `upTo` `{kind: "keep"}` to keep the statement's
+ * An edit's fields: the options as a create sends them; the edges absent to
+ * keep the statement's own argument; `upTo` `{kind: "keep"}` to keep the statement's
  * target, a target to re-source it, null for a wall with a length; the
  * length absent to keep the statement's own — which the transform checks
  * the statement has.
@@ -177,12 +199,12 @@ export function validateFlangeEdit(body: any): FlangeEditRequest | { error: stri
     return options;
   }
   const request: FlangeEditRequest = { ...options, length: null, upTo: null };
-  if (body?.edge !== undefined && body?.edge !== null) {
-    const edge = validateEdge(body.edge);
-    if (!edge) {
-      return { error: EDGE_SHAPE };
+  if (body?.edges !== undefined && body?.edges !== null) {
+    const edges = validateEdges(body.edges);
+    if (!edges) {
+      return { error: EDGES_SHAPE };
     }
-    request.edge = edge;
+    request.edges = edges;
   }
   const length = validateLength(body);
   if ('error' in length) {

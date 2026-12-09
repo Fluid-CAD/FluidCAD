@@ -13,17 +13,20 @@ import type { SceneObjectRender } from '../src/types';
 import type { SelectedEntity, Viewer } from '../src/viewer';
 import { FakeSelectionServer } from './fixtures/fake-selection-server';
 
-// The sheet metal Flange dialog: `flange(length, edge)`, a wall along a
+// The sheet metal Flange dialog: `flange(length, edges)`, a wall along each
 // straight edge of an existing wall, joined to it by a bend. The Edge row
-// takes one edge of a solid, or the narrow face along it; the length is
+// takes edges of a solid, or the narrow faces along them — a double-click
+// the whole group an edge belongs to; the length is
 // typed (Blind) or found by a plane or a face (Up to); then the angle, the
 // side, the position against the plane of the edge, what the length is
 // measured from, the Width group — the five placements of a flange narrower
 // than its edge, a switch between them leaving the flange where it is — and
-// the overrides of the part's rules for this bend. The bend and the wall
-// preview as added material; each answer carries the edge as the flange
-// reads it, which the service keeps for what is drawn on the model along
-// it and moves the flange's ends by.
+// the overrides of the part's rules for this bend; with several edges the
+// gap and the mitre of their corners. The bends and the walls preview as
+// added material; each answer carries every edge as the flange reads it,
+// which the service keeps for what is drawn on the model along the one on
+// show — the picked edge last under the pointer — and moves the flange's
+// ends by.
 //
 // The dialog talks to a stubbed network (FakeSelectionServer): it stands on
 // the operand-row service, which the shared worker would bind to another
@@ -127,8 +130,8 @@ function stubCell() {
   return cell;
 }
 
-type Role = 'tabs' | 'end-tabs' | 'position-tabs' | 'from-tabs' | 'relief-choice';
-type Field = 'length' | 'angle' | 'width' | 'start' | 'end' | 'radius' | 'k-factor' | 'relief-depth' | 'relief-width';
+type Role = 'tabs' | 'end-tabs' | 'position-tabs' | 'from-tabs' | 'relief-choice' | 'corner-relief-choice';
+type Field = 'length' | 'angle' | 'width' | 'start' | 'end' | 'radius' | 'k-factor' | 'relief-depth' | 'relief-width' | 'gap';
 
 const choicesOf = (row: Element) =>
   [...row.querySelectorAll<HTMLButtonElement>('button')].filter(b => b.dataset.role !== 'choice-trigger');
@@ -182,6 +185,11 @@ function mount(opts: { rules?: SceneObjectRender | null; objects?: SceneObjectRe
       flip.checked = !flip.checked;
       flip.dispatchEvent(new Event('change', { bubbles: true }));
     },
+    toggleMiter: () => {
+      const miter = el<HTMLInputElement>('miter');
+      miter.checked = !miter.checked;
+      miter.dispatchEvent(new Event('change', { bubbles: true }));
+    },
     place: (kind: 'full' | 'centred' | 'start' | 'end' | 'both') => {
       const select = el<HTMLSelectElement>('placement');
       select.value = kind;
@@ -192,6 +200,15 @@ function mount(opts: { rules?: SceneObjectRender | null; objects?: SceneObjectRe
       service.handleClick(entity.shapeId, entity.sub);
       await vi.advanceTimersByTimeAsync(0);
     },
+    /** A viewport double-click: its two clicks, then the gesture. */
+    doubleClick: async (entity: SelectedEntity) => {
+      service.handleClick(entity.shapeId, entity.sub);
+      service.handleClick(entity.shapeId, entity.sub);
+      await vi.advanceTimersByTimeAsync(0);
+      await service.handleDoubleClick(entity.shapeId, entity.sub);
+      await vi.advanceTimersByTimeAsync(0);
+    },
+    hover: (entity: SelectedEntity | null) => service.handleHover(entity?.shapeId ?? null, entity?.sub ?? null, 0, 0),
     apply: async () => {
       el('apply').click();
       await vi.advanceTimersByTimeAsync(0);
@@ -219,15 +236,17 @@ const EDGE = { kind: 'edge', shapeId: 'wall', index: 3 };
 
 /** What a new flange writes with every control on its default. */
 const DEFAULTS = {
-  feature: 'flange', op: 'add', edge: EDGE, length: 20, upTo: null, angle: 90, flip: false,
+  feature: 'flange', op: 'add', edges: [EDGE], length: 20, upTo: null, angle: 90, flip: false,
   position: 'material-inside', from: 'outer', radius: null, kFactor: null, placement: { kind: 'full' }, relief: null,
+  miter: true, gap: null, cornerRelief: null,
 };
 
 /** The preview request of the same flange. */
 const GHOST_DEFAULTS = {
-  feature: 'flange', op: 'add', edge: EDGE, length: 20, upTo: null, angle: 90, flip: false,
+  feature: 'flange', op: 'add', edges: [EDGE], length: 20, upTo: null, angle: 90, flip: false,
   position: 'material-inside', from: 'outer', radius: null, kFactor: null,
   width: null, offset: null, offsetFrom: 'start', inset: null, relief: null, reliefDepth: null, reliefWidth: null,
+  miter: true, gap: null, cornerRelief: null,
 };
 
 /** The edge as a preview answers it: a 100 edge along X, the flange over `spanStart`…`spanStart + spanLength` of it. */
@@ -274,9 +293,15 @@ describe('Flange — opening from the Sheet Metal menu', () => {
     expect(rig.el('position-tabs').querySelectorAll('svg path[stroke-dasharray]')).toHaveLength(3);
     expect(rig.labels('from-tabs')).toEqual(['Outer', 'Inner', 'Bend']);
     expect(rig.labels('relief-choice')).toEqual(['From the rules', 'Rectangle', 'Obround', 'Tear']);
+    expect(rig.labels('corner-relief-choice')).toEqual(['From the rules', 'Square', 'Round', 'Closed']);
+    // Each corner relief is drawn; a dropdown, as four tabs do not fit the dialog's width.
+    expect(rig.el('corner-relief-choice').querySelectorAll('svg')).not.toHaveLength(0);
+    expect(rig.el('corner-relief-choice').querySelector('[data-role="choice-trigger"]')).not.toBeNull();
+    // Gap and Mitre are for several edges.
+    expect(rig.shownRole('corners')).toBe(false);
     expect([...rig.el<HTMLSelectElement>('placement').options].map(o => o.textContent))
       .toEqual(['Full', 'Centred', 'From start', 'From end', 'From both ends']);
-    for (const label of ['Flange', 'Edge', 'Pick an edge of a wall', 'Length', 'Angle', 'Flip', 'Position', 'Measure from', 'Width', 'Override rules']) {
+    for (const label of ['Flange', 'Edge', 'Pick edges of a wall', 'Length', 'Angle', 'Flip', 'Position', 'Measure from', 'Width', 'Override rules', 'Corner relief']) {
       expect(rig.panelText()).toContain(label);
     }
     expect(rig.input('length').value).toBe('20');
@@ -313,23 +338,24 @@ describe('Flange — opening from the Sheet Metal menu', () => {
 });
 
 describe('Flange — the edge', () => {
-  it('takes one edge of a solid, a new pick replacing it, and a face as the edge it runs along', async () => {
+  it('takes edges of a solid in the order picked, and a face as the edge it runs along', async () => {
     const rig = mount();
     rig.service.enter();
     await rig.click(edge(3));
     expect(rig.chips('edge')).toEqual(['Picked edge']);
     expect(rig.highlights.at(-1)).toMatchObject({ entities: [edge(3)] });
     await rig.click(edge(7));
-    expect(rig.chips('edge')).toEqual(['Picked edge']);
-    expect(rig.highlights.at(-1)).toMatchObject({ entities: [edge(7)] });
+    expect(rig.chips('edge')).toEqual(['Picked edge', 'Picked edge']);
+    expect(rig.highlights.at(-1)).toMatchObject({ entities: [edge(3), edge(7)] });
     await preview();
-    expect(lastPreview()).toMatchObject({ edge: { kind: 'edge', shapeId: 'wall', index: 7 } });
+    expect(lastPreview()).toMatchObject({ edges: [EDGE, { kind: 'edge', shapeId: 'wall', index: 7 }] });
 
     await rig.click(face(2));
-    expect(rig.chips('edge')).toEqual(['Picked face']);
+    expect(rig.chips('edge')).toEqual(['Picked edge', 'Picked edge', 'Picked face']);
     await preview();
-    expect(lastPreview()).toMatchObject({ edge: { kind: 'face', shapeId: 'wall', index: 2 } });
-    expect(lastGhost()).toMatchObject({ edge: { kind: 'face', shapeId: 'wall', index: 2 } });
+    const three = [EDGE, { kind: 'edge', shapeId: 'wall', index: 7 }, { kind: 'face', shapeId: 'wall', index: 2 }];
+    expect(lastPreview()).toMatchObject({ edges: three });
+    expect(lastGhost()).toMatchObject({ edges: three });
   });
 
   it('lets go of the edge on a second click on it or its chip\'s ✕, and Apply then asks for one', async () => {
@@ -498,7 +524,7 @@ describe('Flange — Blind and Up to', () => {
     expect(lastPreview()).toMatchObject({ upTo: { kind: 'face', entity: face(5) } });
     expect(lastGhost()).toMatchObject({ upTo: { kind: 'face', shapeId: 'wall', index: 5 } });
     // The edge keeps its own pick: the face went to the armed row.
-    expect(lastPreview()).toMatchObject({ edge: EDGE });
+    expect(lastPreview()).toMatchObject({ edges: [EDGE] });
 
     expect(rig.service.handleTimelinePick(rowOf('pl'))).toBe(true);
     expect(rig.chips('target')).toEqual(['Plane']);
@@ -904,12 +930,154 @@ describe('Flange — moving the flange along its edge', () => {
   });
 });
 
+describe('Flange — several edges', () => {
+  const EDGE_7 = { kind: 'edge', shapeId: 'wall', index: 7 };
+
+  /** Two edges as a preview answers them: the first 100 long along X, the second 60 long along Y. */
+  const twoFrames = (spanStart = 0, spanLength = 100) => {
+    const second = {
+      originX: 100, originY: 0, originZ: 2, alongX: 0, alongY: 1, alongZ: 0, outwardX: 1, outwardY: 0, outwardZ: 0,
+      upX: 0, upY: 0, upZ: 1, edgeLength: 60, spanStart: 0, spanLength: 60,
+    };
+    const first = derived(spanStart, spanLength);
+    return {
+      edgeCount: 2, ...first,
+      ...Object.fromEntries(Object.entries(first).map(([key, value]) => [`frame0.${key}`, value])),
+      ...Object.fromEntries(Object.entries(second).map(([key, value]) => [`frame1.${key}`, value])),
+    };
+  };
+  const secondFrame: FlangeEdgeFrame = {
+    origin: [100, 0, 2], along: [0, 1, 0], outward: [1, 0, 0], up: [0, 0, 1], edgeLength: 60, spanStart: 0, spanLength: 60,
+  };
+
+  it('takes an edge back off the list on a second click on it, or on its chip\'s ✕', async () => {
+    const rig = await open();
+    await rig.click(edge(7));
+    await rig.click(edge(5));
+    await rig.click(edge(7));
+    await preview();
+    expect(lastPreview()).toMatchObject({ edges: [EDGE, { kind: 'edge', shapeId: 'wall', index: 5 }] });
+    rig.removeChip('edge');
+    await preview();
+    expect(lastPreview()).toMatchObject({ edges: [{ kind: 'edge', shapeId: 'wall', index: 5 }] });
+  });
+
+  it('takes the group of a double-clicked edge — a wall\'s outline —, the edges held staying where they are', async () => {
+    server.bucket = (entity) => ({ members: [3, 4, 5, 6].map(index => ({ shapeId: entity.shapeId, sub: { type: 'edge', index } })) });
+    const rig = await open();
+    await rig.doubleClick(edge(4));
+    expect(server.bodies('api/selection/expand-bucket').at(-1)).toMatchObject({ entity: { shapeId: 'wall', sub: { type: 'edge', index: 4 } } });
+    expect(rig.chips('edge')).toEqual(['Picked edge', 'Picked edge', 'Picked edge', 'Picked edge']);
+    await preview();
+    expect(lastPreview()).toMatchObject({ edges: [3, 4, 5, 6].map(index => ({ kind: 'edge', shapeId: 'wall', index })) });
+    expect(rig.highlights.at(-1)!.entities).toEqual([3, 4, 5, 6].map(index => edge(index)));
+  });
+
+  it('says what a double-click on anything but a solid cannot take, and keeps what it holds on one with no group', async () => {
+    const rig = await open();
+    await rig.doubleClick(edge(4));
+    // No group to take: the seed, toggled on and off by the gesture's two clicks, is where it was.
+    expect(rig.chips('edge')).toEqual(['Picked edge']);
+    expect(rig.message()).toBe('this pick has no classified bucket to expand to');
+  });
+
+  it('shows Gap and Mitre for several edges, and writes square ends, the gap and the corner relief', async () => {
+    const rig = await open();
+    expect(rig.shownRole('corners')).toBe(false);
+    await rig.click(edge(7));
+    expect(rig.shownRole('corners')).toBe(true);
+    expect(rig.input('gap').placeholder).toBe('0.1');
+    expect(rig.el<HTMLInputElement>('miter').checked).toBe(true);
+    await preview();
+    expect(lastPreview()).toMatchObject({ miter: true, gap: null, cornerRelief: null });
+
+    rig.toggleMiter();
+    rig.type('gap', '0.5');
+    rig.tab('corner-relief-choice', 'Round');
+    await preview();
+    const corners = { miter: false, gap: 0.5, cornerRelief: 'round' };
+    expect(lastPreview()).toMatchObject({ edges: [EDGE, EDGE_7], ...corners });
+    expect(lastGhost()).toMatchObject({ edges: [EDGE, EDGE_7], ...corners });
+    await rig.apply();
+    expect(applies()).toEqual([{ ...DEFAULTS, edges: [EDGE, EDGE_7], ...corners }]);
+  });
+
+  it('writes no gap and no square ends for one edge, the corner relief still its own', async () => {
+    const rig = await open();
+    await rig.click(edge(7));
+    rig.toggleMiter();
+    rig.type('gap', '0.5');
+    await rig.click(edge(7));
+    expect(rig.shownRole('corners')).toBe(false);
+    rig.tab('corner-relief-choice', 'Closed');
+    await rig.apply();
+    expect(applies()).toEqual([{ ...DEFAULTS, cornerRelief: 'closed' }]);
+  });
+
+  it('refuses a gap of zero', async () => {
+    const rig = await open();
+    await rig.click(edge(7));
+    rig.type('gap', '0');
+    await preview();
+    await rig.apply();
+    expect(applies()).toEqual([]);
+    expect(rig.message()).toContain('gap');
+  });
+
+  it('shows the distances of the picked edge last under the pointer, and keeps them there', async () => {
+    server.routes.set('api/feature-ghost', () => ({ success: true, solids: [{ kind: 'add', meshes: [] }], derived: twoFrames() }));
+    const rig = await open();
+    await rig.click(edge(7));
+    expect(rig.service.isEdgeHovering).toBe(true);
+    await preview();
+    expect(rig.service.getEdgeFrame()).toEqual(frame());
+
+    rig.hover(edge(7));
+    expect(rig.service.getEdgeFrame()).toEqual(secondFrame);
+    expect(rig.frames.at(-1)).toEqual(secondFrame);
+    // The pointer moves on — off the model, onto an edge that is not picked: the edge on show stays.
+    rig.hover(null);
+    rig.hover(edge(9));
+    expect(rig.service.getEdgeFrame()).toEqual(secondFrame);
+
+    // A distance edited on the model is measured on the edge on show, and every edge takes it.
+    rig.service.setSpanEnd('start', 10);
+    expect(rig.service.getPlacementKind()).toBe('both');
+    expect(rig.dimensions()).toEqual({ start: '10', end: '0' });
+    expect(rig.service.getEdgeFrame()).toEqual({ ...secondFrame, spanStart: 10, spanLength: 50 });
+    await preview();
+    expect(lastGhost()).toMatchObject({ inset: [10, 0] });
+
+    rig.hover(edge(3));
+    expect(rig.service.getEdgeFrame()).toEqual(frame());
+  });
+
+  it('switches to a picked edge the pointer rests on, which the view shows selected and so reports apart from a plain hover', async () => {
+    server.routes.set('api/feature-ghost', () => ({ success: true, solids: [{ kind: 'add', meshes: [] }], derived: twoFrames() }));
+    const rig = await open();
+    await rig.click(edge(7));
+    await preview();
+    expect(rig.service.getEdgeFrame()).toEqual(frame());
+    rig.service.handleSelectedHover(edge(7).shapeId, edge(7).sub);
+    expect(rig.service.getEdgeFrame()).toEqual(secondFrame);
+    rig.service.handleSelectedHover(edge(3).shapeId, edge(3).sub);
+    expect(rig.service.getEdgeFrame()).toEqual(frame());
+  });
+
+  it('follows the pointer only while it holds several edges', async () => {
+    const rig = await open();
+    expect(rig.service.isEdgeHovering).toBe(false);
+    rig.service.exit();
+    expect(rig.service.isEdgeHovering).toBe(false);
+  });
+});
+
 describe('editing a flange', () => {
   const TARGET: FeatureEditTarget = at(8);
   const PARSED: ParsedFeatureOf<'flange'> = {
     feature: 'flange', op: 'add', edgeText: 'tb.endEdges(1)', lengthText: '40', upToText: null, angleText: null,
     flip: false, position: 'material-inside', from: 'outer', radiusText: null, kFactorText: null,
-    placement: { kind: 'full' }, relief: null, rulesText: null,
+    placement: { kind: 'full' }, relief: null, miter: true, gapText: null, cornerRelief: null, rulesText: null,
   };
   // The flange is the scene's fourth row: the session rolls back to just before it.
   const INFO = { index: 3, type: 'flange', expectedStatement: "flange(40, tb.endEdges(1)).name('Flange 1')" };
@@ -918,7 +1086,7 @@ describe('editing a flange', () => {
   /** What an untouched edit of {@link PARSED} restates. */
   const RESTATED = {
     ...EDIT, op: 'add', upTo: null, angle: 90, flip: false, position: 'material-inside', from: 'outer',
-    radius: null, kFactor: null, placement: { kind: 'full' }, relief: null,
+    radius: null, kFactor: null, placement: { kind: 'full' }, relief: null, miter: true, gap: null, cornerRelief: null,
   };
   /** The engine's answer: the statement's edge is edge 3 of the wall. */
   const SOURCES = { ok: true, feature: 'flange', edge: { kind: 'entities', entities: [edge(3)] } };
@@ -957,27 +1125,41 @@ describe('editing a flange', () => {
     expect(lastPreview()).toEqual({ ...RESTATED, preview: true });
     await rig.apply();
     expect(applies()).toEqual([RESTATED]);
-    expect(applies()[0]).not.toHaveProperty('edge');
+    expect(applies()[0]).not.toHaveProperty('edges');
     expect(applies()[0]).not.toHaveProperty('length');
     expect(applies()[0]).not.toHaveProperty('before');
     expect(rig.service.isActive).toBe(false);
   });
 
-  it('writes a re-picked edge against the session boundary, and a changed length', async () => {
+  it('adds a picked edge to the statement\'s own, written against the session boundary, with a changed length', async () => {
     const rig = await openEdit();
     await rig.click(edge(7));
-    expect(rig.chips('edge')).toEqual(['Picked edge']);
+    // The first pick starts from the edge the statement's argument resolved to.
+    expect(rig.chips('edge')).toEqual(['Picked edge', 'Picked edge']);
     rig.type('length', '55');
     await preview();
-    const edited = { ...RESTATED, edge: { kind: 'edge', shapeId: 'wall', index: 7 }, length: 55, before: BOUNDARY };
+    const both = [EDGE, { kind: 'edge', shapeId: 'wall', index: 7 }];
+    const edited = { ...RESTATED, edges: both, length: 55, before: BOUNDARY };
     expect(lastPreview()).toEqual({ ...edited, preview: true });
-    expect(lastGhost()).toMatchObject({ edge: { kind: 'edge', shapeId: 'wall', index: 7 }, length: 55 });
+    expect(lastGhost()).toMatchObject({ edges: both, length: 55 });
 
-    // The chip's ✕ goes back to the statement's own edge.
-    rig.removeChip('edge');
-    expect(rig.chips('edge')).toEqual(['Current: tb.endEdges(1)']);
+    // A click on the statement's own edge takes it off the list.
+    await rig.click(edge(3));
     await rig.apply();
-    expect(applies()).toEqual([{ ...RESTATED, length: 55 }]);
+    expect(applies()).toEqual([{ ...edited, edges: [both[1]] }]);
+  });
+
+  it('empties the row on the ✕ of the statement\'s own chip, for edges picked afresh, and asks for one meanwhile', async () => {
+    const rig = await openEdit();
+    rig.removeChip('edge');
+    expect(rig.chips('edge')).toEqual([]);
+    await rig.apply();
+    expect(rig.message()).toBe('Pick the edge of a wall the flange grows from.');
+    expect(applies()).toEqual([]);
+    await rig.click(edge(7));
+    expect(rig.chips('edge')).toEqual(['Picked edge']);
+    await rig.apply();
+    expect(applies()).toEqual([{ ...RESTATED, edges: [{ kind: 'edge', shapeId: 'wall', index: 7 }], before: BOUNDARY }]);
   });
 
   it.each([
@@ -1013,6 +1195,30 @@ describe('editing a flange', () => {
       ...RESTATED, op: 'new', angle: 60, flip: true, position: 'bend-outside', from: 'inner', radius: 1, kFactor: 'k',
       relief: { type: 'obround', depth: 1, width: null },
     }]);
+  });
+
+  it('reads square ends, a gap and a corner relief back, and shows Gap and Mitre for them over one edge', async () => {
+    const rig = await openEdit({ miter: false, gapText: 'g', cornerRelief: 'round' });
+    expect(rig.shownRole('corners')).toBe(true);
+    expect(rig.el<HTMLInputElement>('miter').checked).toBe(false);
+    expect(rig.input('gap').value).toBe('g');
+    expect(rig.el('corner-relief-choice').querySelector('[data-role="choice-trigger"]')!.textContent).toContain('Round');
+    expect(rig.el<HTMLInputElement>('override-toggle').checked).toBe(true);
+    expect(lastGhost()).toMatchObject({ edges: [EDGE], miter: false, gap: 'g', cornerRelief: 'round' });
+    await rig.apply();
+    expect(applies()).toEqual([{ ...RESTATED, miter: false, gap: 'g', cornerRelief: 'round' }]);
+  });
+
+  it('reopens on a statement of several edges as one chip, lit and previewed as the engine resolved every edge', async () => {
+    const rig = await openEdit({ edgeText: 'tb.endEdges()' }, {
+      ...SOURCES, edge: { kind: 'entities', entities: [edge(3), edge(4), edge(5), edge(6)] },
+    });
+    expect(rig.chips('edge')).toEqual(['Current: tb.endEdges()']);
+    expect(rig.highlights.at(-1)).toMatchObject({ entities: [edge(3), edge(4), edge(5), edge(6)] });
+    expect(rig.shownRole('corners')).toBe(true);
+    expect(lastGhost()).toMatchObject({ edges: [3, 4, 5, 6].map(index => ({ kind: 'edge', shapeId: 'wall', index })) });
+    await rig.apply();
+    expect(applies()).toEqual([RESTATED]);
   });
 
   it('keeps an up-to target as written, previewed as the engine resolved it, until it is re-picked', async () => {

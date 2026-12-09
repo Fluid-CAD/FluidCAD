@@ -16,21 +16,27 @@ interface FlangeFunction {
    * (`.from()` changes that), and the wall the edge is on is trimmed back
    * so the part gets no longer (`.position()` changes that).
    *
+   * Give several edges — a list, or a selection that holds several, such as
+   * the whole outline of a wall — for one wall on each, all alike. Where two
+   * of them meet at an outside corner their walls are mitred (`.miter()`,
+   * `.gap()`) and the corner gets a relief (`.cornerRelief()`, from the
+   * rules). A new flange beside an earlier one gets the corner relief too.
+   *
    * Chain `.angle(60)` for another bend angle, `.radius()` and `.kFactor()`
    * to override the rules for this bend, and `.width(50)`, `.offset(10)`
-   * or `.inset(25, 15)` for a flange narrower than its edge: a bend relief
-   * is then cut at each end of the bend that stops inside the wall
-   * (`.relief()` sets its shape).
+   * or `.inset(25, 15)` for a flange narrower than its edge (on each edge):
+   * a bend relief is then cut at each end of the bend that stops inside the
+   * wall (`.relief()` sets its shape).
    * @param length - The wall's length, greater than 0.
-   * @param edge - One straight edge on the outline of a wall, e.g. `base.endEdges(0)`; a narrow face of the wall is taken as its upper edge.
+   * @param edges - One or more straight edges on the outline of a wall, e.g. `base.endEdges(0)`, `[e1, e2]` or `base.endEdges()`; a narrow face of the wall is taken as its upper edge.
    */
-  (length: NumberParam, edge: ISceneObject): IFlange;
+  (length: NumberParam, edges: ISceneObject | ISceneObject[]): IFlange;
   /**
-   * Adds a wall along a straight edge of a sheet metal part whose length is
-   * set by a target: chain `.upTo(target)`.
-   * @param edge - One straight edge on the outline of a wall.
+   * Adds a wall along one or more straight edges of a sheet metal part
+   * whose length is set by a target: chain `.upTo(target)`.
+   * @param edges - One or more straight edges on the outline of a wall.
    */
-  (edge: ISceneObject): IFlange;
+  (edges: ISceneObject | ISceneObject[]): IFlange;
 }
 
 function build(context: SceneParserContext): FlangeFunction {
@@ -39,24 +45,27 @@ function build(context: SceneParserContext): FlangeFunction {
       throw new Error("flange() is written outside a sketch: it bends a wall up from an edge of a sheet metal part.");
     }
     const refuse = () => new Error(
-      "flange() takes a length and an edge, e.g. flange(40, base.endEdges(0)), or an edge alone with .upTo(…); "
+      "flange() takes a length and an edge (or a list of edges), e.g. flange(40, base.endEdges(0)), or the edges alone with .upTo(…); "
       + `got ${args.map(arg => OperandArguments.describe(arg)).join(', ') || 'nothing'}.`,
     );
     let length: number | null = null;
-    let edge: unknown;
+    let given: unknown;
     if (args.length === 2 && isNumberParam(args[0])) {
       length = resolveParam(args[0]);
-      edge = args[1];
+      given = args[1];
     } else if (args.length === 1) {
-      edge = args[0];
+      given = args[0];
     } else {
       throw refuse();
     }
-    if (!(edge instanceof SceneObject)) {
+    const edges = Array.isArray(given) ? given : [given];
+    if (edges.length === 0 || !edges.every(edge => edge instanceof SceneObject)) {
       throw refuse();
     }
-    context.addSceneObject(edge);
-    const result = new Flange(RulesLookup.capture(context), length, edge);
+    for (const edge of edges as SceneObject[]) {
+      context.addSceneObject(edge);
+    }
+    const result = new Flange(RulesLookup.capture(context), length, edges as SceneObject[]);
     context.addSceneObject(result);
     return result;
   } as FlangeFunction;

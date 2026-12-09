@@ -13,11 +13,12 @@ import { allocateProducerVars, makeProducerMerger, makeSelectorSynthesizer } fro
 import { validateFlange } from '../validate/flange.ts';
 import type { ApplyFeatureRequestContext } from '../context.ts';
 
-// The flange — `flange(length, edge)` — takes one picked edge of a wall, or
-// a narrow face of one, synthesized into the selector that names it; its
-// wall ends at a length or on a target — an origin plane, a plane statement
-// bound to its variable, or a picked face synthesized on its own. The
-// statement lands in the file of the edge's producer.
+// The flange — `flange(length, edges)` — takes the picked edges of a wall,
+// or narrow faces of one, synthesized together into the selectors that name
+// them (a whole outline into its accessor); its walls end at a length or on
+// a target — an origin plane, a plane statement bound to its variable, or a
+// picked face synthesized on its own. The statement lands in the file of the
+// edges' producers.
 export async function handleFlange(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
   const { fluidCadServer, dispatcher, preview, newVariables, activePartFor } = ctx;
   const request = validateFlange(req.body);
@@ -33,9 +34,9 @@ export async function handleFlange(ctx: ApplyFeatureRequestContext, req: Request
     const { synthesize, filePath: statementFile } = makeSelectorSynthesizer({
       res, fluidCadServer, code, filePath: null, mergeProducer, parts, imports, callees: ctx.currentCallees,
     });
-    const { edge: picked, upTo: target, ...options } = request;
-    const edge = await synthesize([picked], FlangePicks.SYNTHESIS, FLANGE_PICKS.edge);
-    if (!edge) {
+    const { edges: picked, upTo: target, ...options } = request;
+    const edges = await synthesize(picked, FlangePicks.EDGES, FLANGE_PICKS.edges);
+    if (!edges) {
       return;
     }
     const filePath = statementFile()!;
@@ -50,14 +51,14 @@ export async function handleFlange(ctx: ApplyFeatureRequestContext, req: Request
       }
       upTo = { kind: 'plane', producer: FlangePicks.planeProducer(target.loc, mergeProducer) };
     } else if (target) {
-      const face = await synthesize([target.pick], FlangePicks.SYNTHESIS, FLANGE_PICKS.target);
+      const face = await synthesize([target.pick], FlangePicks.TARGET, FLANGE_PICKS.target);
       if (!face) {
         return;
       }
       upTo = { kind: 'selector', part: face.parts[0] };
     }
 
-    const flange: FlangeEditOptions = { ...options, edge: edge.parts[0], upTo };
+    const flange: FlangeEditOptions = { ...options, edges: edges.parts, upTo };
     const activePart = activePartFor(filePath);
     const spec: ApplyFeatureEditSpec = {
       feature: 'flange',

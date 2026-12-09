@@ -2493,6 +2493,30 @@ export interface IFlange extends ISceneObject {
   relief(type: 'rectangle' | 'obround' | 'tear', size?: { depth?: number; width?: number }): this;
 
   /**
+   * With several edges: whether the walls of two edges meeting at an
+   * outside corner are trimmed to meet on the corner's bisector (on, the
+   * default) or end square, the gap apart. Inside corners and edges on
+   * opposite sides of the sheet always end square.
+   * @param on - `false` for square ends.
+   */
+  miter(on?: boolean): this;
+
+  /**
+   * With several edges: the gap left between two walls that meet at a
+   * corner, instead of the rules' minimal gap.
+   * @param gap - Greater than 0.
+   */
+  gap(gap: number): this;
+
+  /**
+   * Sets the corner relief of this flange, instead of the rules': the cut
+   * where its bend and a neighbouring bend meet at a corner of the wall —
+   * another edge of this flange, or an earlier flange.
+   * @param type - `"square"`, `"round"` or `"closed"` (no cut: the mitre alone closes the corner).
+   */
+  cornerRelief(type: 'square' | 'round' | 'closed'): this;
+
+  /**
    * Follows these rules instead of the nearest `sheetMetal()` before the
    * statement.
    * @param rules - What `sheetMetal()` returned.
@@ -2543,7 +2567,9 @@ export interface IFlange extends ISceneObject {
   /**
    * Selects the two long edges of the wall's far end, where the next
    * flange or a hem goes: `endEdges(0)` on the side the flange bent
-   * towards, `endEdges(1)` on the outside.
+   * towards, `endEdges(1)` on the outside. With n edges, `endEdges(0)` to
+   * `endEdges(n - 1)` are the inside ones, in the order of the edges, and
+   * `endEdges(n)` to `endEdges(2n - 1)` the outside ones.
    * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
    */
   endEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;

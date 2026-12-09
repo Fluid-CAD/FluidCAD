@@ -188,7 +188,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
     /** Synthesize one re-picked slot against the pre-statement scene. */
     const synthesizeSlot = (
       picks: Pick[],
-      kind: 'extrude' | 'sweep' | 'loft' | 'revolve' | 'fillet' | 'chamfer' | 'shell' | 'wrap' | 'sketch' | 'plane' | 'helix' | 'project' | 'connector' | 'color' | OperandRowFeature,
+      kind: 'extrude' | 'sweep' | 'loft' | 'revolve' | 'fillet' | 'chamfer' | 'shell' | 'wrap' | 'sketch' | 'plane' | 'helix' | 'project' | 'connector' | 'color' | 'flange' | OperandRowFeature,
       value: ValueExpr | undefined,
       chains: PickChain[],
       extra?: { connector?: { anchor?: ConnectorAnchorSpec } },
@@ -230,7 +230,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
      * argument (a loft's profile), with the tangent-chain groups they were
      * picked in: more than one selector part is refused with `one.multi`.
      */
-    const synthesizeRepickedRow = (kind: OperandRowFeature | 'plane', crossFile: string, one?: { multi: string; chains: PickChain[] }) =>
+    const synthesizeRepickedRow = (kind: OperandRowFeature | 'plane' | 'flange', crossFile: string, one?: { multi: string; chains: PickChain[] }) =>
       (entities: Pick[]): number[] | null => {
         const synthesis = synthesizeSlot(entities, kind, undefined, one?.chains ?? []);
         if (!synthesis) {
@@ -1305,23 +1305,23 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       Object.assign(edit.fill!, rows);
     }
     if (request.feature === 'flange' && request.flange) {
-      // The re-picked edge and a picked target face, each one selector
-      // part named as a plane's base is — one edge or one face — against
-      // the pre-statement scene; a target plane bound by call site.
+      // The re-picked edges, synthesized together as the create does (a
+      // whole outline named by its accessor), and a picked target face, one
+      // selector part named as a plane's base is, against the pre-statement
+      // scene; a target plane bound by call site.
       const flange = edit.flange!;
-      const one = (pick: Pick, slot: keyof typeof FLANGE_PICKS): number | null => synthesizeRepickedRow(
-        'plane', FLANGE_PICKS[slot].repicked, { multi: FLANGE_PICKS[slot].multi, chains: [] },
-      )([pick])?.[0] ?? null;
-      if (request.flange.edge) {
-        const part = one(request.flange.edge, 'edge');
-        if (part === null) {
+      if (request.flange.edges) {
+        const parts = synthesizeRepickedRow(FlangePicks.EDGES, FLANGE_PICKS.edges.repicked)(request.flange.edges);
+        if (!parts) {
           return;
         }
-        flange.edge = part;
+        flange.edges = parts;
       }
       const target = request.flange.upTo;
       if (target?.kind === 'face') {
-        const part = one(target.pick, 'target');
+        const part = synthesizeRepickedRow(
+          FlangePicks.TARGET, FLANGE_PICKS.target.repicked, { multi: FLANGE_PICKS.target.multi, chains: [] },
+        )([target.pick])?.[0] ?? null;
         if (part === null) {
           return;
         }

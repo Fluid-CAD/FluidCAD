@@ -1,15 +1,17 @@
 import {
   applyFlange, applyFlangeEdit,
-  type FeatureScalarValue, type FeatureSourcesResult, type FlangeApplyOptions, type FlangeEditOptions,
+  type FeatureScalarValue, type FeatureSourcesResult, type FlangeApplyOptions, type FlangeEdgeRef, type FlangeEditOptions,
   type FlangeGhostRequest, type FlangePlacement, type GhostSolid, type ValueExpr,
 } from '../../api';
 import { hasSolid } from '../../helpers/scene-utils';
-import type { SceneObjectRender } from '../../types';
+import type { SceneObjectRender, SubSelection } from '../../types';
+import { sceneUnit } from '../../units/scene-unit';
+import { convertLength } from '../../units/units';
 import type { Viewer } from '../../viewer';
 import type { ParsedFeatureOf } from '../feature-dialog-registry';
 import { detachedLauncher, type FeatureLauncher } from './feature-button';
 import { EMPTY_EDGE } from './flange-edge-row';
-import { DEFAULT_ANGLE, FlangePanel, type FlangeRow } from './flange-panel';
+import { DEFAULT_ANGLE, FlangePanel, type FlangeRow, type FlangeRulesShown } from './flange-panel';
 import {
   convertPlacement, editableDimensions, moveSpanEnd, resizeSpan,
   type FlangeDimension, type FlangePlacementChange, type FlangePlacementKind, type FlangeSpan,
@@ -18,7 +20,7 @@ import { EMPTY_TARGET } from './flange-target-row';
 import { OperandRowService, type Blocked, type OperandRowHooks } from './operand-row-service';
 import { statedThickness } from './rules-thickness-line';
 import { scopePartLocation } from './scope-targets';
-import { bendDefaults, type BendDefaults } from './sheet-metal-rules-panel';
+import { bendDefaults, DEFAULT_GAP_MM, type BendDefaults } from './sheet-metal-rules-panel';
 import type { TabPlace } from './tab-service';
 
 /** The parsed statement the dialog edits. */
@@ -37,7 +39,7 @@ type FlangeWires = {
 type Triple = [number, number, number];
 
 /**
- * The edge a flange grows from as its preview read it, for what is drawn on
+ * An edge a flange grows from as its preview read it, for what is drawn on
  * the model along it: where the edge starts (`origin`, on the side the
  * flange bends to), its direction from start to end (`along`), the
  * directions out of the wall (`outward`) and of the bend (`up`), all unit
@@ -60,22 +62,26 @@ export type FlangeHooks = OperandRowHooks & {
 
 /**
  * The sheet metal Flange dialog, opened from the Sheet Metal menu:
- * `flange(length, edge)`, a wall along a straight edge of an existing wall,
- * joined to it by a bend. Its rows ({@link FlangePanel}) take the edge — one
- * edge of a solid, or the narrow face along it — and, for a flange that
- * runs up to something, the plane or the face it ends on; the rest are the
- * bend's and the wall's options, the Width group placing a flange narrower
- * than its edge. A part must state sheet metal rules before it can take a
- * flange ({@link NEEDS_RULES}); the dialog shows their thickness and, in the
- * fields that override them, what they give this bend.
+ * `flange(length, edges)`, a wall along each straight edge of an existing
+ * wall, joined to it by a bend, the corners between them mitred and
+ * relieved. Its rows ({@link FlangePanel}) take the edges — edges of a
+ * solid, or the narrow faces along them, a double-click taking a whole
+ * outline — and, for a flange that runs up to something, the plane or the
+ * face it ends on; the rest are the bends' and the walls' options, the
+ * Width group placing flanges narrower than their edges, Gap and Mitre the
+ * corners of several. A part must state sheet metal rules before it can
+ * take a flange ({@link NEEDS_RULES}); the dialog shows their thickness and,
+ * in the fields that override them, what they give these bends.
  *
- * Once the edge is picked and the fields read, the bend and the wall preview
- * as added material, and an engine refusal (a curved edge, a length shorter
- * than the bend) shows in the dialog. Each preview also answers the edge as
- * the flange reads it ({@link getEdgeFrame}): the Width select converts its
- * fields by it, so a switch of placement leaves the flange where it is, and
+ * Once the edges are picked and the fields read, the bends and the walls
+ * preview as added material, their corners as built, and an engine refusal
+ * (a curved edge, a length shorter than the bend) shows in the dialog. Each
+ * preview also answers every edge as the flange reads it; one of them is
+ * on show ({@link getEdgeFrame}): the picked edge the pointer last rested
+ * on, the first one until then. The Width select converts its fields by
+ * it, so a switch of placement leaves that flange where it is, and
  * whatever draws the flange's distances on the model moves its ends through
- * {@link setSpanEnd} and {@link setSpanWidth}.
+ * {@link setSpanEnd} and {@link setSpanWidth} — the values every edge takes.
  *
  * A timeline double-click on a flange's row reopens the dialog over the
  * statement: the view rolls back to just before it, the edge and the target
@@ -96,10 +102,17 @@ export class FlangeFeatureService extends OperandRowService<never, FlangeRow, Fl
   onFrameChanged?: (frame: FlangeEdgeFrame | null) => void;
 
   private readonly rules: FlangeHooks;
-  /** What the preview being answered read of the edge, until it is drawn. */
-  private answered: FlangeEdgeFrame | null = null;
-  /** The edge as the preview on show read it, its span moved on by what the dialog wrote since; null with no preview on show. */
-  private frame: FlangeEdgeFrame | null = null;
+  /** The edges the last preview asked about, in the order its answer lists their frames. */
+  private requested: FlangeEdgeRef[] = [];
+  /** What the preview being answered read of the edges, until it is drawn. */
+  private answered: { edges: FlangeEdgeRef[]; frames: FlangeEdgeFrame[] } | null = null;
+  /**
+   * The edges as the preview on show read them, the one on show's span
+   * moved on by what the dialog wrote since; null with no preview on show.
+   */
+  private frames: { edges: FlangeEdgeRef[]; frames: FlangeEdgeFrame[] } | null = null;
+  /** The picked edge the pointer last rested on: its frame is the one on show. */
+  private shown: FlangeEdgeRef | null = null;
 
   constructor(
     container: HTMLElement,
@@ -118,8 +131,9 @@ export class FlangeFeatureService extends OperandRowService<never, FlangeRow, Fl
     });
     this.rules = hooks;
     panel.onPlacementChange = () => {
-      if (this.frame) {
-        this.write(convertPlacement(panel.placement, this.frame));
+      const frame = this.getEdgeFrame();
+      if (frame) {
+        this.write(convertPlacement(panel.placement, frame));
       }
     };
     panel.onEditRules = () => {
@@ -145,9 +159,50 @@ export class FlangeFeatureService extends OperandRowService<never, FlangeRow, Fl
   // The flange along its edge
   // -------------------------------------------------------------------------
 
-  /** The edge as the preview on show read it, with the flange's run along it; null while no preview is on show. */
+  /**
+   * The edge on show as the preview read it, with the flange's run along
+   * it: the picked edge the pointer last rested on, else the first; null
+   * while no preview is on show.
+   */
   getEdgeFrame(): FlangeEdgeFrame | null {
-    return this.frame;
+    return this.frames?.frames[this.shownIndex()] ?? null;
+  }
+
+  /** The dialog takes the pointer while it holds several edges: the one under it is the one whose distances show. */
+  get isEdgeHovering(): boolean {
+    return this.isActive && this.panel.edge.count > 1;
+  }
+
+  /**
+   * The pointer rests on a face or an edge: one of the edges the preview on
+   * show read puts its distances on show, and keeps them there after the
+   * pointer moves on.
+   */
+  override handleHover(shapeId: string | null, sub: SubSelection, clientX: number, clientY: number): void {
+    super.handleHover(shapeId, sub, clientX, clientY);
+    this.showEdgeAt(shapeId, sub);
+  }
+
+  /**
+   * The pointer rests on one of the edges the dialog holds — which the view
+   * shows selected, so no plain hover tells of it: its distances go on show.
+   */
+  handleSelectedHover(shapeId: string, sub: SubSelection): void {
+    this.showEdgeAt(shapeId, sub);
+  }
+
+  /** Put the distances of the edge at `shapeId`/`sub` on show, when it is one the preview on show read. */
+  private showEdgeAt(shapeId: string | null, sub: SubSelection): void {
+    if (!this.isActive || !shapeId || (sub?.type !== 'edge' && sub?.type !== 'face') || !this.frames) {
+      return;
+    }
+    const hovered: FlangeEdgeRef = { kind: sub.type, shapeId, index: sub.index };
+    const at = this.frames.edges.findIndex(edge => FlangeFeatureService.sameEdge(edge, hovered));
+    if (at < 0 || at === this.shownIndex()) {
+      return;
+    }
+    this.shown = hovered;
+    this.onFrameChanged?.(this.getEdgeFrame());
   }
 
   /** The placement the Width select is on. */
@@ -168,8 +223,9 @@ export class FlangeFeatureService extends OperandRowService<never, FlangeRow, Fl
    * without a preview on show to measure the edge by.
    */
   setSpanEnd(which: 'start' | 'end', distanceFromThatEnd: number): void {
-    if (this.frame) {
-      this.write(moveSpanEnd(this.panel.placement, this.frame, which, distanceFromThatEnd));
+    const frame = this.getEdgeFrame();
+    if (frame) {
+      this.write(moveSpanEnd(this.panel.placement, frame, which, distanceFromThatEnd));
       this.panel.onChange?.();
     }
   }
@@ -180,24 +236,39 @@ export class FlangeFeatureService extends OperandRowService<never, FlangeRow, Fl
    * after a field edit. Nothing without a preview on show.
    */
   setSpanWidth(width: number): void {
-    if (this.frame) {
-      this.write(resizeSpan(this.panel.placement, this.frame, width));
+    const frame = this.getEdgeFrame();
+    if (frame) {
+      this.write(resizeSpan(this.panel.placement, frame, width));
       this.panel.onChange?.();
     }
   }
 
   /**
-   * Put a placement and its values in the dialog. The frame's span moves
-   * with them at once, so that the next change measures from where this one
-   * left the flange and not from a preview still to be answered.
+   * Put a placement and its values in the dialog. The span of the edge on
+   * show moves with them at once, so that the next change measures from
+   * where this one left the flange and not from a preview still to be
+   * answered; the other edges' follow with that preview.
    */
   private write(change: FlangePlacementChange): void {
     this.panel.setPlacement(change.kind);
     this.panel.setDimensions(change.dimensions);
-    if (this.frame) {
-      this.frame = { ...this.frame, ...change.span };
-      this.onFrameChanged?.(this.frame);
+    if (this.frames) {
+      const at = this.shownIndex();
+      const frames = this.frames.frames.map((frame, index) => index === at ? { ...frame, ...change.span } : frame);
+      this.frames = { ...this.frames, frames };
+      this.onFrameChanged?.(this.getEdgeFrame());
     }
+  }
+
+  /** Where the edge on show stands among the edges the preview on show read. */
+  private shownIndex(): number {
+    const shown = this.shown;
+    const at = shown && this.frames ? this.frames.edges.findIndex(edge => FlangeFeatureService.sameEdge(edge, shown)) : -1;
+    return at < 0 ? 0 : at;
+  }
+
+  private static sameEdge(a: FlangeEdgeRef, b: FlangeEdgeRef): boolean {
+    return a.kind === b.kind && a.shapeId === b.shapeId && a.index === b.index;
   }
 
   // -------------------------------------------------------------------------
@@ -209,10 +280,10 @@ export class FlangeFeatureService extends OperandRowService<never, FlangeRow, Fl
     return hasSolid(sceneObjects);
   }
 
-  /** The edge, the length or the target it runs up to, and every option. */
+  /** The edges, the length or the target it runs up to, and every option. */
   protected createRequest(): FlangeApplyOptions | Blocked {
-    const edge = this.panel.edge.createValue();
-    if (!edge) {
+    const edges = this.panel.edge.createValue();
+    if (!edges) {
       return { error: EMPTY_EDGE };
     }
     const upTo = this.panel.endType === 'upto' ? this.panel.target.createValue() : null;
@@ -220,12 +291,12 @@ export class FlangeFeatureService extends OperandRowService<never, FlangeRow, Fl
       return { error: EMPTY_TARGET };
     }
     const values = this.panel.read();
-    return 'error' in values ? values : { ...values, edge, upTo };
+    return 'error' in values ? values : { ...values, edges, upTo };
   }
 
   /**
    * Every option restated, with what the statement keeps as written left
-   * out or marked: the edge until it is re-picked, the target while its
+   * out or marked: the edges until they are re-picked, the target while its
    * chip is the statement's own, the length while its field reads as the
    * statement wrote it.
    */
@@ -240,27 +311,32 @@ export class FlangeFeatureService extends OperandRowService<never, FlangeRow, Fl
     }
     const { length, ...options } = values;
     const picksTarget = this.panel.endType === 'upto' && this.panel.target.picksGeometry;
+    const edges = this.panel.edge.editValue();
+    if (!edges && !this.panel.edge.keepsStatement) {
+      return { error: EMPTY_EDGE };
+    }
     return {
       ...options,
-      edge: this.panel.edge.editValue(),
+      edges,
       upTo,
       ...(length !== null && !FlangeFeatureService.asWritten(length, parsed.lengthText) ? { length } : {}),
       ...this.editSession({}, this.panel.edge.picksGeometry || picksTarget),
     };
   }
 
-  /** The edge and the target as the preview addresses them, with the values once they all read. */
+  /** The edges and the target as the preview addresses them, with the values once they all read. */
   protected ghostRequest(): FlangeGhostRequest | null {
-    const edge = this.panel.edge.ghost();
+    const edges = this.panel.edge.ghost();
     const upTo = this.panel.endType === 'upto' ? this.panel.target.ghost() : null;
     const values = this.panel.read();
-    if (!edge || (this.panel.endType === 'upto' && !upTo) || 'error' in values) {
+    if (!edges || (this.panel.endType === 'upto' && !upTo) || 'error' in values) {
       return null;
     }
+    this.requested = edges;
     return {
       feature: 'flange',
       op: values.op,
-      edge,
+      edges,
       length: values.length,
       upTo,
       angle: values.angle ?? DEFAULT_ANGLE,
@@ -273,6 +349,9 @@ export class FlangeFeatureService extends OperandRowService<never, FlangeRow, Fl
       relief: values.relief?.type ?? null,
       reliefDepth: values.relief?.depth ?? null,
       reliefWidth: values.relief?.width ?? null,
+      miter: values.miter,
+      gap: values.gap,
+      cornerRelief: values.cornerRelief,
     };
   }
 
@@ -289,23 +368,28 @@ export class FlangeFeatureService extends OperandRowService<never, FlangeRow, Fl
     this.panel.target.setKeptSource(sources?.target ?? null);
   }
 
-  /** The edge picked says which part the statement lands in, and so whose rules the dialog shows. */
+  /**
+   * The edge picked says which part the statement lands in, and so whose
+   * rules the dialog shows; Gap and Mitre are on show for several edges.
+   */
   protected override syncOptions(): void {
     const rules = this.rules.rulesFor?.(this.place()) ?? null;
-    this.panel.setRules(rules ? { thickness: statedThickness(rules), bend: FlangeFeatureService.bendOf(rules) } : null);
+    this.panel.setRules(rules ? FlangeFeatureService.rulesShown(rules) : null);
+    this.panel.setCornersShown(this.panel.edge.count > 1);
   }
 
   protected override previewDerived(derived: Record<string, FeatureScalarValue> | undefined): void {
-    this.answered = FlangeFeatureService.frameOf(derived);
+    const frames = FlangeFeatureService.framesOf(derived);
+    this.answered = frames ? { edges: this.requested, frames } : null;
   }
 
-  /** The frame follows the preview on show: what its answer read of the edge, or none once it is cleared. */
+  /** The frames follow the preview on show: what its answer read of the edges, or none once it is cleared. */
   protected override previewDrawn(solids: GhostSolid[] | null): void {
-    const frame = solids ? this.answered : null;
+    const frames = solids ? this.answered : null;
     this.answered = null;
-    if (frame !== null || this.frame !== null) {
-      this.frame = frame;
-      this.onFrameChanged?.(frame);
+    if (frames !== null || this.frames !== null) {
+      this.frames = frames;
+      this.onFrameChanged?.(this.getEdgeFrame());
     }
   }
 
@@ -313,6 +397,16 @@ export class FlangeFeatureService extends OperandRowService<never, FlangeRow, Fl
   private place(): TabPlace {
     const edited = this.editedStatement;
     return edited ? { statement: edited } : { part: scopePartLocation(this.panel.edge.pickedAt(), this.scene) };
+  }
+
+  /** What the dialog shows of a rules row: its thickness, what it gives a bend, and its gap. */
+  private static rulesShown(rules: SceneObjectRender): FlangeRulesShown {
+    const gap: unknown = rules.object?.gap;
+    return {
+      thickness: statedThickness(rules),
+      bend: FlangeFeatureService.bendOf(rules),
+      gap: typeof gap === 'number' && Number.isFinite(gap) ? gap : convertLength(DEFAULT_GAP_MM, 'mm', sceneUnit.current),
+    };
   }
 
   /** What a rules row gives a bend: what it states, and the engine's default for what it leaves out. */
@@ -350,10 +444,32 @@ export class FlangeFeatureService extends OperandRowService<never, FlangeRow, Fl
     return text !== null && (String(value) === text.trim() || (typeof value === 'number' && Number(text) === value));
   }
 
-  /** The frame a preview's answer carries, when it carries all of it. */
-  private static frameOf(derived: Record<string, FeatureScalarValue> | undefined): FlangeEdgeFrame | null {
+  /**
+   * The frames a preview's answer carries, one per edge in the request's
+   * order — `frame<i>.…` for each of its `edgeCount` — when it carries all
+   * of them; an answer without `edgeCount` carries the one, unprefixed.
+   */
+  private static framesOf(derived: Record<string, FeatureScalarValue> | undefined): FlangeEdgeFrame[] | null {
+    const count = derived?.edgeCount;
+    if (typeof count !== 'number') {
+      const single = FlangeFeatureService.frameOf(derived, '');
+      return single ? [single] : null;
+    }
+    const frames: FlangeEdgeFrame[] = [];
+    for (let at = 0; at < count; at++) {
+      const frame = FlangeFeatureService.frameOf(derived, `frame${at}.`);
+      if (!frame) {
+        return null;
+      }
+      frames.push(frame);
+    }
+    return frames.length > 0 ? frames : null;
+  }
+
+  /** The frame a preview's answer carries under `prefix`, when it carries all of it. */
+  private static frameOf(derived: Record<string, FeatureScalarValue> | undefined, prefix: string): FlangeEdgeFrame | null {
     const number = (key: string): number | null => {
-      const value = derived?.[key];
+      const value = derived?.[`${prefix}${key}`];
       return typeof value === 'number' && Number.isFinite(value) ? value : null;
     };
     const triple = (name: string): Triple | null => {

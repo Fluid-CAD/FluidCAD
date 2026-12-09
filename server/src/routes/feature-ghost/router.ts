@@ -318,7 +318,7 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
       res.status(400).json({ success: false, reason: 'Invalid side' });
       return;
     }
-    // The flange's picked edge, where its wall ends and its choices. Its
+    // The flange's picked edges, where its walls end and its choices. Its
     // values resolve with every other below; the engine refuses what the
     // build would, and says why (422).
     const isFlange = body.feature === 'flange';
@@ -734,6 +734,7 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
       inset: flange.inset && flange.inset.map(v => resolve(v)) as [number, number],
       reliefDepth: resolve(flange.reliefDepth),
       reliefWidth: resolve(flange.reliefWidth),
+      gap: resolve(flange.gap),
     };
     const holeDiameter = isHole ? resolve(body.diameter) : null;
     const holeDepth = isHole ? resolve(body.depth) : null;

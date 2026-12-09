@@ -231,6 +231,15 @@ export function synthesizeApplyFeature(
       };
     }
   }
+  if (feature === 'flange') {
+    // The picks are the edges a flange grows from — or narrow faces standing
+    // for them — on the solid of a sheet metal part, synthesized together so
+    // a whole outline is named by its bucket.
+    const odd = [...refs, ...chains.flatMap(c => c.members)].find(r => r.sub.type !== 'edge' && r.sub.type !== 'face');
+    if (odd) {
+      return { ok: false, reason: 'a flange grows from edges of a wall — pick edges or narrow faces only', pick: odd };
+    }
+  }
   if (feature === 'bridge') {
     // The pick is one end of the bridge: the start or the end of a single
     // edge, its accessor the anchor the dialog took. A vertex is written by
@@ -371,12 +380,23 @@ export function synthesizeApplyFeature(
         }
       }
     }
+    // A flange grows from a wall of a solid: a surface's or a curve's edge is no wall's.
+    if (feature === 'flange') {
+      for (const attr of [...attributions, ...chainInputs.flatMap(c => c.members)]) {
+        const part = attr.ref.sub.type;
+        const given = attr.solidShape && part !== 'vertex' ? offSolidPart(attr.solidShape, part) : null;
+        if (given) {
+          return { ok: false, reason: `a flange grows from a wall of a sheet metal part, not from a ${given}`, pick: attr.ref };
+        }
+      }
+    }
 
     // Sketch and plane name a plane/reference, not geometry — prefer the
     // compact index form over induced filters with baked-in constants.
+    // A flange's edges are named by index too: the edge of a wall, not a geometric rule that finds it.
     const synthesis = synthesizeSelectors(
       scene, index, attributions, chainInputs, options.params ?? [],
-      feature === 'sketch' || feature === 'plane', stmtBindable,
+      feature === 'sketch' || feature === 'plane' || feature === 'flange', stmtBindable,
     );
     if (synthesis.ok === false) {
       return { ok: false, reason: synthesis.reason, pick: synthesis.pick };
@@ -514,7 +534,7 @@ export function synthesizeApplyFeature(
         || feature === 'project' || feature === 'connector' || feature === 'expose' || feature === 'hole'
         || feature === 'color' || feature === 'intersection-curve' || feature === 'projected-curve'
         || feature === 'offset-curve' || feature === 'bridge' || feature === 'curve' || feature === 'thicken'
-        || feature === 'offset-surface' || feature === 'fill' || feature === 'delete-face'
+        || feature === 'offset-surface' || feature === 'fill' || feature === 'delete-face' || feature === 'flange'
         ? {} : { value }),
       ...(connectorPayload ? { connector: connectorPayload } : {}),
       ...(exposePayload ? { expose: exposePayload } : {}),
@@ -863,6 +883,10 @@ function renderPreview(
     // The args are the selectors of the picks synthesized together; the
     // route composes the statement from every piece, in pick order.
     return `curve(${args})`;
+  }
+  if (feature === 'flange') {
+    // The args are the edges' selectors; the route composes the statement.
+    return `flange(${args})`;
   }
   if (feature === 'thicken') {
     // The args are the face selectors; the route composes the statement

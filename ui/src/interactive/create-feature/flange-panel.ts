@@ -1,5 +1,5 @@
 import type {
-  BendRelief, FlangeMeasure, FlangeOptionValues, FlangePlacement, FlangePosition, FlangeRelief, ValueExpr,
+  BendRelief, CornerRelief, FlangeMeasure, FlangeOptionValues, FlangePlacement, FlangePosition, FlangeRelief, ValueExpr,
 } from '../../api';
 import { collectNewVariables, type ExpressionField } from '../../ui/expression-field';
 import { niceDefault } from '../../units/apply-unit-defaults';
@@ -17,7 +17,7 @@ import {
   ChoiceDropdown, ChoiceTabs, DIRECTION_GROUP_CLASSES, OpTabs, pictogram, readOptionalValue, type OptionalValueRead,
 } from './panel-controls';
 import { RulesThicknessLine } from './rules-thickness-line';
-import { BEND_RELIEF_PICTOGRAMS, type BendDefaults } from './sheet-metal-rules-panel';
+import { BEND_RELIEF_PICTOGRAMS, CORNER_RELIEF_PICTOGRAMS, type BendDefaults } from './sheet-metal-rules-panel';
 
 /** The rows that take picks: the edge the flange grows from, and what it runs up to. */
 export type FlangeRow = 'edge' | 'target';
@@ -27,6 +27,12 @@ export type FlangeEndType = 'blind' | 'upto';
 
 /** The bend relief the dialog offers: the rules' own, or one of this statement's. */
 type ReliefChoice = 'rules' | BendRelief;
+
+/** The corner relief the dialog offers: the rules' own, or one of this statement's. */
+type CornerChoice = 'rules' | CornerRelief;
+
+/** What the dialog shows of the part's rules: the thickness as stated, what they give a bend, and their gap. */
+export type FlangeRulesShown = { thickness: string; bend: BendDefaults; gap: number | null };
 
 /** The form's values as the requests carry them — the length null for a flange that runs up to its target — or the message keeping them back. */
 export type FlangeRead = (FlangeOptionValues & { length: ValueExpr | null }) | { error: string };
@@ -73,7 +79,7 @@ const DIMENSIONS: Record<FlangeDimension, { label: string; range: { min: number;
  *
  * - **Add / New** ({@link OpTabs}): the wall joined to the part, or kept
  *   with its bend as a part of its own;
- * - **Edge** ({@link FlangeEdgeRow}), the one edge the flange grows from;
+ * - **Edge** ({@link FlangeEdgeRow}), the edges the flange grows from;
  * - **Length**, typed (Blind) or found by a target (Up to: a plane or a
  *   face, {@link FlangeTargetRow}, shown in place of the field);
  * - **Angle** and **Flip**, the bend's angle and its side;
@@ -81,10 +87,12 @@ const DIMENSIONS: Record<FlangeDimension, { label: string; range: { min: number;
  *   **Measure from**, what the length is measured from — off show beside an
  *   up-to target, which says where the wall ends;
  * - **Width**: a select of the five placements with the fields each is told
- *   by ({@link PLACEMENT_DIMENSIONS});
+ *   by ({@link PLACEMENT_DIMENSIONS}), on every edge alike;
+ * - **Gap** and **Mitre**, with several edges: the gap left where two walls
+ *   meet at a corner, and whether they meet mitred or end square;
  * - **Override rules**, a group that opens on this bend's own radius,
- *   K-factor and bend relief; a field left blank shows what the part's rules
- *   give and writes nothing;
+ *   K-factor, bend relief and corner relief; a field left blank shows what
+ *   the part's rules give and writes nothing;
  * - the thickness as the part's rules state it, with a link to the Rules
  *   dialog ({@link RulesThicknessLine}).
  *
@@ -105,6 +113,11 @@ export class FlangePanel extends OperandRowPanel<never, FlangeRow> {
   private readonly positionTabs: ChoiceTabs<FlangePosition>;
   private readonly fromTabs: ChoiceTabs<FlangeMeasure>;
   private readonly reliefTabs: ChoiceDropdown<ReliefChoice>;
+  private readonly cornerChoice: ChoiceDropdown<CornerChoice>;
+  private readonly gapField: ExpressionField;
+  private readonly miterToggle: HTMLInputElement;
+  /** Edit mode: the statement states a gap or square ends, which the dialog shows whatever the edges. */
+  private statesCorners = false;
   private readonly lengthField: ExpressionField;
   private readonly angleField: ExpressionField;
   private readonly flipToggle: HTMLInputElement;
@@ -169,6 +182,14 @@ export class FlangePanel extends OperandRowPanel<never, FlangeRow> {
             ${field('end', 'From end', 'The distance from the flange to the end of the edge — .offset(o, &quot;end&quot;), .inset(a, b)', 'data-unit="length" step="1" min="0"')}
           </div>
         </div>
+        <div data-role="corners" class="hidden items-end gap-2">
+          ${field('gap', 'Gap', 'The gap left where two walls meet at a corner — .gap(g). Blank: the rules&#39;', 'data-unit="length" step="0.1" min="0"')}
+          <label class="flex items-center justify-between gap-2 flex-1 min-w-0 h-8 cursor-pointer"
+            title="Walls meeting at an outside corner are trimmed to meet on its bisector; off, they end square — .miter(false)">
+            <span class="text-base-content/70">Mitre</span>
+            <input data-role="miter" type="checkbox" class="toggle toggle-sm toggle-primary" checked />
+          </label>
+        </div>
         <div class="collapse collapse-arrow shrink-0 !min-h-0 border border-base-content/10 rounded-md">
           <input data-role="override-toggle" type="checkbox" class="!min-h-0 !p-0 !h-8" />
           <div class="collapse-title !min-h-0 !py-2 !px-3 !pr-8 text-xs text-base-content/60">Override rules</div>
@@ -185,6 +206,10 @@ export class FlangePanel extends OperandRowPanel<never, FlangeRow> {
               <div data-role="relief-size" class="hidden gap-2">
                 ${field('relief-depth', 'Relief depth', 'How far the bend relief runs past the bend — .relief(type, { depth }). Blank: the rules&#39;', 'data-unit="length" step="0.5" min="0"')}
                 ${field('relief-width', 'Relief width', 'The width of the bend relief — .relief(type, { width }). Blank: the rules&#39;', 'data-unit="length" step="0.5" min="0"')}
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <span class="text-base-content/70">Corner relief</span>
+                <div data-role="corner-relief-choice"></div>
               </div>
             </div>
           </div>
@@ -249,6 +274,14 @@ export class FlangePanel extends OperandRowPanel<never, FlangeRow> {
       this.onChange?.();
     };
 
+    this.cornerChoice = new ChoiceDropdown<CornerChoice>(this.role('corner-relief-choice'), [
+      { key: 'rules', label: 'From the rules', title: 'The corner relief the part\'s rules state' },
+      { key: 'square', label: 'Square', title: 'A square cut where this flange\'s bend meets another at a corner — .cornerRelief("square")', pictogram: CORNER_RELIEF_PICTOGRAMS.square },
+      { key: 'round', label: 'Round', title: 'A round cut where this flange\'s bend meets another at a corner — .cornerRelief("round")', pictogram: CORNER_RELIEF_PICTOGRAMS.round },
+      { key: 'closed', label: 'Closed', title: 'No cut: the walls meet the gap apart — .cornerRelief("closed")', pictogram: CORNER_RELIEF_PICTOGRAMS.closed },
+    ], 'rules');
+    this.cornerChoice.onChange = () => this.onChange?.();
+
     this.lengthField = this.valueField('length');
     this.angleField = this.valueField('angle');
     this.dimensionFields = {
@@ -260,6 +293,9 @@ export class FlangePanel extends OperandRowPanel<never, FlangeRow> {
     this.kFactorField = this.valueField('k-factor');
     this.reliefDepthField = this.valueField('relief-depth');
     this.reliefWidthField = this.valueField('relief-width');
+    this.gapField = this.valueField('gap');
+    this.miterToggle = this.role('miter');
+    this.miterToggle.addEventListener('change', () => this.onChange?.());
 
     this.flipToggle = this.role('flip');
     this.flipToggle.addEventListener('change', () => this.onChange?.());
@@ -308,7 +344,7 @@ export class FlangePanel extends OperandRowPanel<never, FlangeRow> {
    * blank fields that override them, what they give this bend. Null: the
    * part states none.
    */
-  setRules(rules: { thickness: string; bend: BendDefaults } | null): void {
+  setRules(rules: FlangeRulesShown | null): void {
     this.rulesLine.show(rules?.thickness ?? null);
     const unit = sceneUnit.current;
     const placeholder = (role: string, value: number | null | undefined) => {
@@ -317,15 +353,24 @@ export class FlangePanel extends OperandRowPanel<never, FlangeRow> {
     placeholder('radius', rules?.bend.radius);
     placeholder('relief-depth', rules?.bend.reliefDepth);
     placeholder('relief-width', rules?.bend.reliefWidth);
+    placeholder('gap', rules?.gap);
     this.role<HTMLInputElement>('k-factor').placeholder = rules ? String(rules.bend.kFactor) : 'rules';
   }
 
   /**
+   * Gap and Mitre are for flanges over several edges, or a statement that
+   * states them: shown or not, as the service finds the edges.
+   */
+  setCornersShown(several: boolean): void {
+    this.setShown('corners', several || this.statesCorners);
+  }
+
+  /**
    * The form's values, or the message of the first field that keeps them
-   * back. A blank angle, radius, K-factor or relief size writes nothing; a
-   * field of the placement on show must be given. Beside an up-to target
-   * there is no length, and the measure is the default the statement leaves
-   * out.
+   * back. A blank angle, radius, K-factor, relief size or gap writes
+   * nothing; a field of the placement on show must be given. Beside an
+   * up-to target there is no length, and the measure is the default the
+   * statement leaves out. Off show, Gap and Mitre write nothing.
    */
   read(): FlangeRead {
     let error: string | null = null;
@@ -346,6 +391,7 @@ export class FlangePanel extends OperandRowPanel<never, FlangeRow> {
     const dimension = (name: FlangeDimension): ValueExpr =>
       take(this.dimensionFields[name], DIMENSIONS[name].label, DIMENSIONS[name].range, true) ?? 0;
     const blind = this.endType === 'blind';
+    const corners = this.isShown('corners');
     const values: FlangeOptionValues & { length: ValueExpr | null } = {
       op: this.tabs.op,
       length: blind ? take(this.lengthField, 'length', { min: 0, exclusive: true }, true) : null,
@@ -357,6 +403,9 @@ export class FlangePanel extends OperandRowPanel<never, FlangeRow> {
       kFactor: take(this.kFactorField, 'K-factor', { min: 0, max: 1 }),
       placement: this.readPlacement(dimension),
       relief: this.readRelief(take),
+      miter: corners ? this.miterToggle.checked : true,
+      gap: corners ? take(this.gapField, 'gap', { min: 0, exclusive: true }) : null,
+      cornerRelief: this.cornerChoice.value === 'rules' ? null : this.cornerChoice.value,
     };
     if (error !== null) {
       return { error };
@@ -386,10 +435,16 @@ export class FlangePanel extends OperandRowPanel<never, FlangeRow> {
     this.reliefTabs.setValue(parsed.relief?.type ?? 'rules');
     this.reliefDepthField.setValue(parsed.relief?.depthText ?? '');
     this.reliefWidthField.setValue(parsed.relief?.widthText ?? '');
-    this.overrideToggle.checked = parsed.radiusText !== null || parsed.kFactorText !== null || parsed.relief !== null;
+    this.cornerChoice.setValue(parsed.cornerRelief ?? 'rules');
+    this.miterToggle.checked = parsed.miter;
+    this.gapField.setValue(parsed.gapText ?? '');
+    this.statesCorners = !parsed.miter || parsed.gapText !== null;
+    this.overrideToggle.checked = parsed.radiusText !== null || parsed.kFactorText !== null || parsed.relief !== null
+      || parsed.cornerRelief !== null;
     this.syncEnd();
     this.syncPlacement();
     this.syncRelief();
+    this.setCornersShown(false);
   }
 
   /** Create mode: Add, a blind flange of the default length at 90°, the whole edge, every rule followed. */
@@ -403,7 +458,13 @@ export class FlangePanel extends OperandRowPanel<never, FlangeRow> {
     this.fromTabs.reset();
     this.placementSelect.value = 'full';
     this.reliefTabs.reset();
-    for (const blank of [...Object.values(this.dimensionFields), this.radiusField, this.kFactorField, this.reliefDepthField, this.reliefWidthField]) {
+    this.cornerChoice.reset();
+    this.miterToggle.checked = true;
+    this.statesCorners = false;
+    this.setShown('corners', false);
+    for (const blank of [
+      ...Object.values(this.dimensionFields), this.radiusField, this.kFactorField, this.reliefDepthField, this.reliefWidthField, this.gapField,
+    ]) {
       blank.setValue('');
     }
     this.overrideToggle.checked = false;
@@ -464,6 +525,11 @@ export class FlangePanel extends OperandRowPanel<never, FlangeRow> {
   /** A relief of this statement's own has sizes to give, unless it is a tear. */
   private syncRelief(): void {
     this.setShown('relief-size', this.reliefTabs.value === 'rectangle' || this.reliefTabs.value === 'obround');
+  }
+
+  /** Whether a block of the body is on show. */
+  private isShown(role: string): boolean {
+    return !this.role(role).classList.contains('hidden');
   }
 
   /** Show or hide a flex block of the body. */

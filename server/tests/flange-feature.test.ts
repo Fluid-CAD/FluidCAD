@@ -1,8 +1,8 @@
-// The sheet metal flange — `flange(length, edge)` / `flange(edge).upTo(target)`
+// The sheet metal flange — `flange(length, edges)` / `flange(edges).upTo(target)`
 // and its chains — written, read back and edited by the server: the
 // statement from its options, where it lands and what it imports, its
 // parse into the dialog's values, an edit of one option with everything
-// else as written, a re-picked edge, a wall switched between a length and a
+// else as written, re-picked edges, a wall switched between a length and a
 // target, the preview request and the refusals. The transform is exercised
 // on code alone; the routes on a fake server, then on a scene the real
 // engine built.
@@ -52,7 +52,12 @@ const planeAt = (line: number, column = 12): Producer => ({ line, column, featur
 const DEFAULTS: FlangeOptions = {
   op: 'add', angle: null, flip: false, position: 'material-inside', from: 'outer',
   radius: null, kFactor: null, placement: { kind: 'full' }, relief: null,
+  miter: true, gap: null, cornerRelief: null,
 };
+/** `<producer>.<accessor>()`: the whole bucket. */
+const wholeBucket = (producer: number, accessor: string): Part =>
+  ({ producer, accessor, indices: null, filterArgs: null });
+const flangeAt = (line: number, column = 2): Producer => ({ line, column, featureType: 'flange', nameHint: 'fg', bind: true });
 
 /** A part that states rules, with an unnamed tab (line 10) and a plane (line 11). */
 const PART = src(
@@ -75,7 +80,7 @@ function createSpec(fields: Partial<FlangeEditOptions> = {}, extra: Partial<Appl
   return {
     feature: 'flange',
     filePath: FILE,
-    flange: { ...DEFAULTS, edge: 0, length: 40, upTo: null, ...fields },
+    flange: { ...DEFAULTS, edges: [0], length: 40, upTo: null, ...fields },
     producers: [tabAt(10)],
     parts: [bucket(0, 'endEdges', 1)],
     imports: [],
@@ -155,15 +160,32 @@ describe('writing the flange statement', () => {
     const everything: FlangeOptions = {
       op: 'new', angle: 60, flip: true, position: 'bend-outside', from: 'bend', radius: 1, kFactor: 0.4,
       placement: { kind: 'end', width: 50, offset: 10 }, relief: { type: 'obround', depth: 1, width: 2 },
+      miter: false, gap: 0.5, cornerRelief: 'round',
     };
     expect(renderFlangeStatement(everything, { ...texts, rules: 'sm' })).toBe(
       `flange(40, tb.endEdges(1)).angle(60).flip().position('bend-outside').from('bend').radius(1).kFactor(0.4)`
-      + `.width(50).offset(10, 'end').relief('obround', { depth: 1, width: 2 }).rules(sm).new()`,
+      + `.width(50).offset(10, 'end').miter(false).gap(0.5).relief('obround', { depth: 1, width: 2 }).cornerRelief('round').rules(sm).new()`,
     );
     expect(renderFlangeStatement(everything, { edge: 'e', length: null, upTo: 'box.endFaces()', rules: 'sm' })).toBe(
       `flange(e).angle(60).flip().position('bend-outside').upTo(box.endFaces()).radius(1).kFactor(0.4)`
-      + `.width(50).offset(10, 'end').relief('obround', { depth: 1, width: 2 }).rules(sm).new()`,
+      + `.width(50).offset(10, 'end').miter(false).gap(0.5).relief('obround', { depth: 1, width: 2 }).cornerRelief('round').rules(sm).new()`,
     );
+  });
+
+  it('writes the corner options: square ends, a gap of its own and a corner relief of its own, each only when set', () => {
+    const cases: [Partial<FlangeOptions>, string][] = [
+      [{ miter: true }, ``],
+      [{ miter: false }, `.miter(false)`],
+      [{ gap: 0.5 }, `.gap(0.5)`],
+      [{ gap: 'g' }, `.gap(g)`],
+      [{ cornerRelief: 'square' }, `.cornerRelief('square')`],
+      [{ cornerRelief: 'round' }, `.cornerRelief('round')`],
+      [{ cornerRelief: 'closed' }, `.cornerRelief('closed')`],
+      [{ miter: false, gap: 1, cornerRelief: 'closed' }, `.miter(false).gap(1).cornerRelief('closed')`],
+    ];
+    for (const [fields, chain] of cases) {
+      expect(written(fields), chain).toBe(`flange(40, tb.endEdges(1))${chain}`);
+    }
   });
 
   it('writes it at the end of the part, named, binds the tab it grows from and merges its import into the module\'s', async () => {
@@ -232,6 +254,28 @@ describe('writing the flange statement', () => {
     ]);
   });
 
+  it('writes several edges as a list, an outline picked whole as its accessor, and edges of two features each by its own', async () => {
+    const two = await applyFeatureEdit(PART, createSpec({ edges: [0, 1] }, { parts: [bucket(0, 'endEdges', 1), bucket(0, 'endEdges', 0)] }));
+    expect(two.error).toBeUndefined();
+    expect(writtenLine(two.newCode)).toBe(`  flange(40, [tb.endEdges(1), tb.endEdges(0)]).name('Flange 1');`);
+
+    const outline = await applyFeatureEdit(PART, createSpec({ miter: false }, { parts: [wholeBucket(0, 'endEdges')] }));
+    expect(outline.error).toBeUndefined();
+    expect(writtenLine(outline.newCode)).toBe(`  flange(40, tb.endEdges()).miter(false).name('Flange 1');`);
+
+    // A flange on the tab's edge and on the end of an earlier flange.
+    const first = await applyFeatureEdit(PART, createSpec());
+    const mixed = await applyFeatureEdit(first.newCode, createSpec({ edges: [0, 1], cornerRelief: 'round' }, {
+      producers: [tabAt(10), flangeAt(12)],
+      parts: [bucket(0, 'endEdges', 3), bucket(1, 'endEdges', 0)],
+    }));
+    expect(mixed.error).toBeUndefined();
+    expect(mixed.newCode.split('\n').slice(11, 13)).toEqual([
+      `  const fg = flange(40, tb.endEdges(1)).name('Flange 1');`,
+      `  flange(40, [tb.endEdges(3), fg.endEdges(0)]).cornerRelief('round').name('Flange 2');`,
+    ]);
+  });
+
   it('ends the wall on each kind of target: an origin plane, a plane statement, a picked face', async () => {
     const standard = await applyFeatureEdit(PART, createSpec({ length: null, upTo: { kind: 'standard', plane: 'xz' } }));
     expect(writtenLine(standard.newCode)).toBe(`  flange(tb.endEdges(1)).upTo('xz').name('Flange 1');`);
@@ -269,8 +313,15 @@ describe('writing the flange statement', () => {
         `${malformed}: from must be "outer" beside an upTo target: the wall ends on the target`,
       ],
       [createSpec({ length: null, upTo: { kind: 'plane', producer: 0 } }), `${malformed}: the target references a non-plane producer`],
-      [createSpec({ edge: 1 }), `${malformed}: every selector part belongs to the edge or to the target, once`],
-      [createSpec({}, { parts: [bucket(0, 'endEdges', 1), bucket(0, 'endEdges', 0)] }), `${malformed}: every selector part belongs to the edge or to the target, once`],
+      [createSpec({ edges: [1] }), `${malformed}: every selector part belongs to the edges or to the target, once`],
+      [createSpec({}, { parts: [bucket(0, 'endEdges', 1), bucket(0, 'endEdges', 0)] }), `${malformed}: every selector part belongs to the edges or to the target, once`],
+      [createSpec({ edges: [0, 0] }), `${malformed}: every selector part belongs to the edges or to the target, once`],
+      [createSpec({ edges: [] }), `${malformed}: edges must be a list of one or more selector parts`],
+      [createSpec({ edges: undefined as never }), `${malformed}: edges must be a list of one or more selector parts`],
+      [createSpec({ miter: 'no' as never }), `${malformed}: miter must be a boolean`],
+      [createSpec({ cornerRelief: 'tear' as never }), `${malformed}: cornerRelief must be null or "square" or "round" or "closed"`],
+      [createSpec({ gap: 0 }), `${malformed}: the gap must be a number greater than 0, or an expression`],
+      [createSpec({ gap: -1 }), `${malformed}: the gap must be a number greater than 0, or an expression`],
       [createSpec({ placement: { kind: 'centred', width: 0 } }), `${malformed}: the width must be a number greater than 0, or an expression`],
       [createSpec({ placement: { kind: 'start', width: 10, offset: -1 } }), `${malformed}: the offset must be a number that is 0 or more, or an expression`],
       [createSpec({ relief: { type: 'tear', depth: 1, width: null } }), `${malformed}: a tear relief takes no depth and no width`],
@@ -314,8 +365,25 @@ const WRITTEN = src(
 const parsedFlange = (fields: Record<string, unknown> = {}) => ({
   feature: 'flange', op: 'add', edgeText: 'tb.endEdges(1)', lengthText: '40', upToText: null, angleText: null,
   flip: false, position: 'material-inside', from: 'outer', radiusText: null, kFactorText: null,
-  placement: { kind: 'full' }, relief: null, rulesText: null, ...fields,
+  placement: { kind: 'full' }, relief: null, miter: true, gapText: null, cornerRelief: null, rulesText: null, ...fields,
 });
+
+/** Flanges on several edges, written by hand (lines 6 to 12). */
+const CORNERS = src(
+  `import { part, sketch } from 'fluidcad/core';`,
+  `import { sheetMetal, tab, flange } from 'fluidcad/sheet-metal';`,
+  `export const tray = part('Tray', () => {`,
+  `  sheetMetal(2);`,
+  `  const tb = tab().name('Tab 1');`,
+  `  flange(20, [tb.endEdges(0), tb.endEdges(1)]).miter(false).gap(0.5).cornerRelief('round');`,
+  `  flange(20, tb.endEdges()).cornerRelief("closed").gap(g / 2).miter(true).name('Tray');`,
+  `  flange(20, [`,
+  `    tb.endEdges(2), // the back`,
+  `    tb.endEdges(3),`,
+  `  ]).miter();`,
+  `  flange(20, tb.endEdges()).miter(on);`,
+  `});`,
+);
 
 describe('reading the flange statement', () => {
   it('reads the arguments and every chain, each value as written', async () => {
@@ -378,9 +446,41 @@ describe('reading the flange statement', () => {
     }
   });
 
+  it('reads several edges as the argument written, a list kept whole, and the corner chains', async () => {
+    const pair = await parseFeatureStatement(CORNERS, 6);
+    expect(pair.ok && pair.parsed).toEqual(parsedFlange({
+      edgeText: '[tb.endEdges(0), tb.endEdges(1)]', lengthText: '20', miter: false, gapText: '0.5', cornerRelief: 'round',
+    }));
+    const outline = await parseFeatureStatement(CORNERS, 7);
+    expect(outline.ok && outline.parsed).toEqual(parsedFlange({
+      edgeText: 'tb.endEdges()', lengthText: '20', miter: true, gapText: 'g / 2', cornerRelief: 'closed',
+    }));
+    const multiline = await parseFeatureStatement(CORNERS, 8);
+    expect(multiline.ok && multiline.parsed).toEqual(parsedFlange({
+      edgeText: '[\n    tb.endEdges(2), // the back\n    tb.endEdges(3),\n  ]', lengthText: '20',
+    }));
+    expect(await parseFeatureStatement(CORNERS, 12)).toEqual({ ok: false, reason: 'the .miter() argument is not true or false — edit it in the source' });
+  });
+
+  it('reads back the corner chains it writes', async () => {
+    const cases: [Partial<FlangeOptions>, Record<string, unknown>][] = [
+      [{ miter: false }, { miter: false }],
+      [{ gap: 0.5 }, { gapText: '0.5' }],
+      [{ gap: 'g' }, { gapText: 'g' }],
+      [{ cornerRelief: 'square' }, { cornerRelief: 'square' }],
+      [{ cornerRelief: 'closed' }, { cornerRelief: 'closed' }],
+      [{ miter: false, gap: 1, cornerRelief: 'round' }, { miter: false, gapText: '1', cornerRelief: 'round' }],
+    ];
+    for (const [fields, read] of cases) {
+      const code = src(renderFlangeStatement({ ...DEFAULTS, ...fields }, { edge: '[tb.endEdges(1), tb.endEdges(0)]', length: '40', upTo: null }));
+      const parsed = await parseFeatureStatement(code, 1);
+      expect(parsed.ok && parsed.parsed, code).toEqual(parsedFlange({ edgeText: '[tb.endEdges(1), tb.endEdges(0)]', ...read }));
+    }
+  });
+
   it('refuses the shapes a dialog cannot show', async () => {
     const cases: [number, string][] = [
-      [16, 'flange() takes a length and an edge, or an edge alone — edit it in the source'],
+      [16, 'flange() takes a length and its edges, or its edges alone — edit it in the source'],
       [17, `the .offset() end is not 'start' or 'end' — edit it in the source`],
       [18, 'the .relief() size is not an object of a depth and a width — edit it in the source'],
       [19, 'a flange takes no .scope() — edit it in the source'],
@@ -404,6 +504,11 @@ describe('reading the flange statement', () => {
       [`flange(40, e).rules();`, 'the .rules() chain takes the one rules statement — edit it in the source'],
       [`flange(40, e).flip(true);`, 'the .flip() chain has arguments the dialog cannot edit'],
       [`flange(40, e).new().add();`, 'the statement chains more than one operation — edit it in the source'],
+      [`flange(40, e).miter('off');`, 'the .miter() argument is not true or false — edit it in the source'],
+      [`flange(40, e).miter(false, 1);`, 'the .miter() argument is not true or false — edit it in the source'],
+      [`flange(40, e).cornerRelief('tear');`, `the .cornerRelief() argument is not 'square' or 'round' or 'closed' — edit it in the source`],
+      [`flange(40, e).cornerRelief(kind);`, `the .cornerRelief() argument is not 'square' or 'round' or 'closed' — edit it in the source`],
+      [`flange(40, e).gap();`, 'the .gap() argument is not a plain number or expression — edit it in the source'],
     ];
     for (const [statement, reason] of more) {
       expect(await parseFeatureStatement(src(statement), 1), statement).toEqual({ ok: false, reason });
@@ -415,6 +520,7 @@ describe('reading the flange statement', () => {
 const LIP: FlangeOptions = {
   op: 'add', angle: 60, flip: true, position: 'material-outside', from: 'inner', radius: 'r', kFactor: 0.4,
   placement: { kind: 'end', width: 50, offset: 10 }, relief: { type: 'obround', depth: 1, width: 'w / 2' },
+  miter: true, gap: null, cornerRelief: null,
 };
 
 function editSpec(line: number, fields: Partial<FlangeEdit> = {}, extra: Partial<ApplyFeatureEditSpec> = {}): ApplyFeatureEditSpec {
@@ -469,14 +575,14 @@ describe('editing the flange statement', () => {
     expect(lineOf(kept.newCode, 9)).toBe(`  flange(40, tb.endEdges(1)).new();`);
   });
 
-  it('re-picks the edge: the new selector in its place, its producer bound', async () => {
+  it('re-picks the edges: the new selector in place of the argument, its producer bound', async () => {
     const code = src(
       `import { tab, flange } from 'fluidcad/sheet-metal';`,
       `tab().name('Tab 1');`,
       `const lid = tab();`,
       `flange(40, lid.endEdges(1)).flip().name('Lip');`,
     );
-    const spec = editSpec(4, { flip: true, edge: 0 }, { producers: [tabAt(2, 0)], parts: [bucket(0, 'startEdges', 2)] });
+    const spec = editSpec(4, { flip: true, edges: [0] }, { producers: [tabAt(2, 0)], parts: [bucket(0, 'startEdges', 2)] });
     const result = await applyFeatureEdit(code, spec);
     expect(result.error).toBeUndefined();
     expect(result.newCode.split('\n').slice(1, 4)).toEqual([
@@ -484,6 +590,31 @@ describe('editing the flange statement', () => {
       `const lid = tab();`,
       `flange(40, tb.startEdges(2)).flip().name('Lip');`,
     ]);
+  });
+
+  it('changes the gap of a flange on several edges and keeps its edge list, as written, and every other chain', async () => {
+    const result = await applyFeatureEdit(CORNERS, editSpec(6, { miter: false, gap: 1, cornerRelief: 'round' }));
+    expect(result.error).toBeUndefined();
+    expect(changed(CORNERS, result.newCode)).toEqual([6]);
+    expect(lineOf(result.newCode, 6)).toBe(`  flange(20, [tb.endEdges(0), tb.endEdges(1)]).miter(false).gap(1).cornerRelief('round');`);
+    // A list written over several lines is kept as written; turning the mitre back on drops the chain.
+    const multiline = await applyFeatureEdit(CORNERS, editSpec(8, { gap: 0.25 }));
+    expect(multiline.error).toBeUndefined();
+    expect(multiline.newCode).toContain(`  flange(20, [\n    tb.endEdges(2), // the back\n    tb.endEdges(3),\n  ]).gap(0.25);\n`);
+    const named = await applyFeatureEdit(CORNERS, editSpec(7, { cornerRelief: null, gap: null }));
+    expect(lineOf(named.newCode, 7)).toBe(`  flange(20, tb.endEdges()).name('Tray');`);
+  });
+
+  it('re-picks several edges as a list in place of the argument, or one bucket whole', async () => {
+    const list = await applyFeatureEdit(CORNERS, editSpec(7, { edges: [0, 1], cornerRelief: 'closed' }, {
+      producers: [tabAt(5, 13)], parts: [bucket(0, 'endEdges', 0), bucket(0, 'startEdges', 1)],
+    }));
+    expect(list.error).toBeUndefined();
+    expect(lineOf(list.newCode, 7)).toBe(`  flange(20, [tb.endEdges(0), tb.startEdges(1)]).cornerRelief('closed').name('Tray');`);
+    const whole = await applyFeatureEdit(CORNERS, editSpec(6, { edges: [0], miter: false }, {
+      producers: [tabAt(5, 13)], parts: [wholeBucket(0, 'endEdges')],
+    }));
+    expect(lineOf(whole.newCode, 6)).toBe(`  flange(20, tb.endEdges()).miter(false);`);
   });
 
   it('switches a length for a target and a target for a length', async () => {
@@ -531,7 +662,10 @@ describe('editing the flange statement', () => {
       [9, { length: 30, upTo: { kind: 'standard', plane: 'xy' } }, `${malformed}: a flange takes a length or an upTo target, not both`],
       [9, { upTo: { kind: 'keep' } }, `${malformed}: the statement has no .upTo() target to keep`],
       [9, { from: 'inner', upTo: { kind: 'standard', plane: 'xy' } }, `${malformed}: from must be "outer" beside an upTo target: the wall ends on the target`],
-      [9, { edge: 0 }, `${malformed}: every selector part belongs to the edge or to the target, once`],
+      [9, { edges: [0] }, `${malformed}: every selector part belongs to the edges or to the target, once`],
+      [9, { edges: [] }, `${malformed}: edges must be a list of one or more selector parts`],
+      [9, { gap: 0 }, `${malformed}: the gap must be a number greater than 0, or an expression`],
+      [9, { cornerRelief: 'tear' as never }, `${malformed}: cornerRelief must be null or "square" or "round" or "closed"`],
       // A wall that ended on a target has no length to keep.
       [11, {}, `${malformed}: a flange needs a length, or an upTo target to end the wall on`],
       [11, { upTo: { kind: 'plane', producer: 0 } }, `${malformed}: the target references a non-plane producer`],
@@ -593,13 +727,20 @@ const fakeServer = routes.fakeHost(picks => ({
 }));
 
 const edgePick = (index: number) => ({ kind: 'edge', shapeId: 'tab1', index });
+
+/** The fake engine host over {@link PART} for a picked outline: its four edges synthesize as the tab's whole bucket. */
+const outlineServer = routes.fakeHost(picks => ({
+  producers: [tabAt(10)],
+  parts: picks.length === 4 ? [wholeBucket(0, 'endEdges')] : picks.map(pick => bucket(0, 'endEdges', pick.sub.index)),
+}));
 const facePick = (index: number) => ({ kind: 'face', shapeId: 'tab1', index });
 const faceEntity = (index: number) => ({ shapeId: 'tab1', sub: { type: 'face', index } });
 
 /** A create request over {@link PART}: 40 long on the picked edge 1, every option at its default. */
 const request = (fields: Record<string, unknown> = {}) => ({
-  feature: 'flange', op: 'add', edge: edgePick(1), length: 40, upTo: null, angle: null, flip: false,
+  feature: 'flange', op: 'add', edges: [edgePick(1)], length: 40, upTo: null, angle: null, flip: false,
   position: 'material-inside', from: 'outer', radius: null, kFactor: null, placement: { kind: 'full' }, relief: null,
+  miter: true, gap: null, cornerRelief: null,
   ...fields,
 });
 
@@ -617,26 +758,43 @@ describe('the create route', () => {
     const preview = await post(`${base}/apply-feature`, { ...request(), preview: true });
     expect(preview).toEqual({ status: 200, body: { success: true, preview: `flange(40, tb.endEdges(1))` } });
     expect(routes.relayed).toEqual([]);
-    // One edge, named on its own as a plane's base is.
+    // The edges are synthesized together, by the flange's own kind.
     expect(routes.synthesized.map(call => [call.feature, call.picks])).toEqual([
-      ['plane', [{ shapeId: 'tab1', sub: { type: 'edge', index: 1 } }]],
+      ['flange', [{ shapeId: 'tab1', sub: { type: 'edge', index: 1 } }]],
     ]);
 
     expect((await post(`${base}/apply-feature`, request())).status).toBe(200);
     expect(routes.relayed[0].spec).toMatchObject({
       feature: 'flange',
       filePath: FILE,
-      flange: { ...DEFAULTS, edge: 0, length: 40, upTo: null },
+      flange: { ...DEFAULTS, edges: [0], length: 40, upTo: null },
       producers: [tabAt(10)],
       parts: [bucket(0, 'endEdges', 1)],
     });
     expect(writtenLine(await routes.written(base, PART))).toBe(`  flange(40, tb.endEdges(1)).name('Flange 1');`);
   });
 
+  it('takes several edges: a list of their selectors, or an outline picked whole as its accessor', async () => {
+    const base = await routes.serve(outlineServer);
+    const two = await routes.previewed(base, request({ edges: [edgePick(1), edgePick(0)], cornerRelief: 'round' }));
+    expect(two).toBe(`flange(40, [tb.endEdges(1), tb.endEdges(0)]).cornerRelief('round')`);
+    expect(routes.synthesized.map(call => [call.feature, call.picks.length])).toEqual([['flange', 2]]);
+
+    const outline = request({ edges: [0, 1, 2, 3].map(edgePick), length: 20, miter: false, gap: 0.5 });
+    expect(await routes.previewed(base, outline)).toBe(`flange(20, tb.endEdges()).miter(false).gap(0.5)`);
+    expect((await post(`${base}/apply-feature`, outline)).status).toBe(200);
+    expect(routes.relayed[0].spec.flange).toMatchObject({ edges: [0], miter: false, gap: 0.5, cornerRelief: null });
+    expect(writtenLine(await routes.written(base, PART))).toBe(`  flange(20, tb.endEdges()).miter(false).gap(0.5).name('Flange 1');`);
+  });
+
   it('takes a narrow face for the edge, every option, and a value the dialog declared', async () => {
     const base = await routes.serve(fakeServer);
     const cases: [Record<string, unknown>, string][] = [
-      [{ edge: facePick(0) }, `flange(40, tb.sideFaces(0))`],
+      [{ edges: [facePick(0)] }, `flange(40, tb.sideFaces(0))`],
+      [{ edges: [edgePick(1), facePick(2)] }, `flange(40, [tb.endEdges(1), tb.sideFaces(2)])`],
+      [{ miter: false }, `flange(40, tb.endEdges(1)).miter(false)`],
+      [{ gap: 'g / 2' }, `flange(40, tb.endEdges(1)).gap(g / 2)`],
+      [{ cornerRelief: 'square' }, `flange(40, tb.endEdges(1)).cornerRelief('square')`],
       [{ angle: 60, flip: true }, `flange(40, tb.endEdges(1)).angle(60).flip()`],
       [{ angle: 90 }, `flange(40, tb.endEdges(1))`],
       [{ position: 'bend-outside', from: 'bend' }, `flange(40, tb.endEdges(1)).position('bend-outside').from('bend')`],
@@ -657,7 +815,7 @@ describe('the create route', () => {
       expect(await routes.previewed(base, request(fields)), statement).toBe(statement);
     }
     // The fields a request leaves out are the defaults.
-    expect(await routes.previewed(base, { feature: 'flange', edge: edgePick(1), length: 40 })).toBe(`flange(40, tb.endEdges(1))`);
+    expect(await routes.previewed(base, { feature: 'flange', edges: [edgePick(1)], length: 40 })).toBe(`flange(40, tb.endEdges(1))`);
   });
 
   it('ends the wall on each kind of target', async () => {
@@ -669,7 +827,7 @@ describe('the create route', () => {
     routes.synthesized = [];
     expect(await routes.previewed(base, upTo({ kind: 'face', entity: faceEntity(3) }))).toBe(`flange(tb.endEdges(1)).upTo(tb.sideFaces(3))`);
     expect(routes.synthesized.map(call => [call.feature, call.picks[0].sub])).toEqual([
-      ['plane', { type: 'edge', index: 1 }],
+      ['flange', { type: 'edge', index: 1 }],
       ['plane', { type: 'face', index: 3 }],
     ]);
 
@@ -681,14 +839,19 @@ describe('the create route', () => {
 
   it('refuses what no flange is made from, before anything is synthesized', async () => {
     const base = await routes.serve(fakeServer);
-    const edgeShape = 'edge must be {kind: "edge"|"face", shapeId, index}: one edge of a wall, or a narrow face of one';
+    const edgesShape = 'edges must be a list of one or more {kind: "edge"|"face", shapeId, index}: edges of a wall, or narrow faces of one';
     const cases: [Record<string, unknown>, string][] = [
       [{ op: 'remove' }, 'op must be "add" or "new"'],
       [{ op: 'fuse' }, 'op must be "add" or "new"'],
-      [{ edge: undefined }, edgeShape],
-      [{ edge: { kind: 'vertex', shapeId: 'tab1', index: 0 } }, edgeShape],
-      [{ edge: { kind: 'edge', shapeId: 'tab1' } }, edgeShape],
-      [{ edge: [edgePick(0), edgePick(1)] }, edgeShape],
+      [{ edges: undefined }, edgesShape],
+      [{ edges: [] }, edgesShape],
+      [{ edges: edgePick(0) }, edgesShape],
+      [{ edges: [edgePick(0), { kind: 'vertex', shapeId: 'tab1', index: 0 }] }, edgesShape],
+      [{ edges: [{ kind: 'edge', shapeId: 'tab1' }] }, edgesShape],
+      [{ miter: 'no' }, 'miter must be a boolean'],
+      [{ cornerRelief: 'tear' }, 'cornerRelief must be null or "square" or "round" or "closed"'],
+      [{ gap: 0 }, 'the gap must be a number greater than 0, or an expression'],
+      [{ gap: -0.5 }, 'the gap must be a number greater than 0, or an expression'],
       [{ upTo: { kind: 'standard', plane: 'xy' } }, 'a flange takes a length or an upTo target, not both'],
       [{ length: null }, 'a flange needs a length, or an upTo target to end the wall on'],
       [{ length: undefined }, 'a flange needs a length, or an upTo target to end the wall on'],
@@ -735,7 +898,7 @@ describe('the create route', () => {
   it('refuses a target plane in another file than the edge\'s', async () => {
     const base = await routes.serve(fakeServer);
     const answer = await post(`${base}/apply-feature`, request({ length: null, upTo: { kind: 'plane', filePath: '/ws/other.part.js', line: 3 } }));
-    expect(answer).toEqual({ status: 422, body: { success: false, reason: 'the flange target and the edge come from different files' } });
+    expect(answer).toEqual({ status: 422, body: { success: false, reason: 'the flange target and the edges come from different files' } });
   });
 });
 
@@ -753,7 +916,7 @@ describe('the edit route', () => {
     feature: 'flange', edit: target,
     op: 'add', angle: 60, flip: true, position: 'material-outside', from: 'inner', radius: 'r', kFactor: 0.4,
     placement: { kind: 'end', width: 50, offset: 10 }, relief: { type: 'obround', depth: 1, width: 'w / 2' },
-    upTo: null,
+    upTo: null, miter: true, gap: null, cornerRelief: null,
     ...fields,
   });
   const lip = (code: string) => code.split('\n')[9];
@@ -785,18 +948,24 @@ describe('the edit route', () => {
     expect(newCode.split('\n').length).toBe(WRITTEN.split('\n').length);
   });
 
-  it('re-picks the edge against the scene before the statement', async () => {
+  it('re-picks the edges against the scene before the statement, synthesized together', async () => {
     const base = await routes.serve(writtenServer);
-    const repick = edit({ edge: edgePick(3), before });
+    const repick = edit({ edges: [edgePick(3)], before });
     expect((await post(`${base}/apply-feature`, { ...repick, preview: true })).body.preview).toContain(`flange(len, tb.endEdges(3)).angle(60)`);
     expect(routes.synthesized.map(call => [call.feature, call.picks, call.before])).toEqual([
-      ['plane', [{ shapeId: 'tab1', sub: { type: 'edge', index: 3 } }], before],
+      ['flange', [{ shapeId: 'tab1', sub: { type: 'edge', index: 3 } }], before],
     ]);
     expect((await post(`${base}/apply-feature`, repick)).status).toBe(200);
-    expect(routes.relayed[0].spec.edit.flange.edge).toBe(0);
+    expect(routes.relayed[0].spec.edit.flange.edges).toEqual([0]);
     expect(lip(await routes.written(base, WRITTEN))).toContain(`const fg = flange(len, tb.endEdges(3)).angle(60)`);
 
-    const unbounded = await post(`${base}/apply-feature`, edit({ edge: edgePick(3) }));
+    const two = edit({ edges: [edgePick(3), edgePick(2)], before, gap: 0.5 });
+    expect((await post(`${base}/apply-feature`, { ...two, preview: true })).body.preview)
+      .toContain(`flange(len, [tb.endEdges(3), tb.endEdges(2)]).angle(60)`);
+    expect((await post(`${base}/apply-feature`, { ...two, preview: true })).body.preview)
+      .toContain(`.offset(10, 'end').gap(0.5).relief('obround', { depth: 1, width: w / 2 }).rules(sm)`);
+
+    const unbounded = await post(`${base}/apply-feature`, edit({ edges: [edgePick(3)] }));
     expect(unbounded).toEqual({ status: 400, body: { error: 'before is required when an edit re-picks geometry' } });
   });
 
@@ -829,7 +998,10 @@ describe('the edit route', () => {
     const cases: [Record<string, unknown>, string][] = [
       [{ op: 'remove' }, 'op must be "add" or "new"'],
       [{ position: 'outside' }, 'position must be "material-inside" or "material-outside" or "bend-outside"'],
-      [{ edge: { kind: 'vertex', shapeId: 'tab1', index: 0 } }, 'edge must be {kind: "edge"|"face", shapeId, index}: one edge of a wall, or a narrow face of one'],
+      [{ edges: [{ kind: 'vertex', shapeId: 'tab1', index: 0 }] }, 'edges must be a list of one or more {kind: "edge"|"face", shapeId, index}: edges of a wall, or narrow faces of one'],
+      [{ edges: [] }, 'edges must be a list of one or more {kind: "edge"|"face", shapeId, index}: edges of a wall, or narrow faces of one'],
+      [{ miter: 1 }, 'miter must be a boolean'],
+      [{ cornerRelief: 'oval' }, 'cornerRelief must be null or "square" or "round" or "closed"'],
       [{ length: 30, from: 'outer', upTo: { kind: 'keep' } }, 'a flange takes a length or an upTo target, not both'],
       [{ upTo: { kind: 'keep' } }, 'from must be "outer" beside an upTo target: the wall ends on the target'],
       [{ from: 'outer', upTo: { kind: 'sketch' } }, 'upTo must be null or {kind: "standard"|"plane"|"face", …}'],
@@ -867,9 +1039,10 @@ describe('the preview route', () => {
   } };
 
   const body = (fields: Record<string, unknown> = {}) => ({
-    feature: 'flange', op: 'add', edge: edgePick(1), length: 40, upTo: null, angle: 90, flip: false,
+    feature: 'flange', op: 'add', edges: [edgePick(1)], length: 40, upTo: null, angle: 90, flip: false,
     position: 'material-inside', from: 'outer', radius: null, kFactor: null,
     width: null, offset: null, offsetFrom: 'start', inset: null, relief: null, reliefDepth: null, reliefWidth: null,
+    miter: true, gap: null, cornerRelief: null,
     ...fields,
   });
   /** The request the kernel receives for {@link body}. */
@@ -886,8 +1059,9 @@ describe('the preview route', () => {
     expect(received).toEqual(kernel());
 
     const full = {
-      op: 'new', edge: facePick(4), angle: 60, flip: true, position: 'bend-outside', from: 'bend', radius: 1, kFactor: 0.4,
+      op: 'new', edges: [facePick(4), edgePick(2)], angle: 60, flip: true, position: 'bend-outside', from: 'bend', radius: 1, kFactor: 0.4,
       width: 50, offset: 10, offsetFrom: 'end', relief: 'obround', reliefDepth: 1, reliefWidth: 2,
+      miter: false, gap: 0.5, cornerRelief: 'round',
     };
     await post(`${base}/feature-ghost`, body(full));
     expect(received).toEqual(kernel(full));
@@ -917,10 +1091,10 @@ describe('the preview route', () => {
     );
     const base = await routes.serve(host);
     await post(`${base}/feature-ghost`, {
-      feature: 'flange', op: 'add', edge: edgePick(1), length: 'reach + 10', inset: ['reach / 2', 5],
+      feature: 'flange', op: 'add', edges: [edgePick(1)], length: 'reach + 10', inset: ['reach / 2', 5], gap: 'reach / 60',
       valueScope: { kind: 'append', filePath: FILE, line: 2, column: 23 },
     });
-    expect(received).toEqual(kernel({ length: 40, inset: [15, 5] }));
+    expect(received).toEqual(kernel({ length: 40, inset: [15, 5], gap: 0.5 }));
   });
 
   it('passes the kernel\'s refusal through, in the build\'s words', async () => {
@@ -936,8 +1110,13 @@ describe('the preview route', () => {
     const cases: [Record<string, unknown>, string][] = [
       [{ op: 'remove' }, 'Invalid op'],
       [{ op: undefined }, 'Invalid op'],
-      [{ edge: undefined }, 'Invalid flange edge'],
-      [{ edge: { kind: 'vertex', shapeId: 'tab1', index: 0 } }, 'Invalid flange edge'],
+      [{ edges: undefined }, 'Invalid flange edges'],
+      [{ edges: [] }, 'Invalid flange edges'],
+      [{ edges: edgePick(1) }, 'Invalid flange edges'],
+      [{ edges: [{ kind: 'vertex', shapeId: 'tab1', index: 0 }] }, 'Invalid flange edges'],
+      [{ miter: 'yes' }, 'Invalid miter'],
+      [{ cornerRelief: 'tear' }, 'Invalid corner relief'],
+      [{ gap: {} }, 'Invalid dimension'],
       [{ length: null }, 'A flange ends at a length or on a target'],
       [{ upTo: { kind: 'standard', plane: 'xy' } }, 'A flange ends at a length or on a target'],
       [{ length: null, upTo: { kind: 'standard', plane: 'top' } }, 'Invalid flange target'],
@@ -999,14 +1178,14 @@ describe('through the real engine', () => {
     const edge = { kind: 'edge', shapeId: body.id, index: edgeBetween(body, [0, 0, 2], [100, 0, 2]) };
 
     const ghost = await post(`${base}/feature-ghost`, {
-      feature: 'flange', op: 'add', edge, length: 40, angle: 90, inset: [25, 15],
+      feature: 'flange', op: 'add', edges: [edge], length: 40, angle: 90, inset: [25, 15],
     });
     expect(ghost.status, JSON.stringify(ghost.body)).toBe(200);
     expect(ghost.body.success).toBe(true);
     expect(ghost.body.solids.length).toBeGreaterThan(0);
     expect(ghost.body.derived).toMatchObject({ originX: 0, originY: 0, originZ: 2, alongX: 1, edgeLength: 100, spanStart: 25, spanLength: 60 });
 
-    const body40 = { feature: 'flange', op: 'add', edge, length: 40, placement: { kind: 'both', start: 25, end: 15 } };
+    const body40 = { feature: 'flange', op: 'add', edges: [edge], length: 40, placement: { kind: 'both', start: 25, end: 15 } };
     const text = await routes.previewed(base, body40);
     expect(text).toMatch(/^flange\(40, tb\.\w+Edges\(\d+\)\)\.inset\(25, 15\)$/);
     expect((await post(`${base}/apply-feature`, body40)).status).toBe(200);
@@ -1022,5 +1201,36 @@ describe('through the real engine', () => {
     // The wall stands 40 over the base's bottom, between the two insets.
     const solids = built.getAllSceneObjects().flatMap(obj => obj.getShapes()).filter(shape => shape.isSolid());
     expect(reach(solids, 'Z')).toEqual([0, 40]);
+  });
+
+  it('names a whole picked outline by its tab\'s accessor, two of its edges by their indices, and previews every wall with its frame', async () => {
+    const { scene, body } = stage();
+    const base = await routes.serve(routes.engineHost(fakeServer, scene, STAGED));
+    const corners: [number, number, number][] = [[0, 0, 2], [100, 0, 2], [100, 60, 2], [0, 60, 2]];
+    const outline = corners.map((corner, at) => ({
+      kind: 'edge', shapeId: body.id, index: edgeBetween(body, corner, corners[(at + 1) % corners.length]),
+    }));
+
+    const ghost = await post(`${base}/feature-ghost`, {
+      feature: 'flange', op: 'add', edges: outline, length: 20, angle: 90, cornerRelief: 'round', gap: 0.5,
+    });
+    expect(ghost.status, JSON.stringify(ghost.body)).toBe(200);
+    expect(ghost.body.success).toBe(true);
+    expect(ghost.body.derived).toMatchObject({ edgeCount: 4, 'frame0.edgeLength': 100, 'frame1.edgeLength': 60 });
+
+    const tray = { feature: 'flange', op: 'add', edges: outline, length: 20, cornerRelief: 'round' };
+    expect(await routes.previewed(base, tray)).toBe(`flange(20, tb.endEdges()).cornerRelief('round')`);
+    const pair = await routes.previewed(base, { feature: 'flange', op: 'add', edges: [outline[0], outline[2]], length: 20, miter: false });
+    expect(pair).toMatch(/^flange\(20, tb\.endEdges\(\d, \d\)\)\.miter\(false\)$/);
+
+    expect((await post(`${base}/apply-feature`, tray)).status).toBe(200);
+    const newCode = await routes.written(base, STAGED);
+    expect(newCode).toContain(`\nconst tb = tab()\nflange(20, tb.endEdges()).cornerRelief('round').name('Flange 1')\n`);
+    const built = runFluid(newCode);
+    expect(built.getAllSceneObjects().map(obj => obj.getError()).filter(Boolean)).toEqual([]);
+    const solids = built.getAllSceneObjects().flatMap(obj => obj.getShapes()).filter(shape => shape.isSolid());
+    expect(solids).toHaveLength(1);
+    expect(reach(solids, 'Z')).toEqual([0, 20]);
+    expect(reach(solids, 'X')).toEqual([0, 100]);
   });
 });

@@ -1,8 +1,8 @@
-// flange(length, edge): option types, statement rendering, chain parsing and the edit renderer.
+// flange(length, edges): option types, statement rendering, chain parsing and the edit renderer.
 
 import type { FlangeMeasure, FlangePosition } from '../../../../lib/dist/features/sheet-metal/flange-geometry.js';
 import type { TSNode } from '../../code-editor/index.ts';
-import { anyValueArg, choiceArgValue, objectLiteralEntries } from '../ast/args.ts';
+import { anyValueArg, booleanArgValue, choiceArgValue, objectLiteralEntries } from '../ast/args.ts';
 import type { ChainSegment } from '../ast/chain.ts';
 import type { ChainParse, ParsedFeatureStatement } from '../parse/parsed-statement.ts';
 import { isPlaneProducer } from '../producers/predicates.ts';
@@ -15,6 +15,7 @@ import { renderRepeatPlaneExpr, type RepeatEditPlane, type RepeatPlaneSpec } fro
 import {
   BEND_RELIEF,
   BEND_RELIEFS,
+  CORNER_RELIEFS,
   kFactorError,
   literalOf,
   nonNegativeError,
@@ -25,6 +26,7 @@ import {
   renderReliefSize,
   renderRulesChain,
   type BendRelief,
+  type CornerRelief,
   type ReliefSize,
 } from './sheet-metal-rules.ts';
 import { WordOption } from './word-option.ts';
@@ -64,6 +66,63 @@ export type FlangePlacement =
 export type FlangeRelief = ReliefSize & { type: BendRelief };
 
 /**
+ * `.cornerRelief(type)`: the flange's own corner relief, or null for the
+ * rules'. Unlike the rules' statement there is no default word: any of the
+ * three, the rules' default among them, is written once chosen.
+ */
+export const FLANGE_CORNER_RELIEF = {
+  /** Whether `value` is null (the rules') or one of the types. */
+  has(value: unknown): value is CornerRelief | null {
+    return value === null || (CORNER_RELIEFS as readonly unknown[]).includes(value);
+  },
+  chain(value: CornerRelief | null): string {
+    return value === null ? '' : `.cornerRelief('${value}')`;
+  },
+  read(segment: ChainSegment | undefined): { value: CornerRelief | null } | { error: string } {
+    if (!segment) {
+      return { value: null };
+    }
+    const value = segment.args.length === 1 ? choiceArgValue(segment.args[0], CORNER_RELIEFS) : null;
+    return value === null
+      ? { error: `the .cornerRelief() argument is not ${CORNER_RELIEFS.map(word => `'${word}'`).join(' or ')} — edit it in the source` }
+      : { value };
+  },
+  /** A request's field: absent reads as the rules' (null). */
+  fromRequest(raw: unknown): { value: CornerRelief | null } | { error: string } {
+    const value = raw === undefined ? null : raw;
+    return FLANGE_CORNER_RELIEF.has(value) ? { value } : { error: FLANGE_CORNER_RELIEF.refusal };
+  },
+  refusal: `cornerRelief must be null or ${CORNER_RELIEFS.map(word => `"${word}"`).join(' or ')}`,
+} as const;
+
+/**
+ * `.miter(on)`: whether walls meeting at an outside corner are mitred —
+ * on, the default, which a statement leaves out — or end square, written
+ * `.miter(false)`.
+ */
+export const FLANGE_MITER = {
+  chain(on: boolean): string {
+    return on ? '' : '.miter(false)';
+  },
+  /** `.miter()` and `.miter(true)` read as on, `.miter(false)` as off; the chain left out is on. */
+  read(segment: ChainSegment | undefined): { value: boolean } | { error: string } {
+    if (!segment || segment.args.length === 0) {
+      return { value: true };
+    }
+    const value = segment.args.length === 1 ? booleanArgValue(segment.args[0]) : null;
+    return value === null ? { error: 'the .miter() argument is not true or false — edit it in the source' } : { value };
+  },
+  /** A request's field: absent (undefined or null) reads as on; anything else must be a boolean. */
+  fromRequest(raw: unknown): { value: boolean } | { error: string } {
+    if (raw === undefined || raw === null) {
+      return { value: true };
+    }
+    return typeof raw === 'boolean' ? { value: raw } : { error: FLANGE_MITER.refusal };
+  },
+  refusal: 'miter must be a boolean',
+} as const;
+
+/**
  * What a flange's dialog decides beside its edge and where its wall ends:
  * the chains of its statement. A create and an edit carry the same record:
  * an edit rewrites the chains from it.
@@ -81,18 +140,25 @@ export type FlangeOptions = {
   placement: FlangePlacement;
   /** The flange's own bend relief; null follows the rules. */
   relief: FlangeRelief | null;
+  /** Whether walls meeting at an outside corner are mitred (the default) or end square. */
+  miter: boolean;
+  /** The gap between walls that meet at a corner; null follows the rules. */
+  gap: ValueExpr | null;
+  /** The flange's own corner relief; null follows the rules. */
+  cornerRelief: CornerRelief | null;
 };
 
 /**
- * How a flange statement is rendered and placed: `flange(<length>, <edge>)`,
- * or `flange(<edge>).upTo(<target>)` — the edge one selector part, the
- * target an origin plane by name, a plane statement by its variable or a
- * face by its selector — then its chains. It lands at the end of the scope
- * its edge pins, where the picked edge is known to resolve.
+ * How a flange statement is rendered and placed: `flange(<length>, <edges>)`,
+ * or `flange(<edges>).upTo(<target>)` — the edges one selector expression,
+ * or a list of them where they synthesized to several; the target an origin
+ * plane by name, a plane statement by its variable or a face by its
+ * selector — then its chains. It lands at the end of the scope its edges
+ * pin, where the picked edges are known to resolve.
  */
 export type FlangeEditOptions = FlangeOptions & {
-  /** The selector part naming the edge, or the narrow face picked for it. */
-  edge: number;
+  /** The selector parts naming the edges, or the narrow faces picked for them, in pick order: one or more. */
+  edges: number[];
   /** The wall's length; null for a wall that ends on `upTo`. */
   length: ValueExpr | null;
   /** The target the wall ends on; null for a wall with a length. */
@@ -100,13 +166,13 @@ export type FlangeEditOptions = FlangeOptions & {
 };
 
 /**
- * An edit of a flange: every option restated; the edge the statement's own
- * while absent, else the selector part re-picked for it; the target kept as
- * written, re-sourced, or null for a wall with a length — the edit's, else
- * the one the statement has.
+ * An edit of a flange: every option restated; the edge argument the
+ * statement's own, verbatim, while absent, else the selector parts re-picked
+ * for it, the whole argument; the target kept as written, re-sourced, or
+ * null for a wall with a length — the edit's, else the one the statement has.
  */
 export type FlangeEdit = FlangeOptions & {
-  edge?: number;
+  edges?: number[];
   length?: ValueExpr | null;
   upTo: RepeatEditPlane | null;
 };
@@ -153,7 +219,8 @@ function reliefChain(relief: FlangeRelief | null): string {
 
 /**
  * Render a flange statement from its argument texts and its options, the
- * chains in canonical order, each only when set. `from` is never written
+ * chains in canonical order, each only when set. `texts.edge` is the edge
+ * argument as a whole: one selector, or a list. `from` is never written
  * beside a target: the wall then ends on it. `rules` is the argument of a
  * `.rules(…)` the statement already has: no dialog writes one, and an edit
  * keeps it as written.
@@ -171,7 +238,10 @@ export function renderFlangeStatement(
     + (fg.radius === null ? '' : `.radius(${formatValue(fg.radius)})`)
     + (fg.kFactor === null ? '' : `.kFactor(${formatValue(fg.kFactor)})`)
     + placementChains(fg.placement)
+    + FLANGE_MITER.chain(fg.miter)
+    + (fg.gap === null ? '' : `.gap(${formatValue(fg.gap)})`)
     + reliefChain(fg.relief)
+    + FLANGE_CORNER_RELIEF.chain(fg.cornerRelief)
     + renderRulesChain(texts.rules ?? null)
     + FLANGE_OPERATION.chain(fg.op);
 }
@@ -199,6 +269,16 @@ function renderTarget(
   return target.kind === 'selector' ? renderPart(target.part, parts, varFor) : renderRepeatPlaneExpr(target, parts, varFor);
 }
 
+/** The edge argument of `edges`: the one selector bare, several as a list. */
+function renderEdges(
+  edges: number[],
+  parts: ApplyFeatureEditSpec['parts'],
+  varFor: (producer: number) => string | null,
+): string {
+  const exprs = edges.map(part => renderPart(part, parts, varFor));
+  return exprs.length === 1 ? exprs[0] : `[${exprs.join(', ')}]`;
+}
+
 /**
  * Render a create spec's flange, each producer under `varFor`'s variable.
  * Shared by the route's preview and the transform, so the previewed text is
@@ -210,7 +290,7 @@ export function renderCreatedFlange(
   varFor: (producer: number) => string | null,
 ): string {
   return renderFlangeStatement(fg, {
-    edge: renderPart(fg.edge, parts, varFor),
+    edge: renderEdges(fg.edges, parts, varFor),
     length: fg.length === null ? null : formatValue(fg.length),
     upTo: fg.upTo === null ? null : renderTarget(fg.upTo, parts, varFor),
   });
@@ -275,8 +355,15 @@ export function flangeOptionsError(fg: FlangeOptions | undefined): string | null
       return 'the angle must be a number more than 0 and less than 180, or an expression';
     }
   }
+  if (typeof fg.miter !== 'boolean') {
+    return FLANGE_MITER.refusal;
+  }
+  if (!FLANGE_CORNER_RELIEF.has(fg.cornerRelief)) {
+    return FLANGE_CORNER_RELIEF.refusal;
+  }
   return (fg.radius === null ? null : positiveError(fg.radius, 'the bend radius'))
     ?? (fg.kFactor === null ? null : kFactorError(fg.kFactor))
+    ?? (fg.gap === null ? null : positiveError(fg.gap, 'the gap'))
     ?? placementError(fg.placement)
     ?? reliefError(fg.relief);
 }
@@ -308,17 +395,22 @@ function targetError(target: RepeatPlaneSpec, spec: Pick<ApplyFeatureEditSpec, '
   return target?.kind === 'selector' ? null : 'the target is of an unknown kind';
 }
 
-/** Why the selector parts the statement renders do not account for the spec's, or null: each belongs to the edge or to the target, once. */
+/** Why the selector parts the statement renders do not account for the spec's, or null: each belongs to the edges or to the target, once. */
 function partsError(rendered: number[], spec: Pick<ApplyFeatureEditSpec, 'parts'>): string | null {
   const valid = rendered.every(part => Number.isInteger(part) && part >= 0 && part < spec.parts.length)
     && rendered.length === spec.parts.length && new Set(rendered).size === rendered.length;
-  return valid ? null : 'every selector part belongs to the edge or to the target, once';
+  return valid ? null : 'every selector part belongs to the edges or to the target, once';
+}
+
+/** Why `edges` names no edge parts, or null: a list of one or more part indices. */
+function edgesError(edges: unknown): string | null {
+  return Array.isArray(edges) && edges.length > 0 ? null : 'edges must be a list of one or more selector parts';
 }
 
 /**
  * Why a create spec's flange cannot be written, or null: its options, a
- * length or a target, the edge one selector part and the target one the
- * spec can render.
+ * length or a target, the edges one or more selector parts and the target
+ * one the spec can render.
  */
 export function flangeCreateError(spec: ApplyFeatureEditSpec): string | null {
   const fg = spec.flange;
@@ -326,10 +418,11 @@ export function flangeCreateError(spec: ApplyFeatureEditSpec): string | null {
   if (!fg || refusal) {
     return malformed(fg ? refusal : null);
   }
-  const extent = flangeExtentError(fg.length !== null, fg.upTo !== null, fg.from)
+  const extent = edgesError(fg.edges)
+    ?? flangeExtentError(fg.length !== null, fg.upTo !== null, fg.from)
     ?? (fg.length === null ? null : positiveError(fg.length, 'the length'))
     ?? (fg.upTo === null ? null : targetError(fg.upTo, spec))
-    ?? partsError([fg.edge, ...(fg.upTo?.kind === 'selector' ? [fg.upTo.part] : [])], spec);
+    ?? partsError([...fg.edges, ...(fg.upTo?.kind === 'selector' ? [fg.upTo.part] : [])], spec);
   return extent ? malformed(extent) : null;
 }
 
@@ -396,12 +489,13 @@ function readRelief(segment: ChainSegment | undefined): { relief: ParsedFlange['
 }
 
 /**
- * Read `flange(length, edge)` / `flange(edge).upTo(target)` back with its
- * chains, in any order: every value as written, each word as the choice it
- * names, the width chains as the one placement they make. `.add()`, the
- * default operation, is read as written. A statement with a length and a
- * target, or with neither, and the chains a flange does not take are left
- * to the source, where the build says the engine's refusal.
+ * Read `flange(length, edges)` / `flange(edges).upTo(target)` back with its
+ * chains, in any order: the edge argument as written — one selector or a
+ * list —, every value as written, each word as the choice it names, the
+ * width chains as the one placement they make. `.add()`, the default
+ * operation, is read as written. A statement with a length and a target, or
+ * with neither, and the chains a flange does not take are left to the
+ * source, where the build says the engine's refusal.
  */
 export function parseFlangeChain(
   args: TSNode[],
@@ -410,7 +504,7 @@ export function parseFlangeChain(
   end: number,
 ): ChainParse {
   if (args.length < 1 || args.length > 2 || args.some(arg => arg.type === 'spread_element')) {
-    return { error: 'flange() takes a length and an edge, or an edge alone — edit it in the source' };
+    return { error: 'flange() takes a length and its edges, or its edges alone — edit it in the source' };
   }
   const foreign = ['remove', 'scope'].find(name => recognized.has(name));
   if (foreign) {
@@ -463,6 +557,18 @@ export function parseFlangeChain(
   if ('error' in relief) {
     return relief;
   }
+  const miter = FLANGE_MITER.read(recognized.get('miter'));
+  if ('error' in miter) {
+    return miter;
+  }
+  const gap = readValueText(recognized.get('gap'), 'gap');
+  if ('error' in gap) {
+    return gap;
+  }
+  const cornerRelief = FLANGE_CORNER_RELIEF.read(recognized.get('cornerRelief'));
+  if ('error' in cornerRelief) {
+    return cornerRelief;
+  }
   const rules = readRulesChain(recognized.get('rules'));
   if ('error' in rules) {
     return rules;
@@ -486,6 +592,9 @@ export function parseFlangeChain(
       kFactorText: kFactor.text,
       placement: placement.placement,
       relief: relief.relief,
+      miter: miter.value,
+      gapText: gap.text,
+      cornerRelief: cornerRelief.value,
       rulesText: rules.text,
     },
     start,
@@ -494,8 +603,8 @@ export function parseFlangeChain(
 }
 
 /**
- * Render an edited flange: every option as the edit gives it; the edge the
- * statement's own, verbatim, while kept, or its new pick; the wall ending
+ * Render an edited flange: every option as the edit gives it; the edge
+ * argument the statement's own, verbatim, while kept, or its new picks; the wall ending
  * on the target the edit names — the statement's own while kept — or at a
  * length, the edit's, else the one the statement has; a `.rules(…)` as
  * written. The members after the chains — a `.name('…')` — are the caller's
@@ -519,11 +628,12 @@ export function renderEditedFlange(
     return { error: malformed('the statement has no .upTo() target to keep') };
   }
   const resourced = target !== null && target.kind !== 'keep' ? target : null;
-  const extent = flangeExtentError(hasLength, target !== null, edit.from)
+  const extent = (edit.edges === undefined ? null : edgesError(edit.edges))
+    ?? flangeExtentError(hasLength, target !== null, edit.from)
     ?? (length === null ? null : positiveError(length, 'the length'))
     ?? (resourced === null ? null : targetError(resourced, spec))
     ?? partsError([
-      ...(edit.edge === undefined ? [] : [edit.edge]),
+      ...(edit.edges ?? []),
       ...(resourced?.kind === 'selector' ? [resourced.part] : []),
     ], spec);
   if (extent) {
@@ -531,7 +641,7 @@ export function renderEditedFlange(
   }
   return {
     statement: renderFlangeStatement(edit, {
-      edge: edit.edge === undefined ? parsed.edgeText : renderPart(edit.edge, spec.parts, varFor),
+      edge: edit.edges === undefined ? parsed.edgeText : renderEdges(edit.edges, spec.parts, varFor),
       length: length === null ? keptLength : formatValue(length),
       upTo: target === null ? null : resourced === null ? parsed.upToText : renderTarget(resourced, spec.parts, varFor),
       rules: parsed.rulesText,

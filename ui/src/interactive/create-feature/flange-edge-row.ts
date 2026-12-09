@@ -1,9 +1,10 @@
-import type { FlangeEdgeRef, SourceSlotRef } from '../../api';
+import type { FlangeEdgeRef, SelectionBoundaryRef, SourceSlotRef } from '../../api';
 import { sameEntity } from '../../helpers/entities';
 import { modelShapeKindOf } from '../../helpers/scene-utils';
 import type { SceneObjectRender, SourceLocation, SubSelection } from '../../types';
 import type { SelectedEntity } from '../../viewer';
-import { EntitySlotControl } from './entity-slot';
+import { PickSlot, type PickSlotChip } from '../pick-slot';
+import { expandDoubleClick } from '../pick-expansion';
 import type { ExtraPickRow, ExtraRowHighlight } from './extra-pick-row';
 import type { ArmableControl } from './operand-row-panel';
 import { ENTITY_CHIP } from './operand-slot';
@@ -12,17 +13,25 @@ import { SCOPE_CHANNELS, type PickChannels, type PickOutcome } from './schema/sc
 /** What an Apply with the Edge row empty is told. */
 export const EMPTY_EDGE = 'Pick the edge of a wall the flange grows from.';
 
+/** What a pick of anything but a solid's edge or face is told. */
+const NOT_A_WALL = 'A flange grows from a wall of a sheet metal part — pick an edge of one.';
+
 /**
- * The Edge row of the Flange dialog: the one edge of a wall the flange
- * grows from — or the narrow face along it, which stands for that edge. A
- * click on an edge or a face of a solid takes it in place of what the row
- * held, and a click on what it holds takes it back off. Whether the edge is
- * one a flange can grow from — straight, on the outline of a wall of a sheet
- * metal part — is the engine's to say, in the preview's words.
+ * The Edge row of the Flange dialog: the edges of a wall the flange grows
+ * from — each an edge, or the narrow face along one, which stands for that
+ * edge. A click on an edge or a face of a solid adds it to the list, and a
+ * click on one the row holds takes it back off; a double-click takes the
+ * group the edge belongs to (a tab's whole top outline: its classified
+ * bucket) as the pick dialogs' double-click does ({@link expandDoubleClick}).
+ * Whether an edge is one a flange can grow from — straight, on the outline
+ * of a wall of a sheet metal part — is the engine's to say, in the
+ * preview's words.
  *
- * An edit opens on the statement's own edge as a "Current: …" chip, kept as
- * written until a pick replaces it; the chip's ✕ goes back to it. The pick
- * dies with the render that minted its ids.
+ * An edit opens on the statement's own edge argument as one "Current: …"
+ * chip, kept as written until a pick changes it: the first pick starts from
+ * the edges the engine resolved the argument to, as a list slot's does, and
+ * adds to them or takes one off. The chip's ✕ empties the row, for edges
+ * picked afresh. The picks die with the render that minted their ids.
  */
 export class FlangeEdgeRow implements ArmableControl, ExtraPickRow {
   onArm?: () => void;
@@ -31,26 +40,46 @@ export class FlangeEdgeRow implements ArmableControl, ExtraPickRow {
   readonly rowRefusal = 'is no edge — pick an edge of a wall in the viewport.';
   readonly pickedNoun = 'edges';
 
-  private readonly slot: EntitySlotControl;
+  private readonly slot: PickSlot;
   private sceneObjects: SceneObjectRender[] = [];
-  private picked: SelectedEntity | null = null;
-  /** Edit mode: the statement's own edge as written; null in create mode. */
+  /** The edges and faces the row holds of its own, in the order picked. */
+  private picked: SelectedEntity[] = [];
+  /** Edit mode: the statement's own edge argument as written; null in create mode. */
   private keepText: string | null = null;
-  /** Edit mode: what the engine resolved the statement's own edge to, once it answered. */
+  /** Edit mode: the row still holds the statement's own argument, untouched. */
+  private keeping = false;
+  /** Edit mode: what the engine resolved the statement's own argument to, once it answered. */
   private kept: SourceSlotRef | null = null;
 
   constructor(host: HTMLElement) {
-    this.slot = new EntitySlotControl(host, { label: 'Edge', prompt: 'Pick an edge of a wall' });
+    this.slot = new PickSlot(host, { label: 'Edge', multiple: true });
     this.slot.onArm = () => this.onArm?.();
-    this.slot.onRemove = () => {
-      this.hold(null);
+    this.slot.onRemove = (index) => {
+      if (this.keeping) {
+        this.keeping = false;
+        this.picked = [];
+      } else {
+        this.picked = this.picked.filter((_, at) => at !== index);
+      }
+      this.render();
       this.onChange?.();
     };
+    this.render();
   }
 
-  /** The row picked an edge or a face of its own: an edit writes it against the session boundary. */
+  /** The row picked edges of its own: an edit writes them against the session boundary. */
   get picksGeometry(): boolean {
-    return this.picked !== null;
+    return !this.keeping && this.picked.length > 0;
+  }
+
+  /** Edit mode: the row still holds the statement's own argument, written as it is. */
+  get keepsStatement(): boolean {
+    return this.keeping;
+  }
+
+  /** How many edges the row holds: its picks, or what the statement's own argument resolved to. */
+  get count(): number {
+    return this.held().length;
   }
 
   setArmed(armed: boolean): void {
@@ -59,21 +88,23 @@ export class FlangeEdgeRow implements ArmableControl, ExtraPickRow {
 
   /** Create mode: nothing picked, no statement of its own. */
   reset(): void {
-    this.picked = null;
+    this.picked = [];
     this.keepText = null;
+    this.keeping = false;
     this.kept = null;
-    this.slot.reset();
+    this.render();
   }
 
-  /** Edit mode: the statement's own edge as a "Current: …" chip, nothing picked. */
+  /** Edit mode: the statement's own edge argument as a "Current: …" chip, nothing picked. */
   seedKeep(text: string): void {
-    this.picked = null;
+    this.picked = [];
     this.keepText = text;
+    this.keeping = true;
     this.kept = null;
-    this.slot.seedKeep(text);
+    this.render();
   }
 
-  /** What the engine resolved the statement's own edge to: the preview stands on it and the highlight lights it. */
+  /** What the engine resolved the statement's own argument to: the preview stands on it and the highlight lights it. */
   setKeptSource(source: SourceSlotRef | null): void {
     this.kept = source;
   }
@@ -90,10 +121,49 @@ export class FlangeEdgeRow implements ArmableControl, ExtraPickRow {
       return 'ignored';
     }
     if (modelShapeKindOf(shapeId, this.sceneObjects) !== 'solid') {
-      return { message: 'A flange grows from a wall of a sheet metal part — pick an edge of one.' };
+      return { message: NOT_A_WALL };
     }
     const entity: SelectedEntity = { shapeId, sub };
-    this.hold(this.picked && sameEntity(this.picked, entity) ? null : entity);
+    this.startPicking();
+    this.picked = this.picked.some(held => sameEntity(held, entity))
+      ? this.picked.filter(held => !sameEntity(held, entity))
+      : [...this.picked, entity];
+    this.render();
+    return 'taken';
+  }
+
+  /**
+   * A double-click on an edge or a face of a solid: its two clicks have
+   * toggled it already; the group it belongs to joins the list, the seed
+   * among them, so it ends up held either way. `before` is an edit
+   * session's boundary. A render that lands meanwhile drops the answer:
+   * its ids are stale.
+   */
+  async takeDoubleClick(shapeId: string, sub: NonNullable<SubSelection>, before?: SelectionBoundaryRef): Promise<PickOutcome> {
+    if (sub.type !== 'edge' && sub.type !== 'face') {
+      return 'ignored';
+    }
+    if (modelShapeKindOf(shapeId, this.sceneObjects) !== 'solid') {
+      return { message: NOT_A_WALL };
+    }
+    const scene = this.sceneObjects;
+    const expansion = await expandDoubleClick({ shapeId, sub }, before);
+    if (this.sceneObjects !== scene) {
+      return 'ignored';
+    }
+    if ('error' in expansion) {
+      return { message: expansion.error };
+    }
+    const members = expansion.members.filter(member =>
+      (member.sub?.type === 'edge' || member.sub?.type === 'face') && modelShapeKindOf(member.shapeId, this.sceneObjects) === 'solid');
+    this.startPicking();
+    const fresh = members.filter(member => !this.picked.some(held => sameEntity(held, member)));
+    if (fresh.length === 0) {
+      this.render();
+      return 'ignored';
+    }
+    this.picked = [...this.picked, ...fresh];
+    this.render();
     return 'taken';
   }
 
@@ -103,60 +173,95 @@ export class FlangeEdgeRow implements ArmableControl, ExtraPickRow {
 
   setScene(sceneObjects: SceneObjectRender[], opts: { dropEntities: boolean }): boolean {
     this.sceneObjects = sceneObjects;
-    if (!opts.dropEntities || this.picked === null) {
+    if (!opts.dropEntities || this.picked.length === 0) {
       return false;
     }
-    this.hold(null);
+    this.picked = [];
+    this.render();
     return true;
   }
 
   paint(): ExtraRowHighlight {
-    const held = this.picked ?? this.keptEntity();
-    return { entities: held ? [held] : [], wireIds: [], planeQuadIds: [] };
+    return { entities: this.held(), wireIds: [], planeQuadIds: [] };
   }
 
   close(): void {}
 
   release(): void {}
 
-  /** The picked edge as the create request carries it; null while the row holds none. */
-  createValue(): FlangeEdgeRef | null {
-    return this.picked ? FlangeEdgeRow.ref(this.picked) : null;
+  /** The picked edges as the create request carries them; null while the row holds none. */
+  createValue(): FlangeEdgeRef[] | null {
+    return this.keeping || this.picked.length === 0 ? null : this.picked.map(FlangeEdgeRow.ref);
   }
 
-  /** An edit's edge: the pick, or nothing while the row keeps the statement's own. */
-  editValue(): FlangeEdgeRef | undefined {
+  /** An edit's edges: the picks, or nothing while the row keeps the statement's own. */
+  editValue(): FlangeEdgeRef[] | undefined {
     return this.createValue() ?? undefined;
   }
 
   /**
-   * The edge on the preview wire: the pick, or the statement's own as the
-   * engine resolved it; null while the row holds none, or that is not known.
+   * The edges on the preview wire: the picks, or the statement's own as the
+   * engine resolved them; null while the row holds none, or that is not
+   * known.
    */
-  ghost(): FlangeEdgeRef | null {
-    const held = this.picked ?? this.keptEntity();
-    return held ? FlangeEdgeRow.ref(held) : null;
+  ghost(): FlangeEdgeRef[] | null {
+    const held = this.held();
+    return held.length === 0 ? null : held.map(FlangeEdgeRow.ref);
   }
 
-  /** The statement that made the body the edge is picked on; null while the row picked none. */
+  /** Where `entity` stands among the edges on the preview wire; -1 for one the row does not hold. */
+  indexOf(entity: SelectedEntity): number {
+    return this.held().findIndex(held => sameEntity(held, entity));
+  }
+
+  /** The statement that made the body the first edge is picked on; null while the row picked none. */
   pickedAt(): SourceLocation | null {
-    const shapeId = this.picked?.shapeId;
+    const shapeId = this.keeping ? undefined : this.picked[0]?.shapeId;
     return shapeId === undefined ? null
       : this.sceneObjects.find(obj => obj.sceneShapes?.some(shape => shape.shapeId === shapeId))?.sourceLocation ?? null;
   }
 
-  /** The statement's own edge in the scene on show, while the row keeps it and it resolved to the one edge or face. */
-  private keptEntity(): SelectedEntity | null {
-    if (this.keepText === null || this.kept?.kind !== 'entities' || this.kept.entities.length !== 1) {
-      return null;
+  /** The first pick of an edit leaves the statement's own argument for the edges it resolved to, which the pick adds to. */
+  private startPicking(): void {
+    if (this.keeping) {
+      this.keeping = false;
+      this.picked = this.keptEntities();
     }
-    const { shapeId, sub } = this.kept.entities[0];
-    return sub.type === 'vertex' ? null : { shapeId, sub: { type: sub.type, index: sub.index } };
   }
 
-  private hold(entity: SelectedEntity | null): void {
-    this.picked = entity;
-    this.slot.setChip(entity && (entity.sub.type === 'edge' || entity.sub.type === 'face') ? ENTITY_CHIP[entity.sub.type] : null);
+  /** What the row stands for: its picks, or the statement's own edges as the engine resolved them. */
+  private held(): SelectedEntity[] {
+    return this.keeping ? this.keptEntities() : this.picked;
+  }
+
+  /** The statement's own edges in the scene on show, while they resolved to edges and faces. */
+  private keptEntities(): SelectedEntity[] {
+    if (this.keepText === null || this.kept?.kind !== 'entities') {
+      return [];
+    }
+    const entities: SelectedEntity[] = [];
+    for (const { shapeId, sub } of this.kept.entities) {
+      if (sub.type !== 'edge' && sub.type !== 'face') {
+        return [];
+      }
+      entities.push({ shapeId, sub: { type: sub.type, index: sub.index } });
+    }
+    return entities;
+  }
+
+  private render(): void {
+    let chips: PickSlotChip[];
+    if (this.keeping && this.keepText !== null) {
+      chips = [{ label: `Current: ${this.keepText}`, title: this.keepText, badge: '●', removable: true }];
+    } else {
+      chips = this.picked.map((entity, at) => ({
+        label: ENTITY_CHIP[entity.sub.type],
+        badge: String(at + 1),
+        removable: true,
+      }));
+    }
+    this.slot.setChips(chips);
+    this.slot.setPrompt(chips.length === 0 ? 'Pick edges of a wall — double-click for its outline' : null);
   }
 
   private static ref(entity: SelectedEntity): FlangeEdgeRef {

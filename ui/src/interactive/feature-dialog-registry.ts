@@ -80,6 +80,8 @@ export interface FeatureDialogService {
   handleConnectorPick?(connectorId: string | null, pick: ConnectorPickDetail): boolean;
   /** The cursor rests on (or moves along) a face or edge. */
   handleHover?(shapeId: string | null, sub: SubSelection, clientX: number, clientY: number): boolean;
+  /** The cursor comes to rest on one of the dialog's own picks, which the view shows selected. */
+  handleSelectedHover?(shapeId: string, sub: SubSelection): boolean;
   handleContextMenu?(shapeId: string | null, sub: SubSelection, clientX: number, clientY: number): boolean;
   handleDoubleClick?(shapeId: string | null, sub: SubSelection): boolean;
 }
@@ -262,6 +264,10 @@ export class FeatureDialogRegistry {
     return this.dialogs.some(d => d.handleHover?.(shapeId, sub, clientX, clientY) === true);
   }
 
+  routeSelectedHover(shapeId: string, sub: SubSelection): boolean {
+    return this.dialogs.some(d => d.handleSelectedHover?.(shapeId, sub) === true);
+  }
+
   routeContextMenu(shapeId: string | null, sub: SubSelection, clientX: number, clientY: number): boolean {
     return this.dialogs.some(d => d.handleContextMenu?.(shapeId, sub, clientX, clientY) === true);
   }
@@ -285,6 +291,7 @@ export type DialogServiceCore = {
   handlePlanePick?(shapeId: string): void;
   handleConnectorPick?(connectorId: string | null, pick?: ConnectorPickDetail): void;
   handleHover?(shapeId: string | null, sub: SubSelection, clientX: number, clientY: number): void;
+  handleSelectedHover?(shapeId: string, sub: SubSelection): void;
   handleContextMenu?(shapeId: string | null, sub: SubSelection, clientX: number, clientY: number): void;
   handleDoubleClick?(shapeId: string | null, sub: SubSelection): void | Promise<void>;
 };
@@ -423,6 +430,14 @@ implements FeatureDialogService {
       return false;
     }
     this.service.handleHover?.(shapeId, sub, clientX, clientY);
+    return true;
+  }
+
+  handleSelectedHover(shapeId: string, sub: SubSelection): boolean {
+    if (!this.claims('hover') || !this.service.handleSelectedHover) {
+      return false;
+    }
+    this.service.handleSelectedHover(shapeId, sub);
     return true;
   }
 

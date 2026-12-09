@@ -17,7 +17,7 @@ export type GhostBody = {
   translation?: unknown;
   value?: unknown;
   isAngle?: unknown;
-  /** Fillet / chamfer: the picked edges. The offset curve: its edges row's picks. */
+  /** Fillet / chamfer: the picked edges. The offset curve: its edges row's picks. The flange: the edges it grows from. */
   edges?: unknown;
   axis?: { kind?: unknown; axis?: unknown; filePath?: unknown; line?: unknown; shapeId?: unknown; index?: unknown };
   profile?: { filePath?: unknown; line?: unknown; kind?: unknown; shapeId?: unknown; index?: unknown; edges?: unknown };
@@ -111,13 +111,16 @@ export type GhostBody = {
   /** The tab: the side of the sketch plane its thickness goes to (`thickness` the one its dialog asks for while the part states no rules). */
   side?: unknown;
   /**
-   * The flange: its picked edge, where its wall ends — `length`, or the
+   * The flange: its picked edges, where its walls end — `length`, or the
    * target `upTo` — and its options (`angle`, `flip`, `position`, `from`
    * and `radius` are its own too): the K-factor, the width with the end
-   * its `offset` is measured from, or the two insets, and its bend relief
-   * with its sizes.
+   * its `offset` is measured from, or the two insets, its bend relief
+   * with its sizes, whether its corners are mitred, the gap kept there and
+   * its corner relief.
    */
-  edge?: unknown;
+  miter?: unknown;
+  gap?: unknown;
+  cornerRelief?: unknown;
   length?: unknown;
   upTo?: unknown;
   kFactor?: unknown;

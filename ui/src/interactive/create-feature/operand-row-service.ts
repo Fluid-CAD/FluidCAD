@@ -689,13 +689,19 @@ export abstract class OperandRowService<
    * A double-click on an edge or a face of a body: the operand row the
    * gesture started in grows by an edge's tangent chain or rim loop, or a
    * face's bucket (a sketch's or a surface's pick is whole already), and
-   * one curve of a curve object to the whole object. The
-   * gesture's own two clicks have toggled the pick; the members join either
-   * way. The answer lands only in the row that asked, if it is still armed.
+   * one curve of a curve object to the whole object; a row beside the
+   * operand rows grows when it takes a double-click (a flange's Edge row).
+   * The gesture's own two clicks have toggled the pick; the members join
+   * either way. The answer lands only in the row that asked, if it is still
+   * armed.
    */
   async handleDoubleClick(shapeId: string | null, sub: SubSelection): Promise<void> {
     const armed = this.armedOperandRow();
-    if (!this.armed || !shapeId || !sub || armed === null) {
+    if (!this.armed || !shapeId || !sub) {
+      return;
+    }
+    if (armed === null) {
+      await this.takeExtraDoubleClick(this.armedExtraRow(), shapeId, sub);
       return;
     }
     this.selectionMenu.hide();
@@ -839,6 +845,19 @@ export abstract class OperandRowService<
   private async takeExtraClick(row: X, shapeId: string, sub: NonNullable<SubSelection>): Promise<void> {
     const outcome = await this.tool.extraRows[row].takeClick(shapeId, sub);
     if (this.armed) {
+      this.landExtra(row, outcome);
+    }
+  }
+
+  /** A double-click in the armed row beside the operand rows, when it takes one: its answer lands only while that row is still armed. */
+  private async takeExtraDoubleClick(row: X | null, shapeId: string, sub: NonNullable<SubSelection>): Promise<void> {
+    const extra = row === null ? null : this.tool.extraRows[row];
+    if (row === null || !extra?.takeDoubleClick) {
+      return;
+    }
+    this.selectionMenu.hide();
+    const outcome = await extra.takeDoubleClick(shapeId, sub, this.session.boundary ?? undefined);
+    if (this.armed && this.panel.armedRow === row) {
       this.landExtra(row, outcome);
     }
   }

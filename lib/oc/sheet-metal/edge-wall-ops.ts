@@ -1,4 +1,4 @@
-import type { TopoDS_Edge, TopoDS_Vertex } from "ocjs-fluidcad";
+import type { TopoDS_Edge, TopoDS_Shape, TopoDS_Vertex } from "ocjs-fluidcad";
 import { BuildError } from "../../common/build-error.js";
 import type { Face } from "../../common/face.js";
 import { ShapeFactory } from "../../common/shape-factory.js";
@@ -7,7 +7,10 @@ import { Plane } from "../../math/plane.js";
 import { Point } from "../../math/point.js";
 import { Vector3d } from "../../math/vector3d.js";
 import { mmTol } from "../../units/tolerance.js";
+import { BooleanOps } from "../boolean-ops.js";
 import { Convert } from "../convert.js";
+import { Explorer } from "../explorer.js";
+import { getOC } from "../init.js";
 import { EdgeOps } from "../edge-ops.js";
 import { FaceOps } from "../face-ops.js";
 import { Geometry } from "../geometry.js";
@@ -155,6 +158,20 @@ export type BuiltEdgeWall = {
   sides: [Face, Face];
 };
 
+/**
+ * A sweep of {@link EdgeWallOps.build} once {@link EdgeWallOps.trimmed} has cut
+ * it: each run's faces and the far end as before, the face the section
+ * started on — whatever is left of it, one face or none — and the rest.
+ */
+export type TrimmedEdgeWall = {
+  solid: Solid;
+  runs: BuiltRun[];
+  nearEnd: Face[];
+  farEnd: Face;
+  /** What is left of the sweep's two ends, and the faces the cut left in place of what it took. */
+  rim: Face[];
+};
+
 /** A corner of an outline drawn on a wall, `x` along the frame's `outward`, `y` along the edge; `via` bows the stroke that reaches it through that point. */
 export type WallCorner = { x: number; y: number; via?: { x: number; y: number } };
 
@@ -242,6 +259,32 @@ export class EdgeWallOps {
     };
   }
 
+  /**
+   * How far the section of `spec` reaches along the frame's `outward`, its
+   * faces' furthest point: past the edge's plane where positive.
+   */
+  static sectionExtent(spec: Omit<EdgeWallSpec, 'range'>): { outward: number } {
+    const pen = new SectionPen(spec.start, spec.thickness);
+    let outward = Math.max(pen.beside(1).x, pen.beside(-1).x);
+    const take = () => {
+      outward = Math.max(outward, pen.beside(1).x, pen.beside(-1).x);
+    };
+    for (const run of spec.runs) {
+      if ('bend' in run) {
+        // A bend's furthest point outward may lie inside it: follow it in small turns.
+        const steps = Math.max(1, Math.ceil(Math.abs(run.bend) / 5));
+        for (let step = 0; step < steps; step++) {
+          pen.draw({ bend: run.bend / steps, radius: run.radius });
+          take();
+        }
+      } else {
+        pen.draw(run);
+        take();
+      }
+    }
+    return { outward };
+  }
+
   static build(spec: EdgeWallSpec): BuiltEdgeWall {
     const { frame, thickness, runs, range } = spec;
     return OccScope.run(({ oc, track }) => {
@@ -326,6 +369,95 @@ export class EdgeWallOps {
         oriented.delete();
       }
     });
+  }
+
+  /**
+   * `built` with `tools` cut out of it — its corners trimmed, its bend cut
+   * back — every named face followed through the cut by the cut's own
+   * history. Each run's two faces and the far end must come out as one face
+   * each; the face the section started on as one or none. `rim` holds what
+   * is left of the sweep's two ends and every face the tools left in their
+   * place. `built` is consumed: its solid and faces are freed here, and
+   * what comes back is the caller's.
+   */
+  static trimmed(built: BuiltEdgeWall, tools: Solid[]): TrimmedEdgeWall {
+    const named: Face[] = [built.nearEnd, built.farEnd, ...built.sides, ...built.runs.flatMap(run => [run.upper, run.lower])];
+    const taken: Face[] = [];
+    const cut = BooleanOps.cutWithHistory([built.solid.getShape()], tools.map(tool => tool.getShape()));
+    const oriented = new OrientedFaces(cut.result);
+    const descended = new (getOC().TopTools_MapOfShape)();
+    let result: TopoDS_Shape | null = cut.result;
+    try {
+      const solids = Explorer.findShapes(cut.result, Explorer.getOcShapeType("solid"));
+      const solidCount = solids.length;
+      Explorer.deleteAll(solids);
+      if (solidCount !== 1) {
+        throw new BuildError(
+          "The corners of this flange cut its wall in pieces.",
+          "Use corner relief closed, or longer edges between the corners.",
+        );
+      }
+      const imagesOf = (face: Face): Face[] => {
+        const raw = face.getShape();
+        // The list is freed as it is read.
+        const images = ShapeOps.shapeListToArray(cut.maker.Modified(raw));
+        try {
+          if (images.length === 0) {
+            if (cut.maker.IsDeleted(raw) || !oriented.has(raw)) {
+              return [];
+            }
+            descended.Add(raw);
+            return [oriented.wrapFace(raw)];
+          }
+          return images.map(image => {
+            descended.Add(image);
+            return oriented.wrapFace(image);
+          });
+        } finally {
+          Explorer.deleteAll(images);
+        }
+      };
+      const one = (face: Face, what: string): Face => {
+        const images = imagesOf(face);
+        if (images.length !== 1) {
+          images.forEach(image => image.dispose());
+          throw new BuildError(
+            images.length === 0
+              ? `The corners of this flange leave nothing of its ${what}.`
+              : `The corners of this flange cut its ${what} in pieces.`,
+            "Use corner relief closed, or longer edges between the corners.",
+          );
+        }
+        taken.push(images[0]);
+        return images[0];
+      };
+      const runs = built.runs.map(run => {
+        const what = 'bend' in run.run ? 'bend' : 'wall';
+        return { run: run.run, upper: one(run.upper, what), lower: one(run.lower, what) };
+      });
+      const farEnd = one(built.farEnd, 'wall');
+      const near = imagesOf(built.nearEnd);
+      taken.push(...near);
+      const sides = built.sides.flatMap(imagesOf);
+      taken.push(...sides);
+      const resultFaces = Explorer.findShapes(cut.result, Explorer.getOcShapeType("face"));
+      const created = resultFaces.filter(face => !descended.Contains(face)).map(face => oriented.wrapFace(face));
+      Explorer.deleteAll(resultFaces);
+      taken.push(...created);
+      const solid = ShapeFactory.fromShape(cut.result) as Solid;
+      result = null;
+      return { solid, runs, nearEnd: near, farEnd, rim: [...sides, ...created] };
+    } catch (error) {
+      taken.forEach(face => face.dispose());
+      throw error;
+    } finally {
+      result?.delete();
+      oriented.delete();
+      descended.delete();
+      cut.dispose();
+      built.solid.dispose();
+      named.forEach(face => face.dispose());
+    }
   }
 
   /**

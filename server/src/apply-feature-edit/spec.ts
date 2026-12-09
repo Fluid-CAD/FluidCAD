@@ -152,7 +152,7 @@ export type ApplyFeatureEditSpec = {
   sheetMetalRules?: SheetMetalRulesOptions;
   /** Tab-only payload; the profile is a sketch (producers[0]), the scope bound solid statements. */
   tab?: TabEditOptions;
-  /** Flange-only payload: the edge one selector part, the target an origin plane, a bound plane statement or a selector part. */
+  /** Flange-only payload: the edges one or more selector parts, the target an origin plane, a bound plane statement or a selector part. */
   flange?: FlangeEditOptions;
   /**
    * Where a create that references no existing code lands in its scope —
@@ -884,7 +884,7 @@ export type FeatureStatementEditTarget = {
   sheetMetalRules?: SheetMetalRulesOptions;
   /** Tab: the operation and the side replaced; the profile, the regions and the scope under the extrude's rules (absent keeps). */
   tab?: TabEdit;
-  /** Flange: every option restated; the edge and a kept target the statement's own (absent keeps the edge). */
+  /** Flange: every option restated; the edge argument and a kept target the statement's own (absent `edges` keeps the argument verbatim). */
   flange?: FlangeEdit;
   /**
    * Intersection curve slots: each `keep` (or absent) re-emits the

@@ -48,6 +48,59 @@ describe('viewer hover move', () => {
   });
 });
 
+// A sub-shape the view shows selected — a dialog's own pick — paints no
+// hover and is not told to the hover handler. A dialog that follows the
+// pointer over its picks (a flange over several edges) hears of it through
+// the selected-hover handler, once per sub-shape the cursor comes to.
+describe('viewer hover over a selected sub-shape', () => {
+  function overSelected() {
+    let picked = { shapeId: 'solid', sub: { type: 'edge' as const, index: 3 } };
+    const hover = vi.fn();
+    const selectedHover = vi.fn();
+    const viewer = {
+      selectionHandler: () => {},
+      isMouseDown: false,
+      hoverSuppressed: () => false,
+      hoverPickOverlay: () => false,
+      pickAt: () => ({ ...picked, instanceId: undefined }),
+      standardPlanes: { setHover: () => false },
+      standardAxes: { setHover: () => false },
+      hoverSuppressForInstance: null,
+      hoverState: null,
+      highlightedEntities: [{ shapeId: 'solid', sub: { type: 'edge', index: 3 } }, { shapeId: 'solid', sub: { type: 'edge', index: 5 } }],
+      highlightedInstanceId: null,
+      highlightedSketchWires: [],
+      hoverHandler: hover,
+      selectedHoverHandler: selectedHover,
+      selectedHoverKey: null,
+      clearHover: () => {},
+    };
+    const updateHover = (Viewer.prototype as unknown as {
+      updateHover(this: unknown, x: number, y: number): void;
+    }).updateHover;
+    return {
+      hover,
+      selectedHover,
+      moveTo: (index: number) => {
+        picked = { shapeId: 'solid', sub: { type: 'edge', index } };
+        updateHover.call(viewer, 10, 10);
+      },
+    };
+  }
+
+  it('tells the selected-hover handler, once per selected sub-shape, and never the hover handler', () => {
+    const { hover, selectedHover, moveTo } = overSelected();
+    moveTo(3);
+    moveTo(3);
+    moveTo(5);
+    expect(hover).not.toHaveBeenCalled();
+    expect(selectedHover.mock.calls).toEqual([
+      ['solid', { type: 'edge', index: 3 }],
+      ['solid', { type: 'edge', index: 5 }],
+    ]);
+  });
+});
+
 // While a dialog takes curves (its sketch wires armed), a click on an edge of
 // a curve object takes the curve that edge lies on — the whole wire it is
 // drawn in — so the hover lights every edge of that one curve, and no other

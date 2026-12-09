@@ -893,7 +893,7 @@ describe("flange", () => {
       const rules = new SheetMetalRules(3);
       const target = plane("xy", 30) as unknown as SceneObject;
       const lookup = () => RulesLookup.capture({ getLastStatement: () => null } as never);
-      expectOptionsCarried(() => new Flange(lookup(), 40, edge), {
+      expectOptionsCarried(() => new Flange(lookup(), 40, [edge]), {
         angle: f => { f.angle(60); },
         flip: f => { f.flip(); },
         position: f => { f.position('bend-outside'); },
@@ -907,7 +907,7 @@ describe("flange", () => {
         rules: f => { f.rules(rules); },
         new: f => { f.new(); },
       });
-      expectOptionsCarried(() => new Flange(lookup(), null, edge), {
+      expectOptionsCarried(() => new Flange(lookup(), null, [edge]), {
         upTo: f => { f.upTo(target); },
       });
     });
@@ -955,10 +955,11 @@ describe("flange", () => {
       const shapeId = scene.getAllSceneObjects().flatMap(o => o.getShapes()).find(shape => shape === solid)!.id;
       return { shapeId, index, kind: 'edge' as const };
     }
-    const request = (edge: FlangeGhostRequest['edge'], over: Partial<FlangeGhostRequest> = {}): FlangeGhostRequest => ({
-      feature: 'flange', op: 'add', edge, length: 40, upTo: null, angle: 90, flip: false,
+    const request = (edge: FlangeGhostRequest['edges'][number], over: Partial<FlangeGhostRequest> = {}): FlangeGhostRequest => ({
+      feature: 'flange', op: 'add', edges: [edge], length: 40, upTo: null, angle: 90, flip: false,
       position: 'material-inside', from: 'outer', radius: null, kFactor: null,
       width: null, offset: null, offsetFrom: 'start', inset: null, relief: null, reliefDepth: null, reliefWidth: null,
+      miter: true, gap: null, cornerRelief: null,
       ...over,
     });
 

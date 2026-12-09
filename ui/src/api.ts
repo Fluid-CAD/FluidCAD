@@ -866,24 +866,27 @@ export type TabGhostRequest = {
 };
 
 /**
- * The bend and the wall a flange would build along a straight edge of a
- * wall, over the span its width options describe, with no trim of the base
- * and no relief cut. Every length, the angle and the K-factor go as the
- * fields hold them — a number or an expression the server resolves where
- * the statement sits. `width`, `offset` (from `offsetFrom`) and `inset` are
- * the width options as the statement writes them: all null is the whole
- * edge.
+ * The bends and the walls a flange would build along straight edges of a
+ * wall, each over the span its width options describe, with their corners
+ * as the build makes them (mitred or square, the bends cut back where a
+ * corner relief takes them) but no trim of the base and no relief cut from
+ * it. Every length, the angle and the K-factor go as the fields hold them —
+ * a number or an expression the server resolves where the statement sits.
+ * `width`, `offset` (from `offsetFrom`) and `inset` are the width options as
+ * the statement writes them, on every edge: all null is the whole edge.
  *
- * The answer's `derived` carries the edge as the flange reads it, all
- * numbers: `originX/Y/Z` (the edge's start, on the side the flange bends
- * to), `alongX/Y/Z` (unit, start to end), `outwardX/Y/Z`, `upX/Y/Z`,
- * `edgeLength`, `spanStart` and `spanLength`.
+ * The answer's `derived` carries each edge as the flange reads it, all
+ * numbers: `edgeCount`, then per edge `i`, in the request's order,
+ * `frame<i>.originX/Y/Z` (the edge's start, on the side the flange bends
+ * to), `frame<i>.alongX/Y/Z` (unit, start to end), `frame<i>.outwardX/Y/Z`,
+ * `frame<i>.upX/Y/Z`, `frame<i>.edgeLength`, `frame<i>.spanStart` and
+ * `frame<i>.spanLength`; the first edge's also without the prefix.
  */
 export type FlangeGhostRequest = {
   feature: 'flange';
   op: 'add' | 'new';
-  /** The picked edge of a wall, or a narrow face of one, by its viewport address on the rendered (edit mode: rolled-back) scene. */
-  edge: FlangeEdgeRef;
+  /** The picked edges of a wall, or narrow faces of one, by their viewport addresses on the rendered (edit mode: rolled-back) scene: one or more. */
+  edges: FlangeEdgeRef[];
   /** The length; null for a flange that ends on `upTo`. */
   length: ValueExpr | null;
   /** The target the wall ends on; null for a flange with a length. */
@@ -903,6 +906,12 @@ export type FlangeGhostRequest = {
   relief: BendRelief | null;
   reliefDepth: ValueExpr | null;
   reliefWidth: ValueExpr | null;
+  /** Whether walls meeting at an outside corner are mitred (the default) or end square. */
+  miter: boolean;
+  /** The statement's own gap between walls that meet at a corner; null follows the rules. */
+  gap: ValueExpr | null;
+  /** The statement's own corner relief; null follows the rules. */
+  cornerRelief: CornerRelief | null;
 };
 
 export type HoleGhostRequest = {
@@ -3604,7 +3613,7 @@ export type FlangePosition = 'material-inside' | 'material-outside' | 'bend-outs
 /** What a flange's length is measured from: the outer virtual corner, the inner one, or the end of the bend. */
 export type FlangeMeasure = 'outer' | 'inner' | 'bend';
 
-/** The edge a flange grows from, or the narrow face picked for it: one viewport pick. */
+/** An edge a flange grows from, or the narrow face picked for it: one viewport pick. */
 export type FlangeEdgeRef = { kind: 'edge' | 'face'; shapeId: string; index: number };
 
 /**
@@ -3637,12 +3646,19 @@ export type FlangeOptionValues = {
   placement: FlangePlacement;
   /** Null follows the rules. */
   relief: FlangeRelief | null;
+  /** Whether walls meeting at an outside corner are mitred; false writes `.miter(false)`. */
+  miter: boolean;
+  /** The gap between walls that meet at a corner; null follows the rules. */
+  gap: ValueExpr | null;
+  /** The corner relief; null follows the rules. */
+  cornerRelief: CornerRelief | null;
   /** Declarations the dialog's expression fields committed (`w = 50`). */
   newVariables?: NewVariable[];
 };
 
 export type FlangeApplyOptions = FlangeOptionValues & {
-  edge: FlangeEdgeRef;
+  /** The picked edges, in the order picked: one or more. */
+  edges: FlangeEdgeRef[];
   /** The length; null exactly when `upTo` is given. */
   length: ValueExpr | null;
   /** The target the wall ends on — the mirror's plane shapes; a face is written as its selector, an origin plane as its name. */
@@ -3654,16 +3670,17 @@ export type FlangeApplyOptions = FlangeOptionValues & {
 
 /**
  * Ask the server to write (or, with `preview`, just render) a flange:
- * `flange(length, edge)`, or `flange(edge).upTo(target)`, then its chains in
- * canonical order, each only when set. The edge is written as an accessor
- * of the statement that made it, which gains a `const` when unnamed. Same
- * endpoint and response shape as {@link applyFeature}.
+ * `flange(length, edges)`, or `flange(edges).upTo(target)`, then its chains
+ * in canonical order, each only when set. The edges are written as
+ * accessors of the statements that made them (one, or a list), which gain
+ * a `const` when unnamed. Same endpoint and response shape as
+ * {@link applyFeature}.
  */
 export async function applyFlange(options: FlangeApplyOptions): Promise<ApplyFeatureResponse> {
   return postApplyFeature({
     feature: 'flange',
     op: options.op,
-    edge: options.edge,
+    edges: options.edges,
     length: options.length,
     upTo: options.upTo,
     angle: options.angle,
@@ -3674,6 +3691,9 @@ export async function applyFlange(options: FlangeApplyOptions): Promise<ApplyFea
     kFactor: options.kFactor,
     placement: options.placement,
     relief: options.relief,
+    miter: options.miter,
+    gap: options.gap,
+    cornerRelief: options.cornerRelief,
     newVariables: options.newVariables,
     preview: options.preview,
   }, options.signal);
@@ -5010,8 +5030,9 @@ export type FeatureSourcesResult =
   /** A tab: its profile sketch, plus the solid statements its `.scope(…)` names. */
   | { ok: true; feature: 'tab'; profile: SourceSlotRef; scope: SourceSlotRef[] }
   /**
-   * A flange: the edge it grows from — or the narrow face picked for it —
-   * as a viewport entity on the pre-statement solid, and the target of its
+   * A flange: the edges it grows from — or the narrow faces picked for
+   * them —, every edge of its argument, as viewport entities on the
+   * pre-statement solid, and the target of its
    * `.upTo(…)` when the scene holds it: a `plane()` by its call site, a face
    * as an entity, else `opaque`.
    */
@@ -5546,7 +5567,7 @@ export type ParsedFeatureStatement =
   | {
       feature: 'flange';
       op: 'add' | 'new';
-      /** The edge argument, verbatim. */
+      /** The edge argument, verbatim: one edge's selector, a selection of several, or a list. */
       edgeText: string;
       /** The length as written; null for a flange that ends on its `.upTo(…)` target. */
       lengthText: string | null;
@@ -5566,6 +5587,12 @@ export type ParsedFeatureStatement =
         | { kind: 'both'; startText: string; endText: string };
       /** The statement's own `.relief(…)`: its type and the sizes its object gives; null when it follows the rules. */
       relief: { type: BendRelief; depthText: string | null; widthText: string | null } | null;
+      /** False for `.miter(false)`. */
+      miter: boolean;
+      /** The `.gap(…)` argument as written; null when the flange follows the rules. */
+      gapText: string | null;
+      /** The `.cornerRelief(…)` type; null when the flange follows the rules. */
+      cornerRelief: CornerRelief | null;
       /** The `.rules(…)` argument as written, or null when the flange follows the part's rules. */
       rulesText: string | null;
     }
@@ -6096,8 +6123,8 @@ export async function applyTabEdit(
 }
 
 export type FlangeEditOptions = FlangeOptionValues & EditSessionFields & {
-  /** The re-picked edge (needs `before`); omitted keeps the statement's own edge argument as written. */
-  edge?: FlangeEdgeRef;
+  /** The re-picked edges (needs `before`); omitted keeps the statement's own edge argument as written. */
+  edges?: FlangeEdgeRef[];
   /** The new length; omitted keeps the statement's own as written, which only a statement that has one can. */
   length?: ValueExpr;
   /** The target: `keep` its text as written, a new one, or null for a flange with a length. */
@@ -6117,7 +6144,7 @@ export async function applyFlangeEdit(
     expectedStatement: options.expectedStatement,
     before: options.before,
     op: options.op,
-    edge: options.edge,
+    edges: options.edges,
     length: options.length,
     upTo: options.upTo,
     angle: options.angle,
@@ -6128,6 +6155,9 @@ export async function applyFlangeEdit(
     kFactor: options.kFactor,
     placement: options.placement,
     relief: options.relief,
+    miter: options.miter,
+    gap: options.gap,
+    cornerRelief: options.cornerRelief,
     newVariables: options.newVariables,
     preview: options.preview,
   }, options.signal);

@@ -434,15 +434,18 @@ export class PartFeatureDialogs {
       edit: { rowTypes: ['flange'], kind: 'flange', open: (t, p, i) => s.flange.enterEdit(t, p, i) },
       picking: (d) => d.isPicking,
       // Two rows. A click lands in the armed one: in Edge an edge of a wall,
-      // or the narrow face along it; in Up to a face, a plane quad or an
-      // origin plane. The right-click menu and a double-click grow neither;
-      // a plane's timeline row lands in Up to, any other is refused in the
-      // armed row's words.
+      // or the narrow face along it, added to the list or taken off it; in
+      // Up to a face, a plane quad or an origin plane. A double-click grows
+      // Edge by the group of the edge (a wall's outline); the right-click
+      // menu grows neither. A plane's timeline row lands in Up to, any other
+      // is refused in the armed row's words. With several edges the dialog
+      // follows the pointer: the picked edge under it shows its distances.
       claims: {
         click: (d) => d.isPicking,
         contextMenu: (d) => d.isPicking,
         doubleClick: (d) => d.isPicking,
         plane: (d) => d.isPlanePicking,
+        hover: (d) => d.isEdgeHovering,
       },
       timelinePicks: true,
     }));

@@ -126,6 +126,8 @@ export class ChoiceDropdown<T extends string> {
     document.removeEventListener('mousedown', this.onOutside, true);
     if (open) {
       document.addEventListener('mousedown', this.onOutside, true);
+      // At the foot of a scrolling dialog the list would open below the fold.
+      this.list.scrollIntoView?.({ block: 'nearest' });
     }
   }
 

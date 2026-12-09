@@ -3705,6 +3705,14 @@ viewer.setHoverHandler((shapeId, sub, clientX, clientY) => {
   }
 });
 
+// Resting on one of a dialog's own picks: a flange over several edges shows
+// the distances of the edge under the pointer.
+viewer.setSelectedHoverHandler((shapeId, sub) => {
+  if (!modifyService.isActive) {
+    featureDialogs.routeSelectedHover(shapeId, sub);
+  }
+});
+
 // Moving along the hovered face/edge: the anchor rails re-pick the anchor
 // nearest the cursor (an edge's ends vs its center).
 viewer.setHoverMoveHandler((shapeId, sub, clientX, clientY) => {

@@ -2,6 +2,7 @@
 
 import {
   BEND_RELIEF,
+  FLANGE_CORNER_RELIEF,
   FLANGE_FROM,
   FLANGE_OFFSET_ENDS,
   FLANGE_POSITION,
@@ -12,7 +13,7 @@ import { isValueExpr, isValueExprOrNull, type ValueExpr } from './values.ts';
 import type { GhostBody } from './vocabulary.ts';
 
 /** The values of a flange preview that are its own, before they are resolved. */
-type FlangeValues = 'length' | 'kFactor' | 'width' | 'reliefDepth' | 'reliefWidth';
+type FlangeValues = 'length' | 'kFactor' | 'width' | 'reliefDepth' | 'reliefWidth' | 'gap';
 
 /**
  * A flange request's slots: its picks and choices as the kernel takes
@@ -24,18 +25,19 @@ export type RawFlange = Omit<FlangeGhostRequest, 'feature' | 'op' | 'angle' | 'r
   & { inset: [ValueExpr, ValueExpr] | null };
 
 /**
- * The flange dialog's slots: the picked edge of a wall or narrow face of
- * one; where the wall ends, a length or a target — the mirror's plane slot
- * — and never both; and its options, each choice one of the statement's
- * words, each value a number or an expression, absent where the statement
- * leaves the chain out. The op is the general check's.
+ * The flange dialog's slots: the picked edges of a wall or narrow faces of
+ * one, one or more; where the walls end, a length or a target — the
+ * mirror's plane slot — and never both; and its options, each choice one of
+ * the statement's words, each value a number or an expression, absent where
+ * the statement leaves the chain out (`miter` on). The op is the general
+ * check's.
  */
 export function parseFlange(body: GhostBody): RawFlange | string {
-  const edge = parseEntityRefs([body.edge])?.[0];
-  if (!edge) {
-    return 'Invalid flange edge';
+  const edges = parseEntityRefs(body.edges);
+  if (!edges || edges.length === 0) {
+    return 'Invalid flange edges';
   }
-  const values = [body.length, body.kFactor, body.width, body.reliefDepth, body.reliefWidth];
+  const values = [body.length, body.kFactor, body.width, body.reliefDepth, body.reliefWidth, body.gap];
   if (!values.every(isValueExprOrNull)) {
     return 'Invalid dimension';
   }
@@ -68,8 +70,15 @@ export function parseFlange(body: GhostBody): RawFlange | string {
   if (reliefGiven && !BEND_RELIEF.has(body.relief)) {
     return 'Invalid relief';
   }
+  if (body.miter !== undefined && body.miter !== null && typeof body.miter !== 'boolean') {
+    return 'Invalid miter';
+  }
+  const cornerRelief = body.cornerRelief ?? null;
+  if (!FLANGE_CORNER_RELIEF.has(cornerRelief)) {
+    return 'Invalid corner relief';
+  }
   return {
-    edge,
+    edges,
     upTo,
     length: given(body.length),
     flip: body.flip === true,
@@ -82,5 +91,8 @@ export function parseFlange(body: GhostBody): RawFlange | string {
     relief: reliefGiven ? body.relief as RawFlange['relief'] : null,
     reliefDepth: given(body.reliefDepth),
     reliefWidth: given(body.reliefWidth),
+    miter: body.miter !== false,
+    gap: given(body.gap),
+    cornerRelief,
   };
 }

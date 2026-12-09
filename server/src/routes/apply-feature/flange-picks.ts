@@ -4,16 +4,15 @@ import type { ApplyFeatureEditSpec } from '../../apply-feature-edit/index.ts';
 import type { SketchLoc } from './locations.ts';
 import type { SynthesisKind } from './synthesis.ts';
 
-/** The refusals of each of a flange's picks: more than one selector, another file than the statement's, another file than the edited statement's. */
+/** The refusals of a flange's picks: more than one selector (a target), another file than the statement's, another file than the edited statement's. */
 export const FLANGE_PICKS = {
-  edge: {
-    multi: 'the flange edge must be a single edge or face selection',
-    crossFile: 'the flange edge and its target come from different files',
-    repicked: 'a re-picked edge lives in a different file than the edited statement',
+  edges: {
+    crossFile: 'the flange edges and their target come from different files',
+    repicked: 'the re-picked edges live in a different file than the edited statement',
   },
   target: {
     multi: 'the flange target must be a single face selection',
-    crossFile: 'the flange target and the edge come from different files',
+    crossFile: 'the flange target and the edges come from different files',
     repicked: 'a re-picked target lives in a different file than the edited statement',
   },
 } as const;
@@ -21,11 +20,17 @@ export const FLANGE_PICKS = {
 /** How a flange's picks become its statement's arguments. */
 export class FlangePicks {
   /**
-   * The synthesis kind of both picks: each is one edge or one face named
-   * on its own, as a plane's base is, by the accessor of the statement
-   * that made it.
+   * The synthesis kind of the edges: picked together, so a whole outline
+   * (a double-click's bucket) is named by its accessor, each edge else by
+   * its index in the accessor of the statement that made it.
    */
-  static readonly SYNTHESIS: SynthesisKind = 'plane';
+  static readonly EDGES = 'flange' satisfies SynthesisKind;
+
+  /**
+   * The synthesis kind of a target face: one face named on its own, as a
+   * plane's base is.
+   */
+  static readonly TARGET = 'plane' satisfies SynthesisKind;
 
   /** A target plane statement as a producer, bound to its variable. */
   static planeProducer(

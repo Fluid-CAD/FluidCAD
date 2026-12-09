@@ -16,44 +16,51 @@ import type { Vector3d } from "../../math/vector3d.js";
 import { EdgeQuery } from "../../oc/edge-query.js";
 import { FaceOps } from "../../oc/face-ops.js";
 import { ShapeInterference } from "../../oc/shape-interference.js";
-import { EdgeSpan, EdgeWallOps, type BuiltEdgeWall, type EdgePlacement, type EdgeRange } from "../../oc/sheet-metal/edge-wall-ops.js";
+import { EdgeSpan, EdgeWallOps, type EdgePlacement, type TrimmedEdgeWall } from "../../oc/sheet-metal/edge-wall-ops.js";
 import { ReliefOps, type BendReliefShape } from "../../oc/sheet-metal/relief-ops.js";
 import { mmTol, mmTol3 } from "../../units/tolerance.js";
 import { ClassifiedBucketRemapper, ClassifiedBuckets, type FusedEdgeBuckets } from "../classified-buckets.js";
 import type { ClassifiedFaces } from "../extrude-base.js";
 import { PlaneObjectBase } from "../plane-renderable-base.js";
+import { FlangeCorners, FlangeCuts, type FlangeEdgeRead, type FlangePlan } from "./flange-corners.js";
 import {
-  FlangeGeometry, type FlangeLayout, type FlangeMeasure, type FlangeOptions, type FlangePosition, type FlangeSite,
+  FlangeGeometry, type FlangeLayout, type FlangeMeasure, type FlangeOptions, type FlangePosition,
 } from "./flange-geometry.js";
 import type { RulesLookup } from "./rules-lookup.js";
-import { SheetMetalRules, type ReliefSize, type ResolvedRules } from "./rules.js";
+import { SheetMetalRules, type CornerReliefType, type ReliefSize, type ResolvedRules } from "./rules.js";
 import { SheetMetalFeature } from "./sheet-metal-feature.js";
 import { SheetModel } from "./sheet-model.js";
 import type { SheetRecord } from "./sheet-record.js";
 
-/** What a flange found at its edge when it built, for the copies a repeat makes of it. */
-type BuiltSite = { site: FlangeSite; range: EdgeRange; wallLength: number };
-
-/** The edge a flange grows from, read from the model of the part it is on. */
-type ResolvedEdge = { owner: HeldSolid; site: FlangeSite; range?: EdgeRange; wallLength?: number; wallFace?: Face };
+/**
+ * The edges a flange grows from: read from the sheet model of the part
+ * they are on, or — for a copy a repeat made — the plan its original worked
+ * out, moved with the copy.
+ */
+type ResolvedEdges =
+  | { owner: HeldSolid; model: SheetModel; reads: FlangeEdgeRead[] }
+  | { owner: HeldSolid; copied: FlangePlan };
 
 /**
- * `flange(length, edge)`: a wall along a straight edge of a wall of a sheet
- * metal part, joined to it by a bend. The wall it grows from is trimmed
- * back so the bend fits where the flange's position puts it, and a flange
- * narrower than its edge gets a relief cut at each end of its bend that
- * stops inside the wall.
+ * `flange(length, edges)`: a wall along each of one or more straight edges
+ * of a wall of a sheet metal part, joined to it by a bend. The wall they
+ * grow from is trimmed back so each bend fits where the flange's position
+ * puts it; a flange narrower than its edge gets a relief cut at each end of
+ * its bend that stops inside the wall; where two walls meet at a corner
+ * they are mitred or end square, and where two bends meet — two of this
+ * flange's, or one of an earlier flange's — a corner relief is cut
+ * ({@link FlangeCorners}).
  *
- * What the edge belongs to is read from the part's sheet model — the wall
+ * What each edge belongs to is read from the part's sheet model — the wall
  * its tool recorded — and the thickness is the rules'. The flange records
- * its own bend and wall from the section it sweeps.
+ * its own bends and walls from the sections it sweeps.
  */
 export class Flange extends SheetMetalFeature implements IFlange {
   /** The statement's callee, which every refusal leads with. */
   static readonly TOOL = 'flange';
 
-  /** State key of what the flange found at its edge. */
-  private static readonly SITE_KEY = 'flange-site';
+  /** State key of the plan the flange worked out from its edges: what a copy rebuilds from. */
+  private static readonly PLAN_KEY = 'flange-plan';
   /** State key of the face at the far end of the new wall, whose edges the next flange or a hem takes. */
   private static readonly TIP_KEY = 'flange-tip-faces';
 
@@ -72,11 +79,14 @@ export class Flange extends SheetMetalFeature implements IFlange {
   private _inset?: [number, number];
   private _relief?: BendReliefShape;
   private _reliefSize?: ReliefSize;
+  private _miter = true;
+  private _gap?: number;
+  private _cornerRelief?: CornerReliefType;
 
   /** The solid the flange joins, as its trim left it: what its fuse runs against. */
   private stock: HeldSolid[] = [];
 
-  constructor(lookup: RulesLookup, private readonly _length: number | null, private readonly _edge: SceneObject) {
+  constructor(lookup: RulesLookup, private readonly _length: number | null, private readonly _edges: SceneObject[]) {
     super(lookup);
   }
 
@@ -84,8 +94,9 @@ export class Flange extends SheetMetalFeature implements IFlange {
     return Flange.TOOL;
   }
 
-  get edge(): SceneObject {
-    return this._edge;
+  /** The statement's edge operands, in the order written: each may stand for one edge or several. */
+  get edgeOperands(): readonly SceneObject[] {
+    return this._edges;
   }
 
   /** The object of the scene the wall ends on; null for a flange with a length, or one that ends on a plane given by name. */
@@ -162,6 +173,21 @@ export class Flange extends SheetMetalFeature implements IFlange {
     return this;
   }
 
+  miter(on = true): this {
+    this._miter = on;
+    return this;
+  }
+
+  gap(gap: number): this {
+    this._gap = gap;
+    return this;
+  }
+
+  cornerRelief(type: CornerReliefType): this {
+    this._cornerRelief = type;
+    return this;
+  }
+
   override validate(): void {
     super.validate();
     const oneOf = <T extends string>(value: T, allowed: readonly T[], what: string, call: string) => {
@@ -176,6 +202,15 @@ export class Flange extends SheetMetalFeature implements IFlange {
     oneOf(this._measure, FlangeGeometry.MEASURES, 'reference to measure the length from', '.from');
     if (this._relief !== undefined) {
       oneOf(this._relief, SheetMetalRules.BEND_RELIEFS, 'bend relief', '.relief');
+    }
+    if (this._cornerRelief !== undefined) {
+      oneOf(this._cornerRelief, SheetMetalRules.CORNER_RELIEFS, 'corner relief', '.cornerRelief');
+    }
+    if (typeof this._miter !== 'boolean') {
+      throw new BuildError(`flange: .miter() takes true or false; got ${String(this._miter)}.`, "Write .miter(false) for square ends.");
+    }
+    if (this._gap !== undefined && !(typeof this._gap === 'number' && this._gap > 0)) {
+      throw new BuildError(`flange: the gap must be greater than 0; got ${this._gap}.`, "Give the gap between the walls at a corner, e.g. `.gap(0.5)`.");
     }
     if (this._offsetFrom !== undefined) {
       oneOf(this._offsetFrom, ['start', 'end'] as const, 'end of the edge', '.offset(10, ');
@@ -221,6 +256,7 @@ export class Flange extends SheetMetalFeature implements IFlange {
       placement: this.placement(),
       relief: this._relief,
       reliefSize: this._reliefSize,
+      gap: this._gap,
     });
   }
 
@@ -228,17 +264,20 @@ export class Flange extends SheetMetalFeature implements IFlange {
     const p = context.getProfiler();
     const rules = this.resolvedRules();
     const unit = this.getAuthoredUnit();
-    const resolved = p.record('Read the wall at the edge', () => this.resolveEdge(rules, context));
-    const layout = p.record('Lay the flange out', () => this.layOut(resolved, rules, unit));
-    this.setState(Flange.SITE_KEY, { site: layout.site, range: layout.range, wallLength: layout.wallLength } satisfies BuiltSite);
-    if (resolved.wallFace) {
-      Flange.requireRoom(resolved.wallFace, layout);
+    const resolved = p.record('Read the walls at the edges', () => this.readEdges(rules, context));
+    const plan = p.record('Lay the flange out', () => 'copied' in resolved ? resolved.copied : this.planFor(resolved, rules, unit));
+    this.setState(Flange.PLAN_KEY, plan);
+    this.setWarnings('copied' in resolved ? [] : plan.warnings);
+    if (!('copied' in resolved)) {
+      plan.layouts.forEach((layout, at) => Flange.requireRoom(resolved.reads[at].found.wallFace, layout, unit));
     }
 
-    const tools = Flange.cutters(layout, rules.thickness);
-    let built: BuiltEdgeWall | null = null;
+    const thickness = rules.thickness;
+    let tools: Solid[] = [];
+    let walls: TrimmedEdgeWall[] = [];
     try {
-      built = p.record('Sweep the section', () => EdgeWallOps.build(layout.spec));
+      tools = p.record('Cut the corners', () => Flange.stockCutters(plan, thickness));
+      walls = p.record('Sweep the sections', () => Flange.buildWalls(plan, thickness));
       this.stock = [resolved.owner];
       if (tools.length > 0) {
         const cut = p.record('Trim the wall', () =>
@@ -250,48 +289,118 @@ export class Flange extends SheetMetalFeature implements IFlange {
           throw Flange.tooNarrow();
         }
       }
-      Flange.refuseCollision(built.solid, this.stock);
+      Flange.refuseCollision(walls.map(wall => wall.solid), this.stock);
+      Flange.refuseCrossing(walls.map(wall => wall.solid));
 
-      const [bend, wall] = built.runs;
-      const inside = layout.site.side;
-      const onSide = (upper: Face, lower: Face) => inside === 'a' ? { a: upper, b: lower } : { a: lower, b: upper };
-      const rim = [built.farEnd, ...built.sides];
-      const record: SheetRecord = {
-        walls: [onSide(wall.upper, wall.lower)],
-        bends: [{
+      const kFactor = this._kFactor ?? rules.kFactor;
+      const record: SheetRecord = { walls: [], bends: [], rim: [] };
+      const classified: ClassifiedFaces = { startFaces: [], endFaces: [], sideFaces: [], internalFaces: [], capFaces: [] };
+      walls.forEach((built, at) => {
+        const [bend, wall] = built.runs;
+        const inside = plan.layouts[at].site.side;
+        const onSide = (upper: Face, lower: Face) => inside === 'a' ? { a: upper, b: lower } : { a: lower, b: upper };
+        const rim = [built.farEnd, ...built.rim];
+        record.walls.push(onSide(wall.upper, wall.lower));
+        record.bends.push({
           ...onSide(bend.upper, bend.lower),
           radius: (bend.run as { radius: number }).radius,
           angle: this._angle,
-          kFactor: this._kFactor ?? rules.kFactor,
+          kFactor,
           insideOn: inside,
-        }],
-        rim,
-      };
-      this.setState(Flange.TIP_KEY, [built.farEnd]);
-      const classified: ClassifiedFaces = {
-        startFaces: [wall.upper],
-        endFaces: [wall.lower],
-        sideFaces: rim,
-        internalFaces: [],
-        capFaces: [],
-      };
-      this.recordAndFuse([built.solid], classified, record, rules, context);
-      // The face the section started on is where it joined the wall: no bucket names it.
-      built.nearEnd.dispose();
-      built = null;
+        });
+        record.rim.push(...rim);
+        classified.startFaces.push(wall.upper);
+        classified.endFaces.push(wall.lower);
+        classified.sideFaces.push(...rim);
+      });
+      this.setState(Flange.TIP_KEY, walls.map(built => built.farEnd));
+      const joins = walls.flatMap(built => built.nearEnd);
+      this.recordAndFuse(walls.map(built => built.solid), classified, record, rules, context);
+      // The faces the sections started on are where they joined the wall: no bucket names them.
+      joins.forEach(face => face.dispose());
+      walls = [];
     } finally {
       for (const tool of tools) tool.dispose();
       this.stock = [];
       // A flange refused before it reached the model leaves nothing behind.
-      if (built) {
-        for (const shape of [built.solid, built.nearEnd, built.farEnd, ...built.sides, ...built.runs.flatMap(run => [run.upper, run.lower])]) {
-          shape.dispose();
-        }
+      for (const built of walls) {
+        Flange.disposeWall(built);
       }
     }
   }
 
-  /** The flange joins the part its edge is on and nothing else. */
+  /**
+   * The walls of `plan`, each swept along its edge and cut by its corners —
+   * mitred, its bend cut back where a corner relief takes it — every face
+   * named by the section edge that swept it. Shared with the preview.
+   */
+  static buildWalls(plan: FlangePlan, thickness: number): TrimmedEdgeWall[] {
+    const walls: TrimmedEdgeWall[] = [];
+    try {
+      plan.layouts.forEach((layout, at) => {
+        const built = EdgeWallOps.build(layout.spec);
+        if (plan.wallCuts[at].length === 0) {
+          walls.push({ solid: built.solid, runs: built.runs, nearEnd: [built.nearEnd], farEnd: built.farEnd, rim: [...built.sides] });
+          return;
+        }
+        let cutters: Solid[] = [];
+        try {
+          cutters = FlangeCuts.solids(plan.wallCuts[at], thickness, Flange.cutSize(plan));
+        } catch (error) {
+          for (const face of [built.nearEnd, built.farEnd, ...built.sides, ...built.runs.flatMap(run => [run.upper, run.lower])]) face.dispose();
+          built.solid.dispose();
+          throw error;
+        }
+        try {
+          walls.push(EdgeWallOps.trimmed(built, cutters));
+        } finally {
+          cutters.forEach(cutter => cutter.dispose());
+        }
+      });
+      return walls;
+    } catch (error) {
+      walls.forEach(Flange.disposeWall);
+      throw error;
+    }
+  }
+
+  /** Frees a wall built by {@link buildWalls}. */
+  static disposeWall(built: TrimmedEdgeWall): void {
+    for (const shape of [built.solid, built.farEnd, ...built.nearEnd, ...built.rim, ...built.runs.flatMap(run => [run.upper, run.lower])]) {
+      shape.dispose();
+    }
+  }
+
+  /** The cutters of the part the walls join: each edge's trim and bend reliefs, and the corners' reliefs. */
+  private static stockCutters(plan: FlangePlan, thickness: number): Solid[] {
+    const tools: Solid[] = [];
+    try {
+      for (const layout of plan.layouts) {
+        const trim = EdgeWallOps.trimTool(layout.site.frame, thickness, layout.bendLine, layout.range);
+        if (trim) {
+          tools.push(trim);
+        }
+        for (const relief of layout.reliefs) {
+          tools.push(ReliefOps.bendRelief(relief.site, relief.type, relief.size, thickness));
+        }
+      }
+      tools.push(...FlangeCuts.solids(plan.stockCuts, thickness, Flange.cutSize(plan)));
+      return tools;
+    } catch (error) {
+      for (const tool of tools) tool.dispose();
+      throw error;
+    }
+  }
+
+  /** How big a block a mitre trim is: more than any wall of the plan reaches. */
+  private static cutSize(plan: FlangePlan): number {
+    return 4 * Math.max(...plan.layouts.map(layout =>
+      layout.site.frame.length + Math.abs(layout.spec.range.start) + layout.spec.range.length + layout.wallLength
+      + Math.abs(layout.bendLine) + layout.spec.thickness * 4
+      + layout.spec.runs.reduce((sum, run) => sum + ('radius' in run ? run.radius : 0), 0)));
+  }
+
+  /** The flange joins the part its edges are on and nothing else. */
   override resolveFusionStock(sceneObjects: SceneObject[]): HeldSolid[] {
     return this.getFusionScope() === 'none' ? [] : this.stock;
   }
@@ -336,14 +445,16 @@ export class Flange extends SheetMetalFeature implements IFlange {
     this.setState('side-edges', sides);
   }
 
-  private layOut(resolved: ResolvedEdge, rules: ResolvedRules, unit: string): FlangeLayout {
+  /** The flange's plan over the edges it read: each laid out on its own, then their corners. */
+  private planFor(resolved: Extract<ResolvedEdges, { reads: FlangeEdgeRead[] }>, rules: ResolvedRules, unit: string): FlangePlan {
     const options = this.statedOptions(rules);
-    if (resolved.range && resolved.wallLength !== undefined) {
-      // A copy sweeps the section its original worked out.
-      return FlangeGeometry.layout(
-        resolved.site, rules.thickness, { ...options, length: resolved.wallLength, measure: 'bend' }, unit, undefined, resolved.range);
-    }
-    return FlangeGeometry.layout(resolved.site, rules.thickness, options, unit, bendEnd => this.reachTo(bendEnd));
+    const layouts = resolved.reads.map(read =>
+      FlangeGeometry.layout(read.site, rules.thickness, options, unit, bendEnd => this.reachTo(bendEnd)));
+    return FlangeCorners.plan(resolved.model, resolved.reads, layouts, {
+      ...options,
+      miter: this._miter,
+      cornerRelief: this._cornerRelief ?? rules.cornerRelief,
+    }, unit);
   }
 
   /** How far past `bendEnd` the wall runs to end on the target. */
@@ -375,20 +486,21 @@ export class Flange extends SheetMetalFeature implements IFlange {
   }
 
   /**
-   * The edge the statement names, the solid it is on and that solid's wall
-   * there. A copy made by a repeat takes its original's edge, moved as the
-   * copy is: the original's flange may since have cut its own edge into
-   * pieces, and what is left of it only says which solid the copy joins.
+   * The edges the statement names, the solid they are on and that solid's
+   * walls there, each edge once, in the order written. A copy made by a
+   * repeat takes its original's plan, moved as the copy is: the original
+   * may since have cut its own edges into pieces, and what is left of them
+   * only says which solid the copy joins.
    */
-  private resolveEdge(rules: ResolvedRules, context: BuildSceneObjectContext): ResolvedEdge {
+  private readEdges(rules: ResolvedRules, context: BuildSceneObjectContext): ResolvedEdges {
     const sceneObjects = context.getSceneObjects();
-    const picked = this._edge.getShapes();
+    const picked = this._edges.flatMap(edge => edge.getShapes());
     const bodies = heldBodiesOf(sceneObjects);
     const holding = (shape: Shape) => bodies.find(({ body }) => body.getSubShapes(shape.isFace() ? 'face' : 'edge')
       .some(own => own.isSame(shape)));
 
     const original = this.getCloneSource();
-    const builtBy = original?.getState(Flange.SITE_KEY) as BuiltSite | undefined;
+    const builtBy = original?.getState(Flange.PLAN_KEY) as FlangePlan | undefined;
     if (original) {
       const held = picked.map(holding).find(found => found !== undefined);
       const transform = context.getTransform();
@@ -400,41 +512,52 @@ export class Flange extends SheetMetalFeature implements IFlange {
       }
       const owner = { holder: held.holder, solid: held.body };
       this.requireModel(owner.solid as Solid, rules, sceneObjects);
-      const moved = FlangeGeometry.moved(builtBy.site, builtBy.range, transform);
-      return { owner, site: moved.site, range: moved.range, wallLength: builtBy.wallLength };
+      return { owner, copied: FlangeCuts.moved(builtBy, transform) };
     }
 
-    if (picked.length !== 1 || !(picked[0].isEdge() || picked[0].isFace())) {
+    if (picked.length === 0) {
+      throw new BuildError("flange: the edge is no longer in the part.", "Pick the edge again: a feature before the flange changed it.");
+    }
+    if (!picked.every(shape => shape.isEdge() || shape.isFace())) {
       throw new BuildError(
-        picked.length === 0 ? "flange: the edge is no longer in the part." : "flange() takes one edge.",
-        picked.length === 0
-          ? "Pick the edge again: a feature before the flange changed it."
-          : "Pass one straight edge of a wall, e.g. flange(40, base.endEdges(0)); several edges at once are not supported yet.",
+        "flange() takes edges.",
+        "Pass straight edges of a wall, e.g. flange(40, base.endEdges(0)) or flange(40, [e1, e2]).",
       );
     }
-    const held = holding(picked[0]);
-    if (!held || !held.body.isSolid()) {
+    const held = picked.map(holding);
+    const first = held[0];
+    if (held.some(found => !found || !found.body.isSolid())) {
       throw new BuildError(
         "This edge is not an edge of a sheet metal part.",
         "Pick an edge on the outline of a wall built with tab() or flange().",
       );
     }
-    const solid = held.body as Solid;
+    if (held.some(found => found!.body !== first!.body)) {
+      throw new BuildError(
+        "All edges of one flange must be on the same part.",
+        "Give the edges of each part a flange statement of their own.",
+      );
+    }
+    const solid = first!.body as Solid;
     const model = this.requireModel(solid, rules, sceneObjects);
-    const edge = picked[0].isFace() ? Flange.edgeOfRim(model, picked[0] as Face) : picked[0] as Edge;
-    const own = solid.getEdges().find(candidate => candidate.isSame(edge)) ?? edge;
-    if (!EdgeQuery.isLineEdge(own)) {
-      throw new BuildError("A flange needs a straight edge.", "For a curved edge use a contour or lofted flange.");
+    const reads: FlangeEdgeRead[] = [];
+    for (const shape of picked) {
+      const edge = shape.isFace() ? Flange.edgeOfRim(model, shape as Face) : shape as Edge;
+      const own = solid.getEdges().find(candidate => candidate.isSame(edge)) ?? edge;
+      if (reads.some(read => read.edge.isSame(own))) {
+        continue;
+      }
+      if (!EdgeQuery.isLineEdge(own)) {
+        throw new BuildError("A flange needs a straight edge.", "For a curved edge use a contour or lofted flange.");
+      }
+      const found = SheetModel.wallAtEdge(model, own);
+      if (SheetModel.isFailure(found)) {
+        throw new BuildError("This edge is not on the outline of a flat wall.", [found.message, found.hint].filter(Boolean).join(' '));
+      }
+      const site = FlangeGeometry.siteAt(found, own, rules.thickness, this._flip);
+      reads.push({ edge: own, found, site });
     }
-    const found = SheetModel.wallAtEdge(model, own);
-    if (SheetModel.isFailure(found)) {
-      throw new BuildError("This edge is not on the outline of a flat wall.", [found.message, found.hint].filter(Boolean).join(' '));
-    }
-    return {
-      owner: { holder: held.holder, solid },
-      site: FlangeGeometry.siteAt(found, own, rules.thickness, this._flip),
-      wallFace: found.wallFace,
-    };
+    return { owner: { holder: first!.holder, solid }, model, reads };
   }
 
   /** The sheet model of `solid`, which must be a sheet metal part built by these rules' thickness. */
@@ -474,64 +597,81 @@ export class Flange extends SheetMetalFeature implements IFlange {
     return edges[0];
   }
 
-  /** The trim of the wall and the reliefs of the bend's ends, as the cutters of one cut. */
-  private static cutters(layout: FlangeLayout, thickness: number): Solid[] {
-    const tools: Solid[] = [];
-    try {
-      const trim = EdgeWallOps.trimTool(layout.site.frame, thickness, layout.bendLine, layout.range);
-      if (trim) {
-        tools.push(trim);
-      }
-      for (const relief of layout.reliefs) {
-        tools.push(ReliefOps.bendRelief(relief.site, relief.type, relief.size, thickness));
-      }
-      return tools;
-    } catch (error) {
-      for (const tool of tools) tool.dispose();
-      throw error;
-    }
-  }
-
   private static tooNarrow(): BuildError {
     return new BuildError("The wall is too narrow for this bend.", "Use position bend-outside or a smaller radius.");
   }
 
   /** Refuses a flange whose trim and reliefs would reach the far side of the wall they are cut from. */
-  private static requireRoom(wallFace: Face, layout: FlangeLayout): void {
+  private static requireRoom(wallFace: Face, layout: FlangeLayout, unit: string): void {
     const { frame } = layout.site;
     const depth = Math.max(0, ...wallFace.getEdges().flatMap(edge => [edge.getFirstPoint(), edge.getLastPoint()])
       .map(point => -frame.origin.vectorTo(point).dot(frame.outward)));
-    if (FlangeGeometry.cutDepth(layout) >= depth - mmTol(1e-6)) {
+    const trim = -layout.bendLine + Math.max(0, ...layout.reliefs.map(relief => ReliefOps.reach(relief.type, relief.size)));
+    if (trim >= depth - mmTol(1e-6)) {
       throw Flange.tooNarrow();
     }
+    const corner = layout.cornerReach ?? 0;
+    if (corner >= depth - mmTol(1e-6)) {
+      const show = (value: number) => `${EdgeSpan.rounded(value)} ${unit}`;
+      throw new BuildError(
+        `The corner relief reaches ${show(corner)} into the wall from its edge; the wall is ${show(depth)} deep there.`,
+        "Use .cornerRelief(\"closed\"), or a smaller bend radius.",
+      );
+    }
   }
 
-  /** Refuses a flange that shares volume with the part it joins: it may only touch it where its bend starts. */
-  private static refuseCollision(flange: Solid, stock: HeldSolid[]): void {
-    for (const { solid } of stock) {
-      let shared: number;
-      try {
-        shared = ShapeInterference.commonVolume(flange.getShape(), solid.getShape());
-      } catch {
-        continue;
-      }
-      if (shared > mmTol3(1e-6)) {
-        throw new BuildError("The flange runs into the part.", "Change the angle, flip it, or shorten it.");
+  /** Refuses a flange that shares volume with the part it joins: it may only touch it where its bends start. */
+  private static refuseCollision(walls: Solid[], stock: HeldSolid[]): void {
+    for (const wall of walls) {
+      for (const { solid } of stock) {
+        let shared: number;
+        try {
+          shared = ShapeInterference.commonVolume(wall.getShape(), solid.getShape());
+        } catch {
+          continue;
+        }
+        if (shared > mmTol3(1e-6)) {
+          throw new BuildError("The flange runs into the part.", "Change the angle, flip it, or shorten it.");
+        }
       }
     }
   }
 
-  /** What the flange found at its edge when it last built; undefined for one that has not built. */
-  builtSite(): BuiltSite | undefined {
-    return this.getState(Flange.SITE_KEY);
+  /** Refuses walls of one statement that share volume with each other. */
+  private static refuseCrossing(walls: Solid[]): void {
+    const bounds = walls.map(wall => ShapeInterference.bounds(wall.getShape()));
+    for (let i = 0; i < walls.length; i++) {
+      for (let j = i + 1; j < walls.length; j++) {
+        if (!ShapeInterference.boundsOverlap(bounds[i], bounds[j], 0)) {
+          continue;
+        }
+        let shared: number;
+        try {
+          shared = ShapeInterference.commonVolume(walls[i].getShape(), walls[j].getShape());
+        } catch {
+          continue;
+        }
+        if (shared > mmTol3(1e-6)) {
+          throw new BuildError(
+            "The walls of this flange run into each other.",
+            "Change the angle or the position, or give the edges a flange statement each.",
+          );
+        }
+      }
+    }
+  }
+
+  /** The plan the flange worked out when it last built; undefined for one that has not built. */
+  builtPlan(): FlangePlan | undefined {
+    return this.getState(Flange.PLAN_KEY);
   }
 
   override getDependencies(): SceneObject[] {
-    return [...new Set([...super.getDependencies(), this._edge, ...(this._target ? [this._target] : [])])];
+    return [...new Set([...super.getDependencies(), ...this._edges, ...(this._target ? [this._target] : [])])];
   }
 
   override createCopy(remap: Map<SceneObject, SceneObject>): SceneObject {
-    const copy = new Flange(this.remappedLookup(remap), this._length, remap.get(this._edge) ?? this._edge).syncWith(this);
+    const copy = new Flange(this.remappedLookup(remap), this._length, this._edges.map(edge => remap.get(edge) ?? edge)).syncWith(this);
     copy._angle = this._angle;
     copy._flip = this._flip;
     copy._position = this._position;
@@ -546,13 +686,17 @@ export class Flange extends SheetMetalFeature implements IFlange {
     copy._inset = this._inset ? [...this._inset] : undefined;
     copy._relief = this._relief;
     copy._reliefSize = this._reliefSize ? { ...this._reliefSize } : undefined;
+    copy._miter = this._miter;
+    copy._gap = this._gap;
+    copy._cornerRelief = this._cornerRelief;
     return copy;
   }
 
   override compareTo(other: Flange): boolean {
     return other instanceof Flange
       && super.compareTo(other)
-      && this._edge.compareTo(other._edge)
+      && this._edges.length === other._edges.length
+      && this._edges.every((edge, at) => edge.compareTo(other._edges[at]))
       && this._length === other._length
       && this._angle === other._angle
       && this._flip === other._flip
@@ -568,7 +712,10 @@ export class Flange extends SheetMetalFeature implements IFlange {
       && this._offsetFrom === other._offsetFrom
       && JSON.stringify(this._inset) === JSON.stringify(other._inset)
       && this._relief === other._relief
-      && JSON.stringify(this._reliefSize) === JSON.stringify(other._reliefSize);
+      && JSON.stringify(this._reliefSize) === JSON.stringify(other._reliefSize)
+      && this._miter === other._miter
+      && this._gap === other._gap
+      && this._cornerRelief === other._cornerRelief;
   }
 
   override getType(): string {
@@ -576,9 +723,9 @@ export class Flange extends SheetMetalFeature implements IFlange {
   }
 
   serialize() {
-    const built = this.builtSite();
+    const built = this.builtPlan()?.layouts[0];
     return {
-      edge: this._edge.serialize(),
+      edges: this._edges.map(edge => edge.serialize()),
       length: this._length ?? undefined,
       upTo: this._target ? this._target.serialize() : this._targetPlane ?? undefined,
       angle: this._angle !== 90 ? this._angle : undefined,
@@ -593,6 +740,9 @@ export class Flange extends SheetMetalFeature implements IFlange {
       inset: this._inset,
       relief: this._relief,
       reliefSize: this._reliefSize,
+      miter: this._miter ? undefined : false,
+      gap: this._gap,
+      cornerRelief: this._cornerRelief,
       edgeLength: built ? EdgeSpan.rounded(built.site.frame.length) : undefined,
       operationMode: this._operationMode !== 'add' ? this._operationMode : undefined,
       ...this.serializeRules(),

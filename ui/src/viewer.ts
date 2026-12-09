@@ -340,6 +340,9 @@ export class Viewer {
   private selectionHandler: ((shapeId: string | null, sub: SubSelection, instanceId: string | null, modifiers: SelectionModifiers) => void) | null = null;
   private hoverHandler: ((shapeId: string | null, sub: SubSelection, clientX: number, clientY: number) => void) | null = null;
   private hoverMoveHandler: ((shapeId: string, sub: SubSelection, clientX: number, clientY: number) => void) | null = null;
+  private selectedHoverHandler: ((shapeId: string, sub: SubSelection) => void) | null = null;
+  /** The selected sub-shape the cursor last rested on, so its handler hears of it once. */
+  private selectedHoverKey: string | null = null;
   private contextMenuHandler: ((shapeId: string | null, sub: SubSelection, clientX: number, clientY: number, instanceId: string | null) => void) | null = null;
   private doubleClickHandler: ((shapeId: string | null, sub: SubSelection) => void) | null = null;
   private centroidIndicator = new CentroidIndicator();
@@ -604,6 +607,15 @@ export class Viewer {
   /** Notified when the hovered sub-shape changes (null = nothing hovered). */
   setHoverHandler(fn: (shapeId: string | null, sub: SubSelection, clientX: number, clientY: number) => void): void {
     this.hoverHandler = fn;
+  }
+
+  /**
+   * Notified when the cursor comes to rest on a sub-shape the view shows as
+   * selected (a dialog's picks), which the hover handler is not told of: it
+   * paints no hover over them. Once per sub-shape, until the cursor leaves it.
+   */
+  setSelectedHoverHandler(fn: (shapeId: string, sub: SubSelection) => void): void {
+    this.selectedHoverHandler = fn;
   }
 
   /** Notified when the cursor moves but stays on the hovered sub-shape. */
@@ -2558,8 +2570,14 @@ export class Viewer {
       if (this.hoverState) {
         this.clearHover();
       }
+      const key = `${result.shapeId}:${result.sub?.type}:${result.sub?.index}`;
+      if (key !== this.selectedHoverKey) {
+        this.selectedHoverKey = key;
+        this.selectedHoverHandler?.(result.shapeId, result.sub);
+      }
       return;
     }
+    this.selectedHoverKey = null;
 
     this.clearHover();
     this.hoverState = { shapeId: result.shapeId, sub: result.sub, instanceId: result.instanceId ?? null };

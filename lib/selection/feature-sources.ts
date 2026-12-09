@@ -121,8 +121,9 @@ export type FeatureSources =
   /** A tab: its profile sketch by call site, plus the solid statements its `.scope(…)` names. */
   | { feature: 'tab'; profile: SourceSlot; scope: SourceSlot[] }
   /**
-   * A flange: the edge it grows from — or the narrow face picked for it —
-   * as a viewport entity on the pre-statement solid, and the target of its
+   * A flange: the edges it grows from — or the narrow faces picked for
+   * them —, every edge of every operand of its argument in order, as
+   * viewport entities on the pre-statement solid, and the target of its
    * `.upTo(…)` when it is an object of the scene: a `plane()` by its call
    * site, a face as an entity (`opaque` for a vertex or an origin plane's
    * name, which the dialog keeps as written).
@@ -486,7 +487,7 @@ export function resolveFeatureSources(
       return {
         ok: true,
         feature: 'flange',
-        edge: resolver.entitiesSlot([feature.edge]),
+        edge: resolver.entitiesSlot([...feature.edgeOperands]),
         ...(target ? { target: resolver.directionSlot(target) } : {}),
       };
     }

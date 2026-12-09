@@ -344,7 +344,7 @@ export type ParsedFeatureStatement =
   | {
     feature: 'flange';
     op: FlangeOperation;
-    /** The edge argument as written (`tb.endEdges(1)`) — what an edit that keeps the edge writes back. */
+    /** The edge argument as written — one selector (`tb.endEdges(1)`, `tb.endEdges()`) or a list (`[a, b]`): what an edit that keeps the edges writes back. */
     edgeText: string;
     /** The length argument as written; null for a wall that ends on `.upTo(…)`. */
     lengthText: string | null;
@@ -364,6 +364,12 @@ export type ParsedFeatureStatement =
     placement: ParsedFlangePlacement;
     /** `.relief(type, { depth, width })`: the type and each size as written; null when the rules give the relief. */
     relief: { type: BendRelief; depthText: string | null; widthText: string | null } | null;
+    /** False for `.miter(false)`: walls meeting at a corner end square; true when the chain is absent. */
+    miter: boolean;
+    /** The argument of `.gap(…)` as written; null when the rules give the gap. */
+    gapText: string | null;
+    /** `.cornerRelief(type)`; null when the rules give the corner relief. */
+    cornerRelief: CornerRelief | null;
     /** The argument of `.rules(…)`, kept as written by an edit; null when the chain is absent. */
     rulesText: string | null;
   }
@@ -1126,8 +1132,8 @@ export const OPTION_MEMBERS: Record<EditableFeatureKind, Set<string>> = {
   // `.scope()` are read to be refused: a flange takes neither. `.name()`
   // and friends are unrecognized members and survive verbatim.
   flange: new Set([
-    'angle', 'flip', 'position', 'from', 'upTo', 'radius', 'kFactor', 'width', 'offset', 'inset', 'relief', 'rules',
-    'add', 'new', 'remove', 'scope',
+    'angle', 'flip', 'position', 'from', 'upTo', 'radius', 'kFactor', 'width', 'offset', 'inset', 'miter', 'gap',
+    'relief', 'cornerRelief', 'rules', 'add', 'new', 'remove', 'scope',
   ]),
   // The faces are the root call's arguments; what happens to the gap is the
   // one chained option. `.name()` and friends are unrecognized members and

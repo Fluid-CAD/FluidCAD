@@ -120,8 +120,8 @@ export type StatementEditRequest = {
   extrudeToFace?: Pick;
   /** Re-sourced tab profile sketch; absent keeps the statement's. */
   tabProfile?: SketchLoc;
-  /** The flange's re-picked edge and its target, kept, re-sourced or none; its values ride the edit target itself. */
-  flange?: { edge?: FlangeEditRequest['edge']; upTo: FlangeEditRequest['upTo'] };
+  /** The flange's re-picked edges and its target, kept, re-sourced or none; its values ride the edit target itself. */
+  flange?: { edges?: FlangeEditRequest['edges']; upTo: FlangeEditRequest['upTo'] };
   /** Re-sourced rib spine sketch; absent keeps the statement's. */
   ribSpine?: SketchLoc;
   /**
@@ -783,19 +783,19 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
   }
 
   if (feature === 'flange') {
-    // Every option restated; the edge kept or re-picked; the wall ending
+    // Every option restated; the edges kept or re-picked; the wall ending
     // on a target — kept, or re-sourced here once producers exist — or at
     // a length. A `.rules(…)` is the statement's own and stays as written.
     const request = validateFlangeEdit(body);
     if ('error' in request) {
       return request;
     }
-    const { edge, upTo, ...options } = request;
+    const { edges, upTo, ...options } = request;
     edit.flange = { ...options, upTo: upTo === null ? null : { kind: 'keep' } };
     return {
       ...base,
-      flange: { ...(edge ? { edge } : {}), upTo },
-      needsPicks: edge !== undefined || upTo?.kind === 'face',
+      flange: { ...(edges ? { edges } : {}), upTo },
+      needsPicks: edges !== undefined || upTo?.kind === 'face',
     };
   }
 

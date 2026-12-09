@@ -9,10 +9,14 @@ import flangeBasic from '!!raw-loader!./_examples/flange-basic.js';
 import flangePartial from '!!raw-loader!./_examples/flange-partial.js';
 import flangeReturn from '!!raw-loader!./_examples/flange-return.js';
 import flangeReliefObround from '!!raw-loader!./_examples/flange-relief-obround.js';
+import flangeTray from '!!raw-loader!./_examples/flange-tray.js';
+import flangeMiterOff from '!!raw-loader!./_examples/flange-miter-off.js';
+import flangeCornerRound from '!!raw-loader!./_examples/flange-corner-round.js';
+import flangeCornerNext from '!!raw-loader!./_examples/flange-corner-next.js';
 
 # Flange
 
-A flange is a wall bent up from a straight edge of a wall that is already there. A bend joins the two; its radius is the one the part's [rules](/docs/sheet-metal/introduction) state. A flange runs along its whole edge, or along part of it.
+A flange is a wall bent up from a straight edge of a wall that is already there. A bend joins the two; its radius is the one the part's [rules](/docs/sheet-metal/introduction) state. A flange runs along its whole edge, or along part of it. One flange can take several edges at once: the sides of a tray, mitred where they meet.
 
 ## A wall along an edge
 
@@ -26,13 +30,13 @@ A flange is a wall bent up from a straight edge of a wall that is already there.
   alt="The Flange dialog with an edge of a plate picked"
   markers={[
     {n: 1, x: 10, y: 10, label: 'Add / New', description: 'Add joins the flange to the part its edge is on. New keeps the bend and the wall as a body of their own.'},
-    {n: 2, x: 10, y: 19, label: 'Edge', description: 'The edge the flange grows from. Click another edge to replace it.'},
+    {n: 2, x: 10, y: 19, label: 'Edge', description: 'The edges the flange grows from. A click adds an edge or takes it off; a double-click takes the whole outline the edge belongs to.'},
     {n: 3, x: 10, y: 28, label: 'Length', description: 'Blind takes a length. Up to ends the wall on a plane or a flat face instead.'},
     {n: 4, x: 10, y: 42, label: 'Angle and Flip', description: 'How far the wall turns from the wall it grows from, and to which side of the sheet.'},
     {n: 5, x: 10, y: 53, label: 'Position', description: 'Where the flange sits relative to the edge: see below.'},
     {n: 6, x: 10, y: 64.5, label: 'Measure from', description: 'What the length is measured from: the outer corner, the inner corner, or the end of the bend.'},
     {n: 7, x: 10, y: 73.5, label: 'Width', description: 'Full, or one of four ways to make the flange narrower than its edge.'},
-    {n: 8, x: 10, y: 83, label: 'Override rules', description: 'A radius, a K-factor and a bend relief for this flange alone. Blank, they follow the rules.'},
+    {n: 8, x: 10, y: 83, label: 'Override rules', description: 'A radius, a K-factor, a bend relief and a corner relief for this flange alone. Blank, they follow the rules.'},
   ]}
 />
 
@@ -45,6 +49,59 @@ A 40 mm wall on the back edge of a 100 × 60 plate:
 </ExplainedCode>
 
 **Flip** bends to the other side of the sheet. Picking the bottom edge of the same side does the same.
+
+## Several edges
+
+Pick more than one edge and each gets a wall, all with the same length, angle, position and width. **Double-click** an edge of a plate's top face to take its whole outline: four walls, a tray.
+
+![A plate with a wall on each of its four sides, mitred at the corners, a relief at each inside corner](/img/docs/sheet-metal/flange-tray.png)
+
+<ExplainedCode code={flangeTray} fileName="tray.part.js">
+`base.endEdges()` with no index is every edge of the tab's top face. A list works too: `flange(20, [base.endEdges(0), base.endEdges(1)])`.
+</ExplainedCode>
+
+With several edges the dialog gains a **Gap** field and a **Mitre** switch (see Corners). The **Width** group applies to each edge on its own: **From both ends** 10 and 10 insets every wall 10 from both ends of its own edge, with a bend relief at each end and no mitre, since the walls no longer meet. The distances on the model are drawn on one edge: the picked edge the pointer last rested on.
+
+For walls of different lengths or angles, give the edges a flange each.
+
+## Corners
+
+Where two walls of one flange meet at an outside corner they are **mitred**: each is trimmed back to the line that halves the corner, so they meet with a small gap between them, the rules' **minimal gap** (0.1 mm unless the rules say otherwise). Set **Gap** to change it for this flange. Walls that would not reach each other at the corner — with **Bend outside**, or leaning out at an angle — are carried past the end of the edge until they meet.
+
+Turn **Mitre** off for square ends: each wall then stops just short of the line where its neighbour's bend starts, and the corner stays open.
+
+![The same tray with square ends: the walls stop short of each other and every corner is open](/img/docs/sheet-metal/flange-miter-off.png)
+
+<ExplainedCode code={flangeMiterOff} fileName="tray.part.js">
+`.miter(false)` ends the walls square; `.gap(0.5)` sets the gap where walls meet.
+</ExplainedCode>
+
+### Corner relief
+
+Where two bends meet at a corner, the corner of the sheet between them is cut away so the bends can fold without crushing each other: the **corner relief**. You never ask for one. Its shape is the rules' **Corner relief**, or this flange's from **Override rules ▸ Corner relief**:
+
+| | | |
+|---|---|---|
+| ![A square cut at the inside of the corner, below the mitred walls](/img/docs/sheet-metal/flange-corner-square.png) | ![A round cut at the inside of the corner, below the mitred walls](/img/docs/sheet-metal/flange-corner-round.png) | ![No cut: the mitred walls and bends meet at the corner](/img/docs/sheet-metal/flange-corner-closed.png) |
+| **Square** | **Round** | **Closed** |
+
+The cut is centred where the lines the two bends start on cross. A square one has its sides along those lines and reaches the bend's outside radius (radius + thickness) each way; a round one is a circle of that radius. The two bends are cut back as far, so they end clear of each other. **Closed** cuts nothing: the walls and the bends are mitred down to the corner and meet the gap apart.
+
+<ExplainedCode code={flangeCornerRound} fileName="corner.part.js">
+`.cornerRelief('round')` overrides the rules for this flange; `'square'` and `'closed'` are the other two. Without it the flange uses `sheetMetal(…).cornerRelief(…)`.
+</ExplainedCode>
+
+A flange added next to an earlier one, in a statement of its own, gets the corner relief too: it cuts through both bends where they meet. With **Closed** it leaves the gap between its wall and the earlier bend instead.
+
+![Two flanges made one after the other on neighbouring edges, a corner relief between their bends](/img/docs/sheet-metal/flange-corner-next.png)
+
+<ExplainedCode code={flangeCornerNext} fileName="corner.part.js">
+The second flange finds the first one's bend at the end of its edge and cuts the relief through both.
+</ExplainedCode>
+
+### Inside corners and edges on both faces
+
+An **inside corner** (an L-shaped plate, where the outline turns into the part) is not mitred: the two walls end square with the gap between them, each bend gets a bend relief into the corner, and the timeline marks the flange with a warning naming the corner. The same happens to an edge of the top face and an edge of the bottom face that meet at a corner, since one wall bends up and the other down. A full-width flange whose bend ends beside material that stays flat — a step in the outline — gets a bend relief there.
 
 ## Position
 
@@ -152,3 +209,8 @@ Radius, K-factor and bend relief normally come from the rules, so that the whole
 | `The flange runs into the part.` | The new wall passes through material that is already there. | Change the angle, flip it, or shorten it. |
 | `The flange is wider than its edge (100 mm).` | The width and its distance do not fit the edge. | The message says how much room is left. |
 | `The rectangle bend relief is 2 mm wide; only 1 mm of the edge is left beside the flange.` | The flange ends too close to the end of its edge for a relief to fit. | A smaller relief, a tear, or let the flange reach the end. |
+| `All edges of one flange must be on the same part.` | The edges are on two bodies. | A flange for each body. |
+| `The square corner relief takes 8 mm of the bend from each corner; the 10 mm edge leaves 0 mm for the bend.` | The edge is too short for the reliefs at both its corners. | Corner relief **Closed**, a smaller radius, or longer edges. |
+| `The corner relief reaches 8 mm into the wall from its edge; the wall is 7 mm deep there.` | The relief would cut through the wall. | Corner relief **Closed**, or a smaller radius. |
+| `The walls of this flange run into each other.` | Two walls of the flange cross, for example leaning in over a narrow plate. | Another angle or position, or a flange for each edge. |
+| Warning: `flange: the corner at (20, 20, 2) is an inside corner; its walls end square there, 0.1 mm apart.` | A warning, not an error: the flange is built. | Expected at inside corners and between top and bottom edges. |

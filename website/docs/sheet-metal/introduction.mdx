@@ -30,6 +30,17 @@ A sheet metal part starts with a [Tab](/docs/sheet-metal/tab): a flat wall fille
 | **Corner relief** | The shape of the cut where two or more bends meet: **Square**, **Round** or **Closed** (the walls brought together) | Square |
 | **Minimal gap** | The gap kept between two walls that would otherwise touch, at a mitred corner or a rip | 0.1 mm |
 
+### Reliefs
+
+A bend that stops short of the end of its wall needs the sheet beside it cut free: the **bend relief** (pictures on the [Flange](/docs/sheet-metal/flange#bend-relief) page). Where two bends meet at a corner, the corner of the sheet between them is cut away: the **corner relief**. The tools cut both on their own, with the shapes the rules state.
+
+| | | |
+|---|---|---|
+| ![A square corner relief at the inside of a mitred corner](/img/docs/sheet-metal/flange-corner-square.png) | ![A round corner relief at the inside of a mitred corner](/img/docs/sheet-metal/flange-corner-round.png) | ![A closed corner: the mitred walls and bends meet](/img/docs/sheet-metal/flange-corner-closed.png) |
+| **Square** | **Round** | **Closed** |
+
+The relief is centred where the lines the two bends start on cross and reaches the bend's outside radius (bend radius + thickness) each way. Walls meeting at a corner are mitred, the **minimal gap** apart (see [Corners](/docs/sheet-metal/flange#corners)).
+
 ### The K-factor
 
 Bending stretches the outside of the sheet and compresses the inside. One layer in between, the neutral layer, keeps its length. The K-factor places it: the neutral layer lies `K-factor × thickness` from the inside face.

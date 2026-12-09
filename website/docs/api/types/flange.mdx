@@ -199,6 +199,54 @@ each end of the bend that stops inside the wall.
 
 ---
 
+### miter()
+
+```ts
+miter(on?: boolean): this
+```
+
+With several edges: whether the walls of two edges meeting at an
+outside corner are trimmed to meet on the corner's bisector (on, the
+default) or end square, the gap apart. Inside corners and edges on
+opposite sides of the sheet always end square.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `on` | boolean | `false` for square ends. *(optional)* |
+
+---
+
+### gap()
+
+```ts
+gap(gap: number): this
+```
+
+With several edges: the gap left between two walls that meet at a
+corner, instead of the rules' minimal gap.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `gap` | number | Greater than 0. |
+
+---
+
+### cornerRelief()
+
+```ts
+cornerRelief(type: "square" | "round" | "closed"): this
+```
+
+Sets the corner relief of this flange, instead of the rules': the cut
+where its bend and a neighbouring bend meet at a corner of the wall —
+another edge of this flange, or an earlier flange.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `type` | "square" \| "round" \| "closed" | `"square"`, `"round"` or `"closed"` (no cut: the mitre alone closes the corner). |
+
+---
+
 ### rules()
 
 ```ts
@@ -323,7 +371,9 @@ endEdges(...args: (number | EdgeFilter)[]): ISelection
 
 Selects the two long edges of the wall's far end, where the next
 flange or a hem goes: `endEdges(0)` on the side the flange bent
-towards, `endEdges(1)` on the outside.
+towards, `endEdges(1)` on the outside. With n edges, `endEdges(0)` to
+`endEdges(n - 1)` are the inside ones, in the order of the edges, and
+`endEdges(n)` to `endEdges(2n - 1)` the outside ones.
 
 **Returns**: `ISelection`
 

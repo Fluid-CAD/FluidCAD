@@ -96,7 +96,9 @@ export const bracket = part("Bracket", () => {
   round-ended one, or a tear (a slit with no width). The depth is how far it
   runs past the bend.
 - **Corner relief** is the cut made where two or more bends meet.
-  `"closed"` brings the walls together, the minimal gap apart.
+  `"closed"` brings the walls together, the minimal gap apart. `flange()`
+  cuts it where the bends of two of its edges, or its bend and an earlier
+  flange's, meet at an outside corner (`read_doc api/flange`).
 - **Minimal gap** is kept wherever two walls would otherwise touch.
 
 Lengths are in the document's unit, as everywhere.

@@ -17,11 +17,17 @@ length is measured from the corner the outside faces would make
 (`.from()` changes that), and the wall the edge is on is trimmed back
 so the part gets no longer (`.position()` changes that).
 
+Give several edges — a list, or a selection that holds several, such as
+the whole outline of a wall — for one wall on each, all alike. Where two
+of them meet at an outside corner their walls are mitred (`.miter()`,
+`.gap()`) and the corner gets a relief (`.cornerRelief()`, from the
+rules). A new flange beside an earlier one gets the corner relief too.
+
 Chain `.angle(60)` for another bend angle, `.radius()` and `.kFactor()`
 to override the rules for this bend, and `.width(50)`, `.offset(10)`
-or `.inset(25, 15)` for a flange narrower than its edge: a bend relief
-is then cut at each end of the bend that stops inside the wall
-(`.relief()` sets its shape).
+or `.inset(25, 15)` for a flange narrower than its edge (on each edge):
+a bend relief is then cut at each end of the bend that stops inside the
+wall (`.relief()` sets its shape).
 
 **Returns**: [**`Flange`**](/docs/api/types/flange)
 
@@ -32,7 +38,7 @@ See the [guide](/docs/sheet-metal/flange) for detailed usage examples.
 ## Signatures
 
 ```ts
-flange(length: NumberParam, edge: SceneObject): Flange
+flange(length: NumberParam, edges: SceneObject | SceneObject[]): Flange
 ```
 
 Adds a wall along a straight edge of a sheet metal part, joined to the
@@ -43,29 +49,35 @@ length is measured from the corner the outside faces would make
 (`.from()` changes that), and the wall the edge is on is trimmed back
 so the part gets no longer (`.position()` changes that).
 
+Give several edges — a list, or a selection that holds several, such as
+the whole outline of a wall — for one wall on each, all alike. Where two
+of them meet at an outside corner their walls are mitred (`.miter()`,
+`.gap()`) and the corner gets a relief (`.cornerRelief()`, from the
+rules). A new flange beside an earlier one gets the corner relief too.
+
 Chain `.angle(60)` for another bend angle, `.radius()` and `.kFactor()`
 to override the rules for this bend, and `.width(50)`, `.offset(10)`
-or `.inset(25, 15)` for a flange narrower than its edge: a bend relief
-is then cut at each end of the bend that stops inside the wall
-(`.relief()` sets its shape).
+or `.inset(25, 15)` for a flange narrower than its edge (on each edge):
+a bend relief is then cut at each end of the bend that stops inside the
+wall (`.relief()` sets its shape).
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | `length` | NumberParam | The wall's length, greater than 0. |
-| `edge` | [SceneObject](/docs/api/types/scene-object) | One straight edge on the outline of a wall, e.g. `base.endEdges(0)`; a narrow face of the wall is taken as its upper edge. |
+| `edges` | [SceneObject](/docs/api/types/scene-object) \| SceneObject[] | One or more straight edges on the outline of a wall, e.g. `base.endEdges(0)`, `[e1, e2]` or `base.endEdges()`; a narrow face of the wall is taken as its upper edge. |
 
 ---
 
 ```ts
-flange(edge: SceneObject): Flange
+flange(edges: SceneObject | SceneObject[]): Flange
 ```
 
-Adds a wall along a straight edge of a sheet metal part whose length is
-set by a target: chain `.upTo(target)`.
+Adds a wall along one or more straight edges of a sheet metal part
+whose length is set by a target: chain `.upTo(target)`.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `edge` | [SceneObject](/docs/api/types/scene-object) | One straight edge on the outline of a wall. |
+| `edges` | [SceneObject](/docs/api/types/scene-object) \| SceneObject[] | One or more straight edges on the outline of a wall. |
 
 ## Examples
 

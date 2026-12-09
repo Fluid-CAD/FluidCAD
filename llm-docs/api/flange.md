@@ -1,8 +1,8 @@
 ---
 id: api/flange
-title: flange(length, edge)
-summary: Adds a wall along a straight edge of a sheet metal part, joined to the wall the edge is on by a bend of the rules' radius. Options set the bend angle, the side it bends to, where the flange sits relative to the edge (material inside, material outside, bend outside), what the length is measured from, a target to end on, and a width narrower than the edge (centred, from the start, from the end, from both ends) with the bend reliefs that needs. Imported from fluidcad/sheet-metal, not fluidcad/core.
-tags: [api, 3d, sheet-metal, flange, bend, wall, relief]
+title: flange(length, edges)
+summary: Adds a wall along each of one or more straight edges of a sheet metal part, joined to the wall the edge is on by a bend of the rules' radius; neighbouring walls are mitred and a corner relief is cut where bends meet. Options set the bend angle, the side it bends to, where the flange sits relative to the edge (material inside, material outside, bend outside), what the length is measured from, a target to end on, a width narrower than the edge (centred, from the start, from the end, from both ends) with the bend reliefs that needs, mitres on or off, the gap at corners and the corner relief. Imported from fluidcad/sheet-metal, not fluidcad/core.
+tags: [api, 3d, sheet-metal, flange, bend, wall, relief, mitre, miter, corner, tray]
 symbols: [flange]
 seeAlso: [api/sheet-metal, api/tab, api/repeat, api/types/flange]
 ---
@@ -14,8 +14,9 @@ Written outside a sketch, after the `sheetMetal()` statement and the wall
 (`tab()`, another `flange()`) it grows from.
 
 ```ts
-flange(length, edge): IFlange        // edge: ONE straight edge of a wall, e.g. base.endEdges(1)
-flange(edge).upTo(target)            // no length: the wall ends on a flat face, a plane or a vertex
+flange(length, edges): IFlange       // edges: one straight edge of a wall (base.endEdges(1)), a list ([e1, e2]),
+                                     // or a selection holding several (base.endEdges(): the whole outline)
+flange(edges).upTo(target)           // no length: each wall ends on a flat face, a plane or a vertex
   .angle(deg)                        // bend angle, 0 < deg < 180; default 90
   .flip()                            // bend to the other side of the sheet
   .position("material-inside" | "material-outside" | "bend-outside")   // default "material-inside"
@@ -26,6 +27,9 @@ flange(edge).upTo(target)            // no length: the wall ends on a flat face,
   .width(w).offset(o, "end")         // … o from the edge's end
   .inset(a, b)                       // a from the start, b from the end; the width is what remains
   .relief("rectangle" | "obround" | "tear", { depth, width })   // this flange's bend relief
+  .miter(false)                      // walls meeting at an outside corner end square instead of mitred
+  .gap(g)                            // gap between walls meeting at a corner; default the rules' (0.1 mm)
+  .cornerRelief("square" | "round" | "closed")   // this flange's corner relief; default the rules'
   .rules(sm)                         // follow these rules instead of the nearest sheetMetal()
   .add() | .new()                    // join the part (default) | keep the bend and wall as their own body
 ```
@@ -79,10 +83,10 @@ for each bend.
 | Argument | Accepts |
 |---|---|
 | `length` | A length greater than 0. Left out when `.upTo(target)` gives it. |
-| `edge` | **One** straight edge on the outline of a wall of a sheet metal part: an edge between a wall's top or bottom face and a narrow face of the sheet. Usually an accessor of the tool that built the wall: `base.endEdges(1)`, `base.startEdges(0)`, `wall.endEdges(0)`. A narrow face of the wall (`base.sideFaces(0)`) is taken as its edge on the part's first side (for a tab on a plane, the side on the sketch plane). |
+| `edges` | One or more straight edges on the outline of walls of **one** sheet metal body: each an edge between a wall's top or bottom face and a narrow face of the sheet. Usually an accessor of the tool that built the wall: `base.endEdges(1)`, `base.startEdges(0)`, `wall.endEdges(0)`; a list `[e1, e2]`; or a selection that holds several, such as `base.endEdges()` (a tab's whole top outline). An edge given twice is taken once. A narrow face of the wall (`base.sideFaces(0)`) is taken as its edge on the part's first side (for a tab on a plane, the side on the sketch plane). |
 
-Several edges in one statement are not supported: write one `flange()` per
-edge.
+Every edge gets a wall with the same options; give edges separate
+statements for different lengths, angles or widths.
 
 `wall.endEdges()` of a flange are the two long edges of its far end:
 `endEdges(0)` on the face it bent towards — a flange there bends on the same
@@ -121,6 +125,69 @@ flange(15, wall.endEdges(0)).angle(60);
 // The bottom edge of the opposite side bends down.
 flange(20, base.startEdges(2));
 ```
+
+## Several edges and corners
+
+```fluid.js
+import { sketch, line } from "fluidcad/core";
+import { coincident, distance, fix, horizontal, vertical } from "fluidcad/constraints";
+import { sheetMetal, tab, flange } from "fluidcad/sheet-metal";
+
+sheetMetal(2);
+
+const plate = sketch("xy", () => {
+  const b = line([0, 0], [100, 0]);
+  const r = line([100, 0], [100, 60]);
+  const t = line([100, 60], [0, 60]);
+  const l = line([0, 60], [0, 0]);
+  coincident(b.end(), r.start());
+  coincident(r.end(), t.start());
+  coincident(t.end(), l.start());
+  coincident(l.end(), b.start());
+  horizontal(b);
+  vertical(r);
+  horizontal(t);
+  vertical(l);
+  fix(b.start(), [0, 0]);
+  distance(b.start(), b.end(), 100);
+  distance(r.start(), r.end(), 60);
+});
+const base = tab(plate);
+
+// A tray: one wall on each of the four top edges, mitred at the corners,
+// a round corner relief where the bends meet.
+const tray = flange(20, base.endEdges()).cornerRelief("round");
+```
+
+Where two edges of the statement meet at a corner of the wall:
+
+| Corner | What is built |
+|---|---|
+| An outside corner of one face of the wall (any angle up to 180°) | **Mitred**: each wall is trimmed back to the plane that halves the corner, `gap / 2` short of it, so the two meet `gap` apart. Walls that would not reach each other (bend outside, material outside, leaning walls) are first carried past the edge's end. `.miter(false)` ends both square instead: each stops `gap / 2` short of the line its neighbour's bend starts on, leaving the corner open. |
+| An inside corner (the outline turns into the wall) | **Not mitred**: both walls end square `gap / 2` short of the corner, each with a bend relief cut past the corner, and the statement gets a build warning naming the corner. Mitres at inside corners are not made. |
+| An edge of the top face and an edge of the bottom face meeting through the thickness | Square ends as for `.miter(false)`, and the same warning. |
+
+Where two bends meet at an outside corner a **corner relief** is cut, with
+the rules' type (`sheetMetal(2).cornerRelief("round")`) or the statement's:
+
+| `.cornerRelief(…)` | The cut |
+|---|---|
+| `"square"` (rules default) | A square through the wall, centred where the lines the two bends start on cross, its sides along them, reaching the larger bend's outside radius (r + t) each way; both bends are cut back square as far. |
+| `"round"` | A circle of that radius there; the bends cut back as far. |
+| `"closed"` | No cut: the mitred walls and bends meet `gap` apart. |
+
+A flange next to an earlier one — the edge ends where the earlier flange's
+bend starts — gets the corner relief too, cut through both bends (the
+earlier bend is found through the part's recorded bends). With
+`"closed"` the new wall stops `gap` short of the earlier bend instead.
+
+A full-width flange whose bend ends where the outline runs on into flat
+material (a step in the outline, an inside corner) gets a bend relief past
+that end, of the bend relief type.
+
+With several edges the width options (`.width`, `.offset`, `.inset`) apply
+to each edge on its own; ends that do not reach a corner get bend reliefs
+and no mitre.
 
 ## Position
 
@@ -196,7 +263,7 @@ An end of the flange on the edge's own end gets no relief, and
 | `endFaces()` | the new wall's face on the outside of the bend |
 | `bendFaces()` | the bend's two faces |
 | `sideFaces()` | the narrow faces: the far end and the two sides |
-| `endEdges()` | the two long edges of the far end: `0` inside, `1` outside |
+| `endEdges()` | the two long edges of the far end: `0` inside, `1` outside. With n edges: `0` … `n − 1` the inside ones in the order of the edges, `n` … `2n − 1` the outside ones |
 | `startEdges()`, `sideEdges()` | the other edges of the wall and of the narrow faces |
 
 The part stays one sheet metal body: `get_scene_summary` (MCP) lists it with
@@ -224,6 +291,12 @@ it is on.
 | Width and distance do not fit the edge | `The flange is wider than its edge (100 mm).` | The hint gives the room left. |
 | `.inset(a, b)` leaves no width | `Nothing is left of the edge (100 mm) after 25 mm and 80 mm.` | Smaller distances. |
 | A relief wider than the edge left beside the flange | `The rectangle bend relief is 2 mm wide; only 1 mm of the edge is left beside the flange.` | Use a smaller relief or position bend-outside. |
+| Edges on two bodies | `All edges of one flange must be on the same part.` | One statement per body. |
+| Corner reliefs leave nothing of a bend between them | `The square corner relief takes 8 mm of the bend from each corner; the 10 mm edge leaves 0 mm for the bend.` | `.cornerRelief("closed")`, a smaller radius, longer edges. |
+| A corner relief reaches through the wall | `The corner relief reaches 8 mm into the wall from its edge; the wall is 7 mm deep there.` | `.cornerRelief("closed")` or a smaller radius. |
+| Walls of the statement run into each other (leaning walls crossing over a narrow plate) | `The walls of this flange run into each other.` | Another angle or position, or one statement per edge. |
+| `.gap(0)`, `.cornerRelief("tear")` | `flange: the gap must be greater than 0; got 0.` / `flange: "tear" is not a corner relief.` | A gap > 0; one of square, round, closed. |
+| A corner that cannot be mitred (warning, the flange still builds) | `flange: the corner at (20, 20, 2) is an inside corner; its walls end square there, 0.1 mm apart.` | Expected at inside corners and between top and bottom edges. |
 | The wall was built with other rules | `This wall was built 2 mm thick; these rules say 3 mm.` | Pass the wall's rules with .rules(). |
 | `.remove()`, `.scope()` | `flange() adds material; it has no .remove().` / `flange: .scope() does not apply.` | A flange joins the part its edge is on. |
 
@@ -231,10 +304,12 @@ All are build errors on the statement's row; the render goes on.
 
 ## In the UI
 
-**Sheet Metal ▸ Flange** opens the Flange dialog: click an edge of a wall,
-then set the Length (or **Up to** a plane or face), Angle, Flip, Position,
+**Sheet Metal ▸ Flange** opens the Flange dialog: click edges of a wall
+(each click adds an edge or takes it off; a double-click on an edge takes
+the whole outline it belongs to), then set the Length (or **Up to** a plane or face), Angle, Flip, Position,
 Measure from and the Width placement (Full, Centred, From start, From end,
 From both ends). With a partial width the distances along the edge are
 drawn on the model: click a value to type it, or drag the arrow at an end
-of the flange. **Override rules** holds this bend's radius, K-factor and
-relief. A double-click on a **Flange** row in the timeline edits it.
+of the flange (with several edges, on the picked edge last under the
+pointer). With several edges **Gap** and **Mitre** appear. **Override
+rules** holds this bend's radius, K-factor, bend relief and corner relief. A double-click on a **Flange** row in the timeline edits it.

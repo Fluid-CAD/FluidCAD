@@ -1,0 +1,71 @@
+---
+sidebar_position: 4
+title: "contourFlange"
+description: "Starts a sheet metal part from an open sketch profile: every straight segment becomes a wall, every sharp corner a bend of the rules' radius (`sheetMetal()`), every arc a bend of its own radius. The section is swept along the sketch plane's normal by `.distance(d)` — or `.distance(d1, d2)` both ways, `.symmetric()` half each way — and the sheet, as thick as the rules say, goes to the left of the profile seen from its start: `.side('right')` or `.side('center')` for the other side or the middle. The drawn segments are that face of the sheet, so each wall lies on its segment."
+---
+
+import contourFlange_basicExample from '!!raw-loader!../../_examples/contourFlange-basic.js';
+import CodeBlock from '@theme/CodeBlock';
+
+# contourFlange()
+
+Starts a sheet metal part from an open sketch profile: every straight
+segment becomes a wall, every sharp corner a bend of the rules' radius
+(`sheetMetal()`), every arc a bend of its own radius. The section is
+swept along the sketch plane's normal by `.distance(d)` — or
+`.distance(d1, d2)` both ways, `.symmetric()` half each way — and the
+sheet, as thick as the rules say, goes to the left of the profile
+seen from its start: `.side('right')` or `.side('center')` for the
+other side or the middle. The drawn segments are that face of the
+sheet, so each wall lies on its segment.
+
+**Returns**: [**`ContourFlange`**](/docs/api/types/contour-flange)
+
+:::tip
+See the [guide](/docs/sheet-metal/contour-flange) for detailed usage examples.
+:::
+
+## Signatures
+
+```ts
+contourFlange(profile: SceneObject): ContourFlange
+```
+
+Starts a sheet metal part from an open sketch profile: every straight
+segment becomes a wall, every sharp corner a bend of the rules' radius
+(`sheetMetal()`), every arc a bend of its own radius. The section is
+swept along the sketch plane's normal by `.distance(d)` — or
+`.distance(d1, d2)` both ways, `.symmetric()` half each way — and the
+sheet, as thick as the rules say, goes to the left of the profile
+seen from its start: `.side('right')` or `.side('center')` for the
+other side or the middle. The drawn segments are that face of the
+sheet, so each wall lies on its segment.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `profile` | [SceneObject](/docs/api/types/scene-object) | A sketch holding one open chain of lines and arcs; arcs meet their neighbours tangent. |
+
+---
+
+```ts
+contourFlange(profile: SceneObject, edges: SceneObject | SceneObject[]): ContourFlange
+```
+
+Runs an open profile along one or more straight edges of a wall of a
+sheet metal part. Sketch the profile on a plane square to one of the
+edges, starting on it: it is the face that edge is on, the sheet
+continues the wall's thickness, and every edge gets the same section.
+Where it leaves the edge at an angle a bend of the rules' radius joins
+it to the wall, starting on the edge; the wall is not trimmed. `.width()`, `.offset()` and `.inset()` place
+it on part of each edge; where two edges meet at an outside corner the
+walls are mitred (`.miter()`, `.gap()`) with a corner relief
+(`.cornerRelief()`), as a flange's.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `profile` | [SceneObject](/docs/api/types/scene-object) | A sketch holding one open chain of lines and arcs, on a plane square to one of the edges, starting on it. |
+| `edges` | [SceneObject](/docs/api/types/scene-object) \| SceneObject[] | One or more straight edges on the outline of a wall, e.g. `base.endEdges(1)` or `[e1, e2]`. |
+
+## Examples
+
+<CodeBlock language="js">{contourFlange_basicExample}</CodeBlock>

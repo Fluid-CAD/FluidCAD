@@ -4,7 +4,7 @@ title: tab(profile)
 summary: Makes a flat wall of sheet metal from a closed sketch profile, as thick as the part's sheet metal rules say — it takes no thickness of its own. The first tab of a part is its base; a tab whose sketch was drawn on a wall of a sheet metal part is added inside that wall's thickness and merges with it (an ear). Imported from fluidcad/sheet-metal, not fluidcad/core.
 tags: [api, 3d, sheet-metal, tab, wall]
 symbols: [tab]
-seeAlso: [api/sheet-metal, api/flange, api/sketch, api/extrude, api/repeat, api/mirror, api/types/tab]
+seeAlso: [api/sheet-metal, api/flange, api/contour-flange, api/sketch, api/extrude, api/repeat, api/mirror, api/types/tab]
 ---
 
 # tab

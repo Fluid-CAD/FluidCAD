@@ -72,6 +72,8 @@ import { ThickenFeatureService } from './interactive/create-feature/thicken-serv
 import { SheetMetalRulesService, SHEET_METAL_RULES_ROW } from './interactive/create-feature/sheet-metal-rules-service';
 import { SheetMetalToolLock } from './interactive/create-feature/sheet-metal-tool-lock';
 import { TabFeatureService, type TabPlace } from './interactive/create-feature/tab-service';
+import { FlangeFeatureService } from './interactive/create-feature/flange-service';
+import { FlangeSpanOverlay } from './interactive/create-feature/flange-span-overlay';
 import { PlaneFeatureService } from './interactive/create-feature/plane-service';
 import { isPlaneStatementRow } from './interactive/create-feature/plane-bases';
 import { FinishSketchButton } from './interactive/create-feature/finish-sketch-button';
@@ -1995,6 +1997,7 @@ function wireTimelinePanel(panel: TimelinePanel): void {
       paramsPanel.syncParts();
       refreshActivePartScope();
       sheetMetalToolLock.sync();
+      sheetMetalWallToolLock.sync();
       // The Shape Properties panel's Part mode shows the timeline's part.
       shapePropertiesModal.syncSelectedPart();
     }
@@ -2954,11 +2957,41 @@ const tabService = new TabFeatureService(container, viewer,
 function rulesOfTab(tab: TabPlace): SceneObjectRender | null {
   return 'statement' in tab ? sheetMetalRulesService.rulesAround(tab.statement) : sheetMetalRulesService.rulesInPart(tab.part);
 }
+const flangeCell = sheetMetalMenu.add({
+  id: 'flange',
+  label: 'Flange',
+  iconSrc: iconUrl('flange'),
+  tip: 'Bend a wall up from an edge of a wall',
+  order: 20,
+});
+const flangeService = new FlangeFeatureService(container, viewer, flangeCell,
+  {
+    onEnter: () => {
+      enterPartDialog('flange');
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+    // The thickness and what a bend follows are the rules': the dialog shows what the part states and links to where it is stated.
+    rulesFor: (flange) => rulesOfTab(flange),
+    onEditRules: (flange) => openSheetMetalRules(rulesOfTab(flange)),
+  });
+// A flange narrower than its edge wears its distances on the model while
+// its dialog is open: each a dimension to type into, each end an arrow to drag.
+const flangeSpanOverlay = new FlangeSpanOverlay(viewer, container, flangeService);
+flangeService.onFrameChanged = () => flangeSpanOverlay.refresh();
 // A sheet metal part's body cannot be moved, turned or copied as it is: the
 // three tools are off, saying why, while such a part is the active one.
 const sheetMetalToolLock = new SheetMetalToolLock(
   [translateCell, rotateCell, copyService],
   () => sheetMetalRulesService.partStatesRules,
+);
+// A flange grows from a wall of a sheet metal part: its cell is off, saying
+// so, while the part new statements land in states no rules.
+const sheetMetalWallToolLock = new SheetMetalToolLock(
+  [flangeCell],
+  () => !sheetMetalRulesService.partStatesRules,
+  FlangeFeatureService.NEEDS_RULES,
 );
 const helixService = new HelixFeatureService(container, viewer, navbar,
   curvesMenu.add({
@@ -3193,6 +3226,7 @@ PartFeatureDialogs.register(featureDialogs, {
   deleteFace: deleteFaceService,
   sheetMetalRules: sheetMetalRulesService,
   tab: tabService,
+  flange: flangeService,
   repeat: repeatService,
   copy: copyService,
   mirror: mirrorService,
@@ -4086,8 +4120,9 @@ function runSceneServices(result: SceneObjectRender[], renderStop: number, isRol
   // Then every registered dialog, in registration order.
   featureDialogs.handleSceneRendered(result, renderStop, isRollback);
   // The rules dialog now holds this render's rows: the tools a sheet metal
-  // part cannot take follow the part at hand.
+  // part cannot take, and those only one can, follow the part at hand.
   sheetMetalToolLock.sync();
+  sheetMetalWallToolLock.sync();
   // A full render with no edit session open is the bar's resting state:
   // release a freeze the last session left (its exit scheduled this render)
   // and remember the layout for the next one. A full render that lands

@@ -12,6 +12,137 @@ const TAB_BASE = 'btn btn-sm join-item font-normal';
 const TAB_ACTIVE = 'btn btn-sm join-item btn-soft btn-primary';
 
 /**
+ * A small line drawing for a tab of a {@link ChoiceTabs} row, in the tab's
+ * own colour: `outline` its path, and `reference` a path drawn dashed and
+ * thin beside it — the line the choices are told apart against.
+ */
+export const pictogram = (outline: string, reference?: string): string => `
+  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5"
+    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${
+  reference ? `<path d="${reference}" stroke-width="1" stroke-dasharray="2 2"/>` : ''}<path d="${outline}"/></svg>`;
+
+/**
+ * A mutually-exclusive choice as a dropdown whose options carry a pictogram:
+ * for a row with more choices than a {@link ChoiceTabs} row has room for.
+ * The trigger shows the current choice; the list opens under it, in the
+ * dialog's own flow, so a scrolling dialog never clips it. Renders into
+ * `host`.
+ */
+export class ChoiceDropdown<T extends string> {
+  onChange?: () => void;
+
+  private current: T;
+  private readonly initial: T;
+  private readonly trigger: HTMLButtonElement;
+  private readonly face: HTMLSpanElement;
+  private readonly list: HTMLDivElement;
+  private readonly options = new Map<T, HTMLButtonElement>();
+  private readonly onOutside = (event: MouseEvent) => {
+    if (!this.host.contains(event.target as Node)) {
+      this.toggle(false);
+    }
+  };
+
+  constructor(
+    private readonly host: HTMLElement,
+    private readonly choices: { key: T; label: string; title: string; pictogram?: string }[],
+    initial: T,
+  ) {
+    this.initial = initial;
+    this.current = initial;
+    host.classList.add('flex', 'flex-col', 'gap-1');
+
+    this.trigger = document.createElement('button');
+    this.trigger.type = 'button';
+    this.trigger.dataset.role = 'choice-trigger';
+    this.trigger.className = 'btn btn-sm w-full justify-between font-normal bg-base-200 border-base-300 px-2';
+    this.trigger.setAttribute('aria-haspopup', 'listbox');
+    this.face = document.createElement('span');
+    this.face.className = 'flex items-center gap-2 min-w-0';
+    this.trigger.append(this.face);
+    this.trigger.insertAdjacentHTML('beforeend',
+      '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="shrink-0 opacity-70"><path d="M6 9l6 6 6-6"/></svg>');
+    this.trigger.addEventListener('click', () => this.toggle(this.list.classList.contains('hidden')));
+    this.trigger.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !this.list.classList.contains('hidden')) {
+        event.stopPropagation();
+        this.toggle(false);
+      }
+    });
+
+    this.list = document.createElement('div');
+    this.list.setAttribute('role', 'listbox');
+    this.list.className = 'hidden flex-col rounded-md border border-base-300 bg-base-200 p-1';
+    for (const { key, label, title, pictogram } of choices) {
+      const option = document.createElement('button');
+      option.type = 'button';
+      option.setAttribute('role', 'option');
+      option.title = title;
+      option.className = 'btn btn-sm btn-ghost w-full justify-start gap-2 font-normal px-2';
+      option.innerHTML = ChoiceDropdown.faceOf(label, pictogram);
+      option.addEventListener('click', () => {
+        this.toggle(false);
+        if (key !== this.current) {
+          this.setValue(key);
+          this.onChange?.();
+        }
+      });
+      this.list.append(option);
+      this.options.set(key, option);
+    }
+    host.append(this.trigger, this.list);
+    this.paint();
+  }
+
+  get value(): T {
+    return this.current;
+  }
+
+  /** Programmatic choice (edit-mode prefill); no change event fires. */
+  setValue(key: T): void {
+    this.current = key;
+    this.paint();
+  }
+
+  /** Back to the construction-time choice; no change event fires. */
+  reset(): void {
+    this.toggle(false);
+    this.setValue(this.initial);
+  }
+
+  destroy(): void {
+    document.removeEventListener('mousedown', this.onOutside, true);
+  }
+
+  /** A choice's pictogram (or the room one takes) ahead of its label. */
+  private static faceOf(label: string, pictogram?: string): string {
+    return `<span class="inline-flex w-[22px] h-[22px] shrink-0 items-center justify-center">${pictogram ?? ''}</span><span class="truncate">${label}</span>`;
+  }
+
+  private toggle(open: boolean): void {
+    this.list.classList.toggle('hidden', !open);
+    this.list.classList.toggle('flex', open);
+    this.trigger.setAttribute('aria-expanded', String(open));
+    document.removeEventListener('mousedown', this.onOutside, true);
+    if (open) {
+      document.addEventListener('mousedown', this.onOutside, true);
+    }
+  }
+
+  private paint(): void {
+    const chosen = this.choices.find(choice => choice.key === this.current);
+    this.face.innerHTML = chosen ? ChoiceDropdown.faceOf(chosen.label, chosen.pictogram) : '';
+    this.trigger.title = chosen?.title ?? '';
+    for (const [key, option] of this.options) {
+      const on = key === this.current;
+      option.setAttribute('aria-selected', String(on));
+      option.classList.toggle('text-primary', on);
+      option.classList.toggle('font-semibold', on);
+    }
+  }
+}
+
+/**
  * A mutually-exclusive tab row shared by the create-feature dialogs.
  * Renders into `host` (a `join` row).
  */
@@ -563,6 +694,38 @@ export class ExtendControl {
     this.valuesRow.classList.toggle('hidden', !on);
     this.valuesRow.classList.toggle('flex', on);
   }
+}
+
+/** One optional field's read: left blank (null), a value, or the message blocking it. */
+export type OptionalValueRead = { value: ValueExpr | null; newVariable?: NewVariable } | { error: string };
+
+/**
+ * Read a field that may stay blank: blank is null, a plain number runs its
+ * range check, an expression goes through as written (its declaration rides
+ * along) — the build checks what it comes to. `label` names the value in
+ * the message.
+ */
+export function readOptionalValue(
+  field: ExpressionField,
+  label: string,
+  range: { min: number; max?: number; exclusive?: boolean },
+): OptionalValueRead {
+  const read = field.read();
+  if ('error' in read) {
+    if (read.error === 'empty') {
+      return { value: null };
+    }
+    return { error: `Enter a valid ${label} — ${read.error}.` };
+  }
+  if (typeof read.value === 'number') {
+    if (range.max !== undefined && (read.value < range.min || read.value > range.max)) {
+      return { error: `The ${label} must be between ${range.min} and ${range.max}.` };
+    }
+    if (range.exclusive ? read.value <= range.min : read.value < range.min) {
+      return { error: `The ${label} must be ${range.exclusive ? 'greater than' : 'at least'} ${range.min}.` };
+    }
+  }
+  return { value: read.value, newVariable: read.newVariable };
 }
 
 /** One extend field: empty is "no chain for this end"; a number must be positive. */

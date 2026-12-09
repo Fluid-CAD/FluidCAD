@@ -45,6 +45,7 @@ import { validateFillEdit, type FillEditRequest } from './fill.ts';
 import { validateDeleteFaceEdit, type DeleteFaceEditRequest } from './delete-face.ts';
 import { validateSheetMetalRules } from './sheet-metal-rules.ts';
 import { validateTabOptions } from './tab.ts';
+import { validateFlangeEdit, type FlangeEditRequest } from './flange.ts';
 import { EndInputs, type EndInput } from '../end-inputs.ts';
 import { DirectionInputs } from '../direction-inputs.ts';
 import { CurveProfile, type ProfileEditInput } from '../curve-profile.ts';
@@ -81,7 +82,7 @@ import { SurfaceRequests } from './surface.ts';
 import { sweepKindRefusal, sweepPathIsProfile, validateSweepOptions, validateSweepPath, type SweepPathInput } from './sweep.ts';
 
 /** Features whose statements the dialogs can rewrite in place. */
-const EDITABLE_FEATURES = new Set(['extrude', 'sweep', 'loft', 'shell', 'fillet', 'chamfer', 'revolve', 'text', 'wrap', 'sketch', 'repeat', 'copy', 'mirror', 'rotate', 'translate', 'boolean', 'helix', 'plane', 'offset', 'project', 'rib', 'connector', 'hole', 'split', 'color', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'sheet-metal-rules', 'tab']);
+const EDITABLE_FEATURES = new Set(['extrude', 'sweep', 'loft', 'shell', 'fillet', 'chamfer', 'revolve', 'text', 'wrap', 'sketch', 'repeat', 'copy', 'mirror', 'rotate', 'translate', 'boolean', 'helix', 'plane', 'offset', 'project', 'rib', 'connector', 'hole', 'split', 'color', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'sheet-metal-rules', 'tab', 'flange']);
 
 export type StatementEditRequest = {
   feature: ApplyFeatureEditSpec['feature'];
@@ -119,6 +120,8 @@ export type StatementEditRequest = {
   extrudeToFace?: Pick;
   /** Re-sourced tab profile sketch; absent keeps the statement's. */
   tabProfile?: SketchLoc;
+  /** The flange's re-picked edge and its target, kept, re-sourced or none; its values ride the edit target itself. */
+  flange?: { edge?: FlangeEditRequest['edge']; upTo: FlangeEditRequest['upTo'] };
   /** Re-sourced rib spine sketch; absent keeps the statement's. */
   ribSpine?: SketchLoc;
   /**
@@ -346,7 +349,7 @@ const SurfaceEdits = {
 export function validateStatementEdit(body: any): StatementEditRequest | { error: string } {
   const { feature, selectorOverride } = body ?? {};
   if (typeof feature !== 'string' || !EDITABLE_FEATURES.has(feature)) {
-    return { error: 'feature must be "extrude", "rib", "sweep", "wrap", "loft", "revolve", "helix", "plane", "shell", "fillet", "chamfer", "text", "sketch", "repeat", "copy", "mirror", "rotate", "translate", "boolean", "offset", "project", "hole", "split", "intersection-curve", "projected-curve", "offset-curve", "bridge", "curve", "thicken", "offset-surface", "fill", "delete-face", "sheet-metal-rules" or "tab" for an edit' };
+    return { error: 'feature must be "extrude", "rib", "sweep", "wrap", "loft", "revolve", "helix", "plane", "shell", "fillet", "chamfer", "text", "sketch", "repeat", "copy", "mirror", "rotate", "translate", "boolean", "offset", "project", "hole", "split", "intersection-curve", "projected-curve", "offset-curve", "bridge", "curve", "thicken", "offset-surface", "fill", "delete-face", "sheet-metal-rules", "tab" or "flange" for an edit' };
   }
   const target = validateSketchLoc(body?.edit);
   if (!target) {
@@ -777,6 +780,23 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
       return { error: 'an edited tab profile must be {mode: "bound", filePath, line} of the sketch' };
     }
     return { ...result, tabProfile: loc };
+  }
+
+  if (feature === 'flange') {
+    // Every option restated; the edge kept or re-picked; the wall ending
+    // on a target — kept, or re-sourced here once producers exist — or at
+    // a length. A `.rules(…)` is the statement's own and stays as written.
+    const request = validateFlangeEdit(body);
+    if ('error' in request) {
+      return request;
+    }
+    const { edge, upTo, ...options } = request;
+    edit.flange = { ...options, upTo: upTo === null ? null : { kind: 'keep' } };
+    return {
+      ...base,
+      flange: { ...(edge ? { edge } : {}), upTo },
+      needsPicks: edge !== undefined || upTo?.kind === 'face',
+    };
   }
 
   if (feature === 'bridge') {

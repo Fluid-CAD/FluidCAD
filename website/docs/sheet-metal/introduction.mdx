@@ -12,7 +12,7 @@ A sheet metal part is made of one sheet of constant thickness, folded along stra
 Every sheet metal tool needs the same few values: how thick the sheet is, how tightly it bends and how much it stretches when it does. They are stated once per part, as its **rules**, and every tool of the part follows them.
 
 :::note
-A sheet metal part starts with a [Tab](/docs/sheet-metal/tab): a flat wall filled from a sketch, which is the part's base. The tools that bend walls from it, and the flat pattern, follow. Each gets a page in this section as it arrives.
+A sheet metal part starts with a [Tab](/docs/sheet-metal/tab): a flat wall filled from a sketch, which is the part's base. A [Flange](/docs/sheet-metal/flange) bends a new wall up from an edge of a wall. The other tools, and the flat pattern, follow. Each gets a page in this section as it arrives.
 :::
 
 ## The rules
@@ -24,7 +24,7 @@ A sheet metal part starts with a [Tab](/docs/sheet-metal/tab): a flat wall fille
 | **Thickness** | The thickness of the sheet. The one value that must be given | none |
 | **Bend radius** | The radius of every bend, measured to its **inside** face | The thickness |
 | **K-factor** | Where through the thickness the sheet keeps its length in a bend: 0 is the inside face, 1 the outside face | 0.45 |
-| **Bend relief** | The shape of the cut at the end of a bend that is narrower than its edge: **Rectangle**, **Obround** (a rounded end) or **Tear** (a slit with no width) | Rectangle |
+| **Bend relief** | The shape of the cut at the end of a bend that is narrower than its edge: **Rectangle**, **Obround** (a rounded end) or **Tear** (a slit as wide as the minimal gap, removing no more material than the cut) | Rectangle |
 | **Relief depth** | How far a bend relief runs past the bend | Half the bend radius |
 | **Relief width** | The width of a bend relief | The thickness |
 | **Corner relief** | The shape of the cut where two or more bends meet: **Square**, **Round** or **Closed** (the walls brought together) | Square |

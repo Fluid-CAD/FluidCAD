@@ -84,13 +84,22 @@ export type SheetMetalRulesOptions = {
   gap: ValueExpr | null;
 };
 
-/** The `.reliefSize({ … })` chain: the sizes given, nothing when neither is. */
-function reliefSizeChain(depth: ValueExpr | null, width: ValueExpr | null): string {
+/** The size of a bend relief: how far it runs past the bend and how wide it is, each null when left to its default. */
+export type ReliefSize = { depth: ValueExpr | null; width: ValueExpr | null };
+
+/** A relief size as the object literal a statement writes — `{ depth: 1, width: 2 }`, the sizes given alone; null when neither is. */
+export function renderReliefSize(size: ReliefSize): string | null {
   const entries = [
-    ...(depth === null ? [] : [`depth: ${formatValue(depth)}`]),
-    ...(width === null ? [] : [`width: ${formatValue(width)}`]),
+    ...(size.depth === null ? [] : [`depth: ${formatValue(size.depth)}`]),
+    ...(size.width === null ? [] : [`width: ${formatValue(size.width)}`]),
   ];
-  return entries.length === 0 ? '' : `.reliefSize({ ${entries.join(', ')} })`;
+  return entries.length === 0 ? null : `{ ${entries.join(', ')} }`;
+}
+
+/** The `.reliefSize({ … })` chain: the sizes given, nothing when neither is. */
+function reliefSizeChain(size: ReliefSize): string {
+  const object = renderReliefSize(size);
+  return object === null ? '' : `.reliefSize(${object})`;
 }
 
 /** Render a rules statement, its chains in canonical order. */
@@ -99,21 +108,37 @@ export function renderSheetMetalRulesStatement(rules: SheetMetalRulesOptions): s
     + (rules.radius === null ? '' : `.radius(${formatValue(rules.radius)})`)
     + (rules.kFactor === null ? '' : `.kFactor(${formatValue(rules.kFactor)})`)
     + BEND_RELIEF.chain(rules.relief)
-    + reliefSizeChain(rules.reliefDepth, rules.reliefWidth)
+    + reliefSizeChain({ depth: rules.reliefDepth, width: rules.reliefWidth })
     + CORNER_RELIEF.chain(rules.cornerRelief)
     + (rules.gap === null ? '' : `.gap(${formatValue(rules.gap)})`);
 }
 
 /** The number a value is when it is written as one; null for an expression, whose value only the build knows. */
-function literalOf(value: ValueExpr): number | null {
+export function literalOf(value: ValueExpr): number | null {
   const text = String(value).trim();
   const literal = Number(text);
   return text !== '' && Number.isFinite(literal) ? literal : null;
 }
 
 /** A length that must be above zero: a number or an expression, and no literal at or below it. */
-function positiveError(value: unknown, label: string): string | null {
+export function positiveError(value: unknown, label: string): string | null {
   return validValueExpr(value, { positive: true }) ? null : `${label} must be a number greater than 0, or an expression`;
+}
+
+/** Why `value` is no `label` whose literal `fits`, in the words of `range`, or null: a number that fits, or an expression. */
+function rangeError(value: unknown, label: string, fits: (literal: number) => boolean, range: string): string | null {
+  const literal = validValueExpr(value) ? literalOf(value) : Number.NaN;
+  return Number.isNaN(literal) || (literal !== null && !fits(literal)) ? `${label} must be a number ${range}, or an expression` : null;
+}
+
+/** A length that may be zero: a number or an expression, and no literal below it. */
+export function nonNegativeError(value: unknown, label: string): string | null {
+  return rangeError(value, label, literal => literal >= 0, 'that is 0 or more');
+}
+
+/** A K-factor: a number or an expression, and no literal outside 0 to 1. */
+export function kFactorError(value: unknown): string | null {
+  return rangeError(value, 'the K-factor', literal => literal >= 0 && literal <= 1, 'from 0 to 1');
 }
 
 /**
@@ -140,23 +165,16 @@ export function sheetMetalRulesError(rules: SheetMetalRulesOptions | undefined):
       return error;
     }
   }
-  if (rules.kFactor !== null) {
-    const literal = validValueExpr(rules.kFactor) ? literalOf(rules.kFactor) : Number.NaN;
-    if (Number.isNaN(literal) || (literal !== null && (literal < 0 || literal > 1))) {
-      return 'the K-factor must be a number from 0 to 1, or an expression';
-    }
-  }
-  if (rules.reliefDepth !== null) {
-    const literal = validValueExpr(rules.reliefDepth) ? literalOf(rules.reliefDepth) : Number.NaN;
-    if (Number.isNaN(literal) || (literal !== null && literal < 0)) {
-      return 'the relief depth must be a number that is 0 or more, or an expression';
-    }
+  const ranged = (rules.kFactor === null ? null : kFactorError(rules.kFactor))
+    ?? (rules.reliefDepth === null ? null : nonNegativeError(rules.reliefDepth, 'the relief depth'));
+  if (ranged) {
+    return ranged;
   }
   if (!BEND_RELIEF.has(rules.relief)) {
-    return `relief must be ${BEND_RELIEFS.map(word => `"${word}"`).join(' or ')}`;
+    return BEND_RELIEF.refusal;
   }
   if (!CORNER_RELIEF.has(rules.cornerRelief)) {
-    return `cornerRelief must be ${CORNER_RELIEFS.map(word => `"${word}"`).join(' or ')}`;
+    return CORNER_RELIEF.refusal;
   }
   return null;
 }
@@ -190,7 +208,7 @@ export function sheetMetalRulesFromRequest(body: any): SheetMetalRulesOptions | 
 }
 
 /** One chained value: null when the statement leaves it out, else the number or the expression computing it. */
-function readValue(segment: ChainSegment | undefined, method: string): { value: ValueExpr | null } | { error: string } {
+export function readChainedValue(segment: ChainSegment | undefined, method: string): { value: ValueExpr | null } | { error: string } {
   if (!segment) {
     return { value: null };
   }
@@ -201,28 +219,49 @@ function readValue(segment: ChainSegment | undefined, method: string): { value: 
   return { value };
 }
 
+/** A relief size read back off its object literal: each size given, null for one left out; null for any other shape. */
+export function readReliefSize(node: TSNode): ReliefSize | null {
+  const entries = objectLiteralEntries(node);
+  if (!entries || [...entries.keys()].some(key => key !== 'depth' && key !== 'width')) {
+    return null;
+  }
+  const size: ReliefSize = { depth: null, width: null };
+  for (const key of ['depth', 'width'] as const) {
+    const entry = entries.get(key);
+    if (entry) {
+      const value = anyValueArg(entry);
+      if (value === null) {
+        return null;
+      }
+      size[key] = value;
+    }
+  }
+  return size;
+}
+
 /** `.reliefSize({ depth, width })` read back: each size given, null for one left out. Any other shape is refused. */
-function readReliefSize(segment: ChainSegment | undefined): { depth: ValueExpr | null; width: ValueExpr | null } | { error: string } {
+function readReliefSizeChain(segment: ChainSegment | undefined): ReliefSize | { error: string } {
   if (!segment) {
     return { depth: null, width: null };
   }
-  const refused = { error: 'the .reliefSize() argument is not an object of a depth and a width — edit it in the source' };
-  const entries = segment.args.length === 1 ? objectLiteralEntries(segment.args[0]) : null;
-  if (!entries || [...entries.keys()].some(key => key !== 'depth' && key !== 'width')) {
-    return refused;
+  const size = segment.args.length === 1 ? readReliefSize(segment.args[0]) : null;
+  return size ?? { error: 'the .reliefSize() argument is not an object of a depth and a width — edit it in the source' };
+}
+
+/**
+ * The argument of a tool's `.rules(…)` chain, as written: null when the
+ * statement leaves it out. No dialog writes the chain; an edit keeps it.
+ */
+export function readRulesChain(segment: ChainSegment | undefined): { text: string | null } | { error: string } {
+  if (segment && segment.args.length !== 1) {
+    return { error: 'the .rules() chain takes the one rules statement — edit it in the source' };
   }
-  const sizes: { depth: ValueExpr | null; width: ValueExpr | null } = { depth: null, width: null };
-  for (const key of ['depth', 'width'] as const) {
-    const node = entries.get(key);
-    if (node) {
-      const value = anyValueArg(node);
-      if (value === null) {
-        return refused;
-      }
-      sizes[key] = value;
-    }
-  }
-  return sizes;
+  return { text: segment ? segment.args[0].text : null };
+}
+
+/** The `.rules(…)` chain an edit writes back from {@link readRulesChain}'s text: nothing when the statement had none. */
+export function renderRulesChain(text: string | null): string {
+  return text === null ? '' : `.rules(${text})`;
 }
 
 /**
@@ -240,11 +279,11 @@ export function parseSheetMetalRulesChain(
   if (thickness === null) {
     return { error: 'sheetMetal() takes the thickness as a plain number or expression — edit it in the source' };
   }
-  const radius = readValue(recognized.get('radius'), 'radius');
+  const radius = readChainedValue(recognized.get('radius'), 'radius');
   if ('error' in radius) {
     return radius;
   }
-  const kFactor = readValue(recognized.get('kFactor'), 'kFactor');
+  const kFactor = readChainedValue(recognized.get('kFactor'), 'kFactor');
   if ('error' in kFactor) {
     return kFactor;
   }
@@ -252,7 +291,7 @@ export function parseSheetMetalRulesChain(
   if ('error' in relief) {
     return relief;
   }
-  const reliefSize = readReliefSize(recognized.get('reliefSize'));
+  const reliefSize = readReliefSizeChain(recognized.get('reliefSize'));
   if ('error' in reliefSize) {
     return reliefSize;
   }
@@ -260,7 +299,7 @@ export function parseSheetMetalRulesChain(
   if ('error' in cornerRelief) {
     return cornerRelief;
   }
-  const gap = readValue(recognized.get('gap'), 'gap');
+  const gap = readChainedValue(recognized.get('gap'), 'gap');
   if ('error' in gap) {
     return gap;
   }

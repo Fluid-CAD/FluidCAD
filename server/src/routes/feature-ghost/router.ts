@@ -9,6 +9,7 @@ import {
   FILL_CONTINUITY,
   FILL_OPERATION,
   FILL_ROWS,
+  FLANGE_DEFAULT_ANGLE,
   INTERSECTION_CURVE_ROWS,
   OFFSET_CURVE_ROWS,
   OFFSET_SURFACE_ROWS,
@@ -44,6 +45,7 @@ import type {
 import { MAX_COPY_TARGETS, SplitTargets, validateRegionPicks } from '../apply-feature/index.ts';
 import type { RegionPickSpec } from '../../apply-feature-edit/index.ts';
 import { CONDITION_CHOICES, parseCondition, parseLoftConnections } from './loft.ts';
+import { parseFlange, type RawFlange } from './flange.ts';
 import {
   parseAxis,
   parseDirection,
@@ -87,7 +89,7 @@ import { ValueScope } from './value-scope.ts';
 import type { GlobalParamCatalog } from '../../global-params/catalog.ts';
 import { isThin, isValueExpr, isValueExprOrNull, type ValueExpr } from './values.ts';
 import {
-  BAND_FEATURES, BRIDGE_CONTINUITIES, EXCLUDING_FEATURES, FEATURES, OPS, PLANE_TYPES, PROFILE_FEATURES, PROJECTION_KEEPS, PROJECTION_MODES, SHELL_JOINS, SURFACE_FEATURES, TAB_OPS, TAB_SIDES,
+  BAND_FEATURES, BRIDGE_CONTINUITIES, EXCLUDING_FEATURES, FEATURES, OPS, PLANE_TYPES, PROFILE_FEATURES, PROJECTION_KEEPS, PROJECTION_MODES, SHELL_JOINS, SURFACE_FEATURES, TAB_SIDES, WALL_FEATURES, WALL_OPS,
   SPLIT_KEEPS, type GhostBody,
 } from './vocabulary.ts';
 
@@ -305,15 +307,29 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
       }
       toFace = parsed;
     }
-    // The tab has no cut, and one choice of side where an extrude has flags.
-    const isTab = body.feature === 'tab';
-    if (isTab && !TAB_OPS.includes(body.op as string)) {
+    // A sheet metal wall has no cut.
+    if (WALL_FEATURES.includes(body.feature) && !WALL_OPS.includes(body.op as string)) {
       res.status(400).json({ success: false, reason: 'Invalid op' });
       return;
     }
+    // The tab has one choice of side where an extrude has flags.
+    const isTab = body.feature === 'tab';
     if (isTab && (typeof body.side !== 'string' || !TAB_SIDES.includes(body.side))) {
       res.status(400).json({ success: false, reason: 'Invalid side' });
       return;
+    }
+    // The flange's picked edge, where its wall ends and its choices. Its
+    // values resolve with every other below; the engine refuses what the
+    // build would, and says why (422).
+    const isFlange = body.feature === 'flange';
+    let flange: RawFlange | null = null;
+    if (isFlange) {
+      const parsed = parseFlange(body);
+      if (typeof parsed === 'string') {
+        res.status(400).json({ success: false, reason: parsed });
+        return;
+      }
+      flange = parsed;
     }
     const isRib = body.feature === 'rib';
     let spineRef: { filePath: string; line: number } | null = null;
@@ -709,7 +725,16 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
     const rotateX = resolve(body.rotateX);
     const rotateY = resolve(body.rotateY);
     const rotateZ = resolve(body.rotateZ);
-    const position = resolve(body.position);
+    // A flange's position is a word, not a number.
+    const position = isFlange ? null : resolve(body.position);
+    const flangeValues = flange && {
+      length: resolve(flange.length),
+      kFactor: resolve(flange.kFactor),
+      width: resolve(flange.width),
+      inset: flange.inset && flange.inset.map(v => resolve(v)) as [number, number],
+      reliefDepth: resolve(flange.reliefDepth),
+      reliefWidth: resolve(flange.reliefWidth),
+    };
     const holeDiameter = isHole ? resolve(body.diameter) : null;
     const holeDepth = isHole ? resolve(body.depth) : null;
     const holeTip = isHole ? resolve(body.tipAngle) : null;
@@ -1060,6 +1085,17 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         regions,
         thickness,
         ...(exclude ? { exclude } : {}),
+      };
+    } else if (isFlange) {
+      request = {
+        ...flange!,
+        ...flangeValues!,
+        feature: 'flange',
+        op: body.op as 'add' | 'new',
+        // A statement without `.angle()` bends by the default.
+        angle: angle ?? FLANGE_DEFAULT_ANGLE,
+        radius,
+        offset,
       };
     } else if (isRib) {
       if (thickness === null || thickness === 0) {

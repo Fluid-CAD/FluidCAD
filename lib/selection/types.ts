@@ -461,6 +461,7 @@ export function nameHintFor(featureType: string): string {
     case 'delete-face': return 'df';
     case 'sheet-metal-rules': return 'sm';
     case 'tab': return 'tb';
+    case 'flange': return 'fg';
     // A split, bound when a pick names one of its pieces (`sp.back()`).
     case 'split': return 'sp';
     case 'plane': return 'p';

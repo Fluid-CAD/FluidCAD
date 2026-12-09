@@ -33,6 +33,7 @@ import { renderCreatedSweep } from '../features/sweep.ts';
 import { renderTextStatement } from '../features/text.ts';
 import { renderThickenStatement } from '../features/thicken.ts';
 import { renderCreatedTab } from '../features/tab.ts';
+import { renderCreatedFlange } from '../features/flange.ts';
 import { renderSheetMetalRulesStatement, SHEET_METAL_RULES_CALLEE } from '../features/sheet-metal-rules.ts';
 import { renderWrapStatement } from '../features/wrap.ts';
 import { partToolCallee } from '../parse/parsed-statement.ts';
@@ -142,6 +143,9 @@ export function buildStatement(
   if (spec.feature === 'tab') {
     const tab = spec.tab!;
     return renderCreatedTab(tab, i => bindings[i].varName, scopeVarNames(tab.scope));
+  }
+  if (spec.feature === 'flange') {
+    return renderCreatedFlange(spec.flange!, spec.parts, i => bindings[i].varName);
   }
   if (spec.feature === COMPOSITE_CURVE_FEATURE) {
     return renderCompositeCurveStatement(spec.compositeCurve!, spec.parts, i => bindings[i].varName);

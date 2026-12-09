@@ -26,6 +26,21 @@ export class BendMath {
   }
 
   /**
+   * The inside setback: from the corner the two inside faces would meet at,
+   * were the bend sharp, back to where the bend starts. Like the outside
+   * setback it has no value at 180°.
+   */
+  static insideSetback(angle: number, radius: number): number {
+    if (!(angle >= 0) || !(radius >= 0)) {
+      throw new RangeError(`A bend has an angle and a radius of 0 or more; got ${angle}° and ${radius}.`);
+    }
+    if (angle >= 180) {
+      throw new RangeError(`A bend of ${angle}° has no inside setback: its two walls never meet. The angle must be under 180°.`);
+    }
+    return radius * Math.tan(BendMath.radians(angle) / 2);
+  }
+
+  /**
    * How much shorter the flat sheet is than its two legs measured to the
    * outside corner: twice the setback less the allowance.
    */

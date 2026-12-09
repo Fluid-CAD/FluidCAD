@@ -4,6 +4,7 @@ import { SketchProfileOption } from './sketch-profiles';
 import { SketchSlotControl, SketchSlotSelection } from './sketch-slot';
 import { ScopeSlotControl } from './scope-slot';
 import { RegionPickControl } from './region-pick-control';
+import { RulesThicknessLine } from './rules-thickness-line';
 import { PickSlotChip } from '../pick-slot';
 import { TabOptionValues, TabSide } from '../../api';
 import { ExpressionField } from '../../ui/expression-field';
@@ -51,8 +52,7 @@ export class TabPanel extends FeaturePanel {
   private sideWrap: HTMLElement;
   private profileSlot: SketchSlotControl;
   private scopeSlot: ScopeSlotControl;
-  private rulesLine: HTMLElement;
-  private rulesValue: HTMLElement;
+  private rulesLine: RulesThicknessLine;
   private thicknessWrap: HTMLElement;
   private thicknessField: ExpressionField;
 
@@ -68,11 +68,7 @@ export class TabPanel extends FeaturePanel {
           <span class="text-base-content/70">Side</span>
           <div data-role="side-tabs" class="join w-full"></div>
         </div>
-        <div data-role="rules-thickness" class="hidden items-center justify-between gap-2"
-          title="A tab is as thick as the sheet metal rules of its part say">
-          <span><span class="text-base-content/70">Thickness</span> <span data-role="rules-thickness-value"></span></span>
-          <button data-role="edit-rules" type="button" class="link link-primary text-xs shrink-0">Edit rules</button>
-        </div>
+        ${RulesThicknessLine.html('A tab is as thick as the sheet metal rules of its part say')}
         <label data-role="thickness-wrap" class="flex flex-col gap-1.5"
           title="The thickness of the sheet — the part has no sheet metal rules yet, so Apply writes sheetMetal(thickness) ahead of the tab">
           <span class="text-base-content/70">Thickness</span>
@@ -104,9 +100,8 @@ export class TabPanel extends FeaturePanel {
     ], 'one', { compact: true });
     this.sideTabs.onChange = () => this.onChange?.();
 
-    this.rulesLine = this.role('rules-thickness');
-    this.rulesValue = this.role('rules-thickness-value');
-    this.role('edit-rules').addEventListener('click', () => this.onEditRules?.());
+    this.rulesLine = new RulesThicknessLine(this.body);
+    this.rulesLine.onEditRules = () => this.onEditRules?.();
     this.thicknessWrap = this.role('thickness-wrap');
     this.thicknessField = this.enhance('thickness');
 
@@ -159,11 +154,11 @@ export class TabPanel extends FeaturePanel {
     // `.flex` outranks `.hidden` in the stylesheet — toggle both.
     this.thicknessWrap.classList.toggle('hidden', !field);
     this.thicknessWrap.classList.toggle('flex', field);
-    this.rulesLine.classList.toggle('hidden', field);
-    this.rulesLine.classList.toggle('flex', !field);
-    // Rules that state no readable number still say where the thickness comes from.
-    this.rulesValue.textContent = source.kind !== 'rules' ? '— no rules'
-      : source.text ? `${source.text} (rules)` : 'from the rules';
+    if (field) {
+      this.rulesLine.hide();
+    } else {
+      this.rulesLine.show(source.kind === 'rules' ? source.text : null);
+    }
   }
 
   /** Refresh the offered sketches after a re-render, keeping the current choice when it is still offered. */

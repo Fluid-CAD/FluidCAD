@@ -67,6 +67,21 @@ export {
   type TabSide,
 } from './features/tab.ts';
 export {
+  FLANGE_DEFAULT_ANGLE,
+  FLANGE_FROM,
+  FLANGE_OFFSET_ENDS,
+  FLANGE_OPERATION,
+  FLANGE_POSITION,
+  flangeExtentError,
+  flangeOptionsError,
+  renderCreatedFlange,
+  type FlangeEdit,
+  type FlangeEditOptions,
+  type FlangeOptions,
+  type FlangePlacement,
+  type FlangeRelief,
+} from './features/flange.ts';
+export {
   HOLE_FITS,
   HoleRefSlots,
   renderHolePlacementExprs,
@@ -340,7 +355,7 @@ export {
   type RowPicks,
 } from './features/operand-rows.ts';
 export { WordOption } from './features/word-option.ts';
-export { FlagOption, SYMMETRIC } from './features/flag-option.ts';
+export { FlagOption, FLIP, SYMMETRIC } from './features/flag-option.ts';
 export { Directions, type DirectionEdit, type DirectionSpec } from './features/direction.ts';
 export { TypedInKinds, type TypedInExpr, type TypedInKind, type TypedInRef, type TypedInSource, type TypedInSpec, type TypedInValue } from './features/typed-in-kinds.ts';
 export {

@@ -1,0 +1,72 @@
+---
+sidebar_position: 3
+title: "flange"
+description: "Adds a wall along a straight edge of a sheet metal part, joined to the wall the edge is on by a bend of the rules' radius (`sheetMetal()`). The flange bends towards the face the edge belongs to: the top edge of a wall bends up, the bottom edge down; `.flip()` reverses it. The length is measured from the corner the outside faces would make (`.from()` changes that), and the wall the edge is on is trimmed back so the part gets no longer (`.position()` changes that)."
+---
+
+import flange_basicExample from '!!raw-loader!../../_examples/flange-basic.js';
+import CodeBlock from '@theme/CodeBlock';
+
+# flange()
+
+Adds a wall along a straight edge of a sheet metal part, joined to the
+wall the edge is on by a bend of the rules' radius (`sheetMetal()`).
+The flange bends towards the face the edge belongs to: the top edge of
+a wall bends up, the bottom edge down; `.flip()` reverses it. The
+length is measured from the corner the outside faces would make
+(`.from()` changes that), and the wall the edge is on is trimmed back
+so the part gets no longer (`.position()` changes that).
+
+Chain `.angle(60)` for another bend angle, `.radius()` and `.kFactor()`
+to override the rules for this bend, and `.width(50)`, `.offset(10)`
+or `.inset(25, 15)` for a flange narrower than its edge: a bend relief
+is then cut at each end of the bend that stops inside the wall
+(`.relief()` sets its shape).
+
+**Returns**: [**`Flange`**](/docs/api/types/flange)
+
+:::tip
+See the [guide](/docs/sheet-metal/flange) for detailed usage examples.
+:::
+
+## Signatures
+
+```ts
+flange(length: NumberParam, edge: SceneObject): Flange
+```
+
+Adds a wall along a straight edge of a sheet metal part, joined to the
+wall the edge is on by a bend of the rules' radius (`sheetMetal()`).
+The flange bends towards the face the edge belongs to: the top edge of
+a wall bends up, the bottom edge down; `.flip()` reverses it. The
+length is measured from the corner the outside faces would make
+(`.from()` changes that), and the wall the edge is on is trimmed back
+so the part gets no longer (`.position()` changes that).
+
+Chain `.angle(60)` for another bend angle, `.radius()` and `.kFactor()`
+to override the rules for this bend, and `.width(50)`, `.offset(10)`
+or `.inset(25, 15)` for a flange narrower than its edge: a bend relief
+is then cut at each end of the bend that stops inside the wall
+(`.relief()` sets its shape).
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `length` | NumberParam | The wall's length, greater than 0. |
+| `edge` | [SceneObject](/docs/api/types/scene-object) | One straight edge on the outline of a wall, e.g. `base.endEdges(0)`; a narrow face of the wall is taken as its upper edge. |
+
+---
+
+```ts
+flange(edge: SceneObject): Flange
+```
+
+Adds a wall along a straight edge of a sheet metal part whose length is
+set by a target: chain `.upTo(target)`.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `edge` | [SceneObject](/docs/api/types/scene-object) | One straight edge on the outline of a wall. |
+
+## Examples
+
+<CodeBlock language="js">{flange_basicExample}</CodeBlock>

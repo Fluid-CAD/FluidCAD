@@ -1,8 +1,9 @@
 import {
   featureGhostScope, fetchFeatureGhostResult, fetchFeatureSources, getScopeVariables,
   type ApplyFeatureResponse, type EditSessionFields, type FeatureEditTarget, type FeatureGhostRequest,
-  type FeatureSourcesResult, type GhostGuideRef, type GhostOperandRef, type GhostSolid, type GuideEditRef,
-  type GuideInputRef, type OperandEditRef, type OperandInputRef, type ParsedFeatureStatement, type SourceSlotRef,
+  type FeatureScalarValue, type FeatureSourcesResult, type GhostGuideRef, type GhostOperandRef, type GhostSolid,
+  type GuideEditRef, type GuideInputRef, type OperandEditRef, type OperandInputRef, type ParsedFeatureStatement,
+  type SourceSlotRef,
 } from '../../api';
 import { mergeUniqueEntities } from '../../helpers/entities';
 import type { SceneObjectRender, SubSelection } from '../../types';
@@ -388,6 +389,14 @@ export abstract class OperandRowService<
    * here; a refusal reads in the dialog on its own.
    */
   protected previewDrawn(_solids: GhostSolid[] | null): void {}
+
+  /**
+   * What the engine settled from the picks of the preview that just
+   * answered (the answer's `derived`: the edge a flange reads, its span
+   * along it), ahead of {@link previewDrawn}; undefined when it settled
+   * nothing.
+   */
+  protected previewDerived(_derived: Record<string, FeatureScalarValue> | undefined): void {}
 
   /** The statement an edit opened over, or null in create mode. */
   protected get editedStatement(): FeatureEditTarget | null {
@@ -999,6 +1008,7 @@ export abstract class OperandRowService<
       }
       // The engine answered for the values on show: the edited row's own warnings are of its old ones.
       this.rowWarnings = NO_WARNINGS;
+      this.previewDerived(result.solids ? result.derived : undefined);
       this.approximate = result.solids ? result.approximate ?? null : null;
       this.refusal = result.notice;
       // A stand-in says, as a warning beside it, what the build refuses.

@@ -42,6 +42,7 @@ import { AxisInputs } from '../axis-inputs.ts';
 import { CurveProfile } from '../curve-profile.ts';
 import { DirectionInputs } from '../direction-inputs.ts';
 import { EndInputs, type PointSynthesisContext } from '../end-inputs.ts';
+import { FLANGE_PICKS, FlangePicks } from '../flange-picks.ts';
 import { OperandInputs } from '../operand-inputs.ts';
 import type { OperandRowFeature } from '../operand-row-create.ts';
 import { SplitCutInputs } from '../split-cut-inputs.ts';
@@ -118,6 +119,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       ...(request.copyTargets ?? []).flatMap(t => t.kind === 'feature' || t.kind === 'connector' ? [t.loc] : []),
       ...(request.copyPattern?.kind === 'repeat' ? [request.copyPattern.loc] : []),
       ...(request.mirrorPlane?.kind === 'plane' ? [request.mirrorPlane.loc] : []),
+      ...(request.flange?.upTo?.kind === 'plane' ? [request.flange.upTo.loc] : []),
       ...(request.mirrorTargets ?? []).flatMap(t => t.kind === 'feature' ? [t.loc] : []),
       ...(request.splitPlane?.kind === 'plane' ? [request.splitPlane.loc] : []),
       ...(request.splitPlane?.kind === 'sketchEdge' ? [request.splitPlane.sketch, request.splitPlane.line] : []),
@@ -228,7 +230,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
      * argument (a loft's profile), with the tangent-chain groups they were
      * picked in: more than one selector part is refused with `one.multi`.
      */
-    const synthesizeRepickedRow = (kind: OperandRowFeature, crossFile: string, one?: { multi: string; chains: PickChain[] }) =>
+    const synthesizeRepickedRow = (kind: OperandRowFeature | 'plane', crossFile: string, one?: { multi: string; chains: PickChain[] }) =>
       (entities: Pick[]): number[] | null => {
         const synthesis = synthesizeSlot(entities, kind, undefined, one?.chains ?? []);
         if (!synthesis) {
@@ -1301,6 +1303,34 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
         return;
       }
       Object.assign(edit.fill!, rows);
+    }
+    if (request.feature === 'flange' && request.flange) {
+      // The re-picked edge and a picked target face, each one selector
+      // part named as a plane's base is — one edge or one face — against
+      // the pre-statement scene; a target plane bound by call site.
+      const flange = edit.flange!;
+      const one = (pick: Pick, slot: keyof typeof FLANGE_PICKS): number | null => synthesizeRepickedRow(
+        'plane', FLANGE_PICKS[slot].repicked, { multi: FLANGE_PICKS[slot].multi, chains: [] },
+      )([pick])?.[0] ?? null;
+      if (request.flange.edge) {
+        const part = one(request.flange.edge, 'edge');
+        if (part === null) {
+          return;
+        }
+        flange.edge = part;
+      }
+      const target = request.flange.upTo;
+      if (target?.kind === 'face') {
+        const part = one(target.pick, 'target');
+        if (part === null) {
+          return;
+        }
+        flange.upTo = { kind: 'selector', part };
+      } else if (target?.kind === 'plane') {
+        flange.upTo = { kind: 'plane', producer: FlangePicks.planeProducer(target.loc, mergeProducer) };
+      } else if (target?.kind === 'standard') {
+        flange.upTo = { kind: 'standard', plane: target.plane };
+      }
     }
     if (request.feature === 'bridge' && request.bridge) {
       // Each new end: a curve's start or end bound by call site, an edge's

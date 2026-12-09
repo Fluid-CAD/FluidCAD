@@ -137,6 +137,8 @@ export type ObjectType =
   | 'sheet-metal-rules'
   /** A sheet metal flat wall filled from a sketch profile — `tab(profile)`. */
   | 'tab'
+  /** A sheet metal wall along an edge of a wall, joined to it by a bend — `flange(length, edge)`. */
+  | 'flange'
   // Selection overlay
   | 'select'
   // Primitives

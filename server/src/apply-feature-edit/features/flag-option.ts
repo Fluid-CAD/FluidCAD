@@ -39,13 +39,21 @@ export class FlagOption {
     return this.requested(raw);
   }
 
+  /** The refusal of a value that is no boolean. */
+  get refusal(): string {
+    return `${this.name} must be a boolean`;
+  }
+
   private requested(raw: unknown): { value: boolean | undefined } | { error: string } {
     if (raw === undefined || raw === null) {
       return { value: undefined };
     }
-    return typeof raw === 'boolean' ? { value: raw } : { error: `${this.name} must be a boolean` };
+    return typeof raw === 'boolean' ? { value: raw } : { error: this.refusal };
   }
 }
 
 /** `.symmetric()`: half the extent to each side — of an extrude's distance, a revolve's angle, a thicken's thickness. */
 export const SYMMETRIC = new FlagOption('symmetric');
+
+/** `.flip()`: the feature goes to the other side — a tab's thickness of its sketch plane, a flange's bend of the sheet. */
+export const FLIP = new FlagOption('flip');

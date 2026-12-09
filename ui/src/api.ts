@@ -688,6 +688,7 @@ export type FeatureGhostRequest =
   | ExtrudeGhostRequest
   | RibGhostRequest
   | TabGhostRequest
+  | FlangeGhostRequest
   | HoleGhostRequest
   | RevolveGhostRequest
   | SweepGhostRequest
@@ -862,6 +863,46 @@ export type TabGhostRequest = {
   thickness?: string | null;
   /** Edit mode: the edited tab's own call site, whose material the scene already holds. */
   exclude?: { filePath: string; line: number };
+};
+
+/**
+ * The bend and the wall a flange would build along a straight edge of a
+ * wall, over the span its width options describe, with no trim of the base
+ * and no relief cut. Every length, the angle and the K-factor go as the
+ * fields hold them — a number or an expression the server resolves where
+ * the statement sits. `width`, `offset` (from `offsetFrom`) and `inset` are
+ * the width options as the statement writes them: all null is the whole
+ * edge.
+ *
+ * The answer's `derived` carries the edge as the flange reads it, all
+ * numbers: `originX/Y/Z` (the edge's start, on the side the flange bends
+ * to), `alongX/Y/Z` (unit, start to end), `outwardX/Y/Z`, `upX/Y/Z`,
+ * `edgeLength`, `spanStart` and `spanLength`.
+ */
+export type FlangeGhostRequest = {
+  feature: 'flange';
+  op: 'add' | 'new';
+  /** The picked edge of a wall, or a narrow face of one, by its viewport address on the rendered (edit mode: rolled-back) scene. */
+  edge: FlangeEdgeRef;
+  /** The length; null for a flange that ends on `upTo`. */
+  length: ValueExpr | null;
+  /** The target the wall ends on; null for a flange with a length. */
+  upTo: GhostPlaneRef | null;
+  angle: ValueExpr;
+  flip: boolean;
+  position: FlangePosition;
+  from: FlangeMeasure;
+  /** The statement's own radius and K-factor; null follows the rules. */
+  radius: ValueExpr | null;
+  kFactor: ValueExpr | null;
+  width: ValueExpr | null;
+  offset: ValueExpr | null;
+  offsetFrom: 'start' | 'end';
+  inset: [ValueExpr, ValueExpr] | null;
+  /** The statement's own bend relief; null follows the rules. */
+  relief: BendRelief | null;
+  reliefDepth: ValueExpr | null;
+  reliefWidth: ValueExpr | null;
 };
 
 export type HoleGhostRequest = {
@@ -3554,6 +3595,91 @@ export async function applyTab(options: TabApplyOptions): Promise<ApplyFeatureRe
 }
 
 // ---------------------------------------------------------------------------
+// Flange (sheet metal)
+// ---------------------------------------------------------------------------
+
+/** Where a flange sits relative to the plane of its edge: its outer face in it, its inner face in it, or the bend starting at it. */
+export type FlangePosition = 'material-inside' | 'material-outside' | 'bend-outside';
+
+/** What a flange's length is measured from: the outer virtual corner, the inner one, or the end of the bend. */
+export type FlangeMeasure = 'outer' | 'inner' | 'bend';
+
+/** The edge a flange grows from, or the narrow face picked for it: one viewport pick. */
+export type FlangeEdgeRef = { kind: 'edge' | 'face'; shapeId: string; index: number };
+
+/**
+ * How much of its edge a flange takes: all of it, a width centred on it
+ * (`.width(w)`), a width at a distance from the edge's start or end
+ * (`.width(w).offset(o)` / `.offset(o, "end")`), or what two distances from
+ * the ends leave (`.inset(a, b)`).
+ */
+export type FlangePlacement =
+  | { kind: 'full' }
+  | { kind: 'centred'; width: ValueExpr }
+  | { kind: 'start' | 'end'; width: ValueExpr; offset: ValueExpr }
+  | { kind: 'both'; start: ValueExpr; end: ValueExpr };
+
+/** A flange's own bend relief, overriding the rules': its type, and the sizes given — a tear takes none. */
+export type FlangeRelief = { type: BendRelief; depth?: ValueExpr | null; width?: ValueExpr | null };
+
+/** The flange options the dialog edits, restated whole by a create and by an edit. A flange removes nothing. */
+export type FlangeOptionValues = {
+  op: 'add' | 'new';
+  /** Null writes no `.angle()`, as a literal 90 does. */
+  angle: ValueExpr | null;
+  flip: boolean;
+  position: FlangePosition;
+  /** Never anything but `'outer'` beside an up-to target (refused, 400). */
+  from: FlangeMeasure;
+  /** This bend's own radius and K-factor; null follows the rules. */
+  radius: ValueExpr | null;
+  kFactor: ValueExpr | null;
+  placement: FlangePlacement;
+  /** Null follows the rules. */
+  relief: FlangeRelief | null;
+  /** Declarations the dialog's expression fields committed (`w = 50`). */
+  newVariables?: NewVariable[];
+};
+
+export type FlangeApplyOptions = FlangeOptionValues & {
+  edge: FlangeEdgeRef;
+  /** The length; null exactly when `upTo` is given. */
+  length: ValueExpr | null;
+  /** The target the wall ends on — the mirror's plane shapes; a face is written as its selector, an origin plane as its name. */
+  upTo: RepeatPlaneRef | null;
+  /** Render the statement preview without applying. */
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Ask the server to write (or, with `preview`, just render) a flange:
+ * `flange(length, edge)`, or `flange(edge).upTo(target)`, then its chains in
+ * canonical order, each only when set. The edge is written as an accessor
+ * of the statement that made it, which gains a `const` when unnamed. Same
+ * endpoint and response shape as {@link applyFeature}.
+ */
+export async function applyFlange(options: FlangeApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'flange',
+    op: options.op,
+    edge: options.edge,
+    length: options.length,
+    upTo: options.upTo,
+    angle: options.angle,
+    flip: options.flip,
+    position: options.position,
+    from: options.from,
+    radius: options.radius,
+    kFactor: options.kFactor,
+    placement: options.placement,
+    relief: options.relief,
+    newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
+// ---------------------------------------------------------------------------
 // Hole
 // ---------------------------------------------------------------------------
 
@@ -4884,6 +5010,13 @@ export type FeatureSourcesResult =
   /** A tab: its profile sketch, plus the solid statements its `.scope(…)` names. */
   | { ok: true; feature: 'tab'; profile: SourceSlotRef; scope: SourceSlotRef[] }
   /**
+   * A flange: the edge it grows from — or the narrow face picked for it —
+   * as a viewport entity on the pre-statement solid, and the target of its
+   * `.upTo(…)` when the scene holds it: a `plane()` by its call site, a face
+   * as an entity, else `opaque`.
+   */
+  | { ok: true; feature: 'flange'; edge: SourceSlotRef; target?: SourceSlotRef }
+  /**
    * A hole: its placements in argument order — a connector by its statement,
    * anything else opaque — plus the solid statements its `.scope(…)` names.
    */
@@ -5411,6 +5544,32 @@ export type ParsedFeatureStatement =
       rulesText: string | null;
     })
   | {
+      feature: 'flange';
+      op: 'add' | 'new';
+      /** The edge argument, verbatim. */
+      edgeText: string;
+      /** The length as written; null for a flange that ends on its `.upTo(…)` target. */
+      lengthText: string | null;
+      /** The `.upTo(…)` argument, verbatim; null for a flange with a length. */
+      upToText: string | null;
+      /** The `.angle(…)` argument as written; null at the default 90. */
+      angleText: string | null;
+      flip: boolean;
+      position: FlangePosition;
+      from: FlangeMeasure;
+      radiusText: string | null;
+      kFactorText: string | null;
+      placement:
+        | { kind: 'full' }
+        | { kind: 'centred'; widthText: string }
+        | { kind: 'start' | 'end'; widthText: string; offsetText: string }
+        | { kind: 'both'; startText: string; endText: string };
+      /** The statement's own `.relief(…)`: its type and the sizes its object gives; null when it follows the rules. */
+      relief: { type: BendRelief; depthText: string | null; widthText: string | null } | null;
+      /** The `.rules(…)` argument as written, or null when the flange follows the part's rules. */
+      rulesText: string | null;
+    }
+  | {
       feature: 'bridge';
       /** The from end, verbatim: an edge's or a curve's `.start()` / `.end()`, or a point. */
       fromText: string;
@@ -5932,6 +6091,44 @@ export async function applyTabEdit(
     scope: options.scope,
     regions: options.regions,
     regionSketch: options.regionSketch,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type FlangeEditOptions = FlangeOptionValues & EditSessionFields & {
+  /** The re-picked edge (needs `before`); omitted keeps the statement's own edge argument as written. */
+  edge?: FlangeEdgeRef;
+  /** The new length; omitted keeps the statement's own as written, which only a statement that has one can. */
+  length?: ValueExpr;
+  /** The target: `keep` its text as written, a new one, or null for a flange with a length. */
+  upTo: RepeatEditPlaneRef | null;
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/** Rewrite the flange statement at `edit` in place; its `.rules(…)` and its trailing `.name(…)` stay as written. */
+export async function applyFlangeEdit(
+  edit: FeatureEditTarget,
+  options: FlangeEditOptions,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'flange',
+    edit,
+    expectedStatement: options.expectedStatement,
+    before: options.before,
+    op: options.op,
+    edge: options.edge,
+    length: options.length,
+    upTo: options.upTo,
+    angle: options.angle,
+    flip: options.flip,
+    position: options.position,
+    from: options.from,
+    radius: options.radius,
+    kFactor: options.kFactor,
+    placement: options.placement,
+    relief: options.relief,
+    newVariables: options.newVariables,
     preview: options.preview,
   }, options.signal);
 }

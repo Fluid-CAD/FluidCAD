@@ -8,9 +8,9 @@ import { readOperation, renderOpChains, renderRegionChain } from '../render/chai
 import { editSourceVar, resolveEditedScopeExprs } from '../render/edit-sources.ts';
 import type { ApplyFeatureEditSpec, EditRenderSpec, EditSketchSource } from '../spec.ts';
 import type { RegionName, RegionPickSpec } from '../value-expr.ts';
-import { FlagOption, SYMMETRIC } from './flag-option.ts';
+import { FLIP, SYMMETRIC } from './flag-option.ts';
 import type { RepeatEditTargetSource } from './repeat.ts';
-import { sheetMetalRulesError, type SheetMetalRulesOptions } from './sheet-metal-rules.ts';
+import { readRulesChain, renderRulesChain, sheetMetalRulesError, type SheetMetalRulesOptions } from './sheet-metal-rules.ts';
 
 /** The callee a tab's statement calls. */
 export const TAB_CALLEE = 'tab';
@@ -35,9 +35,6 @@ export function validTabOperation(op: unknown): op is TabOperation {
 export function validTabSide(side: unknown): side is TabSide {
   return TAB_SIDES.includes(side as TabSide);
 }
-
-/** `.flip()`: the thickness goes to the other side of the sketch plane. */
-const FLIP = new FlagOption('flip');
 
 /**
  * How a tab statement is rendered and placed: `tab()` consumes the scope's
@@ -101,7 +98,7 @@ export function renderTabStatement(
     + FLIP.chain(tab.side === 'flip')
     + SYMMETRIC.chain(tab.side === 'symmetric')
     + renderRegionChain(tab.regions)
-    + (rulesText === null ? '' : `.rules(${rulesText})`)
+    + renderRulesChain(rulesText)
     + renderOpChains({ op: tab.op, thin: null }, tab.op === 'new' ? [] : scopeExprs);
 }
 
@@ -168,9 +165,9 @@ export function parseTabChain(
   if ('error' in operation) {
     return operation;
   }
-  const rules = recognized.get('rules');
-  if (rules && rules.args.length !== 1) {
-    return { error: 'the .rules() chain takes the one rules statement — edit it in the source' };
+  const rules = readRulesChain(recognized.get('rules'));
+  if ('error' in rules) {
+    return rules;
   }
   return {
     parsed: {
@@ -178,7 +175,7 @@ export function parseTabChain(
       op: operation.op,
       side: symmetric.value ? 'symmetric' : flip.value ? 'flip' : 'one',
       profileText: args[0]?.text ?? null,
-      rulesText: rules ? rules.args[0].text : null,
+      rulesText: rules.text,
       ...scope,
       ...regions,
     },

@@ -1,6 +1,9 @@
 // Feature ghost (live preview) requests, their geometry references, and the sketch-region preview contracts.
 
+import type { FlangeGhostRequest } from '../../../lib/dist/rendering/feature-ghost.js';
 import type { RegionCrossingRefSpec, RegionItemRefSpec, RegionPickSpec } from '../apply-feature-edit/value-expr.ts';
+
+export type { FlangeGhostRequest };
 
 /**
  * A live dialog geometry request ("ghost"), every dialog value already
@@ -12,6 +15,7 @@ export type FeatureGhostRequest =
   | ExtrudeGhostRequest
   | RibGhostRequest
   | TabGhostRequest
+  | FlangeGhostRequest
   | HoleGhostRequest
   | RevolveGhostRequest
   | SweepGhostRequest

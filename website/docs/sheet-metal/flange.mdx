@@ -1,0 +1,154 @@
+---
+sidebar_position: 3
+title: "Flange"
+---
+
+import {ExplainedCode} from '@site/src/components/docs/ExplainedCode';
+import {UiFigure} from '@site/src/components/docs/UiFigure';
+import flangeBasic from '!!raw-loader!./_examples/flange-basic.js';
+import flangePartial from '!!raw-loader!./_examples/flange-partial.js';
+import flangeReturn from '!!raw-loader!./_examples/flange-return.js';
+import flangeReliefObround from '!!raw-loader!./_examples/flange-relief-obround.js';
+
+# Flange
+
+A flange is a wall bent up from a straight edge of a wall that is already there. A bend joins the two; its radius is the one the part's [rules](/docs/sheet-metal/introduction) state. A flange runs along its whole edge, or along part of it.
+
+## A wall along an edge
+
+1. Open the **Sheet Metal** menu on the toolbar and click **Flange**.
+2. Click an edge of a wall: the edge of its top face to bend up, the edge of its bottom face to bend down. The new wall is previewed in green.
+3. Type the **Length** and, if it is not a right angle, the **Angle**.
+4. Click **Apply**. The timeline gains a **Flange** row.
+
+<UiFigure
+  src="/img/docs/ui/flange-dialog.png"
+  alt="The Flange dialog with an edge of a plate picked"
+  markers={[
+    {n: 1, x: 10, y: 10, label: 'Add / New', description: 'Add joins the flange to the part its edge is on. New keeps the bend and the wall as a body of their own.'},
+    {n: 2, x: 10, y: 19, label: 'Edge', description: 'The edge the flange grows from. Click another edge to replace it.'},
+    {n: 3, x: 10, y: 28, label: 'Length', description: 'Blind takes a length. Up to ends the wall on a plane or a flat face instead.'},
+    {n: 4, x: 10, y: 42, label: 'Angle and Flip', description: 'How far the wall turns from the wall it grows from, and to which side of the sheet.'},
+    {n: 5, x: 10, y: 53, label: 'Position', description: 'Where the flange sits relative to the edge: see below.'},
+    {n: 6, x: 10, y: 64.5, label: 'Measure from', description: 'What the length is measured from: the outer corner, the inner corner, or the end of the bend.'},
+    {n: 7, x: 10, y: 73.5, label: 'Width', description: 'Full, or one of four ways to make the flange narrower than its edge.'},
+    {n: 8, x: 10, y: 83, label: 'Override rules', description: 'A radius, a K-factor and a bend relief for this flange alone. Blank, they follow the rules.'},
+  ]}
+/>
+
+A 40 mm wall on the back edge of a 100 × 60 plate:
+
+![A plate with a wall bent up along its back edge](/img/docs/sheet-metal/flange-basic.png)
+
+<ExplainedCode code={flangeBasic} fileName="bracket.part.js">
+`base.endEdges(3)` is an edge of the tab's top face, so the flange bends up. The flange takes no thickness and, here, no radius: both come from `sheetMetal(2)`.
+</ExplainedCode>
+
+**Flip** bends to the other side of the sheet. Picking the bottom edge of the same side does the same.
+
+## Position
+
+A flange has a thickness and a bend, so "on the edge" can mean three things. **Position** chooses, relative to the plane of the sheet's narrow face at the picked edge:
+
+![Three sections of a flange: inside the plane of the edge, with its inside face on it, and with its bend starting on it](/img/docs/sheet-metal/flange-positions.png)
+
+| Position | The flange | The wall it grows from | Overall size |
+|---|---|---|---|
+| **Material inside** | Stays inside the plane of the edge. | Trimmed back to make room for the bend. | Unchanged |
+| **Material outside** | Its inside face lies on the plane. | Trimmed back by the bend radius. | Grows by the thickness |
+| **Bend outside** | Its bend starts on the plane. | Untouched. | Grows by radius + thickness |
+
+Use **Material inside** when the outside size of the part is what the drawing gives, **Material outside** when the inside size is.
+
+## Length and angle
+
+**Measure from** says where the length starts:
+
+| Measure from | The length runs from |
+|---|---|
+| **Outer** | The corner the outside faces of the two walls would make if the bend were sharp. A 40 mm flange at 90° stands 40 mm over the outside of the wall it grows from. |
+| **Inner** | The corner of the inside faces. |
+| **Bend** | The end of the bend: the length is the flat wall alone. |
+
+The **Angle** is how far the new wall turns: 90° is square, less leans outward, more leans back over the wall. Past 90° the two corners run away from the bend (at 180° the faces would never meet), so the length is then measured as if the bend were as far short of flat as it is past square: a 120° flange is measured like a 60° one.
+
+**Up to** replaces the length with a target: the wall ends where it meets a plane or a flat face.
+
+A flange can grow from the far edge of another flange:
+
+![A plate with a wall and a lip leaning back from the wall's top edge](/img/docs/sheet-metal/flange-return.png)
+
+<ExplainedCode code={flangeReturn} fileName="bracket.part.js">
+`wall.endEdges()` are the two long edges of the wall's far end: `endEdges(0)` on the side the wall bent towards, `endEdges(1)` on its outside.
+</ExplainedCode>
+
+## Partial width
+
+A flange is often narrower than its edge. **Width** has five placements:
+
+| Width | You give | The flange |
+|---|---|---|
+| **Full** | nothing | The whole edge |
+| **Centred** | a width | Centred on the edge |
+| **From start** | a width and a distance | Starts that far from the edge's start |
+| **From end** | a width and a distance | Ends that far from the edge's end |
+| **From both ends** | two distances | Takes what is left between them |
+
+Changing the placement keeps the flange where it is: the dialog converts the values.
+
+With any placement but Full, the distances are drawn on the model while the dialog is open:
+
+![A partial flange with its three distances along the edge drawn as dimensions, and an arrow at each end](/img/docs/sheet-metal/flange-dimensions.png)
+
+- **Click a value** to type a new one, then press <kbd>Enter</kbd>.
+- **Drag the arrow** at an end of the flange to slide that end along the edge. It moves in steps of the grid.
+- Values the placement does not let you change are drawn faint: with **From both ends** the width is whatever the two distances leave.
+
+The start of the edge is marked by where the first dimension begins. It is the end that keeps the wall on your left when you look from the side the flange bends to, so flipping the flange swaps the two ends.
+
+<ExplainedCode code={flangePartial} fileName="bracket.part.js">
+`.inset(25, 15)` is From both ends. Centred is `.width(50)`, From start `.width(50).offset(10)`, From end `.width(50).offset(10, 'end')`.
+</ExplainedCode>
+
+![A plate with a narrower wall bent up from its front edge, a small notch at each end of the bend](/img/docs/sheet-metal/flange-partial.png)
+
+## Bend relief
+
+Where the bend of a partial flange stops inside the wall, the sheet beside it has to be cut free or it could not fold. That cut is the bend relief. You never ask for one: it appears at each end of the bend that needs it, with the type and size the rules state.
+
+| | | |
+|---|---|---|
+| ![A square-ended notch beside the bend](/img/docs/sheet-metal/flange-relief-rectangle.png) | ![A round-ended notch beside the bend](/img/docs/sheet-metal/flange-relief-obround.png) | ![A thin slit beside the bend](/img/docs/sheet-metal/flange-relief-tear.png) |
+| **Rectangle**: a square-ended slot | **Obround**: the same with a round end | **Tear**: a slit as wide as the rules' minimal gap |
+
+The **depth** is how far the slot runs past the line the bend starts on, the **width** how wide it is along the edge. An obround keeps its full width up to that line, so its round end always lies past it. To change the relief for one flange, open **Override rules** in the dialog.
+
+An end of the flange that reaches the end of its edge gets no relief, and **Bend outside** needs none, because the wall is not trimmed.
+
+<ExplainedCode code={flangeReliefObround} fileName="bracket.part.js">
+`.relief('obround', { depth: 2, width: 4 })` sets the relief of this flange; `'rectangle'` takes the same sizes and `'tear'` none. Without it the flange uses `sheetMetal(…).relief(…)` and `.reliefSize(…)`.
+</ExplainedCode>
+
+## Override rules
+
+Radius, K-factor and bend relief normally come from the rules, so that the whole part bends the same way. **Override rules** sets them for one flange: a tighter radius on one bend, a tear relief where a slot would show. The grey numbers in the blank fields are the rules' values.
+
+## Editing and repeating
+
+- Double-click a **Flange** row in the timeline to reopen the dialog on it. The dimensions and arrows come back on the model.
+- A flange narrower than its edge can be repeated along that edge with [Repeat](/docs/patterns/repeat). A flange over its whole edge takes the edge with it, so repeat it together with the wall it is on.
+- Ordinary cuts and holes work on a flanged part, and it stays a sheet metal part.
+
+## What a flange cannot be made from
+
+| What you see | Why | What to do |
+|---|---|---|
+| `flange() needs sheet metal rules.` | The part states no rules. | Start the part with **Rules** and a **Tab**. |
+| `This body was not made with sheet metal tools.` | The edge is on a body made with Extrude or imported. | Start the part with a tab. |
+| `A flange needs a straight edge.` | The edge is curved. | Pick a straight edge. |
+| `This edge is not on the outline of a flat wall.` | The edge runs through the thickness, or lies on a bend. | Pick the edge of a wall's top or bottom face. |
+| `3 mm is shorter than the bend (4 mm).` | The length does not reach past the bend. | A longer flange, a smaller radius, or **Measure from ▸ Bend**. |
+| `The wall is too narrow for this bend.` | Trimming the wall for the bend would use it up. | **Bend outside**, or a smaller radius. |
+| `The flange runs into the part.` | The new wall passes through material that is already there. | Change the angle, flip it, or shorten it. |
+| `The flange is wider than its edge (100 mm).` | The width and its distance do not fit the edge. | The message says how much room is left. |
+| `The rectangle bend relief is 2 mm wide; only 1 mm of the edge is left beside the flange.` | The flange ends too close to the end of its edge for a relief to fit. | A smaller relief, a tear, or let the flange reach the end. |

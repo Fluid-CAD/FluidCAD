@@ -18,13 +18,15 @@ import type { ShellJoinSlot } from '../features/shell.ts';
 import type { ParsedHole } from '../features/hole.ts';
 import type { ParsedCustomFeature } from '../features/custom.ts';
 import type { SplitKeepSlot } from '../features/split.ts';
+import type { FlangeMeasure, FlangePosition } from '../../../../lib/dist/features/sheet-metal/flange-geometry.js';
+import type { FlangeOperation, ParsedFlangePlacement } from '../features/flange.ts';
 import type { TabOperation, TabSide } from '../features/tab.ts';
 import type { TextAlignment } from '../features/text.ts';
 import type { RegionName, ValueExpr } from '../value-expr.ts';
 import type { BooleanSlot, ChoiceSlot, TextSlot } from '../value-slots.ts';
 
 /** Feature kinds whose statements the edit dialogs can rewrite in place. */
-export type EditableFeatureKind = 'extrude' | 'sweep' | 'loft' | 'shell' | 'fillet' | 'chamfer' | 'revolve' | 'text' | 'wrap' | 'sketch' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'plane' | 'offset' | 'project' | 'rib' | 'connector' | 'hole' | 'split' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face' | 'sheet-metal-rules' | 'tab';
+export type EditableFeatureKind = 'extrude' | 'sweep' | 'loft' | 'shell' | 'fillet' | 'chamfer' | 'revolve' | 'text' | 'wrap' | 'sketch' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'plane' | 'offset' | 'project' | 'rib' | 'connector' | 'hole' | 'split' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face' | 'sheet-metal-rules' | 'tab' | 'flange';
 
 /**
  * A statement's parsed `.scope(…)` chain, shared by every feature that
@@ -339,6 +341,32 @@ export type ParsedFeatureStatement =
     /** The argument of `.rules(…)`, kept as written by an edit; null when the chain is absent. */
     rulesText: string | null;
   })
+  | {
+    feature: 'flange';
+    op: FlangeOperation;
+    /** The edge argument as written (`tb.endEdges(1)`) — what an edit that keeps the edge writes back. */
+    edgeText: string;
+    /** The length argument as written; null for a wall that ends on `.upTo(…)`. */
+    lengthText: string | null;
+    /** The argument of `.upTo(…)` as written; null for a wall with a length. */
+    upToText: string | null;
+    /** The argument of `.angle(…)` as written; null when the chain is absent (90). */
+    angleText: string | null;
+    flip: boolean;
+    /** 'material-inside' when `.position()` is absent. */
+    position: FlangePosition;
+    /** 'outer' when `.from()` is absent. */
+    from: FlangeMeasure;
+    /** The arguments of `.radius(…)` and `.kFactor(…)` as written; null when the rules give them. */
+    radiusText: string | null;
+    kFactorText: string | null;
+    /** `.width()`, `.offset()` and `.inset()` as the one placement they make, each value as written. */
+    placement: ParsedFlangePlacement;
+    /** `.relief(type, { depth, width })`: the type and each size as written; null when the rules give the relief. */
+    relief: { type: BendRelief; depthText: string | null; widthText: string | null } | null;
+    /** The argument of `.rules(…)`, kept as written by an edit; null when the chain is absent. */
+    rulesText: string | null;
+  }
   | {
     feature: 'sheet-metal-rules';
     /** The thickness — a number, or the expression computing it. */
@@ -759,6 +787,7 @@ const EDITABLE_CALLEES: Record<string, EditableFeatureKind> = {
   deleteFace: 'delete-face',
   sheetMetal: 'sheet-metal-rules',
   tab: 'tab',
+  flange: 'flange',
 };
 
 /** A call chain as {@link editableKindOf} reads it: the root call and its chained members. */
@@ -959,6 +988,7 @@ export const DISPLAY_TYPE_BY_CALLEE: Record<string, string> = {
   curve: 'Composite Curve',
   thicken: 'Thicken',
   tab: 'Tab',
+  flange: 'Flange',
   fill: 'Fill',
   deleteFace: 'Delete Face',
   plane: 'Plane',
@@ -1089,6 +1119,16 @@ export const OPTION_MEMBERS: Record<EditableFeatureKind, Set<string>> = {
   // and never written. `.name()` and friends are unrecognized members and
   // survive verbatim.
   tab: new Set(['flip', 'symmetric', 'region', 'rules', 'add', 'new', 'scope']),
+  // The length and the edge are the root call's arguments; every other
+  // option is a chain, read in any order and written in this one.
+  // `.rules()` is read to be kept: no dialog writes it. `.add()` is the
+  // default operation, read as written and never written. `.remove()` and
+  // `.scope()` are read to be refused: a flange takes neither. `.name()`
+  // and friends are unrecognized members and survive verbatim.
+  flange: new Set([
+    'angle', 'flip', 'position', 'from', 'upTo', 'radius', 'kFactor', 'width', 'offset', 'inset', 'relief', 'rules',
+    'add', 'new', 'remove', 'scope',
+  ]),
   // The faces are the root call's arguments; what happens to the gap is the
   // one chained option. `.name()` and friends are unrecognized members and
   // survive verbatim, and a `.mode()` after them is refused.

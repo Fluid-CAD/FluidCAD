@@ -4,8 +4,6 @@ import {
 } from '../../api';
 import { SceneObjectRender, SourceLocation, SubSelection } from '../../types';
 import { Viewer } from '../../viewer';
-import { sceneUnit } from '../../units/scene-unit';
-import { roundToUnitDecimals } from '../../units/units';
 import { EditSession, EditSessionInfo } from '../edit-session';
 import type { FeatureDialogExit } from '../feature-dialog-registry';
 import { SolidPickSelection } from '../solid-pick';
@@ -15,6 +13,7 @@ import { ApplyRunner } from './apply-runner';
 import { FeatureGhostOverlay } from './feature-ghost';
 import { SketchUISuspender } from './sketch-suspender';
 import { RegionPicker } from './region-picker';
+import { statedThickness } from './rules-thickness-line';
 import { OptionRelabeler, refreshScopeVariables } from './option-relabeler';
 import { enclosingPartLocOf, ScopeTargetList, scopePartLocation } from './scope-targets';
 import type { SolidTargetOption } from './solid-targets';
@@ -674,14 +673,4 @@ export class TabFeatureService {
       regionSketch: this.ghostProfile() ?? undefined,
     };
   }
-}
-
-/** The thickness a rules row states, in the document's unit; empty when the row carries no number. */
-function statedThickness(rules: SceneObjectRender): string {
-  const thickness: unknown = rules.object?.thickness;
-  if (typeof thickness !== 'number' || !Number.isFinite(thickness)) {
-    return '';
-  }
-  const unit = sceneUnit.current;
-  return `${roundToUnitDecimals(thickness, unit)} ${unit}`;
 }

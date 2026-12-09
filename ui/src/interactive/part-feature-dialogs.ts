@@ -14,6 +14,7 @@ import type { LoftFeatureService } from './create-feature/loft-service';
 import type { MirrorFeatureService } from './create-feature/mirror-service';
 import type { OffsetCurveFeatureService } from './create-feature/offset-curve-service';
 import type { FillFeatureService } from './create-feature/fill-service';
+import type { FlangeFeatureService } from './create-feature/flange-service';
 import type { DeleteFaceFeatureService } from './create-feature/delete-face-service';
 import type { OffsetSurfaceFeatureService } from './create-feature/offset-surface-service';
 import type { PlaneFeatureService } from './create-feature/plane-service';
@@ -56,6 +57,7 @@ export type PartDialogServices = {
   deleteFace: DeleteFaceFeatureService;
   sheetMetalRules: SheetMetalRulesService;
   tab: TabFeatureService;
+  flange: FlangeFeatureService;
   repeat: RepeatFeatureService;
   copy: CopyFeatureService;
   mirror: MirrorFeatureService;
@@ -427,6 +429,22 @@ export class PartFeatureDialogs {
       claims: { click: (d) => d.isScopePicking },
       timelinePicks: true,
       sketchPicks: true,
+    }));
+    registry.register(new ServiceDialog('flange', s.flange, {
+      edit: { rowTypes: ['flange'], kind: 'flange', open: (t, p, i) => s.flange.enterEdit(t, p, i) },
+      picking: (d) => d.isPicking,
+      // Two rows. A click lands in the armed one: in Edge an edge of a wall,
+      // or the narrow face along it; in Up to a face, a plane quad or an
+      // origin plane. The right-click menu and a double-click grow neither;
+      // a plane's timeline row lands in Up to, any other is refused in the
+      // armed row's words.
+      claims: {
+        click: (d) => d.isPicking,
+        contextMenu: (d) => d.isPicking,
+        doubleClick: (d) => d.isPicking,
+        plane: (d) => d.isPlanePicking,
+      },
+      timelinePicks: true,
     }));
     registry.register(new ServiceDialog('repeat', s.repeat, {
       // `repeat('mirror'|'rotate', …)` rows carry the mirror and rotate

@@ -38,6 +38,7 @@ import { parseSweepExtendSegments } from '../features/sweep.ts';
 import { parseTextChain } from '../features/text.ts';
 import { parseThickenChain } from '../features/thicken.ts';
 import { parseTabChain } from '../features/tab.ts';
+import { parseFlangeChain } from '../features/flange.ts';
 import { parseHoleChain } from '../features/hole.ts';
 import { CustomFeatureStatement } from '../features/custom.ts';
 import { FeatureCallees } from '../producers/callees.ts';
@@ -402,6 +403,10 @@ export function parseFeatureChain(
       return regionParse;
     }
     return parseTabChain(args, recognized, start, end, parseScopeSegment(recognized, start), regionParse);
+  }
+
+  if (feature === 'flange') {
+    return parseFlangeChain(args, recognized, start, end);
   }
 
   if (feature === COMPOSITE_CURVE_FEATURE) {

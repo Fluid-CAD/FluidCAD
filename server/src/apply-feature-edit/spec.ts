@@ -76,6 +76,7 @@ import type { SweepEditOptions } from './features/sweep.ts';
 import type { TextStatementOptions } from './features/text.ts';
 import type { ThickenEdit, ThickenEditOptions } from './features/thicken.ts';
 import type { TabEdit, TabEditOptions } from './features/tab.ts';
+import type { FlangeEdit, FlangeEditOptions } from './features/flange.ts';
 import type { WrapEditOptions } from './features/wrap.ts';
 import type { HoleFastenSpec, HolePlacementSpec, HoleValueOptions } from './features/hole.ts';
 import type { HoleEditOptions } from './features/hole.ts';
@@ -89,7 +90,7 @@ import type { BooleanSlot, TextSlot } from './value-slots.ts';
  * here so the transform stays a dependency-free string function.
  */
 export type ApplyFeatureEditSpec = {
-  feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'text' | 'wrap' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'project' | 'offset' | 'rib' | 'connector' | 'expose' | 'part' | 'section' | 'hole' | 'split' | 'color' | 'custom' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face' | 'sheet-metal-rules' | 'tab';
+  feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'text' | 'wrap' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'project' | 'offset' | 'rib' | 'connector' | 'expose' | 'part' | 'section' | 'hole' | 'split' | 'color' | 'custom' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face' | 'sheet-metal-rules' | 'tab' | 'flange';
   /** Numeric parameter (radius/distance/thickness); absent for sketch. */
   value?: ValueExpr;
   /**
@@ -151,6 +152,8 @@ export type ApplyFeatureEditSpec = {
   sheetMetalRules?: SheetMetalRulesOptions;
   /** Tab-only payload; the profile is a sketch (producers[0]), the scope bound solid statements. */
   tab?: TabEditOptions;
+  /** Flange-only payload: the edge one selector part, the target an origin plane, a bound plane statement or a selector part. */
+  flange?: FlangeEditOptions;
   /**
    * Where a create that references no existing code lands in its scope —
    * the active part's body, or the file's top level without one: at the
@@ -881,6 +884,8 @@ export type FeatureStatementEditTarget = {
   sheetMetalRules?: SheetMetalRulesOptions;
   /** Tab: the operation and the side replaced; the profile, the regions and the scope under the extrude's rules (absent keeps). */
   tab?: TabEdit;
+  /** Flange: every option restated; the edge and a kept target the statement's own (absent keeps the edge). */
+  flange?: FlangeEdit;
   /**
    * Intersection curve slots: each `keep` (or absent) re-emits the
    * statement's own argument verbatim; `picks` writes the re-picked surfaces

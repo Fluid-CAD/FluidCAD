@@ -81,6 +81,7 @@ export const features: FeatureEntry[] = [
   // Sheet metal (fluidcad/sheet-metal)
   { name: 'sheetMetal', displayName: 'sheetMetal', category: 'sheet-metal', sourceFile: 'core/sheet-metal/sheet-metal.ts', interfaceName: 'SheetMetalFunction', returnType: 'ISheetMetalRules', relatedGuide: '/docs/sheet-metal/introduction', sidebarPosition: 1 },
   { name: 'tab', displayName: 'tab', category: 'sheet-metal', sourceFile: 'core/sheet-metal/tab.ts', interfaceName: 'TabFunction', returnType: 'ITab', relatedGuide: '/docs/sheet-metal/tab', sidebarPosition: 2 },
+  { name: 'flange', displayName: 'flange', category: 'sheet-metal', sourceFile: 'core/sheet-metal/flange.ts', interfaceName: 'FlangeFunction', returnType: 'IFlange', relatedGuide: '/docs/sheet-metal/flange', sidebarPosition: 3 },
 
   // 2D Sketching — Basic Geometry
   { name: 'line', displayName: 'line', category: '2d', sourceFile: 'core/2d/line.ts', interfaceName: 'LineFunction', returnType: 'ISolvedLine', relatedGuide: '/docs/sketching/introduction', sidebarPosition: 1 },
@@ -212,6 +213,7 @@ export const types: TypeEntry[] = [
   { name: 'IDeleteFace', displayName: 'DeleteFace', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.799 },
   { name: 'ISheetMetalRules', displayName: 'SheetMetalRules', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.7995 },
   { name: 'ITab', displayName: 'Tab', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.7996 },
+  { name: 'IFlange', displayName: 'Flange', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.7997 },
   { name: 'IHole', displayName: 'Hole', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.8 },
   { name: 'IText', displayName: 'Text', sourceFile: 'core/interfaces.ts', extendsType: 'IExtrudableGeometry', sidebarPosition: 17.5 },
   { name: 'IOffset', displayName: 'Offset', sourceFile: 'core/interfaces.ts', extendsType: 'IExtrudableGeometry', sidebarPosition: 32 },
@@ -401,6 +403,7 @@ export const typeDisplayNameMap: Record<string, string> = {
   'IDeleteFace': 'DeleteFace',
   'ISheetMetalRules': 'SheetMetalRules',
   'ITab': 'Tab',
+  'IFlange': 'Flange',
   'IHole': 'Hole',
   'IText': 'Text',
   'IOffset': 'Offset',

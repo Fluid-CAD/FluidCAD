@@ -110,6 +110,23 @@ export type GhostBody = {
   regions?: unknown;
   /** The tab: the side of the sketch plane its thickness goes to (`thickness` the one its dialog asks for while the part states no rules). */
   side?: unknown;
+  /**
+   * The flange: its picked edge, where its wall ends — `length`, or the
+   * target `upTo` — and its options (`angle`, `flip`, `position`, `from`
+   * and `radius` are its own too): the K-factor, the width with the end
+   * its `offset` is measured from, or the two insets, and its bend relief
+   * with its sizes.
+   */
+  edge?: unknown;
+  length?: unknown;
+  upTo?: unknown;
+  kFactor?: unknown;
+  width?: unknown;
+  offsetFrom?: unknown;
+  inset?: unknown;
+  relief?: unknown;
+  reliefDepth?: unknown;
+  reliefWidth?: unknown;
   /** Where the dialog's statement sits — see `GhostValueScope`. */
   valueScope?: unknown;
 };
@@ -118,7 +135,7 @@ export const FEATURES = [
   'extrude', 'revolve', 'sweep', 'loft', 'fillet', 'chamfer', 'helix', 'repeat', 'copy', 'mirror',
   'rotate', 'translate', 'plane', 'rib', 'hole', 'offset', 'fillet2d', 'copy2d', 'mirror2d', 'split',
   'shell', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill',
-  'delete-face', 'tab',
+  'delete-face', 'tab', 'flange',
 ];
 
 /** How a bridge meets an end — its `.continuity()` words; 'g1' is the default. */
@@ -154,8 +171,11 @@ export const SHELL_JOINS = ['arc', 'intersection', 'tangent'];
 /** The features that sweep one profile — the only ones carrying a profile ref. */
 export const PROFILE_FEATURES = ['extrude', 'revolve', 'sweep', 'tab'];
 
-/** The tab's operations: it adds a wall or starts a part, and removes nothing. */
-export const TAB_OPS = ['add', 'new'];
+/** The operations of a sheet metal wall — a tab, a flange: it is added to a part or starts one, and removes nothing. */
+export const WALL_OPS = ['add', 'new'];
+
+/** The sheet metal walls, which take {@link WALL_OPS} alone. */
+export const WALL_FEATURES = ['tab', 'flange'];
 
 /** The tab's sides of its sketch plane — one `.flip()` / `.symmetric()` choice; the first is the default. */
 export const TAB_SIDES = ['one', 'flip', 'symmetric'];

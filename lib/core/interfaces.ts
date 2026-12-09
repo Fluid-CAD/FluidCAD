@@ -2398,3 +2398,159 @@ export interface ITab extends ISceneObject {
    */
   sideEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
 }
+
+/**
+ * A wall bent up from a straight edge of a sheet metal part: what `flange()`
+ * makes. A bend of the rules' radius joins it to the wall the edge is on,
+ * which is trimmed back so the bend fits where `.position()` puts the
+ * flange. Narrower than its edge (`.width()`, `.inset()`), it gets a bend
+ * relief at each end of its bend that stops inside the wall.
+ */
+export interface IFlange extends ISceneObject {
+  /**
+   * Sets how far the wall turns from the wall it grows from. 90 (the
+   * default) is square to it; a smaller angle leans outward, a larger one
+   * back over the wall.
+   * @param degrees - More than 0 and less than 180.
+   */
+  angle(degrees: number): this;
+
+  /**
+   * Bends to the other side of the sheet. Without it the flange bends
+   * towards the face the picked edge belongs to: the top edge bends up, the
+   * bottom edge down.
+   */
+  flip(): this;
+
+  /**
+   * Sets where the flange sits relative to the plane of the wall's edge.
+   * `"material-inside"` (the default) keeps the flange inside that plane,
+   * so the part gets no longer: the wall is trimmed back by the bend's
+   * outside setback. `"material-outside"` puts the flange's inner face on
+   * the plane. `"bend-outside"` starts the bend on the edge and leaves the
+   * wall untouched: the part grows by the radius and the thickness.
+   * @param position - `"material-inside"`, `"material-outside"` or `"bend-outside"`.
+   */
+  position(position: 'material-inside' | 'material-outside' | 'bend-outside'): this;
+
+  /**
+   * Sets what the length is measured from: `"outer"` (the default) is the
+   * corner the outside faces of the two walls would make, `"inner"` the
+   * corner of their inside faces, `"bend"` the end of the bend. Past 90°
+   * the two corners are taken at the supplementary angle.
+   * @param reference - `"outer"`, `"inner"` or `"bend"`.
+   */
+  from(reference: 'outer' | 'inner' | 'bend'): this;
+
+  /**
+   * Ends the wall on a target instead of at a length: `flange(edge).upTo(target)`.
+   * @param target - A flat face, a plane (`plane("xy", 30)`, or an origin plane by name: `"xy"`) or a vertex.
+   */
+  upTo(target: ISceneObject | PlaneLike): this;
+
+  /**
+   * Sets the inside radius of this bend, instead of the rules'.
+   * @param radius - Greater than 0.
+   */
+  radius(radius: number): this;
+
+  /**
+   * Sets the K-factor of this bend, instead of the rules'.
+   * @param kFactor - Between 0 and 1.
+   */
+  kFactor(kFactor: number): this;
+
+  /**
+   * Makes the flange narrower than its edge. Alone, it is centred on the
+   * edge; chain `.offset()` to place it from one end.
+   * @param width - The flange's width along the edge.
+   */
+  width(width: number): this;
+
+  /**
+   * With `.width()`: the distance from an end of the edge to the flange.
+   * The start of the edge is the end that keeps the wall on the left, seen
+   * from the side the flange bends to.
+   * @param offset - The distance, 0 or more.
+   * @param from - `"start"` (the default) or `"end"`.
+   */
+  offset(offset: number, from?: 'start' | 'end'): this;
+
+  /**
+   * Leaves a distance at each end of the edge; the flange takes what
+   * remains. Used instead of `.width()` and `.offset()`.
+   * @param fromStart - The distance from the edge's start.
+   * @param fromEnd - The distance from the edge's end.
+   */
+  inset(fromStart: number, fromEnd: number): this;
+
+  /**
+   * Sets the bend relief of this flange, instead of the rules': the cut at
+   * each end of the bend that stops inside the wall.
+   * @param type - `"rectangle"`, `"obround"` or `"tear"`.
+   * @param size - How far it runs past the bend (`depth`) and how wide it is (`width`); a tear has neither.
+   */
+  relief(type: 'rectangle' | 'obround' | 'tear', size?: { depth?: number; width?: number }): this;
+
+  /**
+   * Follows these rules instead of the nearest `sheetMetal()` before the
+   * statement.
+   * @param rules - What `sheetMetal()` returned.
+   */
+  rules(rules: ISheetMetalRules): this;
+
+  /**
+   * Joins the flange to the part its edge is on (the default).
+   */
+  add(): this;
+
+  /**
+   * Keeps the bend and the wall as a body of their own; the wall the edge
+   * is on is still trimmed for them.
+   */
+  'new'(): this;
+
+  /**
+   * Selects the new wall's face on the side the flange bends towards.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  startFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the new wall's face on the outside of the bend.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  endFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the narrow faces round the thickness: the far end and the two sides.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  sideFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the two faces of the bend: inside, then outside.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  bendFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the edges of the start face, except the one at the far end.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  startEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the two long edges of the wall's far end, where the next
+   * flange or a hem goes: `endEdges(0)` on the side the flange bent
+   * towards, `endEdges(1)` on the outside.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  endEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the other edges of the narrow faces.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  sideEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+}

@@ -1,4 +1,4 @@
-import { ChoiceTabs } from './panel-controls';
+import { ChoiceTabs, pictogram, readOptionalValue } from './panel-controls';
 import { FeaturePanel } from './feature-panel';
 import type { BendRelief, CornerRelief, NewVariable, SheetMetalRulesValues, ValueExpr } from '../../api';
 import { ExpressionField, collectNewVariables } from '../../ui/expression-field';
@@ -12,20 +12,30 @@ export type SheetMetalRulesRead =
   | (SheetMetalRulesValues & { newVariables?: NewVariable[] })
   | { error: string };
 
-/** One field's read: left blank (null), a value, or the message blocking it. */
-type FieldRead = { value: ValueExpr | null; newVariable?: NewVariable } | { error: string };
-
 /** The engine's default K-factor and, in millimetres, its default minimal gap. */
 const DEFAULT_K_FACTOR = 0.45;
 const DEFAULT_GAP_MM = 0.1;
 
-/** A small line drawing of a cut in a flat sheet, in the tab's own colour. */
-const pictogram = (cut: string): string => `
-  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5"
-    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${cut}"/></svg>`;
+/** What a bend is built with where nothing overrides it; null where the value it follows is not a number. */
+export type BendDefaults = { radius: number | null; kFactor: number; reliefDepth: number | null; reliefWidth: number | null };
+
+/**
+ * What the engine uses for a bend where the rules leave a value out, from
+ * the thickness and the bend radius in force (left out: the thickness's
+ * own): the radius follows the thickness, the relief's depth half the
+ * radius, its width the thickness. A null is a value that is no number yet.
+ */
+export function bendDefaults(thickness: number | null, radius: number | null = thickness): BendDefaults {
+  return {
+    radius: thickness,
+    kFactor: DEFAULT_K_FACTOR,
+    reliefDepth: radius !== null ? radius / 2 : null,
+    reliefWidth: thickness,
+  };
+}
 
 /** The bend reliefs: the edge of a wall with a narrower flange leaving it, seen flat, and the cut at each end of the bend. */
-const BEND_RELIEF_PICTOGRAMS: Record<BendRelief, string> = {
+export const BEND_RELIEF_PICTOGRAMS: Record<BendRelief, string> = {
   rectangle: pictogram('M2 10H6.5V17H9V4H15V17H17.5V10H22'),
   obround: pictogram('M2 10H6.5V15.75A1.25 1.25 0 0 0 9 15.75V4H15V15.75A1.25 1.25 0 0 0 17.5 15.75V10H22'),
   tear: pictogram('M2 10H8V4H16V10H22M8 10V17M16 10V17'),
@@ -169,7 +179,7 @@ export class SheetMetalRulesPanel extends FeaturePanel {
   }
 
   values(): SheetMetalRulesRead {
-    const thickness = this.read(this.thicknessField, 'thickness', { min: 0, exclusive: true });
+    const thickness = readOptionalValue(this.thicknessField, 'thickness', { min: 0, exclusive: true });
     if ('error' in thickness) {
       return thickness;
     }
@@ -177,11 +187,11 @@ export class SheetMetalRulesPanel extends FeaturePanel {
       return { error: 'Enter the thickness of the sheet.' };
     }
     const reads = [
-      this.read(this.radiusField, 'bend radius', { min: 0, exclusive: true }),
-      this.read(this.kFactorField, 'K-factor', { min: 0, max: 1 }),
-      this.read(this.reliefDepthField, 'relief depth', { min: 0 }),
-      this.read(this.reliefWidthField, 'relief width', { min: 0, exclusive: true }),
-      this.read(this.gapField, 'minimal gap', { min: 0, exclusive: true }),
+      readOptionalValue(this.radiusField, 'bend radius', { min: 0, exclusive: true }),
+      readOptionalValue(this.kFactorField, 'K-factor', { min: 0, max: 1 }),
+      readOptionalValue(this.reliefDepthField, 'relief depth', { min: 0 }),
+      readOptionalValue(this.reliefWidthField, 'relief width', { min: 0, exclusive: true }),
+      readOptionalValue(this.gapField, 'minimal gap', { min: 0, exclusive: true }),
     ];
     for (const read of reads) {
       if ('error' in read) {
@@ -244,40 +254,13 @@ export class SheetMetalRulesPanel extends FeaturePanel {
     const placeholder = (role: string, text: string) => {
       this.role<HTMLInputElement>(role).placeholder = text;
     };
+    const defaults = bendDefaults(thickness, radius);
     placeholder('thickness', 'required');
-    placeholder('radius', thickness !== null ? show(thickness) : 'thickness');
-    placeholder('k-factor', String(DEFAULT_K_FACTOR));
-    placeholder('relief-depth', radius !== null ? show(radius / 2) : 'radius / 2');
-    placeholder('relief-width', thickness !== null ? show(thickness) : 'thickness');
+    placeholder('radius', defaults.radius !== null ? show(defaults.radius) : 'thickness');
+    placeholder('k-factor', String(defaults.kFactor));
+    placeholder('relief-depth', defaults.reliefDepth !== null ? show(defaults.reliefDepth) : 'radius / 2');
+    placeholder('relief-width', defaults.reliefWidth !== null ? show(defaults.reliefWidth) : 'thickness');
     placeholder('gap', show(convertLength(DEFAULT_GAP_MM, 'mm', unit)));
-  }
-
-  /**
-   * Read a field: blank is null, a plain number runs its range check, an
-   * expression goes through as written (its declaration rides along) — the
-   * build checks what it comes to.
-   */
-  private read(
-    field: ExpressionField,
-    label: string,
-    range: { min: number; max?: number; exclusive?: boolean },
-  ): FieldRead {
-    const read = field.read();
-    if ('error' in read) {
-      if (read.error === 'empty') {
-        return { value: null };
-      }
-      return { error: `Enter a valid ${label} — ${read.error}.` };
-    }
-    if (typeof read.value === 'number') {
-      if (range.max !== undefined && (read.value < range.min || read.value > range.max)) {
-        return { error: `The ${label} must be between ${range.min} and ${range.max}.` };
-      }
-      if (range.exclusive ? read.value <= range.min : read.value < range.min) {
-        return { error: `The ${label} must be ${range.exclusive ? 'greater than' : 'at least'} ${range.min}.` };
-      }
-    }
-    return { value: read.value, newVariable: read.newVariable };
   }
 
   private allFields(): ExpressionField[] {

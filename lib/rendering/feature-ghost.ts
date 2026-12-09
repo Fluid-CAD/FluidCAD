@@ -53,6 +53,11 @@ import { sketchGeometryOwner } from "../features/2d/projection.js";
 import { FaceOperand, type BodyFaces, type HeldFace } from "../helpers/face-operand.js";
 import { DirectionInput } from "../helpers/direction-input.js";
 import { Tab, type WallUnder } from "../features/sheet-metal/tab.js";
+import { Flange } from "../features/sheet-metal/flange.js";
+import { FlangeGeometry, type FlangeMeasure, type FlangePosition } from "../features/sheet-metal/flange-geometry.js";
+import { SheetModel } from "../features/sheet-metal/sheet-model.js";
+import { EdgeWallOps } from "../oc/sheet-metal/edge-wall-ops.js";
+import type { BendReliefShape } from "../oc/sheet-metal/relief-ops.js";
 import { SheetMetalRules } from "../features/sheet-metal/rules.js";
 import { SheetMetalPart } from "../features/sheet-metal/sheet-metal-part.js";
 import { BuildError } from "../common/build-error.js";
@@ -123,6 +128,7 @@ export type FeatureGhostRequest =
   | ExtrudeGhostRequest
   | RibGhostRequest
   | TabGhostRequest
+  | FlangeGhostRequest
   | HoleGhostRequest
   | RevolveGhostRequest
   | SweepGhostRequest
@@ -253,6 +259,46 @@ export type TabGhostRequest = {
    * tab found when it built.
    */
   exclude?: { filePath: string; line: number };
+};
+
+/**
+ * The flange — `flange(length, edge)`: the bend and the wall the statement
+ * would sweep along the picked edge, over the part of it the width options
+ * leave. It is the swept section alone: the trim of the wall and the bend
+ * reliefs are the build's, so the ghost stays cheap while a length or an
+ * end of the flange is dragged. What the build refuses of these values is
+ * refused here in its words.
+ *
+ * The answer's `derived` carries the edge as the flange reads it, for the
+ * dialog's dimensions on the model: `originX/Y/Z` (the edge's start),
+ * `alongX/Y/Z`, `outwardX/Y/Z`, `upX/Y/Z`, `edgeLength`, `spanStart` and
+ * `spanLength`.
+ */
+export type FlangeGhostRequest = {
+  feature: 'flange';
+  op: 'add' | 'new';
+  /** The picked edge of a wall, or a narrow face of one, on the solid it was picked on. */
+  edge: GhostEntityRef;
+  /** The length as written; null for a flange that ends on `upTo`. */
+  length: number | null;
+  /** The target the wall ends on; null for a flange with a length. */
+  upTo: GhostPlaneRef | null;
+  angle: number;
+  flip: boolean;
+  position: FlangePosition;
+  from: FlangeMeasure;
+  /** The statement's own radius and K-factor; null follows the rules. */
+  radius: number | null;
+  kFactor: number | null;
+  /** The width options as the statement writes them; all null is the whole edge. */
+  width: number | null;
+  offset: number | null;
+  offsetFrom: 'start' | 'end';
+  inset: [number, number] | null;
+  /** The statement's own bend relief; null follows the rules. */
+  relief: BendReliefShape | null;
+  reliefDepth: number | null;
+  reliefWidth: number | null;
 };
 
 export type RibGhostRequest = {
@@ -1302,6 +1348,9 @@ function buildFeatureGhostInUnit(
   }
   if (request.feature === 'tab') {
     return meshGhostBodies(buildTabGhost(scene, request), meshConfig);
+  }
+  if (request.feature === 'flange') {
+    return meshGhostBodies(buildFlangeGhost(scene, request), meshConfig);
   }
   if (request.feature === 'hole') {
     return meshGhostBodies(buildHoleGhost(scene, request), meshConfig);
@@ -4039,6 +4088,100 @@ function buildTabGhost(scene: Scene, request: TabGhostRequest): GhostBuild {
     return wall ? { ...built, derived: { onWall: true } } : built;
   } catch (err) {
     disposePicked(picked);
+    throw err;
+  }
+}
+
+/**
+ * A flange's preview: the section the statement would sweep, laid out as
+ * the build lays it out from the wall the picked edge is on.
+ */
+function buildFlangeGhost(scene: Scene, request: FlangeGhostRequest): GhostBuild {
+  const solid = findShapeById(scene, request.edge.shapeId);
+  if (!(solid instanceof Solid)) {
+    return solid
+      ? { reason: 'This edge is not an edge of a sheet metal part.', surface: true }
+      : { reason: 'That edge is not in the rendered scene.' };
+  }
+  const scratch: Shape[] = [];
+  try {
+    const model = SheetModel.of(solid, scene);
+    if (SheetModel.isFailure(model)) {
+      throw new BuildError(model.message, model.hint);
+    }
+    let edge: Edge;
+    if (request.edge.kind === 'face') {
+      const faces = Explorer.findFacesWrapped(solid);
+      scratch.push(...faces);
+      const face = faces[request.edge.index];
+      if (!face) {
+        return { reason: 'That face is not in the rendered scene.' };
+      }
+      edge = Flange.edgeOfRim(model, face);
+    } else {
+      const edges = Explorer.findEdgesWrapped(solid);
+      scratch.push(...edges);
+      const picked = edges[request.edge.index];
+      if (!picked) {
+        return { reason: 'That edge is not in the rendered scene.' };
+      }
+      edge = solid.getEdges().find(own => own.isSame(picked)) ?? picked;
+    }
+    if (!EdgeQuery.isLineEdge(edge)) {
+      throw new BuildError('A flange needs a straight edge.', 'For a curved edge use a contour or lofted flange.');
+    }
+    const found = SheetModel.wallAtEdge(model, edge);
+    if (SheetModel.isFailure(found)) {
+      throw new BuildError('This edge is not on the outline of a flat wall.', [found.message, found.hint].filter(Boolean).join(' '));
+    }
+    let target: Plane | null = null;
+    if (request.length === null) {
+      target = request.upTo ? resolveGhostPlane(scene, request.upTo, scratch) : null;
+      if (!target) {
+        return { reason: 'The flange has no target to end on.' };
+      }
+    }
+    const site = FlangeGeometry.siteAt(found, edge, model.thickness, request.flip);
+    const options = FlangeGeometry.options(model.rules, {
+      length: request.length,
+      angle: request.angle,
+      position: request.position,
+      measure: request.from,
+      radius: request.radius ?? undefined,
+      kFactor: request.kFactor ?? undefined,
+      placement: request.inset
+        ? { inset: request.inset }
+        : {
+          width: request.width ?? undefined,
+          offset: request.width !== null && request.offset !== null ? request.offset : undefined,
+          from: request.offsetFrom,
+        },
+      relief: request.relief ?? undefined,
+      reliefSize: { depth: request.reliefDepth ?? undefined, width: request.reliefWidth ?? undefined },
+    });
+    const layout = FlangeGeometry.layout(site, model.thickness, options, scene.unit,
+      bendEnd => FlangeGeometry.reachToPlane(bendEnd, target!));
+    const built = EdgeWallOps.build(layout.spec);
+    scratch.push(built.nearEnd, built.farEnd, ...built.sides, ...built.runs.flatMap(run => [run.upper, run.lower]));
+    const { frame } = site;
+    return {
+      solids: [built.solid],
+      scratch,
+      derived: {
+        originX: frame.origin.x, originY: frame.origin.y, originZ: frame.origin.z,
+        alongX: frame.along.x, alongY: frame.along.y, alongZ: frame.along.z,
+        outwardX: frame.outward.x, outwardY: frame.outward.y, outwardZ: frame.outward.z,
+        upX: frame.up.x, upY: frame.up.y, upZ: frame.up.z,
+        edgeLength: frame.length,
+        spanStart: layout.range.start,
+        spanLength: layout.range.length,
+      },
+    };
+  } catch (err) {
+    for (const shape of scratch) shape.dispose();
+    if (err instanceof BuildError) {
+      return { reason: err.diagnostic, surface: true };
+    }
     throw err;
   }
 }

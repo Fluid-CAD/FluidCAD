@@ -35,6 +35,7 @@ import {
   type SheetMetalRulesOptions,
 } from '../features/sheet-metal-rules.ts';
 import { tabCreateError } from '../features/tab.ts';
+import { flangeCreateError } from '../features/flange.ts';
 import { relocateCallLines } from '../call-site-relocation.ts';
 import { fillCreateError } from '../features/fill.ts';
 import { deleteFaceCreateError } from '../features/delete-face.ts';
@@ -237,6 +238,14 @@ export async function applyCreateEdit(
     return writeRulesStatement(code, rules!, spec.activePart, spec.position, spec.newVariables);
   } else if (spec.feature === 'tab') {
     const refusal = tabCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
+    }
+  } else if (spec.feature === 'flange') {
+    // The edge is one selector part, the target an origin plane, a bound
+    // plane statement or a selector part of its own; a literal the engine
+    // refuses is refused as it refuses it.
+    const refusal = flangeCreateError(spec);
     if (refusal) {
       return { newCode: code, error: refusal };
     }

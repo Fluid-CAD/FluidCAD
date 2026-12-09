@@ -18,6 +18,7 @@ import { handleOffsetCurve } from './handlers/offset-curve.ts';
 import { handleBridge } from './handlers/bridge.ts';
 import { handleSheetMetalRules } from './handlers/sheet-metal-rules.ts';
 import { handleTab } from './handlers/tab.ts';
+import { handleFlange } from './handlers/flange.ts';
 import { handleCompositeCurve } from './handlers/composite-curve.ts';
 import { handleThicken } from './handlers/thicken.ts';
 import { handleOffsetSurface } from './handlers/offset-surface.ts';
@@ -218,6 +219,14 @@ export function registerApplyFeatureEndpoint(router: Router, services: ApplyFeat
     // brings along into a part that states none.
     if (feature === 'tab') {
       await handleTab(ctx, req, res);
+      return;
+    }
+
+    // The flange — `flange(length, edge)` — takes one picked edge of a
+    // wall, where its wall ends — a length, or a target as a mirror takes
+    // its plane — and its chained options; its rules are the part's.
+    if (feature === 'flange') {
+      await handleFlange(ctx, req, res);
       return;
     }
 

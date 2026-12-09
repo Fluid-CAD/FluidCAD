@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 360" width="660" height="360" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15">
+  <rect width="660" height="360" fill="#FFFFFF"/>
+  <!-- material inside: the bend starts 36 past the plane of the edge -->
+  <path d="M70 250H106V268H70Z" fill="none" stroke="#8A939E" stroke-width="1.2" stroke-dasharray="4 3"/>
+  <path d="M200 250H106V268H200Z" fill="#F0F1F2" stroke="#8A939E" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M106 250A18 18 0 0 1 88 232V80H70V232A36 36 0 0 0 106 268Z" fill="#4DA5DF" fill-opacity="0.45" stroke="#2F7FB8" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M70 50V290" stroke="#4B5563" stroke-width="1.5" stroke-dasharray="7 5"/>
+  <text x="135" y="320" text-anchor="middle" fill="#111827">Material inside</text>
+  <text x="135" y="340" text-anchor="middle" fill="#6B7280" font-size="13">the part gets no longer</text>
+  <!-- material outside: the bend starts 18 past the plane of the edge -->
+  <path d="M285 250H303V268H285Z" fill="none" stroke="#8A939E" stroke-width="1.2" stroke-dasharray="4 3"/>
+  <path d="M415 250H303V268H415Z" fill="#F0F1F2" stroke="#8A939E" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M303 250A18 18 0 0 1 285 232V80H267V232A36 36 0 0 0 303 268Z" fill="#4DA5DF" fill-opacity="0.45" stroke="#2F7FB8" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M285 50V290" stroke="#4B5563" stroke-width="1.5" stroke-dasharray="7 5"/>
+  <text x="350" y="320" text-anchor="middle" fill="#111827">Material outside</text>
+  <text x="350" y="340" text-anchor="middle" fill="#6B7280" font-size="13">the inside face on the edge</text>
+  <!-- bend outside: the bend starts 0 past the plane of the edge -->
+  <path d="M630 250H500V268H630Z" fill="#F0F1F2" stroke="#8A939E" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M500 250A18 18 0 0 1 482 232V80H464V232A36 36 0 0 0 500 268Z" fill="#4DA5DF" fill-opacity="0.45" stroke="#2F7FB8" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M500 50V290" stroke="#4B5563" stroke-width="1.5" stroke-dasharray="7 5"/>
+  <text x="565" y="320" text-anchor="middle" fill="#111827">Bend outside</text>
+  <text x="565" y="340" text-anchor="middle" fill="#6B7280" font-size="13">the bend starts on the edge</text>
+  <text x="78" y="44" fill="#4B5563" font-size="13">the plane of the picked edge</text>
+</svg>

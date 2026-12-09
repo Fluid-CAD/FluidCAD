@@ -35,15 +35,23 @@ import { listFeatureExports } from "../sdk/meta.js";
 import { countShapes } from "./utils.js";
 import type { Scene } from "../rendering/scene.js";
 
-function buildGlobals(): Record<string, unknown> {
+/**
+ * The public exports a block runs with. The sheet metal tools carry common
+ * words (`tab`, `flange`), kept in a module of their own so a file that
+ * does not import them may use those words for its own variables: a block
+ * gets them only when it imports from that module, as a file would.
+ */
+function buildGlobals(block: string): Record<string, unknown> {
   return {
     ...core,
     ...filters,
     ...constraints,
     ...math,
-    ...sheetMetal,
+    ...(SHEET_METAL_IMPORT_RE.test(block) ? sheetMetal : {}),
   };
 }
+
+const SHEET_METAL_IMPORT_RE = /from\s+['"]fluidcad\/sheet-metal['"]/;
 
 // Doc examples often show the `import { foo } from "fluidcad/..."` line a
 // real user would write at the top of a .fluid.js file. The runner injects
@@ -67,7 +75,7 @@ function stripExports(block: string): string {
 }
 
 function runBlock(block: string, file: string, line: number): void {
-  const globals = buildGlobals();
+  const globals = buildGlobals(block);
   const paramNames = Object.keys(globals);
   const paramValues = paramNames.map((n) => globals[n]);
   const wrapped = `"use strict";\n${stripExports(stripImports(block))}\n//# sourceURL=llm-docs/${file}:${line}`;

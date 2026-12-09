@@ -1,0 +1,349 @@
+---
+sidebar_position: 12.7997
+title: "Flange"
+description: "The Flange type. Extends SceneObject."
+---
+
+# Flange
+
+Extends [`SceneObject`](/docs/api/types/scene-object)
+
+
+<details>
+<summary>Inherited from [`SceneObject`](/docs/api/types/scene-object)</summary>
+
+### name()
+
+```ts
+name(value: string): this
+```
+
+Sets a custom display name for this object, overriding the default type-based name.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `value` | string | The display name to assign. |
+
+
+</details>
+
+## Methods
+
+### angle()
+
+```ts
+angle(degrees: number): this
+```
+
+Sets how far the wall turns from the wall it grows from. 90 (the
+default) is square to it; a smaller angle leans outward, a larger one
+back over the wall.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `degrees` | number | More than 0 and less than 180. |
+
+---
+
+### flip()
+
+```ts
+flip(): this
+```
+
+Bends to the other side of the sheet. Without it the flange bends
+towards the face the picked edge belongs to: the top edge bends up, the
+bottom edge down.
+
+---
+
+### position()
+
+```ts
+position(position: "material-inside" | "material-outside" | "bend-outside"): this
+```
+
+Sets where the flange sits relative to the plane of the wall's edge.
+`"material-inside"` (the default) keeps the flange inside that plane,
+so the part gets no longer: the wall is trimmed back by the bend's
+outside setback. `"material-outside"` puts the flange's inner face on
+the plane. `"bend-outside"` starts the bend on the edge and leaves the
+wall untouched: the part grows by the radius and the thickness.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `position` | "material-inside" \| "material-outside" \| "bend-outside" | `"material-inside"`, `"material-outside"` or `"bend-outside"`. |
+
+---
+
+### from()
+
+```ts
+from(reference: "outer" | "inner" | "bend"): this
+```
+
+Sets what the length is measured from: `"outer"` (the default) is the
+corner the outside faces of the two walls would make, `"inner"` the
+corner of their inside faces, `"bend"` the end of the bend. Past 90°
+the two corners are taken at the supplementary angle.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `reference` | "outer" \| "inner" \| "bend" | `"outer"`, `"inner"` or `"bend"`. |
+
+---
+
+### upTo()
+
+```ts
+upTo(target: SceneObject | PlaneLike): this
+```
+
+Ends the wall on a target instead of at a length: `flange(edge).upTo(target)`.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `target` | [SceneObject](/docs/api/types/scene-object) \| [PlaneLike](/docs/api/types/plane-like) | A flat face, a plane (`plane("xy", 30)`, or an origin plane by name: `"xy"`) or a vertex. |
+
+---
+
+### radius()
+
+```ts
+radius(radius: number): this
+```
+
+Sets the inside radius of this bend, instead of the rules'.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `radius` | number | Greater than 0. |
+
+---
+
+### kFactor()
+
+```ts
+kFactor(kFactor: number): this
+```
+
+Sets the K-factor of this bend, instead of the rules'.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `kFactor` | number | Between 0 and 1. |
+
+---
+
+### width()
+
+```ts
+width(width: number): this
+```
+
+Makes the flange narrower than its edge. Alone, it is centred on the
+edge; chain `.offset()` to place it from one end.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `width` | number | The flange's width along the edge. |
+
+---
+
+### offset()
+
+```ts
+offset(offset: number, from?: "start" | "end"): this
+```
+
+With `.width()`: the distance from an end of the edge to the flange.
+The start of the edge is the end that keeps the wall on the left, seen
+from the side the flange bends to.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `offset` | number | The distance, 0 or more. |
+| `from` | "start" \| "end" | `"start"` (the default) or `"end"`. *(optional)* |
+
+---
+
+### inset()
+
+```ts
+inset(fromStart: number, fromEnd: number): this
+```
+
+Leaves a distance at each end of the edge; the flange takes what
+remains. Used instead of `.width()` and `.offset()`.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `fromStart` | number | The distance from the edge's start. |
+| `fromEnd` | number | The distance from the edge's end. |
+
+---
+
+### relief()
+
+```ts
+relief(type: "rectangle" | "obround" | "tear", size?: { depth?: number; width?: number; }): this
+```
+
+Sets the bend relief of this flange, instead of the rules': the cut at
+each end of the bend that stops inside the wall.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `type` | "rectangle" \| "obround" \| "tear" | `"rectangle"`, `"obround"` or `"tear"`. |
+| `size` | `{ depth?: number; width?: number; }` | How far it runs past the bend (`depth`) and how wide it is (`width`); a tear has neither. *(optional)* |
+
+---
+
+### rules()
+
+```ts
+rules(rules: SheetMetalRules): this
+```
+
+Follows these rules instead of the nearest `sheetMetal()` before the
+statement.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `rules` | [SheetMetalRules](/docs/api/types/sheet-metal-rules) | What `sheetMetal()` returned. |
+
+---
+
+### add()
+
+```ts
+add(): this
+```
+
+Joins the flange to the part its edge is on (the default).
+
+---
+
+### 'new'()
+
+```ts
+'new'(): this
+```
+
+Keeps the bend and the wall as a body of their own; the wall the edge
+is on is still trimmed for them.
+
+---
+
+### startFaces()
+
+```ts
+startFaces(...args: (number | FaceFilter)[]): ISelection
+```
+
+Selects the new wall's face on the side the flange bends towards.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| FaceFilter)[] | Numeric indices or `FaceFilterBuilder` instances to filter the selection. *(optional)* |
+
+---
+
+### endFaces()
+
+```ts
+endFaces(...args: (number | FaceFilter)[]): ISelection
+```
+
+Selects the new wall's face on the outside of the bend.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| FaceFilter)[] | Numeric indices or `FaceFilterBuilder` instances to filter the selection. *(optional)* |
+
+---
+
+### sideFaces()
+
+```ts
+sideFaces(...args: (number | FaceFilter)[]): ISelection
+```
+
+Selects the narrow faces round the thickness: the far end and the two sides.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| FaceFilter)[] | Numeric indices or `FaceFilterBuilder` instances to filter the selection. *(optional)* |
+
+---
+
+### bendFaces()
+
+```ts
+bendFaces(...args: (number | FaceFilter)[]): ISelection
+```
+
+Selects the two faces of the bend: inside, then outside.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| FaceFilter)[] | Numeric indices or `FaceFilterBuilder` instances to filter the selection. *(optional)* |
+
+---
+
+### startEdges()
+
+```ts
+startEdges(...args: (number | EdgeFilter)[]): ISelection
+```
+
+Selects the edges of the start face, except the one at the far end.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| EdgeFilter)[] | Numeric indices or `EdgeFilterBuilder` instances to filter the selection. *(optional)* |
+
+---
+
+### endEdges()
+
+```ts
+endEdges(...args: (number | EdgeFilter)[]): ISelection
+```
+
+Selects the two long edges of the wall's far end, where the next
+flange or a hem goes: `endEdges(0)` on the side the flange bent
+towards, `endEdges(1)` on the outside.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| EdgeFilter)[] | Numeric indices or `EdgeFilterBuilder` instances to filter the selection. *(optional)* |
+
+---
+
+### sideEdges()
+
+```ts
+sideEdges(...args: (number | EdgeFilter)[]): ISelection
+```
+
+Selects the other edges of the narrow faces.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| EdgeFilter)[] | Numeric indices or `EdgeFilterBuilder` instances to filter the selection. *(optional)* |
+

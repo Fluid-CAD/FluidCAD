@@ -13,6 +13,7 @@ import { ExtrudeToFace } from "../features/extrude-to-face.js";
 import { Revolve } from "../features/revolve.js";
 import { Wrap } from "../features/wrap.js";
 import { Tab } from "../features/sheet-metal/tab.js";
+import { Flange } from "../features/sheet-metal/flange.js";
 import { Thicken } from "../features/thicken.js";
 import { Helix } from "../features/helix.js";
 import { AxisObjectBase } from "../features/axis-renderable-base.js";
@@ -119,6 +120,14 @@ export type FeatureSources =
   | { feature: 'rib'; spine: SourceSlot; scope: SourceSlot[] }
   /** A tab: its profile sketch by call site, plus the solid statements its `.scope(…)` names. */
   | { feature: 'tab'; profile: SourceSlot; scope: SourceSlot[] }
+  /**
+   * A flange: the edge it grows from — or the narrow face picked for it —
+   * as a viewport entity on the pre-statement solid, and the target of its
+   * `.upTo(…)` when it is an object of the scene: a `plane()` by its call
+   * site, a face as an entity (`opaque` for a vertex or an origin plane's
+   * name, which the dialog keeps as written).
+   */
+  | { feature: 'flange'; edge: SourceSlot; target?: SourceSlot }
   /**
    * A hole: its placements in argument order — a connector by call site,
    * anything else (a sketch point, an anchored vertex) opaque so the dialog
@@ -469,6 +478,16 @@ export function resolveFeatureSources(
         feature: 'rib',
         spine: resolver.sketchSlot(feature.spine instanceof Sketch ? feature.spine : null),
         scope: resolver.statementSlots(feature.scopeObjects()),
+      };
+    }
+    // Flange extends ExtrudeBase — its case must come first.
+    if (feature instanceof Flange) {
+      const target = feature.target;
+      return {
+        ok: true,
+        feature: 'flange',
+        edge: resolver.entitiesSlot([feature.edge]),
+        ...(target ? { target: resolver.directionSlot(target) } : {}),
       };
     }
     // Tab extends ExtrudeBase — its case must come first.

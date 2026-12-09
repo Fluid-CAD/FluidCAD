@@ -156,8 +156,8 @@ class FakeService {
 
 const PART_ORDER = [
   'extrude', 'rib', 'hole', 'revolve', 'sweep', 'wrap', 'loft', 'helix', 'intersection-curve', 'projected-curve',
-  'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'sheet-metal-rules', 'tab', 'repeat', 'copy', 'mirror',
-  'translate', 'rotate', 'split', 'connector', 'boolean', 'color', 'plane', 'text',
+  'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'sheet-metal-rules', 'tab', 'flange',
+  'repeat', 'copy', 'mirror', 'translate', 'rotate', 'split', 'connector', 'boolean', 'color', 'plane', 'text',
 ] as const;
 type PartId = typeof PART_ORDER[number];
 
@@ -384,7 +384,7 @@ describe('PartFeatureDialogs', () => {
   });
 
   it('routes plane quads, connector gizmos and sketch wires to the dialogs that take them', () => {
-    for (const id of ['repeat', 'mirror', 'split', 'plane'] as PartId[]) {
+    for (const id of ['flange', 'repeat', 'mirror', 'split', 'plane'] as PartId[]) {
       arm(id);
       expect(registry.routePlanePick('q1'), id).toBe(false);
       fakes[id].planePicking = true;
@@ -536,7 +536,7 @@ describe('PartFeatureDialogs', () => {
   it('edits the rows each dialog owns, and opens the dialog for its parsed kind', () => {
     const rowTypes = [
       'extrude', 'cut', 'rib', 'hole', 'revolve', 'sweep', 'wrap', 'loft', 'helix', 'intersection-curve', 'projected-curve',
-      'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'sheet-metal-rules', 'tab', 'repeat-linear', 'repeat-circular',
+      'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'sheet-metal-rules', 'tab', 'flange', 'repeat-linear', 'repeat-circular',
       'repeat-matrix',
       'copy-linear',
       'copy-circular', 'copy-pattern',
@@ -553,7 +553,7 @@ describe('PartFeatureDialogs', () => {
       ['wrap', 'wrap'], ['loft', 'loft'], ['helix', 'helix'], ['intersection-curve', 'intersection-curve'],
       ['projected-curve', 'projected-curve'], ['offset-curve', 'offset-curve'], ['bridge', 'bridge'], ['curve', 'curve'],
       ['thicken', 'thicken'], ['offset-surface', 'offset-surface'], ['fill', 'fill'], ['delete-face', 'delete-face'],
-      ['sheet-metal-rules', 'sheet-metal-rules'], ['tab', 'tab'], ['repeat', 'repeat'],
+      ['sheet-metal-rules', 'sheet-metal-rules'], ['tab', 'tab'], ['flange', 'flange'], ['repeat', 'repeat'],
       ['copy', 'copy'],
       ['mirror', 'mirror'], ['translate', 'translate'], ['rotate', 'rotate'], ['split', 'split'], ['connector', 'connector'], ['boolean', 'boolean'],
       ['color', 'color'], ['plane', 'plane'], ['text', 'text'],
@@ -818,6 +818,51 @@ describe('PartFeatureDialogs', () => {
     // Armed from a sketch, it keeps the sketch toolbar pinned until it is applied.
     Object.assign(service, { editing: false, suspended: true });
     expect(registry.pinsSketchToolbar).toBe(true);
+  });
+
+  it('registers the sheet metal Flange for flange rows, opened from the Sheet Metal menu after Tab, with the claims of its edge and its target', () => {
+    const dialog = registry.get('flange')!;
+    expect(dialog.editRowTypes).toEqual(['flange']);
+    expect(registry.forParsedFeature('flange')).toBe(dialog);
+    // A sheet metal tool has no create-group button: its cell in the Sheet Metal menu opens it.
+    expect(dialog.toolbarButton).toBeNull();
+    const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
+    expect(main).toMatch(/const flangeCell = sheetMetalMenu\.add\(\{\s*id: 'flange',\s*label: 'Flange',\s*iconSrc: iconUrl\('flange'\),[^}]*order: 20,/);
+    expect(main).toMatch(/new FlangeFeatureService\(container, viewer, flangeCell,/);
+    expect(existsSync(fileURLToPath(new URL('../public/icons/flange.png', import.meta.url)))).toBe(true);
+    // The cells of the Sheet Metal menu: Rules, Tab, Flange.
+    const orders = [...main.matchAll(/sheetMetalMenu\.add\(\{[^}]*?order: (\d+),/g)].map(match => Number(match[1]));
+    expect(orders).toEqual([0, 10, 20]);
+    // Its cell is off, saying why, while the part at hand states no rules.
+    expect(main).toMatch(/new SheetMetalToolLock\(\s*\[flangeCell\],\s*\(\) => !sheetMetalRulesService\.partStatesRules,\s*FlangeFeatureService\.NEEDS_RULES,/);
+    expect(main.match(/sheetMetalWallToolLock\.sync\(\)/g)).toHaveLength(2);
+    expect(registry.ids.indexOf('flange')).toBe(registry.ids.indexOf('tab') + 1);
+
+    // Armed, a click lands in the armed row — the edge, or the face the
+    // flange runs up to — and a timeline row is the armed row's to take or
+    // refuse. Neither row takes a sketch's wire.
+    expect(dialog.isPicking).toBe(false);
+    expect(registry.routeClick('s1', FACE)).toBe(false);
+    const service = arm('flange');
+    expect(dialog.isPicking).toBe(true);
+    expect(registry.routeClick('s1', FACE)).toBe(true);
+    expect(registry.routeContextMenu('s1', FACE, 1, 2)).toBe(true);
+    expect(registry.routeDoubleClick('s1', FACE)).toBe(true);
+    expect(registry.routeTimelinePick(ROW)).toBe(true);
+    expect(registry.routeSketchPick('w1')).toBe(false);
+    expect(service.calls).toEqual(['click', 'context', 'dblclick', 'timeline']);
+    // A plane quad is the target's, while Up to is armed.
+    expect(registry.routePlanePick('q1')).toBe(false);
+    service.planePicking = true;
+    expect(registry.routePlanePick('q1')).toBe(true);
+    // No axis, connector or hover: neither row takes them.
+    Object.assign(service, { axisPicking: true, connectorPicking: true, directionPicking: true, hoverPicking: true });
+    expect(registry.routeAxisPick('a1', AXIS)).toBe(false);
+    expect(registry.routeConnectorPick('c1', {})).toBe(false);
+    expect(registry.routeHover('s1', FACE, 1, 2)).toBe(false);
+    // Nor does it pin the sketch toolbar: it finishes no sketch.
+    service.suspended = true;
+    expect(registry.pinsSketchToolbar).toBe(false);
   });
 
   it('registers Thicken for thicken rows, opened first from the Surfaces menu with its icon, with the claims of a surface row and a scope', () => {

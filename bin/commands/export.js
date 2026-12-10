@@ -8,7 +8,17 @@ import {
   defaultSelector,
   parseConfigurationOptions,
 } from '../lib/export-configurations.js';
-import { DRAWING_PLANES, SVG_PAGE_HELP, drawingPlanesHelp, exportWarnings, parseDrawingOptions } from '../lib/export-drawing.js';
+import {
+  DRAWING_PLANES,
+  FLAT_HELP,
+  SVG_PAGE_HELP,
+  collectOption,
+  drawingPlanesHelp,
+  exportWarnings,
+  flatOutPaths,
+  parseDrawingOptions,
+  parseFlatOptions,
+} from '../lib/export-drawing.js';
 import {
   discoverInstance,
   getFreePort,
@@ -82,7 +92,11 @@ export function registerExportCommand(program) {
     .option('--shapes <ids...>', 'shapes to draw by position, feature name, or id (defaults to every solid and surface; on an assembly, to the whole assembly)')
     .option('--list-shapes', 'print the scene\'s shapes and exit without exporting')
     .option('--all-configurations', 'export every configurations() row: <model>-<view>.dxf for Default, <model>-<Row>-<view>.dxf per row')
+    .option('--flat', 'the flat pattern of every sheet metal part, one file each, instead of a view on a plane')
+    .option('--layer <kind=changes>', 'with --flat: one kind of line\'s layer, e.g. bend-up=color:5,linetype:dashed (repeatable)', collectOption)
+    .option('--bend-lines <on|off>', 'with --flat: write the bend lines or leave them out (default: the layer table\'s)')
     .addHelpText('after', drawingPlanesHelp('dxf'))
+    .addHelpText('after', FLAT_HELP)
     .addHelpText('after', CONFIGURATION_HELP)
     .action(runner((opts) => runDrawingExport('dxf', opts)));
 
@@ -96,8 +110,12 @@ export function registerExportCommand(program) {
     .option('--shapes <ids...>', 'shapes to draw by position, feature name, or id (defaults to every solid and surface; on an assembly, to the whole assembly)')
     .option('--list-shapes', 'print the scene\'s shapes and exit without exporting')
     .option('--all-configurations', 'export every configurations() row: <model>-<view>.svg for Default, <model>-<Row>-<view>.svg per row')
+    .option('--flat', 'the flat pattern of every sheet metal part, one file each, instead of a view on a plane')
+    .option('--layer <kind=changes>', 'with --flat: one kind of line\'s layer, e.g. bend-up=color:5,linetype:dashed (repeatable)', collectOption)
+    .option('--bend-lines <on|off>', 'with --flat: write the bend lines or leave them out (default: the layer table\'s)')
     .addHelpText('after', drawingPlanesHelp('svg'))
     .addHelpText('after', SVG_PAGE_HELP)
+    .addHelpText('after', FLAT_HELP)
     .addHelpText('after', CONFIGURATION_HELP)
     .action(runner((opts) => runDrawingExport('svg', opts)));
 
@@ -171,6 +189,12 @@ function runStlExport(opts) {
  * several planes.
  */
 function runDrawingExport(format, opts) {
+  if (opts.flat) {
+    return runFlatExport(format, opts);
+  }
+  if (opts.layer !== undefined || opts.bendLines !== undefined) {
+    throw new Error('--layer and --bend-lines are flat pattern options: add --flat.');
+  }
   // --list-shapes prints the scene and exports nothing: it needs no plane.
   if (opts.listShapes && opts.plane === undefined) {
     return runShapeExport(format, opts, {});
@@ -244,6 +268,59 @@ async function runShapeExport(format, opts, formatBody, nameSuffix = '') {
     writeOutput(outPath, result.buffer, detail);
     printWarnings(result.headers);
   });
+}
+
+/**
+ * `--flat`: the flat pattern of every sheet metal part the server's scene
+ * holds (`GET /api/flat-pattern`), one export request each. Every part is
+ * exported before any file is written, so a part that cannot be unfolded
+ * leaves no partial set behind, and is named in the failure.
+ */
+async function runFlatExport(format, opts) {
+  // The engine's own reader of a --layer option: the CLI and the server agree on the words.
+  const { FlatLayers } = await import('../../lib/dist/io/drawing/flat-layers.js');
+  const body = parseFlatOptions(opts, format, (text) => FlatLayers.parseOption(text));
+  await withServer(opts, async (ctx) => {
+    const listed = await getJson(ctx.port, '/api/flat-pattern');
+    if (!listed.ok) {
+      throw new Error(listed.status === 404
+        ? `The server on port ${ctx.port} has not rendered a model yet, or it cannot unfold sheet metal.`
+        : `Could not read the model's sheet metal parts: ${listed.body?.error ?? `HTTP ${listed.status}`}`);
+    }
+    const parts = Array.isArray(listed.body?.parts) ? listed.body.parts : [];
+    if (parts.length === 0) {
+      throw new Error('The model has no sheet metal part to unfold.');
+    }
+    const files = [];
+    for (const part of parts) {
+      const name = parts.length > 1 ? `${part.label}: ` : '';
+      if (part.error) {
+        throw new Error(`Export failed: ${name}${part.error.message}`);
+      }
+      const result = await postForBuffer(ctx.port, '/api/export', { ...body, part: part.shapeId });
+      if (!result.ok) {
+        throw new Error(`Export failed: ${name}${exportFailure(ctx, result)}`);
+      }
+      files.push({ label: part.label, fileName: fileNameOf(result.headers) ?? `${ctx.modelName}-flat.${format}`, buffer: result.buffer, headers: result.headers });
+    }
+    const outPaths = flatOutPaths(files, { outOption: opts.out, modelSlug: slugOf(ctx.modelName), extension: `.${format}` });
+    files.forEach((file, index) => {
+      writeOutput(outPaths[index], file.buffer, `flat pattern of ${file.label}`);
+      printWarnings(file.headers);
+    });
+  });
+}
+
+/** The file name a response's Content-Disposition gives, or null. */
+function fileNameOf(headers) {
+  const disposition = headers?.get?.('content-disposition') ?? '';
+  const match = /filename="([^"]+)"/i.exec(disposition);
+  return match ? match[1] : null;
+}
+
+/** A name as the server writes it into a file name. */
+function slugOf(text) {
+  return String(text).trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 }
 
 /**

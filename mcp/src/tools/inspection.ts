@@ -96,6 +96,73 @@ export async function getSceneSummary(input: GetSceneSummaryInput) {
   return callWithClient(input, (client) => client.getJson<unknown>('/api/scene/summary'));
 }
 
+/**
+ * The flat pattern of each sheet metal part in the scene (step 15), without
+ * its drawing: the fixed wall, the size and area, the bend table and any
+ * reason the part cannot be unfolded with the faces in the way. `shapeId`
+ * keeps the one part (its solid's id, or its part name).
+ */
+export type GetFlatPatternInput = WorkspaceArg & { shapeId?: string };
+export async function getFlatPattern(input: GetFlatPatternInput) {
+  if (input?.shapeId !== undefined && (typeof input.shapeId !== 'string' || input.shapeId.trim() === '')) {
+    return err('invalid-input', '`shapeId` must be a sheet metal part\'s shape id or part name when provided.');
+  }
+  const answer = await callWithClient(input ?? {}, (client) => client.getJson<{ parts?: unknown[] }>('/api/flat-pattern'));
+  if (answer.ok === false) {
+    return answer;
+  }
+  const parts = (Array.isArray(answer.data?.parts) ? answer.data.parts : []).map((part) => FlatPatternSummary.of(part as FlatPartAnswer));
+  if (input?.shapeId === undefined) {
+    return ok({ parts });
+  }
+  const wanted = input.shapeId.trim();
+  const one = parts.filter((part) => part.shapeId === wanted || part.label === wanted);
+  if (one.length === 0) {
+    return err('not-found', `No sheet metal part "${wanted}" in the scene.`, { parts: parts.map((part) => ({ shapeId: part.shapeId, label: part.label })) });
+  }
+  return ok({ parts: one });
+}
+
+/** The engine's answer for one part, as `GET /api/flat-pattern` sends it. */
+type FlatPartAnswer = {
+  shapeId: string;
+  label: string;
+  unit: string;
+  thickness: number;
+  fixed: { wall: number | null; label: string | null; explicit: boolean; statement: { line: number; column: number } | null };
+  error: { reason: string; message: string; hint: string | null; faces: number[] } | null;
+  size: { width: number; height: number } | null;
+  area: number | null;
+  walls: { id: number; label: string }[];
+  bends: { number: number; angle: number; direction: 'up' | 'down'; radius: number; kFactor: number; allowance: number; length: number }[];
+};
+
+/** A part's flat pattern for an agent: the numbers, not the drawing's loops. */
+class FlatPatternSummary {
+  static of(part: FlatPartAnswer) {
+    return {
+      shapeId: part.shapeId,
+      label: part.label,
+      unit: part.unit,
+      thickness: part.thickness,
+      fixed: { wall: part.fixed?.label ?? null, explicit: part.fixed?.explicit === true, statement: part.fixed?.statement ? { line: part.fixed.statement.line } : null },
+      size: part.size,
+      area: part.area,
+      walls: (part.walls ?? []).length,
+      bends: (part.bends ?? []).map((bend) => ({
+        number: bend.number,
+        angle: bend.angle,
+        direction: bend.direction,
+        radius: bend.radius,
+        kFactor: bend.kFactor,
+        allowance: bend.allowance,
+        length: bend.length,
+      })),
+      error: part.error ? { reason: part.error.reason, message: part.error.message, hint: part.error.hint, faces: part.error.faces } : null,
+    };
+  }
+}
+
 export type ListShapesInput = WorkspaceArg;
 export async function listShapes(input: ListShapesInput) {
   return callWithClient(input, (client) => client.getJson<unknown>('/api/scene/shapes'));

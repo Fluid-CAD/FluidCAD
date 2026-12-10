@@ -23,6 +23,7 @@ import {
   getCompileError,
   getEdgeProperties,
   getFaceProperties,
+  getFlatPattern,
   getSceneSummary,
   getShapeProperties,
   hitTest,
@@ -240,7 +241,7 @@ export const SERVER_INSTRUCTIONS = [
   '  import { sketch, line, extrude } from "fluidcad/core";',
   '  import { face, edge } from "fluidcad/filters";',
   '  import { coincident, distance } from "fluidcad/constraints";',
-  '  import { sheetMetal, tab, flange, contourFlange } from "fluidcad/sheet-metal";',
+  '  import { sheetMetal, tab, flange, contourFlange, flatPattern } from "fluidcad/sheet-metal";',
   'write_file and edit_range refuse `.fluid.js` writes that use a known',
   'FluidCAD symbol without an import (code: "missing-imports"). The error',
   '`details.suggestion` is a copy-pasteable block of the imports to add.',
@@ -924,6 +925,25 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
       toMcp(await interfere({ ...target(workspace), instanceIds, shapeIds, tolerance, poses })),
   );
 
+  registerTool(
+    'get_flat_pattern',
+    {
+      title: 'Read the flat pattern of each sheet metal part: size, area, bend table, or why it cannot be unfolded',
+      description:
+        'The flat pattern of every sheet metal part in the rendered scene — a solid built with the sheet metal tools in a part that states `sheetMetal()` rules (get_scene_summary marks it with `sheetMetal`); other solids are left out. Reads only: it builds nothing and writes nothing. ' +
+        'Each part: `shapeId` and `label` (its part name, else its first wall\'s feature), `unit` (every length below is in it), `thickness`, `fixed` (`wall` — the label of the wall that stays fixed, `explicit` — true when a `flatPattern(face)` statement chose it, with its `statement` line; by default the first wall stays fixed, its sketch-plane side on the bench), `size` (`width` × `height` of the flat), `area`, `walls` (how many), `bends` (the bend table: `number`, `angle` in degrees, `direction`, `radius` — the inside radius, `kFactor`, `allowance` — the developed length of the bend, `length` — along its axis) and `error`. ' +
+        '`direction` is as the flat is seen: from above, the fixed face on the bench — "up" when the flange rises toward the viewer, "down" when it goes into the bench. ' +
+        'A part that cannot be unfolded has `size`, `area` null, no bends, and `error`: `reason` (overlap — the flat covers itself; foreign — a feature that is not sheet metal changed the part; fixed-not-wall — the face of flatPattern() is not a wall\'s face; …), `message`, `hint` and `faces` (the folded part\'s face indices in the way, as get_face_properties takes them). ' +
+        'The flat is made from the side of the face on the bench. At a mitred corner the outside of each flange end reaches the sheet\'s thickness further than its inside, so a flat made from the outside of the bends (the default when the flanges rise from the first wall\'s sketch-plane side) is that much larger at every mitred end than one made from the inside. ' +
+        'Pass `shapeId` (a solid\'s id or a part name) for one part. To write the flat as a DXF or an SVG, call export with `flat: true`.',
+      inputSchema: {
+        ...workspaceArg,
+        shapeId: z.string().min(1).optional().describe('One sheet metal part: its solid\'s shape id (list_shapes) or its part name. Omit for every sheet metal part.'),
+      },
+    },
+    async ({ workspace, shapeId }) => toMcp(await getFlatPattern({ ...target(workspace), shapeId })),
+  );
+
   const namedViewArg = z.enum([
     'front', 'back', 'left', 'right', 'top', 'bottom',
     'iso-ftr', 'iso-fbr', 'iso-ftl', 'iso-fbl',
@@ -1521,7 +1541,8 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
       description:
         'Exports the listed shapes — or, with `assembly: true`, the whole current assembly (every inserted part where it sits: one STEP assembly with shared part prototypes, or one STL mesh) — to a STEP or STL file. Pass exactly one of `shapeIds` / `assembly`. STEP writes solids and surfaces; STL, DXF and SVG write the solids only and add a `warnings` entry saying how many surfaces they left out (a list of surfaces alone is refused: export them as STEP, or make solids of them with `thicken(t, s)` first). Curves are never exported: a curve in `shapeIds` is skipped, a list of curves alone is refused. `assembly: true` writes the parts\' solids only. Prefer `saveAsPath` (must resolve inside the workspace root) — the encoded bytes can be multi-MB and shouldn\'t round-trip through the agent\'s context. Returns `{ savedTo, bytesWritten }` when saved, or `{ format, mimeType, base64, bytes }` otherwise; assembly exports add `posesSource`: "solved" means every part sits where the mates put it (the engine\'s own solve from the insert() poses, the rest configuration get_scene_summary reports); "statement" means the mates were NOT applied and parts sit where their insert() chains place them (the solve could not run, or the workspace\'s engine predates it) — tell the user. STEP files are physically correct whatever the document\'s unit. STL carries no unit: by default the mesh is scaled into mm (what slicers expect); `scaleTo: "document"` keeps the document\'s numbers. For STL, `resolution: "fine"` produces the cleanest mesh but is slow; default to `"medium"` unless the user asks for higher fidelity. ' +
         '`format: "dxf"` writes a 2D drawing instead of the solids: the listed shapes as seen on a standard plane, hidden lines removed — what a laser cutter, a router or a 2D CAD tool takes. `plane` is required for it and names the view: `top` (looking down the Z axis, X to the right and Y up), `bottom`, `front` (from the −Y side, X right and Z up), `back`, `right` (from the +X side), `left`; the axis names `xy`, `-xy`, `xz`, `-xz`, `yz`, `-yz` are the same six. The drawing keeps model coordinates in the document\'s unit (a point at (12, 7, z) is at (12, 7) in a top view; nothing is recentred or scaled) and holds real LINE, ARC, CIRCLE, ELLIPSE and SPLINE entities on a VISIBLE layer. Several shapes are drawn together, the nearer hiding the farther; `assembly: true` draws the whole assembly the same way, every part where it sits (the result carries `posesSource` as for STEP). `hiddenLines: true` adds the edges behind the model on a dashed HIDDEN layer; `tangentEdges: true` adds smooth edges such as a fillet\'s borders on a TANGENT layer; leave both off for a cutting outline. Pick the plane the part is flat on: a plate modelled on XY is cut from its `top` view. Name the file after the view (`plate-top.dxf`), one export per view. `resolution`, `includeColors` and `scaleTo` do not apply to a drawing and are refused with it. The result may add `warnings` (curves that had to be approximated by polylines): pass them on to the user. ' +
-        '`format: "svg"` writes that same drawing as an SVG — same `plane`, `hiddenLines` and `tangentEdges`, same views. It is also a compact, exact 2D view you can read back as text to check a profile: without `saveAsPath` the result is `{ format, mimeType, text, bytes }` with the SVG source in `text`, one `<path>` per joined outline (`M`/`L` straight sides, `A` arcs with their radii, `C`/`Q` splines, `Z` closing a loop) and a `<circle cx cy r>` per full circle, in the document\'s own numbers, grouped by layer (`<g id="visible">`, `"hidden"`, `"tangent"`). One SVG unit is one document unit and the page (`width`/`height`) has the drawing\'s physical size, so it prints and cuts 1:1. SVG\'s Y runs down the page: X is the model\'s own, and Y is measured down from the drawing\'s top edge — a point at height y in the view is at `top − y`, where `top` is the view\'s highest Y; with `margin: 0` the `viewBox` is exactly the drawing\'s bounds (`viewBox="minX 0 width height"`). `strokeWidth` (default 0.25) and `margin` (default 5) are millimetres on paper whatever the document\'s unit and are refused with any other format; hidden and tangent edges are drawn at half the stroke. The file holds no script, style sheet or external reference. Use DXF for CAD/CAM tools and SVG for laser software, documents, the web, or to look at a view yourself.',
+        '`format: "svg"` writes that same drawing as an SVG — same `plane`, `hiddenLines` and `tangentEdges`, same views. It is also a compact, exact 2D view you can read back as text to check a profile: without `saveAsPath` the result is `{ format, mimeType, text, bytes }` with the SVG source in `text`, one `<path>` per joined outline (`M`/`L` straight sides, `A` arcs with their radii, `C`/`Q` splines, `Z` closing a loop) and a `<circle cx cy r>` per full circle, in the document\'s own numbers, grouped by layer (`<g id="visible">`, `"hidden"`, `"tangent"`). One SVG unit is one document unit and the page (`width`/`height`) has the drawing\'s physical size, so it prints and cuts 1:1. SVG\'s Y runs down the page: X is the model\'s own, and Y is measured down from the drawing\'s top edge — a point at height y in the view is at `top − y`, where `top` is the view\'s highest Y; with `margin: 0` the `viewBox` is exactly the drawing\'s bounds (`viewBox="minX 0 width height"`). `strokeWidth` (default 0.25) and `margin` (default 5) are millimetres on paper whatever the document\'s unit and are refused with any other format; hidden and tangent edges are drawn at half the stroke. The file holds no script, style sheet or external reference. Use DXF for CAD/CAM tools and SVG for laser software, documents, the web, or to look at a view yourself. ' +
+        '`flat: true` with `format: "dxf"` or `"svg"` writes a sheet metal part\'s flat pattern instead — what a laser cutter cuts before the part is bent: one part per call (`part`, needed when the scene holds several), seen from above with the fixed face on the bench (a `flatPattern(face)` statement in the model picks it; get_flat_pattern reads the same flat as numbers). Each kind of line is on its own layer — the outline (OUTER), the cut-outs (INNER), the bend lines up and down (BEND_UP, BEND_DOWN, dashed) and the bend extents (BEND_EXTENT, off by default) — with the project\'s saved layer table (fluidcad.json `flatExport.layers`, what the export dialog edits) over the defaults, and `layers` over both for this call. The flat\'s lower-left corner is at (0, 0). The result adds `part`, the part it unfolded. A part that cannot be unfolded is refused with its reason.',
       inputSchema: {
         ...workspaceArg,
         format: z.enum(['step', 'stl', 'dxf', 'svg']).describe('Output format: "step" writes the solids and surfaces, "stl" the solids; "dxf" or "svg" writes a 2D drawing of the solids\' view on `plane`.'),
@@ -1572,10 +1593,31 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
           .min(0)
           .optional()
           .describe('SVG only. Blank margin around the drawing, in millimetres on paper. Defaults to 5; 0 makes the viewBox the drawing\'s exact bounds.'),
+        flat: z
+          .boolean()
+          .optional()
+          .describe('DXF and SVG only: the flat pattern of a sheet metal part instead of a view on a plane. Takes `part`, `layers`, and for an SVG `strokeWidth` and `margin`; refuses `shapeIds`, `assembly`, `plane`, `hiddenLines`, `tangentEdges` and `configuration`.'),
+        part: z
+          .string()
+          .min(1)
+          .optional()
+          .describe('With `flat`: the sheet metal part to unfold, by its solid\'s shape id or its part name. Needed when the scene holds several; the error then lists them. One part per call: export each in turn for one file each.'),
+        layers: z
+          .record(
+            z.enum(['outer', 'inner', 'bend-up', 'bend-down', 'bend-extent']),
+            z.object({
+              name: z.string().min(1).optional(),
+              color: z.number().int().min(1).max(255).optional(),
+              lineType: z.enum(['continuous', 'dashed', 'chain']).optional(),
+              export: z.boolean().optional(),
+            }),
+          )
+          .optional()
+          .describe('With `flat`: changes to the layer of a kind of line for this export, over the project\'s saved table and the defaults — outer OUTER 7 continuous, inner INNER 7 continuous, bend-up BEND_UP 5 dashed, bend-down BEND_DOWN 1 dashed, bend-extent BEND_EXTENT 8 continuous and not exported. `color` is an AutoCAD colour index; `export: false` leaves the kind out. E.g. `{ "outer": { "color": 6 }, "bend-up": { "name": "BEND", "lineType": "chain" } }`.'),
         configuration: configurationArg.describe('Export this configurations() row ("Default" for the param() literals) instead of the one on screen. The server renders it for this export alone — the session\'s row and tweaks stay as they are; `shapeIds` are the on-screen scene\'s and are mapped onto the row\'s bodies. An assembly of another row exports where the engine solves that row\'s mates. Omit for the row on screen, tweaks included.'),
       },
     },
-    async ({ workspace, format, shapeIds, assembly, saveAsPath, resolution, includeColors, scaleTo, plane, hiddenLines, tangentEdges, strokeWidth, margin, configuration }) =>
+    async ({ workspace, format, shapeIds, assembly, saveAsPath, resolution, includeColors, scaleTo, plane, hiddenLines, tangentEdges, strokeWidth, margin, configuration, flat, part, layers }) =>
       toMcp(
         await exportShapes({
           ...target(workspace),
@@ -1592,6 +1634,9 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
           strokeWidth,
           margin,
           configuration,
+          flat,
+          part,
+          layers,
         }),
       ),
   );

@@ -44,6 +44,7 @@ export const TOOL_CLASSES: Readonly<Record<string, McpToolClass>> = {
   resolve_selection: 'read-scene',
   validate: 'read-scene',
   interfere: 'read-scene',
+  get_flat_pattern: 'read-scene',
   measure: 'read-scene',
   hit_test: 'read-scene',
   // Builds a candidate in a throwaway scene and reads that: the rendered

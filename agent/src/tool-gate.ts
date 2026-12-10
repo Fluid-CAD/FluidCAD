@@ -1285,6 +1285,8 @@ export function toolTitle(name: string, input: unknown, workspacePath: string): 
     case 'get_face_properties':
     case 'get_edge_properties':
       return 'Read geometry properties';
+    case 'get_flat_pattern':
+      return 'Read the flat pattern';
     case 'resolve_selection':
       return 'Resolve a selection';
     case 'validate':
@@ -1345,7 +1347,7 @@ export function toolTitle(name: string, input: unknown, workspacePath: string): 
     case 'import_step':
       return 'Import a STEP file';
     case 'export':
-      return 'Export shapes';
+      return i.flat === true ? 'Export the flat pattern' : 'Export shapes';
     case 'pack':
       return 'Pack the package';
     case 'search_hub':

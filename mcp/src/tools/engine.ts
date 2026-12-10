@@ -290,7 +290,23 @@ export type ExportInput = WorkspaceArg & {
    * server renders it for this export alone and the session stays as it is.
    */
   configuration?: string;
+  /**
+   * DXF and SVG only: a sheet metal part's flat pattern instead of a view
+   * on a plane — one part per call (`part`), each kind of line on its own
+   * layer, the project's layer table over the defaults.
+   */
+  flat?: boolean;
+  /** With `flat`: the sheet metal part, by shape id or part name; needed when the scene holds several. */
+  part?: string;
+  /** With `flat`: layer changes per kind of line, over the project's table. */
+  layers?: Record<string, Record<string, unknown>>;
 };
+
+/** The options a flat pattern export has no use for: it is not a view, and it writes one part. */
+const NOT_FLAT_INPUTS = ['shapeIds', 'assembly', 'plane', 'hiddenLines', 'tangentEdges', 'resolution', 'includeColors', 'scaleTo', 'configuration'] as const;
+
+/** Carries the part a flat pattern export unfolded, URI-encoded. */
+const FLAT_PART_HEADER = 'x-fluidcad-flat-part';
 
 /**
  * Assembly exports only, where the instance poses written came from: `live`
@@ -308,7 +324,7 @@ const EXPORT_POSES_SOURCES: readonly string[] = ['live', 'solved', 'statement'];
  * curves had to be approximated by polylines. Absent when there is nothing
  * to say.
  */
-export type ExportSavedOutput = { savedTo: string; bytesWritten: number; posesSource?: ExportPosesSource; warnings?: string[] };
+export type ExportSavedOutput = { savedTo: string; bytesWritten: number; posesSource?: ExportPosesSource; warnings?: string[]; part?: string };
 export type ExportBase64Output = {
   format: ExportFormat;
   mimeType: string;
@@ -316,6 +332,8 @@ export type ExportBase64Output = {
   bytes: number;
   posesSource?: ExportPosesSource;
   warnings?: string[];
+  /** A flat pattern: the sheet metal part it unfolded. */
+  part?: string;
 };
 /**
  * An SVG that was not saved comes back as its own source: it is text, and
@@ -329,6 +347,8 @@ export type ExportTextOutput = {
   /** A whole assembly's drawing: where its parts were put, as for STEP and STL. */
   posesSource?: ExportPosesSource;
   warnings?: string[];
+  /** A flat pattern: the sheet metal part it unfolded. */
+  part?: string;
 };
 export type ExportOutput = ExportSavedOutput | ExportBase64Output | ExportTextOutput;
 
@@ -453,6 +473,12 @@ export async function exportShapes(input: ExportInput): Promise<ToolResult<Expor
   if (input?.format !== 'step' && input?.format !== 'stl' && input?.format !== 'dxf' && input?.format !== 'svg') {
     return err('invalid-input', '`format` is required and must be "step", "stl", "dxf" or "svg".');
   }
+  if (input.flat !== undefined && input.flat !== false) {
+    return exportFlatPattern(input);
+  }
+  if (input.part !== undefined || input.layers !== undefined) {
+    return err('invalid-input', '`part` and `layers` describe a flat pattern: they need `flat: true`.');
+  }
   const formatName = input.format.toUpperCase();
   const drawing = DRAWING_FORMATS.includes(input.format);
   const wholeAssembly = input?.assembly === true;
@@ -554,6 +580,54 @@ export async function exportShapes(input: ExportInput): Promise<ToolResult<Expor
     body.configuration = configuration.data;
   }
 
+  return postExport(input, body);
+}
+
+/**
+ * `flat: true`: a sheet metal part's flat pattern as a DXF or an SVG. The
+ * server checks the layer changes and answers 400 with the parts' names
+ * when the scene holds several and `part` names none.
+ */
+async function exportFlatPattern(input: ExportInput): Promise<ToolResult<ExportOutput>> {
+  if (input.flat !== true) {
+    return err('invalid-input', '`flat` must be a boolean when provided.');
+  }
+  if (input.format !== 'dxf' && input.format !== 'svg') {
+    return err('invalid-input', 'A flat pattern is a DXF or an SVG: `format` must be "dxf" or "svg".');
+  }
+  const stray = NOT_FLAT_INPUTS.filter((name) => input[name] !== undefined);
+  if (stray.length > 0) {
+    return err(
+      'invalid-input',
+      `${stray.map((name) => `\`${name}\``).join(', ')} ${stray.length === 1 ? 'does' : 'do'} not apply to a flat pattern. It takes \`part\` and \`layers\`${input.format === 'svg' ? ', and `strokeWidth` and `margin`' : ''}.`,
+    );
+  }
+  if (input.format !== 'svg' && (input.strokeWidth !== undefined || input.margin !== undefined)) {
+    return err('invalid-input', '`strokeWidth` and `margin` describe an SVG\'s page: they need `format: "svg"`.');
+  }
+  if (input.part !== undefined && (typeof input.part !== 'string' || input.part.trim() === '')) {
+    return err('invalid-input', '`part` must be a sheet metal part\'s shape id or name.');
+  }
+  if (input.layers !== undefined && (typeof input.layers !== 'object' || input.layers === null || Array.isArray(input.layers))) {
+    return err('invalid-input', '`layers` must be an object keyed by kind of line: outer, inner, bend-up, bend-down, bend-extent.');
+  }
+  if (input.saveAsPath !== undefined && typeof input.saveAsPath !== 'string') {
+    return err('invalid-input', '`saveAsPath` must be a string when provided.');
+  }
+  const body: Record<string, unknown> = {
+    format: input.format,
+    flat: true,
+    ...(input.part !== undefined ? { part: input.part } : {}),
+    ...(input.layers !== undefined ? { layers: input.layers } : {}),
+    ...(input.strokeWidth !== undefined ? { strokeWidth: input.strokeWidth } : {}),
+    ...(input.margin !== undefined ? { margin: input.margin } : {}),
+    ...(input.saveAsPath !== undefined ? { saveAsPath: input.saveAsPath } : {}),
+  };
+  return postExport(input, body);
+}
+
+/** Posts an export and hands its file back: saved (where it went), an SVG as text, anything else as base64. */
+async function postExport(input: ExportInput, body: Record<string, unknown>): Promise<ToolResult<ExportOutput>> {
   const resolved = resolveClient(input);
   if (resolved.ok === false) {
     return resolved as ToolResult<ExportOutput>;
@@ -572,6 +646,9 @@ export async function exportShapes(input: ExportInput): Promise<ToolResult<Expor
       typeof posesHeader === 'string' && EXPORT_POSES_SOURCES.includes(posesHeader)
         ? posesHeader as ExportPosesSource
         : undefined;
+    // A flat pattern says which part it unfolded.
+    const partHeader = raw.headers[FLAT_PART_HEADER];
+    const flatPart = typeof partHeader === 'string' && partHeader !== '' ? { part: safeDecode(partHeader) } : {};
     if (raw.contentType.includes('application/json')) {
       const parsed = JSON.parse(raw.data.toString('utf8')) as ExportSavedOutput;
       // Mirror the server's `savedTo` so the agent always returns absolute
@@ -582,7 +659,7 @@ export async function exportShapes(input: ExportInput): Promise<ToolResult<Expor
       // A saved export says its warnings in the body; anything else there is dropped.
       const saved = exportWarningList(parsed?.warnings);
       const { warnings: _warnings, ...rest } = parsed;
-      return ok({ ...rest, ...(posesSource ? { posesSource } : {}), ...(saved.length > 0 ? { warnings: saved } : {}) });
+      return ok({ ...rest, ...flatPart, ...(posesSource ? { posesSource } : {}), ...(saved.length > 0 ? { warnings: saved } : {}) });
     }
     const warnings = headerWarnings(raw.headers[EXPORT_WARNINGS_HEADER]);
     if (input.format === 'svg') {
@@ -592,6 +669,7 @@ export async function exportShapes(input: ExportInput): Promise<ToolResult<Expor
         mimeType: raw.contentType,
         text: raw.data.toString('utf8'),
         bytes: raw.data.length,
+        ...flatPart,
         ...(posesSource ? { posesSource } : {}),
         ...(warnings.length > 0 ? { warnings } : {}),
       });
@@ -601,6 +679,7 @@ export async function exportShapes(input: ExportInput): Promise<ToolResult<Expor
       mimeType: raw.contentType,
       base64: raw.data.toString('base64'),
       bytes: raw.data.length,
+      ...flatPart,
       ...(posesSource ? { posesSource } : {}),
       ...(warnings.length > 0 ? { warnings } : {}),
     });
@@ -613,5 +692,14 @@ export async function exportShapes(input: ExportInput): Promise<ToolResult<Expor
     return err('internal', e?.message ?? String(e));
   } finally {
     await client.close().catch(() => {});
+  }
+}
+
+/** A URI-encoded header value as text; the raw value when it does not decode. */
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
   }
 }

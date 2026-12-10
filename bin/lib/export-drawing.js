@@ -5,6 +5,8 @@
  * (`bin/tests/export-drawing.test.ts`).
  */
 
+import { resolve as resolvePath } from 'path';
+
 /**
  * The standard planes a drawing can be made on, each with the view it shows
  * — where the viewer stands. Six planes, each under its axis name and its
@@ -126,4 +128,104 @@ export function exportWarnings(headers) {
   } catch {
     return [];
   }
+}
+
+// ─── Flat pattern (`--flat`) ─────────────────────────────────────────────
+
+/** The drawing flags that make no sense on a flat pattern, by their option key and flag. */
+const NOT_FLAT_FLAGS = [
+  ['plane', '--plane'],
+  ['hiddenLines', '--hidden-lines'],
+  ['tangentEdges', '--tangent-edges'],
+  ['shapes', '--shapes'],
+  ['listShapes', '--list-shapes'],
+  ['allConfigurations', '--all-configurations'],
+  ['configuration', '--configuration'],
+];
+
+export const FLAT_HELP = `
+Flat pattern (--flat):
+  Every sheet metal part of the model unfolded, one file each:
+  <model>-flat.<ext>, or <model>-<part>-flat.<ext> when there are several
+  (with -o, its path minus the extension is the base name). The flat is
+  seen from above with the fixed face on the bench; flatPattern(face) in
+  the model picks that face. Each kind of line has its own layer — the
+  outline (outer), the cut-outs (inner), the bend lines (bend-up,
+  bend-down) and the bend extents (bend-extent, off by default) — with the
+  project's saved table (fluidcad.json "flatExport") over the defaults.
+  --layer changes one kind for this export, and may be given again:
+    --layer bend-up=color:5,linetype:dashed --layer outer=name:CUT,color:6
+    --layer bend-extent=export:on
+  Keys: name, color (an AutoCAD colour index 1-255), linetype (continuous,
+  dashed, chain), export (on, off). --bend-lines off leaves both bend
+  lines out.`;
+
+/** Commander's collector for a repeatable option. */
+export function collectOption(value, previous) {
+  return [...(previous ?? []), value];
+}
+
+/**
+ * The `--flat` flags as a request body: the layer changes (`--layer`,
+ * `--bend-lines`) and an SVG's page flags. `parseOption` is the engine's
+ * `FlatLayers.parseOption`, which reads one `--layer` and throws, worded,
+ * on one it cannot. A flag that belongs to a view on a plane is refused.
+ */
+export function parseFlatOptions(opts, format, parseOption) {
+  const stray = NOT_FLAT_FLAGS.filter(([key]) => opts[key] !== undefined && opts[key] !== false).map(([, flag]) => flag);
+  if (stray.length > 0) {
+    throw new Error(`${stray.join(', ')} ${stray.length === 1 ? 'does' : 'do'} not apply to --flat: a flat pattern is not a view on a plane, and every sheet metal part is written.`);
+  }
+  const layers = {};
+  for (const text of opts.layer ?? []) {
+    let parsed;
+    try {
+      parsed = parseOption(text);
+    } catch (err) {
+      // The engine's message names the option already: `--layer etch=color:3: unknown kind of line "etch"; …`.
+      throw new Error(err?.message ?? String(err));
+    }
+    layers[parsed.kind] = { ...(layers[parsed.kind] ?? {}), ...parsed.change };
+  }
+  if (opts.bendLines !== undefined) {
+    const value = String(opts.bendLines).trim().toLowerCase();
+    if (value !== 'on' && value !== 'off') {
+      throw new Error(`Invalid --bend-lines "${opts.bendLines}". Expected on or off.`);
+    }
+    for (const kind of ['bend-up', 'bend-down']) {
+      layers[kind] = { ...(layers[kind] ?? {}), export: value === 'on' };
+    }
+  }
+  const strokeWidth = format === 'svg' ? parsePageLength('--stroke-width', opts.strokeWidth, { allowZero: false }) : undefined;
+  const margin = format === 'svg' ? parsePageLength('--margin', opts.margin, { allowZero: true }) : undefined;
+  return {
+    format,
+    flat: true,
+    ...(Object.keys(layers).length > 0 ? { layers } : {}),
+    ...(strokeWidth !== undefined ? { strokeWidth } : {}),
+    ...(margin !== undefined ? { margin } : {}),
+  };
+}
+
+/**
+ * Where each part's file goes: the server's name for it
+ * (`<model>[-<part>]-flat.<ext>`) in the current directory, or with -o its
+ * path for one part and its path minus the extension, then `-<part>`, for
+ * several.
+ */
+export function flatOutPaths(files, { outOption, modelSlug, extension, cwd = process.cwd() }) {
+  if (!outOption) {
+    return files.map((file) => resolvePath(cwd, file.fileName));
+  }
+  const out = resolvePath(outOption);
+  if (files.length === 1) {
+    return [out];
+  }
+  const base = out.toLowerCase().endsWith(extension.toLowerCase()) ? out.slice(0, -extension.length) : out;
+  return files.map((file) => {
+    // The server's name is <model>-<part>-flat.<ext>: the part's piece follows the model's.
+    const stem = file.fileName.slice(0, -extension.length).replace(/-flat$/, '');
+    const piece = stem.startsWith(`${modelSlug}-`) ? stem.slice(modelSlug.length + 1) : stem;
+    return `${base}-${piece}${extension}`;
+  });
 }

@@ -345,6 +345,13 @@ describe('ToolGate classification', () => {
     expect(toolTitle('try_build', {}, '/ws')).toBe('Try a build');
   });
 
+  it('titles the flat pattern tools: reading it, and an export that writes it', () => {
+    expect(toolKind('get_flat_pattern')).toBe('read');
+    expect(toolTitle('get_flat_pattern', {}, '/ws')).toBe('Read the flat pattern');
+    expect(toolTitle('export', { format: 'dxf', flat: true }, '/ws')).toBe('Export the flat pattern');
+    expect(toolTitle('export', { format: 'dxf' }, '/ws')).toBe('Export shapes');
+  });
+
   it('asks per class and permission mode (§12.1), for every tool', () => {
     const expected: Record<string, [ask: boolean, autoEdits: boolean, sessionOffered: boolean]> = {
       'read-docs': [false, false, false],

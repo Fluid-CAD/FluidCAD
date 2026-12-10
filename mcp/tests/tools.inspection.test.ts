@@ -11,6 +11,7 @@ import {
   getCompileError,
   getEdgeProperties,
   getFaceProperties,
+  getFlatPattern,
   getSceneSummary,
   getShapeProperties,
   hitTest,
@@ -286,8 +287,72 @@ describe('inspection tools (unit)', () => {
           },
         };
       },
+      '/api/flat-pattern': () => ({
+        status: 200,
+        body: {
+          parts: [
+            {
+              shapeId: 'sh-2', partName: 'Tray', label: 'Tray', unit: 'mm', thickness: 2,
+              fixed: { wall: 0, label: 'Tab 1', explicit: true, statement: { filePath: '/w/tray.part.js', line: 31, column: 3 } },
+              error: null, size: { width: 133.1106, height: 93.1106 }, area: 10997.1082,
+              loops: [[[0, 0], [133.1106, 0]]], cuts: [],
+              walls: [{ id: 0, label: 'Tab 1', loops: [], faces: [1, 2] }, { id: 1, label: 'Flange 1', loops: [], faces: [3, 4] }],
+              bends: [{ id: 0, number: 1, angle: 90, direction: 'up', radius: 2, kFactor: 0.45, allowance: 4.5553, length: 44, lines: [[[0, 0], [0, 44]]], extents: [], loops: [], faces: [5, 6] }],
+            },
+            {
+              shapeId: 'sh-9', partName: null, label: 'Tab 3', unit: 'mm', thickness: 2,
+              fixed: { wall: 0, label: 'Tab 3', explicit: false, statement: null },
+              error: { reason: 'overlap', message: 'This part cannot be unfolded: the flat pattern overlaps itself.\nHint: Shorten one.', hint: 'Shorten one.', faces: [2, 18] },
+              size: null, area: null, loops: [], cuts: [], walls: [], bends: [],
+            },
+          ],
+        },
+      }),
     });
     writeRegistry([entry()]);
+  });
+
+  it('get_flat_pattern reports each sheet metal part\'s numbers and bend table, without the drawing', async () => {
+    const result = await getFlatPattern({});
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(lastRequest?.url).toBe('/api/flat-pattern');
+    expect(result.data).toEqual({
+      parts: [
+        {
+          shapeId: 'sh-2', label: 'Tray', unit: 'mm', thickness: 2,
+          fixed: { wall: 'Tab 1', explicit: true, statement: { line: 31 } },
+          size: { width: 133.1106, height: 93.1106 }, area: 10997.1082, walls: 2,
+          bends: [{ number: 1, angle: 90, direction: 'up', radius: 2, kFactor: 0.45, allowance: 4.5553, length: 44 }],
+          error: null,
+        },
+        {
+          shapeId: 'sh-9', label: 'Tab 3', unit: 'mm', thickness: 2,
+          fixed: { wall: 'Tab 3', explicit: false, statement: null },
+          size: null, area: null, walls: 0, bends: [],
+          error: { reason: 'overlap', message: 'This part cannot be unfolded: the flat pattern overlaps itself.\nHint: Shorten one.', hint: 'Shorten one.', faces: [2, 18] },
+        },
+      ],
+    });
+  });
+
+  it('get_flat_pattern keeps one part by shape id or part name, and names the parts when none matches', async () => {
+    const byName = await getFlatPattern({ shapeId: 'Tray' });
+    expect(byName.ok && (byName.data as { parts: { shapeId: string }[] }).parts.map((part) => part.shapeId)).toEqual(['sh-2']);
+    const byId = await getFlatPattern({ shapeId: 'sh-9' });
+    expect(byId.ok && (byId.data as { parts: { label: string }[] }).parts.map((part) => part.label)).toEqual(['Tab 3']);
+    const missing = await getFlatPattern({ shapeId: 'Bracket' });
+    expect(missing.ok).toBe(false);
+    if (missing.ok) {
+      return;
+    }
+    expect(missing.code).toBe('not-found');
+    expect(missing.message).toBe('No sheet metal part "Bracket" in the scene.');
+    expect(missing.details).toEqual({ parts: [{ shapeId: 'sh-2', label: 'Tray' }, { shapeId: 'sh-9', label: 'Tab 3' }] });
+    const empty = await getFlatPattern({ shapeId: ' ' });
+    expect(empty.ok === false && empty.code).toBe('invalid-input');
   });
 
   it('interfere posts an empty body for the whole scene and returns the report', async () => {

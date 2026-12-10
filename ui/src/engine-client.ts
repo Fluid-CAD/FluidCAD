@@ -6,6 +6,11 @@ import type {
   EdgeProperties,
   EditorHistoryResult,
   ExportRequestBody,
+  FlatExportRequestBody,
+  FlatExportResult,
+  FlatExportTable,
+  FlatLayerOverrides,
+  FlatPatternView,
   ExportResult,
   FaceProperties,
   Material,
@@ -195,6 +200,17 @@ export interface EngineClient {
    * warnings ({@link ExportResult}); `toExportResult` reads either.
    */
   exportShapes(body: ExportRequestBody): Promise<Blob | ExportResult>;
+  /**
+   * The flat pattern of every sheet metal part of the scene on screen.
+   * Optional: a host without it (the browser viewer) has no flat pane.
+   */
+  getFlatPatterns?(signal?: AbortSignal): Promise<FlatPatternView[] | null>;
+  /** The flat pattern export's layer table, the project's. Optional, as {@link getFlatPatterns}. */
+  getFlatExportLayers?(): Promise<FlatExportTable | null>;
+  /** Save the layer table's changes in the project; null goes back to the defaults. */
+  saveFlatExportLayers?(layers: FlatLayerOverrides | null): Promise<FlatExportTable>;
+  /** One part's flat pattern as a DXF or SVG. */
+  exportFlatPattern?(body: FlatExportRequestBody): Promise<FlatExportResult>;
   loadPreferences(): Promise<UserPreferences | null>;
   savePreference<K extends keyof UserPreferences>(key: K, value: UserPreferences[K]): void;
   /** Editing affordances; null in read-only hosts. */

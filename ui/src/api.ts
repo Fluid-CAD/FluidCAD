@@ -8166,6 +8166,153 @@ export async function exportShapes(body: ExportRequestBody): Promise<ExportResul
   return { blob: await res.blob(), warnings: parseExportWarnings(res.headers.get(EXPORT_WARNINGS_HEADER)) };
 }
 
+// ---------------------------------------------------------------------------
+// Flat pattern (sheet metal step 15)
+// ---------------------------------------------------------------------------
+
+/** A point of a flat, in the document's unit: x to the right, y up, the flat's lower-left corner at the origin. */
+export type FlatPoint = [number, number];
+
+/** A wall of a flat: where it lies, and its faces in the folded part (the viewer's face indices of the part's solid). */
+export type FlatWallView = { id: number; label: string; loops: FlatPoint[][]; faces: number[] };
+
+/** A bend of a flat: one row of the bend table. Up when the flange rises toward the viewer, the fixed face on the bench. */
+export type FlatBendView = {
+  id: number;
+  number: number;
+  angle: number;
+  direction: 'up' | 'down';
+  radius: number;
+  kFactor: number;
+  allowance: number;
+  length: number;
+  lines: FlatPoint[][];
+  extents: FlatPoint[][];
+  loops: FlatPoint[][];
+  faces: number[];
+};
+
+/** One sheet metal part's flat pattern, seen from above with the fixed face on the bench — `GET /api/flat-pattern`. */
+export type FlatPatternView = {
+  shapeId: string;
+  partName: string | null;
+  label: string;
+  unit: string;
+  thickness: number;
+  fixed: { wall: number | null; label: string | null; explicit: boolean; statement: SourceLocation | null };
+  error: { reason: string; message: string; hint: string | null; faces: number[] } | null;
+  size: { width: number; height: number } | null;
+  area: number | null;
+  loops: FlatPoint[][];
+  cuts: FlatPoint[][];
+  walls: FlatWallView[];
+  bends: FlatBendView[];
+};
+
+/** The kinds of line a flat pattern export writes, each on its own layer. */
+export type FlatLineKind = 'outer' | 'inner' | 'bend-up' | 'bend-down' | 'bend-extent';
+export type FlatLineType = 'continuous' | 'dashed' | 'chain';
+
+/** One row of the layer table. `color` is an AutoCAD colour index, 1–255. */
+export type FlatLayerRow = { kind: FlatLineKind; name: string; color: number; lineType: FlatLineType; export: boolean };
+
+/** Changes to the default table, by kind and cell. */
+export type FlatLayerOverrides = Partial<Record<FlatLineKind, Partial<Omit<FlatLayerRow, 'kind'>>>>;
+
+/** `GET /api/project/flat-export`: the table the export uses, the project's saved changes and the defaults. */
+export type FlatExportTable = {
+  layers: FlatLayerRow[];
+  overrides: FlatLayerOverrides;
+  defaults?: FlatLayerRow[];
+  labels?: Record<FlatLineKind, string>;
+  /** Why the project's saved table could not be used (the defaults then are). */
+  problem?: string;
+};
+
+/** The body of a flat pattern export: one part's flat as a DXF or SVG. */
+export type FlatExportRequestBody = {
+  format: 'dxf' | 'svg';
+  flat: true;
+  /** The part's shape id or name; may be left out with one sheet metal part. */
+  part?: string;
+  /** Changes over the project's table, for this export only. */
+  layers?: FlatLayerOverrides;
+  strokeWidth?: number;
+};
+
+/** What a flat pattern export answers: the file, what the drawing had to approximate, and the part it unfolded. */
+export type FlatExportResult = ExportResult & { part: string | null; fileName: string | null };
+
+/** Every sheet metal part's flat pattern of the scene on screen; null when there is none to ask (no scene, an older engine). */
+export async function getFlatPatterns(signal?: AbortSignal): Promise<FlatPatternView[] | null> {
+  try {
+    const res = await fetch('api/flat-pattern', { signal });
+    if (!res.ok) {
+      return null;
+    }
+    const body = await res.json();
+    return Array.isArray(body?.parts) ? body.parts : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The layer table the flat pattern export uses; null when the server cannot say. */
+export async function getFlatExportLayers(): Promise<FlatExportTable | null> {
+  try {
+    const res = await fetch('api/project/flat-export');
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Save the layer table's changes in the project (null: back to the defaults). Throws with the server's reason. */
+export async function saveFlatExportLayers(layers: FlatLayerOverrides | null): Promise<FlatExportTable> {
+  const res = await fetch('api/project/flat-export', { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ layers }) });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(body?.error || 'The layer table could not be saved');
+  }
+  return body;
+}
+
+/** One part's flat pattern as a DXF or SVG; throws with the server's reason. */
+export async function exportFlatPattern(body: FlatExportRequestBody): Promise<FlatExportResult> {
+  const res = await fetch('api/export', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) });
+  if (!res.ok) {
+    const err = await res.json().catch(() => null);
+    throw new Error(err?.error || 'Export failed');
+  }
+  const part = res.headers.get('X-FluidCAD-Flat-Part');
+  const disposition = res.headers.get('Content-Disposition') ?? '';
+  const fileName = /filename="([^"]+)"/.exec(disposition)?.[1] ?? null;
+  return {
+    blob: await res.blob(),
+    warnings: parseExportWarnings(res.headers.get(EXPORT_WARNINGS_HEADER)),
+    part: part ? decodeURIComponent(part) : null,
+    fileName,
+  };
+}
+
+/**
+ * The flat pane's "Set": writes `flatPattern(<face>)` at the end of the
+ * part — that face's wall stays fixed, the face on the bench — replacing the
+ * part's statement at `replace` when it has one.
+ */
+export async function applyFlatPattern(options: {
+  face: { shapeId: string; sub: { type: 'face'; index: number } };
+  replace?: { line: number; column: number } | null;
+  preview?: boolean;
+}): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'flat-pattern',
+    face: options.face,
+    replace: options.replace ?? null,
+    preview: options.preview,
+  });
+}
+
 /**
  * The Part tool: append an empty `part('Part N', () => {})` statement to the
  * current part file — the server allocates the name past every part already

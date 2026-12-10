@@ -307,7 +307,16 @@ html.fluidcad-editor-animating {
   position: absolute;
   /* Height of the host's top chrome (top bar + navbar). Viewing hosts with
      no toolbar set --fluidcad-chrome-top: 0px for a full-bleed scene. */
-  inset: var(--fluidcad-chrome-top, 104px) 0 0 var(--fluidcad-scene-left, 0px);
+  /* The flat pane (step 15) takes the right of the scene, or its bottom on a
+     narrow window, by these two (see FlatViewService.layout). */
+  inset: var(--fluidcad-chrome-top, 104px) var(--fluidcad-scene-right, 0px) var(--fluidcad-scene-bottom, 0px) var(--fluidcad-scene-left, 0px);
+}
+
+/* A scrolling list that does not end on a half-cut row: its last rows fade
+   out while there is more below (see ScrollEdgeFade). */
+[data-scroll-fade="bottom"] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
 }
 
 #fluidcad-scene canvas {

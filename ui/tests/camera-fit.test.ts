@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { Box3, OrthographicCamera, PerspectiveCamera, Vector3 } from 'three';
+import { Box3, MathUtils, OrthographicCamera, PerspectiveCamera, Vector3 } from 'three';
 import {
   computeTightFraming,
+  sphereCoverScale,
+  sphereFitWorldPerPixel,
   viewBasis,
   viewSpanOf,
   type FitLens,
@@ -283,5 +285,61 @@ describe('computeTightFraming — nothing to solve', () => {
 
   it('returns null when the eye sits on its target', () => {
     expect(computeTightFraming([box], new Vector3(), new Vector3(), UP, ORTHO, WIDE, 1)).toBeNull();
+  });
+});
+
+// A sphere fit beside a panel laid over the canvas's left edge: the sphere
+// grows until the model fills what the panel leaves, then the camera trucks
+// so the model's centre sits in the middle of it.
+describe('a sphere fit clear of a panel on the left', () => {
+  it('orthographic: the model spans exactly the free width, from the panel to the right edge', () => {
+    const [width, height, cover] = [1000, 800, 300];
+    const lens: FitLens = { kind: 'orthographic', frustumHeight: 100 };
+    const model = 10;
+    // The canvas is wide but the free part is not: the fit is solved against 700 px, not 800.
+    expect(sphereCoverScale(lens, width, height, cover)).toBeCloseTo(800 / 700, 12);
+    const radius = model * sphereCoverScale(lens, width, height, cover);
+    const frustumWidth = 100 * width / height;
+    const camera = new OrthographicCamera(-frustumWidth / 2, frustumWidth / 2, 50, -50, 0.1, 1000);
+    // camera-controls' orthographic sphere fit, then the truck.
+    camera.zoom = Math.min(frustumWidth, 100) / (2 * radius);
+    const shift = (cover / 2) * sphereFitWorldPerPixel(lens, width, height, radius);
+    camera.position.set(-shift, 0, 100);
+    camera.lookAt(-shift, 0, 0);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    const pixel = (x: number) => (new Vector3(x, 0, 0).project(camera).x + 1) / 2 * width;
+    expect(pixel(-model)).toBeCloseTo(cover, 6);
+    expect(pixel(model)).toBeCloseTo(width, 6);
+  });
+
+  it('perspective: the model takes the free width\'s field of view, its centre in the middle of the free part', () => {
+    // A tall canvas, as the model's pane is beside the flat: the horizontal field of view decides.
+    const [width, height, cover] = [850, 900, 244];
+    const lens: FitLens = { kind: 'perspective', fovDeg: 45 };
+    const model = 10;
+    const radius = model * sphereCoverScale(lens, width, height, cover);
+    const vertical = MathUtils.degToRad(45);
+    const horizontal = 2 * Math.atan(Math.tan(vertical / 2) * width / height);
+    // camera-controls' perspective sphere fit: the radius over the sine of the half field it fits.
+    const distance = radius / Math.sin(horizontal / 2);
+    expect(Math.asin(model / distance)).toBeCloseTo(Math.atan(Math.tan(vertical / 2) * (width - cover) / height), 12);
+    const camera = new PerspectiveCamera(45, width / height, 0.1, 1e5);
+    const shift = (cover / 2) * sphereFitWorldPerPixel(lens, width, height, radius);
+    camera.position.set(-shift, 0, distance);
+    camera.lookAt(-shift, 0, 0);
+    camera.updateMatrixWorld();
+    const centre = (new Vector3(0, 0, 0).project(camera).x + 1) / 2 * width;
+    expect(centre).toBeCloseTo(cover + (width - cover) / 2, 6);
+  });
+
+  it('leaves the fit alone with no cover, or when the free part is still wider than tall', () => {
+    const ortho: FitLens = { kind: 'orthographic', frustumHeight: 100 };
+    const perspective: FitLens = { kind: 'perspective', fovDeg: 45 };
+    expect(sphereCoverScale(ortho, 1000, 800, 0)).toBe(1);
+    expect(sphereCoverScale(perspective, 1000, 800, 0)).toBe(1);
+    // A wide model pane: 1308 px free of 796 tall still fits on the height.
+    expect(sphereCoverScale(ortho, 1552, 796, 244)).toBe(1);
+    expect(sphereCoverScale(perspective, 1552, 796, 244)).toBeCloseTo(1, 12);
   });
 });

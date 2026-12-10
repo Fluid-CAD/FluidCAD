@@ -850,9 +850,9 @@ describe('PartFeatureDialogs', () => {
     expect(main).toMatch(/const flangeCell = sheetMetalMenu\.add\(\{\s*id: 'flange',\s*label: 'Flange',\s*iconSrc: iconUrl\('flange'\),[^}]*order: 20,/);
     expect(main).toMatch(/new FlangeFeatureService\(container, viewer, flangeCell,/);
     expect(existsSync(fileURLToPath(new URL('../public/icons/flange.png', import.meta.url)))).toBe(true);
-    // The cells of the Sheet Metal menu: Rules, Tab, Flange, Contour Flange.
+    // The cells of the Sheet Metal menu: Rules, Tab, Flange, Contour Flange, and Flat Pattern last.
     const orders = [...main.matchAll(/sheetMetalMenu\.add\(\{[^}]*?order: (\d+),/g)].map(match => Number(match[1]));
-    expect(orders).toEqual([0, 10, 20, 30]);
+    expect(orders).toEqual([0, 10, 20, 30, 90]);
     // Its cell is off, saying why, while the part at hand states no rules.
     expect(main).toMatch(/new SheetMetalToolLock\(\s*\[flangeCell\],\s*\(\) => !sheetMetalRulesService\.partStatesRules,\s*FlangeFeatureService\.NEEDS_RULES,/);
     expect(main.match(/sheetMetalWallToolLock\.sync\(\)/g)).toHaveLength(2);

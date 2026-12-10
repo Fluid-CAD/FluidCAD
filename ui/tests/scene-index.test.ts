@@ -209,6 +209,9 @@ describe('no id/parentId scans over scene lists', () => {
     'ui/chat/chat-state.ts',
     'ui/chat/chat-transcript.ts',
     'ui/settings/agent-tab.ts',
+    // The flat pattern view's walls and bends, by their ids in the flat, not scene objects.
+    'interactive/flat-view/flat-svg.ts',
+    'interactive/flat-view/flat-view-service.ts',
   ]);
 
   function tsFiles(dir: string): string[] {

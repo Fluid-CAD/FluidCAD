@@ -13,6 +13,7 @@ import { CLICK_THROUGH, RAIL_PANEL_CLASS } from './rail-styles';
 import { viewerSettings, type ViewerSettings } from '../scene/viewer-settings';
 import { iconUrl } from './icon-url';
 import { TimelineBreakpointBar, type BreakpointStop } from './timeline-breakpoint-bar';
+import { ScrollEdgeFade } from './scroll-edge-fade';
 
 function formatDuration(ms: number): string {
   if (ms < 1000) {
@@ -282,6 +283,8 @@ export class TimelinePanel {
 
   private panel: HTMLDivElement;
   private timelineBody: HTMLDivElement;
+  /** Fades the History's last rows while more are below: the list never seems to end on a half-cut row. */
+  private historyFade: ScrollEdgeFade | null = null;
   private breakpointBar: TimelineBreakpointBar | null = null;
   private breakpointFilePath: string | undefined;
   private breakpointStop = -1;
@@ -406,6 +409,7 @@ export class TimelinePanel {
     // Docked in the scene's left gutter, below the host chrome and any inset
     // an embedding host has claimed (see RAIL_PANEL_CLASS).
     this.panel.className = RAIL_PANEL_CLASS;
+    this.panel.dataset.railPanel = 'history';
     container.appendChild(this.panel);
     this.applyPanelWidth();
 
@@ -431,6 +435,7 @@ export class TimelinePanel {
     }
     this.timelineBody = this.historySection.body;
     this.timelineBody.classList.add('relative');
+    this.historyFade = new ScrollEdgeFade(this.timelineBody);
     if (this.client.editor?.moveTimelineBreakpoint) {
       this.breakpointBar = new TimelineBreakpointBar(this.timelineBody, async stop => {
         const row = stop.before ? this.timelineView.rows[Number(stop.before.dataset.displayIndex)] : undefined;
@@ -1006,6 +1011,11 @@ export class TimelinePanel {
   // ---------------------------------------------------------------------------
 
   private renderTimeline(): void {
+    this.renderTimelineRows();
+    this.historyFade?.sync();
+  }
+
+  private renderTimelineRows(): void {
     const items = this.timelineView.rows;
     const rollbackStop = this.rollbackStop;
 

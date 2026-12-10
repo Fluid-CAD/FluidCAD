@@ -110,7 +110,7 @@ export class ShapePropertiesModal {
 
   constructor(container: HTMLElement, private client: EngineClient) {
     this.btn = document.createElement('button');
-    this.btn.className = 'btn btn-ghost btn-square btn-sm rounded-md absolute bottom-6 right-8 z-[100] panel-bg border border-base-content/10 text-base-content/60';
+    this.btn.className = 'btn btn-ghost btn-square btn-sm rounded-md absolute bottom-[calc(var(--fluidcad-scene-bottom,0px)+1.5rem)] right-[calc(var(--fluidcad-scene-right,0px)+2rem)] z-[100] panel-bg border border-base-content/10 text-base-content/60';
     this.btn.title = 'Shape Properties';
     this.btn.innerHTML = ICON_SCALE;
     container.appendChild(this.btn);
@@ -316,7 +316,7 @@ export class ShapePropertiesModal {
   private open(): void {
     this.openHandler?.();
     this.panel.classList.remove('hidden');
-    this.btn.className = 'btn btn-soft btn-primary btn-square btn-sm rounded-md absolute bottom-6 right-8 z-[100] panel-bg border border-base-content/10';
+    this.btn.className = 'btn btn-soft btn-primary btn-square btn-sm rounded-md absolute bottom-[calc(var(--fluidcad-scene-bottom,0px)+1.5rem)] right-[calc(var(--fluidcad-scene-right,0px)+2rem)] z-[100] panel-bg border border-base-content/10';
     if (this.mode === 'part' && this.partRow === null) {
       this.syncSelectedPart();
     }
@@ -324,7 +324,7 @@ export class ShapePropertiesModal {
 
   private close(): void {
     this.panel.classList.add('hidden');
-    this.btn.className = 'btn btn-ghost btn-square btn-sm rounded-md absolute bottom-6 right-8 z-[100] panel-bg border border-base-content/10 text-base-content/60';
+    this.btn.className = 'btn btn-ghost btn-square btn-sm rounded-md absolute bottom-[calc(var(--fluidcad-scene-bottom,0px)+1.5rem)] right-[calc(var(--fluidcad-scene-right,0px)+2rem)] z-[100] panel-bg border border-base-content/10 text-base-content/60';
   }
 
   private async loadMaterials(): Promise<void> {

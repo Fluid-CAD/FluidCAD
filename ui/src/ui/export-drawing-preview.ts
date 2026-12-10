@@ -1,4 +1,7 @@
-import type { ExportRequestBody } from '../api';
+import type { ExportRequestBody, FlatExportRequestBody } from '../api';
+
+/** What the preview draws: a view of the solids, or a flat pattern. */
+export type DrawingPreviewBody = ExportRequestBody | FlatExportRequestBody;
 
 /** How long the options must rest before the preview asks the server for them. */
 export const PREVIEW_DEBOUNCE_MS = 250;
@@ -56,7 +59,7 @@ export class DrawingPreview {
    */
   constructor(
     private elements: DrawingPreviewElements,
-    private load: (body: ExportRequestBody) => Promise<Blob>,
+    private load: (body: DrawingPreviewBody) => Promise<Blob>,
   ) {
     // A file the browser cannot draw (a host that answered with something else) is no preview either.
     this.elements.image.addEventListener('error', () => {
@@ -70,7 +73,7 @@ export class DrawingPreview {
    * Preview `body`'s drawing. The one already shown or asked for is left
    * alone unless `force` says the scene behind it changed.
    */
-  show(body: ExportRequestBody, force = false): void {
+  show(body: DrawingPreviewBody, force = false): void {
     const key = JSON.stringify(body);
     if (!force && key === this.wanted) {
       return;
@@ -109,7 +112,7 @@ export class DrawingPreview {
     this.setStatus('', false);
   }
 
-  private async fetch(body: ExportRequestBody, key: string, sequence: number): Promise<void> {
+  private async fetch(body: DrawingPreviewBody, key: string, sequence: number): Promise<void> {
     let drawing: Blob;
     try {
       drawing = await DrawingPreview.forDisplay(await this.load(body));

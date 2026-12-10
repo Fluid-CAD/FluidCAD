@@ -769,6 +769,31 @@ export class Viewer {
   }
 
   /**
+   * Frame the whole model as {@link fitView} does, in the part of the canvas
+   * a panel laid over its left edge leaves free: `coverLeft` CSS pixels are
+   * under it. The model fits the free width and is centred in it. A camera
+   * move like any fit — Fit to view afterwards frames the whole canvas again.
+   * A host framing in its own way (`tight`, a named view) gets a plain fit.
+   */
+  fitViewBeside(coverLeft: number): void {
+    const policy = this.fitPolicy;
+    if (coverLeft <= 0 || policy.mode !== 'sphere' || policy.view.kind !== 'current') {
+      this.fitViewToScene();
+      return;
+    }
+    const parts = this.sceneGeometryParts();
+    if (!parts) {
+      return;
+    }
+    const box = unionBox(parts);
+    if (box.isEmpty()) {
+      return;
+    }
+    this.ctx.fitToBox(box, true, { mode: 'sphere', padding: policy.padding, coverLeft });
+    this.lastFitBox = box.clone();
+  }
+
+  /**
    * The standing framing policy — see {@link FitPolicy}. Merged into what is
    * already set, so a host can name only the part it cares about, and applied
    * at once when the scene is already up: a page that asks for a tighter

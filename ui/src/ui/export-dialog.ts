@@ -5,7 +5,9 @@ import { deliverFile } from '../desktop';
 import type { DesktopFileFilter } from '../desktop';
 import type { EngineClient } from '../engine-client';
 import { toExportResult } from '../api';
-import type { ExportDrawingView, ExportFormat, ExportFormatOptions, ExportInstancePose, ExportRequestBody, MeasurePose, ShapeSelection } from '../api';
+import type { ExportDrawingView, ExportFormat, ExportFormatOptions, ExportInstancePose, ExportRequestBody, FlatExportRequestBody, FlatLayerOverrides, FlatPatternView, MeasurePose, ShapeSelection } from '../api';
+import { ChoiceTabs } from '../interactive/create-feature/panel-controls';
+import { FlatLayerTable, SAVE_DELAY_MS } from './flat-layer-table';
 import type { UIConfigurations } from '../types';
 import type { SceneDocument } from '../units/scene-document';
 import { ConfigurationExport, type ConfigurationPick } from './export-configurations';
@@ -65,6 +67,16 @@ const DEFAULT_STROKE_WIDTH_MM = 0.25;
 const MIN_STROKE_WIDTH_MM = 0.01;
 
 const ZIP_FILTER: DesktopFileFilter = { name: 'ZIP Archives', extensions: ['zip'] };
+
+/** What a DXF or SVG draws: the model's view on a plane, or a sheet metal part's flat pattern. */
+type DrawingKind = 'model' | 'flat';
+
+/** The Part select's option for every sheet metal part, one file each. */
+const ALL_FLAT_PARTS = '*';
+
+/** The dialog's width, and its width with the flat pattern's layer table. */
+const WIDTH_CLASS = 'w-[380px]';
+const FLAT_WIDTH_CLASS = 'w-[468px]';
 
 /**
  * Why a configuration other than the one on screen can sit differently: the
@@ -143,6 +155,20 @@ export class ExportDialog {
   private configurationPick: ConfigurationPick | null = null;
   /** Bumped by every show() and hide(): an export still running for an earlier opening drops its result. */
   private session = 0;
+  private card: HTMLDivElement;
+  private drawingKindSection: HTMLDivElement;
+  private drawingKindTabs: ChoiceTabs<DrawingKind>;
+  private viewOptions: HTMLDivElement;
+  private flatSection: HTMLDivElement;
+  private flatPartSelect: HTMLSelectElement;
+  private flatLayers: FlatLayerTable;
+  /** The sheet metal parts of the scene on screen, as the flat pane has them; empty when there are none. */
+  private flatParts: FlatPatternView[] = [];
+  private flatSaveTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The part the flat pane asked for (its Export button); null for the dialog's own choice. */
+  private flatWanted: string | null = null;
+  /** The sheet metal parts are being asked for: Flat pattern stays as chosen until they answer. */
+  private flatLoading = false;
 
   /**
    * `assembly` is the host's window onto the live assembly; a host that never
@@ -181,7 +207,9 @@ export class ExportDialog {
         image: this.overlay.querySelector('[data-ref="drawing-preview-image"]')!,
         status: this.overlay.querySelector('[data-ref="drawing-preview-status"]')!,
       },
-      async (body) => toExportResult(await this.client.exportShapes(body)).blob,
+      async (body) => ('flat' in body && body.flat === true
+        ? (await this.client.exportFlatPattern!(body)).blob
+        : toExportResult(await this.client.exportShapes(body as ExportRequestBody)).blob),
     );
     for (const { view: name, label } of DrawingViews.OPTIONS) {
       const option = document.createElement('option');
@@ -214,8 +242,35 @@ export class ExportDialog {
     this.configurationSection = this.overlay.querySelector('[data-ref="configuration-section"]')!;
     this.configurationSelect = this.overlay.querySelector('[data-ref="configuration"]')!;
     this.configurationNote = this.overlay.querySelector('[data-ref="configuration-note"]')!;
+    this.card = this.overlay.querySelector('[data-ref="card"]')!;
+    this.drawingKindSection = this.overlay.querySelector('[data-ref="drawing-kind-section"]')!;
+    this.drawingKindTabs = new ChoiceTabs<DrawingKind>(this.overlay.querySelector('[data-ref="drawing-kind"]')!, [
+      { key: 'model', label: 'Model view', title: 'The solids seen on a plane, hidden lines removed' },
+      { key: 'flat', label: 'Flat pattern', title: 'A sheet metal part unfolded: its outline, cut-outs and bend lines, each on its own layer' },
+    ], 'model');
+    this.viewOptions = this.overlay.querySelector('[data-ref="view-options"]')!;
+    this.flatSection = this.overlay.querySelector('[data-ref="flat-section"]')!;
+    this.flatPartSelect = this.overlay.querySelector('[data-ref="flat-part"]')!;
+    this.flatLayers = new FlatLayerTable(this.overlay.querySelector('[data-ref="flat-layers"]')!);
 
     this.bindEvents();
+  }
+
+  /**
+   * Open on a DXF of a sheet metal part's flat pattern — the flat pane's
+   * Export button: `shapeId` is the part on screen there, chosen in the Part
+   * select. The format stays SVG if that was picked; anything else becomes DXF.
+   */
+  showFlat(target: ExportTarget, shapeId: string | null): void {
+    this.show(target);
+    this.flatWanted = shapeId;
+    if (!DRAWING_FORMATS.has(this.selectedFormat)) {
+      this.pillsContainer.querySelector<HTMLInputElement>('[data-format="dxf"]')!.checked = true;
+      this.setFormat('dxf');
+    }
+    this.drawingKindTabs.setValue('flat');
+    this.syncDrawingSection();
+    this.syncPreview();
   }
 
   /**
@@ -250,8 +305,11 @@ export class ExportDialog {
     // An export still running belongs to the opening before: this one can press Export.
     this.setBusy(false);
     this.session++;
-    // Every opening starts on the row on screen.
+    // Every opening starts on the row on screen, and a drawing on the model's view.
     this.configurationPick = null;
+    this.flatWanted = null;
+    this.drawingKindTabs.setValue('model');
+    void this.loadFlat();
     this.syncDrawingSection();
     // ...and a drawing on the side the model is being looked at from.
     this.drawingViewSelect.value = DrawingViews.facing(this.view?.eyeDirection() ?? null);
@@ -274,7 +332,7 @@ export class ExportDialog {
 
   private buildHTML(): string {
     return `
-      <div class="w-[380px] max-h-[calc(100vh-2rem)] overflow-y-auto bg-base-100 border border-base-content/10 rounded-lg p-5 shadow-[0_4px_24px_rgba(0,0,0,0.5)]">
+      <div data-ref="card" class="${WIDTH_CLASS} max-h-[calc(100vh-2rem)] overflow-y-auto bg-base-100 border border-base-content/10 rounded-lg p-5 shadow-[0_4px_24px_rgba(0,0,0,0.5)]">
         <div class="flex items-center justify-between mb-4">
           <h3 data-ref="title" class="text-sm font-medium text-base-content/90">Export</h3>
           <button data-ref="close-btn" class="btn btn-ghost btn-square btn-xs text-base-content/60">
@@ -336,6 +394,10 @@ export class ExportDialog {
           </div>
 
           <div data-ref="drawing-section" class="hidden flex flex-col gap-3">
+            <div data-ref="drawing-kind-section">
+              <label class="text-xs text-base-content/60 mb-1.5 block">Drawing</label>
+              <div data-ref="drawing-kind" class="join w-full"></div>
+            </div>
             <div>
               <label class="text-xs text-base-content/60 mb-1 block">Preview</label>
               <div data-ref="drawing-preview" class="relative h-[180px] rounded-md border border-base-content/10 bg-white overflow-hidden">
@@ -344,18 +406,27 @@ export class ExportDialog {
               </div>
               <p data-ref="drawing-preview-note" class="hidden mt-1.5 text-[11px] text-base-content/50"></p>
             </div>
-            <div>
-              <label class="text-xs text-base-content/60 mb-1 block">View</label>
-              <select data-ref="drawing-view" class="select select-sm select-bordered w-full"></select>
+            <div data-ref="view-options" class="flex flex-col gap-3">
+              <div>
+                <label class="text-xs text-base-content/60 mb-1 block">View</label>
+                <select data-ref="drawing-view" class="select select-sm select-bordered w-full"></select>
+              </div>
+              <label class="flex items-center justify-between cursor-pointer">
+                <span class="text-xs text-base-content/70">Hidden lines (dashed, on their own layer)</span>
+                <input type="checkbox" data-ref="hidden-lines" class="toggle toggle-sm toggle-primary" />
+              </label>
+              <label class="flex items-center justify-between cursor-pointer">
+                <span class="text-xs text-base-content/70">Tangent edges</span>
+                <input type="checkbox" data-ref="tangent-edges" class="toggle toggle-sm toggle-primary" />
+              </label>
             </div>
-            <label class="flex items-center justify-between cursor-pointer">
-              <span class="text-xs text-base-content/70">Hidden lines (dashed, on their own layer)</span>
-              <input type="checkbox" data-ref="hidden-lines" class="toggle toggle-sm toggle-primary" />
-            </label>
-            <label class="flex items-center justify-between cursor-pointer">
-              <span class="text-xs text-base-content/70">Tangent edges</span>
-              <input type="checkbox" data-ref="tangent-edges" class="toggle toggle-sm toggle-primary" />
-            </label>
+            <div data-ref="flat-section" class="hidden flex flex-col gap-3">
+              <div>
+                <label class="text-xs text-base-content/60 mb-1 block">Part</label>
+                <select data-ref="flat-part" class="select select-sm select-bordered w-full"></select>
+              </div>
+              <div data-ref="flat-layers"></div>
+            </div>
             <div data-ref="stroke-section" class="hidden">
               <label class="text-xs text-base-content/60 mb-1 block">Stroke width (mm)</label>
               <input data-ref="stroke-width" type="number" class="input input-sm input-bordered w-full" value="${DEFAULT_STROKE_WIDTH_MM}" min="${MIN_STROKE_WIDTH_MM}" step="0.05" />
@@ -418,9 +489,113 @@ export class ExportDialog {
     this.syncPreview();
   }
 
-  /** Show the drawing options for a drawing format. */
+  /**
+   * Show the drawing options for a drawing format: the model's view (the
+   * plane, hidden lines, tangent edges) or the flat pattern (the part and
+   * the layer table, the dialog wider for it). Flat pattern is offered for a
+   * part scene's own output, and taken only when it has a sheet metal part.
+   */
   private syncDrawingSection(): void {
-    this.drawingSection.classList.toggle('hidden', !DRAWING_FORMATS.has(this.selectedFormat));
+    const drawing = DRAWING_FORMATS.has(this.selectedFormat);
+    this.drawingSection.classList.toggle('hidden', !drawing);
+    const offered = this.flatOffered();
+    this.drawingKindSection.classList.toggle('hidden', !offered);
+    const none = !this.flatLoading && this.flatParts.length === 0;
+    this.drawingKindTabs.setBlocked('flat', offered && none ? 'This model has no sheet metal part to unfold.' : null);
+    if (!offered || none) {
+      this.drawingKindTabs.setValue('model');
+    }
+    const flat = drawing && this.isFlat();
+    this.viewOptions.classList.toggle('hidden', flat);
+    this.flatSection.classList.toggle('hidden', !flat);
+    this.card.classList.toggle(WIDTH_CLASS, !flat);
+    this.card.classList.toggle(FLAT_WIDTH_CLASS, flat);
+  }
+
+  /** The flat pattern belongs to a part scene's own output, with a host that can unfold. */
+  private flatOffered(): boolean {
+    return this.target.kind === 'shapes' && this.target.fileBase !== undefined && typeof this.client.getFlatPatterns === 'function';
+  }
+
+  /** A DXF or SVG of the flat pattern is what Export writes. */
+  private isFlat(): boolean {
+    return this.drawingKindTabs.value === 'flat' && this.flatOffered() && (this.flatLoading || this.flatParts.length > 0);
+  }
+
+  /** The sheet metal parts of the scene on screen and the project's layer table, asked for at every opening. */
+  private async loadFlat(): Promise<void> {
+    const session = this.session;
+    if (!this.flatOffered()) {
+      this.flatParts = [];
+      this.flatLoading = false;
+      this.syncDrawingSection();
+      return;
+    }
+    this.flatLoading = true;
+    const [parts, table] = await Promise.all([
+      this.client.getFlatPatterns!().catch(() => null),
+      this.client.getFlatExportLayers?.().catch(() => null) ?? Promise.resolve(null),
+    ]);
+    if (session !== this.session) {
+      return;
+    }
+    this.flatLoading = false;
+    this.flatParts = (parts ?? []).filter(part => !part.error);
+    this.renderFlatParts();
+    if (table) {
+      this.flatLayers.setRows(table.layers);
+      this.flatLayers.setStatus(table.problem ? 'The saved table could not be used: the defaults are shown.' : '');
+    }
+    this.syncDrawingSection();
+    this.syncPreview(true);
+  }
+
+  private renderFlatParts(): void {
+    const keep = this.flatWanted ?? this.flatPartSelect.value;
+    this.flatPartSelect.replaceChildren();
+    for (const part of this.flatParts) {
+      const option = document.createElement('option');
+      option.value = part.shapeId;
+      option.textContent = part.label;
+      this.flatPartSelect.appendChild(option);
+    }
+    if (this.flatParts.length > 1) {
+      const all = document.createElement('option');
+      all.value = ALL_FLAT_PARTS;
+      all.textContent = 'All sheet metal parts (one file each)';
+      this.flatPartSelect.appendChild(all);
+    }
+    const values = [...this.flatPartSelect.options].map(option => option.value);
+    this.flatPartSelect.value = values.includes(keep) ? keep : (this.flatParts.length > 1 ? ALL_FLAT_PARTS : values[0] ?? '');
+    this.flatPartSelect.disabled = this.flatParts.length < 2;
+  }
+
+  /** The parts a flat pattern export writes: the one chosen, or every one. */
+  private flatTargets(): FlatPatternView[] {
+    const value = this.flatPartSelect.value;
+    return value === ALL_FLAT_PARTS ? this.flatParts : this.flatParts.filter(part => part.shapeId === value);
+  }
+
+  /** Save the layer table's changes in the project, a moment after the last edit; the preview follows. */
+  private saveFlatLayers(overrides: FlatLayerOverrides | null): void {
+    if (this.flatSaveTimer) {
+      clearTimeout(this.flatSaveTimer);
+    }
+    this.flatLayers.setStatus('Saving…');
+    this.flatSaveTimer = setTimeout(async () => {
+      this.flatSaveTimer = null;
+      try {
+        const saved = await this.client.saveFlatExportLayers!(overrides);
+        if (overrides === null) {
+          this.flatLayers.setRows(saved.layers);
+        }
+        this.flatLayers.setStatus('Saved in this project');
+        this.syncPreview(true);
+      } catch (err: any) {
+        this.flatLayers.setStatus('');
+        this.showError(err?.message ?? String(err));
+      }
+    }, SAVE_DELAY_MS);
   }
 
   private setBusy(busy: boolean): void {
@@ -446,6 +621,18 @@ export class ExportDialog {
     }
     if (!DRAWING_FORMATS.has(this.selectedFormat)) {
       this.preview.pause();
+      return;
+    }
+    if (this.isFlat()) {
+      // The flat of the part chosen — of the first, for every part.
+      const part = this.flatTargets()[0];
+      if (!part) {
+        this.preview.pause();
+        return;
+      }
+      this.previewNote.textContent = this.flatTargets().length > 1 ? 'The preview shows the first part.' : '';
+      this.previewNote.classList.toggle('hidden', this.flatTargets().length < 2);
+      this.preview.show({ format: 'svg', flat: true, part: part.shapeId }, force);
       return;
     }
     const configuration = this.configurationToExport();
@@ -537,7 +724,7 @@ export class ExportDialog {
    * (an assembly's part templates) export what is on screen.
    */
   private configurationsOffered(): boolean {
-    if (this.configurations === null) {
+    if (this.configurations === null || (DRAWING_FORMATS.has(this.selectedFormat) && this.isFlat())) {
       return false;
     }
     return this.target.kind === 'assembly' || this.target.fileBase !== undefined;
@@ -630,6 +817,17 @@ export class ExportDialog {
       control.addEventListener('change', () => this.syncPreview());
     }
 
+    this.drawingKindTabs.onChange = () => {
+      this.syncDrawingSection();
+      this.syncConfigurationControls();
+      this.syncPreview();
+    };
+    this.flatPartSelect.addEventListener('change', () => {
+      this.flatWanted = null;
+      this.syncPreview();
+    });
+    this.flatLayers.onChange = (overrides) => this.saveFlatLayers(overrides);
+
     this.exportBtn.addEventListener('click', () => this.onExport());
   }
 
@@ -639,6 +837,9 @@ export class ExportDialog {
     }
 
     const format = ExportDialog.fileFormat(this.selectedFormat);
+    if (DRAWING_FORMATS.has(format) && this.isFlat()) {
+      return this.exportFlat(format as 'dxf' | 'svg');
+    }
     const options = this.formatOptions(format);
 
     let body: ExportRequestBody;
@@ -738,6 +939,64 @@ export class ExportDialog {
         throw new Error('The archive could not be written.');
       }
       this.finishDelivery(session, outcome === 'cancelled', warnings);
+    } catch (err: any) {
+      if (session === this.session) {
+        this.showError(err?.message ?? String(err));
+      }
+    } finally {
+      if (session === this.session) {
+        this.setBusy(false);
+      }
+    }
+  }
+
+  /**
+   * The flat pattern of the part chosen, or of every sheet metal part one
+   * file each (as the CLI writes them), one after the other with the
+   * progress in the status line. The layer table is the project's, saved as
+   * it was edited. A part that fails stops the run and is named.
+   */
+  private async exportFlat(format: 'dxf' | 'svg'): Promise<void> {
+    const parts = this.flatTargets();
+    const session = this.session;
+    if (parts.length === 0) {
+      this.showError('Choose the part to unfold.');
+      return;
+    }
+    if (this.flatSaveTimer) {
+      // A table edit still on its way: it goes first, so the file follows it.
+      clearTimeout(this.flatSaveTimer);
+      this.flatSaveTimer = null;
+      await this.client.saveFlatExportLayers!(FlatLayerTable.overridesOf(this.flatLayers.value)).catch(() => null);
+    }
+    this.setBusy(true);
+    this.statusEl.classList.remove('hidden');
+    const strokeWidth = format === 'svg' ? this.strokeWidth() : undefined;
+    const { extension, filter } = ExportDialog.fileType(format);
+    try {
+      const warnings: string[] = [];
+      let cancelled = false;
+      for (const [index, part] of parts.entries()) {
+        this.showProgress(parts.length > 1 ? `Exporting ${part.label} (${index + 1} of ${parts.length})...` : 'Exporting...');
+        const body: FlatExportRequestBody = { format, flat: true, part: part.shapeId, ...(strokeWidth !== undefined ? { strokeWidth } : {}) };
+        let result;
+        try {
+          result = await this.client.exportFlatPattern!(body);
+        } catch (err: any) {
+          throw new Error(parts.length > 1 ? `${part.label}: ${err?.message ?? String(err)}` : (err?.message ?? String(err)));
+        }
+        if (session !== this.session) {
+          return;
+        }
+        const name = result.fileName ?? `${this.downloadBase()}-flat${extension}`;
+        const outcome = await deliverFile(result.blob, name, [filter]);
+        if (outcome === 'failed') {
+          throw new Error('The file could not be written.');
+        }
+        cancelled = cancelled || outcome === 'cancelled';
+        warnings.push(...result.warnings.map((warning) => (parts.length > 1 ? `${part.label}: ${warning}` : warning)));
+      }
+      this.finishDelivery(session, cancelled && parts.length === 1, warnings);
     } catch (err: any) {
       if (session === this.session) {
         this.showError(err?.message ?? String(err));

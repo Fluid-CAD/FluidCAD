@@ -34,16 +34,70 @@ export type Curve2D =
   | { kind: 'polyline'; points: Vec2[]; closed: boolean };
 
 /**
- * `visible`: sharp edges and silhouettes the viewer sees. `tangent`: smooth
- * (G1) edges between faces, on request. `hidden`: sharp edges and silhouettes
- * behind the model, on request.
+ * The kinds of line a drawing holds. A model view: `visible`, sharp edges
+ * and silhouettes the viewer sees; `tangent`, smooth (G1) edges between
+ * faces, on request; `hidden`, sharp edges and silhouettes behind the model,
+ * on request. A flat pattern: `outer`, the outline the sheet is cut along;
+ * `inner`, its cut-outs; `bend-up` and `bend-down`, the bend lines by the
+ * way the flange rises seen from above the flat; `bend-extent`, where each
+ * bend's strip starts and ends.
  */
-export type DrawingLayer = 'visible' | 'tangent' | 'hidden';
+export type DrawingLayer = 'visible' | 'tangent' | 'hidden' | 'outer' | 'inner' | 'bend-up' | 'bend-down' | 'bend-extent';
 
 /** Layers from the one that wins an overlap to the one that yields. */
-export const DRAWING_LAYERS: readonly DrawingLayer[] = ['visible', 'tangent', 'hidden'];
+export const DRAWING_LAYERS: readonly DrawingLayer[] = ['visible', 'tangent', 'hidden', 'outer', 'inner', 'bend-up', 'bend-down', 'bend-extent'];
 
 export type DrawingEntity = { layer: DrawingLayer; curve: Curve2D };
+
+/**
+ * How a line is drawn: unbroken, dashed, chain (long dash, short dash — a
+ * centre line), or the model view's hidden-line dashes.
+ */
+export type LineType = 'continuous' | 'dashed' | 'chain' | 'hidden';
+
+/**
+ * The named layer a kind of line is written on and its style: an AutoCAD
+ * colour index (1–255; 7 is black on paper, white on a dark screen) and a
+ * line type. Kinds that share a name share one layer.
+ */
+export type LayerStyle = { name: string; color: number; lineType: LineType };
+
+/** The layers a model view is written on when the drawing names none. */
+export const MODEL_VIEW_STYLES: Readonly<Partial<Record<DrawingLayer, LayerStyle>>> = {
+  visible: { name: 'VISIBLE', color: 7, lineType: 'continuous' },
+  tangent: { name: 'TANGENT', color: 9, lineType: 'continuous' },
+  hidden: { name: 'HIDDEN', color: 8, lineType: 'hidden' },
+};
+
+/** One layer of a written file: its style and the kinds of line it holds, in priority order. */
+export type WrittenLayer = { style: LayerStyle; layers: DrawingLayer[] };
+
+/** The layers a drawing is written on: from `styles`, else the model view's; a kind with neither is a layer of its own name. */
+export class DrawingLayers {
+  static styleOf(drawing: Pick<Drawing2D, 'styles'>, layer: DrawingLayer): LayerStyle {
+    return drawing.styles?.[layer] ?? MODEL_VIEW_STYLES[layer] ?? { name: layer.toUpperCase(), color: 7, lineType: 'continuous' };
+  }
+
+  /**
+   * The layers the entities are on, merged by name (as DXF does: case
+   * aside) in priority order: the first kind of a name gives the layer its
+   * spelling, colour and line type.
+   */
+  static written(drawing: Pick<Drawing2D, 'styles' | 'entities'>): WrittenLayer[] {
+    const used = DRAWING_LAYERS.filter((layer) => drawing.entities.some((e) => e.layer === layer));
+    const out: WrittenLayer[] = [];
+    for (const layer of used) {
+      const style = DrawingLayers.styleOf(drawing, layer);
+      const same = out.find((written) => written.style.name.toUpperCase() === style.name.toUpperCase());
+      if (same) {
+        same.layers.push(layer);
+      } else {
+        out.push({ style, layers: [layer] });
+      }
+    }
+    return out;
+  }
+}
 
 export type DrawingBounds = { min: Vec2; max: Vec2 };
 
@@ -58,6 +112,8 @@ export interface Drawing2D {
   bounds: DrawingBounds | null;
   /** What the reader of the file should know: curves approximated by polylines, … */
   warnings: string[];
+  /** The named layer of each kind of line; a model view names none and is written on its own (`MODEL_VIEW_STYLES`). */
+  styles?: Partial<Record<DrawingLayer, LayerStyle>>;
 }
 
 /**

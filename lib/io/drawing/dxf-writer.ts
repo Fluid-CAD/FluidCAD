@@ -1,7 +1,7 @@
 import type { LengthUnit } from "../../units/units.js";
 import { MM_PER_UNIT } from "../../units/units.js";
-import type { Curve2D, Drawing2D, DrawingLayer } from "./drawing.js";
-import { Curves, DRAWING_LAYERS } from "./drawing.js";
+import type { Curve2D, Drawing2D, DrawingLayer, LineType, WrittenLayer } from "./drawing.js";
+import { Curves, DrawingLayers } from "./drawing.js";
 import { BSplineCurve2D } from "./bspline.js";
 
 /** `$INSUNITS`: the unit one drawing unit stands for. */
@@ -10,17 +10,24 @@ const INSUNITS: Record<LengthUnit, number> = { in: 1, ft: 2, mm: 4, cm: 5, m: 6 
 /** `$MEASUREMENT`: 0 imperial, 1 metric — which linetype and hatch files a reader pairs the drawing with. */
 const MEASUREMENT: Record<LengthUnit, number> = { in: 0, ft: 0, mm: 1, cm: 1, m: 1 };
 
-const LAYER_NAMES: Record<DrawingLayer, string> = { visible: 'VISIBLE', tangent: 'TANGENT', hidden: 'HIDDEN' };
-
-/** AutoCAD colour index per layer: 7 is black/white, 8 and 9 the two greys. */
-const LAYER_COLORS: Record<DrawingLayer, number> = { visible: 7, tangent: 9, hidden: 8 };
-
 const CONTINUOUS = 'Continuous';
-const HIDDEN_LINETYPE = 'HIDDEN';
 
-/** AutoCAD's ISO `HIDDEN` pattern, in millimetres: a dash and a gap. */
-const HIDDEN_DASH_MM = 6.35;
-const HIDDEN_GAP_MM = 3.175;
+/**
+ * The broken line types, by the names AutoCAD's `acadiso.lin` gives them,
+ * with their patterns in millimetres (a dash positive, a gap negative): a
+ * reader that knows the name draws its own, one that does not reads these.
+ * In the order their table entries are written.
+ */
+const BROKEN_LINETYPES: readonly { type: Exclude<LineType, 'continuous'>; name: string; description: string; patternMm: number[] }[] = [
+  { type: 'hidden', name: 'HIDDEN', description: 'Hidden __ __ __ __ __ __ __ __', patternMm: [6.35, -3.175] },
+  { type: 'dashed', name: 'DASHED', description: 'Dashed __  __  __  __  __  __', patternMm: [12.7, -6.35] },
+  { type: 'chain', name: 'CENTER', description: 'Center ____ _ ____ _ ____ _ ____', patternMm: [31.75, -6.35, 6.35, -6.35] },
+];
+
+/** The table name of a line type. */
+function linetypeName(type: LineType): string {
+  return type === 'continuous' ? CONTINUOUS : BROKEN_LINETYPES.find((entry) => entry.type === type)!.name;
+}
 
 /** Decimals a real is written with; trailing zeros are trimmed. */
 const REAL_DECIMALS = 9;
@@ -71,8 +78,18 @@ export class DxfWriter {
     drawing = DxfWriter.readable(drawing);
     const out = new DxfText();
     const handles = new HandleAllocator();
-    const layers = DRAWING_LAYERS.filter((layer) => drawing.entities.some((e) => e.layer === layer));
-    const hidden = layers.includes('hidden');
+    // Layer 0 is always there: a kind of line named "0" is written on it,
+    // with its style, rather than as a second layer of that name.
+    const written = DrawingLayers.written(drawing);
+    const zero = written.find((layer) => layer.style.name === '0') ?? null;
+    const layers = written.filter((layer) => layer !== zero);
+    const nameOf = new Map<DrawingLayer, string>();
+    for (const layer of written) {
+      for (const kind of layer.layers) {
+        nameOf.set(kind, layer.style.name);
+      }
+    }
+    const broken = BROKEN_LINETYPES.filter((entry) => written.some((layer) => layer.style.lineType === entry.type));
 
     // Handles are given out in file order, so the file reads top to bottom
     // with ascending handles and `$HANDSEED` is simply the next one.
@@ -83,7 +100,7 @@ export class DxfWriter {
       ltypeByBlock: handles.next(),
       ltypeByLayer: handles.next(),
       ltypeContinuous: handles.next(),
-      ltypeHidden: hidden ? handles.next() : null,
+      ltypeBroken: broken.map(() => handles.next()),
       layerTable: handles.next(),
       layer0: handles.next(),
       layers: layers.map(() => handles.next()),
@@ -114,8 +131,8 @@ export class DxfWriter {
 
     out.section('TABLES');
     DxfWriter.vportTable(out, drawing, h.vportTable, h.vport);
-    DxfWriter.ltypeTable(out, drawing.unit, h);
-    DxfWriter.layerTable(out, layers, h);
+    DxfWriter.ltypeTable(out, drawing.unit, broken, h);
+    DxfWriter.layerTable(out, zero, layers, h);
     DxfWriter.styleTable(out, h.styleTable, h.style);
     out.table('VIEW', h.viewTable, 0);
     out.endTable();
@@ -133,7 +150,7 @@ export class DxfWriter {
 
     out.section('ENTITIES');
     drawing.entities.forEach((entity, index) => {
-      DxfWriter.entity(out, entity.curve, LAYER_NAMES[entity.layer], h.entities[index], h.modelSpaceRecord);
+      DxfWriter.entity(out, entity.curve, nameOf.get(entity.layer)!, h.entities[index], h.modelSpaceRecord);
     });
     out.endSection();
 
@@ -233,7 +250,8 @@ export class DxfWriter {
   private static ltypeTable(
     out: DxfText,
     unit: LengthUnit,
-    h: { ltypeTable: string; ltypeByBlock: string; ltypeByLayer: string; ltypeContinuous: string; ltypeHidden: string | null },
+    broken: typeof BROKEN_LINETYPES,
+    h: { ltypeTable: string; ltypeByBlock: string; ltypeByLayer: string; ltypeContinuous: string; ltypeBroken: string[] },
   ): void {
     const record = (handle: string, name: string, description: string, pattern: number[]) => {
       out.text(0, 'LTYPE');
@@ -252,20 +270,25 @@ export class DxfWriter {
         out.int(74, 0);
       }
     };
-    out.table('LTYPE', h.ltypeTable, h.ltypeHidden ? 4 : 3);
+    out.table('LTYPE', h.ltypeTable, 3 + broken.length);
     record(h.ltypeByBlock, 'ByBlock', '', []);
     record(h.ltypeByLayer, 'ByLayer', '', []);
     record(h.ltypeContinuous, CONTINUOUS, 'Solid line', []);
-    if (h.ltypeHidden) {
-      // The pattern is a length: sized in the drawing's own unit, so a dash
-      // is the same 6.35 mm on paper whatever the document counts in.
-      const perUnit = 1 / MM_PER_UNIT[unit];
-      record(h.ltypeHidden, HIDDEN_LINETYPE, 'Hidden __ __ __ __ __ __ __ __', [HIDDEN_DASH_MM * perUnit, -HIDDEN_GAP_MM * perUnit]);
-    }
+    // A pattern is a length: sized in the drawing's own unit, so a dash is
+    // the same length on paper whatever the document counts in.
+    const perUnit = 1 / MM_PER_UNIT[unit];
+    broken.forEach((entry, index) => {
+      record(h.ltypeBroken[index], entry.name, entry.description, entry.patternMm.map((length) => length * perUnit));
+    });
     out.endTable();
   }
 
-  private static layerTable(out: DxfText, layers: DrawingLayer[], h: { layerTable: string; layer0: string; layers: string[] }): void {
+  /**
+   * Layer 0, then one record per layer: its colour (group 62) and line type
+   * (group 6). The entities leave both to their layer ("by layer"), which is
+   * what CAM programs sort a drawing by.
+   */
+  private static layerTable(out: DxfText, zero: WrittenLayer | null, layers: WrittenLayer[], h: { layerTable: string; layer0: string; layers: string[] }): void {
     const record = (handle: string, name: string, color: number, linetype: string) => {
       out.text(0, 'LAYER');
       out.text(5, handle);
@@ -279,9 +302,9 @@ export class DxfWriter {
       out.int(370, -3);
     };
     out.table('LAYER', h.layerTable, layers.length + 1);
-    record(h.layer0, '0', 7, CONTINUOUS);
+    record(h.layer0, '0', zero?.style.color ?? 7, zero ? linetypeName(zero.style.lineType) : CONTINUOUS);
     layers.forEach((layer, index) => {
-      record(h.layers[index], LAYER_NAMES[layer], LAYER_COLORS[layer], layer === 'hidden' ? HIDDEN_LINETYPE : CONTINUOUS);
+      record(h.layers[index], layer.style.name, layer.style.color, linetypeName(layer.style.lineType));
     });
     out.endTable();
   }

@@ -1023,6 +1023,7 @@ export const DISPLAY_TYPE_BY_CALLEE: Record<string, string> = {
   tab: 'Tab',
   flange: 'Flange',
   contourFlange: 'Contour Flange',
+  flatPattern: 'Flat Pattern',
   fill: 'Fill',
   deleteFace: 'Delete Face',
   plane: 'Plane',

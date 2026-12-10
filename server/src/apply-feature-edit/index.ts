@@ -95,6 +95,12 @@ export {
   type ContourFlangeSide,
 } from './features/contour-flange.ts';
 export {
+  FLAT_PATTERN_CALLEE,
+  renderFlatPatternStatement,
+  validFlatPatternOptions,
+  type FlatPatternEditOptions,
+} from './features/flat-pattern.ts';
+export {
   HOLE_FITS,
   HoleRefSlots,
   renderHolePlacementExprs,

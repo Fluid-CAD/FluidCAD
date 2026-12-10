@@ -489,6 +489,31 @@ export function writeProjectUnit(workspacePath: string, unit: LengthUnit): strin
   return mergeIntoProjectConfig(workspacePath, { unit });
 }
 
+/**
+ * The flat pattern export's layer table the project saved — the changes to
+ * the default table, by kind of line, as `fluidcad.json` holds them beside
+ * the unit:
+ *
+ * ```json
+ * { "unit": "mm", "flatExport": { "layers": { "outer": { "color": 6 }, "bend-up": { "lineType": "chain" } } } }
+ * ```
+ *
+ * Read as it is written: the engine's `FlatLayers.check` is what judges it
+ * (this module stays dependency-free). Null when the project saved none.
+ */
+export function readFlatExportLayers(workspacePath: string): unknown {
+  const record = readConfigRecord(workspacePath);
+  const flatExport = record ? asRecord(record.flatExport) : null;
+  return flatExport && flatExport.layers !== undefined ? flatExport.layers : null;
+}
+
+/** Save the layer table's changes (null: back to the defaults), keeping every other key of `flatExport` and of the file. */
+export function writeFlatExportLayers(workspacePath: string, layers: Record<string, unknown> | null): string {
+  const flatExport = { ...(asRecord(readConfigRecord(workspacePath)?.flatExport) ?? {}), layers: layers ?? undefined };
+  const kept = Object.values(flatExport).some(value => value !== undefined);
+  return mergeIntoProjectConfig(workspacePath, { flatExport: kept ? flatExport : undefined });
+}
+
 /** Write the whole `materials` map into the workspace's `fluidcad.json`, keeping every other key. */
 export function writeProjectMaterials(workspacePath: string, materials: ProjectMaterials): string {
   return mergeIntoProjectConfig(workspacePath, { materials });

@@ -78,6 +78,7 @@ import type { ThickenEdit, ThickenEditOptions } from './features/thicken.ts';
 import type { TabEdit, TabEditOptions } from './features/tab.ts';
 import type { FlangeEdit, FlangeEditOptions } from './features/flange.ts';
 import type { ContourFlangeEdit, ContourFlangeEditOptions } from './features/contour-flange.ts';
+import type { FlatPatternEditOptions } from './features/flat-pattern.ts';
 import type { WrapEditOptions } from './features/wrap.ts';
 import type { HoleFastenSpec, HolePlacementSpec, HoleValueOptions } from './features/hole.ts';
 import type { HoleEditOptions } from './features/hole.ts';
@@ -91,7 +92,7 @@ import type { BooleanSlot, TextSlot } from './value-slots.ts';
  * here so the transform stays a dependency-free string function.
  */
 export type ApplyFeatureEditSpec = {
-  feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'text' | 'wrap' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'project' | 'offset' | 'rib' | 'connector' | 'expose' | 'part' | 'section' | 'hole' | 'split' | 'color' | 'custom' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face' | 'sheet-metal-rules' | 'tab' | 'flange' | 'contour-flange';
+  feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'text' | 'wrap' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'project' | 'offset' | 'rib' | 'connector' | 'expose' | 'part' | 'section' | 'hole' | 'split' | 'color' | 'custom' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face' | 'sheet-metal-rules' | 'tab' | 'flange' | 'contour-flange' | 'flat-pattern';
   /** Numeric parameter (radius/distance/thickness); absent for sketch. */
   value?: ValueExpr;
   /**
@@ -157,6 +158,12 @@ export type ApplyFeatureEditSpec = {
   flange?: FlangeEditOptions;
   /** Contour-flange-only payload: the profile a bound sketch (producers[0]), the edges selector parts — none for one that starts a part. */
   contourFlange?: ContourFlangeEditOptions;
+  /**
+   * Flat-pattern-only payload: the face that lies on the bench is the one
+   * selector part; `replace` names the flatPattern statement it takes the
+   * place of, removed in the same edit.
+   */
+  flatPattern?: FlatPatternEditOptions;
   /**
    * Where a create that references no existing code lands in its scope —
    * the active part's body, or the file's top level without one: at the

@@ -1,0 +1,116 @@
+import { Router } from 'express';
+import { FlatLayers } from '../../../lib/dist/io/drawing/flat-layers.js';
+import type { FlatLayerOverrides } from '../../../lib/dist/io/drawing/flat-layers.js';
+import type { FluidCadServer } from '../fluidcad-server/index.ts';
+import { readFlatExportLayers, writeFlatExportLayers } from '../project-config.ts';
+
+/**
+ * The layer table the project saved, checked: the changes to the default
+ * table, or none when the project saved none or what it saved cannot be
+ * read (`problem` then says why, and the defaults are used).
+ */
+export function projectFlatLayers(workspacePath: string): { layers: FlatLayerOverrides; problem: string | null } {
+  if (!workspacePath) {
+    return { layers: {}, problem: null };
+  }
+  const saved = readFlatExportLayers(workspacePath);
+  if (saved === null) {
+    return { layers: {}, problem: null };
+  }
+  const problem = FlatLayers.check(saved);
+  return problem ? { layers: {}, problem: `fluidcad.json flatExport.layers: ${problem}` } : { layers: saved as FlatLayerOverrides, problem: null };
+}
+
+/**
+ * The flat pane's data and the export's layer table (step 15).
+ *
+ * - `GET /api/flat-pattern` — every sheet metal part of the current scene
+ *   unfolded (`FlatPatternView`): the drawing seen from above with the fixed
+ *   face on the bench, the bend table's rows, each wall's and bend's faces
+ *   in the folded part (for cross-highlighting), and the error of a part
+ *   that cannot be unfolded with the faces to show. Parts that are not
+ *   sheet metal are left out. The engine caches the patterns, so the pane
+ *   asks again after every render.
+ * - `GET /api/project/flat-export` — the layer table the export uses: the
+ *   resolved rows (`layers`), the project's saved changes (`overrides`) and
+ *   the defaults.
+ * - `PUT /api/project/flat-export` — `{ layers }` saves the changes in the
+ *   project's `fluidcad.json`, beside the unit; `{ layers: null }` goes back
+ *   to the defaults. A table that cannot be used is a 400 that says why.
+ */
+export function createFlatPatternRouter(fluidCadServer: Pick<FluidCadServer, 'getFlatPatterns'>, workspacePath: string): Router {
+  const router = Router();
+
+  router.get('/flat-pattern', (_req, res) => {
+    try {
+      const parts = fluidCadServer.getFlatPatterns();
+      if (parts === null) {
+        res.status(404).json({ error: 'No active scene, or an engine that predates flat patterns.' });
+        return;
+      }
+      res.json({ parts });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || String(err) });
+    }
+  });
+
+  router.get('/project/flat-export', (_req, res) => {
+    const { layers, problem } = projectFlatLayers(workspacePath);
+    res.json({
+      layers: FlatLayers.resolve(layers),
+      overrides: layers,
+      defaults: FlatLayers.DEFAULTS,
+      labels: FlatLayers.LABELS,
+      ...(problem ? { problem } : {}),
+    });
+  });
+
+  router.put('/project/flat-export', (req, res) => {
+    const { layers } = req.body ?? {};
+    if (layers !== null) {
+      const problem = FlatLayers.check(layers);
+      if (problem || layers === undefined) {
+        res.status(400).json({ error: problem ?? 'Send { layers }: the changes to the default table by kind of line, or null for the defaults.' });
+        return;
+      }
+    }
+    if (!workspacePath) {
+      res.status(409).json({ error: 'No workspace is open — there is no fluidcad.json to write.' });
+      return;
+    }
+    try {
+      // Only what differs from the defaults is saved, so a table reset cell by cell leaves nothing behind.
+      const changes = layers === null ? null : changedCells(layers as FlatLayerOverrides);
+      const configPath = writeFlatExportLayers(workspacePath, changes && Object.keys(changes).length > 0 ? changes : null);
+      const saved = projectFlatLayers(workspacePath).layers;
+      res.json({ layers: FlatLayers.resolve(saved), overrides: saved, configPath });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || String(err) });
+    }
+  });
+
+  return router;
+}
+
+/** The cells of `layers` that differ from the defaults, by kind. */
+function changedCells(layers: FlatLayerOverrides): Record<string, Record<string, unknown>> {
+  const out: Record<string, Record<string, unknown>> = {};
+  for (const kind of FlatLayers.KINDS) {
+    const change = layers[kind];
+    if (!change) {
+      continue;
+    }
+    const defaults = FlatLayers.defaultOf(kind) as Record<string, unknown>;
+    const cells: Record<string, unknown> = {};
+    for (const [cell, value] of Object.entries(change)) {
+      const normalized = cell === 'name' && typeof value === 'string' ? value.trim() : value;
+      if (normalized !== undefined && normalized !== defaults[cell]) {
+        cells[cell] = normalized;
+      }
+    }
+    if (Object.keys(cells).length > 0) {
+      out[kind] = cells;
+    }
+  }
+  return out;
+}

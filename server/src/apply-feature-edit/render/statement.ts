@@ -35,6 +35,7 @@ import { renderThickenStatement } from '../features/thicken.ts';
 import { renderCreatedTab } from '../features/tab.ts';
 import { renderCreatedFlange } from '../features/flange.ts';
 import { CONTOUR_FLANGE_CALLEE, renderCreatedContourFlange } from '../features/contour-flange.ts';
+import { FLAT_PATTERN_CALLEE, renderFlatPatternStatement } from '../features/flat-pattern.ts';
 import { renderSheetMetalRulesStatement, SHEET_METAL_RULES_CALLEE } from '../features/sheet-metal-rules.ts';
 import { renderWrapStatement } from '../features/wrap.ts';
 import { partToolCallee } from '../parse/parsed-statement.ts';
@@ -62,6 +63,9 @@ export function statementCallee(spec: ApplyFeatureEditSpec): string {
   }
   if (spec.feature === 'contour-flange') {
     return CONTOUR_FLANGE_CALLEE;
+  }
+  if (spec.feature === 'flat-pattern') {
+    return FLAT_PATTERN_CALLEE;
   }
   return partToolCallee(spec.feature) ?? spec.feature;
 }
@@ -153,6 +157,9 @@ export function buildStatement(
   }
   if (spec.feature === 'contour-flange') {
     return renderCreatedContourFlange(spec.contourFlange!, spec.parts, i => bindings[i].varName);
+  }
+  if (spec.feature === 'flat-pattern') {
+    return renderFlatPatternStatement(spec.parts, i => bindings[i].varName);
   }
   if (spec.feature === COMPOSITE_CURVE_FEATURE) {
     return renderCompositeCurveStatement(spec.compositeCurve!, spec.parts, i => bindings[i].varName);

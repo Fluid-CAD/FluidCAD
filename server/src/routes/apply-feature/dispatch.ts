@@ -20,6 +20,7 @@ import { handleSheetMetalRules } from './handlers/sheet-metal-rules.ts';
 import { handleTab } from './handlers/tab.ts';
 import { handleFlange } from './handlers/flange.ts';
 import { handleContourFlange } from './handlers/contour-flange.ts';
+import { handleFlatPattern } from './handlers/flat-pattern.ts';
 import { handleCompositeCurve } from './handlers/composite-curve.ts';
 import { handleThicken } from './handlers/thicken.ts';
 import { handleOffsetSurface } from './handlers/offset-surface.ts';
@@ -237,6 +238,13 @@ export function registerApplyFeatureEndpoint(router: Router, services: ApplyFeat
     // that states none, as a tab does.
     if (feature === 'contour-flange') {
       await handleContourFlange(ctx, req, res);
+      return;
+    }
+
+    // The flat pattern — `flatPattern(face)` — takes the face picked in the
+    // model that lies on the bench; it may replace the part's statement.
+    if (feature === 'flat-pattern') {
+      await handleFlatPattern(ctx, req, res);
       return;
     }
 

@@ -23,6 +23,7 @@ import { createTimelineRouter } from './routes/timeline.ts';
 import { createSketchEditsRouter } from './routes/sketch-edits.ts';
 import { createApplyFeatureRouter } from './routes/apply-feature/index.ts';
 import { createExportRouter } from './routes/export.ts';
+import { createFlatPatternRouter } from './routes/flat-pattern.ts';
 import { createScreenshotRouter } from './routes/screenshot.ts';
 import { createConfigurationScreenshot } from './routes/screenshot-configuration.ts';
 import { createPreferencesRouter } from './routes/preferences.ts';
@@ -343,6 +344,7 @@ app.use('/api', createApplyFeatureRouter(fluidCadServer, sendToHost, {
   dispatcher: editDispatcher, callees: sceneCallees, catalog: featureCatalog, globals: globalParamCatalog,
 }));
 app.use('/api', createExportRouter(fluidCadServer, WORKSPACE_PATH));
+app.use('/api', createFlatPatternRouter(fluidCadServer, WORKSPACE_PATH));
 app.use('/api', createShareRouter(fluidCadServer, WORKSPACE_PATH, PACKAGE_VERSION));
 app.use('/api', createScreenshotRouter(
   requestScreenshot,

@@ -42,6 +42,9 @@ import {
   type SceneValidationOutcome,
   type ValidateSceneRequest,
   type RenderDetail,
+  type FlatPatternView,
+  type FlatPatternExportRequest,
+  type FlatPatternExportOutcome,
   FeatureKey,
 } from '../../../lib/dist/index.js';
 import { scanFileForParts, type PartScanResult, type ScanOptions } from '../part-catalog/scan.ts';
@@ -2546,6 +2549,41 @@ export class FluidCadServer {
       };
     }
     return exported;
+  }
+
+  /**
+   * The flat pattern of every sheet metal part of the current scene, as the
+   * flat pane draws it (`SceneManager.flatPatterns`); null when nothing is
+   * rendered, and for an engine that predates flat patterns.
+   */
+  getFlatPatterns(): FlatPatternView[] | null {
+    const scene = this.currentFileName ? this.previousScenes.get(this.currentFileName) : undefined;
+    if (!scene || !this.sceneManager || typeof this.sceneManager.flatPatterns !== 'function') {
+      return null;
+    }
+    return this.sceneManager.flatPatterns(scene);
+  }
+
+  /**
+   * One sheet metal part's flat pattern of the current scene as a DXF or
+   * SVG (`SceneManager.exportFlatPattern`), named after the current file.
+   * Null when nothing is rendered; a refusal for an engine that predates
+   * flat patterns.
+   */
+  exportFlatPattern(request: Omit<FlatPatternExportRequest, 'baseName'>): FlatPatternExportOutcome | null {
+    const scene = this.currentFileName ? this.previousScenes.get(this.currentFileName) : undefined;
+    if (!scene || !this.sceneManager) {
+      return null;
+    }
+    if (typeof this.sceneManager.exportFlatPattern !== 'function') {
+      return {
+        ok: false,
+        status: 422,
+        reason: "This workspace's FluidCAD engine cannot export flat patterns: it predates them. Update the fluidcad package the workspace uses.",
+      };
+    }
+    const baseName = basename(this.currentFileName).replace(/(\.(part|assembly|fluid))?\.js$/, '') || 'export';
+    return this.sceneManager.exportFlatPattern(scene, { ...request, baseName });
   }
 
   /**

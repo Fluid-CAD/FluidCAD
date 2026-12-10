@@ -1,15 +1,18 @@
 // The generic create path: validate, bind producers, render and land the statement.
 
 import {
+  chainRootCallee,
   declarationImports,
   declareParamStatements,
   declareParamStatementsFor,
+  enclosingStatementOf,
   ensureSymbolImport,
   findEditableCallAt,
   findEnclosingPart,
   findPartAt,
   getJavaScriptParser,
   indentOf,
+  removeStatementNode,
   spliceCode,
   splitLines,
 } from '../../code-editor/index.ts';
@@ -37,6 +40,7 @@ import {
 import { tabCreateError } from '../features/tab.ts';
 import { flangeCreateError } from '../features/flange.ts';
 import { contourFlangeCreateError } from '../features/contour-flange.ts';
+import { FLAT_PATTERN_CALLEE, flatPatternCreateError } from '../features/flat-pattern.ts';
 import { relocateCallLines } from '../call-site-relocation.ts';
 import { fillCreateError } from '../features/fill.ts';
 import { deleteFaceCreateError } from '../features/delete-face.ts';
@@ -256,6 +260,16 @@ export async function applyCreateEdit(
     const refusal = contourFlangeCreateError(spec);
     if (refusal) {
       return { newCode: code, error: refusal };
+    }
+  } else if (spec.feature === 'flat-pattern') {
+    // One face, a selector part. A statement it replaces goes first, in the
+    // same edit; the create then runs on the code without it.
+    const refusal = flatPatternCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
+    }
+    if (spec.flatPattern!.replace) {
+      return replaceFlatPattern(code, spec, extras);
     }
   } else if (spec.feature === 'bridge') {
     // Each end an edge's selector part or a bound curve with its start or
@@ -886,6 +900,43 @@ export async function applyCreateEdit(
     result = await ensureSymbolImport(result, symbol, moduleForImport(symbol));
   }
   return { newCode: result };
+}
+
+/**
+ * The flat pane's "Set" on a part whose flat pattern names a face already:
+ * the old `flatPattern(…)` statement is removed and the new one written, as
+ * one edit. The rows the removal took away shift every producer below it up
+ * (the old statement is no producer: nothing can read it), then the create
+ * runs on the code without it.
+ */
+async function replaceFlatPattern(
+  code: string,
+  spec: ApplyFeatureEditSpec,
+  extras: { foreignArgs?: string[]; callees?: FeatureCallees },
+): Promise<ApplyFeatureEditResult> {
+  const replace = spec.flatPattern!.replace!;
+  const parser = await getJavaScriptParser();
+  const tree = parser.parse(code);
+  const lines = splitLines(code);
+  const call = findEditableCallAt(tree, lines, replace.line);
+  const statement = call && chainRootCallee(call) === FLAT_PATTERN_CALLEE ? enclosingStatementOf(call) : null;
+  if (!statement) {
+    return {
+      newCode: code,
+      error: `no ${FLAT_PATTERN_CALLEE}() statement found at line ${replace.line} — is the file in sync with the last render?`,
+    };
+  }
+  const without = removeStatementNode(code, lines, statement);
+  const removedRows = lines.length - splitLines(without).length;
+  const lastRow = statement.endPosition.row + 1;
+  const shift = <T extends { line: number }>(loc: T): T => (loc.line > lastRow ? { ...loc, line: loc.line - removedRows } : loc);
+  const created = await applyCreateEdit(without, {
+    ...spec,
+    flatPattern: { replace: null },
+    producers: spec.producers.map(shift),
+    ...(spec.activePart ? { activePart: shift(spec.activePart) } : {}),
+  }, extras);
+  return created.error ? { newCode: code, error: created.error } : created;
 }
 
 /**

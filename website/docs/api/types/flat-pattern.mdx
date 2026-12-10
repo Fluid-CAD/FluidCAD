@@ -1,0 +1,45 @@
+---
+sidebar_position: 12.79968
+title: "FlatPattern"
+description: "The FlatPattern type. Extends SceneObject."
+---
+
+# FlatPattern
+
+Extends [`SceneObject`](/docs/api/types/scene-object)
+
+
+<details>
+<summary>Inherited from [`SceneObject`](/docs/api/types/scene-object)</summary>
+
+### name()
+
+```ts
+name(value: string): this
+```
+
+Sets a custom display name for this object, overriding the default type-based name.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `value` | string | The display name to assign. |
+
+
+</details>
+
+## Methods
+
+### part()
+
+```ts
+part(body: SceneObject): this
+```
+
+Names the sheet metal part the statement is about: needed when
+`flatPattern()` is given no face and the file holds more than one
+sheet metal part. With a face, the face must be on this part.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `body` | [SceneObject](/docs/api/types/scene-object) | The feature that built the part, e.g. its first tab. |
+

@@ -1,0 +1,53 @@
+---
+sidebar_position: 5
+title: "flatPattern"
+description: "States that the part's flat pattern keeps its defaults: the part's first wall stays fixed, the face its sketch is drawn on lying on the bench. It records nothing; the flat pattern needs no statement at all."
+---
+
+import flatPattern_basicExample from '!!raw-loader!../../_examples/flatPattern-basic.js';
+import CodeBlock from '@theme/CodeBlock';
+
+# flatPattern()
+
+States that the part's flat pattern keeps its defaults: the part's
+first wall stays fixed, the face its sketch is drawn on lying on the
+bench. It records nothing; the flat pattern needs no statement at all.
+
+**Returns**: [**`FlatPattern`**](/docs/api/types/flat-pattern)
+
+:::tip
+See the [guide](/docs/sheet-metal/flat-pattern) for detailed usage examples.
+:::
+
+## Signatures
+
+```ts
+flatPattern(): FlatPattern
+```
+
+States that the part's flat pattern keeps its defaults: the part's
+first wall stays fixed, the face its sketch is drawn on lying on the
+bench. It records nothing; the flat pattern needs no statement at all.
+
+---
+
+```ts
+flatPattern(face: SceneObject): FlatPattern
+```
+
+Chooses the wall that stays fixed when the part is unfolded: the wall
+`face` is on. That face lies on the bench and the flat is seen from
+above it, so a bend whose flange rises toward the viewer is Up. The
+statement builds nothing: the flat pane, the bend table and the DXF and
+SVG exports read it.
+
+The flat pattern itself is computed from the folded part whenever it
+is shown or exported, so it is never out of date.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `face` | [SceneObject](/docs/api/types/scene-object) | One flat face of a wall, e.g. `base.startFaces()`. |
+
+## Examples
+
+<CodeBlock language="js">{flatPattern_basicExample}</CodeBlock>

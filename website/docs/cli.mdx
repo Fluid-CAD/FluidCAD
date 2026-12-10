@@ -28,8 +28,8 @@ A global install (`npm install -g fluidcad`) is not supported — the engine and
 | [`fluidcad serve`](#fluidcad-serve) | Open one project in the browser and watch its workspace |
 | [`fluidcad export step`](#fluidcad-export-step) | Write a STEP file |
 | [`fluidcad export stl`](#fluidcad-export-stl) | Write an STL mesh |
-| [`fluidcad export dxf`](#fluidcad-export-dxf) | Write a 2D drawing of one view as a DXF file |
-| [`fluidcad export svg`](#fluidcad-export-svg) | Write a 2D drawing of one view as an SVG file |
+| [`fluidcad export dxf`](#fluidcad-export-dxf) | Write a 2D drawing of one view, or the [flat pattern](#flat-patterns) of each sheet metal part, as a DXF file |
+| [`fluidcad export svg`](#fluidcad-export-svg) | Write a 2D drawing of one view, or the [flat pattern](#flat-patterns) of each sheet metal part, as an SVG file |
 | [`fluidcad export png`](#fluidcad-export-png) | Capture a PNG of the viewport |
 | [`fluidcad package init`](#fluidcad-package-init) | Make this project a package: write the `package` block of `fluidcad.json` |
 | [`fluidcad version`](#fluidcad-version) | Raise the package's version |
@@ -364,13 +364,16 @@ Writes a 2D drawing: the model as it looks from one side, drawn flat on a standa
 
 | Flag | Description | Default |
 |------|-------------|---------|
-| `--plane <name>` | The plane the model is drawn on, by view name or axis name. Required | — |
+| `--plane <name>` | The plane the model is drawn on, by view name or axis name. Required, unless `--flat` | — |
 | `--hidden-lines` | Draw the edges behind the model too, dashed, on the `HIDDEN` layer | _off_ |
 | `--tangent-edges` | Draw smooth edges, such as a fillet's borders, on the `TANGENT` layer | _off_ |
 | `--shapes <ids...>` | Draw a subset of the scene's shapes | Every solid and surface (an assembly: the [whole assembly](#assemblies)) |
 | `--list-shapes` | Print the scene's shapes and exit without exporting | — |
 | `--configuration <name>` | Draw this [configuration](/docs/part/configurations) (`Default` for the `param()` literals) | The one on screen |
 | `--all-configurations` | Write one file per configuration: `<model>-<view>.dxf` for Default, `<model>-<Row>-<view>.dxf` per row | — |
+| `--flat` | Write the [flat pattern](#flat-patterns) of every sheet metal part instead of a view, one file each | _off_ |
+| `--layer <kind=changes>` | With `--flat`: change one kind of line's layer for this export. Repeatable | The project's table |
+| `--bend-lines <on\|off>` | With `--flat`: write the bend lines or leave them out | The project's table |
 
 `--plane` takes one of six planes, each under two names:
 
@@ -397,7 +400,7 @@ Writes the same 2D drawing as [`export dxf`](#fluidcad-export-dxf), as an SVG si
 
 | Flag | Description | Default |
 |------|-------------|---------|
-| `--plane <name>` | The plane the model is drawn on, by view name or axis name, as for [`export dxf`](#fluidcad-export-dxf). Required | — |
+| `--plane <name>` | The plane the model is drawn on, by view name or axis name, as for [`export dxf`](#fluidcad-export-dxf). Required, unless `--flat` | — |
 | `--hidden-lines` | Draw the edges behind the model too, dashed, in the `hidden` group | _off_ |
 | `--tangent-edges` | Draw smooth edges, such as a fillet's borders, in the `tangent` group | _off_ |
 | `--stroke-width <mm>` | Width of the lines on paper, in millimetres | `0.25` |
@@ -406,6 +409,7 @@ Writes the same 2D drawing as [`export dxf`](#fluidcad-export-dxf), as an SVG si
 | `--list-shapes` | Print the scene's shapes and exit without exporting | — |
 | `--configuration <name>` | Draw this [configuration](/docs/part/configurations) (`Default` for the `param()` literals) | The one on screen |
 | `--all-configurations` | Write one file per configuration: `<model>-<view>.svg` for Default, `<model>-<Row>-<view>.svg` per row | — |
+| `--flat`, `--layer`, `--bend-lines` | The [flat pattern](#flat-patterns), as for `export dxf`; `--stroke-width` and `--margin` set its page too | — |
 
 ```bash
 npx fluidcad export svg --plane top                        # bracket-top.svg
@@ -414,6 +418,31 @@ npx fluidcad export svg --plane top --stroke-width 0.01 --margin 0 -o build/brac
 ```
 
 The file name follows the view as for `export dxf`, and an assembly file cannot be drawn as a whole yet: pass `--shapes` to draw one of its parts.
+
+### Flat patterns
+
+`export dxf --flat` and `export svg --flat` write the [flat pattern](/docs/sheet-metal/flat-pattern) of every sheet metal part of the model, one file each, as the [export dialog](/docs/import-export/export#flat-pattern) does with **All sheet metal parts**:
+
+```bash
+npx fluidcad export dxf --flat                                   # tray-flat.dxf
+npx fluidcad export svg --flat -o build/parts.svg                # build/parts-l-bracket.svg, build/parts-u-channel.svg
+npx fluidcad export dxf --flat --layer outer=name:CUT,color:6 --layer inner=name:CUT,color:6
+npx fluidcad export dxf --flat --layer bend-extent=export:on --bend-lines off
+```
+
+Without `-o`, a file is named `<model>-flat.dxf`, or `<model>-<part>-flat.dxf` when the model has several sheet metal parts. With `-o` and one part, the file is that path; with several, the path minus its extension is the base name and each part's name follows it. Each flat is seen from above with the fixed face on the bench; `flatPattern(face)` in the model chooses that face. A part that cannot be unfolded fails the export with its message, and no file is written.
+
+The layers are the project's table (saved by the export dialog in `fluidcad.json`), over the defaults. `--layer` changes one kind for this export and may be given once per kind:
+
+| Kind | Default layer | Keys |
+|------|---------------|------|
+| `outer` | `OUTER`, color 7, continuous | `name:<text>` |
+| `inner` | `INNER`, color 7, continuous | `color:<1-255>` (an AutoCAD Color Index) |
+| `bend-up` | `BEND_UP`, color 5, dashed | `linetype:continuous`, `dashed` or `chain` |
+| `bend-down` | `BEND_DOWN`, color 1, dashed | `export:on` or `off` |
+| `bend-extent` | `BEND_EXTENT`, color 8, continuous, not exported | |
+
+`--bend-lines off` leaves out both bend lines, as `--layer bend-up=export:off --layer bend-down=export:off` would. `--plane`, `--hidden-lines`, `--tangent-edges`, `--shapes`, `--list-shapes`, `--configuration` and `--all-configurations` are views of the model and are refused with `--flat`.
 
 ### Picking shapes
 

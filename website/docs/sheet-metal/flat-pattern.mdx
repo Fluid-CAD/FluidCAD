@@ -1,0 +1,144 @@
+---
+sidebar_position: 5
+title: "Flat Pattern"
+---
+
+import {ExplainedCode} from '@site/src/components/docs/ExplainedCode';
+import {UiFigure} from '@site/src/components/docs/UiFigure';
+import flatTray from '!!raw-loader!./_examples/flat-pattern-tray.js';
+
+# Flat Pattern
+
+The flat pattern is a sheet metal part unfolded: the one flat outline cut from the sheet before it is bent, with its holes, its reliefs and a line where each bend goes. FluidCAD works it out from the folded part each time it is shown or exported, so it always matches the model. There is nothing to add to the part to get one.
+
+## Showing the flat
+
+1. Open a part with a sheet metal body. Here, the tray of the [Flange](/docs/sheet-metal/flange#several-edges) page with a hole cut through its base.
+2. Open the **Sheet Metal** menu on the toolbar and click **Flat Pattern**. The view splits: the model stays on the left, framed again in the room the flat and the History panel leave it, and every tool keeps working on it; the flat opens on the right, with the bend table under it.
+3. Click **Flat Pattern** again, or **×** in the pane, to close it. The model is framed again in the whole view.
+
+<UiFigure
+  src="/img/docs/ui/flat-pattern-pane.png"
+  alt="The tray in the model view on the left, its flat pattern on the right: a cross-shaped outline with a round hole, four numbered bend lines, the Fixed pin, the overall size and the bend table"
+  markers={[
+    {n: 1, x: 56.3, y: 50, label: 'Splitter', description: 'Drag it to share the room between the model and the flat. The model is framed again when you let go.'},
+    {n: 2, x: 84.5, y: 17.5, label: 'Fixed and Set', description: 'The wall that stays fixed, (default) until you choose one. Set picks it on the model: see below.'},
+    {n: 3, x: 94.9, y: 17.5, label: 'Bend extents, Fit, Export, Close', description: 'Bend extents shows or hides the thin lines where each bend starts and ends. Fit fits the whole flat in the pane again (drag in the pane to pan, use the wheel to zoom). Export opens the export dialog on the flat pattern. × closes the pane.'},
+    {n: 4, x: 65.2, y: 52, label: 'Bend line', description: 'A numbered line where a bend goes: blue for Up, red dashed for Down.'},
+    {n: 5, x: 76.8, y: 37.9, label: 'Fixed', description: 'Marks the wall that stays fixed.'},
+    {n: 6, x: 70, y: 69.9, label: 'Overall size', description: 'The width and height of the flat, in the document\'s unit.'},
+    {n: 7, x: 70, y: 84.4, label: 'Bend table', description: 'One row per bend. Click its header line to fold the table to that line.'},
+  ]}
+/>
+
+<ExplainedCode code={flatTray} fileName="tray.part.js" />
+
+The pane is read-only: nothing in it can be picked for a tool. It follows the model: change a length or add a hole and the flat is drawn again after the model renders. Parts that are not sheet metal are not shown; in a file with several sheet metal parts, a select in the pane's title bar chooses the part.
+
+FluidCAD remembers, for each project, whether the pane is open, where the splitter sits, whether the bend extents are shown and whether the table is folded. On a window narrower than 1100 px the flat goes under the model instead, with the bend table beside it; there the table's headers carry the unit, so the values fit.
+
+## Where each fold lands
+
+Hover a wall or a bend in the flat: the same faces light up on the model. Hover a face of the model: its wall or bend lights up in the flat. Hover a row of the bend table: its bend lights up in both.
+
+![The left wall of the flat is lit, and the same wall of the tray is lit in the model](/img/docs/ui/flat-pattern-hover.png)
+
+## Reading the flat
+
+The flat is seen from above as it lies on the bench, with one face of the fixed wall down. A bend is **Up** when its flange rises toward you from there, and **Down** when it goes away from you.
+
+| In the pane | Means |
+|---|---|
+| Outline | The cut: the outer outline, the holes and the reliefs |
+| Blue line | A bend Up |
+| Red dashed line | A bend Down |
+| Thin grey lines | The bend extents: where each bend starts and ends |
+| Number in a circle | The bend's number in the table |
+| **Fixed** | The wall that stays fixed |
+
+A legend at the bottom of the pane repeats the line styles.
+
+Where two walls meet at a corner, the flat shows how they were made:
+
+- A **mitred corner** leaves the walls their gap apart and the corner relief cut out, as in the tray.
+- A **closed corner**, or walls that lean in toward each other, leave a **slit**: the two walls are cut along the corner's bisector so they do not overlap once flat. A slit that has no width is still drawn, as a line on the cut, so the cutter separates the walls there.
+
+## The bend table
+
+The table lists every bend of the part. Its header line gives the part's name, the number of bends, the thickness **t**, the overall size of the flat and its area. Click the header line to fold the table to that line; click it again to open it.
+
+| Column | Meaning |
+|---|---|
+| **#** | The bend's number, as on its line in the flat |
+| **Angle** | How far the bend turns |
+| **Direction** | **Up** or **Down**, as seen in the flat |
+| **Inside radius** | The bend's inside radius |
+| **K-factor** | From the [rules](/docs/sheet-metal/introduction#the-k-factor), or the tool's own override |
+| **Allowance** | The length the bend takes in the flat: angle × (inside radius + K-factor × thickness), angle in radians |
+| **Length** | The bend's length along its line |
+
+The tray's bends are 90° in a 2 mm sheet, with an inside radius of 2 and a K-factor of 0.45: each takes π/2 × (2 + 0.45 × 2) = 4.555 mm. Across the 100 mm side of the tray, the flat is:
+
+| Piece | Length |
+|---|---|
+| The base between the two bends: each wall's outside face is flush with the base's edge, so a bend starts the thickness plus the inside radius, 2 + 2 = 4 mm, in from it | 100 − 2 × 4 = 92 |
+| Two bends | 2 × 4.555 = 9.11 |
+| Two walls, 20 high from the bottom of the base, straight above their bend | 2 × (20 − 4) = 32 |
+| **The flat** | **133.11** |
+
+The 60 mm side gives 52 + 9.11 + 32 = 93.11 the same way.
+
+## Choosing the fixed wall
+
+When a part is unfolded one wall stays where it is, with one of its two faces on the bench, and every other wall is laid flat around it. By default that is the part's first wall: the base a [Tab](/docs/sheet-metal/tab) made, on the face its sketch is drawn on, or the first wall of a [Contour Flange](/docs/sheet-metal/contour-flange), on the face its drawn lines are on. The tray's base lies on its bottom face, so its four walls rise toward you: Up.
+
+To choose another:
+
+1. Click **Set** beside **Fixed** in the pane. A hint asks for a face; <kbd>Esc</kbd> or **Cancel** stops.
+2. Click a flat face of a wall on the model: the face that should lie on the bench. A face of a bend, or one on the thickness of the sheet, is refused with a message saying why, and you can click again.
+3. FluidCAD writes `flatPattern(face)` at the end of the part, and the timeline gains a **Flat Pattern 1** row. The flat is drawn again from that wall.
+
+![The Set hint over the model: the tray's floor is lit, and the pane asks for the face of a wall that lies on the bench](/img/docs/ui/flat-pattern-set.png)
+
+Here the face picked is the tray's floor, the top face of the base. The flat is the same size, seen from the other side, so it is mirrored and every bend is Down:
+
+![The flat after Set: the bends dashed red and numbered right to left, Fixed: Tab 1, and a Flat Pattern 1 row in the timeline](/img/docs/ui/flat-pattern-set-result.png)
+
+```js
+// Written by Set: the tray's floor lies on the bench.
+flatPattern(base.endFaces());
+```
+
+Its area is 256 mm² less, because the flat is made from the face on the bench. At a mitred corner the outside face of a wall runs one thickness further than its inside face, so each mitred end of a wall adds t along the wall's height: 16 × 2 = 32 mm² per mitred end on the tray, eight ends in all. A cutter cuts square through the sheet, so the flat can follow only one of the two faces: it follows the one on the bench.
+
+Clicking **Set** again replaces the statement. Delete the **Flat Pattern 1** row to go back to the default. In a file with several sheet metal parts each part has its own statement; `flatPattern(face)` applies to the part its face is on.
+
+## Exporting the flat
+
+Click **Export** in the pane, or **Export** on the top bar and then **DXF** or **SVG**, and choose **Flat pattern** under **Drawing**:
+
+<UiFigure
+  src="/img/docs/ui/flat-pattern-export-dialog.png"
+  alt="The export dialog on DXF and Flat pattern: a preview of the flat, the Part select and the layer table"
+  markers={[
+    {n: 1, x: 90, y: 23.1, label: 'Drawing', description: 'Model view draws the model seen from one side; Flat pattern draws the part unfolded.'},
+    {n: 2, x: 88, y: 33, label: 'Preview', description: 'The file as it will be written, with the layer table\'s colors.'},
+    {n: 3, x: 50, y: 61.1, label: 'Part', description: 'Which sheet metal part, or All sheet metal parts (one file each) when the file holds several.'},
+    {n: 4, x: 50, y: 66.3, label: 'Layers', description: 'One row per kind of line: its layer name, color, line type and whether it is exported. Reset restores the defaults.'},
+  ]}
+/>
+
+The [Export](/docs/import-export/export#flat-pattern) page describes the file and the layer table, and how to export the flat from the command line.
+
+## When it cannot unfold
+
+A part that cannot be laid flat without two walls covering each other shows why in the pane, and the faces in the way are lit red in the model:
+
+![The pane says the flat pattern overlaps itself, naming the two walls of Flange 1, and the two walls are lit red in the model](/img/docs/ui/flat-pattern-refused.png)
+
+- **The flat pattern overlaps itself**: two walls, or a flange folded back over the base, would cover each other once flat, as flanges on two edges that meet at an inside corner do. Shorten or move one of them.
+- **The sheet closes on itself**, as a tube does: leave a gap between two walls so it can open flat.
+- **Material that is not sheet metal**: an ordinary feature, such as an extrude, added material to the sheet. Build that shape with the sheet metal tools, or remove it. A cut is fine: holes and notches are carried into the flat.
+- **A wall is not joined** to the rest of the sheet by a bend.
+
+The pane has no bend table for it, the export dialog leaves it out of the **Part** select, and the command line refuses it with the same message.

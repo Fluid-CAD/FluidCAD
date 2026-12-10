@@ -15,7 +15,7 @@ FluidCAD writes STEP, STL, DXF, SVG and PNG files. Export from the top bar, from
 
 2. Choose a solid or a surface. The export dialog opens: pick **STEP**, **STL**, **DXF**, **SVG** or **PNG**, keep or drop colors, set the STL resolution, the DXF or SVG view or the PNG size, and click **Export**. The file downloads through the browser.
 
-A STEP file includes geometry and color information and opens in any standard CAD tool (Fusion 360, SolidWorks, FreeCAD, etc.). A [DXF or SVG](#dxf-and-svg) is a 2D drawing of the solid seen from one side.
+A STEP file includes geometry and color information and opens in any standard CAD tool (Fusion 360, SolidWorks, FreeCAD, etc.). A [DXF or SVG](#dxf-and-svg) is a 2D drawing of the solid seen from one side, or of a sheet metal part unfolded: its [flat pattern](#flat-pattern).
 
 ## Surfaces and curves
 
@@ -118,6 +118,44 @@ SVG pages count Y downwards, so the drawing is flipped to read the right way up:
 
 **Stroke width (mm)** sets how wide the lines are on paper, 0.25 mm by default. Cutting software usually wants a hairline, so set it to what yours expects. The lines are black with no fill, and the hidden layer is dashed.
 
+## Flat pattern
+
+A sheet metal part can also be drawn unfolded: its [flat pattern](/docs/sheet-metal/flat-pattern), the outline a laser or a punch cuts from the sheet before the part is bent, with a line where each bend goes. Pick **DXF** or **SVG** and choose **Flat pattern** under **Drawing**, which appears when the model has a sheet metal part. **Export** in the flat pane opens the dialog there, on the part the pane shows.
+
+![The export dialog on DXF and Flat pattern: the preview of the tray's flat, the Part select and the layer table](/img/docs/ui/flat-pattern-export-dialog.png)
+
+- **Part** chooses the sheet metal part when the file holds several, or **All sheet metal parts (one file each)**. A part that cannot be unfolded is not offered.
+- The flat is drawn as the pane shows it: seen from above, the face of the fixed wall on the bench. Its lower-left corner is at 0, 0, and the file keeps the document's unit, as a model view's does.
+- The file is named after the model, and after the part when there are several: `tray-flat.dxf`, `brackets-l-bracket-flat.svg`.
+- **View**, **Hidden lines**, **Tangent edges** and **Configuration** do not apply: the flat is the part on screen, drawn with the layer table below. An SVG keeps its **Stroke width (mm)**.
+
+### Layers
+
+Each kind of line of the flat is on its own layer, so CAM software can sort the cut from the bend marks:
+
+| Line | Layer | Color | Line type | Exported |
+|---|---|---|---|---|
+| **Outer outline** | `OUTER` | 7 (white on screen, black on paper) | Continuous | Yes |
+| **Inner cut-outs** (holes, reliefs) | `INNER` | 7 | Continuous | Yes |
+| **Bend line, up** | `BEND_UP` | 5 (blue) | Dashed | Yes |
+| **Bend line, down** | `BEND_DOWN` | 1 (red) | Dashed | Yes |
+| **Bend extents** | `BEND_EXTENT` | 8 (grey) | Continuous | No |
+
+Up and Down mean what they mean in the pane: the flange rises toward you, or goes away from you, with the fixed face on the bench. A slit, a cut that has no width, is on the outer layer when it reaches the outline and on the inner layer otherwise.
+
+Every cell of the table can be changed:
+
+- **Layer**: the layer's name. An empty name, or one with a character a DXF layer name cannot hold (one of `< > / \ " : ; ? * | , =` or a backquote), is held back and the table says why.
+- **Color**: an AutoCAD Color Index. Click the swatch and pick one of 1 to 9, or type any index from 1 to 255.
+- **Type**: **Continuous**, **Dashed** or **Chain**.
+- **Export**: whether the kind is written at all. Turn **Bend extents** on to mark where each bend starts and ends.
+
+**Reset** restores the defaults. Changes are saved in the project's `fluidcad.json`, under `flatExport`, as you make them: every flat exported from the project uses them, from the dialog, from the [command line](#from-the-command-line) and from an agent. A workshop sets its colors once, for example the cut on a `CUT` layer in magenta (6) and the bends on a `BEND` layer in blue (5) dashed.
+
+Two rows may share a layer name, such as the outline and the cut-outs both on `CUT`. They are then one layer, in the first row's color and line type, and a note under the table says so.
+
+In a DXF every line takes its color and line type from its layer ("by layer"), and the file defines the line types it uses: `DASHED` for Dashed and `CENTER` for Chain. In an SVG each layer is a group, `<g id="OUTER" class="outer">`, which Inkscape opens as a layer, stroked in the color as it prints (7 is black on the page) and dashed for Dashed and Chain.
+
 ## Units
 
 STEP files carry their unit, so a STEP export is physically correct whatever the document's [unit](/docs/extra/units): a 2 in boss opens as 2 in elsewhere. STL is unitless and slicers assume millimetres, so STL exports are scaled to mm by default; an export option keeps document units instead when the consumer expects them. A DXF keeps the document's numbers and declares its unit, and an SVG is sized in millimetres or inches to match. BRep is written as-is.
@@ -132,8 +170,9 @@ npx fluidcad export stl --resolution fine -o parts/bracket.stl
 npx fluidcad export dxf --plane top          # the top view → <entry>-top.dxf
 npx fluidcad export svg --plane front        # the front view → <entry>-front.svg
 npx fluidcad export png --view front --open
+npx fluidcad export dxf --flat               # every sheet metal part unfolded → <entry>-flat.dxf
 ```
 
-`export dxf` and `export svg` take the plane by its view name or its axis name (`--plane front` or `--plane xz`), and `--hidden-lines` and `--tangent-edges` for the two extra layers. `export svg` also takes `--stroke-width` and `--margin`, both in millimetres.
+`export dxf` and `export svg` take the plane by its view name or its axis name (`--plane front` or `--plane xz`), and `--hidden-lines` and `--tangent-edges` for the two extra layers. `export svg` also takes `--stroke-width` and `--margin`, both in millimetres. With `--flat` they write the [flat pattern](#flat-pattern) of every sheet metal part instead, one file each, with the project's layer table; `--layer` changes a row for one export (`--layer outer=name:CUT,color:6`) and `--bend-lines off` leaves the bend lines out.
 
 If a FluidCAD server is already running for the project, the CLI exports the scene it is showing; otherwise it starts one, renders your model, exports, and shuts down again. An assembly file exports as a whole by default, every part where its joints put it — the layout the viewer shows when it opens the file. To export a mechanism in a position you dragged or animated it to, export from the viewer. See the [CLI Reference](/docs/cli#fluidcad-export) for shape selection, mesh resolution, drawing planes, and screenshot options.

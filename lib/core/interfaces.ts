@@ -2735,3 +2735,17 @@ export interface IContourFlange extends ISceneObject {
    */
   sideEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
 }
+
+/**
+ * A `flatPattern()` statement: the choices a sheet metal part's flat
+ * pattern is made with. It builds nothing.
+ */
+export interface IFlatPattern extends ISceneObject {
+  /**
+   * Names the sheet metal part the statement is about: needed when
+   * `flatPattern()` is given no face and the file holds more than one
+   * sheet metal part. With a face, the face must be on this part.
+   * @param body - The feature that built the part, e.g. its first tab.
+   */
+  part(body: ISceneObject): this;
+}

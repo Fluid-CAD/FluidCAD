@@ -28,7 +28,9 @@ import { createProjectUnitLookup, resolveProjectUnit } from "./project-unit.js";
 import { FileImport, type ImportContents } from "./io/file-import.js";
 import { BuildError } from "./common/build-error.js";
 import { FileExport } from "./io/file-export.js";
-import type { ExportOptions, ExportResult } from "./io/file-export.js";
+import type { ExportOptions, ExportResult, FlatExportOptions } from "./io/file-export.js";
+import { FlatPatterns } from "./features/sheet-metal/flat-pattern-service.js";
+import { FlatPatternViews, type FlatPatternView } from "./features/sheet-metal/flat-pattern-view.js";
 import { collectAssemblyExportTree, exportAssemblyTree } from "./io/assembly-export/index.js";
 import type { AssemblyExportOptions, AssemblyExportPose, AssemblyExportPosesSource } from "./io/assembly-export/index.js";
 import type { StepFileUnits } from "./oc/step-units.js";
@@ -643,6 +645,52 @@ class SceneManager {
   }
 
   /**
+   * The flat pattern of every sheet metal part of the scene, as the flat
+   * pane draws it and the bend table lists it (`FlatPatternViews`). Parts
+   * that are not sheet metal are left out; one that cannot be unfolded
+   * carries its error and the faces to show.
+   */
+  flatPatterns(scene: Scene): FlatPatternView[] {
+    return FlatPatternViews.of(scene, scene.unit);
+  }
+
+  /**
+   * One sheet metal part's flat pattern as a DXF or SVG (`FileExport.
+   * exportFlat`), named `<baseName>-flat.<format>`, or
+   * `<baseName>-<part>-flat.<format>` when the scene has several. A part
+   * that cannot be unfolded is refused with the engine's reason.
+   */
+  exportFlatPattern(scene: Scene, request: FlatPatternExportRequest): FlatPatternExportOutcome {
+    const parts = FlatPatterns.of(scene);
+    const labelOf = FlatPatterns.labelsOf(scene);
+    const labels = parts.map(part => part.partName ?? labelOf(part.model.walls[0]?.feature ?? part.holder));
+    if (parts.length === 0) {
+      return { ok: false, status: 400, reason: 'This model has no sheet metal part to unfold.' };
+    }
+    let at = 0;
+    if (request.part !== undefined) {
+      const wanted = request.part.trim().toLowerCase();
+      at = parts.findIndex((part, i) => part.solid.id === request.part || labels[i].toLowerCase() === wanted);
+      if (at < 0) {
+        return { ok: false, status: 400, reason: `No sheet metal part "${request.part}". The parts are: ${labels.join(', ')}.`, parts: labels };
+      }
+    } else if (parts.length > 1) {
+      return {
+        ok: false, status: 400,
+        reason: `This model has ${parts.length} sheet metal parts; say which to export (part): ${labels.join(', ')}.`,
+        parts: labels,
+      };
+    }
+    const part = parts[at];
+    if (!part.pattern) {
+      return { ok: false, status: 422, reason: part.error?.message ?? 'This part cannot be unfolded.' };
+    }
+    const fileName = FileExport.flatFileName(request.baseName, parts.length > 1 ? labels[at] : null, request.format);
+    const result = FileExport.exportFlat(part.pattern, { ...request, unit: request.unit ?? scene.unit }, fileName);
+    return { ok: true, part: labels[at], ...result };
+  }
+
+  /**
    * Export the whole assembly — every instance where it sits. `livePoses`
    * are a viewer's placements (a part dragged along a free joint, a mate
    * the Animate bar drove — motion only that viewer holds); without them
@@ -935,6 +983,18 @@ function withBoundary<T>(
   }
   return run(scoped.scene);
 }
+
+/**
+ * One flat pattern export: which sheet metal part (`part`: the folded
+ * solid's id, or its part's name; may be left out when the scene has one),
+ * and `baseName`, what the file is named after (the model's file name).
+ */
+export type FlatPatternExportRequest = FlatExportOptions & { part?: string; baseName: string };
+
+/** A flat pattern export written, or refused with why (a 400 for a request the scene cannot answer, a 422 for a part that cannot be unfolded). */
+export type FlatPatternExportOutcome =
+  | (ExportResult & { ok: true; part: string })
+  | { ok: false; status: 400 | 422; reason: string; parts?: string[] };
 
 /** A feature that holds a face or an edge in one of its buckets (see SceneManager.getShapeOwners). */
 export type ShapeOwner = { id: string; type: string; uniqueType: string; name: string };

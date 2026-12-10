@@ -73,6 +73,13 @@ export type BendLine = {
   allowance: number;
 };
 
+/**
+ * One wall or bend in the flat: its face on the side the flat is made from,
+ * developed and placed (a bend's strip, a wall with its holes). What a view
+ * highlights when the same wall or bend is pointed at in the folded part.
+ */
+export type FlatRegion = { kind: 'wall' | 'bend'; id: number; face: Face };
+
 export type FlatPatternOptions = {
   /** A wall's face that stays where it is; its side is the side the flat is made from. Default: the part's first wall, side A. */
   fixed?: Face;
@@ -160,6 +167,8 @@ export class FlatPattern {
   readonly bendExtents: Edge[];
   /** Where each wall went, by id: the move from the folded part to the flat. */
   readonly placements: Map<number, Matrix4>;
+  /** Every wall and bend as it lies in the flat, before the faces were merged: walls first, by id, then bends. */
+  readonly regions: FlatRegion[];
   /** The bounding rectangle in `plane`. */
   readonly size: { width: number; height: number };
   /** The wall that stayed in place, by id; null for a sheet with no wall (fixed on its first bend). */
@@ -179,6 +188,7 @@ export class FlatPattern {
     this.bendLines = init.bendLines;
     this.bendExtents = init.bendExtents;
     this.placements = init.placements;
+    this.regions = init.regions;
     this.size = init.size;
     this.fixedWall = init.fixedWall;
     this.side = init.side;
@@ -236,6 +246,7 @@ export class FlatPattern {
     const nodes = FlatTree.grow(model, fixed, labelOf);
     const pieces = FlatPieces.develop(model, nodes, fixed.side);
     const owned: (Face | Edge)[] = [];
+    let kept = false;
     try {
       FlatMerge.trimCorners(model, pieces, nodes, fixed.side, labelOf);
       const { faces, cuts } = FlatMerge.merge(pieces, FlatPieces.planeOf(pieces[0]).normal);
@@ -273,7 +284,10 @@ export class FlatPattern {
           placements.set(node.id, node.placement);
         }
       }
-      return new FlatPattern({
+      const regions: FlatRegion[] = pieces
+        .map(piece => ({ kind: piece.node.kind, id: piece.node.id, face: piece.face }))
+        .sort((x, y) => (x.kind === y.kind ? x.id - y.id : x.kind === 'wall' ? -1 : 1));
+      const pattern = new FlatPattern({
         plane,
         thickness: model.thickness,
         faces,
@@ -281,15 +295,21 @@ export class FlatPattern {
         bendLines,
         bendExtents,
         placements,
+        regions,
         size: FlatPattern.sizeOf(faces, plane),
         fixedWall: fixed.wall ? fixed.wall.id : null,
         side: fixed.side,
       });
+      kept = true;
+      return pattern;
     } catch (error) {
       owned.forEach(shape => shape.dispose());
       throw error;
     } finally {
-      pieces.forEach(piece => piece.face.dispose());
+      // The pieces are the pattern's regions once it is made.
+      if (!kept) {
+        pieces.forEach(piece => piece.face.dispose());
+      }
     }
   }
 
@@ -318,6 +338,7 @@ export class FlatPattern {
     this.cuts.forEach(edge => edge.dispose());
     this.bendLines.forEach(line => line.edge.dispose());
     this.bendExtents.forEach(edge => edge.dispose());
+    this.regions.forEach(region => region.face.dispose());
   }
 
   private static releaseEntry(entry: CacheEntry): void {

@@ -17,7 +17,7 @@ export class SceneTypes {
   static readonly ENGINE: ReadonlySet<string> = new Set([
     // Features and operations
     'bridge', 'chamfer', 'color', 'common', 'contour-flange', 'copy-circular', 'copy-linear', 'copy-pattern', 'curve', 'cut', 'cylinder',
-    'delete-face', 'draft', 'extrude', 'fill', 'fillet', 'flange', 'fuse', 'helix', 'hole', 'intersection-curve', 'load', 'loft',
+    'delete-face', 'draft', 'extrude', 'fill', 'fillet', 'flange', 'flat-pattern', 'fuse', 'helix', 'hole', 'intersection-curve', 'load', 'loft',
     'mirror', 'offset-curve', 'offset-surface', 'projected-curve', 'remove', 'repeat-circular', 'repeat-linear',
     'repeat-matrix', 'revolve', 'rib', 'rotate', 'section', 'sheet-metal-rules', 'shell', 'sphere', 'split', 'split-cutter',
     'subtract', 'sweep', 'tab', 'thicken', 'translate', 'wrap',

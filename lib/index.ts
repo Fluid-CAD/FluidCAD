@@ -262,7 +262,12 @@ export type {
   SceneInterferenceReport, SceneInterferenceRefusalCode, SceneInterferenceOutcome,
 } from './validation/scene-interference.js';
 export type { AssemblyExportPose, AssemblyExportPosesSource } from './io/assembly-export/index.js';
-export type { ExportOptions, ExportResult, SolidExportOptions, DrawingExportOptions } from './io/file-export.js';
+export type { ExportOptions, ExportResult, SolidExportOptions, DrawingExportOptions, FlatExportOptions } from './io/file-export.js';
+export { FlatLayers, FlatLayerError } from './io/drawing/flat-layers.js';
+export type { FlatLayerOverride, FlatLayerOverrides, FlatLayerRow, FlatLineKind, FlatLineType } from './io/drawing/flat-layers.js';
+export { Aci } from './io/drawing/aci.js';
+export type { FlatPatternView, FlatWallView, FlatBendView, FlatPoint } from './features/sheet-metal/flat-pattern-view.js';
+export type { FlatPatternExportRequest, FlatPatternExportOutcome } from './scene-manager.js';
 export { STANDARD_PLANES, isStandardPlane, standardPlaneView } from './math/plane.js';
 export type { StandardPlane, StandardView } from './math/plane.js';
 export type {

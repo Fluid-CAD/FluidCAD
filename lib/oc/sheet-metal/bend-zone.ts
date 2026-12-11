@@ -164,6 +164,57 @@ export class BendZone {
     }
   }
 
+  /**
+   * `flatFace`, a face on a plane, carried onto the plane of `onto` by
+   * `image`, an affine map of space (a projection along a direction, say):
+   * each edge's curve on the face goes across exactly, as for a bend's
+   * development — a circle comes back as a rational B-spline ellipse, a
+   * line as a line. The face lands on `onto`'s plane looking along
+   * `onto.normal` or against it, whichever keeps its outline bounding the
+   * same side. The caller owns the face.
+   */
+  static carriedFlat(flatFace: Face, image: (point: Point) => Point, onto: { origin: Point; normal: Vector3d; xDirection: Vector3d }): Face {
+    const oc = getOC();
+    const raw = oc.TopoDS.Face(flatFace.getShape());
+    try {
+      const source = BendZone.planeOf(raw);
+      const x = onto.xDirection.normalize();
+      const o = image(source.origin);
+      const u = image(source.origin.add(source.x));
+      const v = image(source.origin.add(source.y));
+      const mapOn = (normal: Vector3d): Affine2d => {
+        const y = normal.cross(x).normalize();
+        const local = (point: Point) => {
+          const offset = onto.origin.vectorTo(point);
+          return { x: offset.dot(x), y: offset.dot(y) };
+        };
+        const b = local(o);
+        const du = local(u);
+        const dv = local(v);
+        return { a11: du.x - b.x, a21: du.y - b.y, a12: dv.x - b.x, a22: dv.y - b.y, b1: b.x, b2: b.y };
+      };
+      // The rebuilt face keeps each edge's orientation and lies forward on its
+      // plane: the map must turn the parameters as the face's own orientation
+      // reads them, else the outline would bound the plane outside it.
+      const reversed = raw.Orientation() === oc.TopAbs_Orientation.TopAbs_REVERSED;
+      let normal = onto.normal.normalize();
+      let map = mapOn(normal);
+      const determinant = map.a11 * map.a22 - map.a12 * map.a21;
+      if ((determinant < 0) !== reversed) {
+        normal = normal.negate();
+        map = mapOn(normal);
+      }
+      const target = BendZone.planeSurface(onto.origin, normal, x);
+      try {
+        return BendZone.rebuilt(raw, map, target);
+      } finally {
+        target.delete();
+      }
+    } finally {
+      raw.delete();
+    }
+  }
+
   /** Whether `face`, a face of the bend of `frame`, is on the outside of the bend: it looks away from the axis. */
   static isOutside(face: Face, frame: BendFrame): boolean {
     const raw = getOC().TopoDS.Face(face.getShape());

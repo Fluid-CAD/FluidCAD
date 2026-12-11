@@ -58,6 +58,8 @@ import { ContourFlange } from "../features/sheet-metal/contour-flange.js";
 import { Hem } from "../features/sheet-metal/hem.js";
 import type { HemPosition, HemType } from "../oc/sheet-metal/hem-section.js";
 import { Bend, type BendLineRead } from "../features/sheet-metal/bend.js";
+import { Cutout, type CutoutThrough, type CutoutTools } from "../features/sheet-metal/cutout.js";
+import { CutoutOps, type CutoutExtent } from "../oc/sheet-metal/cutout-ops.js";
 import { ContourProfile, type ContourSide } from "../oc/sheet-metal/contour-section.js";
 import { FlangeCorners, type FlangeEdgeRead, type FlangePlan } from "../features/sheet-metal/flange-corners.js";
 import { FlangeGeometry, type FlangeMeasure, type FlangePosition } from "../features/sheet-metal/flange-geometry.js";
@@ -139,6 +141,7 @@ export type FeatureGhostRequest =
   | ContourFlangeGhostRequest
   | HemGhostRequest
   | BendGhostRequest
+  | CutoutGhostRequest
   | HoleGhostRequest
   | RevolveGhostRequest
   | SweepGhostRequest
@@ -430,6 +433,28 @@ export type BendGhostRequest = {
   radius: number | null;
   kFactor: number | null;
   /** Edit mode: the edited bend's own call site. */
+  exclude?: { filePath: string; line: number };
+};
+
+/**
+ * The cut-out — `cutout(profile)`: the material it would remove, the
+ * profile projected along its sketch's normal onto the walls it meets and
+ * cut through each square to the sheet. What the build refuses (an open
+ * profile, a profile that meets no wall, a cut that would reach a bend) is
+ * refused here in its words.
+ *
+ * The answer's `derived` carries `tilted`: whether the sketch is tilted to
+ * a wall the cut goes through, where the dialog offers its Extent row.
+ */
+export type CutoutGhostRequest = {
+  feature: 'cutout';
+  /** The producing statement of the profile sketch. */
+  profile: { filePath: string; line: number };
+  extent: CutoutExtent;
+  through: CutoutThrough;
+  /** The `.scope(…)` solids by producing statement; empty means every part in the scene. */
+  scope: { filePath: string; line: number }[];
+  /** Edit mode: the edited cut-out's own call site — its cut is unwound before the walls are read. */
   exclude?: { filePath: string; line: number };
 };
 
@@ -1492,6 +1517,9 @@ function buildFeatureGhostInUnit(
   }
   if (request.feature === 'bend') {
     return meshGhostBodies(buildBendGhost(scene, request), meshConfig);
+  }
+  if (request.feature === 'cutout') {
+    return meshGhostBodies(buildCutoutGhost(scene, request), meshConfig);
   }
   if (request.feature === 'hole') {
     return meshGhostBodies(buildHoleGhost(scene, request), meshConfig);
@@ -4548,6 +4576,49 @@ function buildBendGhost(scene: Scene, request: BendGhostRequest): GhostBuild {
       return { reason: err instanceof StripRefusal ? err.forDialog : err.diagnostic, surface: true };
     }
     throw err;
+  }
+}
+
+/**
+ * A cut-out's preview: what the build would cut from each part it meets,
+ * as the removed volume. The walls are read as of just before an edited
+ * cut-out.
+ */
+function buildCutoutGhost(scene: Scene, request: CutoutGhostRequest): GhostBuild {
+  const profile = findProfile(scene, request.profile);
+  if (!profile || !Tab.sketchOf(profile as unknown as SceneObject)) {
+    return { reason: 'That sketch is not in the rendered scene.' };
+  }
+  const plane = profile.getPlane();
+  if (!plane) {
+    return { reason: 'The profile has no plane.' };
+  }
+  const stock = ghostStockSolids(scene, request.scope, request.exclude);
+  if ('reason' in stock) {
+    return stock;
+  }
+  let regions: Face[] = [];
+  let made: CutoutTools | null = null;
+  const solids: Shape[] = [];
+  try {
+    regions = Cutout.closedRegions(profileEdges(profile), plane);
+    if (regions.length === 0) {
+      return { reason: 'Draw the profile in the sketch first.' };
+    }
+    made = Cutout.tools(regions, plane.normal, Cutout.sheetsOf(stock, scene), request.extent, request.through);
+    for (const cut of made.cuts) {
+      solids.push(...CutoutOps.removed(cut.solid, cut.tools));
+    }
+    return { solids, scratch: [], kind: 'remove', derived: { tilted: made.tilted } };
+  } catch (err) {
+    for (const solid of solids) solid.dispose();
+    if (err instanceof BuildError) {
+      return { reason: err.diagnostic, surface: true };
+    }
+    throw err;
+  } finally {
+    for (const tool of made?.cuts.flatMap(cut => cut.tools) ?? []) tool.dispose();
+    for (const region of regions) region.dispose();
   }
 }
 

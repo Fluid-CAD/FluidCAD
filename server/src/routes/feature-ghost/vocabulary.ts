@@ -129,6 +129,9 @@ export type GhostBody = {
    * flange's K-factor, width, inset, relief and mitre.
    */
   miter?: unknown;
+  /** The cut-out: which footprint is cut where its sketch is tilted to the wall, and which walls along the projection — `.extent()` and `.through()` words. */
+  extent?: unknown;
+  through?: unknown;
   gap?: unknown;
   cornerRelief?: unknown;
   length?: unknown;
@@ -148,7 +151,7 @@ export const FEATURES = [
   'extrude', 'revolve', 'sweep', 'loft', 'fillet', 'chamfer', 'helix', 'repeat', 'copy', 'mirror',
   'rotate', 'translate', 'plane', 'rib', 'hole', 'offset', 'fillet2d', 'copy2d', 'mirror2d', 'split',
   'shell', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill',
-  'delete-face', 'tab', 'flange', 'contour-flange', 'bend', 'hem',
+  'delete-face', 'tab', 'flange', 'contour-flange', 'bend', 'hem', 'cutout',
 ];
 
 /** How a bridge meets an end — its `.continuity()` words; 'g1' is the default. */
@@ -171,10 +174,11 @@ export const SPLIT_KEEPS = ['both', 'front', 'back'];
  * applied statement consumed, the offset surface, whose faces a later
  * statement may have changed, the fill, which reads the bodies beside
  * its boundary, the delete face, whose faces the applied statement took
- * away, the tab, whose wall the applied statement merged with, and the
- * bend, whose lines the applied statement took and whose wall it folded.
+ * away, the tab, whose wall the applied statement merged with, the bend,
+ * whose lines the applied statement took and whose wall it folded, and
+ * the cut-out, whose hole the applied statement already cut.
  */
-export const EXCLUDING_FEATURES = ['rib', 'hole', 'copy', 'mirror', 'rotate', 'translate', 'split', 'thicken', 'offset-surface', 'fill', 'delete-face', 'tab', 'bend'];
+export const EXCLUDING_FEATURES = ['rib', 'hole', 'copy', 'mirror', 'rotate', 'translate', 'split', 'thicken', 'offset-surface', 'fill', 'delete-face', 'tab', 'bend', 'cutout'];
 
 /** The features that modify edges of an existing solid rather than sweep a profile. */
 export const BAND_FEATURES = ['fillet', 'chamfer'];

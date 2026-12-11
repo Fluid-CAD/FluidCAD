@@ -42,6 +42,7 @@ import { flangeCreateError } from '../features/flange.ts';
 import { contourFlangeCreateError } from '../features/contour-flange.ts';
 import { bendCreateError } from '../features/bend.ts';
 import { hemCreateError } from '../features/hem.ts';
+import { cutoutCreateError } from '../features/cutout.ts';
 import { FLAT_PATTERN_CALLEE, flatPatternCreateError } from '../features/flat-pattern.ts';
 import { relocateCallLines } from '../call-site-relocation.ts';
 import { fillCreateError } from '../features/fill.ts';
@@ -268,6 +269,13 @@ export async function applyCreateEdit(
     // every other type with one; a literal the engine refuses is refused as
     // it refuses it.
     const refusal = hemCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
+    }
+  } else if (spec.feature === 'cutout') {
+    // The profile a bound sketch, the scope bound solid statements after
+    // it; a cut-out has no selector parts.
+    const refusal = cutoutCreateError(spec);
     if (refusal) {
       return { newCode: code, error: refusal };
     }

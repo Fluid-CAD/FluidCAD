@@ -1,4 +1,4 @@
-import type { ParsedScopeChain, ScopeTargetRef, SketchSourceRef } from '../../api';
+import type { ParsedScopeChain, ScopeTargetRef, SketchSourceRef, SourceSlotRef } from '../../api';
 import type { SceneObjectRender, SourceLocation } from '../../types';
 import type { ExtraPickRow, ExtraRowHighlight } from './extra-pick-row';
 import type { ArmableControl } from './operand-row-panel';
@@ -145,6 +145,36 @@ export class ScopeRow implements ArmableControl, ExtraPickRow {
       return written > 0 && !this.hiddenOnOpen ? [] : undefined;
     }
     return this.touched ? this.targets.editRefs() : undefined;
+  }
+
+  /**
+   * The preview's scope: the solids by call site, none while hidden. A kept
+   * chip travels as the statement its argument named, else as what the
+   * engine resolved that argument to (`resolved`, by argument); null when a
+   * target is neither — a cut scoped to part of its scope is another cut,
+   * not a partial one.
+   */
+  ghostRefs(resolved: readonly SourceSlotRef[] = []): { filePath: string; line: number }[] | null {
+    if (!this.visible) {
+      return [];
+    }
+    const refs: { filePath: string; line: number }[] = [];
+    for (const target of this.targets.entries) {
+      if (target.kind === 'option') {
+        refs.push({ filePath: target.option.filePath, line: target.option.line });
+        continue;
+      }
+      if (target.loc) {
+        refs.push({ filePath: target.loc.filePath, line: target.loc.line });
+        continue;
+      }
+      const source = resolved[target.sourceIndex];
+      if (source?.kind !== 'sketch') {
+        return null;
+      }
+      refs.push({ filePath: source.filePath, line: source.line });
+    }
+    return refs;
   }
 
   /** The solids on offer, for the part the statement lands in as of now. */

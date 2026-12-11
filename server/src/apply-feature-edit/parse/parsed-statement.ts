@@ -24,12 +24,13 @@ import type { ContourFlangeOperation, ContourFlangeSide, ParsedContourFlangeExte
 import type { BendAlign, BendKeep } from '../features/bend.ts';
 import type { HemPosition, HemType } from '../../../../lib/dist/oc/sheet-metal/hem-section.js';
 import type { TabOperation, TabSide } from '../features/tab.ts';
+import type { CutoutExtent, CutoutThrough } from '../features/cutout.ts';
 import type { TextAlignment } from '../features/text.ts';
 import type { RegionName, ValueExpr } from '../value-expr.ts';
 import type { BooleanSlot, ChoiceSlot, TextSlot } from '../value-slots.ts';
 
 /** Feature kinds whose statements the edit dialogs can rewrite in place. */
-export type EditableFeatureKind = 'extrude' | 'sweep' | 'loft' | 'shell' | 'fillet' | 'chamfer' | 'revolve' | 'text' | 'wrap' | 'sketch' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'plane' | 'offset' | 'project' | 'rib' | 'connector' | 'hole' | 'split' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face' | 'sheet-metal-rules' | 'tab' | 'flange' | 'contour-flange' | 'bend' | 'hem';
+export type EditableFeatureKind = 'extrude' | 'sweep' | 'loft' | 'shell' | 'fillet' | 'chamfer' | 'revolve' | 'text' | 'wrap' | 'sketch' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'plane' | 'offset' | 'project' | 'rib' | 'connector' | 'hole' | 'split' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face' | 'sheet-metal-rules' | 'tab' | 'flange' | 'contour-flange' | 'bend' | 'hem' | 'cutout';
 
 /**
  * A statement's parsed `.scope(…)` chain, shared by every feature that
@@ -427,6 +428,15 @@ export type ParsedFeatureStatement =
     /** The argument of `.rules(…)`, kept as written by an edit; null when the chain is absent. */
     rulesText: string | null;
   }
+  | (ParsedScopeChain & {
+    feature: 'cutout';
+    /** The sketch argument as written; null for `cutout()`, which takes the last sketch. */
+    profileText: string | null;
+    /** 'union' when `.extent()` is absent. */
+    extent: CutoutExtent;
+    /** 'all' when `.through()` is absent. */
+    through: CutoutThrough;
+  })
   | {
     feature: 'bend';
     /** The lines, verbatim: the one argument, or a list's elements. */
@@ -872,6 +882,7 @@ const EDITABLE_CALLEES: Record<string, EditableFeatureKind> = {
   contourFlange: 'contour-flange',
   bend: 'bend',
   hem: 'hem',
+  cutout: 'cutout',
 };
 
 /** A call chain as {@link editableKindOf} reads it: the root call and its chained members. */
@@ -1076,6 +1087,7 @@ export const DISPLAY_TYPE_BY_CALLEE: Record<string, string> = {
   contourFlange: 'Contour Flange',
   bend: 'Bend',
   hem: 'Hem',
+  cutout: 'Cut-out',
   flatPattern: 'Flat Pattern',
   fill: 'Fill',
   deleteFace: 'Delete Face',
@@ -1242,6 +1254,15 @@ export const OPTION_MEMBERS: Record<EditableFeatureKind, Set<string>> = {
   hem: new Set([
     'type', 'gap', 'radius', 'angle', 'flip', 'position', 'kFactor', 'width', 'offset', 'inset', 'miter', 'relief', 'rules',
     'from', 'upTo', 'cornerRelief', 'add', 'new', 'remove', 'scope',
+  ]),
+  // The profile is the root call's one argument; the extent, the walls and
+  // the scope are chains, read in any order and written in this one. The
+  // chains of an extrude a cut-out has no use for are read to be refused,
+  // left to the source where the build says why. `.name()` and friends are
+  // unrecognized members and survive verbatim.
+  cutout: new Set([
+    'extent', 'through', 'scope',
+    'thin', 'draft', 'endOffset', 'drill', 'region', 'add', 'remove', 'new', 'symmetric', 'surface',
   ]),
   // The faces are the root call's arguments; what happens to the gap is the
   // one chained option. `.name()` and friends are unrecognized members and

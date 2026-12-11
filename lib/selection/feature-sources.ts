@@ -16,6 +16,7 @@ import { Tab } from "../features/sheet-metal/tab.js";
 import { Flange } from "../features/sheet-metal/flange.js";
 import { ContourFlange } from "../features/sheet-metal/contour-flange.js";
 import { Hem } from "../features/sheet-metal/hem.js";
+import { Cutout } from "../features/sheet-metal/cutout.js";
 import { Bend } from "../features/sheet-metal/bend.js";
 import { Thicken } from "../features/thicken.js";
 import { Helix } from "../features/helix.js";
@@ -153,6 +154,8 @@ export type FeatureSources =
    * entities on the pre-statement solid, as a flange's.
    */
   | { feature: 'hem'; edges: SourceSlot }
+  /** A cut-out: its profile sketch by call site, plus the solid statements its `.scope(…)` names. */
+  | { feature: 'cutout'; profile: SourceSlot; scope: SourceSlot[] }
   /**
    * A hole: its placements in argument order — a connector by call site,
    * anything else (a sketch point, an anchored vertex) opaque so the dialog
@@ -538,6 +541,15 @@ export function resolveFeatureSources(
         feature: 'flange',
         edge: resolver.entitiesSlot([...feature.edgeOperands]),
         ...(target ? { target: resolver.directionSlot(target) } : {}),
+      };
+    }
+    // Cutout extends ExtrudeBase — its case must come first.
+    if (feature instanceof Cutout) {
+      return {
+        ok: true,
+        feature: 'cutout',
+        profile: resolver.extrudeProfileSlot(feature),
+        scope: resolver.statementSlots(feature.scopeObjects()),
       };
     }
     // Tab extends ExtrudeBase — its case must come first.

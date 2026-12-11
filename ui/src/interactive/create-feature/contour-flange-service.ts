@@ -7,7 +7,7 @@ import type { SceneObjectRender, SubSelection } from '../../types';
 import type { Viewer } from '../../viewer';
 import type { ParsedFeatureOf } from '../feature-dialog-registry';
 import { ContourFlangePanel, type ContourFlangeRow, type ContourRulesShown } from './contour-flange-panel';
-import { EMPTY_PROFILE, EMPTY_SKETCH } from './contour-profile-row';
+import { EMPTY_SKETCH } from './contour-profile-row';
 import { EdgeFrames, type FlangeEdgeFrame } from './edge-frames';
 import { detachedLauncher, type FeatureLauncher } from './feature-button';
 import { FlangeFeatureService, type FlangeHooks } from './flange-service';
@@ -167,7 +167,7 @@ export class ContourFlangeFeatureService extends OperandRowService<never, Contou
   protected createRequest(): ContourFlangeApplyOptions | Blocked {
     const profile = this.panel.profile.createValue();
     if (!profile) {
-      return { error: EMPTY_PROFILE };
+      return { error: this.panel.profile.emptyProfile };
     }
     if (this.panel.profile.selectedOption()?.hasGeometry === false) {
       return { error: EMPTY_SKETCH };

@@ -228,6 +228,19 @@ describe('ToolIndex', () => {
     expect(index.search('fold').map(m => m.tool.id)[0]).toBe('part:bend');
   });
 
+  it('finds the sheet metal Cut-out by its function name and by what other CAD tools call a cut through the sheet', () => {
+    const index = new ToolIndex();
+    fake(index, 'part:cutout', 'Cut-out', { tip: 'Cut a sketch profile out of the walls, square to the sheet', bench: 'Sheet Metal' });
+    fake(index, 'part:hem', 'Hem', { tip: 'Fold the border of a wall back on itself', bench: 'Sheet Metal' });
+    fake(index, 'part:flat-pattern', 'Flat Pattern', { tip: 'Show the part unfolded beside the model, with its bend table', bench: 'Sheet Metal' });
+    fake(index, 'part:split', 'Split', { tip: 'Cut bodies in two with a plane, a surface or a curve' });
+    for (const query of ['cut-out', 'cutout', 'cut', 'normal cut', 'punch', 'laser cut', 'slot']) {
+      expect(index.search(query).map(m => m.tool.id)[0], query).toBe('part:cutout');
+    }
+    // The flat pattern is still what the laser cuts from.
+    expect(index.search('unfold').map(m => m.tool.id)[0]).toBe('part:flat-pattern');
+  });
+
   it('a second registration under an id replaces the first, and only the live entry can remove it', () => {
     const index = new ToolIndex();
     const a = fake(index, 'part:x', 'Old');

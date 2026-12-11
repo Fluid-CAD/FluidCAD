@@ -55,6 +55,7 @@ import { CONDITION_CHOICES, parseCondition, parseLoftConnections } from './loft.
 import { parseFlange, type RawFlange } from './flange.ts';
 import { parseContourFlange, type RawContourFlange } from './contour-flange.ts';
 import { parseHem, type RawHem } from './hem.ts';
+import { parseCutout, type RawCutout } from './cutout.ts';
 import {
   parseAxis,
   parseDirection,
@@ -177,6 +178,9 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
     // So is the hem: it joins the part its edges are on, and its op is
     // `add` or absent — its own check below.
     const isHem = body.feature === 'hem';
+    // So is the cut-out: it only removes, and its op is `remove` or absent
+    // — its own check below.
+    const isCutout = body.feature === 'cutout';
     const isRepeat = body.feature === 'repeat';
     const isCopy = body.feature === 'copy';
     // The mirror is NOT exempt: its reflected bodies land the way its own op
@@ -196,7 +200,7 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
     const isMirror2D = body.feature === 'mirror2d';
     // A hole is always a removal — no op to declare.
     const isHole = body.feature === 'hole';
-    if (!isHole && !isBand && !isShell && !isHelix && !isIntersectionCurve && !isProjectedCurve && !isOffsetCurve && !isOffsetSurface && !isFill && !isDeleteFace && !isBend && !isHem && !isBridge && !isCompositeCurve && !isRepeat && !isCopy && !isRotate && !isTranslate && !isSplit && !isPlane
+    if (!isHole && !isBand && !isShell && !isHelix && !isIntersectionCurve && !isProjectedCurve && !isOffsetCurve && !isOffsetSurface && !isFill && !isDeleteFace && !isBend && !isHem && !isCutout && !isBridge && !isCompositeCurve && !isRepeat && !isCopy && !isRotate && !isTranslate && !isSplit && !isPlane
       && !isOffset && !isFillet2D && !isCopy2D && !isMirror2D && (typeof body.op !== 'string' || !OPS.includes(body.op))) {
       res.status(400).json({ success: false, reason: 'Invalid op' });
       return;
@@ -369,6 +373,17 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         return;
       }
       hem = parsed;
+    }
+    // The cut-out's profile sketch, its words and its scope; nothing of it
+    // resolves. The kernel refuses what the build would, and says why (422).
+    let cutout: RawCutout | null = null;
+    if (isCutout) {
+      const parsed = parseCutout(body);
+      if (typeof parsed === 'string') {
+        res.status(400).json({ success: false, reason: parsed });
+        return;
+      }
+      cutout = parsed;
     }
     const isRib = body.feature === 'rib';
     let spineRef: { filePath: string; line: number } | null = null;
@@ -1199,6 +1214,8 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         radius,
         offset,
       };
+    } else if (isCutout) {
+      request = { ...cutout!, feature: 'cutout', ...(exclude ? { exclude } : {}) };
     } else if (isContourFlange) {
       // Starting a part, the thickness is the rules' of the part, or the one
       // the dialog will state; along edges, the rules' of the part the edges are on.

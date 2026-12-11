@@ -127,6 +127,21 @@ export {
   type HemOptions,
 } from './features/hem.ts';
 export {
+  CUTOUT_CALLEE,
+  CUTOUT_EXTENT,
+  CUTOUT_EXTENTS,
+  CUTOUT_THROUGH,
+  CUTOUT_THROUGHS,
+  cutoutOptionsError,
+  renderCreatedCutout,
+  renderCutoutStatement,
+  type CutoutEdit,
+  type CutoutEditOptions,
+  type CutoutExtent,
+  type CutoutOptions,
+  type CutoutThrough,
+} from './features/cutout.ts';
+export {
   FLAT_PATTERN_CALLEE,
   renderFlatPatternStatement,
   validFlatPatternOptions,

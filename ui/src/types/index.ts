@@ -145,6 +145,8 @@ export type ObjectType =
   | 'bend'
   /** The border of a wall folded back on itself along straight edges — `hem(length, edges)`. */
   | 'hem'
+  /** A hole cut through the walls of a sheet metal part, square to the sheet, along a sketch profile's projection — `cutout(profile)`. */
+  | 'cutout'
   /** Which wall of a sheet metal part stays fixed in its flat pattern, the picked face on the bench — `flatPattern(face)`; it builds nothing. */
   | 'flat-pattern'
   // Selection overlay

@@ -2958,6 +2958,55 @@ export interface IHem extends ISceneObject {
 }
 
 /**
+ * A closed profile cut through the walls of a sheet metal part square to
+ * the sheet: what `cutout()` makes. The profile is projected along its
+ * sketch's normal onto each wall it meets, and the footprint is cut through
+ * that wall along the wall's own normal, as a laser or a punch cuts it in
+ * the flat.
+ */
+export interface ICutout extends ISceneObject {
+  /**
+   * Chooses which footprint is cut where the sketch is tilted to the wall:
+   * the profile then lands differently on the wall's two faces. A sketch
+   * parallel to the wall lands the same on both, and the choice changes
+   * nothing.
+   * @param extent - `"union"` (the default): everything a straight cut along
+   * the sketch's normal would touch. `"near"`: the footprint on the face
+   * nearer the sketch. `"far"`: the footprint on the other face.
+   * `"middle"`: the footprint half way through the sheet.
+   */
+  extent(extent: 'union' | 'near' | 'far' | 'middle'): this;
+
+  /**
+   * Chooses which walls along the projection are cut.
+   * @param through - `"all"` (the default): every wall the projection
+   * meets, on both sides of the sketch. `"first"`: only the wall nearest
+   * the sketch.
+   */
+  through(through: 'all' | 'first'): this;
+
+  /**
+   * Limits the parts the cut-out goes through.
+   * @param objects - The bodies it may cut.
+   */
+  scope(...objects: ISceneObject[]): this;
+
+  /**
+   * Selects the faces the cut-out made round each hole, through the
+   * thickness: the new rim of the sheet, square to it.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  sideFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the edges the cut-out made: round each hole on both faces of
+   * the sheet, and where the faces round a hole meet.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  sideEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+}
+
+/**
  * A `flatPattern()` statement: the choices a sheet metal part's flat
  * pattern is made with. It builds nothing.
  */

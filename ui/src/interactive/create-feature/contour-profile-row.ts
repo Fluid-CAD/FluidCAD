@@ -15,6 +15,23 @@ export const EMPTY_PROFILE = 'Pick the sketch of the open profile to fold.';
 /** What an Apply with an empty sketch is told. */
 export const EMPTY_SKETCH = 'Draw the profile in the sketch first.';
 
+/**
+ * The words a dialog's profile row says, by tool: what an Apply with no
+ * profile is told, and what a timeline row that is no sketch is told after
+ * its name. The contour flange's, for an open profile to fold, unless a
+ * tool gives its own.
+ */
+export type ProfileRowWords = {
+  emptyProfile: string;
+  rowRefusal: string;
+};
+
+/** The contour flange's words: the sketch of an open profile, folded. */
+export const CONTOUR_PROFILE_WORDS: ProfileRowWords = {
+  emptyProfile: EMPTY_PROFILE,
+  rowRefusal: 'is no sketch — pick the sketch holding the open profile.',
+};
+
 /** A sketch's wires are the row's picks; faces and edges of bodies are not. */
 const PROFILE_CHANNELS: PickChannels = { ...SCOPE_CHANNELS, pickFilter: 'none', sketchWires: true };
 
@@ -25,12 +42,16 @@ const PROFILE_CHANNELS: PickChannels = { ...SCOPE_CHANNELS, pickFilter: 'none', 
  * dialog opens on the active sketch, else the last one, as a tab's does. An
  * edit opens on the statement's own profile as a "Current: …" chip, lit
  * once the engine says which sketch it is; picking another re-sources it.
+ * The Cut-out dialog's Profile row is this one, in its own words
+ * ({@link ProfileRowWords}): the sketch of a closed profile to cut.
  */
 export class ContourProfileRow implements ArmableControl, ExtraPickRow {
   onArm?: () => void;
   onChange?: () => void;
   onPick?: (outcome: PickOutcome) => void;
-  readonly rowRefusal = 'is no sketch — pick the sketch holding the open profile.';
+  readonly rowRefusal: string;
+  /** What an Apply with no profile is told. */
+  readonly emptyProfile: string;
   readonly pickedNoun = 'profile';
 
   private readonly slot: SketchSlotControl;
@@ -42,7 +63,9 @@ export class ContourProfileRow implements ArmableControl, ExtraPickRow {
   /** The options the last scene offered, which their names are being looked up for. */
   private labelling = '';
 
-  constructor(host: HTMLElement) {
+  constructor(host: HTMLElement, words: ProfileRowWords = CONTOUR_PROFILE_WORDS) {
+    this.rowRefusal = words.rowRefusal;
+    this.emptyProfile = words.emptyProfile;
     this.slot = new SketchSlotControl(host, { label: 'Profile' });
     this.slot.onArm = () => this.onArm?.();
     this.slot.onChange = () => this.onChange?.();
@@ -59,8 +82,8 @@ export class ContourProfileRow implements ArmableControl, ExtraPickRow {
     this.slot.reset([]);
   }
 
-  /** Edit mode: the statement's own profile argument as a "Current: …" chip. */
-  seedKeep(text: string): void {
+  /** Edit mode: the statement's own profile argument as a "Current: …" chip; null for the last sketch, taken implicitly. */
+  seedKeep(text: string | null): void {
     this.fresh = false;
     this.kept = null;
     this.slot.seedKeep(text);

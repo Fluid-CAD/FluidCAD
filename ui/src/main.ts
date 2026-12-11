@@ -76,6 +76,7 @@ import { TabFeatureService, type TabPlace } from './interactive/create-feature/t
 import { FlangeFeatureService } from './interactive/create-feature/flange-service';
 import { ContourFlangeFeatureService } from './interactive/create-feature/contour-flange-service';
 import { HemFeatureService } from './interactive/create-feature/hem-service';
+import { CutoutFeatureService } from './interactive/create-feature/cutout-service';
 import { FlangeSpanOverlay } from './interactive/create-feature/flange-span-overlay';
 import { BendFeatureService } from './interactive/create-feature/bend-service';
 import { BendSideOverlay } from './interactive/create-feature/bend-side-overlay';
@@ -3052,17 +3053,33 @@ const hemService = new HemFeatureService(container, viewer, hemCell,
 // A hem narrower than its edge is placed on it as a flange is: the same dimensions on the model.
 const hemSpanOverlay = new FlangeSpanOverlay(viewer, container, hemService);
 hemService.onFrameChanged = () => hemSpanOverlay.refresh();
+const cutoutCell = sheetMetalMenu.add({
+  id: 'cutout',
+  label: 'Cut-out',
+  iconSrc: iconUrl('cutout'),
+  tip: 'Cut a sketch profile out of the walls, square to the sheet',
+  order: 60,
+});
+const cutoutService = new CutoutFeatureService(container, viewer, cutoutCell,
+  {
+    onEnter: () => {
+      enterPartDialog('cutout');
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+  });
 // A sheet metal part's body cannot be moved, turned or copied as it is: the
 // three tools are off, saying why, while such a part is the active one.
 const sheetMetalToolLock = new SheetMetalToolLock(
   [translateCell, rotateCell, copyService],
   () => sheetMetalRulesService.partStatesRules,
 );
-// A flange grows from a wall of a sheet metal part, and a bend and a hem
-// fold one: their cells are off, saying so, while the part new statements
-// land in states no rules.
+// A flange grows from a wall of a sheet metal part, a bend and a hem fold
+// one, and a cut-out cuts one: their cells are off, saying so, while the
+// part new statements land in states no rules.
 const sheetMetalWallToolLock = new SheetMetalToolLock(
-  [flangeCell, bendCell, hemCell],
+  [flangeCell, bendCell, hemCell, cutoutCell],
   () => !sheetMetalRulesService.partStatesRules,
   FlangeFeatureService.NEEDS_RULES,
 );
@@ -3325,6 +3342,7 @@ PartFeatureDialogs.register(featureDialogs, {
   contourFlange: contourFlangeService,
   bend: bendService,
   hem: hemService,
+  cutout: cutoutService,
   repeat: repeatService,
   copy: copyService,
   mirror: mirrorService,

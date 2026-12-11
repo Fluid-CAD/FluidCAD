@@ -18,6 +18,7 @@ import type { FlangeFeatureService } from './create-feature/flange-service';
 import type { ContourFlangeFeatureService } from './create-feature/contour-flange-service';
 import type { BendFeatureService } from './create-feature/bend-service';
 import type { HemFeatureService } from './create-feature/hem-service';
+import type { CutoutFeatureService } from './create-feature/cutout-service';
 import type { DeleteFaceFeatureService } from './create-feature/delete-face-service';
 import type { OffsetSurfaceFeatureService } from './create-feature/offset-surface-service';
 import type { PlaneFeatureService } from './create-feature/plane-service';
@@ -64,6 +65,7 @@ export type PartDialogServices = {
   contourFlange: ContourFlangeFeatureService;
   bend: BendFeatureService;
   hem: HemFeatureService;
+  cutout: CutoutFeatureService;
   repeat: RepeatFeatureService;
   copy: CopyFeatureService;
   mirror: MirrorFeatureService;
@@ -503,6 +505,21 @@ export class PartFeatureDialogs {
         hover: (d) => d.isEdgeHovering,
       },
       timelinePicks: true,
+    }));
+    registry.register(new ServiceDialog('cutout', s.cutout, {
+      edit: { rowTypes: ['cutout'], kind: 'cutout', open: (t, p, i) => s.cutout.enterEdit(t, p, i) },
+      pinsSketchToolbar: true,
+      picking: (d) => d.isPicking,
+      // Two rows. Profile takes a sketch — its wires in the view, its row
+      // in the timeline; Scope a solid — a face or an edge of one in the
+      // view, or its row — onto the list or off it.
+      claims: {
+        click: (d) => d.isPicking,
+        contextMenu: (d) => d.isPicking,
+        doubleClick: (d) => d.isPicking,
+      },
+      timelinePicks: true,
+      sketchPicks: true,
     }));
     registry.register(new ServiceDialog('repeat', s.repeat, {
       // `repeat('mirror'|'rotate', …)` rows carry the mirror and rotate

@@ -691,6 +691,7 @@ export type FeatureGhostRequest =
   | FlangeGhostRequest
   | ContourFlangeGhostRequest
   | HemGhostRequest
+  | CutoutGhostRequest
   | BendGhostRequest
   | HoleGhostRequest
   | RevolveGhostRequest
@@ -948,6 +949,30 @@ export type HemGhostRequest = {
   reliefDepth: ValueExpr | null;
   reliefWidth: ValueExpr | null;
   miter: boolean;
+};
+
+/** Which footprint a cut-out cuts where its sketch is tilted to the wall, the default first: everything a straight cut would touch, the face nearer the sketch, the one away from it, or half way through. */
+export type CutoutExtent = 'union' | 'near' | 'far' | 'middle';
+
+/** Which walls along the projection a cut-out cuts, the default first: all of them, or only the one nearest the sketch. */
+export type CutoutThrough = 'all' | 'first';
+
+/**
+ * The material a cut-out would remove: the profile projected along its
+ * sketch's normal onto the walls it meets and cut through each square to
+ * the sheet. The answer's `derived` carries `tilted`: whether the sketch is
+ * tilted to a wall the cut goes through, where the dialog shows its Extent.
+ */
+export type CutoutGhostRequest = {
+  feature: 'cutout';
+  /** The producing statement of the profile sketch. */
+  profile: { filePath: string; line: number };
+  extent: CutoutExtent;
+  through: CutoutThrough;
+  /** The `.scope(…)` solids by producing statement; empty cuts every part it meets. */
+  scope: { filePath: string; line: number }[];
+  /** Edit mode: the edited cut-out's own call site, whose hole the scene already holds. */
+  exclude?: { filePath: string; line: number };
 };
 
 /**
@@ -3937,6 +3962,44 @@ export async function applyHem(options: HemApplyOptions): Promise<ApplyFeatureRe
   }, options.signal);
 }
 
+/**
+ * The cut-out options the dialog edits, shared by create and edit applies:
+ * each one of the statement's words, sent only when it is not the default
+ * — the server reads one left out as the default, and writes no chain for it.
+ */
+export type CutoutOptionValues = {
+  /** Omitted for 'union'. */
+  extent?: CutoutExtent;
+  /** Omitted for 'all'. */
+  through?: CutoutThrough;
+};
+
+export type CutoutApplyOptions = CutoutOptionValues & {
+  /** The profile sketch; it is always bound to a variable. */
+  profile: SketchSourceRef;
+  /** Solid statements the removal is scoped to; empty or omitted cuts every part it meets. */
+  scope?: SketchSourceRef[];
+  /** Render the statement preview without applying. */
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Ask the server to write (or, with `preview`, just render) a cut-out:
+ * `cutout(s)`, then `.extent(…)` and `.through(…)` when not the default,
+ * and `.scope(…)`. Same endpoint and response shape as {@link applyFeature}.
+ */
+export async function applyCutout(options: CutoutApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'cutout',
+    profile: options.profile,
+    extent: options.extent,
+    through: options.through,
+    scope: options.scope,
+    preview: options.preview,
+  }, options.signal);
+}
+
 /** The option fields a hem create and edit both send. */
 function hemOptionFields(options: HemOptionValues) {
   return {
@@ -5362,6 +5425,8 @@ export type FeatureSourcesResult =
   | { ok: true; feature: 'contour-flange'; profile: SourceSlotRef; edges?: SourceSlotRef }
   /** A hem: the edges it folds, as a flange's, as viewport entities on the pre-statement solid. */
   | { ok: true; feature: 'hem'; edges: SourceSlotRef }
+  /** A cut-out: its profile sketch, and the solid statements its `.scope(…)` names. */
+  | { ok: true; feature: 'cutout'; profile: SourceSlotRef; scope: SourceSlotRef[] }
   /**
    * A bend: one slot per line operand, in argument order — a sketch line by
    * its own statement, a curve by its statement, edges as viewport entities
@@ -5982,6 +6047,16 @@ export type ParsedFeatureStatement =
       /** The `.rules(…)` argument as written, or null when the hem follows the part's rules. */
       rulesText: string | null;
     }
+  | (ParsedScopeChain & {
+      /** The cut-out, `cutout(s)` or `cutout()` for the last sketch. */
+      feature: 'cutout';
+      /** The profile argument as written, or null for the last sketch, taken implicitly. */
+      profileText: string | null;
+      /** 'union' when `.extent()` is absent. */
+      extent: CutoutExtent;
+      /** 'all' when `.through()` is absent. */
+      through: CutoutThrough;
+    })
   | {
       /** The bend, `bend(line)` or `bend([l1, l2])`. */
       feature: 'bend';
@@ -6627,6 +6702,33 @@ export async function applyHemEdit(
     edges: options.edges,
     length: options.length,
     ...hemOptionFields(options),
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type CutoutEditOptions = CutoutOptionValues & EditSessionFields & {
+  /** Another profile sketch; omitted keeps the statement's own. */
+  profile?: SketchSourceRef;
+  /** The whole new `.scope(…)` list; omitted keeps the statement's own chain, `[]` drops it. */
+  scope?: ScopeTargetRef[];
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/** Rewrite the cut-out statement at `edit` in place; its trailing `.name(…)` stays as written. */
+export async function applyCutoutEdit(
+  edit: FeatureEditTarget,
+  options: CutoutEditOptions,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'cutout',
+    edit,
+    expectedStatement: options.expectedStatement,
+    before: options.before,
+    profile: options.profile,
+    extent: options.extent,
+    through: options.through,
+    scope: options.scope,
     preview: options.preview,
   }, options.signal);
 }

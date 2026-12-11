@@ -157,7 +157,7 @@ class FakeService {
 const PART_ORDER = [
   'extrude', 'rib', 'hole', 'revolve', 'sweep', 'wrap', 'loft', 'helix', 'intersection-curve', 'projected-curve',
   'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'sheet-metal-rules', 'tab', 'flange',
-  'contour-flange', 'bend', 'hem', 'repeat', 'copy', 'mirror', 'translate', 'rotate', 'split', 'connector', 'boolean', 'color', 'plane', 'text',
+  'contour-flange', 'bend', 'hem', 'cutout', 'repeat', 'copy', 'mirror', 'translate', 'rotate', 'split', 'connector', 'boolean', 'color', 'plane', 'text',
 ] as const;
 type PartId = typeof PART_ORDER[number];
 
@@ -420,7 +420,7 @@ describe('PartFeatureDialogs', () => {
 
     const sketchTakers: PartId[] = [
       'extrude', 'rib', 'revolve', 'sweep', 'wrap', 'loft', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'fill', 'tab',
-      'contour-flange', 'bend', 'split', 'plane',
+      'contour-flange', 'bend', 'cutout', 'split', 'plane',
     ];
     for (const id of PART_ORDER) {
       arm(id);
@@ -506,7 +506,7 @@ describe('PartFeatureDialogs', () => {
       fakes[id].suspended = false;
       return pinned;
     });
-    expect(pinners).toEqual(['extrude', 'rib', 'hole', 'revolve', 'sweep', 'wrap', 'loft', 'tab', 'contour-flange', 'connector', 'plane']);
+    expect(pinners).toEqual(['extrude', 'rib', 'hole', 'revolve', 'sweep', 'wrap', 'loft', 'tab', 'contour-flange', 'cutout', 'connector', 'plane']);
     // Armed but not suspended (armed outside a sketch): no pin.
     arm('extrude');
     expect(registry.pinsSketchToolbar).toBe(false);
@@ -538,7 +538,7 @@ describe('PartFeatureDialogs', () => {
   it('edits the rows each dialog owns, and opens the dialog for its parsed kind', () => {
     const rowTypes = [
       'extrude', 'cut', 'rib', 'hole', 'revolve', 'sweep', 'wrap', 'loft', 'helix', 'intersection-curve', 'projected-curve',
-      'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'sheet-metal-rules', 'tab', 'flange', 'contour-flange', 'bend', 'hem', 'repeat-linear', 'repeat-circular',
+      'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'sheet-metal-rules', 'tab', 'flange', 'contour-flange', 'bend', 'hem', 'cutout', 'repeat-linear', 'repeat-circular',
       'repeat-matrix',
       'copy-linear',
       'copy-circular', 'copy-pattern',
@@ -555,7 +555,7 @@ describe('PartFeatureDialogs', () => {
       ['wrap', 'wrap'], ['loft', 'loft'], ['helix', 'helix'], ['intersection-curve', 'intersection-curve'],
       ['projected-curve', 'projected-curve'], ['offset-curve', 'offset-curve'], ['bridge', 'bridge'], ['curve', 'curve'],
       ['thicken', 'thicken'], ['offset-surface', 'offset-surface'], ['fill', 'fill'], ['delete-face', 'delete-face'],
-      ['sheet-metal-rules', 'sheet-metal-rules'], ['tab', 'tab'], ['flange', 'flange'], ['contour-flange', 'contour-flange'], ['bend', 'bend'], ['hem', 'hem'], ['repeat', 'repeat'],
+      ['sheet-metal-rules', 'sheet-metal-rules'], ['tab', 'tab'], ['flange', 'flange'], ['contour-flange', 'contour-flange'], ['bend', 'bend'], ['hem', 'hem'], ['cutout', 'cutout'], ['repeat', 'repeat'],
       ['copy', 'copy'],
       ['mirror', 'mirror'], ['translate', 'translate'], ['rotate', 'rotate'], ['split', 'split'], ['connector', 'connector'], ['boolean', 'boolean'],
       ['color', 'color'], ['plane', 'plane'], ['text', 'text'],
@@ -896,6 +896,32 @@ describe('PartFeatureDialogs', () => {
     expect(registry.routeAxisPick('a1', AXIS)).toBe(false);
   });
 
+  it('registers the sheet metal Cut-out for cutout rows, opened from the Sheet Metal menu after Hem, taking a sketch and solids', () => {
+    const dialog = registry.get('cutout')!;
+    expect(dialog.editRowTypes).toEqual(['cutout']);
+    expect(registry.forParsedFeature('cutout')).toBe(dialog);
+    expect(dialog.toolbarButton).toBeNull();
+    const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
+    expect(main).toMatch(/const cutoutCell = sheetMetalMenu\.add\(\{\s*id: 'cutout',\s*label: 'Cut-out',\s*iconSrc: iconUrl\('cutout'\),[^}]*order: 60,/);
+    expect(main).toMatch(/new CutoutFeatureService\(container, viewer, cutoutCell,/);
+    expect(existsSync(fileURLToPath(new URL('../public/icons/cutout.png', import.meta.url)))).toBe(true);
+    expect(registry.ids.indexOf('cutout')).toBe(registry.ids.indexOf('hem') + 1);
+    // Armed, a sketch's wire lands in it (its profile), and clicks, double-clicks, right-clicks and timeline rows as its rows ask.
+    expect(dialog.isPicking).toBe(false);
+    const service = arm('cutout');
+    expect(dialog.isPicking).toBe(true);
+    expect(registry.routeSketchPick('w1')).toBe(true);
+    expect(registry.routeClick('s1', FACE)).toBe(true);
+    expect(registry.routeContextMenu('s1', FACE, 1, 2)).toBe(true);
+    expect(registry.routeDoubleClick('s1', FACE)).toBe(true);
+    expect(registry.routeTimelinePick(ROW)).toBe(true);
+    expect(service.calls).toEqual(['sketch', 'click', 'context', 'dblclick', 'timeline']);
+    // No plane, axis or hover: neither row takes them.
+    Object.assign(service, { planePicking: true, axisPicking: true, hoverPicking: true });
+    expect(registry.routePlanePick('q1')).toBe(false);
+    expect(registry.routeAxisPick('a1', AXIS)).toBe(false);
+  });
+
   it('registers the sheet metal Flange for flange rows, opened from the Sheet Metal menu after Tab, with the claims of its edge and its target', () => {
     const dialog = registry.get('flange')!;
     expect(dialog.editRowTypes).toEqual(['flange']);
@@ -906,11 +932,11 @@ describe('PartFeatureDialogs', () => {
     expect(main).toMatch(/const flangeCell = sheetMetalMenu\.add\(\{\s*id: 'flange',\s*label: 'Flange',\s*iconSrc: iconUrl\('flange'\),[^}]*order: 20,/);
     expect(main).toMatch(/new FlangeFeatureService\(container, viewer, flangeCell,/);
     expect(existsSync(fileURLToPath(new URL('../public/icons/flange.png', import.meta.url)))).toBe(true);
-    // The cells of the Sheet Metal menu: Rules, Tab, Flange, Contour Flange, Bend, Hem, and Flat Pattern last.
+    // The cells of the Sheet Metal menu: Rules, Tab, Flange, Contour Flange, Bend, Hem, Cut-out, and Flat Pattern last.
     const orders = [...main.matchAll(/sheetMetalMenu\.add\(\{[^}]*?order: (\d+),/g)].map(match => Number(match[1]));
-    expect(orders).toEqual([0, 10, 20, 30, 40, 50, 90]);
-    // Its cell is off, saying why, while the part at hand states no rules — the Bend and Hem cells with it.
-    expect(main).toMatch(/new SheetMetalToolLock\(\s*\[flangeCell, bendCell, hemCell\],\s*\(\) => !sheetMetalRulesService\.partStatesRules,\s*FlangeFeatureService\.NEEDS_RULES,/);
+    expect(orders).toEqual([0, 10, 20, 30, 40, 50, 60, 90]);
+    // Its cell is off, saying why, while the part at hand states no rules — the Bend, Hem and Cut-out cells with it.
+    expect(main).toMatch(/new SheetMetalToolLock\(\s*\[flangeCell, bendCell, hemCell, cutoutCell\],\s*\(\) => !sheetMetalRulesService\.partStatesRules,\s*FlangeFeatureService\.NEEDS_RULES,/);
     expect(main.match(/sheetMetalWallToolLock\.sync\(\)/g)).toHaveLength(2);
     expect(registry.ids.indexOf('flange')).toBe(registry.ids.indexOf('tab') + 1);
 

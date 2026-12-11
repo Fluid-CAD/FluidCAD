@@ -56,6 +56,7 @@ import { Flange } from '../../lib/features/sheet-metal/flange.js';
 import { ContourFlange } from '../../lib/features/sheet-metal/contour-flange.js';
 import { Bend } from '../../lib/features/sheet-metal/bend.js';
 import { Hem } from '../../lib/features/sheet-metal/hem.js';
+import { Cutout } from '../../lib/features/sheet-metal/cutout.js';
 import { FlatPatternSettings } from '../../lib/features/sheet-metal/flat-pattern.js';
 import { Fill } from '../../lib/features/fill.js';
 import { DeleteFace } from '../../lib/features/delete-face.js';
@@ -130,6 +131,7 @@ describe('DISPLAY_TYPE_BY_CALLEE', () => {
       contourFlange: [{ cls: ContourFlange }],
       bend: [{ cls: Bend }],
       hem: [{ cls: Hem }],
+      cutout: [{ cls: Cutout }],
       flatPattern: [{ cls: FlatPatternSettings }],
       fill: [{ cls: Fill }],
       deleteFace: [{ cls: DeleteFace }],

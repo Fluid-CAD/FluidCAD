@@ -714,6 +714,12 @@ describe('lintFluidJs — the sheet metal module', () => {
     expect(result.suggestion).toBe('import { hem } from "fluidcad/sheet-metal";');
   });
 
+  it('asks for the import of cutout from fluidcad/sheet-metal, for a sketch named and for the last one', async () => {
+    const result = await lintFluidJs('import { sketch } from "fluidcad/core";\nimport { sheetMetal, tab } from "fluidcad/sheet-metal";\nsheetMetal(2);\nconst tb = tab();\nconst s = sketch(tb.endFaces(), () => {});\ncutout(s).extent("near").through("first").scope(tb);\ncutout();\n');
+    expect(result.missing.map((m) => [m.symbol, m.module])).toEqual([['cutout', 'fluidcad/sheet-metal']]);
+    expect(result.suggestion).toBe('import { cutout } from "fluidcad/sheet-metal";');
+  });
+
   it('asks for the import of sheetMetal from fluidcad/sheet-metal', async () => {
     const result = await lintFluidJs('sheetMetal(2).radius(2);\n');
     expect(result.missing.map((m) => [m.symbol, m.module])).toEqual([['sheetMetal', 'fluidcad/sheet-metal']]);

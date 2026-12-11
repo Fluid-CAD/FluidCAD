@@ -21,6 +21,7 @@ import { handleTab } from './handlers/tab.ts';
 import { handleFlange } from './handlers/flange.ts';
 import { handleContourFlange } from './handlers/contour-flange.ts';
 import { handleHem } from './handlers/hem.ts';
+import { handleCutout } from './handlers/cutout.ts';
 import { handleFlatPattern } from './handlers/flat-pattern.ts';
 import { handleCompositeCurve } from './handlers/composite-curve.ts';
 import { handleThicken } from './handlers/thicken.ts';
@@ -248,6 +249,14 @@ export function registerApplyFeatureEndpoint(router: Router, services: ApplyFeat
     // it has no operation, and its rules are the part's.
     if (feature === 'hem') {
       await handleHem(ctx, req, res);
+      return;
+    }
+
+    // The cut-out — `cutout(profile)` — takes a sketch by call site as a
+    // contour flange does, and a scope of solids as a tab does; it only
+    // removes, and its rules are the part's.
+    if (feature === 'cutout') {
+      await handleCutout(ctx, req, res);
       return;
     }
 

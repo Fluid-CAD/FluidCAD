@@ -55,6 +55,8 @@ import { DirectionInput } from "../helpers/direction-input.js";
 import { Tab, type WallUnder } from "../features/sheet-metal/tab.js";
 import { Flange, type EdgeToolNames } from "../features/sheet-metal/flange.js";
 import { ContourFlange } from "../features/sheet-metal/contour-flange.js";
+import { Hem } from "../features/sheet-metal/hem.js";
+import type { HemPosition, HemType } from "../oc/sheet-metal/hem-section.js";
 import { Bend, type BendLineRead } from "../features/sheet-metal/bend.js";
 import { ContourProfile, type ContourSide } from "../oc/sheet-metal/contour-section.js";
 import { FlangeCorners, type FlangeEdgeRead, type FlangePlan } from "../features/sheet-metal/flange-corners.js";
@@ -135,6 +137,7 @@ export type FeatureGhostRequest =
   | TabGhostRequest
   | FlangeGhostRequest
   | ContourFlangeGhostRequest
+  | HemGhostRequest
   | BendGhostRequest
   | HoleGhostRequest
   | RevolveGhostRequest
@@ -315,6 +318,42 @@ export type FlangeGhostRequest = {
   gap: number | null;
   /** The statement's own corner relief; null follows the rules. */
   cornerRelief: CornerReliefType | null;
+};
+
+/**
+ * The hem — `hem(length, edges)`: the fold and the returning flat the
+ * statement would sweep along the picked edges, each over the part of its
+ * edge the width options leave, with their corners as the build makes them.
+ * The trim of the wall and the reliefs are the build's alone. What the
+ * build refuses of these values is refused here in its words. `derived`
+ * carries each edge's frame and span as the flange's does.
+ */
+export type HemGhostRequest = {
+  feature: 'hem';
+  /** The picked edges of a wall, or narrow faces of one, on the solid they were picked on: one or more. */
+  edges: GhostEntityRef[];
+  /** The length as written; null for a rolled hem. */
+  length: number | null;
+  type: HemType;
+  /** The statement's own gap, radius and roll angle; null takes the type's default. A value the type does not use is ignored. */
+  gap: number | null;
+  radius: number | null;
+  angle: number | null;
+  flip: boolean;
+  position: HemPosition;
+  /** The statement's own K-factor; null follows the rules. */
+  kFactor: number | null;
+  /** The width options as the statement writes them; all null is the whole edge. */
+  width: number | null;
+  offset: number | null;
+  offsetFrom: 'start' | 'end';
+  inset: [number, number] | null;
+  /** The statement's own bend relief; null follows the rules. */
+  relief: BendReliefShape | null;
+  reliefDepth: number | null;
+  reliefWidth: number | null;
+  /** Whether hems meeting at an outside corner are mitred (true, the default) or end square. */
+  miter: boolean;
 };
 
 /**
@@ -1447,6 +1486,9 @@ function buildFeatureGhostInUnit(
   }
   if (request.feature === 'contour-flange') {
     return meshGhostBodies(buildContourFlangeGhost(scene, request), meshConfig);
+  }
+  if (request.feature === 'hem') {
+    return meshGhostBodies(buildHemGhost(scene, request), meshConfig);
   }
   if (request.feature === 'bend') {
     return meshGhostBodies(buildBendGhost(scene, request), meshConfig);
@@ -4205,7 +4247,7 @@ function ghostEdgeReads(
   flip: boolean,
   names: EdgeToolNames,
   scratch: Shape[],
-): { model: SheetModel; reads: FlangeEdgeRead[]; readOf: number[] } | { reason: string; surface?: boolean } {
+): { solid: Solid; model: SheetModel; reads: FlangeEdgeRead[]; readOf: number[] } | { reason: string; surface?: boolean } {
   const solid = findShapeById(scene, refs[0].shapeId);
   if (!(solid instanceof Solid)) {
     return solid
@@ -4255,7 +4297,7 @@ function ghostEdgeReads(
     const site = FlangeGeometry.siteAt(found, edge, model.thickness, flip);
     reads.push({ edge, found, site });
   }
-  return { model, reads, readOf };
+  return { solid, model, reads, readOf };
 }
 
 /**
@@ -4303,7 +4345,7 @@ function buildFlangeGhost(scene: Scene, request: FlangeGhostRequest): GhostBuild
       for (const shape of scratch) shape.dispose();
       return read;
     }
-    const { model, reads, readOf } = read;
+    const { solid, model, reads, readOf } = read;
     let target: Plane | null = null;
     if (request.length === null) {
       target = request.upTo ? resolveGhostPlane(scene, request.upTo, scratch) : null;
@@ -4337,7 +4379,58 @@ function buildFlangeGhost(scene: Scene, request: FlangeGhostRequest): GhostBuild
       miter: request.miter,
       cornerRelief: request.cornerRelief ?? model.rules.cornerRelief,
     }, scene.unit);
-    const walls = Flange.buildWalls(plan, model.thickness);
+    const walls = Flange.previewWalls(plan, solid, model.thickness, Flange.NAMES);
+    for (const wall of walls) {
+      scratch.push(wall.farEnd, ...wall.nearEnd, ...wall.rim, ...wall.runs.flatMap(run => [run.upper, run.lower]));
+    }
+    return { solids: walls.map(wall => wall.solid), scratch, derived: edgeFramesDerived(plan, readOf) };
+  } catch (err) {
+    for (const shape of scratch) shape.dispose();
+    if (err instanceof BuildError) {
+      return { reason: err.diagnostic, surface: true };
+    }
+    throw err;
+  }
+}
+
+/**
+ * A hem's preview: the folds the statement would sweep, laid out as the
+ * build lays them out from the walls the picked edges are on, with their
+ * corners cut as the build cuts them.
+ */
+function buildHemGhost(scene: Scene, request: HemGhostRequest): GhostBuild {
+  if (request.edges.length === 0) {
+    return { reason: 'Pick the edge of a wall to fold back.' };
+  }
+  const scratch: Shape[] = [];
+  try {
+    const read = ghostEdgeReads(scene, request.edges, request.flip, Hem.NAMES, scratch);
+    if ('reason' in read) {
+      for (const shape of scratch) shape.dispose();
+      return read;
+    }
+    const { solid, model, reads, readOf } = read;
+    const options = Hem.resolveOptions(model.rules, {
+      type: request.type,
+      length: request.type === 'rolled' ? null : request.length,
+      gap: request.type === 'rolled' ? undefined : request.gap ?? undefined,
+      radius: request.type === 'teardrop' || request.type === 'rolled' ? request.radius ?? undefined : undefined,
+      angle: request.type === 'rolled' ? request.angle ?? undefined : undefined,
+      position: request.position,
+      kFactor: request.kFactor ?? undefined,
+      placement: request.inset
+        ? { inset: request.inset }
+        : {
+          width: request.width ?? undefined,
+          offset: request.width !== null && request.offset !== null ? request.offset : undefined,
+          from: request.offsetFrom,
+        },
+      relief: request.relief ?? undefined,
+      reliefSize: { depth: request.reliefDepth ?? undefined, width: request.reliefWidth ?? undefined },
+      miter: request.miter,
+    });
+    const plan = Hem.planAlong(model, reads, options, model.rules, scene.unit);
+    const walls = Flange.previewWalls(plan, solid, model.thickness, Hem.NAMES);
     for (const wall of walls) {
       scratch.push(wall.farEnd, ...wall.nearEnd, ...wall.rim, ...wall.runs.flatMap(run => [run.upper, run.lower]));
     }
@@ -4516,7 +4609,7 @@ function buildContourFlangeGhost(scene: Scene, request: ContourFlangeGhostReques
       for (const shape of scratch) shape.dispose();
       return read;
     }
-    const { model, reads, readOf } = read;
+    const { solid, model, reads, readOf } = read;
     const plan = ContourFlange.planAlong(model, reads, { edges: geometries, plane }, {
       radius: request.radius ?? model.rules.radius,
       placement: request.inset
@@ -4530,7 +4623,7 @@ function buildContourFlangeGhost(scene: Scene, request: ContourFlangeGhostReques
       miter: request.miter,
       cornerRelief: request.cornerRelief ?? model.rules.cornerRelief,
     }, scene.unit);
-    const walls = Flange.buildWalls(plan, model.thickness);
+    const walls = Flange.previewWalls(plan, solid, model.thickness, ContourFlange.NAMES);
     for (const wall of walls) {
       scratch.push(wall.farEnd, ...wall.nearEnd, ...wall.rim, ...wall.runs.flatMap(run => [run.upper, run.lower]));
     }

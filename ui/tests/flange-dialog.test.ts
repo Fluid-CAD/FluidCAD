@@ -170,8 +170,8 @@ function mount(opts: { rules?: SceneObjectRender | null; objects?: SceneObjectRe
       .map(name => [name, input(name).value])),
     chips: (row: 'edge' | 'target') =>
       [...el(`${row}-slot`).querySelectorAll<HTMLElement>('span.truncate[title]')].map(chip => chip.textContent),
-    removeChip: (row: 'edge' | 'target') =>
-      el(`${row}-slot`).querySelector<HTMLButtonElement>('button[title="Remove this selection"]')!.click(),
+    removeChip: (row: 'edge' | 'target', at = 0) =>
+      el(`${row}-slot`).querySelectorAll<HTMLButtonElement>('button[title="Remove this selection"]')[at].click(),
     message: () => container.querySelector('[data-role="message"]')?.textContent ?? '',
     // A tab row's buttons are its choices; a dropdown's are its options, its trigger aside.
     tab: (row: Role, label: string) => choicesOf(el(row)).find(b => b.textContent!.trim() === label)!.click(),
@@ -1106,7 +1106,9 @@ describe('editing a flange', () => {
   it('reopens on the statement\'s edge as written, lit and previewed as the engine resolved it, the options as written', async () => {
     const rig = await openEdit();
     expect(rig.panelText()).toContain('Edit flange');
-    expect(rig.chips('edge')).toEqual(['Current: tb.endEdges(1)']);
+    // The edge the statement's argument resolved to reads as a create's pick, the argument as written its tooltip.
+    expect(rig.chips('edge')).toEqual(['Picked edge']);
+    expect(rig.el('edge-slot').querySelector('[title="tb.endEdges(1)"]')).not.toBeNull();
     expect(rig.input('length').value).toBe('40');
     expect(rig.input('angle').value).toBe('90');
     expect(rig.service.dialogPanel.op).toBe('add');
@@ -1209,14 +1211,42 @@ describe('editing a flange', () => {
     expect(applies()).toEqual([{ ...RESTATED, miter: false, gap: 'g', cornerRelief: 'round' }]);
   });
 
-  it('reopens on a statement of several edges as one chip, lit and previewed as the engine resolved every edge', async () => {
+  it('reopens on a whole outline as a chip per edge, lit and previewed as the engine resolved every edge, and keeps it as written', async () => {
     const rig = await openEdit({ edgeText: 'tb.endEdges()' }, {
       ...SOURCES, edge: { kind: 'entities', entities: [edge(3), edge(4), edge(5), edge(6)] },
     });
-    expect(rig.chips('edge')).toEqual(['Current: tb.endEdges()']);
+    expect(rig.chips('edge')).toEqual(['Picked edge', 'Picked edge', 'Picked edge', 'Picked edge']);
+    expect(rig.el('edge-slot').querySelectorAll('[title="tb.endEdges()"]')).toHaveLength(4);
     expect(rig.highlights.at(-1)).toMatchObject({ entities: [edge(3), edge(4), edge(5), edge(6)] });
     expect(rig.shownRole('corners')).toBe(true);
     expect(lastGhost()).toMatchObject({ edges: [3, 4, 5, 6].map(index => ({ kind: 'edge', shapeId: 'wall', index })) });
+    await rig.apply();
+    expect(applies()).toEqual([RESTATED]);
+  });
+
+  it('takes one edge of the outline off on its chip\'s ✕: the others are written as picks against the boundary', async () => {
+    const rig = await openEdit({ edgeText: 'tb.endEdges()' }, {
+      ...SOURCES, edge: { kind: 'entities', entities: [edge(3), edge(4), edge(5), edge(6)] },
+    });
+    rig.removeChip('edge', 1);
+    expect(rig.chips('edge')).toEqual(['Picked edge', 'Picked edge', 'Picked edge']);
+    await rig.apply();
+    expect(applies()).toEqual([{ ...RESTATED, edges: [3, 5, 6].map(index => ({ kind: 'edge', shapeId: 'wall', index })), before: BOUNDARY }]);
+  });
+
+  it('reopens on a list of edges as a chip each, and writes the one left when the other is taken off', async () => {
+    const rig = await openEdit({ edgeText: '[tb.endEdges(1), tb.endEdges(2)]' }, {
+      ...SOURCES, edge: { kind: 'entities', entities: [edge(3), edge(4)] },
+    });
+    expect(rig.chips('edge')).toEqual(['Picked edge', 'Picked edge']);
+    rig.removeChip('edge', 0);
+    await rig.apply();
+    expect(applies()).toEqual([{ ...RESTATED, edges: [{ kind: 'edge', shapeId: 'wall', index: 4 }], before: BOUNDARY }]);
+  });
+
+  it('keeps one "Current: …" chip for an argument the engine did not resolve to edges', async () => {
+    const rig = await openEdit({ edgeText: 'edges' }, { ...SOURCES, edge: { kind: 'opaque' } });
+    expect(rig.chips('edge')).toEqual(['Current: edges']);
     await rig.apply();
     expect(applies()).toEqual([RESTATED]);
   });

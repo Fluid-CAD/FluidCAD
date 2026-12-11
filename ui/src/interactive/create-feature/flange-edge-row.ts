@@ -34,11 +34,15 @@ const FLANGE_WORDS: EdgeRowWords = {
  * of a wall of a sheet metal part — is the engine's to say, in the
  * preview's words.
  *
- * An edit opens on the statement's own edge argument as one "Current: …"
- * chip, kept as written until a pick changes it: the first pick starts from
- * the edges the engine resolved the argument to, as a list slot's does, and
- * adds to them or takes one off. The chip's ✕ empties the row, for edges
- * picked afresh. The picks die with the render that minted their ids.
+ * An edit opens on the statement's own edge argument, kept as written until
+ * a pick changes it: the first pick starts from the edges the engine
+ * resolved the argument to, as a list slot's does, and adds to them or takes
+ * one off. With `keptAsPicks` the argument reads as a create's picks — one
+ * `Edge` chip per edge it resolved to, the argument as written their
+ * tooltip — and a chip's ✕ takes that edge off, the others then picks; an
+ * argument that resolved to anything but edges and faces, or not yet, keeps
+ * one "Current: …" chip, whose ✕ empties the row for edges picked afresh.
+ * The picks die with the render that minted their ids.
  */
 export class FlangeEdgeRow implements ArmableControl, ExtraPickRow {
   onArm?: () => void;
@@ -58,13 +62,19 @@ export class FlangeEdgeRow implements ArmableControl, ExtraPickRow {
   /** Edit mode: what the engine resolved the statement's own argument to, once it answered. */
   private kept: SourceSlotRef | null = null;
 
-  constructor(host: HTMLElement, private readonly words: EdgeRowWords = FLANGE_WORDS) {
+  constructor(
+    host: HTMLElement,
+    private readonly words: EdgeRowWords = FLANGE_WORDS,
+    private readonly opts: { keptAsPicks?: boolean } = {},
+  ) {
     this.slot = new PickSlot(host, { label: words.label, multiple: true });
     this.slot.onArm = () => this.onArm?.();
     this.slot.onRemove = (index) => {
       if (this.keeping) {
+        // A chip of an edge the argument resolved to takes that edge off; the "Current: …" chip, all of them.
+        const kept = this.keptAsChips();
         this.keeping = false;
-        this.picked = [];
+        this.picked = kept.filter((_, at) => at !== index);
       } else {
         this.picked = this.picked.filter((_, at) => at !== index);
       }
@@ -114,6 +124,7 @@ export class FlangeEdgeRow implements ArmableControl, ExtraPickRow {
   /** What the engine resolved the statement's own argument to: the preview stands on it and the highlight lights it. */
   setKeptSource(source: SourceSlotRef | null): void {
     this.kept = source;
+    this.render();
   }
 
   /** Edges and faces of bodies. */
@@ -256,9 +267,18 @@ export class FlangeEdgeRow implements ArmableControl, ExtraPickRow {
     return entities;
   }
 
+  /** The kept argument's edges as the chips show them: one each with `keptAsPicks`, none while it reads as one "Current: …" chip. */
+  private keptAsChips(): SelectedEntity[] {
+    return this.opts.keptAsPicks ? this.keptEntities() : [];
+  }
+
   private render(): void {
     let chips: PickSlotChip[];
-    if (this.keeping && this.keepText !== null) {
+    const kept = this.keeping ? this.keptAsChips() : [];
+    if (this.keeping && this.keepText !== null && kept.length > 0) {
+      const title = this.keepText;
+      chips = kept.map((entity, at) => ({ label: ENTITY_CHIP[entity.sub.type], title, badge: String(at + 1), removable: true }));
+    } else if (this.keeping && this.keepText !== null) {
       chips = [{ label: `Current: ${this.keepText}`, title: this.keepText, badge: '●', removable: true }];
     } else {
       chips = this.picked.map((entity, at) => ({

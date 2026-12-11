@@ -209,7 +209,7 @@ export function placementChains(placement: FlangePlacement): string {
 }
 
 /** The `.relief(…)` chain: the type, then the sizes given; nothing when the rules' relief stands. */
-function reliefChain(relief: FlangeRelief | null): string {
+export function reliefChain(relief: FlangeRelief | null): string {
   if (relief === null) {
     return '';
   }
@@ -314,7 +314,7 @@ export function placementError(placement: FlangePlacement | undefined): string |
 }
 
 /** Why a relief cannot be written, or null: one of the types, a tear with no size, any other with the sizes the rules take. */
-function reliefError(relief: FlangeRelief | null | undefined): string | null {
+export function reliefError(relief: FlangeRelief | null | undefined): string | null {
   if (relief === null) {
     return null;
   }
@@ -403,7 +403,7 @@ function partsError(rendered: number[], spec: Pick<ApplyFeatureEditSpec, 'parts'
 }
 
 /** Why `edges` names no edge parts, or null: a list of one or more part indices. */
-function edgesError(edges: unknown): string | null {
+export function edgesError(edges: unknown): string | null {
   return Array.isArray(edges) && edges.length > 0 ? null : 'edges must be a list of one or more selector parts';
 }
 
@@ -435,9 +435,13 @@ export function readValueText(segment: ChainSegment | undefined, method: string)
 /**
  * The width chains read back as the one placement they make. `.offset()`
  * places a `.width()`, and `.inset()` stands in for both: any other mix is
- * one the engine refuses or ignores, and no dialog shows it.
+ * one the engine refuses or ignores, and no dialog shows it. `tool` names
+ * the statement in a refusal.
  */
-export function readPlacement(recognized: Map<string, ChainSegment>): { placement: ParsedFlangePlacement } | { error: string } {
+export function readPlacement(
+  recognized: Map<string, ChainSegment>,
+  tool = 'flange',
+): { placement: ParsedFlangePlacement } | { error: string } {
   const width = readValueText(recognized.get('width'), 'width');
   if ('error' in width) {
     return width;
@@ -446,7 +450,7 @@ export function readPlacement(recognized: Map<string, ChainSegment>): { placemen
   const inset = recognized.get('inset');
   if (inset) {
     if (width.text !== null || offset) {
-      return { error: 'the flange chains .inset() beside .width() or .offset() — edit it in the source' };
+      return { error: `the ${tool} chains .inset() beside .width() or .offset() — edit it in the source` };
     }
     if (inset.args.length !== 2 || inset.args.some(arg => arg.type === 'spread_element' || anyValueArg(arg) === null)) {
       return { error: 'the .inset() arguments are not two plain numbers or expressions — edit it in the source' };
@@ -457,7 +461,7 @@ export function readPlacement(recognized: Map<string, ChainSegment>): { placemen
     return { placement: width.text === null ? { kind: 'full' } : { kind: 'centred', widthText: width.text } };
   }
   if (width.text === null) {
-    return { error: 'the flange chains .offset() without a .width() — edit it in the source' };
+    return { error: `the ${tool} chains .offset() without a .width() — edit it in the source` };
   }
   const [distance, end] = offset.args;
   if (offset.args.length < 1 || offset.args.length > 2 || distance.type === 'spread_element' || anyValueArg(distance) === null) {
@@ -471,7 +475,7 @@ export function readPlacement(recognized: Map<string, ChainSegment>): { placemen
 }
 
 /** `.relief(type, { depth, width })` read back: null when the statement leaves it out, each size as written. */
-function readRelief(segment: ChainSegment | undefined): { relief: ParsedFlange['relief'] } | { error: string } {
+export function readRelief(segment: ChainSegment | undefined): { relief: ParsedFlange['relief'] } | { error: string } {
   if (!segment) {
     return { relief: null };
   }

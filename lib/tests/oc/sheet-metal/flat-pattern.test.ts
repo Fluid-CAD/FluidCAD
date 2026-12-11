@@ -297,14 +297,24 @@ describe("FlatPattern", () => {
       expect(excessOf(pattern, model)).toBeCloseTo(stretch(180, 40), 6);
     });
 
-    it("a rolled end (a bend joining one wall): developed, no bend line", () => {
+    it("a rolled end (a bend joining one wall): developed, its line and tangent lines drawn as a fold's", () => {
       sheetMetal(2);
       SheetFixtures.rolled(30, 90, 40);
       const { model, pattern } = unfold(render());
       expectSound(pattern);
       expect(Math.max(pattern.size.width, pattern.size.height)).toBeCloseTo(40, 9);
       expect(Math.min(pattern.size.width, pattern.size.height)).toBeCloseTo(30 + allowance(90), 9);
-      expect(pattern.bendLines).toEqual([]);
+      // The wall stays at x 0..30; the roll's strip runs on to 30 + its allowance, the outline's edge.
+      // Its line is half the allowance past the wall, as an L's; its start line, where the rolling begins, at 30.
+      expect(pattern.bendLines).toHaveLength(1);
+      const [bendLine] = pattern.bendLines;
+      expect(boxOf(bendLine.edge)).toMatchObject({ x: Array(2).fill(round(30 + allowance(90) / 2)), y: [0, 40] });
+      expect(bendLine).toMatchObject({ bendId: 0, angle: 90, up: true, radius: R, kFactor: K });
+      expect(bendLine.allowance).toBeCloseTo(allowance(90), 12);
+      expect(pattern.bendExtents.map(boxOf).map(box => [box.x, box.y])).toEqual([
+        [[30, 30], [0, 40]],
+        [Array(2).fill(round(30 + allowance(90))), [0, 40]],
+      ]);
       expect(excessOf(pattern, model)).toBeCloseTo(stretch(90, 40), 6);
     });
 
@@ -789,7 +799,7 @@ describe("FlatPattern", () => {
         });
       }
 
-      it("a profile ending in an arc: a rolled end, developed, no bend line", () => {
+      it("a profile ending in an arc: a rolled end, developed, its line half the allowance past the wall", () => {
         sheetMetal(2);
         contourFlange(sketch("xz", () => { line([0, 0], [30, 0]); arc([30, 0], [40, 10], [30, 10]); })).distance(50).side("right");
         const { model, pattern } = unfold(render());
@@ -797,7 +807,15 @@ describe("FlatPattern", () => {
         expect(model.bends.map(bend => bend.walls)).toEqual([[0]]);
         expect(pattern.size.width).toBeCloseTo(50, 9);
         expect(pattern.size.height).toBeCloseTo(30 + allowance(90, 10), 6);
-        expect(pattern.bendLines).toEqual([]);
+        expect(pattern.bendLines).toHaveLength(1);
+        const centre = boxOf(pattern.bendLines[0].edge);
+        expect(centre.x[0]).toBeCloseTo(30 + allowance(90, 10) / 2, 6);
+        expect(centre.x[1]).toBeCloseTo(centre.x[0], 9);
+        expect(centre.y[1] - centre.y[0]).toBeCloseTo(50, 9);
+        expect(pattern.bendLines[0]).toMatchObject({ angle: 90, radius: 10 });
+        expect(pattern.bendExtents.map(edge => boxOf(edge).x[0])).toEqual([
+          expect.closeTo(30, 6), expect.closeTo(30 + allowance(90, 10), 6),
+        ]);
         expect(excessOf(pattern, model)).toBeCloseTo(stretch(90, 50), 4);
       });
 

@@ -75,6 +75,7 @@ import { FlatViewService } from './interactive/flat-view/flat-view-service';
 import { TabFeatureService, type TabPlace } from './interactive/create-feature/tab-service';
 import { FlangeFeatureService } from './interactive/create-feature/flange-service';
 import { ContourFlangeFeatureService } from './interactive/create-feature/contour-flange-service';
+import { HemFeatureService } from './interactive/create-feature/hem-service';
 import { FlangeSpanOverlay } from './interactive/create-feature/flange-span-overlay';
 import { BendFeatureService } from './interactive/create-feature/bend-service';
 import { BendSideOverlay } from './interactive/create-feature/bend-side-overlay';
@@ -3029,17 +3030,39 @@ const bendService = new BendFeatureService(container, viewer, bendCell,
 // open: a click on one keeps the other side.
 const bendSideOverlay = new BendSideOverlay(viewer, container, bendService);
 bendService.onFrameChanged = () => bendSideOverlay.refresh();
+const hemCell = sheetMetalMenu.add({
+  id: 'hem',
+  label: 'Hem',
+  iconSrc: iconUrl('hem'),
+  tip: 'Fold the border of a wall back on itself',
+  order: 50,
+});
+const hemService = new HemFeatureService(container, viewer, hemCell,
+  {
+    onEnter: () => {
+      enterPartDialog('hem');
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+    // The thickness and what a hem follows are the rules': the dialog shows what the part states and links to where it is stated.
+    rulesFor: (place) => rulesOfTab(place),
+    onEditRules: (place) => openSheetMetalRules(rulesOfTab(place)),
+  });
+// A hem narrower than its edge is placed on it as a flange is: the same dimensions on the model.
+const hemSpanOverlay = new FlangeSpanOverlay(viewer, container, hemService);
+hemService.onFrameChanged = () => hemSpanOverlay.refresh();
 // A sheet metal part's body cannot be moved, turned or copied as it is: the
 // three tools are off, saying why, while such a part is the active one.
 const sheetMetalToolLock = new SheetMetalToolLock(
   [translateCell, rotateCell, copyService],
   () => sheetMetalRulesService.partStatesRules,
 );
-// A flange grows from a wall of a sheet metal part, and a bend folds one:
-// their cells are off, saying so, while the part new statements land in
-// states no rules.
+// A flange grows from a wall of a sheet metal part, and a bend and a hem
+// fold one: their cells are off, saying so, while the part new statements
+// land in states no rules.
 const sheetMetalWallToolLock = new SheetMetalToolLock(
-  [flangeCell, bendCell],
+  [flangeCell, bendCell, hemCell],
   () => !sheetMetalRulesService.partStatesRules,
   FlangeFeatureService.NEEDS_RULES,
 );
@@ -3301,6 +3324,7 @@ PartFeatureDialogs.register(featureDialogs, {
   flange: flangeService,
   contourFlange: contourFlangeService,
   bend: bendService,
+  hem: hemService,
   repeat: repeatService,
   copy: copyService,
   mirror: mirrorService,

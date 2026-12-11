@@ -113,6 +113,20 @@ export {
   type BendRow,
 } from './features/bend.ts';
 export {
+  HEM_CALLEE,
+  HEM_POSITION,
+  HEM_POSITIONS,
+  HEM_TYPE,
+  HEM_TYPES,
+  hemLengthError,
+  hemOptionsError,
+  renderCreatedHem,
+  renderHemStatement,
+  type HemEdit,
+  type HemEditOptions,
+  type HemOptions,
+} from './features/hem.ts';
+export {
   FLAT_PATTERN_CALLEE,
   renderFlatPatternStatement,
   validFlatPatternOptions,

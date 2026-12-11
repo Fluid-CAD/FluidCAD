@@ -254,9 +254,11 @@ export class FlatPattern {
       const plane = FlatPattern.planeOf(FlatPieces.planeOf(pieces[0]), faces);
       const bendLines: BendLine[] = [];
       const bendExtents: Edge[] = [];
-      // Rolled walls (a bend with fewer than two walls) are developed but have no bend line.
+      // Every bend that joins a wall has its line and its tangent lines, a roll's
+      // (a bend joining one wall: a curl, a rolled end) as a fold's: its start line
+      // is where the rolling begins. A part that is one bend and no wall has none.
       const bent = FlatPieces.strips(pieces)
-        .filter(strip => strip.bend.walls.length === 2)
+        .filter(strip => strip.bend.walls.length > 0)
         .sort((x, y) => x.bend.id - y.bend.id);
       for (const strip of bent) {
         const stripFaces = pieces.filter(piece => piece.strip === strip).map(piece => piece.face);

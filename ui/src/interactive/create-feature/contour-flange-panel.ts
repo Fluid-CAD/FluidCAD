@@ -1,5 +1,5 @@
 import type {
-  ContourFlangeExtent, ContourFlangeOptionValues, ContourSide, CornerRelief, FlangePlacement, ValueExpr,
+  ContourFlangeExtent, ContourFlangeOptionValues, ContourSide, CornerRelief, ValueExpr,
 } from '../../api';
 import { collectNewVariables, type ExpressionField } from '../../ui/expression-field';
 import { niceDefault } from '../../units/apply-unit-defaults';
@@ -8,11 +8,11 @@ import { roundToUnitDecimals } from '../../units/units';
 import type { ParsedFeatureOf } from '../feature-dialog-registry';
 import { ContourProfileRow } from './contour-profile-row';
 import { FlangeEdgeRow } from './flange-edge-row';
-import { DIMENSIONS, PLACEMENTS } from './flange-panel';
-import { PLACEMENT_DIMENSIONS, type FlangeDimension, type FlangeDimensions, type FlangePlacementKind } from './flange-placement';
+import { DIMENSIONS, WidthGroup } from './width-group';
+import { type FlangeDimension, type FlangeDimensions, type FlangePlacementKind } from './flange-placement';
 import { OperandRowPanel } from './operand-row-panel';
 import {
-  ChoiceDropdown, ChoiceTabs, DIRECTION_GROUP_CLASSES, OpTabs, pictogram, readOptionalValue, type OptionalValueRead,
+  ChoiceDropdown, ChoiceTabs, OpTabs, pictogram, readOptionalValue, type OptionalValueRead,
 } from './panel-controls';
 import { RulesThicknessLine } from './rules-thickness-line';
 import { CORNER_RELIEF_PICTOGRAMS } from './sheet-metal-rules-panel';
@@ -82,8 +82,7 @@ export class ContourFlangePanel extends OperandRowPanel<never, ContourFlangeRow>
   private readonly distanceField: ExpressionField;
   private readonly distance2Field: ExpressionField;
   private readonly sideTabs: ChoiceTabs<ContourSide>;
-  private readonly placementSelect: HTMLSelectElement;
-  private readonly dimensionFields: Record<FlangeDimension, ExpressionField>;
+  private readonly widthGroup: WidthGroup;
   private readonly gapField: ExpressionField;
   private readonly miterToggle: HTMLInputElement;
   private readonly overrideToggle: HTMLInputElement;
@@ -97,8 +96,6 @@ export class ContourFlangePanel extends OperandRowPanel<never, ContourFlangeRow>
   /** Edit mode: the statement states a gap or square ends, which the dialog shows whatever the edges. */
   private statesCorners = false;
   private thicknessSource: TabThicknessSource = { kind: 'none' };
-  /** The placement the select stood on before its last change. */
-  private shownPlacement: FlangePlacementKind = 'full';
 
   constructor(container: HTMLElement) {
     const field = (role: string, label: string, title: string, attrs: string) => `
@@ -133,19 +130,12 @@ export class ContourFlangePanel extends OperandRowPanel<never, ContourFlangeRow>
           <span class="text-base-content/70">Side</span>
           <div data-role="side-tabs" class="join w-full"></div>
         </div>
-        <div data-role="width-group" class="hidden flex-col gap-2 ${DIRECTION_GROUP_CLASSES.join(' ')}">
-          <label class="flex flex-col gap-1.5" title="How much of each edge the contour flange takes, and where along it">
-            <span class="text-base-content/70">Width</span>
-            <select data-role="placement" class="select select-sm select-bordered w-full text-xs">
-              ${PLACEMENTS.map(({ kind, label }) => `<option value="${kind}">${label}</option>`).join('')}
-            </select>
-          </label>
-          <div data-role="dimension-rows" class="hidden gap-2">
-            ${field('width', 'Width', 'How wide it is along the edge — .width(w)', 'data-unit="length" step="1" min="0"')}
-            ${field('start', 'From start', 'The distance from the start of the edge — .offset(o), .inset(a, b)', 'data-unit="length" step="1" min="0"')}
-            ${field('end', 'From end', 'The distance from the end of the edge — .offset(o, &quot;end&quot;), .inset(a, b)', 'data-unit="length" step="1" min="0"')}
-          </div>
-        </div>
+        ${WidthGroup.html({
+          group: 'How much of each edge the contour flange takes, and where along it',
+          width: 'How wide it is along the edge',
+          start: 'The distance from the start of the edge',
+          end: 'The distance from the end of the edge',
+        }, { role: 'width-group' })}
         <div data-role="corners" class="hidden items-end gap-2">
           ${field('gap', 'Gap', 'The gap left where two walls meet at a corner — .gap(g). Blank: the rules&#39;', 'data-unit="length" step="0.1" min="0"')}
           <label class="flex items-center justify-between gap-2 flex-1 min-w-0 h-8 cursor-pointer"
@@ -191,7 +181,7 @@ export class ContourFlangePanel extends OperandRowPanel<never, ContourFlangeRow>
       label: 'Edges',
       prompt: 'Optional — pick edges of a wall to run the profile along',
       notAWall: 'A contour flange runs along a wall of a sheet metal part — pick an edge of one.',
-    }));
+    }, { keptAsPicks: true }));
 
     this.directionSelect = this.role('direction');
     this.directionSelect.addEventListener('change', () => {
@@ -208,17 +198,14 @@ export class ContourFlangePanel extends OperandRowPanel<never, ContourFlangeRow>
     ], 'left', { stacked: true });
     this.sideTabs.onChange = () => this.onChange?.();
 
-    this.placementSelect = this.role('placement');
-    this.placementSelect.addEventListener('change', () => {
-      const from = this.shownPlacement;
-      this.syncPlacement();
+    this.widthGroup = new WidthGroup({
+      field: role => this.valueField(role),
+      element: role => this.role(role),
+      show: (role, shown) => this.setShown(role, shown),
+    });
+    this.widthGroup.onChange = (from) => {
       this.onPlacementChange?.(from);
       this.onChange?.();
-    });
-    this.dimensionFields = {
-      width: this.valueField('width'),
-      start: this.valueField('start'),
-      end: this.valueField('end'),
     };
     this.gapField = this.valueField('gap');
     this.miterToggle = this.role('miter');
@@ -249,7 +236,7 @@ export class ContourFlangePanel extends OperandRowPanel<never, ContourFlangeRow>
   }
 
   get placement(): FlangePlacementKind {
-    return this.placementSelect.value as FlangePlacementKind;
+    return this.widthGroup.kind;
   }
 
   /** Whether the statement runs along edges: the rows of a start of a part give way to the edges' Width group. */
@@ -274,16 +261,12 @@ export class ContourFlangePanel extends OperandRowPanel<never, ContourFlangeRow>
 
   /** Programmatic placement choice; no change event fires. */
   setPlacement(kind: FlangePlacementKind): void {
-    this.placementSelect.value = kind;
-    this.syncPlacement();
+    this.widthGroup.set(kind);
   }
 
   /** Write the placement's fields; a dimension left out keeps what its field holds. No change event fires. */
   setDimensions(dimensions: FlangeDimensions): void {
-    const unit = sceneUnit.current;
-    for (const dimension of Object.keys(dimensions) as FlangeDimension[]) {
-      this.dimensionFields[dimension].setValue(roundToUnitDecimals(dimensions[dimension], unit));
-    }
+    this.widthGroup.setDimensions(dimensions);
   }
 
   /** What the dialog shows of the thickness: the rules' line, its own field (only starting a part), or that there are no rules. */
@@ -342,14 +325,14 @@ export class ContourFlangePanel extends OperandRowPanel<never, ContourFlangeRow>
     }
     const corners = this.isShown('corners');
     const dimension = (name: FlangeDimension): ValueExpr =>
-      take(this.dimensionFields[name], DIMENSIONS[name].label, DIMENSIONS[name].range, true) ?? 0;
+      take(this.widthGroup.fields[name], DIMENSIONS[name].label, DIMENSIONS[name].range, true) ?? 0;
     const values: ContourFlangeOptionValues = {
       op: this.tabs.op,
       extent,
       side: along ? 'left' : this.sideTabs.value,
       radius: take(this.radiusField, 'bend radius', { min: 0, exclusive: true }),
       kFactor: take(this.kFactorField, 'K-factor', { min: 0, max: 1 }),
-      placement: along ? this.readPlacement(dimension) : { kind: 'full' },
+      placement: along ? this.widthGroup.read(dimension) : { kind: 'full' },
       miter: along && corners ? this.miterToggle.checked : true,
       gap: along && corners ? take(this.gapField, 'gap', { min: 0, exclusive: true }) : null,
       cornerRelief: along && this.cornerChoice.value !== 'rules' ? this.cornerChoice.value : null,
@@ -384,13 +367,7 @@ export class ContourFlangePanel extends OperandRowPanel<never, ContourFlangeRow>
     this.distanceField.setValue(extent?.distanceText ?? niceDefault(DEFAULT_DISTANCE_MM, sceneUnit.current));
     this.distance2Field.setValue(extent?.kind === 'two' ? extent.distance2Text : 0);
     this.sideTabs.setValue(parsed.side);
-    const placement = parsed.placement;
-    this.placementSelect.value = placement.kind;
-    this.dimensionFields.width.setValue('widthText' in placement ? placement.widthText : '');
-    this.dimensionFields.start.setValue(
-      placement.kind === 'both' ? placement.startText : placement.kind === 'start' ? placement.offsetText : '');
-    this.dimensionFields.end.setValue(
-      placement.kind === 'both' ? placement.endText : placement.kind === 'end' ? placement.offsetText : '');
+    this.widthGroup.seed(parsed.placement);
     this.radiusField.setValue(parsed.radiusText ?? '');
     this.kFactorField.setValue(parsed.kFactorText ?? '');
     this.cornerChoice.setValue(parsed.cornerRelief ?? 'rules');
@@ -399,7 +376,6 @@ export class ContourFlangePanel extends OperandRowPanel<never, ContourFlangeRow>
     this.statesCorners = !parsed.miter || parsed.gapText !== null;
     this.overrideToggle.checked = parsed.radiusText !== null || parsed.kFactorText !== null || parsed.cornerRelief !== null;
     this.syncExtent();
-    this.syncPlacement();
     this.setEdges(parsed.edgeText === null ? 0 : 1);
   }
 
@@ -410,33 +386,18 @@ export class ContourFlangePanel extends OperandRowPanel<never, ContourFlangeRow>
     this.distanceField.setValue(niceDefault(DEFAULT_DISTANCE_MM, sceneUnit.current));
     this.distance2Field.setValue(0);
     this.sideTabs.reset();
-    this.placementSelect.value = 'full';
+    this.widthGroup.reset();
     this.cornerChoice.reset();
     this.miterToggle.checked = true;
     this.statesCorners = false;
-    for (const blank of [...Object.values(this.dimensionFields), this.radiusField, this.kFactorField, this.gapField, this.thicknessField]) {
+    for (const blank of [this.radiusField, this.kFactorField, this.gapField, this.thicknessField]) {
       blank.setValue('');
     }
     this.overrideToggle.checked = false;
     this.syncExtent();
-    this.syncPlacement();
     this.setEdges(0);
   }
 
-  /** The placement on show as the requests carry it, each of its fields read by `dimension`. */
-  private readPlacement(dimension: (name: FlangeDimension) => ValueExpr): FlangePlacement {
-    const kind = this.placement;
-    switch (kind) {
-      case 'full':
-        return { kind };
-      case 'centred':
-        return { kind, width: dimension('width') };
-      case 'both':
-        return { kind, start: dimension('start'), end: dimension('end') };
-      default:
-        return { kind, width: dimension('width'), offset: dimension(kind) };
-    }
-  }
 
   /** The second distance only for two directions; the first named after what it measures. */
   private syncExtent(): void {
@@ -445,15 +406,6 @@ export class ContourFlangePanel extends OperandRowPanel<never, ContourFlangeRow>
     this.setShown('distance2-wrap', direction === 'two');
   }
 
-  /** The fields of the placement on show. */
-  private syncPlacement(): void {
-    this.shownPlacement = this.placement;
-    const shown = PLACEMENT_DIMENSIONS[this.shownPlacement];
-    for (const dimension of Object.keys(this.dimensionFields) as FlangeDimension[]) {
-      this.setShown(`${dimension}-wrap`, shown.includes(dimension));
-    }
-    this.setShown('dimension-rows', shown.length > 0);
-  }
 
   /** The Thickness field is for a contour flange that starts a part stating no rules; elsewhere the rules' line shows. */
   private thicknessShown(): boolean {

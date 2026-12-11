@@ -243,7 +243,7 @@ export function contourFlangeOptionsError(cf: ContourFlangeOptions | undefined, 
 }
 
 /** Why the selector parts do not account for the edges, or null: each part an edge, once. */
-function partsError(edges: number[], spec: Pick<ApplyFeatureEditSpec, 'parts'>): string | null {
+export function partsError(edges: number[], spec: Pick<ApplyFeatureEditSpec, 'parts'>): string | null {
   const valid = Array.isArray(edges)
     && edges.every(part => Number.isInteger(part) && part >= 0 && part < spec.parts.length)
     && edges.length === spec.parts.length && new Set(edges).size === edges.length;

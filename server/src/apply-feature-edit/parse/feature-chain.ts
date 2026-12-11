@@ -41,6 +41,7 @@ import { parseTabChain } from '../features/tab.ts';
 import { parseFlangeChain } from '../features/flange.ts';
 import { parseContourFlangeChain } from '../features/contour-flange.ts';
 import { parseBendChain } from '../features/bend.ts';
+import { parseHemChain } from '../features/hem.ts';
 import { parseHoleChain } from '../features/hole.ts';
 import { CustomFeatureStatement } from '../features/custom.ts';
 import { FeatureCallees } from '../producers/callees.ts';
@@ -417,6 +418,10 @@ export function parseFeatureChain(
 
   if (feature === 'bend') {
     return parseBendChain(args, recognized, start, end);
+  }
+
+  if (feature === 'hem') {
+    return parseHemChain(args, recognized, start, end);
   }
 
   if (feature === COMPOSITE_CURVE_FEATURE) {

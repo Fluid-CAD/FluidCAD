@@ -54,6 +54,7 @@ import type { RegionPickSpec } from '../../apply-feature-edit/index.ts';
 import { CONDITION_CHOICES, parseCondition, parseLoftConnections } from './loft.ts';
 import { parseFlange, type RawFlange } from './flange.ts';
 import { parseContourFlange, type RawContourFlange } from './contour-flange.ts';
+import { parseHem, type RawHem } from './hem.ts';
 import {
   parseAxis,
   parseDirection,
@@ -173,6 +174,9 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
     // So is the bend: it folds the sheet metal part its lines are on, in
     // place, adding and removing nothing.
     const isBend = body.feature === 'bend';
+    // So is the hem: it joins the part its edges are on, and its op is
+    // `add` or absent — its own check below.
+    const isHem = body.feature === 'hem';
     const isRepeat = body.feature === 'repeat';
     const isCopy = body.feature === 'copy';
     // The mirror is NOT exempt: its reflected bodies land the way its own op
@@ -192,7 +196,7 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
     const isMirror2D = body.feature === 'mirror2d';
     // A hole is always a removal — no op to declare.
     const isHole = body.feature === 'hole';
-    if (!isHole && !isBand && !isShell && !isHelix && !isIntersectionCurve && !isProjectedCurve && !isOffsetCurve && !isOffsetSurface && !isFill && !isDeleteFace && !isBend && !isBridge && !isCompositeCurve && !isRepeat && !isCopy && !isRotate && !isTranslate && !isSplit && !isPlane
+    if (!isHole && !isBand && !isShell && !isHelix && !isIntersectionCurve && !isProjectedCurve && !isOffsetCurve && !isOffsetSurface && !isFill && !isDeleteFace && !isBend && !isHem && !isBridge && !isCompositeCurve && !isRepeat && !isCopy && !isRotate && !isTranslate && !isSplit && !isPlane
       && !isOffset && !isFillet2D && !isCopy2D && !isMirror2D && (typeof body.op !== 'string' || !OPS.includes(body.op))) {
       res.status(400).json({ success: false, reason: 'Invalid op' });
       return;
@@ -353,6 +357,18 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         return;
       }
       contourFlange = parsed;
+    }
+    // The hem's picked edges and its words; its values resolve with every
+    // other below. The kernel reads only the values its type uses, and
+    // refuses what the build would, and says why (422).
+    let hem: RawHem | null = null;
+    if (isHem) {
+      const parsed = parseHem(body);
+      if (typeof parsed === 'string') {
+        res.status(400).json({ success: false, reason: parsed });
+        return;
+      }
+      hem = parsed;
     }
     const isRib = body.feature === 'rib';
     let spineRef: { filePath: string; line: number } | null = null;
@@ -772,8 +788,8 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
     const rotateX = resolve(body.rotateX);
     const rotateY = resolve(body.rotateY);
     const rotateZ = resolve(body.rotateZ);
-    // A flange's position is a word, not a number.
-    const position = isFlange ? null : resolve(body.position);
+    // A flange's and a hem's position is a word, not a number.
+    const position = isFlange || isHem ? null : resolve(body.position);
     const flangeValues = flange && {
       length: resolve(flange.length),
       kFactor: resolve(flange.kFactor),
@@ -787,6 +803,15 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
       width: resolve(contourFlange.width),
       inset: contourFlange.inset && contourFlange.inset.map(v => resolve(v)) as [number, number],
       gap: resolve(contourFlange.gap),
+    };
+    const hemValues = hem && {
+      length: resolve(hem.length),
+      gap: resolve(hem.gap),
+      kFactor: resolve(hem.kFactor),
+      width: resolve(hem.width),
+      inset: hem.inset && hem.inset.map(v => resolve(v)) as [number, number],
+      reliefDepth: resolve(hem.reliefDepth),
+      reliefWidth: resolve(hem.reliefWidth),
     };
     const bendKFactor = isBend ? resolve(body.kFactor) : null;
     const holeDiameter = isHole ? resolve(body.diameter) : null;
@@ -1161,6 +1186,16 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         op: body.op as 'add' | 'new',
         // A statement without `.angle()` bends by the default.
         angle: angle ?? FLANGE_DEFAULT_ANGLE,
+        radius,
+        offset,
+      };
+    } else if (isHem) {
+      request = {
+        ...hem!,
+        ...hemValues!,
+        feature: 'hem',
+        // Null takes the type's default (a roll's 270°, the rules' radius).
+        angle,
         radius,
         offset,
       };

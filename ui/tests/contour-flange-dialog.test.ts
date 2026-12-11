@@ -384,4 +384,30 @@ describe('Contour Flange — editing a statement', () => {
     expect(rig.shownRole('side-wrap')).toBe(false);
     expect(rig.el<HTMLInputElement>('width').value).toBe('50');
   });
+
+  it('reads the edges the engine resolved as a chip each, and writes the edge left when one is taken off', async () => {
+    server.routes.set('api/feature/sources', () => ({
+      ok: true, feature: 'contour-flange', profile: { kind: 'sketch', ...PROFILE },
+      edges: { kind: 'entities', entities: [3, 4].map(index => ({ shapeId: 'wall', sub: { type: 'edge', index } })) },
+    }));
+    const rig = mount();
+    rig.service.enterEdit(TARGET, parsed({ edgeText: '[tb.endEdges(1), tb.endEdges(2)]', extent: null, side: 'left' }), INFO);
+    // Before the engine answers, the argument as written.
+    expect(rig.chips('edges')).toEqual(['Current: [tb.endEdges(1), tb.endEdges(2)]']);
+    await vi.advanceTimersByTimeAsync(0);
+    rig.service.handleSceneRendered([...scene(), {
+      id: 'cf', type: 'contour-flange', name: 'Contour Flange 1', visible: true, ownShapes: [], sourceLocation: at(8, 2),
+      sceneShapes: [{ shapeId: 'channel', shapeType: 'solid', meshes: MESH }],
+    } as unknown as SceneObjectRender], 1, true);
+    await preview();
+    expect(rig.chips('edges')).toEqual(['Picked edge', 'Picked edge']);
+    // The profile's row is as it was.
+    expect(rig.chips('profile')).toEqual(['Last Sketch: s']);
+    rig.el('edges-slot').querySelectorAll<HTMLButtonElement>('button[title="Remove this selection"]')[1].click();
+    expect(rig.chips('edges')).toEqual(['Picked edge']);
+    await preview();
+    expect(sent('api/apply-feature').filter(body => body.edit).at(-1)).toMatchObject({
+      feature: 'contour-flange', edit: TARGET, edges: [{ kind: 'edge', shapeId: 'wall', index: 3 }],
+    });
+  });
 });

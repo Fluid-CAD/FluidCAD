@@ -41,6 +41,7 @@ import { tabCreateError } from '../features/tab.ts';
 import { flangeCreateError } from '../features/flange.ts';
 import { contourFlangeCreateError } from '../features/contour-flange.ts';
 import { bendCreateError } from '../features/bend.ts';
+import { hemCreateError } from '../features/hem.ts';
 import { FLAT_PATTERN_CALLEE, flatPatternCreateError } from '../features/flat-pattern.ts';
 import { relocateCallLines } from '../call-site-relocation.ts';
 import { fillCreateError } from '../features/fill.ts';
@@ -259,6 +260,14 @@ export async function applyCreateEdit(
     // The profile a bound sketch, the edges selector parts — none for one
     // that starts a part, which alone may state the rules with it.
     const refusal = contourFlangeCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
+    }
+  } else if (spec.feature === 'hem') {
+    // The edges selector parts, as a flange's; a roll without a length,
+    // every other type with one; a literal the engine refuses is refused as
+    // it refuses it.
+    const refusal = hemCreateError(spec);
     if (refusal) {
       return { newCode: code, error: refusal };
     }

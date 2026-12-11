@@ -17,6 +17,7 @@ import type { FillFeatureService } from './create-feature/fill-service';
 import type { FlangeFeatureService } from './create-feature/flange-service';
 import type { ContourFlangeFeatureService } from './create-feature/contour-flange-service';
 import type { BendFeatureService } from './create-feature/bend-service';
+import type { HemFeatureService } from './create-feature/hem-service';
 import type { DeleteFaceFeatureService } from './create-feature/delete-face-service';
 import type { OffsetSurfaceFeatureService } from './create-feature/offset-surface-service';
 import type { PlaneFeatureService } from './create-feature/plane-service';
@@ -62,6 +63,7 @@ export type PartDialogServices = {
   flange: FlangeFeatureService;
   contourFlange: ContourFlangeFeatureService;
   bend: BendFeatureService;
+  hem: HemFeatureService;
   repeat: RepeatFeatureService;
   copy: CopyFeatureService;
   mirror: MirrorFeatureService;
@@ -486,6 +488,21 @@ export class PartFeatureDialogs {
       },
       timelinePicks: true,
       sketchPicks: true,
+    }));
+    registry.register(new ServiceDialog('hem', s.hem, {
+      edit: { rowTypes: ['hem'], kind: 'hem', open: (t, p, i) => s.hem.enterEdit(t, p, i) },
+      picking: (d) => d.isPicking,
+      // One row, as the flange's Edge: a click takes an edge of a wall, or
+      // the narrow face along it, onto the list or off it; a double-click
+      // grows it by the wall's outline. With several edges the dialog
+      // follows the pointer: the picked edge under it shows its distances.
+      claims: {
+        click: (d) => d.isPicking,
+        contextMenu: (d) => d.isPicking,
+        doubleClick: (d) => d.isPicking,
+        hover: (d) => d.isEdgeHovering,
+      },
+      timelinePicks: true,
     }));
     registry.register(new ServiceDialog('repeat', s.repeat, {
       // `repeat('mirror'|'rotate', …)` rows carry the mirror and rotate

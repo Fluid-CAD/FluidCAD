@@ -1,6 +1,5 @@
 import { BuildError } from "../../common/build-error.js";
 import type { Edge } from "../../common/edge.js";
-import type { Face } from "../../common/face.js";
 import { BuildSceneObjectContext, SceneObject } from "../../common/scene-object.js";
 import type { Shape } from "../../common/shape.js";
 import type { ShapeHistory } from "../../common/shape-history-tracker.js";
@@ -13,19 +12,20 @@ import {
   ContourProfile, ContourSection, type ContourPiece, type ContourSide,
 } from "../../oc/sheet-metal/contour-section.js";
 import {
-  EdgeSpan, EdgeWallOps, type BuiltRun, type EdgeFrame, type EdgePlacement, type SectionRun,
+  EdgeSpan, EdgeWallOps, type EdgeFrame, type EdgePlacement, type SectionRun,
 } from "../../oc/sheet-metal/edge-wall-ops.js";
 import { mmTol } from "../../units/tolerance.js";
-import { ClassifiedBucketRemapper, ClassifiedBuckets, type FusedEdgeBuckets } from "../classified-buckets.js";
+import { ClassifiedBucketRemapper, type FusedEdgeBuckets } from "../classified-buckets.js";
 import type { ClassifiedFaces } from "../extrude-base.js";
+import { EdgeSheet, SheetTips } from "./edge-sheet.js";
 import { FlangeCorners, type FlangeEdgeRead, type FlangePlan } from "./flange-corners.js";
-import { FlangeGeometry, type FlangeLayout, type FlangeSite } from "./flange-geometry.js";
+import type { FlangeLayout, FlangeSite } from "./flange-geometry.js";
 import { Flange, type EdgeToolNames } from "./flange.js";
 import type { RulesLookup } from "./rules-lookup.js";
 import { SheetMetalRules, type CornerReliefType, type ResolvedRules } from "./rules.js";
 import { SheetMetalFeature } from "./sheet-metal-feature.js";
 import type { SheetModel } from "./sheet-model.js";
-import type { SheetRecord, SheetSide } from "./sheet-record.js";
+import type { SheetRecord } from "./sheet-record.js";
 import { Tab } from "./tab.js";
 
 /** The section of a contour flange that starts a part, and where it is swept. */
@@ -80,11 +80,16 @@ export class ContourFlange extends SheetMetalFeature implements IContourFlange {
 
   /** State key of the plan worked out along edges: what a copy rebuilds from. */
   private static readonly PLAN_KEY = 'contour-flange-plan';
-  /** State key of the faces at the far end of the profile, whose edges the next flange or a hem takes. */
-  private static readonly TIP_KEY = 'contour-flange-tip-faces';
-  /** State key of the sheet's faces next to the far end on the profile's side, and on the other side. */
-  private static readonly TIP_START_KEY = 'contour-flange-tip-start';
-  private static readonly TIP_END_KEY = 'contour-flange-tip-end';
+  /**
+   * The faces at the far end of the profile, whose edges the next flange or
+   * a hem takes, and the sheet's faces next to it on the profile's side and
+   * on the other side.
+   */
+  private static readonly TIPS = new SheetTips({
+    tip: 'contour-flange-tip-faces',
+    start: 'contour-flange-tip-start',
+    end: 'contour-flange-tip-end',
+  });
 
   private _distance: number | null = null;
   private _distance2: number | null = null;
@@ -369,11 +374,11 @@ export class ContourFlange extends SheetMetalFeature implements IContourFlange {
     const classified: ClassifiedFaces = { startFaces: [], endFaces: [], sideFaces: [], internalFaces: [], capFaces: [] };
     // Side A is the profile's face: the upper one, but for a sheet on the profile's right.
     const profileFace = section.aIsUpper ? 'upper' : 'lower';
-    ContourFlange.recordRuns(built.runs, section.aIsUpper ? 'a' : 'b', profileFace, kFactor, record, classified);
+    EdgeSheet.recordRuns(built.runs, section.aIsUpper ? 'a' : 'b', profileFace, kFactor, record, classified);
     const rim = [built.nearEnd, built.farEnd, ...built.sides];
     record.rim.push(...rim);
     classified.sideFaces.push(...rim);
-    this.keepTips([built.farEnd], [built.runs[built.runs.length - 1]], profileFace);
+    ContourFlange.TIPS.keep(this, [built.farEnd], [built.runs[built.runs.length - 1]], profileFace);
     this.getSource()?.removeShapes(this);
     this.recordAndFuse([built.solid], classified, record, rules, context);
   }
@@ -472,12 +477,12 @@ export class ContourFlange extends SheetMetalFeature implements IContourFlange {
       const classified: ClassifiedFaces = { startFaces: [], endFaces: [], sideFaces: [], internalFaces: [], capFaces: [] };
       walls.forEach((built, at) => {
         // Along an edge the profile is the face the edge is on: the section's upper face, on the side that face is.
-        ContourFlange.recordRuns(built.runs, plan.layouts[at].site.side, 'upper', kFactor, record, classified);
+        EdgeSheet.recordRuns(built.runs, plan.layouts[at].site.side, 'upper', kFactor, record, classified);
         const rim = [built.farEnd, ...built.rim];
         record.rim.push(...rim);
         classified.sideFaces.push(...rim);
       });
-      this.keepTips(walls.map(built => built.farEnd), walls.map(built => built.runs[built.runs.length - 1]), 'upper');
+      ContourFlange.TIPS.keep(this, walls.map(built => built.farEnd), walls.map(built => built.runs[built.runs.length - 1]), 'upper');
       const joins = walls.flatMap(built => built.nearEnd);
       this.getSource()?.removeShapes(this);
       this.recordAndFuse(walls.map(built => built.solid), classified, record, rules, context);
@@ -492,51 +497,6 @@ export class ContourFlange extends SheetMetalFeature implements IContourFlange {
     }
   }
 
-  /**
-   * Writes `runs` — one sweep's walls and bends — into `record`: the
-   * section's upper faces on `upperSide`, each wall's two faces, each
-   * bend's with its numbers. Each wall's face on `profileFace` — the face
-   * the profile is — is a start face, the other an end face.
-   */
-  private static recordRuns(
-    runs: BuiltRun[],
-    upperSide: SheetSide,
-    profileFace: 'upper' | 'lower',
-    kFactor: number,
-    record: SheetRecord,
-    classified: ClassifiedFaces,
-  ): void {
-    const onSide = (upper: Face, lower: Face) => upperSide === 'a' ? { a: upper, b: lower } : { a: lower, b: upper };
-    for (const built of runs) {
-      if ('wall' in built.run) {
-        record.walls.push(onSide(built.upper, built.lower));
-        classified.startFaces.push(profileFace === 'upper' ? built.upper : built.lower);
-        classified.endFaces.push(profileFace === 'upper' ? built.lower : built.upper);
-        continue;
-      }
-      record.bends.push({
-        ...onSide(built.upper, built.lower),
-        radius: built.run.radius,
-        angle: Math.abs(built.run.bend),
-        kFactor,
-        // A bend turning towards up has its upper face inside.
-        insideOn: built.run.bend > 0 ? upperSide : FlangeGeometry.otherSide(upperSide),
-      });
-    }
-  }
-
-  /**
-   * Keeps the faces of the far end, and the sheet's faces beside it — on
-   * the profile's face, then on the other — so the end edges can be named
-   * after the fuse.
-   */
-  private keepTips(farEnds: Face[], lastRuns: BuiltRun[], profileFace: 'upper' | 'lower'): void {
-    const onProfile = profileFace === 'upper';
-    this.setState(ContourFlange.TIP_KEY, farEnds);
-    this.setState(ContourFlange.TIP_START_KEY, lastRuns.map(run => onProfile ? run.upper : run.lower));
-    this.setState(ContourFlange.TIP_END_KEY, lastRuns.map(run => onProfile ? run.lower : run.upper));
-  }
-
   /** Along edges, the contour flange joins the part its edges are on and nothing else. */
   override resolveFusionStock(sceneObjects: SceneObject[]): HeldSolid[] {
     if (this._edges.length === 0) {
@@ -549,42 +509,17 @@ export class ContourFlange extends SheetMetalFeature implements IContourFlange {
   protected override remapClassifiedBuckets(history: ShapeHistory, finalShapes: Shape[]): void {
     const remapper = new ClassifiedBucketRemapper(history, finalShapes);
     try {
-      for (const key of [ContourFlange.TIP_KEY, ContourFlange.TIP_START_KEY, ContourFlange.TIP_END_KEY]) {
-        this.setState(key, remapper.followFaces((this.getState(key) as Face[] | undefined) ?? []));
-      }
+      ContourFlange.TIPS.follow(this, remapper);
     } finally {
       remapper.dispose();
     }
     super.remapClassifiedBuckets(history, finalShapes);
-    this.nameEndEdges();
+    ContourFlange.TIPS.nameEndEdges(this);
   }
 
   protected override classifyExtrudeEdges(remapped?: FusedEdgeBuckets): void {
     super.classifyExtrudeEdges(remapped);
-    this.nameEndEdges();
-  }
-
-  /**
-   * The end edges are the two long edges of the profile's far end — where
-   * a flange or a hem goes next — the one on the profile's side first. With
-   * several edges, those on the profile's side come first, in the order of
-   * the edges, then the others.
-   */
-  private nameEndEdges(): void {
-    const faces = (key: string) => (this.getState(key) as Face[] | undefined) ?? [];
-    const tipEdges = ClassifiedBuckets.edgesOfFaces(faces(ContourFlange.TIP_KEY));
-    const bordering = (key: string): Edge[] => {
-      const edges = ClassifiedBuckets.edgesOfFaces(faces(key));
-      return tipEdges.filter(tip => edges.some(edge => edge.isSame(tip)));
-    };
-    const ends = [...bordering(ContourFlange.TIP_START_KEY), ...bordering(ContourFlange.TIP_END_KEY)];
-    const starts = ((this.getState('start-edges') as Edge[] | undefined) ?? [])
-      .filter(edge => !ends.some(end => end.isSame(edge)));
-    const sides = ((this.getState('side-edges') as Edge[] | undefined) ?? [])
-      .filter(edge => !ends.some(end => end.isSame(edge)));
-    this.setState('end-edges', ends);
-    this.setState('start-edges', starts);
-    this.setState('side-edges', sides);
+    ContourFlange.TIPS.nameEndEdges(this);
   }
 
   /** The plan along edges the contour flange worked out when it last built; undefined for one that starts a part or has not built. */

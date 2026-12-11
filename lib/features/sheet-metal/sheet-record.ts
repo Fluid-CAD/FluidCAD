@@ -17,7 +17,7 @@ export type BendRecord = {
   b: Face;
   /** The inside radius. */
   radius: number;
-  /** How far the sheet turns, in degrees: 90 is an L. */
+  /** How far the sheet turns, in degrees: 90 is an L, 180 a closed hem, more a teardrop or a roll. */
   angle: number;
   kFactor: number;
   /** The side the inside (smaller) face is on: the side the sheet folds towards. */
@@ -211,8 +211,8 @@ export class SheetRecords {
       if (!(bend.radius > 0)) {
         throw new Error(`Sheet record: bend ${at} has radius ${bend.radius}; a bend has an inside radius greater than 0.`);
       }
-      if (!(bend.angle > 0 && bend.angle <= 180)) {
-        throw new Error(`Sheet record: bend ${at} has angle ${bend.angle}; a bend turns by more than 0° and at most 180°.`);
+      if (!(bend.angle > 0 && bend.angle < 360)) {
+        throw new Error(`Sheet record: bend ${at} has angle ${bend.angle}; a bend turns by more than 0° and less than 360°.`);
       }
       if (!(bend.kFactor >= 0 && bend.kFactor <= 1)) {
         throw new Error(`Sheet record: bend ${at} has K-factor ${bend.kFactor}; it lies between 0 and 1.`);

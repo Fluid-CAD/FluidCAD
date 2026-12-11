@@ -2803,6 +2803,161 @@ export interface IBend extends ISceneObject {
 }
 
 /**
+ * The border of a wall folded back on itself along a straight edge: what
+ * `hem()` makes. Its fold and, but for a roll, the flat it brings back over
+ * the wall are swept along the edge as a flange's section is: the wall is
+ * trimmed back so the fold stays inside the part (`.position("inside")`),
+ * a hem narrower than its edge gets bend reliefs, and neighbouring edges
+ * are mitred.
+ */
+export interface IHem extends ISceneObject {
+  /**
+   * Sets the shape of the fold. `"closed"` (the default) lies flat against
+   * the wall, the rules' minimal gap from it; `"open"` keeps a gap (the
+   * thickness, unless `.gap()` says); `"teardrop"` curls round a radius and
+   * brings the flat back down to the wall; `"rolled"` is a curl with a
+   * radius and an angle and no flat.
+   * @param type - `"closed"`, `"open"`, `"teardrop"` or `"rolled"`.
+   */
+  type(type: 'closed' | 'open' | 'teardrop' | 'rolled'): this;
+
+  /**
+   * Sets the distance between the wall and the returning flat — for a
+   * teardrop, between the wall and the flat's end. Defaults to the rules'
+   * minimal gap for a closed hem and a teardrop, the thickness for an open
+   * hem. A closed or open hem folds round half the gap.
+   * @param gap - Greater than 0.
+   */
+  gap(gap: number): this;
+
+  /**
+   * Sets the inside radius of a teardrop's or a roll's curl. A teardrop
+   * defaults to the rules' bend radius; a rolled hem needs one.
+   * @param radius - Greater than 0.
+   */
+  radius(radius: number): this;
+
+  /**
+   * Sets how far a rolled hem turns.
+   * @param degrees - More than 180 and less than 360; 270 by default.
+   */
+  angle(degrees: number): this;
+
+  /**
+   * Folds to the other side of the sheet. Without it the hem folds towards
+   * the face the picked edge belongs to: the top edge folds over the top.
+   */
+  flip(): this;
+
+  /**
+   * Sets where the hem sits against the plane of the wall's edge.
+   * `"inside"` (the default) keeps the part's size: the wall is shortened
+   * so the outside of the fold lies on that plane. `"outside"` starts the
+   * fold on the edge and adds it beyond.
+   * @param position - `"inside"` or `"outside"`.
+   */
+  position(position: 'inside' | 'outside'): this;
+
+  /**
+   * Sets the K-factor of this hem's bend, instead of the rules'.
+   * @param kFactor - Between 0 and 1.
+   */
+  kFactor(kFactor: number): this;
+
+  /**
+   * Makes the hem narrower than its edge. Alone, it is centred on the
+   * edge; chain `.offset()` to place it from one end.
+   * @param width - The hem's width along the edge.
+   */
+  width(width: number): this;
+
+  /**
+   * With `.width()`: the distance from an end of the edge to the hem. The
+   * start of the edge is the end that keeps the wall on the left, seen from
+   * the side the hem folds to.
+   * @param offset - The distance, 0 or more.
+   * @param from - `"start"` (the default) or `"end"`.
+   */
+  offset(offset: number, from?: 'start' | 'end'): this;
+
+  /**
+   * Leaves a distance at each end of the edge; the hem takes what remains.
+   * Used instead of `.width()` and `.offset()`.
+   * @param fromStart - The distance from the edge's start.
+   * @param fromEnd - The distance from the edge's end.
+   */
+  inset(fromStart: number, fromEnd: number): this;
+
+  /**
+   * Sets the bend relief of this hem, instead of the rules': the cut at
+   * each end of the fold that stops inside the wall.
+   * @param type - `"rectangle"`, `"obround"` or `"tear"`.
+   * @param size - How far it runs past the fold (`depth`) and how wide it is (`width`); a tear has neither.
+   */
+  relief(type: 'rectangle' | 'obround' | 'tear', size?: { depth?: number; width?: number }): this;
+
+  /**
+   * With several edges: whether the hems of two edges meeting at an outside
+   * corner are trimmed to meet on the corner's bisector (on, the default)
+   * or end square, the rules' minimal gap apart.
+   * @param on - `false` for square ends.
+   */
+  miter(on?: boolean): this;
+
+  /**
+   * Follows these rules instead of the nearest `sheetMetal()` before the
+   * statement.
+   * @param rules - What `sheetMetal()` returned.
+   */
+  rules(rules: ISheetMetalRules): this;
+
+  /**
+   * Selects the returning flat's face towards the wall.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  startFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the returning flat's face away from the wall.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  endFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the narrow faces round the thickness: the far end and the two sides.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  sideFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the two faces of the fold: inside, then outside.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  bendFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the edges of the start face, except the one at the far end.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  startEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the two long edges of the hem's far end: `endEdges(0)` on the
+   * inside of the fold, `endEdges(1)` on the outside. With n edges,
+   * `endEdges(0)` to `endEdges(n - 1)` are the inside ones, in the order of
+   * the edges, and `endEdges(n)` to `endEdges(2n - 1)` the outside ones.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  endEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the other edges of the narrow faces.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  sideEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+}
+
+/**
  * A `flatPattern()` statement: the choices a sheet metal part's flat
  * pattern is made with. It builds nothing.
  */

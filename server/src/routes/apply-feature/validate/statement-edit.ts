@@ -48,6 +48,7 @@ import { validateSheetMetalRules } from './sheet-metal-rules.ts';
 import { validateTabOptions } from './tab.ts';
 import { validateFlangeEdit, type FlangeEditRequest } from './flange.ts';
 import { validateContourFlangeEdit, type ContourFlangeEditRequest } from './contour-flange.ts';
+import { validateHemEdit, type HemEditRequest } from './hem.ts';
 import { EndInputs, type EndInput } from '../end-inputs.ts';
 import { DirectionInputs } from '../direction-inputs.ts';
 import { CurveProfile, type ProfileEditInput } from '../curve-profile.ts';
@@ -84,7 +85,7 @@ import { SurfaceRequests } from './surface.ts';
 import { sweepKindRefusal, sweepPathIsProfile, validateSweepOptions, validateSweepPath, type SweepPathInput } from './sweep.ts';
 
 /** Features whose statements the dialogs can rewrite in place. */
-const EDITABLE_FEATURES = new Set(['extrude', 'sweep', 'loft', 'shell', 'fillet', 'chamfer', 'revolve', 'text', 'wrap', 'sketch', 'repeat', 'copy', 'mirror', 'rotate', 'translate', 'boolean', 'helix', 'plane', 'offset', 'project', 'rib', 'connector', 'hole', 'split', 'color', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'sheet-metal-rules', 'tab', 'flange', 'contour-flange', 'bend']);
+const EDITABLE_FEATURES = new Set(['extrude', 'sweep', 'loft', 'shell', 'fillet', 'chamfer', 'revolve', 'text', 'wrap', 'sketch', 'repeat', 'copy', 'mirror', 'rotate', 'translate', 'boolean', 'helix', 'plane', 'offset', 'project', 'rib', 'connector', 'hole', 'split', 'color', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'sheet-metal-rules', 'tab', 'flange', 'contour-flange', 'bend', 'hem']);
 
 export type StatementEditRequest = {
   feature: ApplyFeatureEditSpec['feature'];
@@ -126,6 +127,8 @@ export type StatementEditRequest = {
   flange?: { edges?: FlangeEditRequest['edges']; upTo: FlangeEditRequest['upTo'] };
   /** The contour flange's re-sourced profile and re-picked edges; its values ride the edit target itself. */
   contourFlange?: { profile?: ContourFlangeEditRequest['profile']; edges?: ContourFlangeEditRequest['edges'] };
+  /** The hem's re-picked edges; absent keeps the statement's argument. Its values ride the edit target itself. */
+  hem?: { edges?: HemEditRequest['edges'] };
   /** Re-sourced rib spine sketch; absent keeps the statement's. */
   ribSpine?: SketchLoc;
   /**
@@ -355,7 +358,7 @@ const SurfaceEdits = {
 export function validateStatementEdit(body: any): StatementEditRequest | { error: string } {
   const { feature, selectorOverride } = body ?? {};
   if (typeof feature !== 'string' || !EDITABLE_FEATURES.has(feature)) {
-    return { error: 'feature must be "extrude", "rib", "sweep", "wrap", "loft", "revolve", "helix", "plane", "shell", "fillet", "chamfer", "text", "sketch", "repeat", "copy", "mirror", "rotate", "translate", "boolean", "offset", "project", "hole", "split", "intersection-curve", "projected-curve", "offset-curve", "bridge", "curve", "thicken", "offset-surface", "fill", "delete-face", "sheet-metal-rules", "tab", "flange", "contour-flange" or "bend" for an edit' };
+    return { error: 'feature must be "extrude", "rib", "sweep", "wrap", "loft", "revolve", "helix", "plane", "shell", "fillet", "chamfer", "text", "sketch", "repeat", "copy", "mirror", "rotate", "translate", "boolean", "offset", "project", "hole", "split", "intersection-curve", "projected-curve", "offset-curve", "bridge", "curve", "thicken", "offset-surface", "fill", "delete-face", "sheet-metal-rules", "tab", "flange", "contour-flange", "bend" or "hem" for an edit' };
   }
   const target = validateSketchLoc(body?.edit);
   if (!target) {
@@ -832,6 +835,19 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
       contourFlange: { ...(profile ? { profile } : {}), ...(edges ? { edges } : {}) },
       needsPicks: edges !== undefined && edges.length > 0,
     };
+  }
+
+  if (feature === 'hem') {
+    // Every option restated; the edges kept or re-picked; the length the
+    // request's, else the statement's own — none for a roll. A `.rules(…)`
+    // is the statement's own and stays as written.
+    const request = validateHemEdit(body);
+    if ('error' in request) {
+      return request;
+    }
+    const { edges, ...options } = request;
+    edit.hem = options;
+    return { ...base, hem: edges ? { edges } : {}, needsPicks: edges !== undefined };
   }
 
   if (feature === 'bridge') {

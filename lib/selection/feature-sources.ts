@@ -15,6 +15,7 @@ import { Wrap } from "../features/wrap.js";
 import { Tab } from "../features/sheet-metal/tab.js";
 import { Flange } from "../features/sheet-metal/flange.js";
 import { ContourFlange } from "../features/sheet-metal/contour-flange.js";
+import { Hem } from "../features/sheet-metal/hem.js";
 import { Bend } from "../features/sheet-metal/bend.js";
 import { Thicken } from "../features/thicken.js";
 import { Helix } from "../features/helix.js";
@@ -146,6 +147,12 @@ export type FeatureSources =
    * solid.
    */
   | { feature: 'bend'; lines: SourceSlot[] }
+  /**
+   * A hem: the edges it folds — or the narrow faces picked for them —,
+   * every edge of every operand of its argument in order, as viewport
+   * entities on the pre-statement solid, as a flange's.
+   */
+  | { feature: 'hem'; edges: SourceSlot }
   /**
    * A hole: its placements in argument order — a connector by call site,
    * anything else (a sketch point, an anchored vertex) opaque so the dialog
@@ -503,6 +510,14 @@ export function resolveFeatureSources(
         ok: true,
         feature: 'bend',
         lines: feature.lineOperands.map(operand => resolver.curveOperandSlot(operand)),
+      };
+    }
+    // Hem extends ExtrudeBase — its case must come first.
+    if (feature instanceof Hem) {
+      return {
+        ok: true,
+        feature: 'hem',
+        edges: resolver.entitiesSlot([...feature.edgeOperands]),
       };
     }
     // ContourFlange extends ExtrudeBase — its case must come first.

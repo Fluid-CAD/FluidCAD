@@ -157,7 +157,7 @@ class FakeService {
 const PART_ORDER = [
   'extrude', 'rib', 'hole', 'revolve', 'sweep', 'wrap', 'loft', 'helix', 'intersection-curve', 'projected-curve',
   'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'sheet-metal-rules', 'tab', 'flange',
-  'contour-flange', 'bend', 'repeat', 'copy', 'mirror', 'translate', 'rotate', 'split', 'connector', 'boolean', 'color', 'plane', 'text',
+  'contour-flange', 'bend', 'hem', 'repeat', 'copy', 'mirror', 'translate', 'rotate', 'split', 'connector', 'boolean', 'color', 'plane', 'text',
 ] as const;
 type PartId = typeof PART_ORDER[number];
 
@@ -538,7 +538,7 @@ describe('PartFeatureDialogs', () => {
   it('edits the rows each dialog owns, and opens the dialog for its parsed kind', () => {
     const rowTypes = [
       'extrude', 'cut', 'rib', 'hole', 'revolve', 'sweep', 'wrap', 'loft', 'helix', 'intersection-curve', 'projected-curve',
-      'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'sheet-metal-rules', 'tab', 'flange', 'contour-flange', 'bend', 'repeat-linear', 'repeat-circular',
+      'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'sheet-metal-rules', 'tab', 'flange', 'contour-flange', 'bend', 'hem', 'repeat-linear', 'repeat-circular',
       'repeat-matrix',
       'copy-linear',
       'copy-circular', 'copy-pattern',
@@ -555,7 +555,7 @@ describe('PartFeatureDialogs', () => {
       ['wrap', 'wrap'], ['loft', 'loft'], ['helix', 'helix'], ['intersection-curve', 'intersection-curve'],
       ['projected-curve', 'projected-curve'], ['offset-curve', 'offset-curve'], ['bridge', 'bridge'], ['curve', 'curve'],
       ['thicken', 'thicken'], ['offset-surface', 'offset-surface'], ['fill', 'fill'], ['delete-face', 'delete-face'],
-      ['sheet-metal-rules', 'sheet-metal-rules'], ['tab', 'tab'], ['flange', 'flange'], ['contour-flange', 'contour-flange'], ['bend', 'bend'], ['repeat', 'repeat'],
+      ['sheet-metal-rules', 'sheet-metal-rules'], ['tab', 'tab'], ['flange', 'flange'], ['contour-flange', 'contour-flange'], ['bend', 'bend'], ['hem', 'hem'], ['repeat', 'repeat'],
       ['copy', 'copy'],
       ['mirror', 'mirror'], ['translate', 'translate'], ['rotate', 'rotate'], ['split', 'split'], ['connector', 'connector'], ['boolean', 'boolean'],
       ['color', 'color'], ['plane', 'plane'], ['text', 'text'],
@@ -868,6 +868,34 @@ describe('PartFeatureDialogs', () => {
     expect(registry.routeAxisPick('a1', AXIS)).toBe(false);
   });
 
+  it('registers the sheet metal Hem for hem rows, opened from the Sheet Metal menu after Bend, taking edges as the flange does', () => {
+    const dialog = registry.get('hem')!;
+    expect(dialog.editRowTypes).toEqual(['hem']);
+    expect(registry.forParsedFeature('hem')).toBe(dialog);
+    expect(dialog.toolbarButton).toBeNull();
+    const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
+    expect(main).toMatch(/const hemCell = sheetMetalMenu\.add\(\{\s*id: 'hem',\s*label: 'Hem',\s*iconSrc: iconUrl\('hem'\),[^}]*order: 50,/);
+    expect(main).toMatch(/new HemFeatureService\(container, viewer, hemCell,/);
+    // A hem narrower than its edge wears the flange's dimensions on the model.
+    expect(main).toMatch(/new FlangeSpanOverlay\(viewer, container, hemService\);\s*hemService\.onFrameChanged = \(\) => hemSpanOverlay\.refresh\(\);/);
+    expect(existsSync(fileURLToPath(new URL('../public/icons/hem.png', import.meta.url)))).toBe(true);
+    expect(registry.ids.indexOf('hem')).toBe(registry.ids.indexOf('bend') + 1);
+    // Armed, clicks, double-clicks, right-clicks and timeline rows land in its Edge row; with several edges it follows the pointer.
+    expect(dialog.isPicking).toBe(false);
+    const service = arm('hem');
+    expect(dialog.isPicking).toBe(true);
+    expect(registry.routeClick('s1', FACE)).toBe(true);
+    expect(registry.routeContextMenu('s1', FACE, 1, 2)).toBe(true);
+    expect(registry.routeDoubleClick('s1', FACE)).toBe(true);
+    expect(registry.routeTimelinePick(ROW)).toBe(true);
+    expect(service.calls).toEqual(['click', 'context', 'dblclick', 'timeline']);
+    // No sketch wire, plane or axis: the row takes edges of solids alone.
+    expect(registry.routeSketchPick('w1')).toBe(false);
+    Object.assign(service, { planePicking: true, axisPicking: true });
+    expect(registry.routePlanePick('q1')).toBe(false);
+    expect(registry.routeAxisPick('a1', AXIS)).toBe(false);
+  });
+
   it('registers the sheet metal Flange for flange rows, opened from the Sheet Metal menu after Tab, with the claims of its edge and its target', () => {
     const dialog = registry.get('flange')!;
     expect(dialog.editRowTypes).toEqual(['flange']);
@@ -878,11 +906,11 @@ describe('PartFeatureDialogs', () => {
     expect(main).toMatch(/const flangeCell = sheetMetalMenu\.add\(\{\s*id: 'flange',\s*label: 'Flange',\s*iconSrc: iconUrl\('flange'\),[^}]*order: 20,/);
     expect(main).toMatch(/new FlangeFeatureService\(container, viewer, flangeCell,/);
     expect(existsSync(fileURLToPath(new URL('../public/icons/flange.png', import.meta.url)))).toBe(true);
-    // The cells of the Sheet Metal menu: Rules, Tab, Flange, Contour Flange, Bend, and Flat Pattern last.
+    // The cells of the Sheet Metal menu: Rules, Tab, Flange, Contour Flange, Bend, Hem, and Flat Pattern last.
     const orders = [...main.matchAll(/sheetMetalMenu\.add\(\{[^}]*?order: (\d+),/g)].map(match => Number(match[1]));
-    expect(orders).toEqual([0, 10, 20, 30, 40, 90]);
-    // Its cell is off, saying why, while the part at hand states no rules — the Bend cell with it.
-    expect(main).toMatch(/new SheetMetalToolLock\(\s*\[flangeCell, bendCell\],\s*\(\) => !sheetMetalRulesService\.partStatesRules,\s*FlangeFeatureService\.NEEDS_RULES,/);
+    expect(orders).toEqual([0, 10, 20, 30, 40, 50, 90]);
+    // Its cell is off, saying why, while the part at hand states no rules — the Bend and Hem cells with it.
+    expect(main).toMatch(/new SheetMetalToolLock\(\s*\[flangeCell, bendCell, hemCell\],\s*\(\) => !sheetMetalRulesService\.partStatesRules,\s*FlangeFeatureService\.NEEDS_RULES,/);
     expect(main.match(/sheetMetalWallToolLock\.sync\(\)/g)).toHaveLength(2);
     expect(registry.ids.indexOf('flange')).toBe(registry.ids.indexOf('tab') + 1);
 

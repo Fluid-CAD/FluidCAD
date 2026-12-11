@@ -71,6 +71,7 @@ export const MODULE_FOR_IMPORT: Record<string, string> = {
   flange: 'fluidcad/sheet-metal',
   contourFlange: 'fluidcad/sheet-metal',
   bend: 'fluidcad/sheet-metal',
+  hem: 'fluidcad/sheet-metal',
   flatPattern: 'fluidcad/sheet-metal',
 };
 

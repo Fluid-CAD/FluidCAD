@@ -124,6 +124,9 @@ export type GhostBody = {
    * its `offset` is measured from, or the two insets, its bend relief
    * with its sizes, whether its corners are mitred, the gap kept there and
    * its corner relief.
+   * The hem: its picked edges, its `length` (none for a roll), its `type`
+   * and `position` words, its `gap`, `radius` and `angle`, and the
+   * flange's K-factor, width, inset, relief and mitre.
    */
   miter?: unknown;
   gap?: unknown;
@@ -145,7 +148,7 @@ export const FEATURES = [
   'extrude', 'revolve', 'sweep', 'loft', 'fillet', 'chamfer', 'helix', 'repeat', 'copy', 'mirror',
   'rotate', 'translate', 'plane', 'rib', 'hole', 'offset', 'fillet2d', 'copy2d', 'mirror2d', 'split',
   'shell', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill',
-  'delete-face', 'tab', 'flange', 'contour-flange', 'bend',
+  'delete-face', 'tab', 'flange', 'contour-flange', 'bend', 'hem',
 ];
 
 /** How a bridge meets an end — its `.continuity()` words; 'g1' is the default. */

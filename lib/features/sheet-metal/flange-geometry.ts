@@ -42,6 +42,9 @@ export type FlangeOptions = {
 /** A bend relief the flange cuts: where, and of what size. */
 export type FlangeRelief = { site: BendReliefSite; type: BendReliefShape; size: BendReliefSize };
 
+/** How a bend relief's refusals name the tool (`flange`) and the position that trims nothing (`position bend-outside`). */
+export type ReliefWords = { tool: string; outside: string };
+
 /** A flange worked out from its edge and its options: what to sweep, what to cut from the wall first. */
 export type FlangeLayout = {
   site: FlangeSite;
@@ -283,12 +286,24 @@ export class FlangeGeometry {
     };
   }
 
+  /** How the flange's relief refusals name it. */
+  static readonly RELIEF_WORDS: ReliefWords = { tool: 'flange', outside: 'position bend-outside' };
+
   /**
-   * The reliefs of a flange over `range`: one at each end of the bend that
-   * stops inside the wall. A flange whose bend starts on the edge trims
-   * nothing and needs none; an end on the edge's own end has none either.
+   * The reliefs of a bend over `range` that starts `bendLine` in from the
+   * edge: one at each end of the bend that stops inside the wall. A bend
+   * that starts on the edge trims nothing and needs none; an end on the
+   * edge's own end has none either. Shared by the flange and the hem;
+   * `words` name the tool in the refusals.
    */
-  private static reliefs(frame: EdgeFrame, range: EdgeRange, bendLine: number, options: FlangeOptions, unit: string): FlangeRelief[] {
+  static reliefs(
+    frame: EdgeFrame,
+    range: EdgeRange,
+    bendLine: number,
+    options: Pick<FlangeOptions, 'relief' | 'reliefSize' | 'gap'>,
+    unit: string,
+    words: ReliefWords = FlangeGeometry.RELIEF_WORDS,
+  ): FlangeRelief[] {
     const tolerance = mmTol(1e-6);
     if (bendLine >= -tolerance) {
       return [];
@@ -297,7 +312,7 @@ export class FlangeGeometry {
     const size: BendReliefSize = type === 'tear' ? { depth: 0, width: options.gap } : options.reliefSize;
     if (!(size.width > 0) || !(size.depth >= 0)) {
       throw new BuildError(
-        `flange: a bend relief has a width greater than 0 and a depth of 0 or more; got ${size.width} and ${size.depth}.`,
+        `${words.tool}: a bend relief has a width greater than 0 and a depth of 0 or more; got ${size.width} and ${size.depth}.`,
         "Give both, e.g. `.relief(\"obround\", { depth: 1, width: 2 })`.",
       );
     }
@@ -314,7 +329,7 @@ export class FlangeGeometry {
       if (size.width >= end.room - tolerance) {
         throw new BuildError(
           `The ${type} bend relief is ${show(size.width)} wide; only ${show(end.room)} of the edge is left beside the flange.`,
-          "Use a smaller relief or position bend-outside.",
+          `Use a smaller relief or ${words.outside}.`,
         );
       }
       reliefs.push({ site: { frame, at: end.at, away: end.away, bendLine }, type, size });

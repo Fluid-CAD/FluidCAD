@@ -143,6 +143,8 @@ export type ObjectType =
   | 'contour-flange'
   /** A flat wall of a sheet metal part folded along lines drawn on it — `bend(lines)`. */
   | 'bend'
+  /** The border of a wall folded back on itself along straight edges — `hem(length, edges)`. */
+  | 'hem'
   /** Which wall of a sheet metal part stays fixed in its flat pattern, the picked face on the bench — `flatPattern(face)`; it builds nothing. */
   | 'flat-pattern'
   // Selection overlay

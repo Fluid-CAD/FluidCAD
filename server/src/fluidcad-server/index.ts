@@ -67,6 +67,7 @@ export type {
   TabGhostRequest,
   FlangeGhostRequest,
   ContourFlangeGhostRequest,
+  HemGhostRequest,
   BendGhostRequest,
   OffsetSurfaceGhostRequest,
   FillGhostRequest,

@@ -1089,6 +1089,24 @@ describe("contourFlange", () => {
       expect(ghost.derived).toMatchObject({ originX: 0, originY: 0, originZ: 2, alongX: 1, outwardY: -1, upZ: 1, edgeLength: 100, spanStart: 25, spanLength: 50 });
       expect(modelOf(scene).walls).toHaveLength(1);
     });
+
+    it("along an edge: refuses a profile that runs into the part, as Apply does, and still shows one that fits", () => {
+      fresh();
+      sheetMetal(2);
+      basePlate();
+      locatedIn(FILE, edgeL(), 5);
+      // Over the plate and down through it, as the build's refusal test ("a profile folding back into the plate").
+      locatedIn(FILE, sketch(plane("yz", 0), () => {
+        line([0, 2], [0, 12]);
+        line([0, 12], [30, 12]);
+        line([30, 12], [30, -10]);
+      }), 7);
+      const scene = render();
+      const edge = edgeRef(scene, [0, 0, 2], [100, 0, 2]);
+      expect(buildFeatureGhost(scene, request(7, { edges: [edge], distance: null }), DEFAULT_MESH_CONFIG))
+        .toEqual({ ok: false, reason: "The contour flange runs into the part.", surface: true });
+      expect(buildFeatureGhost(scene, request(5, { edges: [edge], distance: null }), DEFAULT_MESH_CONFIG).ok).toBe(true);
+    });
   });
 
   describe("the edit dialog's sources", () => {

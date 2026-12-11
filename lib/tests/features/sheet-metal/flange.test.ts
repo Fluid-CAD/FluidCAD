@@ -1025,6 +1025,31 @@ describe("flange", () => {
         .toMatchObject({ ok: false, reason: "This edge is not on the outline of a flat wall.", surface: true });
     });
 
+    it("refuses a flange that runs into the part, as Apply does, and still shows one that fits", () => {
+      // The tray: a 100 × 60 base, its walls 20 high; the back wall's inside top edge, y = 58, z = 20.
+      fresh();
+      sheetMetal(2);
+      flange(20, basePlate().endEdges());
+      const scene = render();
+      const [solid] = solidsOf(scene);
+      const index = Explorer.findEdgesWrapped(solid).findIndex(edge => [edge.getFirstPoint(), edge.getLastPoint()]
+        .every(p => Math.abs(p.y - 58) < 1e-6 && Math.abs(p.z - 20) < 1e-6));
+      expect(index).toBeGreaterThanOrEqual(0);
+      const shapeId = scene.getAllSceneObjects().flatMap(o => o.getShapes()).find(shape => shape === solid)!.id;
+      const edge = { shapeId, index, kind: 'edge' as const };
+      // 70 long across the inside of a 60 deep tray: into the front wall.
+      expect(buildFeatureGhost(scene, request(edge, { length: 70 }), DEFAULT_MESH_CONFIG))
+        .toEqual({ ok: false, reason: "The flange runs into the part.", surface: true });
+      expect(buildFeatureGhost(scene, request(edge, { length: 70, flip: true }), DEFAULT_MESH_CONFIG).ok).toBe(true);
+      // Apply: the same statement fails the build in the same words.
+      fresh();
+      sheetMetal(2);
+      const walls = flange(20, basePlate().endEdges()) as Chain;
+      const f = flange(70, walls.endEdges(3));
+      render();
+      expect(object(f).getError()).toBe("The flange runs into the part.\nHint: Change the angle, flip it, or shorten it.");
+    });
+
     it("refuses an edge of a body no sheet metal tool built", () => {
       sheetMetal(2);
       const s = sketch("xy", () => { testRect(100, 60); });

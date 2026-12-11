@@ -690,6 +690,7 @@ export type FeatureGhostRequest =
   | TabGhostRequest
   | FlangeGhostRequest
   | ContourFlangeGhostRequest
+  | HemGhostRequest
   | BendGhostRequest
   | HoleGhostRequest
   | RevolveGhostRequest
@@ -914,6 +915,39 @@ export type FlangeGhostRequest = {
   gap: ValueExpr | null;
   /** The statement's own corner relief; null follows the rules. */
   cornerRelief: CornerRelief | null;
+};
+
+/**
+ * The fold and the returning flat a hem would sweep along straight edges
+ * of a wall, each over the span its width options describe, with their
+ * corners as the build makes them, but no trim of the wall and no relief
+ * cut from it. `length` is null for a rolled hem; `gap`, `radius` and
+ * `angle` are the statement's own, null for the type's default — the
+ * server ignores one the type does not use. The answer's `derived` carries
+ * each edge's frame as a flange's does.
+ */
+export type HemGhostRequest = {
+  feature: 'hem';
+  /** The picked edges of a wall, or narrow faces of one, by their viewport addresses: one or more. */
+  edges: FlangeEdgeRef[];
+  length: ValueExpr | null;
+  type: HemType;
+  gap: ValueExpr | null;
+  radius: ValueExpr | null;
+  angle: ValueExpr | null;
+  flip: boolean;
+  position: HemPosition;
+  /** The statement's own K-factor; null follows the rules. */
+  kFactor: ValueExpr | null;
+  width: ValueExpr | null;
+  offset: ValueExpr | null;
+  offsetFrom: 'start' | 'end';
+  inset: [ValueExpr, ValueExpr] | null;
+  /** The statement's own bend relief; null follows the rules. */
+  relief: BendRelief | null;
+  reliefDepth: ValueExpr | null;
+  reliefWidth: ValueExpr | null;
+  miter: boolean;
 };
 
 /**
@@ -3846,6 +3880,81 @@ export async function applyFlange(options: FlangeApplyOptions): Promise<ApplyFea
 }
 
 // ---------------------------------------------------------------------------
+// Hem (sheet metal)
+// ---------------------------------------------------------------------------
+
+/** The shape of a hem's fold: flat over the wall, a gap apart, curled with its flat back down, or curled alone. */
+export type HemType = 'closed' | 'open' | 'teardrop' | 'rolled';
+
+/** Where a hem sits against the plane of its edge: the fold's outside in it (the part keeps its size), or the fold starting at it. */
+export type HemPosition = 'inside' | 'outside';
+
+/** The hem options the dialog edits, restated whole by a create and by an edit. A hem takes no operation. */
+export type HemOptionValues = {
+  type: HemType;
+  /** The distance between the wall and the returning flat; null for the type's default. Never sent for a roll. */
+  gap: ValueExpr | null;
+  /** A teardrop's or a roll's inside radius; null takes the rules' (a roll needs one). Never sent for a closed or open hem. */
+  radius: ValueExpr | null;
+  /** How far a roll turns; null writes no `.angle()` (270). Only for a roll. */
+  angle: ValueExpr | null;
+  flip: boolean;
+  position: HemPosition;
+  /** This hem's own K-factor; null follows the rules. */
+  kFactor: ValueExpr | null;
+  placement: FlangePlacement;
+  /** Null follows the rules. */
+  relief: FlangeRelief | null;
+  /** Whether hems meeting at an outside corner are mitred; false writes `.miter(false)`. */
+  miter: boolean;
+  /** Declarations the dialog's expression fields committed (`w = 50`). */
+  newVariables?: NewVariable[];
+};
+
+export type HemApplyOptions = HemOptionValues & {
+  /** The picked edges, in the order picked: one or more. */
+  edges: FlangeEdgeRef[];
+  /** The length; null exactly for a roll. */
+  length: ValueExpr | null;
+  /** Render the statement preview without applying. */
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Ask the server to write (or, with `preview`, just render) a hem:
+ * `hem(length, edges)`, or `hem(edges)` for a roll, then its chains in
+ * canonical order, each only when set. The edges are written as a
+ * flange's. Same endpoint and response shape as {@link applyFeature}.
+ */
+export async function applyHem(options: HemApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'hem',
+    edges: options.edges,
+    length: options.length,
+    ...hemOptionFields(options),
+    preview: options.preview,
+  }, options.signal);
+}
+
+/** The option fields a hem create and edit both send. */
+function hemOptionFields(options: HemOptionValues) {
+  return {
+    type: options.type,
+    gap: options.gap,
+    radius: options.radius,
+    angle: options.angle,
+    flip: options.flip,
+    position: options.position,
+    kFactor: options.kFactor,
+    placement: options.placement,
+    relief: options.relief,
+    miter: options.miter,
+    newVariables: options.newVariables,
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Bend (sheet metal)
 // ---------------------------------------------------------------------------
 
@@ -5251,6 +5360,8 @@ export type FeatureSourcesResult =
   | { ok: true; feature: 'flange'; edge: SourceSlotRef; target?: SourceSlotRef }
   /** A contour flange: its profile sketch, and along edges the edges it runs along as viewport entities on the pre-statement solid. */
   | { ok: true; feature: 'contour-flange'; profile: SourceSlotRef; edges?: SourceSlotRef }
+  /** A hem: the edges it folds, as a flange's, as viewport entities on the pre-statement solid. */
+  | { ok: true; feature: 'hem'; edges: SourceSlotRef }
   /**
    * A bend: one slot per line operand, in argument order — a sketch line by
    * its own statement, a curve by its statement, edges as viewport entities
@@ -5840,6 +5951,35 @@ export type ParsedFeatureStatement =
       miter: boolean;
       gapText: string | null;
       cornerRelief: CornerRelief | null;
+      rulesText: string | null;
+    }
+  | {
+      /** The hem, `hem(length, edges)` or `hem(edges)` for a roll. */
+      feature: 'hem';
+      /** The edge argument, verbatim: one edge's selector, a selection of several, or a list. */
+      edgeText: string;
+      /** The length as written; null for a roll, which takes none. */
+      lengthText: string | null;
+      /** 'closed' when `.type()` is absent. */
+      type: HemType;
+      gapText: string | null;
+      radiusText: string | null;
+      /** The `.angle(…)` argument as written; null when absent (270). */
+      angleText: string | null;
+      flip: boolean;
+      /** 'inside' when `.position()` is absent. */
+      position: HemPosition;
+      kFactorText: string | null;
+      placement:
+        | { kind: 'full' }
+        | { kind: 'centred'; widthText: string }
+        | { kind: 'start' | 'end'; widthText: string; offsetText: string }
+        | { kind: 'both'; startText: string; endText: string };
+      /** The statement's own `.relief(…)`; null when it follows the rules. */
+      relief: { type: BendRelief; depthText: string | null; widthText: string | null } | null;
+      /** False for `.miter(false)`. */
+      miter: boolean;
+      /** The `.rules(…)` argument as written, or null when the hem follows the part's rules. */
       rulesText: string | null;
     }
   | {
@@ -6461,6 +6601,32 @@ export async function applyContourFlangeEdit(
     gap: options.gap,
     cornerRelief: options.cornerRelief,
     newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type HemEditOptions = HemOptionValues & EditSessionFields & {
+  /** The re-picked edges (needs `before`); omitted keeps the statement's own edge argument as written. */
+  edges?: FlangeEdgeRef[];
+  /** The new length; omitted keeps the statement's own as written. Never sent for a roll, which writes none. */
+  length?: ValueExpr;
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/** Rewrite the hem statement at `edit` in place; its `.rules(…)` and its trailing `.name(…)` stay as written. */
+export async function applyHemEdit(
+  edit: FeatureEditTarget,
+  options: HemEditOptions,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'hem',
+    edit,
+    expectedStatement: options.expectedStatement,
+    before: options.before,
+    edges: options.edges,
+    length: options.length,
+    ...hemOptionFields(options),
     preview: options.preview,
   }, options.signal);
 }

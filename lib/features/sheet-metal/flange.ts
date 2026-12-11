@@ -6,6 +6,7 @@ import type { Shape } from "../../common/shape.js";
 import type { ShapeHistory } from "../../common/shape-history-tracker.js";
 import type { Solid } from "../../common/solid.js";
 import type { Vertex } from "../../common/vertex.js";
+import type { TopoDS_Shape } from "ocjs-fluidcad";
 import type { IFlange } from "../../core/interfaces.js";
 import { heldBodiesOf, type HeldSolid } from "../../helpers/live-solids.js";
 import { cutWithSceneObjects } from "../../helpers/scene-helpers.js";
@@ -16,12 +17,14 @@ import type { Vector3d } from "../../math/vector3d.js";
 import { EdgeQuery } from "../../oc/edge-query.js";
 import { FaceOps } from "../../oc/face-ops.js";
 import { ShapeInterference } from "../../oc/shape-interference.js";
+import { BooleanOps } from "../../oc/boolean-ops.js";
 import { EdgeSpan, EdgeWallOps, type EdgePlacement, type TrimmedEdgeWall } from "../../oc/sheet-metal/edge-wall-ops.js";
 import { ReliefOps, type BendReliefShape } from "../../oc/sheet-metal/relief-ops.js";
 import { mmTol, mmTol3 } from "../../units/tolerance.js";
 import { ClassifiedBucketRemapper, ClassifiedBuckets, type FusedEdgeBuckets } from "../classified-buckets.js";
 import type { ClassifiedFaces } from "../extrude-base.js";
 import { PlaneObjectBase } from "../plane-renderable-base.js";
+import { EdgeSheet } from "./edge-sheet.js";
 import { FlangeCorners, FlangeCuts, type FlangeEdgeRead, type FlangePlan } from "./flange-corners.js";
 import {
   FlangeGeometry, type FlangeLayout, type FlangeMeasure, type FlangeOptions, type FlangePosition,
@@ -56,6 +59,10 @@ export type EdgeToolNames = {
   curvedHint: string;
   /** The hint for walls that run into the part. */
   collisionHint: string;
+  /** The position that leaves the wall untouched, as a hint names it; `position bend-outside` when not given. */
+  outside?: string;
+  /** How the hint for a corner relief too large for its wall says to close the corner; `.cornerRelief("closed")` when not given. */
+  closedCorner?: string;
 };
 
 /**
@@ -316,21 +323,10 @@ export class Flange extends SheetMetalFeature implements IFlange {
       const record: SheetRecord = { walls: [], bends: [], rim: [] };
       const classified: ClassifiedFaces = { startFaces: [], endFaces: [], sideFaces: [], internalFaces: [], capFaces: [] };
       walls.forEach((built, at) => {
-        const [bend, wall] = built.runs;
-        const inside = plan.layouts[at].site.side;
-        const onSide = (upper: Face, lower: Face) => inside === 'a' ? { a: upper, b: lower } : { a: lower, b: upper };
+        // The bend folds towards up: its upper face, and the wall's, are on the side the flange folds to.
+        EdgeSheet.recordRuns(built.runs, plan.layouts[at].site.side, 'upper', kFactor, record, classified);
         const rim = [built.farEnd, ...built.rim];
-        record.walls.push(onSide(wall.upper, wall.lower));
-        record.bends.push({
-          ...onSide(bend.upper, bend.lower),
-          radius: (bend.run as { radius: number }).radius,
-          angle: this._angle,
-          kFactor,
-          insideOn: inside,
-        });
         record.rim.push(...rim);
-        classified.startFaces.push(wall.upper);
-        classified.endFaces.push(wall.lower);
         classified.sideFaces.push(...rim);
       });
       this.setState(Flange.TIP_KEY, walls.map(built => built.farEnd));
@@ -382,15 +378,49 @@ export class Flange extends SheetMetalFeature implements IFlange {
         feature.setState('section-edges', []);
         stock = cut.cleanedShapes.filter(shape => shape.isSolid()).map(solid => ({ holder: feature, solid }));
         if (stock.length === 0) {
-          throw Flange.tooNarrow();
+          throw Flange.tooNarrow(names);
         }
       }
-      Flange.refuseCollision(walls.map(wall => wall.solid), stock, names);
-      Flange.refuseCrossing(walls.map(wall => wall.solid), names);
+      Flange.refuseOverlaps(walls.map(wall => wall.solid), stock.map(held => held.solid.getShape()), names);
       const placed = { stock, walls };
       walls = [];
       return placed;
     } finally {
+      for (const tool of tools) tool.dispose();
+      walls.forEach(Flange.disposeWall);
+    }
+  }
+
+  /**
+   * The walls of `plan` as {@link placeWalls} would place them, for a
+   * preview: swept and cut by their corners, then tested against `owner`
+   * trimmed as the build trims it (each edge's trim, its bend reliefs, the
+   * corners' reliefs — without history) and against each other, so a
+   * preview refuses in the build's words what Apply would fail on. The
+   * walls are the caller's.
+   */
+  static previewWalls(plan: FlangePlan, owner: Solid, thickness: number, names: EdgeToolNames): TrimmedEdgeWall[] {
+    let walls = Flange.buildWalls(plan, thickness);
+    const tools = Flange.stockCutters(plan, thickness);
+    let cut: ReturnType<typeof BooleanOps.cutWithHistory> | null = null;
+    try {
+      let stock: TopoDS_Shape[] = [owner.getShape()];
+      if (tools.length > 0) {
+        cut = BooleanOps.cutWithHistory([owner.getShape()], tools.map(tool => tool.getShape()));
+        if (cut.empty) {
+          throw Flange.tooNarrow(names);
+        }
+        stock = [cut.result];
+      }
+      Flange.refuseOverlaps(walls.map(wall => wall.solid), stock, names);
+      const previewed = walls;
+      walls = [];
+      return previewed;
+    } finally {
+      if (cut) {
+        cut.result.delete();
+        cut.dispose();
+      }
       for (const tool of tools) tool.dispose();
       walls.forEach(Flange.disposeWall);
     }
@@ -665,36 +695,46 @@ export class Flange extends SheetMetalFeature implements IFlange {
     return edges[0];
   }
 
-  static tooNarrow(): BuildError {
-    return new BuildError("The wall is too narrow for this bend.", "Use position bend-outside or a smaller radius.");
+  static tooNarrow(names: EdgeToolNames = Flange.NAMES): BuildError {
+    return new BuildError("The wall is too narrow for this bend.", `Use ${names.outside ?? 'position bend-outside'} or a smaller radius.`);
   }
 
   /** Refuses a flange whose trim and reliefs would reach the far side of the wall they are cut from. */
-  static requireRoom(wallFace: Face, layout: FlangeLayout, unit: string): void {
+  static requireRoom(wallFace: Face, layout: FlangeLayout, unit: string, names: EdgeToolNames = Flange.NAMES): void {
     const { frame } = layout.site;
     const depth = Math.max(0, ...wallFace.getEdges().flatMap(edge => [edge.getFirstPoint(), edge.getLastPoint()])
       .map(point => -frame.origin.vectorTo(point).dot(frame.outward)));
     const trim = -layout.bendLine + Math.max(0, ...layout.reliefs.map(relief => ReliefOps.reach(relief.type, relief.size)));
     if (trim >= depth - mmTol(1e-6)) {
-      throw Flange.tooNarrow();
+      throw Flange.tooNarrow(names);
     }
     const corner = layout.cornerReach ?? 0;
     if (corner >= depth - mmTol(1e-6)) {
       const show = (value: number) => `${EdgeSpan.rounded(value)} ${unit}`;
       throw new BuildError(
         `The corner relief reaches ${show(corner)} into the wall from its edge; the wall is ${show(depth)} deep there.`,
-        "Use .cornerRelief(\"closed\"), or a smaller bend radius.",
+        `Use ${names.closedCorner ?? '.cornerRelief("closed")'}, or a smaller bend radius.`,
       );
     }
   }
 
+  /**
+   * Refuses walls that run into the part once it is trimmed for them
+   * (`stock`) or into each other: the one test the build ({@link placeWalls})
+   * and the previews ({@link previewWalls}) share.
+   */
+  private static refuseOverlaps(walls: Solid[], stock: TopoDS_Shape[], names: EdgeToolNames): void {
+    Flange.refuseCollision(walls, stock, names);
+    Flange.refuseCrossing(walls, names);
+  }
+
   /** Refuses a flange that shares volume with the part it joins: it may only touch it where its bends start. */
-  private static refuseCollision(walls: Solid[], stock: HeldSolid[], names: EdgeToolNames): void {
+  private static refuseCollision(walls: Solid[], stock: TopoDS_Shape[], names: EdgeToolNames): void {
     for (const wall of walls) {
-      for (const { solid } of stock) {
+      for (const solid of stock) {
         let shared: number;
         try {
-          shared = ShapeInterference.commonVolume(wall.getShape(), solid.getShape());
+          shared = ShapeInterference.commonVolume(wall.getShape(), solid);
         } catch {
           continue;
         }

@@ -1370,6 +1370,16 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
         contourFlange.edges = [];
       }
     }
+    if (request.feature === 'hem' && request.hem?.edges) {
+      // The re-picked edges, synthesized together as the create does (a
+      // whole outline named by its accessor), against the pre-statement
+      // scene.
+      const parts = synthesizeRepickedRow(FlangePicks.EDGES, FLANGE_PICKS.edges.repicked)(request.hem.edges);
+      if (!parts) {
+        return;
+      }
+      edit.hem!.edges = parts;
+    }
     if (request.feature === 'bridge' && request.bridge) {
       // Each new end: a curve's start or end bound by call site, an edge's
       // synthesized on its own and a vertex through the point synthesis,

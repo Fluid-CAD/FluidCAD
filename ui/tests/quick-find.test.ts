@@ -217,6 +217,17 @@ describe('ToolIndex', () => {
     }
   });
 
+  it('finds the sheet metal Hem by what other CAD tools call a border folded back on itself, Bend still first for a fold', () => {
+    const index = new ToolIndex();
+    fake(index, 'part:hem', 'Hem', { tip: 'Fold the border of a wall back on itself', bench: 'Sheet Metal' });
+    fake(index, 'part:bend', 'Bend', { tip: 'Fold a wall along a line drawn on it', bench: 'Sheet Metal' });
+    fake(index, 'part:flange', 'Flange', { tip: 'Bend a wall up from an edge of a wall', bench: 'Sheet Metal' });
+    for (const query of ['hem', 'fold back', 'safe edge', 'curl', 'rolled edge']) {
+      expect(index.search(query).map(m => m.tool.id)[0], query).toBe('part:hem');
+    }
+    expect(index.search('fold').map(m => m.tool.id)[0]).toBe('part:bend');
+  });
+
   it('a second registration under an id replaces the first, and only the live entry can remove it', () => {
     const index = new ToolIndex();
     const a = fake(index, 'part:x', 'Old');

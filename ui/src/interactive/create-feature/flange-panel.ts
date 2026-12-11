@@ -1,5 +1,5 @@
 import type {
-  BendRelief, CornerRelief, FlangeMeasure, FlangeOptionValues, FlangePlacement, FlangePosition, FlangeRelief, ValueExpr,
+  BendRelief, CornerRelief, FlangeMeasure, FlangeOptionValues, FlangePosition, FlangeRelief, ValueExpr,
 } from '../../api';
 import { collectNewVariables, type ExpressionField } from '../../ui/expression-field';
 import { niceDefault } from '../../units/apply-unit-defaults';
@@ -12,9 +12,10 @@ import {
   PLACEMENT_DIMENSIONS, type FlangeDimension, type FlangeDimensions, type FlangePlacementKind,
 } from './flange-placement';
 import { FlangeTargetRow } from './flange-target-row';
+import { DIMENSIONS, WidthGroup } from './width-group';
 import { OperandRowPanel } from './operand-row-panel';
 import {
-  ChoiceDropdown, ChoiceTabs, DIRECTION_GROUP_CLASSES, OpTabs, pictogram, readOptionalValue, type OptionalValueRead,
+  ChoiceDropdown, ChoiceTabs, OpTabs, pictogram, readOptionalValue, type OptionalValueRead,
 } from './panel-controls';
 import { RulesThicknessLine } from './rules-thickness-line';
 import { BEND_RELIEF_PICTOGRAMS, CORNER_RELIEF_PICTOGRAMS, type BendDefaults } from './sheet-metal-rules-panel';
@@ -57,21 +58,6 @@ const POSITION_PICTOGRAMS: Record<FlangePosition, string> = {
   'bend-outside': pictogram('M3 16H17A2 2 0 0 0 19 14V4H23V14A6 6 0 0 1 17 20H3Z', EDGE_PLANE),
 };
 
-/** The placements in the order the Width select lists them. */
-export const PLACEMENTS: readonly { kind: FlangePlacementKind; label: string }[] = [
-  { kind: 'full', label: 'Full' },
-  { kind: 'centred', label: 'Centred' },
-  { kind: 'start', label: 'From start' },
-  { kind: 'end', label: 'From end' },
-  { kind: 'both', label: 'From both ends' },
-];
-
-/** How a message names each dimension of a placement, and the range a plain number in its field must keep. */
-export const DIMENSIONS: Record<FlangeDimension, { label: string; range: { min: number; exclusive?: boolean } }> = {
-  width: { label: 'width', range: { min: 0, exclusive: true } },
-  start: { label: 'distance from the start', range: { min: 0 } },
-  end: { label: 'distance from the end', range: { min: 0 } },
-};
 
 /**
  * The sheet metal Flange dialog — `flange(length, edge)`, a wall along a
@@ -121,16 +107,13 @@ export class FlangePanel extends OperandRowPanel<never, FlangeRow> {
   private readonly lengthField: ExpressionField;
   private readonly angleField: ExpressionField;
   private readonly flipToggle: HTMLInputElement;
-  private readonly placementSelect: HTMLSelectElement;
-  private readonly dimensionFields: Record<FlangeDimension, ExpressionField>;
+  private readonly widthGroup: WidthGroup;
   private readonly overrideToggle: HTMLInputElement;
   private readonly radiusField: ExpressionField;
   private readonly kFactorField: ExpressionField;
   private readonly reliefDepthField: ExpressionField;
   private readonly reliefWidthField: ExpressionField;
   private readonly rulesLine: RulesThicknessLine;
-  /** The placement the select stood on before its last change. */
-  private shownPlacement: FlangePlacementKind = 'full';
 
   constructor(container: HTMLElement, viewer: Viewer) {
     const field = (role: string, label: string, title: string, attrs: string) => `
@@ -169,19 +152,7 @@ export class FlangePanel extends OperandRowPanel<never, FlangeRow> {
           <span class="text-base-content/70">Measure from</span>
           <div data-role="from-tabs" class="join w-full"></div>
         </div>
-        <div class="flex flex-col gap-2 ${DIRECTION_GROUP_CLASSES.join(' ')}">
-          <label class="flex flex-col gap-1.5" title="How much of the edge the flange takes, and where along it">
-            <span class="text-base-content/70">Width</span>
-            <select data-role="placement" class="select select-sm select-bordered w-full text-xs">
-              ${PLACEMENTS.map(({ kind, label }) => `<option value="${kind}">${label}</option>`).join('')}
-            </select>
-          </label>
-          <div data-role="dimension-rows" class="hidden gap-2">
-            ${field('width', 'Width', 'How wide the flange is along the edge — .width(w)', 'data-unit="length" step="1" min="0"')}
-            ${field('start', 'From start', 'The distance from the start of the edge to the flange — .offset(o), .inset(a, b)', 'data-unit="length" step="1" min="0"')}
-            ${field('end', 'From end', 'The distance from the flange to the end of the edge — .offset(o, &quot;end&quot;), .inset(a, b)', 'data-unit="length" step="1" min="0"')}
-          </div>
-        </div>
+        ${WidthGroup.html(WidthGroup.wordsFor('flange'))}
         <div data-role="corners" class="hidden items-end gap-2">
           ${field('gap', 'Gap', 'The gap left where two walls meet at a corner — .gap(g). Blank: the rules&#39;', 'data-unit="length" step="0.1" min="0"')}
           <label class="flex items-center justify-between gap-2 flex-1 min-w-0 h-8 cursor-pointer"
@@ -224,7 +195,7 @@ export class FlangePanel extends OperandRowPanel<never, FlangeRow> {
     ]);
     this.tabs.onChange = () => this.onChange?.();
 
-    this.edge = this.armable('edge', new FlangeEdgeRow(this.role('edge-slot')));
+    this.edge = this.armable('edge', new FlangeEdgeRow(this.role('edge-slot'), undefined, { keptAsPicks: true }));
     this.target = this.armable('target', new FlangeTargetRow(this.role('target-slot'), viewer));
 
     this.endTabs = new ChoiceTabs<FlangeEndType>(this.role('end-tabs'), [
@@ -284,10 +255,14 @@ export class FlangePanel extends OperandRowPanel<never, FlangeRow> {
 
     this.lengthField = this.valueField('length');
     this.angleField = this.valueField('angle');
-    this.dimensionFields = {
-      width: this.valueField('width'),
-      start: this.valueField('start'),
-      end: this.valueField('end'),
+    this.widthGroup = new WidthGroup({
+      field: role => this.valueField(role),
+      element: role => this.role(role),
+      show: (role, shown) => this.setShown(role, shown),
+    });
+    this.widthGroup.onChange = (from) => {
+      this.onPlacementChange?.(from);
+      this.onChange?.();
     };
     this.radiusField = this.valueField('radius');
     this.kFactorField = this.valueField('k-factor');
@@ -300,13 +275,6 @@ export class FlangePanel extends OperandRowPanel<never, FlangeRow> {
     this.flipToggle = this.role('flip');
     this.flipToggle.addEventListener('change', () => this.onChange?.());
     this.overrideToggle = this.role('override-toggle');
-    this.placementSelect = this.role('placement');
-    this.placementSelect.addEventListener('change', () => {
-      const from = this.shownPlacement;
-      this.syncPlacement();
-      this.onPlacementChange?.(from);
-      this.onChange?.();
-    });
 
     this.rulesLine = new RulesThicknessLine(this.body);
     this.rulesLine.onEditRules = () => this.onEditRules?.();
@@ -321,21 +289,17 @@ export class FlangePanel extends OperandRowPanel<never, FlangeRow> {
   }
 
   get placement(): FlangePlacementKind {
-    return this.placementSelect.value as FlangePlacementKind;
+    return this.widthGroup.kind;
   }
 
   /** Programmatic placement choice (a handle on the model that the placement on show cannot follow); no change event fires. */
   setPlacement(kind: FlangePlacementKind): void {
-    this.placementSelect.value = kind;
-    this.syncPlacement();
+    this.widthGroup.set(kind);
   }
 
   /** Write the placement's fields; a dimension left out keeps what its field holds. No change event fires. */
   setDimensions(dimensions: FlangeDimensions): void {
-    const unit = sceneUnit.current;
-    for (const dimension of Object.keys(dimensions) as FlangeDimension[]) {
-      this.dimensionFields[dimension].setValue(roundToUnitDecimals(dimensions[dimension], unit));
-    }
+    this.widthGroup.setDimensions(dimensions);
   }
 
   /**
@@ -389,7 +353,7 @@ export class FlangePanel extends OperandRowPanel<never, FlangeRow> {
     };
     // A dimension that does not read sets the message, so the zero standing in for it is never sent.
     const dimension = (name: FlangeDimension): ValueExpr =>
-      take(this.dimensionFields[name], DIMENSIONS[name].label, DIMENSIONS[name].range, true) ?? 0;
+      take(this.widthGroup.fields[name], DIMENSIONS[name].label, DIMENSIONS[name].range, true) ?? 0;
     const blind = this.endType === 'blind';
     const corners = this.isShown('corners');
     const values: FlangeOptionValues & { length: ValueExpr | null } = {
@@ -401,7 +365,7 @@ export class FlangePanel extends OperandRowPanel<never, FlangeRow> {
       from: blind ? this.fromTabs.value : 'outer',
       radius: take(this.radiusField, 'bend radius', { min: 0, exclusive: true }),
       kFactor: take(this.kFactorField, 'K-factor', { min: 0, max: 1 }),
-      placement: this.readPlacement(dimension),
+      placement: this.widthGroup.read(dimension),
       relief: this.readRelief(take),
       miter: corners ? this.miterToggle.checked : true,
       gap: corners ? take(this.gapField, 'gap', { min: 0, exclusive: true }) : null,
@@ -423,13 +387,7 @@ export class FlangePanel extends OperandRowPanel<never, FlangeRow> {
     this.flipToggle.checked = parsed.flip;
     this.positionTabs.setValue(parsed.position);
     this.fromTabs.setValue(parsed.from);
-    const placement = parsed.placement;
-    this.placementSelect.value = placement.kind;
-    this.dimensionFields.width.setValue('widthText' in placement ? placement.widthText : '');
-    this.dimensionFields.start.setValue(
-      placement.kind === 'both' ? placement.startText : placement.kind === 'start' ? placement.offsetText : '');
-    this.dimensionFields.end.setValue(
-      placement.kind === 'both' ? placement.endText : placement.kind === 'end' ? placement.offsetText : '');
+    this.widthGroup.seed(parsed.placement);
     this.radiusField.setValue(parsed.radiusText ?? '');
     this.kFactorField.setValue(parsed.kFactorText ?? '');
     this.reliefTabs.setValue(parsed.relief?.type ?? 'rules');
@@ -442,7 +400,6 @@ export class FlangePanel extends OperandRowPanel<never, FlangeRow> {
     this.overrideToggle.checked = parsed.radiusText !== null || parsed.kFactorText !== null || parsed.relief !== null
       || parsed.cornerRelief !== null;
     this.syncEnd();
-    this.syncPlacement();
     this.syncRelief();
     this.setCornersShown(false);
   }
@@ -456,37 +413,22 @@ export class FlangePanel extends OperandRowPanel<never, FlangeRow> {
     this.flipToggle.checked = false;
     this.positionTabs.reset();
     this.fromTabs.reset();
-    this.placementSelect.value = 'full';
+    this.widthGroup.reset();
     this.reliefTabs.reset();
     this.cornerChoice.reset();
     this.miterToggle.checked = true;
     this.statesCorners = false;
     this.setShown('corners', false);
     for (const blank of [
-      ...Object.values(this.dimensionFields), this.radiusField, this.kFactorField, this.reliefDepthField, this.reliefWidthField, this.gapField,
+      this.radiusField, this.kFactorField, this.reliefDepthField, this.reliefWidthField, this.gapField,
     ]) {
       blank.setValue('');
     }
     this.overrideToggle.checked = false;
     this.syncEnd();
-    this.syncPlacement();
     this.syncRelief();
   }
 
-  /** The placement on show as the requests carry it, each of its fields read by `dimension`. */
-  private readPlacement(dimension: (name: FlangeDimension) => ValueExpr): FlangePlacement {
-    const kind = this.placement;
-    switch (kind) {
-      case 'full':
-        return { kind };
-      case 'centred':
-        return { kind, width: dimension('width') };
-      case 'both':
-        return { kind, start: dimension('start'), end: dimension('end') };
-      default:
-        return { kind, width: dimension('width'), offset: dimension(kind) };
-    }
-  }
 
   /** This statement's own relief: none for the rules', a tear without sizes, else the type with the sizes given. */
   private readRelief(take: (field: ExpressionField, label: string, range: { min: number; exclusive?: boolean }) => ValueExpr | null): FlangeRelief | null {
@@ -512,15 +454,6 @@ export class FlangePanel extends OperandRowPanel<never, FlangeRow> {
     this.setRowShown('target', !blind);
   }
 
-  /** The fields of the placement on show. */
-  private syncPlacement(): void {
-    this.shownPlacement = this.placement;
-    const shown = PLACEMENT_DIMENSIONS[this.shownPlacement];
-    for (const dimension of Object.keys(this.dimensionFields) as FlangeDimension[]) {
-      this.setShown(`${dimension}-wrap`, shown.includes(dimension));
-    }
-    this.setShown('dimension-rows', shown.length > 0);
-  }
 
   /** A relief of this statement's own has sizes to give, unless it is a tear. */
   private syncRelief(): void {

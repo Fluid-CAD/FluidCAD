@@ -104,7 +104,7 @@ export function placementOf(raw: any): FlangePlacement {
 }
 
 /** The relief as sent, each size it leaves out null; null when the rules' relief stands. */
-function reliefOf(raw: any): FlangeRelief | null {
+export function reliefOf(raw: any): FlangeRelief | null {
   if (raw === undefined || raw === null || typeof raw !== 'object') {
     return raw ?? null;
   }

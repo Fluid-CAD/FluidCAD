@@ -22,6 +22,7 @@ import { handleFlange } from './handlers/flange.ts';
 import { handleContourFlange } from './handlers/contour-flange.ts';
 import { handleHem } from './handlers/hem.ts';
 import { handleCutout } from './handlers/cutout.ts';
+import { handleRebend, handleUnbend } from './handlers/unbend.ts';
 import { handleFlatPattern } from './handlers/flat-pattern.ts';
 import { handleCompositeCurve } from './handlers/composite-curve.ts';
 import { handleThicken } from './handlers/thicken.ts';
@@ -257,6 +258,21 @@ export function registerApplyFeatureEndpoint(router: Router, services: ApplyFeat
     // removes, and its rules are the part's.
     if (feature === 'cutout') {
       await handleCutout(ctx, req, res);
+      return;
+    }
+
+    // The unbend — `unbend()`, or `unbend(<bends>)` — takes the curved
+    // faces of the bends picked in the model, or none for every bend of the
+    // part, and the face of a wall kept in place.
+    if (feature === 'unbend') {
+      await handleUnbend(ctx, req, res);
+      return;
+    }
+
+    // The rebend — `rebend(<unbend>)` — takes the unbend it folds back by
+    // call site, bound to its variable.
+    if (feature === 'rebend') {
+      await handleRebend(ctx, req, res);
       return;
     }
 

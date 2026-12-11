@@ -54,12 +54,8 @@ export class Cutout extends ExtrudeBase implements ICutout {
   static readonly EXTENTS: readonly CutoutExtent[] = ['union', 'near', 'far', 'middle'];
   static readonly THROUGHS: readonly CutoutThrough[] = ['all', 'first'];
 
-  /**
-   * The way round a bend the refusal points to. The one place to change
-   * when unbend() and rebend() exist: "Cut it with unbend() … rebend(), or
-   * draw it on the flat wall only."
-   */
-  static readonly ACROSS_BEND_HINT = "Draw it on the flat wall only, or cut across the bend with extrude(…).remove().";
+  /** The way round a bend the refusal points to: lay the bend flat, cut, fold it back. */
+  static readonly ACROSS_BEND_HINT = "Cut it between unbend() and rebend(), or draw it on the flat wall only.";
 
   /** The chained calls of an extrude no cut-out has a use for: it goes through the sheet, square to it, and only removes. */
   private static readonly REFUSED_CALLS: readonly SolidOnlyCall[] = ['thin', 'draft', 'endOffset', 'drill', 'region', 'add', 'remove'];

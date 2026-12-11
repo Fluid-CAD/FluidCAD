@@ -3007,6 +3007,29 @@ export interface ICutout extends ISceneObject {
 }
 
 /**
+ * Bends of a sheet metal part laid flat: what `unbend()` makes. Each bend
+ * becomes a flat strip as wide as its allowance, and the side beyond it
+ * lies flat beside the strip, as in the flat pattern. `rebend()` folds the
+ * bends back.
+ */
+export interface IUnbend extends ISceneObject {
+  /**
+   * Keeps another wall in place: the side of each bend holding this face
+   * stays where it is, and the other side moves. By default the side
+   * holding the part's first wall stays.
+   * @param face - A face of a wall of the part.
+   */
+  fixed(face: ISceneObject): this;
+}
+
+/**
+ * The bends of an `unbend()` folded back: what `rebend()` makes. It folds
+ * them back as the unbend recorded them — the same axis, radius, angle,
+ * direction and K-factor — with what was cut through the strips between.
+ */
+export interface IRebend extends ISceneObject {}
+
+/**
  * A `flatPattern()` statement: the choices a sheet metal part's flat
  * pattern is made with. It builds nothing.
  */

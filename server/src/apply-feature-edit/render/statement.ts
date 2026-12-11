@@ -38,6 +38,7 @@ import { CONTOUR_FLANGE_CALLEE, renderCreatedContourFlange } from '../features/c
 import { renderBendStatement } from '../features/bend.ts';
 import { renderCreatedHem } from '../features/hem.ts';
 import { renderCreatedCutout } from '../features/cutout.ts';
+import { renderCreatedRebend, renderCreatedUnbend } from '../features/unbend.ts';
 import { FLAT_PATTERN_CALLEE, renderFlatPatternStatement } from '../features/flat-pattern.ts';
 import { renderSheetMetalRulesStatement, SHEET_METAL_RULES_CALLEE } from '../features/sheet-metal-rules.ts';
 import { renderWrapStatement } from '../features/wrap.ts';
@@ -170,6 +171,12 @@ export function buildStatement(
   if (spec.feature === 'cutout') {
     const cutout = spec.cutout!;
     return renderCreatedCutout(cutout, i => bindings[i].varName, scopeVarNames(cutout.scope));
+  }
+  if (spec.feature === 'unbend') {
+    return renderCreatedUnbend(spec.unbend!, spec.parts, i => bindings[i].varName);
+  }
+  if (spec.feature === 'rebend') {
+    return renderCreatedRebend(spec.rebend!, i => bindings[i].varName);
   }
   if (spec.feature === 'flat-pattern') {
     return renderFlatPatternStatement(spec.parts, i => bindings[i].varName);

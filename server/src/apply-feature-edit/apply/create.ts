@@ -43,6 +43,7 @@ import { contourFlangeCreateError } from '../features/contour-flange.ts';
 import { bendCreateError } from '../features/bend.ts';
 import { hemCreateError } from '../features/hem.ts';
 import { cutoutCreateError } from '../features/cutout.ts';
+import { UNBEND_CALLEE, rebendCreateError, renderCreatedUnbend, unbendCreateError } from '../features/unbend.ts';
 import { FLAT_PATTERN_CALLEE, flatPatternCreateError } from '../features/flat-pattern.ts';
 import { relocateCallLines } from '../call-site-relocation.ts';
 import { fillCreateError } from '../features/fill.ts';
@@ -276,6 +277,30 @@ export async function applyCreateEdit(
     // The profile a bound sketch, the scope bound solid statements after
     // it; a cut-out has no selector parts.
     const refusal = cutoutCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
+    }
+  } else if (spec.feature === 'unbend') {
+    // The bends' faces selector parts — none for every bend of the part —
+    // and the fixed face one more, or none.
+    const refusal = unbendCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
+    }
+    // Every bend, no face picked: the statement reads no existing one and
+    // appends like a pick-less sketch, in the file's semicolon style.
+    if (spec.producers.length === 0 && spec.parts.length === 0) {
+      return appendTopLevelStatement(
+        code,
+        () => renderCreatedUnbend(spec.unbend!, spec.parts, () => null),
+        UNBEND_CALLEE,
+        spec.newVariables,
+        spec.activePart,
+      );
+    }
+  } else if (spec.feature === 'rebend') {
+    // The unbend it folds back, one bound producer; no selector parts.
+    const refusal = rebendCreateError(spec);
     if (refusal) {
       return { newCode: code, error: refusal };
     }

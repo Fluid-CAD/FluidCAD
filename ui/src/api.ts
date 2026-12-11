@@ -692,6 +692,8 @@ export type FeatureGhostRequest =
   | ContourFlangeGhostRequest
   | HemGhostRequest
   | CutoutGhostRequest
+  | UnbendGhostRequest
+  | RebendGhostRequest
   | BendGhostRequest
   | HoleGhostRequest
   | RevolveGhostRequest
@@ -972,6 +974,38 @@ export type CutoutGhostRequest = {
   /** The `.scope(…)` solids by producing statement; empty cuts every part it meets. */
   scope: { filePath: string; line: number }[];
   /** Edit mode: the edited cut-out's own call site, whose hole the scene already holds. */
+  exclude?: { filePath: string; line: number };
+};
+
+/** A picked face of a solid, as the unbend's rows carry it. */
+export type FaceRef = { shapeId: string; index: number };
+
+/**
+ * The part an unbend would lay flat: the picked bends' — or, with `all`,
+ * every bend of the part — laid flat as the build lays them, with the
+ * wall of `fixed` kept in place (the part's first wall when null). The
+ * answer's `derived` carries `bendCount`, the bends laid flat; a refusal
+ * (a face that is no bend's, a fixed face that is no wall's) is the
+ * build's.
+ */
+export type UnbendGhostRequest = {
+  feature: 'unbend';
+  /** The curved faces of the bends to lay flat; empty with `all`. */
+  bends: FaceRef[];
+  /** Every bend of the part. */
+  all: boolean;
+  /** The face of the wall that stays in place; null for the part's first wall. */
+  fixed: FaceRef | null;
+  /** Edit mode: the edited unbend's own call site, whose part the scene already holds flat. */
+  exclude?: { filePath: string; line: number };
+};
+
+/** The part a rebend would fold back: the bends `unbend` laid flat, folded back as the build folds them. */
+export type RebendGhostRequest = {
+  feature: 'rebend';
+  /** The unbend it folds back, by call site; null is refused, as the build refuses a rebend with nothing to fold. */
+  unbend: { filePath: string; line: number } | null;
+  /** Edit mode: the edited rebend's own call site, whose part the scene already holds folded. */
   exclude?: { filePath: string; line: number };
 };
 
@@ -4000,6 +4034,52 @@ export async function applyCutout(options: CutoutApplyOptions): Promise<ApplyFea
   }, options.signal);
 }
 
+export type UnbendApplyOptions = {
+  /** The curved faces of the bends to lay flat, or `all` for every bend of the part (`unbend()`). */
+  bends: FaceRef[] | 'all';
+  /** The face of the wall that stays in place (`.fixed(…)`); omitted or null keeps the part's first wall there. */
+  fixed?: FaceRef | null;
+  /** Render the statement preview without applying. */
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Ask the server to write (or, with `preview`, just render) an unbend:
+ * `unbend()` for every bend of the part, else `unbend(<bends>)` with the
+ * picked faces synthesized into selectors, then `.fixed(<face>)`. Same
+ * endpoint and response shape as {@link applyFeature}.
+ */
+export async function applyUnbend(options: UnbendApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'unbend',
+    bends: options.bends,
+    fixed: options.fixed ?? null,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type RebendApplyOptions = {
+  /** The unbend statement to fold back; it is always bound to a variable. */
+  unbend: SketchSourceRef;
+  /** Render the statement preview without applying. */
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Ask the server to write (or, with `preview`, just render) a rebend:
+ * `rebend(ub)`, the unbend bound to its variable. Same endpoint and
+ * response shape as {@link applyFeature}.
+ */
+export async function applyRebend(options: RebendApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'rebend',
+    unbend: options.unbend,
+    preview: options.preview,
+  }, options.signal);
+}
+
 /** The option fields a hem create and edit both send. */
 function hemOptionFields(options: HemOptionValues) {
   return {
@@ -5428,6 +5508,14 @@ export type FeatureSourcesResult =
   /** A cut-out: its profile sketch, and the solid statements its `.scope(…)` names. */
   | { ok: true; feature: 'cutout'; profile: SourceSlotRef; scope: SourceSlotRef[] }
   /**
+   * An unbend: the bends it laid flat — one face per bend as viewport
+   * entities on the pre-statement solid —, `all` when it wrote none (every
+   * bend), and the face its `.fixed(…)` names, or null.
+   */
+  | { ok: true; feature: 'unbend'; bends: SourceSlotRef; all: boolean; fixed: SourceSlotRef | null }
+  /** A rebend: the unbend it folds back, by call site; null when there was none. */
+  | { ok: true; feature: 'rebend'; unbend: SourceSlotRef | null }
+  /**
    * A bend: one slot per line operand, in argument order — a sketch line by
    * its own statement, a curve by its statement, edges as viewport entities
    * on the pre-statement solid.
@@ -6057,6 +6145,22 @@ export type ParsedFeatureStatement =
       /** 'all' when `.through()` is absent. */
       through: CutoutThrough;
     })
+  | {
+      /** The unbend, `unbend()` or `unbend(<bends>)`. */
+      feature: 'unbend';
+      /** The bends argument as written, or null for every bend. */
+      bendsText: string | null;
+      /** The `.fixed(…)` face as written, or null without the chain. */
+      fixedText: string | null;
+      /** The `.rules(…)` argument as written, or null when the unbend follows the part's rules. */
+      rulesText: string | null;
+    }
+  | {
+      /** The rebend, `rebend(ub)` or `rebend()` for the nearest open unbend. */
+      feature: 'rebend';
+      /** The unbend argument as written, or null. */
+      unbendText: string | null;
+    }
   | {
       /** The bend, `bend(line)` or `bend([l1, l2])`. */
       feature: 'bend';
@@ -6714,6 +6818,53 @@ export type CutoutEditOptions = CutoutOptionValues & EditSessionFields & {
   preview?: boolean;
   signal?: AbortSignal;
 };
+
+export type UnbendEditOptions = EditSessionFields & {
+  /** Re-picked bend faces, or `all` for `unbend()`; omitted keeps the statement's own argument. */
+  bends?: FaceRef[] | 'all';
+  /** A re-picked fixed face, or `{kind: 'none'}` to drop `.fixed(…)`; omitted keeps the statement's own. */
+  fixed?: FaceRef | { kind: 'none' };
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/** Rewrite the unbend statement at `edit` in place; its `.rules(…)` and its trailing `.name(…)` stay as written. */
+export async function applyUnbendEdit(
+  edit: FeatureEditTarget,
+  options: UnbendEditOptions,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'unbend',
+    edit,
+    expectedStatement: options.expectedStatement,
+    before: options.before,
+    bends: options.bends,
+    fixed: options.fixed,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type RebendEditOptions = EditSessionFields & {
+  /** Another unbend statement; omitted keeps the statement's own. */
+  unbend?: SketchSourceRef;
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/** Rewrite the rebend statement at `edit` in place; its trailing `.name(…)` stays as written. */
+export async function applyRebendEdit(
+  edit: FeatureEditTarget,
+  options: RebendEditOptions,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'rebend',
+    edit,
+    expectedStatement: options.expectedStatement,
+    before: options.before,
+    unbend: options.unbend,
+    preview: options.preview,
+  }, options.signal);
+}
 
 /** Rewrite the cut-out statement at `edit` in place; its trailing `.name(…)` stays as written. */
 export async function applyCutoutEdit(

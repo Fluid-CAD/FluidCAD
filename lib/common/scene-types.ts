@@ -18,9 +18,9 @@ export class SceneTypes {
     // Features and operations
     'bend', 'bridge', 'chamfer', 'color', 'common', 'contour-flange', 'copy-circular', 'copy-linear', 'copy-pattern', 'curve', 'cut', 'cutout', 'cylinder',
     'delete-face', 'draft', 'extrude', 'fill', 'fillet', 'flange', 'flat-pattern', 'fuse', 'helix', 'hem', 'hole', 'intersection-curve', 'load', 'loft',
-    'mirror', 'offset-curve', 'offset-surface', 'projected-curve', 'remove', 'repeat-circular', 'repeat-linear',
+    'mirror', 'offset-curve', 'offset-surface', 'projected-curve', 'rebend', 'remove', 'repeat-circular', 'repeat-linear',
     'repeat-matrix', 'revolve', 'rib', 'rotate', 'section', 'sheet-metal-rules', 'shell', 'sphere', 'split', 'split-cutter',
-    'subtract', 'sweep', 'tab', 'thicken', 'translate', 'wrap',
+    'subtract', 'sweep', 'tab', 'thicken', 'translate', 'unbend', 'wrap',
     // Selections, datums and references
     'axis', 'connector', 'exposed', 'fixed-location', 'frozen-geometry', 'lazy-vertex', 'plane',
     'select', 'static',

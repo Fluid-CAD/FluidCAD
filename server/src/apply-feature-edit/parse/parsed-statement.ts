@@ -30,7 +30,7 @@ import type { RegionName, ValueExpr } from '../value-expr.ts';
 import type { BooleanSlot, ChoiceSlot, TextSlot } from '../value-slots.ts';
 
 /** Feature kinds whose statements the edit dialogs can rewrite in place. */
-export type EditableFeatureKind = 'extrude' | 'sweep' | 'loft' | 'shell' | 'fillet' | 'chamfer' | 'revolve' | 'text' | 'wrap' | 'sketch' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'plane' | 'offset' | 'project' | 'rib' | 'connector' | 'hole' | 'split' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face' | 'sheet-metal-rules' | 'tab' | 'flange' | 'contour-flange' | 'bend' | 'hem' | 'cutout';
+export type EditableFeatureKind = 'extrude' | 'sweep' | 'loft' | 'shell' | 'fillet' | 'chamfer' | 'revolve' | 'text' | 'wrap' | 'sketch' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'plane' | 'offset' | 'project' | 'rib' | 'connector' | 'hole' | 'split' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face' | 'sheet-metal-rules' | 'tab' | 'flange' | 'contour-flange' | 'bend' | 'hem' | 'cutout' | 'unbend' | 'rebend';
 
 /**
  * A statement's parsed `.scope(…)` chain, shared by every feature that
@@ -437,6 +437,20 @@ export type ParsedFeatureStatement =
     /** 'all' when `.through()` is absent. */
     through: CutoutThrough;
   })
+  | {
+    feature: 'unbend';
+    /** The bends argument as written; null for `unbend()`, every bend of the part. */
+    bendsText: string | null;
+    /** The argument of `.fixed(…)` as written; null when the statement leaves the part's first wall in place. */
+    fixedText: string | null;
+    /** The argument of `.rules(…)`, kept as written by an edit; null when the chain is absent. */
+    rulesText: string | null;
+  }
+  | {
+    feature: 'rebend';
+    /** The unbend argument as written; null for `rebend()`, the nearest open unbend before it. */
+    unbendText: string | null;
+  }
   | {
     feature: 'bend';
     /** The lines, verbatim: the one argument, or a list's elements. */
@@ -883,6 +897,8 @@ const EDITABLE_CALLEES: Record<string, EditableFeatureKind> = {
   bend: 'bend',
   hem: 'hem',
   cutout: 'cutout',
+  unbend: 'unbend',
+  rebend: 'rebend',
 };
 
 /** A call chain as {@link editableKindOf} reads it: the root call and its chained members. */
@@ -1088,6 +1104,8 @@ export const DISPLAY_TYPE_BY_CALLEE: Record<string, string> = {
   bend: 'Bend',
   hem: 'Hem',
   cutout: 'Cut-out',
+  unbend: 'Unbend',
+  rebend: 'Rebend',
   flatPattern: 'Flat Pattern',
   fill: 'Fill',
   deleteFace: 'Delete Face',
@@ -1264,6 +1282,14 @@ export const OPTION_MEMBERS: Record<EditableFeatureKind, Set<string>> = {
     'extent', 'through', 'scope',
     'thin', 'draft', 'endOffset', 'drill', 'region', 'add', 'remove', 'new', 'symmetric', 'surface',
   ]),
+  // The bends are the root call's one argument (none for every bend); the
+  // face kept in place is a chain. `.rules()` is read to be kept: no dialog
+  // writes it. `.name()` and friends are unrecognized members and survive
+  // verbatim.
+  unbend: new Set(['fixed', 'rules']),
+  // The unbend is the root call's one argument (none for the nearest open
+  // one); a rebend has no chain of its own.
+  rebend: new Set([]),
   // The faces are the root call's arguments; what happens to the gap is the
   // one chained option. `.name()` and friends are unrecognized members and
   // survive verbatim, and a `.mode()` after them is refused.

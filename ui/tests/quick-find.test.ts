@@ -241,6 +241,25 @@ describe('ToolIndex', () => {
     expect(index.search('unfold').map(m => m.tool.id)[0]).toBe('part:flat-pattern');
   });
 
+  it('finds the sheet metal Unbend and Rebend by what other CAD tools call laying bends flat and folding them back, Flat Pattern still first for an unfold and Bend for a fold', () => {
+    const index = new ToolIndex();
+    fake(index, 'part:unbend', 'Unbend', { tip: 'Lay bends flat to cut across them, then fold them back with Rebend', bench: 'Sheet Metal' });
+    fake(index, 'part:rebend', 'Rebend', { tip: 'Fold back the bends an unbend laid flat', bench: 'Sheet Metal' });
+    fake(index, 'part:flat-pattern', 'Flat Pattern', { tip: 'Show the part unfolded beside the model, with its bend table', bench: 'Sheet Metal' });
+    fake(index, 'part:bend', 'Bend', { tip: 'Fold a wall along a line drawn on it', bench: 'Sheet Metal' });
+    fake(index, 'part:hem', 'Hem', { tip: 'Fold the border of a wall back on itself', bench: 'Sheet Metal' });
+    for (const query of ['unbend', 'flatten bend', 'flatten', 'lay flat']) {
+      expect(index.search(query).map(m => m.tool.id)[0], query).toBe('part:unbend');
+    }
+    for (const query of ['rebend', 'refold', 'fold again']) {
+      expect(index.search(query).map(m => m.tool.id)[0], query).toBe('part:rebend');
+    }
+    expect(index.search('unfold').map(m => m.tool.id).slice(0, 2)).toEqual(['part:flat-pattern', 'part:unbend']);
+    expect(index.search('fold').map(m => m.tool.id)[0]).toBe('part:bend');
+    expect(index.search('fold').map(m => m.tool.id)).toContain('part:rebend');
+    expect(index.search('fold back').map(m => m.tool.id)[0]).toBe('part:hem');
+  });
+
   it('a second registration under an id replaces the first, and only the live entry can remove it', () => {
     const index = new ToolIndex();
     const a = fake(index, 'part:x', 'Old');

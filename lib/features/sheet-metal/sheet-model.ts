@@ -15,7 +15,7 @@ import { FaceOps } from "../../oc/face-ops.js";
 import { FaceQuery } from "../../oc/face-query.js";
 import { SheetMetalRules, type ResolvedRules } from "./rules.js";
 import { SheetMetalPart } from "./sheet-metal-part.js";
-import { SheetRecords, type KeptSheetRecord, type SheetSide } from "./sheet-record.js";
+import { SheetRecords, type KeptSheetRecord, type RecordEntry, type SheetOrder, type SheetSide } from "./sheet-record.js";
 
 /** One flat region of the sheet as it stands in the solid. */
 export type Wall = {
@@ -26,8 +26,10 @@ export type Wall = {
   facesB: Face[];
   /** The plane of its side A face (of its side B face, for a wall side A lost); null for a wall whose face is no plane. */
   plane: Plane | null;
-  /** The tool that recorded it. */
+  /** The tool that made it: the one that recorded it, or the maker its record names (a wall a rebend folded back names the tool that first made it). */
   feature: SceneObject;
+  /** The record entry it is: the tool that recorded it and its place among that record's walls. */
+  entry: RecordEntry;
 };
 
 /** One bend as it stands in the solid, with the numbers its tool recorded. */
@@ -49,7 +51,10 @@ export type Bend = {
   walls: number[];
   /** How far it runs along its axis; 0 without an axis. */
   length: number;
+  /** The tool that made it, as for a wall. */
   feature: SceneObject;
+  /** The record entry it is, as for a wall (its place among the record's bends). */
+  entry: RecordEntry;
 };
 
 /** An ordinary feature that added material to a sheet metal part: material no sheet metal tool recorded. */
@@ -89,7 +94,14 @@ export type SheetScene = { getAllSceneObjects(): SceneObject[] } | readonly Scen
 /** A wall or a bend while the records are being put together: its faces as positions among the solid's. */
 type Claim = {
   kind: 'wall' | 'bend';
+  /** The tool it is told by: the one its record names as its maker, else the one that recorded it. */
   feature: SceneObject;
+  /** The tool whose record holds it. */
+  recorder: SceneObject;
+  /** Its place among the walls (or the bends) of that record. */
+  at: number;
+  /** The entry it stands for again, when its record says so (a rebend's). */
+  restores?: RecordEntry;
   a: Set<number>;
   b: Set<number>;
   numbers?: KeptSheetRecord['bends'][number];
@@ -313,7 +325,7 @@ export class SheetModel {
       const sideA = onSide('a');
       const sideB = onSide('b');
       const skin = new Set<Face>([...sideA, ...sideB]);
-      const rules = SheetRecords.read(claims[0].feature)!.rules;
+      const rules = SheetRecords.read(claims[0].recorder)!.rules;
       return new SheetModel({
         solid,
         rules,
@@ -324,7 +336,10 @@ export class SheetModel {
         walls: walls.map((wall, id): Wall => {
           const facesA = facesAt(wall.a);
           const facesB = facesAt(wall.b);
-          return { id, facesA, facesB, plane: FaceOps.tryGetPlane(facesA[0] ?? facesB[0]), feature: wall.feature };
+          return {
+            id, facesA, facesB, plane: FaceOps.tryGetPlane(facesA[0] ?? facesB[0]),
+            feature: wall.feature, entry: { recorder: wall.recorder, at: wall.at },
+          };
         }),
         bends: bends.map((bend, id): Bend => {
           const facesA = facesAt(bend.a);
@@ -341,6 +356,7 @@ export class SheetModel {
             kFactor: numbers.kFactor,
             walls: SheetModel.wallsBeside([...facesA, ...facesB], solid, index, wallIdOf),
             feature: bend.feature,
+            entry: { recorder: bend.recorder, at: bend.at },
           };
         }),
         foreign: SheetModel.foreignMaterial(solid, holder, objects),
@@ -360,47 +376,100 @@ export class SheetModel {
    * stands — material added in a wall's own plane merges into its faces —
    * which is that wall, and stays the earlier tool's. The narrow faces a
    * tool recorded claim nothing: whatever is on neither side is rim.
+   *
+   * A wall or bend that a tool's records take whole — every face of it
+   * gone to the tool's walls and bends — hands them its place in the order:
+   * the tool's walls and bends that took from it stand where it stood. So
+   * an unbend that joins two walls and the bend between into one keeps that
+   * wall where the first of them was, and the part's first wall stays the
+   * first. A record with an `order` (a rebend's) then puts the walls and
+   * bends it names back in that order (see {@link inOrder}): the ids come
+   * back as they were.
    */
   private static claim(recorders: SceneObject[], index: FaceIndex): Claim[] {
-    const claims: Claim[] = [];
+    let claims: Claim[] = [];
     const owner = new Map<number, Claim>();
     const inSolid = (shape: Shape) => index.positionOf(shape) >= 0;
-    const take = (claim: Claim) => {
-      for (const position of [...claim.a, ...claim.b]) {
-        const earlier = owner.get(position);
-        if (earlier) {
-          earlier.a.delete(position);
-          earlier.b.delete(position);
-        }
-        owner.set(position, claim);
-      }
-      claims.push(claim);
-    };
     for (const feature of recorders) {
+      const held = new Set(claims.filter(claim => claim.a.size + claim.b.size > 0));
+      const own: { claim: Claim; from: Set<Claim> }[] = [];
+      const take = (claim: Claim) => {
+        const from = new Set<Claim>();
+        for (const position of [...claim.a, ...claim.b]) {
+          const earlier = owner.get(position);
+          if (earlier) {
+            earlier.a.delete(position);
+            earlier.b.delete(position);
+            from.add(earlier);
+          }
+          owner.set(position, claim);
+        }
+        own.push({ claim, from });
+      };
       const standing = (recorded: Face[]) => new Set(
         SubShapeLineage.asTheyStand(recorded, feature, { settled: inSolid })
           .map(face => index.positionOf(face))
           .filter(position => position >= 0),
       );
       const record = SheetRecords.read(feature)!;
-      for (const wall of record.walls) {
+      record.walls.forEach((wall, at) => {
         const a = standing(wall.a);
         const b = standing(wall.b);
         if (a.size + b.size === 0 || SheetModel.isStandingWall(a, b, owner)) {
-          continue;
+          return;
         }
-        take({ kind: 'wall', feature, a, b });
-      }
-      for (const bend of record.bends) {
+        take({ kind: 'wall', feature: wall.maker ?? feature, recorder: feature, at, restores: wall.restores, a, b });
+      });
+      record.bends.forEach((bend, at) => {
         const a = standing(bend.a);
         const b = standing(bend.b);
         if (a.size + b.size === 0) {
-          continue;
+          return;
         }
-        take({ kind: 'bend', feature, a, b, numbers: bend });
+        take({ kind: 'bend', feature: bend.maker ?? feature, recorder: feature, at, restores: bend.restores, a, b, numbers: bend });
+      });
+      // Each earlier claim this tool emptied gives its place to the tool's claims that took from it.
+      const emptied = (claim: Claim) => held.has(claim) && claim.a.size + claim.b.size === 0;
+      const heirs = new Map<Claim, Claim[]>();
+      const after: Claim[] = [];
+      for (const { claim, from } of own) {
+        const place = claims.find(earlier => from.has(earlier) && emptied(earlier));
+        if (place) {
+          heirs.set(place, [...(heirs.get(place) ?? []), claim]);
+        } else {
+          after.push(claim);
+        }
+      }
+      claims = [...claims.flatMap(earlier => [...(heirs.get(earlier) ?? []), earlier]), ...after];
+      if (record.order) {
+        claims = SheetModel.inOrder(claims, record.order);
       }
     }
     return claims.filter(claim => claim.a.size + claim.b.size > 0);
+  }
+
+  /**
+   * `claims` with those `order` names put back in its order, in the places
+   * they hold between them; the rest where they are. A claim is named by
+   * its own entry, or by the entry it restores: a wall a rebend parted
+   * again stands for the wall the unbend read, a wall neither touched for
+   * itself. So the ids come back as the unbend found them, whatever the
+   * claims of the tools before made of the faces in between.
+   */
+  private static inOrder(claims: Claim[], order: SheetOrder): Claim[] {
+    const same = (x: RecordEntry, y: RecordEntry | undefined) => !!y && x.recorder === y.recorder && x.at === y.at;
+    const rankOf = (claim: Claim): number => {
+      const entries = claim.kind === 'wall' ? order.walls : order.bends;
+      const own = entries.findIndex(entry => same(entry, { recorder: claim.recorder, at: claim.at }));
+      return own >= 0 ? own : entries.findIndex(entry => same(entry, claim.restores));
+    };
+    const out = [...claims];
+    for (const kind of ['wall', 'bend'] as const) {
+      const slots = claims.flatMap((claim, slot) => (claim.kind === kind && rankOf(claim) >= 0 ? [slot] : []));
+      const ranked = slots.map(slot => claims[slot]).sort((x, y) => rankOf(x) - rankOf(y));
+      slots.forEach((slot, at) => { out[slot] = ranked[at]; });
+    }
+    return out;
   }
 
   /** Whether sides `a` and `b` are, face for face, one wall already claimed. */

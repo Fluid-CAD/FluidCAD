@@ -81,6 +81,7 @@ import type { ContourFlangeEdit, ContourFlangeEditOptions } from './features/con
 import type { BendEdit, BendEditOptions } from './features/bend.ts';
 import type { HemEdit, HemEditOptions } from './features/hem.ts';
 import type { CutoutEdit, CutoutEditOptions } from './features/cutout.ts';
+import type { RebendEdit, RebendEditOptions, UnbendEdit, UnbendEditOptions } from './features/unbend.ts';
 import type { FlatPatternEditOptions } from './features/flat-pattern.ts';
 import type { WrapEditOptions } from './features/wrap.ts';
 import type { HoleFastenSpec, HolePlacementSpec, HoleValueOptions } from './features/hole.ts';
@@ -95,7 +96,7 @@ import type { BooleanSlot, TextSlot } from './value-slots.ts';
  * here so the transform stays a dependency-free string function.
  */
 export type ApplyFeatureEditSpec = {
-  feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'text' | 'wrap' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'project' | 'offset' | 'rib' | 'connector' | 'expose' | 'part' | 'section' | 'hole' | 'split' | 'color' | 'custom' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face' | 'sheet-metal-rules' | 'tab' | 'flange' | 'contour-flange' | 'bend' | 'hem' | 'cutout' | 'flat-pattern';
+  feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'text' | 'wrap' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'project' | 'offset' | 'rib' | 'connector' | 'expose' | 'part' | 'section' | 'hole' | 'split' | 'color' | 'custom' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face' | 'sheet-metal-rules' | 'tab' | 'flange' | 'contour-flange' | 'bend' | 'hem' | 'cutout' | 'unbend' | 'rebend' | 'flat-pattern';
   /** Numeric parameter (radius/distance/thickness); absent for sketch. */
   value?: ValueExpr;
   /**
@@ -167,6 +168,10 @@ export type ApplyFeatureEditSpec = {
   hem?: HemEditOptions;
   /** Cut-out-only payload: the profile a bound sketch (producers[0]), the scope bound solid statements after it. */
   cutout?: CutoutEditOptions;
+  /** Unbend-only payload: the bends' faces selector parts — none for every bend — and the fixed face one more, or none. */
+  unbend?: UnbendEditOptions;
+  /** Rebend-only payload: the unbend it folds back, a bound producer. */
+  rebend?: RebendEditOptions;
   /**
    * Flat-pattern-only payload: the face that lies on the bench is the one
    * selector part; `replace` names the flatPattern statement it takes the
@@ -913,6 +918,10 @@ export type FeatureStatementEditTarget = {
   hem?: HemEdit;
   /** Cut-out: every option restated; the profile and the scope under the tab's rules (absent keeps). */
   cutout?: CutoutEdit;
+  /** Unbend: the bends and the fixed face the statement's own while absent, else re-picked — no bends for every bend, a null face for none. */
+  unbend?: UnbendEdit;
+  /** Rebend: the unbend the statement's own while absent, else another bound by its call site. */
+  rebend?: RebendEdit;
   /**
    * Intersection curve slots: each `keep` (or absent) re-emits the
    * statement's own argument verbatim; `picks` writes the re-picked surfaces

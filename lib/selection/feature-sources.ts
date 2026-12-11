@@ -18,6 +18,8 @@ import { ContourFlange } from "../features/sheet-metal/contour-flange.js";
 import { Hem } from "../features/sheet-metal/hem.js";
 import { Cutout } from "../features/sheet-metal/cutout.js";
 import { Bend } from "../features/sheet-metal/bend.js";
+import { Unbend } from "../features/sheet-metal/unbend.js";
+import { Rebend } from "../features/sheet-metal/rebend.js";
 import { Thicken } from "../features/thicken.js";
 import { Helix } from "../features/helix.js";
 import { AxisObjectBase } from "../features/axis-renderable-base.js";
@@ -156,6 +158,15 @@ export type FeatureSources =
   | { feature: 'hem'; edges: SourceSlot }
   /** A cut-out: its profile sketch by call site, plus the solid statements its `.scope(…)` names. */
   | { feature: 'cutout'; profile: SourceSlot; scope: SourceSlot[] }
+  /**
+   * An unbend: the bends it laid flat — one face per bend as viewport
+   * entities on the pre-statement solid, whatever the statement wrote (a
+   * face, a feature, nothing for every bend); `all` when it wrote nothing —
+   * and the face its `.fixed(…)` names, or null.
+   */
+  | { feature: 'unbend'; bends: SourceSlot; all: boolean; fixed: SourceSlot | null }
+  /** A rebend: the unbend it folds back, by call site; null when there was none. */
+  | { feature: 'rebend'; unbend: SourceSlot | null }
   /**
    * A hole: its placements in argument order — a connector by call site,
    * anything else (a sketch point, an anchored vertex) opaque so the dialog
@@ -506,6 +517,22 @@ export function resolveFeatureSources(
         feature: 'rib',
         spine: resolver.sketchSlot(feature.spine instanceof Sketch ? feature.spine : null),
         scope: resolver.statementSlots(feature.scopeObjects()),
+      };
+    }
+    if (feature instanceof Unbend) {
+      return {
+        ok: true,
+        feature: 'unbend',
+        bends: resolver.facesSlot(feature.pickedFaces()),
+        all: feature.targetOperands.length === 0,
+        fixed: feature.fixedOperand ? resolver.faceOperandSlot(feature.fixedOperand) : null,
+      };
+    }
+    if (feature instanceof Rebend) {
+      return {
+        ok: true,
+        feature: 'rebend',
+        unbend: feature.unbendOperand ? resolver.statementSlots([feature.unbendOperand])[0] : null,
       };
     }
     if (feature instanceof Bend) {
@@ -1197,6 +1224,22 @@ class SourceResolver {
       return this.callSiteSlot(obj);
     }
     return obj ? this.entitiesSlot([obj]) : OPAQUE;
+  }
+
+  /** Faces or edges a feature kept of the pre-statement solids, as viewport entities there; opaque when one is not shown. */
+  facesSlot(shapes: Shape[]): SourceSlot {
+    if (shapes.length === 0) {
+      return OPAQUE;
+    }
+    const entities: PickRef[] = [];
+    for (const shape of shapes) {
+      const ref = this.mapShape(shape);
+      if (!ref) {
+        return OPAQUE;
+      }
+      entities.push(ref);
+    }
+    return { kind: 'entities', entities };
   }
 
   /**

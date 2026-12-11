@@ -87,6 +87,14 @@ describe('icon artwork', () => {
     expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([64, 64]);
   });
 
+  it('shows an unbend row and a rebend row with their own artwork, 64 px like the rest of the set', () => {
+    for (const name of ['unbend', 'rebend']) {
+      expect(resolveIconName(name, name)).toBe(name);
+      const png = readFileSync(iconPath(name));
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)], name).toEqual([64, 64]);
+    }
+  });
+
   it('has the default icon on disk, since it backstops every missing PNG', () => {
     expect(existsSync(fileURLToPath(new URL(`../public/${DEFAULT_ICON_SRC}`, import.meta.url)))).toBe(true);
   });

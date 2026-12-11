@@ -43,6 +43,7 @@ import { parseContourFlangeChain } from '../features/contour-flange.ts';
 import { parseBendChain } from '../features/bend.ts';
 import { parseHemChain } from '../features/hem.ts';
 import { parseCutoutChain } from '../features/cutout.ts';
+import { parseRebendChain, parseUnbendChain } from '../features/unbend.ts';
 import { parseHoleChain } from '../features/hole.ts';
 import { CustomFeatureStatement } from '../features/custom.ts';
 import { FeatureCallees } from '../producers/callees.ts';
@@ -427,6 +428,14 @@ export function parseFeatureChain(
 
   if (feature === 'cutout') {
     return parseCutoutChain(args, recognized, start, end, parseScopeSegment(recognized, start));
+  }
+
+  if (feature === 'unbend') {
+    return parseUnbendChain(args, recognized, start, end);
+  }
+
+  if (feature === 'rebend') {
+    return parseRebendChain(args, start, end);
   }
 
   if (feature === COMPOSITE_CURVE_FEATURE) {

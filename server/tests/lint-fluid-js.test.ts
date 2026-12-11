@@ -720,6 +720,15 @@ describe('lintFluidJs — the sheet metal module', () => {
     expect(result.suggestion).toBe('import { cutout } from "fluidcad/sheet-metal";');
   });
 
+  it('asks for the imports of unbend and rebend from fluidcad/sheet-metal, for every bend, picked bends with a fixed face and a named unbend', async () => {
+    const result = await lintFluidJs('import { sheetMetal, tab, flange } from "fluidcad/sheet-metal";\nsheetMetal(2);\nconst tb = tab();\nconst fg = flange(40, tb.endEdges(2));\nconst ub = unbend(fg.bendFaces(0)).fixed(tb.endFaces(0));\nrebend(ub);\nunbend();\nrebend();\n');
+    expect(result.missing.map((m) => [m.symbol, m.module])).toEqual([
+      ['rebend', 'fluidcad/sheet-metal'],
+      ['unbend', 'fluidcad/sheet-metal'],
+    ]);
+    expect(result.suggestion).toBe('import { rebend, unbend } from "fluidcad/sheet-metal";');
+  });
+
   it('asks for the import of sheetMetal from fluidcad/sheet-metal', async () => {
     const result = await lintFluidJs('sheetMetal(2).radius(2);\n');
     expect(result.missing.map((m) => [m.symbol, m.module])).toEqual([['sheetMetal', 'fluidcad/sheet-metal']]);

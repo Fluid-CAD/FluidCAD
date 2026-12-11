@@ -10,11 +10,19 @@ import type { ArmableControl } from './operand-row-panel';
 import { ENTITY_CHIP } from './operand-slot';
 import { SCOPE_CHANNELS, type PickChannels, type PickOutcome } from './schema/schema-pickers';
 
+/** The faces of bodies alone: a row of faces takes no edge. */
+const FACE_CHANNELS: PickChannels = { ...SCOPE_CHANNELS, pickFilter: 'face' };
+
 /** What an Apply with the Edge row empty is told. */
 export const EMPTY_EDGE = 'Pick the edge of a wall the flange grows from.';
 
-/** How the row reads in its dialog: its label, its prompt while empty, and what a pick of anything but a solid's edge or face is told. */
-export type EdgeRowWords = { label: string; prompt: string; notAWall: string };
+/**
+ * How the row reads in its dialog: its label, its prompt while empty, and
+ * what a pick of anything but a solid's edge or face is told; what a
+ * timeline row is told after its name, and what it picks, the flange's
+ * unless given.
+ */
+export type EdgeRowWords = { label: string; prompt: string; notAWall: string; rowRefusal?: string; pickedNoun?: string };
 
 /** The Flange dialog's words. */
 const FLANGE_WORDS: EdgeRowWords = {
@@ -43,13 +51,16 @@ const FLANGE_WORDS: EdgeRowWords = {
  * argument that resolved to anything but edges and faces, or not yet, keeps
  * one "Current: …" chip, whose ✕ empties the row for edges picked afresh.
  * The picks die with the render that minted their ids.
+ *
+ * With `facesOnly` the row takes faces of solids and nothing else — the
+ * Unbend dialog's Bends, the curved faces of the bends to lay flat.
  */
 export class FlangeEdgeRow implements ArmableControl, ExtraPickRow {
   onArm?: () => void;
   onChange?: () => void;
   onPick?: (outcome: PickOutcome) => void;
-  readonly rowRefusal = 'is no edge — pick an edge of a wall in the viewport.';
-  readonly pickedNoun = 'edges';
+  readonly rowRefusal: string;
+  readonly pickedNoun: string;
 
   private readonly slot: PickSlot;
   private sceneObjects: SceneObjectRender[] = [];
@@ -61,12 +72,17 @@ export class FlangeEdgeRow implements ArmableControl, ExtraPickRow {
   private keeping = false;
   /** Edit mode: what the engine resolved the statement's own argument to, once it answered. */
   private kept: SourceSlotRef | null = null;
+  /** What the row says while it holds nothing ({@link setPrompt}). */
+  private prompt: string;
 
   constructor(
     host: HTMLElement,
     private readonly words: EdgeRowWords = FLANGE_WORDS,
-    private readonly opts: { keptAsPicks?: boolean } = {},
+    private readonly opts: { keptAsPicks?: boolean; facesOnly?: boolean } = {},
   ) {
+    this.rowRefusal = words.rowRefusal ?? 'is no edge — pick an edge of a wall in the viewport.';
+    this.pickedNoun = words.pickedNoun ?? 'edges';
+    this.prompt = words.prompt;
     this.slot = new PickSlot(host, { label: words.label, multiple: true });
     this.slot.onArm = () => this.onArm?.();
     this.slot.onRemove = (index) => {
@@ -103,6 +119,12 @@ export class FlangeEdgeRow implements ArmableControl, ExtraPickRow {
     this.slot.setArmed(armed);
   }
 
+  /** What the row says while it holds nothing, in place of its words' prompt. */
+  setPrompt(prompt: string): void {
+    this.prompt = prompt;
+    this.render();
+  }
+
   /** Create mode: nothing picked, no statement of its own. */
   reset(): void {
     this.picked = [];
@@ -127,15 +149,15 @@ export class FlangeEdgeRow implements ArmableControl, ExtraPickRow {
     this.render();
   }
 
-  /** Edges and faces of bodies. */
+  /** Edges and faces of bodies; faces alone with `facesOnly`. */
   channels(): PickChannels {
-    return SCOPE_CHANNELS;
+    return this.opts.facesOnly ? FACE_CHANNELS : SCOPE_CHANNELS;
   }
 
   aim(): void {}
 
   async takeClick(shapeId: string, sub: NonNullable<SubSelection>): Promise<PickOutcome> {
-    if (sub.type !== 'edge' && sub.type !== 'face') {
+    if ((sub.type !== 'edge' && sub.type !== 'face') || !this.takes(sub.type)) {
       return 'ignored';
     }
     if (modelShapeKindOf(shapeId, this.sceneObjects) !== 'solid') {
@@ -158,7 +180,7 @@ export class FlangeEdgeRow implements ArmableControl, ExtraPickRow {
    * its ids are stale.
    */
   async takeDoubleClick(shapeId: string, sub: NonNullable<SubSelection>, before?: SelectionBoundaryRef): Promise<PickOutcome> {
-    if (sub.type !== 'edge' && sub.type !== 'face') {
+    if ((sub.type !== 'edge' && sub.type !== 'face') || !this.takes(sub.type)) {
       return 'ignored';
     }
     if (modelShapeKindOf(shapeId, this.sceneObjects) !== 'solid') {
@@ -173,7 +195,7 @@ export class FlangeEdgeRow implements ArmableControl, ExtraPickRow {
       return { message: expansion.error };
     }
     const members = expansion.members.filter(member =>
-      (member.sub?.type === 'edge' || member.sub?.type === 'face') && modelShapeKindOf(member.shapeId, this.sceneObjects) === 'solid');
+      member.sub !== undefined && member.sub !== null && this.takes(member.sub.type) && modelShapeKindOf(member.shapeId, this.sceneObjects) === 'solid');
     this.startPicking();
     const fresh = members.filter(member => !this.picked.some(held => sameEntity(held, member)));
     if (fresh.length === 0) {
@@ -239,6 +261,11 @@ export class FlangeEdgeRow implements ArmableControl, ExtraPickRow {
       : this.sceneObjects.find(obj => obj.sceneShapes?.some(shape => shape.shapeId === shapeId))?.sourceLocation ?? null;
   }
 
+  /** Whether the row takes a pick of this kind: an edge or a face, or a face alone with `facesOnly`. */
+  private takes(type: string): boolean {
+    return type === 'face' || (type === 'edge' && !this.opts.facesOnly);
+  }
+
   /** The first pick of an edit leaves the statement's own argument for the edges it resolved to, which the pick adds to. */
   private startPicking(): void {
     if (this.keeping) {
@@ -259,7 +286,7 @@ export class FlangeEdgeRow implements ArmableControl, ExtraPickRow {
     }
     const entities: SelectedEntity[] = [];
     for (const { shapeId, sub } of this.kept.entities) {
-      if (sub.type !== 'edge' && sub.type !== 'face') {
+      if (sub.type === 'vertex' || !this.takes(sub.type)) {
         return [];
       }
       entities.push({ shapeId, sub: { type: sub.type, index: sub.index } });
@@ -288,7 +315,7 @@ export class FlangeEdgeRow implements ArmableControl, ExtraPickRow {
       }));
     }
     this.slot.setChips(chips);
-    this.slot.setPrompt(chips.length === 0 ? this.words.prompt : null);
+    this.slot.setPrompt(chips.length === 0 ? this.prompt : null);
   }
 
   private static ref(entity: SelectedEntity): FlangeEdgeRef {

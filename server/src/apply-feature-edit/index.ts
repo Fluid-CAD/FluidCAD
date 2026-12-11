@@ -142,6 +142,18 @@ export {
   type CutoutThrough,
 } from './features/cutout.ts';
 export {
+  REBEND_CALLEE,
+  UNBEND_CALLEE,
+  renderCreatedRebend,
+  renderCreatedUnbend,
+  renderRebendStatement,
+  renderUnbendStatement,
+  type RebendEdit,
+  type RebendEditOptions,
+  type UnbendEdit,
+  type UnbendEditOptions,
+} from './features/unbend.ts';
+export {
   FLAT_PATTERN_CALLEE,
   renderFlatPatternStatement,
   validFlatPatternOptions,

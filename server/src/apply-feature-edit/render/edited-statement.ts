@@ -54,6 +54,7 @@ import { renderEditedContourFlange } from '../features/contour-flange.ts';
 import { renderEditedBend } from '../features/bend.ts';
 import { renderEditedHem } from '../features/hem.ts';
 import { renderEditedCutout } from '../features/cutout.ts';
+import { renderEditedRebend, renderEditedUnbend } from '../features/unbend.ts';
 import { renderWrapStatement } from '../features/wrap.ts';
 import { CustomFeatureStatement } from '../features/custom.ts';
 import { profileArguments, type ParsedFeatureStatement } from '../parse/parsed-statement.ts';
@@ -656,6 +657,12 @@ export function renderEditedStatement(
   }
   if (parsed.feature === 'cutout') {
     return renderEditedCutout(parsed, spec, varFor);
+  }
+  if (parsed.feature === 'unbend') {
+    return renderEditedUnbend(parsed, spec, varFor);
+  }
+  if (parsed.feature === 'rebend') {
+    return renderEditedRebend(parsed, spec, varFor);
   }
   if (parsed.feature === 'text') {
     const opts = spec.edit?.text;

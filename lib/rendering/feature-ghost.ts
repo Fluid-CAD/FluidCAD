@@ -59,6 +59,8 @@ import { Hem } from "../features/sheet-metal/hem.js";
 import type { HemPosition, HemType } from "../oc/sheet-metal/hem-section.js";
 import { Bend, type BendLineRead } from "../features/sheet-metal/bend.js";
 import { Cutout, type CutoutThrough, type CutoutTools } from "../features/sheet-metal/cutout.js";
+import { Unbend } from "../features/sheet-metal/unbend.js";
+import { Rebend } from "../features/sheet-metal/rebend.js";
 import { CutoutOps, type CutoutExtent } from "../oc/sheet-metal/cutout-ops.js";
 import { ContourProfile, type ContourSide } from "../oc/sheet-metal/contour-section.js";
 import { FlangeCorners, type FlangeEdgeRead, type FlangePlan } from "../features/sheet-metal/flange-corners.js";
@@ -142,6 +144,8 @@ export type FeatureGhostRequest =
   | HemGhostRequest
   | BendGhostRequest
   | CutoutGhostRequest
+  | UnbendGhostRequest
+  | RebendGhostRequest
   | HoleGhostRequest
   | RevolveGhostRequest
   | SweepGhostRequest
@@ -433,6 +437,42 @@ export type BendGhostRequest = {
   radius: number | null;
   kFactor: number | null;
   /** Edit mode: the edited bend's own call site. */
+  exclude?: { filePath: string; line: number };
+};
+
+/**
+ * The unbend — `unbend(bends)`: the part with the bends laid flat, as the
+ * build lays them, drawn as one body. What the build refuses (a face that
+ * is no bend's, bends of two parts, a part with no bend, a side that would
+ * run into the part once flat) is refused here in its words. The answer's
+ * `derived` carries `bendCount`, the bends laid flat.
+ *
+ * In edit mode `exclude` names the edited unbend's own call site: the part
+ * is read as of just before it.
+ */
+export type UnbendGhostRequest = {
+  feature: 'unbend';
+  /** The Bends row's picks: faces of bends, by viewport address. */
+  bends: { shapeId: string; index: number }[];
+  /** Every bend of the part: the statement names none. */
+  all: boolean;
+  /** The face to keep in place; null for the part's first wall. */
+  fixed: { shapeId: string; index: number } | null;
+  /** Edit mode: the edited unbend's own call site. */
+  exclude?: { filePath: string; line: number };
+};
+
+/**
+ * The rebend — `rebend(u)`: the part with the unbend's bends folded back,
+ * as the build folds them, drawn as one body; what the build refuses (a
+ * strip that is no longer a flat strip one sheet thick, a side that runs
+ * into the part) is refused here in its words.
+ */
+export type RebendGhostRequest = {
+  feature: 'rebend';
+  /** The unbend to fold back, by its statement; null when there is none. */
+  unbend: { filePath: string; line: number } | null;
+  /** Edit mode: the edited rebend's own call site. */
   exclude?: { filePath: string; line: number };
 };
 
@@ -1520,6 +1560,12 @@ function buildFeatureGhostInUnit(
   }
   if (request.feature === 'cutout') {
     return meshGhostBodies(buildCutoutGhost(scene, request), meshConfig);
+  }
+  if (request.feature === 'unbend') {
+    return meshGhostBodies(buildUnbendGhost(scene, request), meshConfig);
+  }
+  if (request.feature === 'rebend') {
+    return meshGhostBodies(buildRebendGhost(scene, request), meshConfig);
   }
   if (request.feature === 'hole') {
     return meshGhostBodies(buildHoleGhost(scene, request), meshConfig);
@@ -4574,6 +4620,88 @@ function buildBendGhost(scene: Scene, request: BendGhostRequest): GhostBuild {
     if (err instanceof BuildError) {
       // A strip that does not fit names the alignment that would as the dialog's tab reads.
       return { reason: err instanceof StripRefusal ? err.forDialog : err.diagnostic, surface: true };
+    }
+    throw err;
+  }
+}
+
+/** The solid bodies a sheet metal preview reads: as held now, or as of just before the edited statement at `exclude`. */
+function sheetBodies(scene: Scene, exclude: { filePath: string; line: number } | undefined): { holder: SceneObject; body: Shape }[] {
+  const objects = GhostScene.allObjects(scene);
+  const blocked = builtFrom(scene, exclude);
+  if (!blocked) {
+    return heldBodiesOf(objects).filter(({ body }) => body.isSolid());
+  }
+  const asOf = new Set(objects.filter(obj => !blocked.has(obj)));
+  return objects.filter(obj => !obj.isContainer() && !blocked.has(obj))
+    .flatMap(holder => holder.getShapes({ includeDisplayHidden: true }, undefined, asOf).filter(body => body.isSolid()).map(body => ({ holder, body })));
+}
+
+/** An unbend's preview: the part with the bends laid flat, as the build lays them. */
+function buildUnbendGhost(scene: Scene, request: UnbendGhostRequest): GhostBuild {
+  if (!request.all && request.bends.length === 0) {
+    return { reason: 'Pick the curved face of a bend, or choose All bends.' };
+  }
+  const scratch: Shape[] = [];
+  try {
+    const objects = GhostScene.allObjects(scene);
+    const sheets = sheetBodies(scene, request.exclude).flatMap(({ holder, body }) => {
+      const model = SheetModel.of(body as Solid, scene);
+      return SheetModel.isFailure(model) ? [] : [{ holder, solid: body as Solid, model }];
+    });
+    let found: { solid: Solid; model: SheetModel; bends: number[] };
+    if (request.all) {
+      found = Unbend.allBendsOf(sheets);
+    } else {
+      const faces: Face[] = [];
+      for (const ref of request.bends) {
+        const picked = resolvePickedFace(scene, ref, scratch);
+        if (!picked) {
+          for (const shape of scratch) shape.dispose();
+          return { reason: 'That face is not in the rendered scene.' };
+        }
+        faces.push(picked);
+      }
+      found = Unbend.onePart(Unbend.bendsAt(faces, sheets));
+    }
+    const fixedFace = request.fixed ? resolvePickedFace(scene, request.fixed, scratch) : null;
+    const fixed = request.fixed ? Unbend.fixedOn(fixedFace ?? undefined, found.solid, found.model) : undefined;
+    const { run } = Unbend.run(found.solid, found.model, found.bends, fixed, objects);
+    const solid = run.solid;
+    run.dispose();
+    return { solids: [solid], scratch, derived: { bendCount: found.bends.length } };
+  } catch (err) {
+    for (const shape of scratch) shape.dispose();
+    if (err instanceof BuildError) {
+      return { reason: err.diagnostic, surface: true };
+    }
+    throw err;
+  }
+}
+
+/** A rebend's preview: the part with the unbend's bends folded back, as the build folds them. */
+function buildRebendGhost(scene: Scene, request: RebendGhostRequest): GhostBuild {
+  if (!request.unbend) {
+    return { reason: Rebend.nothingToFold().diagnostic };
+  }
+  const unbend = objectsAt(scene, request.unbend).find((obj): obj is Unbend => obj instanceof Unbend);
+  if (!unbend) {
+    return { reason: 'That unbend is not in the rendered scene.' };
+  }
+  try {
+    const objects = GhostScene.allObjects(scene);
+    const { solid } = Rebend.partOf(unbend, readBefore(builtFrom(scene, request.exclude)));
+    const model = SheetModel.of(solid, scene);
+    if (SheetModel.isFailure(model)) {
+      throw new BuildError(model.message, model.hint);
+    }
+    const { run } = Rebend.run(unbend, solid, model, objects);
+    const folded = run.solid;
+    run.dispose();
+    return { solids: [folded], scratch: [] };
+  } catch (err) {
+    if (err instanceof BuildError) {
+      return { reason: err.diagnostic, surface: true };
     }
     throw err;
   }

@@ -87,6 +87,24 @@ export type FlatPatternOptions = {
   scene?: SheetScene;
 };
 
+/**
+ * One wall or bend as the flat reaches it, read from outside: the node it
+ * was reached from (an index into the list), and for a bend its frame as
+ * seen from that side and the move that lays what lies beyond it flat
+ * beside it, in the folded part's coordinates.
+ */
+export type FlatTreeNode = {
+  kind: 'wall' | 'bend';
+  id: number;
+  parent: number | null;
+  frame?: BendFrame;
+  /** A bend's: `shift · turn`, the move of what lies beyond it, relative to the side it was reached from. */
+  beyond?: Matrix4;
+};
+
+/** The flat's tree, fixed wall first, and the side the flat is made from. */
+export type FlatTreeRead = { nodes: FlatTreeNode[]; fixedWall: number | null; side: SheetSide };
+
 /** One wall or bend placed in the flat: how it moves there from the folded part. */
 type Node = {
   kind: 'wall' | 'bend';
@@ -313,6 +331,29 @@ export class FlatPattern {
         pieces.forEach(piece => piece.face.dispose());
       }
     }
+  }
+
+  /**
+   * The tree the flat grows over, from the fixed wall outward, breadth
+   * first: for a tool that lays bends of the part flat itself (unbend), the
+   * same frames and moves the pattern uses. Refused as {@link unfold}
+   * refuses a sheet that closes on itself or a wall joined by no bend.
+   */
+  static treeOf(model: SheetModel, options: FlatPatternOptions = {}): FlatTreeRead {
+    const labelOf = Labels.of(options.scene);
+    const fixed = FlatTree.fixedOf(model, options.fixed);
+    const nodes = FlatTree.grow(model, fixed, labelOf);
+    return {
+      nodes: nodes.map(node => ({
+        kind: node.kind,
+        id: node.id,
+        parent: node.parent ? nodes.indexOf(node.parent) : null,
+        frame: node.frame,
+        beyond: node.kind === 'bend' ? FlatTree.beyond(node.frame!, model.bends[node.id], model) : undefined,
+      })),
+      fixedWall: fixed.wall ? fixed.wall.id : null,
+      side: fixed.side,
+    };
   }
 
   /** Drops every cached pattern, freeing it. */
@@ -619,13 +660,15 @@ class FlatTree {
    * `placement · shift · turn`.
    */
   private static placementBeyond(node: Node, model: SheetModel): Matrix4 {
-    const frame = node.frame!;
-    const bend = model.bends[node.id];
+    return node.placement.multiply(FlatTree.beyond(node.frame!, model.bends[node.id], model));
+  }
+
+  /** `shift · turn` of a bend of `frame`: the move of what lies beyond it, relative to the side it is crossed from. */
+  static beyond(frame: BendFrame, bend: Bend, model: SheetModel): Matrix4 {
     const turn = frame.angle * Math.PI / 180;
     const across = frame.axis.cross(frame.start).normalize();
     const width = FlatTree.developedRadius(bend, model) * turn;
-    return node.placement
-      .multiply(Matrix4.fromTranslationVector(across.multiply(width)))
+    return Matrix4.fromTranslationVector(across.multiply(width))
       .multiply(Matrix4.fromRotationAroundAxis(frame.origin, frame.axis, -turn));
   }
 

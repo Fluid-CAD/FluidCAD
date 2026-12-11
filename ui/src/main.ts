@@ -77,6 +77,8 @@ import { FlangeFeatureService } from './interactive/create-feature/flange-servic
 import { ContourFlangeFeatureService } from './interactive/create-feature/contour-flange-service';
 import { HemFeatureService } from './interactive/create-feature/hem-service';
 import { CutoutFeatureService } from './interactive/create-feature/cutout-service';
+import { UnbendFeatureService } from './interactive/create-feature/unbend-service';
+import { RebendFeatureService } from './interactive/create-feature/rebend-service';
 import { FlangeSpanOverlay } from './interactive/create-feature/flange-span-overlay';
 import { BendFeatureService } from './interactive/create-feature/bend-service';
 import { BendSideOverlay } from './interactive/create-feature/bend-side-overlay';
@@ -3069,6 +3071,38 @@ const cutoutService = new CutoutFeatureService(container, viewer, cutoutCell,
     onSuspendSketchUI: suspendSketchForFeature,
     onResumeSketchUI: resumeSketchForFeature,
   });
+const unbendCell = sheetMetalMenu.add({
+  id: 'unbend',
+  label: 'Unbend',
+  iconSrc: iconUrl('unbend'),
+  tip: 'Lay bends flat to cut across them, then fold them back with Rebend',
+  order: 70,
+});
+const unbendService = new UnbendFeatureService(container, viewer, unbendCell,
+  {
+    onEnter: () => {
+      enterPartDialog('unbend');
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+  });
+const rebendCell = sheetMetalMenu.add({
+  id: 'rebend',
+  label: 'Rebend',
+  iconSrc: iconUrl('rebend'),
+  tip: 'Fold back the bends an unbend laid flat',
+  order: 71,
+});
+const rebendService = new RebendFeatureService(container, viewer, rebendCell,
+  {
+    onEnter: () => {
+      enterPartDialog('rebend');
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+  });
 // A sheet metal part's body cannot be moved, turned or copied as it is: the
 // three tools are off, saying why, while such a part is the active one.
 const sheetMetalToolLock = new SheetMetalToolLock(
@@ -3076,10 +3110,11 @@ const sheetMetalToolLock = new SheetMetalToolLock(
   () => sheetMetalRulesService.partStatesRules,
 );
 // A flange grows from a wall of a sheet metal part, a bend and a hem fold
-// one, and a cut-out cuts one: their cells are off, saying so, while the
-// part new statements land in states no rules.
+// one, a cut-out cuts one, and an unbend and a rebend lay its bends flat
+// and fold them back: their cells are off, saying so, while the part new
+// statements land in states no rules.
 const sheetMetalWallToolLock = new SheetMetalToolLock(
-  [flangeCell, bendCell, hemCell, cutoutCell],
+  [flangeCell, bendCell, hemCell, cutoutCell, unbendCell, rebendCell],
   () => !sheetMetalRulesService.partStatesRules,
   FlangeFeatureService.NEEDS_RULES,
 );
@@ -3343,6 +3378,8 @@ PartFeatureDialogs.register(featureDialogs, {
   bend: bendService,
   hem: hemService,
   cutout: cutoutService,
+  unbend: unbendService,
+  rebend: rebendService,
   repeat: repeatService,
   copy: copyService,
   mirror: mirrorService,

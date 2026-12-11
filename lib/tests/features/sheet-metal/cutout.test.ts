@@ -457,8 +457,8 @@ describe("cutout", () => {
       expect(object(onBend).getError()).toBe(`The cut-out crosses a bend.\nHint: ${Cutout.ACROSS_BEND_HINT}`);
     });
 
-    it("the hint names extrude().remove() until unbend() exists", () => {
-      expect(Cutout.ACROSS_BEND_HINT).toBe("Draw it on the flat wall only, or cut across the bend with extrude(…).remove().");
+    it("the hint names unbend() … rebend()", () => {
+      expect(Cutout.ACROSS_BEND_HINT).toBe("Cut it between unbend() and rebend(), or draw it on the flat wall only.");
     });
 
     it("an open profile, a profile that misses the part, a part no sheet metal tool built", () => {

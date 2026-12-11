@@ -19,6 +19,8 @@ import type { ContourFlangeFeatureService } from './create-feature/contour-flang
 import type { BendFeatureService } from './create-feature/bend-service';
 import type { HemFeatureService } from './create-feature/hem-service';
 import type { CutoutFeatureService } from './create-feature/cutout-service';
+import type { UnbendFeatureService } from './create-feature/unbend-service';
+import type { RebendFeatureService } from './create-feature/rebend-service';
 import type { DeleteFaceFeatureService } from './create-feature/delete-face-service';
 import type { OffsetSurfaceFeatureService } from './create-feature/offset-surface-service';
 import type { PlaneFeatureService } from './create-feature/plane-service';
@@ -66,6 +68,8 @@ export type PartDialogServices = {
   bend: BendFeatureService;
   hem: HemFeatureService;
   cutout: CutoutFeatureService;
+  unbend: UnbendFeatureService;
+  rebend: RebendFeatureService;
   repeat: RepeatFeatureService;
   copy: CopyFeatureService;
   mirror: MirrorFeatureService;
@@ -520,6 +524,30 @@ export class PartFeatureDialogs {
       },
       timelinePicks: true,
       sketchPicks: true,
+    }));
+    registry.register(new ServiceDialog('unbend', s.unbend, {
+      edit: { rowTypes: ['unbend'], kind: 'unbend', open: (t, p, i) => s.unbend.enterEdit(t, p, i) },
+      picking: (d) => d.isPicking,
+      // Two rows. Bends takes the curved face of a bend onto the list or
+      // off it, a double-click growing it by the face's group; Fixed one
+      // face of a wall, in place of the one it held.
+      claims: {
+        click: (d) => d.isPicking,
+        contextMenu: (d) => d.isPicking,
+        doubleClick: (d) => d.isPicking,
+      },
+      timelinePicks: true,
+    }));
+    registry.register(new ServiceDialog('rebend', s.rebend, {
+      edit: { rowTypes: ['rebend'], kind: 'rebend', open: (t, p, i) => s.rebend.enterEdit(t, p, i) },
+      picking: (d) => d.isPicking,
+      // One row, chosen in its dropdown or by an unbend's timeline row; the
+      // view takes no pick.
+      claims: {
+        click: (d) => d.isPicking,
+        contextMenu: (d) => d.isPicking,
+      },
+      timelinePicks: true,
     }));
     registry.register(new ServiceDialog('repeat', s.repeat, {
       // `repeat('mirror'|'rotate', …)` rows carry the mirror and rotate

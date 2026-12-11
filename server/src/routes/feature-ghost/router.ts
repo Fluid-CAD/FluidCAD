@@ -56,6 +56,7 @@ import { parseFlange, type RawFlange } from './flange.ts';
 import { parseContourFlange, type RawContourFlange } from './contour-flange.ts';
 import { parseHem, type RawHem } from './hem.ts';
 import { parseCutout, type RawCutout } from './cutout.ts';
+import { parseRebend, parseUnbend, type RawRebend, type RawUnbend } from './unbend.ts';
 import {
   parseAxis,
   parseDirection,
@@ -181,6 +182,10 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
     // So is the cut-out: it only removes, and its op is `remove` or absent
     // — its own check below.
     const isCutout = body.feature === 'cutout';
+    // So are the unbend and the rebend: they lay a part's bends flat and
+    // fold them back, and name no op — their own checks below.
+    const isUnbend = body.feature === 'unbend';
+    const isRebend = body.feature === 'rebend';
     const isRepeat = body.feature === 'repeat';
     const isCopy = body.feature === 'copy';
     // The mirror is NOT exempt: its reflected bodies land the way its own op
@@ -200,7 +205,7 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
     const isMirror2D = body.feature === 'mirror2d';
     // A hole is always a removal — no op to declare.
     const isHole = body.feature === 'hole';
-    if (!isHole && !isBand && !isShell && !isHelix && !isIntersectionCurve && !isProjectedCurve && !isOffsetCurve && !isOffsetSurface && !isFill && !isDeleteFace && !isBend && !isHem && !isCutout && !isBridge && !isCompositeCurve && !isRepeat && !isCopy && !isRotate && !isTranslate && !isSplit && !isPlane
+    if (!isHole && !isBand && !isShell && !isHelix && !isIntersectionCurve && !isProjectedCurve && !isOffsetCurve && !isOffsetSurface && !isFill && !isDeleteFace && !isBend && !isHem && !isCutout && !isUnbend && !isRebend && !isBridge && !isCompositeCurve && !isRepeat && !isCopy && !isRotate && !isTranslate && !isSplit && !isPlane
       && !isOffset && !isFillet2D && !isCopy2D && !isMirror2D && (typeof body.op !== 'string' || !OPS.includes(body.op))) {
       res.status(400).json({ success: false, reason: 'Invalid op' });
       return;
@@ -384,6 +389,26 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         return;
       }
       cutout = parsed;
+    }
+    // The unbend's picked bend faces and fixed face, the rebend's unbend;
+    // the kernel refuses what the build would, and says why (422).
+    let unbend: RawUnbend | null = null;
+    if (isUnbend) {
+      const parsed = parseUnbend(body);
+      if (typeof parsed === 'string') {
+        res.status(400).json({ success: false, reason: parsed });
+        return;
+      }
+      unbend = parsed;
+    }
+    let rebend: RawRebend | null = null;
+    if (isRebend) {
+      const parsed = parseRebend(body);
+      if (typeof parsed === 'string') {
+        res.status(400).json({ success: false, reason: parsed });
+        return;
+      }
+      rebend = parsed;
     }
     const isRib = body.feature === 'rib';
     let spineRef: { filePath: string; line: number } | null = null;
@@ -1216,6 +1241,10 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
       };
     } else if (isCutout) {
       request = { ...cutout!, feature: 'cutout', ...(exclude ? { exclude } : {}) };
+    } else if (isUnbend) {
+      request = { ...unbend!, feature: 'unbend', ...(exclude ? { exclude } : {}) };
+    } else if (isRebend) {
+      request = { ...rebend!, feature: 'rebend', ...(exclude ? { exclude } : {}) };
     } else if (isContourFlange) {
       // Starting a part, the thickness is the rules' of the part, or the one
       // the dialog will state; along edges, the rules' of the part the edges are on.

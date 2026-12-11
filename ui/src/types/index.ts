@@ -147,6 +147,10 @@ export type ObjectType =
   | 'hem'
   /** A hole cut through the walls of a sheet metal part, square to the sheet, along a sketch profile's projection — `cutout(profile)`. */
   | 'cutout'
+  /** The bends of a sheet metal part laid flat, as in its flat pattern — `unbend()` / `unbend(bends)`. */
+  | 'unbend'
+  /** The bends an unbend laid flat folded back — `rebend(unbend)`. */
+  | 'rebend'
   /** Which wall of a sheet metal part stays fixed in its flat pattern, the picked face on the bench — `flatPattern(face)`; it builds nothing. */
   | 'flat-pattern'
   // Selection overlay

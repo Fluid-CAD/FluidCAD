@@ -58,8 +58,17 @@ export class BendZone {
    * whatever the face's own radius, so both skins of a bend develop to the
    * same width. The developed face is then moved by `placement`, a rigid
    * move. The caller owns the face returned.
+   *
+   * `track`, when given, is told each edge of `bendFace` with the edge it
+   * became on the developed face, as {@link fold} tells it.
    */
-  static flatten(bendFace: Face, frame: BendFrame, developedRadius: number, placement: Matrix4): Face {
+  static flatten(
+    bendFace: Face,
+    frame: BendFrame,
+    developedRadius: number,
+    placement: Matrix4,
+    track?: (source: TopoDS_Edge, image: TopoDS_Edge) => void,
+  ): Face {
     const oc = getOC();
     const raw = oc.TopoDS.Face(bendFace.getShape());
     try {
@@ -98,7 +107,7 @@ export class BendZone {
       };
       const target = BendZone.planeSurface(origin, normal, xDirection);
       try {
-        return BendZone.rebuilt(raw, map, target);
+        return BendZone.rebuilt(raw, map, target, track);
       } finally {
         target.delete();
       }

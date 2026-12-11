@@ -45,6 +45,7 @@ import { CurveProfile } from '../curve-profile.ts';
 import { DirectionInputs } from '../direction-inputs.ts';
 import { EndInputs, type PointSynthesisContext } from '../end-inputs.ts';
 import { FLANGE_PICKS, FlangePicks } from '../flange-picks.ts';
+import { UNBEND_PICKS, UnbendPicks } from './unbend.ts';
 import { OperandInputs } from '../operand-inputs.ts';
 import type { OperandRowFeature } from '../operand-row-create.ts';
 import { SplitCutInputs } from '../split-cut-inputs.ts';
@@ -103,6 +104,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       ...(request.ribSpine ? [request.ribSpine] : []),
       ...(request.tabProfile ? [request.tabProfile] : []),
       ...(request.cutoutProfile ? [request.cutoutProfile] : []),
+      ...(request.rebendUnbend ? [request.rebendUnbend] : []),
       ...(request.scope ?? []).flatMap(t => t.kind === 'feature' ? [t.loc] : []),
       ...(request.sweepPath?.kind === 'sketch' ? [request.sweepPath] : []),
       ...(request.sweepProfile ? [request.sweepProfile] : []),
@@ -298,6 +300,12 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
     }
     if (request.cutoutProfile) {
       edit.cutout!.profile = { kind: 'sketch', producer: sketchRef(request.cutoutProfile, 's') };
+    }
+    if (request.rebendUnbend) {
+      // Another unbend, bound to its variable as the create binds it.
+      edit.rebend!.unbend = mergeProducer({
+        line: request.rebendUnbend.line, column: request.rebendUnbend.column, featureType: 'unbend', nameHint: 'ub', bind: true,
+      });
     }
     if (request.ribSpine) {
       edit.rib!.spine = { kind: 'sketch', producer: sketchRef(request.ribSpine, 's') };
@@ -1383,6 +1391,27 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
         return;
       }
       edit.hem!.edges = parts;
+    }
+    if (request.feature === 'unbend' && request.unbend) {
+      // The re-picked bend faces, synthesized together as the create does,
+      // and a re-picked fixed face on its own, against the pre-statement
+      // scene.
+      if (request.unbend.bends) {
+        const parts = synthesizeRepickedRow(UnbendPicks.BENDS, UNBEND_PICKS.bends.repicked)(request.unbend.bends);
+        if (!parts) {
+          return;
+        }
+        edit.unbend!.bends = parts;
+      }
+      if (request.unbend.fixed) {
+        const part = synthesizeRepickedRow(
+          UnbendPicks.FIXED, UNBEND_PICKS.fixed.repicked, { multi: UNBEND_PICKS.fixed.multi, chains: [] },
+        )([request.unbend.fixed])?.[0] ?? null;
+        if (part === null) {
+          return;
+        }
+        edit.unbend!.fixed = part;
+      }
     }
     if (request.feature === 'bridge' && request.bridge) {
       // Each new end: a curve's start or end bound by call site, an edge's

@@ -38,11 +38,29 @@ export type SheetRecord = {
   rim: Face[];
 };
 
+/** One entry of a tool's record: the tool, and the entry's place among its record's walls (or bends). */
+export type RecordEntry = { recorder: SceneObject; at: number };
+
+/**
+ * Where a wall or a bend a tool records again came from: a rebend
+ * recording the walls and bends an unbend laid flat names the tool that
+ * made each (`maker`, which tells it in labels and messages) and the
+ * entry it stood for before (`restores`, whose place in the record's
+ * `order` it takes back). Absent, the recording tool made it.
+ */
+export type RecordOrigin = { maker?: SceneObject; restores?: RecordEntry };
+
 /** A wall as the tool's state keeps it: what the tool's own fuse left of each face. */
-export type KeptWall = { a: Face[]; b: Face[] };
+export type KeptWall = { a: Face[]; b: Face[] } & RecordOrigin;
 
 /** A bend as the tool's state keeps it. */
-export type KeptBend = Omit<BendRecord, 'a' | 'b'> & { a: Face[]; b: Face[] };
+export type KeptBend = Omit<BendRecord, 'a' | 'b'> & { a: Face[]; b: Face[] } & RecordOrigin;
+
+/**
+ * The order of a part's walls and bends that a record puts back: each as
+ * the record entry it was. A rebend's, from the part as its unbend read it.
+ */
+export type SheetOrder = { walls: RecordEntry[]; bends: RecordEntry[] };
 
 /** A record as its tool's state keeps it, with the rules the tool built by. */
 export type KeptSheetRecord = {
@@ -50,6 +68,8 @@ export type KeptSheetRecord = {
   walls: KeptWall[];
   bends: KeptBend[];
   rim: Face[];
+  /** The order it puts the part's walls and bends back in (a rebend's); absent for every other tool. */
+  order?: SheetOrder;
 };
 
 /** Which members of a bucket one wall or bend is: positions in the bucket's list. */
@@ -59,9 +79,10 @@ type Pairing = { a: number[]; b: number[] };
 type RecordIndex = {
   rules: ResolvedRules;
   /** `a` counts in the side A bucket, `b` in the side B bucket. */
-  walls: Pairing[];
+  walls: (Pairing & RecordOrigin)[];
   /** Both count in the bend bucket. */
-  bends: (Pairing & Omit<BendRecord, 'a' | 'b'>)[];
+  bends: (Pairing & Omit<BendRecord, 'a' | 'b'> & RecordOrigin)[];
+  order?: SheetOrder;
 };
 
 /**
@@ -139,9 +160,10 @@ export class SheetRecords {
     const before = SheetRecords.facesOf(kept);
     const carried: KeptSheetRecord = {
       rules: kept.rules,
-      walls: kept.walls.map(wall => ({ a: carrier.followFaces(wall.a), b: carrier.followFaces(wall.b) })),
+      walls: kept.walls.map(wall => ({ ...wall, a: carrier.followFaces(wall.a), b: carrier.followFaces(wall.b) })),
       bends: kept.bends.map(bend => ({ ...bend, a: carrier.followFaces(bend.a), b: carrier.followFaces(bend.b) })),
       rim: carrier.followFaces(kept.rim),
+      ...(kept.order ? { order: kept.order } : {}),
     };
     SheetRecords.store(target, carried);
     const after = new Set<Shape>(SheetRecords.facesOf(carried));
@@ -161,9 +183,10 @@ export class SheetRecords {
     const pick = (faces: Face[], positions: number[]) => positions.map(position => faces[position]);
     return {
       rules: index.rules,
-      walls: index.walls.map(wall => ({ a: pick(sideA, wall.a), b: pick(sideB, wall.b) })),
+      walls: index.walls.map(({ a, b, ...origin }) => ({ ...origin, a: pick(sideA, a), b: pick(sideB, b) })),
       bends: index.bends.map(({ a, b, ...numbers }) => ({ ...numbers, a: pick(bends, a), b: pick(bends, b) })),
       rim: [...bucket(BucketDefs.SHEET.rim)],
+      ...(index.order ? { order: index.order } : {}),
     };
   }
 
@@ -183,8 +206,9 @@ export class SheetRecords {
     const place = (bucket: Face[], faces: Face[]): number[] => faces.map(face => bucket.push(face) - 1);
     const index: RecordIndex = {
       rules: record.rules,
-      walls: record.walls.map(wall => ({ a: place(sideA, wall.a), b: place(sideB, wall.b) })),
+      walls: record.walls.map(({ a, b, ...origin }) => ({ ...origin, a: place(sideA, a), b: place(sideB, b) })),
       bends: record.bends.map(({ a, b, ...numbers }) => ({ ...numbers, a: place(bends, a), b: place(bends, b) })),
+      ...(record.order ? { order: record.order } : {}),
     };
     target.setState(BucketDefs.SHEET.sideA, sideA);
     target.setState(BucketDefs.SHEET.sideB, sideB);

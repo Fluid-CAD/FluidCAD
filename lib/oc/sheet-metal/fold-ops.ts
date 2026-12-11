@@ -139,7 +139,7 @@ export type FoldPreview = FoldPlacement & {
 };
 
 /** A piece of a split, with which caps it has and which way they look. */
-type SplitPiece = { raw: TopoDS_Shape; caps: { tool: number; outward: number }[] };
+export type SplitPiece = { raw: TopoDS_Shape; caps: { tool: number; outward: number }[] };
 
 /** A strip test passed: the split, its fixed and moving pieces and its strips read; released by the caller. */
 type StripCut = {
@@ -151,7 +151,7 @@ type StripCut = {
 };
 
 /** What one splitter made, kept alive until the caller is done reading it. */
-type SplitRun = {
+export type SplitRun = {
   splitter: BRepAlgoAPI_Splitter;
   pieces: SplitPiece[];
   release(): void;
@@ -210,7 +210,7 @@ type FoldPlan = FoldPlacement & {
  */
 export class FoldOps {
   /** Splitter fuzzy value: the one the feature booleans use. */
-  private static get FUZZY(): number {
+  static get FUZZY(): number {
     return mmTol(1e-4);
   }
 
@@ -752,7 +752,7 @@ export class FoldOps {
   // --- splitting --------------------------------------------------------
 
   /** `shape` split by `tools`; each piece with the caps each tool made in it and which way they look along the tool's normal. */
-  private static split(shape: TopoDS_Shape, tools: TopoDS_Face[]): SplitRun {
+  static split(shape: TopoDS_Shape, tools: TopoDS_Face[]): SplitRun {
     const oc = getOC();
     const FACE = oc.TopAbs_ShapeEnum.TopAbs_FACE as TopAbs_ShapeEnum;
     const SOLID = oc.TopAbs_ShapeEnum.TopAbs_SOLID as TopAbs_ShapeEnum;
@@ -829,12 +829,12 @@ export class FoldOps {
   }
 
   /** Whether `piece` has a cap of tool `tool` looking `sense` along the tool's normal. */
-  private static capsOf(piece: SplitPiece, tool: number, sense: 1 | -1): boolean {
+  static capsOf(piece: SplitPiece, tool: number, sense: 1 | -1): boolean {
     return piece.caps.some(cap => cap.tool === tool && cap.outward === sense);
   }
 
   /** For each face of the pieces, the face of `shape` it is a piece of (`IsSame` pairs). */
-  private static originsIn(shape: TopoDS_Shape, run: SplitRun): { source: TopoDS_Shape; images: TopoDS_Shape[] }[] {
+  static originsIn(shape: TopoDS_Shape, run: SplitRun): { source: TopoDS_Shape; images: TopoDS_Shape[] }[] {
     const oc = getOC();
     const FACE = oc.TopAbs_ShapeEnum.TopAbs_FACE as TopAbs_ShapeEnum;
     const out: { source: TopoDS_Shape; images: TopoDS_Shape[] }[] = [];
@@ -954,7 +954,7 @@ export class FoldOps {
    * each narrow face the bend's narrow face grown from its edge; the edges
    * of the two faces likewise.
    */
-  private static recordStrip(
+  static recordStrip(
     history: BRepTools_History,
     bend: Solid,
     folded: Face,
@@ -1037,7 +1037,7 @@ export class FoldOps {
   }
 
   /** The edge two faces share, or null. The caller deletes it. */
-  private static sharedEdge(a: TopoDS_Shape, b: TopoDS_Shape): TopoDS_Edge | null {
+  static sharedEdge(a: TopoDS_Shape, b: TopoDS_Shape): TopoDS_Edge | null {
     const oc = getOC();
     const EDGE = oc.TopAbs_ShapeEnum.TopAbs_EDGE as TopAbs_ShapeEnum;
     const edges = Explorer.findShapes<TopoDS_Edge>(a, EDGE);
@@ -1049,7 +1049,7 @@ export class FoldOps {
     }
   }
 
-  private static hasEdge(face: TopoDS_Shape, edge: TopoDS_Shape): boolean {
+  static hasEdge(face: TopoDS_Shape, edge: TopoDS_Shape): boolean {
     const oc = getOC();
     const edges = Explorer.findShapes(face, oc.TopAbs_ShapeEnum.TopAbs_EDGE as TopAbs_ShapeEnum);
     try {
@@ -1060,7 +1060,7 @@ export class FoldOps {
   }
 
   /** `piece` moved by `matrix` as a copy, every face and edge recorded as modified into its image. */
-  private static moveRecorded(piece: TopoDS_Shape, matrix: Matrix4, history: BRepTools_History): { moved: Solid; faces: TopoDS_Shape[] } {
+  static moveRecorded(piece: TopoDS_Shape, matrix: Matrix4, history: BRepTools_History): { moved: Solid; faces: TopoDS_Shape[] } {
     const oc = getOC();
     const [trsf, disposeTrsf] = Convert.toGpTrsf(matrix);
     const transformer = new oc.BRepBuilderAPI_Transform(trsf);
@@ -1095,7 +1095,7 @@ export class FoldOps {
    * onto `history`; null when nothing needed it. `image` answers the
    * rebuilt face for a face of `solid` (a copy the caller owns).
    */
-  private static direct(solid: Solid, history: BRepTools_History): { solid: Solid; image(face: TopoDS_Face): TopoDS_Face; release(): void } | null {
+  static direct(solid: Solid, history: BRepTools_History): { solid: Solid; image(face: TopoDS_Face): TopoDS_Face; release(): void } | null {
     const oc = getOC();
     const direct = DirectFaces.applyRaw(solid.getShape());
     if (!direct.changed) {
@@ -1135,7 +1135,7 @@ export class FoldOps {
    * the maker's lineage queries — which follow any rebuild the join ran on
    * its inputs first — as a history of its own. The caller deletes it.
    */
-  private static historyOf(maker: { Modified(shape: TopoDS_Shape): unknown; Generated(shape: TopoDS_Shape): unknown; IsDeleted(shape: TopoDS_Shape): boolean }, inputs: TopoDS_Shape[]): BRepTools_History {
+  static historyOf(maker: { Modified(shape: TopoDS_Shape): unknown; Generated(shape: TopoDS_Shape): unknown; IsDeleted(shape: TopoDS_Shape): boolean }, inputs: TopoDS_Shape[]): BRepTools_History {
     const oc = getOC();
     const history = new oc.BRepTools_History();
     for (const kind of [oc.TopAbs_ShapeEnum.TopAbs_FACE, oc.TopAbs_ShapeEnum.TopAbs_EDGE] as TopAbs_ShapeEnum[]) {
@@ -1193,7 +1193,7 @@ export class FoldOps {
   }
 
   /** Whether `point` is in or on `solid`. */
-  private static touches(solid: TopoDS_Shape, point: Point): boolean {
+  static touches(solid: TopoDS_Shape, point: Point): boolean {
     const oc = getOC();
     const [gp, dispose] = Convert.toGpPnt(point);
     const classifier = new oc.BRepClass3d_SolidClassifier(solid, gp, mmTol(1e-5));
@@ -1275,7 +1275,7 @@ export class FoldOps {
   }
 
   /** A planar face bounded by the closed polygon through `corners`. */
-  private static polygonFace(corners: Point[]): TopoDS_Face {
+  static polygonFace(corners: Point[]): TopoDS_Face {
     const oc = getOC();
     const points = corners.map(corner => Convert.toGpPnt(corner));
     const polygon = new oc.BRepBuilderAPI_MakePolygon(points[0][0], points[1][0], points[2][0], points[3][0], true);
@@ -1298,7 +1298,7 @@ export class FoldOps {
   }
 
   /** What the join made of `raw`, as faces of `result`. */
-  private static imagesIn(result: Solid, raw: TopoDS_Shape, maker: { Modified(shape: TopoDS_Shape): unknown; IsDeleted(shape: TopoDS_Shape): boolean }): Face[] {
+  static imagesIn(result: Solid, raw: TopoDS_Shape, maker: { Modified(shape: TopoDS_Shape): unknown; IsDeleted(shape: TopoDS_Shape): boolean }): Face[] {
     const images = ShapeOps.shapeListToArray(maker.Modified(raw) as never);
     const candidates = images.length > 0 ? images : (maker.IsDeleted(raw) ? [] : [raw]);
     const out = candidates.map(image => result.getFace(image)).filter((face): face is Face => !!face);
@@ -1306,7 +1306,7 @@ export class FoldOps {
     return out;
   }
 
-  private static unique(faces: Face[]): Face[] {
+  static unique(faces: Face[]): Face[] {
     return faces.filter((face, at) => faces.indexOf(face) === at);
   }
 
@@ -1326,7 +1326,7 @@ export class FoldOps {
 type Line = { from: Point; along: Vector3d; normal: Vector3d; span: [number, number]; inside?: [number, number][] };
 
 /** A strip's faces, sorted. */
-type StripFaces = {
+export type StripFaces = {
   piece: TopoDS_Shape;
   lineSide: TopoDS_Face;
   otherSide: TopoDS_Face;

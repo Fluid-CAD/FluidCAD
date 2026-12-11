@@ -71,6 +71,9 @@ export const TOOL_SYNONYMS: Readonly<Record<string, readonly string[]>> = Object
   'part:hem': ['fold back', 'safe edge', 'curl', 'rolled edge'],
   // Its label is hyphenated; the function name finds it as typed.
   'part:cutout': ['cutout', 'normal cut', 'cut', 'punch', 'laser cut', 'slot'],
+  // Flat Pattern stays first for an unfold, Bend for a fold: a tie goes to the label.
+  'part:unbend': ['unfold', 'flatten bend', 'flatten', 'lay flat', 'cut across bend'],
+  'part:rebend': ['refold', 'fold', 'fold again', 'fold flat bends back'],
   'part:flat-pattern': ['unfold', 'unfolded', 'development', 'dxf', 'laser'],
   'part:thicken': ['thickness', 'solidify', 'surface to solid', 'wall'],
   'part:offset-surface': ['offset face', 'copy face', 'parallel surface', 'extract surface'],

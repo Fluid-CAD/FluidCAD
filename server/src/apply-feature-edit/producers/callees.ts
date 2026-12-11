@@ -35,7 +35,8 @@ const PRODUCER_CALLEES = new Set([
  * `deleteFace(…)`, bound for the caps it made (`df.capFaces()`) and the rim
  * it left open (`df.boundaryEdges()`). A bend is a `bend(…)`, bound for
  * the bends it made (`bd.bendFaces()`) and the faces it moved
- * (`bd.movedFaces()`).
+ * (`bd.movedFaces()`). An unbend is an `unbend(…)`, bound for the rebend
+ * that folds it back (`rebend(ub)`).
  */
 const RESULT_PRODUCER_CALLEES: Record<string, string[]> = {
   helix: ['helix'],
@@ -49,6 +50,7 @@ const RESULT_PRODUCER_CALLEES: Record<string, string[]> = {
   split: ['split'],
   'delete-face': ['deleteFace'],
   bend: ['bend'],
+  unbend: ['unbend'],
 };
 
 /**
@@ -80,8 +82,8 @@ const REPEAT_TARGET_CALLEES = new Set([
   // the surface an opened solid becomes.
   'deleteFace',
   // A bend holds the sheet metal part it folded, as a flange holds the
-  // part it grew.
-  'bend',
+  // part it grew; an unbend and a rebend hold it laid flat and folded back.
+  'bend', 'unbend', 'rebend',
 ]);
 
 /**

@@ -4,7 +4,7 @@ title: contourFlange(profile[, edges])
 summary: Folds an open sketch profile of lines and tangent arcs into sheet metal walls and bends — every straight segment a wall, every sharp corner a bend of the rules' radius, every arc a bend of its own radius. Alone it starts a sheet metal part, the profile swept along its sketch's normal by a distance (one direction, two, or symmetric) with the sheet to the left, right or centre of the profile; given straight edges of a wall it runs the profile along them, joined to the wall by a bend that starts on the edge, over the whole edge or part of it, mitred where edges meet. Imported from fluidcad/sheet-metal, not fluidcad/core.
 tags: [api, 3d, sheet-metal, contour flange, profile, channel, hat, z, bend, wall, base flange]
 symbols: [contourFlange]
-seeAlso: [api/sheet-metal, api/tab, api/flange, api/bend, api/hem, api/cutout, api/flat-pattern, api/types/contour-flange]
+seeAlso: [api/sheet-metal, api/tab, api/flange, api/bend, api/hem, api/cutout, api/unbend, api/rebend, api/flat-pattern, api/types/contour-flange]
 ---
 
 # contourFlange

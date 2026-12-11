@@ -4,7 +4,7 @@ title: cutout(profile)
 summary: Cuts a closed sketch profile through the walls of a sheet metal part square to the sheet, as a laser or a punch cuts it in the flat, wherever the sketch is drawn. The profile is projected along its sketch's normal onto every wall it meets and the footprint is cut through each wall along the wall's own normal, so the edges of the hole are square to the sheet even when the sketch is tilted to the wall. .extent() chooses the footprint where the sketch is tilted, .through("first") cuts only the wall nearest the sketch, .scope() limits the parts. A cut that would reach a bend is refused. Imported from fluidcad/sheet-metal, not fluidcad/core.
 tags: [api, 3d, sheet-metal, cutout, cut-out, normal cut, punch, laser cut, slot, hole, square edges]
 symbols: [cutout]
-seeAlso: [api/sheet-metal, api/tab, api/flange, api/contour-flange, api/bend, api/hem, api/flat-pattern, api/extrude, api/hole, api/types/cutout]
+seeAlso: [api/sheet-metal, api/tab, api/flange, api/contour-flange, api/bend, api/hem, api/unbend, api/rebend, api/flat-pattern, api/extrude, api/hole, api/types/cutout]
 ---
 
 # cutout
@@ -67,8 +67,9 @@ On a wall parallel to the sketch the four are the same.
 
 The cut is square to a flat wall, which a bend is not: a cut-out whose
 footprint reaches a bend, or a profile that lands on a bend only, is refused
-("The cut-out crosses a bend."). Draw it on the flat wall only, or cut across
-the bend with `extrude(…).remove()`.
+("The cut-out crosses a bend."). Cut it between `unbend()` and `rebend()` —
+the bend lies flat there, and the cut folds back with it — or draw it on the
+flat wall only.
 
 ```fluid.js
 import { sketch, line, circle, plane } from "fluidcad/core";
@@ -133,7 +134,7 @@ projects each copy's profile where the copy lands.
 |---|---|
 | The profile is open | "cutout() needs a closed profile." |
 | The profile misses every wall of every part in scope (or lands on a part no sheet metal tool built) | "The profile does not meet a sheet metal part." |
-| The cut would reach a bend, or the profile lands on a bend only | "The cut-out crosses a bend." Hint: "Draw it on the flat wall only, or cut across the bend with extrude(…).remove()." |
+| The cut would reach a bend, or the profile lands on a bend only | "The cut-out crosses a bend." Hint: "Cut it between unbend() and rebend(), or draw it on the flat wall only." |
 | Not a sketch (`cutout(base.endFaces())`) | "cutout() takes a sketch, e.g. cutout(s); …" |
 | `.thin()`, `.draft()`, `.endOffset()`, `.drill()`, `.region()`, `.add()`, `.remove()`, `.new()`, `.symmetric()` | "cutout: .draft() does not apply." and the like |
 | `.extent("outer")`, `.through("last")` | "cutout: "outer" is not an extent." / "cutout: "last" is not a choice of walls." |

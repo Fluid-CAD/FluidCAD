@@ -1,0 +1,48 @@
+---
+sidebar_position: 9
+title: "rebend"
+description: "Folds back the bends of the nearest `unbend()` before it that no other rebend folds back: each as the unbend recorded it — the same axis, radius, angle, direction and K-factor — with what was cut through its strip while it lay flat."
+---
+
+import rebend_basicExample from '!!raw-loader!../../_examples/rebend-basic.js';
+import CodeBlock from '@theme/CodeBlock';
+
+# rebend()
+
+Folds back the bends of the nearest `unbend()` before it that no other
+rebend folds back: each as the unbend recorded it — the same axis,
+radius, angle, direction and K-factor — with what was cut through its
+strip while it lay flat.
+
+**Returns**: [**`Rebend`**](/docs/api/types/rebend)
+
+:::tip
+See the [guide](/docs/sheet-metal/unbend-rebend) for detailed usage examples.
+:::
+
+## Signatures
+
+```ts
+rebend(): Rebend
+```
+
+Folds back the bends of the nearest `unbend()` before it that no other
+rebend folds back: each as the unbend recorded it — the same axis,
+radius, angle, direction and K-factor — with what was cut through its
+strip while it lay flat.
+
+---
+
+```ts
+rebend(unbend: SceneObject): Rebend
+```
+
+Folds back the bends of `unbend`.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `unbend` | [SceneObject](/docs/api/types/scene-object) | The unbend to fold back, e.g. `u` from `const u = unbend()`. |
+
+## Examples
+
+<CodeBlock language="js">{rebend_basicExample}</CodeBlock>

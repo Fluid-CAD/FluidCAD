@@ -86,7 +86,9 @@ export const features: FeatureEntry[] = [
   { name: 'bend', displayName: 'bend', category: 'sheet-metal', sourceFile: 'core/sheet-metal/bend.ts', interfaceName: 'BendFunction', returnType: 'IBend', relatedGuide: '/docs/sheet-metal/bend', sidebarPosition: 5 },
   { name: 'hem', displayName: 'hem', category: 'sheet-metal', sourceFile: 'core/sheet-metal/hem.ts', interfaceName: 'HemFunction', returnType: 'IHem', relatedGuide: '/docs/sheet-metal/hem', sidebarPosition: 6 },
   { name: 'cutout', displayName: 'cutout', category: 'sheet-metal', sourceFile: 'core/sheet-metal/cutout.ts', interfaceName: 'CutoutFunction', returnType: 'ICutout', relatedGuide: '/docs/sheet-metal/cutout', sidebarPosition: 7 },
-  { name: 'flatPattern', displayName: 'flatPattern', category: 'sheet-metal', sourceFile: 'core/sheet-metal/flat-pattern.ts', interfaceName: 'FlatPatternFunction', returnType: 'IFlatPattern', relatedGuide: '/docs/sheet-metal/flat-pattern', sidebarPosition: 8 },
+  { name: 'unbend', displayName: 'unbend', category: 'sheet-metal', sourceFile: 'core/sheet-metal/unbend.ts', interfaceName: 'UnbendFunction', returnType: 'IUnbend', relatedGuide: '/docs/sheet-metal/unbend-rebend', sidebarPosition: 8 },
+  { name: 'rebend', displayName: 'rebend', category: 'sheet-metal', sourceFile: 'core/sheet-metal/rebend.ts', interfaceName: 'RebendFunction', returnType: 'IRebend', relatedGuide: '/docs/sheet-metal/unbend-rebend', sidebarPosition: 9 },
+  { name: 'flatPattern', displayName: 'flatPattern', category: 'sheet-metal', sourceFile: 'core/sheet-metal/flat-pattern.ts', interfaceName: 'FlatPatternFunction', returnType: 'IFlatPattern', relatedGuide: '/docs/sheet-metal/flat-pattern', sidebarPosition: 10 },
 
   // 2D Sketching — Basic Geometry
   { name: 'line', displayName: 'line', category: '2d', sourceFile: 'core/2d/line.ts', interfaceName: 'LineFunction', returnType: 'ISolvedLine', relatedGuide: '/docs/sketching/introduction', sidebarPosition: 1 },
@@ -223,6 +225,8 @@ export const types: TypeEntry[] = [
   { name: 'IBend', displayName: 'Bend', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.79967 },
   { name: 'IHem', displayName: 'Hem', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.799675 },
   { name: 'ICutout', displayName: 'Cutout', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.799677 },
+  { name: 'IUnbend', displayName: 'Unbend', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.799678 },
+  { name: 'IRebend', displayName: 'Rebend', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.799679 },
   { name: 'IFlatPattern', displayName: 'FlatPattern', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.79968 },
   { name: 'IHole', displayName: 'Hole', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.8 },
   { name: 'IText', displayName: 'Text', sourceFile: 'core/interfaces.ts', extendsType: 'IExtrudableGeometry', sidebarPosition: 17.5 },
@@ -418,6 +422,8 @@ export const typeDisplayNameMap: Record<string, string> = {
   'IBend': 'Bend',
   'IHem': 'Hem',
   'ICutout': 'Cutout',
+  'IUnbend': 'Unbend',
+  'IRebend': 'Rebend',
   'IFlatPattern': 'FlatPattern',
   'IHole': 'Hole',
   'IText': 'Text',

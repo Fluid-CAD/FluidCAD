@@ -1,0 +1,60 @@
+---
+sidebar_position: 8
+title: "unbend"
+description: "Lays every bend of the sheet metal part flat: each bend becomes a flat strip as wide as its allowance, and the walls beyond lie flat beside it, as in the flat pattern. Cut what is easy to cut flat — a slot across a bend line — then fold the bends back with `rebend()`. Only cuts carry across a bend reliably: material added on a strip folds back only when it is one sheet thick, in the sheet's plane."
+---
+
+import unbend_basicExample from '!!raw-loader!../../_examples/unbend-basic.js';
+import CodeBlock from '@theme/CodeBlock';
+
+# unbend()
+
+Lays every bend of the sheet metal part flat: each bend becomes a flat
+strip as wide as its allowance, and the walls beyond lie flat beside
+it, as in the flat pattern. Cut what is easy to cut flat — a slot
+across a bend line — then fold the bends back with `rebend()`. Only
+cuts carry across a bend reliably: material added on a strip folds
+back only when it is one sheet thick, in the sheet's plane.
+
+By default the side holding the part's first wall stays where it is;
+chain `.fixed(face)` to keep another wall in place. An unbend no
+`rebend()` folds back builds with a warning.
+
+**Returns**: [**`Unbend`**](/docs/api/types/unbend)
+
+:::tip
+See the [guide](/docs/sheet-metal/unbend-rebend) for detailed usage examples.
+:::
+
+## Signatures
+
+```ts
+unbend(): Unbend
+```
+
+Lays every bend of the sheet metal part flat: each bend becomes a flat
+strip as wide as its allowance, and the walls beyond lie flat beside
+it, as in the flat pattern. Cut what is easy to cut flat — a slot
+across a bend line — then fold the bends back with `rebend()`. Only
+cuts carry across a bend reliably: material added on a strip folds
+back only when it is one sheet thick, in the sheet's plane.
+
+By default the side holding the part's first wall stays where it is;
+chain `.fixed(face)` to keep another wall in place. An unbend no
+`rebend()` folds back builds with a warning.
+
+---
+
+```ts
+unbend(bends: SceneObject | SceneObject[]): Unbend
+```
+
+Lays the given bends flat.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `bends` | [SceneObject](/docs/api/types/scene-object) \| SceneObject[] | A bend's curved face, a selection of bend faces (`f.bendFaces()`), or the feature whose bends to lay flat (`f`); or a list of them. |
+
+## Examples
+
+<CodeBlock language="js">{unbend_basicExample}</CodeBlock>

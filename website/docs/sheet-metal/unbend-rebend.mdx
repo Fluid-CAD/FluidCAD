@@ -1,0 +1,94 @@
+---
+sidebar_position: 8
+title: "Unbend and Rebend"
+---
+
+import {ExplainedCode} from '@site/src/components/docs/ExplainedCode';
+import {ModeTable} from '@site/src/components/docs/ModeTable';
+import {UiFigure} from '@site/src/components/docs/UiFigure';
+import unbendBasic from '!!raw-loader!./_examples/unbend-basic.js';
+
+# Unbend and Rebend
+
+An unbend lays bends of a sheet metal part flat: each bend becomes a flat strip, and the walls beyond it lie flat beside it, as in the [flat pattern](/docs/sheet-metal/flat-pattern). A rebend folds them back. Between the two you cut what is easy to cut flat and hard to cut folded: a slot across a bend line, a hole half on a bend. The cut folds back with the strip and goes round the bend, square to the sheet.
+
+## Cutting across a bend
+
+1. Open the **Sheet Metal** menu on the toolbar and click **Unbend**.
+2. The dialog opens with **All bends** on: every bend of the part is previewed laid flat. To lay only some flat, click the curved face of each.
+3. Click **Apply**. The timeline gains an **Unbend** row.
+4. Draw the cut in a sketch on the flat face, and cut it with [Cut-out](/docs/sheet-metal/cutout) (or [Extrude](/docs/3d-operations/extrude) in Remove mode, or [Hole](/docs/3d-operations/hole)).
+5. Open the **Sheet Metal** menu again and click **Rebend**. The dialog holds the unbend to fold back; the part is previewed folded, the cut round the bend.
+6. Click **Apply**. The timeline gains a **Rebend** row. Double-click either row to change it.
+
+![The Unbend dialog with the L's bend picked, and the L previewed laid flat, the flat strip where its bend was](/img/docs/ui/unbend-preview.png)
+
+<UiFigure
+  src="/img/docs/ui/unbend-dialog.png"
+  alt="The Unbend dialog with one bend picked"
+  markers={[
+    {n: 1, x: 10, y: 18, label: 'Bends', description: 'The bends to lay flat: a click on a bend\'s curved face adds it, the × on its chip takes it off.'},
+    {n: 2, x: 10, y: 44.8, label: 'All bends', description: 'Every bend of the part, the default. A bend picked turns it off.'},
+    {n: 3, x: 10, y: 56.4, label: 'Fixed', description: 'Optional: a face of the wall that stays where it is. Left empty, the part\'s first wall stays, and the rest moves.'},
+  ]}
+/>
+
+![The L laid flat with a slot drawn across its old bend line and cut, the Rebend dialog holding the Unbend, the part previewed folded back with the slot round the bend](/img/docs/ui/rebend-preview.png)
+
+An L, its bend laid flat, a slot 20 × 10 cut across where the bend was, and the bend folded back:
+
+<ModeTable columns={[
+  {title: 'Between Unbend and Rebend', code: 'unbend(f); cutout(slot)', image: '/img/docs/sheet-metal/unbend-flat.png', description: 'The L laid flat: a plate 136.6 long, the bend\'s strip 4.6 wide where it turned. The slot crosses the strip.'},
+  {title: 'After Rebend', code: 'rebend(u)', image: '/img/docs/sheet-metal/unbend-basic.png', description: 'The bend folded back as it was: the slot runs from the plate round the bend and up the flange.'},
+]} />
+
+<ExplainedCode code={unbendBasic} fileName="bracket.part.js">
+`unbend(f)` lays the flange's bend flat: the plate grows to the flat pattern's length, 136.6, and its top stays at z = 2. The slot is drawn on a plane at the flat's top and cut with `cutout(slot)`. `rebend(u)` folds the bend back as the unbend recorded it, and the slot with it.
+</ExplainedCode>
+
+The flat pattern shows the slot straight, as it was cut:
+
+![The Flat Pattern pane beside the model: the L laid flat with the slot straight across its bend line](/img/docs/ui/unbend-flat-pattern.png)
+
+## Only cuts carry across a bend
+
+Only material taken away carries across a bend reliably: a cut straight through the sheet folds with the strip. Material added on a strip folds back only when it is one sheet thick and in the sheet's plane, such as a tab filling part of a slot. A rebend refuses anything else on a strip, a block standing on it or a pocket half through it, and names the feature that made it. Add such things after the rebend.
+
+## Keeping the pair together
+
+A rebend folds back one unbend, named in its statement: `rebend(u)` with `const u = unbend(...)`. The Rebend dialog writes it so: its **Unbend** list holds the unbends no rebend folds back yet, in file order, and starts on the nearest one. `rebend()` with no unbend takes that nearest one, so pairs written one inside another close inner first:
+
+```js
+const u1 = unbend(left);
+const u2 = unbend(right);
+// … cuts …
+rebend(u2);
+rebend(u1);
+```
+
+An unbend folds back once. An unbend with no rebend after it builds, flat, with a warning on its row: "The bends stay flat: no rebend() folds them back." To see the part flat, open the [Flat Pattern](/docs/sheet-metal/flat-pattern) instead.
+
+## Which wall stays
+
+The side of each bend holding the part's first wall stays where it is; the rest moves, flat. **Fixed** (`.fixed(face)`) keeps another wall in place instead: with the flange's outside face, the flange stands where it was and the plate hangs below it, flat in its plane. Unbend one bend of a channel and the other stays bent: only the walls beyond the bends laid flat move.
+
+## What comes back
+
+The unbend records each bend: its axis, radius, angle, direction and K-factor, where its strip lies in the flat and how the side beyond moved. The rebend folds from that record, not from the geometry, so with nothing cut between, the part comes back as it was: the same size, faces, walls, bends and flat pattern, each wall and bend in its place and named after the tool that made it, as the Flat Pattern pane and the messages show. Faces picked before the unbend, such as a face of the flange given to a later feature, are the same faces after the rebend. The thickness is always the rules'.
+
+While flat, the part is still a sheet metal part: a wall and its strip read as one wall, named after the Unbend (the Flat Pattern pane says "Fixed: Unbend 1"), and the flat pattern is the same as before.
+
+## When it cannot unbend or rebend
+
+| Message | What to change |
+|---|---|
+| Pick the curved face of a bend. | Pick the round face where the sheet turns, or All bends. |
+| This part has no bend to unbend. | Unbend a part with a flange, a bend or a hem. |
+| Laid flat, the wall of Flange 2 would run into the part. | Unbend fewer bends, or keep another wall in place: **Fixed**. |
+| This bend cannot be laid flat: Cut 1 changed it. | A cut went through the bend at a slant: unbend before that feature, or remove it. |
+| There is no unbend to fold back. | Add an Unbend before the Rebend. |
+| That unbend is already folded back. | Fold an unbend back once: remove this rebend. |
+| The flattened bend can no longer be folded: Extrude 1 left it more than a flat strip one sheet thick. | Between unbend and rebend, only cut straight through the sheet. |
+| The folded side runs into the part. | Remove what was added in its way. |
+
+The message is shown under the dialog while you choose, and on the statement's row in the timeline once applied.

@@ -89,7 +89,7 @@ Through a [closed hem](/docs/sheet-metal/hem), All cuts the wall and the hem's f
 
 ## Bends
 
-A cut-out is square to a flat wall, which a bend is not. An outline that reaches a bend, or lands on a bend only, is refused. Draw it on the flat wall only, or cut across the bend with [Extrude](/docs/3d-operations/extrude) in **Remove** mode.
+A cut-out is square to a flat wall, which a bend is not. An outline that reaches a bend, or lands on a bend only, is refused. Cut it between an [Unbend and a Rebend](/docs/sheet-metal/unbend-rebend): the bend lies flat there, and the cut folds back with it. Or draw it on the flat wall only.
 
 ## The flat pattern
 
@@ -107,7 +107,7 @@ A cut-out can be [repeated](/docs/patterns/repeat) like any feature: each copy's
 |---|---|
 | cutout() needs a closed profile. | Close the outline: a cut-out removes the area it encloses. |
 | The profile does not meet a sheet metal part. | Draw it over a wall of the part, seen along the sketch's normal. A wall the sketch's normal runs along (seen edge-on) is never met. |
-| The cut-out crosses a bend. | Draw it on the flat wall only, or cut across the bend with Extrude in Remove mode. |
+| The cut-out crosses a bend. | Cut it between unbend() and rebend(), or draw it on the flat wall only. |
 
 The message is shown under the dialog while you choose, and on the statement's row in the timeline once applied.
 

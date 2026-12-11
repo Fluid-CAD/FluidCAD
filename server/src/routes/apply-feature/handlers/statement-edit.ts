@@ -4,6 +4,8 @@ import type { Request, Response } from 'express';
 import {
   BEND_EXPORTS,
   BEND_ROWS,
+  JOG_EXPORTS,
+  JOG_ROWS,
   BridgeEnds,
   SurfaceProfiles,
   COMPOSITE_CURVE_FEATURE,
@@ -195,7 +197,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
     /** Synthesize one re-picked slot against the pre-statement scene. */
     const synthesizeSlot = (
       picks: Pick[],
-      kind: 'extrude' | 'sweep' | 'loft' | 'revolve' | 'fillet' | 'chamfer' | 'shell' | 'wrap' | 'sketch' | 'plane' | 'helix' | 'project' | 'connector' | 'color' | 'flange' | Exclude<OperandRowFeature, 'bend'>,
+      kind: 'extrude' | 'sweep' | 'loft' | 'revolve' | 'fillet' | 'chamfer' | 'shell' | 'wrap' | 'sketch' | 'plane' | 'helix' | 'project' | 'connector' | 'color' | 'flange' | Exclude<OperandRowFeature, 'bend' | 'jog'>,
       value: ValueExpr | undefined,
       chains: PickChain[],
       extra?: { connector?: { anchor?: ConnectorAnchorSpec } },
@@ -237,7 +239,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
      * argument (a loft's profile), with the tangent-chain groups they were
      * picked in: more than one selector part is refused with `one.multi`.
      */
-    const synthesizeRepickedRow = (kind: Exclude<OperandRowFeature, 'bend'> | 'plane' | 'flange', crossFile: string, one?: { multi: string; chains: PickChain[] }) =>
+    const synthesizeRepickedRow = (kind: Exclude<OperandRowFeature, 'bend' | 'jog'> | 'plane' | 'flange', crossFile: string, one?: { multi: string; chains: PickChain[] }) =>
       (entities: Pick[]): number[] | null => {
         const synthesis = synthesizeSlot(entities, kind, undefined, one?.chains ?? []);
         if (!synthesis) {
@@ -1281,6 +1283,21 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       }
       Object.assign(edit.bend!, rows);
     }
+    if (request.feature === 'jog' && request.jog) {
+      // The new line: the statement's own kept by its place, a line of a
+      // sketch by its sketch and its own statement (exported from the sketch
+      // before the statement is written), a curve bound by call site, a
+      // straight edge of a body synthesized as a bend's lines are, against
+      // the pre-statement scene.
+      const rows = await OperandInputs.resolveRowEdits(
+        request.jog.rows, JOG_ROWS.kinds, { producers, merge: mergeProducer },
+        synthesizeRepickedRow(COMPOSITE_CURVE_FEATURE, 'a re-picked line lives in a different file than the edited statement'),
+      );
+      if (!rows) {
+        return;
+      }
+      Object.assign(edit.jog!, rows);
+    }
     if (request.feature === COMPOSITE_CURVE_FEATURE && request.compositeCurve) {
       // The new list of pieces, in its order: a piece the statement keeps
       // by its place, a whole sketch or curve bound by call site, an edge
@@ -1501,6 +1518,8 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
                 ? await FILL_EXPORTS.prepare(code, spec)
                 : spec.feature === 'bend'
                 ? await BEND_EXPORTS.prepare(code, spec)
+                : spec.feature === 'jog'
+                ? await JOG_EXPORTS.prepare(code, spec)
                 : SurfaceProfiles.needsStaging(spec)
                 ? await SurfaceProfiles.prepare(code, spec)
                 : { code, spec };

@@ -20,6 +20,15 @@ export type BucketDef = {
    * body's parts.
    */
   bodies?: boolean;
+  /**
+   * The bucket is one of several its accessor answers, told apart by what
+   * the accessor is called with — a fold's wall, `farWall("back")`: the
+   * arguments that read this one, as written (`"back"`, `1, "back"`, or
+   * nothing). Such an accessor takes no index and no filter, so the bucket
+   * is named whole or not at all. Absent for a bucket its accessor reads
+   * with indices and filters.
+   */
+  args?: string;
 };
 
 /**

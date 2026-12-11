@@ -68,6 +68,7 @@ export const TOOL_SYNONYMS: Readonly<Record<string, readonly string[]>> = Object
   'part:flange': ['edge flange', 'wall', 'bend up', 'lip'],
   'part:contour-flange': ['profile', 'extrude sheet', 'channel', 'hat'],
   'part:bend': ['fold', 'sketched bend', 'bend line', 'crease'],
+  'part:jog': ['joggle', 'offset bend', 'step', 'z bend'],
   'part:hem': ['fold back', 'safe edge', 'curl', 'rolled edge'],
   // Its label is hyphenated; the function name finds it as typed.
   'part:cutout': ['cutout', 'normal cut', 'cut', 'punch', 'laser cut', 'slot'],

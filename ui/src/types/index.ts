@@ -143,6 +143,8 @@ export type ObjectType =
   | 'contour-flange'
   /** A flat wall of a sheet metal part folded along lines drawn on it — `bend(lines)`. */
   | 'bend'
+  /** A step in a flat wall of a sheet metal part along a line drawn on it, two opposite bends — `jog(line, offset)`. */
+  | 'jog'
   /** The border of a wall folded back on itself along straight edges — `hem(length, edges)`. */
   | 'hem'
   /** A hole cut through the walls of a sheet metal part, square to the sheet, along a sketch profile's projection — `cutout(profile)`. */

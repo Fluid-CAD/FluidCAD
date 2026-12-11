@@ -157,8 +157,8 @@ class FakeService {
 const PART_ORDER = [
   'extrude', 'rib', 'hole', 'revolve', 'sweep', 'wrap', 'loft', 'helix', 'intersection-curve', 'projected-curve',
   'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'sheet-metal-rules', 'tab', 'flange',
-  'contour-flange', 'bend', 'hem', 'cutout', 'unbend', 'rebend', 'repeat', 'copy', 'mirror', 'translate', 'rotate', 'split', 'connector', 'boolean', 'color',
-  'plane', 'text',
+  'contour-flange', 'bend', 'jog', 'hem', 'cutout', 'unbend', 'rebend', 'repeat', 'copy', 'mirror', 'translate', 'rotate', 'split', 'connector', 'boolean',
+  'color', 'plane', 'text',
 ] as const;
 type PartId = typeof PART_ORDER[number];
 
@@ -421,7 +421,7 @@ describe('PartFeatureDialogs', () => {
 
     const sketchTakers: PartId[] = [
       'extrude', 'rib', 'revolve', 'sweep', 'wrap', 'loft', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'fill', 'tab',
-      'contour-flange', 'bend', 'cutout', 'split', 'plane',
+      'contour-flange', 'bend', 'jog', 'cutout', 'split', 'plane',
     ];
     for (const id of PART_ORDER) {
       arm(id);
@@ -539,7 +539,7 @@ describe('PartFeatureDialogs', () => {
   it('edits the rows each dialog owns, and opens the dialog for its parsed kind', () => {
     const rowTypes = [
       'extrude', 'cut', 'rib', 'hole', 'revolve', 'sweep', 'wrap', 'loft', 'helix', 'intersection-curve', 'projected-curve',
-      'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'sheet-metal-rules', 'tab', 'flange', 'contour-flange', 'bend', 'hem', 'cutout', 'unbend', 'rebend', 'repeat-linear', 'repeat-circular',
+      'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'sheet-metal-rules', 'tab', 'flange', 'contour-flange', 'bend', 'jog', 'hem', 'cutout', 'unbend', 'rebend', 'repeat-linear', 'repeat-circular',
       'repeat-matrix',
       'copy-linear',
       'copy-circular', 'copy-pattern',
@@ -556,7 +556,7 @@ describe('PartFeatureDialogs', () => {
       ['wrap', 'wrap'], ['loft', 'loft'], ['helix', 'helix'], ['intersection-curve', 'intersection-curve'],
       ['projected-curve', 'projected-curve'], ['offset-curve', 'offset-curve'], ['bridge', 'bridge'], ['curve', 'curve'],
       ['thicken', 'thicken'], ['offset-surface', 'offset-surface'], ['fill', 'fill'], ['delete-face', 'delete-face'],
-      ['sheet-metal-rules', 'sheet-metal-rules'], ['tab', 'tab'], ['flange', 'flange'], ['contour-flange', 'contour-flange'], ['bend', 'bend'], ['hem', 'hem'], ['cutout', 'cutout'], ['unbend', 'unbend'], ['rebend', 'rebend'], ['repeat', 'repeat'],
+      ['sheet-metal-rules', 'sheet-metal-rules'], ['tab', 'tab'], ['flange', 'flange'], ['contour-flange', 'contour-flange'], ['bend', 'bend'], ['jog', 'jog'], ['hem', 'hem'], ['cutout', 'cutout'], ['unbend', 'unbend'], ['rebend', 'rebend'], ['repeat', 'repeat'],
       ['copy', 'copy'],
       ['mirror', 'mirror'], ['translate', 'translate'], ['rotate', 'rotate'], ['split', 'split'], ['connector', 'connector'], ['boolean', 'boolean'],
       ['color', 'color'], ['plane', 'plane'], ['text', 'text'],
@@ -869,7 +869,35 @@ describe('PartFeatureDialogs', () => {
     expect(registry.routeAxisPick('a1', AXIS)).toBe(false);
   });
 
-  it('registers the sheet metal Hem for hem rows, opened from the Sheet Metal menu after Bend, taking edges as the flange does', () => {
+  it('registers the sheet metal Jog for jog rows, opened from the Sheet Metal menu after Bend, taking a line of a sketch, an edge or a curve as the bend does', () => {
+    const dialog = registry.get('jog')!;
+    expect(dialog.editRowTypes).toEqual(['jog']);
+    expect(registry.forParsedFeature('jog')).toBe(dialog);
+    expect(dialog.toolbarButton).toBeNull();
+    const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
+    expect(main).toMatch(/const jogCell = sheetMetalMenu\.add\(\{\s*id: 'jog',\s*label: 'Jog',\s*iconSrc: iconUrl\('jog'\),[^}]*order: 45,/);
+    expect(main).toMatch(/new JogFeatureService\(container, viewer, jogCell,/);
+    // The bend's arrow on the model, on the jog's line, follows the preview.
+    expect(main).toMatch(/new BendSideOverlay\(viewer, container, jogService\);\s*jogService\.onFrameChanged = \(\) => jogSideOverlay\.refresh\(\);/);
+    expect(existsSync(fileURLToPath(new URL('../public/icons/jog.png', import.meta.url)))).toBe(true);
+    expect(registry.ids.indexOf('jog')).toBe(registry.ids.indexOf('bend') + 1);
+    // Armed, a sketch's wire lands in it (the line drawn there), and clicks, double-clicks, right-clicks and timeline rows as its row asks.
+    expect(dialog.isPicking).toBe(false);
+    const service = arm('jog');
+    expect(dialog.isPicking).toBe(true);
+    expect(registry.routeSketchPick('w1')).toBe(true);
+    expect(registry.routeClick('s1', FACE)).toBe(true);
+    expect(registry.routeContextMenu('s1', FACE, 1, 2)).toBe(true);
+    expect(registry.routeDoubleClick('s1', FACE)).toBe(true);
+    expect(registry.routeTimelinePick(ROW)).toBe(true);
+    expect(service.calls).toEqual(['sketch', 'click', 'context', 'dblclick', 'timeline']);
+    // No plane, axis or hover: the row takes none.
+    Object.assign(service, { planePicking: true, axisPicking: true, hoverPicking: true });
+    expect(registry.routePlanePick('q1')).toBe(false);
+    expect(registry.routeAxisPick('a1', AXIS)).toBe(false);
+  });
+
+  it('registers the sheet metal Hem for hem rows, opened from the Sheet Metal menu after Jog, taking edges as the flange does', () => {
     const dialog = registry.get('hem')!;
     expect(dialog.editRowTypes).toEqual(['hem']);
     expect(registry.forParsedFeature('hem')).toBe(dialog);
@@ -880,7 +908,7 @@ describe('PartFeatureDialogs', () => {
     // A hem narrower than its edge wears the flange's dimensions on the model.
     expect(main).toMatch(/new FlangeSpanOverlay\(viewer, container, hemService\);\s*hemService\.onFrameChanged = \(\) => hemSpanOverlay\.refresh\(\);/);
     expect(existsSync(fileURLToPath(new URL('../public/icons/hem.png', import.meta.url)))).toBe(true);
-    expect(registry.ids.indexOf('hem')).toBe(registry.ids.indexOf('bend') + 1);
+    expect(registry.ids.indexOf('hem')).toBe(registry.ids.indexOf('jog') + 1);
     // Armed, clicks, double-clicks, right-clicks and timeline rows land in its Edge row; with several edges it follows the pointer.
     expect(dialog.isPicking).toBe(false);
     const service = arm('hem');
@@ -977,11 +1005,11 @@ describe('PartFeatureDialogs', () => {
     expect(main).toMatch(/const flangeCell = sheetMetalMenu\.add\(\{\s*id: 'flange',\s*label: 'Flange',\s*iconSrc: iconUrl\('flange'\),[^}]*order: 20,/);
     expect(main).toMatch(/new FlangeFeatureService\(container, viewer, flangeCell,/);
     expect(existsSync(fileURLToPath(new URL('../public/icons/flange.png', import.meta.url)))).toBe(true);
-    // The cells of the Sheet Metal menu: Rules, Tab, Flange, Contour Flange, Bend, Hem, Cut-out, Unbend, Rebend, and Flat Pattern last.
+    // The cells of the Sheet Metal menu: Rules, Tab, Flange, Contour Flange, Bend, Jog, Hem, Cut-out, Unbend, Rebend, and Flat Pattern last.
     const orders = [...main.matchAll(/sheetMetalMenu\.add\(\{[^}]*?order: (\d+),/g)].map(match => Number(match[1]));
-    expect(orders).toEqual([0, 10, 20, 30, 40, 50, 60, 70, 71, 90]);
-    // Its cell is off, saying why, while the part at hand states no rules — the Bend, Hem, Cut-out, Unbend and Rebend cells with it.
-    expect(main).toMatch(/new SheetMetalToolLock\(\s*\[flangeCell, bendCell, hemCell, cutoutCell, unbendCell, rebendCell\],\s*\(\) => !sheetMetalRulesService\.partStatesRules,\s*FlangeFeatureService\.NEEDS_RULES,/);
+    expect(orders).toEqual([0, 10, 20, 30, 40, 45, 50, 60, 70, 71, 90]);
+    // Its cell is off, saying why, while the part at hand states no rules — the Bend, Jog, Hem, Cut-out, Unbend and Rebend cells with it.
+    expect(main).toMatch(/new SheetMetalToolLock\(\s*\[flangeCell, bendCell, jogCell, hemCell, cutoutCell, unbendCell, rebendCell\],\s*\(\) => !sheetMetalRulesService\.partStatesRules,\s*FlangeFeatureService\.NEEDS_RULES,/);
     expect(main.match(/sheetMetalWallToolLock\.sync\(\)/g)).toHaveLength(2);
     expect(registry.ids.indexOf('flange')).toBe(registry.ids.indexOf('tab') + 1);
 

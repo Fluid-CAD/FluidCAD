@@ -59,6 +59,7 @@ import { Hem } from '../../lib/features/sheet-metal/hem.js';
 import { Cutout } from '../../lib/features/sheet-metal/cutout.js';
 import { Unbend } from '../../lib/features/sheet-metal/unbend.js';
 import { Rebend } from '../../lib/features/sheet-metal/rebend.js';
+import { Jog } from '../../lib/features/sheet-metal/jog.js';
 import { FlatPatternSettings } from '../../lib/features/sheet-metal/flat-pattern.js';
 import { Fill } from '../../lib/features/fill.js';
 import { DeleteFace } from '../../lib/features/delete-face.js';
@@ -136,6 +137,7 @@ describe('DISPLAY_TYPE_BY_CALLEE', () => {
       cutout: [{ cls: Cutout }],
       unbend: [{ cls: Unbend }],
       rebend: [{ cls: Rebend }],
+      jog: [{ cls: Jog }],
       flatPattern: [{ cls: FlatPatternSettings }],
       fill: [{ cls: Fill }],
       deleteFace: [{ cls: DeleteFace }],

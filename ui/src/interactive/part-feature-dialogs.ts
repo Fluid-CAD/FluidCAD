@@ -17,6 +17,7 @@ import type { FillFeatureService } from './create-feature/fill-service';
 import type { FlangeFeatureService } from './create-feature/flange-service';
 import type { ContourFlangeFeatureService } from './create-feature/contour-flange-service';
 import type { BendFeatureService } from './create-feature/bend-service';
+import type { JogFeatureService } from './create-feature/jog-service';
 import type { HemFeatureService } from './create-feature/hem-service';
 import type { CutoutFeatureService } from './create-feature/cutout-service';
 import type { UnbendFeatureService } from './create-feature/unbend-service';
@@ -66,6 +67,7 @@ export type PartDialogServices = {
   flange: FlangeFeatureService;
   contourFlange: ContourFlangeFeatureService;
   bend: BendFeatureService;
+  jog: JogFeatureService;
   hem: HemFeatureService;
   cutout: CutoutFeatureService;
   unbend: UnbendFeatureService;
@@ -487,6 +489,22 @@ export class PartFeatureDialogs {
       // edge; a curve object whole. A sketch's or a curve's timeline row is
       // taken whole. A click on the arrow the dialog draws on the model is
       // the overlay's (it keeps the other side), never a pick.
+      claims: {
+        click: (d) => d.isPicking,
+        contextMenu: (d) => d.isPicking,
+        doubleClick: (d) => d.isPicking,
+      },
+      timelinePicks: true,
+      sketchPicks: true,
+    }));
+    registry.register(new ServiceDialog('jog', s.jog, {
+      edit: { rowTypes: ['jog'], kind: 'jog', open: (t, p, i) => s.jog.enterEdit(t, p, i) },
+      picking: (d) => d.isPicking,
+      // One row, the line, as a bend's: on a sketch's wire the line drawn
+      // there, written through its sketch; a straight edge as that edge; a
+      // curve object whole. A sketch's or a curve's timeline row is taken
+      // whole. A click on the arrow the dialog draws on the model is the
+      // overlay's (it keeps the other side), never a pick.
       claims: {
         click: (d) => d.isPicking,
         contextMenu: (d) => d.isPicking,

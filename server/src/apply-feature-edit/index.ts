@@ -113,6 +113,25 @@ export {
   type BendRow,
 } from './features/bend.ts';
 export {
+  FIXED_LENGTH,
+  JOG_CALLEE,
+  JOG_DEFAULT_ANGLE,
+  JOG_EXPORTS,
+  JOG_KEEP,
+  JOG_KEEPS,
+  JOG_MEASURE,
+  JOG_MEASURES,
+  JOG_ROWS,
+  jogOptionsError,
+  renderJogStatement,
+  type JogEdit,
+  type JogEditOptions,
+  type JogKeep,
+  type JogMeasureWord,
+  type JogOptions,
+  type JogRow,
+} from './features/jog.ts';
+export {
   HEM_CALLEE,
   HEM_POSITION,
   HEM_POSITIONS,

@@ -41,6 +41,7 @@ import { SplitSeeds } from '../split-seeds.ts';
 import { BridgeEnds } from '../features/bridge.ts';
 import { FILL_EXPORTS } from '../features/fill.ts';
 import { BEND_EXPORTS } from '../features/bend.ts';
+import { JOG_EXPORTS } from '../features/jog.ts';
 import { SurfaceProfiles } from '../features/surface-profile.ts';
 import { RegionDeclarations } from '../region-declarations.ts';
 import { FeatureCallees, type FeatureCalleeSource } from '../producers/callees.ts';
@@ -204,6 +205,16 @@ async function applyFeatureEditTransform(
   // their sketches first; the statement then names each by its export.
   if (BEND_EXPORTS.needsStaging(spec)) {
     const staged = await BEND_EXPORTS.prepare(code, spec);
+    if ('error' in staged) {
+      return { newCode: code, error: staged.error };
+    }
+    const result = await applyFeatureEditTransform(staged.code, staged.spec, context);
+    return result.error ? { newCode: code, error: result.error } : result;
+  }
+
+  // So is a jog's line.
+  if (JOG_EXPORTS.needsStaging(spec)) {
+    const staged = await JOG_EXPORTS.prepare(code, spec);
     if ('error' in staged) {
       return { newCode: code, error: staged.error };
     }

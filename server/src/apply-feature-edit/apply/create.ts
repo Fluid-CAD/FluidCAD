@@ -41,6 +41,7 @@ import { tabCreateError } from '../features/tab.ts';
 import { flangeCreateError } from '../features/flange.ts';
 import { contourFlangeCreateError } from '../features/contour-flange.ts';
 import { bendCreateError } from '../features/bend.ts';
+import { jogCreateError } from '../features/jog.ts';
 import { hemCreateError } from '../features/hem.ts';
 import { cutoutCreateError } from '../features/cutout.ts';
 import { UNBEND_CALLEE, rebendCreateError, renderCreatedUnbend, unbendCreateError } from '../features/unbend.ts';
@@ -309,6 +310,14 @@ export async function applyCreateEdit(
     // each a bound producer or an edge selector part; a literal the engine
     // refuses is refused as it refuses it.
     const refusal = bendCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
+    }
+  } else if (spec.feature === 'jog') {
+    // The line one curve pick — a sketch line staged into its export — a
+    // bound producer or an edge selector part; a literal the engine refuses
+    // is refused as it refuses it.
+    const refusal = jogCreateError(spec);
     if (refusal) {
       return { newCode: code, error: refusal };
     }

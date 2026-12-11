@@ -41,6 +41,7 @@ import { parseTabChain } from '../features/tab.ts';
 import { parseFlangeChain } from '../features/flange.ts';
 import { parseContourFlangeChain } from '../features/contour-flange.ts';
 import { parseBendChain } from '../features/bend.ts';
+import { parseJogChain } from '../features/jog.ts';
 import { parseHemChain } from '../features/hem.ts';
 import { parseCutoutChain } from '../features/cutout.ts';
 import { parseRebendChain, parseUnbendChain } from '../features/unbend.ts';
@@ -420,6 +421,10 @@ export function parseFeatureChain(
 
   if (feature === 'bend') {
     return parseBendChain(args, recognized, start, end);
+  }
+
+  if (feature === 'jog') {
+    return parseJogChain(args, recognized, start, end);
   }
 
   if (feature === 'hem') {

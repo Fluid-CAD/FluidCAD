@@ -217,6 +217,20 @@ describe('ToolIndex', () => {
     }
   });
 
+  it('finds the sheet metal Jog by what other CAD tools call a step of two opposite bends, Bend still first for a fold', () => {
+    const index = new ToolIndex();
+    fake(index, 'part:jog', 'Jog', { tip: 'Step a wall along a line drawn on it: two opposite bends', bench: 'Sheet Metal' });
+    fake(index, 'part:bend', 'Bend', { tip: 'Fold a wall along a line drawn on it', bench: 'Sheet Metal' });
+    fake(index, 'part:flange', 'Flange', { tip: 'Bend a wall up from an edge of a wall', bench: 'Sheet Metal' });
+    fake(index, 'part:offset-curve', 'Offset', { tip: 'Offset a curve' });
+    fake(index, 'part:sheet-metal-rules', 'Rules', { tip: 'Set the sheet thickness, bend radius, K-factor and reliefs of the part', bench: 'Sheet Metal' });
+    for (const query of ['jog', 'joggle', 'offset bend', 'step', 'z bend']) {
+      expect(index.search(query).map(m => m.tool.id)[0], query).toBe('part:jog');
+    }
+    expect(index.search('fold').map(m => m.tool.id)[0]).toBe('part:bend');
+    expect(index.search('bend').map(m => m.tool.id)[0]).toBe('part:bend');
+  });
+
   it('finds the sheet metal Hem by what other CAD tools call a border folded back on itself, Bend still first for a fold', () => {
     const index = new ToolIndex();
     fake(index, 'part:hem', 'Hem', { tip: 'Fold the border of a wall back on itself', bench: 'Sheet Metal' });

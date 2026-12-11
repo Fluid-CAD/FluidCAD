@@ -20,6 +20,7 @@ import { Cutout } from "../features/sheet-metal/cutout.js";
 import { Bend } from "../features/sheet-metal/bend.js";
 import { Unbend } from "../features/sheet-metal/unbend.js";
 import { Rebend } from "../features/sheet-metal/rebend.js";
+import { Jog } from "../features/sheet-metal/jog.js";
 import { Thicken } from "../features/thicken.js";
 import { Helix } from "../features/helix.js";
 import { AxisObjectBase } from "../features/axis-renderable-base.js";
@@ -150,6 +151,12 @@ export type FeatureSources =
    * solid.
    */
   | { feature: 'bend'; lines: SourceSlot[] }
+  /**
+   * A jog: its line, one slot in a list as a bend's lines are (the row the
+   * dialog keeps), resolved as a bend's lines resolve
+   * ({@link SourceResolver.curveOperandSlot}).
+   */
+  | { feature: 'jog'; line: SourceSlot[] }
   /**
    * A hem: the edges it folds — or the narrow faces picked for them —,
    * every edge of every operand of its argument in order, as viewport
@@ -540,6 +547,13 @@ export function resolveFeatureSources(
         ok: true,
         feature: 'bend',
         lines: feature.lineOperands.map(operand => resolver.curveOperandSlot(operand)),
+      };
+    }
+    if (feature instanceof Jog) {
+      return {
+        ok: true,
+        feature: 'jog',
+        line: [resolver.curveOperandSlot(feature.lineOperand)],
       };
     }
     // Hem extends ExtrudeBase — its case must come first.

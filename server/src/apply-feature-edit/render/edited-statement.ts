@@ -52,6 +52,7 @@ import { renderEditedTab } from '../features/tab.ts';
 import { renderEditedFlange } from '../features/flange.ts';
 import { renderEditedContourFlange } from '../features/contour-flange.ts';
 import { renderEditedBend } from '../features/bend.ts';
+import { renderEditedJog } from '../features/jog.ts';
 import { renderEditedHem } from '../features/hem.ts';
 import { renderEditedCutout } from '../features/cutout.ts';
 import { renderEditedRebend, renderEditedUnbend } from '../features/unbend.ts';
@@ -651,6 +652,9 @@ export function renderEditedStatement(
   }
   if (parsed.feature === 'bend') {
     return renderEditedBend(parsed, spec, varFor);
+  }
+  if (parsed.feature === 'jog') {
+    return renderEditedJog(parsed, spec, varFor);
   }
   if (parsed.feature === 'hem') {
     return renderEditedHem(parsed, spec, varFor);

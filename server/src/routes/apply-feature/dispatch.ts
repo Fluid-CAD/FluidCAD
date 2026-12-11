@@ -30,6 +30,7 @@ import { handleOffsetSurface } from './handlers/offset-surface.ts';
 import { handleFill } from './handlers/fill.ts';
 import { handleDeleteFace } from './handlers/delete-face.ts';
 import { handleBend } from './handlers/bend.ts';
+import { handleJog } from './handlers/jog.ts';
 import { handleLoft } from './handlers/loft.ts';
 import { handlePlane } from './handlers/plane.ts';
 import { handleRepeat } from './handlers/repeat.ts';
@@ -333,6 +334,14 @@ export function registerApplyFeatureEndpoint(router: Router, services: ApplyFeat
     // angle, flip, kept side, alignment, radius and K-factor as chains.
     if (feature === 'bend') {
       await handleBend(ctx, req, res);
+      return;
+    }
+
+    // The jog — `jog(line, offset)` — takes one row holding one curve pick,
+    // as a bend's lines row holds its lines, then its offset and its
+    // measure, angle, flip, kept side, fixed length, radius and K-factor.
+    if (feature === 'jog') {
+      await handleJog(ctx, req, res);
       return;
     }
 

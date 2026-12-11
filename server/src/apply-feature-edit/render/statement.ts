@@ -36,6 +36,7 @@ import { renderCreatedTab } from '../features/tab.ts';
 import { renderCreatedFlange } from '../features/flange.ts';
 import { CONTOUR_FLANGE_CALLEE, renderCreatedContourFlange } from '../features/contour-flange.ts';
 import { renderBendStatement } from '../features/bend.ts';
+import { renderJogStatement } from '../features/jog.ts';
 import { renderCreatedHem } from '../features/hem.ts';
 import { renderCreatedCutout } from '../features/cutout.ts';
 import { renderCreatedRebend, renderCreatedUnbend } from '../features/unbend.ts';
@@ -164,6 +165,9 @@ export function buildStatement(
   }
   if (spec.feature === 'bend') {
     return renderBendStatement(spec.bend!, spec.parts, i => bindings[i].varName);
+  }
+  if (spec.feature === 'jog') {
+    return renderJogStatement(spec.jog!, spec.parts, i => bindings[i].varName);
   }
   if (spec.feature === 'hem') {
     return renderCreatedHem(spec.hem!, spec.parts, i => bindings[i].varName);

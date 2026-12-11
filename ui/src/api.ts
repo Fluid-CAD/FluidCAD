@@ -695,6 +695,7 @@ export type FeatureGhostRequest =
   | UnbendGhostRequest
   | RebendGhostRequest
   | BendGhostRequest
+  | JogGhostRequest
   | HoleGhostRequest
   | RevolveGhostRequest
   | SweepGhostRequest
@@ -1075,6 +1076,43 @@ export type BendGhostRequest = {
   radius: ValueExpr | null;
   kFactor: ValueExpr | null;
   /** Edit mode: the edited bend's own call site. */
+  exclude?: { filePath: string; line: number };
+};
+
+/**
+ * The step a jog would make along its line, as the build makes it: the
+ * faces it makes or moves (the two bends, the middle wall and the far side,
+ * in their place), as one body; the rest of the part is the scene's. The
+ * offset, the angle, the radius and the K-factor go as the fields hold them
+ * — a number or an expression the server resolves where the statement
+ * sits; the angle is 90 where the dialog leaves it blank. Jog takes no
+ * operation. An edit sends the edited statement's call site (`exclude`), so
+ * the line and the wall are read as they were just before it: the applied
+ * jog took the line and stepped the wall the scene holds.
+ *
+ * The answer's `derived` carries the line as the build read it, as a bend's
+ * does for one line ({@link BendGhostRequest}): `lineCount` (1), then
+ * `middleX/Y/Z`, `fixedX/Y/Z`, `normalX/Y/Z` and `length`, also with the
+ * `line0.` prefix; and the layout: `minimum`, the smallest offset of this
+ * measure, angle and radius, and `added`, how much longer the flat gets (0
+ * while material is preserved). A build the engine refuses — an offset too
+ * small for the two bends, a jog that runs off its wall — comes back as a
+ * `surface` refusal in the dialog's words.
+ */
+export type JogGhostRequest = {
+  feature: 'jog';
+  /** The line row's one pick: a sketch line by its own statement, a curve whole by its statement, a straight edge by its viewport address. */
+  line: GhostOperandRef[];
+  offset: ValueExpr;
+  measure: JogMeasure;
+  angle: ValueExpr;
+  flip: boolean;
+  keep: JogKeep;
+  fixedLength: boolean;
+  /** The statement's own radius and K-factor; null follows the rules. */
+  radius: ValueExpr | null;
+  kFactor: ValueExpr | null;
+  /** Edit mode: the edited jog's own call site. */
   exclude?: { filePath: string; line: number };
 };
 
@@ -4164,6 +4202,82 @@ export async function applyBend(options: BendApplyOptions): Promise<ApplyFeature
 }
 
 // ---------------------------------------------------------------------------
+// Jog (sheet metal)
+// ---------------------------------------------------------------------------
+
+/** Which side of a jog's line stays where it is: the one with more material, or the other. */
+export type JogKeep = 'larger' | 'other';
+
+/**
+ * What a jog's offset is measured between: the two skins that face each
+ * other across the step (inside), the skins on the same side of the sheet —
+ * how far the sheet moves — (outside), or the two outermost skins (overall).
+ */
+export type JogMeasure = 'inside' | 'outside' | 'overall';
+
+/** The sides a jog keeps, the default first. */
+export const JOG_KEEPS: readonly JogKeep[] = ['larger', 'other'];
+
+/** What a jog's offset may be measured between, the default first. */
+export const JOG_MEASURES: readonly JogMeasure[] = ['inside', 'outside', 'overall'];
+
+/** The jog options the dialog edits, restated whole by a create and by an edit: each left at its default writes no chain. */
+export type JogOptionValues = {
+  /** How far the far side steps — the call's second argument, always written. */
+  offset: ValueExpr;
+  measure: JogMeasure;
+  /** Null writes no `.angle()`, as a literal 90 does. */
+  angle: ValueExpr | null;
+  flip: boolean;
+  keep: JogKeep;
+  /** The far side keeps its place and the flat grows (`.fixedLength()`); false preserves material. */
+  fixedLength: boolean;
+  /** This jog's own radius and K-factor; null follows the rules. */
+  radius: ValueExpr | null;
+  kFactor: ValueExpr | null;
+  /** Declarations the dialog's expression fields committed (`o = 5`). */
+  newVariables?: NewVariable[];
+};
+
+export type JogApplyOptions = JogOptionValues & {
+  /**
+   * The line row's one pick: a line of a sketch on its own (its sketch and
+   * its own statement), a curve whole by statement, a straight edge by
+   * viewport address. Exactly one: the server refuses two (400).
+   */
+  line: OperandInputRef[];
+  /** Render the statement preview without applying. */
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Ask the server to write (or, with `preview`, just render) a jog —
+ * `jog(line, offset)`, named `Jog n`, then `.measure()`, `.angle()`,
+ * `.flip()`, `.keep('other')`, `.fixedLength()`, `.radius()` and
+ * `.kFactor()`, each only when set. A line of a sketch is exported from its
+ * sketch first and written through it (`s.geometries.l1`); an edge is
+ * written as a selector of the statement that made it. Same endpoint and
+ * response shape as {@link applyFeature}.
+ */
+export async function applyJog(options: JogApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'jog',
+    line: options.line,
+    offset: options.offset,
+    measure: options.measure,
+    angle: options.angle,
+    flip: options.flip,
+    keep: options.keep,
+    fixedLength: options.fixedLength,
+    radius: options.radius,
+    kFactor: options.kFactor,
+    newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
+// ---------------------------------------------------------------------------
 // Hole
 // ---------------------------------------------------------------------------
 
@@ -5521,6 +5635,8 @@ export type FeatureSourcesResult =
    * on the pre-statement solid.
    */
   | { ok: true; feature: 'bend'; lines: SourceSlotRef[] }
+  /** A jog: its line, one slot in a list as a bend's lines are — a sketch line by its own statement, a curve by its statement, an edge as viewport entities on the pre-statement solid. */
+  | { ok: true; feature: 'jog'; line: SourceSlotRef[] }
   /**
    * A hole: its placements in argument order — a connector by its statement,
    * anything else opaque — plus the solid statements its `.scope(…)` names.
@@ -6180,6 +6296,32 @@ export type ParsedFeatureStatement =
       radiusText: string | null;
       kFactorText: string | null;
       /** The `.rules(…)` argument as written, or null when the bend follows the part's rules. */
+      rulesText: string | null;
+    }
+  | {
+      /** The jog, `jog(line, offset)`. */
+      feature: 'jog';
+      /** The line, verbatim: the first argument, one operand. */
+      lineTexts: string[];
+      /** The statement the line names, by call site, or null (same length). */
+      lineRefs: ({ line: number; column: number } | null)[];
+      /** The argument as written — what a kept row writes back. */
+      lineArg: string;
+      /** The offset — a number, or the expression computing it — and as written. */
+      offset: ValueExpr;
+      offsetArg: string;
+      /** What the offset is measured between: 'inside' when `.measure()` is absent. */
+      measure: JogMeasure;
+      /** The `.angle()` argument as written; null when absent (90). */
+      angleText: string | null;
+      flip: boolean;
+      /** The side that stays: 'larger' when `.keep()` is absent. */
+      keep: JogKeep;
+      /** `.fixedLength()`; false preserves material. */
+      fixedLength: boolean;
+      radiusText: string | null;
+      kFactorText: string | null;
+      /** The `.rules(…)` argument as written, or null when the jog follows the part's rules. */
       rulesText: string | null;
     }
   | {
@@ -6910,6 +7052,40 @@ export async function applyBendEdit(
     flip: options.flip,
     keep: options.keep,
     align: options.align,
+    radius: options.radius,
+    kFactor: options.kFactor,
+    newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type JogEditOptions = JogOptionValues & EditSessionFields & {
+  /**
+   * The line picked anew, exactly one; omitted keeps the statement's own
+   * argument as written. An edge needs `before`.
+   */
+  line?: OperandEditRef[];
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/** Rewrite the jog statement at `edit` in place: the offset and every option restated; its `.rules(…)` and its trailing `.name(…)` stay as written. */
+export async function applyJogEdit(
+  edit: FeatureEditTarget,
+  options: JogEditOptions,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'jog',
+    edit,
+    expectedStatement: options.expectedStatement,
+    before: options.before,
+    line: options.line,
+    offset: options.offset,
+    measure: options.measure,
+    angle: options.angle,
+    flip: options.flip,
+    keep: options.keep,
+    fixedLength: options.fixedLength,
     radius: options.radius,
     kFactor: options.kFactor,
     newVariables: options.newVariables,

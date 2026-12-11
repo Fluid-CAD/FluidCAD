@@ -75,6 +75,12 @@ describe('icon artwork', () => {
     expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([64, 64]);
   });
 
+  it('shows a jog row with its own artwork, 64 px like the rest of the set', () => {
+    expect(resolveIconName('jog', 'jog')).toBe('jog');
+    const png = readFileSync(iconPath('jog'));
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([64, 64]);
+  });
+
   it('shows a hem row with its own artwork, 64 px like the rest of the set', () => {
     expect(resolveIconName('hem', 'hem')).toBe('hem');
     const png = readFileSync(iconPath('hem'));

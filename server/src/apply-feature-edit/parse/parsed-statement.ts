@@ -22,6 +22,7 @@ import type { FlangeMeasure, FlangePosition } from '../../../../lib/dist/feature
 import type { FlangeOperation, ParsedFlangePlacement } from '../features/flange.ts';
 import type { ContourFlangeOperation, ContourFlangeSide, ParsedContourFlangeExtent } from '../features/contour-flange.ts';
 import type { BendAlign, BendKeep } from '../features/bend.ts';
+import type { JogKeep, JogMeasureWord } from '../features/jog.ts';
 import type { HemPosition, HemType } from '../../../../lib/dist/oc/sheet-metal/hem-section.js';
 import type { TabOperation, TabSide } from '../features/tab.ts';
 import type { CutoutExtent, CutoutThrough } from '../features/cutout.ts';
@@ -30,7 +31,7 @@ import type { RegionName, ValueExpr } from '../value-expr.ts';
 import type { BooleanSlot, ChoiceSlot, TextSlot } from '../value-slots.ts';
 
 /** Feature kinds whose statements the edit dialogs can rewrite in place. */
-export type EditableFeatureKind = 'extrude' | 'sweep' | 'loft' | 'shell' | 'fillet' | 'chamfer' | 'revolve' | 'text' | 'wrap' | 'sketch' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'plane' | 'offset' | 'project' | 'rib' | 'connector' | 'hole' | 'split' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face' | 'sheet-metal-rules' | 'tab' | 'flange' | 'contour-flange' | 'bend' | 'hem' | 'cutout' | 'unbend' | 'rebend';
+export type EditableFeatureKind = 'extrude' | 'sweep' | 'loft' | 'shell' | 'fillet' | 'chamfer' | 'revolve' | 'text' | 'wrap' | 'sketch' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'plane' | 'offset' | 'project' | 'rib' | 'connector' | 'hole' | 'split' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face' | 'sheet-metal-rules' | 'tab' | 'flange' | 'contour-flange' | 'bend' | 'jog' | 'hem' | 'cutout' | 'unbend' | 'rebend';
 
 /**
  * A statement's parsed `.scope(…)` chain, shared by every feature that
@@ -473,6 +474,32 @@ export type ParsedFeatureStatement =
     rulesText: string | null;
   }
   | {
+    feature: 'jog';
+    /** The line, verbatim: the first argument, one operand. */
+    lineTexts: string[];
+    /** The statement the line names, by call site, or null (same length as `lineTexts`). */
+    lineRefs: ({ line: number; column: number } | null)[];
+    /** The argument as written — what a kept row writes back. */
+    lineArg: string;
+    /** The offset — a number, or the expression computing it — and as written. */
+    offset: ValueExpr;
+    offsetArg: string;
+    /** 'inside' when `.measure()` is absent. */
+    measure: JogMeasureWord;
+    /** The argument of `.angle(…)` as written; null when the chain is absent (90). */
+    angleText: string | null;
+    flip: boolean;
+    /** 'larger' when `.keep()` is absent. */
+    keep: JogKeep;
+    /** `.fixedLength()`; false preserves material. */
+    fixedLength: boolean;
+    /** The arguments of `.radius(…)` and `.kFactor(…)` as written; null when the rules give them. */
+    radiusText: string | null;
+    kFactorText: string | null;
+    /** The argument of `.rules(…)`, kept as written by an edit; null when the chain is absent. */
+    rulesText: string | null;
+  }
+  | {
     feature: 'sheet-metal-rules';
     /** The thickness — a number, or the expression computing it. */
     thickness: ValueExpr;
@@ -895,6 +922,7 @@ const EDITABLE_CALLEES: Record<string, EditableFeatureKind> = {
   flange: 'flange',
   contourFlange: 'contour-flange',
   bend: 'bend',
+  jog: 'jog',
   hem: 'hem',
   cutout: 'cutout',
   unbend: 'unbend',
@@ -1102,6 +1130,7 @@ export const DISPLAY_TYPE_BY_CALLEE: Record<string, string> = {
   flange: 'Flange',
   contourFlange: 'Contour Flange',
   bend: 'Bend',
+  jog: 'Jog',
   hem: 'Hem',
   cutout: 'Cut-out',
   unbend: 'Unbend',
@@ -1263,6 +1292,11 @@ export const OPTION_MEMBERS: Record<EditableFeatureKind, Set<string>> = {
   // be kept: no dialog writes it. `.name()` and friends are unrecognized
   // members and survive verbatim.
   bend: new Set(['angle', 'flip', 'keep', 'align', 'radius', 'kFactor', 'rules']),
+  // The line and the offset are the root call's arguments; every other
+  // option is a chain, read in any order and written in this one.
+  // `.rules()` is read to be kept: no dialog writes it. `.name()` and
+  // friends are unrecognized members and survive verbatim.
+  jog: new Set(['measure', 'angle', 'flip', 'keep', 'fixedLength', 'radius', 'kFactor', 'rules']),
   // The length and the edges are the root call's arguments; every other
   // option is a chain, read in any order and written in this one.
   // `.rules()` is read to be kept: no dialog writes it. `.from()`,

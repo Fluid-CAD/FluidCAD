@@ -34,9 +34,14 @@ const PRODUCER_CALLEES = new Set([
  * `fill(…)` and a split a `split(…)`, each of one form. A delete face is a
  * `deleteFace(…)`, bound for the caps it made (`df.capFaces()`) and the rim
  * it left open (`df.boundaryEdges()`). A bend is a `bend(…)`, bound for
- * the bends it made (`bd.bendFaces()`) and the faces it moved
- * (`bd.movedFaces()`). An unbend is an `unbend(…)`, bound for the rebend
- * that folds it back (`rebend(ub)`).
+ * the bends it made (`bd.bendFaces()`), the faces it moved
+ * (`bd.movedFaces()`) and the two walls its line left, each by skin
+ * (`bd.fixedWall()`, `bd.farWall("back")`). A jog is a `jog(…)`, bound for
+ * the bends it made (`jg.bendFaces()`) and its three walls
+ * (`jg.fixedWall()`, `jg.middleWall()`, `jg.farWall()`): a click on a wall
+ * after a fold is written through the fold, since the face its line was
+ * drawn on no longer names one plane. An unbend is an `unbend(…)`, bound
+ * for the rebend that folds it back (`rebend(ub)`).
  */
 const RESULT_PRODUCER_CALLEES: Record<string, string[]> = {
   helix: ['helix'],
@@ -50,6 +55,7 @@ const RESULT_PRODUCER_CALLEES: Record<string, string[]> = {
   split: ['split'],
   'delete-face': ['deleteFace'],
   bend: ['bend'],
+  jog: ['jog'],
   unbend: ['unbend'],
 };
 
@@ -83,7 +89,8 @@ const REPEAT_TARGET_CALLEES = new Set([
   'deleteFace',
   // A bend holds the sheet metal part it folded, as a flange holds the
   // part it grew; an unbend and a rebend hold it laid flat and folded back.
-  'bend', 'unbend', 'rebend',
+  // A jog holds the part it stepped, as a bend does.
+  'bend', 'unbend', 'rebend', 'jog',
 ]);
 
 /**

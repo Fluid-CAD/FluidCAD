@@ -57,7 +57,8 @@ import { Flange, type EdgeToolNames } from "../features/sheet-metal/flange.js";
 import { ContourFlange } from "../features/sheet-metal/contour-flange.js";
 import { Hem } from "../features/sheet-metal/hem.js";
 import type { HemPosition, HemType } from "../oc/sheet-metal/hem-section.js";
-import { Bend, type BendLineRead } from "../features/sheet-metal/bend.js";
+import { Bend, type BendLineRead, type LineWords } from "../features/sheet-metal/bend.js";
+import { Jog } from "../features/sheet-metal/jog.js";
 import { Cutout, type CutoutThrough, type CutoutTools } from "../features/sheet-metal/cutout.js";
 import { Unbend } from "../features/sheet-metal/unbend.js";
 import { Rebend } from "../features/sheet-metal/rebend.js";
@@ -72,6 +73,7 @@ import { SheetMetalRules, type CornerReliefType } from "../features/sheet-metal/
 import { SheetMetalPart } from "../features/sheet-metal/sheet-metal-part.js";
 import { BuildError } from "../common/build-error.js";
 import { StripRefusal } from "../oc/sheet-metal/fold-ops.js";
+import { JogRefusal } from "../oc/sheet-metal/jog-ops.js";
 import { describeError } from "../common/describe-error.js";
 import {
   HelixSourceKind, resolveHelixEdgeSource, resolveHelixFaceSource,
@@ -143,6 +145,7 @@ export type FeatureGhostRequest =
   | ContourFlangeGhostRequest
   | HemGhostRequest
   | BendGhostRequest
+  | JogGhostRequest
   | CutoutGhostRequest
   | UnbendGhostRequest
   | RebendGhostRequest
@@ -437,6 +440,41 @@ export type BendGhostRequest = {
   radius: number | null;
   kFactor: number | null;
   /** Edit mode: the edited bend's own call site. */
+  exclude?: { filePath: string; line: number };
+};
+
+/**
+ * The jog — `jog(line, offset)`: the wall stepped along the line, as the
+ * build steps it. The answer is every face the statement makes or moves
+ * (the two bends, the middle wall and the far side, in their place), as one
+ * body. What the build refuses — an offset too small for the two bends
+ * (naming the smallest), a jog that runs off its wall or into a bend
+ * (naming the offset or the side that fits) — is refused here in its words.
+ *
+ * The answer's `derived` carries the line as the build read it, for the
+ * dialog's glyph on the model, as a bend's does for one line: `lineCount`
+ * (1), `middleX/Y/Z`, `fixedX/Y/Z`, `normalX/Y/Z`, `length` (also with the
+ * `line0.` prefix), and the layout: `minimum` (the smallest offset of this
+ * measure), `added` (how much longer the flat grows, 0 while material is
+ * preserved).
+ *
+ * In edit mode `exclude` names the edited jog's own call site: the line
+ * and the wall read as of just before it.
+ */
+export type JogGhostRequest = {
+  feature: 'jog';
+  /** The line row's pick: one sketch line by its own statement, or a straight edge of a wall by its viewport address. */
+  line: GhostOperandRef[];
+  offset: number;
+  measure: 'inside' | 'outside' | 'overall';
+  angle: number;
+  flip: boolean;
+  keep: 'larger' | 'other';
+  fixedLength: boolean;
+  /** The statement's own radius and K-factor; null follows the rules. */
+  radius: number | null;
+  kFactor: number | null;
+  /** Edit mode: the edited jog's own call site. */
   exclude?: { filePath: string; line: number };
 };
 
@@ -1557,6 +1595,9 @@ function buildFeatureGhostInUnit(
   }
   if (request.feature === 'bend') {
     return meshGhostBodies(buildBendGhost(scene, request), meshConfig);
+  }
+  if (request.feature === 'jog') {
+    return meshGhostBodies(buildJogGhost(scene, request), meshConfig);
   }
   if (request.feature === 'cutout') {
     return meshGhostBodies(buildCutoutGhost(scene, request), meshConfig);
@@ -4532,46 +4573,10 @@ function buildBendGhost(scene: Scene, request: BendGhostRequest): GhostBuild {
   }
   const scratch: Shape[] = [];
   try {
-    const objects = GhostScene.allObjects(scene);
-    const blocked = builtFrom(scene, request.exclude);
-    const asOf = blocked ? new Set(objects.filter(obj => !blocked.has(obj))) : undefined;
-    // An object's shapes as the bend sees them: now, or as of just before the edited bend (its hard removals only).
-    const shapesOf = (obj: SceneObject): Shape[] => asOf
-      ? obj.getShapes({ includeDisplayHidden: true }, undefined, asOf)
-      : obj.getShapes();
-    const bodies = blocked
-      ? objects.filter(obj => !obj.isContainer() && !blocked.has(obj))
-        .flatMap(holder => shapesOf(holder).filter(body => body.isSolid()).map(body => ({ holder, body })))
-      : heldBodiesOf(objects).filter(({ body }) => body.isSolid());
-    const found: { solid: Solid; line: BendLineRead }[] = [];
-    const missing = (): GhostBuild => {
+    const found = ghostLines(scene, request.lines, request.exclude, scratch, Bend.WORDS);
+    if (!found) {
       for (const shape of scratch) shape.dispose();
       return { reason: 'That line is not in the rendered scene.' };
-    };
-    for (const ref of request.lines) {
-      if (ref.kind === 'statement') {
-        // A sketch line, or any statement holding edges: each of its edges is a line of the bend, as the build reads it.
-        // Read as of before the edited bend, the line it took still holds its edge; a sketch taken whole holds its lines'.
-        const holder = asOf
-          ? objectsAt(scene, ref).find(obj => shapesOf(obj).some(shape => shape.isEdge() || shape.isWire())) ?? null
-          : curveRowHolder(scene, ref);
-        const edges = holder ? Bend.edgesOf(shapesOf(holder)).filter(shape => shape.isEdge()) : [];
-        if (!holder || edges.length === 0) {
-          return missing();
-        }
-        for (const edge of edges) {
-          found.push(Bend.locateDrawn(holder, edge, bodies));
-        }
-      } else if (ref.kind === 'edge') {
-        const edge = resolvePickedEdge(scene, ref, scratch);
-        const owner = objects.find(obj => shapesOf(obj).some(shape => shape.id === ref.shapeId));
-        if (!edge || !owner) {
-          return missing();
-        }
-        found.push(Bend.locateDrawn(owner, edge, bodies));
-      } else {
-        return missing();
-      }
     }
     const solid = found[0].solid;
     if (found.some(entry => entry.solid !== solid)) {
@@ -4596,21 +4601,7 @@ function buildBendGhost(scene: Scene, request: BendGhostRequest): GhostBuild {
       const preview = Bend.previewOf(run);
       scratch.push(run.solid);
       const derived: Record<string, FeatureScalar> = { lineCount: run.placements.length };
-      run.placements.forEach((placement, at) => {
-        const fixed = placement.towardsMoving.negate();
-        const values: Record<string, number> = {
-          middleX: placement.middle.x, middleY: placement.middle.y, middleZ: placement.middle.z,
-          fixedX: fixed.x, fixedY: fixed.y, fixedZ: fixed.z,
-          normalX: placement.normal.x, normalY: placement.normal.y, normalZ: placement.normal.z,
-          length: placement.length,
-        };
-        for (const [name, value] of Object.entries(values)) {
-          derived[`line${at}.${name}`] = value;
-          if (at === 0) {
-            derived[name] = value;
-          }
-        }
-      });
+      run.placements.forEach((placement, at) => lineDerived(derived, at, placement));
       return { solids: [preview], scratch, derived };
     } finally {
       run.dispose();
@@ -4620,6 +4611,142 @@ function buildBendGhost(scene: Scene, request: BendGhostRequest): GhostBuild {
     if (err instanceof BuildError) {
       // A strip that does not fit names the alignment that would as the dialog's tab reads.
       return { reason: err instanceof StripRefusal ? err.forDialog : err.diagnostic, surface: true };
+    }
+    throw err;
+  }
+}
+
+/** One line of a fold's preview in `derived`, for the dialog's glyph: `line<at>.` keys, the first line's also bare. */
+function lineDerived(
+  derived: Record<string, FeatureScalar>,
+  at: number,
+  placement: { middle: Point; towardsMoving: Vector3d; normal: Vector3d; length: number },
+): void {
+  const fixed = placement.towardsMoving.negate();
+  const values: Record<string, number> = {
+    middleX: placement.middle.x, middleY: placement.middle.y, middleZ: placement.middle.z,
+    fixedX: fixed.x, fixedY: fixed.y, fixedZ: fixed.z,
+    normalX: placement.normal.x, normalY: placement.normal.y, normalZ: placement.normal.z,
+    length: placement.length,
+  };
+  for (const [name, value] of Object.entries(values)) {
+    derived[`line${at}.${name}`] = value;
+    if (at === 0) {
+      derived[name] = value;
+    }
+  }
+}
+
+/**
+ * The lines a fold's preview names, read as the build reads them: each
+ * sketch line or statement edge by its statement, each picked edge by its
+ * viewport address, on the wall it lies on. In edit mode (`exclude`) the
+ * lines and the solids read as of just before the edited statement. Null
+ * when a pick is not in the rendered scene; the build's refusals throw.
+ */
+function ghostLines(
+  scene: Scene,
+  refs: GhostOperandRef[],
+  exclude: { filePath: string; line: number } | undefined,
+  scratch: Shape[],
+  words: LineWords,
+): { solid: Solid; line: BendLineRead }[] | null {
+  const objects = GhostScene.allObjects(scene);
+  const blocked = builtFrom(scene, exclude);
+  const asOf = blocked ? new Set(objects.filter(obj => !blocked.has(obj))) : undefined;
+  // An object's shapes as the fold sees them: now, or as of just before the edited statement (its hard removals only).
+  const shapesOf = (obj: SceneObject): Shape[] => asOf
+    ? obj.getShapes({ includeDisplayHidden: true }, undefined, asOf)
+    : obj.getShapes();
+  const bodies = blocked
+    ? objects.filter(obj => !obj.isContainer() && !blocked.has(obj))
+      .flatMap(holder => shapesOf(holder).filter(body => body.isSolid()).map(body => ({ holder, body })))
+    : heldBodiesOf(objects).filter(({ body }) => body.isSolid());
+  const found: { solid: Solid; line: BendLineRead }[] = [];
+  for (const ref of refs) {
+    if (ref.kind === 'statement') {
+      // A sketch line, or any statement holding edges: each of its edges is a line, as the build reads it.
+      // Read as of before the edited statement, the line it took still holds its edge; a sketch taken whole holds its lines'.
+      const holder = asOf
+        ? objectsAt(scene, ref).find(obj => shapesOf(obj).some(shape => shape.isEdge() || shape.isWire())) ?? null
+        : curveRowHolder(scene, ref);
+      const edges = holder ? Bend.edgesOf(shapesOf(holder)).filter(shape => shape.isEdge()) : [];
+      if (!holder || edges.length === 0) {
+        return null;
+      }
+      for (const edge of edges) {
+        found.push(Bend.locateDrawn(holder, edge, bodies, words));
+      }
+    } else if (ref.kind === 'edge') {
+      const edge = resolvePickedEdge(scene, ref, scratch);
+      const owner = objects.find(obj => shapesOf(obj).some(shape => shape.id === ref.shapeId));
+      if (!edge || !owner) {
+        return null;
+      }
+      found.push(Bend.locateDrawn(owner, edge, bodies, words));
+    } else {
+      return null;
+    }
+  }
+  return found;
+}
+
+/**
+ * A jog's preview: the jog the build makes, on the solid its line is on,
+ * read as the build reads it — the faces it makes or moves shown as one
+ * body. In edit mode (`exclude`) the line and the solids read as of just
+ * before the edited jog.
+ */
+function buildJogGhost(scene: Scene, request: JogGhostRequest): GhostBuild {
+  if (request.line.length === 0) {
+    return { reason: 'Pick a line drawn on a wall, or a straight edge of one.' };
+  }
+  const scratch: Shape[] = [];
+  try {
+    const found = ghostLines(scene, request.line, request.exclude, scratch, Jog.WORDS);
+    if (!found) {
+      for (const shape of scratch) shape.dispose();
+      return { reason: 'That line is not in the rendered scene.' };
+    }
+    if (found.length !== 1) {
+      throw new BuildError(`jog() takes one line; got ${found.length}.`, "Pick one line of the sketch.");
+    }
+    const [{ solid, line }] = found;
+    const model = SheetModel.of(solid, scene);
+    if (SheetModel.isFailure(model)) {
+      throw new BuildError(model.message, model.hint);
+    }
+    Jog.checkOptions(request.offset, request.angle, request.measure, request.keep, request.radius ?? undefined, request.kFactor ?? undefined);
+    const run = Jog.run(solid, model, line, {
+      offset: request.offset,
+      measure: request.measure,
+      angle: request.angle,
+      flip: request.flip,
+      keep: request.keep,
+      fixedLength: request.fixedLength,
+      radius: request.radius ?? model.rules.radius,
+      kFactor: request.kFactor ?? model.rules.kFactor,
+      thickness: model.thickness,
+      unit: scene.unit,
+    });
+    try {
+      const preview = Jog.previewOf(run);
+      scratch.push(run.solid);
+      const derived: Record<string, FeatureScalar> = {
+        lineCount: 1,
+        minimum: run.placement.layout.minimum,
+        added: request.fixedLength ? run.placement.layout.added : 0,
+      };
+      lineDerived(derived, 0, run.placement);
+      return { solids: [preview], scratch, derived };
+    } finally {
+      run.dispose();
+    }
+  } catch (err) {
+    for (const shape of scratch) shape.dispose();
+    if (err instanceof BuildError) {
+      // A jog that does not fit names the side that would as the dialog's tab reads.
+      return { reason: err instanceof JogRefusal ? err.forDialog : err.diagnostic, surface: true };
     }
     throw err;
   }

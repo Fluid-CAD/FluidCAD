@@ -468,6 +468,7 @@ export function nameHintFor(featureType: string): string {
     case 'cutout': return 'co';
     case 'unbend': return 'ub';
     case 'rebend': return 'rb';
+    case 'jog': return 'jg';
     // A split, bound when a pick names one of its pieces (`sp.back()`).
     case 'split': return 'sp';
     case 'plane': return 'p';

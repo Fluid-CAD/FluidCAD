@@ -44,6 +44,7 @@ import { validateOffsetSurfaceEdit, type OffsetSurfaceEditRequest } from './offs
 import { validateFillEdit, type FillEditRequest } from './fill.ts';
 import { validateDeleteFaceEdit, type DeleteFaceEditRequest } from './delete-face.ts';
 import { validateBendEdit, type BendEditRequest } from './bend.ts';
+import { validateJogEdit, type JogEditRequest } from './jog.ts';
 import { validateSheetMetalRules } from './sheet-metal-rules.ts';
 import { validateTabOptions } from './tab.ts';
 import { validateFlangeEdit, type FlangeEditRequest } from './flange.ts';
@@ -87,7 +88,7 @@ import { SurfaceRequests } from './surface.ts';
 import { sweepKindRefusal, sweepPathIsProfile, validateSweepOptions, validateSweepPath, type SweepPathInput } from './sweep.ts';
 
 /** Features whose statements the dialogs can rewrite in place. */
-const EDITABLE_FEATURES = new Set(['extrude', 'sweep', 'loft', 'shell', 'fillet', 'chamfer', 'revolve', 'text', 'wrap', 'sketch', 'repeat', 'copy', 'mirror', 'rotate', 'translate', 'boolean', 'helix', 'plane', 'offset', 'project', 'rib', 'connector', 'hole', 'split', 'color', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'sheet-metal-rules', 'tab', 'flange', 'contour-flange', 'bend', 'hem', 'cutout', 'unbend', 'rebend']);
+const EDITABLE_FEATURES = new Set(['extrude', 'sweep', 'loft', 'shell', 'fillet', 'chamfer', 'revolve', 'text', 'wrap', 'sketch', 'repeat', 'copy', 'mirror', 'rotate', 'translate', 'boolean', 'helix', 'plane', 'offset', 'project', 'rib', 'connector', 'hole', 'split', 'color', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'sheet-metal-rules', 'tab', 'flange', 'contour-flange', 'bend', 'jog', 'hem', 'cutout', 'unbend', 'rebend']);
 
 export type StatementEditRequest = {
   feature: ApplyFeatureEditSpec['feature'];
@@ -188,6 +189,8 @@ export type StatementEditRequest = {
   deleteFace?: Omit<DeleteFaceEditRequest, 'mode'>;
   /** The bend's new list of lines; absent keeps the statement's argument. Its options ride the edit target itself. */
   bend?: { rows: BendEditRequest['rows'] };
+  /** The jog's new line; absent keeps the statement's argument. Its offset and options ride the edit target itself. */
+  jog?: { rows: JogEditRequest['rows'] };
   /**
    * Full replacement loft profile list, one argument each — kept, a sketch,
    * a face, or a surface's curves (`loft(a, b, …).surface()`); absent keeps
@@ -370,7 +373,7 @@ const SurfaceEdits = {
 export function validateStatementEdit(body: any): StatementEditRequest | { error: string } {
   const { feature, selectorOverride } = body ?? {};
   if (typeof feature !== 'string' || !EDITABLE_FEATURES.has(feature)) {
-    return { error: 'feature must be "extrude", "rib", "sweep", "wrap", "loft", "revolve", "helix", "plane", "shell", "fillet", "chamfer", "text", "sketch", "repeat", "copy", "mirror", "rotate", "translate", "boolean", "offset", "project", "hole", "split", "intersection-curve", "projected-curve", "offset-curve", "bridge", "curve", "thicken", "offset-surface", "fill", "delete-face", "sheet-metal-rules", "tab", "flange", "contour-flange", "bend", "hem", "cutout", "unbend" or "rebend" for an edit' };
+    return { error: 'feature must be "extrude", "rib", "sweep", "wrap", "loft", "revolve", "helix", "plane", "shell", "fillet", "chamfer", "text", "sketch", "repeat", "copy", "mirror", "rotate", "translate", "boolean", "offset", "project", "hole", "split", "intersection-curve", "projected-curve", "offset-curve", "bridge", "curve", "thicken", "offset-surface", "fill", "delete-face", "sheet-metal-rules", "tab", "flange", "contour-flange", "bend", "jog", "hem", "cutout", "unbend" or "rebend" for an edit' };
   }
   const target = validateSketchLoc(body?.edit);
   if (!target) {
@@ -779,6 +782,18 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
     const { rows, ...options } = request;
     edit.bend = options;
     return { ...base, bend: { rows }, needsPicks: OperandInputs.rowsPickGeometry(rows) };
+  }
+
+  if (feature === 'jog') {
+    // The offset and every option restated; the line kept or given anew. A
+    // `.rules(…)` is the statement's own and stays as written.
+    const request = validateJogEdit(body);
+    if ('error' in request) {
+      return request;
+    }
+    const { rows, ...options } = request;
+    edit.jog = options;
+    return { ...base, jog: { rows }, needsPicks: OperandInputs.rowsPickGeometry(rows) };
   }
 
   if (feature === 'sheet-metal-rules') {

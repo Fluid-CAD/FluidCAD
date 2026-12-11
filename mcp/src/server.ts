@@ -241,7 +241,7 @@ export const SERVER_INSTRUCTIONS = [
   '  import { sketch, line, extrude } from "fluidcad/core";',
   '  import { face, edge } from "fluidcad/filters";',
   '  import { coincident, distance } from "fluidcad/constraints";',
-  '  import { sheetMetal, tab, flange, contourFlange, bend, hem, cutout, unbend, rebend, flatPattern } from "fluidcad/sheet-metal";',
+  '  import { sheetMetal, tab, flange, contourFlange, bend, hem, cutout, unbend, rebend, jog, flatPattern } from "fluidcad/sheet-metal";',
   'write_file and edit_range refuse `.fluid.js` writes that use a known',
   'FluidCAD symbol without an import (code: "missing-imports"). The error',
   '`details.suggestion` is a copy-pasteable block of the imports to add.',

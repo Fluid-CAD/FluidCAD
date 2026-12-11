@@ -90,6 +90,8 @@ export type FoldSpec = {
   probes?: readonly Point[];
   /** The authored unit, for the numbers in the refusals. */
   unit: string;
+  /** What the refusals call the line: "bend line" unless given ("jog line"). */
+  lineName?: string;
 };
 
 /** Where one fold put the bend and how it moved the far side. */
@@ -321,7 +323,7 @@ export class FoldOps {
     const placement = FoldOps.placement(spec, line, towardsMoving);
     const cutOrRefusal = FoldOps.cutStrip(solid, spec, line, towardsMoving, placement.strip);
     if (cutOrRefusal === 'across') {
-      throw FoldOps.notAcross();
+      throw FoldOps.notAcross(spec.lineName);
     }
     if (cutOrRefusal === 'needs') {
       throw FoldOps.notEnough(solid, spec, line, towardsMoving, placement.strip);
@@ -346,65 +348,17 @@ export class FoldOps {
 
       // The strip, folded.
       const frame = placement.frame;
-      const developed = spec.radius + spec.kFactor * spec.thickness;
-      const lineSideInside = !spec.flip;
-      const lineSideRadius = lineSideInside ? spec.radius : spec.radius + spec.thickness;
       const bends: Solid[] = [];
       const onLine: TopoDS_Face[] = [];
       const onOther: TopoDS_Face[] = [];
       const bendRim: TopoDS_Face[] = [];
       for (const read of cut.strips) {
-        const tracked: [TopoDS_Edge, TopoDS_Edge][] = [];
-        const lineSideFace = Face.fromTopoDSFace(oc.TopoDS.Face(read.lineSide));
-        let folded: Face;
-        try {
-          folded = BendZone.fold(lineSideFace, frame, developed, Matrix4.identity(), lineSideRadius,
-            (source, image) => tracked.push([source, image]));
-        } finally {
-          lineSideFace.dispose();
-        }
-        let thick: Solid[];
-        try {
-          thick = ThickenOps.simpleSolids(folded.getShape(), -spec.thickness, "bend");
-        } catch {
-          folded.dispose();
-          tracked.forEach(([a, b]) => { a.delete(); b.delete(); });
-          throw new BuildError("The bend could not be made here.", "Move the line, or change the radius or the angle.");
-        }
-        if (thick.length !== 1) {
-          thick.forEach(piece => piece.dispose());
-          folded.dispose();
-          tracked.forEach(([a, b]) => { a.delete(); b.delete(); });
-          throw new BuildError("The bend could not be made here.", "Move the line, or change the radius or the angle.");
-        }
-        const local = new oc.BRepTools_History();
-        let made = thick[0];
-        const stripOnLine: TopoDS_Face[] = [];
-        const stripOnOther: TopoDS_Face[] = [];
-        const stripRim: TopoDS_Face[] = [];
-        try {
-          FoldOps.recordStrip(local, made, folded, read, tracked, stripOnLine, stripOnOther, stripRim);
-          // The inside face is wrapped onto a left-handed cylinder; the bend goes into the join on direct ones, as every body does.
-          const direct = FoldOps.direct(made, local);
-          if (direct) {
-            made.dispose();
-            made = direct.solid;
-            for (const list of [stripOnLine, stripOnOther, stripRim]) {
-              list.forEach((face, at) => { list[at] = direct.image(face); face.delete(); });
-            }
-            direct.release();
-          }
-          stepHistory.Merge(local);
-        } finally {
-          local.delete();
-          folded.dispose();
-          tracked.forEach(([a, b]) => { a.delete(); b.delete(); });
-        }
-        bends.push(made);
-        owned.push(made);
-        onLine.push(...stripOnLine);
-        onOther.push(...stripOnOther);
-        bendRim.push(...stripRim);
+        const folded = FoldOps.foldStrip(read, frame, Matrix4.identity(), spec, stepHistory);
+        bends.push(folded.bend);
+        owned.push(folded.bend);
+        onLine.push(...folded.onLine);
+        onOther.push(...folded.onOther);
+        bendRim.push(...folded.rim);
       }
 
       // The side that moves, moved, every face, edge and vertex recorded.
@@ -451,6 +405,79 @@ export class FoldOps {
   }
 
   /**
+   * One piece of strip folded into its bend: its face on the line's side
+   * wrapped onto the bend's cylinder ({@link BendZone.fold}; `placement`
+   * puts the flat strip where the frame's development lies, as `fold`
+   * takes it) and thickened through the sheet, on direct faces. What the
+   * strip's faces and edges became is merged onto `history`. The bend's
+   * faces on the line's side and on the other, and its narrow faces, are
+   * copies the caller deletes; the bend solid is the caller's.
+   */
+  static foldStrip(
+    read: StripFaces,
+    frame: BendFrame,
+    placement: Matrix4,
+    spec: Pick<FoldSpec, 'radius' | 'kFactor' | 'thickness' | 'flip'>,
+    history: BRepTools_History,
+  ): { bend: Solid; onLine: TopoDS_Face[]; onOther: TopoDS_Face[]; rim: TopoDS_Face[] } {
+    const oc = getOC();
+    const developed = spec.radius + spec.kFactor * spec.thickness;
+    const lineSideInside = !spec.flip;
+    const lineSideRadius = lineSideInside ? spec.radius : spec.radius + spec.thickness;
+    const tracked: [TopoDS_Edge, TopoDS_Edge][] = [];
+    const lineSideFace = Face.fromTopoDSFace(oc.TopoDS.Face(read.lineSide));
+    let folded: Face;
+    try {
+      folded = BendZone.fold(lineSideFace, frame, developed, placement, lineSideRadius,
+        (source, image) => tracked.push([source, image]));
+    } finally {
+      lineSideFace.dispose();
+    }
+    let thick: Solid[];
+    try {
+      thick = ThickenOps.simpleSolids(folded.getShape(), -spec.thickness, "bend");
+    } catch {
+      folded.dispose();
+      tracked.forEach(([a, b]) => { a.delete(); b.delete(); });
+      throw new BuildError("The bend could not be made here.", "Move the line, or change the radius or the angle.");
+    }
+    if (thick.length !== 1) {
+      thick.forEach(piece => piece.dispose());
+      folded.dispose();
+      tracked.forEach(([a, b]) => { a.delete(); b.delete(); });
+      throw new BuildError("The bend could not be made here.", "Move the line, or change the radius or the angle.");
+    }
+    const local = new oc.BRepTools_History();
+    let made = thick[0];
+    const onLine: TopoDS_Face[] = [];
+    const onOther: TopoDS_Face[] = [];
+    const rim: TopoDS_Face[] = [];
+    try {
+      FoldOps.recordStrip(local, made, folded, read, tracked, onLine, onOther, rim);
+      // The inside face is wrapped onto a left-handed cylinder; the bend goes into the join on direct ones, as every body does.
+      const direct = FoldOps.direct(made, local);
+      if (direct) {
+        made.dispose();
+        made = direct.solid;
+        for (const list of [onLine, onOther, rim]) {
+          list.forEach((face, at) => { list[at] = direct.image(face); face.delete(); });
+        }
+        direct.release();
+      }
+      history.Merge(local);
+    } catch (error) {
+      made.dispose();
+      Explorer.deleteAll([...onLine, ...onOther, ...rim]);
+      throw error;
+    } finally {
+      local.delete();
+      folded.dispose();
+      tracked.forEach(([a, b]) => { a.delete(); b.delete(); });
+    }
+    return { bend: made, onLine, onOther, rim };
+  }
+
+  /**
    * The strip test, as the fold makes it: the two cuts square to the wall
    * at `strip` (from the line, towards the side that moves), the solid
    * split by them, and its pieces read — one fixed piece, one moving piece,
@@ -463,7 +490,7 @@ export class FoldOps {
   private static cutStrip(
     solid: Solid,
     spec: FoldSpec,
-    line: Line,
+    line: FoldLine,
     towardsMoving: Vector3d,
     strip: [number, number],
   ): StripCut | 'across' | 'needs' {
@@ -527,7 +554,7 @@ export class FoldOps {
    * start, end — the one chosen left out — whose strip passes the same
    * test. The strip's width is the same at every alignment.
    */
-  private static notEnough(solid: Solid, spec: FoldSpec, line: Line, towardsMoving: Vector3d, strip: [number, number]): StripRefusal {
+  private static notEnough(solid: Solid, spec: FoldSpec, line: FoldLine, towardsMoving: Vector3d, strip: [number, number]): StripRefusal {
     const width = strip[1] - strip[0];
     const fits = (['center', 'start', 'end'] as const).filter(align => align !== spec.align).find(align => {
       const cut = FoldOps.cutStrip(solid, spec, line, towardsMoving, FoldOps.stripAt(align, width));
@@ -552,15 +579,16 @@ export class FoldOps {
    * face's outline: the middle of that stretch, for a caller that follows a
    * line from one fold to the next. Refused as the fold refuses it.
    */
-  static middleOf(face: Face, from: Point, to: Point): Point {
-    const line = FoldOps.carry(face, from, to);
+  static middleOf(face: Face, from: Point, to: Point, lineName?: string): Point {
+    const line = FoldOps.carry(face, from, to, lineName);
     const [lo, hi] = (line.inside ?? [line.span]).reduce((best, segment) => segment[1] - segment[0] > best[1] - best[0] ? segment : best);
     return line.from.add(line.along.multiply((lo + hi) / 2));
   }
 
   /** The line as drawn, checked to lie on the face's plane, and carried across the face's outline; a line running on into a bend or another wall is refused. */
-  private static lineOn(spec: FoldSpec, solid: Solid): Line {
-    const line = FoldOps.carry(spec.face, spec.from, spec.to);
+  static lineOn(spec: FoldSpec, solid: Solid): FoldLine {
+    const name = spec.lineName ?? 'bend line';
+    const line = FoldOps.carry(spec.face, spec.from, spec.to, name);
     const raw = spec.face.getShape() as TopoDS_Face;
     for (const end of line.span) {
       const point = line.from.add(line.along.multiply(end));
@@ -569,7 +597,7 @@ export class FoldOps {
         neighbour.delete();
         if (kind === 'bend' || kind === 'other-wall') {
           throw new BuildError(
-            "A bend line must stay on one wall.",
+            `A ${name} must stay on one wall.`,
             "Draw the line across one wall only, from one edge of its outline to another, not into a bend.",
           );
         }
@@ -579,9 +607,9 @@ export class FoldOps {
   }
 
   /** The line on the face's plane, carried to the outline: the stretches the drawn line touches, or the one nearest it. */
-  private static carry(face: Face, from: Point, to: Point): Line {
+  private static carry(face: Face, from: Point, to: Point, name = 'bend line'): FoldLine {
     const plane = FaceOps.tryGetPlane(face);
-    const offFace = () => new BuildError("Draw the bend line on a flat wall.", "Sketch the line on the face of a wall of the part and pick it.");
+    const offFace = () => new BuildError(`Draw the ${name} on a flat wall.`, "Sketch the line on the face of a wall of the part and pick it.");
     if (!plane) {
       throw offFace();
     }
@@ -597,7 +625,7 @@ export class FoldOps {
     const along = chord.normalize();
     const segments = FoldOps.segmentsOn(face.getShape() as TopoDS_Face, from, along);
     if (segments.length === 0) {
-      throw FoldOps.notAcross();
+      throw FoldOps.notAcross(name);
     }
     let chosen = segments.filter(([lo, hi]) => hi > tolerance && lo < length - tolerance);
     if (chosen.length === 0) {
@@ -614,7 +642,7 @@ export class FoldOps {
   }
 
   /** The faces of `solid` beside `face` along the edges of `face` that `point` lies on. The caller deletes them. */
-  private static facesBeyond(solid: Solid, face: TopoDS_Face, point: Point): TopoDS_Face[] {
+  static facesBeyond(solid: Solid, face: TopoDS_Face, point: Point): TopoDS_Face[] {
     const oc = getOC();
     const EDGE = oc.TopAbs_ShapeEnum.TopAbs_EDGE as TopAbs_ShapeEnum;
     const FACE = oc.TopAbs_ShapeEnum.TopAbs_FACE as TopAbs_ShapeEnum;
@@ -653,7 +681,7 @@ export class FoldOps {
   }
 
   /** From the side that stays towards the side that moves: the two sides of the line split apart and weighed. */
-  private static movingDirection(solid: Solid, spec: FoldSpec, line: Line): Vector3d {
+  static movingDirection(solid: Solid, spec: FoldSpec, line: FoldLine): Vector3d {
     const across = line.normal.cross(line.along).normalize();
     const tool = FoldOps.cut(spec, line, across, 0, line.span);
     let run: SplitRun | null = null;
@@ -663,7 +691,7 @@ export class FoldOps {
       const behind = run.pieces.filter(piece => FoldOps.capsOf(piece, 0, 1));
       const ahead = run.pieces.filter(piece => FoldOps.capsOf(piece, 0, -1));
       if (behind.length !== 1 || ahead.length !== 1 || run.pieces.length !== 2 || behind[0] === ahead[0]) {
-        throw FoldOps.notAcross();
+        throw FoldOps.notAcross(spec.lineName);
       }
       const volumeOf = (piece: SplitPiece) => ShapeProps.getVolumeAndCentroid(piece.raw).volume;
       const back = volumeOf(behind[0]);
@@ -680,20 +708,12 @@ export class FoldOps {
   }
 
   /** The bend's frame and the moved side's move, from the line, the side that moves and the options. */
-  private static placement(spec: FoldSpec, line: Line, towardsMoving: Vector3d): FoldPlacement {
+  private static placement(spec: FoldSpec, line: FoldLine, towardsMoving: Vector3d): FoldPlacement {
     const allowance = BendMath.allowance(spec.angle, spec.radius, spec.kFactor, spec.thickness);
     const strip = FoldOps.stripAt(spec.align, allowance);
-    const rise = spec.flip ? line.normal.negate() : line.normal;
-    // The inside skin: the line's face, or the face one sheet behind it for a fold away from it.
-    const insideOffset = spec.flip ? line.normal.multiply(-spec.thickness) : line.normal.multiply(0);
+    const { frame, move } = FoldOps.bendAt(line, towardsMoving, strip[0], spec);
     const middleAt = (line.span[0] + line.span[1]) / 2;
     const middle = line.from.add(line.along.multiply(middleAt));
-    const startLine = line.from.add(towardsMoving.multiply(strip[0])).add(insideOffset);
-    const origin = startLine.add(rise.multiply(spec.radius));
-    const axis = towardsMoving.cross(rise).normalize();
-    const frame: BendFrame = { origin, axis, start: rise.negate(), angle: spec.angle };
-    const move = Matrix4.fromRotationAroundAxis(origin, axis, spec.angle * Math.PI / 180)
-      .multiply(Matrix4.fromTranslationVector(towardsMoving.multiply(-allowance)));
     return {
       frame,
       move,
@@ -707,11 +727,37 @@ export class FoldOps {
   }
 
   /**
+   * A bend of `spec`'s numbers whose strip starts `start` from the line
+   * towards the side that moves, folding towards the face the line is on
+   * (away from it with `flip`): its frame, and the move of the side beyond
+   * it — turned about the axis by the angle, shifted back by the strip's
+   * width first, so it meets the bend.
+   */
+  static bendAt(
+    line: FoldLine,
+    towardsMoving: Vector3d,
+    start: number,
+    spec: Pick<FoldSpec, 'angle' | 'radius' | 'kFactor' | 'thickness' | 'flip'>,
+  ): { frame: BendFrame; move: Matrix4 } {
+    const allowance = BendMath.allowance(spec.angle, spec.radius, spec.kFactor, spec.thickness);
+    const rise = spec.flip ? line.normal.negate() : line.normal;
+    // The inside skin: the line's face, or the face one sheet behind it for a fold away from it.
+    const insideOffset = spec.flip ? line.normal.multiply(-spec.thickness) : line.normal.multiply(0);
+    const startLine = line.from.add(towardsMoving.multiply(start)).add(insideOffset);
+    const origin = startLine.add(rise.multiply(spec.radius));
+    const axis = towardsMoving.cross(rise).normalize();
+    const frame: BendFrame = { origin, axis, start: rise.negate(), angle: spec.angle };
+    const move = Matrix4.fromRotationAroundAxis(origin, axis, spec.angle * Math.PI / 180)
+      .multiply(Matrix4.fromTranslationVector(towardsMoving.multiply(-allowance)));
+    return { frame, move };
+  }
+
+  /**
    * Where the cut at `offset` crosses the face along the line: from the
    * outline crossing nearest the line's start to the one nearest its end.
    * Null where it does not cross the face at all.
    */
-  private static spanAt(face: Face, line: Line, towardsMoving: Vector3d, offset: number): [number, number] | null {
+  static spanAt(face: Face, line: FoldLine, towardsMoving: Vector3d, offset: number): [number, number] | null {
     const from = line.from.add(towardsMoving.multiply(offset));
     const segments = FoldOps.segmentsOn(face.getShape() as TopoDS_Face, from, line.along);
     if (segments.length === 0) {
@@ -729,9 +775,9 @@ export class FoldOps {
    * reaching a little past both ends and both faces so the splitter cuts
    * clean through the outline. Its normal is `normalDir`.
    */
-  private static cut(
+  static cut(
     spec: FoldSpec,
-    line: Line,
+    line: FoldLine,
     normalDir: Vector3d,
     offset: number,
     span: [number, number],
@@ -850,14 +896,17 @@ export class FoldOps {
    * A strip's faces sorted: its face on the line's side and on the other
    * side (one each), its narrow faces with the face each is a piece of, and
    * the caps the cuts made. Null when the strip holds anything but the
-   * wall's own faces and narrow faces: a bend, another wall.
+   * wall's own faces and narrow faces: a bend, another wall. `cuts` are the
+   * split's tools that bound the strip, the one nearer the side that stays
+   * first: the first two for a bend's split.
    */
-  private static readStrip(
+  static readStrip(
     piece: TopoDS_Shape,
     faces: TopoDS_Face[],
     run: SplitRun,
     origins: { source: TopoDS_Shape; images: TopoDS_Shape[] }[],
     kindOf: (face: TopoDS_Face) => FoldFaceKind,
+    cuts: readonly [number, number] = [0, 1],
   ): StripFaces | null {
     const oc = getOC();
     const caps: TopoDS_Face[][] = [[], []];
@@ -867,7 +916,11 @@ export class FoldOps {
     for (const face of faces) {
       const tool = FoldOps.capTool(face, run);
       if (tool >= 0) {
-        caps[tool].push(face);
+        const at = cuts.indexOf(tool);
+        if (at < 0) {
+          return null;
+        }
+        caps[at].push(face);
         continue;
       }
       const origin = origins.find(entry => entry.images.some(image => image.IsSame(face)));
@@ -892,7 +945,7 @@ export class FoldOps {
   }
 
   /** Which tool made `face`, or −1 for a face no cut made. */
-  private static capTool(face: TopoDS_Shape, run: SplitRun): number {
+  static capTool(face: TopoDS_Shape, run: SplitRun): number {
     return run.capTool(face);
   }
 
@@ -903,7 +956,7 @@ export class FoldOps {
    * strip — the line too near where the outline turns — leaves no flat band
    * to fold.
    */
-  private static crossesOnce(face: TopoDS_Face, caps: TopoDS_Face[][]): boolean {
+  static crossesOnce(face: TopoDS_Face, caps: TopoDS_Face[][]): boolean {
     const oc = getOC();
     const EDGE = oc.TopAbs_ShapeEnum.TopAbs_EDGE as TopAbs_ShapeEnum;
     const capEdges = caps.map(list => {
@@ -1212,7 +1265,7 @@ export class FoldOps {
    * Where the infinite line through `from` along `along` lies on `face`:
    * the stretches inside it, as distances from `from`, in order.
    */
-  private static segmentsOn(face: TopoDS_Face, from: Point, along: Vector3d): [number, number][] {
+  static segmentsOn(face: TopoDS_Face, from: Point, along: Vector3d): [number, number][] {
     const oc = getOC();
     const box = ShapeOps.getBoundingBox(face);
     const reach = Math.hypot(box.maxX - box.minX, box.maxY - box.minY, box.maxZ - box.minZ)
@@ -1310,20 +1363,20 @@ export class FoldOps {
     return faces.filter((face, at) => faces.indexOf(face) === at);
   }
 
-  private static notAcross(): BuildError {
+  static notAcross(name = 'bend line'): BuildError {
     return new BuildError(
-      "The bend line must cross the wall from edge to edge.",
+      `The ${name} must cross the wall from edge to edge.`,
       "Draw it across one stretch of the wall, ending on its outline, not where the wall turns into a bend.",
     );
   }
 
-  private static show(value: number): string {
+  static show(value: number): string {
     return String(Math.round(value * 1000) / 1000);
   }
 }
 
 /** A line on a face: where it was drawn from, its direction, the face's normal, and the stretch across the face as distances from `from`. */
-type Line = { from: Point; along: Vector3d; normal: Vector3d; span: [number, number]; inside?: [number, number][] };
+export type FoldLine = { from: Point; along: Vector3d; normal: Vector3d; span: [number, number]; inside?: [number, number][] };
 
 /** A strip's faces, sorted. */
 export type StripFaces = {

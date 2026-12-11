@@ -26,17 +26,18 @@ import type { ApplyFeatureRequestContext } from './context.ts';
  * curve (its plane cuts are written by its own route); `'delete-face'` the
  * one that changes the body its faces belong to; `'bend'` the one that
  * folds a sheet metal part along its lines, whose picked edges are named
- * as a composite curve's pieces are ({@link operandRowSynthesis}).
+ * as a composite curve's pieces are ({@link operandRowSynthesis}); `'jog'`
+ * the one that steps it along its line, named as a bend's are.
  */
-export type OperandRowFeature = 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'split' | 'delete-face' | 'bend';
+export type OperandRowFeature = 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'split' | 'delete-face' | 'bend' | 'jog';
 
 /**
- * The synthesis kind of a tool's picks: its own feature — but a bend's,
- * which has none of its own: its lines are straight edges, named as the
- * edges of a composite curve are.
+ * The synthesis kind of a tool's picks: its own feature — but a bend's and
+ * a jog's, which have none of their own: their lines are straight edges,
+ * named as the edges of a composite curve are.
  */
 export function operandRowSynthesis(feature: OperandRowFeature): SynthesisKind {
-  return feature === 'bend' ? 'curve' : feature;
+  return feature === 'bend' || feature === 'jog' ? 'curve' : feature;
 }
 
 /** A tool's payload under its own key on the spec. */
@@ -50,7 +51,8 @@ export type OperandRowSpecPayload =
   | Pick<ApplyFeatureEditSpec, 'fill'>
   | Pick<ApplyFeatureEditSpec, 'split'>
   | Pick<ApplyFeatureEditSpec, 'deleteFace'>
-  | Pick<ApplyFeatureEditSpec, 'bend'>;
+  | Pick<ApplyFeatureEditSpec, 'bend'>
+  | Pick<ApplyFeatureEditSpec, 'jog'>;
 
 /**
  * What a request picks besides its rows (a direction) is resolved through:

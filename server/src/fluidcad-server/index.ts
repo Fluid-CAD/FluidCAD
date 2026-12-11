@@ -72,6 +72,7 @@ export type {
   UnbendGhostRequest,
   RebendGhostRequest,
   BendGhostRequest,
+  JogGhostRequest,
   OffsetSurfaceGhostRequest,
   FillGhostRequest,
   DeleteFaceGhostRequest,

@@ -82,6 +82,7 @@ import { RebendFeatureService } from './interactive/create-feature/rebend-servic
 import { FlangeSpanOverlay } from './interactive/create-feature/flange-span-overlay';
 import { BendFeatureService } from './interactive/create-feature/bend-service';
 import { BendSideOverlay } from './interactive/create-feature/bend-side-overlay';
+import { JogFeatureService } from './interactive/create-feature/jog-service';
 import { PlaneFeatureService } from './interactive/create-feature/plane-service';
 import { isPlaneStatementRow } from './interactive/create-feature/plane-bases';
 import { FinishSketchButton } from './interactive/create-feature/finish-sketch-button';
@@ -3033,6 +3034,29 @@ const bendService = new BendFeatureService(container, viewer, bendCell,
 // open: a click on one keeps the other side.
 const bendSideOverlay = new BendSideOverlay(viewer, container, bendService);
 bendService.onFrameChanged = () => bendSideOverlay.refresh();
+const jogCell = sheetMetalMenu.add({
+  id: 'jog',
+  label: 'Jog',
+  iconSrc: iconUrl('jog'),
+  tip: 'Step a wall along a line drawn on it: two opposite bends',
+  order: 45,
+});
+const jogService = new JogFeatureService(container, viewer, jogCell,
+  {
+    onEnter: () => {
+      enterPartDialog('jog');
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+    // The thickness and what both bends follow are the rules': the dialog shows what the part states and links to where it is stated.
+    rulesFor: (place) => rulesOfTab(place),
+    onEditRules: (place) => openSheetMetalRules(rulesOfTab(place)),
+  });
+// The side a jog keeps wears an arrow on its line, as a bend's does: a
+// click on it keeps the other side.
+const jogSideOverlay = new BendSideOverlay(viewer, container, jogService);
+jogService.onFrameChanged = () => jogSideOverlay.refresh();
 const hemCell = sheetMetalMenu.add({
   id: 'hem',
   label: 'Hem',
@@ -3110,11 +3134,11 @@ const sheetMetalToolLock = new SheetMetalToolLock(
   () => sheetMetalRulesService.partStatesRules,
 );
 // A flange grows from a wall of a sheet metal part, a bend and a hem fold
-// one, a cut-out cuts one, and an unbend and a rebend lay its bends flat
-// and fold them back: their cells are off, saying so, while the part new
-// statements land in states no rules.
+// one, a jog steps one, a cut-out cuts one, and an unbend and a rebend lay
+// its bends flat and fold them back: their cells are off, saying so, while
+// the part new statements land in states no rules.
 const sheetMetalWallToolLock = new SheetMetalToolLock(
-  [flangeCell, bendCell, hemCell, cutoutCell, unbendCell, rebendCell],
+  [flangeCell, bendCell, jogCell, hemCell, cutoutCell, unbendCell, rebendCell],
   () => !sheetMetalRulesService.partStatesRules,
   FlangeFeatureService.NEEDS_RULES,
 );
@@ -3376,6 +3400,7 @@ PartFeatureDialogs.register(featureDialogs, {
   flange: flangeService,
   contourFlange: contourFlangeService,
   bend: bendService,
+  jog: jogService,
   hem: hemService,
   cutout: cutoutService,
   unbend: unbendService,

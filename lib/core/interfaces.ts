@@ -2800,6 +2800,134 @@ export interface IBend extends ISceneObject {
    * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
    */
   movedFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the wall on the side of the line that stayed, as one face of
+   * the sheet: the skin on the side the line was drawn on, or the other
+   * with `"back"`. After a bend the face the line was drawn on is several
+   * faces on different planes; this names one of them, e.g. to sketch on.
+   * A bend of several lines takes the line first, counted from 0:
+   * `fixedWall(1)`, `fixedWall(1, "back")`.
+   * @param side - `"back"` for the skin on the other side of the sheet; nothing for the side the line was drawn on.
+   */
+  fixedWall(side?: 'back'): ISelection;
+
+  /**
+   * Selects the wall that stayed at one line of a bend of several lines,
+   * as the whole statement leaves it: in a channel folded by two lines,
+   * `fixedWall(0)` and `fixedWall(1)` are both the base.
+   * @param line - Which line, counted from 0 in the order written.
+   * @param side - `"back"` for the skin on the other side of the sheet; nothing for the side the line was drawn on.
+   */
+  fixedWall(line: number, side?: 'back'): ISelection;
+
+  /**
+   * Selects the wall beyond the line, in its folded place, as one face of
+   * the sheet: the skin on the side the line was drawn on, or the other
+   * with `"back"`. A bend of several lines takes the line first, counted
+   * from 0: `farWall(1)`, `farWall(1, "back")`.
+   * @param side - `"back"` for the skin on the other side of the sheet; nothing for the side the line was drawn on.
+   */
+  farWall(side?: 'back'): ISelection;
+
+  /**
+   * Selects the wall folded at one line of a bend of several lines, in
+   * its folded place.
+   * @param line - Which line, counted from 0 in the order written.
+   * @param side - `"back"` for the skin on the other side of the sheet; nothing for the side the line was drawn on.
+   */
+  farWall(line: number, side?: 'back'): ISelection;
+}
+
+/**
+ * A `jog(line, offset)` statement: a step in a flat wall of a sheet metal
+ * part along a straight line drawn on it — two opposite bends with a short
+ * wall between them, so the far side ends up parallel to where it was,
+ * shifted by the offset.
+ */
+export interface IJog extends ISceneObject {
+  /**
+   * Sets the angle of both bends. 90 (the default) makes a square step; a
+   * smaller angle slopes the wall between them.
+   * @param degrees - More than 0 and at most 90.
+   */
+  angle(degrees: number): this;
+
+  /**
+   * Steps away from the face the line is drawn on instead of towards it.
+   */
+  flip(): this;
+
+  /**
+   * Sets which side of the line stays where it is. `"larger"` (the default)
+   * keeps the side with more material; `"other"` keeps the other one.
+   * @param side - `"larger"` or `"other"`.
+   */
+  keep(side: 'larger' | 'other'): this;
+
+  /**
+   * Sets what the offset is measured between. `"inside"` (the default):
+   * the two skins that face each other across the step; `"outside"`: the
+   * skins on the same side of the sheet, so the offset is how far the sheet
+   * moves; `"overall"`: the two outermost skins.
+   * @param measure - `"inside"`, `"outside"` or `"overall"`.
+   */
+  measure(measure: 'inside' | 'outside' | 'overall'): this;
+
+  /**
+   * Keeps the far side where it is seen square to the walls: material is
+   * added and the flat pattern gets longer. By default material is
+   * preserved: the flat pattern is unchanged and the far side comes closer.
+   */
+  fixedLength(): this;
+
+  /**
+   * Sets the inside radius of both bends, instead of the rules'.
+   * @param radius - Greater than 0.
+   */
+  radius(radius: number): this;
+
+  /**
+   * Sets the K-factor of both bends, instead of the rules'.
+   * @param kFactor - Between 0 and 1.
+   */
+  kFactor(kFactor: number): this;
+
+  /**
+   * Follows these rules instead of the nearest `sheetMetal()` before the
+   * statement.
+   * @param rules - What `sheetMetal()` returned.
+   */
+  rules(rules: ISheetMetalRules): this;
+
+  /**
+   * Selects the faces of the jog's two bends, both sides of the sheet: four faces.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  bendFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the wall on the side of the line that stayed, as one face of
+   * the sheet: the skin on the side the line was drawn on, or the other
+   * with `"back"`. After a jog the face the line was drawn on is three
+   * faces on different planes; this names one of them, e.g. to sketch on.
+   * @param side - `"back"` for the skin on the other side of the sheet; nothing for the side the line was drawn on.
+   */
+  fixedWall(side?: 'back'): ISelection;
+
+  /**
+   * Selects the wall between the jog's two bends: the skin on the side the
+   * line was drawn on, or the other with `"back"`.
+   * @param side - `"back"` for the skin on the other side of the sheet; nothing for the side the line was drawn on.
+   */
+  middleWall(side?: 'back'): ISelection;
+
+  /**
+   * Selects the wall beyond the jog, where it stepped to: the skin on the
+   * side the line was drawn on, or the other with `"back"`.
+   * @param side - `"back"` for the skin on the other side of the sheet; nothing for the side the line was drawn on.
+   */
+  farWall(side?: 'back'): ISelection;
 }
 
 /**

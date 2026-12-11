@@ -1,6 +1,6 @@
 import type { BRepTools_History, TopoDS_Face, TopoDS_Shape } from "ocjs-fluidcad";
 import { BuildError } from "../../common/build-error.js";
-import { BucketDefs } from "../../common/bucket-defs.js";
+import { BucketDefs, type BucketDef, type SubShapeKind } from "../../common/bucket-defs.js";
 import type { Edge } from "../../common/edge.js";
 import type { Face } from "../../common/face.js";
 import { BuildSceneObjectContext, SceneObject } from "../../common/scene-object.js";
@@ -25,6 +25,7 @@ import { BucketSelection, type FaceBucketArgs } from "../bucket-selection.js";
 import type { LazySelectionSceneObject } from "../lazy-scene-object.js";
 import { PlaneFromObject } from "../plane-from-object.js";
 import { Flange } from "./flange.js";
+import { FoldWalls, type FoldWallName, type FoldWallRecord } from "./fold-walls.js";
 import type { RulesLookup } from "./rules-lookup.js";
 import type { ResolvedRules, SheetMetalRules } from "./rules.js";
 import { SheetModel } from "./sheet-model.js";
@@ -35,7 +36,10 @@ import { Tab } from "./tab.js";
 export type BendLineRead = { from: Point; to: Point; face: Face };
 
 /** A bend line as a statement keeps it for its copies: where it lay and which way the face it lay on looked. */
-type StoredLine = { from: Point; to: Point; middle: Point; normal: Vector3d };
+export type StoredLine = { from: Point; to: Point; middle: Point; normal: Vector3d };
+
+/** How the refusals of a tool that folds along a drawn line name it and its line: `bend` and "bend line", `jog` and "jog line". */
+export type LineWords = { tool: string; line: string };
 
 /** The numbers every fold of one statement shares. */
 export type BendOptions = {
@@ -50,7 +54,7 @@ export type BendOptions = {
 };
 
 /** What a face of the solid is while a statement folds it: a face of a wall (by a key) on one side, a bend, or a narrow face. */
-type FaceRole = { kind: 'wall'; key: string; side: SheetSide } | { kind: 'bend' } | { kind: 'rim' };
+export type FaceRole = { kind: 'wall'; key: string; side: SheetSide } | { kind: 'bend' } | { kind: 'rim' };
 
 /** A statement's folds, done one after the other on the solid. The caller disposes `dispose`. */
 export type BendRun = {
@@ -61,6 +65,8 @@ export type BendRun = {
   placements: FoldPlacement[];
   /** What the statement records: the walls it moved, its bends, their narrow faces. */
   record: Omit<KeptSheetRecord, 'rules'>;
+  /** Per line, the two walls its wall became, each by skin: what `fixedWall()` and `farWall()` name. */
+  walls: FoldWallRecord[];
   /** The faces of the sheet's two sides that moved. */
   moved: Face[];
   /** Every face the statement made or moved: what a preview shows. */
@@ -99,6 +105,9 @@ export class Bend extends SceneObject implements IBend {
 
   /** State key of where each fold went, for the dialog. */
   private static readonly PLACEMENTS_KEY = 'bend-placements';
+
+  /** The bend's words in the refusals of locating its lines. */
+  static readonly WORDS: LineWords = { tool: 'bend', line: 'bend line' };
 
   static readonly KEEPS: readonly FoldKeep[] = ['larger', 'other'];
   static readonly ALIGNS: readonly FoldAlign[] = ['center', 'start', 'end'];
@@ -165,6 +174,34 @@ export class Bend extends SceneObject implements IBend {
   movedFaces(...args: FaceBucketArgs): LazySelectionSceneObject {
     const name = this.generateUniqueName(BucketSelection.suffix(Bend.MOVED_KEY, args));
     return BucketSelection.faces(this, name, Bend.MOVED_KEY, args);
+  }
+
+  /**
+   * The wall on the side of the line that stayed: its skin on the side the
+   * line was drawn on, or with `"back"` the other. A bend of several lines
+   * takes the line first, counted from 0: `fixedWall(1)`, `fixedWall(1, "back")`.
+   */
+  fixedWall(...args: unknown[]): LazySelectionSceneObject {
+    return this.wall('fixed', args);
+  }
+
+  /**
+   * The wall beyond the line, in its folded place: its skin on the side the
+   * line was drawn on, or with `"back"` the other. A bend of several lines
+   * takes the line first, counted from 0: `farWall(1)`, `farWall(1, "back")`.
+   */
+  farWall(...args: unknown[]): LazySelectionSceneObject {
+    return this.wall('far', args);
+  }
+
+  private wall(wall: FoldWallName, args: unknown[]): LazySelectionSceneObject {
+    return FoldWalls.selection(this, Bend.TOOL, wall, args, suffix => this.generateUniqueName(suffix), true);
+  }
+
+  /** The bends, then each line's two walls by skin. */
+  override bucketDefs(kind: SubShapeKind): BucketDef[] {
+    const defs = super.bucketDefs(kind);
+    return kind === 'face' ? [...defs, ...FoldWalls.defs(this, true, ['fixed', 'far'])] : defs;
   }
 
   /** Where each fold went when the statement last built; empty before. */
@@ -242,6 +279,7 @@ export class Bend extends SceneObject implements IBend {
       this.recordCarriedColors(carried);
       holder.removeShape(solid, this, [run.solid]);
       SheetRecords.keep(this, { rules, ...run.record });
+      FoldWalls.write(this, run.walls);
       this.setState(Bend.MOVED_KEY, run.moved);
       this.setState(Bend.PLACEMENTS_KEY, run.placements);
       this.addShape(run.solid);
@@ -318,15 +356,16 @@ export class Bend extends SceneObject implements IBend {
     operand: SceneObject,
     shape: Shape,
     bodies: { holder: SceneObject; body: Shape }[],
+    words: LineWords = Bend.WORDS,
   ): { holder: SceneObject; solid: Solid; line: BendLineRead } {
     if (!shape.isEdge() || !EdgeQuery.isLineEdge(shape)) {
-      throw new BuildError("bend() takes straight lines.", "Draw the bend line with line() in a sketch on the wall's face, or pick a straight edge.");
+      throw new BuildError(`${words.tool}() takes straight lines.`, `Draw the ${words.line} with line() in a sketch on the wall's face, or pick a straight edge.`);
     }
     const edge = shape as Edge;
     const from = edge.getFirstPoint();
     const to = edge.getLastPoint();
     const sketch = Tab.sketchOf(operand);
-    const offWall = () => new BuildError("Draw the bend line on a flat wall.", "Sketch the line on the face of a wall of the part and pick it.");
+    const offWall = () => new BuildError(`Draw the ${words.line} on a flat wall.`, "Sketch the line on the face of a wall of the part and pick it.");
     if (sketch) {
       const face = sketch.planeObj instanceof PlaneFromObject ? sketch.planeObj.getFaceUnder() : null;
       if (!face) {
@@ -341,7 +380,7 @@ export class Bend extends SceneObject implements IBend {
       const lying = Bend.faceUnder(from, to, bodies, face.calculateNormal());
       if (!lying) {
         throw new BuildError(
-          "bend: the face its line was drawn on is no longer in the part.",
+          `${words.tool}: the face its line was drawn on is no longer in the part.`,
           "Draw the sketch after the features that change that face.",
         );
       }
@@ -402,11 +441,12 @@ export class Bend extends SceneObject implements IBend {
    * moved face looked, on whose plane the moved line lies and which holds
    * the moved middle of the line.
    */
-  private static locateMoved(
+  static locateMoved(
     line: StoredLine,
     transform: Matrix4,
     bodies: { holder: SceneObject; body: Shape }[],
     sceneObjects: SceneObject[],
+    words: LineWords = Bend.WORDS,
   ): { holder: SceneObject; solid: Solid; line: BendLineRead } {
     const from = line.from.transform(transform);
     const to = line.to.transform(transform);
@@ -431,8 +471,8 @@ export class Bend extends SceneObject implements IBend {
       }
     }
     throw new BuildError(
-      "bend: the line of this copy is not on a wall of the part.",
-      "Repeat the bend where its line lands on a flat wall, or repeat it together with the wall it is on.",
+      `${words.tool}: the line of this copy is not on a wall of the part.`,
+      `Repeat the ${words.tool} where its line lands on a flat wall, or repeat it together with the wall it is on.`,
     );
   }
 
@@ -462,6 +502,8 @@ export class Bend extends SceneObject implements IBend {
     let moved: Face[] = [];
     let changed: Face[] = [];
     const newKeys: string[] = [];
+    // Per line: the wall it was on (the side that stayed keeps that key) and the side of the sheet it was drawn on.
+    const lineWalls: { key: string; side: SheetSide }[] = [];
     let done = false;
     try {
       for (let at = 0; at < pending.length; at++) {
@@ -475,6 +517,7 @@ export class Bend extends SceneObject implements IBend {
         }
         const key = role.key;
         const side = role.side;
+        lineWalls.push({ key, side });
         const kindOf = (raw: TopoDS_Face): FoldFaceKind => {
           const own = current.getFace(raw);
           const found = own ? roles.get(own) : undefined;
@@ -583,6 +626,13 @@ export class Bend extends SceneObject implements IBend {
         }),
         rim: unique(rim),
       };
+      // Each line's walls as the statement leaves them: a line after it on one of them has taken its part of that wall.
+      const skins = (key: string, side: SheetSide) =>
+        ({ onLine: sideFaces(key, side), onOther: sideFaces(key, side === 'a' ? 'b' : 'a') });
+      const walls: FoldWallRecord[] = lineWalls.flatMap(({ key, side }, at): FoldWallRecord[] => [
+        { wall: 'fixed', line: at, skins: skins(key, side) },
+        { wall: 'far', line: at, skins: skins(newKeys[at], side) },
+      ]);
       const skin = (face: Face) => { const role = roles.get(face); return role?.kind === 'wall' || role?.kind === 'bend'; };
       const finalSolid = current;
       const out: BendRun = {
@@ -590,6 +640,7 @@ export class Bend extends SceneObject implements IBend {
         history: total,
         placements,
         record,
+        walls,
         moved: unique(moved).filter(skin),
         changed: unique(changed),
         dispose: () => {
@@ -608,7 +659,7 @@ export class Bend extends SceneObject implements IBend {
   }
 
   /** The faces of the sheet model's solid with what each is. */
-  private static rolesOf(model: SheetModel): Map<Face, FaceRole> {
+  static rolesOf(model: SheetModel): Map<Face, FaceRole> {
     const roles = new Map<Face, FaceRole>();
     for (const wall of model.walls) {
       wall.facesA.forEach(face => roles.set(face, { kind: 'wall', key: `wall-${wall.id}`, side: 'a' }));
@@ -622,7 +673,7 @@ export class Bend extends SceneObject implements IBend {
   }
 
   /** What `history` made of `faces`, as faces of `solid`. */
-  private static follow(faces: Face[], history: BRepTools_History, solid: Solid): Face[] {
+  static follow(faces: Face[], history: BRepTools_History, solid: Solid): Face[] {
     const out: Face[] = [];
     for (const face of faces) {
       const images: TopoDS_Shape[] = FoldOps.imagesThrough(history, face.getShape());

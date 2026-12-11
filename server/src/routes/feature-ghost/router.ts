@@ -14,6 +14,11 @@ import {
   FILL_OPERATION,
   FILL_ROWS,
   FLANGE_DEFAULT_ANGLE,
+  FIXED_LENGTH,
+  JOG_DEFAULT_ANGLE,
+  JOG_KEEP,
+  JOG_MEASURE,
+  JOG_ROWS,
   INTERSECTION_CURVE_ROWS,
   OFFSET_CURVE_ROWS,
   OFFSET_SURFACE_ROWS,
@@ -31,6 +36,9 @@ import {
   type FillOp,
   type FillRow,
   type IntersectionCurveRow,
+  type JogKeep,
+  type JogMeasureWord,
+  type JogRow,
   type OffsetCurveRow,
   type OffsetSurfaceRow,
   type PlaneRotationAxes,
@@ -176,6 +184,9 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
     // So is the bend: it folds the sheet metal part its lines are on, in
     // place, adding and removing nothing.
     const isBend = body.feature === 'bend';
+    // So is the jog: it steps the part its line is on, in place, adding
+    // material only where the far side keeps its place.
+    const isJog = body.feature === 'jog';
     // So is the hem: it joins the part its edges are on, and its op is
     // `add` or absent — its own check below.
     const isHem = body.feature === 'hem';
@@ -205,7 +216,7 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
     const isMirror2D = body.feature === 'mirror2d';
     // A hole is always a removal — no op to declare.
     const isHole = body.feature === 'hole';
-    if (!isHole && !isBand && !isShell && !isHelix && !isIntersectionCurve && !isProjectedCurve && !isOffsetCurve && !isOffsetSurface && !isFill && !isDeleteFace && !isBend && !isHem && !isCutout && !isUnbend && !isRebend && !isBridge && !isCompositeCurve && !isRepeat && !isCopy && !isRotate && !isTranslate && !isSplit && !isPlane
+    if (!isHole && !isBand && !isShell && !isHelix && !isIntersectionCurve && !isProjectedCurve && !isOffsetCurve && !isOffsetSurface && !isFill && !isDeleteFace && !isBend && !isJog && !isHem && !isCutout && !isUnbend && !isRebend && !isBridge && !isCompositeCurve && !isRepeat && !isCopy && !isRotate && !isTranslate && !isSplit && !isPlane
       && !isOffset && !isFillet2D && !isCopy2D && !isMirror2D && (typeof body.op !== 'string' || !OPS.includes(body.op))) {
       res.status(400).json({ success: false, reason: 'Invalid op' });
       return;
@@ -603,6 +614,31 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
       }
       bend = { rows, flip: body.flip === true, keep: keep.value, align: align.value };
     }
+    // The line row's one pick — a sketch line by its own statement, a
+    // straight edge by its viewport address — the measure, the flip, the side
+    // kept and the fixed length, each its default when absent; the offset,
+    // the angle, the radius and the K-factor resolve with every other value
+    // below. The engine refuses what the build would, and says why (422).
+    let jogged: { rows: Record<JogRow, GhostOperandRef[]>; measure: JogMeasureWord; flip: boolean; keep: JogKeep; fixedLength: boolean } | null = null;
+    if (isJog) {
+      const rows = parseOperandRows(body, JOG_ROWS.kinds);
+      if (!rows || rows.line.length !== 1) {
+        res.status(400).json({ success: false, reason: 'Invalid jog line' });
+        return;
+      }
+      if (body.flip !== undefined && body.flip !== null && typeof body.flip !== 'boolean') {
+        res.status(400).json({ success: false, reason: 'Invalid jog flip' });
+        return;
+      }
+      const measure = JOG_MEASURE.fromRequest(body.measure);
+      const keep = JOG_KEEP.fromRequest(body.keep);
+      const fixedLength = FIXED_LENGTH.fromRequest(body.fixedLength);
+      if ('error' in measure || 'error' in keep || 'error' in fixedLength || !isValueExprOrNull(body.kFactor)) {
+        res.status(400).json({ success: false, reason: 'Invalid jog options' });
+        return;
+      }
+      jogged = { rows, measure: measure.value, flip: body.flip === true, keep: keep.value, fixedLength: fixedLength.value };
+    }
     // Each end as its row holds it, how the bridge meets each ('g1' when
     // left out), and each magnitude a value — 1 when left out — except at
     // an end met at 'g0', where the statement writes none: whatever its
@@ -853,7 +889,7 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
       reliefDepth: resolve(hem.reliefDepth),
       reliefWidth: resolve(hem.reliefWidth),
     };
-    const bendKFactor = isBend ? resolve(body.kFactor) : null;
+    const bendKFactor = isBend || isJog ? resolve(body.kFactor) : null;
     const holeDiameter = isHole ? resolve(body.diameter) : null;
     const holeDepth = isHole ? resolve(body.depth) : null;
     const holeTip = isHole ? resolve(body.tipAngle) : null;
@@ -994,6 +1030,25 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         flip: bend!.flip,
         keep: bend!.keep,
         align: bend!.align,
+        radius,
+        kFactor: bendKFactor,
+        ...(exclude ? { exclude } : {}),
+      };
+    } else if (isJog) {
+      if (offset === null) {
+        res.status(422).json({ success: false, reason: 'Give the offset.' });
+        return;
+      }
+      request = {
+        feature: 'jog',
+        ...jogged!.rows,
+        offset,
+        measure: jogged!.measure,
+        // A statement without `.angle()` steps by the default.
+        angle: angle ?? JOG_DEFAULT_ANGLE,
+        flip: jogged!.flip,
+        keep: jogged!.keep,
+        fixedLength: jogged!.fixedLength,
         radius,
         kFactor: bendKFactor,
         ...(exclude ? { exclude } : {}),

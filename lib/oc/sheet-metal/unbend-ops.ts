@@ -151,15 +151,23 @@ export class UnbendOps {
     }), (role, strip) => ({ kind: 'wall', key: `bend-${strip.bend}`, side: role }));
   }
 
-  /** Folds `strips` back on `solid`, the last first. */
-  static rebend(solid: Solid, strips: FlatStrip[], roles: Map<Face, SheetRole>, names: RebendNames): StripRun {
+  /**
+   * Folds `strips` back on `solid`, the last first. `othersFlat` says
+   * strips of another unbend still lie flat on the solid: its faces are
+   * then kept apart to the end, as the unbend left them, and merged by the
+   * rebend that folds the last of them.
+   */
+  static rebend(solid: Solid, strips: FlatStrip[], roles: Map<Face, SheetRole>, names: RebendNames, othersFlat = false): StripRun {
     const reversed = [...strips].reverse();
     return UnbendOps.runAll(solid, reversed, roles, (current, strip, at, kindOf) => ({
       strip,
       tools: UnbendOps.stripCuts(strip),
       remake: (inside, frame, developed, track) => BendZone.fold(inside, frame, developed, Matrix4.identity(), strip.radius, track),
       move: strip.move ? strip.move.inverse() : null,
-      keepFaces: false,
+      // While a strip still lies flat beside its walls, merging faces would join a wall, that strip and the
+      // wall beyond it into one face, and the fold of that strip would part it into faces whose history names
+      // all three. The faces are merged once, when every strip is folded.
+      keepFaces: othersFlat || at < reversed.length - 1,
       kindOf: face => {
         const role = kindOf(face);
         if (role?.kind === 'wall') {

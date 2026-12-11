@@ -103,6 +103,7 @@ export class Rebend extends SceneObject implements IRebend {
     const strips = unbend.builtStrips().map((strip): FlatStrip => ({ ...strip, thickness: model.thickness }));
     const labels = DefaultNames.labelsFor(sceneObjects);
     const label = (object: SceneObject) => DefaultNames.labelFor(object, labels);
+    const othersFlat = Rebend.othersFlat(unbend, solid, sceneObjects);
     const run = UnbendOps.rebend(solid, strips, Rebend.rolesOf(model), {
       joined: () => new BuildError(
         "The flattened bend can no longer be folded: material joins it to the part beyond its strip.",
@@ -113,8 +114,21 @@ export class Rebend extends SceneObject implements IRebend {
         `The flattened bend can no longer be folded: ${MakerNames.of(faces, solid, sceneObjects, label)} left it more than a flat strip one sheet thick.`,
         "Between unbend and rebend, only cut straight through the sheet.",
       ),
-    });
+    }, othersFlat);
     return { run, strips };
+  }
+
+  /**
+   * Whether another unbend's strips still lie flat on `solid`: an unbend
+   * among `sceneObjects` other than `unbend` that laid bends of this part
+   * flat and that no rebend among them has folded back.
+   */
+  private static othersFlat(unbend: Unbend, solid: Solid, sceneObjects: SceneObject[]): boolean {
+    const folded = new Set(sceneObjects
+      .filter((object): object is Rebend => object instanceof Rebend && object.getError() === null && SheetRecords.has(object))
+      .map(rebend => rebend.unbendOperand));
+    return sceneObjects.some(object => object instanceof Unbend && object !== unbend && !folded.has(object)
+      && object.builtStrips().length > 0 && liveSolidsOf(object).some(held => held.solid === solid));
   }
 
   /** The run's solid placed in the scene in place of `solid`, with its history, colours and record. */

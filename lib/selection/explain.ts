@@ -36,6 +36,7 @@ import {
 import { Part } from "../features/part.js";
 import { SplitCutSource } from "../features/split-cutter.js";
 import { mmTol } from "../units/tolerance.js";
+import { SubShapeLineage } from "../helpers/sub-shape-lineage.js";
 
 /**
  * Read-only attribution report for a set of picks: which feature bucket each
@@ -624,14 +625,22 @@ const REHOME_PLANE_TOLERANCE = 1e-6;
  * A face reshaped by later features belongs to no bucket, so synthesis falls
  * back to a geometric select(); but sketch() never touches the face's
  * geometry — only the plane it lies on — and any stand-in face on that same
- * plane names the plane just as well (the accessor resolves to the
- * pre-modification face, whose plane is what sketch extracts). The lineage
- * ancestor is preferred when history recorded one; otherwise the classified
- * face buckets are scanned for a coplanar member (latest feature first,
- * mirroring the attribution preference order). Both routes require a
- * stand-in candidate ({@link isStandInBucket}) and coplanarity with a
- * same-side normal; anything else keeps the original attribution (and its
- * select() fallback).
+ * plane names the plane just as well. The lineage ancestor is preferred
+ * when history recorded one; otherwise the classified face buckets are
+ * scanned for a coplanar member (latest feature first, mirroring the
+ * attribution preference order). Both routes require a stand-in candidate
+ * ({@link isStandInBucket}) and coplanarity with a same-side normal;
+ * anything else keeps the original attribution (and its select()
+ * fallback).
+ *
+ * A stand-in is judged by the faces it stands for now ({@link
+ * standsMatching}), since that is what its accessor resolves to: the
+ * pieces a cut left of a face share its plane, so the face stands in for
+ * any of them; the walls a fold left of one do not, so that face stands in
+ * for none, and the pick is named through the fold's own wall
+ * (`jg.fixedWall()`), a bucket of the fold that holds it or its ancestor.
+ * A pick that is itself a member of a fold's wall is marked as naming that
+ * wall whole (`planeOnly`), the wall being one plane.
  *
  * Both planes are read as a build reads them (`FaceOps.tryGetPlane`), not
  * as a filter names them: the consumer builds on the plane. A pick that is
@@ -645,19 +654,47 @@ export function rehomePlaneFacePick(
   attr: PickAttribution,
   stmtBindable?: (feature: SceneObject) => boolean,
 ): PickAttribution {
-  if (attr.producer || !(attr.picked instanceof Face)) {
+  if (!(attr.picked instanceof Face)) {
     return attr;
   }
   const pickedPlane = FaceOps.tryGetPlane(attr.picked);
   if (!pickedPlane) {
     return attr;
   }
-  return rehomeFacePick(scene, index, attr, stmtBindable, (member) => {
+  const matches = (member: Face) => {
     const memberPlane = FaceOps.tryGetPlane(member);
     return memberPlane !== null
       && pickedPlane.isCoplanarWith(memberPlane, mmTol(1e-6), REHOME_PLANE_TOLERANCE)
       && pickedPlane.normal.dot(memberPlane.normal) > 0;
-  });
+  };
+  if (attr.producer) {
+    // The pick is a bucket's own member. A bucket named whole or not at all (a fold's wall) names the
+    // pick's plane whole when every face it resolves to lies on it.
+    const bucket = attr.producer.bucket;
+    const onePlane = bucket.def.args !== undefined
+      && bucket.members.every(member => member instanceof Face && standsMatching(bucket.feature, member, matches));
+    return onePlane ? { ...attr, planeOnly: true } : attr;
+  }
+  const rehomed = rehomeFacePick(scene, index, attr, stmtBindable, matches);
+  if (rehomed === attr || rehomed.producer!.bucket.def.args === undefined) {
+    return rehomed;
+  }
+  // A fold's wall stands in whole: every face of it must lie on the pick's plane, not only the pick's ancestor.
+  const bucket = rehomed.producer!.bucket;
+  return bucket.members.every(member => member instanceof Face && standsMatching(bucket.feature, member, matches))
+    ? { ...rehomed, planeOnly: true }
+    : attr;
+}
+
+/**
+ * Whether the faces `member` — a face `feature` built — stands for now all
+ * satisfy `matches`: what an accessor naming it resolves to, since a bucket
+ * is read as the features since left it. A member a fold has since reshaped
+ * into faces on several planes satisfies no one plane.
+ */
+function standsMatching(feature: SceneObject, member: Face, matches: (face: Face) => boolean): boolean {
+  const standing = SubShapeLineage.asTheyStand([member], feature);
+  return standing.length > 0 && standing.every(face => face instanceof Face && matches(face));
 }
 
 /** Surface types extrude-to-face resolves as the infinite surface, so a
@@ -707,7 +744,7 @@ function rehomeFacePick(
 ): PickAttribution {
   const scope = pickPartScope(scene, attr.solidOwner);
   const ancestor = attr.lineage ? attr.lineage.classified : null;
-  const hit = ancestor && isStandInHit(scene, index, ancestor, scope, stmtBindable, matches)
+  const hit = ancestor && isStandInAncestor(scene, index, ancestor, scope, stmtBindable, matches)
     ? ancestor
     : findStandInHit(scene, index, scope, stmtBindable, matches);
   if (!hit) {
@@ -740,7 +777,13 @@ function isStandInBucket(
     && canBindProducer(index, bucket.feature, stmtBindable);
 }
 
-function isStandInHit(
+/**
+ * Whether the pick's classified ancestor may stand in for it: the faces it
+ * stands for now — the pick among them — all match. The ancestor as built
+ * need not: a face a later fold moved is named by the accessor that reads
+ * it where it now is.
+ */
+function isStandInAncestor(
   scene: SelectionScene,
   index: SelectionIndex,
   hit: BucketHit,
@@ -752,7 +795,7 @@ function isStandInHit(
     return false;
   }
   const member = hit.bucket.members[hit.index];
-  return member instanceof Face && matches(member);
+  return member instanceof Face && standsMatching(hit.bucket.feature, member, matches);
 }
 
 /** First matching face of a stand-in bucket, in index scan order. */
@@ -769,7 +812,8 @@ function findStandInHit(
     }
     for (let i = 0; i < bucket.members.length; i++) {
       const member = bucket.members[i];
-      if (member instanceof Face && matches(member)) {
+      // As built it lies there, and so does every face it stands for now: the accessor resolves to those.
+      if (member instanceof Face && matches(member) && standsMatching(bucket.feature, member, matches)) {
         return { bucket, index: i };
       }
     }
@@ -1104,7 +1148,7 @@ function explainPick(scene: SelectionScene, index: SelectionIndex, ref: PickRef)
       const repeatLoc = binding.producer !== feature ? binding.producer.getSourceLocation() : null;
       const where = repeatLoc ? ` (instance of repeat @ line ${repeatLoc.line})` : at;
       explanation.expression =
-        `${hint}.${binding.accessorPrefix}${def.accessor}(${BucketArguments.indexFor(index, attr)}) — ${what}${where}`;
+        `${hint}.${binding.accessorPrefix}${def.accessor}(${def.args ?? BucketArguments.indexFor(index, attr)}) — ${what}${where}`;
     } else {
       // No variable can name the producer, so the accessor form would be a
       // lie — say what will actually be synthesized.

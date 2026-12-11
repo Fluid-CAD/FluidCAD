@@ -28,6 +28,7 @@ import {
   InductionContext,
 } from "./filter-search.js";
 import { mmTol } from "../units/tolerance.js";
+import { SubShapeLineage } from "../helpers/sub-shape-lineage.js";
 
 export type SelectorPart = {
   /** Producer to bind (tiers 0–2, 4), or null for a global `select()` (tier 3). */
@@ -176,7 +177,7 @@ export function synthesizeSelectors(
   // through the curve object, never a bare select().
   const curvePools = new Map<SceneObject, PickAttribution[]>();
 
-  for (const attr of ExactFill.apply(index, WholeBodies.apply(scene, index, attributions, stmtBindable))) {
+  for (const attr of WholeOnly.apply(ExactFill.apply(index, WholeBodies.apply(scene, index, attributions, stmtBindable)))) {
     if (isCurveEdgePick(attr)) {
       const list = curvePools.get(attr.solidOwner!) ?? [];
       list.push(attr);
@@ -397,13 +398,15 @@ const PLANE_SOURCE_TOLERANCE = 1e-7;
 /**
  * Face groups usable as filter references: every bindable feature's face
  * bucket with its as-built members, plus the members' shared plane when
- * they have one (`onPlane`/`above`/`below` references). The plane is the
- * first member's — exactly what the emitted `onPlane(<var>.<accessor>())`
- * resolves, which is the plane a feature may build on (`resolvePlaneRef`
- * takes `face.getPlane()`), so a group whose faces are flat for a filter
- * only offers no plane reference: the filter written from it could not
- * resolve — and requiring the rest coplanar with a same-side normal keeps
- * the reference meaningful under member reordering. Consumption doesn't
+ * they have one (`onPlane`/`above`/`below` references). The plane is read
+ * off the members as they stand now — the faces the emitted
+ * `onPlane(<var>.<accessor>())` resolves to, of which `resolvePlaneRef`
+ * takes the first's `face.getPlane()` — so a group whose faces are flat
+ * for a filter only offers no plane reference: the filter written from it
+ * could not resolve — and requiring them all coplanar with a same-side
+ * normal keeps the reference meaningful under member reordering, and
+ * offers none once a fold has left a member's heirs on several planes.
+ * Consumption doesn't
  * disqualify a group: a bucket accessor resolves its recorded as-built
  * faces, and a reference only reads them (the same contract sketch-on-face
  * relies on).
@@ -414,7 +417,8 @@ function collectFaceSources(
 ): FaceSource[] {
   const sources: FaceSource[] = [];
   for (const bucket of index.buckets) {
-    if (bucket.def.kind !== 'face' || bucket.members.length === 0
+    // A reference is written `<var>.<accessor>()`: a bucket read by fixed arguments (a fold's wall) is not offered.
+    if (bucket.def.kind !== 'face' || bucket.members.length === 0 || bucket.def.args !== undefined
       || checkBindable(index, bucket.feature) !== null
       || !(stmtBindable?.(bucket.feature) ?? true)) {
       continue;
@@ -423,16 +427,18 @@ function collectFaceSources(
     if (members.length !== bucket.members.length) {
       continue;
     }
+    // The plane is read off the faces the accessor resolves to: the members as the features since left them.
+    const standing = SubShapeLineage.asTheyStand(members, bucket.feature);
     const planes: Plane[] = [];
-    for (const member of members) {
-      const plane = FaceOps.tryGetPlane(member);
+    for (const member of standing) {
+      const plane = member instanceof Face ? FaceOps.tryGetPlane(member) : null;
       if (!plane) {
         break;
       }
       planes.push(plane);
     }
     let plane: Plane | null = null;
-    if (planes.length === members.length) {
+    if (planes.length === standing.length && planes.length > 0) {
       const first = planes[0];
       const shared = planes.every(p =>
         first.isCoplanarWith(p, mmTol(1e-7), PLANE_SOURCE_TOLERANCE)
@@ -690,6 +696,38 @@ class ExactFill {
 }
 
 /**
+ * The whole-only rule: a bucket its accessor reads by fixed arguments
+ * (`BucketDef.args` — a fold's wall, `jg.farWall("back")`) takes no index
+ * and no filter, so it names its picks only when they are all of it, or
+ * when the consumer reads their plane alone and the bucket was checked to
+ * lie on it (`PickAttribution.planeOnly`). Picks of part of one otherwise
+ * lose it and go the way of a pick no bucket holds.
+ */
+class WholeOnly {
+
+  /** `attributions` with the picks of part of a whole-only bucket left unattributed. */
+  static apply(attributions: PickAttribution[]): PickAttribution[] {
+    const byBucket = new Map<BucketRecord, PickAttribution[]>();
+    for (const attr of attributions) {
+      const bucket = attr.producer?.bucket;
+      if (!bucket || bucket.def.args === undefined) {
+        continue;
+      }
+      byBucket.set(bucket, [...(byBucket.get(bucket) ?? []), attr]);
+    }
+    const dropped = new Set<PickAttribution>();
+    for (const [bucket, attrs] of byBucket) {
+      const keys = new Set(attrs.map(attr => attr.pickedKey));
+      const whole = bucket.memberKeys.length === keys.size && bucket.memberKeys.every(key => keys.has(key));
+      if (!whole && !attrs.every(attr => attr.planeOnly)) {
+        attrs.forEach(attr => dropped.add(attr));
+      }
+    }
+    return attributions.map(attr => dropped.has(attr) ? { ...attr, producer: null } : attr);
+  }
+}
+
+/**
  * The arguments emitted code passes a bucket accessor, and how a candidate
  * over them is verified. A feature's own bucket reads its arguments over the
  * bucket as it is, so induction's oracle — which runs over the members — is
@@ -941,6 +979,14 @@ function synthesizeBucketCandidates(
   const candidates: SelectorPart[] = [];
   const bodies = bucket.def.bodies === true ? { bodies: true } : {};
 
+  // A bucket read by fixed arguments (a fold's wall) is named whole, by those arguments: `WholeOnly` routed its picks here.
+  if (bucket.def.args !== undefined) {
+    return {
+      ok: true,
+      candidates: [{ producer: feature, accessor, indices: null, filterArgs: bucket.def.args || null, tier: 0 }],
+    };
+  }
+
   const wholeBucket = bucket.memberKeys.length === pickKeys.size
     && bucket.memberKeys.every(k => pickKeys.has(k));
   if (wholeBucket && resolvesExactly(index, new ShapeFilter(bucket.members).apply(), pickKeys)) {
@@ -1148,7 +1194,9 @@ function bucketChainForms(
   const memberKeys = new Set(members.map(a => a.pickedKey!));
   const buckets = members.map(a => a.producer ? a.producer.bucket : null);
   const bucket = buckets[0];
-  if (!bucket || !buckets.every(b => b === bucket) || !canBindProducer(index, bucket.feature, stmtBindable)) {
+  // A bucket read by fixed arguments (a fold's wall) takes no filter to chain from.
+  if (!bucket || !buckets.every(b => b === bucket) || bucket.def.args !== undefined
+    || !canBindProducer(index, bucket.feature, stmtBindable)) {
     return [];
   }
 

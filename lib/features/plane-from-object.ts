@@ -11,6 +11,9 @@ import { Face } from "../common/face.js";
 import { Point } from "../math/point.js";
 import { Plane } from "../math/plane.js";
 import { requireShapes } from "../common/operand-check.js";
+import { BuildError } from "../common/build-error.js";
+import { mmTol } from "../units/tolerance.js";
+import { FoldWalls } from "./sheet-metal/fold-walls.js";
 
 export class PlaneFromObject extends PlaneObjectBase {
   /** State key of the face the plane lies on. */
@@ -52,7 +55,7 @@ export class PlaneFromObject extends PlaneObjectBase {
       plane = this.getFromPlaneObject(this.sourceObject);
       center = (this.sourceObject as PlaneObjectBase).getPlaneCenter();
     } else {
-      const extract = this.getFromSceneObject(this.sourceObject);
+      const extract = this.getFromSceneObject(this.sourceObject, context?.getSceneObjects() ?? []);
 
       plane = extract.plane;
       sourceFace = extract.sourceFace;
@@ -178,7 +181,15 @@ export class PlaneFromObject extends PlaneObjectBase {
     return this.getState(PlaneFromObject.FACE_UNDER_KEY) ?? null;
   }
 
-  getFromSceneObject(sceneObject: SceneObject) {
+  /**
+   * The plane of the selection: its first face's. A selection of several
+   * faces names a plane only while they share one — the pieces a cut left
+   * of a face do; the walls a fold left of one do not, and taking the first
+   * would land the plane on whichever wall happens to come first. Those are
+   * refused, naming what would name one plane: `sceneObjects` is where the
+   * folds whose walls the faces are are looked for.
+   */
+  getFromSceneObject(sceneObject: SceneObject, sceneObjects: SceneObject[] = []) {
     const shapes = sceneObject.getShapes();
 
     if (shapes.length === 0) {
@@ -191,9 +202,41 @@ export class PlaneFromObject extends PlaneObjectBase {
       throw new Error("Plane: Selected shape is not a face; cannot extract plane: " + sourceFace.getType());
     }
 
+    const faces = shapes.filter((shape): shape is Face => shape.isFace());
+    if (faces.length > 1 && !PlaneFromObject.shareOnePlane(faces)) {
+      throw PlaneFromObject.severalPlanes(faces, sceneObjects);
+    }
+
     let plane = sourceFace.getPlane();
 
     return { plane, sourceFace };
+  }
+
+  /** Whether `faces` are all flat and lie on one plane, whichever way each looks. */
+  private static shareOnePlane(faces: Face[]): boolean {
+    const first = FaceOps.tryGetPlane(faces[0]);
+    return faces.every(face => {
+      const plane = FaceOps.tryGetPlane(face);
+      return first !== null && plane !== null && first.isCoplanarWith(plane, mmTol(1e-6), 1e-6);
+    });
+  }
+
+  /** The refusal of a selection whose faces share no plane, naming the fold walls that would each name one. */
+  private static severalPlanes(faces: Face[], sceneObjects: SceneObject[]): BuildError {
+    const diagnostic = `The selection names ${faces.length} faces that are not on one plane, so it gives no plane to build on.`;
+    const calls = FoldWalls.naming(faces, sceneObjects);
+    if (calls.length === 0) {
+      return new BuildError(diagnostic, "Name one face of it: give the accessor an index or a filter, e.g. e.sideFaces(0).");
+    }
+    const folds = [...new Set(calls.map(call => call.fold))];
+    const hint = folds.map(fold => {
+      const v = FoldWalls.variableHint(fold);
+      const own = calls.filter(call => call.fold === fold).map(call => `${v}.${call.call}`);
+      const listed = own.length > 1 ? `${own.slice(0, -1).join(', ')} or ${own[own.length - 1]}` : own[0];
+      const named = fold.hasCustomName() ? ` "${fold.getName()}"` : '';
+      return `${listed}, with ${v} the ${fold.getType()}${named}`;
+    }).join('; ');
+    return new BuildError(diagnostic, `A fold left that face as walls on different planes. Name one wall through the fold: ${hint}.`);
   }
 
   getFromPlaneObject(sceneObject: PlaneObjectBase) {

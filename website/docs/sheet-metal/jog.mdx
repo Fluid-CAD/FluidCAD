@@ -1,0 +1,148 @@
+---
+sidebar_position: 9
+title: "Jog"
+---
+
+import {ExplainedCode} from '@site/src/components/docs/ExplainedCode';
+import {ModeTable} from '@site/src/components/docs/ModeTable';
+import {UiFigure} from '@site/src/components/docs/UiFigure';
+import jogBasic from '!!raw-loader!./_examples/jog-basic.js';
+import jogFixedLength from '!!raw-loader!./_examples/jog-fixed-length.js';
+
+# Jog
+
+A jog makes a step in a flat wall of a sheet metal part along a straight line drawn on it: two bends turning opposite ways with a short wall between them, so the far side ends up parallel to where it was, shifted by the offset. Use it where a wall has to clear something or sit on a higher face.
+
+## Stepping a wall along a line
+
+1. In a sketch on the face of the wall, draw a line across the wall where the step should start.
+2. Open the **Sheet Metal** menu on the toolbar and click **Jog**.
+3. Click the line and type the **Offset**. The side that steps is previewed in green in its new place. A blue arrow on the model points to the side that stays: click it to keep the other side instead.
+4. Choose what the offset is measured between under **Measure**, type the **Angle** if the bends are not right angles, and turn on **Flip** to step down.
+5. Click **Apply**. The timeline gains a **Jog** row; double-click it to change the jog.
+
+![A plate previewed with its right side stepped up in green, a blue arrow on the plate pointing to the side that stays, and the Jog dialog with the line picked and an offset of 10](/img/docs/ui/jog-preview.png)
+
+<UiFigure
+  src="/img/docs/ui/jog-dialog.png"
+  alt="The Jog dialog with a line picked and an offset of 10"
+  markers={[
+    {n: 1, x: 10, y: 8, label: 'Line', description: 'The line to step along: a line drawn in a sketch on a wall, or a straight edge of a curve lying on one. One line per jog.'},
+    {n: 2, x: 10, y: 26, label: 'Offset', description: 'How far the side that steps moves, measured as Measure says. The hint under it gives the offset these bends need to be more than.'},
+    {n: 3, x: 10, y: 38.5, label: 'Measure', description: 'Which skins of the sheet the offset is measured between: see below.'},
+    {n: 4, x: 10, y: 51, label: 'Angle and Flip', description: 'The angle of both bends, at most 90°, and whether the step goes up, toward the face the line is drawn on, or down.'},
+    {n: 5, x: 10, y: 60.5, label: 'Fixed side', description: 'Larger keeps the side with more material where it is; Other keeps the other side. The arrow on the model shows the side that stays and swaps it when clicked.'},
+    {n: 6, x: 10, y: 76.5, label: 'Preserve material', description: 'On, the flat pattern stays as it was and the side that steps comes closer. Off, that side keeps its place and the flat pattern gets longer.'},
+    {n: 7, x: 10, y: 83, label: 'Override rules', description: 'A radius and a K-factor for both bends of this jog. Blank, they follow the rules.'},
+    {n: 8, x: 10, y: 88.5, label: 'Thickness', description: 'The sheet thickness, from the rules. Edit rules opens them.'},
+  ]}
+/>
+
+A 100 × 60 plate stepped 10 along a line 60 from its left end:
+
+![A plate whose right 40 mm step up along the line, through two bends with a short upright wall between them](/img/docs/sheet-metal/jog-basic.png)
+
+<ExplainedCode code={jogBasic} fileName="bracket.part.js">
+The line is drawn in a sketch on the plate's top face, `base.endFaces()`, and returned from the sketch so that `jog()` can name it. The 60 wide side stays; the other side steps 10 up through two 90° bends, the first centred on the line. The radius and the K-factor come from `sheetMetal(2)`.
+</ExplainedCode>
+
+## Which side steps
+
+The line divides the wall, with everything joined to it on each side, in two. The side with more material stays where it is and the other side steps. **Fixed side** (`.keep("other")` in the code) keeps the other side instead; when the two sides are equal, the side to the right of the line stays, seen from the face the line is drawn on and looking along the line from its start. Flanges, walls and holes on the side that steps move with it.
+
+The side steps up, toward the face the line is drawn on. **Flip** (`.flip()`) steps it down. The first bend is centred on the line, as a [Bend](/docs/sheet-metal/bend)'s is; the second follows past the middle wall.
+
+## What the offset measures
+
+The offset is measured square to the walls, between two skins of the sheet. **Measure** chooses which (`.measure()` in the code). Seen from the front, the same plate stepped 10 each way:
+
+<ModeTable columns={[
+  {title: 'Inside', code: 'jog(line, 10)', image: '/img/docs/sheet-metal/jog-inside.png', description: 'The default: from the top skin of the plate to the bottom skin of the side that stepped, the gap between the skins that face each other. The sheet moves 12.'},
+  {title: 'Outside', code: '.measure("outside")', image: '/img/docs/sheet-metal/jog-outside.png', description: 'From the bottom skin to the bottom skin: how far the sheet moved.'},
+  {title: 'Overall', code: '.measure("overall")', image: '/img/docs/sheet-metal/jog-overall.png', description: 'From the bottom skin of the plate to the top skin of the side that stepped: the height of the whole step. The sheet moves 8.'},
+]} />
+
+The two bends need room for a middle wall. The offset must be more than the step two bends of this radius and angle make with nothing between them. With a 2 mm sheet and an inside radius of 2:
+
+| Measure | Smallest offset at 90° | At 45° |
+|---|---|---|
+| **Inside** | 4 | 0 |
+| **Outside** | 6 | 1.757 |
+| **Overall** | 8 | 3.757 |
+
+A smaller offset, or exactly that one, is refused, and the message names the minimum.
+
+## Angle
+
+**Angle** (`.angle()`) is the angle of both bends: 90° by default, more than 0° and at most 90°. Below 90° the middle wall slopes; the offset is still measured square to the walls.
+
+![The plate seen from the front, stepped 10 through two 45° bends with a sloping wall between them](/img/docs/sheet-metal/jog-angle.png)
+
+## Preserve material
+
+A step takes more sheet than the length it spans. **Preserve material**, on by default, keeps the sheet: the flat pattern is the outline before the jog, with two bend lines, and the side that steps comes closer by the difference. **Preserve material** off (`.fixedLength()` in the code) keeps the side that steps where it was, seen from above, and adds the difference to the sheet: the flat pattern gets longer.
+
+With a 2 mm sheet, an inside radius of 2 and a K-factor of 0.45, a 90° bend takes π/2 × (2 + 0.45 × 2) = 4.555 mm of flat sheet. A jog of 10 measured inside has a middle wall of 6, so it takes 2 × 4.555 + 6 = 15.111 of sheet and spans 6 (twice the radius plus the thickness). The difference is 9.111. Seen from the front while the jog is previewed, the green outline is the side that steps and the grey plate is the part before the jog:
+
+<ModeTable columns={[
+  {title: 'Preserve material', code: 'jog(line, 10)', image: '/img/docs/ui/jog-preserve-material.png', description: 'The flat pattern stays 100 long; the side that steps ends 9.111 short of where the plate ended.'},
+  {title: 'Preserve material off', code: 'jog(line, 10).fixedLength()', image: '/img/docs/ui/jog-fixed-length.png', description: 'The side that steps ends where the plate ended; the flat pattern is 109.111 long.'},
+]} />
+
+<ExplainedCode code={jogFixedLength} fileName="bracket.part.js" />
+
+The [Flat Pattern](/docs/sheet-metal/flat-pattern)'s bend table lists the jog's two bends, one up and one down.
+
+![The Flat Pattern pane beside the stepped plate: the flat 100 × 60 with two bend lines, the bend table listing one bend up and one down](/img/docs/ui/jog-flat-pattern.png)
+
+## The line
+
+- Draw the line in a sketch on the face of the wall. It can be shorter than the wall: it is carried on, both ways, to the wall's outline.
+- Carried on, it must cross the wall from edge to edge and stay on that wall: not run into a bend or onto another wall.
+- A straight edge of a curve lying on the wall works too, such as where a plane cuts it.
+- The step needs flat wall past the line on the side that steps: half the first bend, the middle wall and the second bend. Walls, flanges and bends further on move with it.
+
+## When it cannot step
+
+| Message | What to change |
+|---|---|
+| The offset is too small for two bends of this radius and angle (minimum 4 mm). | Use a larger offset, or a smaller radius or angle. |
+| The jog runs off the wall (needs 7.833 mm past the line, has 7 mm): use an offset under 4.166 mm. | The side that steps is too short for the step: use a smaller offset, or move the line. |
+| The jog runs off the wall (needs 7.833 mm past the line, has 6 mm): use Fixed side Other. | No offset fits on this side, and the other side has room: keep the other side. In the code the message says `.keep("other")`. |
+| The jog runs into a bend (needs 7.833 mm of flat wall past the line, has 6 mm): … | A bend is closer to the line than the step is long. The message ends as above. |
+| There is not enough flat material around the line for the jog's first bend (needs 4.555 mm). | The line is too close to an edge or a bend on the side that stays. Move it. |
+| The jog runs into the part. | The side that steps would run into something on the side that stays. Change the offset or the angle, flip the jog, or keep the other side. |
+| Draw the jog line on a flat wall. | The line is drawn on a plane, on a bend, or on another body. Sketch it on the face of a wall. |
+| The jog line must cross the wall from edge to edge. | The line, carried on, misses the wall or runs along its outline. |
+
+The message is shown under the dialog while you choose, and Apply refuses the same jog; once applied, it is on the statement's row in the timeline.
+
+## Accessing geometry
+
+```js
+const j = jog(line, 10);
+j.bendFaces();        // the faces of the two bends, both sides of the sheet: four faces
+j.fixedWall();        // the wall on the side that stayed
+j.middleWall();       // the wall between the two bends
+j.farWall();          // the wall that stepped
+j.farWall("back");    // its other skin
+```
+
+The jog's bends are bends like any other: [Unbend](/docs/sheet-metal/unbend-rebend) lays them flat. Faces and edges picked on the side that steps before the jog, such as the edge a flange grows from, still find their face or edge after it.
+
+## Sketching on a wall after a jog
+
+Click the wall and start a sketch, as on any face. The sketch is written on that wall of the jog:
+
+```js
+const jg = jog(marks.geometries.step, 10).name('Jog 1');
+sketch(jg.farWall(), () => {
+  // on the side that stepped
+});
+```
+
+Before the jog the wall was one face. After it that face is three walls on three planes, so the name it had (`base.endFaces()`) no longer says which plane to sketch on. The jog names each wall instead: `fixedWall()` for the side that stayed, `middleWall()` for the wall between the bends and `farWall()` for the side that stepped.
+
+- Each wall has two skins. With no argument you get the skin on the side the jog line was drawn on; `"back"` gives the other one.
+- The walls keep their names through later features: a hole cut in one, a flange on its edge, an unbend and its rebend.
+- A sketch written on the old name is refused, and the message lists the walls to choose from: *The selection names 5 faces that are not on one plane, so it gives no plane to build on.* Replace the name with one wall of the jog.

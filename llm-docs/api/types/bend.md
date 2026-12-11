@@ -19,6 +19,10 @@ interface Bend extends SceneObject {
   rules(rules: SheetMetalRules): this;
   bendFaces(...args: (number | FaceFilter)[]): ISelection;
   movedFaces(...args: (number | FaceFilter)[]): ISelection;
+  fixedWall(side?: "back"): ISelection;
+  fixedWall(line: number, side?: "back"): ISelection;
+  farWall(side?: "back"): ISelection;
+  farWall(line: number, side?: "back"): ISelection;
 }
 ```
 
@@ -107,6 +111,46 @@ bends beyond each line, in their folded place.
 | Parameter | Type | Description |
 | --- | --- | --- |
 | `...args` | (`number` \| `FaceFilter`)[] | Numeric indices or FaceFilterBuilder instances to filter the selection. *(optional)* |
+
+### `fixedWall()`
+
+```ts
+fixedWall(side?: "back"): ISelection
+fixedWall(line: number, side?: "back"): ISelection
+```
+
+Selects the wall on the side of the line that stayed, as one face of
+the sheet: the skin on the side the line was drawn on, or the other
+with `"back"`. After a bend the face the line was drawn on is several
+faces on different planes; this names one of them, e.g. to sketch on.
+A bend of several lines takes the line first, counted from 0:
+`fixedWall(1)`, `fixedWall(1, "back")`.
+
+**Returns**: `ISelection`.
+
+| Parameter | Type | Description |
+| --- | --- | --- |
+| `line` | `number` | Which line, counted from 0 in the order written. |
+| `side` | `"back"` | `"back"` for the skin on the other side of the sheet; nothing for the side the line was drawn on. *(optional)* |
+
+### `farWall()`
+
+```ts
+farWall(side?: "back"): ISelection
+farWall(line: number, side?: "back"): ISelection
+```
+
+Selects the wall beyond the line, in its folded place, as one face of
+the sheet: the skin on the side the line was drawn on, or the other
+with `"back"`. A bend of several lines takes the line first, counted
+from 0: `farWall(1)`, `farWall(1, "back")`.
+
+**Returns**: `ISelection`.
+
+| Parameter | Type | Description |
+| --- | --- | --- |
+| `line` | `number` | Which line, counted from 0 in the order written. |
+| `side` | `"back"` | `"back"` for the skin on the other side of the sheet; nothing for the side the line was drawn on. *(optional)* |
 
 ## Inherited
 

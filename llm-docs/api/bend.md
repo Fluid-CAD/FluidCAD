@@ -4,7 +4,7 @@ title: bend(lines)
 summary: Folds a flat wall of a sheet metal part along a straight line drawn on it — a sketch line on the wall's face, or a straight edge of a curve lying on it. Material is folded, not added, so the part's flat pattern is the same before and after. The side with more material stays and the other turns 90° up toward the face the line is drawn on, the bend centred on the line; .angle(), .flip(), .keep("other"), .align("start" | "end"), .radius() and .kFactor() change that. Several lines in a list each get a bend, alike. Imported from fluidcad/sheet-metal, not fluidcad/core.
 tags: [api, 3d, sheet-metal, bend, fold, sketched bend, bend line, crease, hold side]
 symbols: [bend]
-seeAlso: [api/sheet-metal, api/tab, api/flange, api/contour-flange, api/hem, api/cutout, api/unbend, api/rebend, api/flat-pattern, api/types/bend]
+seeAlso: [api/sheet-metal, api/tab, api/flange, api/contour-flange, api/jog, api/hem, api/cutout, api/unbend, api/rebend, api/flat-pattern, api/types/bend]
 ---
 
 # bend
@@ -136,6 +136,39 @@ bend(marks.geometries.fold).angle(45);
 |---|---|
 | `bendFaces()` | The faces of the bends the statement made, both sides of the sheet. |
 | `movedFaces()` | The faces of the sheet's two sides that moved: the walls and bends beyond each line, in their folded place. |
+| `fixedWall()` | The wall on the side of the line that stayed: its skin on the side the line was drawn on. `fixedWall("back")` is the other skin. |
+| `farWall()` | The wall beyond the line, in its folded place; `farWall("back")` its other skin. |
+
+### Sketching on a wall after a bend
+
+After a bend the face the line was drawn on is two walls on two planes with
+the bend between them, so the accessor that named it (`base.endFaces()`) no
+longer names one plane. Name the wall through the bend:
+
+```js
+const b = bend(marks.geometries.fold);
+sketch(b.farWall(), () => { /* on the folded side, inside the fold */ });
+sketch(b.fixedWall(), () => { /* on the side that stayed */ });
+```
+
+- No argument is the skin on the side of the sheet the line was drawn on;
+  `"back"` is the other skin. The walls are read from what the bend built,
+  not found by their position.
+- A bend of several lines takes the line first, counted from 0 in the order
+  written: `b.farWall(1)`, `b.fixedWall(1, "back")`. Each is the wall as
+  the whole statement leaves it: in a channel folded by two lines,
+  `fixedWall(0)` and `fixedWall(1)` are both the base. A line the bend does
+  not have is refused: "bend: farWall(2) names the wall at line 2, and this
+  bend has 2 lines."
+- They follow later features: a cut, a flange, an `unbend()` … `rebend()`
+  round trip, a later bend that moves the wall.
+- A sketch or plane on a selection whose faces are not on one plane is
+  refused: "The selection names 3 faces that are not on one plane, so it
+  gives no plane to build on." Hint: "A fold left that face as walls on
+  different planes. Name one wall through the fold: bd.fixedWall() or
+  bd.farWall(), with bd the bend "Bend 1"."
+- In the UI a click on a wall to start a sketch writes these accessors,
+  binding the bend to a variable if it has none.
 
 The part stays one sheet metal body: `get_scene_summary` (MCP) lists it with
 `sheetMetal: { thickness, walls, bends }`, one more wall and one more bend

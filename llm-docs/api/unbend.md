@@ -4,7 +4,7 @@ title: unbend(bends)
 summary: Lays bends of a sheet metal part flat, so something can be cut across a bend line in the flat; rebend() folds them back. Each bend becomes a flat strip as wide as its bend allowance and the walls beyond it lie flat beside it, as in the flat pattern. unbend() lays every bend of the part flat; unbend(f) the bends of a feature, unbend(f.bendFaces()) or a picked bend face those bends. .fixed(face) keeps another wall in place. Only cuts carry across a bend reliably. An unbend no rebend() folds back builds with a warning. Imported from fluidcad/sheet-metal, not fluidcad/core.
 tags: [api, 3d, sheet-metal, unbend, unfold, flatten bend, cut across bend, rebend, refold]
 symbols: [unbend]
-seeAlso: [api/rebend, api/sheet-metal, api/flange, api/contour-flange, api/bend, api/hem, api/cutout, api/flat-pattern, api/types/unbend]
+seeAlso: [api/rebend, api/sheet-metal, api/flange, api/contour-flange, api/bend, api/jog, api/hem, api/cutout, api/flat-pattern, api/types/unbend]
 ---
 
 # unbend

@@ -159,3 +159,80 @@ bends beyond each line, in their folded place.
 |-----------|------|-------------|
 | `...args` | (number \| FaceFilter)[] | Numeric indices or `FaceFilterBuilder` instances to filter the selection. *(optional)* |
 
+---
+
+### fixedWall()
+
+```ts
+fixedWall(side?: "back"): ISelection
+```
+
+Selects the wall on the side of the line that stayed, as one face of
+the sheet: the skin on the side the line was drawn on, or the other
+with `"back"`. After a bend the face the line was drawn on is several
+faces on different planes; this names one of them, e.g. to sketch on.
+A bend of several lines takes the line first, counted from 0:
+`fixedWall(1)`, `fixedWall(1, "back")`.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `side` | "back" | `"back"` for the skin on the other side of the sheet; nothing for the side the line was drawn on. *(optional)* |
+
+---
+
+### fixedWall()
+
+```ts
+fixedWall(line: number, side?: "back"): ISelection
+```
+
+Selects the wall that stayed at one line of a bend of several lines,
+as the whole statement leaves it: in a channel folded by two lines,
+`fixedWall(0)` and `fixedWall(1)` are both the base.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `line` | number | Which line, counted from 0 in the order written. |
+| `side` | "back" | `"back"` for the skin on the other side of the sheet; nothing for the side the line was drawn on. *(optional)* |
+
+---
+
+### farWall()
+
+```ts
+farWall(side?: "back"): ISelection
+```
+
+Selects the wall beyond the line, in its folded place, as one face of
+the sheet: the skin on the side the line was drawn on, or the other
+with `"back"`. A bend of several lines takes the line first, counted
+from 0: `farWall(1)`, `farWall(1, "back")`.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `side` | "back" | `"back"` for the skin on the other side of the sheet; nothing for the side the line was drawn on. *(optional)* |
+
+---
+
+### farWall()
+
+```ts
+farWall(line: number, side?: "back"): ISelection
+```
+
+Selects the wall folded at one line of a bend of several lines, in
+its folded place.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `line` | number | Which line, counted from 0 in the order written. |
+| `side` | "back" | `"back"` for the skin on the other side of the sheet; nothing for the side the line was drawn on. *(optional)* |
+

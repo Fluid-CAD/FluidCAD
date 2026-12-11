@@ -1,0 +1,61 @@
+---
+sidebar_position: 10
+title: "jog"
+description: "Makes a step in a flat wall of a sheet metal part along a straight line drawn on it: two opposite bends with a short wall between them, so the far side ends up parallel to where it was, shifted by `offset`. Draw the line in a sketch on the wall's face (`sketch(base.endFaces(), () =&gt; …)`); it is carried to the wall's outline if it is shorter, and must cross the wall from edge to edge."
+---
+
+import jog_basicExample from '!!raw-loader!../../_examples/jog-basic.js';
+import CodeBlock from '@theme/CodeBlock';
+
+# jog()
+
+Makes a step in a flat wall of a sheet metal part along a straight line
+drawn on it: two opposite bends with a short wall between them, so the
+far side ends up parallel to where it was, shifted by `offset`. Draw the
+line in a sketch on the wall's face (`sketch(base.endFaces(), () => …)`);
+it is carried to the wall's outline if it is shorter, and must cross the
+wall from edge to edge.
+
+By default the side with more material stays and the other steps
+towards the face the line is drawn on, with two 90° bends of the rules'
+radius and K-factor (`sheetMetal()`), the first centred on the line; the
+offset is measured between the two skins that face each other across
+the step, and material is preserved: the flat pattern is unchanged.
+Chain `.angle()`, `.flip()`, `.keep("other")`, `.measure()`,
+`.fixedLength()`, `.radius()` and `.kFactor()` to change them.
+
+**Returns**: [**`Jog`**](/docs/api/types/jog)
+
+:::tip
+See the [guide](/docs/sheet-metal/jog) for detailed usage examples.
+:::
+
+## Signatures
+
+```ts
+jog(line: SceneObject, offset: number): Jog
+```
+
+Makes a step in a flat wall of a sheet metal part along a straight line
+drawn on it: two opposite bends with a short wall between them, so the
+far side ends up parallel to where it was, shifted by `offset`. Draw the
+line in a sketch on the wall's face (`sketch(base.endFaces(), () => …)`);
+it is carried to the wall's outline if it is shorter, and must cross the
+wall from edge to edge.
+
+By default the side with more material stays and the other steps
+towards the face the line is drawn on, with two 90° bends of the rules'
+radius and K-factor (`sheetMetal()`), the first centred on the line; the
+offset is measured between the two skins that face each other across
+the step, and material is preserved: the flat pattern is unchanged.
+Chain `.angle()`, `.flip()`, `.keep("other")`, `.measure()`,
+`.fixedLength()`, `.radius()` and `.kFactor()` to change them.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `line` | [SceneObject](/docs/api/types/scene-object) | A straight sketch line on a wall's face, or a straight edge on one, e.g. `l`. |
+| `offset` | number | How far the far side steps, greater than 0, e.g. `5`. |
+
+## Examples
+
+<CodeBlock language="js">{jog_basicExample}</CodeBlock>

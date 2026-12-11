@@ -4,7 +4,7 @@ title: flatPattern([face])
 summary: Chooses how a sheet metal part is unfolded — the wall that stays fixed, the face given lying on the bench. Builds no geometry; the flat pane, its bend table and the DXF / SVG flat pattern exports (export with flat true, get_flat_pattern) read it. Without it a part's first wall stays fixed on its sketch's face. The flat pattern itself is computed from the folded part on demand, so it is never out of date. Imported from fluidcad/sheet-metal, not fluidcad/core.
 tags: [api, sheet-metal, flat pattern, unfold, development, bend table, dxf, laser, fixed face]
 symbols: [flatPattern]
-seeAlso: [api/sheet-metal, api/tab, api/flange, api/contour-flange, api/bend, api/hem, api/cutout, api/unbend, api/rebend, api/types/flat-pattern]
+seeAlso: [api/sheet-metal, api/tab, api/flange, api/contour-flange, api/bend, api/jog, api/hem, api/cutout, api/unbend, api/rebend, api/types/flat-pattern]
 ---
 
 # flatPattern

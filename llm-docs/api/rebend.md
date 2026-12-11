@@ -4,7 +4,7 @@ title: rebend(unbend)
 summary: Folds back the bends an unbend() laid flat, each as the unbend recorded it (the same axis, radius, angle, direction and K-factor), with what was cut through its strip while it lay flat, so a slot cut across a bend line in the flat goes round the bend. rebend(u) folds back u; rebend() the nearest unbend before it that no rebend folds back yet. Only material one sheet thick in the sheet's plane may be added on a strip; anything else is refused. Imported from fluidcad/sheet-metal, not fluidcad/core.
 tags: [api, 3d, sheet-metal, rebend, refold, fold back, unbend, cut across bend]
 symbols: [rebend]
-seeAlso: [api/unbend, api/sheet-metal, api/flange, api/bend, api/hem, api/cutout, api/flat-pattern, api/types/rebend]
+seeAlso: [api/unbend, api/sheet-metal, api/flange, api/bend, api/jog, api/hem, api/cutout, api/flat-pattern, api/types/rebend]
 ---
 
 # rebend

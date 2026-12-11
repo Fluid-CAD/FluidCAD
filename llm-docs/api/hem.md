@@ -4,7 +4,7 @@ title: hem(length, edges)
 summary: Folds the border of a wall of a sheet metal part back on itself along each of one or more straight edges, to stiffen it and hide the sharp edge — closed (flat over the wall, the rules' minimal gap from it), open (a gap), teardrop (curled round a radius, the flat brought back to the wall) or rolled (a curl with no flat). By default the part keeps its size, the fold folds towards the face the edge belongs to, and hems meeting at a corner are mitred; options set the type, gap, radius, roll angle, side, position, a width narrower than the edge with its bend reliefs, and the K-factor. Imported from fluidcad/sheet-metal, not fluidcad/core.
 tags: [api, 3d, sheet-metal, hem, fold back, safe edge, curl, rolled edge, teardrop]
 symbols: [hem]
-seeAlso: [api/sheet-metal, api/tab, api/flange, api/contour-flange, api/bend, api/cutout, api/unbend, api/rebend, api/flat-pattern, api/types/hem]
+seeAlso: [api/sheet-metal, api/tab, api/flange, api/contour-flange, api/bend, api/jog, api/cutout, api/unbend, api/rebend, api/flat-pattern, api/types/hem]
 ---
 
 # hem

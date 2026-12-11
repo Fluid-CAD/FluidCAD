@@ -109,8 +109,29 @@ The message is shown under the dialog while you choose, and on the statement's r
 
 ```js
 const b = bend(line);
-b.bendFaces();   // the faces of the bends, both sides of the sheet
-b.movedFaces();  // the faces of the two sides of the sheet that moved, in their folded place
+b.bendFaces();       // the faces of the bends, both sides of the sheet
+b.movedFaces();      // the faces of the two sides of the sheet that moved, in their folded place
+b.fixedWall();       // the wall on the side that stayed
+b.farWall();         // the wall that folded
+b.farWall("back");   // its other skin
 ```
 
 Faces and edges picked on the side that moves before the bend, such as the edge a flange grows from, still find their face or edge after it.
+
+## Sketching on a wall after a bend
+
+Click the wall and start a sketch, as on any face. The sketch is written on that wall of the bend:
+
+```js
+const bd = bend(marks.geometries.fold).name('Bend 1');
+sketch(bd.farWall(), () => {
+  // on the side that folded
+});
+```
+
+Before the bend the wall was one face. After it that face is two walls on two planes, so the name it had (`base.endFaces()`) no longer says which plane to sketch on. The bend names each wall instead: `fixedWall()` for the side that stayed and `farWall()` for the side that folded.
+
+- Each wall has two skins. With no argument you get the skin on the side the bend line was drawn on; `"back"` gives the other one.
+- A bend of several lines takes the line first, counted from 0: `bd.farWall(1)` is the wall folded at the second line.
+- The walls keep their names through later features: a hole cut in one, a flange on its edge, an unbend and its rebend.
+- A sketch written on the old name is refused, and the message lists the walls to choose from: *The selection names 3 faces that are not on one plane, so it gives no plane to build on.* Replace the name with one wall of the bend.

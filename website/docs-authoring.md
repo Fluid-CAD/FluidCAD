@@ -28,7 +28,7 @@ website/docs/
                      table row per tool as it lands; a tool that is a tab of a 3D operation is
                      documented on that operation's page, under a "Surface" heading), thicken, offset, fill,
                      trim (trimming a surface with Split, Keep Front / Back; split itself stays in 3d-operations/)
-  sheet-metal/       introduction (what a sheet metal part is, the rules and the Rules dialog), tab, flange, contour-flange, bend,
+  sheet-metal/       introduction (what a sheet metal part is, the rules and the Rules dialog), tab, flange, contour-flange, bend, hem,
                      flat-pattern (the flat pane, the bend table, the fixed face; its export is on import-export/export); one page per
                      sheet metal tool as it lands
   booleans/          introduction, fuse, common, subtract

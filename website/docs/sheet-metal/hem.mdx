@@ -1,0 +1,126 @@
+---
+sidebar_position: 6
+title: "Hem"
+---
+
+import {ExplainedCode} from '@site/src/components/docs/ExplainedCode';
+import {ModeTable} from '@site/src/components/docs/ModeTable';
+import {UiFigure} from '@site/src/components/docs/UiFigure';
+import hemBasic from '!!raw-loader!./_examples/hem-basic.js';
+import hemCorners from '!!raw-loader!./_examples/hem-corners.js';
+
+# Hem
+
+A hem folds the border of a wall back on itself, along a straight edge. It stiffens the edge and hides its sharp corner. The hem can lie flat over the wall, keep a gap from it, curl into a teardrop, or roll into a curl with no flat.
+
+## Hemming an edge
+
+1. Open the **Sheet Metal** menu on the toolbar and click **Hem**.
+2. Click the edge of a wall: an edge of its top face folds over the top, an edge of its bottom face under it. The hem is previewed in green.
+3. Choose the **Type**, and type the sizes it takes: the **Length** of the hem, and for some types its **Gap**, **Radius** or **Angle**.
+4. Click **Apply**. The timeline gains a **Hem** row; double-click it to change the hem.
+
+![A tray whose back wall is previewed in green folded back over its inside, and the Hem dialog with a closed hem 6 long](/img/docs/ui/hem-preview.png)
+
+<UiFigure
+  src="/img/docs/ui/hem-dialog.png"
+  alt="The Hem dialog with one edge picked and a closed hem 6 long"
+  markers={[
+    {n: 1, x: 10, y: 9.5, label: 'Edge', description: 'The edges to hem: straight edges of a wall. A click adds an edge or takes it off; a double-click takes the whole outline of the wall.'},
+    {n: 2, x: 10, y: 21.7, label: 'Type', description: 'Closed, Open, Teardrop or Rolled, each drawn as its section. The fields below are those the type takes.'},
+    {n: 3, x: 10, y: 35.8, label: 'Length and Gap', description: 'How long the hem is, from the outside of the fold, and how far its flat lies from the wall. Blank, the gap shows what the rules give.'},
+    {n: 4, x: 10, y: 47.7, label: 'Flip', description: 'Folds to the other side of the sheet.'},
+    {n: 5, x: 10, y: 53.6, label: 'Position', description: 'Inside keeps the part\'s size; Outside adds the fold beyond the edge.'},
+    {n: 6, x: 10, y: 69.7, label: 'Width', description: 'The whole edge, or part of it, as for a flange.'},
+    {n: 7, x: 10, y: 83.8, label: 'Override rules', description: 'A K-factor and a bend relief for this hem alone. Blank, they follow the rules.'},
+    {n: 8, x: 10, y: 89.8, label: 'Thickness', description: 'The sheet thickness, from the rules. Edit rules opens them.'},
+  ]}
+/>
+
+A tray (the [flange](/docs/sheet-metal/flange#several-edges) page's) with a closed hem 6 long on the top of its back wall:
+
+![A tray whose back wall is folded back over its inside along its top](/img/docs/sheet-metal/hem-basic.png)
+
+<ExplainedCode code={hemBasic} fileName="tray.part.js">
+`walls.endEdges(3)` is the top edge of the back wall on its inside face, so the hem folds over the inside. The hem takes no thickness and no gap: both come from the rules, `sheetMetal(2)`, whose minimal gap is 0.1 mm.
+</ExplainedCode>
+
+## The four types
+
+**Length** is measured from the outside of the fold to the end of the hem. Each type takes its own sizes; the dialog shows only those.
+
+<ModeTable columns={[
+  {title: 'Closed', code: 'hem(8, e)', image: '/img/docs/sheet-metal/hem-closed.png', description: 'Folded flat over the wall, the rules\' minimal gap from it, round half that gap. The two layers never touch.'},
+  {title: 'Open', code: 'hem(8, e).type("open")', image: '/img/docs/sheet-metal/hem-open.png', description: 'The same fold with a visible Gap: the thickness unless given.'},
+  {title: 'Teardrop', code: 'hem(8, e).type("teardrop").radius(2).gap(0.5)', image: '/img/docs/sheet-metal/hem-teardrop.png', description: 'A curl of the Radius, its flat angled back so its end is the Gap from the wall. Blank, the radius is the rules\' bend radius and the gap the rules\' minimal gap.'},
+  {title: 'Rolled', code: 'hem(e).type("rolled").radius(3)', image: '/img/docs/sheet-metal/hem-rolled.png', description: 'A curl of the Radius through the Angle, 270° unless given, with no flat and no length.'},
+]} />
+
+Each picture is the back wall of the plate, `wall = flange(20, base.endEdges(3))`, hemmed on `wall.endEdges(0)`, its top edge on the inside.
+
+- A **teardrop** turns through more than 180°: the curl turns as far as it takes for the flat, of the length given, to end the gap from the wall. A gap of twice the radius or more, or a length too short for the curl, cannot close, and the message gives the size that would.
+- A **roll** turns through more than 180° and less than 360°. A roll that would turn into its own wall is refused with the largest angle that fits.
+
+## Side and position
+
+The hem folds over the face its edge belongs to. **Flip** (`.flip()`) folds it to the other side: under a top edge, or outward on a flange's inside edge.
+
+**Position** sets where the fold sits:
+
+| Position | The fold | The part |
+|---|---|---|
+| **Inside** (default) | The wall is shortened so that the outside of the fold lies where the edge was | keeps its overall size |
+| **Outside** (`.position("outside")`) | The fold starts at the edge, the wall untouched | grows by the fold: its inside radius plus the thickness, 2.05 mm for a closed hem of a 2 mm sheet |
+
+## Several edges
+
+Pick several edges, or double-click an edge for the whole outline of its wall, and each gets the same hem. Where two hems meet at an outside corner they are mitred, the rules' minimal gap apart, and the rules' corner relief is cut where their folds meet. Turn **Mitre** off (`.miter(false)`) for square ends.
+
+![A plate with closed hems on two neighbouring edges, mitred at the corner](/img/docs/sheet-metal/hem-corners.png)
+
+<ExplainedCode code={hemCorners} fileName="plate.part.js" />
+
+## Part of an edge
+
+The **Width** group places a hem on part of its edge, with the same choices and the same distances on the model as a [flange](/docs/sheet-metal/flange#partial-width): centred, from the start, from the end, or a distance from each end (`.width()`, `.offset()`, `.inset()`). The wall gets a bend relief at each end of the fold, the rules' unless **Override rules ▸ Bend relief** chooses another.
+
+## The flat pattern
+
+A hem is a bend of 180° or more with a small radius, and the [flat pattern](/docs/sheet-metal/flat-pattern) unfolds it like any bend: angle × (inside radius + K-factor × thickness). The flat grows by the hem's length less the fold, plus that allowance. On the tray, the closed hem of 6 adds:
+
+| Piece | Length |
+|---|---|
+| The wall is shortened by the fold: the inside radius, half the 0.1 mm gap, plus the thickness | − 2.05 |
+| The fold: π × (0.05 + 0.45 × 2) | + 2.985 |
+| The flat beyond the fold: 6 − 2.05 | + 3.95 |
+| **The 60 mm side of the flat: 93.11 →** | **97.995** |
+
+The flat of a closed hem lies beside the wall and does not overlap it; only the folded part nests. Every hem's fold is a bend line of the flat and a row of the bend table, a roll's too: its strip lies at the edge of the flat, its line half its allowance from the wall, and its first bend extent marks where the rolling begins.
+
+## When it cannot hem
+
+| Message | What to change |
+|---|---|
+| A rolled hem needs a radius. | Type the **Radius**. |
+| The gap must be larger than 0. | Type a **Gap** over 0, or leave it blank for the rules'. |
+| The hem is shorter than its fold (2.05 mm): use a length over 2.05 mm. | The **Length** includes the fold: make it longer. |
+| The teardrop does not close with this radius and gap: use a gap under 2 mm. | The gap must be less than twice the radius. |
+| The teardrop does not close with this radius and length: use a length over 4 mm. | The length must be more than twice the radius plus the thickness. |
+| The roll runs into its wall at 310°: use an angle under 300°. | Use a smaller **Angle**, or a larger **Radius**. |
+| The hem runs into the part. | Shorten it, flip it, or hem another edge. |
+| A hem needs a straight edge. | Pick a straight edge of a wall. |
+
+The message is shown under the dialog while you choose, and on the statement's row in the timeline once applied.
+
+## Accessing geometry
+
+```js
+const h = hem(6, e);
+h.startFaces();  // the returning flat's face towards the wall
+h.endFaces();    // the returning flat's face away from the wall
+h.bendFaces();   // the two faces of the fold, inside then outside
+h.sideFaces();   // the narrow faces: the far end and the two sides
+h.endEdges(1);   // the far end's long edge on the outside of the fold
+```
+
+A [flange](/docs/sheet-metal/flange) on `h.endEdges(1)` grows from the far end of the hem.

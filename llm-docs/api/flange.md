@@ -4,7 +4,7 @@ title: flange(length, edges)
 summary: Adds a wall along each of one or more straight edges of a sheet metal part, joined to the wall the edge is on by a bend of the rules' radius; neighbouring walls are mitred and a corner relief is cut where bends meet. Options set the bend angle, the side it bends to, where the flange sits relative to the edge (material inside, material outside, bend outside), what the length is measured from, a target to end on, a width narrower than the edge (centred, from the start, from the end, from both ends) with the bend reliefs that needs, mitres on or off, the gap at corners and the corner relief. Imported from fluidcad/sheet-metal, not fluidcad/core.
 tags: [api, 3d, sheet-metal, flange, bend, wall, relief, mitre, miter, corner, tray]
 symbols: [flange]
-seeAlso: [api/sheet-metal, api/tab, api/contour-flange, api/bend, api/flat-pattern, api/repeat, api/types/flange]
+seeAlso: [api/sheet-metal, api/tab, api/contour-flange, api/bend, api/hem, api/flat-pattern, api/repeat, api/types/flange]
 ---
 
 # flange

@@ -84,7 +84,8 @@ export const features: FeatureEntry[] = [
   { name: 'flange', displayName: 'flange', category: 'sheet-metal', sourceFile: 'core/sheet-metal/flange.ts', interfaceName: 'FlangeFunction', returnType: 'IFlange', relatedGuide: '/docs/sheet-metal/flange', sidebarPosition: 3 },
   { name: 'contourFlange', displayName: 'contourFlange', category: 'sheet-metal', sourceFile: 'core/sheet-metal/contour-flange.ts', interfaceName: 'ContourFlangeFunction', returnType: 'IContourFlange', relatedGuide: '/docs/sheet-metal/contour-flange', sidebarPosition: 4 },
   { name: 'bend', displayName: 'bend', category: 'sheet-metal', sourceFile: 'core/sheet-metal/bend.ts', interfaceName: 'BendFunction', returnType: 'IBend', relatedGuide: '/docs/sheet-metal/bend', sidebarPosition: 5 },
-  { name: 'flatPattern', displayName: 'flatPattern', category: 'sheet-metal', sourceFile: 'core/sheet-metal/flat-pattern.ts', interfaceName: 'FlatPatternFunction', returnType: 'IFlatPattern', relatedGuide: '/docs/sheet-metal/flat-pattern', sidebarPosition: 6 },
+  { name: 'hem', displayName: 'hem', category: 'sheet-metal', sourceFile: 'core/sheet-metal/hem.ts', interfaceName: 'HemFunction', returnType: 'IHem', relatedGuide: '/docs/sheet-metal/hem', sidebarPosition: 6 },
+  { name: 'flatPattern', displayName: 'flatPattern', category: 'sheet-metal', sourceFile: 'core/sheet-metal/flat-pattern.ts', interfaceName: 'FlatPatternFunction', returnType: 'IFlatPattern', relatedGuide: '/docs/sheet-metal/flat-pattern', sidebarPosition: 7 },
 
   // 2D Sketching — Basic Geometry
   { name: 'line', displayName: 'line', category: '2d', sourceFile: 'core/2d/line.ts', interfaceName: 'LineFunction', returnType: 'ISolvedLine', relatedGuide: '/docs/sketching/introduction', sidebarPosition: 1 },
@@ -219,6 +220,7 @@ export const types: TypeEntry[] = [
   { name: 'IFlange', displayName: 'Flange', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.7997 },
   { name: 'IContourFlange', displayName: 'ContourFlange', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.79965 },
   { name: 'IBend', displayName: 'Bend', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.79967 },
+  { name: 'IHem', displayName: 'Hem', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.799675 },
   { name: 'IFlatPattern', displayName: 'FlatPattern', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.79968 },
   { name: 'IHole', displayName: 'Hole', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.8 },
   { name: 'IText', displayName: 'Text', sourceFile: 'core/interfaces.ts', extendsType: 'IExtrudableGeometry', sidebarPosition: 17.5 },
@@ -412,6 +414,7 @@ export const typeDisplayNameMap: Record<string, string> = {
   'IFlange': 'Flange',
   'IContourFlange': 'ContourFlange',
   'IBend': 'Bend',
+  'IHem': 'Hem',
   'IFlatPattern': 'FlatPattern',
   'IHole': 'Hole',
   'IText': 'Text',

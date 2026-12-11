@@ -1,0 +1,116 @@
+---
+sidebar_position: 5
+title: "Bend"
+---
+
+import {ExplainedCode} from '@site/src/components/docs/ExplainedCode';
+import {ModeTable} from '@site/src/components/docs/ModeTable';
+import {UiFigure} from '@site/src/components/docs/UiFigure';
+import bendBasic from '!!raw-loader!./_examples/bend-basic.js';
+import bendEars from '!!raw-loader!./_examples/bend-ears.js';
+
+# Bend
+
+A bend folds a flat wall of a sheet metal part along a straight line drawn on it. The wall is folded, not added to: the part's [flat pattern](/docs/sheet-metal/flat-pattern) is the same outline before and after, with a bend line where the bend is.
+
+## Folding a wall along a line
+
+1. In a sketch on the face of the wall, draw a line across the wall where it should fold.
+2. Open the **Sheet Metal** menu on the toolbar and click **Bend**.
+3. Click the line. The side that moves is previewed in green, folded. A blue arrow on the model points to the side that stays: click it to keep the other side instead.
+4. Type the **Angle** if it is not a right angle, and turn on **Flip** to fold down.
+5. Click **Apply**. The timeline gains a **Bend** row; double-click it to change the bend.
+
+![Two ears of a plate previewed folded up in green, a blue arrow at each root pointing into the plate, and the Bend dialog with two lines picked](/img/docs/ui/bend-preview.png)
+
+<UiFigure
+  src="/img/docs/ui/bend-dialog.png"
+  alt="The Bend dialog with two lines picked and Alignment set to Start"
+  markers={[
+    {n: 1, x: 10, y: 10, label: 'Lines', description: 'The lines to fold along: lines drawn in a sketch on a wall, or straight edges of a curve lying on one. A click adds a line or takes it off.'},
+    {n: 2, x: 10, y: 38, label: 'Angle and Flip', description: 'How far the side that moves turns, and whether it folds up, toward the face the line is drawn on, or down.'},
+    {n: 3, x: 10, y: 49, label: 'Fixed side', description: 'Larger keeps the side with more material where it is; Other keeps the other side. The arrow on the model shows the side that stays and swaps it when clicked.'},
+    {n: 4, x: 10, y: 67, label: 'Alignment', description: 'Where the bend sits relative to the line: see below.'},
+    {n: 5, x: 10, y: 80, label: 'Override rules', description: 'A radius and a K-factor for this bend alone. Blank, they follow the rules.'},
+    {n: 6, x: 10, y: 86.5, label: 'Thickness', description: 'The sheet thickness, from the rules. Edit rules opens them.'},
+  ]}
+/>
+
+A 100 × 60 plate folded along a line 60 from its left end:
+
+![A plate whose right 40 mm stand up from a bend along the line](/img/docs/sheet-metal/bend-basic.png)
+
+<ExplainedCode code={bendBasic} fileName="bracket.part.js">
+The line is drawn in a sketch on the plate's top face, `base.endFaces()`, and returned from the sketch so that `bend()` can name it. The 60 wide side stays and the 40 wide side turns 90° up. The radius and the K-factor come from `sheetMetal(2)`.
+</ExplainedCode>
+
+## Which side moves
+
+The line divides the wall, with everything joined to it on each side, in two. The side with more material stays where it is and the other side moves. **Fixed side** (`.keep("other")` in the code) keeps the other side instead. Flanges, walls and holes on the side that moves move with it.
+
+The side that moves turns up, toward the face the line is drawn on. **Flip** (`.flip()`) turns it down instead. **Angle** is how far it turns: 90° by default, more than 0° and less than 180°.
+
+<ModeTable columns={[
+  {title: 'Angle 45°', code: 'bend(line).angle(45)', image: '/img/docs/sheet-metal/bend-angle.png', description: 'The side that moves turns 45°.'},
+  {title: 'Flip', code: 'bend(line).flip()', image: '/img/docs/sheet-metal/bend-flip.png', description: 'It folds down, away from the face the line is drawn on.'},
+  {title: 'Fixed side: other', code: 'bend(line).keep("other")', image: '/img/docs/sheet-metal/bend-keep.png', description: 'The 60 wide side moves; the 40 wide side stays.'},
+]} />
+
+When the two sides are equal, the side to the right of the line stays, seen from the face the line is drawn on and looking along the line from its start.
+
+## Where the bend sits
+
+The bend takes a strip of the flat wall as wide as its bend allowance: angle × (inside radius + K-factor × thickness), the angle in radians. With a 2 mm sheet, an inside radius of 2 and a K-factor of 0.45, a 90° bend takes π/2 × (2 + 0.45 × 2) = 4.555 mm. **Alignment** sets where that strip is:
+
+| Alignment | The line is | The strip |
+|---|---|---|
+| **Center** (default) | the bend's centre line | 2.28 mm to each side of the line |
+| **Start** | the edge of the bend on the side that stays | the 4.555 mm on the side that moves |
+| **End** | the edge of the bend on the side that moves | the 4.555 mm on the side that stays |
+
+The strip must be flat material, all on that one wall. A line too close to the wall's edge or to another bend is refused with the width the bend needs. When the strip would fit at another alignment, the message names it: "use alignment Start" in the dialog, `use .align("start")` in the code.
+
+## Several lines
+
+Pick several lines and each gets a bend, all with the same options, folded one after the other. A line on a side that moves moves with it. To fold one ear up and another down, make two bends.
+
+Here a line runs across the root of each of two ears, exactly where the ear meets the plate. Centred on that line, half of each bend would be in the plate, which is wider than the ear, so the bend is refused and the message says to use alignment **Start**. With **Alignment** set to **Start**, each bend starts on the line and lies in its ear.
+
+![A plate with two ears folded up at their roots](/img/docs/sheet-metal/bend-ears.png)
+
+<ExplainedCode code={bendEars} fileName="ears.part.js" />
+
+## Override rules
+
+The bend's inside radius and K-factor come from the part's [rules](/docs/sheet-metal/introduction). **Override rules** gives this bend its own (`.radius()`, `.kFactor()`); left blank, they follow the rules.
+
+## The line
+
+- Draw the line in a sketch on the face of the wall. It can be shorter than the wall: it is carried on, both ways, to the wall's outline.
+- Carried on, it must cross the wall from edge to edge and stay on that wall: not run into a bend or onto another wall.
+- The sketch can come before other bends: the line is found on its face as those bends left it, as long as it did not move with one of them. One sketch can hold the lines of several bend statements.
+- A straight edge of a curve lying on the wall works too, such as where a plane cuts it: `bend(intersect(base.endFaces(), plane("yz", { offset: 30 })))`.
+- An edge of the part lies on the outline of its wall, so it does not cross the wall: draw a line instead.
+
+## When it cannot bend
+
+| Message | What to change |
+|---|---|
+| Draw the bend line on a flat wall. | The line is drawn on a plane, on a bend, or on another body. Sketch it on the face of a wall. |
+| The bend line must cross the wall from edge to edge. | The line, carried on, misses the wall or runs along its outline. |
+| A bend line must stay on one wall. | The line runs into a bend or onto another wall. |
+| There is not enough flat material around the line for this bend (needs 4.555 mm): use alignment Start. | The strip leaves the wall or runs into a bend, and fits at the alignment named: choose it. In the code the message says `.align("start")`. |
+| There is not enough flat material around the line for this bend (needs 4.555 mm). | No alignment fits: move the line away from the edge or the bend next to it, or use a smaller radius. |
+| The folded side runs into the part. | Change the angle, flip the bend, or keep the other side. |
+
+The message is shown under the dialog while you choose, and on the statement's row in the timeline once applied.
+
+## Accessing geometry
+
+```js
+const b = bend(line);
+b.bendFaces();   // the faces of the bends, both sides of the sheet
+b.movedFaces();  // the faces of the two sides of the sheet that moved, in their folded place
+```
+
+Faces and edges picked on the side that moves before the bend, such as the edge a flange grows from, still find their face or edge after it.

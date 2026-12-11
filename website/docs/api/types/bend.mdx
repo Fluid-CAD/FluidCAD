@@ -1,0 +1,161 @@
+---
+sidebar_position: 12.79967
+title: "Bend"
+description: "The Bend type. Extends SceneObject."
+---
+
+# Bend
+
+Extends [`SceneObject`](/docs/api/types/scene-object)
+
+
+<details>
+<summary>Inherited from [`SceneObject`](/docs/api/types/scene-object)</summary>
+
+### name()
+
+```ts
+name(value: string): this
+```
+
+Sets a custom display name for this object, overriding the default type-based name.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `value` | string | The display name to assign. |
+
+
+</details>
+
+## Methods
+
+### angle()
+
+```ts
+angle(degrees: number): this
+```
+
+Sets how far the side that moves turns. 90 (the default) folds it
+square to the wall.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `degrees` | number | More than 0 and less than 180. |
+
+---
+
+### flip()
+
+```ts
+flip(): this
+```
+
+Folds away from the face the line is drawn on instead of towards it.
+
+---
+
+### keep()
+
+```ts
+keep(side: "larger" | "other"): this
+```
+
+Sets which side of the line stays where it is. `"larger"` (the default)
+keeps the side with more material; `"other"` keeps the other one.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `side` | "larger" \| "other" | `"larger"` or `"other"`. |
+
+---
+
+### align()
+
+```ts
+align(alignment: "start" | "end" | "center"): this
+```
+
+Sets where the bend sits on the line. `"center"` (the default) centres
+the bend on it; `"start"` starts the bend at the line, on the side that
+moves; `"end"` ends it at the line, on the side that stays.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `alignment` | "start" \| "end" \| "center" | `"center"`, `"start"` or `"end"`. |
+
+---
+
+### radius()
+
+```ts
+radius(radius: number): this
+```
+
+Sets the inside radius of the bend, instead of the rules'.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `radius` | number | Greater than 0. |
+
+---
+
+### kFactor()
+
+```ts
+kFactor(kFactor: number): this
+```
+
+Sets the K-factor of the bend, instead of the rules'.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `kFactor` | number | Between 0 and 1. |
+
+---
+
+### rules()
+
+```ts
+rules(rules: SheetMetalRules): this
+```
+
+Follows these rules instead of the nearest `sheetMetal()` before the
+statement.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `rules` | [SheetMetalRules](/docs/api/types/sheet-metal-rules) | What `sheetMetal()` returned. |
+
+---
+
+### bendFaces()
+
+```ts
+bendFaces(...args: (number | FaceFilter)[]): ISelection
+```
+
+Selects the faces of the bends the statement made, both sides of the sheet.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| FaceFilter)[] | Numeric indices or `FaceFilterBuilder` instances to filter the selection. *(optional)* |
+
+---
+
+### movedFaces()
+
+```ts
+movedFaces(...args: (number | FaceFilter)[]): ISelection
+```
+
+Selects the faces of the sheet's two sides that moved: the walls and
+bends beyond each line, in their folded place.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| FaceFilter)[] | Numeric indices or `FaceFilterBuilder` instances to filter the selection. *(optional)* |
+

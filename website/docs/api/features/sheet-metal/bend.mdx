@@ -1,0 +1,60 @@
+---
+sidebar_position: 5
+title: "bend"
+description: "Folds a flat wall of a sheet metal part along a straight line drawn on it. Material is folded, not added: the flat pattern of the part is the same before and after. Draw the line in a sketch on the wall's face (`sketch(base.endFaces(), () =&gt; …)`); it is carried to the wall's outline if it is shorter, and must cross the wall from edge to edge."
+---
+
+import bend_basicExample from '!!raw-loader!../../_examples/bend-basic.js';
+import CodeBlock from '@theme/CodeBlock';
+
+# bend()
+
+Folds a flat wall of a sheet metal part along a straight line drawn on
+it. Material is folded, not added: the flat pattern of the part is the
+same before and after. Draw the line in a sketch on the wall's face
+(`sketch(base.endFaces(), () => …)`); it is carried to the wall's
+outline if it is shorter, and must cross the wall from edge to edge.
+
+By default the side with more material stays and the other folds 90°
+up, towards the face the line is drawn on, the bend centred on the
+line, with the rules' radius and K-factor (`sheetMetal()`). Chain
+`.angle()`, `.flip()`, `.keep("other")`, `.align()`, `.radius()` and
+`.kFactor()` to change them.
+
+Give several lines — a list — for one bend on each, all alike, folded
+one after the other.
+
+**Returns**: [**`Bend`**](/docs/api/types/bend)
+
+:::tip
+See the [guide](/docs/sheet-metal/bend) for detailed usage examples.
+:::
+
+## Signatures
+
+```ts
+bend(lines: SceneObject | SceneObject[]): Bend
+```
+
+Folds a flat wall of a sheet metal part along a straight line drawn on
+it. Material is folded, not added: the flat pattern of the part is the
+same before and after. Draw the line in a sketch on the wall's face
+(`sketch(base.endFaces(), () => …)`); it is carried to the wall's
+outline if it is shorter, and must cross the wall from edge to edge.
+
+By default the side with more material stays and the other folds 90°
+up, towards the face the line is drawn on, the bend centred on the
+line, with the rules' radius and K-factor (`sheetMetal()`). Chain
+`.angle()`, `.flip()`, `.keep("other")`, `.align()`, `.radius()` and
+`.kFactor()` to change them.
+
+Give several lines — a list — for one bend on each, all alike, folded
+one after the other.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `lines` | [SceneObject](/docs/api/types/scene-object) \| SceneObject[] | A straight sketch line on a wall's face, or a straight edge on one, e.g. `l`, or a list of them, e.g. `[l1, l2]`. |
+
+## Examples
+
+<CodeBlock language="js">{bend_basicExample}</CodeBlock>

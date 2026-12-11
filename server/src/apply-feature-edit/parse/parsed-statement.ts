@@ -21,13 +21,14 @@ import type { SplitKeepSlot } from '../features/split.ts';
 import type { FlangeMeasure, FlangePosition } from '../../../../lib/dist/features/sheet-metal/flange-geometry.js';
 import type { FlangeOperation, ParsedFlangePlacement } from '../features/flange.ts';
 import type { ContourFlangeOperation, ContourFlangeSide, ParsedContourFlangeExtent } from '../features/contour-flange.ts';
+import type { BendAlign, BendKeep } from '../features/bend.ts';
 import type { TabOperation, TabSide } from '../features/tab.ts';
 import type { TextAlignment } from '../features/text.ts';
 import type { RegionName, ValueExpr } from '../value-expr.ts';
 import type { BooleanSlot, ChoiceSlot, TextSlot } from '../value-slots.ts';
 
 /** Feature kinds whose statements the edit dialogs can rewrite in place. */
-export type EditableFeatureKind = 'extrude' | 'sweep' | 'loft' | 'shell' | 'fillet' | 'chamfer' | 'revolve' | 'text' | 'wrap' | 'sketch' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'plane' | 'offset' | 'project' | 'rib' | 'connector' | 'hole' | 'split' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face' | 'sheet-metal-rules' | 'tab' | 'flange' | 'contour-flange';
+export type EditableFeatureKind = 'extrude' | 'sweep' | 'loft' | 'shell' | 'fillet' | 'chamfer' | 'revolve' | 'text' | 'wrap' | 'sketch' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'plane' | 'offset' | 'project' | 'rib' | 'connector' | 'hole' | 'split' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face' | 'sheet-metal-rules' | 'tab' | 'flange' | 'contour-flange' | 'bend';
 
 /**
  * A statement's parsed `.scope(…)` chain, shared by every feature that
@@ -396,6 +397,27 @@ export type ParsedFeatureStatement =
     gapText: string | null;
     /** `.cornerRelief(type)`; null when the rules give the corner relief. */
     cornerRelief: CornerRelief | null;
+    /** The argument of `.rules(…)`, kept as written by an edit; null when the chain is absent. */
+    rulesText: string | null;
+  }
+  | {
+    feature: 'bend';
+    /** The lines, verbatim: the one argument, or a list's elements. */
+    linesTexts: string[];
+    /** The statement each line names, by call site, or null (same length as `linesTexts`). */
+    linesRefs: ({ line: number; column: number } | null)[];
+    /** The argument as written — what a kept row writes back. */
+    linesArg: string;
+    /** The argument of `.angle(…)` as written; null when the chain is absent (90). */
+    angleText: string | null;
+    flip: boolean;
+    /** 'larger' when `.keep()` is absent. */
+    keep: BendKeep;
+    /** 'center' when `.align()` is absent. */
+    align: BendAlign;
+    /** The arguments of `.radius(…)` and `.kFactor(…)` as written; null when the rules give them. */
+    radiusText: string | null;
+    kFactorText: string | null;
     /** The argument of `.rules(…)`, kept as written by an edit; null when the chain is absent. */
     rulesText: string | null;
   }
@@ -821,6 +843,7 @@ const EDITABLE_CALLEES: Record<string, EditableFeatureKind> = {
   tab: 'tab',
   flange: 'flange',
   contourFlange: 'contour-flange',
+  bend: 'bend',
 };
 
 /** A call chain as {@link editableKindOf} reads it: the root call and its chained members. */
@@ -1023,6 +1046,7 @@ export const DISPLAY_TYPE_BY_CALLEE: Record<string, string> = {
   tab: 'Tab',
   flange: 'Flange',
   contourFlange: 'Contour Flange',
+  bend: 'Bend',
   flatPattern: 'Flat Pattern',
   fill: 'Fill',
   deleteFace: 'Delete Face',
@@ -1175,6 +1199,11 @@ export const OPTION_MEMBERS: Record<EditableFeatureKind, Set<string>> = {
     'distance', 'symmetric', 'side', 'radius', 'kFactor', 'width', 'offset', 'inset', 'miter', 'gap',
     'cornerRelief', 'rules', 'add', 'new', 'remove', 'scope', 'region',
   ]),
+  // The lines are the root call's one argument; every other option is a
+  // chain, read in any order and written in this one. `.rules()` is read to
+  // be kept: no dialog writes it. `.name()` and friends are unrecognized
+  // members and survive verbatim.
+  bend: new Set(['angle', 'flip', 'keep', 'align', 'radius', 'kFactor', 'rules']),
   // The faces are the root call's arguments; what happens to the gap is the
   // one chained option. `.name()` and friends are unrecognized members and
   // survive verbatim, and a `.mode()` after them is refused.

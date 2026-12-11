@@ -15,6 +15,7 @@ import { Wrap } from "../features/wrap.js";
 import { Tab } from "../features/sheet-metal/tab.js";
 import { Flange } from "../features/sheet-metal/flange.js";
 import { ContourFlange } from "../features/sheet-metal/contour-flange.js";
+import { Bend } from "../features/sheet-metal/bend.js";
 import { Thicken } from "../features/thicken.js";
 import { Helix } from "../features/helix.js";
 import { AxisObjectBase } from "../features/axis-renderable-base.js";
@@ -137,6 +138,14 @@ export type FeatureSources =
    * starts a part.
    */
   | { feature: 'contour-flange'; profile: SourceSlot; edges?: SourceSlot }
+  /**
+   * A bend: its lines, one slot per operand in argument order, as a curve
+   * tool's operands resolve ({@link SourceResolver.curveOperandSlot}): a
+   * line of a sketch by its own statement's call site, a curve by its
+   * statement, an edge selection as viewport entities on the pre-statement
+   * solid.
+   */
+  | { feature: 'bend'; lines: SourceSlot[] }
   /**
    * A hole: its placements in argument order — a connector by call site,
    * anything else (a sketch point, an anchored vertex) opaque so the dialog
@@ -487,6 +496,13 @@ export function resolveFeatureSources(
         feature: 'rib',
         spine: resolver.sketchSlot(feature.spine instanceof Sketch ? feature.spine : null),
         scope: resolver.statementSlots(feature.scopeObjects()),
+      };
+    }
+    if (feature instanceof Bend) {
+      return {
+        ok: true,
+        feature: 'bend',
+        lines: feature.lineOperands.map(operand => resolver.curveOperandSlot(operand)),
       };
     }
     // ContourFlange extends ExtrudeBase — its case must come first.

@@ -97,8 +97,12 @@ export type GhostBody = {
   rotateZ?: unknown;
   rotationAxes?: unknown;
   position?: unknown;
+  /** Bend: the lines row's picks. */
+  lines?: unknown;
+  /** Bend: where its strip lies on each line. */
+  align?: unknown;
   skip?: unknown;
-  /** Split: the side kept — a literal, or an expression resolved at the statement. The projected curve: which images stay. */
+  /** Split: the side kept — a literal, or an expression resolved at the statement. The projected curve: which images stay. A bend: the side of its lines that stays. */
   keep?: unknown;
   /** Split: the picks of a surface or a curve to cut with, in place of `plane`. */
   cut?: unknown;
@@ -141,7 +145,7 @@ export const FEATURES = [
   'extrude', 'revolve', 'sweep', 'loft', 'fillet', 'chamfer', 'helix', 'repeat', 'copy', 'mirror',
   'rotate', 'translate', 'plane', 'rib', 'hole', 'offset', 'fillet2d', 'copy2d', 'mirror2d', 'split',
   'shell', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill',
-  'delete-face', 'tab', 'flange', 'contour-flange',
+  'delete-face', 'tab', 'flange', 'contour-flange', 'bend',
 ];
 
 /** How a bridge meets an end — its `.continuity()` words; 'g1' is the default. */
@@ -164,9 +168,10 @@ export const SPLIT_KEEPS = ['both', 'front', 'back'];
  * applied statement consumed, the offset surface, whose faces a later
  * statement may have changed, the fill, which reads the bodies beside
  * its boundary, the delete face, whose faces the applied statement took
- * away, and the tab, whose wall the applied statement merged with.
+ * away, the tab, whose wall the applied statement merged with, and the
+ * bend, whose lines the applied statement took and whose wall it folded.
  */
-export const EXCLUDING_FEATURES = ['rib', 'hole', 'copy', 'mirror', 'rotate', 'translate', 'split', 'thicken', 'offset-surface', 'fill', 'delete-face', 'tab'];
+export const EXCLUDING_FEATURES = ['rib', 'hole', 'copy', 'mirror', 'rotate', 'translate', 'split', 'thicken', 'offset-surface', 'fill', 'delete-face', 'tab', 'bend'];
 
 /** The features that modify edges of an existing solid rather than sweep a profile. */
 export const BAND_FEATURES = ['fillet', 'chamfer'];

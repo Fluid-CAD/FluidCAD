@@ -2,6 +2,10 @@
 
 import { Router } from 'express';
 import {
+  BEND_ALIGN,
+  BEND_DEFAULT_ANGLE,
+  BEND_KEEP,
+  BEND_ROWS,
   COMPOSITE_CURVE_FEATURE,
   COMPOSITE_CURVE_ROWS,
   DELETE_FACE_MODE,
@@ -15,6 +19,9 @@ import {
   OFFSET_SURFACE_ROWS,
   PROJECTED_CURVE_ROWS,
   THICKEN_ROWS,
+  type BendAlign,
+  type BendKeep,
+  type BendRow,
   type ChoiceSlot,
   type CompositeCurveRow,
   type DeleteFaceMode,
@@ -163,6 +170,9 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
     // So is the delete face: it changes the bodies its faces belong to, in
     // place, as its mode says.
     const isDeleteFace = body.feature === 'delete-face';
+    // So is the bend: it folds the sheet metal part its lines are on, in
+    // place, adding and removing nothing.
+    const isBend = body.feature === 'bend';
     const isRepeat = body.feature === 'repeat';
     const isCopy = body.feature === 'copy';
     // The mirror is NOT exempt: its reflected bodies land the way its own op
@@ -182,7 +192,7 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
     const isMirror2D = body.feature === 'mirror2d';
     // A hole is always a removal — no op to declare.
     const isHole = body.feature === 'hole';
-    if (!isHole && !isBand && !isShell && !isHelix && !isIntersectionCurve && !isProjectedCurve && !isOffsetCurve && !isOffsetSurface && !isFill && !isDeleteFace && !isBridge && !isCompositeCurve && !isRepeat && !isCopy && !isRotate && !isTranslate && !isSplit && !isPlane
+    if (!isHole && !isBand && !isShell && !isHelix && !isIntersectionCurve && !isProjectedCurve && !isOffsetCurve && !isOffsetSurface && !isFill && !isDeleteFace && !isBend && !isBridge && !isCompositeCurve && !isRepeat && !isCopy && !isRotate && !isTranslate && !isSplit && !isPlane
       && !isOffset && !isFillet2D && !isCopy2D && !isMirror2D && (typeof body.op !== 'string' || !OPS.includes(body.op))) {
       res.status(400).json({ success: false, reason: 'Invalid op' });
       return;
@@ -513,6 +523,30 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
       }
       deleteFace = { rows, mode: mode.value };
     }
+    // The lines row's picks in pick order — a sketch line by its own
+    // statement, a straight edge by its viewport address — the flip, the
+    // side kept and the alignment, each its default when absent; the angle,
+    // the radius and the K-factor resolve with every other value below. The
+    // engine refuses what the build would, and says why (422).
+    let bend: { rows: Record<BendRow, GhostOperandRef[]>; flip: boolean; keep: BendKeep; align: BendAlign } | null = null;
+    if (isBend) {
+      const rows = parseOperandRows(body, BEND_ROWS.kinds);
+      if (!rows) {
+        res.status(400).json({ success: false, reason: 'Invalid bend lines' });
+        return;
+      }
+      if (body.flip !== undefined && body.flip !== null && typeof body.flip !== 'boolean') {
+        res.status(400).json({ success: false, reason: 'Invalid bend flip' });
+        return;
+      }
+      const keep = BEND_KEEP.fromRequest(body.keep);
+      const align = BEND_ALIGN.fromRequest(body.align);
+      if ('error' in keep || 'error' in align || !isValueExprOrNull(body.kFactor)) {
+        res.status(400).json({ success: false, reason: 'Invalid bend options' });
+        return;
+      }
+      bend = { rows, flip: body.flip === true, keep: keep.value, align: align.value };
+    }
     // Each end as its row holds it, how the bridge meets each ('g1' when
     // left out), and each magnitude a value — 1 when left out — except at
     // an end met at 'g0', where the statement writes none: whatever its
@@ -754,6 +788,7 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
       inset: contourFlange.inset && contourFlange.inset.map(v => resolve(v)) as [number, number],
       gap: resolve(contourFlange.gap),
     };
+    const bendKFactor = isBend ? resolve(body.kFactor) : null;
     const holeDiameter = isHole ? resolve(body.diameter) : null;
     const holeDepth = isHole ? resolve(body.depth) : null;
     const holeTip = isHole ? resolve(body.tipAngle) : null;
@@ -885,6 +920,19 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
       };
     } else if (isDeleteFace) {
       request = { feature: 'delete-face', ...deleteFace!.rows, mode: deleteFace!.mode, ...(exclude ? { exclude } : {}) };
+    } else if (isBend) {
+      request = {
+        feature: 'bend',
+        ...bend!.rows,
+        // A statement without `.angle()` folds by the default.
+        angle: angle ?? BEND_DEFAULT_ANGLE,
+        flip: bend!.flip,
+        keep: bend!.keep,
+        align: bend!.align,
+        radius,
+        kFactor: bendKFactor,
+        ...(exclude ? { exclude } : {}),
+      };
     } else if (isBridge) {
       // Every magnitude resolved above, or the request never reached here.
       request = { feature: 'bridge', ...bridge!, startMagnitude: bridgeStartMagnitude!, endMagnitude: bridgeEndMagnitude! };

@@ -35,6 +35,7 @@ import { renderThickenStatement } from '../features/thicken.ts';
 import { renderCreatedTab } from '../features/tab.ts';
 import { renderCreatedFlange } from '../features/flange.ts';
 import { CONTOUR_FLANGE_CALLEE, renderCreatedContourFlange } from '../features/contour-flange.ts';
+import { renderBendStatement } from '../features/bend.ts';
 import { FLAT_PATTERN_CALLEE, renderFlatPatternStatement } from '../features/flat-pattern.ts';
 import { renderSheetMetalRulesStatement, SHEET_METAL_RULES_CALLEE } from '../features/sheet-metal-rules.ts';
 import { renderWrapStatement } from '../features/wrap.ts';
@@ -157,6 +158,9 @@ export function buildStatement(
   }
   if (spec.feature === 'contour-flange') {
     return renderCreatedContourFlange(spec.contourFlange!, spec.parts, i => bindings[i].varName);
+  }
+  if (spec.feature === 'bend') {
+    return renderBendStatement(spec.bend!, spec.parts, i => bindings[i].varName);
   }
   if (spec.feature === 'flat-pattern') {
     return renderFlatPatternStatement(spec.parts, i => bindings[i].varName);

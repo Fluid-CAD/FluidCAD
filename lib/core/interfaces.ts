@@ -2737,6 +2737,72 @@ export interface IContourFlange extends ISceneObject {
 }
 
 /**
+ * A `bend(line)` statement: a flat wall of a sheet metal part folded along
+ * a straight line drawn on it. Material is folded, not added: the part's
+ * flat pattern is the same before and after.
+ */
+export interface IBend extends ISceneObject {
+  /**
+   * Sets how far the side that moves turns. 90 (the default) folds it
+   * square to the wall.
+   * @param degrees - More than 0 and less than 180.
+   */
+  angle(degrees: number): this;
+
+  /**
+   * Folds away from the face the line is drawn on instead of towards it.
+   */
+  flip(): this;
+
+  /**
+   * Sets which side of the line stays where it is. `"larger"` (the default)
+   * keeps the side with more material; `"other"` keeps the other one.
+   * @param side - `"larger"` or `"other"`.
+   */
+  keep(side: 'larger' | 'other'): this;
+
+  /**
+   * Sets where the bend sits on the line. `"center"` (the default) centres
+   * the bend on it; `"start"` starts the bend at the line, on the side that
+   * moves; `"end"` ends it at the line, on the side that stays.
+   * @param alignment - `"center"`, `"start"` or `"end"`.
+   */
+  align(alignment: 'center' | 'start' | 'end'): this;
+
+  /**
+   * Sets the inside radius of the bend, instead of the rules'.
+   * @param radius - Greater than 0.
+   */
+  radius(radius: number): this;
+
+  /**
+   * Sets the K-factor of the bend, instead of the rules'.
+   * @param kFactor - Between 0 and 1.
+   */
+  kFactor(kFactor: number): this;
+
+  /**
+   * Follows these rules instead of the nearest `sheetMetal()` before the
+   * statement.
+   * @param rules - What `sheetMetal()` returned.
+   */
+  rules(rules: ISheetMetalRules): this;
+
+  /**
+   * Selects the faces of the bends the statement made, both sides of the sheet.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  bendFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the faces of the sheet's two sides that moved: the walls and
+   * bends beyond each line, in their folded place.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  movedFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+}
+
+/**
  * A `flatPattern()` statement: the choices a sheet metal part's flat
  * pattern is made with. It builds nothing.
  */

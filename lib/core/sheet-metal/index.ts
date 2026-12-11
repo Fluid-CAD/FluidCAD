@@ -8,4 +8,5 @@ export { default as tab } from './tab.js';
 export { default as flange } from './flange.js';
 export { default as contourFlange } from './contour-flange.js';
 export { default as flatPattern } from './flat-pattern.js';
-export type { ISheetMetalRules, ITab, IFlange, IContourFlange, IFlatPattern } from '../interfaces.js';
+export { default as bend } from './bend.js';
+export type { ISheetMetalRules, ITab, IFlange, IContourFlange, IFlatPattern, IBend } from '../interfaces.js';

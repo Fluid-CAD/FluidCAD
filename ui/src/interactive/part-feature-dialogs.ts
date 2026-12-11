@@ -16,6 +16,7 @@ import type { OffsetCurveFeatureService } from './create-feature/offset-curve-se
 import type { FillFeatureService } from './create-feature/fill-service';
 import type { FlangeFeatureService } from './create-feature/flange-service';
 import type { ContourFlangeFeatureService } from './create-feature/contour-flange-service';
+import type { BendFeatureService } from './create-feature/bend-service';
 import type { DeleteFaceFeatureService } from './create-feature/delete-face-service';
 import type { OffsetSurfaceFeatureService } from './create-feature/offset-surface-service';
 import type { PlaneFeatureService } from './create-feature/plane-service';
@@ -60,6 +61,7 @@ export type PartDialogServices = {
   tab: TabFeatureService;
   flange: FlangeFeatureService;
   contourFlange: ContourFlangeFeatureService;
+  bend: BendFeatureService;
   repeat: RepeatFeatureService;
   copy: CopyFeatureService;
   mirror: MirrorFeatureService;
@@ -465,6 +467,22 @@ export class PartFeatureDialogs {
         contextMenu: (d) => d.isPicking,
         doubleClick: (d) => d.isPicking,
         hover: (d) => d.isEdgeHovering,
+      },
+      timelinePicks: true,
+      sketchPicks: true,
+    }));
+    registry.register(new ServiceDialog('bend', s.bend, {
+      edit: { rowTypes: ['bend'], kind: 'bend', open: (t, p, i) => s.bend.enterEdit(t, p, i) },
+      picking: (d) => d.isPicking,
+      // One row of lines. A click lands in it: on a sketch's wire the line
+      // drawn there, written through its sketch; a straight edge as that
+      // edge; a curve object whole. A sketch's or a curve's timeline row is
+      // taken whole. A click on the arrow the dialog draws on the model is
+      // the overlay's (it keeps the other side), never a pick.
+      claims: {
+        click: (d) => d.isPicking,
+        contextMenu: (d) => d.isPicking,
+        doubleClick: (d) => d.isPicking,
       },
       timelinePicks: true,
       sketchPicks: true,

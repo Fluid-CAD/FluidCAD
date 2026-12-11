@@ -76,6 +76,8 @@ import { TabFeatureService, type TabPlace } from './interactive/create-feature/t
 import { FlangeFeatureService } from './interactive/create-feature/flange-service';
 import { ContourFlangeFeatureService } from './interactive/create-feature/contour-flange-service';
 import { FlangeSpanOverlay } from './interactive/create-feature/flange-span-overlay';
+import { BendFeatureService } from './interactive/create-feature/bend-service';
+import { BendSideOverlay } from './interactive/create-feature/bend-side-overlay';
 import { PlaneFeatureService } from './interactive/create-feature/plane-service';
 import { isPlaneStatementRow } from './interactive/create-feature/plane-bases';
 import { FinishSketchButton } from './interactive/create-feature/finish-sketch-button';
@@ -3004,16 +3006,40 @@ const contourFlangeService = new ContourFlangeFeatureService(container, viewer,
 // Along edges a contour flange is placed on them as a flange is: the same dimensions on the model.
 const contourFlangeSpanOverlay = new FlangeSpanOverlay(viewer, container, contourFlangeService);
 contourFlangeService.onFrameChanged = () => contourFlangeSpanOverlay.refresh();
+const bendCell = sheetMetalMenu.add({
+  id: 'bend',
+  label: 'Bend',
+  iconSrc: iconUrl('bend'),
+  tip: 'Fold a wall along a line drawn on it',
+  order: 40,
+});
+const bendService = new BendFeatureService(container, viewer, bendCell,
+  {
+    onEnter: () => {
+      enterPartDialog('bend');
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+    // The thickness and what a bend follows are the rules': the dialog shows what the part states and links to where it is stated.
+    rulesFor: (place) => rulesOfTab(place),
+    onEditRules: (place) => openSheetMetalRules(rulesOfTab(place)),
+  });
+// The side a bend keeps wears an arrow on each line while its dialog is
+// open: a click on one keeps the other side.
+const bendSideOverlay = new BendSideOverlay(viewer, container, bendService);
+bendService.onFrameChanged = () => bendSideOverlay.refresh();
 // A sheet metal part's body cannot be moved, turned or copied as it is: the
 // three tools are off, saying why, while such a part is the active one.
 const sheetMetalToolLock = new SheetMetalToolLock(
   [translateCell, rotateCell, copyService],
   () => sheetMetalRulesService.partStatesRules,
 );
-// A flange grows from a wall of a sheet metal part: its cell is off, saying
-// so, while the part new statements land in states no rules.
+// A flange grows from a wall of a sheet metal part, and a bend folds one:
+// their cells are off, saying so, while the part new statements land in
+// states no rules.
 const sheetMetalWallToolLock = new SheetMetalToolLock(
-  [flangeCell],
+  [flangeCell, bendCell],
   () => !sheetMetalRulesService.partStatesRules,
   FlangeFeatureService.NEEDS_RULES,
 );
@@ -3274,6 +3300,7 @@ PartFeatureDialogs.register(featureDialogs, {
   tab: tabService,
   flange: flangeService,
   contourFlange: contourFlangeService,
+  bend: bendService,
   repeat: repeatService,
   copy: copyService,
   mirror: mirrorService,

@@ -690,6 +690,7 @@ export type FeatureGhostRequest =
   | TabGhostRequest
   | FlangeGhostRequest
   | ContourFlangeGhostRequest
+  | BendGhostRequest
   | HoleGhostRequest
   | RevolveGhostRequest
   | SweepGhostRequest
@@ -946,6 +947,42 @@ export type ContourFlangeGhostRequest = {
   miter: boolean;
   gap: ValueExpr | null;
   cornerRelief: CornerRelief | null;
+};
+
+/**
+ * The folds a bend would make along its lines, as the build makes them: the
+ * faces it makes or moves (the bends and the sides that moved, in their
+ * folded place), as one body; the rest of the part is the scene's. The
+ * angle, the radius and the K-factor go as the fields hold them — a number
+ * or an expression the server resolves where the statement sits; the angle
+ * is 90 where the dialog leaves it blank. Bend takes no operation. An edit
+ * sends the edited statement's call site (`exclude`), so the lines and the
+ * wall are read as they were just before it: the applied bend took the
+ * lines and folded the wall the scene holds.
+ *
+ * The answer's `derived` carries each line as the build read it, for the
+ * arrow on the model that shows the side that stays: `lineCount`, then per
+ * line `i` `line<i>.middleX/Y/Z` (the middle of the line carried across the
+ * wall), `line<i>.fixedX/Y/Z` (unit, in the wall's plane, square to the
+ * line, towards the side that stays), `line<i>.normalX/Y/Z` (out of the face
+ * the line is drawn on) and `line<i>.length`; the first line's also without
+ * the prefix. A build the engine refuses — a line that does not cross the
+ * wall, a strip too near an edge — comes back as a `surface` refusal in its
+ * words.
+ */
+export type BendGhostRequest = {
+  feature: 'bend';
+  /** The lines row's picks, in pick order: a sketch line by its own statement, a curve whole by its statement, a straight edge by its viewport address. */
+  lines: GhostOperandRef[];
+  angle: ValueExpr;
+  flip: boolean;
+  keep: BendKeep;
+  align: BendAlign;
+  /** The statement's own radius and K-factor; null follows the rules. */
+  radius: ValueExpr | null;
+  kFactor: ValueExpr | null;
+  /** Edit mode: the edited bend's own call site. */
+  exclude?: { filePath: string; line: number };
 };
 
 export type HoleGhostRequest = {
@@ -3809,6 +3846,72 @@ export async function applyFlange(options: FlangeApplyOptions): Promise<ApplyFea
 }
 
 // ---------------------------------------------------------------------------
+// Bend (sheet metal)
+// ---------------------------------------------------------------------------
+
+/** Which side of a bend's line stays where it is: the one with more material, or the other. */
+export type BendKeep = 'larger' | 'other';
+
+/** Where a bend sits on its line: centred on it, starting at it (the strip on the side that moves), or ending at it. */
+export type BendAlign = 'center' | 'start' | 'end';
+
+/** The sides a bend keeps, the default first. */
+export const BEND_KEEPS: readonly BendKeep[] = ['larger', 'other'];
+
+/** The alignments of a bend on its line, the default first. */
+export const BEND_ALIGNS: readonly BendAlign[] = ['center', 'start', 'end'];
+
+/** The bend options the dialog edits, restated whole by a create and by an edit: each left at its default writes no chain. */
+export type BendOptionValues = {
+  /** Null writes no `.angle()`, as a literal 90 does. */
+  angle: ValueExpr | null;
+  flip: boolean;
+  keep: BendKeep;
+  align: BendAlign;
+  /** This bend's own radius and K-factor; null follows the rules. */
+  radius: ValueExpr | null;
+  kFactor: ValueExpr | null;
+  /** Declarations the dialog's expression fields committed (`a = 45`). */
+  newVariables?: NewVariable[];
+};
+
+export type BendApplyOptions = BendOptionValues & {
+  /**
+   * The lines row's picks, in pick order: a line of a sketch on its own (its
+   * sketch and its own statement), a curve or a sketch whole by statement, a
+   * straight edge by viewport address. At least one.
+   */
+  lines: OperandInputRef[];
+  /** Render the statement preview without applying. */
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Ask the server to write (or, with `preview`, just render) a bend —
+ * `bend(line)`, or `bend([l1, l2])` for several, named `Bend n`, then
+ * `.angle()`, `.flip()`, `.keep('other')`, `.align()`, `.radius()` and
+ * `.kFactor()`, each only when set. A line of a sketch is exported from its
+ * sketch first and written through it (`s.geometries.l1`); edges are written
+ * as a selector of the statement that made them. Same endpoint and response
+ * shape as {@link applyFeature}; a face among the lines is refused (400).
+ */
+export async function applyBend(options: BendApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'bend',
+    lines: options.lines,
+    angle: options.angle,
+    flip: options.flip,
+    keep: options.keep,
+    align: options.align,
+    radius: options.radius,
+    kFactor: options.kFactor,
+    newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
+// ---------------------------------------------------------------------------
 // Hole
 // ---------------------------------------------------------------------------
 
@@ -5149,6 +5252,12 @@ export type FeatureSourcesResult =
   /** A contour flange: its profile sketch, and along edges the edges it runs along as viewport entities on the pre-statement solid. */
   | { ok: true; feature: 'contour-flange'; profile: SourceSlotRef; edges?: SourceSlotRef }
   /**
+   * A bend: one slot per line operand, in argument order — a sketch line by
+   * its own statement, a curve by its statement, edges as viewport entities
+   * on the pre-statement solid.
+   */
+  | { ok: true; feature: 'bend'; lines: SourceSlotRef[] }
+  /**
    * A hole: its placements in argument order — a connector by its statement,
    * anything else opaque — plus the solid statements its `.scope(…)` names.
    */
@@ -5731,6 +5840,27 @@ export type ParsedFeatureStatement =
       miter: boolean;
       gapText: string | null;
       cornerRelief: CornerRelief | null;
+      rulesText: string | null;
+    }
+  | {
+      /** The bend, `bend(line)` or `bend([l1, l2])`. */
+      feature: 'bend';
+      /** The lines, verbatim: the one argument, or a list's elements. */
+      linesTexts: string[];
+      /** The statement each line operand names, by call site, or null (same length). */
+      linesRefs: ({ line: number; column: number } | null)[];
+      /** The argument as written — what a kept row writes back. */
+      linesArg: string;
+      /** The `.angle()` argument as written; null when absent (90). */
+      angleText: string | null;
+      flip: boolean;
+      /** The side that stays: 'larger' when `.keep()` is absent. */
+      keep: BendKeep;
+      /** Where the bend sits on the line: 'center' when `.align()` is absent. */
+      align: BendAlign;
+      radiusText: string | null;
+      kFactorText: string | null;
+      /** The `.rules(…)` argument as written, or null when the bend follows the part's rules. */
       rulesText: string | null;
     }
   | {
@@ -6330,6 +6460,39 @@ export async function applyContourFlangeEdit(
     miter: options.miter,
     gap: options.gap,
     cornerRelief: options.cornerRelief,
+    newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type BendEditOptions = BendOptionValues & EditSessionFields & {
+  /**
+   * The whole new list of lines: the statement's own kept by their place
+   * (`verbatim`) mixed with new picks; omitted keeps the statement's own
+   * argument as written. An edge needs `before`.
+   */
+  lines?: OperandEditRef[];
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/** Rewrite the bend statement at `edit` in place: every option restated; its `.rules(…)` and its trailing `.name(…)` stay as written. */
+export async function applyBendEdit(
+  edit: FeatureEditTarget,
+  options: BendEditOptions,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'bend',
+    edit,
+    expectedStatement: options.expectedStatement,
+    before: options.before,
+    lines: options.lines,
+    angle: options.angle,
+    flip: options.flip,
+    keep: options.keep,
+    align: options.align,
+    radius: options.radius,
+    kFactor: options.kFactor,
     newVariables: options.newVariables,
     preview: options.preview,
   }, options.signal);

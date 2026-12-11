@@ -33,7 +33,9 @@ const PRODUCER_CALLEES = new Set([
  * bridge is a `bridge(…)`, a composite curve a `curve(…)`, a fill a
  * `fill(…)` and a split a `split(…)`, each of one form. A delete face is a
  * `deleteFace(…)`, bound for the caps it made (`df.capFaces()`) and the rim
- * it left open (`df.boundaryEdges()`).
+ * it left open (`df.boundaryEdges()`). A bend is a `bend(…)`, bound for
+ * the bends it made (`bd.bendFaces()`) and the faces it moved
+ * (`bd.movedFaces()`).
  */
 const RESULT_PRODUCER_CALLEES: Record<string, string[]> = {
   helix: ['helix'],
@@ -46,6 +48,7 @@ const RESULT_PRODUCER_CALLEES: Record<string, string[]> = {
   curve: ['curve'],
   split: ['split'],
   'delete-face': ['deleteFace'],
+  bend: ['bend'],
 };
 
 /**
@@ -76,6 +79,9 @@ const REPEAT_TARGET_CALLEES = new Set([
   // A delete face holds the body it changed, as a fillet does — a solid, or
   // the surface an opened solid becomes.
   'deleteFace',
+  // A bend holds the sheet metal part it folded, as a flange holds the
+  // part it grew.
+  'bend',
 ]);
 
 /**

@@ -40,6 +40,7 @@ import { CustomFeaturePoints } from '../custom-feature-points.ts';
 import { SplitSeeds } from '../split-seeds.ts';
 import { BridgeEnds } from '../features/bridge.ts';
 import { FILL_EXPORTS } from '../features/fill.ts';
+import { BEND_EXPORTS } from '../features/bend.ts';
 import { SurfaceProfiles } from '../features/surface-profile.ts';
 import { RegionDeclarations } from '../region-declarations.ts';
 import { FeatureCallees, type FeatureCalleeSource } from '../producers/callees.ts';
@@ -192,6 +193,17 @@ async function applyFeatureEditTransform(
   // by its export.
   if (FILL_EXPORTS.needsStaging(spec)) {
     const staged = await FILL_EXPORTS.prepare(code, spec);
+    if ('error' in staged) {
+      return { newCode: code, error: staged.error };
+    }
+    const result = await applyFeatureEditTransform(staged.code, staged.spec, context);
+    return result.error ? { newCode: code, error: result.error } : result;
+  }
+
+  // A bend's lines that are single entities of sketches are exported from
+  // their sketches first; the statement then names each by its export.
+  if (BEND_EXPORTS.needsStaging(spec)) {
+    const staged = await BEND_EXPORTS.prepare(code, spec);
     if ('error' in staged) {
       return { newCode: code, error: staged.error };
     }

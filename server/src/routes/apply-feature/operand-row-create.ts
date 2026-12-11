@@ -24,9 +24,20 @@ import type { ApplyFeatureRequestContext } from './context.ts';
  * runs along — a solid once that closes them — unless `.new()` keeps it
  * apart; `'split'` the one whose row is its cut alone, a surface or a
  * curve (its plane cuts are written by its own route); `'delete-face'` the
- * one that changes the body its faces belong to.
+ * one that changes the body its faces belong to; `'bend'` the one that
+ * folds a sheet metal part along its lines, whose picked edges are named
+ * as a composite curve's pieces are ({@link operandRowSynthesis}).
  */
-export type OperandRowFeature = 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'split' | 'delete-face';
+export type OperandRowFeature = 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'split' | 'delete-face' | 'bend';
+
+/**
+ * The synthesis kind of a tool's picks: its own feature — but a bend's,
+ * which has none of its own: its lines are straight edges, named as the
+ * edges of a composite curve are.
+ */
+export function operandRowSynthesis(feature: OperandRowFeature): SynthesisKind {
+  return feature === 'bend' ? 'curve' : feature;
+}
 
 /** A tool's payload under its own key on the spec. */
 export type OperandRowSpecPayload =
@@ -38,7 +49,8 @@ export type OperandRowSpecPayload =
   | Pick<ApplyFeatureEditSpec, 'offsetSurface'>
   | Pick<ApplyFeatureEditSpec, 'fill'>
   | Pick<ApplyFeatureEditSpec, 'split'>
-  | Pick<ApplyFeatureEditSpec, 'deleteFace'>;
+  | Pick<ApplyFeatureEditSpec, 'deleteFace'>
+  | Pick<ApplyFeatureEditSpec, 'bend'>;
 
 /**
  * What a request picks besides its rows (a direction) is resolved through:
@@ -68,7 +80,7 @@ export type RowSynthesis = {
  * may be vertices.
  */
 export type OperandRowCreation<R extends string, P, G extends R = never> = {
-  /** The spec's feature, which is also the synthesis kind of every pick. */
+  /** The spec's feature, which also gives the synthesis kind of every pick ({@link operandRowSynthesis}). */
   feature: OperandRowFeature;
   /** What each row takes, in argument order (`OperandRows.kinds`). */
   kinds: RowKinds<R>;
@@ -157,7 +169,7 @@ export async function createFromOperandRows<R extends string, P, G extends R = n
     ];
 
     let options: { namer: Awaited<ReturnType<typeof makeProducerNamer>>; params: { name: string; value: number }[] } | undefined;
-    const synthesize = async (picks: EntityPick[], kind: SynthesisKind = creation.feature): Promise<number[] | null> => {
+    const synthesize = async (picks: EntityPick[], kind: SynthesisKind = operandRowSynthesis(creation.feature)): Promise<number[] | null> => {
       if (!options && code) {
         options = {
           namer: await makeProducerNamer(code, await ctx.currentCallees()),

@@ -26,7 +26,7 @@ import { RevolveSurface, RevolveTurn } from "../features/revolve-surface.js";
 import { UnfillableProfile } from "../features/unfillable-profile.js";
 import { buildRibGhostSolids } from "../features/rib-ghost.js";
 import { buildHoleTool, fastenedAxis, resolveHoleDimensions, type HoleDimensions } from "../features/hole/hole-profile.js";
-import { liveBodiesIn, liveOperandShapes, liveSolidsIn, type LiveSolidOptions } from "../helpers/live-solids.js";
+import { heldBodiesOf, liveBodiesIn, liveOperandShapes, liveSolidsIn, type LiveSolidOptions } from "../helpers/live-solids.js";
 import { offSolidPart, offSolidRefusal, type SolidReshaper } from "../common/operand-check.js";
 import { Vector3d } from "../math/vector3d.js";
 import { buildFilletGhostBands } from "../features/fillet-ghost.js";
@@ -55,6 +55,7 @@ import { DirectionInput } from "../helpers/direction-input.js";
 import { Tab, type WallUnder } from "../features/sheet-metal/tab.js";
 import { Flange, type EdgeToolNames } from "../features/sheet-metal/flange.js";
 import { ContourFlange } from "../features/sheet-metal/contour-flange.js";
+import { Bend, type BendLineRead } from "../features/sheet-metal/bend.js";
 import { ContourProfile, type ContourSide } from "../oc/sheet-metal/contour-section.js";
 import { FlangeCorners, type FlangeEdgeRead, type FlangePlan } from "../features/sheet-metal/flange-corners.js";
 import { FlangeGeometry, type FlangeMeasure, type FlangePosition } from "../features/sheet-metal/flange-geometry.js";
@@ -64,6 +65,7 @@ import type { BendReliefShape } from "../oc/sheet-metal/relief-ops.js";
 import { SheetMetalRules, type CornerReliefType } from "../features/sheet-metal/rules.js";
 import { SheetMetalPart } from "../features/sheet-metal/sheet-metal-part.js";
 import { BuildError } from "../common/build-error.js";
+import { StripRefusal } from "../oc/sheet-metal/fold-ops.js";
 import { describeError } from "../common/describe-error.js";
 import {
   HelixSourceKind, resolveHelixEdgeSource, resolveHelixFaceSource,
@@ -133,6 +135,7 @@ export type FeatureGhostRequest =
   | TabGhostRequest
   | FlangeGhostRequest
   | ContourFlangeGhostRequest
+  | BendGhostRequest
   | HoleGhostRequest
   | RevolveGhostRequest
   | SweepGhostRequest
@@ -352,6 +355,43 @@ export type ContourFlangeGhostRequest = {
   miter: boolean;
   gap: number | null;
   cornerRelief: CornerReliefType | null;
+};
+
+/**
+ * The bend — `bend(lines)`: the wall folded along each line, as the build
+ * folds it. The answer is every face the statement makes or moves (the
+ * bends and the sides that moved, in their folded place), as one body.
+ * What the build refuses is refused here in its words.
+ *
+ * The answer's `derived` carries each line as the build read it, for the
+ * dialog's glyph on the model: `lineCount`, then per line `i` (in the
+ * request's order) `line<i>.middleX/Y/Z` (the middle of the line carried
+ * across the wall), `line<i>.fixedX/Y/Z` (in the wall's plane, square to
+ * the line, towards the side that stays), `line<i>.normalX/Y/Z` (out of
+ * the face the line is on) and `line<i>.length`; the first line's are also
+ * given without the prefix.
+ *
+ * In edit mode `exclude` names the edited bend's own call site: the lines
+ * and the wall read as of just before it — the applied bend took the
+ * lines and folded the wall the scene now holds.
+ */
+export type BendGhostRequest = {
+  feature: 'bend';
+  /**
+   * The line row's picks, in pick order: a sketch line by its own
+   * statement (the line inside a sketch drawn on a wall's face), or a
+   * straight edge of a wall by its viewport address.
+   */
+  lines: GhostOperandRef[];
+  angle: number;
+  flip: boolean;
+  keep: 'larger' | 'other';
+  align: 'center' | 'start' | 'end';
+  /** The statement's own radius and K-factor; null follows the rules. */
+  radius: number | null;
+  kFactor: number | null;
+  /** Edit mode: the edited bend's own call site. */
+  exclude?: { filePath: string; line: number };
 };
 
 export type RibGhostRequest = {
@@ -1407,6 +1447,9 @@ function buildFeatureGhostInUnit(
   }
   if (request.feature === 'contour-flange') {
     return meshGhostBodies(buildContourFlangeGhost(scene, request), meshConfig);
+  }
+  if (request.feature === 'bend') {
+    return meshGhostBodies(buildBendGhost(scene, request), meshConfig);
   }
   if (request.feature === 'hole') {
     return meshGhostBodies(buildHoleGhost(scene, request), meshConfig);
@@ -4303,6 +4346,113 @@ function buildFlangeGhost(scene: Scene, request: FlangeGhostRequest): GhostBuild
     for (const shape of scratch) shape.dispose();
     if (err instanceof BuildError) {
       return { reason: err.diagnostic, surface: true };
+    }
+    throw err;
+  }
+}
+
+/**
+ * A bend's preview: the folds the build makes, on the solid the lines are
+ * on, read as the build reads them — the faces it makes or moves shown as
+ * one body, the rest of the part being the scene's. In edit mode
+ * (`exclude`) the lines and the solids read as of just before the edited
+ * bend: only the removals of the features before it apply, so the lines it
+ * took and the wall it folded are read back.
+ */
+function buildBendGhost(scene: Scene, request: BendGhostRequest): GhostBuild {
+  if (request.lines.length === 0) {
+    return { reason: 'Pick a line drawn on a wall, or a straight edge of one.' };
+  }
+  const scratch: Shape[] = [];
+  try {
+    const objects = GhostScene.allObjects(scene);
+    const blocked = builtFrom(scene, request.exclude);
+    const asOf = blocked ? new Set(objects.filter(obj => !blocked.has(obj))) : undefined;
+    // An object's shapes as the bend sees them: now, or as of just before the edited bend (its hard removals only).
+    const shapesOf = (obj: SceneObject): Shape[] => asOf
+      ? obj.getShapes({ includeDisplayHidden: true }, undefined, asOf)
+      : obj.getShapes();
+    const bodies = blocked
+      ? objects.filter(obj => !obj.isContainer() && !blocked.has(obj))
+        .flatMap(holder => shapesOf(holder).filter(body => body.isSolid()).map(body => ({ holder, body })))
+      : heldBodiesOf(objects).filter(({ body }) => body.isSolid());
+    const found: { solid: Solid; line: BendLineRead }[] = [];
+    const missing = (): GhostBuild => {
+      for (const shape of scratch) shape.dispose();
+      return { reason: 'That line is not in the rendered scene.' };
+    };
+    for (const ref of request.lines) {
+      if (ref.kind === 'statement') {
+        // A sketch line, or any statement holding edges: each of its edges is a line of the bend, as the build reads it.
+        // Read as of before the edited bend, the line it took still holds its edge; a sketch taken whole holds its lines'.
+        const holder = asOf
+          ? objectsAt(scene, ref).find(obj => shapesOf(obj).some(shape => shape.isEdge() || shape.isWire())) ?? null
+          : curveRowHolder(scene, ref);
+        const edges = holder ? Bend.edgesOf(shapesOf(holder)).filter(shape => shape.isEdge()) : [];
+        if (!holder || edges.length === 0) {
+          return missing();
+        }
+        for (const edge of edges) {
+          found.push(Bend.locateDrawn(holder, edge, bodies));
+        }
+      } else if (ref.kind === 'edge') {
+        const edge = resolvePickedEdge(scene, ref, scratch);
+        const owner = objects.find(obj => shapesOf(obj).some(shape => shape.id === ref.shapeId));
+        if (!edge || !owner) {
+          return missing();
+        }
+        found.push(Bend.locateDrawn(owner, edge, bodies));
+      } else {
+        return missing();
+      }
+    }
+    const solid = found[0].solid;
+    if (found.some(entry => entry.solid !== solid)) {
+      throw new BuildError("All lines of one bend must be on the same part.", "Give the lines of each part a bend statement of their own.");
+    }
+    const model = SheetModel.of(solid, scene);
+    if (SheetModel.isFailure(model)) {
+      throw new BuildError(model.message, model.hint);
+    }
+    Bend.checkNumbers(request.angle, request.radius ?? undefined, request.kFactor ?? undefined);
+    const run = Bend.run(solid, model, found.map(entry => entry.line), {
+      angle: request.angle,
+      flip: request.flip,
+      keep: request.keep,
+      align: request.align,
+      radius: request.radius ?? model.rules.radius,
+      kFactor: request.kFactor ?? model.rules.kFactor,
+      thickness: model.thickness,
+      unit: scene.unit,
+    });
+    try {
+      const preview = Bend.previewOf(run);
+      scratch.push(run.solid);
+      const derived: Record<string, FeatureScalar> = { lineCount: run.placements.length };
+      run.placements.forEach((placement, at) => {
+        const fixed = placement.towardsMoving.negate();
+        const values: Record<string, number> = {
+          middleX: placement.middle.x, middleY: placement.middle.y, middleZ: placement.middle.z,
+          fixedX: fixed.x, fixedY: fixed.y, fixedZ: fixed.z,
+          normalX: placement.normal.x, normalY: placement.normal.y, normalZ: placement.normal.z,
+          length: placement.length,
+        };
+        for (const [name, value] of Object.entries(values)) {
+          derived[`line${at}.${name}`] = value;
+          if (at === 0) {
+            derived[name] = value;
+          }
+        }
+      });
+      return { solids: [preview], scratch, derived };
+    } finally {
+      run.dispose();
+    }
+  } catch (err) {
+    for (const shape of scratch) shape.dispose();
+    if (err instanceof BuildError) {
+      // A strip that does not fit names the alignment that would as the dialog's tab reads.
+      return { reason: err instanceof StripRefusal ? err.forDialog : err.diagnostic, surface: true };
     }
     throw err;
   }

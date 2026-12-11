@@ -113,8 +113,20 @@ export class BendZone {
    * cylinder of `radius` about the bend's axis. A face of the outside of the
    * bend (it looks away from the axis once folded) comes back looking out of
    * the axis, one of the inside looking into it. The caller owns the face.
+   *
+   * `track`, when given, is told each edge of `flatFace` with the edge it
+   * became on the folded face — a fold that follows the faces beside the
+   * flat one onto the bend needs to know which edge went where. Both edges
+   * passed are copies the callee owns.
    */
-  static fold(flatFace: Face, frame: BendFrame, developedRadius: number, placement: Matrix4, radius: number): Face {
+  static fold(
+    flatFace: Face,
+    frame: BendFrame,
+    developedRadius: number,
+    placement: Matrix4,
+    radius: number,
+    track?: (source: TopoDS_Edge, image: TopoDS_Edge) => void,
+  ): Face {
     const oc = getOC();
     const raw = oc.TopoDS.Face(flatFace.getShape());
     try {
@@ -143,7 +155,7 @@ export class BendZone {
       };
       const target = BendZone.cylinderSurface(frame, radius, outside);
       try {
-        return BendZone.rebuilt(raw, map, target);
+        return BendZone.rebuilt(raw, map, target, track);
       } finally {
         target.delete();
       }
@@ -199,8 +211,14 @@ export class BendZone {
    * `source` (read through the face, so with the face's own composed in),
    * which keeps the material on the same side of it. The edges of a wire
    * share their vertices, as the source's do. The caller owns the face.
+   * `track` is told each source edge with its image (see {@link fold}).
    */
-  private static rebuilt(source: TopoDS_Face, map: Affine2d, target: Geom_Surface): Face {
+  private static rebuilt(
+    source: TopoDS_Face,
+    map: Affine2d,
+    target: Geom_Surface,
+    track?: (source: TopoDS_Edge, image: TopoDS_Edge) => void,
+  ): Face {
     const oc = getOC();
     const WIRE = oc.TopAbs_ShapeEnum.TopAbs_WIRE as TopAbs_ShapeEnum;
     const EDGE = oc.TopAbs_ShapeEnum.TopAbs_EDGE as TopAbs_ShapeEnum;
@@ -228,6 +246,7 @@ export class BendZone {
                   const carried = BendZone.carriedEdge(typed, source, affinity, target, images);
                   try {
                     builder.Add(rebuilt, carried);
+                    track?.(oc.TopoDS.Edge(typed), oc.TopoDS.Edge(carried));
                   } finally {
                     carried.delete();
                   }

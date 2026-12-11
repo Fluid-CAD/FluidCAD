@@ -26,6 +26,7 @@ import { handleThicken } from './handlers/thicken.ts';
 import { handleOffsetSurface } from './handlers/offset-surface.ts';
 import { handleFill } from './handlers/fill.ts';
 import { handleDeleteFace } from './handlers/delete-face.ts';
+import { handleBend } from './handlers/bend.ts';
 import { handleLoft } from './handlers/loft.ts';
 import { handlePlane } from './handlers/plane.ts';
 import { handleRepeat } from './handlers/repeat.ts';
@@ -289,6 +290,15 @@ export function registerApplyFeatureEndpoint(router: Router, services: ApplyFeat
     // then what happens to the gap they leave, `.mode()` at cap and open.
     if (feature === 'delete-face') {
       await handleDeleteFace(ctx, req, res);
+      return;
+    }
+
+    // The bend — `bend(lines)` — takes one row of curve picks: lines of
+    // sketches drawn on a wall, each exported from its sketch, curves whole
+    // or straight edges of a body — one bare, several as a list — then its
+    // angle, flip, kept side, alignment, radius and K-factor as chains.
+    if (feature === 'bend') {
+      await handleBend(ctx, req, res);
       return;
     }
 

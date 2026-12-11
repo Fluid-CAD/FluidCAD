@@ -95,6 +95,24 @@ export {
   type ContourFlangeSide,
 } from './features/contour-flange.ts';
 export {
+  BEND_ALIGN,
+  BEND_ALIGNS,
+  BEND_CALLEE,
+  BEND_DEFAULT_ANGLE,
+  BEND_EXPORTS,
+  BEND_KEEP,
+  BEND_KEEPS,
+  BEND_ROWS,
+  bendOptionsError,
+  renderBendStatement,
+  type BendAlign,
+  type BendEdit,
+  type BendEditOptions,
+  type BendKeep,
+  type BendOptions,
+  type BendRow,
+} from './features/bend.ts';
+export {
   FLAT_PATTERN_CALLEE,
   renderFlatPatternStatement,
   validFlatPatternOptions,

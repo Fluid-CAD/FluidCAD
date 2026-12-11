@@ -21,7 +21,7 @@ import type { Sheet } from "../common/sheet.js";
  * history, colour and render-seam readers take them as they take any
  * maker.
  */
-class RecordedMaker implements ShapeMaker {
+export class RecordedMaker implements ShapeMaker {
   constructor(private readonly result: TopoDS_Shape, private readonly history: BRepTools_History) {}
 
   Shape(): TopoDS_Shape {

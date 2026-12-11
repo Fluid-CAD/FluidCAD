@@ -1,0 +1,120 @@
+---
+sidebar_position: 7
+title: "Cut-out"
+---
+
+import {ExplainedCode} from '@site/src/components/docs/ExplainedCode';
+import {ModeTable} from '@site/src/components/docs/ModeTable';
+import {UiFigure} from '@site/src/components/docs/UiFigure';
+import cutoutBasic from '!!raw-loader!./_examples/cutout-basic.js';
+import cutoutThroughAll from '!!raw-loader!./_examples/cutout-through-all.js';
+
+# Cut-out
+
+A cut-out cuts a closed outline through the walls of a sheet metal part, square to the sheet, as a laser or a punch cuts it in the flat. The outline can be drawn on a wall or anywhere the walls can be seen from: on a plane above a sloping wall, or beside a channel. It is projected along its sketch's normal onto each wall it meets, and each wall is cut along its own normal.
+
+## Cutting an outline through a wall
+
+1. Draw the outline in a sketch: on the wall, or on a plane facing it.
+2. Open the **Sheet Metal** menu on the toolbar and click **Cut-out**.
+3. The dialog takes the last sketch; click another sketch, in the model or in the timeline, to cut its outline instead. What will be cut is previewed in red.
+4. Where the sketch is tilted to a wall, the **Extent** row appears: choose how the outline lands on the wall's two faces.
+5. Click **Apply**. The timeline gains a **Cut-out** row; double-click it to change the cut-out.
+
+The menu cell is off until the part is a sheet metal part: its [rules](/docs/sheet-metal/introduction#the-rules) stated and its first wall made with [Tab](/docs/sheet-metal/tab).
+
+![A plate with a wall sloping at 60°, the hole where a circle on a plane above lands on it previewed in red, and the Cut-out dialog](/img/docs/ui/cutout-preview.png)
+
+<UiFigure
+  src="/img/docs/ui/cutout-dialog.png"
+  alt="The Cut-out dialog with a sketch picked, Extent and Through"
+  markers={[
+    {n: 1, x: 10, y: 13.8, label: 'Profile', description: 'The sketch whose closed outline is cut: every closed region of it.'},
+    {n: 2, x: 10, y: 30.1, label: 'Extent', description: 'How the outline lands on a wall tilted to the sketch: Union, Near, Far or Middle (below). It shows only when the sketch is tilted to a wall it meets.'},
+    {n: 3, x: 10, y: 51.1, label: 'Through', description: 'All cuts every wall the outline lands on; First only the wall nearest the sketch.'},
+    {n: 4, x: 10, y: 70.5, label: 'Scope', description: 'The parts to cut. All (the default) cuts every sheet metal part the outline meets.'},
+  ]}
+/>
+
+A plate with its right side turned up at 60°, and a circle 8 across on a plane 50 above it:
+
+![A plate with a wall sloping up at 60°, an oval hole through the wall](/img/docs/sheet-metal/cutout-basic.png)
+
+<ExplainedCode code={cutoutBasic} fileName="plate.part.js">
+The circle is projected straight down, along its sketch's normal. The wall is tilted 60° to the sketch, so the circle lands on it as an ellipse 8 across and 16 down the slope, and the hole is cut through the wall along the wall's normal. A cut-out takes no thickness: it reads the walls from the part.
+</ExplainedCode>
+
+## When a plain cut is enough
+
+[Extrude](/docs/3d-operations/extrude) in **Remove** mode and [Hole](/docs/3d-operations/hole) cut a sheet metal part too, and the part stays sheet metal: its walls, bends and flat pattern read through the cut. A plain cut goes along its sketch's normal. With the sketch **on the face of a wall**, that is the wall's normal, and the plain cut is the cut-out: use either.
+
+Use a cut-out when the sketch is **not on the wall**: drawn above a sloping wall, or one sketch whose outline lands on several walls. A plain cut along the sketch's normal leaves the sides of the hole slanted, which no laser or punch cuts, and the flat pattern can show only one face's outline of such a hole. The cut-out projects the outline onto each wall and cuts it square to that wall.
+
+<ModeTable columns={[
+  {title: 'Extrude, Remove', code: 'extrude(100, marks).symmetric().remove()', image: '/img/docs/sheet-metal/cutout-section-extrude.png', description: 'Cut straight down: the sides of the hole stand upright, 60° off the wall\'s normal. The flat pattern shows a hole 16 × 8, its outline on one face; through the sheet the hole runs 19.46 down the slope.'},
+  {title: 'Cut-out', code: 'cutout(marks)', image: '/img/docs/sheet-metal/cutout-section-cutout.png', description: 'Cut square to the wall. The flat pattern shows the hole as it is through the whole sheet: 19.46 × 8.'},
+]} />
+
+Each picture is the plate above, seen from the front and cut open through the middle of the hole.
+
+## Extent: how the outline lands
+
+On a wall parallel to the sketch the outline lands the same on both faces of the sheet, and the hole is the outline. On a wall tilted to the sketch by an angle θ, the outline lands on the far face slid by thickness × tan θ from where it lands on the near face: 3.46 mm on the 60° wall of a 2 mm sheet. A hole square to the wall can match one of these, or cover both. **Extent** chooses:
+
+![Four sections through a wall tilted 30° to a sketch: the profile above, projected straight down; the hole of each extent with its rim square to the wall](/img/docs/sheet-metal/cutout-extents.png)
+
+| Extent | The hole |
+|---|---|
+| **Union** (default) | Everything a straight cut along the sketch's normal would touch: the outline on both faces and all between. On the 60° wall, the ellipse 8 × 16 stretched to 8 × 19.46 down the slope. |
+| **Near** (`.extent("near")`) | The outline as it lands on the face nearer the sketch. |
+| **Far** (`.extent("far")`) | The outline as it lands on the other face. |
+| **Middle** (`.extent("middle")`) | The outline as it lands half way through the sheet: the exact projected shape, 8 × 16 on the 60° wall, centred in the thickness. |
+
+Union is the safe default: everything the outline covers, seen along the sketch's normal, is open, so a pin, a cable or a view along that direction passes through. Choose Middle for the projected shape itself.
+
+## Which walls
+
+A cut-out cuts every wall its outline lands on, on both sides of the sketch. **Through ▸ First** (`.through("first")`) cuts only the wall nearest the sketch, for each closed region of the outline.
+
+<ModeTable columns={[
+  {title: 'All', code: 'cutout(marks)', image: '/img/docs/sheet-metal/cutout-through-all.png', description: 'A hole in the front wall and one in the back wall, in line.'},
+  {title: 'First', code: 'cutout(marks).through("first")', image: '/img/docs/sheet-metal/cutout-through-first.png', description: 'A hole in the front wall only, the wall nearest the sketch.'},
+]} />
+
+Each picture is a channel, the plate with its front and back edges turned up 30, and a circle 10 across on a plane 20 in front of it:
+
+<ExplainedCode code={cutoutThroughAll} fileName="channel.part.js" />
+
+Through a [closed hem](/docs/sheet-metal/hem), All cuts the wall and the hem's flat lying over it; First, from above, cuts the hem's flat only, and the wall 0.1 mm under it is left whole.
+
+## Bends
+
+A cut-out is square to a flat wall, which a bend is not. An outline that reaches a bend, or lands on a bend only, is refused. Draw it on the flat wall only, or cut across the bend with [Extrude](/docs/3d-operations/extrude) in **Remove** mode.
+
+## The flat pattern
+
+A cut-out is a cut: it adds no wall and no bend, and the walls it cuts keep their place in the part. The [flat pattern](/docs/sheet-metal/flat-pattern) shows each hole with the shape it has through the sheet, the same on both faces: on the 60° wall, an oval 19.46 × 8 (8 × 16 with Middle).
+
+![The Flat Pattern pane beside the model: the plate and the sloping wall laid flat, the oval hole in the wall](/img/docs/ui/cutout-flat.png)
+
+## Repeating a cut-out
+
+A cut-out can be [repeated](/docs/patterns/repeat) like any feature: each copy's outline is projected where the copy lands. `repeat("linear", "y", { count: 3, offset: 12 }, c)` cuts three holes along the 60° wall, 12 apart, each square to it.
+
+## When it cannot cut
+
+| Message | What to change |
+|---|---|
+| cutout() needs a closed profile. | Close the outline: a cut-out removes the area it encloses. |
+| The profile does not meet a sheet metal part. | Draw it over a wall of the part, seen along the sketch's normal. A wall the sketch's normal runs along (seen edge-on) is never met. |
+| The cut-out crosses a bend. | Draw it on the flat wall only, or cut across the bend with Extrude in Remove mode. |
+
+The message is shown under the dialog while you choose, and on the statement's row in the timeline once applied.
+
+## Accessing geometry
+
+```js
+const c = cutout(marks);
+c.sideFaces();  // the faces round each hole, through the thickness: the new rim, square to the sheet
+c.sideEdges();  // the edges round each hole on both faces of the sheet, and where the rim's faces meet
+```

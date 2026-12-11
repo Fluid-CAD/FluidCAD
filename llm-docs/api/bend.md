@@ -4,7 +4,7 @@ title: bend(lines)
 summary: Folds a flat wall of a sheet metal part along a straight line drawn on it — a sketch line on the wall's face, or a straight edge of a curve lying on it. Material is folded, not added, so the part's flat pattern is the same before and after. The side with more material stays and the other turns 90° up toward the face the line is drawn on, the bend centred on the line; .angle(), .flip(), .keep("other"), .align("start" | "end"), .radius() and .kFactor() change that. Several lines in a list each get a bend, alike. Imported from fluidcad/sheet-metal, not fluidcad/core.
 tags: [api, 3d, sheet-metal, bend, fold, sketched bend, bend line, crease, hold side]
 symbols: [bend]
-seeAlso: [api/sheet-metal, api/tab, api/flange, api/contour-flange, api/hem, api/flat-pattern, api/types/bend]
+seeAlso: [api/sheet-metal, api/tab, api/flange, api/contour-flange, api/hem, api/cutout, api/flat-pattern, api/types/bend]
 ---
 
 # bend

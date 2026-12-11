@@ -1,0 +1,55 @@
+---
+sidebar_position: 7
+title: "cutout"
+description: "Cuts the last sketch's closed profile through the walls of a sheet metal part, square to the sheet."
+---
+
+import cutout_basicExample from '!!raw-loader!../../_examples/cutout-basic.js';
+import CodeBlock from '@theme/CodeBlock';
+
+# cutout()
+
+Cuts the last sketch's closed profile through the walls of a sheet
+metal part, square to the sheet.
+
+**Returns**: [**`Cutout`**](/docs/api/types/cutout)
+
+:::tip
+See the [guide](/docs/sheet-metal/cutout) for detailed usage examples.
+:::
+
+## Signatures
+
+```ts
+cutout(): Cutout
+```
+
+Cuts the last sketch's closed profile through the walls of a sheet
+metal part, square to the sheet.
+
+---
+
+```ts
+cutout(profile: SceneObject): Cutout
+```
+
+Cuts a closed sketch profile through the walls of a sheet metal part,
+square to the sheet, as a laser or a punch cuts it in the flat. The
+profile is projected along its sketch's normal onto every wall it
+meets, on both sides of the sketch, and the footprint is cut through
+each wall along the wall's own normal: the edges of the hole are square
+to the sheet even when the sketch is tilted to the wall. A sketch drawn
+on a wall cuts what `extrude(…).remove()` through that wall would.
+
+Chain `.extent()` to choose the footprint where the sketch is tilted,
+`.through("first")` to cut only the wall nearest the sketch, and
+`.scope(…)` to limit the parts it cuts. A cut-out that would reach a
+bend is refused.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `profile` | [SceneObject](/docs/api/types/scene-object) | A sketch with a closed profile; holes are allowed. |
+
+## Examples
+
+<CodeBlock language="js">{cutout_basicExample}</CodeBlock>

@@ -123,7 +123,17 @@ export abstract class CopyBase extends SceneObject {
     // read where that feature left it (liveOperandShapes) and taken from there.
     // What the copy makes of each original: the original itself, moved over
     // as it is, and its clones — the successors its removal records.
-    const held = objects.flatMap(obj => liveOperandShapes(obj));
+    // A curve a feature has used and hidden — the sketch under a repeated
+    // extrude — no longer stands in the model, and is not copied: the same
+    // rule a move follows (transformTargets).
+    const shown = new Set(context.getSceneObjects());
+    const held = objects.flatMap(obj => {
+      const hiddenCurves = new Set(liveCurvesOf(obj));
+      for (const curve of obj.getShapes({}, undefined, shown)) {
+        hiddenCurves.delete(curve);
+      }
+      return liveOperandShapes(obj).filter(({ shape }) => !hiddenCurves.has(shape));
+    });
     SheetMetalPart.refuseTaking("copy", 'copied', held, context.getSceneObjects());
     const clones = this.stampSlots(held, this.slotLayout().slots);
     const made = (shape: Shape): Shape[] | undefined => {
@@ -230,4 +240,9 @@ export abstract class CopyBase extends SceneObject {
       },
     };
   }
+}
+
+/** The curves — edges and wires — `obj` hands a feature that reads it. */
+function liveCurvesOf(obj: SceneObject): Shape[] {
+  return obj.getShapes({}).filter(shape => shape.isEdge() || shape.isWire());
 }

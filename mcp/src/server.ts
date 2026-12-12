@@ -28,6 +28,7 @@ import {
   getShapeProperties,
   hitTest,
   listGlobalParams,
+  listMaterials,
   listShapes,
   measure,
   resolveSelection,
@@ -676,6 +677,17 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
       inputSchema: workspaceArg,
     },
     async ({ workspace }) => toMcp(await listGlobalParams(target(workspace))),
+  );
+
+  registerTool(
+    'list_materials',
+    {
+      title: 'List the materials a part can be given',
+      description:
+        'Returns `{ materials: [{ id, name, density, densityUnit, source }] }`: every material `part(…).material(id)` can name, the list the UI\'s Set material… dialog shows — works with no model open. `id` is what `.material(id)` takes; `density` is in `densityUnit` (g/cm³, kg/m³, g/mm³ or lbs/in³). `source` is `builtin` (the `fluidcad-…` table), `project` (the `materials` map of the project\'s `fluidcad.json`; an entry reusing a built-in id replaces it) or `global` (one of the user\'s own materials from Settings → Materials that the project does not hold yet). A `builtin` or `project` id is written as is. A `global` one is first copied into the `materials` map of `fluidcad.json` under the same id (`"<id>": { "name", "density", "densityUnit" }`, keeping the file\'s other keys), then named; so is a material in no list, under an id of your choosing and with a density the user gave or confirmed. An id the project does not resolve builds with `warnings: ["Unknown material: <id>"]` and no mass. Read this before writing `.material()`: pick the user\'s material by `name`, never guess an id.',
+      inputSchema: workspaceArg,
+    },
+    async ({ workspace }) => toMcp(await listMaterials(target(workspace))),
   );
 
   registerTool(

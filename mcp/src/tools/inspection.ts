@@ -180,6 +180,16 @@ export async function listGlobalParams(input: ListGlobalParamsInput) {
 }
 
 /**
+ * The materials a part's `.material(id)` can name: the built-ins, the
+ * project's `fluidcad.json` map and the user's own list from Settings →
+ * Materials (`source: 'global'`, not in the project yet). No model needed.
+ */
+export type ListMaterialsInput = WorkspaceArg;
+export async function listMaterials(input: ListMaterialsInput) {
+  return callWithClient(input, async (client) => ({ materials: await client.getJson<unknown>('/api/materials') }));
+}
+
+/**
  * One of `shapeId` (a single shape) or `partId` (a part row's aggregate over
  * its final solids, with `material` / `massG` when its `.material(id)`
  * resolves and `warning` when it does not).

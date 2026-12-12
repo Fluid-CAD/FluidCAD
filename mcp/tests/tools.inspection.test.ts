@@ -16,6 +16,7 @@ import {
   getShapeProperties,
   hitTest,
   listGlobalParams,
+  listMaterials,
   listShapes,
   measure,
   resolveClient,
@@ -183,6 +184,14 @@ describe('inspection tools (unit)', () => {
           }],
           projectUnit: 'mm',
         },
+      }),
+      '/api/materials': () => ({
+        status: 200,
+        body: [
+          { id: 'fluidcad-aluminum-6061', name: 'Aluminum 6061', density: 2.7, densityUnit: 'g/cm³', source: 'builtin' },
+          { id: 'alloy-steel', name: 'Alloy Steel', density: 7.7, densityUnit: 'g/cm³', source: 'project' },
+          { id: 'delrin', name: 'Delrin', density: 1410, densityUnit: 'kg/m³', source: 'global' },
+        ],
       }),
       '/api/scene/shapes': () => ({
         status: 200,
@@ -644,6 +653,23 @@ describe('inspection tools (unit)', () => {
     expect(data.files[0].params[1].derived).toBe(true);
   });
 
+  it('list_materials answers the merged list: built-in, project and the user\'s global materials', async () => {
+    const result = await listMaterials({});
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(lastRequest?.method).toBe('GET');
+    expect(lastRequest?.url).toBe('/api/materials');
+    const data = result.data as any;
+    expect(data.materials.map((m: any) => [m.id, m.source])).toEqual([
+      ['fluidcad-aluminum-6061', 'builtin'],
+      ['alloy-steel', 'project'],
+      ['delrin', 'global'],
+    ]);
+    expect(data.materials[2]).toMatchObject({ name: 'Delrin', density: 1410, densityUnit: 'kg/m³' });
+  });
+
   it('property and measure payloads pass the document unit through untouched', async () => {
     const shape = await getShapeProperties({ shapeId: 'sh-2' });
     expect(shape.ok && (shape.data as any).unit).toBe('in');
@@ -771,6 +797,7 @@ describe('inspection tools (over MCP)', () => {
         'list_shapes',
         'get_compile_error',
         'list_global_params',
+        'list_materials',
         'get_shape_properties',
         'get_face_properties',
         'get_edge_properties',
@@ -870,6 +897,12 @@ describe('inspection tools (over MCP)', () => {
       expect(byName.get('list_global_params')).toContain('`*.params.js`');
       expect(byName.get('list_global_params')).toContain('no model open');
       expect(byName.get('list_global_params')).toContain('`projectUnit`');
+      // list_materials must say what an id is, where each source lives and
+      // that a global material is copied into fluidcad.json before it is named.
+      expect(byName.get('list_materials')).toContain('`.material(id)`');
+      expect(byName.get('list_materials')).toContain('`global`');
+      expect(byName.get('list_materials')).toContain('`fluidcad.json`');
+      expect(byName.get('list_materials')).toContain('no model open');
       expect(byName.get('list_shapes')).toContain('lineageKey');
       expect(byName.get('list_shapes')).toContain('`label`');
       // Surfaces and curves are listed and measured as what they are; the

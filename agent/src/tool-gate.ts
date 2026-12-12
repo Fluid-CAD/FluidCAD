@@ -1281,6 +1281,8 @@ export function toolTitle(name: string, input: unknown, workspacePath: string): 
       return 'Check for a compile error';
     case 'list_global_params':
       return 'List project parameters';
+    case 'list_materials':
+      return 'List materials';
     case 'get_shape_properties':
     case 'get_face_properties':
     case 'get_edge_properties':

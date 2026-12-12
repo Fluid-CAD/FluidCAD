@@ -352,6 +352,11 @@ describe('ToolGate classification', () => {
     expect(toolTitle('export', { format: 'dxf' }, '/ws')).toBe('Export shapes');
   });
 
+  it('titles the materials list as a read', () => {
+    expect(toolKind('list_materials')).toBe('read');
+    expect(toolTitle('list_materials', {}, '/ws')).toBe('List materials');
+  });
+
   it('asks per class and permission mode (§12.1), for every tool', () => {
     const expected: Record<string, [ask: boolean, autoEdits: boolean, sessionOffered: boolean]> = {
       'read-docs': [false, false, false],

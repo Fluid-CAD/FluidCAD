@@ -38,6 +38,7 @@ export const TOOL_CLASSES: Readonly<Record<string, McpToolClass>> = {
   list_shapes: 'read-scene',
   get_compile_error: 'read-scene',
   list_global_params: 'read-scene',
+  list_materials: 'read-scene',
   get_shape_properties: 'read-scene',
   get_face_properties: 'read-scene',
   get_edge_properties: 'read-scene',

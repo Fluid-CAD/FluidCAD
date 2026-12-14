@@ -4,7 +4,7 @@ title: jog(line, offset)
 summary: Makes a step in a flat wall of a sheet metal part along a straight line drawn on it — two opposite bends of the same radius and angle with a short wall between them, so the far side ends up parallel to where it was, shifted by the offset. The larger side stays and the other steps toward the face the line is drawn on, with two 90° bends, the offset measured between the skins that face each other across the step; material is preserved (the flat pattern is unchanged, the far side comes closer). .measure("outside" | "overall"), .angle(), .flip(), .keep("other"), .fixedLength(), .radius() and .kFactor() change that. Imported from fluidcad/sheet-metal, not fluidcad/core.
 tags: [api, 3d, sheet-metal, jog, joggle, offset bend, step, z bend, double bend]
 symbols: [jog]
-seeAlso: [api/sheet-metal, api/tab, api/flange, api/contour-flange, api/bend, api/hem, api/cutout, api/unbend, api/rebend, api/flat-pattern, api/types/jog]
+seeAlso: [api/sheet-metal, api/tab, api/flange, api/contour-flange, api/bend, api/hem, api/cutout, api/unbend, api/rebend, api/lofted-flange, api/flat-pattern, api/types/jog]
 ---
 
 # jog

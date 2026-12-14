@@ -1,0 +1,166 @@
+---
+sidebar_position: 9.5
+title: "Lofted Flange"
+---
+
+import {ExplainedCode} from '@site/src/components/docs/ExplainedCode';
+import {ModeTable} from '@site/src/components/docs/ModeTable';
+import {UiFigure} from '@site/src/components/docs/UiFigure';
+import loftedBasic from '!!raw-loader!./_examples/lofted-flange-basic.js';
+import loftedHopper from '!!raw-loader!./_examples/lofted-flange-hopper.js';
+import loftedRolled from '!!raw-loader!./_examples/lofted-flange-cone-rolled.js';
+import loftedRip from '!!raw-loader!./_examples/lofted-flange-rip.js';
+
+# Lofted Flange
+
+A lofted flange joins two sketch profiles on parallel planes with one sheet that unfolds: a square-to-round transition, a cone, a hopper. Straight sides become flat walls and curves become flat facets with a bend between each two, so the part can be made on a press brake, or stay smooth where they are a cone that can be rolled. It can start a part, as a [Tab](/docs/sheet-metal/tab) does.
+
+## Joining two profiles
+
+1. Draw the first profile in a sketch, and the second in a sketch on a parallel plane: a [plane](/docs/datums/planes) offset from the first.
+2. Open the **Sheet Metal** menu on the toolbar and click **Lofted Flange**.
+3. Click the first sketch, then the second. The transition is previewed in green, with a blue marker on the first profile where the sheet is split.
+4. In a part with no sheet metal rules yet, type the **Thickness**.
+5. Click **Apply**. The timeline gains a **Lofted Flange** row; double-click it to change the transition.
+
+![A square and a circle above it joined by a green preview of flat sides and fanned corners, a blue marker in the middle of one side of the square, and the Lofted Flange dialog with both sketches picked](/img/docs/ui/lofted-flange-preview.png)
+
+<UiFigure
+  src="/img/docs/ui/lofted-flange-dialog.png"
+  alt="The Lofted Flange dialog with two sketches picked"
+  markers={[
+    {n: 1, x: 10, y: 8.4, label: 'Add / New', description: 'Add joins the transition to a sheet metal part it touches. New keeps it as a part of its own.'},
+    {n: 2, x: 10, y: 17, label: 'Profile 1', description: 'The sketch of the first profile: click it in the view or in the timeline. The sheet is split on this profile.'},
+    {n: 3, x: 10, y: 26, label: 'Profile 2', description: 'The sketch of the second profile, on a parallel plane.'},
+    {n: 4, x: 10, y: 34.5, label: 'Shape', description: 'Faceted cuts every curve into flat facets. Rolled keeps a curve smooth where it is a cone or a cylinder.'},
+    {n: 5, x: 10, y: 45, label: 'Facets', description: 'How finely curves are cut: by how far a facet may stand off its curve, or by a number of bends per curve.'},
+    {n: 6, x: 10, y: 58, label: 'Rip point', description: 'Optional. Click this row, then a point of Profile 1, to split the sheet there.'},
+    {n: 7, x: 10, y: 69, label: 'Side', description: 'Which side of the profiles the thickness goes to.'},
+    {n: 8, x: 10, y: 75.3, label: 'Thickness', description: 'The sheet thickness, from the rules; Edit rules opens them. In a part with no rules yet this is a field to type it in.'},
+    {n: 9, x: 10, y: 83, label: 'Override rules', description: 'A K-factor for the bends of this transition. Blank, it follows the rules.'},
+  ]}
+/>
+
+A plain 100 mm square joined to a circle of diameter 60 on a plane 80 above it:
+
+![A square-to-round transition: four flat triangular sides, and each corner of the square fanned out to a quarter of the circle through narrow facets](/img/docs/sheet-metal/lofted-flange-basic.png)
+
+<ExplainedCode code={loftedBasic} fileName="duct.part.js">
+`loftedFlange()` takes the two sketches. The thickness, the bend radius and the K-factor come from `sheetMetal(2)`. The corners of the square are sharp in the sketch: the transition rounds them by the bend radius itself.
+</ExplainedCode>
+
+## The profiles
+
+- Each profile is one chain of lines and arcs in its own sketch. Both are closed, or both are open.
+- The two sketches are on parallel planes.
+- A closed profile has no inward corner: a square, a rectangle, a circle, a slot shape, a rectangle with rounded corners.
+- Two open profiles start and end in the same directions and turn the same way between: an L to a smaller L, a U to a U.
+- Either profile can be drawn first, clockwise or counter-clockwise.
+
+## What it makes
+
+The sheet joins the places where the two profiles run in the same direction.
+
+- **A straight side** becomes one flat wall. Facing a parallel side it is a four-sided wall; facing a curve or a corner it is a triangle.
+- **A corner facing a corner** becomes one bend between two walls. A hopper between two squares has four walls and four bends:
+
+![A hopper between a small square and a larger one above it: four sloping walls with a bend at each corner, split in the middle of the front wall](/img/docs/sheet-metal/lofted-flange-hopper.png)
+
+<ExplainedCode code={loftedHopper} fileName="hopper.part.js" />
+
+- **A curve** is cut into flat facets, each touching both profiles, with a bend of the rules' radius between each two. Between a corner and a quarter circle the bends fan out from the corner.
+- **A sharp corner facing a curve** needs no rounding in the sketch. The transition rounds it by the bend radius, a little more where the fanned bends need the room.
+
+## Faceted or rolled
+
+**Shape** chooses how curves are made. **Rolled** (`.rolled()` in the code) keeps a curve smooth where both of its arcs are on one axis, which makes it a cone, or a cylinder when the two radii are equal. Two circles on one axis:
+
+<ModeTable columns={[
+  {title: 'Faceted', code: 'loftedFlange(a, b).facets(12)', image: '/img/docs/sheet-metal/lofted-flange-cone-faceted.png', description: 'Twelve flat facets with a bend between each two. The split takes the place of one bend: 11 bends.'},
+  {title: 'Rolled', code: 'loftedFlange(a, b).rolled()', image: '/img/docs/sheet-metal/lofted-flange-cone-rolled.png', description: 'One smooth cone, rolled. It unfolds into a sector of a ring.'},
+]} />
+
+<ExplainedCode code={loftedRolled} fileName="cone.part.js" />
+
+A curve that is no cone stays faceted when **Rolled** is chosen, and a note under **Shape** says so: the corners of a square-to-round are not cones. On the statement it is a warning: *a curved region is neither a cone nor a cylinder, so it stays faceted.*
+
+## How many facets
+
+**Facets** sets how finely curves are cut.
+
+- **Tolerance** (`.tolerance()`): the most a facet may stand off the curve it replaces. Blank, it is 0.1 mm, which gives a quarter of a circle of diameter 60 ten bends.
+- **Count** (`.facets()`): the number of bends each curve gets. Two circles become that many facets; each corner of a square-to-round fans out along that many bend lines.
+
+Each facet needs some flat between its two bends. Too many facets for the size of the curve are refused: use fewer, or a larger tolerance.
+
+## The rip
+
+Closed profiles would make a closed sheet, which cannot unfold. The sheet is split along one straight line of the transition, by the **Minimal gap** of the [rules](/docs/sheet-metal/introduction).
+
+- With nothing chosen it is split in the middle of the longest straight side of the first profile. Two circles are split where the first circle starts.
+- To move it, click the **Rip point** row and then a point of Profile 1. The marker and the split move there.
+- On a straight side the split crosses that wall at the point, and the wall becomes two walls. On two circles it can be anywhere. It cannot run into a corner.
+
+![The square-to-round split on its right side, off the middle, instead of the front](/img/docs/sheet-metal/lofted-flange-rip.png)
+
+<ExplainedCode code={loftedRip} fileName="duct.part.js">
+`.rip()` takes a point of the model. The sheet is split at the point of the first profile nearest to it.
+</ExplainedCode>
+
+## Side
+
+The profiles are one skin of the sheet. **Side** (`.side()`) says where the thickness goes from there.
+
+| Side | The profiles are |
+|---|---|
+| **Outside** | the inside of the part: the thickness goes outward. The default. |
+| **Inside** | the outside of the part: the thickness goes inward. |
+| **Center** | the middle of the sheet. |
+
+For open profiles, outside is the outside of their corners.
+
+## Flat pattern
+
+The [Flat Pattern](/docs/sheet-metal/flat-pattern) unfolds a lofted flange like any sheet metal part: the walls and facets as they are, a bend line for each bend, and a row for each in the bend table.
+
+![The Flat Pattern pane beside the square-to-round: the flat with four fans of bend lines, 262.25 by 197.89 mm, and the bend table listing 40 bends](/img/docs/ui/lofted-flange-flat-pattern.png)
+
+A rolled cone unfolds into its sector of a ring, and the DXF or SVG holds true arcs. A part that is one rolled cone has no bend line. A cone between two walls has one row in the bend table, marked *cone*: its angle is how far it turns about the cone's axis, and its radius and allowance are measured where the cone is widest.
+
+With the sheet outside the profiles, the flat is seen from outside the part and its bends read **Down**.
+
+## With the other tools
+
+- A [Flange](/docs/sheet-metal/flange) or a [Hem](/docs/sheet-metal/hem) grows from the straight end edge of a wall.
+- A [Cut-out](/docs/sheet-metal/cutout) cuts through its walls, and a [Jog](/docs/sheet-metal/jog) steps one.
+- [Unbend and Rebend](/docs/sheet-metal/unbend-rebend) lay one of its bends flat and fold it back. A rolled cone is not unbent: the flat pattern shows it developed.
+- [Repeat](/docs/patterns/repeat) repeats it with its two sketches.
+
+## When it cannot be made
+
+| Message | What to change |
+|---|---|
+| Both profiles must be open, or both closed. | Close the open profile, or open the other one. |
+| The profiles must be on different planes. | Put the second sketch on a plane offset from the first. |
+| The profiles' planes must be parallel. | Sketch the second profile on a plane parallel to the first. |
+| The profiles do not turn the same way. | Two open profiles start or end in different directions. Draw them so that they do. |
+| A closed profile must bulge outward everywhere. | Remove the inward corner. |
+| Only lines and arcs can be folded. | Replace a spline or an ellipse with lines and arcs. |
+| Each profile must be one chain. | Keep one run of lines and arcs in each sketch, with no branches. |
+| A wall of the transition has no flat left between its bends. | Use fewer facets or a larger tolerance, a smaller bend radius, or **Rolled** where the curve is a cone. |
+| A side of a profile is too short for the bends at its corners. | Lengthen the side, or use a smaller bend radius. |
+| The sheet cannot be split there: the rip must cross a flat wall. | Put the rip point on a straight side. |
+
+The message is shown under the dialog while you choose, and Apply refuses the same transition; once applied, it is on the statement's row in the timeline.
+
+## Accessing geometry
+
+```js
+const lf = loftedFlange(base, top);
+lf.startFaces();      // the faces of the walls on the profiles' side
+lf.endFaces();        // the faces of the walls on the other side of the sheet
+lf.bendFaces();       // the faces of the bends and rolled cones, both sides
+lf.startEdges();      // the long edges along the first profile
+lf.endEdges();        // the long edges along the second profile
+lf.sideFaces();       // the narrow faces: along both profiles, and both sides of the rip
+```

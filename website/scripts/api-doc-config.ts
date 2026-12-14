@@ -89,6 +89,7 @@ export const features: FeatureEntry[] = [
   { name: 'unbend', displayName: 'unbend', category: 'sheet-metal', sourceFile: 'core/sheet-metal/unbend.ts', interfaceName: 'UnbendFunction', returnType: 'IUnbend', relatedGuide: '/docs/sheet-metal/unbend-rebend', sidebarPosition: 8 },
   { name: 'rebend', displayName: 'rebend', category: 'sheet-metal', sourceFile: 'core/sheet-metal/rebend.ts', interfaceName: 'RebendFunction', returnType: 'IRebend', relatedGuide: '/docs/sheet-metal/unbend-rebend', sidebarPosition: 9 },
   { name: 'jog', displayName: 'jog', category: 'sheet-metal', sourceFile: 'core/sheet-metal/jog.ts', interfaceName: 'JogFunction', returnType: 'IJog', relatedGuide: '/docs/sheet-metal/jog', sidebarPosition: 10 },
+  { name: 'loftedFlange', displayName: 'loftedFlange', category: 'sheet-metal', sourceFile: 'core/sheet-metal/lofted-flange.ts', interfaceName: 'LoftedFlangeFunction', returnType: 'ILoftedFlange', relatedGuide: '/docs/sheet-metal/lofted-flange', sidebarPosition: 11 },
   { name: 'flatPattern', displayName: 'flatPattern', category: 'sheet-metal', sourceFile: 'core/sheet-metal/flat-pattern.ts', interfaceName: 'FlatPatternFunction', returnType: 'IFlatPattern', relatedGuide: '/docs/sheet-metal/flat-pattern', sidebarPosition: 11 },
 
   // 2D Sketching — Basic Geometry
@@ -229,6 +230,7 @@ export const types: TypeEntry[] = [
   { name: 'IUnbend', displayName: 'Unbend', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.799678 },
   { name: 'IRebend', displayName: 'Rebend', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.799679 },
   { name: 'IJog', displayName: 'Jog', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.7996795 },
+  { name: 'ILoftedFlange', displayName: 'LoftedFlange', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.7996797 },
   { name: 'IFlatPattern', displayName: 'FlatPattern', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.79968 },
   { name: 'IHole', displayName: 'Hole', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.8 },
   { name: 'IText', displayName: 'Text', sourceFile: 'core/interfaces.ts', extendsType: 'IExtrudableGeometry', sidebarPosition: 17.5 },
@@ -427,6 +429,7 @@ export const typeDisplayNameMap: Record<string, string> = {
   'IUnbend': 'Unbend',
   'IRebend': 'Rebend',
   'IJog': 'Jog',
+  'ILoftedFlange': 'LoftedFlange',
   'IFlatPattern': 'FlatPattern',
   'IHole': 'Hole',
   'IText': 'Text',

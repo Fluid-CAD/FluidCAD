@@ -690,6 +690,7 @@ export type FeatureGhostRequest =
   | TabGhostRequest
   | FlangeGhostRequest
   | ContourFlangeGhostRequest
+  | LoftedFlangeGhostRequest
   | HemGhostRequest
   | CutoutGhostRequest
   | UnbendGhostRequest
@@ -1041,6 +1042,31 @@ export type ContourFlangeGhostRequest = {
   miter: boolean;
   gap: ValueExpr | null;
   cornerRelief: CornerRelief | null;
+};
+
+/**
+ * A lofted flange as the build makes it: the transition between two profile
+ * sketches, its walls, its bends and its rip. `facets` or `tolerance` say
+ * how curved regions are cut (neither: the engine's default tolerance),
+ * `thickness` stands in for the rules while the part states none. The
+ * answer's `derived` carries `ripX`, `ripY`, `ripZ`, the point of the first
+ * profile where the sheet is split — the default place while `rip` is null,
+ * none for open profiles — and `warning` when a region asked rolled stays
+ * faceted.
+ */
+export type LoftedFlangeGhostRequest = {
+  feature: 'lofted-flange';
+  op: 'add' | 'new';
+  /** The producing statement of the first profile's sketch. */
+  profile: { filePath: string; line: number };
+  /** The producing statement of the second profile's sketch. */
+  second: { filePath: string; line: number };
+  facets: ValueExpr | null;
+  tolerance: ValueExpr | null;
+  rolled: boolean;
+  side: LoftSide | null;
+  rip: RipPoint | null;
+  thickness: string | null;
 };
 
 /**
@@ -3881,6 +3907,73 @@ export async function applyContourFlange(options: ContourFlangeApplyOptions): Pr
 }
 
 // ---------------------------------------------------------------------------
+// Lofted flange (sheet metal)
+// ---------------------------------------------------------------------------
+
+/** Which side of its profiles a lofted flange's thickness goes to. */
+export type LoftSide = 'outside' | 'inside' | 'center';
+
+/** A point of the model, as `.rip([x, y, z])` writes it. */
+export type RipPoint = [number, number, number];
+
+/**
+ * The lofted flange options the dialog edits, restated whole by a create
+ * and by an edit. A lofted flange removes nothing.
+ */
+export type LoftedFlangeOptionValues = {
+  op: 'add' | 'new';
+  /** The bends per curved region — `.facets(n)`; null takes them from the tolerance. Never beside a tolerance. */
+  facets: ValueExpr | null;
+  /** How far a facet may stand off its curve — `.tolerance(t)`; null is the engine's default. */
+  tolerance: ValueExpr | null;
+  /** Curved regions kept smooth where they are a cone or a cylinder — `.rolled()`. */
+  rolled: boolean;
+  side: LoftSide;
+  /** The K-factor of every bend; null follows the rules. */
+  kFactor: ValueExpr | null;
+  /** Declarations the dialog's expression fields committed (`n = 12`). */
+  newVariables?: NewVariable[];
+};
+
+export type LoftedFlangeApplyOptions = LoftedFlangeOptionValues & {
+  /** The two profile sketches, in the statement's order; each is always bound to a variable. */
+  profile: { filePath: string; line: number; column: number };
+  second: { filePath: string; line: number; column: number };
+  /** Where closed profiles are split — `.rip([x, y, z])`; null is the engine's default place. */
+  rip: RipPoint | null;
+  /**
+   * In a part that states no rules: the sheet's thickness, as an
+   * expression. The server then writes `sheetMetal(<thickness>)` first.
+   */
+  thickness?: string;
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Ask the server to write (or, with `preview`, just render) a lofted
+ * flange: `loftedFlange(a, b)`, then its chains. Same endpoint and response
+ * shape as {@link applyFeature}.
+ */
+export async function applyLoftedFlange(options: LoftedFlangeApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'lofted-flange',
+    op: options.op,
+    profile: options.profile,
+    second: options.second,
+    facets: options.facets,
+    tolerance: options.tolerance,
+    rolled: options.rolled,
+    rip: options.rip,
+    side: options.side,
+    kFactor: options.kFactor,
+    thickness: options.thickness,
+    newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
+// ---------------------------------------------------------------------------
 // Flange (sheet metal)
 // ---------------------------------------------------------------------------
 
@@ -5617,6 +5710,8 @@ export type FeatureSourcesResult =
   | { ok: true; feature: 'flange'; edge: SourceSlotRef; target?: SourceSlotRef }
   /** A contour flange: its profile sketch, and along edges the edges it runs along as viewport entities on the pre-statement solid. */
   | { ok: true; feature: 'contour-flange'; profile: SourceSlotRef; edges?: SourceSlotRef }
+  /** A lofted flange: its two profile sketches, in the statement's order. */
+  | { ok: true; feature: 'lofted-flange'; profile: SourceSlotRef; second: SourceSlotRef }
   /** A hem: the edges it folds, as a flange's, as viewport entities on the pre-statement solid. */
   | { ok: true; feature: 'hem'; edges: SourceSlotRef }
   /** A cut-out: its profile sketch, and the solid statements its `.scope(…)` names. */
@@ -6220,6 +6315,25 @@ export type ParsedFeatureStatement =
       miter: boolean;
       gapText: string | null;
       cornerRelief: CornerRelief | null;
+      rulesText: string | null;
+    }
+  | {
+      /** The lofted flange, `loftedFlange(a, b)`. */
+      feature: 'lofted-flange';
+      op: 'add' | 'new';
+      /** The two profile arguments as written. */
+      profileText: string;
+      secondText: string;
+      /** The arguments of `.facets(…)` and `.tolerance(…)` as written; null when the chain is absent. Never both. */
+      facetsText: string | null;
+      toleranceText: string | null;
+      rolled: boolean;
+      /** The argument of `.rip(…)` as written; null when the chain is absent. */
+      ripText: string | null;
+      /** The rip as the point it names when written as three plain numbers; null otherwise. */
+      rip: RipPoint | null;
+      side: LoftSide;
+      kFactorText: string | null;
       rulesText: string | null;
     }
   | {
@@ -6886,6 +7000,40 @@ export async function applyFlangeEdit(
     miter: options.miter,
     gap: options.gap,
     cornerRelief: options.cornerRelief,
+    newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type LoftedFlangeEditOptions = LoftedFlangeOptionValues & EditSessionFields & {
+  /** Another sketch for either profile; omitted keeps the statement's own. */
+  profile?: { filePath: string; line: number; column: number };
+  second?: { filePath: string; line: number; column: number };
+  /** The rip: a picked point, none, or `'keep'` for the statement's own `.rip(…)` as written. */
+  rip: RipPoint | null | 'keep';
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/** Rewrite the lofted flange statement at `edit` in place; its `.rules(…)` and its trailing `.name(…)` stay as written. */
+export async function applyLoftedFlangeEdit(
+  edit: FeatureEditTarget,
+  options: LoftedFlangeEditOptions,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'lofted-flange',
+    edit,
+    expectedStatement: options.expectedStatement,
+    before: options.before,
+    op: options.op,
+    profile: options.profile,
+    second: options.second,
+    facets: options.facets,
+    tolerance: options.tolerance,
+    rolled: options.rolled,
+    rip: options.rip,
+    side: options.side,
+    kFactor: options.kFactor,
     newVariables: options.newVariables,
     preview: options.preview,
   }, options.signal);
@@ -8943,6 +9091,8 @@ export type FlatBendView = {
   radius: number;
   kFactor: number;
   allowance: number;
+  /** Set for a bend rolled on a cone: angle about the cone's axis, radius and allowance where it is widest. */
+  conical?: true;
   length: number;
   lines: FlatPoint[][];
   extents: FlatPoint[][];

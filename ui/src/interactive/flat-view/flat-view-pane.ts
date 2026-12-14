@@ -368,7 +368,7 @@ export class FlatViewPane {
       + `<td class="whitespace-nowrap px-3 py-1 text-left text-base-content/80">${bend.number}</td>`
       + `<td class="whitespace-nowrap px-3 py-1 text-left">${FlatSvg.length(bend.angle)}°</td>`
       + `<td class="whitespace-nowrap px-3 py-1 text-left">${swatch}${up ? 'Up' : 'Down'}</td>`
-      + `<td class="whitespace-nowrap px-3 py-1 text-right">${length(FlatSvg.length(bend.radius))}</td>`
+      + `<td class="whitespace-nowrap px-3 py-1 text-right"${bend.conical ? ' title="Rolled on a cone: the angle is its turn about the cone\'s axis; the radius and the allowance are where the cone is widest."' : ''}>${length(FlatSvg.length(bend.radius))}${bend.conical ? ' <span class="text-base-content/60">cone</span>' : ''}</td>`
       + `<td class="whitespace-nowrap px-3 py-1 text-right">${FlatSvg.length(bend.kFactor)}</td>`
       + `<td class="whitespace-nowrap px-3 py-1 text-right">${length(bend.allowance.toFixed(3))}</td>`
       + `<td class="whitespace-nowrap px-3 py-1 text-right">${length(FlatSvg.length(bend.length))}</td>`

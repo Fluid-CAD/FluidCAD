@@ -78,6 +78,7 @@ import type { ThickenEdit, ThickenEditOptions } from './features/thicken.ts';
 import type { TabEdit, TabEditOptions } from './features/tab.ts';
 import type { FlangeEdit, FlangeEditOptions } from './features/flange.ts';
 import type { ContourFlangeEdit, ContourFlangeEditOptions } from './features/contour-flange.ts';
+import type { LoftedFlangeEdit, LoftedFlangeEditOptions } from './features/lofted-flange.ts';
 import type { BendEdit, BendEditOptions } from './features/bend.ts';
 import type { JogEdit, JogEditOptions } from './features/jog.ts';
 import type { HemEdit, HemEditOptions } from './features/hem.ts';
@@ -97,7 +98,7 @@ import type { BooleanSlot, TextSlot } from './value-slots.ts';
  * here so the transform stays a dependency-free string function.
  */
 export type ApplyFeatureEditSpec = {
-  feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'text' | 'wrap' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'project' | 'offset' | 'rib' | 'connector' | 'expose' | 'part' | 'section' | 'hole' | 'split' | 'color' | 'custom' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face' | 'sheet-metal-rules' | 'tab' | 'flange' | 'contour-flange' | 'bend' | 'jog' | 'hem' | 'cutout' | 'unbend' | 'rebend' | 'flat-pattern';
+  feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'text' | 'wrap' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'project' | 'offset' | 'rib' | 'connector' | 'expose' | 'part' | 'section' | 'hole' | 'split' | 'color' | 'custom' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face' | 'sheet-metal-rules' | 'tab' | 'flange' | 'contour-flange' | 'lofted-flange' | 'bend' | 'jog' | 'hem' | 'cutout' | 'unbend' | 'rebend' | 'flat-pattern';
   /** Numeric parameter (radius/distance/thickness); absent for sketch. */
   value?: ValueExpr;
   /**
@@ -163,6 +164,8 @@ export type ApplyFeatureEditSpec = {
   flange?: FlangeEditOptions;
   /** Contour-flange-only payload: the profile a bound sketch (producers[0]), the edges selector parts — none for one that starts a part. */
   contourFlange?: ContourFlangeEditOptions;
+  /** Lofted-flange-only payload: the two profiles bound sketches (producers[0] and producers[1]); it has no selector parts. */
+  loftedFlange?: LoftedFlangeEditOptions;
   /** Bend-only payload: the lines row's picks (sketch lines staged into their exports first) and every option. */
   bend?: BendEditOptions;
   /** Jog-only payload: the line row's one pick (a sketch line staged into its export first), the offset and every option. */
@@ -915,6 +918,8 @@ export type FeatureStatementEditTarget = {
   flange?: FlangeEdit;
   /** Contour flange: every option restated; the profile and the edge argument the statement's own while absent. */
   contourFlange?: ContourFlangeEdit;
+  /** Lofted flange: every option restated; each profile the statement's own while absent, the rip kept as written on `'keep'`. */
+  loftedFlange?: LoftedFlangeEdit;
   /** Bend: every option restated; the lines row the statement's own while absent or kept, else its whole new list. */
   bend?: BendEdit;
   /** Jog: every option and the offset restated; the line row the statement's own while absent or kept, else its new pick. */

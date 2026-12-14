@@ -128,6 +128,8 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       ...(request.mirrorPlane?.kind === 'plane' ? [request.mirrorPlane.loc] : []),
       ...(request.flange?.upTo?.kind === 'plane' ? [request.flange.upTo.loc] : []),
       ...(request.contourFlange?.profile ? [request.contourFlange.profile] : []),
+      ...(request.loftedFlange?.profile ? [request.loftedFlange.profile] : []),
+      ...(request.loftedFlange?.second ? [request.loftedFlange.second] : []),
       ...(request.mirrorTargets ?? []).flatMap(t => t.kind === 'feature' ? [t.loc] : []),
       ...(request.splitPlane?.kind === 'plane' ? [request.splitPlane.loc] : []),
       ...(request.splitPlane?.kind === 'sketchEdge' ? [request.splitPlane.sketch, request.splitPlane.line] : []),
@@ -1397,6 +1399,16 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
         contourFlange.edges = parts;
       } else if (edges) {
         contourFlange.edges = [];
+      }
+    }
+    if (request.feature === 'lofted-flange' && request.loftedFlange) {
+      // Another sketch for either profile, bound by call site.
+      const loftedFlange = edit.loftedFlange!;
+      for (const slot of ['profile', 'second'] as const) {
+        const loc = request.loftedFlange[slot];
+        if (loc) {
+          loftedFlange[slot] = { kind: 'sketch', producer: sketchRef(loc, 's') };
+        }
       }
     }
     if (request.feature === 'hem' && request.hem?.edges) {

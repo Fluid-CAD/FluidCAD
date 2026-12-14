@@ -67,6 +67,7 @@ export const TOOL_SYNONYMS: Readonly<Record<string, readonly string[]>> = Object
   'part:tab': ['base', 'base flange', 'face', 'plate', 'wall'],
   'part:flange': ['edge flange', 'wall', 'bend up', 'lip'],
   'part:contour-flange': ['profile', 'extrude sheet', 'channel', 'hat'],
+  'part:lofted-flange': ['transition', 'square to round', 'cone', 'hopper', 'duct'],
   'part:bend': ['fold', 'sketched bend', 'bend line', 'crease'],
   'part:jog': ['joggle', 'offset bend', 'step', 'z bend'],
   'part:hem': ['fold back', 'safe edge', 'curl', 'rolled edge'],

@@ -51,7 +51,7 @@ export type GhostBody = {
   startCondition?: unknown;
   endCondition?: unknown;
   source?: unknown;
-  /** The intersection curve: the picks of its first and second rows. */
+  /** The intersection curve: the picks of its first and second rows. The lofted flange: `second` is its second profile sketch, by call site. */
   first?: unknown;
   second?: unknown;
   /** The projected curve: the target row's picks (`source` is its source row), its mode and its direction. */
@@ -135,6 +135,17 @@ export type GhostBody = {
    * flange's K-factor, width, inset, relief and mitre.
    */
   miter?: unknown;
+  /**
+   * The lofted flange: its second profile sketch by call site (`profile`
+   * the first), the bends per curved region or the tolerance they follow
+   * from, whether curved regions stay smooth, and the point of the first
+   * profile where the sheet is split. Its `second` is the intersection
+   * curve's field of that name.
+   */
+  facets?: unknown;
+  tolerance?: unknown;
+  rolled?: unknown;
+  rip?: unknown;
   /** The cut-out: which footprint is cut where its sketch is tilted to the wall, and which walls along the projection — `.extent()` and `.through()` words. */
   extent?: unknown;
   through?: unknown;
@@ -166,7 +177,7 @@ export const FEATURES = [
   'extrude', 'revolve', 'sweep', 'loft', 'fillet', 'chamfer', 'helix', 'repeat', 'copy', 'mirror',
   'rotate', 'translate', 'plane', 'rib', 'hole', 'offset', 'fillet2d', 'copy2d', 'mirror2d', 'split',
   'shell', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill',
-  'delete-face', 'tab', 'flange', 'contour-flange', 'bend', 'jog', 'hem', 'cutout', 'unbend', 'rebend',
+  'delete-face', 'tab', 'flange', 'contour-flange', 'lofted-flange', 'bend', 'jog', 'hem', 'cutout', 'unbend', 'rebend',
 ];
 
 /** How a bridge meets an end — its `.continuity()` words; 'g1' is the default. */
@@ -206,11 +217,11 @@ export const SHELL_JOINS = ['arc', 'intersection', 'tangent'];
 /** The features that sweep one profile — the only ones carrying a profile ref. */
 export const PROFILE_FEATURES = ['extrude', 'revolve', 'sweep', 'tab', 'contour-flange'];
 
-/** The operations of a sheet metal wall — a tab, a flange, a contour flange: it is added to a part or starts one, and removes nothing. */
+/** The operations of a sheet metal wall — a tab, a flange, a contour flange, a lofted flange: it is added to a part or starts one, and removes nothing. */
 export const WALL_OPS = ['add', 'new'];
 
 /** The sheet metal walls, which take {@link WALL_OPS} alone. */
-export const WALL_FEATURES = ['tab', 'flange', 'contour-flange'];
+export const WALL_FEATURES = ['tab', 'flange', 'contour-flange', 'lofted-flange'];
 
 /** The tab's sides of its sketch plane — one `.flip()` / `.symmetric()` choice; the first is the default. */
 export const TAB_SIDES = ['one', 'flip', 'symmetric'];

@@ -195,3 +195,79 @@ describe("BendZone", () => {
     }
   });
 });
+
+describe("BendZone on a cone", () => {
+  setupOC();
+
+  /** The curve kinds of a face's edges, sorted. */
+  const curvesOf = (face: Face): string[] => {
+    const oc = getOC();
+    return face.getEdges().map(edge => {
+      const raw = oc.TopoDS.Edge(edge.getShape());
+      const adaptor = new oc.BRepAdaptor_Curve(raw);
+      try {
+        const type = adaptor.GetType();
+        return type === oc.GeomAbs_CurveType.GeomAbs_Line ? 'line' : type === oc.GeomAbs_CurveType.GeomAbs_Circle ? 'circle' : 'other';
+      } finally {
+        adaptor.delete();
+        raw.delete();
+      }
+    }).sort();
+  };
+  const areaOf = (face: Face) => {
+    const oc = getOC();
+    const props = new oc.GProp_GProps();
+    try {
+      oc.BRepGProp.SurfaceProperties(face.getShape(), props, 1e-9, false);
+      return props.Mass();
+    } finally {
+      props.delete();
+    }
+  };
+
+  it("develops both skins of a rolled cone to the same sector of the layer that keeps its length, a thickness apart", async () => {
+    const { default: loftedFlange } = await import("../../../core/sheet-metal/lofted-flange.js");
+    const { default: sketch } = await import("../../../core/sketch.js");
+    const { default: plane } = await import("../../../core/plane.js");
+    const { circle } = await import("../../../core/2d/index.js");
+    const { FlatPattern } = await import("../../../oc/sheet-metal/flat-pattern.js");
+    sheetMetal(T);
+    const a = sketch("xy", () => { circle([0, 0], 100); });
+    const b = sketch(plane("xy", { offset: 80 }), () => { circle([0, 0], 60); });
+    (loftedFlange as (...args: unknown[]) => { rolled(): unknown })(a, b).rolled();
+    const model = modelOf(render());
+    const [bend] = model.bends;
+    const frame = FlatPattern.treeOf(model).nodes[0].frame!;
+    const beta = Math.atan2(20, 80);
+    expect(frame.cone!.halfAngle).toBeCloseTo(beta, 10);
+    // The frame stands on the apex of the layer K·t out of the inside face: K·t / sin β behind the inside cone's.
+    expect(round(frame.origin.z)).toBe(round(200 + K * T / Math.sin(beta)));
+
+    const outer = (50 + K * T * Math.cos(beta)) / Math.sin(beta);
+    const inner = (30 + K * T * Math.cos(beta)) / Math.sin(beta);
+    const sector = (frame.angle * Math.PI / 180) * Math.sin(beta);
+    const flats = [bend.facesA[0], bend.facesB[0]].map(face => BendZone.flatten(face, frame, 0, Matrix4.identity()));
+    try {
+      for (const flat of flats) {
+        expect(areaOf(flat)).toBeCloseTo(sector / 2 * (outer * outer - inner * inner), 6);
+        // Lines along the cone stay lines, its circles are arcs of circles about the developed apex.
+        expect(curvesOf(flat)).toEqual(['circle', 'circle', 'line', 'line']);
+      }
+      const [planeA, planeB] = flats.map(flat => FaceOps.getPlane(flat));
+      expect(Math.abs(planeA.normal.dot(planeB.normal))).toBeCloseTo(1, 9);
+      expect(planeA.distanceToPlane(planeB)).toBeCloseTo(T, 8);
+      // Each looks out of the side its face did: away from each other.
+      expect(planeA.normal.dot(planeB.normal)).toBeCloseTo(-1, 9);
+    } finally {
+      flats.forEach(flat => flat.dispose());
+    }
+  });
+
+  it("does not fold a cone back", () => {
+    const frame: BendFrame = {
+      origin: new Point(0, 0, 0), axis: new Vector3d(0, 0, 1), start: new Vector3d(1, 0, 0), angle: 90,
+      cone: { halfAngle: 0.2, into: new Vector3d(0, 0, 1) },
+    };
+    expect(() => BendZone.fold(null as never, frame, 1, Matrix4.identity(), 1)).toThrow("a bend on a cone is not folded back");
+  });
+});

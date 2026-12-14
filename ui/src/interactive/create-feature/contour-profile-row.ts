@@ -32,6 +32,27 @@ export const CONTOUR_PROFILE_WORDS: ProfileRowWords = {
   rowRefusal: 'is no sketch — pick the sketch holding the open profile.',
 };
 
+/**
+ * What a dialog asks of its profile row beyond the contour flange's: a row
+ * of several (a lofted flange's Profile 1 and Profile 2) wears its own
+ * label, opens empty, joins the dialog's hand-on and refuses the sketch
+ * another row holds.
+ */
+export type ProfileRowOptions = {
+  /** The row's label; "Profile" unless given. */
+  label?: string;
+  /** False: a new dialog opens the row empty, and no sketch is chosen for it. */
+  preselect?: boolean;
+  /**
+   * An edit's own profile reads as a create's chip once the engine says
+   * which sketch it is, the sketch by its name; it is written back only
+   * when another sketch is picked.
+   */
+  keptAsPicks?: boolean;
+  /** Why the row cannot take the sketch at `loc` — the other row already holds it — or null. */
+  refuse?: (loc: { filePath: string; line: number }) => string | null;
+};
+
 /** A sketch's wires are the row's picks; faces and edges of bodies are not. */
 const PROFILE_CHANNELS: PickChannels = { ...SCOPE_CHANNELS, pickFilter: 'none', sketchWires: true };
 
@@ -63,12 +84,26 @@ export class ContourProfileRow implements ArmableControl, ExtraPickRow {
   /** The options the last scene offered, which their names are being looked up for. */
   private labelling = '';
 
-  constructor(host: HTMLElement, words: ProfileRowWords = CONTOUR_PROFILE_WORDS) {
+  constructor(host: HTMLElement, words: ProfileRowWords = CONTOUR_PROFILE_WORDS, private readonly opts: ProfileRowOptions = {}) {
     this.rowRefusal = words.rowRefusal;
     this.emptyProfile = words.emptyProfile;
-    this.slot = new SketchSlotControl(host, { label: 'Profile' });
+    this.slot = new SketchSlotControl(host, { label: opts.label ?? 'Profile' });
     this.slot.onArm = () => this.onArm?.();
-    this.slot.onChange = () => this.onChange?.();
+    this.slot.onChange = () => {
+      // A re-pick undone falls back on the statement's own profile: it reads as its chip again.
+      this.adoptKept();
+      this.onChange?.();
+    };
+  }
+
+  /** The row holds a sketch picked for it, not only an edit's own argument. */
+  holds(): boolean {
+    return this.slot.selectedOption() !== null;
+  }
+
+  /** The row holds nothing: no sketch, and no statement argument it keeps. */
+  isEmpty(): boolean {
+    return this.slot.selection() === null;
   }
 
   setArmed(armed: boolean): void {
@@ -92,6 +127,26 @@ export class ContourProfileRow implements ArmableControl, ExtraPickRow {
   /** What the engine resolved the statement's own profile to. */
   setKeptSource(source: SourceSlotRef | null): void {
     this.kept = source;
+    this.adoptKept();
+  }
+
+  /**
+   * With `keptAsPicks`, the statement's own profile reads as a create's
+   * chip once the engine named its sketch and the scene offers it; it stays
+   * the statement's own ({@link editValue} answers nothing for it).
+   */
+  private adoptKept(): void {
+    const kept = this.kept;
+    if (this.opts.keptAsPicks && kept?.kind === 'sketch' && this.slot.selection()?.kind === 'keep') {
+      this.slot.selectByLocation(kept.filePath, kept.line);
+    }
+  }
+
+  /** Whether the chosen sketch is the statement's own profile, as the engine named it. */
+  private isKeptSketch(option: SketchProfileOption): boolean {
+    const kept = this.kept;
+    return this.opts.keptAsPicks === true && this.slot.editMode && kept?.kind === 'sketch'
+      && kept.filePath === option.filePath && kept.line === option.line;
   }
 
   channels(): PickChannels {
@@ -114,11 +169,13 @@ export class ContourProfileRow implements ArmableControl, ExtraPickRow {
   setScene(sceneObjects: SceneObjectRender[]): boolean {
     this.sceneObjects = sceneObjects;
     const options = collectSketchProfiles(sceneObjects);
-    if (this.fresh) {
+    if (this.fresh && this.opts.preselect !== false) {
       this.fresh = false;
       this.slot.reset(options);
     } else {
+      this.fresh = false;
       this.slot.setOptions(options);
+      this.adoptKept();
     }
     void this.relabel(options);
     return false;
@@ -159,7 +216,8 @@ export class ContourProfileRow implements ArmableControl, ExtraPickRow {
 
   /** An edit's profile: another sketch, or nothing while the row keeps the statement's own. */
   editValue(): { filePath: string; line: number; column: number } | undefined {
-    return this.createValue() ?? undefined;
+    const option = this.slot.selectedOption();
+    return option && !this.isKeptSketch(option) ? this.createValue() ?? undefined : undefined;
   }
 
   /** The sketch the preview folds: the chosen one, or the statement's own once the engine named it; null otherwise. */
@@ -183,6 +241,10 @@ export class ContourProfileRow implements ArmableControl, ExtraPickRow {
     const loc = sketch?.sourceLocation;
     if (!loc) {
       return 'ignored';
+    }
+    const refusal = this.opts.refuse?.(loc) ?? null;
+    if (refusal !== null) {
+      return { message: refusal };
     }
     return this.slot.selectByLocation(loc.filePath, loc.line)
       ? 'taken'

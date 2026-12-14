@@ -172,6 +172,12 @@ export class Unbend extends SceneObject implements IUnbend {
    * build's and the preview's one way, with the build's refusals.
    */
   static run(solid: Solid, model: SheetModel, bends: number[], fixed: Face | undefined, sceneObjects: SceneObject[]): { run: StripRun; strips: FlatStrip[] } {
+    if (bends.some(id => model.bends[id]?.cone)) {
+      throw new BuildError(
+        "A rolled cone cannot be laid flat with unbend().",
+        "Pick the other bends: unbend(faces). The flat pattern shows the cone developed.",
+      );
+    }
     const tree = FlatPattern.treeOf(model, { fixed, scene: sceneObjects });
     const strips = Unbend.stripsOf(model, tree, bends);
     const labels = DefaultNames.labelsFor(sceneObjects);

@@ -3,8 +3,9 @@ import type { Face } from "../../common/face.js";
 import type { Shape } from "../../common/shape.js";
 import type { Solid } from "../../common/solid.js";
 import type { SceneObject } from "../../common/scene-object.js";
-import type { Axis } from "../../math/axis.js";
+import { Axis } from "../../math/axis.js";
 import type { Plane } from "../../math/plane.js";
+import type { Point } from "../../math/point.js";
 import type { Vector3d } from "../../math/vector3d.js";
 import { successorsOf } from "../../helpers/live-solids.js";
 import { FUSED_INTO_STOCK_KEY } from "../../helpers/scene-helpers.js";
@@ -13,6 +14,7 @@ import { EdgeConvexityOps } from "../../oc/edge-convexity.js";
 import { FaceIndex } from "../../oc/face-index.js";
 import { FaceOps } from "../../oc/face-ops.js";
 import { FaceQuery } from "../../oc/face-query.js";
+import { ShapeOps } from "../../oc/shape-ops.js";
 import { SheetMetalRules, type ResolvedRules } from "./rules.js";
 import { SheetMetalPart } from "./sheet-metal-part.js";
 import { SheetRecords, type KeptSheetRecord, type RecordEntry, type SheetOrder, type SheetSide } from "./sheet-record.js";
@@ -38,8 +40,14 @@ export type Bend = {
   id: number;
   facesA: Face[];
   facesB: Face[];
-  /** The axis of its cylinder; null for a bend whose faces are no cylinder. */
+  /** The axis of its cylinder, or of its cone; null for a bend whose faces are neither. */
   axis: Axis | null;
+  /**
+   * For a conical bend, the cone of its inside face: its apex and its
+   * half-angle in radians (0 to π/2), `axis` running from the apex into the
+   * cone. Null for a bend on a cylinder.
+   */
+  cone: BendCone | null;
   /** The inside radius. */
   radius: number;
   /** How far the sheet turns, in degrees. */
@@ -56,6 +64,9 @@ export type Bend = {
   /** The record entry it is, as for a wall (its place among the record's bends). */
   entry: RecordEntry;
 };
+
+/** The cone a conical bend's inside face lies on. */
+export type BendCone = { apex: Point; halfAngle: number };
 
 /** An ordinary feature that added material to a sheet metal part: material no sheet metal tool recorded. */
 export type ForeignMaterial = { feature: SceneObject };
@@ -255,6 +266,7 @@ export class SheetModel {
         angle: bend.angle,
         kFactor: bend.kFactor,
         insideOn: bend.up ? 'a' : 'b',
+        ...(bend.cone ? { conical: true } : {}),
       })),
       rim: images(this.rim),
     };
@@ -349,7 +361,9 @@ export class SheetModel {
             id,
             facesA,
             facesB,
-            ...SheetModel.cylinderOf([...facesA, ...facesB]),
+            ...(numbers.conical
+              ? SheetModel.coneOf(numbers.insideOn === 'a' ? [...facesA, ...facesB] : [...facesB, ...facesA])
+              : { ...SheetModel.cylinderOf([...facesA, ...facesB]), cone: null }),
             radius: numbers.radius,
             angle: numbers.angle,
             up: numbers.insideOn === 'a',
@@ -509,6 +523,35 @@ export class SheetModel {
     };
     const reach = round.flatMap(along);
     return { axis, length: Math.max(...reach) - Math.min(...reach) };
+  }
+
+  /**
+   * The cone a conical bend's faces lie on, read from the first of `faces`
+   * that is one — the inside face's, given first: its axis from the apex
+   * into the cone, and how far the bend runs along it.
+   */
+  private static coneOf(faces: Face[]): { axis: Axis | null; length: number; cone: BendCone | null } {
+    const round = faces.filter(face => FaceQuery.forBuilding.surfaceType(face) === 'cone');
+    const surface = round.length > 0 ? FaceQuery.buildingClassOf(round[0]) : null;
+    if (!surface?.axis || !surface.apex || surface.semiAngle === undefined) {
+      return { axis: null, length: 0, cone: null };
+    }
+    const apex = surface.apex;
+    // From the apex into the cone: the way the face lies from it.
+    const raw = round[0].getShape() as never;
+    const middle = FaceOps.pointAtRaw(raw, FaceOps.uvCentreRaw(raw));
+    const towards = apex.vectorTo(middle).dot(surface.axis.direction) >= 0 ? 1 : -1;
+    const direction = surface.axis.direction.normalize().multiply(towards);
+    const reach = round.flatMap(face => {
+      const box = ShapeOps.getExactBoundingBox(face.getShape());
+      return [box.minX, box.maxX].flatMap(x => [box.minY, box.maxY].flatMap(y => [box.minZ, box.maxZ].map(z =>
+        (x - apex.x) * direction.x + (y - apex.y) * direction.y + (z - apex.z) * direction.z)));
+    });
+    return {
+      axis: new Axis(apex, direction),
+      length: Math.max(...reach) - Math.min(...reach),
+      cone: { apex, halfAngle: Math.abs(surface.semiAngle) },
+    };
   }
 
   /** The walls whose faces share an edge with one of a bend's `faces`, by id, in order. */

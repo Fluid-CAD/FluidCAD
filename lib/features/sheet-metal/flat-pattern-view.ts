@@ -47,6 +47,8 @@ export type FlatBendView = {
   kFactor: number;
   /** The developed length of the bend. */
   allowance: number;
+  /** Set for a bend rolled on a cone: the angle is its turn about the cone's axis, the radius and the allowance are where the cone is widest. */
+  conical?: true;
   /** The length of the bend along its axis. */
   length: number;
   /** The bend lines: one, or several where holes and reliefs cut it. */
@@ -186,6 +188,7 @@ export class FlatPatternViews {
           radius: FlatDrawer.round(lines[0].radius),
           kFactor: lines[0].kFactor,
           allowance: FlatDrawer.round(lines[0].allowance),
+          ...(lines[0].conical ? { conical: true as const } : {}),
           length: FlatDrawer.round(bend.length),
           lines: drawer.lines(lines.map(line => line.edge)),
           extents: drawer.lines(extents),

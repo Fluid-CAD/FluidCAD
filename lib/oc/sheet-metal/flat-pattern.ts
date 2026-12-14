@@ -69,8 +69,10 @@ export type BendLine = {
   /** The inside radius. */
   radius: number;
   kFactor: number;
-  /** The developed length of the bend: `BendMath.allowance`. */
+  /** The developed length of the bend: `BendMath.allowance`. Of a conical bend, where its cone is widest. */
   allowance: number;
+  /** Whether the bend is rolled on a cone: its angle is then how far it turns about the cone's axis, its radius the inside one where the cone is widest. */
+  conical: boolean;
 };
 
 /**
@@ -127,9 +129,16 @@ type Strip = {
   across: Vector3d;
   /** Along the bend's axis. */
   along: Vector3d;
-  /** The developed length: the allowance. */
+  /** The developed length: the allowance. Of a conical bend, at the middle of its length. */
   width: number;
+  /** The line the bend ends on, in the flat: parallel to the start line, or for a conical bend turned from it about the developed apex. */
+  end: FlatLine;
+  /** The bend's centre line. */
+  middle: FlatLine;
 };
+
+/** A straight line of the flat. */
+type FlatLine = { origin: Point; along: Vector3d };
 
 /** One face of the flat before the merge, and the node it came from. */
 type Piece = { face: Face; node: Node; strip: Strip | null };
@@ -293,7 +302,11 @@ export class FlatPattern {
             up: fixed.side === 'a' ? bend.up : !bend.up,
             radius: bend.radius,
             kFactor: bend.kFactor,
-            allowance: BendMath.allowance(bend.angle, bend.radius, bend.kFactor, model.thickness),
+            // A cone's layer that keeps its length stands K·t off the inside face square to the cone, not to its axis.
+            allowance: bend.cone
+              ? bend.angle * Math.PI / 180 * (bend.radius + bend.kFactor * model.thickness * Math.cos(bend.cone.halfAngle))
+              : BendMath.allowance(bend.angle, bend.radius, bend.kFactor, model.thickness),
+            conical: bend.cone !== null,
           });
         }
         bendExtents.push(...extents);
@@ -425,7 +438,7 @@ export class FlatPattern {
     return JSON.stringify({
       t: model.thickness,
       w: model.walls.map(wall => [at(wall.facesA), at(wall.facesB), labelOf(wall.feature)]),
-      b: model.bends.map(bend => [at(bend.facesA), at(bend.facesB), bend.radius, bend.angle, bend.kFactor, bend.up, labelOf(bend.feature)]),
+      b: model.bends.map(bend => [at(bend.facesA), at(bend.facesB), bend.radius, bend.angle, bend.kFactor, bend.up, bend.cone !== null, labelOf(bend.feature)]),
       f: model.foreign.map(foreign => labelOf(foreign.feature)),
       x: options.fixed ? (fixed ? positions.get(fixed) ?? -2 : -2) : -1,
     });
@@ -666,10 +679,29 @@ class FlatTree {
   /** `shift · turn` of a bend of `frame`: the move of what lies beyond it, relative to the side it is crossed from. */
   static beyond(frame: BendFrame, bend: Bend, model: SheetModel): Matrix4 {
     const turn = frame.angle * Math.PI / 180;
+    if (frame.cone) {
+      // Turned back about the cone's axis onto the plane the bend starts on, then round the developed apex by the sector's angle.
+      const lines = FlatTree.coneLines(frame);
+      return Matrix4.fromRotationAroundAxis(frame.origin, lines.normal, turn * Math.sin(frame.cone.halfAngle))
+        .multiply(Matrix4.fromRotationAroundAxis(frame.origin, frame.axis, -turn));
+    }
     const across = frame.axis.cross(frame.start).normalize();
     const width = FlatTree.developedRadius(bend, model) * turn;
     return Matrix4.fromTranslationVector(across.multiply(width))
       .multiply(Matrix4.fromRotationAroundAxis(frame.origin, frame.axis, -turn));
+  }
+
+  /**
+   * A conical bend's start: the line of the cone it starts on, the normal
+   * out of the cone there — the axis its development turns about — and the
+   * way round the cone the bend goes.
+   */
+  static coneLines(frame: BendFrame): { ruling: Vector3d; outward: Vector3d; normal: Vector3d; round: Vector3d } {
+    const { halfAngle, into } = frame.cone!;
+    const ruling = frame.start.multiply(Math.sin(halfAngle)).add(into.multiply(Math.cos(halfAngle))).normalize();
+    const outward = frame.start.multiply(Math.cos(halfAngle)).subtract(into.multiply(Math.sin(halfAngle))).normalize();
+    const round = frame.axis.cross(frame.start).normalize();
+    return { ruling, outward, normal: ruling.cross(round).normalize(), round };
   }
 
   static developedRadius(bend: Bend, model: SheetModel): number {
@@ -727,19 +759,30 @@ class FlatTree {
     const axis = FlatTree.axisOf(bend, labelOf);
     const plane = wall.plane ?? FaceOps.getPlane(wall.facesA[0] ?? wall.facesB[0]);
     const normal = plane.normal;
-    const toPlane = axis.origin.vectorTo(plane.origin).dot(normal);
+    // A cone's wall passes through its apex: its side of the axis is read from a point of the axis inside the cone.
+    const onAxis = bend.cone ? axis.origin.add(axis.direction.multiply(Math.max(bend.length, 1))) : axis.origin;
+    const toPlane = onAxis.vectorTo(plane.origin).dot(normal);
     const start = FlatTree.square(toPlane >= 0 ? normal : normal.negate(), axis.direction);
-    return FlatTree.turning(bend, axis.origin, axis.direction, start);
+    return FlatTree.turning(bend, axis.origin, axis.direction, start, model);
   }
 
   /** The bend of `bend` crossed from the bend before it (`frame`): it starts on the line where that one ends. */
   private static frameFromBend(model: SheetModel, bend: Bend, frame: BendFrame, before: Bend, labelOf: (feature: SceneObject) => string): BendFrame {
     const axis = FlatTree.axisOf(bend, labelOf);
+    if (bend.cone || frame.cone) {
+      throw new FlatPatternError(
+        'not-developable',
+        `This part cannot be unfolded: a rolled cone of ${labelOf(bend.feature)} runs straight into another bend.`,
+        "Leave a flat wall between them.",
+        [...bend.facesA, ...bend.facesB],
+        bend.walls,
+      );
+    }
     const end = Matrix4.fromAxisAngle(frame.axis, frame.angle * Math.PI / 180).transformVector(frame.start).normalize();
     const onEnd = frame.origin.add(end.multiply(before.radius));
     const fromAxis = axis.origin.vectorTo(onEnd);
     const start = FlatTree.square(fromAxis.dot(end) >= 0 ? end : end.negate(), axis.direction);
-    return FlatTree.turning(bend, axis.origin, axis.direction, start);
+    return FlatTree.turning(bend, axis.origin, axis.direction, start, model);
   }
 
   /**
@@ -750,18 +793,32 @@ class FlatTree {
     const axis = FlatTree.axisOf(bend, labelOf);
     const face = (side === 'a' ? bend.facesA : bend.facesB)[0];
     const start = FlatTree.square(BendZone.startOf(face, axis.direction), axis.direction);
-    return { origin: axis.origin, axis: axis.direction.normalize(), start, angle: bend.angle };
+    return FlatTree.onCone({ origin: axis.origin, axis: axis.direction.normalize(), start, angle: bend.angle }, bend, model);
   }
 
   /** The frame of a bend that starts on `start`, its axis turned so the bend turns right-handed about it. */
-  private static turning(bend: Bend, origin: Point, direction: Vector3d, start: Vector3d): BendFrame {
+  private static turning(bend: Bend, origin: Point, direction: Vector3d, start: Vector3d, model: SheetModel): BendFrame {
     const face = bend.facesA[0] ?? bend.facesB[0];
     const raw = face.getShape() as TopoDS_Face;
     const middle = FaceOps.pointAtRaw(raw, FaceOps.uvCentreRaw(raw));
     const toMiddle = origin.vectorTo(middle);
     const radial = toMiddle.subtract(direction.multiply(toMiddle.dot(direction)));
     const sense = start.cross(radial).dot(direction) >= 0 ? 1 : -1;
-    return { origin, axis: direction.normalize().multiply(sense), start, angle: bend.angle };
+    return FlatTree.onCone({ origin, axis: direction.normalize().multiply(sense), start, angle: bend.angle }, bend, model);
+  }
+
+  /**
+   * `frame` as it is, or for a conical bend about the cone of the layer
+   * that keeps its length: the inside face's cone moved out through the
+   * thickness by the K-factor, which moves its apex back along the axis.
+   */
+  private static onCone(frame: BendFrame, bend: Bend, model: SheetModel): BendFrame {
+    if (!bend.cone || !bend.axis) {
+      return frame;
+    }
+    const into = bend.axis.direction.normalize();
+    const back = bend.kFactor * model.thickness / Math.sin(bend.cone.halfAngle);
+    return { ...frame, origin: bend.cone.apex.subtract(into.multiply(back)), cone: { halfAngle: bend.cone.halfAngle, into } };
   }
 
   private static axisOf(bend: Bend, labelOf: (feature: SceneObject) => string): { origin: Point; direction: Vector3d } {
@@ -853,6 +910,9 @@ class FlatPieces {
     const frame = node.frame!;
     const own = side === 'a' ? bend.facesA : bend.facesB;
     const faces = own.length > 0 ? own : (side === 'a' ? bend.facesB : bend.facesA);
+    if (frame.cone) {
+      return FlatPieces.conePieces(model, bend, node, side, faces, own.length > 0);
+    }
     const radius = BendZone.radiusOf(faces[0]);
     // The skin's radius: the face's own, or through the thickness from the other side.
     const skinRadius = own.length > 0
@@ -862,18 +922,57 @@ class FlatPieces {
     const placement = own.length > 0
       ? node.placement
       : node.placement.multiply(Matrix4.fromTranslationVector(frame.start.multiply(skinRadius - radius)));
+    const origin = node.placement.transformPoint(frame.origin.add(frame.start.multiply(skinRadius)));
+    const across = node.placement.transformVector(frame.axis.cross(frame.start)).normalize();
+    const along = node.placement.transformVector(frame.axis).normalize();
+    const width = developedRadius * frame.angle * Math.PI / 180;
     const strip: Strip = {
-      node,
-      bend,
-      origin: node.placement.transformPoint(frame.origin.add(frame.start.multiply(skinRadius))),
-      across: node.placement.transformVector(frame.axis.cross(frame.start)).normalize(),
-      along: node.placement.transformVector(frame.axis).normalize(),
-      width: developedRadius * frame.angle * Math.PI / 180,
+      node, bend, origin, across, along, width,
+      end: { origin: origin.add(across.multiply(width)), along },
+      middle: { origin: origin.add(across.multiply(width / 2)), along },
     };
     const pieces: Piece[] = [];
     try {
       for (const face of faces) {
         pieces.push({ face: BendZone.flatten(face, frame, developedRadius, placement), node, strip });
+      }
+      return pieces;
+    } catch (error) {
+      pieces.forEach(piece => piece.face.dispose());
+      throw error;
+    }
+  }
+
+  /**
+   * A conical bend's faces developed onto its sector: the start line runs
+   * from the developed apex along the cone, the end line is turned from it
+   * by the sector's angle, the centre line by half of it.
+   */
+  private static conePieces(model: SheetModel, bend: Bend, node: Node, side: SheetSide, faces: Face[], own: boolean): Piece[] {
+    const frame = node.frame!;
+    const lines = FlatTree.coneLines(frame);
+    const sector = frame.angle * Math.PI / 180 * Math.sin(frame.cone!.halfAngle);
+    // Where the skin lies from the layer that keeps its length, away from the axis.
+    const inside = (side === 'a') === bend.up;
+    const skin = inside ? -bend.kFactor * model.thickness : (1 - bend.kFactor) * model.thickness;
+    const other = inside ? skin + model.thickness : skin - model.thickness;
+    const placement = own
+      ? node.placement
+      : node.placement.multiply(Matrix4.fromTranslationVector(lines.outward.multiply(skin - other)));
+    const apex = node.placement.transformPoint(frame.origin.add(lines.outward.multiply(skin)));
+    const along = node.placement.transformVector(lines.ruling).normalize();
+    const across = node.placement.transformVector(lines.round).normalize();
+    const turned = (angle: number) => along.multiply(Math.cos(angle)).add(across.multiply(Math.sin(angle))).normalize();
+    const reach = bend.length / Math.cos(frame.cone!.halfAngle);
+    const strip: Strip = {
+      node, bend, origin: apex, across, along, width: sector * reach,
+      end: { origin: apex, along: turned(sector) },
+      middle: { origin: apex, along: turned(sector / 2) },
+    };
+    const pieces: Piece[] = [];
+    try {
+      for (const face of faces) {
+        pieces.push({ face: BendZone.flatten(face, frame, 0, placement), node, strip });
       }
       return pieces;
     } catch (error) {
@@ -1407,7 +1506,8 @@ class FlatLines {
   static centreLines(strip: Strip, faces: Face[]): Edge[] {
     const oc = getOC();
     const EDGE = oc.TopAbs_ShapeEnum.TopAbs_EDGE as TopAbs_ShapeEnum;
-    const middle = strip.origin.add(strip.across.multiply(strip.width / 2));
+    const middle = strip.middle.origin;
+    const direction = strip.middle.along;
     let low = Infinity;
     let high = -Infinity;
     for (const face of faces) {
@@ -1415,15 +1515,15 @@ class FlatLines {
       for (const x of [box.minX, box.maxX]) {
         for (const y of [box.minY, box.maxY]) {
           for (const z of [box.minZ, box.maxZ]) {
-            const along = middle.vectorTo(new Point(x, y, z)).dot(strip.along);
+            const along = middle.vectorTo(new Point(x, y, z)).dot(direction);
             low = Math.min(low, along);
             high = Math.max(high, along);
           }
         }
       }
     }
-    const [from, disposeFrom] = Convert.toGpPnt(middle.add(strip.along.multiply(low - 1)));
-    const [to, disposeTo] = Convert.toGpPnt(middle.add(strip.along.multiply(high + 1)));
+    const [from, disposeFrom] = Convert.toGpPnt(middle.add(direction.multiply(low - 1)));
+    const [to, disposeTo] = Convert.toGpPnt(middle.add(direction.multiply(high + 1)));
     const maker = new oc.BRepBuilderAPI_MakeEdge(from, to);
     const line = maker.Edge();
     const lines: Edge[] = [];
@@ -1449,7 +1549,7 @@ class FlatLines {
           progress.delete();
         }
       }
-      return FlatLines.joined(lines, strip);
+      return FlatLines.joined(lines, strip.middle);
     } catch (error) {
       lines.forEach(edge => edge.dispose());
       throw error;
@@ -1479,7 +1579,7 @@ class FlatLines {
         (at === 'start' ? onStart : onEnd).push(Edge.fromTopoDSEdge(typed));
       }
     }
-    return [...FlatLines.joined(onStart, strip), ...FlatLines.joined(onEnd, strip)];
+    return [...FlatLines.joined(onStart, { origin: strip.origin, along: strip.along }), ...FlatLines.joined(onEnd, strip.end)];
   }
 
   /** Which tangent line of the strip a straight edge lies on, if either. */
@@ -1492,15 +1592,15 @@ class FlatLines {
       }
       const first = Convert.toPoint(adaptor.Value(adaptor.FirstParameter()), true);
       const last = Convert.toPoint(adaptor.Value(adaptor.LastParameter()), true);
-      const across = (point: Point) => strip.origin.vectorTo(point).dot(strip.across);
-      const [a, b] = [across(first), across(last)];
-      if (Math.abs(a) < FlatLines.ON_LINE && Math.abs(b) < FlatLines.ON_LINE) {
+      const off = (point: Point, line: FlatLine) => {
+        const offset = line.origin.vectorTo(point);
+        return offset.subtract(line.along.multiply(offset.dot(line.along))).length();
+      };
+      const on = (line: FlatLine) => off(first, line) < FlatLines.ON_LINE && off(last, line) < FlatLines.ON_LINE;
+      if (on({ origin: strip.origin, along: strip.along })) {
         return 'start';
       }
-      if (Math.abs(a - strip.width) < FlatLines.ON_LINE && Math.abs(b - strip.width) < FlatLines.ON_LINE) {
-        return 'end';
-      }
-      return null;
+      return on(strip.end) ? 'end' : null;
     } finally {
       adaptor.delete();
     }
@@ -1511,9 +1611,9 @@ class FlatLines {
    * the ones that meet made one: one edge per stretch. (A bend face's edge
    * can come in pieces, split where a later feature touched it.)
    */
-  private static joined(edges: Edge[], strip: Strip): Edge[] {
+  private static joined(edges: Edge[], line: FlatLine): Edge[] {
     const oc = getOC();
-    const at = (point: Point) => strip.origin.vectorTo(point).dot(strip.along);
+    const at = (point: Point) => line.origin.vectorTo(point).dot(line.along);
     const spans = edges.map(edge => {
       const [first, last] = [edge.getFirstPoint(), edge.getLastPoint()];
       return at(first) <= at(last)

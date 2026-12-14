@@ -40,6 +40,7 @@ import {
 import { tabCreateError } from '../features/tab.ts';
 import { flangeCreateError } from '../features/flange.ts';
 import { contourFlangeCreateError } from '../features/contour-flange.ts';
+import { loftedFlangeCreateError } from '../features/lofted-flange.ts';
 import { bendCreateError } from '../features/bend.ts';
 import { jogCreateError } from '../features/jog.ts';
 import { hemCreateError } from '../features/hem.ts';
@@ -263,6 +264,13 @@ export async function applyCreateEdit(
     // The profile a bound sketch, the edges selector parts — none for one
     // that starts a part, which alone may state the rules with it.
     const refusal = contourFlangeCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
+    }
+  } else if (spec.feature === 'lofted-flange') {
+    // The two profiles bound sketches, two different ones; no selector
+    // parts. It may state the rules with it, as a tab does.
+    const refusal = loftedFlangeCreateError(spec);
     if (refusal) {
       return { newCode: code, error: refusal };
     }
@@ -933,7 +941,8 @@ export async function applyCreateEdit(
     : await ensureSymbolImport(result, statementCallee(spec), moduleForImport(statementCallee(spec)));
   const broughtRules = spec.feature === 'tab' ? spec.tab!.rules
     : spec.feature === 'contour-flange' ? spec.contourFlange!.rules
-      : undefined;
+      : spec.feature === 'lofted-flange' ? spec.loftedFlange!.rules
+        : undefined;
   if (broughtRules) {
     // After the tool's own import, so the module's import names the rules
     // first, as the part does. The part the tool landed in held its line

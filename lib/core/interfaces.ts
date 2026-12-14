@@ -3170,3 +3170,114 @@ export interface IFlatPattern extends ISceneObject {
    */
   part(body: ISceneObject): this;
 }
+
+/**
+ * A lofted flange: a sheet metal transition between two profiles on
+ * parallel planes, made of flat walls and bends so that it unfolds.
+ */
+export interface ILoftedFlange extends ISceneObject {
+  /**
+   * Sets how many bends each curved region is made with, instead of taking
+   * them from the tolerance: a circle facing a circle becomes that many
+   * flat facets, a corner facing a quarter circle fans out along that many
+   * bend lines.
+   * @param count - A whole number, 1 or more.
+   */
+  facets(count: number): this;
+
+  /**
+   * Sets how far a flat facet may stand off the curve it replaces; the
+   * number of bends follows from it (the default is 0.1 mm).
+   * @param tolerance - Greater than 0.
+   */
+  tolerance(tolerance: number): this;
+
+  /**
+   * Keeps a curved region smooth where it is a cone or a cylinder: two
+   * arcs on one axis (round to round). A region that is neither stays
+   * faceted, with a warning.
+   */
+  rolled(): this;
+
+  /**
+   * Sets where closed profiles are split so the part can unfold: the point
+   * of the first profile nearest the given one. The split crosses a flat
+   * wall, or a round-to-round transition anywhere. By default it is the
+   * middle of the longest straight side.
+   * @param point - A point on the first profile, e.g. `[50, 0, 0]`.
+   */
+  rip(point: PointLike): this;
+
+  /**
+   * Sets which side of the profiles the sheet's thickness goes to:
+   * `"outside"` (the default) keeps the profiles as the inside of the part,
+   * `"inside"` as its outside, `"center"` puts half the thickness each way.
+   * @param side - `"outside"`, `"inside"` or `"center"`.
+   */
+  side(side: 'outside' | 'inside' | 'center'): this;
+
+  /**
+   * Sets the K-factor of every bend of the statement, instead of the rules'.
+   * @param kFactor - Between 0 and 1.
+   */
+  kFactor(kFactor: number): this;
+
+  /**
+   * Follows the given rules instead of the nearest `sheetMetal()` before
+   * the statement.
+   * @param rules - A `sheetMetal()` statement.
+   */
+  rules(rules: ISheetMetalRules): this;
+
+  /** Joins the transition to the bodies it touches (the default). */
+  add(): this;
+
+  /** Keeps the transition as a body of its own. */
+  'new'(): this;
+
+  /**
+   * Selects the walls' faces on the profiles' side.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  startFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the walls' faces on the other side of the sheet.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  endFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the narrow faces round the thickness: along both profiles, and
+   * the two sides of the rip (or the ends of open profiles).
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  sideFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the faces of the bends, both sides of the sheet.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  bendFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the sheet's long edges along the first profile, where a flange
+   * or a hem goes on: those of the profiles' side in the order the profile
+   * runs from the rip, one per wall and one per bend, then those of the
+   * other side.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  startEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the sheet's long edges along the second profile, in the same order.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  endEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the other edges of the sheet.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  sideEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+}

@@ -95,6 +95,20 @@ export {
   type ContourFlangeSide,
 } from './features/contour-flange.ts';
 export {
+  LOFTED_FLANGE_OPERATION,
+  LOFTED_FLANGE_ROLLED,
+  LOFTED_FLANGE_SIDE,
+  SAME_PROFILE,
+  loftedFlangeOptionsError,
+  renderCreatedLoftedFlange,
+  validRipPoint,
+  type LoftedFlangeEdit,
+  type LoftedFlangeEditOptions,
+  type LoftedFlangeOptions,
+  type LoftedFlangeSide,
+  type RipPoint,
+} from './features/lofted-flange.ts';
+export {
   BEND_ALIGN,
   BEND_ALIGNS,
   BEND_CALLEE,

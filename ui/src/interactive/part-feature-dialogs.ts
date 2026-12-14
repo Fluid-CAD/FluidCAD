@@ -16,6 +16,7 @@ import type { OffsetCurveFeatureService } from './create-feature/offset-curve-se
 import type { FillFeatureService } from './create-feature/fill-service';
 import type { FlangeFeatureService } from './create-feature/flange-service';
 import type { ContourFlangeFeatureService } from './create-feature/contour-flange-service';
+import type { LoftedFlangeFeatureService } from './create-feature/lofted-flange-service';
 import type { BendFeatureService } from './create-feature/bend-service';
 import type { JogFeatureService } from './create-feature/jog-service';
 import type { HemFeatureService } from './create-feature/hem-service';
@@ -66,6 +67,7 @@ export type PartDialogServices = {
   tab: TabFeatureService;
   flange: FlangeFeatureService;
   contourFlange: ContourFlangeFeatureService;
+  loftedFlange: LoftedFlangeFeatureService;
   bend: BendFeatureService;
   jog: JogFeatureService;
   hem: HemFeatureService;
@@ -477,6 +479,22 @@ export class PartFeatureDialogs {
         contextMenu: (d) => d.isPicking,
         doubleClick: (d) => d.isPicking,
         hover: (d) => d.isEdgeHovering,
+      },
+      timelinePicks: true,
+      sketchPicks: true,
+    }));
+    registry.register(new ServiceDialog('lofted-flange', s.loftedFlange, {
+      edit: { rowTypes: ['lofted-flange'], kind: 'lofted-flange', open: (t, p, i) => s.loftedFlange.enterEdit(t, p, i) },
+      pinsSketchToolbar: true,
+      picking: (d) => d.isPicking,
+      // Three rows. Profile 1 and Profile 2 each take a sketch — its wires
+      // in the view, its row in the timeline —, the first handing the
+      // border to the second; Rip point takes a click on a wire of Profile
+      // 1's sketch, at the point of it under the pointer.
+      claims: {
+        click: (d) => d.isPicking,
+        contextMenu: (d) => d.isPicking,
+        doubleClick: (d) => d.isPicking,
       },
       timelinePicks: true,
       sketchPicks: true,

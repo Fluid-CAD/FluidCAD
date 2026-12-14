@@ -49,6 +49,7 @@ import { validateSheetMetalRules } from './sheet-metal-rules.ts';
 import { validateTabOptions } from './tab.ts';
 import { validateFlangeEdit, type FlangeEditRequest } from './flange.ts';
 import { validateContourFlangeEdit, type ContourFlangeEditRequest } from './contour-flange.ts';
+import { validateLoftedFlangeEdit } from './lofted-flange.ts';
 import { validateHemEdit, type HemEditRequest } from './hem.ts';
 import { validateCutoutEdit } from './cutout.ts';
 import { validateRebendEdit, validateUnbendEdit } from './unbend.ts';
@@ -88,7 +89,7 @@ import { SurfaceRequests } from './surface.ts';
 import { sweepKindRefusal, sweepPathIsProfile, validateSweepOptions, validateSweepPath, type SweepPathInput } from './sweep.ts';
 
 /** Features whose statements the dialogs can rewrite in place. */
-const EDITABLE_FEATURES = new Set(['extrude', 'sweep', 'loft', 'shell', 'fillet', 'chamfer', 'revolve', 'text', 'wrap', 'sketch', 'repeat', 'copy', 'mirror', 'rotate', 'translate', 'boolean', 'helix', 'plane', 'offset', 'project', 'rib', 'connector', 'hole', 'split', 'color', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'sheet-metal-rules', 'tab', 'flange', 'contour-flange', 'bend', 'jog', 'hem', 'cutout', 'unbend', 'rebend']);
+const EDITABLE_FEATURES = new Set(['extrude', 'sweep', 'loft', 'shell', 'fillet', 'chamfer', 'revolve', 'text', 'wrap', 'sketch', 'repeat', 'copy', 'mirror', 'rotate', 'translate', 'boolean', 'helix', 'plane', 'offset', 'project', 'rib', 'connector', 'hole', 'split', 'color', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'sheet-metal-rules', 'tab', 'flange', 'contour-flange', 'lofted-flange', 'bend', 'jog', 'hem', 'cutout', 'unbend', 'rebend']);
 
 export type StatementEditRequest = {
   feature: ApplyFeatureEditSpec['feature'];
@@ -130,6 +131,8 @@ export type StatementEditRequest = {
   flange?: { edges?: FlangeEditRequest['edges']; upTo: FlangeEditRequest['upTo'] };
   /** The contour flange's re-sourced profile and re-picked edges; its values ride the edit target itself. */
   contourFlange?: { profile?: ContourFlangeEditRequest['profile']; edges?: ContourFlangeEditRequest['edges'] };
+  /** The lofted flange's re-sourced profile sketches; each absent keeps the statement's own. Its values ride the edit target itself. */
+  loftedFlange?: { profile?: SketchLoc; second?: SketchLoc };
   /** The hem's re-picked edges; absent keeps the statement's argument. Its values ride the edit target itself. */
   hem?: { edges?: HemEditRequest['edges'] };
   /** Re-sourced cut-out profile sketch; absent keeps the statement's. Its values ride the edit target itself, its scope the shared `scope`. */
@@ -373,7 +376,7 @@ const SurfaceEdits = {
 export function validateStatementEdit(body: any): StatementEditRequest | { error: string } {
   const { feature, selectorOverride } = body ?? {};
   if (typeof feature !== 'string' || !EDITABLE_FEATURES.has(feature)) {
-    return { error: 'feature must be "extrude", "rib", "sweep", "wrap", "loft", "revolve", "helix", "plane", "shell", "fillet", "chamfer", "text", "sketch", "repeat", "copy", "mirror", "rotate", "translate", "boolean", "offset", "project", "hole", "split", "intersection-curve", "projected-curve", "offset-curve", "bridge", "curve", "thicken", "offset-surface", "fill", "delete-face", "sheet-metal-rules", "tab", "flange", "contour-flange", "bend", "jog", "hem", "cutout", "unbend" or "rebend" for an edit' };
+    return { error: 'feature must be "extrude", "rib", "sweep", "wrap", "loft", "revolve", "helix", "plane", "shell", "fillet", "chamfer", "text", "sketch", "repeat", "copy", "mirror", "rotate", "translate", "boolean", "offset", "project", "hole", "split", "intersection-curve", "projected-curve", "offset-curve", "bridge", "curve", "thicken", "offset-surface", "fill", "delete-face", "sheet-metal-rules", "tab", "flange", "contour-flange", "lofted-flange", "bend", "jog", "hem", "cutout", "unbend" or "rebend" for an edit' };
   }
   const target = validateSketchLoc(body?.edit);
   if (!target) {
@@ -862,6 +865,19 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
       contourFlange: { ...(profile ? { profile } : {}), ...(edges ? { edges } : {}) },
       needsPicks: edges !== undefined && edges.length > 0,
     };
+  }
+
+  if (feature === 'lofted-flange') {
+    // Every option restated, the rip kept as written or given anew; each
+    // profile kept or another sketch. A `.rules(…)` is the statement's own
+    // and stays as written.
+    const request = validateLoftedFlangeEdit(body);
+    if ('error' in request) {
+      return request;
+    }
+    const { profile, second, ...options } = request;
+    edit.loftedFlange = options;
+    return { ...base, loftedFlange: { ...(profile ? { profile } : {}), ...(second ? { second } : {}) } };
   }
 
   if (feature === 'hem') {

@@ -62,6 +62,7 @@ import type { RegionPickSpec } from '../../apply-feature-edit/index.ts';
 import { CONDITION_CHOICES, parseCondition, parseLoftConnections } from './loft.ts';
 import { parseFlange, type RawFlange } from './flange.ts';
 import { parseContourFlange, type RawContourFlange } from './contour-flange.ts';
+import { parseLoftedFlange, type RawLoftedFlange } from './lofted-flange.ts';
 import { parseHem, type RawHem } from './hem.ts';
 import { parseCutout, type RawCutout } from './cutout.ts';
 import { parseRebend, parseUnbend, type RawRebend, type RawUnbend } from './unbend.ts';
@@ -377,6 +378,18 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         return;
       }
       contourFlange = parsed;
+    }
+    // The lofted flange's two sketches and its choices; its count and its
+    // tolerance resolve with every other value below.
+    const isLoftedFlange = body.feature === 'lofted-flange';
+    let loftedFlange: RawLoftedFlange | null = null;
+    if (isLoftedFlange) {
+      const parsed = parseLoftedFlange(body);
+      if (typeof parsed === 'string') {
+        res.status(400).json({ success: false, reason: parsed });
+        return;
+      }
+      loftedFlange = parsed;
     }
     // The hem's picked edges and its words; its values resolve with every
     // other below. The kernel reads only the values its type uses, and
@@ -880,6 +893,10 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
       inset: contourFlange.inset && contourFlange.inset.map(v => resolve(v)) as [number, number],
       gap: resolve(contourFlange.gap),
     };
+    const loftedFlangeValues = loftedFlange && {
+      facets: resolve(loftedFlange.facets),
+      tolerance: resolve(loftedFlange.tolerance),
+    };
     const hemValues = hem && {
       length: resolve(hem.length),
       gap: resolve(hem.gap),
@@ -1318,6 +1335,20 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         radius,
         thickness,
         offset,
+      };
+    } else if (isLoftedFlange) {
+      // The thickness is the rules' of the part, or the one the dialog will
+      // state; a count or a tolerance the build refuses is refused in its words.
+      if (thickness !== null && thickness <= 0) {
+        res.status(400).json({ success: false, reason: 'Invalid thickness' });
+        return;
+      }
+      request = {
+        ...loftedFlange!,
+        ...loftedFlangeValues!,
+        feature: 'lofted-flange',
+        op: body.op as 'add' | 'new',
+        thickness,
       };
     } else if (isRib) {
       if (thickness === null || thickness === 0) {

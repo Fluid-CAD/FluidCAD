@@ -20,6 +20,7 @@ import { handleSheetMetalRules } from './handlers/sheet-metal-rules.ts';
 import { handleTab } from './handlers/tab.ts';
 import { handleFlange } from './handlers/flange.ts';
 import { handleContourFlange } from './handlers/contour-flange.ts';
+import { handleLoftedFlange } from './handlers/lofted-flange.ts';
 import { handleHem } from './handlers/hem.ts';
 import { handleCutout } from './handlers/cutout.ts';
 import { handleRebend, handleUnbend } from './handlers/unbend.ts';
@@ -243,6 +244,14 @@ export function registerApplyFeatureEndpoint(router: Router, services: ApplyFeat
     // that states none, as a tab does.
     if (feature === 'contour-flange') {
       await handleContourFlange(ctx, req, res);
+      return;
+    }
+
+    // The lofted flange — `loftedFlange(a, b)` — takes its two profile
+    // sketches by call site; it brings the rules along into a part that
+    // states none, as a tab does.
+    if (feature === 'lofted-flange') {
+      await handleLoftedFlange(ctx, req, res);
       return;
     }
 

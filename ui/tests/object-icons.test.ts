@@ -69,6 +69,12 @@ describe('icon artwork', () => {
     expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([64, 64]);
   });
 
+  it('shows a lofted flange row with its own artwork, 64 px like the rest of the set', () => {
+    expect(resolveIconName('lofted-flange', 'lofted-flange')).toBe('lofted-flange');
+    const png = readFileSync(iconPath('lofted-flange'));
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([64, 64]);
+  });
+
   it('shows a bend row with its own artwork, 64 px like the rest of the set', () => {
     expect(resolveIconName('bend', 'bend')).toBe('bend');
     const png = readFileSync(iconPath('bend'));

@@ -11,17 +11,31 @@ export type SheetSide = 'a' | 'b';
 /** One flat region of the sheet, as the tool built it: its face on each side. */
 export type WallRecord = { a: Face; b: Face };
 
-/** One bend, as the tool built it: its cylindrical face on each side, and the numbers it was built with. */
+/**
+ * One bend, as the tool built it: its face on each side, and the numbers it
+ * was built with. The faces lie on cylinders about one axis — or, for a
+ * conical bend, on cones about one axis.
+ */
 export type BendRecord = {
   a: Face;
   b: Face;
-  /** The inside radius. */
+  /** The inside radius; of a conical bend, where its cone is widest. */
   radius: number;
-  /** How far the sheet turns, in degrees: 90 is an L, 180 a closed hem, more a teardrop or a roll. */
+  /**
+   * How far the sheet turns, in degrees: 90 is an L, 180 a closed hem, more
+   * a teardrop or a roll. Of a conical bend, how far it turns about its
+   * cone's axis.
+   */
   angle: number;
   kFactor: number;
   /** The side the inside (smaller) face is on: the side the sheet folds towards. */
   insideOn: SheetSide;
+  /**
+   * Set for a bend rolled on a cone: a smooth region between arcs of two
+   * radii on one axis. The cone itself — its apex, axis and half-angle — is
+   * read from the faces the record names.
+   */
+  conical?: boolean;
 };
 
 /**

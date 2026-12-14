@@ -141,6 +141,8 @@ export type ObjectType =
   | 'flange'
   /** Walls and bends folded from an open sketch profile — `contourFlange(profile[, edges])`. */
   | 'contour-flange'
+  /** A sheet metal transition between two sketch profiles on parallel planes, made of flat walls and bends — `loftedFlange(a, b)`. */
+  | 'lofted-flange'
   /** A flat wall of a sheet metal part folded along lines drawn on it — `bend(lines)`. */
   | 'bend'
   /** A step in a flat wall of a sheet metal part along a line drawn on it, two opposite bends — `jog(line, offset)`. */

@@ -742,6 +742,12 @@ describe('lintFluidJs — the sheet metal module', () => {
     ]);
   });
 
+  it('asks for the import of loftedFlange from fluidcad/sheet-metal', async () => {
+    const result = await lintFluidJs('import { sketch, plane } from "fluidcad/core";\nimport { sheetMetal } from "fluidcad/sheet-metal";\nsheetMetal(2);\nconst a = sketch("xy", () => {});\nconst b = sketch(plane("xy", { offset: 80 }), () => {});\nloftedFlange(a, b).rolled().rip([50, 0, 0]);\n');
+    expect(result.missing.map((m) => [m.symbol, m.module])).toEqual([['loftedFlange', 'fluidcad/sheet-metal']]);
+    expect(result.suggestion).toBe('import { loftedFlange } from "fluidcad/sheet-metal";');
+  });
+
   it('asks for the import of sheetMetal from fluidcad/sheet-metal', async () => {
     const result = await lintFluidJs('sheetMetal(2).radius(2);\n');
     expect(result.missing.map((m) => [m.symbol, m.module])).toEqual([['sheetMetal', 'fluidcad/sheet-metal']]);

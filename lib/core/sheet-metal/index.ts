@@ -14,4 +14,5 @@ export { default as cutout } from './cutout.js';
 export { default as unbend } from './unbend.js';
 export { default as rebend } from './rebend.js';
 export { default as jog } from './jog.js';
-export type { ISheetMetalRules, ITab, IFlange, IContourFlange, IFlatPattern, IBend, IHem, ICutout, IUnbend, IRebend, IJog } from '../interfaces.js';
+export { default as loftedFlange } from './lofted-flange.js';
+export type { ISheetMetalRules, ITab, IFlange, IContourFlange, IFlatPattern, IBend, IHem, ICutout, IUnbend, IRebend, IJog, ILoftedFlange } from '../interfaces.js';

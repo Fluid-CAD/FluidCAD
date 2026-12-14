@@ -21,6 +21,7 @@ import type { SplitKeepSlot } from '../features/split.ts';
 import type { FlangeMeasure, FlangePosition } from '../../../../lib/dist/features/sheet-metal/flange-geometry.js';
 import type { FlangeOperation, ParsedFlangePlacement } from '../features/flange.ts';
 import type { ContourFlangeOperation, ContourFlangeSide, ParsedContourFlangeExtent } from '../features/contour-flange.ts';
+import type { LoftedFlangeOperation, LoftedFlangeSide, RipPoint } from '../features/lofted-flange.ts';
 import type { BendAlign, BendKeep } from '../features/bend.ts';
 import type { JogKeep, JogMeasureWord } from '../features/jog.ts';
 import type { HemPosition, HemType } from '../../../../lib/dist/oc/sheet-metal/hem-section.js';
@@ -31,7 +32,7 @@ import type { RegionName, ValueExpr } from '../value-expr.ts';
 import type { BooleanSlot, ChoiceSlot, TextSlot } from '../value-slots.ts';
 
 /** Feature kinds whose statements the edit dialogs can rewrite in place. */
-export type EditableFeatureKind = 'extrude' | 'sweep' | 'loft' | 'shell' | 'fillet' | 'chamfer' | 'revolve' | 'text' | 'wrap' | 'sketch' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'plane' | 'offset' | 'project' | 'rib' | 'connector' | 'hole' | 'split' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face' | 'sheet-metal-rules' | 'tab' | 'flange' | 'contour-flange' | 'bend' | 'jog' | 'hem' | 'cutout' | 'unbend' | 'rebend';
+export type EditableFeatureKind = 'extrude' | 'sweep' | 'loft' | 'shell' | 'fillet' | 'chamfer' | 'revolve' | 'text' | 'wrap' | 'sketch' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'plane' | 'offset' | 'project' | 'rib' | 'connector' | 'hole' | 'split' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face' | 'sheet-metal-rules' | 'tab' | 'flange' | 'contour-flange' | 'lofted-flange' | 'bend' | 'jog' | 'hem' | 'cutout' | 'unbend' | 'rebend';
 
 /**
  * A statement's parsed `.scope(…)` chain, shared by every feature that
@@ -400,6 +401,28 @@ export type ParsedFeatureStatement =
     gapText: string | null;
     /** `.cornerRelief(type)`; null when the rules give the corner relief. */
     cornerRelief: CornerRelief | null;
+    /** The argument of `.rules(…)`, kept as written by an edit; null when the chain is absent. */
+    rulesText: string | null;
+  }
+  | {
+    feature: 'lofted-flange';
+    op: LoftedFlangeOperation;
+    /** The two profile arguments as written (`a`, `b`). */
+    profileText: string;
+    secondText: string;
+    /** The arguments of `.facets(…)` and `.tolerance(…)` as written; null when the chain is absent. Never both. */
+    facetsText: string | null;
+    toleranceText: string | null;
+    /** True for `.rolled()`. */
+    rolled: boolean;
+    /** The argument of `.rip(…)` as written; null when the chain is absent. */
+    ripText: string | null;
+    /** The rip as the point it names when written as three plain numbers; null otherwise. */
+    rip: RipPoint | null;
+    /** 'outside' when `.side()` is absent. */
+    side: LoftedFlangeSide;
+    /** The argument of `.kFactor(…)` as written; null when the rules give it. */
+    kFactorText: string | null;
     /** The argument of `.rules(…)`, kept as written by an edit; null when the chain is absent. */
     rulesText: string | null;
   }
@@ -921,6 +944,7 @@ const EDITABLE_CALLEES: Record<string, EditableFeatureKind> = {
   tab: 'tab',
   flange: 'flange',
   contourFlange: 'contour-flange',
+  loftedFlange: 'lofted-flange',
   bend: 'bend',
   jog: 'jog',
   hem: 'hem',
@@ -1129,6 +1153,7 @@ export const DISPLAY_TYPE_BY_CALLEE: Record<string, string> = {
   tab: 'Tab',
   flange: 'Flange',
   contourFlange: 'Contour Flange',
+  loftedFlange: 'Lofted Flange',
   bend: 'Bend',
   jog: 'Jog',
   hem: 'Hem',
@@ -1286,6 +1311,17 @@ export const OPTION_MEMBERS: Record<EditableFeatureKind, Set<string>> = {
   'contour-flange': new Set([
     'distance', 'symmetric', 'side', 'radius', 'kFactor', 'width', 'offset', 'inset', 'miter', 'gap',
     'cornerRelief', 'rules', 'add', 'new', 'remove', 'scope', 'region',
+  ]),
+  // The two profiles are the root call's arguments; every option is a
+  // chain, read in any order and written in this one. `.rules()` is read to
+  // be kept: no dialog writes it. `.add()` is the default operation, read
+  // as written and never written. `.remove()`, `.scope()`, `.region()`,
+  // `.symmetric()` and `.radius()` are read to be refused: a lofted flange
+  // takes none. `.name()` and friends are unrecognized members and survive
+  // verbatim.
+  'lofted-flange': new Set([
+    'facets', 'tolerance', 'rolled', 'rip', 'side', 'kFactor', 'rules', 'add', 'new',
+    'remove', 'scope', 'region', 'symmetric', 'radius',
   ]),
   // The lines are the root call's one argument; every other option is a
   // chain, read in any order and written in this one. `.rules()` is read to

@@ -51,6 +51,7 @@ import { renderEditedThicken } from '../features/thicken.ts';
 import { renderEditedTab } from '../features/tab.ts';
 import { renderEditedFlange } from '../features/flange.ts';
 import { renderEditedContourFlange } from '../features/contour-flange.ts';
+import { renderEditedLoftedFlange } from '../features/lofted-flange.ts';
 import { renderEditedBend } from '../features/bend.ts';
 import { renderEditedJog } from '../features/jog.ts';
 import { renderEditedHem } from '../features/hem.ts';
@@ -649,6 +650,9 @@ export function renderEditedStatement(
   }
   if (parsed.feature === 'contour-flange') {
     return renderEditedContourFlange(parsed, spec, varFor);
+  }
+  if (parsed.feature === 'lofted-flange') {
+    return renderEditedLoftedFlange(parsed, spec, varFor);
   }
   if (parsed.feature === 'bend') {
     return renderEditedBend(parsed, spec, varFor);

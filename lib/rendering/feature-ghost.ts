@@ -55,6 +55,9 @@ import { DirectionInput } from "../helpers/direction-input.js";
 import { Tab, type WallUnder } from "../features/sheet-metal/tab.js";
 import { Flange, type EdgeToolNames } from "../features/sheet-metal/flange.js";
 import { ContourFlange } from "../features/sheet-metal/contour-flange.js";
+import { convertLength } from "../units/units.js";
+import { LoftedFlange, type LoftSide } from "../features/sheet-metal/lofted-flange.js";
+import { LoftSkin } from "../oc/sheet-metal/loft-skin.js";
 import { Hem } from "../features/sheet-metal/hem.js";
 import type { HemPosition, HemType } from "../oc/sheet-metal/hem-section.js";
 import { Bend, type BendLineRead, type LineWords } from "../features/sheet-metal/bend.js";
@@ -143,6 +146,7 @@ export type FeatureGhostRequest =
   | TabGhostRequest
   | FlangeGhostRequest
   | ContourFlangeGhostRequest
+  | LoftedFlangeGhostRequest
   | HemGhostRequest
   | BendGhostRequest
   | JogGhostRequest
@@ -404,6 +408,38 @@ export type ContourFlangeGhostRequest = {
   miter: boolean;
   gap: number | null;
   cornerRelief: CornerReliefType | null;
+};
+
+/**
+ * The lofted flange — `loftedFlange(a, b)`: the transition between two
+ * profile sketches as the build makes it, walls, bends and the rip. What
+ * the build refuses is refused here in its words. The answer's `derived`
+ * carries `ripX`, `ripY`, `ripZ`, the point of the first profile where the
+ * sheet is split (absent for open profiles) — the default place while the
+ * dialog names none — and `warning` when a curved region asked rolled
+ * stays faceted.
+ */
+export type LoftedFlangeGhostRequest = {
+  feature: 'lofted-flange';
+  op: 'add' | 'new';
+  /** The producing statement of the first profile's sketch. */
+  profile: { filePath: string; line: number };
+  /** The producing statement of the second profile's sketch. */
+  second: { filePath: string; line: number };
+  /** Bends per curved region; null takes them from the tolerance. */
+  facets: number | null;
+  /** How far a facet may stand off its curve; null is the default. */
+  tolerance: number | null;
+  rolled: boolean;
+  /** Which side of the profiles the thickness goes to; null is outside. */
+  side: LoftSide | null;
+  /** A point of the first profile where the sheet is split, in the model; null is the default place. */
+  rip: [number, number, number] | null;
+  /**
+   * While the part states no rules: the thickness the dialog will write
+   * the `sheetMetal()` with. Null reads the rules.
+   */
+  thickness: number | null;
 };
 
 /**
@@ -1589,6 +1625,9 @@ function buildFeatureGhostInUnit(
   }
   if (request.feature === 'contour-flange') {
     return meshGhostBodies(buildContourFlangeGhost(scene, request), meshConfig);
+  }
+  if (request.feature === 'lofted-flange') {
+    return meshGhostBodies(buildLoftedFlangeGhost(scene, request), meshConfig);
   }
   if (request.feature === 'hem') {
     return meshGhostBodies(buildHemGhost(scene, request), meshConfig);
@@ -4956,6 +4995,64 @@ function buildContourFlangeGhost(scene: Scene, request: ContourFlangeGhostReques
     return { solids: walls.map(wall => wall.solid), scratch, derived: edgeFramesDerived(plan, readOf) };
   } catch (err) {
     for (const shape of scratch) shape.dispose();
+    if (err instanceof BuildError) {
+      return { reason: err.diagnostic, surface: true };
+    }
+    throw err;
+  }
+}
+
+/**
+ * A lofted flange's preview: the build's own layout and solid, by the rules
+ * of the part the first sketch is in (or the thickness the dialog asks for
+ * while it states none, with the rules' defaults).
+ */
+function buildLoftedFlangeGhost(scene: Scene, request: LoftedFlangeGhostRequest): GhostBuild {
+  const first = findProfile(scene, request.profile);
+  const second = findProfile(scene, request.second);
+  const sketch = Tab.sketchOf(first as unknown as SceneObject | null);
+  if (!first || !second || !sketch || !Tab.sketchOf(second as unknown as SceneObject | null)) {
+    return { reason: 'That sketch is not in the rendered scene.' };
+  }
+  const planes = [first.getPlane(), second.getPlane()];
+  if (!planes[0] || !planes[1]) {
+    return { reason: 'A profile has no plane.' };
+  }
+  const part = SheetMetalPart.partOf(sketch);
+  const stated = allObjects(scene).filter((object): object is SheetMetalRules =>
+    object instanceof SheetMetalRules && SheetMetalPart.partOf(object) === part && object.getResolved() !== null);
+  const rules = stated.length > 0 ? stated[stated.length - 1].getResolved()! : null;
+  const thickness = rules ? rules.thickness : request.thickness;
+  if (thickness === null || !(thickness > 0)) {
+    return { reason: 'loftedFlange() needs sheet metal rules.', surface: true };
+  }
+  try {
+    // A part with no rules yet gets the rules' defaults: a radius of the thickness, the default gap.
+    const laid = LoftedFlange.layoutOf(
+      { edges: profileEdges(first), plane: planes[0] },
+      { edges: profileEdges(second), plane: planes[1] },
+      {
+        facets: request.facets,
+        tolerance: request.tolerance ?? LoftedFlange.defaultTolerance(scene.unit),
+        rolled: request.rolled,
+        side: request.side ?? 'outside',
+        rip: request.rip ? new Point(request.rip[0], request.rip[1], request.rip[2]) : null,
+      },
+      { thickness, radius: rules?.radius ?? thickness, gap: rules?.gap ?? convertLength(SheetMetalRules.DEFAULT_GAP_MM, 'mm', scene.unit) },
+      scene.unit,
+    );
+    const built = LoftSkin.build(laid, laid.shapes ?? undefined);
+    const rip = laid.layout.rip;
+    const at = rip ? laid.frame.origin.add(laid.frame.x.multiply(rip.x)).add(laid.frame.y.multiply(rip.y)) : null;
+    return {
+      solids: [built.solid],
+      scratch: [],
+      derived: {
+        ...(at ? { ripX: at.x, ripY: at.y, ripZ: at.z } : {}),
+        ...(laid.layout.warnings.length > 0 ? { warning: laid.layout.warnings[0] } : {}),
+      },
+    };
+  } catch (err) {
     if (err instanceof BuildError) {
       return { reason: err.diagnostic, surface: true };
     }

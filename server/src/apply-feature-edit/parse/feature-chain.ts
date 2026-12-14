@@ -40,6 +40,7 @@ import { parseThickenChain } from '../features/thicken.ts';
 import { parseTabChain } from '../features/tab.ts';
 import { parseFlangeChain } from '../features/flange.ts';
 import { parseContourFlangeChain } from '../features/contour-flange.ts';
+import { parseLoftedFlangeChain } from '../features/lofted-flange.ts';
 import { parseBendChain } from '../features/bend.ts';
 import { parseJogChain } from '../features/jog.ts';
 import { parseHemChain } from '../features/hem.ts';
@@ -417,6 +418,10 @@ export function parseFeatureChain(
 
   if (feature === 'contour-flange') {
     return parseContourFlangeChain(args, recognized, start, end);
+  }
+
+  if (feature === 'lofted-flange') {
+    return parseLoftedFlangeChain(args, recognized, start, end);
   }
 
   if (feature === 'bend') {

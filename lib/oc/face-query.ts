@@ -113,7 +113,7 @@ export class FaceQuery {
   }
 
   /** The class a feature may build on; see {@link SurfaceClassifier.forBuilding}. */
-  private static buildingClassOf(face: Shape): SurfaceClass {
+  static buildingClassOf(face: Shape): SurfaceClass {
     return SurfaceClassifier.forBuilding(face as Face);
   }
 

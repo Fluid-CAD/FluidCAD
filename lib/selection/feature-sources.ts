@@ -14,6 +14,7 @@ import { Revolve } from "../features/revolve.js";
 import { Wrap } from "../features/wrap.js";
 import { Tab } from "../features/sheet-metal/tab.js";
 import { Flange } from "../features/sheet-metal/flange.js";
+import { LoftedFlange } from "../features/sheet-metal/lofted-flange.js";
 import { ContourFlange } from "../features/sheet-metal/contour-flange.js";
 import { Hem } from "../features/sheet-metal/hem.js";
 import { Cutout } from "../features/sheet-metal/cutout.js";
@@ -143,6 +144,8 @@ export type FeatureSources =
    * starts a part.
    */
   | { feature: 'contour-flange'; profile: SourceSlot; edges?: SourceSlot }
+  /** A lofted flange: its two profile sketches by call site, in argument order. */
+  | { feature: 'lofted-flange'; profile: SourceSlot; second: SourceSlot }
   /**
    * A bend: its lines, one slot per operand in argument order, as a curve
    * tool's operands resolve ({@link SourceResolver.curveOperandSlot}): a
@@ -562,6 +565,16 @@ export function resolveFeatureSources(
         ok: true,
         feature: 'hem',
         edges: resolver.entitiesSlot([...feature.edgeOperands]),
+      };
+    }
+    // LoftedFlange extends ExtrudeBase — its case must come first.
+    if (feature instanceof LoftedFlange) {
+      const [first, second] = feature.getSources();
+      return {
+        ok: true,
+        feature: 'lofted-flange',
+        profile: resolver.sketchSlot(first ?? null),
+        second: resolver.sketchSlot(second ?? null),
       };
     }
     // ContourFlange extends ExtrudeBase — its case must come first.

@@ -206,6 +206,18 @@ describe('ToolIndex', () => {
     }
   });
 
+  it('finds the sheet metal Lofted Flange by what it makes, Loft still first for a loft', () => {
+    const index = new ToolIndex();
+    fake(index, 'part:lofted-flange', 'Lofted Flange', { tip: 'Join two sketch profiles with a sheet that unfolds: a square-to-round, a cone, a hopper', bench: 'Sheet Metal' });
+    fake(index, 'part:loft', 'Loft', { tip: 'Loft between profiles' });
+    fake(index, 'part:contour-flange', 'Contour Flange', { tip: 'Fold an open sketch profile into walls and bends', bench: 'Sheet Metal' });
+    fake(index, 'part:flange', 'Flange', { tip: 'Bend a wall up from an edge of a wall', bench: 'Sheet Metal' });
+    for (const query of ['lofted flange', 'transition', 'square to round', 'cone', 'hopper', 'duct']) {
+      expect(index.search(query).map(m => m.tool.id)[0], query).toBe('part:lofted-flange');
+    }
+    expect(index.search('loft').map(m => m.tool.id)[0]).toBe('part:loft');
+  });
+
   it('finds the sheet metal Bend by what other CAD tools call a wall folded along a line drawn on it', () => {
     const index = new ToolIndex();
     fake(index, 'part:bend', 'Bend', { tip: 'Fold a wall along a line drawn on it', bench: 'Sheet Metal' });

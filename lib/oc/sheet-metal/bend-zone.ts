@@ -1,10 +1,13 @@
-import type { BRep_Builder, Geom2d_Curve, Geom_Surface, TopAbs_ShapeEnum, TopoDS_Edge, TopoDS_Face, TopoDS_Vertex, gp_Ax3, gp_GTrsf2d, gp_Pnt } from "ocjs-fluidcad";
+import type { BRep_Builder, Geom2d_Curve, Geom_Surface, TopAbs_ShapeEnum, TopoDS_Edge, TopoDS_Face, TopoDS_Vertex, gp_Ax3, gp_Pnt } from "ocjs-fluidcad";
 import { getOC } from "../init.js";
 import { Convert } from "../convert.js";
 import { Explorer } from "../explorer.js";
 import { FaceOps } from "../face-ops.js";
 import { Face } from "../../common/face.js";
+import { interpolateBSpline2d } from "../../math/bspline-interpolation.js";
 import type { Matrix4 } from "../../math/matrix4.js";
+import { Point2D } from "../../math/point.js";
+import { NCollections } from "../ncollection.js";
 import { Point } from "../../math/point.js";
 import { Vector3d } from "../../math/vector3d.js";
 
@@ -22,7 +25,20 @@ export type BendFrame = {
   start: Vector3d;
   /** How far the bend turns, in degrees. */
   angle: number;
+  /**
+   * For a bend on a cone: `origin` is the apex of the cone the layer that
+   * keeps its length lies on, `halfAngle` the angle between the cone and
+   * its axis in radians, and `into` the axis direction from the apex into
+   * the cone (`axis` or its opposite). `start` is still square to the axis.
+   */
+  cone?: { halfAngle: number; into: Vector3d };
 };
+
+/** A map from a face's own parameters to the parameters of the plane it is developed onto. */
+type PlaneMap = (u: number, v: number) => { x: number; y: number };
+
+/** How an edge's curve on its face is carried onto the target surface. */
+type CurveCarrier = (curve: Geom2d_Curve, first: number, last: number) => Geom2d_Curve;
 
 /** A 2D affine map: `x' = a11·x + a12·y + b1`, `y' = a21·x + a22·y + b2`. */
 type Affine2d = { a11: number; a12: number; a21: number; a22: number; b1: number; b2: number };
@@ -70,6 +86,9 @@ export class BendZone {
     track?: (source: TopoDS_Edge, image: TopoDS_Edge) => void,
   ): Face {
     const oc = getOC();
+    if (frame.cone) {
+      return BendZone.flattenCone(bendFace, frame, placement, track);
+    }
     const raw = oc.TopoDS.Face(bendFace.getShape());
     try {
       const { surface: cylinder, radius } = BendZone.cylinderOf(raw);
@@ -117,6 +136,140 @@ export class BendZone {
   }
 
   /**
+   * A face on a bend's cone developed flat. The layer that keeps its length
+   * is a cone about the bend's axis; it unrolls about its apex into a
+   * sector whose angle is the bend's turn times the sine of the half-angle,
+   * every point keeping its distance from the apex along the cone. A face
+   * of the sheet lies a fixed distance off that layer and is carried
+   * through the thickness onto it, so both skins develop to the same
+   * sector, each on the plane tangent to it along the line the bend starts
+   * on. Lines along the cone come out straight, circles about its axis
+   * circular; any other edge is fitted through its developed points.
+   */
+  private static flattenCone(
+    bendFace: Face,
+    frame: BendFrame,
+    placement: Matrix4,
+    track?: (source: TopoDS_Edge, image: TopoDS_Edge) => void,
+  ): Face {
+    const oc = getOC();
+    const raw = oc.TopoDS.Face(bendFace.getShape());
+    try {
+      const cone = BendZone.coneOf(raw);
+      const { halfAngle, into } = frame.cone!;
+      const [sine, cosine] = [Math.sin(halfAngle), Math.cos(halfAngle)];
+      const outside = BendZone.looksOutOfAxis(raw, frame);
+      // How far the face lies off the developed layer, away from the axis.
+      const off = -frame.origin.vectorTo(cone.apex).dot(into) * sine;
+      const ruling = frame.start.multiply(sine).add(into.multiply(cosine)).normalize();
+      const outward = frame.start.multiply(cosine).subtract(into.multiply(sine)).normalize();
+      const round = frame.axis.cross(frame.start).normalize();
+      const centre = frame.origin.add(outward.multiply(off));
+
+      const origin = placement.transformPoint(centre);
+      const xDirection = placement.transformVector(ruling).normalize();
+      const normal = placement.transformVector(outside ? outward : outward.negate()).normalize();
+      const sense = Math.sign(placement.transformVector(round).dot(normal.cross(xDirection))) || 1;
+
+      const surface = cone.surface;
+      const turnsAbout = surface.y.dot(surface.z.cross(surface.x)) > 0 ? surface.z : surface.z.negate();
+      const su = turnsAbout.dot(frame.axis) > 0 ? 1 : -1;
+      const uStart = Math.atan2(frame.start.dot(surface.y), frame.start.dot(surface.x));
+      const turn = frame.angle * Math.PI / 180;
+      const uMiddle = FaceOps.uvCentreRaw(raw).u;
+      const periods = Math.round((turn / 2 - su * (uMiddle - uStart)) / (2 * Math.PI));
+      const map: PlaneMap = (u, v) => {
+        const around = (su * (u - uStart) + 2 * Math.PI * periods) * sine;
+        // Along the cone from the developed layer's apex: the face's own distance, less what the thickness adds.
+        const along = (cone.radius + v * Math.sin(cone.semiAngle)) / sine - off * cosine / sine;
+        return { x: along * Math.cos(around), y: sense * along * Math.sin(around) };
+      };
+      const target = BendZone.planeSurface(origin, normal, xDirection);
+      try {
+        return BendZone.rebuiltBy(raw, (curve, first, last) => BendZone.developedCurve(curve, first, last, map), target, track);
+      } finally {
+        target.delete();
+      }
+    } finally {
+      raw.delete();
+    }
+  }
+
+  /**
+   * An edge's curve on a cone, carried onto the plane the cone develops
+   * to: a line along the cone as a line, a circle about its axis as an arc
+   * of a circle, anything else as a curve through its developed points.
+   */
+  private static developedCurve(curve: Geom2d_Curve, first: number, last: number, map: PlaneMap): Geom2d_Curve {
+    const oc = getOC();
+    const at = (parameter: number) => {
+      const uv = curve.Value(parameter);
+      try {
+        return { u: uv.X(), v: uv.Y() };
+      } finally {
+        uv.delete();
+      }
+    };
+    const SAME = 1e-11;
+    const probes = [0, 0.25, 0.5, 0.75, 1].map(fraction => at(first + (last - first) * fraction));
+    const from = map(probes[0].u, probes[0].v);
+    const to = map(probes[4].u, probes[4].v);
+    if (probes.every(probe => Math.abs(probe.u - probes[0].u) < SAME)) {
+      const length = Math.hypot(to.x - from.x, to.y - from.y);
+      const point = new oc.gp_Pnt2d(from.x, from.y);
+      const direction = new oc.gp_Dir2d(to.x - from.x, to.y - from.y);
+      const line = new oc.Geom2d_Line(point, direction);
+      try {
+        return new oc.Geom2d_TrimmedCurve(line, 0, length, true, true);
+      } finally {
+        line.delete();
+        direction.delete();
+        point.delete();
+      }
+    }
+    if (probes.every(probe => Math.abs(probe.v - probes[0].v) < SAME)) {
+      const radius = Math.hypot(from.x, from.y);
+      const middle = map(probes[2].u, probes[2].v);
+      const startAngle = Math.atan2(from.y, from.x);
+      // The developed sector is under a full turn: the arc runs the short way its middle lies on.
+      const swing = (angle: number) => Math.atan2(Math.sin(angle - startAngle), Math.cos(angle - startAngle));
+      const half = swing(Math.atan2(middle.y, middle.x));
+      const whole = 2 * half;
+      const centre = new oc.gp_Pnt2d(0, 0);
+      const direction = new oc.gp_Dir2d(from.x, from.y);
+      const axis = new oc.gp_Ax2d(centre, direction);
+      const circle = new oc.Geom2d_Circle(axis, radius, whole > 0);
+      try {
+        return new oc.Geom2d_TrimmedCurve(circle, 0, Math.abs(whole), true, true);
+      } finally {
+        circle.delete();
+        axis.delete();
+        direction.delete();
+        centre.delete();
+      }
+    }
+    const samples: { x: number; y: number }[] = [];
+    for (let k = 0; k <= BendZone.FIT_SAMPLES; k++) {
+      const uv = at(first + (last - first) * k / BendZone.FIT_SAMPLES);
+      samples.push(map(uv.u, uv.v));
+    }
+    const data = interpolateBSpline2d(samples);
+    const [poles, disposePoles] = NCollections.toArray1Pnt2d(data.poles.map(pole => new Point2D(pole.x, pole.y)));
+    const [knots, disposeKnots] = NCollections.toArray1Double(data.knots);
+    const [multiplicities, disposeMultiplicities] = NCollections.toArray1Int(data.multiplicities);
+    try {
+      return new oc.Geom2d_BSplineCurve(poles, knots, multiplicities, data.degree);
+    } finally {
+      disposePoles();
+      disposeKnots();
+      disposeMultiplicities();
+    }
+  }
+
+  /** How many points a curve that is neither straight nor round once developed is fitted through. */
+  private static readonly FIT_SAMPLES = 64;
+
+  /**
    * The inverse of {@link flatten}: `flatFace`, lying on the plane the bend
    * of `frame` develops onto (moved by `placement`), wrapped back onto the
    * cylinder of `radius` about the bend's axis. A face of the outside of the
@@ -137,6 +290,9 @@ export class BendZone {
     track?: (source: TopoDS_Edge, image: TopoDS_Edge) => void,
   ): Face {
     const oc = getOC();
+    if (frame.cone) {
+      throw new Error("BendZone.fold: a bend on a cone is not folded back");
+    }
     const raw = oc.TopoDS.Face(flatFace.getShape());
     try {
       const plane = BendZone.planeOf(raw);
@@ -243,7 +399,7 @@ export class BendZone {
     const oc = getOC();
     const raw = oc.TopoDS.Face(face.getShape());
     try {
-      const { surface } = BendZone.cylinderOf(raw);
+      const { surface } = BendZone.roundOf(raw);
       const bounds = oc.BRepTools.UVBounds(raw);
       const turnsAbout = surface.y.dot(surface.z.cross(surface.x)) > 0 ? surface.z : surface.z.negate();
       const u = turnsAbout.dot(axis) > 0 ? bounds.UMin : bounds.UMax;
@@ -280,19 +436,47 @@ export class BendZone {
     track?: (source: TopoDS_Edge, image: TopoDS_Edge) => void,
   ): Face {
     const oc = getOC();
-    const WIRE = oc.TopAbs_ShapeEnum.TopAbs_WIRE as TopAbs_ShapeEnum;
-    const EDGE = oc.TopAbs_ShapeEnum.TopAbs_EDGE as TopAbs_ShapeEnum;
     const affinity = new oc.gp_GTrsf2d();
     const translation = new oc.gp_XY(map.b1, map.b2);
-    const builder = new oc.BRep_Builder();
-    const face = new oc.TopoDS_Face();
-    const images = new VertexImages(builder);
     try {
       affinity.SetValue(1, 1, map.a11);
       affinity.SetValue(1, 2, map.a12);
       affinity.SetValue(2, 1, map.a21);
       affinity.SetValue(2, 2, map.a22);
       affinity.SetTranslationPart(translation);
+      return BendZone.rebuiltBy(source, (curve, first, last) => {
+        // Trimmed first, so a line's new parameters follow its stretch.
+        const trimmed = new oc.Geom2d_TrimmedCurve(curve, first, last, true, true);
+        try {
+          const carried = oc.GeomLib.GTransform(trimmed, affinity);
+          if (!carried) {
+            throw new Error("BendZone: the kernel did not carry an edge's curve across");
+          }
+          return carried;
+        } finally {
+          trimmed.delete();
+        }
+      }, target, track);
+    } finally {
+      translation.delete();
+      affinity.delete();
+    }
+  }
+
+  /** {@link rebuilt}, with each edge's curve carried onto `target` by `carry`. */
+  private static rebuiltBy(
+    source: TopoDS_Face,
+    carry: CurveCarrier,
+    target: Geom_Surface,
+    track?: (source: TopoDS_Edge, image: TopoDS_Edge) => void,
+  ): Face {
+    const oc = getOC();
+    const WIRE = oc.TopAbs_ShapeEnum.TopAbs_WIRE as TopAbs_ShapeEnum;
+    const EDGE = oc.TopAbs_ShapeEnum.TopAbs_EDGE as TopAbs_ShapeEnum;
+    const builder = new oc.BRep_Builder();
+    const face = new oc.TopoDS_Face();
+    const images = new VertexImages(builder);
+    try {
       builder.MakeFace(face, target, BendZone.TOLERANCE);
       Explorer.withShapes(source, WIRE, wires => {
         for (const wire of wires) {
@@ -303,7 +487,7 @@ export class BendZone {
               for (const edge of edges) {
                 const typed = oc.TopoDS.Edge(edge);
                 try {
-                  const carried = BendZone.carriedEdge(typed, source, affinity, target, images);
+                  const carried = BendZone.carriedEdge(typed, source, carry, target, images);
                   try {
                     builder.Add(rebuilt, carried);
                     track?.(oc.TopoDS.Edge(typed), oc.TopoDS.Edge(carried));
@@ -327,16 +511,14 @@ export class BendZone {
       images.delete();
       face.delete();
       builder.delete();
-      translation.delete();
-      affinity.delete();
     }
   }
 
-  /** `edge` (an edge of `face`) carried by `affinity` onto `target`, oriented as in the face, its vertices from `images`. */
+  /** `edge` (an edge of `face`) carried by `carry` onto `target`, oriented as in the face, its vertices from `images`. */
   private static carriedEdge(
     edge: TopoDS_Edge,
     face: TopoDS_Face,
-    affinity: gp_GTrsf2d,
+    carry: CurveCarrier,
     target: Geom_Surface,
     images: VertexImages,
   ): TopoDS_Edge {
@@ -347,45 +529,36 @@ export class BendZone {
       if (!curve) {
         throw new Error("BendZone: an edge of the face has no curve on it");
       }
-      // Trimmed first, so a line's new parameters follow its stretch.
-      const trimmed = new oc.Geom2d_TrimmedCurve(curve, onFace.First, onFace.Last, true, true);
+      const carried = carry(curve, onFace.First, onFace.Last);
       try {
-        const carried = oc.GeomLib.GTransform(trimmed, affinity);
-        if (!carried) {
-          throw new Error("BendZone: the kernel did not carry an edge's curve across");
-        }
+        const p1 = carried.FirstParameter();
+        const p2 = carried.LastParameter();
+        // The carried curve runs the way the source's does: its first
+        // parameter is at the edge's first vertex, unoriented.
+        const first = BendZone.vertexImage(oc.TopExp.FirstVertex(edge, false), carried, p1, target, images);
+        const last = BendZone.vertexImage(oc.TopExp.LastVertex(edge, false), carried, p2, target, images);
+        const maker = new oc.BRepBuilderAPI_MakeEdge(carried, target, first, last, p1, p2);
         try {
-          const p1 = carried.FirstParameter();
-          const p2 = carried.LastParameter();
-          // The carried curve runs the way the source's does: its first
-          // parameter is at the edge's first vertex, unoriented.
-          const first = BendZone.vertexImage(oc.TopExp.FirstVertex(edge, false), carried, p1, target, images);
-          const last = BendZone.vertexImage(oc.TopExp.LastVertex(edge, false), carried, p2, target, images);
-          const maker = new oc.BRepBuilderAPI_MakeEdge(carried, target, first, last, p1, p2);
+          if (!maker.IsDone()) {
+            throw new Error("BendZone: an edge could not be made on the developed surface");
+          }
+          const made = maker.Edge();
           try {
-            if (!maker.IsDone()) {
-              throw new Error("BendZone: an edge could not be made on the developed surface");
-            }
-            const made = maker.Edge();
+            oc.BRepLib.BuildCurves3d(made);
+            const oriented = made.Oriented(edge.Orientation());
             try {
-              oc.BRepLib.BuildCurves3d(made);
-              const oriented = made.Oriented(edge.Orientation());
-              try {
-                return oc.TopoDS.Edge(oriented);
-              } finally {
-                oriented.delete();
-              }
+              return oc.TopoDS.Edge(oriented);
             } finally {
-              made.delete();
+              oriented.delete();
             }
           } finally {
-            maker.delete();
+            made.delete();
           }
         } finally {
-          carried.delete();
+          maker.delete();
         }
       } finally {
-        trimmed.delete();
+        carried.delete();
       }
     } finally {
       curve?.delete();
@@ -434,6 +607,46 @@ export class BendZone {
       } finally {
         cylinder.delete();
       }
+    } finally {
+      adaptor.delete();
+    }
+  }
+
+  /** The cone `face` lies on, as the face sits: its frame, its radius at the frame's origin, its signed half-angle and its apex. */
+  private static coneOf(face: TopoDS_Face): { surface: SurfaceFrame; radius: number; semiAngle: number; apex: Point } {
+    const oc = getOC();
+    const adaptor = new oc.BRepAdaptor_Surface(face, false);
+    try {
+      if (adaptor.GetType() !== oc.GeomAbs_SurfaceType.GeomAbs_Cone) {
+        throw new Error("BendZone: a conical bend's face is not on a cone");
+      }
+      const cone = adaptor.Cone();
+      try {
+        const position = cone.Position();
+        try {
+          return {
+            surface: BendZone.frameOf(position),
+            radius: cone.RefRadius(),
+            semiAngle: cone.SemiAngle(),
+            apex: Convert.toPoint(cone.Apex(), true),
+          };
+        } finally {
+          position.delete();
+        }
+      } finally {
+        cone.delete();
+      }
+    } finally {
+      adaptor.delete();
+    }
+  }
+
+  /** The frame of the cylinder or the cone `face` lies on. */
+  private static roundOf(face: TopoDS_Face): { surface: SurfaceFrame } {
+    const oc = getOC();
+    const adaptor = new oc.BRepAdaptor_Surface(face, false);
+    try {
+      return adaptor.GetType() === oc.GeomAbs_SurfaceType.GeomAbs_Cone ? BendZone.coneOf(face) : BendZone.cylinderOf(face);
     } finally {
       adaptor.delete();
     }

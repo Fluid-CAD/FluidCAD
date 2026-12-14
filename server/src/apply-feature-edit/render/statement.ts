@@ -35,6 +35,7 @@ import { renderThickenStatement } from '../features/thicken.ts';
 import { renderCreatedTab } from '../features/tab.ts';
 import { renderCreatedFlange } from '../features/flange.ts';
 import { CONTOUR_FLANGE_CALLEE, renderCreatedContourFlange } from '../features/contour-flange.ts';
+import { LOFTED_FLANGE_CALLEE, renderCreatedLoftedFlange } from '../features/lofted-flange.ts';
 import { renderBendStatement } from '../features/bend.ts';
 import { renderJogStatement } from '../features/jog.ts';
 import { renderCreatedHem } from '../features/hem.ts';
@@ -68,6 +69,9 @@ export function statementCallee(spec: ApplyFeatureEditSpec): string {
   }
   if (spec.feature === 'contour-flange') {
     return CONTOUR_FLANGE_CALLEE;
+  }
+  if (spec.feature === 'lofted-flange') {
+    return LOFTED_FLANGE_CALLEE;
   }
   if (spec.feature === 'flat-pattern') {
     return FLAT_PATTERN_CALLEE;
@@ -162,6 +166,9 @@ export function buildStatement(
   }
   if (spec.feature === 'contour-flange') {
     return renderCreatedContourFlange(spec.contourFlange!, spec.parts, i => bindings[i].varName);
+  }
+  if (spec.feature === 'lofted-flange') {
+    return renderCreatedLoftedFlange(spec.loftedFlange!, i => bindings[i].varName);
   }
   if (spec.feature === 'bend') {
     return renderBendStatement(spec.bend!, spec.parts, i => bindings[i].varName);

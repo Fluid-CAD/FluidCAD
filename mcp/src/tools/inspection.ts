@@ -134,7 +134,7 @@ type FlatPartAnswer = {
   size: { width: number; height: number } | null;
   area: number | null;
   walls: { id: number; label: string }[];
-  bends: { number: number; angle: number; direction: 'up' | 'down'; radius: number; kFactor: number; allowance: number; length: number }[];
+  bends: { number: number; angle: number; direction: 'up' | 'down'; radius: number; kFactor: number; allowance: number; length: number; conical?: true }[];
 };
 
 /** A part's flat pattern for an agent: the numbers, not the drawing's loops. */
@@ -157,6 +157,7 @@ class FlatPatternSummary {
         kFactor: bend.kFactor,
         allowance: bend.allowance,
         length: bend.length,
+        ...(bend.conical ? { conical: true } : {}),
       })),
       error: part.error ? { reason: part.error.reason, message: part.error.message, hint: part.error.hint, faces: part.error.faces } : null,
     };

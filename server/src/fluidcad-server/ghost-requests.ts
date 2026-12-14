@@ -1,9 +1,9 @@
 // Feature ghost (live preview) requests, their geometry references, and the sketch-region preview contracts.
 
-import type { BendGhostRequest, ContourFlangeGhostRequest, CutoutGhostRequest, FlangeGhostRequest, HemGhostRequest, JogGhostRequest, RebendGhostRequest, UnbendGhostRequest } from '../../../lib/dist/rendering/feature-ghost.js';
+import type { BendGhostRequest, ContourFlangeGhostRequest, CutoutGhostRequest, FlangeGhostRequest, HemGhostRequest, JogGhostRequest, LoftedFlangeGhostRequest, RebendGhostRequest, UnbendGhostRequest } from '../../../lib/dist/rendering/feature-ghost.js';
 import type { RegionCrossingRefSpec, RegionItemRefSpec, RegionPickSpec } from '../apply-feature-edit/value-expr.ts';
 
-export type { BendGhostRequest, ContourFlangeGhostRequest, CutoutGhostRequest, FlangeGhostRequest, HemGhostRequest, JogGhostRequest, RebendGhostRequest, UnbendGhostRequest };
+export type { BendGhostRequest, ContourFlangeGhostRequest, CutoutGhostRequest, FlangeGhostRequest, HemGhostRequest, JogGhostRequest, LoftedFlangeGhostRequest, RebendGhostRequest, UnbendGhostRequest };
 
 /**
  * A live dialog geometry request ("ghost"), every dialog value already
@@ -17,6 +17,7 @@ export type FeatureGhostRequest =
   | TabGhostRequest
   | FlangeGhostRequest
   | ContourFlangeGhostRequest
+  | LoftedFlangeGhostRequest
   | HemGhostRequest
   | CutoutGhostRequest
   | UnbendGhostRequest

@@ -75,6 +75,8 @@ import { FlatViewService } from './interactive/flat-view/flat-view-service';
 import { TabFeatureService, type TabPlace } from './interactive/create-feature/tab-service';
 import { FlangeFeatureService } from './interactive/create-feature/flange-service';
 import { ContourFlangeFeatureService } from './interactive/create-feature/contour-flange-service';
+import { LoftedFlangeFeatureService } from './interactive/create-feature/lofted-flange-service';
+import { RipMarkerOverlay } from './interactive/create-feature/rip-marker-overlay';
 import { HemFeatureService } from './interactive/create-feature/hem-service';
 import { CutoutFeatureService } from './interactive/create-feature/cutout-service';
 import { UnbendFeatureService } from './interactive/create-feature/unbend-service';
@@ -3022,6 +3024,28 @@ const contourFlangeService = new ContourFlangeFeatureService(container, viewer,
 // Along edges a contour flange is placed on them as a flange is: the same dimensions on the model.
 const contourFlangeSpanOverlay = new FlangeSpanOverlay(viewer, container, contourFlangeService);
 contourFlangeService.onFrameChanged = () => contourFlangeSpanOverlay.refresh();
+const loftedFlangeService = new LoftedFlangeFeatureService(container, viewer,
+  sheetMetalMenu.add({
+    id: 'lofted-flange',
+    label: 'Lofted Flange',
+    iconSrc: iconUrl('lofted-flange'),
+    tip: 'Join two sketch profiles with a sheet that unfolds: a square-to-round, a cone, a hopper',
+    order: 35,
+  }),
+  {
+    onEnter: () => {
+      enterPartDialog('lofted-flange');
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+    // The thickness is the rules': the dialog shows what the part states, or asks for it to start a part without rules.
+    rulesFor: (place) => rulesOfTab(place),
+    onEditRules: (place) => openSheetMetalRules(rulesOfTab(place)),
+  });
+// Where a lofted flange's sheet is split wears a marker on the first profile while its dialog is open.
+const loftedFlangeRipMarker = new RipMarkerOverlay(viewer, loftedFlangeService);
+loftedFlangeService.onRipChanged = () => loftedFlangeRipMarker.refresh();
 const bendCell = sheetMetalMenu.add({
   id: 'bend',
   label: 'Bend',
@@ -3410,6 +3434,7 @@ PartFeatureDialogs.register(featureDialogs, {
   tab: tabService,
   flange: flangeService,
   contourFlange: contourFlangeService,
+  loftedFlange: loftedFlangeService,
   bend: bendService,
   jog: jogService,
   hem: hemService,

@@ -3,7 +3,7 @@ import { setDimensionLabel, setDistanceTangency, type PauseAfterResult } from '.
 import { SceneIndex } from '../helpers/scene-index';
 import { TimelineView } from '../helpers/timeline-view';
 import type { TimelineEntry } from '../../../lib/dist/common/timeline';
-import { findActiveObject, findActiveSketch, findEnclosingPartRow, findMatchingRow, rollbackScopeIds, isRollbackViewTruncated, isHiddenTimelineRow, isShowableConsumedRow } from '../helpers/scene-utils';
+import { findActiveObject, findActiveSketch, findEnclosingPartRow, findMatchingRow, rollbackScopeIds, isRollbackViewTruncated, isHiddenTimelineRow, isHideableRow, isShowableConsumedRow } from '../helpers/scene-utils';
 import type { EngineClient } from '../engine-client';
 import { ICON_CIRCLE_CHECK, ICON_REFRESH, ICON_CHEVRON_RIGHT, ICON_DOTS_VERTICAL, ICON_CHECK, ICON_ALERT_DOT, ICON_ALERT_TRIANGLE, ICON_PAUSE, ICON_PENCIL, ICON_ADJUSTMENTS, ICON_TRASH, ICON_EYE, ICON_EYE_OFF, ICON_COPY, ICON_SCALE, ICON_PALETTE, ICON_PACKAGE } from './icons';
 import { ObjectIcons, ICON_IMG_FALLBACK, CONSTRAINT_KIND_ICONS } from './object-icons';
@@ -1644,7 +1644,8 @@ export class TimelinePanel {
     const isImageHidden = !unevaluated && isImageRow && this.isImageHidden?.(obj) === true;
     const isInvisible = isImageRow
       ? isImageHidden
-      : obj.visible === false && !isConstraintRow(obj) && !isRegionRow(obj) && obj.type !== 'exposed';
+      : (obj.visible === false && !isConstraintRow(obj) && !isRegionRow(obj) && obj.type !== 'exposed')
+        || (!unevaluated && isHideableRow(obj) && this.isRowShown?.(obj) === false);
     const isTopLevel = depth === 0;
     const isActivePart = !unevaluated && isTopLevel && obj.type === 'part' && this.isPartRowActive?.(obj) === true;
     const isSelected = this.selectedIndices.has(index);
@@ -1734,7 +1735,18 @@ export class TimelinePanel {
     // a rollback or pause un-consumes it — rows jumping under the pointer
     // on every double-click and exit.
     let eyeBtn = '';
-    if (!unevaluated && isShowableConsumedRow(obj) && this.onToggleRowShown) {
+    const beingEdited = this.sketchActive && findActiveSketch(this.sceneObjects)?.id === obj.id;
+    if (!unevaluated && isHideableRow(obj) && !beingEdited && this.onToggleRowShown) {
+      // A sketch, plane or axis no feature used draws by default, so the
+      // shapes panel's convention applies as is: a hidden one wears its
+      // crossed eye always, a shown one reveals the eye on hover.
+      // The sketch being edited has no eye: sketch mode keeps it on screen.
+      const shown = this.isRowShown?.(obj) !== false;
+      const eyeIcon = shown ? ICON_EYE : ICON_EYE_OFF;
+      const eyeVisibility = shown ? 'opacity-0 group-hover:opacity-100 text-base-content/40' : 'opacity-100 text-base-content/70';
+      const eyeTitle = shown ? `Hide the ${obj.type}` : `Show the ${obj.type}`;
+      eyeBtn = `<button class="ml-auto btn btn-ghost btn-square btn-xs h-5 min-h-0 ${eyeVisibility} hover:text-base-content/70 shrink-0 [&>svg]:size-4" data-show-eye="${index}" title="${eyeTitle}">${eyeIcon}</button>`;
+    } else if (!unevaluated && isShowableConsumedRow(obj) && this.onToggleRowShown) {
       const shown = this.isRowShown?.(obj) === true;
       const eyeIcon = shown ? ICON_EYE : ICON_EYE_OFF;
       const eyeVisibility = shown ? 'opacity-100 text-base-content/70' : 'opacity-0 group-hover:opacity-100 text-base-content/40';

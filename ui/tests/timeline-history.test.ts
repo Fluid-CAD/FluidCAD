@@ -144,3 +144,24 @@ describe('image row eye', () => {
     expect(row().querySelector('img')!.className).toContain('grayscale');
   });
 });
+
+describe('unconsumed plane row eye', () => {
+  it('hides and shows a plane no feature used, dimming the row only while hidden', () => {
+    const h = mount();
+    const hidden = new Set<string>();
+    h.panel.isRowShown = (obj) => !hidden.has(obj.id);
+    h.panel.onToggleRowShown = vi.fn((obj) => { hidden.has(obj.id) ? hidden.delete(obj.id) : hidden.add(obj.id); });
+    h.panel.update([feature('p', 'plane'), feature('e')], 1, null);
+
+    const row = (i: number) => h.container.querySelector<HTMLElement>(`[data-index="${i}"]`)!;
+    expect(row(1).querySelector('[data-show-eye]')).toBeNull();
+    expect(row(0).querySelector('[data-show-eye]')?.getAttribute('title')).toBe('Hide the plane');
+    expect(row(0).querySelector('img')!.className).not.toContain('grayscale');
+
+    row(0).querySelector<HTMLElement>('[data-show-eye]')!.click();
+    expect(h.panel.onToggleRowShown).toHaveBeenCalledTimes(1);
+    expect(h.client.rollback).not.toHaveBeenCalled();
+    expect(row(0).querySelector('[data-show-eye]')?.getAttribute('title')).toBe('Show the plane');
+    expect(row(0).querySelector('img')!.className).toContain('grayscale');
+  });
+});

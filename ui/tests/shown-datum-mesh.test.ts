@@ -52,3 +52,23 @@ describe('a used plane or axis in the scene mesh', () => {
     expect(shapeIdsIn(mesh)).toEqual(['a-l']);
   });
 });
+
+describe('a plane no feature used in the scene mesh', () => {
+  const camera = new PerspectiveCamera(50, 1, 0.1, 1000);
+  const freePlane = (): SceneObjectRender => {
+    const { consumedBy, hiddenShapes, ...plane } = usedPlane();
+    return { ...plane, visible: true, sceneShapes: hiddenShapes! } as SceneObjectRender;
+  };
+
+  it('draws its quad by default', () => {
+    expect(shapeIdsIn(buildSceneMesh([freePlane()], null, camera))).toEqual(['p-q']);
+  });
+
+  it('draws nothing once the eye hid it, also under a part', () => {
+    expect(shapeIdsIn(buildSceneMesh([freePlane()], null, camera, false, new Set(), new Set(['p'])))).toEqual([]);
+    const part = { ...freePlane(), id: 'part', type: 'part', uniqueType: 'part', isContainer: true, sceneShapes: [] } as SceneObjectRender;
+    const child = { ...freePlane(), parentId: 'part' } as SceneObjectRender;
+    expect(shapeIdsIn(buildSceneMesh([part, child], null, camera))).toEqual(['p-q']);
+    expect(shapeIdsIn(buildSceneMesh([part, child], null, camera, false, new Set(), new Set(['p'])))).toEqual([]);
+  });
+});

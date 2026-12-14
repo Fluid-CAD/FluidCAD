@@ -329,3 +329,25 @@ describe('instance content', () => {
     expect(stamped).toEqual(new Set(['connectorId', 'shapeId', 'hostShapeIds']));
   });
 });
+
+describe('the timeline eye on an assembly', () => {
+  const quad = { shapeId: 'q', shapeType: 'face', isMetaShape: true, isGuide: false, meshes: [{ vertices: [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], indices: [0, 1, 2, 0, 2, 3] }] };
+
+  it('leaves a hidden plane out of every instance of its part, and draws it again when shown', () => {
+    const c = controller();
+    const { rows, assembly } = render(1);
+    rows.push({
+      ...rows[1], id: 'shelf-1/plane', type: 'plane', uniqueType: 'plane',
+      object: { normal: { x: 0, y: 0, z: 1 }, center: { x: 0, y: 0, z: 0 } }, sceneShapes: [quad],
+    } as unknown as SceneObjectRender);
+    c.update(rows, assembly);
+    const quads = () => ['i1', 'i2', 'i3'].map(id => userDataIn(c.getInstanceGroup(id)!, 'shapeId').filter(s => s === 'q').length);
+    expect(quads()).toEqual([1, 1, 0]);
+
+    c.setRowDisplay(new Set(), new Set(['shelf-1/plane']));
+    expect(quads()).toEqual([0, 0, 0]);
+
+    c.setRowDisplay(new Set(), new Set());
+    expect(quads()).toEqual([1, 1, 0]);
+  });
+});

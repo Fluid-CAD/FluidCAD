@@ -38,7 +38,7 @@ import {
 } from './interactive/pick-visibility';
 import { EntityGeometry } from './meshes/entity-geometry';
 import { SceneIndex } from './helpers/scene-index';
-import { carryShownKeys, findActiveSketch, isSceneEmpty, isShowableConsumedRow, sketchIdentityKey, sourceLocKey } from './helpers/scene-utils';
+import { carryShownKeys, findActiveSketch, isHideableRow, isSceneEmpty, isShowableConsumedRow, sketchIdentityKey, sourceLocKey } from './helpers/scene-utils';
 import { findGeometryRoot, geometryBoundsOf, geometryPartsOf, sceneGeometryBounds, unionBox } from './scene/scene-geometry-bounds';
 import { filterToReferencedParts } from './scene/referenced-parts';
 
@@ -413,6 +413,11 @@ export class Viewer {
    * — nothing in the file changes.
    */
   private shownKeys = new Set<string>();
+  /**
+   * Sketches, planes and axes no feature used that the timeline eye hid, by
+   * source-location key. View state only, like {@link shownKeys}.
+   */
+  private hiddenRowKeys = new Set<string>();
   /** Source-location keys of the `image()` rows the timeline eye hid. View state only. */
   private hiddenImageKeys = new Set<string>();
   private revealedKeys = new Set<string>();
@@ -1602,6 +1607,9 @@ export class Viewer {
     if (this.shownKeys.size > 0 && sceneObjects !== this.sceneObjects) {
       this.shownKeys = carryShownKeys(this.shownKeys, this.sceneObjects, sceneObjects);
     }
+    if (this.hiddenRowKeys.size > 0 && sceneObjects !== this.sceneObjects) {
+      this.hiddenRowKeys = carryShownKeys(this.hiddenRowKeys, this.sceneObjects, sceneObjects);
+    }
     if (this.hiddenImageKeys.size > 0 && sceneObjects !== this.sceneObjects) {
       this.hiddenImageKeys = carryShownKeys(this.hiddenImageKeys, this.sceneObjects, sceneObjects);
       this.referenceImage.setHidden(this.hiddenImageKeys);
@@ -1691,7 +1699,7 @@ export class Viewer {
         : null;
     }
 
-    const mesh = buildSceneMesh(sceneObjects, this.activeSketchId, this.ctx.camera, isRollback, this.shownIds());
+    const mesh = buildSceneMesh(sceneObjects, this.activeSketchId, this.ctx.camera, isRollback, this.shownIds(), this.hiddenIds());
     this.ctx.scene.add(mesh);
     this.syncReferenceImages(sceneObjects);
     this.applyShapeOverridesAndPrune(sceneObjects);
@@ -1921,6 +1929,12 @@ export class Viewer {
     // origin, and so the controller's part-template map / connector lookup
     // doesn't waste time on them.
     sceneObjects = filterToReferencedParts(sceneObjects, assembly.instances);
+    if (this.shownKeys.size > 0) {
+      this.shownKeys = carryShownKeys(this.shownKeys, this.sceneObjects ?? [], sceneObjects);
+    }
+    if (this.hiddenRowKeys.size > 0) {
+      this.hiddenRowKeys = carryShownKeys(this.hiddenRowKeys, this.sceneObjects ?? [], sceneObjects);
+    }
     this.sceneObjects = sceneObjects;
     // The render wipes the selection and the hover. The controller keeps the
     // groups of unchanged instances (S6b), so their marks are taken off here
@@ -1973,6 +1987,9 @@ export class Viewer {
       this.ctx.scene.add(container);
     }
 
+    // Scene ids are new every render: hand the eye's rows over before the
+    // update builds the instance groups from them.
+    this.assemblyController.setRowDisplay(this.shownIds(), this.hiddenIds(), { rebuild: false });
     this.assemblyController.update(sceneObjects, assembly);
 
     if (!this.hasRendered || (this.fitPolicy.refit === 'auto' && !this.cameraIsTheVisitors)) {
@@ -2844,7 +2861,7 @@ export class Viewer {
    * the compiled mesh, so ghosting and the section clip leave them alone.
    */
   private syncReferenceImages(sceneObjects: SceneObjectRender[]): void {
-    this.referenceImage.sync(ReferenceImageController.sourcesOf(sceneObjects, this.activeSketchId, this.shownIds()));
+    this.referenceImage.sync(ReferenceImageController.sourcesOf(sceneObjects, this.activeSketchId, this.shownIds(), this.hiddenIds()));
   }
 
   // ---------------------------------------------------------------------------
@@ -2992,7 +3009,7 @@ export class Viewer {
       return;
     }
     this.removeCompiledMesh();
-    const mesh = buildSceneMesh(this.sceneObjects, this.activeSketchId, this.ctx.camera, this.lastRenderIsRollback, this.shownIds());
+    const mesh = buildSceneMesh(this.sceneObjects, this.activeSketchId, this.ctx.camera, this.lastRenderIsRollback, this.shownIds(), this.hiddenIds());
     this.ctx.scene.add(mesh);
     this.syncReferenceImages(this.sceneObjects);
     this.applyShapeOverridesAndPrune(this.sceneObjects);
@@ -3038,7 +3055,49 @@ export class Viewer {
     } else {
       this.shownKeys.delete(key);
     }
+    this.rebuildRowDisplay();
+  }
+
+  /** Whether the timeline eye hid this sketch, plane or axis no feature used (by its source-location key). */
+  isRowHidden(key: string): boolean {
+    return this.hiddenRowKeys.has(key);
+  }
+
+  /** The timeline eye on a row that still draws: stop (or resume) drawing it. */
+  setRowHidden(key: string, hidden: boolean): void {
+    if (hidden) {
+      this.hiddenRowKeys.add(key);
+    } else {
+      this.hiddenRowKeys.delete(key);
+    }
+    this.rebuildRowDisplay();
+  }
+
+  /**
+   * Redraw after the eye changed a row. An assembly draws its parts through
+   * the controller's instance groups (there is no compiled mesh to rebuild),
+   * so the shown and hidden rows go to it.
+   */
+  private rebuildRowDisplay(): void {
+    if (this.assemblyController?.getContainer().parent) {
+      this.assemblyController.setRowDisplay(this.shownIds(), this.hiddenIds());
+      return;
+    }
     this.rebuildSceneMesh();
+  }
+
+  /** The scene ids of the rows the timeline eye hid in the current render. */
+  private hiddenIds(): Set<string> {
+    const ids = new Set<string>();
+    if (this.hiddenRowKeys.size === 0) {
+      return ids;
+    }
+    for (const obj of this.sceneObjects ?? []) {
+      if (isHideableRow(obj) && this.hiddenRowKeys.has(sourceLocKey(obj.sourceLocation!))) {
+        ids.add(obj.id);
+      }
+    }
+    return ids;
   }
 
   /** Whether the timeline eye hides this `image()` row's picture (by its source-location key). */

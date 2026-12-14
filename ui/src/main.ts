@@ -100,7 +100,7 @@ import { RenderedInstance, SerializedAssembly, SerializedAssemblyConnector, Seri
 import { onThemeChange } from './scene/theme-colors';
 import { loadPreferences, savePreference, savePreferenceNow, resetPreferences, gotoSource, parseFeatureAt, addBreakpoint, pauseAfterStatement, removeFeature, setSketchClosed, applyInstancePose, renameInstance, setInstanceTransparency, getInstancePoseExpressions, getScopeVariables, setActivePartProvider, explainSelection, getEngineVersion, applyAssemblyConnectorCopy, restartEngine, getGlobalParams, setGlobalParam, EVERY_SOLID, type PauseAfterResult, type ShapeSelection, type UserPreferences } from './api';
 import { SceneIndex } from './helpers/scene-index';
-import { setActivePartLocationProvider, isRollbackViewTruncated, sourceLocKey, findActiveSketch } from './helpers/scene-utils';
+import { setActivePartLocationProvider, isRollbackViewTruncated, sourceLocKey, findActiveSketch, isHideableRow } from './helpers/scene-utils';
 import { renderVersions } from './render-versions';
 import { consumedReveal } from './interactive/create-feature/consumed-reveal';
 import { AssemblyGizmoDriver } from './interactive/gizmo/assembly-gizmo-driver';
@@ -2015,16 +2015,27 @@ function wireTimelinePanel(panel: TimelinePanel): void {
   panel.isPartRowActive = (obj) => activePartTracker.isActive(obj);
   panel.onSetMaterial = (obj) => setMaterialDialog.open(obj);
   panel.onSetAppearance = (obj) => setAppearanceDialog.open(obj);
-  // The eye on a consumed sketch, plane or axis row: view state in the
-  // viewer, keyed by source location so it survives re-renders. Never
-  // written to the file.
-  panel.isRowShown = (obj) => obj.sourceLocation !== undefined && viewer.isShown(sourceLocKey(obj.sourceLocation));
+  // The eye on a sketch, plane or axis row: view state in the viewer, keyed
+  // by source location so it survives re-renders. Never written to the
+  // file. A row a feature used is hidden until shown; one no feature used
+  // is shown until hidden.
+  panel.isRowShown = (obj) => {
+    if (!obj.sourceLocation) {
+      return false;
+    }
+    const key = sourceLocKey(obj.sourceLocation);
+    return isHideableRow(obj) ? !viewer.isRowHidden(key) : viewer.isShown(key);
+  };
   panel.onToggleRowShown = (obj) => {
     if (!obj.sourceLocation) {
       return;
     }
     const key = sourceLocKey(obj.sourceLocation);
-    viewer.setShown(key, !viewer.isShown(key));
+    if (isHideableRow(obj)) {
+      viewer.setRowHidden(key, !viewer.isRowHidden(key));
+    } else {
+      viewer.setShown(key, !viewer.isShown(key));
+    }
   };
   // The eye on an `image()` row: whether its reference picture draws. View
   // state like the one above, never written to the file.

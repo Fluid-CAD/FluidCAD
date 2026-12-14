@@ -28,6 +28,19 @@ export function isShowableConsumedRow(obj: SceneObjectRender): boolean {
 }
 
 /**
+ * Whether a row that still draws can be hidden from the timeline eye: a
+ * sketch, plane or axis no feature has used yet (a plane read by a filter,
+ * a profile kept for later), with a statement of its own. The counterpart of
+ * {@link isShowableConsumedRow}: between them every sketch, plane and axis
+ * row with a statement carries an eye.
+ */
+export function isHideableRow(obj: SceneObjectRender): boolean {
+  return (obj.type === 'sketch' || obj.type === 'plane' || obj.type === 'axis')
+    && obj.consumedBy === undefined && obj.visible !== false
+    && obj.internal !== true && obj.sourceLocation !== undefined;
+}
+
+/**
  * The shown rows (the timeline eye's source-location keys) carried over a
  * rebuild. An apply can move a shown row's statement along its line — a hole
  * placed on a shown sketch binds it, `sketch(…)` becoming `const s =

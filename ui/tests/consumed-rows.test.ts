@@ -2,7 +2,7 @@
 // drawn again: the timeline eye and the dialogs' reveal both go through the
 // same "showable" rule and the same shown form of the row.
 import { describe, it, expect } from 'vitest';
-import { carryShownKeys, isShowableConsumedRow, rowWithHiddenShapes, sourceLocKey, withHiddenShapes } from '../src/helpers/scene-utils';
+import { carryShownKeys, isHideableRow, isShowableConsumedRow, rowWithHiddenShapes, sourceLocKey, withHiddenShapes } from '../src/helpers/scene-utils';
 import type { SceneObjectRender } from '../src/types';
 
 const loc = (line: number) => ({ filePath: '/ws/model.fluid.js', line, column: 1 });
@@ -26,6 +26,26 @@ describe('isShowableConsumedRow', () => {
     expect(isShowableConsumedRow(row('p', 'plane'))).toBe(false);
     expect(isShowableConsumedRow(row('p', 'plane', { visible: false, consumedBy: 's', internal: true }))).toBe(false);
     expect(isShowableConsumedRow(row('p', 'plane', { visible: false, consumedBy: 's', sourceLocation: undefined }))).toBe(false);
+  });
+});
+
+describe('isHideableRow', () => {
+  it('accepts a plane, axis or sketch that still draws', () => {
+    expect(isHideableRow(row('p', 'plane'))).toBe(true);
+    expect(isHideableRow(row('a', 'axis'))).toBe(true);
+    expect(isHideableRow(row('s', 'sketch', { isContainer: true }))).toBe(true);
+  });
+
+  it('rejects a used row, another kind of row, an internal object and a row without a source', () => {
+    expect(isHideableRow(row('p', 'plane', { visible: false, consumedBy: 's' }))).toBe(false);
+    expect(isHideableRow(row('e', 'extrude'))).toBe(false);
+    expect(isHideableRow(row('p', 'plane', { internal: true }))).toBe(false);
+    expect(isHideableRow(row('p', 'plane', { sourceLocation: undefined }))).toBe(false);
+  });
+
+  it('never overlaps the showable rows: each row has one eye', () => {
+    const rows = [row('p', 'plane'), row('p', 'plane', { visible: false, consumedBy: 's' })];
+    expect(rows.map(r => isHideableRow(r) && isShowableConsumedRow(r))).toEqual([false, false]);
   });
 });
 

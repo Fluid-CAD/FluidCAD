@@ -110,6 +110,9 @@ export class AssemblyController {
   private lastUpdateStats: InstanceUpdateStats = { kept: 0, rebuilt: 0, removed: 0 };
   private partTemplates = new Map<string, SceneObjectRender>();
   private allObjects: SceneObjectRender[] = [];
+  /** The timeline eye's rows in the current render — see {@link setRowDisplay}. */
+  private shownRowIds: ReadonlySet<string> = new Set();
+  private hiddenRowIds: ReadonlySet<string> = new Set();
   /**
    * The render's assembly as the solver takes it — bodies, mates and
    * relations built by the model the engine solves with too, so the viewer
@@ -373,6 +376,22 @@ export class AssemblyController {
 
   getContainer(): Group {
     return this.container;
+  }
+
+  /**
+   * The timeline eye's rows, by scene id: consumed sketches, planes and axes
+   * to draw anyway, and unconsumed ones to leave out. Every instance of the
+   * part re-meshes with them; `rebuild: false` only records them, for the
+   * {@link update} about to run with the render they belong to.
+   */
+  setRowDisplay(shownIds: ReadonlySet<string>, hiddenIds: ReadonlySet<string>, options: { rebuild?: boolean } = {}): void {
+    const same = (a: ReadonlySet<string>, b: ReadonlySet<string>) => a.size === b.size && [...a].every(id => b.has(id));
+    const changed = !same(shownIds, this.shownRowIds) || !same(hiddenIds, this.hiddenRowIds);
+    this.shownRowIds = new Set(shownIds);
+    this.hiddenRowIds = new Set(hiddenIds);
+    if (changed && options.rebuild !== false) {
+      this.rebuildInstanceMeshes();
+    }
   }
 
   /** How the last {@link update} treated the instances: kept (its group drew the part already), rebuilt, removed. */
@@ -1025,7 +1044,7 @@ export class AssemblyController {
     group.position.set(inst.position.x, inst.position.y, inst.position.z);
     group.quaternion.set(inst.quaternion.x, inst.quaternion.y, inst.quaternion.z, inst.quaternion.w);
 
-    const partMesh = buildObjectMesh(partTemplate, this.allObjects, null, this.camera);
+    const partMesh = buildObjectMesh(partTemplate, this.allObjects, null, this.camera, undefined, false, this.shownRowIds, this.hiddenRowIds);
     group.add(partMesh);
     setConnectorsVisible(group, false);
     applyInstanceOpacity(group, 1 - this.transparencyOf(inst));

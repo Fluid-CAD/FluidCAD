@@ -3,6 +3,8 @@ import { createServer } from 'net';
 import { readFileSync } from 'fs';
 import { basename, dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
+import { parseIntegerOption, parseTimeout } from './options.js';
+import { findEntry } from './workspace.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const SERVER_ENTRY = resolve(__dirname, '..', '..', 'server', 'dist', 'index.js');
@@ -16,6 +18,8 @@ const SERVER_ENTRY = resolve(__dirname, '..', '..', 'server', 'dist', 'index.js'
  *               scene it is already serving is the one we act on.
  *   ephemeral — nothing is running. We fork the server on a free port, render
  *               the entry file, use it, and kill it again.
+ *
+ * `withServer` picks the mode for a command and hands it the server.
  */
 
 /** A health probe that hasn't answered by now is talking to a dead port. */
@@ -272,6 +276,106 @@ function formatCompileError(compileError) {
   return where ? `Model failed to compile — ${where}: ${message}` : `Model failed to compile — ${message}`;
 }
 
+// ─── Server resolution ──────────────────────────────────────────────────
+
+/**
+ * Hand `run` a server to work on: the one already serving this workspace, or
+ * a fresh one that dies with the command. `opts` are the command's
+ * `--workspace`, `--entry`, `--port` and `--timeout` flags as typed; the
+ * timeout and the port are read before anything is probed or started.
+ * `task` words the messages: `{ verb: 'export', doing: 'exporting' }`.
+ */
+export async function withServer(opts, task, run) {
+  const workspace = resolve(opts.workspace ?? process.cwd());
+  const timeoutMs = parseTimeout(opts.timeout);
+  const explicitPort = parseIntegerOption(opts.port, '--port', { min: 1, max: 65535 });
+
+  const attachedPort = await resolveAttachedPort(workspace, explicitPort);
+  if (attachedPort !== null) {
+    const served = await attachedModel(attachedPort, workspace, opts.entry, task);
+    return run({ mode: 'attached', port: attachedPort, workspace, timeoutMs, file: served.file, modelName: served.modelName });
+  }
+
+  const entry = findEntry(workspace, opts.entry);
+  const port = await getFreePort();
+  process.stderr.write(`Starting FluidCAD and rendering ${basename(entry)}...\n`);
+  const server = await startEphemeralServer({
+    workspacePath: workspace,
+    entry,
+    port,
+    deadlineAt: Date.now() + timeoutMs,
+  });
+
+  try {
+    return await run({
+      mode: 'ephemeral',
+      port,
+      workspace,
+      timeoutMs,
+      entry,
+      file: entry,
+      modelName: modelName(entry),
+    });
+  } finally {
+    server.kill();
+  }
+}
+
+async function resolveAttachedPort(workspace, explicitPort) {
+  if (explicitPort !== undefined) {
+    if (!(await probeHealth(explicitPort))) {
+      throw new Error(
+        `No FluidCAD server is responding on port ${explicitPort}. ` +
+          'Start one with `fluidcad serve`, or drop --port to let the CLI spawn its own.',
+      );
+    }
+    return explicitPort;
+  }
+  const instance = await discoverInstance(workspace);
+  return instance ? instance.port : null;
+}
+
+/**
+ * The file the running server is serving and the output name derived from it
+ * — that scene is what the command acts on, whether or not `--entry` agrees.
+ */
+async function attachedModel(port, workspace, entryOption, task) {
+  const summary = await getJson(port, '/api/scene/summary');
+  const served = summary.ok && typeof summary.body?.file === 'string' ? summary.body.file : null;
+
+  if (entryOption) {
+    const entry = findEntry(workspace, entryOption);
+    if (served && resolve(served) !== entry) {
+      process.stderr.write(
+        `Warning: a FluidCAD server is already running on port ${port} — ${task.doing} ${basename(served)}, ` +
+          `not ${basename(entry)}. Stop that server to ${task.verb} a different file.\n`,
+      );
+    }
+    const file = served ?? entry;
+    return { file, modelName: modelName(file) };
+  }
+  if (served) {
+    return { file: served, modelName: modelName(served) };
+  }
+  const entry = tryFindEntry(workspace);
+  return { file: entry, modelName: entry ? modelName(entry) : 'model' };
+}
+
+function tryFindEntry(workspace) {
+  try {
+    return findEntry(workspace);
+  } catch {
+    // Zero or several candidates: the running server's scene is what counts,
+    // and we only wanted a name for the model.
+    return null;
+  }
+}
+
+function modelName(filePath) {
+  const base = basename(filePath).replace(/\.(fluid|assembly|part)\.js$/i, '').replace(/\.js$/i, '');
+  return base || 'model';
+}
+
 // ─── HTTP ───────────────────────────────────────────────────────────────
 
 /** POST JSON, read the reply as bytes — export and screenshot both return raw. */
@@ -294,6 +398,26 @@ export async function getJson(port, apiPath) {
   const res = await fetch(`http://127.0.0.1:${port}${apiPath}`);
   const body = await res.json().catch(() => null);
   return { status: res.status, ok: res.ok, body };
+}
+
+/**
+ * POST JSON and read a JSON reply. `body` is null when the reply is not JSON;
+ * `text` is the reply as sent, for the message of a failure.
+ */
+export async function postJson(port, apiPath, body) {
+  const res = await fetch(`http://127.0.0.1:${port}${apiPath}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const text = await res.text();
+  let parsed = null;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    // Not JSON: the caller reports `text`.
+  }
+  return { status: res.status, ok: res.ok, body: parsed, text };
 }
 
 /** The server's `{ error }` message out of a raw-bytes response. */

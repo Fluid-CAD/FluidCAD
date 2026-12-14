@@ -1,7 +1,6 @@
 import { existsSync, writeFileSync } from 'fs';
-import { basename, dirname, resolve } from 'path';
+import { dirname, resolve } from 'path';
 import open from 'open';
-import { findEntry } from '../lib/workspace.js';
 import {
   allConfigurationTargets,
   collectConfigurationExports,
@@ -9,16 +8,8 @@ import {
   parseConfigurationOptions,
 } from '../lib/export-configurations.js';
 import { DRAWING_PLANES, SVG_PAGE_HELP, drawingPlanesHelp, exportWarnings, parseDrawingOptions } from '../lib/export-drawing.js';
-import {
-  discoverInstance,
-  getFreePort,
-  getJson,
-  postForBuffer,
-  probeHealth,
-  responseError,
-  sleep,
-  startEphemeralServer,
-} from '../lib/server-client.js';
+import { parseIntegerOption, parseNumberOption } from '../lib/options.js';
+import { getJson, postForBuffer, responseError, sleep, withServer } from '../lib/server-client.js';
 
 /**
  * `fluidcad export step|stl|dxf|svg|png` — the export and screenshot HTTP APIs from a
@@ -35,6 +26,9 @@ const NAMED_VIEWS = [
   'iso-ftr', 'iso-fbr', 'iso-ftl', 'iso-fbl',
   'iso-btr', 'iso-bbr', 'iso-btl', 'iso-bbl',
 ];
+
+/** How the shared server resolution words its messages for this command. */
+const EXPORT_TASK = { verb: 'export', doing: 'exporting' };
 
 const STL_RESOLUTIONS = ['coarse', 'medium', 'fine', 'custom'];
 /** STL has no unit; slicers assume mm, so that is the default target. */
@@ -188,7 +182,7 @@ async function runShapeExport(format, opts, formatBody, nameSuffix = '') {
   const configurations = parseConfigurationOptions(opts);
   const configurationBody = configurations?.kind === 'one' ? { configuration: configurations.name } : {};
 
-  await withServer(opts, async (ctx) => {
+  await withServer(opts, EXPORT_TASK, async (ctx) => {
     const extension = `.${format}`;
     const assembly = isAssemblyFile(ctx.file);
     // No --shapes: an assembly exports as a whole — every instance where it
@@ -455,7 +449,7 @@ async function runPngExport(opts) {
   const configuration = parseConfigurationOptions(opts, { allowAll: false });
   const body = { ...screenshotBody(opts), ...(configuration ? { configuration: configuration.name } : {}) };
 
-  await withServer(opts, async (ctx) => {
+  await withServer(opts, EXPORT_TASK, async (ctx) => {
     const png = await capturePng(ctx, opts, body);
     const outPath = resolveOut(opts.out, ctx.modelName, '.png');
     writeOutput(outPath, png, `${body.view.kind === 'named' ? body.view.name : 'current'} view`);
@@ -536,104 +530,7 @@ async function waitForUiClient(ctx, opts, url) {
   }
 }
 
-// ─── Server resolution ──────────────────────────────────────────────────
-
-/**
- * Hand `run` a server to export from: the one already serving this workspace,
- * or a fresh one that dies with the command.
- */
-async function withServer(opts, run) {
-  const workspace = resolve(opts.workspace ?? process.cwd());
-  const timeoutMs = parseTimeout(opts.timeout);
-
-  const attachedPort = await resolveAttachedPort(workspace, opts.port);
-  if (attachedPort !== null) {
-    const served = await attachedModel(attachedPort, workspace, opts.entry);
-    return run({ mode: 'attached', port: attachedPort, workspace, timeoutMs, file: served.file, modelName: served.modelName });
-  }
-
-  const entry = findEntry(workspace, opts.entry);
-  const port = await getFreePort();
-  process.stderr.write(`Starting FluidCAD and rendering ${basename(entry)}...\n`);
-  const server = await startEphemeralServer({
-    workspacePath: workspace,
-    entry,
-    port,
-    deadlineAt: Date.now() + timeoutMs,
-  });
-
-  try {
-    return await run({
-      mode: 'ephemeral',
-      port,
-      workspace,
-      timeoutMs,
-      entry,
-      file: entry,
-      modelName: modelName(entry),
-    });
-  } finally {
-    server.kill();
-  }
-}
-
-async function resolveAttachedPort(workspace, portOption) {
-  if (portOption !== undefined) {
-    const port = parseIntegerOption(portOption, '--port', { min: 1, max: 65535 });
-    if (!(await probeHealth(port))) {
-      throw new Error(
-        `No FluidCAD server is responding on port ${port}. ` +
-          'Start one with `fluidcad serve`, or drop --port to let the CLI spawn its own.',
-      );
-    }
-    return port;
-  }
-  const instance = await discoverInstance(workspace);
-  return instance ? instance.port : null;
-}
-
-/**
- * The file the running server is serving and the output name derived from it
- * — that scene is what gets exported, whether or not `--entry` agrees.
- */
-async function attachedModel(port, workspace, entryOption) {
-  const summary = await getJson(port, '/api/scene/summary');
-  const served = summary.ok && typeof summary.body?.file === 'string' ? summary.body.file : null;
-
-  if (entryOption) {
-    const entry = findEntry(workspace, entryOption);
-    if (served && resolve(served) !== entry) {
-      process.stderr.write(
-        `Warning: a FluidCAD server is already running on port ${port} — exporting ${basename(served)}, ` +
-          `not ${basename(entry)}. Stop that server to export a different file.\n`,
-      );
-    }
-    const file = served ?? entry;
-    return { file, modelName: modelName(file) };
-  }
-  if (served) {
-    return { file: served, modelName: modelName(served) };
-  }
-  const entry = tryFindEntry(workspace);
-  return { file: entry, modelName: entry ? modelName(entry) : 'model' };
-}
-
-function tryFindEntry(workspace) {
-  try {
-    return findEntry(workspace);
-  } catch {
-    // Zero or several candidates: the running server's scene is what counts,
-    // and we only wanted a name for the output file.
-    return null;
-  }
-}
-
 // ─── Output ─────────────────────────────────────────────────────────────
-
-function modelName(filePath) {
-  const base = basename(filePath).replace(/\.(fluid|assembly|part)\.js$/i, '').replace(/\.js$/i, '');
-  return base || 'model';
-}
 
 function resolveOut(outOption, name, extension) {
   return outOption ? resolve(outOption) : resolve(process.cwd(), `${name}${extension}`);
@@ -646,39 +543,4 @@ function writeOutput(outPath, bytes, detail) {
   }
   writeFileSync(outPath, bytes);
   console.log(`Wrote ${outPath} (${bytes.length} bytes, ${detail})`);
-}
-
-// ─── Option parsing ─────────────────────────────────────────────────────
-
-function parseTimeout(value) {
-  const seconds = parseNumberOption(value, '--timeout', { min: 0, exclusive: true }) ?? 60;
-  return seconds * 1000;
-}
-
-function parseNumberOption(value, flag, { min, exclusive = false } = {}) {
-  if (value === undefined) {
-    return undefined;
-  }
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed)) {
-    throw new Error(`Invalid ${flag} "${value}": expected a number.`);
-  }
-  if (min !== undefined && (exclusive ? parsed <= min : parsed < min)) {
-    throw new Error(`Invalid ${flag} "${value}": expected a number ${exclusive ? 'greater than' : 'of at least'} ${min}.`);
-  }
-  return parsed;
-}
-
-function parseIntegerOption(value, flag, { min, max } = {}) {
-  if (value === undefined) {
-    return undefined;
-  }
-  const parsed = Number(value);
-  if (!Number.isInteger(parsed)) {
-    throw new Error(`Invalid ${flag} "${value}": expected a whole number.`);
-  }
-  if ((min !== undefined && parsed < min) || (max !== undefined && parsed > max)) {
-    throw new Error(`Invalid ${flag} "${value}": expected a whole number between ${min} and ${max}.`);
-  }
-  return parsed;
 }

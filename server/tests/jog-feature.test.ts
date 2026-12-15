@@ -623,7 +623,7 @@ describe('through the real engine', () => {
 
     const refused = await post(`${base}/feature-ghost`, { feature: 'jog', line: [lineRef], offset: 3 });
     expect(refused.status).toBe(422);
-    expect(refused.body).toMatchObject({ success: false, surface: true, reason: 'The offset is too small for two bends of this radius and angle (minimum 4 mm).' });
+    expect(refused.body).toMatchObject({ success: false, surface: true, reason: 'The offset must be more than 4 mm for two bends of this radius and angle.' });
   });
 
   it('writes the jog of the picked sketch line and builds it: the narrow side steps up, the plate keeps its flat length', async () => {

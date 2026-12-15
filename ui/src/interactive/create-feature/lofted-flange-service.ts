@@ -45,8 +45,10 @@ export type LoftedFlangeHooks = FlangeHooks;
  * statement, as the Tab dialog does.
  *
  * The transition previews as added material once both profiles are chosen
- * and the fields read; an engine refusal (one profile open and the other
- * closed, profiles on one plane) shows in the dialog and holds Apply. Each
+ * and the fields read; a field that does not read (a count of 0) refuses
+ * the preview in the words Apply would use, and an engine refusal (one
+ * profile open and the other closed, profiles on one plane) shows in the
+ * dialog and holds Apply. Each
  * preview answers where the sheet is split, which the marker on the model
  * draws ({@link getRipMarker}: it is a `RipMarkerHost`), and what a region
  * asked rolled that stays faceted is told, shown as a note. A timeline
@@ -178,7 +180,7 @@ export class LoftedFlangeFeatureService extends OperandRowService<never, LoftedF
     }
     const values = this.panel.read();
     if ('error' in values) {
-      return values;
+      return { ...values, refusesPreview: true };
     }
     return { ...values, ...profiles, rip: this.panel.rip.createValue() };
   }
@@ -210,7 +212,7 @@ export class LoftedFlangeFeatureService extends OperandRowService<never, LoftedF
     }
     const values = this.panel.read();
     if ('error' in values) {
-      return values;
+      return { ...values, refusesPreview: true };
     }
     const { thickness: _thickness, ...options } = values;
     return {

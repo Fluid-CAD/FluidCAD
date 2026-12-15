@@ -276,6 +276,20 @@ describe('FlatViewPane', () => {
     expect(q('fixed-text').textContent!.trim()).toBe('Fixed: — (default)');
   });
 
+  it('a part rolled throughout names the feature it unrolls from, and says why the table has no row', () => {
+    const { pane, q } = mountPane();
+    pane.show();
+    pane.setData([lBracket({
+      label: 'Cone', bends: [], walls: [],
+      fixed: { wall: null, label: 'Lofted Flange 1', explicit: false, statement: null },
+    })], null);
+    expect(q('fixed-text').textContent!.trim()).toBe('Fixed: Lofted Flange 1 (default)');
+    expect(q('table-body').textContent).toContain('The part is rolled throughout: it has no flat wall and no bend line.');
+    // A plate keeps its own words.
+    pane.setData([lBracket({ bends: [] })], null);
+    expect(q('table-body').textContent).toContain('The part has no bends.');
+  });
+
   it('the buttons: extents toggle, Set, Export, close; armed shows the hint row', () => {
     const { pane, events, q } = mountPane();
     pane.show();

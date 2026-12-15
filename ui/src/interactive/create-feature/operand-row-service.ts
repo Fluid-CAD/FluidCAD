@@ -49,9 +49,10 @@ export type RowGhosts<R extends string, G extends R = never> =
 /**
  * What a tool answers in place of a request its own values keep from being
  * sent — a distance that does not read, or reads zero: the message Apply
- * shows. The statement preview and the curve wait until it is gone.
+ * shows. The statement preview and the curve wait until it is gone; with
+ * `refusesPreview` the dialog says it then too, as Apply would.
  */
-export type Blocked = { error: string };
+export type Blocked = { error: string; refusesPreview?: true };
 
 /**
  * The wire types of an operand-row tool, each carrying a row under its name

@@ -352,8 +352,8 @@ export class JogOps {
     if ('tooSmall' in layout) {
       const minimum = `${FoldOps.show(layout.tooSmall)} ${spec.unit}`;
       throw new BuildError(
-        `The offset is too small for two bends of this radius and angle (minimum ${minimum}).`,
-        `Use an offset over ${minimum}, or a smaller radius or angle.`,
+        `The offset must be more than ${minimum} for two bends of this radius and angle.`,
+        `Use an offset of more than ${minimum}, or a smaller radius or angle.`,
       );
     }
     return layout;

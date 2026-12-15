@@ -295,12 +295,14 @@ export class FlatViewPane {
     if (!view) {
       return;
     }
-    // No wall named: a part with no wall is fixed on its first bend; a failed part's own face may be the trouble.
+    // A part with no wall is fixed on its first bend, named by the feature that made it; a failed part's own face may be the trouble.
     const label = view.fixed.label ?? (view.error ? '—' : 'the first bend');
     this.fixedChip.textContent = view.fixed.explicit ? `Fixed: ${label}` : `Fixed: ${label} (default)`;
     this.fixedChip.title = view.fixed.explicit
       ? 'The wall a flatPattern() statement keeps fixed, the picked face on the bench. Delete its row in the History to go back to the default.'
-      : 'By default the first wall stays fixed, its sketch-plane side on the bench.';
+      : view.fixed.wall === null && !view.error
+        ? 'The part has no flat wall: it unrolls from its first bend.'
+        : 'By default the first wall stays fixed, its sketch-plane side on the bench.';
   }
 
   private renderTable(): void {
@@ -332,7 +334,9 @@ export class FlatViewPane {
       return;
     }
     if (bends.length === 0) {
-      this.tableBody.innerHTML = `<p class="px-3 py-2 text-xs text-base-content/50">The part has no bends.</p>`;
+      // A part with no flat wall is rolled throughout (a cone, a tube of arcs): it has bends, but no bend line to list.
+      const empty = view.walls.length === 0 ? 'The part is rolled throughout: it has no flat wall and no bend line.' : 'The part has no bends.';
+      this.tableBody.innerHTML = `<p class="px-3 py-2 text-xs text-base-content/50">${empty}</p>`;
       return;
     }
     // Stacked, the table sits beside the flat in half the width: the units go up to the headers.

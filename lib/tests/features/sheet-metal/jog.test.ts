@@ -336,7 +336,7 @@ describe("jog()", () => {
         const again = basePlate();
         jog(lineOnTop(again, [50, 0], [50, 60]), offset);
         expect(errorOf(render())).toBe(
-          "The offset is too small for two bends of this radius and angle (minimum 4 mm).\nHint: Use an offset over 4 mm, or a smaller radius or angle.");
+          "The offset must be more than 4 mm for two bends of this radius and angle.\nHint: Use an offset of more than 4 mm, or a smaller radius or angle.");
       }
     });
 
@@ -582,7 +582,7 @@ describe("jog()", () => {
       expect(small).toMatchObject({
         ok: false,
         surface: true,
-        reason: "The offset is too small for two bends of this radius and angle (minimum 4 mm).",
+        reason: "The offset must be more than 4 mm for two bends of this radius and angle.",
       });
       const off = buildFeatureGhost(scene, request([lineRef(near)]), DEFAULT_MESH_CONFIG);
       expect(off).toMatchObject({ ok: false, surface: true, reason: "The jog runs off the wall (needs 7.833 mm past the line, has 6 mm): use Fixed side Other." });

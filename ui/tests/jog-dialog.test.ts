@@ -560,7 +560,7 @@ describe('the Jog dialog — preview and the side that stays', () => {
   });
 
   it('shows a refusal the engine marks as the dialog\'s message, holding Apply, with no arrow and no minimum under the offset', async () => {
-    const REFUSAL = 'The offset is too small for two bends of this radius and angle (minimum 4 mm).';
+    const REFUSAL = 'The offset must be more than 4 mm for two bends of this radius and angle.';
     server.routes.set('api/feature-ghost', () => ({ success: false, surface: true, reason: REFUSAL }));
     const rig = mount();
     rig.service.enter();

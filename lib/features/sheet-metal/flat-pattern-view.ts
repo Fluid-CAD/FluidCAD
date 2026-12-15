@@ -72,6 +72,7 @@ export type FlatPatternView = {
   fixed: {
     /** The wall that stays fixed; null for a sheet with no wall. */
     wall: number | null;
+    /** The feature that built it ("Tab 1"); for a sheet with no wall, the one that built the bend it unrolls from. */
     label: string | null;
     /** Whether a `flatPattern()` statement chose it; false for the default. */
     explicit: boolean;
@@ -139,7 +140,9 @@ export class FlatPatternViews {
         thickness: model.thickness,
         fixed: {
           wall: fixedWall,
-          label: fixedWall !== null ? labelOf(model.walls[fixedWall].feature) : null,
+          label: fixedWall !== null
+            ? labelOf(model.walls[fixedWall].feature)
+            : model.bends.length > 0 ? labelOf(model.bends[0].feature) : null,
           explicit: settings !== null && settings.getChoice()?.face != null,
           statement: settings?.getSourceLocation() ?? null,
         },

@@ -596,6 +596,29 @@ describe('Lofted Flange — what the preview says', () => {
     expect(applies()).toHaveLength(1);
   });
 
+  it('refuses a value Apply would refuse in the preview, in its words, until the value reads', async () => {
+    const rig = mount();
+    rig.service.enter();
+    await rig.pickBoth();
+    rig.tab('facet-tabs', 'Count');
+    await preview();
+    expect(lastGhost()).toMatchObject({ facets: 12 });
+    const asked = { previews: sent('api/apply-feature').length, ghosts: server.count('api/feature-ghost') };
+    rig.type('facets', '0');
+    await preview();
+    // Nothing asked of the engine, and the dialog says what Apply says.
+    expect(rig.message()).toBe('The number of facets must be at least 1.');
+    expect(sent('api/apply-feature')).toHaveLength(asked.previews);
+    expect(server.count('api/feature-ghost')).toBe(asked.ghosts);
+    await rig.apply();
+    expect(applies()).toEqual([]);
+    expect(rig.message()).toBe('The number of facets must be at least 1.');
+    rig.type('facets', '3');
+    await preview();
+    expect(rig.message()).toBe('');
+    expect(lastGhost()).toMatchObject({ facets: 3 });
+  });
+
   it('shows what a region asked rolled that stays faceted is told, as a note that holds nothing', async () => {
     const warning = 'A curved region is no cone: it stays faceted.';
     server.routes.set('api/feature-ghost', (body) => answered([0, -50, 0], body.rolled ? { warning } : {})());

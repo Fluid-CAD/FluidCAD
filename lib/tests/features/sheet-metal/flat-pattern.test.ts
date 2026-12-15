@@ -4,9 +4,11 @@ import sheetMetal from "../../../core/sheet-metal/sheet-metal.js";
 import tab from "../../../core/sheet-metal/tab.js";
 import flange from "../../../core/sheet-metal/flange.js";
 import flatPattern from "../../../core/sheet-metal/flat-pattern.js";
+import loftedFlange from "../../../core/sheet-metal/lofted-flange.js";
 import part from "../../../core/part.js";
 import sketch from "../../../core/sketch.js";
 import extrude from "../../../core/extrude.js";
+import plane from "../../../core/plane.js";
 import { circle } from "../../../core/2d/index.js";
 import type { SceneObject } from "../../../common/scene-object.js";
 import type { Scene } from "../../../rendering/scene.js";
@@ -246,6 +248,19 @@ describe("flatPattern()", () => {
       expect(view.size).toBeNull();
       // The pane still names the wall that would stay fixed: the first one, by default.
       expect(view.fixed).toMatchObject({ wall: 0, label: 'Tab 1', explicit: false });
+    });
+
+    it("a part that is one rolled cone is fixed on the lofted flange that made it, with no bend line to list", () => {
+      sheetMetal(T);
+      const a = sketch("xy", () => { circle([0, 0], 100); });
+      const b = sketch(plane("xy", { offset: 80 }), () => { circle([0, 0], 60); });
+      (loftedFlange(a as Chain, b as Chain) as Chain).rolled();
+      const [view] = FlatPatternViews.of(render(), 'mm');
+      expect(view.error).toBeNull();
+      // No wall: the flat unrolls from the cone; the cone has no bend line, so no row.
+      expect(view.fixed).toMatchObject({ wall: null, label: 'Lofted Flange 1', explicit: false });
+      expect(view.walls).toEqual([]);
+      expect(view.bends).toEqual([]);
     });
   });
 });

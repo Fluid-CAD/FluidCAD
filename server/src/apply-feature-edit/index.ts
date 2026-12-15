@@ -187,12 +187,6 @@ export {
   type UnbendEditOptions,
 } from './features/unbend.ts';
 export {
-  FLAT_PATTERN_CALLEE,
-  renderFlatPatternStatement,
-  validFlatPatternOptions,
-  type FlatPatternEditOptions,
-} from './features/flat-pattern.ts';
-export {
   HOLE_FITS,
   HoleRefSlots,
   renderHolePlacementExprs,

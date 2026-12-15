@@ -37,7 +37,7 @@ import {
   setPartAppearance,
   setProjectUnit,
 } from './api';
-import type { FlatExportRequestBody, FlatExportResult, FlatExportTable, FlatLayerOverrides, FlatPatternView } from './api';
+import type { FlatExportRequestBody, FlatExportResult, FlatExportTable, FlatFaceRequest, FlatLayerOverrides, FlatPatternView } from './api';
 import type { CatalogParamValue, ConfigurationEditResult, ConfigurationSourceTable, ConfigurationTableCommit, EdgeProperties, EditorHistoryResult, ExportRequestBody, ExportResult, FaceProperties, Material, MeasureEntityRef, MeasureResult, MoveToPartResult, PartProperties, PauseAfterOptions, PauseAfterResult, RemoveFeaturePreview, RemoveFeatureResult, SetUnitResult, ShapeProperties, SourceLocation, SourceLocationParam, UserPreferences } from './api';
 import type { EngineClient, EngineEditorClient } from './engine-client';
 import type { LengthUnit } from './units/units';
@@ -204,8 +204,8 @@ export class HttpEngineClient implements EngineClient {
     return exportShapes(body);
   }
 
-  getFlatPatterns(signal?: AbortSignal): Promise<FlatPatternView[] | null> {
-    return getFlatPatterns(signal);
+  getFlatPatterns(signal?: AbortSignal, fixed?: readonly FlatFaceRequest[]): Promise<FlatPatternView[] | null> {
+    return getFlatPatterns(signal, fixed);
   }
 
   getFlatExportLayers(): Promise<FlatExportTable | null> {

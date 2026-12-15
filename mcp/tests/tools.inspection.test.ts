@@ -153,7 +153,11 @@ describe('resolveClient', () => {
 });
 
 describe('inspection tools (unit)', () => {
+  /** Whether the scene holds the tray alone: `face` then needs no `shapeId`. */
+  let onePart = false;
+
   beforeEach(async () => {
+    onePart = false;
     fakePort = await startFakeServer({
       '/api/scene/summary': () => ({
         status: 200,
@@ -296,27 +300,47 @@ describe('inspection tools (unit)', () => {
           },
         };
       },
-      '/api/flat-pattern': () => ({
-        status: 200,
-        body: {
-          parts: [
-            {
-              shapeId: 'sh-2', partName: 'Tray', label: 'Tray', unit: 'mm', thickness: 2,
-              fixed: { wall: 0, label: 'Tab 1', explicit: true, statement: { filePath: '/w/tray.part.js', line: 31, column: 3 } },
-              error: null, size: { width: 133.1106, height: 93.1106 }, area: 10997.1082,
-              loops: [[[0, 0], [133.1106, 0]]], cuts: [],
-              walls: [{ id: 0, label: 'Tab 1', loops: [], faces: [1, 2] }, { id: 1, label: 'Flange 1', loops: [], faces: [3, 4] }],
-              bends: [{ id: 0, number: 1, angle: 90, direction: 'up', radius: 2, kFactor: 0.45, allowance: 4.5553, length: 44, lines: [[[0, 0], [0, 44]]], extents: [], loops: [], faces: [5, 6] }],
-            },
-            {
-              shapeId: 'sh-9', partName: null, label: 'Tab 3', unit: 'mm', thickness: 2,
-              fixed: { wall: 0, label: 'Tab 3', explicit: false, statement: null },
-              error: { reason: 'overlap', message: 'This part cannot be unfolded: the flat pattern overlaps itself.\nHint: Shorten one.', hint: 'Shorten one.', faces: [2, 18] },
-              size: null, area: null, loops: [], cuts: [], walls: [], bends: [],
-            },
-          ],
-        },
-      }),
+      '/api/flat-pattern': (req) => {
+        const asked = new URL(req.url ?? '', 'http://x').searchParams.get('fixed');
+        const fixed: { part?: string; face: number }[] = asked ? JSON.parse(asked) : [];
+        const onTray = fixed.find((face) => face.part === 'sh-2');
+        if (onTray && onTray.face > 20) {
+          return { status: 400, body: { error: `Face ${onTray.face} is not a face of Tray: it has 21 faces, 0 to 20.` } };
+        }
+        // Face 4 is the flange's inside face; 5 a bend's.
+        const tray = onTray?.face === 5
+          ? {
+            fixed: { wall: null, label: null, explicit: true, face: null },
+            error: { reason: 'fixed-not-wall', message: 'This face is a bend, not a flat wall.\nHint: Pick the top or bottom face of a wall.', hint: 'Pick the top or bottom face of a wall.', faces: [5] },
+            size: null, area: null, bends: [],
+          }
+          : {
+            fixed: onTray
+              ? { wall: 1, label: 'Flange 1', explicit: true, face: { statement: { filePath: '/w/tray.part.js', line: 31, column: 3 }, wall: 0, side: 'b' } }
+              : { wall: 0, label: 'Tab 1', explicit: false, face: null },
+            error: null, size: { width: 133.1106, height: 93.1106 }, area: 10741.1082,
+            bends: [{ id: 0, number: 1, angle: 90, direction: onTray ? 'down' : 'up', radius: 2, kFactor: 0.45, allowance: 4.5553, length: 44, lines: [[[0, 0], [0, 44]]], extents: [], loops: [], faces: [5, 6] }],
+          };
+        return {
+          status: 200,
+          body: {
+            parts: [
+              {
+                shapeId: 'sh-2', partName: 'Tray', label: 'Tray', unit: 'mm', thickness: 2,
+                loops: [[[0, 0], [133.1106, 0]]], cuts: [],
+                walls: [{ id: 0, label: 'Tab 1', loops: [], faces: [1, 2] }, { id: 1, label: 'Flange 1', loops: [], faces: [3, 4] }],
+                ...tray,
+              },
+              ...(onePart ? [] : [{
+                shapeId: 'sh-9', partName: null, label: 'Tab 3', unit: 'mm', thickness: 2,
+                fixed: { wall: 0, label: 'Tab 3', explicit: false, face: null },
+                error: { reason: 'overlap', message: 'This part cannot be unfolded: the flat pattern overlaps itself.\nHint: Shorten one.', hint: 'Shorten one.', faces: [2, 18] },
+                size: null, area: null, loops: [], cuts: [], walls: [], bends: [],
+              }]),
+            ],
+          },
+        };
+      },
     });
     writeRegistry([entry()]);
   });
@@ -332,15 +356,16 @@ describe('inspection tools (unit)', () => {
       parts: [
         {
           shapeId: 'sh-2', label: 'Tray', unit: 'mm', thickness: 2,
-          fixed: { wall: 'Tab 1', explicit: true, statement: { line: 31 } },
-          size: { width: 133.1106, height: 93.1106 }, area: 10997.1082, walls: 2,
+          fixed: { wall: 'Tab 1', explicit: false },
+          size: { width: 133.1106, height: 93.1106 }, area: 10741.1082,
+          walls: [{ label: 'Tab 1', faces: [1, 2] }, { label: 'Flange 1', faces: [3, 4] }],
           bends: [{ number: 1, angle: 90, direction: 'up', radius: 2, kFactor: 0.45, allowance: 4.5553, length: 44 }],
           error: null,
         },
         {
           shapeId: 'sh-9', label: 'Tab 3', unit: 'mm', thickness: 2,
-          fixed: { wall: 'Tab 3', explicit: false, statement: null },
-          size: null, area: null, walls: 0, bends: [],
+          fixed: { wall: 'Tab 3', explicit: false },
+          size: null, area: null, walls: [], bends: [],
           error: { reason: 'overlap', message: 'This part cannot be unfolded: the flat pattern overlaps itself.\nHint: Shorten one.', hint: 'Shorten one.', faces: [2, 18] },
         },
       ],
@@ -362,6 +387,61 @@ describe('inspection tools (unit)', () => {
     expect(missing.details).toEqual({ parts: [{ shapeId: 'sh-2', label: 'Tray' }, { shapeId: 'sh-9', label: 'Tab 3' }] });
     const empty = await getFlatPattern({ shapeId: ' ' });
     expect(empty.ok === false && empty.code).toBe('invalid-input');
+  });
+
+  it('get_flat_pattern with `face` lays that face of the one part on the bench, for this call only', async () => {
+    const turned = await getFlatPattern({ shapeId: 'Tray', face: 4 });
+    expect(turned.ok).toBe(true);
+    if (!turned.ok) {
+      return;
+    }
+    // The face goes to the engine as a picked face of the part's solid.
+    expect(new URL(lastRequest!.url, 'http://x').searchParams.get('fixed')).toBe('[{"part":"sh-2","face":4}]');
+    const [part] = (turned.data as { parts: any[] }).parts;
+    expect((turned.data as { parts: any[] }).parts).toHaveLength(1);
+    expect(part.fixed).toEqual({ wall: 'Flange 1', explicit: true });
+    expect(part.bends[0].direction).toBe('down');
+    expect(part.area).toBe(10741.1082);
+    // Nothing is kept: the next call is the default again.
+    const after = await getFlatPattern({ shapeId: 'Tray' });
+    expect(lastRequest?.url).toBe('/api/flat-pattern');
+    expect(after.ok && (after.data as { parts: any[] }).parts[0].fixed).toEqual({ wall: 'Tab 1', explicit: false });
+  });
+
+  it('`face` needs one part: the scene\'s only one, or the one `shapeId` names', async () => {
+    const several = await getFlatPattern({ face: 4 });
+    expect(several.ok).toBe(false);
+    if (several.ok) {
+      return;
+    }
+    expect(several.code).toBe('invalid-input');
+    expect(several.message).toBe('`face` is a face of one part: pass `shapeId`. The scene holds 2 sheet metal parts.');
+    expect(several.details).toEqual({ parts: [{ shapeId: 'sh-2', label: 'Tray' }, { shapeId: 'sh-9', label: 'Tab 3' }] });
+    expect(lastRequest?.url).toBe('/api/flat-pattern');
+    onePart = true;
+    const only = await getFlatPattern({ face: 4 });
+    expect(only.ok && (only.data as { parts: any[] }).parts.map((part) => part.fixed)).toEqual([{ wall: 'Flange 1', explicit: true }]);
+    const missing = await getFlatPattern({ shapeId: 'Bracket', face: 4 });
+    expect(missing.ok === false && [missing.code, missing.message]).toEqual(['not-found', 'No sheet metal part "Bracket" in the scene.']);
+  });
+
+  it('`face` that is no wall\'s is the part\'s error, a face the part does not have and a value that is no index are refused', async () => {
+    const onBend = await getFlatPattern({ shapeId: 'sh-2', face: 5 });
+    expect(onBend.ok).toBe(true);
+    if (!onBend.ok) {
+      return;
+    }
+    expect((onBend.data as { parts: any[] }).parts[0]).toMatchObject({
+      fixed: { wall: null, explicit: true },
+      size: null,
+      error: { reason: 'fixed-not-wall', hint: 'Pick the top or bottom face of a wall.', faces: [5] },
+    });
+    const past = await getFlatPattern({ shapeId: 'sh-2', face: 99 });
+    expect(past.ok === false && [past.code, past.message]).toEqual(['invalid-input', 'Face 99 is not a face of Tray: it has 21 faces, 0 to 20.']);
+    for (const face of [-1, 2.5]) {
+      const refused = await getFlatPattern({ shapeId: 'sh-2', face });
+      expect(refused.ok === false && refused.message).toBe('`face` must be the index of a face of the folded part: a whole number, 0 or more.');
+    }
   });
 
   it('interfere posts an empty body for the whole scene and returns the report', async () => {

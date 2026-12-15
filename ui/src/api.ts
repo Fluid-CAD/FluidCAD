@@ -9100,6 +9100,21 @@ export type FlatBendView = {
   faces: number[];
 };
 
+/**
+ * A face of a sheet metal part that lies on the bench, named so that it is
+ * found again after a rebuild: the statement that built its wall, which of
+ * that statement's walls, and the side. What an answer's `fixed.face`
+ * carries and the next request sends back. Never a scene id or a face
+ * index: those are new with every render.
+ */
+export type FlatFaceRef = { statement: { filePath: string; line: number; column: number }; wall: number; side: 'a' | 'b' };
+
+/** A face picked on the folded part, by its index among the faces of the part's solid (`part`: the solid's id). */
+export type FlatFacePick = { part?: string; face: number };
+
+/** The face a request puts on the bench for one part: just picked, or as an answer named it. */
+export type FlatFaceRequest = FlatFacePick | FlatFaceRef;
+
 /** One sheet metal part's flat pattern, seen from above with the fixed face on the bench — `GET /api/flat-pattern`. */
 export type FlatPatternView = {
   shapeId: string;
@@ -9107,7 +9122,12 @@ export type FlatPatternView = {
   label: string;
   unit: string;
   thickness: number;
-  fixed: { wall: number | null; label: string | null; explicit: boolean; statement: SourceLocation | null };
+  /**
+   * The wall that stays fixed: `explicit` when the request chose it (false
+   * for the default, the part's first wall), and then `face`, how the next
+   * request names that face.
+   */
+  fixed: { wall: number | null; label: string | null; explicit: boolean; face: FlatFaceRef | null };
   error: { reason: string; message: string; hint: string | null; faces: number[] } | null;
   size: { width: number; height: number } | null;
   area: number | null;
@@ -9143,6 +9163,8 @@ export type FlatExportRequestBody = {
   flat: true;
   /** The part's shape id or name; may be left out with one sheet metal part. */
   part?: string;
+  /** The face of that part that lies on the bench; left out, its first wall's. */
+  fixed?: FlatFaceRequest;
   /** Changes over the project's table, for this export only. */
   layers?: FlatLayerOverrides;
   strokeWidth?: number;
@@ -9151,18 +9173,27 @@ export type FlatExportRequestBody = {
 /** What a flat pattern export answers: the file, what the drawing had to approximate, and the part it unfolded. */
 export type FlatExportResult = ExportResult & { part: string | null; fileName: string | null };
 
-/** Every sheet metal part's flat pattern of the scene on screen; null when there is none to ask (no scene, an older engine). */
-export async function getFlatPatterns(signal?: AbortSignal): Promise<FlatPatternView[] | null> {
+/**
+ * Every sheet metal part's flat pattern of the scene on screen; null when
+ * there is none to ask (no scene, an older engine). `fixed` puts a face on
+ * the bench for the parts it names, at most one a part; the server keeps
+ * none of it, so every request says it again. Throws with the server's
+ * reason when a picked face is not in the scene (a 400).
+ */
+export async function getFlatPatterns(signal?: AbortSignal, fixed: readonly FlatFaceRequest[] = []): Promise<FlatPatternView[] | null> {
+  const query = fixed.length > 0 ? `?fixed=${encodeURIComponent(JSON.stringify(fixed))}` : '';
+  let res: Response;
   try {
-    const res = await fetch('api/flat-pattern', { signal });
-    if (!res.ok) {
-      return null;
-    }
-    const body = await res.json();
-    return Array.isArray(body?.parts) ? body.parts : null;
+    res = await fetch(`api/flat-pattern${query}`, { signal });
   } catch {
     return null;
   }
+  const body = await res.json().catch(() => null);
+  if (res.status === 400) {
+    // A face the scene cannot find: the reason is for whoever picked it.
+    throw new Error(body?.error || 'The face could not be found in the model.');
+  }
+  return res.ok && Array.isArray(body?.parts) ? body.parts : null;
 }
 
 /** The layer table the flat pattern export uses; null when the server cannot say. */
@@ -9201,24 +9232,6 @@ export async function exportFlatPattern(body: FlatExportRequestBody): Promise<Fl
     part: part ? decodeURIComponent(part) : null,
     fileName,
   };
-}
-
-/**
- * The flat pane's "Set": writes `flatPattern(<face>)` at the end of the
- * part — that face's wall stays fixed, the face on the bench — replacing the
- * part's statement at `replace` when it has one.
- */
-export async function applyFlatPattern(options: {
-  face: { shapeId: string; sub: { type: 'face'; index: number } };
-  replace?: { line: number; column: number } | null;
-  preview?: boolean;
-}): Promise<ApplyFeatureResponse> {
-  return postApplyFeature({
-    feature: 'flat-pattern',
-    face: options.face,
-    replace: options.replace ?? null,
-    preview: options.preview,
-  });
 }
 
 /**

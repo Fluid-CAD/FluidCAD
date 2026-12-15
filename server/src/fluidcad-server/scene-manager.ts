@@ -6,6 +6,7 @@ import type {
   AssemblySolution,
   ExportOptions,
   ExportResult,
+  FlatFaceRequest,
   FlatPatternExportOutcome,
   FlatPatternExportRequest,
   FlatPatternView,
@@ -259,8 +260,9 @@ export type SceneManager = {
     options: ExportOptions & { name: string; livePoses?: AssemblyExportPose[] },
   ): AssemblyExportOutcome;
   // Optional: may predate flat patterns. Every sheet metal part's flat
-  // pattern, as the flat pane draws it and the bend table lists it.
-  flatPatterns?(scene: any): FlatPatternView[];
+  // pattern, as the flat pane draws it and the bend table lists it, with
+  // the faces the request puts on the bench (`fixed`, at most one a part).
+  flatPatterns?(scene: any, fixed?: readonly FlatFaceRequest[]): FlatPatternView[];
   // Optional: may predate flat patterns. One part's flat pattern as a DXF
   // or SVG, or why it cannot be written.
   exportFlatPattern?(scene: any, request: FlatPatternExportRequest): FlatPatternExportOutcome;

@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import { FlatFaceRequests } from '../../../lib/dist/features/sheet-metal/flat-face-request.js';
+import type { FlatFaceRequest } from '../../../lib/dist/features/sheet-metal/flat-face-request.js';
 import { FlatLayers } from '../../../lib/dist/io/drawing/flat-layers.js';
 import type { FlatLayerOverrides } from '../../../lib/dist/io/drawing/flat-layers.js';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
@@ -22,6 +24,28 @@ export function projectFlatLayers(workspacePath: string): { layers: FlatLayerOve
 }
 
 /**
+ * The faces a request puts on the bench, from the `fixed` query parameter:
+ * a JSON list, URL-encoded. Empty when it is absent; `error` says what is
+ * wrong with one that does not read.
+ */
+export function fixedFacesOf(raw: unknown): { fixed: FlatFaceRequest[] } | { error: string } {
+  if (raw === undefined || raw === '') {
+    return { fixed: [] };
+  }
+  if (typeof raw !== 'string') {
+    return { error: 'fixed: send it once, as a JSON list.' };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { error: 'fixed: it is not JSON.' };
+  }
+  const problem = FlatFaceRequests.check(parsed);
+  return problem ? { error: `fixed: ${problem}` } : { fixed: parsed as FlatFaceRequest[] };
+}
+
+/**
  * The flat pane's data and the export's layer table (step 15).
  *
  * - `GET /api/flat-pattern` — every sheet metal part of the current scene
@@ -31,6 +55,20 @@ export function projectFlatLayers(workspacePath: string): { layers: FlatLayerOve
  *   that cannot be unfolded with the faces to show. Parts that are not
  *   sheet metal are left out. The engine caches the patterns, so the pane
  *   asks again after every render.
+ *
+ *   The face on the bench is the request's to say, in `fixed`: a JSON list
+ *   (URL-encoded) with at most one face a part. A face is picked on the
+ *   folded part, `{ "part": <shape id or name>, "face": <index> }` (`part`
+ *   may be left out with one sheet metal part), or named as an answer
+ *   named it in `fixed.face`: `{ "statement": { filePath, line, column },
+ *   "wall": <n>, "side": "a" | "b" }`, which finds the same wall after a
+ *   rebuild. Without it each part lies on its first wall. The server keeps
+ *   none of it. A part's answer says in `fixed` which wall stays fixed,
+ *   whether the request chose it (`explicit`) and how to name the face
+ *   again (`face`); a named face whose wall is gone chooses nothing, so
+ *   its part answers with the default and `explicit: false`. A picked face
+ *   that is no wall's is that part's `error` (`fixed-not-wall`); a part or
+ *   a face the scene does not have is a 400.
  * - `GET /api/project/flat-export` — the layer table the export uses: the
  *   resolved rows (`layers`), the project's saved changes (`overrides`) and
  *   the defaults.
@@ -41,15 +79,24 @@ export function projectFlatLayers(workspacePath: string): { layers: FlatLayerOve
 export function createFlatPatternRouter(fluidCadServer: Pick<FluidCadServer, 'getFlatPatterns'>, workspacePath: string): Router {
   const router = Router();
 
-  router.get('/flat-pattern', (_req, res) => {
+  router.get('/flat-pattern', (req, res) => {
+    const asked = fixedFacesOf(req.query.fixed);
+    if ('error' in asked) {
+      res.status(400).json({ error: asked.error });
+      return;
+    }
     try {
-      const parts = fluidCadServer.getFlatPatterns();
+      const parts = fluidCadServer.getFlatPatterns(asked.fixed);
       if (parts === null) {
         res.status(404).json({ error: 'No active scene, or an engine that predates flat patterns.' });
         return;
       }
       res.json({ parts });
     } catch (err: any) {
+      if (err?.name === 'FlatFaceRequestError') {
+        res.status(400).json({ error: err.message, ...(Array.isArray(err.parts) ? { parts: err.parts } : {}) });
+        return;
+      }
       res.status(500).json({ error: err?.message || String(err) });
     }
   });

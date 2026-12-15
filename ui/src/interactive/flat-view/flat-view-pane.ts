@@ -6,9 +6,11 @@ import { FLAT_COLORS, FlatSvg, type FlatRegion, type FlatViewBox } from './flat-
 /** What the pane asks of whoever owns it. */
 export type FlatViewPaneEvents = {
   onClose?: () => void;
-  /** "Set": arm the pick of the face that lies on the bench. */
+  /** "Set Face": arm the pick of the face that lies on the bench. */
   onSet?: () => void;
   onCancelSet?: () => void;
+  /** "Reset": back to the default face. */
+  onReset?: () => void;
   onExport?: () => void;
   onToggleExtents?: (on: boolean) => void;
   /** A wall or bend under the pointer, in the drawing or the table; null when it leaves. */
@@ -18,7 +20,7 @@ export type FlatViewPaneEvents = {
   onTableCollapsed?: (collapsed: boolean) => void;
 };
 
-const BUTTON = 'btn btn-ghost btn-square btn-xs text-base-content/60 hover:text-base-content';
+const BUTTON = 'btn btn-ghost btn-square btn-xs shrink-0 text-base-content/60 hover:text-base-content';
 
 const ICON_FIT = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg>';
 const ICON_EXTENTS = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M5 2v12M11 2v12"/><path d="M8 2v12" stroke-dasharray="2 2"/></svg>';
@@ -28,7 +30,8 @@ const ICON_CHEVRON = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor"
 /**
  * The flat pane: the part's flat pattern seen from above with the fixed face
  * on the bench, read-only. Its chrome — the title, the part select, the Fixed
- * chip with Set, the extents, fit, export and close buttons — the drawing
+ * chip with Set Face (and Reset once a face is set), the extents, fit, export
+ * and close buttons — the drawing
  * (pan by dragging, zoom with the wheel, fit), its legend, and the bend table
  * docked under the flat (beside it when the panes are stacked), collapsible
  * to its header line. Pure DOM: the owner feeds it the data and does what
@@ -37,11 +40,14 @@ const ICON_CHEVRON = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor"
 export class FlatViewPane {
   readonly root: HTMLDivElement;
   private readonly partSelect: HTMLSelectElement;
+  private readonly readOnlyTag: HTMLElement;
   private readonly fixedChip: HTMLSpanElement;
   private readonly setButton: HTMLButtonElement;
+  private readonly resetButton: HTMLButtonElement;
   private readonly extentsButton: HTMLButtonElement;
   private readonly armedRow: HTMLDivElement;
   private readonly messageRow: HTMLDivElement;
+  private readonly noticeRow: HTMLDivElement;
   private readonly body: HTMLDivElement;
   private readonly drawing: HTMLDivElement;
   private readonly svg: SVGSVGElement;
@@ -57,6 +63,8 @@ export class FlatViewPane {
 
   private views: FlatPatternView[] = [];
   private view: FlatPatternView | null = null;
+  /** A face is set for the part on screen: Reset shows. */
+  private faceSet = false;
   private extents = true;
   private highlight: FlatRegion | null = null;
   private box: FlatViewBox | null = null;
@@ -72,13 +80,14 @@ export class FlatViewPane {
     this.root.dataset.ref = 'flat-pane';
     this.root.innerHTML = `
       <div class="flex items-center gap-2 px-3 h-10 shrink-0 border-b border-base-content/10">
-        <span class="text-sm font-medium text-base-content/90">Flat pattern</span>
-        <span class="text-[10px] uppercase tracking-wide text-base-content/45 border border-base-content/15 rounded px-1.5 py-[1px]">Read-only</span>
-        <select data-ref="part" class="select select-xs select-bordered max-w-[11rem] hidden" title="The sheet metal part shown"></select>
-        <span class="flex-1"></span>
-        <span data-ref="fixed-chip" class="inline-flex items-center gap-1.5 text-xs text-base-content/70 border border-base-content/15 rounded-full pl-2 pr-1 h-6">
-          <span data-ref="fixed-text" class="truncate max-w-[12rem]"></span>
-          <button data-ref="set" type="button" class="btn btn-xs h-5 min-h-0 px-2 rounded-full btn-ghost text-primary" title="Pick the face that lies on the bench: its wall stays fixed">Set</button>
+        <span class="text-sm font-medium text-base-content/90 whitespace-nowrap shrink-0">Flat pattern</span>
+        <span data-ref="read-only" class="text-[10px] uppercase tracking-wide text-base-content/45 border border-base-content/15 rounded px-1.5 py-[1px] whitespace-nowrap shrink-0">Read-only</span>
+        <select data-ref="part" class="select select-xs select-bordered w-auto max-w-[11rem] min-w-[5rem] shrink-[3] hidden" title="The sheet metal part shown"></select>
+        <span class="flex-1 min-w-0"></span>
+        <span data-ref="fixed-chip" class="inline-flex items-center gap-1.5 min-w-0 shrink text-xs text-base-content/70 border border-base-content/15 rounded-full pl-2 pr-1 h-6">
+          <span data-ref="fixed-text" class="truncate max-w-[12rem] min-w-[3rem]"></span>
+          <button data-ref="set" type="button" class="btn btn-xs h-5 min-h-0 px-2 rounded-full btn-ghost text-primary whitespace-nowrap shrink-0" title="Pick the face that lies on the bench: its wall stays fixed">Set Face</button>
+          <button data-ref="reset" type="button" class="hidden btn btn-xs h-5 min-h-0 px-2 rounded-full btn-ghost text-base-content/60 hover:text-base-content shrink-0" title="Back to the default: the first wall, its sketch-plane side on the bench">Reset</button>
         </span>
         <button data-ref="extents" type="button" class="${BUTTON}" title="Bend extents" aria-pressed="true"><span class="[&>svg]:size-4">${ICON_EXTENTS}</span></button>
         <button data-ref="fit" type="button" class="${BUTTON}" title="Fit the flat to the pane"><span class="[&>svg]:size-4">${ICON_FIT}</span></button>
@@ -90,6 +99,7 @@ export class FlatViewPane {
         <button data-ref="cancel-set" type="button" class="btn btn-ghost btn-xs h-5 min-h-0">Cancel</button>
       </div>
       <div data-ref="message" class="hidden px-3 py-1.5 text-xs text-error border-b border-base-content/10"></div>
+      <div data-ref="notice" class="hidden px-3 py-1.5 text-xs text-warning border-b border-base-content/10"></div>
       <div data-ref="body" class="flex-1 min-h-0 flex flex-col">
         <div data-ref="drawing" class="relative flex-1 min-h-[120px] min-w-0 overflow-hidden cursor-grab">
           <svg data-ref="svg" class="absolute inset-0 w-full h-full text-base-content" xmlns="http://www.w3.org/2000/svg">
@@ -121,11 +131,14 @@ export class FlatViewPane {
 
     const ref = <T extends Element>(name: string) => this.root.querySelector<T>(`[data-ref="${name}"]`)!;
     this.partSelect = ref('part');
+    this.readOnlyTag = ref('read-only');
     this.fixedChip = ref('fixed-text');
     this.setButton = ref('set');
+    this.resetButton = ref('reset');
     this.extentsButton = ref('extents');
     this.armedRow = ref('armed');
     this.messageRow = ref('message');
+    this.noticeRow = ref('notice');
     this.body = ref('body');
     this.drawing = ref('drawing');
     this.svg = ref('svg');
@@ -145,6 +158,7 @@ export class FlatViewPane {
     ref<HTMLButtonElement>('export').addEventListener('click', () => this.events.onExport?.());
     ref<HTMLButtonElement>('cancel-set').addEventListener('click', () => this.events.onCancelSet?.());
     this.setButton.addEventListener('click', () => this.events.onSet?.());
+    this.resetButton.addEventListener('click', () => this.events.onReset?.());
     this.extentsButton.addEventListener('click', () => {
       this.setExtents(!this.extents);
       this.events.onToggleExtents?.(this.extents);
@@ -213,15 +227,28 @@ export class FlatViewPane {
     return this.extents;
   }
 
-  /** The Set pick is armed: the hint row shows and Set reads as pressed. */
+  /** The Set Face pick is armed: the hint row shows and Set Face reads as pressed. */
   setArmed(armed: boolean): void {
     this.armedRow.classList.toggle('hidden', !armed);
     this.setButton.classList.toggle('btn-active', armed);
   }
 
+  /** Why a click was not taken as the face on the bench. */
   setMessage(text: string | null): void {
     this.messageRow.textContent = text ?? '';
     this.messageRow.classList.toggle('hidden', !text);
+  }
+
+  /**
+   * What the pane holds for the part on screen besides its flat: whether a
+   * face is set for it (Reset shows), and a line to tell — the wall of the
+   * face that was set is gone, so the flat is on the default again.
+   */
+  setFace(state: { set: boolean; notice: string | null }): void {
+    this.faceSet = state.set;
+    this.noticeRow.textContent = state.notice ?? '';
+    this.noticeRow.classList.toggle('hidden', !state.notice);
+    this.renderChrome();
   }
 
   /** Stacked under the model on a narrow window: the table sits beside the flat. */
@@ -283,6 +310,8 @@ export class FlatViewPane {
       this.partSelect.appendChild(option);
     }
     this.partSelect.classList.toggle('hidden', this.views.length < 2);
+    // The part select takes the Read-only tag's room: the title bar holds Set Face and Reset on one line.
+    this.readOnlyTag.classList.toggle('hidden', this.views.length >= 2);
     if (this.view) {
       this.partSelect.value = this.view.shapeId;
     }
@@ -291,7 +320,9 @@ export class FlatViewPane {
   private renderChrome(): void {
     const view = this.view;
     const chip = this.fixedChip.parentElement!;
+    // The chip's own display goes with it: `hidden` does not win over `inline-flex`.
     chip.classList.toggle('hidden', !view);
+    chip.classList.toggle('inline-flex', !!view);
     if (!view) {
       return;
     }
@@ -299,10 +330,11 @@ export class FlatViewPane {
     const label = view.fixed.label ?? (view.error ? '—' : 'the first bend');
     this.fixedChip.textContent = view.fixed.explicit ? `Fixed: ${label}` : `Fixed: ${label} (default)`;
     this.fixedChip.title = view.fixed.explicit
-      ? 'The wall a flatPattern() statement keeps fixed, the picked face on the bench. Delete its row in the History to go back to the default.'
+      ? 'The wall picked with Set Face stays fixed, the picked face on the bench. Kept while the file is open, not saved with it. Reset goes back to the default.'
       : view.fixed.wall === null && !view.error
         ? 'The part has no flat wall: it unrolls from its first bend.'
         : 'By default the first wall stays fixed, its sketch-plane side on the bench.';
+    this.resetButton.classList.toggle('hidden', !(view.fixed.explicit || this.faceSet));
   }
 
   private renderTable(): void {

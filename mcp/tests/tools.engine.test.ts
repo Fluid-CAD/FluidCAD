@@ -369,14 +369,39 @@ describe('export — a flat pattern (flat: true)', () => {
     expect(view.ok).toBe(false);
     if (view.ok) { return; }
     expect(view.code).toBe('invalid-input');
-    expect(view.message).toBe('`shapeIds`, `plane` do not apply to a flat pattern. It takes `part` and `layers`.');
+    expect(view.message).toBe('`shapeIds`, `plane` do not apply to a flat pattern. It takes `part`, `face` and `layers`.');
     const step = await exportShapes({ format: 'step', flat: true });
     expect(step.ok === false && step.message).toBe('A flat pattern is a DXF or an SVG: `format` must be "dxf" or "svg".');
     const page = await exportShapes({ format: 'dxf', flat: true, margin: 2 });
     expect(page.ok === false && page.message).toMatch(/describe an SVG's page/);
     const stray = await exportShapes({ format: 'dxf', shapeIds: ['sh-1'], plane: 'top', layers: { outer: { color: 3 } } });
-    expect(stray.ok === false && stray.message).toBe('`part` and `layers` describe a flat pattern: they need `flat: true`.');
+    expect(stray.ok === false && stray.message).toBe('`part`, `face` and `layers` describe a flat pattern: they need `flat: true`.');
+    const strayFace = await exportShapes({ format: 'dxf', shapeIds: ['sh-1'], plane: 'top', face: 3 });
+    expect(strayFace.ok === false && strayFace.message).toBe('`part`, `face` and `layers` describe a flat pattern: they need `flat: true`.');
     expect(requests.filter((r) => r.url === '/api/export')).toHaveLength(0);
+  });
+
+  it('`face` goes as the request\'s fixed face of the part exported; one that is no index is refused before anything is sent', async () => {
+    exportConfig.body = Buffer.from('0\nSECTION\n');
+    exportConfig.flatPart = 'Tray';
+    const turned = await exportShapes({ format: 'dxf', flat: true, part: 'Tray', face: 7 });
+    expect(turned.ok).toBe(true);
+    expect(exportConfig.lastBody).toEqual({ format: 'dxf', flat: true, part: 'Tray', fixed: { face: 7 } });
+    const alone = await exportShapes({ format: 'svg', flat: true, face: 0 });
+    expect(alone.ok).toBe(true);
+    expect(exportConfig.lastBody).toEqual({ format: 'svg', flat: true, fixed: { face: 0 } });
+    const sent = requests.filter((r) => r.url === '/api/export').length;
+    for (const face of [-1, 1.5, '3' as unknown as number]) {
+      const refused = await exportShapes({ format: 'dxf', flat: true, face });
+      expect(refused.ok === false && refused.message).toBe('`face` must be the index of a face of the folded part: a whole number, 0 or more.');
+    }
+    expect(requests.filter((r) => r.url === '/api/export')).toHaveLength(sent);
+    // A face that is no wall's: the engine's refusal comes back as it is.
+    exportConfig.status = 422;
+    exportConfig.contentType = 'application/json';
+    exportConfig.body = Buffer.from(JSON.stringify({ error: 'This face is a bend, not a flat wall.\nHint: Pick the top or bottom face of a wall.' }));
+    const onBend = await exportShapes({ format: 'dxf', flat: true, face: 5 });
+    expect(onBend.ok === false && onBend.message).toMatch(/HTTP 422: .*This face is a bend, not a flat wall\..*Pick the top or bottom face of a wall\./);
   });
 
   it('relays the engine\'s refusal, naming the parts when the scene holds several', async () => {

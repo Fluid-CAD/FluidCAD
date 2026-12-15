@@ -298,6 +298,8 @@ export type ExportInput = WorkspaceArg & {
   flat?: boolean;
   /** With `flat`: the sheet metal part, by shape id or part name; needed when the scene holds several. */
   part?: string;
+  /** With `flat`: the face of that part that lies on the bench, by its index among the folded solid's faces; the first wall's default without it. */
+  face?: number;
   /** With `flat`: layer changes per kind of line, over the project's table. */
   layers?: Record<string, Record<string, unknown>>;
 };
@@ -476,8 +478,8 @@ export async function exportShapes(input: ExportInput): Promise<ToolResult<Expor
   if (input.flat !== undefined && input.flat !== false) {
     return exportFlatPattern(input);
   }
-  if (input.part !== undefined || input.layers !== undefined) {
-    return err('invalid-input', '`part` and `layers` describe a flat pattern: they need `flat: true`.');
+  if (input.part !== undefined || input.layers !== undefined || input.face !== undefined) {
+    return err('invalid-input', '`part`, `face` and `layers` describe a flat pattern: they need `flat: true`.');
   }
   const formatName = input.format.toUpperCase();
   const drawing = DRAWING_FORMATS.includes(input.format);
@@ -586,7 +588,8 @@ export async function exportShapes(input: ExportInput): Promise<ToolResult<Expor
 /**
  * `flat: true`: a sheet metal part's flat pattern as a DXF or an SVG. The
  * server checks the layer changes and answers 400 with the parts' names
- * when the scene holds several and `part` names none.
+ * when the scene holds several and `part` names none. `face` goes as the
+ * request's `fixed`: a face of the part exported, picked by its index.
  */
 async function exportFlatPattern(input: ExportInput): Promise<ToolResult<ExportOutput>> {
   if (input.flat !== true) {
@@ -599,7 +602,7 @@ async function exportFlatPattern(input: ExportInput): Promise<ToolResult<ExportO
   if (stray.length > 0) {
     return err(
       'invalid-input',
-      `${stray.map((name) => `\`${name}\``).join(', ')} ${stray.length === 1 ? 'does' : 'do'} not apply to a flat pattern. It takes \`part\` and \`layers\`${input.format === 'svg' ? ', and `strokeWidth` and `margin`' : ''}.`,
+      `${stray.map((name) => `\`${name}\``).join(', ')} ${stray.length === 1 ? 'does' : 'do'} not apply to a flat pattern. It takes \`part\`, \`face\` and \`layers\`${input.format === 'svg' ? ', and `strokeWidth` and `margin`' : ''}.`,
     );
   }
   if (input.format !== 'svg' && (input.strokeWidth !== undefined || input.margin !== undefined)) {
@@ -607,6 +610,9 @@ async function exportFlatPattern(input: ExportInput): Promise<ToolResult<ExportO
   }
   if (input.part !== undefined && (typeof input.part !== 'string' || input.part.trim() === '')) {
     return err('invalid-input', '`part` must be a sheet metal part\'s shape id or name.');
+  }
+  if (input.face !== undefined && (!Number.isInteger(input.face) || input.face < 0)) {
+    return err('invalid-input', '`face` must be the index of a face of the folded part: a whole number, 0 or more.');
   }
   if (input.layers !== undefined && (typeof input.layers !== 'object' || input.layers === null || Array.isArray(input.layers))) {
     return err('invalid-input', '`layers` must be an object keyed by kind of line: outer, inner, bend-up, bend-down, bend-extent.');
@@ -618,6 +624,7 @@ async function exportFlatPattern(input: ExportInput): Promise<ToolResult<ExportO
     format: input.format,
     flat: true,
     ...(input.part !== undefined ? { part: input.part } : {}),
+    ...(input.face !== undefined ? { fixed: { face: input.face } } : {}),
     ...(input.layers !== undefined ? { layers: input.layers } : {}),
     ...(input.strokeWidth !== undefined ? { strokeWidth: input.strokeWidth } : {}),
     ...(input.margin !== undefined ? { margin: input.margin } : {}),

@@ -41,7 +41,6 @@ import { renderJogStatement } from '../features/jog.ts';
 import { renderCreatedHem } from '../features/hem.ts';
 import { renderCreatedCutout } from '../features/cutout.ts';
 import { renderCreatedRebend, renderCreatedUnbend } from '../features/unbend.ts';
-import { FLAT_PATTERN_CALLEE, renderFlatPatternStatement } from '../features/flat-pattern.ts';
 import { renderSheetMetalRulesStatement, SHEET_METAL_RULES_CALLEE } from '../features/sheet-metal-rules.ts';
 import { renderWrapStatement } from '../features/wrap.ts';
 import { partToolCallee } from '../parse/parsed-statement.ts';
@@ -72,9 +71,6 @@ export function statementCallee(spec: ApplyFeatureEditSpec): string {
   }
   if (spec.feature === 'lofted-flange') {
     return LOFTED_FLANGE_CALLEE;
-  }
-  if (spec.feature === 'flat-pattern') {
-    return FLAT_PATTERN_CALLEE;
   }
   return partToolCallee(spec.feature) ?? spec.feature;
 }
@@ -188,9 +184,6 @@ export function buildStatement(
   }
   if (spec.feature === 'rebend') {
     return renderCreatedRebend(spec.rebend!, i => bindings[i].varName);
-  }
-  if (spec.feature === 'flat-pattern') {
-    return renderFlatPatternStatement(spec.parts, i => bindings[i].varName);
   }
   if (spec.feature === COMPOSITE_CURVE_FEATURE) {
     return renderCompositeCurveStatement(spec.compositeCurve!, spec.parts, i => bindings[i].varName);

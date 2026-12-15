@@ -75,6 +75,110 @@ export function carryShownKeys(
 }
 
 /**
+ * The rows of a file that stand for a statement the code wrote, one a
+ * statement, in the order they are written. A statement's own selections
+ * (`flange(20, base.endEdges())` lists the edges it picked as a `select` row
+ * at the flange's place), the objects that only serve another's build, and
+ * what is drawn inside a sketch are left out; a repeat's copies share its
+ * call site, and the repeat stands for them.
+ */
+function statementRowsIn(filePath: string, rows: SceneObjectRender[]): SceneObjectRender[] {
+  const byId = new Map(rows.map(row => [row.id, row]));
+  const seen = new Set<string>();
+  return rows.filter(row => {
+    if (row.internal === true || row.type === 'select' || row.sourceLocation?.filePath !== filePath) {
+      return false;
+    }
+    if (row.parentId && byId.get(row.parentId)?.type === 'sketch') {
+      return false;
+    }
+    const key = `${row.sourceLocation.line}:${row.sourceLocation.column}`;
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
+}
+
+/**
+ * The row of the statement written at `loc`: for a repeat the repeat
+ * itself, its copies coming after it. Undefined when no statement is there.
+ */
+export function statementRowAt(loc: SourceLocation, rows: SceneObjectRender[]): SceneObjectRender | undefined {
+  return statementRowsIn(loc.filePath, rows)
+    .find(row => row.sourceLocation!.line === loc.line && row.sourceLocation!.column === loc.column);
+}
+
+/**
+ * How much two rows of one type read as the same statement: one for being
+ * of that type, four for the name the user gave both, up to two for their
+ * values — the share of them that are equal, since a row also lists what
+ * the build derived (a flange's edge is shorter once a neighbour mitres
+ * it) — and a little for standing on the same line.
+ */
+function statementLikeness(a: SceneObjectRender, b: SceneObjectRender): number {
+  const named = a.hasCustomName === true && b.hasCustomName === true && a.name === b.name;
+  const [mine, theirs] = [a.object ?? {}, b.object ?? {}] as Record<string, unknown>[];
+  const keys = [...new Set([...Object.keys(mine), ...Object.keys(theirs)])];
+  const equal = keys.filter(key => JSON.stringify(mine[key]) === JSON.stringify(theirs[key])).length;
+  const values = keys.length === 0 ? 1 : equal / keys.length;
+  return 1 + (named ? 4 : 0) + 2 * values + (a.sourceLocation!.line === b.sourceLocation!.line ? 0.1 : 0);
+}
+
+/**
+ * Where the statement at `loc` is after a rebuild: the location of its row
+ * among `next`, or null when the statement is gone. What view state that
+ * belongs to one statement (the face a flat pattern lies on) is carried by.
+ *
+ * It goes further than {@link carryShownKeys}, which follows a row along
+ * its own line only: statements added or removed above it move a statement
+ * to another line, and it is followed there. The statements of the file,
+ * before and after, are matched in the order they are written, a statement
+ * only ever with one of its type; the matching that keeps the most alike
+ * ({@link statementLikeness}) is taken, so a statement is told from its
+ * neighbours by what stands around it, by the name the user gave it and by
+ * its values. A statement that cannot be found is null. Two statements
+ * with no name and the same values, written one after the other, cannot be
+ * told apart when one of them goes.
+ */
+export function followStatement(
+  loc: SourceLocation,
+  prev: SceneObjectRender[],
+  next: SceneObjectRender[],
+): SourceLocation | null {
+  const was = statementRowAt(loc, prev);
+  if (!was) {
+    return null;
+  }
+  const [before, after] = [statementRowsIn(loc.filePath, prev), statementRowsIn(loc.filePath, next)];
+  const alike = (i: number, j: number) => (before[i].type === after[j].type ? statementLikeness(before[i], after[j]) : -Infinity);
+  // The pairing, in order, that keeps the most alike: best[i][j] over the rows from i and j on.
+  const best = before.map(() => after.map(() => 0));
+  const score = (i: number, j: number) => (i < before.length && j < after.length ? best[i][j] : 0);
+  for (let i = before.length - 1; i >= 0; i--) {
+    for (let j = after.length - 1; j >= 0; j--) {
+      best[i][j] = Math.max(alike(i, j) + score(i + 1, j + 1), score(i + 1, j), score(i, j + 1));
+    }
+  }
+  for (let i = 0, j = 0; i < before.length && j < after.length;) {
+    if (best[i][j] === alike(i, j) + score(i + 1, j + 1)) {
+      if (before[i] === was) {
+        const found = after[j].sourceLocation!;
+        return { filePath: found.filePath, line: found.line, column: found.column };
+      }
+      i++;
+      j++;
+    } else if (best[i][j] === score(i + 1, j)) {
+      i++;
+    } else {
+      j++;
+    }
+  }
+  return null;
+}
+
+/**
  * A consumed row as its shown form: it reads visible and draws the shapes its
  * consumer hid (a plane's quad, an axis's line) along with any it still
  * draws. The same object when nothing changes.

@@ -1160,7 +1160,6 @@ export const DISPLAY_TYPE_BY_CALLEE: Record<string, string> = {
   cutout: 'Cut-out',
   unbend: 'Unbend',
   rebend: 'Rebend',
-  flatPattern: 'Flat Pattern',
   fill: 'Fill',
   deleteFace: 'Delete Face',
   plane: 'Plane',

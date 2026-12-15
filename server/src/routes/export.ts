@@ -4,6 +4,8 @@ import { Router } from 'express';
 import { ShapeExportSelection, type FluidCadServer, type ScratchRender } from '../fluidcad-server/index.ts';
 import type { AssemblyExportPose, DrawingExportOptions, ExportOptions, SolidExportOptions } from '../../../lib/dist/index.js';
 import { STANDARD_PLANES, isStandardPlane, standardPlaneView } from '../../../lib/dist/math/plane.js';
+import { FlatFaceRequests } from '../../../lib/dist/features/sheet-metal/flat-face-request.js';
+import type { FlatFaceRequest } from '../../../lib/dist/features/sheet-metal/flat-face-request.js';
 import { FlatLayers } from '../../../lib/dist/io/drawing/flat-layers.js';
 import type { FlatLayerOverrides } from '../../../lib/dist/io/drawing/flat-layers.js';
 import { projectFlatLayers } from './flat-pattern.ts';
@@ -160,6 +162,7 @@ function parseAssemblyPoses(assembly: unknown): AssemblyExportPose[] | undefined
 type FlatExportBody = {
   format: DrawingFormat;
   part?: string;
+  fixed?: FlatFaceRequest;
   layers: FlatLayerOverrides;
   svg?: { strokeWidth?: number; margin?: number };
   warnings: string[];
@@ -167,8 +170,9 @@ type FlatExportBody = {
 
 /**
  * A flat pattern body (`flat: true`), checked: the format, the part, the
- * layer table — the project's saved table with the request's changes over
- * it, cell by cell — and the SVG page; or the 400 that says what is wrong.
+ * face of it on the bench, the layer table — the project's saved table
+ * with the request's changes over it, cell by cell — and the SVG page; or
+ * the 400 that says what is wrong.
  */
 function parseFlatBody(body: Record<string, unknown>, workspacePath: string): FlatExportBody | { error: string } {
   if (body.flat !== true) {
@@ -181,7 +185,8 @@ function parseFlatBody(body: Record<string, unknown>, workspacePath: string): Fl
   if (stray.length > 0) {
     return {
       error: `${stray.join(', ')} ${stray.length === 1 ? 'does' : 'do'} not apply to a flat pattern. `
-        + 'It takes part (a sheet metal part\'s shape id or name), layers' + (body.format === 'svg' ? ', strokeWidth and margin.' : '.'),
+        + 'It takes part (a sheet metal part\'s shape id or name), fixed (the face on the bench), layers'
+        + (body.format === 'svg' ? ', strokeWidth and margin.' : '.'),
     };
   }
   if (body.format !== 'svg') {
@@ -192,6 +197,12 @@ function parseFlatBody(body: Record<string, unknown>, workspacePath: string): Fl
   }
   if (body.part !== undefined && (typeof body.part !== 'string' || body.part.trim() === '')) {
     return { error: 'part must be a sheet metal part\'s shape id or name.' };
+  }
+  if (body.fixed !== undefined) {
+    const problem = FlatFaceRequests.checkOne(body.fixed);
+    if (problem) {
+      return { error: `fixed: ${problem}` };
+    }
   }
   if (body.layers !== undefined) {
     const problem = FlatLayers.check(body.layers);
@@ -219,6 +230,7 @@ function parseFlatBody(body: Record<string, unknown>, workspacePath: string): Fl
   return {
     format: body.format,
     ...(typeof body.part === 'string' ? { part: body.part.trim() } : {}),
+    ...(body.fixed !== undefined ? { fixed: body.fixed as FlatFaceRequest } : {}),
     layers,
     ...(Object.keys(page).length > 0 ? { svg: page } : {}),
     warnings: saved.problem ? [`${saved.problem} The default table was used instead.`] : [],
@@ -271,7 +283,13 @@ function parseFlatBody(body: Record<string, unknown>, workspacePath: string): Fl
  * corner at the origin, in the document's unit. `part` names the part (its
  * shape id or its name, as `GET /api/flat-pattern` lists them); it may be
  * left out when the scene has one sheet metal part, and a scene with
- * several answers a 400 that lists them (`parts`). `layers` changes the
+ * several answers a 400 that lists them (`parts`). `fixed` is the face of
+ * that part that lies on the bench, in either form `GET /api/flat-pattern`
+ * takes: `{ face }`, a face picked on the folded part by its index, or
+ * `{ statement, wall, side }` as an answer named it; left out, the part
+ * lies on its first wall. A face that is no wall's, or that is on the part
+ * no more, is a 422 that says so: the export never falls back to another
+ * face. `layers` changes the
  * layer table for this export only, over the project's saved table
  * (`fluidcad.json` `flatExport.layers`). A part that cannot be unfolded is a
  * 422 that says why. The file is `<file>-flat.<fmt>`, or
@@ -361,6 +379,7 @@ export function createExportRouter(fluidCadServer: FluidCadServer, workspacePath
           format: parsed.format,
           layers: parsed.layers,
           ...(parsed.part ? { part: parsed.part } : {}),
+          ...(parsed.fixed ? { fixed: parsed.fixed } : {}),
           ...(parsed.svg ? { svg: parsed.svg } : {}),
         });
         if (!outcome) {

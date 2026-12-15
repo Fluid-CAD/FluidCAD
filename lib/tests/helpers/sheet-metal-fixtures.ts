@@ -1,4 +1,4 @@
-import type { TopoDS_Edge, TopoDS_Vertex } from "ocjs-fluidcad";
+import type { TopAbs_ShapeEnum, TopoDS_Edge, TopoDS_Vertex } from "ocjs-fluidcad";
 import { registerBuilder, SceneParserContext } from "../../index.js";
 import { BuildSceneObjectContext, SceneObject } from "../../common/scene-object.js";
 import type { Face } from "../../common/face.js";
@@ -17,6 +17,7 @@ import { SheetRecords, type SheetRecord, type SheetSide } from "../../features/s
 import { liveSolidsOf } from "../../helpers/live-solids.js";
 import { SubShapeLineage } from "../../helpers/sub-shape-lineage.js";
 import { Convert } from "../../oc/convert.js";
+import { getOC } from "../../oc/init.js";
 import { EdgeOps } from "../../oc/edge-ops.js";
 import { FaceOps } from "../../oc/face-ops.js";
 import { Geometry } from "../../oc/geometry.js";
@@ -391,4 +392,20 @@ export function radiusOf(face: Face): number {
     throw new Error("radiusOf: the face is no cylinder");
   }
   return axis.distanceToPoint(face.getEdges()[0].getFirstPoint());
+}
+
+/**
+ * A face's index among its solid's faces in the viewer's order (the
+ * explorer's first-seen order): what a click on the model sends, and what a
+ * flat pattern request names a picked face by.
+ */
+export function viewerFaceIndex(solid: Solid, face: Face): number {
+  const oc = getOC();
+  const map = new oc.TopTools_IndexedMapOfShape();
+  try {
+    oc.TopExp.MapShapes(solid.getShape(), oc.TopAbs_ShapeEnum.TopAbs_FACE as TopAbs_ShapeEnum, map);
+    return map.FindIndex(face.getShape()) - 1;
+  } finally {
+    map.delete();
+  }
 }

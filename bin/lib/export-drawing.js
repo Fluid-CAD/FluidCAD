@@ -148,8 +148,9 @@ Flat pattern (--flat):
   Every sheet metal part of the model unfolded, one file each:
   <model>-flat.<ext>, or <model>-<part>-flat.<ext> when there are several
   (with -o, its path minus the extension is the base name). The flat is
-  seen from above with the fixed face on the bench; flatPattern(face) in
-  the model picks that face. Each kind of line has its own layer — the
+  seen from above with the first wall of the part on the bench, its
+  sketch-plane side down; another face is chosen in the app's flat pane
+  (Set Face), not here. Each kind of line has its own layer — the
   outline (outer), the cut-outs (inner), the bend lines (bend-up,
   bend-down) and the bend extents (bend-extent, off by default) — with the
   project's saved table (fluidcad.json "flatExport") over the defaults.

@@ -14,6 +14,7 @@ import type { FlatLayerOverrides } from "../../io/drawing/flat-layers.js";
 import { FlatPatterns } from "../../features/sheet-metal/flat-pattern-service.js";
 import type { Scene } from "../../rendering/scene.js";
 import { testRect } from "../helpers/profiles.js";
+import { viewerFaceIndex } from "../helpers/sheet-metal-fixtures.js";
 import { DxfOracle, type DxfFile, type DxfObject } from "./drawing/dxf-oracle.js";
 import { SvgOracle } from "./drawing/svg-oracle.js";
 
@@ -263,6 +264,128 @@ describe("flat pattern export", () => {
   it("names the file after the model, and after the part when there are several", () => {
     expect(FileExport.flatFileName('tray', null, 'dxf')).toBe('tray-flat.dxf');
     expect(FileExport.flatFileName('Bracket set', 'Side Panel', 'svg')).toBe('bracket-set-side-panel-flat.svg');
+  });
+
+  describe("the face on the bench, asked with the export", () => {
+    /** A handed part: a tab 100 × 60 with a flange 20 high on its short edge and one 35 high on the long edge beside it, mitred where they meet. */
+    function handedPart() {
+      sheetMetal(2);
+      const base = tab(sketch("xy", () => { testRect(100, 60); })) as Chain;
+      flange(20, base.endEdges(0));
+      flange(35, base.endEdges(1));
+    }
+    const pointsOf = (entities: DxfObject[]) => entities.flatMap(entity => DxfOracle.sample(entity, 4));
+    /** Whether the two point sets cover each other, `map` applied to the first. */
+    function sameAfter(first: { x: number; y: number }[], second: { x: number; y: number }[], map: (p: { x: number; y: number }) => { x: number; y: number }): boolean {
+      const near = (p: { x: number; y: number }, q: { x: number; y: number }) => Math.abs(p.x - q.x) < 1e-3 && Math.abs(p.y - q.y) < 1e-3;
+      const moved = first.map(map);
+      return moved.every(p => second.some(q => near(p, q))) && second.every(q => moved.some(p => near(p, q)));
+    }
+    /** The area a closed loop of straight segments encloses, whatever order they come in. */
+    function loopArea(entities: DxfObject[]): number {
+      const segments = entities.map(entity => DxfOracle.sample(entity, 1)).map(points => [points[0], points[points.length - 1]]);
+      const key = (p: { x: number; y: number }) => `${p.x.toFixed(4)},${p.y.toFixed(4)}`;
+      const ring = [segments[0][0], segments[0][1]];
+      const used = new Set([0]);
+      while (used.size < segments.length) {
+        const at = key(ring[ring.length - 1]);
+        const next = segments.findIndex((pair, i) => !used.has(i) && (key(pair[0]) === at || key(pair[1]) === at));
+        used.add(next);
+        ring.push(key(segments[next][0]) === at ? segments[next][1] : segments[next][0]);
+      }
+      let twice = 0;
+      for (let i = 0; i + 1 < ring.length; i++) {
+        twice += ring[i].x * ring[i + 1].y - ring[i + 1].x * ring[i].y;
+      }
+      return Math.abs(twice) / 2;
+    }
+
+    it("the other face of the fixed wall: the drawing is the default one in a mirror, the bend layers changed over, the area the same", () => {
+      handedPart();
+      const scene = render();
+      const manager = getSceneManager();
+      const [part] = FlatPatterns.of(scene);
+      const top = viewerFaceIndex(part.solid, part.model.walls[0].facesB[0]);
+      const standard = manager.exportFlatPattern(scene, { format: 'dxf', baseName: 'model' });
+      const turned = manager.exportFlatPattern(scene, { format: 'dxf', baseName: 'model', fixed: { face: top } });
+      expect([standard.ok, turned.ok]).toEqual([true, true]);
+      const [a, b] = [standard, turned].map(result => DxfOracle.parse((result as { data: string }).data));
+      // The tab's sketch face down: both flanges rise toward the viewer. Its top face down: both fold away.
+      expect([onLayer(a, 'BEND_UP').length, onLayer(a, 'BEND_DOWN').length]).toEqual([2, 0]);
+      expect([onLayer(b, 'BEND_UP').length, onLayer(b, 'BEND_DOWN').length]).toEqual([0, 2]);
+      expect(layerTable(a).map(layer => layer.name)).toContain('BEND_UP');
+      expect(layerTable(b).map(layer => layer.name)).toContain('BEND_DOWN');
+      const [outerA, outerB] = [onLayer(a, 'OUTER'), onLayer(b, 'OUTER')];
+      expect(closesIntoOneLoop(outerA)).toBe(true);
+      expect(closesIntoOneLoop(outerB)).toBe(true);
+      const size = extentOf(outerA);
+      expect(extentOf(outerB)).toMatchObject({ width: expect.closeTo(size.width, 4), height: expect.closeTo(size.height, 4) });
+      // The same outline seen in a mirror — across or upside down — and not the outline itself, nor turned half round.
+      const [pa, pb] = [pointsOf(outerA), pointsOf(outerB)];
+      const across = sameAfter(pa, pb, p => ({ x: size.width - p.x, y: p.y }));
+      const upsideDown = sameAfter(pa, pb, p => ({ x: p.x, y: size.height - p.y }));
+      expect(across || upsideDown).toBe(true);
+      expect(sameAfter(pa, pb, p => p)).toBe(false);
+      expect(sameAfter(pa, pb, p => ({ x: size.width - p.x, y: size.height - p.y }))).toBe(false);
+      expect(loopArea(outerB)).toBeCloseTo(loopArea(outerA), 4);
+      // The bend lines are the same lines in that mirror.
+      const bendsA = pointsOf(onLayer(a, 'BEND_UP'));
+      const bendsB = pointsOf(onLayer(b, 'BEND_DOWN'));
+      expect(sameAfter(bendsA, bendsB, across ? p => ({ x: size.width - p.x, y: p.y }) : p => ({ x: p.x, y: size.height - p.y }))).toBe(true);
+    });
+
+    it("the face as a flat pattern's answer names it gives the file its pick gave", () => {
+      handedPart();
+      const scene = render();
+      scene.getAllSceneObjects().filter(o => o.getType() === 'flange').forEach((o, i) => o.setSourceLocation({ filePath: '/ws/part.fluid.js', line: 5 + i, column: 1 }));
+      const manager = getSceneManager();
+      const [part] = FlatPatterns.of(scene);
+      const face = viewerFaceIndex(part.solid, part.model.walls[2].facesB[0]);
+      const [view] = manager.flatPatterns(scene, [{ face }]);
+      expect(view.fixed.face).toEqual({ statement: { filePath: '/ws/part.fluid.js', line: 6, column: 1 }, wall: 0, side: 'b' });
+      const picked = manager.exportFlatPattern(scene, { format: 'dxf', baseName: 'model', fixed: { face } });
+      const named = manager.exportFlatPattern(scene, { format: 'dxf', baseName: 'model', fixed: view.fixed.face! });
+      expect((named as { data: string }).data).toBe((picked as { data: string }).data);
+      expect((named as { data: string }).data).not.toBe((manager.exportFlatPattern(scene, { format: 'dxf', baseName: 'model' }) as { data: string }).data);
+    });
+
+    it("refuses a face that is no wall's, a face the part does not have, and a named face that is on the part no more", () => {
+      handedPart();
+      const scene = render();
+      const manager = getSceneManager();
+      const [part] = FlatPatterns.of(scene);
+      const onBend = manager.exportFlatPattern(scene, { format: 'dxf', baseName: 'model', fixed: { face: viewerFaceIndex(part.solid, part.model.bends[0].facesA[0]) } });
+      expect(onBend).toEqual({ ok: false, status: 422, reason: "This face is a bend, not a flat wall.\nHint: Pick the top or bottom face of a wall." });
+      const past = manager.exportFlatPattern(scene, { format: 'dxf', baseName: 'model', fixed: { face: 400 } });
+      expect(past).toMatchObject({ ok: false, status: 400 });
+      expect((past as { reason: string }).reason).toMatch(/^Face 400 is not a face of Tab 1: it has \d+ faces/);
+      const gone = manager.exportFlatPattern(scene, {
+        format: 'dxf', baseName: 'model', fixed: { statement: { filePath: '/ws/part.fluid.js', line: 40, column: 1 }, wall: 0, side: 'a' },
+      });
+      expect(gone).toEqual({
+        ok: false, status: 422,
+        reason: "The face chosen to lie on the bench is not on Tab 1 any more. Choose it again, or leave it out to unfold about the first wall.",
+      });
+    });
+
+    it("with several parts the face is on the part exported", () => {
+      handedPart();
+      const second = tab(sketch("xy", () => { testRect(40, 30, { at: [200, 0] }); })).new() as Chain;
+      flange(10, second.endEdges(0));
+      const scene = render();
+      const manager = getSceneManager();
+      const parts = FlatPatterns.of(scene);
+      const small = parts.find(part => part.model.walls.length === 2)!;
+      const face = viewerFaceIndex(small.solid, small.model.walls[0].facesB[0]);
+      const turned = manager.exportFlatPattern(scene, { format: 'dxf', baseName: 'model', part: small.solid.id, fixed: { face } });
+      expect(turned).toMatchObject({ ok: true, part: small.label });
+      const file = DxfOracle.parse((turned as { data: string }).data);
+      expect([onLayer(file, 'BEND_UP').length, onLayer(file, 'BEND_DOWN').length]).toEqual([0, 1]);
+      // The other part's flat is not touched by it.
+      const big = parts.find(part => part.model.walls.length === 3)!;
+      const other = DxfOracle.parse((manager.exportFlatPattern(scene, { format: 'dxf', baseName: 'model', part: big.solid.id }) as { data: string }).data);
+      expect([onLayer(other, 'BEND_UP').length, onLayer(other, 'BEND_DOWN').length]).toEqual([2, 0]);
+    });
   });
 
   it("the scene manager exports one part, names the parts when the scene has several and none is asked for", () => {

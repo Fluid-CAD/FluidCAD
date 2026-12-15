@@ -2,21 +2,36 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import type { FlatPatternView } from '../src/api';
+import type { FlatFaceRef, FlatFaceRequest, FlatPatternView } from '../src/api';
 import type { EngineClient } from '../src/engine-client';
+import type { SceneObjectRender } from '../src/types';
 import type { LiveHighlight, LiveHighlightEntry } from '../src/scene/live-highlight';
 import { FIT_PADDING, FLAT_COLORS, FlatSvg } from '../src/interactive/flat-view/flat-svg';
 import { FlatViewPane } from '../src/interactive/flat-view/flat-view-pane';
-import { FlatViewService, STACK_BELOW_PX } from '../src/interactive/flat-view/flat-view-service';
+import { FACE_GONE, FlatViewService, STACK_BELOW_PX } from '../src/interactive/flat-view/flat-view-service';
 
 // The flat pane of step 15: the drawing (FlatSvg), the pane with its bend
 // table (FlatViewPane) and the controller that seats it beside the model,
-// lights either side from the other and writes the fixed face
-// (FlatViewService). The numbers are an L bracket's: a tab 50 × 40, a flange
-// 30 high, 2 thick, R 2, K 0.45 — 76.555 wide flat, one Up bend.
+// lights either side from the other and holds the face set to lie on the
+// bench (FlatViewService). The numbers are an L bracket's: a tab 50 × 40, a
+// flange 30 high, 2 thick, R 2, K 0.45 — 76.555 wide flat, one Up bend.
 
-// The server's apply route, stood in for: the face the pick writes.
-const applyFlatPatternMock = vi.fn(async (_request: unknown) => ({ success: true }));
+const FILE = '/ws/l.part.js';
+
+/** The L's file as the engine lists it: rules, a sketch, the tab on line 5 and the flange on line 6. */
+function lRows(shift = 0, withFlange = true): SceneObjectRender[] {
+  const row = (id: string, type: string, line: number, name: string): SceneObjectRender =>
+    ({ id, type, name, sceneShapes: [], ownShapes: [], sourceLocation: { filePath: FILE, line, column: 1 } } as SceneObjectRender);
+  return [
+    row('r', 'sheet-metal-rules', 3 + shift, 'Rules 1'),
+    row('s', 'sketch', 4 + shift, 'Sketch 1'),
+    row('t', 'tab', 5 + shift, 'Tab 1'),
+    ...(withFlange ? [row('f', 'flange', 6 + shift, 'Flange 1')] : []),
+  ];
+}
+
+/** The name the engine gives the flange's wall, its inside face down: the statement on `line`. */
+const flangeFace = (line = 6): FlatFaceRef => ({ statement: { filePath: FILE, line, column: 1 }, wall: 0, side: 'b' });
 
 const W = 76.555;
 const B0 = 44.7224;
@@ -29,7 +44,7 @@ function lBracket(overrides: Partial<FlatPatternView> = {}): FlatPatternView {
     label: 'L bracket',
     unit: 'mm',
     thickness: 2,
-    fixed: { wall: 0, label: 'Tab 1', explicit: false, statement: null },
+    fixed: { wall: 0, label: 'Tab 1', explicit: false, face: null },
     error: null,
     size: { width: W, height: 40 },
     area: W * 40,
@@ -173,7 +188,7 @@ describe('FlatViewPane', () => {
     const host = document.createElement('div');
     document.body.appendChild(host);
     const events = {
-      onClose: vi.fn(), onSet: vi.fn(), onCancelSet: vi.fn(), onExport: vi.fn(), onToggleExtents: vi.fn(),
+      onClose: vi.fn(), onSet: vi.fn(), onCancelSet: vi.fn(), onReset: vi.fn(), onExport: vi.fn(), onToggleExtents: vi.fn(),
       onHover: vi.fn(), onSelectPart: vi.fn(), onTableCollapsed: vi.fn(),
     };
     const pane = new FlatViewPane(host, events);
@@ -258,6 +273,15 @@ describe('FlatViewPane', () => {
     select.value = 'solid-l';
     select.dispatchEvent(new Event('change'));
     expect(events.onSelectPart).toHaveBeenCalledWith('solid-l');
+    // The select takes the Read-only tag's room, so the title bar stays on one line with Set Face and Reset.
+    expect([select.classList.contains('hidden'), q('read-only').classList.contains('hidden')]).toEqual([false, true]);
+    pane.setData([lBracket()], 'solid-l');
+    expect([select.classList.contains('hidden'), q('read-only').classList.contains('hidden')]).toEqual([true, false]);
+    // Nothing in the title bar wraps: the title and the buttons keep their width, the chip's text gives way.
+    expect(q('fixed-text').className).toContain('truncate');
+    for (const ref of ['set', 'reset', 'extents', 'fit', 'export', 'close']) {
+      expect(q(ref).className, ref).toContain('shrink-0');
+    }
   });
 
   it('a part that cannot be unfolded shows why, its hint on its own line, and no table', () => {
@@ -265,7 +289,7 @@ describe('FlatViewPane', () => {
     pane.show();
     pane.setData([lBracket({
       size: null, area: null, bends: [], walls: [], loops: [],
-      fixed: { wall: null, label: null, explicit: false, statement: null },
+      fixed: { wall: null, label: null, explicit: false, face: null },
       error: { reason: 'overlap', message: 'This part cannot be unfolded: the flat pattern overlaps itself.\nHint: Shorten one.', hint: 'Shorten one.', faces: [2, 18] },
     })], null);
     expect(q('error').classList.contains('hidden')).toBe(false);
@@ -281,7 +305,7 @@ describe('FlatViewPane', () => {
     pane.show();
     pane.setData([lBracket({
       label: 'Cone', bends: [], walls: [],
-      fixed: { wall: null, label: 'Lofted Flange 1', explicit: false, statement: null },
+      fixed: { wall: null, label: 'Lofted Flange 1', explicit: false, face: null },
     })], null);
     expect(q('fixed-text').textContent!.trim()).toBe('Fixed: Lofted Flange 1 (default)');
     expect(q('table-body').textContent).toContain('The part is rolled throughout: it has no flat wall and no bend line.');
@@ -290,7 +314,67 @@ describe('FlatViewPane', () => {
     expect(q('table-body').textContent).toContain('The part has no bends.');
   });
 
-  it('the buttons: extents toggle, Set, Export, close; armed shows the hint row', () => {
+  it('the fixed chip: the default wall with Set Face; a set wall with Reset; neither tooltip speaks of a statement or the History', () => {
+    const { pane, events, q } = mountPane();
+    pane.show();
+    pane.setData([lBracket()], null);
+    const set = q<HTMLButtonElement>('set');
+    const reset = q<HTMLButtonElement>('reset');
+    expect(q('fixed-text').textContent!.trim()).toBe('Fixed: Tab 1 (default)');
+    expect(set.textContent!.trim()).toBe('Set Face');
+    expect(reset.textContent!.trim()).toBe('Reset');
+    expect(reset.classList.contains('hidden')).toBe(true);
+    expect(q<HTMLElement>('fixed-text').title).toBe('By default the first wall stays fixed, its sketch-plane side on the bench.');
+
+    pane.setData([lBracket({ fixed: { wall: 1, label: 'Flange 1', explicit: true, face: flangeFace() } })], null);
+    expect(q('fixed-text').textContent!.trim()).toBe('Fixed: Flange 1');
+    expect(reset.classList.contains('hidden')).toBe(false);
+    expect(q<HTMLElement>('fixed-text').title).toBe(
+      'The wall picked with Set Face stays fixed, the picked face on the bench. Kept while the file is open, not saved with it. Reset goes back to the default.',
+    );
+    reset.click();
+    expect(events.onReset).toHaveBeenCalledTimes(1);
+
+    const tips = [set.title, reset.title, q<HTMLElement>('fixed-text').title];
+    expect(tips).toEqual([
+      'Pick the face that lies on the bench: its wall stays fixed',
+      'Back to the default: the first wall, its sketch-plane side on the bench',
+      tips[2],
+    ]);
+    for (const text of [...tips, pane.root.textContent!]) {
+      expect(text).not.toMatch(/flatPattern|statement|History|timeline/i);
+    }
+  });
+
+  it('with no sheet metal part the chip and its buttons go, its display with them', () => {
+    const { pane, q } = mountPane();
+    pane.show();
+    pane.setData([lBracket()], null);
+    const chip = q('fixed-chip');
+    expect([chip.classList.contains('hidden'), chip.classList.contains('inline-flex')]).toEqual([false, true]);
+    pane.setData([], null);
+    // `hidden` alone does not hide an `inline-flex` element: the two are never on it together.
+    expect([chip.classList.contains('hidden'), chip.classList.contains('inline-flex')]).toEqual([true, false]);
+    pane.setData([lBracket()], null);
+    expect([chip.classList.contains('hidden'), chip.classList.contains('inline-flex')]).toEqual([false, true]);
+  });
+
+  it('a face held for a part whose wall is not there: the default chip, Reset to drop it, and the notice on one line', () => {
+    const { pane, q } = mountPane();
+    pane.show();
+    pane.setData([lBracket()], null);
+    expect(q('notice').classList.contains('hidden')).toBe(true);
+    pane.setFace({ set: true, notice: FACE_GONE });
+    expect(q('fixed-text').textContent!.trim()).toBe('Fixed: Tab 1 (default)');
+    expect(q('reset').classList.contains('hidden')).toBe(false);
+    expect(q('notice').classList.contains('hidden')).toBe(false);
+    expect(q('notice').textContent).toBe('The fixed wall is gone, so the flat is back on the first wall. Pick again with Set Face.');
+    pane.setFace({ set: false, notice: null });
+    expect(q('reset').classList.contains('hidden')).toBe(true);
+    expect(q('notice').classList.contains('hidden')).toBe(true);
+  });
+
+  it('the buttons: extents toggle, Set Face, Export, close; armed shows the hint row', () => {
     const { pane, events, q } = mountPane();
     pane.show();
     pane.setData([lBracket()], null);
@@ -331,7 +415,7 @@ describe('FlatViewService', () => {
     container.getBoundingClientRect = () => ({ left: 0, top: 0, right: width, bottom: 900, width, height: 900, x: 0, y: 0, toJSON: () => ({}) });
     scene.getBoundingClientRect = () => ({ left: 48, top: 104, right: width, bottom: 900, width: width - 48, height: 796, x: 48, y: 104, toJSON: () => ({}) });
     const cell = { onClick: undefined as (() => void) | undefined, setActive: vi.fn() };
-    const client = { getFlatPatterns: vi.fn(async () => views) } as unknown as EngineClient;
+    const client = { getFlatPatterns: vi.fn(async (_signal?: AbortSignal, fixed: readonly FlatFaceRequest[] = []) => answer(fixed)) } as unknown as EngineClient;
     const highlight = { draw: (entries: readonly LiveHighlightEntry[]) => drawn.push([...entries]) } as unknown as LiveHighlight;
     const onExport = vi.fn();
     const service = new FlatViewService(cell, {
@@ -339,11 +423,44 @@ describe('FlatViewService', () => {
       isPartScene: () => partScene,
       workspaceKey: async () => '/ws',
       onExport,
-      writeFixedFace: applyFlatPatternMock as never,
       refitModel,
     });
     return { service, cell, client, onExport };
   }
+
+  /**
+   * The engine, stood in for: the L on its default face, or — asked with
+   * the flange's face, picked as face 4 or named — fixed on the flange,
+   * answering with the face's name on `flangeLine`. A bend's face (5) and
+   * one on the thickness (9) are refused as the engine refuses them. The
+   * flange deleted (`flangeLine` null), its name finds nothing.
+   */
+  let flangeLine: number | null = 6;
+  function answer(fixed: readonly FlatFaceRequest[]): FlatPatternView[] {
+    return views.map(view => {
+      const asked = fixed.find(face => 'face' in face ? face.part === view.shapeId : view.shapeId.startsWith('solid-l'));
+      if (!asked) {
+        return view;
+      }
+      if ('face' in asked) {
+        if (asked.face === 5 || asked.face === 9) {
+          const message = asked.face === 5 ? 'This face is a bend, not a flat wall.' : 'This face is on the thickness of the sheet, not on a wall.';
+          const hint = 'Pick the top or bottom face of a wall.';
+          return {
+            ...view, size: null, area: null,
+            fixed: { wall: null, label: null, explicit: true, face: null },
+            error: { reason: 'fixed-not-wall', message: `${message}\nHint: ${hint}`, hint, faces: [asked.face] },
+          };
+        }
+      } else if (flangeLine === null || asked.statement.line !== flangeLine) {
+        return view;
+      }
+      return { ...view, fixed: { wall: 1, label: 'Flange 1', explicit: true, face: flangeFace(flangeLine ?? 6) } };
+    });
+  }
+  beforeEach(() => {
+    flangeLine = 6;
+  });
 
   const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
@@ -519,41 +636,290 @@ describe('FlatViewService', () => {
     expect(drawn.at(-1)).toEqual([2, 18].map(index => ({ shapeId: 'solid-l', kind: 'face', index, color: '#e5484d' })));
   });
 
-  it('Set arms a pick: a bend\'s face or the thickness says why and stays armed; a wall\'s face is written, replacing the part\'s statement', async () => {
-    views = [lBracket({ fixed: { wall: 1, label: 'Flange 1', explicit: true, statement: { filePath: '/ws/l.part.js', line: 19, column: 3 } } })];
-    const { service } = mountService();
+  /** The service open on the L, the build's rows told. */
+  async function openOnL() {
+    const mounted = mountService();
     await settle();
-    service.setOpen(true);
+    mounted.service.handleSceneRendered({ rows: lRows(), filePath: FILE, complete: true });
+    mounted.service.setOpen(true);
     await settle();
-    service.pane.root.querySelector<HTMLButtonElement>('[data-ref="set"]')!.click();
+    const q = <T extends Element>(ref: string): T => mounted.service.pane.root.querySelector<T>(`[data-ref="${ref}"]`)!;
+    const chip = () => q('fixed-text').textContent!.trim();
+    const requests = () => (mounted.client.getFlatPatterns as ReturnType<typeof vi.fn>).mock.calls.map(call => call[1] ?? []);
+    /** Set Face, then a click on the flange's inside face. */
+    const setOnFlange = async () => {
+      q<HTMLButtonElement>('set').click();
+      mounted.service.handleClick('solid-l', { type: 'face', index: 4 });
+      await settle();
+    };
+    return { ...mounted, q, chip, requests, setOnFlange };
+  }
+
+  it('Set Face arms a pick: a bend\'s face or the thickness is refused in the engine\'s words, nothing changes and the pick stays armed', async () => {
+    const { service, q, chip, requests } = await openOnL();
+    q<HTMLButtonElement>('set').click();
     expect(service.isPicking).toBe(true);
-    const message = () => service.pane.root.querySelector('[data-ref="message"]')!.textContent;
+    const message = () => q('message').textContent;
     service.handleClick('solid-l', { type: 'face', index: 5 });
-    expect(message()).toBe('That face is a bend, not a flat wall: pick a flat face of a wall.');
+    await settle();
+    expect(message()).toBe('This face is a bend, not a flat wall. Pick the top or bottom face of a wall.');
     service.handleClick('solid-l', { type: 'face', index: 9 });
-    expect(message()).toBe('That face is on the thickness of the sheet: pick one of the two faces of a wall.');
+    await settle();
+    expect(message()).toBe('This face is on the thickness of the sheet, not on a wall. Pick the top or bottom face of a wall.');
     service.handleClick('other', { type: 'face', index: 1 });
     expect(message()).toBe('That face is not on a sheet metal part.');
+    service.handleClick('solid-l', { type: 'edge', index: 1 });
+    expect(message()).toBe('Click a face: the face of a wall that lies on the bench.');
     expect(service.isPicking).toBe(true);
-    expect(applyFlatPatternMock).not.toHaveBeenCalled();
-    service.handleClick('solid-l', { type: 'face', index: 2 });
-    expect(service.isPicking).toBe(false);
-    expect(applyFlatPatternMock).toHaveBeenCalledWith({
-      face: { shapeId: 'solid-l', sub: { type: 'face', index: 2 } },
-      replace: { line: 19, column: 3 },
-    });
+    // Nothing changed: the flat is the default one still, and nothing is held.
+    expect(chip()).toBe('Fixed: Tab 1 (default)');
+    expect(service.pane.current?.error).toBeNull();
+    expect(q('reset').classList.contains('hidden')).toBe(true);
+    expect(service.fixedFaces).toEqual([]);
+    expect(requests().slice(1)).toEqual([[{ part: 'solid-l', face: 5 }], [{ part: 'solid-l', face: 9 }]]);
   });
 
-  it('Esc cancels the pick', async () => {
-    const { service } = mountService();
+  it('a wall\'s face is asked of the engine by its index, and held by the name the engine answers with: the chip names the wall and Reset shows', async () => {
+    const { service, q, chip, requests, setOnFlange } = await openOnL();
+    await setOnFlange();
+    expect(service.isPicking).toBe(false);
+    expect(requests()[1]).toEqual([{ part: 'solid-l', face: 4 }]);
+    expect(chip()).toBe('Fixed: Flange 1');
+    expect(q('reset').classList.contains('hidden')).toBe(false);
+    expect(q('notice').classList.contains('hidden')).toBe(true);
+    // Held as the statement, the wall and the side: no shape id, no face index.
+    expect(service.fixedFaces).toEqual([flangeFace()]);
+    expect(JSON.stringify(service.fixedFaces)).not.toMatch(/solid-l|"face"/);
+    // Every later request says it again: the server keeps none of it.
+    service.handleSceneRendered({ rows: lRows(), filePath: FILE, complete: true });
+    await settle();
+    expect(requests()[2]).toEqual([flangeFace()]);
+    expect(chip()).toBe('Fixed: Flange 1');
+  });
+
+  it('the set face follows its statement: a dimension changed, a statement added above — and a part rebuilt under a new id', async () => {
+    const { service, chip, requests, setOnFlange } = await openOnL();
+    await setOnFlange();
+    // A dimension changed: the same rows, the solid rebuilt under a new id.
+    views = [lBracket({ shapeId: 'solid-l2' })];
+    service.handleSceneRendered({ rows: lRows(), filePath: FILE, complete: true });
+    await settle();
+    expect(service.fixedFaces).toEqual([flangeFace(6)]);
+    expect(chip()).toBe('Fixed: Flange 1');
+    // Two lines added above the flange: its statement is on line 8 now, and the face is asked for there.
+    flangeLine = 8;
+    service.handleSceneRendered({ rows: lRows(2), filePath: FILE, complete: true });
+    await settle();
+    expect(service.fixedFaces).toEqual([flangeFace(8)]);
+    expect(requests().at(-1)).toEqual([flangeFace(8)]);
+    expect(chip()).toBe('Fixed: Flange 1');
+    expect(service.pane.root.querySelector('[data-ref="notice"]')!.classList.contains('hidden')).toBe(true);
+  });
+
+  it('the wall\'s feature deleted: the flat is back on the default, the pane says so on one line, and the face is asked of nothing', async () => {
+    const { service, q, chip, requests, setOnFlange } = await openOnL();
+    await setOnFlange();
+    flangeLine = null;
+    service.handleSceneRendered({ rows: lRows(0, false), filePath: FILE, complete: true });
+    await settle();
+    expect(service.fixedFaces).toEqual([]);
+    expect(requests().at(-1)).toEqual([]);
+    expect(chip()).toBe('Fixed: Tab 1 (default)');
+    expect(q('notice').classList.contains('hidden')).toBe(false);
+    expect(q('notice').textContent).toBe('The fixed wall is gone, so the flat is back on the first wall. Pick again with Set Face.');
+    // It is told through later edits, a stopped build included, and Reset is there to end it.
+    service.handleSceneRendered({ rows: lRows(1, false), filePath: FILE, complete: true });
+    await settle();
+    service.handleSceneRendered({ rows: lRows(1, false).slice(0, 2), filePath: FILE, complete: false });
+    await settle();
+    expect(q('notice').classList.contains('hidden')).toBe(false);
+    expect(q('reset').classList.contains('hidden')).toBe(false);
+    q<HTMLButtonElement>('reset').click();
+    await settle();
+    expect(q('notice').classList.contains('hidden')).toBe(true);
+    expect(q('reset').classList.contains('hidden')).toBe(true);
+    expect(chip()).toBe('Fixed: Tab 1 (default)');
+  });
+
+  it('the deleted feature back where it was (an undo) is fixed again; a feature written anew is not', async () => {
+    const { service, q, chip, requests, setOnFlange } = await openOnL();
+    await setOnFlange();
+    flangeLine = null;
+    service.handleSceneRendered({ rows: lRows(0, false), filePath: FILE, complete: true });
+    await settle();
+    expect(chip()).toBe('Fixed: Tab 1 (default)');
+    // Undo: the very statement, on its line.
+    flangeLine = 6;
+    service.handleSceneRendered({ rows: lRows(), filePath: FILE, complete: true });
+    await settle();
+    expect(service.fixedFaces).toEqual([flangeFace(6)]);
+    expect(requests().at(-1)).toEqual([flangeFace(6)]);
+    expect(chip()).toBe('Fixed: Flange 1');
+    expect(q('notice').classList.contains('hidden')).toBe(true);
+
+    // Deleted again, then a flange written on another line, or another flange on that line: the default stays.
+    flangeLine = null;
+    service.handleSceneRendered({ rows: lRows(0, false), filePath: FILE, complete: true });
+    await settle();
+    flangeLine = 7;
+    service.handleSceneRendered({ rows: lRows(1), filePath: FILE, complete: true });
+    await settle();
+    expect(chip()).toBe('Fixed: Tab 1 (default)');
+    flangeLine = 6;
+    const other = lRows();
+    other[3] = { ...other[3], object: { length: 55 } } as SceneObjectRender;
+    service.handleSceneRendered({ rows: other, filePath: FILE, complete: true });
+    await settle();
+    expect(service.fixedFaces).toEqual([]);
+    expect(chip()).toBe('Fixed: Tab 1 (default)');
+    expect(q('notice').classList.contains('hidden')).toBe(false);
+    // Set Face again takes the wall of the new feature, and ends the notice.
+    await setOnFlange();
+    expect(chip()).toBe('Fixed: Flange 1');
+    expect(q('notice').classList.contains('hidden')).toBe(true);
+    expect(service.fixedFaces).toEqual([flangeFace(6)]);
+  });
+
+  it('closing the pane ends a face whose wall is gone; a face whose wall is there is kept for when the pane opens again', async () => {
+    const { service, q, chip, setOnFlange } = await openOnL();
+    await setOnFlange();
+    service.setOpen(false);
+    service.setOpen(true);
+    await settle();
+    expect(chip()).toBe('Fixed: Flange 1');
+    flangeLine = null;
+    service.handleSceneRendered({ rows: lRows(0, false), filePath: FILE, complete: true });
+    await settle();
+    expect(q('notice').classList.contains('hidden')).toBe(false);
+    service.setOpen(false);
+    service.setOpen(true);
+    await settle();
+    expect(q('notice').classList.contains('hidden')).toBe(true);
+    expect(q('reset').classList.contains('hidden')).toBe(true);
+    // The statement back does not bring back what closing the pane ended.
+    flangeLine = 6;
+    service.handleSceneRendered({ rows: lRows(), filePath: FILE, complete: true });
+    await settle();
+    expect(chip()).toBe('Fixed: Tab 1 (default)');
+  });
+
+  it('a build stopped before the wall (a breakpoint, a rollback) keeps the face for when the build is whole again', async () => {
+    const { service, q, chip, setOnFlange } = await openOnL();
+    await setOnFlange();
+    // An edit of the tab puts a breakpoint after it: the flange is not built, its row not listed.
+    flangeLine = null;
+    service.handleSceneRendered({ rows: lRows(0, false), filePath: FILE, complete: false });
+    await settle();
+    expect(chip()).toBe('Fixed: Tab 1 (default)');
+    expect(service.fixedFaces).toEqual([flangeFace(6)]);
+    expect(q('notice').classList.contains('hidden')).toBe(true);
+    expect(q('reset').classList.contains('hidden')).toBe(false);
+    // Applied: the whole build again.
+    flangeLine = 6;
+    service.handleSceneRendered({ rows: lRows(), filePath: FILE, complete: true });
+    await settle();
+    expect(chip()).toBe('Fixed: Flange 1');
+  });
+
+  it('a statement that is there but whose wall is not in the part (its feature fails): the default with the notice, the face kept', async () => {
+    const { service, q, chip, setOnFlange } = await openOnL();
+    await setOnFlange();
+    flangeLine = null;
+    service.handleSceneRendered({ rows: lRows(), filePath: FILE, complete: true });
+    await settle();
+    expect(chip()).toBe('Fixed: Tab 1 (default)');
+    expect(q('notice').textContent).toBe(FACE_GONE);
+    expect(service.fixedFaces).toEqual([flangeFace(6)]);
+    flangeLine = 6;
+    service.handleSceneRendered({ rows: lRows(), filePath: FILE, complete: true });
+    await settle();
+    expect(chip()).toBe('Fixed: Flange 1');
+    expect(q('notice').classList.contains('hidden')).toBe(true);
+  });
+
+  it('Reset returns to the default and holds nothing', async () => {
+    const { service, q, chip, requests, setOnFlange } = await openOnL();
+    await setOnFlange();
+    q<HTMLButtonElement>('reset').click();
+    await settle();
+    expect(service.fixedFaces).toEqual([]);
+    expect(requests().at(-1)).toEqual([]);
+    expect(chip()).toBe('Fixed: Tab 1 (default)');
+    expect(q('reset').classList.contains('hidden')).toBe(true);
+    expect(q('notice').classList.contains('hidden')).toBe(true);
+  });
+
+  it('each sheet metal part keeps its own face, and another file has none of them', async () => {
+    views = [lBracket(), uChannel()];
+    const { service, q, chip, requests, setOnFlange } = await openOnL();
+    await setOnFlange();
+    expect(chip()).toBe('Fixed: Flange 1');
+    const select = q<HTMLSelectElement>('part');
+    select.value = 'solid-u';
+    select.dispatchEvent(new Event('change'));
+    // The U is on its own default: the L's face is the L's.
+    expect(chip()).toBe('Fixed: Tab 1 (default)');
+    expect(q('reset').classList.contains('hidden')).toBe(true);
+    select.value = 'solid-l';
+    select.dispatchEvent(new Event('change'));
+    expect(chip()).toBe('Fixed: Flange 1');
+    expect(q('reset').classList.contains('hidden')).toBe(false);
+    // Another file on screen: nothing of this one is asked of it.
+    service.handleSceneRendered({ rows: [], filePath: '/ws/other.part.js', complete: true });
+    await settle();
+    expect(service.fixedFaces).toEqual([]);
+    expect(requests().at(-1)).toEqual([]);
+    expect(q('notice').classList.contains('hidden')).toBe(true);
+  });
+
+  it('a file keeps its face while another tab is on screen, and follows what was edited meanwhile', async () => {
+    const { service, chip, requests, setOnFlange } = await openOnL();
+    await setOnFlange();
+    // The other tab: its own scene, no face of this file asked of it.
+    const mine = views;
+    views = [lBracket({ shapeId: 'solid-x', partName: 'Other', label: 'Other' })];
+    service.handleSceneRendered({ rows: [], filePath: '/ws/other.part.js', complete: true });
+    await settle();
+    expect(service.fixedFaces).toEqual([]);
+    expect(chip()).toBe('Fixed: Tab 1 (default)');
+    // Back on the first tab, where two lines were added above the flange meanwhile.
+    views = mine;
+    flangeLine = 8;
+    service.handleSceneRendered({ rows: lRows(2), filePath: FILE, complete: true });
+    await settle();
+    expect(service.fixedFaces).toEqual([flangeFace(8)]);
+    expect(requests().at(-1)).toEqual([flangeFace(8)]);
+    expect(chip()).toBe('Fixed: Flange 1');
+    // And the other tab again has none.
+    views = [lBracket({ shapeId: 'solid-x', partName: 'Other', label: 'Other' })];
+    service.handleSceneRendered({ rows: [], filePath: '/ws/other.part.js', complete: true });
+    await settle();
+    expect(service.fixedFaces).toEqual([]);
+  });
+
+  it('nothing is kept past the page: the set face is in no storage', async () => {
+    const { service, setOnFlange } = await openOnL();
+    await setOnFlange();
+    expect(service.fixedFaces).toHaveLength(1);
+    const stored = Object.keys(localStorage).map(key => localStorage.getItem(key)).join(' ') + JSON.stringify({ ...sessionStorage });
+    expect(stored).not.toMatch(/statement|Flange|"wall"/);
+  });
+
+  it('Esc cancels the pick, and takes the refusal of a click with it', async () => {
+    const { service, client } = mountService();
     await settle();
     service.setOpen(true);
     await settle();
     service.pane.root.querySelector<HTMLButtonElement>('[data-ref="set"]')!.click();
     expect(service.isPicking).toBe(true);
+    service.handleClick('other', { type: 'face', index: 1 });
+    const message = service.pane.root.querySelector('[data-ref="message"]')!;
+    expect(message.classList.contains('hidden')).toBe(false);
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     expect(service.isPicking).toBe(false);
-    expect(applyFlatPatternMock).not.toHaveBeenCalled();
+    // The refusal was about the pick: it goes with it.
+    expect(message.classList.contains('hidden')).toBe(true);
+    expect(client.getFlatPatterns).toHaveBeenCalledTimes(1);
   });
 
   it('Export hands the part on screen to the export dialog', async () => {

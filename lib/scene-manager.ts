@@ -29,7 +29,8 @@ import { FileImport, type ImportContents } from "./io/file-import.js";
 import { BuildError } from "./common/build-error.js";
 import { FileExport } from "./io/file-export.js";
 import type { ExportOptions, ExportResult, FlatExportOptions } from "./io/file-export.js";
-import { FlatPatterns } from "./features/sheet-metal/flat-pattern-service.js";
+import { FlatFaceRequestError, FlatFaceRequests, type FlatFaceRequest } from "./features/sheet-metal/flat-face-request.js";
+import { FlatPatterns, type PartFlat } from "./features/sheet-metal/flat-pattern-service.js";
 import { FlatPatternViews, type FlatPatternView } from "./features/sheet-metal/flat-pattern-view.js";
 import { collectAssemblyExportTree, exportAssemblyTree } from "./io/assembly-export/index.js";
 import type { AssemblyExportOptions, AssemblyExportPose, AssemblyExportPosesSource } from "./io/assembly-export/index.js";
@@ -648,10 +649,12 @@ class SceneManager {
    * The flat pattern of every sheet metal part of the scene, as the flat
    * pane draws it and the bend table lists it (`FlatPatternViews`). Parts
    * that are not sheet metal are left out; one that cannot be unfolded
-   * carries its error and the faces to show.
+   * carries its error and the faces to show. `fixed` puts a face on the
+   * bench for the parts it names (`FlatPatterns.of`); a picked face the
+   * scene cannot find throws a `FlatFaceRequestError`.
    */
-  flatPatterns(scene: Scene): FlatPatternView[] {
-    return FlatPatternViews.of(scene, scene.unit);
+  flatPatterns(scene: Scene, fixed: readonly FlatFaceRequest[] = []): FlatPatternView[] {
+    return FlatPatternViews.of(scene, scene.unit, fixed);
   }
 
   /**
@@ -661,16 +664,26 @@ class SceneManager {
    * that cannot be unfolded is refused with the engine's reason.
    */
   exportFlatPattern(scene: Scene, request: FlatPatternExportRequest): FlatPatternExportOutcome {
-    const parts = FlatPatterns.of(scene);
-    const labelOf = FlatPatterns.labelsOf(scene);
-    const labels = parts.map(part => part.partName ?? labelOf(part.model.walls[0]?.feature ?? part.holder));
+    // A picked face is on the part exported, whatever part it names itself.
+    const fixed = request.fixed === undefined
+      ? []
+      : [FlatFaceRequests.isRef(request.fixed) ? request.fixed : { ...request.fixed, ...(request.part !== undefined ? { part: request.part } : {}) }];
+    let parts: PartFlat[];
+    try {
+      parts = FlatPatterns.of(scene, fixed);
+    } catch (error) {
+      if (error instanceof FlatFaceRequestError) {
+        return { ok: false, status: 400, reason: error.message, ...(error.parts ? { parts: error.parts } : {}) };
+      }
+      throw error;
+    }
+    const labels = parts.map(part => part.label);
     if (parts.length === 0) {
       return { ok: false, status: 400, reason: 'This model has no sheet metal part to unfold.' };
     }
     let at = 0;
     if (request.part !== undefined) {
-      const wanted = request.part.trim().toLowerCase();
-      at = parts.findIndex((part, i) => part.solid.id === request.part || labels[i].toLowerCase() === wanted);
+      at = FlatPatterns.indexOf(parts, request.part);
       if (at < 0) {
         return { ok: false, status: 400, reason: `No sheet metal part "${request.part}". The parts are: ${labels.join(', ')}.`, parts: labels };
       }
@@ -682,6 +695,13 @@ class SceneManager {
       };
     }
     const part = parts[at];
+    if (request.fixed !== undefined && !part.explicit) {
+      // The face named is on no wall of this part: an export never falls back to another face in silence.
+      return {
+        ok: false, status: 422,
+        reason: `The face chosen to lie on the bench is not on ${labels[at]} any more. Choose it again, or leave it out to unfold about the first wall.`,
+      };
+    }
     if (!part.pattern) {
       return { ok: false, status: 422, reason: part.error?.message ?? 'This part cannot be unfolded.' };
     }
@@ -987,9 +1007,12 @@ function withBoundary<T>(
 /**
  * One flat pattern export: which sheet metal part (`part`: the folded
  * solid's id, or its part's name; may be left out when the scene has one),
- * and `baseName`, what the file is named after (the model's file name).
+ * the face of it that lies on the bench (`fixed`: picked on the folded
+ * part, or named as a flat pattern answered it; left out, the first wall's
+ * default), and `baseName`, what the file is named after (the model's file
+ * name).
  */
-export type FlatPatternExportRequest = FlatExportOptions & { part?: string; baseName: string };
+export type FlatPatternExportRequest = FlatExportOptions & { part?: string; fixed?: FlatFaceRequest; baseName: string };
 
 /** A flat pattern export written, or refused with why (a 400 for a request the scene cannot answer, a 422 for a part that cannot be unfolded). */
 export type FlatPatternExportOutcome =

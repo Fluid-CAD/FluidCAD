@@ -1,7 +1,8 @@
-import { applyFlatPattern, type FlatPatternView } from '../../api';
+import type { FlatFaceRef, FlatFaceRequest, FlatPatternView } from '../../api';
 import type { EngineClient } from '../../engine-client';
+import { followStatement, statementRowAt } from '../../helpers/scene-utils';
 import type { LiveHighlight, LiveHighlightEntry } from '../../scene/live-highlight';
-import type { SubSelection } from '../../types';
+import type { SceneObjectRender, SubSelection } from '../../types';
 import type { FlatRegion } from './flat-svg';
 import { FlatViewPane } from './flat-view-pane';
 
@@ -26,10 +27,8 @@ export type FlatViewHost = {
   workspaceKey: () => Promise<string | null>;
   /** The flat pane's Export: the export dialog on Flat pattern, for this part. */
   onExport: (view: FlatPatternView | null) => void;
-  /** Told when the Set pick arms or ends, so other tools step aside. */
+  /** Told when the Set Face pick arms or ends, so other tools step aside. */
   onPickingChange?: () => void;
-  /** Writes the face on the bench (`flatPattern(face)`); the server's apply route by default. */
-  writeFixedFace?: typeof applyFlatPattern;
   /**
    * Frames the model in the scene again, as Fit to view does, clear of the
    * `coverLeft` px of the scene's left edge a side panel lies over: the pane
@@ -40,6 +39,21 @@ export type FlatViewHost = {
 
 /** What is remembered per workspace. */
 type FlatViewMemory = { open: boolean; ratio: number; stackedRatio: number; extents: boolean; collapsed: boolean };
+
+/**
+ * A face set to lie on the bench, as the pane holds it: how a request names
+ * it (the statement that built its wall, which of its walls, the side), and
+ * the part it was set on, by the label the pane shows.
+ *
+ * `lost` is set once the statement is no longer in the file: what the
+ * statement was, so the face is the part's again if the very statement
+ * comes back where it was (an undo of its removal). A lost face is asked of
+ * nothing.
+ */
+type HeldFace = { face: FlatFaceRef; part: string; lost?: string };
+
+/** What the pane tells when the wall of a set face is no longer in the part. */
+export const FACE_GONE = 'The fixed wall is gone, so the flat is back on the first wall. Pick again with Set Face.';
 
 const MEMORY_PREFIX = 'fluidcad.flatView:';
 /** Air a refit leaves between the side panel and the model, in px. */
@@ -72,9 +86,18 @@ const ERROR = '#e5484d';
  * in the model lights its wall or bend in the flat. A part that cannot be
  * unfolded shows why, the faces in the way lit in the model.
  *
- * "Set" arms a pick: the face clicked in the model lies on the bench and its
- * wall stays fixed — the server writes `flatPattern(<face>)` at the end of the
- * part (replacing the part's statement when it has one).
+ * "Set Face" arms a pick: the face clicked in the model lies on the bench
+ * and its wall stays fixed. That choice is view state, as the timeline's eye
+ * is: the pane holds it while the file is open and says it again with every
+ * request — it is never written to the model file or to the project, and
+ * the server keeps none of it, so a reload is back on the first wall. It is
+ * held as "which wall of which statement, and which side", never as a shape
+ * id or a face index, and follows its statement when the file changes
+ * ({@link followStatement}); when the statement is gone the flat returns to
+ * the default and the pane says so, until the face is set again, reset, or
+ * the pane closed — or the statement is back, as after an undo. Each sheet
+ * metal part has its own, a file keeps its own while another tab is on
+ * screen, and "Reset" drops it.
  */
 export class FlatViewService {
   readonly pane: FlatViewPane;
@@ -84,6 +107,16 @@ export class FlatViewService {
   private armed = false;
   private views: FlatPatternView[] = [];
   private shapeId: string | null = null;
+  /** The faces set, at most one a part. */
+  private faces: HeldFace[] = [];
+  /** The rows of the last complete build: where the statements of the set faces are followed from. */
+  private rows: SceneObjectRender[] = [];
+  /** The file those rows are of: the set faces are that file's. */
+  private filePath: string | null = null;
+  /** The set faces of the files that are not on screen, each with its rows as they last were: a file keeps its faces while another tab shows. */
+  private readonly away = new Map<string, { faces: HeldFace[]; rows: SceneObjectRender[] }>();
+  /** Whether the scene on screen is the whole build: not rolled back, not stopped at a breakpoint. */
+  private complete = true;
   private memory: FlatViewMemory = { ...DEFAULTS };
   private memoryKey: string | null = null;
   private fetchAbort: AbortController | null = null;
@@ -105,12 +138,14 @@ export class FlatViewService {
       onClose: () => this.setOpen(false),
       onSet: () => (this.armed ? this.cancelPick() : this.armPick()),
       onCancelSet: () => this.cancelPick(),
+      onReset: () => this.resetFace(),
       onExport: () => host.onExport(this.pane.current),
       onToggleExtents: (on) => this.remember({ extents: on }),
       onHover: (region) => this.hoverFlat(region),
       onSelectPart: (shapeId) => {
         this.shapeId = shapeId;
         this.pane.setData(this.views, shapeId);
+        this.showFace();
         this.drawModelHighlight();
       },
       onTableCollapsed: (collapsed) => this.remember({ collapsed }),
@@ -136,9 +171,18 @@ export class FlatViewService {
     return this.open;
   }
 
-  /** The Set pick owns the viewport's clicks while armed. */
+  /** The Set Face pick owns the viewport's clicks while armed. */
   get isPicking(): boolean {
     return this.armed;
+  }
+
+  /**
+   * The faces set to lie on the bench, one a part at most, as a request
+   * names them: what the flat pane's own requests carry, and what an export
+   * of the flat patterns sends so the file shows what the pane shows.
+   */
+  get fixedFaces(): FlatFaceRequest[] {
+    return this.faces.filter(held => held.lost === undefined).map(held => held.face);
   }
 
   setOpen(open: boolean): void {
@@ -152,6 +196,8 @@ export class FlatViewService {
     this.cell.setActive(open);
     if (!open) {
       this.cancelPick();
+      // Closing the pane is the end of a face whose wall is gone: it is not told again.
+      this.faces = this.faces.filter(held => held.lost === undefined);
       this.pane.hide();
       this.splitter.classList.add('hidden');
       this.host.highlight.draw([]);
@@ -169,8 +215,20 @@ export class FlatViewService {
     this.remember({ open });
   }
 
-  /** After every render: ask again for what the pane shows, and light the model again (the render dropped it). */
-  handleSceneRendered(): void {
+  /**
+   * After every render: the set faces follow their statements to where the
+   * file now has them, then the pane asks again for what it shows and the
+   * model is lit again (the render dropped it).
+   *
+   * `render` is the scene as it arrived. Its rows are read only from a
+   * whole build (`complete`): a scene rolled back or stopped at a
+   * breakpoint lacks the rows after the stop, and a face set on one of
+   * them is kept for when the build is whole again.
+   */
+  handleSceneRendered(render?: { rows: SceneObjectRender[]; filePath: string | null; complete: boolean }): void {
+    if (render) {
+      this.follow(render);
+    }
     if (!this.host.isPartScene()) {
       if (this.open) {
         this.setOpen(false);
@@ -200,9 +258,10 @@ export class FlatViewService {
   }
 
   /**
-   * A click while the Set pick is armed: a face of a wall of a sheet metal
-   * part is written as the face on the bench; a bend's face, a face on the
-   * thickness or one of another body says why and stays armed.
+   * A click while the Set Face pick is armed: a face of a wall of a sheet
+   * metal part becomes the face on the bench; a bend's face, a face on the
+   * thickness or one of another body says why, changes nothing and stays
+   * armed.
    */
   handleClick(shapeId: string | null, sub: SubSelection | null): void {
     if (!this.armed) {
@@ -217,16 +276,7 @@ export class FlatViewService {
       this.pane.setMessage('That face is not on a sheet metal part.');
       return;
     }
-    const region = FlatViewService.regionOfFace(view, sub.index);
-    if (region?.kind === 'bend') {
-      this.pane.setMessage('That face is a bend, not a flat wall: pick a flat face of a wall.');
-      return;
-    }
-    if (!region && !view.error) {
-      this.pane.setMessage('That face is on the thickness of the sheet: pick one of the two faces of a wall.');
-      return;
-    }
-    void this.writeFixedFace(view, sub.index);
+    void this.setFace(view, sub.index);
   }
 
   /** The wall or bend a face of the folded part belongs to; null for a face on the thickness. */
@@ -268,26 +318,124 @@ export class FlatViewService {
     }
     this.armed = false;
     this.pane.setArmed(false);
+    // Why a click was refused is about the pick: it goes with it.
+    this.pane.setMessage(null);
     this.hint.classList.add('hidden');
     window.removeEventListener('keydown', this.onKey, true);
     this.host.onPickingChange?.();
   }
 
-  private async writeFixedFace(view: FlatPatternView, index: number): Promise<void> {
-    const statement = view.fixed.explicit ? view.fixed.statement : null;
+  /**
+   * The face `index` of `view`'s folded part asked to lie on the bench. The
+   * engine answers with the part unfolded about it and with the face's
+   * name, which is what the pane holds from then on; a face that is no
+   * wall's is answered with why, and nothing changes.
+   */
+  private async setFace(view: FlatPatternView, index: number): Promise<void> {
+    const client = this.host.client;
+    if (!client.getFlatPatterns) {
+      return;
+    }
+    this.pane.setMessage(null);
+    const others = this.faces.filter(held => !FlatViewService.isOf(held, view));
+    // The model rebuilt under the click has new shape ids: the pane shows the new one, the pick stays armed.
+    const rebuilt = 'The model changed: click the face again.';
+    let views: FlatPatternView[] | null;
+    try {
+      const asked = others.filter(held => held.lost === undefined).map(held => held.face);
+      views = await client.getFlatPatterns(undefined, [...asked, { part: view.shapeId, face: index }]);
+    } catch (err: any) {
+      if (this.armed && this.open) {
+        this.pane.setMessage(this.views.includes(view) ? (err?.message ?? String(err)) : rebuilt);
+      }
+      return;
+    }
+    const answer = views?.find(candidate => candidate.shapeId === view.shapeId);
+    if (!this.armed || !this.open) {
+      return;
+    }
+    if (!views || !answer) {
+      this.pane.setMessage(rebuilt);
+      return;
+    }
+    if (answer.error?.reason === 'fixed-not-wall') {
+      this.pane.setMessage([answer.error.message.split('\nHint:')[0], answer.error.hint].filter(Boolean).join(' '));
+      return;
+    }
+    this.cancelPick();
+    this.faces = answer.fixed.face ? [...others, { face: answer.fixed.face, part: answer.label }] : others;
+    this.shapeId = answer.shapeId;
+    // A request the render sent meanwhile asked with the faces as they were: it is dropped for this answer.
+    this.fetchAbort?.abort();
+    this.fetchAbort = null;
+    this.show(views);
+  }
+
+  /** "Reset": the part on screen back on its default face. */
+  private resetFace(): void {
+    const view = this.pane.current;
+    if (!view) {
+      return;
+    }
     this.cancelPick();
     this.pane.setMessage(null);
-    try {
-      const response = await (this.host.writeFixedFace ?? applyFlatPattern)({
-        face: { shapeId: view.shapeId, sub: { type: 'face', index } },
-        replace: statement ? { line: statement.line, column: statement.column } : null,
-      });
-      if (!response.success) {
-        this.pane.setMessage(response.reason ?? 'The fixed face could not be written.');
+    this.faces = this.faces.filter(held => !FlatViewService.isOf(held, view));
+    void this.refresh();
+  }
+
+  /** Whether a held face is `view`'s: the one its answer names, or one set on the part of its label. */
+  private static isOf(held: HeldFace, view: FlatPatternView): boolean {
+    return held.part === view.label || FlatViewService.sameFace(held.face, view.fixed.face);
+  }
+
+  static sameFace(a: FlatFaceRef | null, b: FlatFaceRef | null): boolean {
+    return a !== null && b !== null && a.wall === b.wall && a.side === b.side
+      && a.statement.filePath === b.statement.filePath && a.statement.line === b.statement.line && a.statement.column === b.statement.column;
+  }
+
+  /**
+   * The set faces carried over a rebuild: each follows its statement to its
+   * new place in the file. One whose statement is gone is lost — kept, asked
+   * of nothing, and told in the pane — and found again only if that very
+   * statement is back where it was. Another file on screen has its own set
+   * faces: this one's are put away with its rows, and followed from them
+   * when the file is on screen again.
+   */
+  private follow(render: { rows: SceneObjectRender[]; filePath: string | null; complete: boolean }): void {
+    this.complete = render.complete;
+    if (render.filePath !== this.filePath) {
+      if (this.filePath !== null && this.faces.length > 0) {
+        this.away.set(this.filePath, { faces: this.faces, rows: this.rows });
       }
-    } catch (err: any) {
-      this.pane.setMessage(err?.message ?? String(err));
+      const kept = render.filePath !== null ? this.away.get(render.filePath) : undefined;
+      if (render.filePath !== null) {
+        this.away.delete(render.filePath);
+      }
+      this.filePath = render.filePath;
+      this.faces = kept?.faces ?? [];
+      this.rows = kept?.rows ?? [];
     }
+    if (!render.complete) {
+      return;
+    }
+    this.faces = this.faces.map(held => {
+      if (held.lost !== undefined) {
+        const back = FlatViewService.statementAt(held.face.statement, render.rows) === held.lost;
+        return back ? { face: held.face, part: held.part } : held;
+      }
+      const statement = followStatement(held.face.statement, this.rows, render.rows);
+      if (!statement) {
+        return { ...held, lost: FlatViewService.statementAt(held.face.statement, this.rows) ?? '' };
+      }
+      return { ...held, face: { ...held.face, statement } };
+    });
+    this.rows = render.rows;
+  }
+
+  /** What the statement at `location` is, in the words of its row: its type, its name and its values. Null when no statement is there. */
+  private static statementAt(location: FlatFaceRef['statement'], rows: SceneObjectRender[]): string | null {
+    const row = statementRowAt(location, rows);
+    return row ? JSON.stringify([row.type, row.name, row.object ?? null]) : null;
   }
 
   private async refresh(): Promise<void> {
@@ -300,24 +448,73 @@ export class FlatViewService {
     this.fetchAbort?.abort();
     const abort = new AbortController();
     this.fetchAbort = abort;
-    const views = await client.getFlatPatterns(abort.signal);
+    let views: FlatPatternView[] | null;
+    try {
+      views = await client.getFlatPatterns(abort.signal, this.fixedFaces);
+    } catch (err: any) {
+      if (abort.signal.aborted || !this.open) {
+        return;
+      }
+      this.fetchAbort = null;
+      this.pane.setMessage(err?.message ?? String(err));
+      return;
+    }
     if (abort.signal.aborted || !this.open) {
       return;
     }
     this.fetchAbort = null;
-    this.views = views ?? [];
+    this.show(views ?? []);
+  }
+
+  /** The engine's answer on screen: the parts, the one shown, and what the pane holds for it. */
+  private show(views: FlatPatternView[]): void {
+    this.views = views;
     if (!this.views.some(view => view.shapeId === this.shapeId)) {
       // The part on screen was rebuilt under a new id: keep the same part by its label.
       const before = this.pane.current;
       this.shapeId = this.views.find(view => before && view.label === before.label)?.shapeId ?? this.views[0]?.shapeId ?? null;
     }
+    if (this.complete) {
+      // A lost face of a part that is no longer in the file has no pane to be told in.
+      this.faces = this.faces.filter(held => held.lost === undefined || views.some(view => view.label === held.part));
+    }
+    // A held face goes by the label its part has now.
+    for (const held of this.faces) {
+      if (held.lost !== undefined) {
+        continue;
+      }
+      const part = this.views.find(view => view.fixed.explicit && FlatViewService.sameFace(view.fixed.face, held.face));
+      if (part) {
+        held.part = part.label;
+      }
+    }
     this.pane.setData(this.views, this.shapeId);
+    this.showFace();
     // A render drops the model's hover without saying so: nothing stays lit
     // until the pointer moves again, in either pane.
     this.modelRegion = null;
     this.flatRegion = null;
     this.pane.setHighlight(null);
     this.drawModelHighlight();
+  }
+
+  /**
+   * What the pane holds for the part on screen: whether a face is set for
+   * it (Reset then shows, and drops it), and the notice when that face's
+   * wall is not in the part — its statement gone from the file, or, in a
+   * whole build, its wall no longer built.
+   */
+  private showFace(): void {
+    const view = this.pane.current;
+    if (!view) {
+      this.pane.setFace({ set: false, notice: null });
+      return;
+    }
+    const held = this.faces.filter(candidate => candidate.part === view.label);
+    const answered = view.fixed.explicit ? view.fixed.face : null;
+    const gone = held.some(candidate => candidate.lost !== undefined
+      || (this.complete && !FlatViewService.sameFace(candidate.face, answered)));
+    this.pane.setFace({ set: held.length > 0, notice: gone ? FACE_GONE : null });
   }
 
   private hoverFlat(region: FlatRegion | null): void {

@@ -43,6 +43,7 @@ import {
   type ValidateSceneRequest,
   type RenderDetail,
   type FlatPatternView,
+  type FlatFaceRequest,
   type FlatPatternExportRequest,
   type FlatPatternExportOutcome,
   FeatureKey,
@@ -2554,14 +2555,16 @@ export class FluidCadServer {
   /**
    * The flat pattern of every sheet metal part of the current scene, as the
    * flat pane draws it (`SceneManager.flatPatterns`); null when nothing is
-   * rendered, and for an engine that predates flat patterns.
+   * rendered, and for an engine that predates flat patterns. `fixed` is
+   * the request's: the faces it puts on the bench. Nothing of it is kept —
+   * the next call without it gives the defaults again.
    */
-  getFlatPatterns(): FlatPatternView[] | null {
+  getFlatPatterns(fixed: readonly FlatFaceRequest[] = []): FlatPatternView[] | null {
     const scene = this.currentFileName ? this.previousScenes.get(this.currentFileName) : undefined;
     if (!scene || !this.sceneManager || typeof this.sceneManager.flatPatterns !== 'function') {
       return null;
     }
-    return this.sceneManager.flatPatterns(scene);
+    return this.sceneManager.flatPatterns(scene, fixed);
   }
 
   /**

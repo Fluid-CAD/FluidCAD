@@ -5,7 +5,7 @@ import { deliverFile } from '../desktop';
 import type { DesktopFileFilter } from '../desktop';
 import type { EngineClient } from '../engine-client';
 import { toExportResult } from '../api';
-import type { ExportDrawingView, ExportFormat, ExportFormatOptions, ExportInstancePose, ExportRequestBody, FlatExportRequestBody, FlatLayerOverrides, FlatPatternView, MeasurePose, ShapeSelection } from '../api';
+import type { ExportDrawingView, ExportFormat, ExportFormatOptions, ExportInstancePose, ExportRequestBody, FlatExportRequestBody, FlatFaceRequest, FlatLayerOverrides, FlatPatternView, MeasurePose, ShapeSelection } from '../api';
 import { ChoiceTabs } from '../interactive/create-feature/panel-controls';
 import { FlatLayerTable, SAVE_DELAY_MS } from './flat-layer-table';
 import type { UIConfigurations } from '../types';
@@ -169,6 +169,8 @@ export class ExportDialog {
   private flatWanted: string | null = null;
   /** The sheet metal parts are being asked for: Flat pattern stays as chosen until they answer. */
   private flatLoading = false;
+  /** The faces set to lie on the bench in the flat pane, one a part at most; none until a host says. */
+  private flatFaces: () => readonly FlatFaceRequest[] = () => [];
 
   /**
    * `assembly` is the host's window onto the live assembly; a host that never
@@ -254,6 +256,16 @@ export class ExportDialog {
     this.flatLayers = new FlatLayerTable(this.overlay.querySelector('[data-ref="flat-layers"]')!);
 
     this.bindEvents();
+  }
+
+  /**
+   * Where a flat pattern export reads the face each part lies on: the flat
+   * pane's Set Face. The file then shows the part as the pane shows it,
+   * whichever way the dialog was opened and for every part of "All sheet
+   * metal parts".
+   */
+  setFlatFaces(faces: () => readonly FlatFaceRequest[]): void {
+    this.flatFaces = faces;
   }
 
   /**
@@ -533,7 +545,7 @@ export class ExportDialog {
     }
     this.flatLoading = true;
     const [parts, table] = await Promise.all([
-      this.client.getFlatPatterns!().catch(() => null),
+      this.client.getFlatPatterns!(undefined, this.flatFaces()).catch(() => null),
       this.client.getFlatExportLayers?.().catch(() => null) ?? Promise.resolve(null),
     ]);
     if (session !== this.session) {
@@ -568,6 +580,11 @@ export class ExportDialog {
     const values = [...this.flatPartSelect.options].map(option => option.value);
     this.flatPartSelect.value = values.includes(keep) ? keep : (this.flatParts.length > 1 ? ALL_FLAT_PARTS : values[0] ?? '');
     this.flatPartSelect.disabled = this.flatParts.length < 2;
+  }
+
+  /** The face a part was set to lie on, as its export names it; nothing for a part on its default face. */
+  private static fixedOf(part: FlatPatternView): { fixed?: FlatFaceRequest } {
+    return part.fixed.explicit && part.fixed.face ? { fixed: part.fixed.face } : {};
   }
 
   /** The parts a flat pattern export writes: the one chosen, or every one. */
@@ -632,7 +649,7 @@ export class ExportDialog {
       }
       this.previewNote.textContent = this.flatTargets().length > 1 ? 'The preview shows the first part.' : '';
       this.previewNote.classList.toggle('hidden', this.flatTargets().length < 2);
-      this.preview.show({ format: 'svg', flat: true, part: part.shapeId }, force);
+      this.preview.show({ format: 'svg', flat: true, part: part.shapeId, ...ExportDialog.fixedOf(part) }, force);
       return;
     }
     const configuration = this.configurationToExport();
@@ -978,7 +995,9 @@ export class ExportDialog {
       let cancelled = false;
       for (const [index, part] of parts.entries()) {
         this.showProgress(parts.length > 1 ? `Exporting ${part.label} (${index + 1} of ${parts.length})...` : 'Exporting...');
-        const body: FlatExportRequestBody = { format, flat: true, part: part.shapeId, ...(strokeWidth !== undefined ? { strokeWidth } : {}) };
+        const body: FlatExportRequestBody = {
+          format, flat: true, part: part.shapeId, ...ExportDialog.fixedOf(part), ...(strokeWidth !== undefined ? { strokeWidth } : {}),
+        };
         let result;
         try {
           result = await this.client.exportFlatPattern!(body);

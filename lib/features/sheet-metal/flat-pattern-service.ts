@@ -1,15 +1,16 @@
+import type { TopAbs_ShapeEnum } from "ocjs-fluidcad";
 import { BuildError } from "../../common/build-error.js";
 import type { Face } from "../../common/face.js";
-import type { SceneObject } from "../../common/scene-object.js";
-import type { Shape } from "../../common/shape.js";
+import type { SceneObject, SourceLocation } from "../../common/scene-object.js";
 import type { Solid } from "../../common/solid.js";
-import { heldBodiesOf, liveSolidsFrom } from "../../helpers/live-solids.js";
-import { SubShapeLineage } from "../../helpers/sub-shape-lineage.js";
-import { FlatPattern, FlatPatternError } from "../../oc/sheet-metal/flat-pattern.js";
+import { heldBodiesOf } from "../../helpers/live-solids.js";
+import { getOC } from "../../oc/init.js";
+import { FlatPattern, type FlatFixedWall, type FlatPatternError } from "../../oc/sheet-metal/flat-pattern.js";
 import { DefaultNames } from "../../rendering/default-names.js";
 import { Part } from "../part.js";
-import { FlatPatternSettings } from "./flat-pattern.js";
-import { SheetModel } from "./sheet-model.js";
+import { FlatFaceRequestError, FlatFaceRequests, type FlatFacePick, type FlatFaceRef, type FlatFaceRequest } from "./flat-face-request.js";
+import { SheetModel, type Wall } from "./sheet-model.js";
+import { SheetRecords, type SheetSide } from "./sheet-record.js";
 
 /** A scene, as the flat patterns read it. */
 export type FlatScene = { getAllSceneObjects(): SceneObject[]; getTimelineObjects?(): SceneObject[] };
@@ -25,28 +26,43 @@ export type PartFlat = {
   holder: SceneObject;
   /** The `part()` the solid is built in, by name; null for a solid outside every part. */
   partName: string | null;
+  /** What a view and a file name call the part: its part's name, else the feature that built its first wall ("Tab 1"). */
+  label: string;
   model: SheetModel;
-  /** The `flatPattern()` statement that chose the fixed face; null when the defaults apply. */
-  settings: FlatPatternSettings | null;
-  /** The face asked to lie on the bench, as the features after the statement left it; null for the default. */
-  fixedFace: Face | null;
+  /** Whether the request chose the face on the bench — also one that is no wall's, which `error` then says. */
+  explicit: boolean;
+  /** The wall and side the request put on the bench; null for the default: the part's first wall, side A. */
+  fixed: FlatFixedWall | null;
+  /** That choice as a request names it again after a rebuild; null for the default, and for a wall no statement of a file built. */
+  fixedRef: FlatFaceRef | null;
   pattern: FlatPattern | null;
-  /** Why the part has no flat pattern: the engine's refusal, or a fixed face that is gone. */
+  /** Why the part has no flat pattern: the engine's refusal. */
   error: FlatPatternError | BuildError | null;
 };
 
 /**
  * The flat patterns of a scene (step 15): every solid that has a sheet
  * model — rules, and built with sheet metal tools (step 03) — unfolded
- * about the wall its `flatPattern()` statement chose, or the default one.
- * Solids with no sheet model are not sheet metal and are left out without
- * a word. What the flat pane, the bend table and the exports read.
+ * about the wall the request chose for it, or the default one. Solids with
+ * no sheet model are not sheet metal and are left out without a word. What
+ * the flat pane, the bend table and the exports read.
+ *
+ * Nothing about the flat is kept in the scene or in the file: flattening
+ * is done after the model, on request, and the face on the bench is the
+ * request's to say.
  */
 export class FlatPatterns {
-  static of(scene: FlatScene): PartFlat[] {
+  /**
+   * `fixed` puts a face on the bench for the parts it names, at most one a
+   * part (of two for one part the later counts). A named face whose wall
+   * is not in the scene any more chooses nothing: its part gets the
+   * default. Throws a {@link FlatFaceRequestError} for a picked face the
+   * scene cannot find.
+   */
+  static of(scene: FlatScene, fixed: readonly FlatFaceRequest[] = []): PartFlat[] {
     const objects = scene.getAllSceneObjects();
-    const settings = objects.filter((obj): obj is FlatPatternSettings => obj instanceof FlatPatternSettings && !obj.getError());
-    const out: PartFlat[] = [];
+    const labelOf = FlatPatterns.labelsOf(scene);
+    const parts: PartFlat[] = [];
     for (const { holder, body } of heldBodiesOf(objects)) {
       if (!body.isSolid()) {
         continue;
@@ -56,66 +72,35 @@ export class FlatPatterns {
       if (SheetModel.isFailure(model)) {
         continue;
       }
-      const chosen = FlatPatterns.settingsFor(solid, settings);
-      const entry: PartFlat = {
-        solid, holder, partName: FlatPatterns.partNameOf(holder), model,
-        settings: chosen, fixedFace: null, pattern: null, error: null,
-      };
+      const partName = FlatPatterns.partNameOf(holder);
+      parts.push({
+        solid, holder, partName, label: partName ?? labelOf(model.walls[0]?.feature ?? holder), model,
+        explicit: false, fixed: null, fixedRef: null, pattern: null, error: null,
+      });
+    }
+    // A picked face that is no wall's: the engine refuses it, saying what it is and what to pick.
+    const notWalls = new Map<PartFlat, Face>();
+    for (const request of fixed) {
+      FlatPatterns.choose(request, parts, objects, notWalls);
+    }
+    for (const part of parts) {
+      const chosen = notWalls.get(part) ?? part.fixed;
       try {
-        const face = chosen ? FlatPatterns.fixedFaceOf(chosen, solid) : null;
-        entry.fixedFace = face;
-        entry.pattern = FlatPattern.of(model, { ...(face ? { fixed: face } : {}), scene });
+        part.pattern = FlatPattern.of(part.model, { ...(chosen ? { fixed: chosen } : {}), scene });
       } catch (error) {
         if (!(error instanceof BuildError)) {
           throw error;
         }
-        entry.error = error;
+        part.error = error;
       }
-      out.push(entry);
     }
-    return out;
+    return parts;
   }
 
-  /** The last `flatPattern()` statement whose part became `solid`; null when none did. */
-  static settingsFor(solid: Solid, settings: readonly FlatPatternSettings[]): FlatPatternSettings | null {
-    for (let i = settings.length - 1; i >= 0; i--) {
-      const choice = settings[i].getChoice();
-      if (!choice) {
-        continue;
-      }
-      const now = choice.solid === solid
-        ? [solid]
-        : liveSolidsFrom({ holder: choice.holder, solid: choice.solid }).map(held => held.solid);
-      if (now.includes(solid)) {
-        return settings[i];
-      }
-    }
-    return null;
-  }
-
-  /**
-   * The statement's face as the features after it left it, a face of
-   * `solid` on a wall: the first piece when a cut divided it. A face a
-   * feature took away entirely is an error that says so.
-   */
-  static fixedFaceOf(settings: FlatPatternSettings, solid: Solid): Face | null {
-    const choice = settings.getChoice();
-    if (!choice?.face) {
-      return null;
-    }
-    const own = (shape: Shape) => solid.getFace(shape.getShape());
-    if (choice.solid === solid) {
-      return own(choice.face) ?? choice.face;
-    }
-    const now = SubShapeLineage.asTheyStand([choice.face], choice.holder, { settled: shape => own(shape) !== null });
-    const faces = now.map(own).filter((face): face is Face => face !== null);
-    if (faces.length === 0) {
-      throw new BuildError(
-        "The fixed face of the flat pattern is no longer in the part.",
-        "Set the fixed face again, or delete the Flat Pattern row to unfold about the first wall.",
-      );
-    }
-    return faces[0];
+  /** The part a request names by its solid's id or its label; −1 for none. */
+  static indexOf(parts: readonly PartFlat[], name: string): number {
+    const wanted = name.trim().toLowerCase();
+    return parts.findIndex(part => part.solid.id === name || part.label.toLowerCase() === wanted);
   }
 
   /** The name of the `part()` an object is built in; null outside every part. */
@@ -133,5 +118,137 @@ export class FlatPatterns {
     const objects = typeof scene.getTimelineObjects === 'function' ? scene.getTimelineObjects() : scene.getAllSceneObjects();
     const labels = DefaultNames.labelsFor(objects);
     return obj => DefaultNames.labelFor(obj, labels);
+  }
+
+  /**
+   * How a request names `wall`, `side` down, after a rebuild: the statement
+   * of the tool that first made the wall, and the wall's place among the
+   * walls that statement's tools recorded. Null for a wall whose tool was
+   * written in no file.
+   */
+  static refOf(wall: Wall, side: SheetSide, objects: readonly SceneObject[]): FlatFaceRef | null {
+    const { recorder, at } = wall.origin;
+    const statement = recorder.getSourceLocation();
+    if (!statement) {
+      return null;
+    }
+    const first = FlatPatterns.placesAt(objects, statement).get(recorder);
+    return first === undefined
+      ? null
+      : { statement: { filePath: statement.filePath, line: statement.line, column: statement.column }, wall: first + at, side };
+  }
+
+  // -------------------------------------------------------------------------
+
+  /**
+   * One request applied to the part it names: the wall and side on the
+   * bench, or — for a picked face that is no wall's — the face in
+   * `notWalls`, for the engine to refuse.
+   */
+  private static choose(request: FlatFaceRequest, parts: PartFlat[], objects: readonly SceneObject[], notWalls: Map<PartFlat, Face>): void {
+    const set = (part: PartFlat, wall: Wall, side: SheetSide) => {
+      notWalls.delete(part);
+      part.explicit = true;
+      part.fixed = { wall: wall.id, side };
+      part.fixedRef = FlatPatterns.refOf(wall, side, objects);
+    };
+    if (FlatFaceRequests.isRef(request)) {
+      const places = FlatPatterns.placesAt(objects, request.statement);
+      for (const part of parts) {
+        const wall = part.model.walls.find(candidate => {
+          const first = places.get(candidate.origin.recorder);
+          return first !== undefined && first + candidate.origin.at === request.wall;
+        });
+        if (wall) {
+          set(part, wall, request.side);
+          return;
+        }
+      }
+      return;
+    }
+    const part = FlatPatterns.partOf(request, parts);
+    const faces = FlatPatterns.viewerFaces(part.solid);
+    const face = faces[request.face];
+    if (!face) {
+      throw new FlatFaceRequestError(
+        `Face ${request.face} is not a face of ${part.label}: it has ${faces.length} faces, 0 to ${faces.length - 1}.`,
+      );
+    }
+    const wall = SheetModel.wallAtFace(part.model, face);
+    if (SheetModel.isFailure(wall)) {
+      notWalls.set(part, face);
+      part.explicit = true;
+      part.fixed = null;
+      part.fixedRef = null;
+      return;
+    }
+    set(part, wall, wall.facesA.includes(face) ? 'a' : 'b');
+  }
+
+  /** The part a picked face is on: the one it names, or the scene's only one. */
+  private static partOf(pick: FlatFacePick, parts: PartFlat[]): PartFlat {
+    const labels = parts.map(part => part.label);
+    if (parts.length === 0) {
+      throw new FlatFaceRequestError('This model has no sheet metal part to unfold.');
+    }
+    if (pick.part === undefined) {
+      if (parts.length > 1) {
+        throw new FlatFaceRequestError(
+          `This model has ${parts.length} sheet metal parts; say which the face is on (part): ${labels.join(', ')}.`,
+          labels,
+        );
+      }
+      return parts[0];
+    }
+    const at = FlatPatterns.indexOf(parts, pick.part);
+    if (at < 0) {
+      throw new FlatFaceRequestError(`No sheet metal part "${pick.part}". The parts are: ${labels.join(', ')}.`, labels);
+    }
+    return parts[at];
+  }
+
+  /**
+   * The tools the statement at `location` made that recorded walls, in the
+   * scene's order, each with the place its first wall takes among the
+   * statement's walls. One tool for most statements; a repeat's statement
+   * made every copy.
+   */
+  private static placesAt(objects: readonly SceneObject[], location: SourceLocation): Map<SceneObject, number> {
+    const places = new Map<SceneObject, number>();
+    let next = 0;
+    for (const object of objects) {
+      const at = object.getSourceLocation();
+      if (!at || at.filePath !== location.filePath || at.line !== location.line || at.column !== location.column) {
+        continue;
+      }
+      const record = SheetRecords.read(object);
+      if (!record) {
+        continue;
+      }
+      places.set(object, next);
+      next += record.walls.length;
+    }
+    return places;
+  }
+
+  /** A solid's faces in the viewer's order (the explorer's first-seen order), as the solid's own. */
+  private static viewerFaces(solid: Solid): (Face | null)[] {
+    const oc = getOC();
+    const map = new oc.TopTools_IndexedMapOfShape();
+    try {
+      oc.TopExp.MapShapes(solid.getShape(), oc.TopAbs_ShapeEnum.TopAbs_FACE as TopAbs_ShapeEnum, map);
+      const faces: (Face | null)[] = [];
+      for (let i = 1; i <= map.Extent(); i++) {
+        const raw = map.FindKey(i);
+        try {
+          faces.push(solid.getFace(raw));
+        } finally {
+          raw.delete();
+        }
+      }
+      return faces;
+    } finally {
+      map.delete();
+    }
   }
 }

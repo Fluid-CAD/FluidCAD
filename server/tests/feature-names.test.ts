@@ -61,7 +61,6 @@ import { Unbend } from '../../lib/features/sheet-metal/unbend.js';
 import { Rebend } from '../../lib/features/sheet-metal/rebend.js';
 import { Jog } from '../../lib/features/sheet-metal/jog.js';
 import { LoftedFlange } from '../../lib/features/sheet-metal/lofted-flange.js';
-import { FlatPatternSettings } from '../../lib/features/sheet-metal/flat-pattern.js';
 import { Fill } from '../../lib/features/fill.js';
 import { DeleteFace } from '../../lib/features/delete-face.js';
 import { PlaneObject } from '../../lib/features/plane.js';
@@ -140,7 +139,6 @@ describe('DISPLAY_TYPE_BY_CALLEE', () => {
       rebend: [{ cls: Rebend }],
       jog: [{ cls: Jog }],
       loftedFlange: [{ cls: LoftedFlange }],
-      flatPattern: [{ cls: FlatPatternSettings }],
       fill: [{ cls: Fill }],
       deleteFace: [{ cls: DeleteFace }],
       plane: [{ cls: PlaneObject }],

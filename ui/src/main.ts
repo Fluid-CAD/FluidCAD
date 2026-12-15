@@ -3198,7 +3198,11 @@ const flatViewService = new FlatViewService(
     refitModel: (coverLeft) => viewer.fitViewBeside(coverLeft),
   },
 );
-sceneRenderedListeners.add(() => flatViewService.handleSceneRendered());
+// A flat pattern exported from anywhere lies on the face the pane shows it on.
+exportDialog.setFlatFaces(() => flatViewService.fixedFaces);
+sceneRenderedListeners.add(() => flatViewService.handleSceneRendered(lastPartRender
+  ? { rows: lastPartRender.result, filePath: lastPartRender.absPath, complete: lastPartRender.complete }
+  : undefined));
 const helixService = new HelixFeatureService(container, viewer, navbar,
   curvesMenu.add({
     id: 'helix',
@@ -4368,7 +4372,15 @@ function runSceneServices(result: SceneObjectRender[], renderStop: number, isRol
  * it: activation changes the active scope without a new render arriving.
  * Cleared on assembly renders (their rail has no part rows to click).
  */
-let lastPartRender: { result: SceneObjectRender[]; isRollback: boolean; rollbackStop?: number } | null = null;
+let lastPartRender: {
+  result: SceneObjectRender[];
+  isRollback: boolean;
+  rollbackStop?: number;
+  /** The file the scene is of. */
+  absPath: string | null;
+  /** The whole build is on screen: not rolled back, not stopped at a breakpoint. */
+  complete: boolean;
+} | null = null;
 
 /**
  * A part-row click repointed the active part (or stepped out of it to the
@@ -4477,7 +4489,10 @@ function applySceneRendered(msg: any): void {
       lastPartRender = null;
       sceneRolledBack = false;
     } else {
-      lastPartRender = { result: msg.result, isRollback, rollbackStop: msg.rollbackStop };
+      lastPartRender = {
+        result: msg.result, isRollback, rollbackStop: msg.rollbackStop,
+        absPath: msg.absPath ?? null, complete: !isRollback && msg.breakpointHit !== true,
+      };
       sceneRolledBack = isRollback;
       const viewStart = performance.now();
       viewer.updateView(msg.result, isRollback, msg.rollbackStop);

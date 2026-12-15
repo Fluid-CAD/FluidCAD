@@ -77,7 +77,6 @@ export const MODULE_FOR_IMPORT: Record<string, string> = {
   cutout: 'fluidcad/sheet-metal',
   unbend: 'fluidcad/sheet-metal',
   rebend: 'fluidcad/sheet-metal',
-  flatPattern: 'fluidcad/sheet-metal',
 };
 
 /** The module a statement the editor writes imports `symbol` from: the core's, unless {@link MODULE_FOR_IMPORT} names another. */

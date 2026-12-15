@@ -1,7 +1,7 @@
 import type { TopAbs_ShapeEnum, TopTools_IndexedMapOfShape } from "ocjs-fluidcad";
 import type { Edge } from "../../common/edge.js";
 import type { Face } from "../../common/face.js";
-import type { SceneObject, SourceLocation } from "../../common/scene-object.js";
+import type { SceneObject } from "../../common/scene-object.js";
 import type { Solid } from "../../common/solid.js";
 import { getOC } from "../../oc/init.js";
 import { ShapeProps } from "../../oc/props.js";
@@ -16,8 +16,8 @@ import { FlatDrawing } from "../../io/flat-drawing.js";
 import type { Plane } from "../../math/plane.js";
 import type { LengthUnit } from "../../units/units.js";
 import { withUnit } from "../../units/registry.js";
+import type { FlatFaceRef, FlatFaceRequest } from "./flat-face-request.js";
 import { FlatPatterns, type FlatScene, type PartFlat } from "./flat-pattern-service.js";
-import { SheetModel } from "./sheet-model.js";
 
 /** A point of the flat, in the document's unit: x to the right, y up, the flat's lower-left corner at the origin. */
 export type FlatPoint = [number, number];
@@ -74,10 +74,14 @@ export type FlatPatternView = {
     wall: number | null;
     /** The feature that built it ("Tab 1"); for a sheet with no wall, the one that built the bend it unrolls from. */
     label: string | null;
-    /** Whether a `flatPattern()` statement chose it; false for the default. */
+    /** Whether the request chose it; false for the default. */
     explicit: boolean;
-    /** Where that statement is. */
-    statement: SourceLocation | null;
+    /**
+     * The face on the bench as a request names it again after a rebuild
+     * (`fixed` of the next request): the statement that built the wall,
+     * which of its walls, and the side. Null for the default.
+     */
+    face: FlatFaceRef | null;
   };
   /** Why the part has no flat pattern, with the faces of the folded part to show; null when it has one. */
   error: { reason: string; message: string; hint: string | null; faces: number[] } | null;
@@ -108,43 +112,43 @@ const DECIMALS = 4;
  * came from, which is what lets either pane light up the other.
  */
 export class FlatPatternViews {
-  static of(scene: FlatScene, unit: LengthUnit): FlatPatternView[] {
+  /** `fixed`: the faces a request puts on the bench, as {@link FlatPatterns.of} takes them. */
+  static of(scene: FlatScene, unit: LengthUnit, fixed: readonly FlatFaceRequest[] = []): FlatPatternView[] {
     const labelOf = FlatPatterns.labelsOf(scene);
-    return withUnit(unit, () => FlatPatterns.of(scene).map(part => FlatPatternViews.ofPart(part, unit, labelOf)));
+    return withUnit(unit, () => FlatPatterns.of(scene, fixed).map(part => FlatPatternViews.ofPart(part, unit, labelOf)));
   }
 
   /**
    * The wall that stays fixed for a part that could not be unfolded, as the
-   * engine chooses it — the wall of the face on the bench, else the first
-   * wall; null when that face is itself the trouble or the part has no wall.
+   * engine chooses it — the wall the request chose, else the first wall;
+   * null when the face asked for is itself the trouble or the part has no
+   * wall.
    */
   private static fixedWallOf(part: PartFlat): number | null {
-    const { model, fixedFace } = part;
-    if (!fixedFace) {
-      return model.walls.length > 0 ? 0 : null;
+    if (part.fixed) {
+      return part.fixed.wall;
     }
-    const wall = SheetModel.wallAtFace(model, fixedFace);
-    return SheetModel.isFailure(wall) ? null : model.walls.indexOf(wall);
+    return part.explicit || part.model.walls.length === 0 ? null : 0;
   }
 
   static ofPart(part: PartFlat, unit: LengthUnit, labelOf: (obj: SceneObject) => string): FlatPatternView {
-    const { model, pattern, settings } = part;
+    const { model, pattern } = part;
     const faceIndex = FaceIndices.of(part.solid);
     try {
       const fixedWall = pattern ? pattern.fixedWall : FlatPatternViews.fixedWallOf(part);
       const view: FlatPatternView = {
         shapeId: part.solid.id,
         partName: part.partName,
-        label: part.partName ?? labelOf(model.walls[0]?.feature ?? part.holder),
+        label: part.label,
         unit,
         thickness: model.thickness,
         fixed: {
           wall: fixedWall,
           label: fixedWall !== null
             ? labelOf(model.walls[fixedWall].feature)
-            : model.bends.length > 0 ? labelOf(model.bends[0].feature) : null,
-          explicit: settings !== null && settings.getChoice()?.face != null,
-          statement: settings?.getSourceLocation() ?? null,
+            : model.walls.length === 0 && model.bends.length > 0 ? labelOf(model.bends[0].feature) : null,
+          explicit: part.explicit,
+          face: part.fixedRef,
         },
         error: null,
         size: null,
@@ -157,7 +161,7 @@ export class FlatPatternViews {
       if (!pattern) {
         const error = part.error!;
         view.error = {
-          reason: error instanceof FlatPatternError ? error.reason : 'fixed-face-gone',
+          reason: error instanceof FlatPatternError ? error.reason : 'refused',
           message: error.message,
           hint: error.hint ?? null,
           faces: error instanceof FlatPatternError ? faceIndex.indicesOf(error.faces) : [],

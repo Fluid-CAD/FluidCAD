@@ -24,7 +24,6 @@ import { handleLoftedFlange } from './handlers/lofted-flange.ts';
 import { handleHem } from './handlers/hem.ts';
 import { handleCutout } from './handlers/cutout.ts';
 import { handleRebend, handleUnbend } from './handlers/unbend.ts';
-import { handleFlatPattern } from './handlers/flat-pattern.ts';
 import { handleCompositeCurve } from './handlers/composite-curve.ts';
 import { handleThicken } from './handlers/thicken.ts';
 import { handleOffsetSurface } from './handlers/offset-surface.ts';
@@ -283,13 +282,6 @@ export function registerApplyFeatureEndpoint(router: Router, services: ApplyFeat
     // call site, bound to its variable.
     if (feature === 'rebend') {
       await handleRebend(ctx, req, res);
-      return;
-    }
-
-    // The flat pattern — `flatPattern(face)` — takes the face picked in the
-    // model that lies on the bench; it may replace the part's statement.
-    if (feature === 'flat-pattern') {
-      await handleFlatPattern(ctx, req, res);
       return;
     }
 

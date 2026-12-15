@@ -98,29 +98,83 @@ export async function getSceneSummary(input: GetSceneSummaryInput) {
 
 /**
  * The flat pattern of each sheet metal part in the scene (step 15), without
- * its drawing: the fixed wall, the size and area, the bend table and any
- * reason the part cannot be unfolded with the faces in the way. `shapeId`
- * keeps the one part (its solid's id, or its part name).
+ * its drawing: the fixed wall, the size and area, the walls with their
+ * faces, the bend table and any reason the part cannot be unfolded with the
+ * faces in the way. `shapeId` keeps the one part (its solid's id, or its
+ * part name). `face` puts a face of that part on the bench for this call —
+ * its index among the folded solid's faces, as `walls[].faces` lists them —
+ * and needs one part addressed: `shapeId`, or a scene with one sheet metal
+ * part. Nothing of it is kept: the next call without it is the default.
  */
-export type GetFlatPatternInput = WorkspaceArg & { shapeId?: string };
+export type GetFlatPatternInput = WorkspaceArg & { shapeId?: string; face?: number };
 export async function getFlatPattern(input: GetFlatPatternInput) {
   if (input?.shapeId !== undefined && (typeof input.shapeId !== 'string' || input.shapeId.trim() === '')) {
     return err('invalid-input', '`shapeId` must be a sheet metal part\'s shape id or part name when provided.');
   }
-  const answer = await callWithClient(input ?? {}, (client) => client.getJson<{ parts?: unknown[] }>('/api/flat-pattern'));
-  if (answer.ok === false) {
-    return answer;
+  if (input?.face !== undefined && (!Number.isInteger(input.face) || input.face < 0)) {
+    return err('invalid-input', '`face` must be the index of a face of the folded part: a whole number, 0 or more.');
   }
-  const parts = (Array.isArray(answer.data?.parts) ? answer.data.parts : []).map((part) => FlatPatternSummary.of(part as FlatPartAnswer));
-  if (input?.shapeId === undefined) {
-    return ok({ parts });
+  const wanted = input?.shapeId?.trim();
+  const face = input?.face;
+  const isWanted = (part: { shapeId: string; label: string }) =>
+    wanted === undefined || part.shapeId === wanted || part.label.toLowerCase() === wanted.toLowerCase();
+  const read = await callWithClient(input ?? {}, async (client): Promise<FlatPatternRead> => {
+    const listed = await FlatPatternReads.ask(client, null);
+    const mine = listed.parts?.filter(isWanted) ?? [];
+    // A face is one part's: the part `shapeId` names, or the scene's only sheet metal part.
+    return face === undefined || mine.length !== 1 ? listed : FlatPatternReads.ask(client, { part: mine[0].shapeId, face });
+  });
+  if (read.ok === false) {
+    return read;
   }
-  const wanted = input.shapeId.trim();
-  const one = parts.filter((part) => part.shapeId === wanted || part.label === wanted);
-  if (one.length === 0) {
-    return err('not-found', `No sheet metal part "${wanted}" in the scene.`, { parts: parts.map((part) => ({ shapeId: part.shapeId, label: part.label })) });
+  const { parts, refusal } = read.data;
+  if (!parts) {
+    return refusal!;
   }
-  return ok({ parts: one });
+  const named = { parts: parts.map((part) => ({ shapeId: part.shapeId, label: part.label })) };
+  const mine = parts.filter(isWanted);
+  if (wanted !== undefined && mine.length === 0) {
+    return err('not-found', `No sheet metal part "${wanted}" in the scene.`, named);
+  }
+  if (face !== undefined && mine.length !== 1) {
+    return err(
+      'invalid-input',
+      parts.length === 0
+        ? 'The scene has no sheet metal part to lay a face of on the bench.'
+        : `\`face\` is a face of one part: pass \`shapeId\`. The scene holds ${parts.length} sheet metal parts.`,
+      named,
+    );
+  }
+  return ok({ parts: mine });
+}
+
+/** What the engine answered a flat pattern read: the parts, or why it refused. */
+type FlatPatternRead = { parts: ReturnType<typeof FlatPatternSummary.of>[] | null; refusal: ReturnType<typeof err> | null };
+
+/** `GET /api/flat-pattern`, read whatever its status. */
+class FlatPatternReads {
+  /** Every sheet metal part's flat pattern, `fixed` — a face picked on one of them — on the bench for this call. */
+  static async ask(client: FluidCadClient, fixed: { part: string; face: number } | null): Promise<FlatPatternRead> {
+    const query = fixed ? `?fixed=${encodeURIComponent(JSON.stringify([fixed]))}` : '';
+    const raw = await client.getRaw(`/api/flat-pattern${query}`);
+    const text = raw.data.toString('utf8');
+    let body: { parts?: unknown[]; error?: unknown } = {};
+    try {
+      body = JSON.parse(text);
+    } catch {
+      // Not JSON: the status says the rest.
+    }
+    if (raw.statusCode < 400) {
+      const parts = (Array.isArray(body.parts) ? body.parts : []).map((part) => FlatPatternSummary.of(part as FlatPartAnswer));
+      return { parts, refusal: null };
+    }
+    if (raw.statusCode === 400 && typeof body.error === 'string') {
+      // The part or the face is not in the scene: the engine's words, with the parts it has.
+      const code = /^No sheet metal part/.test(body.error) ? 'not-found' : 'invalid-input';
+      return { parts: null, refusal: err(code, body.error, Array.isArray(body.parts) ? { parts: body.parts } : undefined) };
+    }
+    return { parts: null, refusal: err('http-error', `HTTP ${raw.statusCode}: ${text.slice(0, 200)}`, { statusCode: raw.statusCode }) };
+  }
 }
 
 /** The engine's answer for one part, as `GET /api/flat-pattern` sends it. */
@@ -129,11 +183,11 @@ type FlatPartAnswer = {
   label: string;
   unit: string;
   thickness: number;
-  fixed: { wall: number | null; label: string | null; explicit: boolean; statement: { line: number; column: number } | null };
+  fixed: { wall: number | null; label: string | null; explicit: boolean };
   error: { reason: string; message: string; hint: string | null; faces: number[] } | null;
   size: { width: number; height: number } | null;
   area: number | null;
-  walls: { id: number; label: string }[];
+  walls: { id: number; label: string; faces: number[] }[];
   bends: { number: number; angle: number; direction: 'up' | 'down'; radius: number; kFactor: number; allowance: number; length: number; conical?: true }[];
 };
 
@@ -145,10 +199,10 @@ class FlatPatternSummary {
       label: part.label,
       unit: part.unit,
       thickness: part.thickness,
-      fixed: { wall: part.fixed?.label ?? null, explicit: part.fixed?.explicit === true, statement: part.fixed?.statement ? { line: part.fixed.statement.line } : null },
+      fixed: { wall: part.fixed?.label ?? null, explicit: part.fixed?.explicit === true },
       size: part.size,
       area: part.area,
-      walls: (part.walls ?? []).length,
+      walls: (part.walls ?? []).map((wall) => ({ label: wall.label, faces: wall.faces ?? [] })),
       bends: (part.bends ?? []).map((bend) => ({
         number: bend.number,
         angle: bend.angle,

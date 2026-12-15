@@ -10,6 +10,7 @@ import type {
   FlatExportResult,
   FlatExportTable,
   FlatLayerOverrides,
+  FlatFaceRequest,
   FlatPatternView,
   ExportResult,
   FaceProperties,
@@ -204,7 +205,7 @@ export interface EngineClient {
    * The flat pattern of every sheet metal part of the scene on screen.
    * Optional: a host without it (the browser viewer) has no flat pane.
    */
-  getFlatPatterns?(signal?: AbortSignal): Promise<FlatPatternView[] | null>;
+  getFlatPatterns?(signal?: AbortSignal, fixed?: readonly FlatFaceRequest[]): Promise<FlatPatternView[] | null>;
   /** The flat pattern export's layer table, the project's. Optional, as {@link getFlatPatterns}. */
   getFlatExportLayers?(): Promise<FlatExportTable | null>;
   /** Save the layer table's changes in the project; null goes back to the defaults. */

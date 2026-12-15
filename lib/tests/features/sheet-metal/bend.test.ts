@@ -4,7 +4,6 @@ import sheetMetal from "../../../core/sheet-metal/sheet-metal.js";
 import tab from "../../../core/sheet-metal/tab.js";
 import bend from "../../../core/sheet-metal/bend.js";
 import flange from "../../../core/sheet-metal/flange.js";
-import flatPattern from "../../../core/sheet-metal/flat-pattern.js";
 import { FlatPatterns } from "../../../features/sheet-metal/flat-pattern-service.js";
 import { getSceneManager } from "../../../scene-manager.js";
 import sketch from "../../../core/sketch.js";
@@ -25,7 +24,7 @@ import { ShapeOps } from "../../../oc/shape-ops.js";
 import { getOC } from "../../../oc/init.js";
 import { FaceOps } from "../../../oc/face-ops.js";
 import { FaceQuery } from "../../../oc/face-query.js";
-import { radiusOf } from "../../helpers/sheet-metal-fixtures.js";
+import { radiusOf, viewerFaceIndex } from "../../helpers/sheet-metal-fixtures.js";
 import { ShapeProps } from "../../../oc/props.js";
 import { ShapeValidator } from "../../../oc/shape-validator.js";
 import { BendMath } from "../../../oc/sheet-metal/bend-math.js";
@@ -567,8 +566,6 @@ describe("bend()", () => {
       sheetMetal(T);
       const base = basePlate();
       const b = bend(lineOnTop(base, [30, 0], [30, 60]));
-      // The flat pattern with a moved face on the bench: the moved wall stays fixed.
-      flatPattern(b.movedFaces(0));
       const scene = render();
       const model = modelOf(scene);
       const bendFaces = object(b).getState('bend-faces') as Face[];
@@ -578,7 +575,8 @@ describe("bend()", () => {
       const movedWall = model.walls[1];
       expect(moved).toHaveLength(2);
       expect(moved.every(face => [...movedWall.facesA, ...movedWall.facesB].some(own => own.isSame(face)))).toBe(true);
-      const [entry] = FlatPatterns.of(scene);
+      // The flat pattern with a moved face on the bench: the moved wall stays fixed.
+      const [entry] = FlatPatterns.of(scene, [{ face: viewerFaceIndex(model.solid, movedWall.facesA[0]) }]);
       expect(entry.error).toBeNull();
       expect(entry.pattern!.fixedWall).toBe(1);
     });

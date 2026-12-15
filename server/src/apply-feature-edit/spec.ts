@@ -84,7 +84,6 @@ import type { JogEdit, JogEditOptions } from './features/jog.ts';
 import type { HemEdit, HemEditOptions } from './features/hem.ts';
 import type { CutoutEdit, CutoutEditOptions } from './features/cutout.ts';
 import type { RebendEdit, RebendEditOptions, UnbendEdit, UnbendEditOptions } from './features/unbend.ts';
-import type { FlatPatternEditOptions } from './features/flat-pattern.ts';
 import type { WrapEditOptions } from './features/wrap.ts';
 import type { HoleFastenSpec, HolePlacementSpec, HoleValueOptions } from './features/hole.ts';
 import type { HoleEditOptions } from './features/hole.ts';
@@ -98,7 +97,7 @@ import type { BooleanSlot, TextSlot } from './value-slots.ts';
  * here so the transform stays a dependency-free string function.
  */
 export type ApplyFeatureEditSpec = {
-  feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'text' | 'wrap' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'project' | 'offset' | 'rib' | 'connector' | 'expose' | 'part' | 'section' | 'hole' | 'split' | 'color' | 'custom' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face' | 'sheet-metal-rules' | 'tab' | 'flange' | 'contour-flange' | 'lofted-flange' | 'bend' | 'jog' | 'hem' | 'cutout' | 'unbend' | 'rebend' | 'flat-pattern';
+  feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'text' | 'wrap' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'project' | 'offset' | 'rib' | 'connector' | 'expose' | 'part' | 'section' | 'hole' | 'split' | 'color' | 'custom' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face' | 'sheet-metal-rules' | 'tab' | 'flange' | 'contour-flange' | 'lofted-flange' | 'bend' | 'jog' | 'hem' | 'cutout' | 'unbend' | 'rebend';
   /** Numeric parameter (radius/distance/thickness); absent for sketch. */
   value?: ValueExpr;
   /**
@@ -178,12 +177,6 @@ export type ApplyFeatureEditSpec = {
   unbend?: UnbendEditOptions;
   /** Rebend-only payload: the unbend it folds back, a bound producer. */
   rebend?: RebendEditOptions;
-  /**
-   * Flat-pattern-only payload: the face that lies on the bench is the one
-   * selector part; `replace` names the flatPattern statement it takes the
-   * place of, removed in the same edit.
-   */
-  flatPattern?: FlatPatternEditOptions;
   /**
    * Where a create that references no existing code lands in its scope —
    * the active part's body, or the file's top level without one: at the

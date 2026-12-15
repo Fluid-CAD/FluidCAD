@@ -155,8 +155,6 @@ export type ObjectType =
   | 'unbend'
   /** The bends an unbend laid flat folded back — `rebend(unbend)`. */
   | 'rebend'
-  /** Which wall of a sheet metal part stays fixed in its flat pattern, the picked face on the bench — `flatPattern(face)`; it builds nothing. */
-  | 'flat-pattern'
   // Selection overlay
   | 'select'
   // Primitives

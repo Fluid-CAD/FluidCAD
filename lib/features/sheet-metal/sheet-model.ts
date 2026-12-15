@@ -32,6 +32,13 @@ export type Wall = {
   feature: SceneObject;
   /** The record entry it is: the tool that recorded it and its place among that record's walls. */
   entry: RecordEntry;
+  /**
+   * The record entry it first was: `entry`, or for a wall recorded again
+   * (a rebend's) the entry of the tool that made it, followed back through
+   * the entries each record restores. What names the wall whatever was laid
+   * flat and folded back since.
+   */
+  origin: RecordEntry;
 };
 
 /** One bend as it stands in the solid, with the numbers its tool recorded. */
@@ -348,9 +355,10 @@ export class SheetModel {
         walls: walls.map((wall, id): Wall => {
           const facesA = facesAt(wall.a);
           const facesB = facesAt(wall.b);
+          const entry = { recorder: wall.recorder, at: wall.at };
           return {
             id, facesA, facesB, plane: FaceOps.tryGetPlane(facesA[0] ?? facesB[0]),
-            feature: wall.feature, entry: { recorder: wall.recorder, at: wall.at },
+            feature: wall.feature, entry, origin: SheetModel.originOf(entry, wall.restores),
           };
         }),
         bends: bends.map((bend, id): Bend => {
@@ -378,6 +386,17 @@ export class SheetModel {
     } finally {
       index.delete();
     }
+  }
+
+  /** The wall entry `entry` first was: itself, or the one it restores, followed back to a record that restores nothing. */
+  private static originOf(entry: RecordEntry, restores: RecordEntry | undefined): RecordEntry {
+    let origin = entry;
+    const seen = new Set<SceneObject>([entry.recorder]);
+    for (let next = restores; next && !seen.has(next.recorder); next = SheetRecords.read(next.recorder)?.walls[next.at]?.restores) {
+      seen.add(next.recorder);
+      origin = next;
+    }
+    return origin;
   }
 
   /**

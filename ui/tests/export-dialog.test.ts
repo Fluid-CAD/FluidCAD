@@ -8,7 +8,7 @@ import { EVERY_SOLID, type ExportResult, type MeasurePose } from '../src/api';
 import type { ExportViewProvider } from '../src/ui/export-drawing-views';
 import { PREVIEW_DEBOUNCE_MS } from '../src/ui/export-drawing-preview';
 import type { SceneDocument } from '../src/units/scene-document';
-import type { FlatExportRequestBody, FlatPatternView } from '../src/api';
+import type { FlatExportRequestBody, FlatFaceRef, FlatFaceRequest, FlatPatternView } from '../src/api';
 import { SAVE_DELAY_MS } from '../src/ui/flat-layer-table';
 import { FlatLayers } from '../../lib/io/drawing/flat-layers';
 
@@ -1290,7 +1290,7 @@ describe('exportBaseName', () => {
 function flatPart(shapeId: string, label: string, error: FlatPatternView['error'] = null): FlatPatternView {
   return {
     shapeId, partName: label, label, unit: 'mm', thickness: 2,
-    fixed: { wall: 0, label: 'Tab 1', explicit: false, statement: null },
+    fixed: { wall: 0, label: 'Tab 1', explicit: false, face: null },
     error, size: error ? null : { width: 76.555, height: 40 }, area: error ? null : 3062.2,
     loops: [], cuts: [], walls: [], bends: [],
   };
@@ -1311,7 +1311,7 @@ function mountFlat(parts: FlatPatternView[]) {
   const saveFlatExportLayers = vi.fn(async (overrides: unknown) => ({ layers: FlatLayers.resolve(overrides as never ?? {}), overrides: overrides ?? {} }));
   const client = {
     exportShapes,
-    getFlatPatterns: vi.fn(async () => parts),
+    getFlatPatterns: vi.fn(async (_signal?: AbortSignal, _fixed?: readonly FlatFaceRequest[]) => parts),
     getFlatExportLayers: vi.fn(async () => ({ layers: FlatLayers.resolve({ outer: { name: 'CUT' } }), overrides: { outer: { name: 'CUT' } } })),
     saveFlatExportLayers,
     exportFlatPattern,
@@ -1325,7 +1325,7 @@ function mountFlat(parts: FlatPatternView[]) {
     pill.dispatchEvent(new Event('change'));
   };
   const tab = (label: string) => [...q('drawing-kind').querySelectorAll('button')].find(button => button.textContent === label)!;
-  return { dialog, container, q, pickFormat, tab, exportShapes, exportFlatPattern, saveFlatExportLayers };
+  return { dialog, container, q, pickFormat, tab, client, exportShapes, exportFlatPattern, saveFlatExportLayers };
 }
 
 const settleFlat = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -1390,6 +1390,45 @@ describe('ExportDialog — flat pattern', () => {
     q<HTMLButtonElement>('export-btn').click();
     await vi.waitFor(() => expect(deliverFileMock).toHaveBeenCalledTimes(2));
     expect(deliverFileMock.mock.calls.map(call => call[1])).toEqual(['two-l-flat.dxf', 'two-u-flat.dxf']);
+  });
+
+  it('exports each part on the face the flat pane set for it: the pane\'s faces go with the parts\' request, each part\'s own with its file', async () => {
+    const onFlange: FlatFaceRef = { statement: { filePath: '/ws/two.part.js', line: 12, column: 3 }, wall: 0, side: 'b' };
+    // The engine's answer to the pane's faces: the L fixed on its flange, the U on its default.
+    const parts = [
+      { ...flatPart('l', 'L bracket'), fixed: { wall: 1, label: 'Flange 1', explicit: true, face: onFlange } },
+      flatPart('u', 'U channel'),
+    ];
+    const { dialog, q, pickFormat, tab, client, exportFlatPattern } = mountFlat(parts);
+    dialog.setFlatFaces(() => [onFlange]);
+    dialog.show(FLAT_PART_TARGET);
+    await settleFlat();
+    expect((client.getFlatPatterns as ReturnType<typeof vi.fn>).mock.calls[0][1]).toEqual([onFlange]);
+    pickFormat('dxf');
+    tab('Flat pattern').click();
+    // All sheet metal parts, one file each.
+    q<HTMLButtonElement>('export-btn').click();
+    await vi.waitFor(() => expect(deliverFileMock).toHaveBeenCalledTimes(2));
+    const written = exportFlatPattern.mock.calls.map(call => call[0]).filter(body => body.format === 'dxf');
+    expect(written).toEqual([
+      { format: 'dxf', flat: true, part: 'l', fixed: onFlange },
+      { format: 'dxf', flat: true, part: 'u' },
+    ]);
+    // The preview shows the part the same way.
+    const previewed = exportFlatPattern.mock.calls.map(call => call[0]).filter(body => body.format === 'svg');
+    expect(previewed.every(body => body.part !== 'l' || body.fixed === onFlange)).toBe(true);
+  });
+
+  it('with no face set in the pane, a flat export names none: the first wall, as before', async () => {
+    const { dialog, pickFormat, tab, q, client, exportFlatPattern } = mountFlat([flatPart('l', 'L bracket')]);
+    dialog.show(FLAT_PART_TARGET);
+    await settleFlat();
+    expect((client.getFlatPatterns as ReturnType<typeof vi.fn>).mock.calls[0][1]).toEqual([]);
+    pickFormat('dxf');
+    tab('Flat pattern').click();
+    q<HTMLButtonElement>('export-btn').click();
+    await vi.waitFor(() => expect(deliverFileMock).toHaveBeenCalledTimes(1));
+    expect(exportFlatPattern.mock.calls.map(call => call[0]).every(body => !('fixed' in body))).toBe(true);
   });
 
   it('a part that cannot be unfolded is not offered; with no sheet metal part Flat pattern says why and stays on Model view', async () => {

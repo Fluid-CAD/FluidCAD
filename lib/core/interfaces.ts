@@ -3158,20 +3158,6 @@ export interface IUnbend extends ISceneObject {
 export interface IRebend extends ISceneObject {}
 
 /**
- * A `flatPattern()` statement: the choices a sheet metal part's flat
- * pattern is made with. It builds nothing.
- */
-export interface IFlatPattern extends ISceneObject {
-  /**
-   * Names the sheet metal part the statement is about: needed when
-   * `flatPattern()` is given no face and the file holds more than one
-   * sheet metal part. With a face, the face must be on this part.
-   * @param body - The feature that built the part, e.g. its first tab.
-   */
-  part(body: ISceneObject): this;
-}
-
-/**
  * A lofted flange: a sheet metal transition between two profiles on
  * parallel planes, made of flat walls and bends so that it unfolds.
  */

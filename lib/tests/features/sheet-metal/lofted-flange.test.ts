@@ -813,7 +813,7 @@ describe("loftedFlange with the other sheet metal tools", () => {
     expect(flatOf(model).area).toBeCloseTo(6000, 4);
   });
 
-  it("stands beside an existing part as a body of its own with .new(), and joins one it touches", () => {
+  it("stands beside an existing part as a body of its own with .new()", () => {
     sheetMetal(T);
     tab(sketch(plane("xy", { offset: -T }), () => { testRect(200, 200, { at: [-100, -100] }); }) as Chain);
     const a = sketch("xy", () => { line([-30, 0], [30, 0]); });
@@ -824,6 +824,43 @@ describe("loftedFlange with the other sheet metal tools", () => {
     const solids = solidsOf(scene);
     expect(solids).toHaveLength(2);
     solids.forEach(solid => expect(SheetModel.isFailure(SheetModel.of(solid, scene))).toBe(false));
+  });
+
+  it("joins a part it touches with Add, as a tab does: carrying on a wall in its plane, it becomes that wall", () => {
+    sheetMetal(T);
+    // A plate standing up, 100 × 40 below z = 0, and a transition rising from its top edge straight up.
+    tab(sketch("xz", () => { testRect(100, 40, { at: [-50, -40] }); }) as Chain);
+    const a = sketch("xy", () => { line([-50, 0], [50, 0]); });
+    const b = sketch(plane("xy", { offset: 40 }), () => { line([-50, 0], [50, 0]); });
+    loftedFlange(a as Chain, b as Chain);
+    const scene = render();
+    const model = modelOf(scene);
+    expectValidSolid(model.solid);
+    expect(boxOf(model.solid)).toMatchObject({ x: [-50, 50], z: [-40, 40] });
+    // One wall: the plate and the transition are one flat sheet, the plate's (the earlier tool's).
+    expect(model.walls).toHaveLength(1);
+    expect(model.bends).toHaveLength(0);
+    expect(object(model.walls[0].feature).getType()).toBe("tab");
+    const [view] = FlatPatternViews.of(scene, 'mm');
+    expect(view.error).toBeNull();
+    expect(view.size).toEqual({ width: 100, height: 80 });
+  });
+
+  it("joins a part it touches with Add, as a tab does: standing on a wall, it is joined to it but the part does not unfold", () => {
+    sheetMetal(T);
+    tab(sketch("xy", () => { testRect(200, 200, { at: [-100, -100] }); }) as Chain);
+    // The first profile on the plate's top face: the transition rises from it, with no bend between them.
+    const a = sketch(plane("xy", { offset: T }), () => { line([-30, 0], [30, 0]); });
+    const b = sketch(plane("xy", { offset: 50 }), () => { line([-50, -20], [50, -20]); });
+    loftedFlange(a as Chain, b as Chain);
+    const scene = render();
+    const model = modelOf(scene);
+    expectValidSolid(model.solid);
+    expect(model.walls.map(wall => object(wall.feature).getType())).toEqual(["tab", "lofted-flange"]);
+    // As for a tab standing on a wall: a sheet joined with no bend is not one folded sheet, and the flat pattern says which wall.
+    const [view] = FlatPatternViews.of(scene, 'mm');
+    expect(view.error).toMatchObject({ reason: 'unjoined' });
+    expect(view.error!.message).toBe("This part cannot be unfolded: a wall of Lofted Flange 1 is not joined to the rest of the sheet by a bend.");
   });
 });
 

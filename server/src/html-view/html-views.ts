@@ -1,0 +1,261 @@
+import crypto from 'crypto';
+
+/**
+ * Where a view's document comes from: HTML held here (an agent's page), or a
+ * workspace `.html` / `.htm` file, read from disk on every request.
+ */
+export type HtmlViewSource =
+  | { kind: 'inline'; html: string }
+  | { kind: 'file'; absPath: string; relPath: string };
+
+/** A view as the server holds it. */
+export type HtmlView = {
+  readonly id: string;
+  readonly title: string;
+  readonly source: HtmlViewSource;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  /**
+   * Counts the shows of this id: a replaced view is a new version, and a
+   * report names the version it is of, so a frame of the page before does
+   * not speak for the page now.
+   */
+  readonly version: number;
+};
+
+/** A view as `GET /api/html-view` lists it, and the `html-view` message carries it. */
+export type HtmlViewListing = {
+  id: string;
+  title: string;
+  source: 'inline' | 'file';
+  /** A file view's file: workspace-relative, and absolute. */
+  path?: string;
+  absPath?: string;
+  updatedAt: number;
+  version: number;
+};
+
+/** What a page said its frame did: it loaded, or a script error. */
+export type HtmlViewReport = { version?: number; type: 'loaded' } | { version?: number; type: 'error'; message: string };
+
+/** What the frames reported of one version of a view. */
+export type HtmlViewOutcome = { loaded: boolean; errors: string[] };
+
+/** A refused request, with the HTTP status and code the route answers it with. */
+export class HtmlViewError extends Error {
+  constructor(readonly status: number, message: string, readonly code: string) {
+    super(message);
+    this.name = 'HtmlViewError';
+  }
+}
+
+/** One version's reports, and the callers waiting for its `loaded`. */
+type Outcome = { loaded: boolean; errors: string[]; waiters: Set<() => void> };
+
+type Entry = { view: HtmlView; bytes: number; outcome: Outcome };
+
+/**
+ * The HTML views this server holds (plan 2.9), in memory: lost on restart,
+ * so a page meant to last is a workspace file shown by path.
+ *
+ * At most {@link MAX_VIEWS} views and {@link MAX_TOTAL_BYTES} in all; a show
+ * past either lets the oldest go (the one shown or replaced longest ago).
+ * Inline HTML is at most {@link MAX_HTML_BYTES}. Ids are random
+ * (`crypto.randomUUID`), never taken from a caller or a title: a view's URL
+ * cannot be guessed.
+ *
+ * The page hosting a view's frame reports what the frame said
+ * ({@link report}); {@link awaitLoaded} is how a caller that showed a view
+ * waits for its first load and the errors it threw.
+ */
+export class HtmlViews {
+  static readonly MAX_VIEWS = 20;
+  static readonly MAX_TOTAL_BYTES = 8 * 1024 * 1024;
+  static readonly MAX_HTML_BYTES = 1024 * 1024;
+  /** Errors kept per version of a view, and the length of each. */
+  static readonly MAX_ERRORS = 20;
+  static readonly MAX_ERROR_CHARS = 1000;
+  static readonly MAX_TITLE_CHARS = 200;
+
+  /** In the order shown, the oldest first: a replaced view moves to the end. */
+  private readonly entries = new Map<string, Entry>();
+  private total = 0;
+
+  /**
+   * Hold a view: a new one under a fresh id, or — `id` given and known —
+   * that view replaced in place, a new version. Answers the view and the
+   * ids of the views let go to make room.
+   *
+   * @throws {HtmlViewError} 413 when inline HTML is over {@link MAX_HTML_BYTES}.
+   */
+  show(input: { source: HtmlViewSource; title: string; id?: string; now?: number }): { view: HtmlView; replaced: boolean; evicted: string[] } {
+    const { source } = input;
+    if (source.kind === 'inline') {
+      const size = Buffer.byteLength(source.html, 'utf8');
+      if (size > HtmlViews.MAX_HTML_BYTES) {
+        throw new HtmlViewError(413, `The page is ${size} bytes; an HTML view holds at most ${HtmlViews.MAX_HTML_BYTES} bytes (1 MiB). Write it to a workspace .html file and show that by path.`, 'too-large');
+      }
+    }
+    const now = input.now ?? Date.now();
+    const title = HtmlViews.cleanTitle(input.title);
+    const previous = input.id !== undefined ? this.entries.get(input.id) : undefined;
+    const id = previous ? previous.view.id : crypto.randomUUID();
+    const view: HtmlView = {
+      id,
+      title,
+      source,
+      createdAt: previous?.view.createdAt ?? now,
+      updatedAt: now,
+      version: (previous?.view.version ?? 0) + 1,
+    };
+    if (previous) {
+      this.drop(previous);
+    }
+    const entry: Entry = { view, bytes: HtmlViews.sizeOf(view), outcome: { loaded: false, errors: [], waiters: new Set() } };
+    this.entries.set(id, entry);
+    this.total += entry.bytes;
+    const evicted: string[] = [];
+    for (const [oldId, old] of this.entries) {
+      if (this.entries.size <= HtmlViews.MAX_VIEWS && this.total <= HtmlViews.MAX_TOTAL_BYTES) {
+        break;
+      }
+      if (oldId === id) {
+        continue;
+      }
+      this.drop(old);
+      evicted.push(oldId);
+    }
+    return { view, replaced: previous !== undefined, evicted };
+  }
+
+  get(id: string): HtmlView | null {
+    return this.entries.get(id)?.view ?? null;
+  }
+
+  /** Every view, the newest first. */
+  list(): HtmlViewListing[] {
+    return [...this.entries.values()].reverse().map(entry => HtmlViews.listing(entry.view));
+  }
+
+  get size(): number {
+    return this.entries.size;
+  }
+
+  /** The bytes held, inline HTML and names together. */
+  get totalBytes(): number {
+    return this.total;
+  }
+
+  /** Forget a view; false when there is none of that id. */
+  remove(id: string): boolean {
+    const entry = this.entries.get(id);
+    if (!entry) {
+      return false;
+    }
+    this.drop(entry);
+    return true;
+  }
+
+  /** Forget every view; answers their ids. */
+  clear(): string[] {
+    const ids = [...this.entries.keys()];
+    for (const entry of [...this.entries.values()]) {
+      this.drop(entry);
+    }
+    return ids;
+  }
+
+  /**
+   * Record what a page said its frame did. False, recording nothing, for an
+   * unknown view or a report of another version than the one held.
+   */
+  report(id: string, report: HtmlViewReport): boolean {
+    const entry = this.entries.get(id);
+    if (!entry || (report.version !== undefined && report.version !== entry.view.version)) {
+      return false;
+    }
+    const { outcome } = entry;
+    if (report.type === 'loaded') {
+      outcome.loaded = true;
+      HtmlViews.wake(outcome);
+      return true;
+    }
+    const message = String(report.message).slice(0, HtmlViews.MAX_ERROR_CHARS);
+    // Two pages show the same view: one error, said once.
+    if (outcome.errors.length < HtmlViews.MAX_ERRORS && !outcome.errors.includes(message)) {
+      outcome.errors.push(message);
+    }
+    return true;
+  }
+
+  /**
+   * Wait up to `ms` for the view's frame to say it loaded: answers whether it
+   * did and the errors reported by then. At once when it already has, and
+   * when the view is unknown (not loaded); early when it is replaced or
+   * forgotten meanwhile (not loaded, unless it had).
+   */
+  awaitLoaded(id: string, ms: number): Promise<HtmlViewOutcome> {
+    const entry = this.entries.get(id);
+    if (!entry) {
+      return Promise.resolve({ loaded: false, errors: [] });
+    }
+    const { outcome } = entry;
+    if (outcome.loaded) {
+      return Promise.resolve(HtmlViews.snapshot(outcome));
+    }
+    return new Promise((resolve) => {
+      const finish = () => {
+        clearTimeout(timer);
+        outcome.waiters.delete(finish);
+        resolve(HtmlViews.snapshot(outcome));
+      };
+      const timer = setTimeout(finish, Math.max(0, ms));
+      outcome.waiters.add(finish);
+    });
+  }
+
+  /** The view as it is listed. */
+  static listing(view: HtmlView): HtmlViewListing {
+    const listing: HtmlViewListing = {
+      id: view.id,
+      title: view.title,
+      source: view.source.kind,
+      updatedAt: view.updatedAt,
+      version: view.version,
+    };
+    if (view.source.kind === 'file') {
+      listing.path = view.source.relPath;
+      listing.absPath = view.source.absPath;
+    }
+    return listing;
+  }
+
+  /** A title on one line, cut to {@link MAX_TITLE_CHARS}; "Page" when there is nothing left. */
+  static cleanTitle(title: string): string {
+    const text = String(title ?? '').replace(/\s+/g, ' ').trim().slice(0, HtmlViews.MAX_TITLE_CHARS);
+    return text === '' ? 'Page' : text;
+  }
+
+  private drop(entry: Entry): void {
+    if (this.entries.get(entry.view.id) === entry) {
+      this.entries.delete(entry.view.id);
+      this.total -= entry.bytes;
+    }
+    HtmlViews.wake(entry.outcome);
+  }
+
+  private static sizeOf(view: HtmlView): number {
+    const source = view.source.kind === 'inline' ? view.source.html : view.source.absPath;
+    return Buffer.byteLength(source, 'utf8') + Buffer.byteLength(view.title, 'utf8');
+  }
+
+  private static wake(outcome: Outcome): void {
+    for (const wake of [...outcome.waiters]) {
+      wake();
+    }
+  }
+
+  private static snapshot(outcome: Outcome): HtmlViewOutcome {
+    return { loaded: outcome.loaded, errors: [...outcome.errors] };
+  }
+}

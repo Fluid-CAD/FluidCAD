@@ -72,6 +72,7 @@ import { ThickenFeatureService } from './interactive/create-feature/thicken-serv
 import { SheetMetalRulesService, SHEET_METAL_RULES_ROW } from './interactive/create-feature/sheet-metal-rules-service';
 import { SheetMetalToolLock } from './interactive/create-feature/sheet-metal-tool-lock';
 import { FLAT_PANEL } from './interactive/flat-view/flat-view-pane';
+import { HTML_PANEL, HtmlViewPanel } from './workspace/html-view-panel';
 import { FlatViewService } from './interactive/flat-view/flat-view-service';
 import { PanelHost } from './workspace/panel-host';
 import { commandRegistry } from './workspace/commands';
@@ -104,6 +105,7 @@ import { captureScreenshot, captureScreenshotMulti } from './screenshot';
 import { LiveHighlight } from './scene/live-highlight';
 import { RenderedInstance, SerializedAssembly, SerializedAssemblyConnector, SerializedAssemblyInstance, SerializedAssemblyMate, SerializedAssemblyRelation } from './types';
 import { onThemeChange } from './scene/theme-colors';
+import { listHtmlViews, reportHtmlView } from './api';
 import { loadPreferences, savePreference, savePreferenceNow, resetPreferences, gotoSource, parseFeatureAt, addBreakpoint, pauseAfterStatement, removeFeature, setSketchClosed, applyInstancePose, renameInstance, setInstanceTransparency, getInstancePoseExpressions, getScopeVariables, setActivePartProvider, explainSelection, getEngineVersion, applyAssemblyConnectorCopy, restartEngine, getGlobalParams, setGlobalParam, EVERY_SOLID, type PauseAfterResult, type ShapeSelection, type UserPreferences } from './api';
 import { SceneIndex } from './helpers/scene-index';
 import { setActivePartLocationProvider, isRollbackViewTruncated, sourceLocKey, findActiveSketch, isHideableRow } from './helpers/scene-utils';
@@ -3220,6 +3222,26 @@ flatPanel.bindLauncher(
 // A flat pattern exported from anywhere lies on the face the pane shows it on:
 // read from the panel's session for the file on screen, open or not.
 exportDialog.setFlatFaces(() => FlatViewService.fixedFacesIn(flatPanel.session()));
+// The Page panel: an HTML document beside the model, shown by an agent or
+// from a workspace file through the server (/api/html-view), each in a
+// sandboxed frame of its own. No toolbar or rail button: a view shown with
+// `reveal` opens it, and Quick Find's "Page" brings it back while the server
+// holds a view. It shares the split slot with the flat pane, one at a time.
+const htmlPanel = panelHost.register(HTML_PANEL, HtmlViewPanel.module({
+  list: listHtmlViews,
+  report: reportHtmlView,
+  // "Open source": the file in the in-page editor, or in the host's.
+  openSource: (absPath) => {
+    if (editorSurfaceEnabled) {
+      withEditorSurface((surface) => {
+        void surface.gotoSource({ filePath: absPath, line: 1, column: 0 });
+      });
+    } else {
+      gotoSource({ filePath: absPath, line: 1, column: 0 });
+    }
+  },
+}));
+HtmlViewPanel.registerQuickFind(commandRegistry, htmlPanel);
 sceneRenderedListeners.add(() => panelHost.handleSceneRendered(lastPartRender
   ? { rows: lastPartRender.result, filePath: lastPartRender.absPath, complete: lastPartRender.complete, activeRow: activeTimelineRow() }
   : undefined));
@@ -4744,6 +4766,8 @@ function connectWebSocket() {
     // A fresh connection: an engine still suspect says so again at once, a
     // restarted one never does.
     engineSuspectBanner.hide();
+    // The server's HTML views, which a restarted one no longer holds.
+    void htmlPanel.instance.refresh();
   });
 
   ws.addEventListener('message', (event) => {
@@ -4872,6 +4896,14 @@ function connectWebSocket() {
       case 'file-removed':
         // An edit made outside the page: an agent through MCP, a git checkout.
         void editorSurface?.onFileEvent(msg);
+        // A file view on screen of that file loads again.
+        htmlPanel.instance.handleFileEvent(msg);
+        break;
+      case 'html-view':
+      case 'html-view-closed':
+        // A page shown beside the model, or gone: the Page panel lists it,
+        // and opens on one shown with `reveal` without taking the keyboard.
+        HtmlViewPanel.receive(htmlPanel, msg);
         break;
       case 'global-params':
         // The params catalog changed — a value written from the column, a

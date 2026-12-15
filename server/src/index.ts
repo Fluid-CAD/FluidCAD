@@ -25,6 +25,8 @@ import { createApplyFeatureRouter } from './routes/apply-feature/index.ts';
 import { createExportRouter } from './routes/export.ts';
 import { createFlatPatternRouter } from './routes/flat-pattern.ts';
 import { createQueryRouter } from './routes/query.ts';
+import { createHtmlViewRouter } from './routes/html-view.ts';
+import { HtmlViews } from './html-view/html-views.ts';
 import { createScreenshotRouter } from './routes/screenshot.ts';
 import { createConfigurationScreenshot } from './routes/screenshot-configuration.ts';
 import { createPreferencesRouter } from './routes/preferences.ts';
@@ -437,6 +439,16 @@ app.use('/api', createAgentRoutes({
     return target === 'project' && WORKSPACE_PATH ? 'project' : 'library';
   },
   modelParams: () => fluidCadServer.getParamDefinitions(),
+}));
+// HTML views (docs/workspace-panels-plan.md, 2.9): pages shown in the page's
+// Page panel beside the model, by an agent or from a workspace .html file,
+// each served isolated under /api/html-view/<id>/. Held in memory: a
+// restart forgets them.
+app.use('/api', createHtmlViewRouter({
+  workspacePath: WORKSPACE_PATH,
+  views: new HtmlViews(),
+  broadcast: (msg) => broadcastToUI(msg),
+  pages: () => [...core.uiClients].filter(client => client.ws.readyState === client.ws.OPEN).length,
 }));
 app.use('/api', MeshesRoute.router(core.meshes));
 app.use('/api', PackageEditGuard.errorHandler());

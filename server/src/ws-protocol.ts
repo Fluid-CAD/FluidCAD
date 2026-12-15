@@ -890,6 +890,40 @@ export type UIFileEventMessage = {
 
 
 /**
+ * An HTML view was shown, or replaced in place under its id
+ * (`POST /api/html-view`, plan 2.9). The page lists it in its Page panel and,
+ * with `reveal`, opens the panel on it — without taking the keyboard. A
+ * replaced view the panel shows loads again. The document itself is at
+ * `/api/html-view/<id>/`, served isolated; nothing of it travels here.
+ * UI-only — no editor host receives it.
+ */
+export type UIHtmlViewMessage = {
+  type: 'html-view';
+  id: string;
+  title: string;
+  reveal: boolean;
+  /** Counts the shows of this id; the page's reports name it. */
+  version: number;
+  /** `file`: a workspace file, whose `file-changed` reloads it. */
+  source: 'inline' | 'file';
+  /** A file view's file: workspace-relative, and absolute. */
+  path?: string;
+  absPath?: string;
+  updatedAt: number;
+};
+
+/**
+ * An HTML view is gone (`DELETE /api/html-view/:id`, or the oldest let go to
+ * make room): the Page panel drops it, and shows another or closes when it
+ * was the one on screen. UI-only.
+ */
+export type UIHtmlViewClosedMessage = {
+  type: 'html-view-closed';
+  id: string;
+};
+
+
+/**
  * The workspace's custom features may have changed: a `*.feature.js` module,
  * or a file one imports, was added, edited or removed on disk. The page
  * refetches `/api/features/catalog`. UI-only — no editor host receives it.
@@ -968,6 +1002,8 @@ export type ServerToUIMessage =
   | UIRenderVersionMessage
   | UIEditorCapabilitiesMessage
   | UIFileEventMessage
+  | UIHtmlViewMessage
+  | UIHtmlViewClosedMessage
   | UIFeaturesChangedMessage
   | UIEngineSuspectMessage
   | UIHostMessage

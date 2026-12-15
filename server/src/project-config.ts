@@ -507,6 +507,27 @@ export function readFlatExportLayers(workspacePath: string): unknown {
   return flatExport && flatExport.layers !== undefined ? flatExport.layers : null;
 }
 
+/**
+ * Whether the project lets its HTML views (the Page panel) load scripts,
+ * styles, pictures and fonts over `https:`, as `fluidcad.json` says:
+ *
+ * ```json
+ * { "htmlView": { "network": true } }
+ * ```
+ *
+ * Off unless it says exactly `true`. Read on every document request, so a
+ * change needs no restart. Connections (fetch, WebSocket) stay closed either
+ * way: this opens loads, not a channel out.
+ */
+export function readHtmlViewNetwork(workspacePath: string): boolean {
+  if (!workspacePath) {
+    return false;
+  }
+  const record = readConfigRecord(workspacePath);
+  const htmlView = record ? asRecord(record.htmlView) : null;
+  return htmlView?.network === true;
+}
+
 /** Save the layer table's changes (null: back to the defaults), keeping every other key of `flatExport` and of the file. */
 export function writeFlatExportLayers(workspacePath: string, layers: Record<string, unknown> | null): string {
   const flatExport = { ...(asRecord(readConfigRecord(workspacePath)?.flatExport) ?? {}), layers: layers ?? undefined };

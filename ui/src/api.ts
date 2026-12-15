@@ -3,6 +3,7 @@ import type { LengthUnit } from './units/units';
 import type { ContactEntity } from '../../lib/assembly-solver/types.js';
 import type { FontMeasure, FontMeasureRequest } from '../../lib/io/drawing/imported-text.js';
 import type { MeshLookup } from './scene/scene-meshes';
+import type { HtmlViewEntry, HtmlViewReport } from './workspace/html-view-panel';
 import type {
   GlobalParamsSnapshot,
   SceneObjectMesh,
@@ -12129,4 +12130,32 @@ export class HttpPublishClient implements PublishClient {
       return { ok: false, status: 0, error: `The engine didn't answer: ${err?.message ?? String(err)}`, code: 'engine-unreachable' };
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// HTML views: the Page panel's pages, which the server holds and serves
+// isolated under `/api/html-view/<id>/` (docs/workspace-panels-plan.md, 2.9).
+// ---------------------------------------------------------------------------
+
+/** The HTML views the server holds, the newest first (`GET /api/html-view`). Throws when it cannot be read. */
+export async function listHtmlViews(): Promise<HtmlViewEntry[]> {
+  const res = await fetch('api/html-view');
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+  const body = await res.json();
+  return Array.isArray(body) ? body : [];
+}
+
+/**
+ * What a view's frame said — it loaded, a script error — passed to the
+ * server (`POST /api/html-view/:id/report`), which answers an agent's
+ * `show_html` with it. A refusal (the view gone) is no error here.
+ */
+export async function reportHtmlView(id: string, report: HtmlViewReport): Promise<void> {
+  await fetch(`api/html-view/${encodeURIComponent(id)}/report`, {
+    method: 'POST',
+    headers: JSON_HEADERS,
+    body: JSON.stringify(report),
+  });
 }

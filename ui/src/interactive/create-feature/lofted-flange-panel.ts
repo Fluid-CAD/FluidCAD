@@ -8,8 +8,7 @@ import { ContourProfileRow, type ProfileRowWords } from './contour-profile-row';
 import { OperandRowPanel } from './operand-row-panel';
 import { ChoiceTabs, OpTabs, pictogram, readOptionalValue, type OptionalValueRead } from './panel-controls';
 import { RipPointRow, type LineSegment } from './rip-point-row';
-import { RulesThicknessLine } from './rules-thickness-line';
-import type { TabThicknessSource } from './tab-panel';
+import { RulesThicknessRow, type TabThicknessSource } from './rules-thickness-line';
 
 /** The rows that take picks: the two profile sketches, and the point where the sheet is split. */
 export type LoftedFlangeRow = 'profile' | 'second' | 'rip';
@@ -97,10 +96,8 @@ export class LoftedFlangePanel extends OperandRowPanel<never, LoftedFlangeRow> {
   private readonly sideTabs: ChoiceTabs<LoftSide>;
   private readonly overrideToggle: HTMLInputElement;
   private readonly kFactorField: ExpressionField;
-  private readonly rulesLine: RulesThicknessLine;
-  private readonly thicknessField: ExpressionField;
+  private readonly thickness: RulesThicknessRow;
   private readonly note: HTMLElement;
-  private thicknessSource: TabThicknessSource = { kind: 'none' };
 
   /**
    * @param locateRip - Where the pointer's last press lands on the lines of a clicked sketch shape, for the Rip point row.
@@ -139,13 +136,7 @@ export class LoftedFlangePanel extends OperandRowPanel<never, LoftedFlangeRow> {
           <span class="text-base-content/70">Side</span>
           <div data-role="side-tabs" class="join w-full"></div>
         </div>
-        ${RulesThicknessLine.html('A lofted flange is as thick as the sheet metal rules of its part say')}
-        <label data-role="thickness-wrap" class="hidden flex-col gap-1.5"
-          title="The thickness of the sheet — the part has no sheet metal rules yet, so Apply writes sheetMetal(thickness) ahead of the lofted flange">
-          <span class="text-base-content/70">Thickness</span>
-          <input data-role="thickness" type="number" step="0.5" min="0" placeholder="required"
-            class="input input-sm input-bordered w-full text-xs" />
-        </label>
+        ${RulesThicknessRow.html('lofted flange', false)}
         <div class="collapse collapse-arrow shrink-0 !min-h-0 border border-base-content/10 rounded-md">
           <input data-role="override-toggle" type="checkbox" class="!min-h-0 !p-0 !h-8" />
           <div class="collapse-title !min-h-0 !py-2 !px-3 !pr-8 text-xs text-base-content/60">Override rules</div>
@@ -210,9 +201,8 @@ export class LoftedFlangePanel extends OperandRowPanel<never, LoftedFlangeRow> {
 
     this.overrideToggle = this.role('override-toggle');
     this.kFactorField = this.valueField('k-factor');
-    this.rulesLine = new RulesThicknessLine(this.body);
-    this.rulesLine.onEditRules = () => this.onEditRules?.();
-    this.thicknessField = this.valueField('thickness');
+    this.thickness = new RulesThicknessRow(this.body, this.valueField('thickness'));
+    this.thickness.onEditRules = () => this.onEditRules?.();
     this.note = this.role('rolled-note');
     this.syncFacets();
   }
@@ -228,14 +218,7 @@ export class LoftedFlangePanel extends OperandRowPanel<never, LoftedFlangeRow> {
 
   /** What the dialog shows of the thickness: the rules' line, its own field, or that there are no rules. */
   setThickness(source: TabThicknessSource): void {
-    this.thicknessSource = source;
-    const field = source.kind === 'field';
-    this.setShown('thickness-wrap', field);
-    if (field) {
-      this.rulesLine.hide();
-    } else {
-      this.rulesLine.show(source.kind === 'rules' ? source.text : null);
-    }
+    this.thickness.show(source);
   }
 
   /** The rules' K-factor, in the blank field that overrides it; null: the part states none. */
@@ -294,23 +277,12 @@ export class LoftedFlangePanel extends OperandRowPanel<never, LoftedFlangeRow> {
     if (error !== null) {
       return { error };
     }
-    const newVariables = collectNewVariables(taken);
-    const read: LoftedFlangeOptionValues & { thickness?: string } = { ...values, ...(newVariables ? { newVariables } : {}) };
-    if (this.thicknessSource.kind === 'field') {
-      const thickness = this.thicknessField.read();
-      if ('error' in thickness) {
-        return { error: thickness.error === 'empty' ? 'Enter the thickness of the sheet.' : `Enter a valid thickness — ${thickness.error}.` };
-      }
-      if (typeof thickness.value === 'number' && thickness.value <= 0) {
-        return { error: 'The thickness must be greater than 0.' };
-      }
-      // The rules statement goes to the top of the part, above anything this dialog could declare for it.
-      if (thickness.newVariable) {
-        return { error: `"${thickness.newVariable.name}" is not a variable of this part — enter a number or an existing variable.` };
-      }
-      read.thickness = String(thickness.value);
+    const thickness = this.thickness.read();
+    if ('error' in thickness) {
+      return thickness;
     }
-    return read;
+    const newVariables = collectNewVariables(taken);
+    return { ...values, ...(newVariables ? { newVariables } : {}), ...thickness };
   }
 
   /** Edit mode: every option as the statement writes it; the group of overrides opens when it holds one. */
@@ -322,7 +294,7 @@ export class LoftedFlangePanel extends OperandRowPanel<never, LoftedFlangeRow> {
     this.toleranceField.setValue(parsed.toleranceText ?? '');
     this.sideTabs.setValue(parsed.side);
     this.kFactorField.setValue(parsed.kFactorText ?? '');
-    this.thicknessField.setValue('');
+    this.thickness.clear();
     this.overrideToggle.checked = parsed.kFactorText !== null;
     this.setNote(null);
     this.syncFacets();
@@ -335,7 +307,7 @@ export class LoftedFlangePanel extends OperandRowPanel<never, LoftedFlangeRow> {
     this.facetTabs.reset();
     this.facetsField.setValue(DEFAULT_FACETS);
     this.sideTabs.reset();
-    for (const blank of [this.toleranceField, this.kFactorField, this.thicknessField]) {
+    for (const blank of [this.toleranceField, this.kFactorField, this.thickness.field]) {
       blank.setValue('');
     }
     this.overrideToggle.checked = false;

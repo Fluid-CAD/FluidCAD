@@ -14,9 +14,8 @@ import { OperandRowPanel } from './operand-row-panel';
 import {
   ChoiceDropdown, ChoiceTabs, OpTabs, pictogram, readOptionalValue, type OptionalValueRead,
 } from './panel-controls';
-import { RulesThicknessLine } from './rules-thickness-line';
+import { RulesThicknessRow, type TabThicknessSource } from './rules-thickness-line';
 import { CORNER_RELIEF_PICTOGRAMS } from './sheet-metal-rules-panel';
-import type { TabThicknessSource } from './tab-panel';
 
 /** The rows that take picks: the sketch of the profile, and the edges it runs along. */
 export type ContourFlangeRow = 'profile' | 'edges';
@@ -89,8 +88,7 @@ export class ContourFlangePanel extends OperandRowPanel<never, ContourFlangeRow>
   private readonly radiusField: ExpressionField;
   private readonly kFactorField: ExpressionField;
   private readonly cornerChoice: ChoiceDropdown<CornerChoice>;
-  private readonly rulesLine: RulesThicknessLine;
-  private readonly thicknessField: ExpressionField;
+  private readonly thickness: RulesThicknessRow;
   /** Whether the statement runs along edges: its rows for edges are on show, those of a start of a part not. */
   private alongEdges = false;
   /** Edit mode: the statement states a gap or square ends, which the dialog shows whatever the edges. */
@@ -160,13 +158,7 @@ export class ContourFlangePanel extends OperandRowPanel<never, ContourFlangeRow>
             </div>
           </div>
         </div>
-        ${RulesThicknessLine.html('A contour flange is as thick as the sheet metal rules of its part say')}
-        <label data-role="thickness-wrap" class="hidden flex-col gap-1.5"
-          title="The thickness of the sheet — the part has no sheet metal rules yet, so Apply writes sheetMetal(thickness) ahead of the contour flange">
-          <span class="text-base-content/70">Thickness</span>
-          <input data-role="thickness" type="number" step="0.5" min="0" placeholder="required"
-            class="input input-sm input-bordered w-full text-xs" />
-        </label>
+        ${RulesThicknessRow.html('contour flange', false)}
       `,
     });
 
@@ -222,9 +214,8 @@ export class ContourFlangePanel extends OperandRowPanel<never, ContourFlangeRow>
     ], 'rules');
     this.cornerChoice.onChange = () => this.onChange?.();
 
-    this.rulesLine = new RulesThicknessLine(this.body);
-    this.rulesLine.onEditRules = () => this.onEditRules?.();
-    this.thicknessField = this.valueField('thickness');
+    this.thickness = new RulesThicknessRow(this.body, this.valueField('thickness'));
+    this.thickness.onEditRules = () => this.onEditRules?.();
   }
 
   get op(): 'add' | 'new' {
@@ -340,23 +331,12 @@ export class ContourFlangePanel extends OperandRowPanel<never, ContourFlangeRow>
     if (error !== null) {
       return { error };
     }
-    const newVariables = collectNewVariables(taken);
-    const read: ContourFlangeOptionValues & { thickness?: string } = { ...values, ...(newVariables ? { newVariables } : {}) };
-    if (this.thicknessShown()) {
-      const thickness = this.thicknessField.read();
-      if ('error' in thickness) {
-        return { error: thickness.error === 'empty' ? 'Enter the thickness of the sheet.' : `Enter a valid thickness — ${thickness.error}.` };
-      }
-      if (typeof thickness.value === 'number' && thickness.value <= 0) {
-        return { error: 'The thickness must be greater than 0.' };
-      }
-      // The rules statement goes to the top of the part, above anything this dialog could declare for it.
-      if (thickness.newVariable) {
-        return { error: `"${thickness.newVariable.name}" is not a variable of this part — enter a number or an existing variable.` };
-      }
-      read.thickness = String(thickness.value);
+    const thickness = this.thickness.read();
+    if ('error' in thickness) {
+      return thickness;
     }
-    return read;
+    const newVariables = collectNewVariables(taken);
+    return { ...values, ...(newVariables ? { newVariables } : {}), ...thickness };
   }
 
   /** Edit mode: every option as the statement writes it; the group of overrides opens when it holds one. */
@@ -390,7 +370,7 @@ export class ContourFlangePanel extends OperandRowPanel<never, ContourFlangeRow>
     this.cornerChoice.reset();
     this.miterToggle.checked = true;
     this.statesCorners = false;
-    for (const blank of [this.radiusField, this.kFactorField, this.gapField, this.thicknessField]) {
+    for (const blank of [this.radiusField, this.kFactorField, this.gapField, this.thickness.field]) {
       blank.setValue('');
     }
     this.overrideToggle.checked = false;
@@ -407,19 +387,10 @@ export class ContourFlangePanel extends OperandRowPanel<never, ContourFlangeRow>
   }
 
 
-  /** The Thickness field is for a contour flange that starts a part stating no rules; elsewhere the rules' line shows. */
-  private thicknessShown(): boolean {
-    return this.thicknessSource.kind === 'field' && !this.alongEdges;
-  }
-
+  /** The Thickness field is for a contour flange that starts a part stating no rules; along edges the rules' line shows. */
   private syncThickness(): void {
-    const field = this.thicknessShown();
-    this.setShown('thickness-wrap', field);
-    if (field) {
-      this.rulesLine.hide();
-    } else {
-      this.rulesLine.show(this.thicknessSource.kind === 'rules' ? this.thicknessSource.text : null);
-    }
+    const source = this.thicknessSource;
+    this.thickness.show(source.kind === 'field' && this.alongEdges ? { kind: 'none' } : source);
   }
 
   /** Whether a block of the body is on show. */

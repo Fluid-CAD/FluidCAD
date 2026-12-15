@@ -4,24 +4,13 @@ import { SketchProfileOption } from './sketch-profiles';
 import { SketchSlotControl, SketchSlotSelection } from './sketch-slot';
 import { ScopeSlotControl } from './scope-slot';
 import { RegionPickControl } from './region-pick-control';
-import { RulesThicknessLine } from './rules-thickness-line';
+import { RulesThicknessRow, type TabThicknessSource } from './rules-thickness-line';
 import { PickSlotChip } from '../pick-slot';
 import { TabOptionValues, TabSide } from '../../api';
-import { ExpressionField } from '../../ui/expression-field';
 import { VariableInfo } from '../../ui/expression-core';
 import { iconUrl } from '../../ui/icon-url';
 
-/**
- * Where the tab's thickness comes from, which is what the dialog shows of
- * it: the rules of the part the statement lands in (`rules`, with the
- * thickness they state as text), the dialog's own field while that part
- * states none and Apply will write them (`field`), or nothing at all — an
- * existing tab in a part without rules (`none`).
- */
-export type TabThicknessSource =
-  | { kind: 'rules'; text: string }
-  | { kind: 'field' }
-  | { kind: 'none' };
+export type { TabThicknessSource } from './rules-thickness-line';
 
 /** Validated form values — the thickness only while the dialog's own field gives it — or the message to show. */
 export type TabValues = (TabOptionValues & { thickness?: string }) | { error: string };
@@ -45,16 +34,13 @@ export class TabPanel extends FeaturePanel {
 
   /** Which slot viewport picks land in: the profile (its regions), or the scope list (a face's whole solid). */
   private armedSlot: 'profile' | 'scope' = 'profile';
-  private thicknessSource: TabThicknessSource = { kind: 'field' };
 
   private tabs: OpTabs<'new'>;
   private sideTabs: ChoiceTabs<TabSide>;
   private sideWrap: HTMLElement;
   private profileSlot: SketchSlotControl;
   private scopeSlot: ScopeSlotControl;
-  private rulesLine: RulesThicknessLine;
-  private thicknessWrap: HTMLElement;
-  private thicknessField: ExpressionField;
+  private thickness: RulesThicknessRow;
 
   constructor(container: HTMLElement) {
     super(container, {
@@ -68,13 +54,7 @@ export class TabPanel extends FeaturePanel {
           <span class="text-base-content/70">Side</span>
           <div data-role="side-tabs" class="join w-full"></div>
         </div>
-        ${RulesThicknessLine.html('A tab is as thick as the sheet metal rules of its part say')}
-        <label data-role="thickness-wrap" class="flex flex-col gap-1.5"
-          title="The thickness of the sheet — the part has no sheet metal rules yet, so Apply writes sheetMetal(thickness) ahead of the tab">
-          <span class="text-base-content/70">Thickness</span>
-          <input data-role="thickness" type="number" step="0.5" min="0" placeholder="required"
-            class="input input-sm input-bordered w-full text-xs" />
-        </label>
+        ${RulesThicknessRow.html('tab', true)}
         <div data-role="scope-slot"></div>
       `,
     });
@@ -100,10 +80,9 @@ export class TabPanel extends FeaturePanel {
     ], 'one', { compact: true });
     this.sideTabs.onChange = () => this.onChange?.();
 
-    this.rulesLine = new RulesThicknessLine(this.body);
-    this.rulesLine.onEditRules = () => this.onEditRules?.();
-    this.thicknessWrap = this.role('thickness-wrap');
-    this.thicknessField = this.enhance('thickness');
+    this.thickness = new RulesThicknessRow(this.body, this.enhance('thickness'));
+    this.thickness.onEditRules = () => this.onEditRules?.();
+    this.thickness.show({ kind: 'field' });
 
     this.scopeSlot = new ScopeSlotControl(this.role('scope-slot'));
     this.scopeSlot.onRemove = (index) => this.onRemoveScope?.(index);
@@ -112,7 +91,7 @@ export class TabPanel extends FeaturePanel {
 
   /** The variables the thickness field's dropdown offers. */
   setScopeVariables(variables: VariableInfo[]): void {
-    this.thicknessField.setVariables(variables);
+    this.thickness.field.setVariables(variables);
   }
 
   /** Open for a new statement, every control on its default and the profile slot armed. */
@@ -123,7 +102,7 @@ export class TabPanel extends FeaturePanel {
     this.tabs.reset();
     this.sideTabs.reset();
     this.setSideHidden(false);
-    this.thicknessField.setValue('');
+    this.thickness.clear();
     this.profileSlot.reset(options);
     this.syncControls();
     this.shell.show();
@@ -142,23 +121,14 @@ export class TabPanel extends FeaturePanel {
     this.tabs.setOp(state.op);
     this.sideTabs.setValue(state.side);
     this.setSideHidden(state.onWall);
-    this.thicknessField.setValue('');
+    this.thickness.clear();
     this.syncControls();
     this.shell.show();
   }
 
   /** What the dialog shows of the thickness: the rules' line, its own field, or that there are no rules. */
   setThickness(source: TabThicknessSource): void {
-    this.thicknessSource = source;
-    const field = source.kind === 'field';
-    // `.flex` outranks `.hidden` in the stylesheet — toggle both.
-    this.thicknessWrap.classList.toggle('hidden', !field);
-    this.thicknessWrap.classList.toggle('flex', field);
-    if (field) {
-      this.rulesLine.hide();
-    } else {
-      this.rulesLine.show(source.kind === 'rules' ? source.text : null);
-    }
+    this.thickness.show(source);
   }
 
   /** Refresh the offered sketches after a re-render, keeping the current choice when it is still offered. */
@@ -208,22 +178,8 @@ export class TabPanel extends FeaturePanel {
 
   values(): TabValues {
     const values: TabOptionValues = { op: this.tabs.op, side: this.sideTabs.value };
-    if (this.thicknessSource.kind !== 'field') {
-      return values;
-    }
-    const read = this.thicknessField.read();
-    if ('error' in read) {
-      return { error: read.error === 'empty' ? 'Enter the thickness of the sheet.' : `Enter a valid thickness — ${read.error}.` };
-    }
-    if (typeof read.value === 'number' && read.value <= 0) {
-      return { error: 'The thickness must be greater than 0.' };
-    }
-    // The rules statement goes to the top of the part, above anything this
-    // dialog could declare for it.
-    if (read.newVariable) {
-      return { error: `"${read.newVariable.name}" is not a variable of this part — enter a number or an existing variable.` };
-    }
-    return { ...values, thickness: String(read.value) };
+    const thickness = this.thickness.read();
+    return 'error' in thickness ? thickness : { ...values, ...thickness };
   }
 
   /**

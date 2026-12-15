@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { scenePreviewFields, sceneStopFields, sceneUnitFields } from '../fluidcad-server/index.ts';
+import { sceneFactFields, scenePreviewFields, sceneStopFields, sceneUnitFields } from '../fluidcad-server/index.ts';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
 import { FeatureEditDispatcher } from '../edit-dispatch.ts';
 import { FeatureCallees, type ApplyFeatureEditSpec, type FeatureCalleeSource } from '../apply-feature-edit/index.ts';
@@ -142,6 +142,7 @@ export function createTimelineRouter(
       // scene message went out last, and the indicator must survive it.
       breakpointHit: data.breakpointHit,
       objectWarnings: data.objectWarnings,
+      ...sceneFactFields(data),
       ...scenePreviewFields(data),
     });
     // Features inside the rollback scope that failed to build are still

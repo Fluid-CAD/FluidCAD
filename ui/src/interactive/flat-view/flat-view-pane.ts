@@ -26,14 +26,18 @@ const ICON_CHEVRON = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor"
 
 /**
  * What the flat pane declares to the panel host: its place beside the model,
- * the part scenes it applies to, and the buttons of its title bar (the
- * page's commands `flat-pattern.<id>`).
+ * the part scenes it applies to — those with a sheet metal part, which the
+ * engine tells as the `sheetMetal` fact; elsewhere its menu cell says there
+ * is none — and the buttons of its title bar (the page's commands
+ * `flat-pattern.<id>`).
  */
 export const FLAT_PANEL: PanelSpec = {
   id: 'flat-pattern',
   title: 'Flat pattern',
   slot: 'split',
   scenes: ['part'],
+  when: 'sheetMetal',
+  whenMissing: 'This model has no sheet metal part.',
   // In Quick Find while the pane is open: "Flat pattern: Bend extents", "… Fit", "… Export".
   commands: [
     { id: 'extents', title: 'Bend extents', icon: ICON_EXTENTS, toggle: true },

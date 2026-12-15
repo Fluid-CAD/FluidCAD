@@ -1,5 +1,5 @@
 import { Router, type Response } from 'express';
-import { sceneStopFields, sceneUnitFields } from '../fluidcad-server/index.ts';
+import { sceneFactFields, sceneStopFields, sceneUnitFields } from '../fluidcad-server/index.ts';
 import { UI_APPLY_WAIT_MS } from './render.ts';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
 import type { FeatureEditDispatcher } from '../edit-dispatch.ts';
@@ -208,6 +208,7 @@ export function createParamsRouter(
       properties: data.properties,
       ...(data.configurations ? { configurations: data.configurations } : {}),
       ...(data.assembly ? { assembly: data.assembly } : {}),
+      ...sceneFactFields(data),
     });
     return true;
   }
@@ -274,6 +275,7 @@ export function createParamsRouter(
       properties: data.properties,
       ...(data.configurations ? { configurations: data.configurations } : {}),
       ...(data.assembly ? { assembly: data.assembly } : {}),
+      ...sceneFactFields(data),
     });
     // A recompute that runs to completion can still leave features broken —
     // report which ones instead of a bare success. See `RenderOutcome`.

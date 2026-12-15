@@ -987,6 +987,7 @@ export class FluidCadServer {
           objectErrors: FluidCadServer.collectObjectErrors(result),
           objectWarnings: this.collectObjectWarnings(result),
           ...(assembly ? { assembly } : {}),
+          ...this.sceneFactsOf(scene),
         };
 
         // No other session's cache is touched: a dependent's cached render
@@ -1732,6 +1733,8 @@ export class FluidCadServer {
       objectErrors: FluidCadServer.collectObjectErrors(result),
       objectWarnings: this.collectObjectWarnings(result),
       ...(assembly ? { assembly } : {}),
+      // Of the whole scene, which a rollback only shows less of.
+      ...this.sceneFactsOf(scene),
       ...(this.previewScenes.has(scene) ? { preview: { token: this.previewScenes.get(scene)! } } : {}),
     };
   }
@@ -1782,6 +1785,26 @@ export class FluidCadServer {
       this.getSceneUnit(),
       (file) => this.packageMaterialsFor(file),
     );
+  }
+
+  /**
+   * The scene's facts as a render's data carries them (`SceneRenderedData.facts`):
+   * `{ facts }`, or nothing from an engine that predates facts. A fact the
+   * engine could not tell is logged and leaves the field out; it never
+   * fails the render, and a page without facts gates no panel on them.
+   */
+  private sceneFactsOf(scene: unknown): Pick<SceneRenderedData, 'facts'> {
+    const manager = this.sceneManager;
+    if (!manager || typeof manager.facts !== 'function') {
+      return {};
+    }
+    try {
+      const facts = manager.facts(scene);
+      return Array.isArray(facts) ? { facts: facts.filter((fact): fact is string => typeof fact === 'string') } : {};
+    } catch (error) {
+      console.warn('Could not tell the scene facts:', error);
+      return {};
+    }
   }
 
   /** The render's non-fatal notices — see `PartPropertiesAggregator.collectWarnings`. */

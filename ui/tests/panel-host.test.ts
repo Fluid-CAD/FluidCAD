@@ -292,6 +292,131 @@ describe('PanelHost', () => {
     expect(panel.isOpen).toBe(true);
   });
 
+  /** A part panel that waits on the `sheetMetal` fact, as the flat pane does. */
+  const SHEETS: PanelSpec = { id: 'sheets', title: 'Sheets', slot: 'split', scenes: ['part'], when: 'sheetMetal', whenMissing: 'This model has no sheet metal part.' };
+
+  /** A launcher that can be refused, as a menu cell is. */
+  function refusable() {
+    return { onClick: undefined as (() => void) | undefined, setActive: vi.fn(), setBlocked: vi.fn<(reason: string | null) => void>() };
+  }
+
+  it('a panel that waits on a fact closes when the scene stops holding it, its launcher off saying why, and opens again when the fact is back', async () => {
+    let facts: string[] | null = ['sheetMetal'];
+    const { host } = mountHost(1600, { sceneFacts: () => facts });
+    const sheets = recorder();
+    const panel = host.register(SHEETS, sheets.module);
+    const launcher = refusable();
+    panel.bindLauncher(launcher);
+    expect(launcher.setBlocked).toHaveBeenLastCalledWith(null);
+    await settle();
+    launcher.onClick!();
+    expect(panel.isOpen).toBe(true);
+
+    facts = ['sectionView'];
+    host.handleSceneRendered({ rows: [], filePath: '/ws/plate.part.js', complete: true });
+    expect(panel.isOpen).toBe(false);
+    expect(sheets.calls.slice(-2)).toEqual(['hide', 'render /ws/plate.part.js']);
+    expect(launcher.setActive).toHaveBeenLastCalledWith(false);
+    expect(launcher.setBlocked).toHaveBeenLastCalledWith('This model has no sheet metal part.');
+    // Off, it opens on nothing: not from its handle either.
+    panel.setOpen(true);
+    expect(panel.isOpen).toBe(false);
+    // The fact took it away, not the user: it is still open in the workspace's memory.
+    expect(JSON.parse(localStorage.getItem('fluidcad.panel:sheets:/ws')!).open).toBe(true);
+
+    facts = ['sheetMetal', 'sectionView'];
+    host.handleSceneRendered({ rows: [], filePath: '/ws/tray.part.js', complete: true });
+    expect(panel.isOpen).toBe(true);
+    expect(launcher.setActive).toHaveBeenLastCalledWith(true);
+    expect(launcher.setBlocked).toHaveBeenLastCalledWith(null);
+  });
+
+  it('a panel the user closed stays closed when its fact goes and comes back', async () => {
+    let facts: string[] = ['sheetMetal'];
+    const { host } = mountHost(1600, { sceneFacts: () => facts });
+    const panel = host.register(SHEETS, recorder().module);
+    const launcher = refusable();
+    panel.bindLauncher(launcher);
+    await settle();
+    panel.setOpen(true);
+    launcher.onClick!();
+    expect(panel.isOpen).toBe(false);
+    facts = [];
+    host.handleSceneRendered();
+    expect(launcher.setBlocked).toHaveBeenLastCalledWith('This model has no sheet metal part.');
+    facts = ['sheetMetal'];
+    host.handleSceneRendered();
+    expect(panel.isOpen).toBe(false);
+    expect(launcher.setBlocked).toHaveBeenLastCalledWith(null);
+    expect(JSON.parse(localStorage.getItem('fluidcad.panel:sheets:/ws')!).open).toBe(false);
+  });
+
+  it('a panel left open waits for its fact when the page opens: it opens with the first scene that holds it', async () => {
+    localStorage.setItem('fluidcad.panel:sheets:/ws', JSON.stringify({ open: true }));
+    let facts: string[] = [];
+    const { host } = mountHost(1600, { sceneFacts: () => facts });
+    const panel = host.register(SHEETS, recorder().module);
+    const launcher = refusable();
+    panel.bindLauncher(launcher);
+    expect(launcher.setBlocked).toHaveBeenLastCalledWith('This model has no sheet metal part.');
+    await settle();
+    expect(panel.isOpen).toBe(false);
+    facts = ['sheetMetal'];
+    host.handleSceneRendered();
+    expect(panel.isOpen).toBe(true);
+  });
+
+  it('no fact holds with no scene on screen, yet no launcher is refused; a scene told with no facts holds every one', () => {
+    let facts: string[] | null = null;
+    const { host } = mountHost(1600, { sceneFacts: () => facts });
+    // A panel for every kind of scene, waiting on a fact of the engine's providers.
+    const nests = host.register({ id: 'nests', title: 'Nests', slot: 'split', when: '@acme/nest:sheets' }, recorder().module);
+    const launcher = refusable();
+    nests.bindLauncher(launcher);
+    sceneKind = null;
+    facts = ['@acme/nest:sheets'];
+    host.handleSceneRendered();
+    nests.setOpen(true);
+    expect(nests.isOpen).toBe(false);
+    expect(launcher.setBlocked).toHaveBeenLastCalledWith(null);
+    // An engine that predates facts: nothing is held back by one.
+    sceneKind = 'assembly';
+    facts = null;
+    host.handleSceneRendered();
+    nests.setOpen(true);
+    expect(nests.isOpen).toBe(true);
+    expect(launcher.setBlocked).toHaveBeenLastCalledWith(null);
+    // Told, and not holding: off, saying so in words of its title when the panel gives none.
+    facts = [];
+    host.handleSceneRendered();
+    expect(nests.isOpen).toBe(false);
+    expect(launcher.setBlocked).toHaveBeenLastCalledWith('Nests has nothing to show for this model.');
+    // A page that tells no facts at all is a page of scenes with none.
+    mountPage();
+    const page = mountHost();
+    const plain = page.host.register(SHEETS, recorder().module);
+    sceneKind = 'part';
+    plain.setOpen(true);
+    expect(plain.isOpen).toBe(true);
+  });
+
+  it('a launcher that cannot be refused is still bound, and a disposed panel lets its launcher go unrefused', () => {
+    const { host } = mountHost(1600, { sceneFacts: () => [] });
+    const plain = { onClick: undefined as (() => void) | undefined, setActive: vi.fn() };
+    const panel = host.register(SHEETS, recorder().module);
+    panel.bindLauncher(plain);
+    host.handleSceneRendered();
+    plain.onClick!();
+    expect(panel.isOpen).toBe(false);
+
+    const other = host.register({ ...SHEETS, id: 'other' }, recorder().module);
+    const launcher = refusable();
+    other.bindLauncher(launcher);
+    expect(launcher.setBlocked).toHaveBeenLastCalledWith('This model has no sheet metal part.');
+    other.dispose();
+    expect(launcher.setBlocked).toHaveBeenLastCalledWith(null);
+  });
+
   it('the splitter shares the room: dragged, the panel is seated again and the share remembered, within its limits', async () => {
     const { host } = mountHost();
     host.register(STEPS, recorder().module).setOpen(true);

@@ -277,6 +277,11 @@ export type SceneManager = {
   query?(scene: any, id: string, args?: unknown): unknown;
   // Optional: may predate providers. The ids a query may name, sorted.
   providers?(): string[];
+  // Optional: may predate scene facts. The names of the facts that hold of
+  // the scene (`sheetMetal`, `mates`, `sectionView`, then each provider's
+  // whose fact holds, by its id), read off what the render built: sent with
+  // every `scene-rendered`, for the page's panels to wait on.
+  facts?(scene: any): string[];
   // Optional: may predate outputs. Every output a run may name, as plain
   // data (`GET /api/outputs`), by id.
   outputs?(): OutputSnapshot[];

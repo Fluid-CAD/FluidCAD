@@ -30,6 +30,15 @@ export type PanelHostEnv = {
   highlight: Pick<LiveHighlight, 'draw'>;
   /** The kind of scene on screen; null when there is none. */
   sceneKind: () => PanelSceneKind | null;
+  /**
+   * The facts the engine told of the scene on screen (`scene-rendered`'s
+   * `facts`): what a panel's {@link PanelSpec.when} waits on. Null for a
+   * scene told with none (an engine that predates facts): every `when`
+   * holds of it, as before there were facts. Absent, the same for every
+   * scene. While no scene is on screen ({@link sceneKind} null) no fact
+   * holds, whatever this says.
+   */
+  sceneFacts?: () => readonly string[] | null;
   /** The workspace root the layouts are remembered for; null when unknown. */
   workspaceKey: () => Promise<string | null>;
   /** Told when a panel's pick of the model arms or ends, so other tools step aside. */
@@ -124,7 +133,11 @@ const BOTTOM_SEAT = 'bottom-[calc(var(--fluidcad-scene-bottom,0px)+var(--fluidca
  * state are remembered per workspace, unless the panel says not to
  * ({@link PanelSpec.remember}). A panel that does not apply to the
  * scene on screen closes; one left open in the workspace opens again with
- * the first scene it applies to.
+ * the first scene it applies to. A panel applies to the kinds of scene it
+ * names ({@link PanelSpec.scenes}) while the fact it waits on holds
+ * ({@link PanelSpec.when}, from the engine with each render); while that
+ * fact does not hold its launcher is off, saying why
+ * ({@link PanelSpec.whenMissing}).
  *
  * A panel may take the viewport's clicks ({@link PanelContext.model}`.pick`):
  * the host shows the hint, ends the pick on Esc, and the page asks
@@ -259,8 +272,10 @@ export class PanelHost {
 
   /**
    * After every render: the sessions turn to the file on screen, a panel
-   * the scene is not for closes, every panel is told, and one left open in
-   * this workspace opens with the first scene it applies to.
+   * the scene is not for (its kind, or the fact the panel waits on) closes,
+   * every panel is told, one left open in this workspace opens with the
+   * first scene it applies to, and each launcher says whether the scene
+   * has what its panel waits on.
    */
   handleSceneRendered(render?: PanelSceneRender): void {
     if (this.env.filePath) {
@@ -280,7 +295,25 @@ export class PanelHost {
       if (!entry.opened && applies && entry.memory.open && entry.memoryKey !== null) {
         this.setOpen(entry, true);
       }
+      this.blockLauncher(entry);
     }
+  }
+
+  /**
+   * What a panel's launcher says while it is off: the panel's
+   * {@link PanelSpec.whenMissing}, or one made of its title.
+   */
+  static whenMissingOf(spec: PanelSpec): string {
+    return spec.whenMissing ?? `${spec.title} has nothing to show for this model.`;
+  }
+
+  /**
+   * @internal Turn the panel's launcher off, saying why, while the scene on
+   * screen is told not to hold the fact the panel waits on; on otherwise.
+   * Nothing for a launcher that cannot be refused.
+   */
+  blockLauncher(entry: HostedPanel): void {
+    entry.launcher?.setBlocked?.(this.factMissing(entry) ? PanelHost.whenMissingOf(entry.spec) : null);
   }
 
   /**
@@ -425,7 +458,9 @@ export class PanelHost {
     entry.release();
     this.entries.splice(this.entries.indexOf(entry), 1);
     if (entry.launcher) {
+      // The launcher is nobody's now: no reason of this panel's keeps it off.
       entry.launcher.onClick = undefined;
+      entry.launcher.setBlocked?.(null);
       entry.launcher = null;
     }
   }
@@ -478,13 +513,35 @@ export class PanelHost {
     this.env.onPickingChange?.();
   }
 
+  /**
+   * Whether the panel is for the scene on screen: one of the kinds it
+   * names, and the fact it waits on holds — no fact holds while no scene is
+   * on screen, and every one of a scene told with none.
+   */
   private applies(entry: HostedPanel): boolean {
-    const scenes = entry.spec.scenes;
-    if (!scenes) {
+    const { scenes, when } = entry.spec;
+    const kind = this.env.sceneKind();
+    if (scenes && (kind === null || !scenes.includes(kind))) {
+      return false;
+    }
+    if (when === undefined) {
       return true;
     }
-    const kind = this.env.sceneKind();
-    return kind !== null && scenes.includes(kind);
+    return kind !== null && !this.factMissing(entry);
+  }
+
+  /**
+   * Whether the scene on screen is told not to hold the fact the panel
+   * waits on: false for a panel that waits on none, while no scene is on
+   * screen, and for a scene told with no facts.
+   */
+  private factMissing(entry: HostedPanel): boolean {
+    const fact = entry.spec.when;
+    if (fact === undefined || this.env.sceneKind() === null) {
+      return false;
+    }
+    const facts = this.env.sceneFacts?.() ?? null;
+    return facts !== null && !facts.includes(fact);
   }
 
   // -------------------------------------------------------------------------
@@ -777,6 +834,7 @@ class HostedPanel implements PanelHandle {
     this.launcher = launcher;
     launcher.onClick = () => this.toggle();
     launcher.setActive(this.opened);
+    this.host.blockLauncher(this);
   }
 
   dispose(): void {

@@ -55,6 +55,22 @@ export type PanelSpec = {
   slot: PanelSlot;
   /** The scenes it applies to; omitted, every scene. It closes on any other. */
   scenes?: readonly PanelSceneKind[];
+  /**
+   * A fact the scene on screen must hold for the panel to apply: one name
+   * the engine tells with every render (`sheetMetal`, `mates`,
+   * `sectionView`, or an engine provider's id). As with {@link scenes}, the
+   * panel closes while it does not hold and opens again when it holds once
+   * more if it was left open; its launcher is off meanwhile, saying
+   * {@link whenMissing}. Omitted, no fact is waited on. One name, not an
+   * expression.
+   */
+  when?: string;
+  /**
+   * What the launcher says while {@link when} does not hold, as a whole
+   * sentence: "This model has no sheet metal part." Default:
+   * "<title> has nothing to show for this model."
+   */
+  whenMissing?: string;
   commands?: readonly PanelCommandSpec[];
   /** The model's share of the width side by side, and of the height stacked, before the splitter is dragged. */
   split?: { ratio: number; stackedRatio: number };
@@ -275,6 +291,13 @@ export interface PanelModule<I extends PanelInstance = PanelInstance> {
 export interface PanelLauncher {
   onClick?: () => void;
   setActive(active: boolean): void;
+  /**
+   * Refuse the press for a reason the launcher says (its tooltip, and its
+   * command's line in Quick Find), or lift the refusal with null: the
+   * panel's {@link PanelSpec.when} does not hold of the scene on screen. A
+   * launcher without it is never refused.
+   */
+  setBlocked?(reason: string | null): void;
 }
 
 /** A registered panel, as the page holds it. */

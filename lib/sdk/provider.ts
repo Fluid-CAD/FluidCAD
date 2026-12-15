@@ -24,6 +24,14 @@ export type ProviderSpec<A, R> = {
   compute(context: ProviderContext, args: A): R;
   /** Releases what an answer holds of the kernel, when its scene is disposed. */
   dispose?(value: R): void;
+  /**
+   * Whether the scene holds anything this provider answers about: told with
+   * every render as a scene fact named by the provider's id (`SceneFacts`),
+   * which a panel waits on with `when: '<id>'`. It runs after every render,
+   * whether anyone asks the provider or not, so it must be cheap: look, do
+   * not compute the answer to find out. Left out, the provider adds no fact.
+   */
+  fact?(scene: Scene): boolean;
 };
 
 /**
@@ -61,7 +69,7 @@ export class UnknownProviderError extends Error {
 export class Provider<A = unknown, R = unknown> {
 
   /** What a spec may hold: anything else is a typo, refused where the module loads. */
-  private static readonly FIELDS = ['id', 'args', 'compute', 'dispose'];
+  private static readonly FIELDS = ['id', 'args', 'compute', 'dispose', 'fact'];
 
   private constructor(private readonly spec: Readonly<ProviderSpec<A, R>>) {}
 
@@ -83,7 +91,7 @@ export class Provider<A = unknown, R = unknown> {
     if (typeof spec.compute !== 'function') {
       throw new Error(`${where}: 'compute' must be a function, compute(context, args), that returns the answer`);
     }
-    for (const field of ['args', 'dispose'] as const) {
+    for (const field of ['args', 'dispose', 'fact'] as const) {
       if (spec[field] !== undefined && typeof spec[field] !== 'function') {
         throw new Error(`${where}: '${field}' must be a function, or left out`);
       }
@@ -107,6 +115,16 @@ export class Provider<A = unknown, R = unknown> {
   /** Release an answer, when the spec says how; nothing otherwise. */
   dispose(value: R): void {
     this.spec.dispose?.(value);
+  }
+
+  /** Whether the provider tells a scene fact ({@link ProviderSpec.fact}). */
+  get hasFact(): boolean {
+    return this.spec.fact !== undefined;
+  }
+
+  /** Whether the provider's fact holds of `scene`; false for a provider that tells none. */
+  factHolds(scene: Scene): boolean {
+    return this.spec.fact?.(scene) === true;
   }
 }
 

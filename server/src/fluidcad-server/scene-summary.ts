@@ -135,6 +135,17 @@ export function scenePreviewFields(data: Pick<SceneRenderedData, 'preview'>): Pi
 }
 
 /**
+ * The facts a `scene-rendered` message to the pages carries
+ * (`SceneRenderedData.facts`): spread by every emitter of a scene, a
+ * rollback's and an error replay's included, since the page's panels wait
+ * on them and a message without them gates nothing. Empty for data with
+ * none (an engine that predates facts).
+ */
+export function sceneFactFields(data: Pick<SceneRenderedData, 'facts'>): Pick<SceneRenderedData, 'facts'> {
+  return data.facts ? { facts: [...data.facts] } : {};
+}
+
+/**
  * One instance's pose in exactly the shape an `interfere` `poses` entry
  * takes, so an agent can pass it back unchanged. What the pose is — its
  * frame and where it comes from — is `SceneSummary.instancePoses`.

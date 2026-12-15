@@ -642,6 +642,16 @@ export type UISceneRenderedMessage = {
   breakpoints?: { line: number; column: number }[];
   compileError?: CompileError;
   assembly?: SerializedAssembly;
+  /**
+   * The names of the scene's facts that hold: `sheetMetal` (a sheet metal
+   * part to unfold), `mates` (an assembly with a mate), `sectionView` (a
+   * saved section view), and each engine provider's whose fact holds, by
+   * its id. The page's panels wait on them (`PanelSpec.when`): the flat
+   * pattern pane on `sheetMetal`. A compile error's replay carries the
+   * last good scene's; a scene with nothing in it carries none. Absent from
+   * an engine that predates facts: then no panel is held back by one.
+   */
+  facts?: string[];
   params?: UIParamDefinition[];
   /** Part scenes only: the file's `property()` declarations. */
   properties?: UIPropertyDefinition[];

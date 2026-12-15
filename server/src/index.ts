@@ -2,7 +2,7 @@ import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import express from 'express';
-import { FluidCadServer, scenePreviewFields, sceneStopFields, sceneUnitFields } from './fluidcad-server/index.ts';
+import { FluidCadServer, sceneFactFields, scenePreviewFields, sceneStopFields, sceneUnitFields } from './fluidcad-server/index.ts';
 import { CompileErrors } from './fluidcad-server/compile-errors.ts';
 import { AssemblyPreviews } from './assembly-preview/assembly-previews.ts';
 import { createAssemblyPreviewRouter } from './routes/assembly-preview.ts';
@@ -547,6 +547,8 @@ const lastSceneByFile = new Map<string, {
   unit: LengthUnit;
   declaredUnit: LengthUnit | null;
   assembly?: SerializedAssembly;
+  /** The render's facts, replayed with a compile error: the scene on screen is still this one. */
+  facts?: string[];
 }>();
 
 attachEditorHostTransport({ core, hosts, dispatcher: editDispatcher, dirtyBufferState, replay: (send) => engineHealth.replay(send) });
@@ -562,7 +564,7 @@ function emitSuccess(version: number, data: SceneRenderedData, { fitView = false
   // error replay keeps showing the file's own last scene.
   const preview = data.preview !== undefined;
   if (!preview) {
-    lastSceneByFile.set(absPath, { result, ...sceneStopFields(data), sceneKind, unit, declaredUnit, assembly });
+    lastSceneByFile.set(absPath, { result, ...sceneStopFields(data), sceneKind, unit, declaredUnit, assembly, ...sceneFactFields(data) });
     fluidCadServer.setCompileError(null);
   }
   // A global registers with the render's registry like any param, but it is
@@ -598,6 +600,7 @@ function emitSuccess(version: number, data: SceneRenderedData, { fitView = false
     objectWarnings,
     ...(data.configurations ? { configurations: data.configurations } : {}),
     ...(assembly ? { assembly } : {}),
+    ...sceneFactFields(data),
     ...(fitView ? { fitView: true } : {}),
     ...scenePreviewFields(data),
   });
@@ -645,6 +648,8 @@ function emitCompileError(version: number, filePath: string, err: any): CompileE
     ...stop,
     compileError,
     ...(assembly ? { assembly } : {}),
+    // The last good scene's facts with its rows; none with no rows to show.
+    ...sceneFactFields(prev ?? { facts: [] }),
   });
   broadcastToUI({ type: 'render-version', version, state: 'error', absPath: key });
   return compileError;
@@ -677,7 +682,8 @@ function emitMissingEngine(version: number, filePath: string): boolean {
   };
   fluidCadServer.setCompileError(compileError);
   sendToExtension({ type: 'scene-rendered', absPath: key, sceneKind, ...units, result: [], rollbackStop: -1, compileError });
-  broadcastToUI({ type: 'scene-rendered', result: [], absPath: key, sceneKind, ...units, rollbackStop: -1, compileError });
+  // Nothing rendered: no fact holds of an empty scene.
+  broadcastToUI({ type: 'scene-rendered', result: [], absPath: key, sceneKind, ...units, rollbackStop: -1, compileError, facts: [] });
   broadcastToUI({ type: 'render-version', version, state: 'error', absPath: key });
   return true;
 }

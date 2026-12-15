@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { FlatFaceRef, FlatFaceRequest, FlatPatternView } from '../src/api';
@@ -8,6 +8,8 @@ import type { LiveHighlightEntry } from '../src/scene/live-highlight';
 import { FIT_PADDING, FLAT_COLORS, FlatSvg } from '../src/interactive/flat-view/flat-svg';
 import { FLAT_PANEL, FlatViewPane } from '../src/interactive/flat-view/flat-view-pane';
 import { FACE_GONE, FlatViewService } from '../src/interactive/flat-view/flat-view-service';
+import { ToolMenu } from '../src/interactive/create-feature/tool-menu';
+import { Navbar } from '../src/ui/navbar/navbar';
 import { ToolIndex } from '../src/ui/quick-find/tool-index';
 import { CommandRegistry } from '../src/workspace/commands';
 import { PanelFrame } from '../src/workspace/panel-frame';
@@ -1206,5 +1208,103 @@ describe('FlatViewService', () => {
     panel.setOpen(true);
     await settle();
     expect(part()).toBe('solid-l');
+  });
+});
+
+describe('the Flat Pattern cell', () => {
+  beforeAll(() => {
+    // jsdom has no ResizeObserver; the navbar's scroller only measures with it.
+    (globalThis as any).ResizeObserver ??= class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    };
+  });
+
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
+  /**
+   * The page as it seats the pane: the Sheet Metal menu's Flat Pattern cell
+   * bound as its launcher, both on one command registry and its Quick Find
+   * index, and the facts the engine told of the scene on screen.
+   */
+  function mountPage(facts: () => readonly string[] | null) {
+    const container = document.createElement('div');
+    const scene = document.createElement('div');
+    container.appendChild(scene);
+    document.body.appendChild(container);
+    container.getBoundingClientRect = () => ({ left: 0, top: 0, right: 1600, bottom: 900, width: 1600, height: 900, x: 0, y: 0, toJSON: () => ({}) });
+    scene.getBoundingClientRect = () => ({ left: 48, top: 104, right: 1600, bottom: 900, width: 1552, height: 796, x: 48, y: 104, toJSON: () => ({}) });
+    const index = new ToolIndex();
+    const commands = new CommandRegistry({ index });
+    const navbar = new Navbar(container);
+    navbar.addGroup('create', { immune: true });
+    navbar.addGroup('modify');
+    const sheetMetalMenu = new ToolMenu(navbar, {
+      group: 'sheet-metal', before: 'modify', label: 'Sheet Metal', icon: 'sheet-metal', tip: 'Sheet metal tools',
+      tool: 'sheet-metal', bench: 'Sheet Metal', quickFindPrefix: 'part', emptyText: 'No tools yet', commands,
+    });
+    const host = new PanelHost({
+      container, scene,
+      highlight: { draw: () => {} },
+      sceneKind: () => 'part',
+      sceneFacts: facts,
+      workspaceKey: async () => '/ws',
+      commands,
+      query: (async () => [lBracket()]) as PanelHostEnv['query'],
+    });
+    const panel = host.register(FLAT_PANEL, FlatViewService.module());
+    const cell = sheetMetalMenu.add({
+      id: 'flat-pattern', label: 'Flat Pattern', iconSrc: 'icons/flat-pattern.png',
+      tip: 'Show the part unfolded beside the model, with its bend table', order: 90,
+    });
+    panel.bindLauncher(cell);
+    return { host, panel, cell, index, commands, sheetMetalMenu };
+  }
+
+  it('is off on a plain part, in the menu and in Quick Find, saying the model has no sheet metal part; the pane comes back with one', async () => {
+    let facts: string[] = ['sheetMetal'];
+    const { host, panel, cell, index, commands, sheetMetalMenu } = mountPage(() => facts);
+    await settle();
+    expect(cell.blockedReason).toBeNull();
+    cell.onClick!();
+    expect(panel.isOpen).toBe(true);
+
+    // The part's sheet metal is gone (its tab deleted): the engine tells no `sheetMetal`.
+    facts = [];
+    host.handleSceneRendered({ rows: [], filePath: FILE, complete: true });
+    expect(panel.isOpen).toBe(false);
+    expect(cell.blockedReason).toBe('This model has no sheet metal part.');
+    expect(cell.disabled).toBe(true);
+    // The cell's tooltip says why: the grid's native one.
+    expect(cell.el.title).toBe('This model has no sheet metal part.');
+    const command = commands.get('part:flat-pattern')!;
+    expect(command.blocked).toBe('This model has no sheet metal part.');
+    const found = index.get('part:flat-pattern')!;
+    expect(found.label).toBe('Flat Pattern');
+    expect(found.isDisabled!()).toBe(true);
+    expect(found.disabledReason!()).toBe('This model has no sheet metal part.');
+    // Refused from Quick Find as from the menu: the pane stays closed.
+    command.run();
+    expect(panel.isOpen).toBe(false);
+
+    // The sheet metal is back (an undo): the pane, left open, opens again, and the cell is on.
+    facts = ['sheetMetal'];
+    host.handleSceneRendered({ rows: [], filePath: FILE, complete: true });
+    expect(panel.isOpen).toBe(true);
+    expect(cell.blockedReason).toBeNull();
+    expect(cell.active).toBe(true);
+    expect(found.isDisabled!()).toBe(false);
+    sheetMetalMenu.close();
+  });
+
+  it('is on with an engine that tells no facts: the pane opens as it did before facts', async () => {
+    const { host, panel, cell, sheetMetalMenu } = mountPage(() => null);
+    await settle();
+    host.handleSceneRendered({ rows: [], filePath: FILE, complete: true });
+    expect(cell.blockedReason).toBeNull();
+    cell.onClick!();
+    expect(panel.isOpen).toBe(true);
+    sheetMetalMenu.close();
   });
 });

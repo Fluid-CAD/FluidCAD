@@ -9,6 +9,7 @@ import { FlatPattern, type FlatFixedWall, type FlatPatternError } from "../../oc
 import { DefaultNames } from "../../rendering/default-names.js";
 import { Part } from "../part.js";
 import { FlatFaceRequestError, FlatFaceRequests, type FlatFacePick, type FlatFaceRef, type FlatFaceRequest } from "./flat-face-request.js";
+import { SheetMetalRules } from "./rules.js";
 import { SheetModel, type Wall } from "./sheet-model.js";
 import { SheetRecords, type SheetSide } from "./sheet-record.js";
 
@@ -95,6 +96,27 @@ export class FlatPatterns {
       }
     }
     return parts;
+  }
+
+  /**
+   * Whether the scene holds a sheet metal part: a solid with a sheet model,
+   * one {@link of} would list. Nothing is unfolded, and a scene that states
+   * no `sheetMetal()` rules is answered without a look at its solids. The
+   * sheet models read are the ones the render already read for its rows
+   * (`SheetModel.of` keeps them per scene), so after a render this costs a
+   * lookup per solid. The `sheetMetal` scene fact (`SceneFacts`).
+   */
+  static hasParts(scene: FlatScene): boolean {
+    const objects = scene.getAllSceneObjects();
+    if (!objects.some(object => object instanceof SheetMetalRules)) {
+      return false;
+    }
+    for (const { body } of heldBodiesOf(objects)) {
+      if (body.isSolid() && !SheetModel.isFailure(SheetModel.of(body as Solid, scene))) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** The part a request names by its solid's id or its label; −1 for none. */

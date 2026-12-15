@@ -3189,14 +3189,24 @@ const sheetMetalWallToolLock = new SheetMetalToolLock(
   () => !sheetMetalRulesService.partStatesRules,
   FlangeFeatureService.NEEDS_RULES,
 );
+/**
+ * The facts the engine told of the scene on screen (`scene-rendered`'s
+ * `facts`: `sheetMetal`, `mates`, `sectionView`, a provider's id): what a
+ * panel waits on (`PanelSpec.when`). Null before the first scene, and for
+ * a scene told with none (an engine that predates facts).
+ */
+let sceneFacts: readonly string[] | null = null;
 // The workspace's panels: each beside the model with its own title bar and
 // buttons, seated, opened and remembered by the host (docs/workspace-panels-plan.md).
 // The buttons are the page's commands, in Quick Find while their panel is open.
+// A panel waits on a fact of the scene (the flat pane on `sheetMetal`), and its
+// launcher is off, saying why, while the scene does not hold it.
 const panelHost = new PanelHost({
   container,
   scene: document.getElementById('fluidcad-scene') ?? container,
   highlight: new LiveHighlight(() => viewer.sceneContext),
   sceneKind: () => sceneDocument.current?.kind ?? null,
+  sceneFacts: () => sceneFacts,
   workspaceKey: () => workspaceRoot(),
   refitModel: (coverLeft) => viewer.fitViewBeside(coverLeft),
   commands: commandRegistry,
@@ -4533,6 +4543,9 @@ function applySceneRendered(msg: any): void {
     const units = msg as { unit?: LengthUnit; declaredUnit?: LengthUnit | null; projectUnit?: LengthUnit };
     const declaredUnit = units.declaredUnit === undefined ? sceneUnit.current : units.declaredUnit;
     sceneDocument.set(msg.absPath, sceneKind, declaredUnit, units.projectUnit ?? 'mm');
+    // What the scene holds, as the engine tells it with every render: the
+    // panels gate on it when the render's listeners tell them.
+    sceneFacts = Array.isArray(msg.facts) ? msg.facts.filter((fact: unknown): fact is string => typeof fact === 'string') : null;
     // Re-resolve the active part BEFORE the viewer or any service reads
     // this render — the scope helpers (findActiveObject & co.) consult the
     // tracker, so a stale activation would derive the sketch-mode entry
@@ -4860,6 +4873,7 @@ function connectWebSocket() {
           projectUnit: sceneDocument.current?.projectUnit ?? 'mm',
           rollbackStop: -1,
           breakpointHit: false,
+          facts: [],
         });
         topBar.setFileName('');
         currentSceneAbsPath = null;

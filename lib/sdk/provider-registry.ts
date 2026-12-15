@@ -87,6 +87,29 @@ export class Providers {
   }
 
   /**
+   * The ids of the registered providers whose fact holds of `scene`
+   * (`ProviderSpec.fact`), sorted: the scene facts the providers add. A
+   * fact that throws is logged and does not hold, so one provider's fault
+   * never fails a render.
+   */
+  static facts(scene: Scene): string[] {
+    const holding: string[] = [];
+    for (const provider of Providers.list()) {
+      if (!provider.hasFact) {
+        continue;
+      }
+      try {
+        if (provider.factHolds(scene)) {
+          holding.push(provider.id);
+        }
+      } catch (error) {
+        console.error(`Provider "${provider.id}" failed to tell its fact:`, error);
+      }
+    }
+    return holding;
+  }
+
+  /**
    * Dispose every answer given about `scene` and take no more queries on
    * it. Scene disposal calls it; a second call does nothing. A `dispose`
    * that throws is logged, and the other answers are still disposed.

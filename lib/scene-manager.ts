@@ -36,6 +36,7 @@ import { flatPatternsProvider, FlatPatternsQuery } from "./features/sheet-metal/
 // Loading it registers the `flat-pattern` output, which writes from that provider.
 import { flatPatternOutput } from "./features/sheet-metal/flat-pattern-output.js";
 import { Providers } from "./sdk/provider-registry.js";
+import { SceneFacts } from "./rendering/scene-facts.js";
 import { Outputs, type OutputRequest } from "./sdk/output-registry.js";
 import { OutputRefusal, UnknownOutputError, type OutputFile, type OutputSnapshot } from "./sdk/output.js";
 import { collectAssemblyExportTree, exportAssemblyTree } from "./io/assembly-export/index.js";
@@ -682,6 +683,17 @@ class SceneManager {
    */
   query<T = unknown>(scene: Scene, id: string, args?: unknown): T {
     return Providers.query(scene, scene.unit, id, args) as T;
+  }
+
+  /**
+   * The names of the facts that hold of `scene` (`SceneFacts.of`):
+   * `sheetMetal`, `mates`, `sectionView`, then each provider's whose fact
+   * holds, by its id. Cheap, read off what the render built: hosts send
+   * them with every render, and the page's panels wait on them
+   * (`PanelSpec.when`).
+   */
+  facts(scene: Scene): string[] {
+    return SceneFacts.of(scene);
   }
 
   /** The ids a query may name, sorted. */

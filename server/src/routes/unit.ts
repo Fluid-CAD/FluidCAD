@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { sceneStopFields, sceneUnitFields } from '../fluidcad-server/index.ts';
+import { sceneFactFields, sceneStopFields, sceneUnitFields } from '../fluidcad-server/index.ts';
 import type { FluidCadServer, SceneRenderedData } from '../fluidcad-server/index.ts';
 import { setDocumentUnit } from '../code-editor/index.ts';
 import { detectKind } from '../file-kind.ts';
@@ -46,6 +46,7 @@ export function broadcastProjectRecompute(
     objectWarnings: data.objectWarnings,
     ...(data.configurations ? { configurations: data.configurations } : {}),
     ...(data.assembly ? { assembly: data.assembly } : {}),
+    ...sceneFactFields(data),
   });
 }
 

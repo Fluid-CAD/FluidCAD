@@ -2554,7 +2554,8 @@ export class FluidCadServer {
 
   /**
    * The flat pattern of every sheet metal part of the current scene, as the
-   * flat pane draws it (`SceneManager.flatPatterns`); null when nothing is
+   * flat pane draws it (`SceneManager.flatPatterns`, which asks the engine's
+   * `flat-patterns` provider, as `query` does); null when nothing is
    * rendered, and for an engine that predates flat patterns. `fixed` is
    * the request's: the faces it puts on the bench. Nothing of it is kept —
    * the next call without it gives the defaults again.

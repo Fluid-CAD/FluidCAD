@@ -31,7 +31,9 @@ import { FileExport } from "./io/file-export.js";
 import type { ExportOptions, ExportResult, FlatExportOptions } from "./io/file-export.js";
 import { FlatFaceRequestError, FlatFaceRequests, type FlatFaceRequest } from "./features/sheet-metal/flat-face-request.js";
 import { FlatPatterns, type PartFlat } from "./features/sheet-metal/flat-pattern-service.js";
-import { FlatPatternViews, type FlatPatternView } from "./features/sheet-metal/flat-pattern-view.js";
+import type { FlatPatternView } from "./features/sheet-metal/flat-pattern-view.js";
+// Loading it registers the `flat-patterns` provider, so it is there before any query.
+import { flatPatternsProvider, FlatPatternsQuery } from "./features/sheet-metal/flat-patterns-provider.js";
 import { Providers } from "./sdk/provider-registry.js";
 import { collectAssemblyExportTree, exportAssemblyTree } from "./io/assembly-export/index.js";
 import type { AssemblyExportOptions, AssemblyExportPose, AssemblyExportPosesSource } from "./io/assembly-export/index.js";
@@ -653,9 +655,18 @@ class SceneManager {
    * carries its error and the faces to show. `fixed` puts a face on the
    * bench for the parts it names (`FlatPatterns.of`); a picked face the
    * scene cannot find throws a `FlatFaceRequestError`.
+   *
+   * It is the `flat-patterns` provider's answer (`query`), so it is kept
+   * per scene and faces, and every surface that asks gets the same one
+   * (the same value: do not change it).
    */
   flatPatterns(scene: Scene, fixed: readonly FlatFaceRequest[] = []): FlatPatternView[] {
-    return FlatPatternViews.of(scene, scene.unit, fixed);
+    try {
+      return this.query<FlatPatternView[]>(scene, flatPatternsProvider.id, { fixed });
+    } catch (error) {
+      // The provider answers a face the scene cannot find as arguments it cannot use; here it is the request's error, as it always was.
+      throw FlatPatternsQuery.requestErrorOf(error) ?? error;
+    }
   }
 
   /**

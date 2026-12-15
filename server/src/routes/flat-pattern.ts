@@ -69,6 +69,12 @@ export function fixedFacesOf(raw: unknown): { fixed: FlatFaceRequest[] } | { err
  *   its part answers with the default and `explicit: false`. A picked face
  *   that is no wall's is that part's `error` (`fixed-not-wall`); a part or
  *   a face the scene does not have is a 400.
+ *
+ *   The answer is the engine's `flat-patterns` provider's, so it is the
+ *   one `GET /api/query/flat-patterns?args={"fixed":[…]}` gives for the
+ *   same faces, and faces either route refuses (a list that does not read,
+ *   a part or a face the scene does not have) are refused by both in the
+ *   same words.
  * - `GET /api/project/flat-export` — the layer table the export uses: the
  *   resolved rows (`layers`), the project's saved changes (`overrides`) and
  *   the defaults.
@@ -93,7 +99,8 @@ export function createFlatPatternRouter(fluidCadServer: Pick<FluidCadServer, 'ge
       }
       res.json({ parts });
     } catch (err: any) {
-      if (err?.name === 'FlatFaceRequestError') {
+      // The engine answers from its `flat-patterns` provider, which may refuse the faces as arguments it cannot use.
+      if (err?.name === 'FlatFaceRequestError' || err?.name === 'ProviderArgsError') {
         res.status(400).json({ error: err.message, ...(Array.isArray(err.parts) ? { parts: err.parts } : {}) });
         return;
       }

@@ -29,11 +29,13 @@ export type ProviderSpec<A, R> = {
 /**
  * Arguments a provider cannot use, in words for whoever sent them. Named
  * `'ProviderArgsError'` so a host maps it to a 400 by its name, without
- * importing the class.
+ * importing the class. A provider whose `compute` finds the arguments do
+ * not fit the scene (a part it does not hold) throws one too, with the
+ * error it found as `cause`.
  */
 export class ProviderArgsError extends Error {
-  constructor(message: string) {
-    super(message);
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = 'ProviderArgsError';
   }
 }

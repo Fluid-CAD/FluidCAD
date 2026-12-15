@@ -32,6 +32,7 @@ import type { ExportOptions, ExportResult, FlatExportOptions } from "./io/file-e
 import { FlatFaceRequestError, FlatFaceRequests, type FlatFaceRequest } from "./features/sheet-metal/flat-face-request.js";
 import { FlatPatterns, type PartFlat } from "./features/sheet-metal/flat-pattern-service.js";
 import { FlatPatternViews, type FlatPatternView } from "./features/sheet-metal/flat-pattern-view.js";
+import { Providers } from "./sdk/provider-registry.js";
 import { collectAssemblyExportTree, exportAssemblyTree } from "./io/assembly-export/index.js";
 import type { AssemblyExportOptions, AssemblyExportPose, AssemblyExportPosesSource } from "./io/assembly-export/index.js";
 import type { StepFileUnits } from "./oc/step-units.js";
@@ -655,6 +656,23 @@ class SceneManager {
    */
   flatPatterns(scene: Scene, fixed: readonly FlatFaceRequest[] = []): FlatPatternView[] {
     return FlatPatternViews.of(scene, scene.unit, fixed);
+  }
+
+  /**
+   * What provider `id` answers about `scene`, in the scene's unit, for
+   * `args` as a query sent them (parsed JSON; left out for none). The
+   * answer is kept until the scene is disposed, so asking again is cheap
+   * (`Providers.query`). Throws an `UnknownProviderError` for an id no
+   * provider has and a `ProviderArgsError` for arguments it refuses; a
+   * host tells them apart by `name`.
+   */
+  query<T = unknown>(scene: Scene, id: string, args?: unknown): T {
+    return Providers.query(scene, scene.unit, id, args) as T;
+  }
+
+  /** The ids a query may name, sorted. */
+  providers(): string[] {
+    return Providers.list().map(provider => provider.id);
   }
 
   /**

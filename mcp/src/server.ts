@@ -68,6 +68,17 @@ import {
   readPackageFile,
   searchHub,
 } from './tools/hub.ts';
+import {
+  CLOSE_HTML_DESCRIPTION,
+  CLOSE_HTML_TITLE,
+  CLOSE_HTML_TOOL,
+  closeHtmlInputSchema,
+  HtmlViewTools,
+  SHOW_HTML_DESCRIPTION,
+  SHOW_HTML_TITLE,
+  SHOW_HTML_TOOL,
+  showHtmlInputSchema,
+} from './tools/html-view.ts';
 import { loadDocsIndex, type DocsIndex } from './docs-index.ts';
 import { loadSkillsIndex, type SkillsIndex } from './skills-index.ts';
 import { registerSkillsExtension, skillsExtensionCapability } from './skills-extension.ts';
@@ -129,6 +140,12 @@ export {
   type ShowUserInput,
   type ShowUserItem,
 } from './show-user.ts';
+export {
+  CLOSE_HTML_TOOL,
+  MAX_HTML_BYTES,
+  SHOW_HTML_DESCRIPTION,
+  SHOW_HTML_TOOL,
+} from './tools/html-view.ts';
 export type { RegistryEntry } from './types.ts';
 // A host that builds many servers (one per agent chat session) loads the
 // indexes once and passes them to every `buildServer`.
@@ -1838,6 +1855,29 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
     },
     async ({ workspace, name, path: filePath, version, offset, maxChars }) =>
       toMcp(await readPackageFile({ ...target(workspace), name, path: filePath, version, offset, maxChars })),
+  );
+
+  // Pages beside the model go through the engine, not a chat (plan 2.9):
+  // every host offers them, the standalone server too.
+  registerTool(
+    SHOW_HTML_TOOL,
+    {
+      title: SHOW_HTML_TITLE,
+      description: SHOW_HTML_DESCRIPTION,
+      inputSchema: { ...workspaceArg, ...showHtmlInputSchema },
+    },
+    async ({ workspace, html, path: file, title, id }) =>
+      toMcp(await HtmlViewTools.show({ ...target(workspace), html, path: file, title, id })),
+  );
+
+  registerTool(
+    CLOSE_HTML_TOOL,
+    {
+      title: CLOSE_HTML_TITLE,
+      description: CLOSE_HTML_DESCRIPTION,
+      inputSchema: { ...workspaceArg, ...closeHtmlInputSchema },
+    },
+    async ({ workspace, id }) => toMcp(await HtmlViewTools.close({ ...target(workspace), id })),
   );
 
   const askUser = options.askUser;

@@ -49,8 +49,12 @@ export class HtmlViewError extends Error {
   }
 }
 
-/** One version's reports, and the callers waiting for its `loaded`. */
-type Outcome = { loaded: boolean; errors: string[]; waiters: Set<() => void> };
+/**
+ * One version's reports, and the callers waiting on them. `loadedAt` is when
+ * the first `loaded` came; `closed` is set when the version is replaced or
+ * forgotten, which ends every wait on it.
+ */
+type Outcome = { loaded: boolean; loadedAt: number | null; closed: boolean; errors: string[]; waiters: Set<() => void> };
 
 type Entry = { view: HtmlView; bytes: number; outcome: Outcome };
 
@@ -66,7 +70,7 @@ type Entry = { view: HtmlView; bytes: number; outcome: Outcome };
  *
  * The page hosting a view's frame reports what the frame said
  * ({@link report}); {@link awaitLoaded} is how a caller that showed a view
- * waits for its first load and the errors it threw.
+ * waits for its first load and the errors it threw, then and just after.
  */
 export class HtmlViews {
   static readonly MAX_VIEWS = 20;
@@ -111,7 +115,7 @@ export class HtmlViews {
     if (previous) {
       this.drop(previous);
     }
-    const entry: Entry = { view, bytes: HtmlViews.sizeOf(view), outcome: { loaded: false, errors: [], waiters: new Set() } };
+    const entry: Entry = { view, bytes: HtmlViews.sizeOf(view), outcome: { loaded: false, loadedAt: null, closed: false, errors: [], waiters: new Set() } };
     this.entries.set(id, entry);
     this.total += entry.bytes;
     const evicted: string[] = [];
@@ -176,7 +180,11 @@ export class HtmlViews {
     }
     const { outcome } = entry;
     if (report.type === 'loaded') {
-      outcome.loaded = true;
+      // Two pages show the same view: the grace runs from the first load.
+      if (!outcome.loaded) {
+        outcome.loaded = true;
+        outcome.loadedAt = Date.now();
+      }
       HtmlViews.wake(outcome);
       return true;
     }
@@ -190,27 +198,46 @@ export class HtmlViews {
 
   /**
    * Wait up to `ms` for the view's frame to say it loaded: answers whether it
-   * did and the errors reported by then. At once when it already has, and
-   * when the view is unknown (not loaded); early when it is replaced or
-   * forgotten meanwhile (not loaded, unless it had).
+   * did and the errors reported by then.
+   *
+   * After the load the wait goes on for `graceMs` more, never past `ms` in
+   * all, because a page often throws just after it loads (a timer, a chart
+   * library drawing asynchronously) and those errors are the ones a caller
+   * that showed the page needs back. With no grace it ends at the load.
+   *
+   * At once when the view is unknown (not loaded) or loaded longer than the
+   * grace ago; early when it is replaced or forgotten meanwhile (not loaded,
+   * unless it had).
    */
-  awaitLoaded(id: string, ms: number): Promise<HtmlViewOutcome> {
+  awaitLoaded(id: string, ms: number, graceMs = 0): Promise<HtmlViewOutcome> {
     const entry = this.entries.get(id);
     if (!entry) {
       return Promise.resolve({ loaded: false, errors: [] });
     }
     const { outcome } = entry;
-    if (outcome.loaded) {
-      return Promise.resolve(HtmlViews.snapshot(outcome));
-    }
+    const deadline = Date.now() + Math.max(0, ms);
     return new Promise((resolve) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
       const finish = () => {
         clearTimeout(timer);
-        outcome.waiters.delete(finish);
+        outcome.waiters.delete(check);
         resolve(HtmlViews.snapshot(outcome));
       };
-      const timer = setTimeout(finish, Math.max(0, ms));
-      outcome.waiters.add(finish);
+      // Called at the start, on every load or close, and when the timer
+      // fires: ends the wait when its end has come, else sets the timer for it.
+      const check = () => {
+        const settled = outcome.loadedAt === null ? Infinity : outcome.loadedAt + Math.max(0, graceMs);
+        const end = outcome.closed ? 0 : Math.min(deadline, settled);
+        const left = end - Date.now();
+        if (left <= 0) {
+          finish();
+          return;
+        }
+        clearTimeout(timer);
+        timer = setTimeout(check, left);
+      };
+      outcome.waiters.add(check);
+      check();
     });
   }
 
@@ -241,6 +268,7 @@ export class HtmlViews {
       this.entries.delete(entry.view.id);
       this.total -= entry.bytes;
     }
+    entry.outcome.closed = true;
     HtmlViews.wake(entry.outcome);
   }
 

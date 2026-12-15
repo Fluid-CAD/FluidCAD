@@ -13,6 +13,14 @@ import type { UIHtmlViewClosedMessage, UIHtmlViewMessage } from '../ws-protocol.
  */
 export const HTML_VIEW_REPORT_WAIT_MS = 1500;
 
+/**
+ * How long `?await=1` goes on collecting errors after the page says the view
+ * loaded, within {@link HTML_VIEW_REPORT_WAIT_MS}: a page that throws from a
+ * timer or an asynchronous render just after its load reports it then, and
+ * the agent that showed the page needs those errors back.
+ */
+export const HTML_VIEW_ERROR_GRACE_MS = 300;
+
 /** A file view's document read from disk: at most this many bytes. */
 const MAX_FILE_DOCUMENT_BYTES = 8 * 1024 * 1024;
 /** A file view's sibling file (a picture, a script): at most this many bytes. */
@@ -29,6 +37,8 @@ export type HtmlViewRouterDeps = {
   network?(): boolean;
   /** How long `?await=1` waits; default {@link HTML_VIEW_REPORT_WAIT_MS}. */
   reportWaitMs?: number;
+  /** How long `?await=1` keeps collecting errors after the load; default {@link HTML_VIEW_ERROR_GRACE_MS}. */
+  reportGraceMs?: number;
 };
 
 /**
@@ -37,7 +47,7 @@ export type HtmlViewRouterDeps = {
  *
  * | Route | |
  * |---|---|
- * | `POST /api/html-view` | `{ html \| path, title?, id?, reveal? }` → `{ id, title, url, pages, replaced, version }`, and with `?await=1` also `{ loaded, errors }`; broadcasts `html-view` |
+ * | `POST /api/html-view` | `{ html \| path, title?, id?, reveal? }` → `{ id, title, url, pages, replaced, version }`, and with `?await=1` also `{ loaded, errors }`: the errors thrown up to a short grace after the load; broadcasts `html-view` |
  * | `GET /api/html-view` | the views, the newest first |
  * | `DELETE /api/html-view` | forget every view → `{ closed: [ids] }` |
  * | `GET /api/html-view/:id/` | the document, the bridge first in it; a file view redirects to its file under `files/`, so the page's relative URLs land among its siblings |
@@ -56,6 +66,7 @@ export function createHtmlViewRouter(deps: HtmlViewRouterDeps): Router {
   const router = Router();
   const { workspacePath, views } = deps;
   const waitMs = deps.reportWaitMs ?? HTML_VIEW_REPORT_WAIT_MS;
+  const graceMs = deps.reportGraceMs ?? HTML_VIEW_ERROR_GRACE_MS;
   const network = () => (deps.network ? deps.network() : readHtmlViewNetwork(workspacePath));
 
   /** The isolation headers of an answer about view `id` (null: no view, so no files to lend). */
@@ -91,7 +102,7 @@ export function createHtmlViewRouter(deps: HtmlViewRouterDeps): Router {
       };
       if (HtmlViewRoutes.flag(req.query.await)) {
         // Nothing loads with no page to load it, or a view added without being shown.
-        const outcome = pages > 0 && request.reveal ? await views.awaitLoaded(view.id, waitMs) : { loaded: false, errors: [] };
+        const outcome = pages > 0 && request.reveal ? await views.awaitLoaded(view.id, waitMs, graceMs) : { loaded: false, errors: [] };
         answer.loaded = outcome.loaded;
         answer.errors = outcome.errors;
       }

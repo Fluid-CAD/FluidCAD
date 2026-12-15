@@ -1348,6 +1348,14 @@ export function toolTitle(name: string, input: unknown, workspacePath: string): 
       return 'Add a breakpoint';
     case 'clear_breakpoints':
       return 'Clear breakpoints';
+    case 'show_html': {
+      // The page's title, else its file; the agent's words, so kept short.
+      const title = typeof i.title === 'string' ? i.title.replace(/\s+/g, ' ').trim() : '';
+      const named = title !== '' ? (title.length > 80 ? `${title.slice(0, 79)}…` : title) : rel(i.path);
+      return named ? `Show a page: ${named}` : 'Show a page';
+    }
+    case 'close_html':
+      return typeof i.id === 'string' && i.id !== '' ? 'Close a page' : 'Close every page';
     case 'import_step':
       return 'Import a STEP file';
     case 'export':

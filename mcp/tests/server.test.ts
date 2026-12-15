@@ -1012,11 +1012,11 @@ describe('show_user', () => {
 
 describe('tool annotations', () => {
   const DESTRUCTIVE = ['write_file', 'edit_range', 'export', 'pack'];
-  const MUTATING = ['recompute', 'select_configuration', 'rollback_to', 'add_breakpoint', 'clear_breakpoints', 'import_step', 'install_package'];
+  const MUTATING = ['recompute', 'select_configuration', 'rollback_to', 'add_breakpoint', 'clear_breakpoints', 'show_html', 'close_html', 'import_step', 'install_package'];
 
   it('annotates every tool as read-only or mutating, and classifies every tool', async () => {
     const tools = await listToolSchemas(buildServer({ pinnedWorkspace: entry() }));
-    expect(tools).toHaveLength(46);
+    expect(tools).toHaveLength(48);
     expect(tools.map((t) => t.name).sort()).toEqual(Object.keys(TOOL_CLASSES).sort());
     for (const tool of tools) {
       const annotations = tool.annotations ?? {};

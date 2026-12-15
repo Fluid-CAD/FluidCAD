@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import express from 'express';
 import http from 'http';
 import fs from 'fs';
@@ -109,6 +109,7 @@ describe('HTML view routes', () => {
       broadcast: msg => sent.push(msg),
       pages: () => pages,
       reportWaitMs: 300,
+      reportGraceMs: 100,
     }));
     server = http.createServer(app);
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
@@ -464,6 +465,108 @@ describe('HTML view routes', () => {
       const waiting = views.awaitLoaded(body.id, 5000);
       await show({ html: '<p>y</p>', id: body.id });
       await expect(waiting).resolves.toEqual({ loaded: false, errors: [] });
+    });
+
+    it('?await=1 keeps the errors a page throws just after it loads (a timer, a chart drawn later), and not those after the grace', async () => {
+      // A script that throws from a timer: loaded first, the error a moment after.
+      const pending = show({ html: '<p>x</p>' }, '?await=1');
+      await new Promise(resolve => setTimeout(resolve, 30));
+      const shown = sent.at(-1) as UIHtmlViewMessage;
+      const report = (body: unknown) => request('POST', `/api/html-view/${shown.id}/report`, { body: { version: shown.version, ...(body as object) } });
+      await report({ type: 'loaded' });
+      await report({ type: 'error', message: 'TypeError: rows is undefined' });
+      expect((await pending).body).toMatchObject({ id: shown.id, loaded: true, errors: ['TypeError: rows is undefined'] });
+
+      // An error past the grace (100 ms here, 300 ms in the server): the answer had gone already.
+      const later = show({ html: '<p>y</p>' }, '?await=1');
+      await new Promise(resolve => setTimeout(resolve, 30));
+      const second = sent.at(-1) as UIHtmlViewMessage;
+      const started = Date.now();
+      await request('POST', `/api/html-view/${second.id}/report`, { body: { version: second.version, type: 'loaded' } });
+      await new Promise(resolve => setTimeout(resolve, 200));
+      expect((await request('POST', `/api/html-view/${second.id}/report`, { body: { version: second.version, type: 'error', message: 'too late' } })).body).toEqual({ recorded: true });
+      expect((await later).body).toMatchObject({ id: second.id, loaded: true, errors: [] });
+      expect(Date.now() - started).toBeGreaterThanOrEqual(200);
+    });
+
+    describe('the grace, in time', () => {
+      beforeEach(() => {
+        vi.useFakeTimers();
+      });
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      /** The wait's answer once it has come; undefined until then. */
+      function watch(waiting: Promise<unknown>): { answer?: unknown } {
+        const box: { answer?: unknown } = {};
+        void waiting.then((answer) => {
+          box.answer = answer;
+        });
+        return box;
+      }
+
+      it('ends the grace after the load, keeping the errors reported within it', async () => {
+        const { view } = views.show({ source: { kind: 'inline', html: '<p>x</p>' }, title: 'T' });
+        const box = watch(views.awaitLoaded(view.id, 1500, 300));
+        await vi.advanceTimersByTimeAsync(400);
+        views.report(view.id, { type: 'error', message: 'before the load' });
+        views.report(view.id, { type: 'loaded' });
+        await vi.advanceTimersByTimeAsync(250);
+        views.report(view.id, { type: 'error', message: 'within the grace' });
+        expect(box.answer).toBeUndefined();
+        await vi.advanceTimersByTimeAsync(50);
+        expect(box.answer).toEqual({ loaded: true, errors: ['before the load', 'within the grace'] });
+        // After the grace: recorded on the view, but the answer had gone.
+        views.report(view.id, { type: 'error', message: 'after the grace' });
+        expect(box.answer).toEqual({ loaded: true, errors: ['before the load', 'within the grace'] });
+      });
+
+      it('never goes past the overall limit: a late load gets what is left of it, not the whole grace', async () => {
+        const { view } = views.show({ source: { kind: 'inline', html: '<p>x</p>' }, title: 'T' });
+        const box = watch(views.awaitLoaded(view.id, 1500, 300));
+        await vi.advanceTimersByTimeAsync(1400);
+        views.report(view.id, { type: 'loaded' });
+        await vi.advanceTimersByTimeAsync(50);
+        views.report(view.id, { type: 'error', message: 'within the limit' });
+        await vi.advanceTimersByTimeAsync(49);
+        expect(box.answer).toBeUndefined();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(box.answer).toEqual({ loaded: true, errors: ['within the limit'] });
+      });
+
+      it('a view replaced or forgotten during the grace ends the wait at once', async () => {
+        const first = views.show({ source: { kind: 'inline', html: '<p>x</p>' }, title: 'T' }).view;
+        const replaced = watch(views.awaitLoaded(first.id, 1500, 300));
+        views.report(first.id, { type: 'loaded' });
+        await vi.advanceTimersByTimeAsync(10);
+        views.show({ source: { kind: 'inline', html: '<p>y</p>' }, title: 'T', id: first.id });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(replaced.answer).toEqual({ loaded: true, errors: [] });
+
+        const second = views.show({ source: { kind: 'inline', html: '<p>z</p>' }, title: 'T' }).view;
+        const forgotten = watch(views.awaitLoaded(second.id, 1500, 300));
+        views.report(second.id, { type: 'loaded' });
+        views.remove(second.id);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(forgotten.answer).toEqual({ loaded: true, errors: [] });
+      });
+
+      it('answers at once for a view loaded longer than the grace ago, and with no grace ends at the load', async () => {
+        const { view } = views.show({ source: { kind: 'inline', html: '<p>x</p>' }, title: 'T' });
+        views.report(view.id, { type: 'loaded' });
+        await vi.advanceTimersByTimeAsync(301);
+        const late = watch(views.awaitLoaded(view.id, 1500, 300));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(late.answer).toEqual({ loaded: true, errors: [] });
+
+        const other = views.show({ source: { kind: 'inline', html: '<p>y</p>' }, title: 'T' }).view;
+        const plain = watch(views.awaitLoaded(other.id, 1500));
+        await vi.advanceTimersByTimeAsync(100);
+        views.report(other.id, { type: 'loaded' });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(plain.answer).toEqual({ loaded: true, errors: [] });
+      });
     });
   });
 

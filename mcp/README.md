@@ -299,6 +299,7 @@ You should see two JSON-RPC responses on stdout: the `initialize` reply and a
 | Coordination    | `wait_for_idle`                                                       |
 | Source editing  | `list_fluid_files`, `read_file`, `write_file`, `edit_range`, `try_build` |
 | Engine control  | `recompute`, `rollback_to`, `add_breakpoint`, `clear_breakpoints`, `import_step`, `export` |
+| Pages           | `show_html`, `close_html`: an HTML page beside the model, in the FluidCAD window's Page panel, isolated from the app |
 | Packages & hub  | `search_hub`, `get_hub_package`, `install_package`, `list_packages`, `read_package_file`, `pack` |
 
 ### Trying a candidate

@@ -122,6 +122,16 @@ export class FluidCadClient {
     return readRawBody(res);
   }
 
+  /** A DELETE whose answer is read whatever its status: the bytes, the status and the headers. */
+  async deleteRaw(path: string): Promise<{
+    statusCode: number;
+    data: Buffer;
+    contentType: string;
+    headers: Record<string, string>;
+  }> {
+    return readRawBody(await this.pool.request({ path, method: 'DELETE' }));
+  }
+
   async ensureWebSocket(): Promise<WebSocket> {
     if (this.closed) {
       throw new Error('Client is closed.');

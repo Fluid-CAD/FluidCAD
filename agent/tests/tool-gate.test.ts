@@ -359,6 +359,17 @@ describe('ToolGate classification', () => {
     expect(toolTitle('query', {}, '/ws')).toBe('Ask the engine');
   });
 
+  it('titles the html view tools as session edits, naming the page', () => {
+    expect([toolKind('show_html'), toolKind('close_html')]).toEqual(['edit', 'edit']);
+    expect([needsApproval('show_html', 'ask'), needsApproval('show_html', 'auto-edits'), canAllowForSession('show_html')]).toEqual([true, false, true]);
+    expect(toolTitle('show_html', { html: '<p/>', title: '  Bill of\n materials ' }, '/ws')).toBe('Show a page: Bill of materials');
+    expect(toolTitle('show_html', { path: '/ws/reports/bom.html' }, '/ws')).toBe('Show a page: reports/bom.html');
+    expect(toolTitle('show_html', { html: '<p/>' }, '/ws')).toBe('Show a page');
+    expect(toolTitle('show_html', { html: '<p/>', title: 'x'.repeat(200) }, '/ws')).toBe(`Show a page: ${'x'.repeat(79)}…`);
+    expect(toolTitle('close_html', { id: 'a1' }, '/ws')).toBe('Close a page');
+    expect(toolTitle('close_html', {}, '/ws')).toBe('Close every page');
+  });
+
   it('titles the materials list as a read', () => {
     expect(toolKind('list_materials')).toBe('read');
     expect(toolTitle('list_materials', {}, '/ws')).toBe('List materials');

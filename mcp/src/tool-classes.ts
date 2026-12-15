@@ -77,6 +77,10 @@ export const TOOL_CLASSES: Readonly<Record<string, McpToolClass>> = {
   rollback_to: 'edit-session',
   add_breakpoint: 'edit-session',
   clear_breakpoints: 'edit-session',
+  // A page beside the model: held by the engine for the session, shown in
+  // the page's Page panel. No file is written.
+  show_html: 'edit-session',
+  close_html: 'edit-session',
 
   import_step: 'outside-workspace',
   export: 'outside-workspace',

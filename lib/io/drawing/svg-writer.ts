@@ -24,10 +24,13 @@ export const SVG_DEFAULT_MARGIN_MM = 5;
 const PAGE_UNIT: Record<LengthUnit, 'mm' | 'in'> = { mm: 'mm', cm: 'mm', m: 'mm', in: 'in', ft: 'in' };
 const MM_PER_PAGE_UNIT = { mm: 1, in: 25.4 } as const;
 
-/** A model view's layers as a drawing program lists them. */
-const LAYER_LABELS: Partial<Record<DrawingLayer, string>> = { visible: 'Visible', tangent: 'Tangent', hidden: 'Hidden' };
+/** A model view's layers as a drawing program lists them, when their style gives no `label`. */
+const LAYER_LABELS: ReadonlyMap<DrawingLayer, string> = new Map([['visible', 'Visible'], ['tangent', 'Tangent'], ['hidden', 'Hidden']]);
 
-/** The kinds of line stroked at half the width: what is behind, beside or around the main lines. */
+/**
+ * The built-in kinds of line stroked at half the width, when their style
+ * does not say (`thin`): what is behind, beside or around the main lines.
+ */
 const THIN_LAYERS: ReadonlySet<DrawingLayer> = new Set(['tangent', 'hidden', 'bend-extent']);
 
 /**
@@ -76,9 +79,11 @@ type Format = (value: number) => string;
  *   match) rather than put right by a `transform`: cutting software reads
  *   plain coordinates most reliably. X is the model's own.
  * - **Layers** are one `<g>` each — `hidden`, `tangent`, `visible`, in that
- *   order so the visible edges paint last — carrying Inkscape's layer
- *   attributes and nothing but presentation attributes: no `<style>`, no
- *   script, nothing fetched. The file is safe behind an `<img>`.
+ *   order so the visible edges paint last; any drawing's in its layer order
+ *   reversed — carrying Inkscape's layer attributes and nothing but
+ *   presentation attributes: no `<style>`, no script, nothing fetched. The
+ *   file is safe behind an `<img>`. A layer's style may ask for a `label`
+ *   and a `thin` stroke.
  * - **Curves** are native: one `<path>` per chain (`L`, `A`, `Q`, `C`,
  *   a loop closed with `Z`), a lone circle a `<circle>`. A spline of degree three
  *   or less is its exact Bézier segments; a higher or rational one is first
@@ -142,7 +147,7 @@ export class SvgWriter {
       `  <title>${SvgWriter.escape(options.title ?? 'Drawing')}</title>`,
     ];
 
-    const chains = DrawingCleanup.chain(drawing.entities, tolerance);
+    const chains = DrawingCleanup.chain(drawing.entities, tolerance, DrawingLayers.order(drawing));
     // One group per layer, painted back to front: what wins an overlap goes
     // on last. A kind of line with a named style is on the layer of that
     // name, with the kinds that share it; a model view's are its own.
@@ -151,15 +156,16 @@ export class SvgWriter {
     for (const layer of [...written].reverse()) {
       const ofLayer = chains.filter((chain) => layer.layers.includes(chain.layer));
       const first = layer.layers[0];
-      const named = drawing.styles?.[first] !== undefined;
+      const named = DrawingLayers.ownStyle(drawing, first) !== undefined;
       const id = SvgWriter.uniqueId(named ? layer.style.name : first, usedIds);
-      const label = named ? layer.style.name : (LAYER_LABELS[first] ?? layer.style.name);
-      const layerStroke = THIN_LAYERS.has(first) ? stroke / 2 : stroke;
+      const label = layer.style.label ?? (named ? layer.style.name : (LAYER_LABELS.get(first) ?? layer.style.name));
+      const thin = layer.style.thin ?? THIN_LAYERS.has(first);
+      const layerStroke = thin ? stroke / 2 : stroke;
       const { lineType } = layer.style;
       const dash = lineType === 'continuous'
         ? ''
         : ` stroke-dasharray="${DASH_WIDTHS[lineType].map((widths) => n(stroke * widths)).join(' ')}"`;
-      const kinds = named ? ` class="${layer.layers.join(' ')}"` : '';
+      const kinds = named ? ` class="${SvgWriter.escape(layer.layers.join(' '))}"` : '';
       lines.push(
         `  <g id="${SvgWriter.escape(id)}"${kinds} inkscape:groupmode="layer" inkscape:label="${SvgWriter.escape(label)}"`
         + ` fill="none" stroke="${Aci.paper(layer.style.color)}" stroke-width="${n(layerStroke)}"`

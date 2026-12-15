@@ -264,7 +264,7 @@ export type {
 export type { AssemblyExportPose, AssemblyExportPosesSource } from './io/assembly-export/index.js';
 export type { ExportOptions, ExportResult, SolidExportOptions, DrawingExportOptions, FlatExportOptions } from './io/file-export.js';
 export { FlatLayers, FlatLayerError } from './io/drawing/flat-layers.js';
-export type { FlatLayerOverride, FlatLayerOverrides, FlatLayerRow, FlatLineKind, FlatLineType } from './io/drawing/flat-layers.js';
+export type { FlatLayerOverride, FlatLayerOverrides, FlatLayerRow, FlatLineKind, FlatLineType, LayerOverrides, LayerRow, LayerTable } from './io/drawing/flat-layers.js';
 export { Aci } from './io/drawing/aci.js';
 export type { FlatPatternView, FlatWallView, FlatBendView, FlatPoint } from './features/sheet-metal/flat-pattern-view.js';
 export type { FlatFacePick, FlatFaceRef, FlatFaceRequest } from './features/sheet-metal/flat-face-request.js';

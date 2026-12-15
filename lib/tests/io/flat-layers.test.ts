@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { FlatLayers, FlatLayerError } from "../../io/drawing/flat-layers.js";
+import type { LayerTable } from "../../io/drawing/flat-layers.js";
 import { Aci } from "../../io/drawing/aci.js";
 
 describe("FlatLayers", () => {
@@ -79,6 +80,55 @@ describe("FlatLayers", () => {
       'bend-up': { name: 'BEND_UP', color: 5, lineType: 'dashed' },
       'bend-down': { name: 'BEND_DOWN', color: 1, lineType: 'dashed' },
     });
+  });
+
+  it("the flat pattern's table is the default of every method that takes one", () => {
+    expect(FlatLayers.kindsOf(FlatLayers.TABLE)).toEqual([...FlatLayers.KINDS]);
+    expect(FlatLayers.resolve({}, FlatLayers.TABLE)).toEqual(FlatLayers.resolve());
+    expect(FlatLayers.check({ etch: {} }, FlatLayers.TABLE)).toBe(FlatLayers.check({ etch: {} }));
+    expect(FlatLayers.check(7)).toBe('The layer table is an object of rows by kind of line, e.g. { "bend-up": { "color": 5 } }.');
+  });
+});
+
+describe("FlatLayers with another output's table", () => {
+  /** A laser engraver's kinds of line: a cut, an engraving, and a label it leaves out unless asked. */
+  const TABLE: LayerTable<'cut' | 'Engrave' | 'label'> = {
+    defaults: [
+      { kind: 'cut', name: 'CUT', color: 7, lineType: 'continuous', export: true },
+      { kind: 'Engrave', name: 'ENGRAVE', color: 3, lineType: 'continuous', export: true },
+      { kind: 'label', name: 'LABEL', color: 2, lineType: 'dashed', export: false },
+    ],
+    labels: { cut: 'Cut line', Engrave: 'Engraving', label: 'Label' },
+  };
+
+  it("resolves its rows in its order, the changes applied", () => {
+    expect(FlatLayers.resolve({ label: { export: true, name: ' TEXT ' } }, TABLE)).toEqual([
+      { kind: 'cut', name: 'CUT', color: 7, lineType: 'continuous', export: true },
+      { kind: 'Engrave', name: 'ENGRAVE', color: 3, lineType: 'continuous', export: true },
+      { kind: 'label', name: 'TEXT', color: 2, lineType: 'dashed', export: true },
+    ]);
+    expect(FlatLayers.defaultOf('label', TABLE)).toEqual({ kind: 'label', name: 'LABEL', color: 2, lineType: 'dashed', export: false });
+    expect(FlatLayers.isKind('Engrave', TABLE)).toBe(true);
+    expect(FlatLayers.isKind('outer', TABLE)).toBe(false);
+  });
+
+  it("checks against its kinds and labels: the flat pattern's kinds are unknown to it", () => {
+    expect(FlatLayers.check({ outer: { color: 3 } }, TABLE)).toBe('Unknown kind of line "outer": the rows are cut, Engrave, label.');
+    expect(FlatLayers.check({ Engrave: { color: 0 } }, TABLE)).toMatch(/^Engraving: the colour is an AutoCAD colour index/);
+    expect(FlatLayers.check([], TABLE)).toBe('The layer table is an object of rows by kind of line, e.g. { "cut": { "color": 5 } }.');
+    expect(() => FlatLayers.resolve({ label: { lineType: 'dotted' } } as never, TABLE)).toThrow(FlatLayerError);
+  });
+
+  it("reads a --layer option for its kinds, case aside", () => {
+    expect(FlatLayers.parseOption('engrave=color:4,linetype:chain', TABLE)).toEqual({ kind: 'Engrave', change: { color: 4, lineType: 'chain' } });
+    expect(FlatLayers.parseOption('label=export:on', TABLE)).toEqual({ kind: 'label', change: { export: true } });
+    expect(() => FlatLayers.parseOption('outer=color:3', TABLE)).toThrow('--layer outer=color:3: unknown kind of line "outer"; use one of cut, Engrave, label.');
+    expect(() => FlatLayers.parseOption('cut=color:300', TABLE)).toThrow(/^--layer cut=color:300: Cut line: the colour/);
+  });
+
+  it("merges cell by cell, leaving out kinds it has not", () => {
+    const merged = FlatLayers.merge({ cut: { color: 6 }, outer: { color: 1 } } as never, { cut: { name: 'LASER' } }, TABLE);
+    expect(merged).toEqual({ cut: { color: 6, name: 'LASER' } });
   });
 });
 

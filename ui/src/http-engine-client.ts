@@ -14,6 +14,7 @@ import {
   exportFlatPattern,
   getFlatExportLayers,
   getFlatPatterns,
+  queryProvider,
   saveFlatExportLayers,
   getEdgeProperties,
   getFaceProperties,
@@ -206,6 +207,10 @@ export class HttpEngineClient implements EngineClient {
 
   getFlatPatterns(signal?: AbortSignal, fixed?: readonly FlatFaceRequest[]): Promise<FlatPatternView[] | null> {
     return getFlatPatterns(signal, fixed);
+  }
+
+  query<T = unknown>(id: string, args?: unknown, signal?: AbortSignal): Promise<T | null> {
+    return queryProvider<T>(id, args, signal);
   }
 
   getFlatExportLayers(): Promise<FlatExportTable | null> {

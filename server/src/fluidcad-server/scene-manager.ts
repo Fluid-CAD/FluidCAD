@@ -266,4 +266,12 @@ export type SceneManager = {
   // Optional: may predate flat patterns. One part's flat pattern as a DXF
   // or SVG, or why it cannot be written.
   exportFlatPattern?(scene: any, request: FlatPatternExportRequest): FlatPatternExportOutcome;
+  // Optional: may predate providers. What provider `id` answers about the
+  // scene for the arguments a query sent (parsed JSON; undefined for none),
+  // kept per scene and arguments until the scene is disposed. Throws an
+  // error named `UnknownProviderError` (with `known`, the ids there are) or
+  // `ProviderArgsError` for a request it cannot answer.
+  query?(scene: any, id: string, args?: unknown): unknown;
+  // Optional: may predate providers. The ids a query may name, sorted.
+  providers?(): string[];
 };

@@ -9196,6 +9196,31 @@ export async function getFlatPatterns(signal?: AbortSignal, fixed: readonly Flat
   return res.ok && Array.isArray(body?.parts) ? body.parts : null;
 }
 
+/**
+ * What provider `id` answers about the scene on screen for `args`
+ * (`GET /api/query/:id`), plain JSON. The engine keeps each answer per
+ * render and arguments, so asking again before the next render costs
+ * nothing. Null when there is none to ask (nothing rendered, an engine that
+ * predates providers, the server out of reach or the request aborted), and
+ * when the provider answers null. Throws with the server's reason for
+ * arguments the provider refuses (a 400) and for a provider nobody
+ * registered (a 404 that lists the ids there are).
+ */
+export async function queryProvider<T = unknown>(id: string, args?: unknown, signal?: AbortSignal): Promise<T | null> {
+  const query = args === undefined ? '' : `?args=${encodeURIComponent(JSON.stringify(args))}`;
+  let res: Response;
+  try {
+    res = await fetch(`api/query/${encodeURIComponent(id)}${query}`, { signal });
+  } catch {
+    return null;
+  }
+  const body = await res.json().catch(() => null);
+  if (res.status === 400 || (res.status === 404 && Array.isArray(body?.providers))) {
+    throw new Error(body?.error || `The engine could not answer "${id}".`);
+  }
+  return res.ok && body !== null && typeof body === 'object' && 'value' in body ? (body.value ?? null) as T | null : null;
+}
+
 /** The layer table the flat pattern export uses; null when the server cannot say. */
 export async function getFlatExportLayers(): Promise<FlatExportTable | null> {
   try {

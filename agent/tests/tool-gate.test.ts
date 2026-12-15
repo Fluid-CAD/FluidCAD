@@ -352,6 +352,13 @@ describe('ToolGate classification', () => {
     expect(toolTitle('export', { format: 'dxf' }, '/ws')).toBe('Export shapes');
   });
 
+  it('titles a provider query as a read, naming the provider', () => {
+    expect(toolKind('query')).toBe('read');
+    expect([needsApproval('query', 'ask'), needsApproval('query', 'auto-edits')]).toEqual([false, false]);
+    expect(toolTitle('query', { provider: 'flat-patterns' }, '/ws')).toBe('Ask the engine: flat-patterns');
+    expect(toolTitle('query', {}, '/ws')).toBe('Ask the engine');
+  });
+
   it('titles the materials list as a read', () => {
     expect(toolKind('list_materials')).toBe('read');
     expect(toolTitle('list_materials', {}, '/ws')).toBe('List materials');

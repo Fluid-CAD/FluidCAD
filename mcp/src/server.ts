@@ -31,6 +31,7 @@ import {
   listMaterials,
   listShapes,
   measure,
+  queryProvider,
   resolveSelection,
   validate,
   interfere,
@@ -957,6 +958,25 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
       },
     },
     async ({ workspace, shapeId, face }) => toMcp(await getFlatPattern({ ...target(workspace), shapeId, face })),
+  );
+
+  registerTool(
+    'query',
+    {
+      title: 'Ask a provider: a named question the engine answers about the rendered scene',
+      description:
+        'Asks a provider: a named question the engine answers about the rendered scene, such as the flat patterns of its sheet metal parts. FluidCAD and installed packages register providers by id ("flat-patterns"; a package\'s is "@acme/nest:sheets"). Reads only: it builds nothing and writes nothing. ' +
+        '`provider` is the id. To see the ids there are, call it with any name: an unknown provider is refused (`not-found`) with the whole list in `details.providers`. The engine also lists them at GET /api/query. ' +
+        '`args` is the provider\'s arguments, a JSON object; what it takes is the provider\'s to say, and arguments it refuses are an `invalid-input` error in its words. Omit `args` for its defaults. ' +
+        'The result is `{ value }`: the provider\'s answer, plain JSON, its lengths in the document unit. Answers are per render: the engine computes one once per render and arguments and gives the same one until the next render, so after an edit (write_file, edit_range, recompute) ask again to read the new model. No rendered scene is a `not-found` error too, without `details.providers`. ' +
+        'Where a dedicated tool reads the same thing (get_flat_pattern reads the flat patterns), prefer it: it trims the answer for reading, while query returns the provider\'s whole answer, which may be large.',
+      inputSchema: {
+        ...workspaceArg,
+        provider: z.string().min(1).describe('The provider\'s id, such as "flat-patterns" or a package\'s "@acme/nest:sheets". An unknown id is refused with the ids there are.'),
+        args: z.record(z.string(), z.unknown()).optional().describe('The provider\'s arguments, a JSON object. Omit for its defaults.'),
+      },
+    },
+    async ({ workspace, provider, args }) => toMcp(await queryProvider({ ...target(workspace), provider, args })),
   );
 
   const namedViewArg = z.enum([

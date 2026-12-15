@@ -218,6 +218,47 @@ class FlatPatternSummary {
   }
 }
 
+/**
+ * Ask a provider — a named question the engine answers about the rendered
+ * scene — through `GET /api/query/<provider>?args=<json>`. Answers
+ * `{ value }`, the provider's JSON as it is. Arguments the provider refuses
+ * are `invalid-input` in its words; a provider nobody registered is
+ * `not-found` with the ids there are in `details.providers`; no rendered
+ * scene, or an engine that predates providers, is `not-found` alone.
+ */
+export type QueryProviderInput = WorkspaceArg & { provider: string; args?: Record<string, unknown> };
+export async function queryProvider(input: QueryProviderInput) {
+  if (typeof input?.provider !== 'string' || input.provider.trim() === '') {
+    return err('invalid-input', '`provider` must be a provider\'s id, such as "flat-patterns".');
+  }
+  if (input.args !== undefined && (typeof input.args !== 'object' || input.args === null || Array.isArray(input.args))) {
+    return err('invalid-input', '`args` must be an object: the arguments the provider takes.');
+  }
+  const query = input.args === undefined ? '' : `?args=${encodeURIComponent(JSON.stringify(input.args))}`;
+  const read = await callWithClient(input, (client) => client.getRaw(`/api/query/${encodeURIComponent(input.provider.trim())}${query}`));
+  if (read.ok === false) {
+    return read;
+  }
+  const text = read.data.data.toString('utf8');
+  const status = read.data.statusCode;
+  let body: { value?: unknown; error?: unknown; providers?: unknown } = {};
+  try {
+    body = JSON.parse(text);
+  } catch {
+    // Not JSON: the status says the rest.
+  }
+  if (status < 400) {
+    return ok({ value: body.value ?? null });
+  }
+  if (status === 400 && typeof body.error === 'string') {
+    return err('invalid-input', body.error);
+  }
+  if (status === 404 && typeof body.error === 'string') {
+    return err('not-found', body.error, Array.isArray(body.providers) ? { providers: body.providers } : undefined);
+  }
+  return err('http-error', `HTTP ${status}: ${text.slice(0, 200)}`, { statusCode: status });
+}
+
 export type ListShapesInput = WorkspaceArg;
 export async function listShapes(input: ListShapesInput) {
   return callWithClient(input, (client) => client.getJson<unknown>('/api/scene/shapes'));

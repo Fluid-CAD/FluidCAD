@@ -46,6 +46,9 @@ export const TOOL_CLASSES: Readonly<Record<string, McpToolClass>> = {
   validate: 'read-scene',
   interfere: 'read-scene',
   get_flat_pattern: 'read-scene',
+  // Asks a provider (a named question about the rendered scene); the
+  // engine computes and keeps the answer, and changes nothing else.
+  query: 'read-scene',
   measure: 'read-scene',
   hit_test: 'read-scene',
   // Builds a candidate in a throwaway scene and reads that: the rendered

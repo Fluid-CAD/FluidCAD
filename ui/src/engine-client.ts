@@ -206,6 +206,16 @@ export interface EngineClient {
    * Optional: a host without it (the browser viewer) has no flat pane.
    */
   getFlatPatterns?(signal?: AbortSignal, fixed?: readonly FlatFaceRequest[]): Promise<FlatPatternView[] | null>;
+  /**
+   * What provider `id` — a named question the engine answers about the
+   * scene, kept per render and arguments — answers for `args`, plain JSON.
+   * Null when there is none to ask (nothing rendered, an older engine) and
+   * when the provider answers null; throws with the engine's reason for
+   * arguments the provider refuses and for an id nobody registered.
+   * Optional, as {@link getFlatPatterns}: a host without it answers no
+   * queries.
+   */
+  query?<T = unknown>(id: string, args?: unknown, signal?: AbortSignal): Promise<T | null>;
   /** The flat pattern export's layer table, the project's. Optional, as {@link getFlatPatterns}. */
   getFlatExportLayers?(): Promise<FlatExportTable | null>;
   /** Save the layer table's changes in the project; null goes back to the defaults. */

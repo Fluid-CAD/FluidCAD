@@ -2568,6 +2568,36 @@ export class FluidCadServer {
   }
 
   /**
+   * What provider `id` answers about the current scene for `args` (the
+   * request's, parsed JSON; undefined for none), as `{ value }`, so an
+   * answer that is null still reads as one. The engine keeps each answer
+   * per scene and arguments (`SceneManager.query`): asked again before the
+   * next render, it gives the same one without computing it. Null when
+   * nothing is rendered, and for an engine that predates providers. Throws
+   * the engine's `UnknownProviderError` and `ProviderArgsError`, which a
+   * route tells apart by their names.
+   */
+  query(id: string, args?: unknown): { value: unknown } | null {
+    const scene = this.currentFileName ? this.previousScenes.get(this.currentFileName) : undefined;
+    if (!scene || !this.sceneManager || typeof this.sceneManager.query !== 'function') {
+      return null;
+    }
+    return { value: this.sceneManager.query(scene, id, args) };
+  }
+
+  /**
+   * The ids a query may name, sorted (`SceneManager.providers`). They do
+   * not depend on the scene. Empty without an engine, and for one that
+   * predates providers.
+   */
+  listProviders(): string[] {
+    if (!this.sceneManager || typeof this.sceneManager.providers !== 'function') {
+      return [];
+    }
+    return this.sceneManager.providers();
+  }
+
+  /**
    * One sheet metal part's flat pattern of the current scene as a DXF or
    * SVG (`SceneManager.exportFlatPattern`), named after the current file.
    * Null when nothing is rendered; a refusal for an engine that predates

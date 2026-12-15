@@ -1289,6 +1289,8 @@ export function toolTitle(name: string, input: unknown, workspacePath: string): 
       return 'Read geometry properties';
     case 'get_flat_pattern':
       return 'Read the flat pattern';
+    case 'query':
+      return typeof i.provider === 'string' && i.provider.trim() !== '' ? `Ask the engine: ${i.provider.trim()}` : 'Ask the engine';
     case 'resolve_selection':
       return 'Resolve a selection';
     case 'validate':

@@ -13,8 +13,13 @@ import type { SceneObjectRender, SubSelection } from '../types';
  * behind a frame later with the same calls as messages.
  */
 
-/** Where a panel sits. `split`: beside the model, under it on a narrow window, a splitter between. */
-export type PanelSlot = 'split';
+/**
+ * Where a panel sits.
+ * - `split`: beside the model, under it on a narrow window, a splitter between.
+ * - `bottom`: a strip centred over the bottom of the scene, as wide as its
+ *   content; it takes no room from the model.
+ */
+export type PanelSlot = 'split' | 'bottom';
 
 /** The kinds of scene a panel can apply to. */
 export type PanelSceneKind = 'part' | 'assembly';
@@ -45,6 +50,19 @@ export type PanelSpec = {
   /** What the close button and the splitter say. */
   closeTitle?: string;
   splitterTitle?: string;
+  /**
+   * `bar` (the default): a title bar with the title, the panel's header, its
+   * buttons and a close button over the body. `none`: the body alone, for a
+   * panel that draws all of itself and closes itself ({@link PanelContext.close});
+   * it declares no {@link commands}.
+   */
+  chrome?: 'bar' | 'none';
+  /**
+   * Whether the host keeps the panel's memory per workspace: if it is open,
+   * where the splitter sits, its {@link PanelContext.state}. Default true.
+   * False: nothing outlives the page, and the panel opens only when asked.
+   */
+  remember?: boolean;
 };
 
 /** A title bar button, as the panel drives it. */
@@ -59,7 +77,7 @@ export interface PanelCommand {
 export interface PanelSurface {
   /** The whole panel, title bar included: where a panel looks its own elements up. Its place and visibility are the host's. */
   readonly root: HTMLElement;
-  /** The panel's own part of the title bar, between the title and the command buttons. */
+  /** The panel's own part of the title bar, between the title and the command buttons. Never shown with `chrome: 'none'`. */
   readonly header: HTMLElement;
   /** Everything under the title bar. */
   readonly body: HTMLElement;
@@ -120,8 +138,13 @@ export interface PanelContext extends PanelSurface {
 
 /** What the host calls on a mounted panel. Every hook is optional. */
 export interface PanelInstance {
-  /** The panel is on screen. */
-  onShow?(): void;
+  /**
+   * The panel is on screen, with what it was opened with
+   * ({@link PanelHandle.open}; nothing from a launcher or a restored
+   * layout). Called again, with the new arguments, when an open panel is
+   * opened again.
+   */
+  onShow?(args?: unknown): void;
   /** The panel left the screen. */
   onHide?(): void;
   /** The panel was seated: side by side or stacked. Its size follows a frame later ({@link onResized}). */
@@ -155,7 +178,17 @@ export interface PanelHandle<I extends PanelInstance = PanelInstance> {
   readonly surface: PanelSurface;
   readonly isOpen: boolean;
   setOpen(open: boolean): void;
+  /**
+   * Open the panel on something: `args` reaches {@link PanelInstance.onShow}.
+   * An open panel stays open and is told the new arguments.
+   */
+  open(args?: unknown): void;
   toggle(): void;
   /** A press toggles the panel, and the launcher shows whether it is open. */
   bindLauncher(launcher: PanelLauncher): void;
+  /**
+   * Close the panel, unmount its code and remove its frame; the id is free
+   * to be registered again. The handle does nothing afterwards.
+   */
+  dispose(): void;
 }

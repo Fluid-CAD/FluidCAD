@@ -3,7 +3,7 @@ import type { SubSelection } from '../types';
 import { PanelFrame } from './panel-frame';
 import type {
   PanelContext, PanelHandle, PanelInstance, PanelLauncher, PanelModule, PanelPickRequest, PanelPickSession,
-  PanelSceneKind, PanelSceneRender, PanelSpec,
+  PanelSceneKind, PanelSceneRender, PanelSlot, PanelSpec,
 } from './panel';
 
 /** What the host needs of the page around it. */
@@ -42,6 +42,23 @@ const SPLITTER_PX = 6;
 const DEFAULT_SPLIT = { ratio: 0.55, stackedRatio: 0.58 };
 /** How far the splitter goes either way: neither side gets less than this share. */
 const MIN_SHARE = 0.22;
+/** Over the scene and its overlays; under the bottom slot and the dialogs. */
+const SPLIT_SEAT = 'z-[90]';
+/**
+ * The bottom slot's seat, all in CSS so it follows the variables it reads
+ * without a layout pass. Centred on the scene, not the window — the rail,
+ * the editor pane and a split panel take real width off its sides — and
+ * no wider than the scene, so a panel that wraps its content wraps it
+ * instead of being clipped. It sits 1.5rem off the scene's bottom edge;
+ * under Tailwind's `lg` the scale bar and the unit chips own that row, so
+ * it sits one row up (68px). A bare embed with no status chips moves it
+ * with `--fluidcad-animation-bottom`. Over the drag readout (z 110), which
+ * lifts itself above the open strip ({@link PanelHost.openElement}).
+ */
+const BOTTOM_SEAT = 'bottom-[calc(var(--fluidcad-scene-bottom,0px)+var(--fluidcad-animation-bottom,1.5rem))] '
+  + 'max-lg:bottom-[calc(var(--fluidcad-scene-bottom,0px)+var(--fluidcad-animation-bottom,68px))] '
+  + 'left-[calc(50%+(var(--fluidcad-scene-left,0px)-var(--fluidcad-scene-right,0px))/2)] -translate-x-1/2 z-[115] '
+  + 'w-max max-w-[calc(100%-var(--fluidcad-scene-left,0px)-var(--fluidcad-scene-right,0px)-1rem)]';
 
 /**
  * The workspace's panels (`docs/workspace-panels-plan.md`, phase 1): each
@@ -53,11 +70,19 @@ const MIN_SHARE = 0.22;
  * on a window narrower than {@link STACK_BELOW_PX} the panel goes under the
  * model. The splitter between them is dragged. The scene gives up the room
  * through `--fluidcad-scene-right` / `--fluidcad-scene-bottom`, which the
- * scene and the chrome hung on its right and bottom edges read. One panel
- * holds the slot at a time: opening another closes it.
+ * scene and the chrome hung on its right and bottom edges read.
+ *
+ * The `bottom` slot lays one panel over the bottom of the scene, centred
+ * ({@link seatBottom}). It takes no room: the scene keeps its size and the
+ * model is not framed again. A bottom panel is opened on something
+ * ({@link PanelHandle.open}).
+ *
+ * One panel holds a slot at a time: opening another closes it. The slots
+ * are independent of each other.
  *
  * Where the splitter sits, whether a panel is open and the panel's own
- * state are remembered per workspace. A panel that does not apply to the
+ * state are remembered per workspace, unless the panel says not to
+ * ({@link PanelSpec.remember}). A panel that does not apply to the
  * scene on screen closes; one left open in the workspace opens again with
  * the first scene it applies to.
  *
@@ -74,6 +99,8 @@ export class PanelHost {
   private dragging: { pointer: number; moved: boolean } | null = null;
   private refitFrame = 0;
   private picking: { entry: HostedPanel; request: PanelPickRequest } | null = null;
+  /** The panel whose light is on the model, so closing another leaves it lit. */
+  private lit: HostedPanel | null = null;
   private readonly onKey = (event: KeyboardEvent) => {
     if (event.key === 'Escape' && this.picking) {
       event.preventDefault();
@@ -105,10 +132,33 @@ export class PanelHost {
       throw new Error(`A panel "${spec.id}" is already registered.`);
     }
     const entry = new HostedPanel(this, this.env.container, spec);
+    if (spec.slot === 'bottom') {
+      PanelHost.seatBottom(entry.frame.root);
+    } else {
+      entry.frame.root.classList.add(SPLIT_SEAT);
+    }
     this.entries.push(entry);
     entry.instance = module.mount(entry.context());
-    void this.workspace.then(key => this.restore(entry, key));
+    void this.workspace.then((key) => {
+      if (this.entries.includes(entry)) {
+        this.restore(entry, key);
+      }
+    });
     return entry as unknown as PanelHandle<I>;
+  }
+
+  /**
+   * Seat an element in the bottom slot: the strip centred over the bottom of
+   * the scene. For a host's bottom panels, and for a page that shows such a
+   * panel on its own, with no host (the read-only viewer's animate bar).
+   */
+  static seatBottom(root: HTMLElement): void {
+    root.classList.add(...BOTTOM_SEAT.split(' '));
+  }
+
+  /** The root of the panel open in `slot`, for what must keep clear of it; null when the slot is empty. */
+  openElement(slot: PanelSlot): HTMLElement | null {
+    return this.entries.find(entry => entry.opened && entry.spec.slot === slot)?.frame.root ?? null;
   }
 
   /** A panel's pick owns the viewport's clicks. */
@@ -124,7 +174,7 @@ export class PanelHost {
   /** What is under the pointer in the model, told to the open panels. */
   handleModelHover(shapeId: string | null, sub: SubSelection | null): void {
     for (const entry of this.entries) {
-      if (entry.open) {
+      if (entry.opened) {
         entry.instance.onModelHover?.(shapeId, sub);
       }
     }
@@ -138,19 +188,30 @@ export class PanelHost {
   handleSceneRendered(render?: PanelSceneRender): void {
     for (const entry of this.entries) {
       const applies = this.applies(entry);
-      if (entry.open && !applies) {
+      if (entry.opened && !applies) {
         this.setOpen(entry, false);
       }
       entry.instance.onSceneRendered?.(render);
-      if (!entry.open && applies && entry.memory.open && entry.memoryKey !== null) {
+      if (!entry.opened && applies && entry.memory.open && entry.memoryKey !== null) {
         this.setOpen(entry, true);
       }
     }
   }
 
   /** @internal */
-  setOpen(entry: HostedPanel, open: boolean): void {
-    if (open === entry.open) {
+  open(entry: HostedPanel, args: unknown): void {
+    if (!entry.opened) {
+      this.setOpen(entry, true, args);
+      return;
+    }
+    if (this.entries.includes(entry)) {
+      entry.instance.onShow?.(args);
+    }
+  }
+
+  /** @internal */
+  setOpen(entry: HostedPanel, open: boolean, args?: unknown): void {
+    if (open === entry.opened || !this.entries.includes(entry)) {
       return;
     }
     if (open && !this.applies(entry)) {
@@ -159,30 +220,67 @@ export class PanelHost {
     if (open) {
       // One panel holds a slot: the one there leaves it.
       for (const other of this.entries) {
-        if (other !== entry && other.open && other.spec.slot === entry.spec.slot) {
+        if (other !== entry && other.opened && other.spec.slot === entry.spec.slot) {
           this.setOpen(other, false);
         }
       }
     }
-    entry.open = open;
+    entry.opened = open;
     entry.launcher?.setActive(open);
+    const split = entry.spec.slot === 'split';
     if (!open) {
       entry.instance.onHide?.();
       if (this.picking?.entry === entry) {
         this.endPick();
       }
       entry.frame.setVisible(false);
-      this.splitter.classList.add('hidden');
-      this.env.highlight.draw([]);
+      if (split) {
+        this.splitter.classList.add('hidden');
+      }
+      // What the panel lit goes with it; another panel's light stays.
+      if (this.lit === null || this.lit === entry) {
+        this.lit = null;
+        this.env.highlight.draw([]);
+      }
     } else {
       entry.frame.setVisible(true);
-      this.splitter.title = entry.spec.splitterTitle ?? `Drag to share the room between the model and ${entry.spec.title}`;
-      this.splitter.classList.remove('hidden');
-      entry.instance.onShow?.();
+      if (split) {
+        this.splitter.title = entry.spec.splitterTitle ?? `Drag to share the room between the model and ${entry.spec.title}`;
+        this.splitter.classList.remove('hidden');
+      }
+      entry.instance.onShow?.(args);
     }
-    this.layout();
-    this.refitModel();
+    // The bottom slot takes no room: the scene and the model stay as they are.
+    if (split) {
+      this.layout();
+      this.refitModel();
+    }
     this.remember(entry, { open });
+  }
+
+  /** @internal */
+  dispose(entry: HostedPanel): void {
+    if (!this.entries.includes(entry)) {
+      return;
+    }
+    // Going away is not a close by hand: what is remembered stays as it was.
+    entry.memoryKey = null;
+    this.setOpen(entry, false);
+    // A closed panel can still hold a pick or a light; neither outlives it.
+    if (this.picking?.entry === entry) {
+      this.endPick();
+    }
+    if (this.lit === entry) {
+      this.lit = null;
+      this.env.highlight.draw([]);
+    }
+    entry.instance.dispose?.();
+    entry.frame.dispose();
+    this.entries.splice(this.entries.indexOf(entry), 1);
+    if (entry.launcher) {
+      entry.launcher.onClick = undefined;
+      entry.launcher = null;
+    }
   }
 
   /** @internal */
@@ -205,7 +303,8 @@ export class PanelHost {
   }
 
   /** @internal */
-  highlight(entries: Parameters<LiveHighlight['draw']>[0]): void {
+  highlight(entry: HostedPanel, entries: Parameters<LiveHighlight['draw']>[0]): void {
+    this.lit = entries.length > 0 ? entry : null;
     this.env.highlight.draw(entries);
   }
 
@@ -251,7 +350,7 @@ export class PanelHost {
    */
   layout(): void {
     const style = this.env.container.style;
-    const entry = this.entries.find(candidate => candidate.open && candidate.spec.slot === 'split');
+    const entry = this.entries.find(candidate => candidate.opened && candidate.spec.slot === 'split');
     if (!entry) {
       style.removeProperty('--fluidcad-scene-right');
       style.removeProperty('--fluidcad-scene-bottom');
@@ -335,7 +434,7 @@ export class PanelHost {
   }
 
   private bindSplitter(): void {
-    const dragged = () => this.entries.find(entry => entry.open && entry.spec.slot === 'split');
+    const dragged = () => this.entries.find(entry => entry.opened && entry.spec.slot === 'split');
     this.splitter.addEventListener('pointerdown', (event) => {
       if (event.button !== 0) {
         return;
@@ -385,6 +484,11 @@ export class PanelHost {
   // Memory
 
   private restore(entry: HostedPanel, workspace: string | null): void {
+    if (entry.spec.remember === false) {
+      // Nothing is kept: the panel has its defaults, and opens when asked.
+      entry.instance.onStateRestored?.();
+      return;
+    }
     entry.memoryKey = `${MEMORY_PREFIX}${entry.spec.id}:${workspace ?? 'default'}`;
     const defaults = HostedPanel.defaults(entry.spec);
     try {
@@ -402,7 +506,7 @@ export class PanelHost {
       entry.memory = defaults;
     }
     entry.instance.onStateRestored?.();
-    if (entry.memory.open && !entry.open) {
+    if (entry.memory.open && !entry.opened) {
       this.setOpen(entry, true);
     }
   }
@@ -416,7 +520,8 @@ export class PanelHost {
 class HostedPanel implements PanelHandle {
   readonly frame: PanelFrame;
   instance!: PanelInstance;
-  open = false;
+  /** On screen. */
+  opened = false;
   launcher: PanelLauncher | null = null;
   memory: PanelMemory;
   memoryKey: string | null = null;
@@ -435,21 +540,29 @@ class HostedPanel implements PanelHandle {
   }
 
   get isOpen(): boolean {
-    return this.open;
+    return this.opened;
   }
 
   setOpen(open: boolean): void {
     this.host.setOpen(this, open);
   }
 
+  open(args?: unknown): void {
+    this.host.open(this, args);
+  }
+
   toggle(): void {
-    this.setOpen(!this.open);
+    this.setOpen(!this.opened);
   }
 
   bindLauncher(launcher: PanelLauncher): void {
     this.launcher = launcher;
     launcher.onClick = () => this.toggle();
-    launcher.setActive(this.open);
+    launcher.setActive(this.opened);
+  }
+
+  dispose(): void {
+    this.host.dispose(this);
   }
 
   context(): PanelContext {
@@ -462,7 +575,7 @@ class HostedPanel implements PanelHandle {
       body: frame.body,
       command: id => frame.command(id),
       get isOpen() {
-        return entry.open;
+        return entry.opened;
       },
       close: () => this.setOpen(false),
       state: {
@@ -470,7 +583,7 @@ class HostedPanel implements PanelHandle {
         set: (key, value) => host.remember(entry, { state: { ...entry.memory.state, [key]: value } }),
       },
       model: {
-        highlight: entries => host.highlight(entries),
+        highlight: entries => host.highlight(entry, entries),
         pick: request => host.startPick(entry, request),
       },
     };

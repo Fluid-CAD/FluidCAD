@@ -7,7 +7,10 @@ const BUTTON = 'btn btn-ghost btn-square btn-xs shrink-0 text-base-content/60 ho
  * A panel's element: the title bar — the title, the panel's own header
  * content, the buttons its spec declares and the close button — over the
  * body the panel fills. Pure DOM, hidden until {@link setVisible}; where it
- * sits is the host's to say.
+ * sits, and over what, is the host's to say.
+ *
+ * With `chrome: 'none'` the frame is the body alone, with no surface of its
+ * own: the panel draws everything, its close button too.
  */
 export class PanelFrame implements PanelSurface {
   readonly root: HTMLDivElement;
@@ -17,20 +20,32 @@ export class PanelFrame implements PanelSurface {
 
   constructor(host: HTMLElement, readonly spec: PanelSpec, onClose: () => void = () => {}) {
     this.root = document.createElement('div');
-    this.root.className = 'fluidcad-panel absolute z-[90] hidden flex flex-col panel-bg border-base-content/10 text-base-content select-none';
+    this.root.className = 'fluidcad-panel absolute hidden flex flex-col select-none';
     this.root.dataset.ref = 'panel';
     this.root.dataset.panel = spec.id;
+    if (spec.chrome === 'none') {
+      if (spec.commands?.length) {
+        throw new Error(`Panel "${spec.id}" has no title bar for its commands.`);
+      }
+      // Never shown: there is no bar to hold it.
+      this.header = document.createElement('div');
+      this.body = PanelFrame.bodyElement();
+      this.root.appendChild(this.body);
+      host.appendChild(this.root);
+      return;
+    }
+    this.root.classList.add('panel-bg', 'border-base-content/10', 'text-base-content');
     this.root.innerHTML = `
       <div data-ref="panel-bar" class="flex items-center gap-2 px-3 h-10 shrink-0 border-b border-base-content/10">
         <span data-ref="panel-title" class="text-sm font-medium text-base-content/90 whitespace-nowrap shrink-0"></span>
         <div data-ref="panel-header" class="contents"></div>
       </div>
-      <div data-ref="panel-body" class="flex-1 min-h-0 flex flex-col"></div>
     `;
     const bar = this.root.querySelector<HTMLElement>('[data-ref="panel-bar"]')!;
     this.root.querySelector('[data-ref="panel-title"]')!.textContent = spec.title;
     this.header = this.root.querySelector<HTMLElement>('[data-ref="panel-header"]')!;
-    this.body = this.root.querySelector<HTMLElement>('[data-ref="panel-body"]')!;
+    this.body = PanelFrame.bodyElement();
+    this.root.appendChild(this.body);
     for (const command of spec.commands ?? []) {
       const button = PanelFrame.button(command.id, command.title, command.icon);
       if (command.toggle) {
@@ -63,6 +78,13 @@ export class PanelFrame implements PanelSurface {
 
   dispose(): void {
     this.root.remove();
+  }
+
+  private static bodyElement(): HTMLDivElement {
+    const body = document.createElement('div');
+    body.dataset.ref = 'panel-body';
+    body.className = 'flex-1 min-h-0 flex flex-col';
+    return body;
   }
 
   private static button(ref: string, title: string, icon: string): HTMLButtonElement {

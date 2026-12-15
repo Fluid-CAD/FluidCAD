@@ -10,7 +10,7 @@ import { PartsPanel } from './ui/parts-panel';
 import { JointsPanel } from './ui/joints-panel';
 import { ConnectorsPanel } from './ui/connectors-panel';
 import { DragReadout } from './ui/drag-readout';
-import { AnimateBar } from './ui/animate-bar';
+import { ANIMATE_PANEL, AnimateBar } from './ui/animate-bar';
 import { ParamsPanel } from './ui/params-panel';
 import { openConfigurationsGrid } from './ui/configurations-grid-dialog';
 import { ParamEditorDialog } from './ui/param-editor-dialog';
@@ -74,6 +74,7 @@ import { SheetMetalToolLock } from './interactive/create-feature/sheet-metal-too
 import { FLAT_PANEL } from './interactive/flat-view/flat-view-pane';
 import { FlatViewService } from './interactive/flat-view/flat-view-service';
 import { PanelHost } from './workspace/panel-host';
+import type { PanelHandle } from './workspace/panel';
 import { TabFeatureService, type TabPlace } from './interactive/create-feature/tab-service';
 import { FlangeFeatureService } from './interactive/create-feature/flange-service';
 import { ContourFlangeFeatureService } from './interactive/create-feature/contour-flange-service';
@@ -496,13 +497,13 @@ for (const panel of [paramsPanel, assemblyParamsPanel]) {
 // ---------------------------------------------------------------------------
 // Left-rail abstraction. The same DOM container hosts either the part-design
 // rail (TimelinePanel, History + Shapes + Parameters) or the assembly rail
-// (PartsPanel + JointsPanel + AnimateBar). `ensureRailFor(kind)` swaps them
+// (PartsPanel + JointsPanel + the AnimateBar panel). `ensureRailFor(kind)` swaps them
 // when the current scene's `sceneKind` changes.
 // ---------------------------------------------------------------------------
 
 type LeftRail =
   | { kind: 'part'; timeline: TimelinePanel }
-  | { kind: 'assembly'; parts: PartsPanel; connectors: ConnectorsPanel; joints: JointsPanel; dragReadout: DragReadout; animateBar: AnimateBar; instanceVisibility: Map<string, boolean> };
+  | { kind: 'assembly'; parts: PartsPanel; connectors: ConnectorsPanel; joints: JointsPanel; dragReadout: DragReadout; animatePanel: PanelHandle<AnimateBar>; instanceVisibility: Map<string, boolean> };
 
 let currentRail: LeftRail | null = null;
 
@@ -561,7 +562,7 @@ function disposeRail(): void {
     currentRail.connectors.dispose();
     currentRail.joints.dispose();
     currentRail.dragReadout.dispose();
-    currentRail.animateBar.dispose();
+    currentRail.animatePanel.dispose();
   }
   currentRail = null;
 }
@@ -829,7 +830,7 @@ function buildAssemblyRail(): LeftRail {
         // animating; the bar itself carries no label.
         joints.setSelected(id);
         viewer.highlightMate(mate);
-        animateBar.open({ mateId: id, kind: state.kind, limits: mate.options?.limits });
+        animatePanel.open({ mateId: id, kind: state.kind, limits: mate.options?.limits });
       },
       // Relation rows: the two coupled joints highlight together; the ⋮
       // menu edits the statement in the relation dialog or drops it.
@@ -859,19 +860,18 @@ function buildAssemblyRail(): LeftRail {
     },
   );
   const dragReadout = new DragReadout(container);
-  const animateBar = new AnimateBar(
-    container,
-    {
-      getMateDriveState: (id) => viewer.getAssemblyController()?.getMateDriveState(id) ?? null,
-      driveMateValue: (id, value) => {
-        const out = viewer.getAssemblyController()?.driveMateValue(id, value);
-        return out !== null && out !== undefined;
-      },
-      settle: () => viewer.getAssemblyController()?.refreshSolve(),
+  // The animate bar is the panel of the host's bottom slot, for as long as
+  // this rail lives: a joint row's Animate… opens it on that mate.
+  const animatePanel = panelHost.register(ANIMATE_PANEL, AnimateBar.module({
+    getMateDriveState: (id) => viewer.getAssemblyController()?.getMateDriveState(id) ?? null,
+    driveMateValue: (id, value) => {
+      const out = viewer.getAssemblyController()?.driveMateValue(id, value);
+      return out !== null && out !== undefined;
     },
-    () => {},
-  );
-  dragReadout.setObstacle(() => animateBar.openElement());
+    settle: () => viewer.getAssemblyController()?.refreshSolve(),
+  }));
+  // A drag's readout lifts above the open bar.
+  dragReadout.setObstacle(() => panelHost.openElement('bottom'));
   assemblyParamsPanel.mount(parts.getParamsHost());
   assemblyParamsPanel.setVisible(true);
   // The assembly's own connectors, between Parts and Joints: a connector's
@@ -913,7 +913,7 @@ function buildAssemblyRail(): LeftRail {
     onToggleVisibility: (label, visible) => viewer.getAssemblyController()?.setWorldConnectorHidden(label, !visible),
     isHidden: (label) => viewer.getAssemblyController()?.isWorldConnectorHidden(label) ?? false,
   });
-  return { kind: 'assembly', parts, connectors, joints, dragReadout, animateBar, instanceVisibility: visibility };
+  return { kind: 'assembly', parts, connectors, joints, dragReadout, animatePanel, instanceVisibility: visibility };
 }
 
 function ensureRailFor(kind: 'part' | 'assembly'): LeftRail {
@@ -1091,9 +1091,9 @@ function applyAssemblyToRail(rail: LeftRail & { kind: 'assembly' }, assembly: Se
   );
   // The animated mate vanished from the source (deleted / renamed) — the
   // bar would keep driving a ghost.
-  const animated = rail.animateBar.mateId();
+  const animated = rail.animatePanel.instance.mateId();
   if (animated !== null && !assembly.mates.find(m => m.mateId === animated)) {
-    rail.animateBar.close();
+    rail.animatePanel.setOpen(false);
   }
 }
 

@@ -5,11 +5,13 @@ import type { PanelContext, PanelInstance, PanelSceneKind, PanelSpec } from '../
 import { PanelFrame } from '../src/workspace/panel-frame';
 import { PanelHost, STACK_BELOW_PX } from '../src/workspace/panel-host';
 
-// The workspace's panel host (docs/workspace-panels-plan.md, phase 1), with
-// panels that are nobody's in particular: a "Steps" list beside any scene
-// and a "Motion" panel for assemblies only. The flat pattern pane's own
-// tests (flat-pattern-view.test.ts) cover the host under a real panel: the
-// refit of the model, the side panel's cover and the stacked layout.
+// The workspace's panel host (docs/workspace-panels-plan.md, phases 1 and
+// 2.1), with panels that are nobody's in particular: a "Steps" list beside
+// any scene, a "Motion" panel for assemblies only, and a "Scrubber" strip in
+// the bottom slot. The flat pattern pane's own tests
+// (flat-pattern-view.test.ts) cover the host under a real split panel: the
+// refit of the model, the side panel's cover and the stacked layout; the
+// animate bar's (animate-bar.test.ts) under a real bottom panel.
 
 const STEPS: PanelSpec = {
   id: 'steps',
@@ -22,6 +24,8 @@ const STEPS: PanelSpec = {
 };
 
 const MOTION: PanelSpec = { id: 'motion', title: 'Motion', slot: 'split', scenes: ['assembly'], split: { ratio: 0.7, stackedRatio: 0.6 } };
+
+const SCRUBBER: PanelSpec = { id: 'scrubber', title: 'Scrubber', slot: 'bottom', scenes: ['assembly'], chrome: 'none', remember: false };
 
 afterEach(() => {
   document.body.innerHTML = '';
@@ -65,6 +69,18 @@ describe('PanelFrame', () => {
     expect(add.classList.contains('hidden')).toBe(true);
     expect(() => frame.command('remove')).toThrow('Panel "steps" declares no command "remove".');
   });
+
+  it('with no chrome the frame is the body alone: no title, no buttons, no close', () => {
+    const frame = new PanelFrame(document.body, SCRUBBER);
+    expect([...frame.root.children]).toEqual([frame.body]);
+    expect(frame.body.dataset.ref).toBe('panel-body');
+    expect(frame.root.querySelector('[data-ref="panel-bar"], [data-ref="close"], button')).toBeNull();
+    // Nor a surface of its own: the panel draws all of itself.
+    expect(frame.root.classList.contains('panel-bg')).toBe(false);
+    expect(frame.root.contains(frame.header)).toBe(false);
+    expect(() => new PanelFrame(document.body, { ...SCRUBBER, id: 'busy', commands: STEPS.commands }))
+      .toThrow('Panel "busy" has no title bar for its commands.');
+  });
 });
 
 describe('PanelHost', () => {
@@ -91,14 +107,16 @@ describe('PanelHost', () => {
     container.getBoundingClientRect = () => ({ left: 0, top: 0, right: width, bottom: 900, width, height: 900, x: 0, y: 0, toJSON: () => ({}) });
     scene.getBoundingClientRect = () => ({ left: 48, top: 104, right: width, bottom: 900, width: width - 48, height: 796, x: 48, y: 104, toJSON: () => ({}) });
     const onPickingChange = vi.fn();
+    const refitModel = vi.fn();
     const host = new PanelHost({
       container, scene,
       highlight: { draw: entries => drawn.push([...entries]) },
       sceneKind: () => sceneKind,
       workspaceKey: async () => '/ws',
       onPickingChange,
+      refitModel,
     });
-    return { host, onPickingChange };
+    return { host, onPickingChange, refitModel };
   }
 
   /** A panel that records what the host tells it. */
@@ -106,7 +124,7 @@ describe('PanelHost', () => {
     const calls: string[] = [];
     let context!: PanelContext;
     const instance: Required<Omit<PanelInstance, 'dispose'>> = {
-      onShow: () => calls.push('show'),
+      onShow: args => calls.push(args === undefined ? 'show' : `show ${JSON.stringify(args)}`),
       onHide: () => calls.push('hide'),
       onLayout: layout => calls.push(layout.stacked ? 'stacked' : 'beside'),
       onResized: () => calls.push('resized'),
@@ -336,6 +354,148 @@ describe('PanelHost', () => {
     expect(second).toHaveBeenCalledTimes(1);
     panel.setOpen(false);
     expect(host.isPicking).toBe(false);
+  });
+
+  it('a bottom panel lies over the scene: no room taken, no splitter, no refit, and no title bar', async () => {
+    const { host, refitModel } = mountHost();
+    sceneKind = 'assembly';
+    const scrubber = recorder();
+    const panel = host.register(SCRUBBER, scrubber.module);
+    await settle();
+    const root = panel.surface.root;
+    // Seated by the slot: centred on the scene, over its bottom edge, one row up under `lg`.
+    expect(root.classList).toContain('-translate-x-1/2');
+    expect(root.classList).toContain('z-[115]');
+    expect([...root.classList].some(name => name.startsWith('max-lg:bottom-'))).toBe(true);
+    expect(root.querySelector('[data-ref="panel-bar"], [data-ref="close"]')).toBeNull();
+
+    panel.setOpen(true);
+    expect(panel.isOpen).toBe(true);
+    expect(root.classList.contains('hidden')).toBe(false);
+    expect(cssVar('--fluidcad-scene-right')).toBe('');
+    expect(cssVar('--fluidcad-scene-bottom')).toBe('');
+    expect(container.querySelector('[data-ref="panel-splitter"]')!.classList.contains('hidden')).toBe(true);
+    // Not seated by the split's maths: no layout, and nothing to refit for.
+    expect(scrubber.calls.slice(1)).toEqual(['show']);
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    expect(refitModel).not.toHaveBeenCalled();
+    // It closes itself (it has no close button of its own here).
+    scrubber.context().close();
+    expect(panel.isOpen).toBe(false);
+    expect(scrubber.calls.at(-1)).toBe('hide');
+  });
+
+  it('a bottom panel is opened on something, and told again when opened on something else', async () => {
+    const { host } = mountHost();
+    sceneKind = 'assembly';
+    const scrubber = recorder();
+    const panel = host.register(SCRUBBER, scrubber.module);
+    await settle();
+    panel.open({ mateId: 'm1' });
+    panel.open({ mateId: 'm2' });
+    expect(panel.isOpen).toBe(true);
+    // Opened again it stays open: no hide between the two.
+    expect(scrubber.calls.slice(1)).toEqual(['show {"mateId":"m1"}', 'show {"mateId":"m2"}']);
+    // Refused like any opening on a scene it is not for.
+    panel.setOpen(false);
+    sceneKind = 'part';
+    panel.open({ mateId: 'm3' });
+    expect(panel.isOpen).toBe(false);
+    expect(scrubber.calls.at(-1)).toBe('hide');
+  });
+
+  it('the slots are independent: a bottom panel and a split panel are open together, and what one does leaves the other be', () => {
+    const { host } = mountHost();
+    sceneKind = 'assembly';
+    const motion = recorder();
+    const split = host.register(MOTION, motion.module);
+    const bottom = host.register(SCRUBBER, recorder().module);
+    expect(host.openElement('bottom')).toBeNull();
+    split.setOpen(true);
+    motion.context().model.highlight([{ shapeId: 'solid-1', kind: 'face', index: 2, color: '#4DA5DF' }]);
+    const right = cssVar('--fluidcad-scene-right');
+    const layouts = motion.calls.filter(call => call === 'beside').length;
+
+    bottom.open({ mateId: 'm1' });
+    expect(split.isOpen).toBe(true);
+    expect(host.openElement('bottom')).toBe(bottom.surface.root);
+    expect(host.openElement('split')).toBe(split.surface.root);
+    bottom.setOpen(false);
+    expect(host.openElement('bottom')).toBeNull();
+    // The split panel is not seated again, its splitter stays, and its light stays on the model.
+    expect(motion.calls.filter(call => call === 'beside')).toHaveLength(layouts);
+    expect(cssVar('--fluidcad-scene-right')).toBe(right);
+    expect(container.querySelector('[data-ref="panel-splitter"]')!.classList.contains('hidden')).toBe(false);
+    expect(drawn.at(-1)).toEqual([{ shapeId: 'solid-1', kind: 'face', index: 2, color: '#4DA5DF' }]);
+    // Closing the panel that lit the model puts its light out.
+    split.setOpen(false);
+    expect(drawn.at(-1)).toEqual([]);
+  });
+
+  it('a panel that is not remembered keeps nothing past the page, and opens only when asked', async () => {
+    const first = mountHost();
+    sceneKind = 'assembly';
+    const scrubber = recorder();
+    const panel = first.host.register(SCRUBBER, scrubber.module);
+    await settle();
+    expect(scrubber.calls).toEqual(['restored']);
+    panel.open({ mateId: 'm1' });
+    scrubber.context().state.set('speed', 4);
+    // Its state lasts the page.
+    expect(scrubber.context().state.get('speed', 1)).toBe(4);
+    expect(localStorage.length).toBe(0);
+
+    mountPage();
+    const second = mountHost();
+    const again = second.host.register(SCRUBBER, recorder().module);
+    await settle();
+    second.host.handleSceneRendered();
+    expect(again.isOpen).toBe(false);
+  });
+
+  it('a disposed panel closes, unmounts and leaves the page, and its id can be registered again', async () => {
+    const { host } = mountHost();
+    sceneKind = 'assembly';
+    const scrubber = recorder();
+    const dispose = vi.fn();
+    const panel = host.register(SCRUBBER, { mount: context => ({ ...scrubber.module.mount(context), dispose }) });
+    const launcher = { onClick: undefined as (() => void) | undefined, setActive: vi.fn() };
+    panel.bindLauncher(launcher);
+    panel.open({ mateId: 'm1' });
+    const root = panel.surface.root;
+    scrubber.context().model.pick({ hint: 'Pick a part', onPick: vi.fn() });
+    expect(host.isPicking).toBe(true);
+
+    panel.dispose();
+    expect(panel.isOpen).toBe(false);
+    expect(scrubber.calls.at(-1)).toBe('hide');
+    expect(dispose).toHaveBeenCalledTimes(1);
+    expect(root.isConnected).toBe(false);
+    expect(host.isPicking).toBe(false);
+    expect(host.openElement('bottom')).toBeNull();
+    expect(launcher.setActive).toHaveBeenLastCalledWith(false);
+    expect(launcher.onClick).toBeUndefined();
+    // The handle does nothing afterwards, a second dispose included.
+    panel.open({ mateId: 'm2' });
+    panel.dispose();
+    expect(panel.isOpen).toBe(false);
+    expect(dispose).toHaveBeenCalledTimes(1);
+    // Nor does the workspace, arriving late, reach the unmounted panel.
+    await settle();
+    expect(scrubber.calls).not.toContain('restored');
+
+    const next = host.register(SCRUBBER, recorder().module);
+    next.open({ mateId: 'm1' });
+    expect(host.openElement('bottom')).toBe(next.surface.root);
+  });
+
+  it('disposing a remembered panel is not a close by hand: it opens again with the next page', async () => {
+    const first = mountHost();
+    const panel = first.host.register(STEPS, recorder().module);
+    await settle();
+    panel.setOpen(true);
+    panel.dispose();
+    expect(JSON.parse(localStorage.getItem('fluidcad.panel:steps:/ws')!).open).toBe(true);
   });
 
   it('a panel lights the model through the host, and closes itself', () => {

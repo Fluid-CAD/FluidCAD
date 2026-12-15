@@ -22,7 +22,7 @@ the bench, and every other wall is laid flat around it.
   base `tab()`: the face on the sketch plane; a `contourFlange()`: the face on
   the drawn line). A part with no wall is fixed on its first bend.
 - **Another face:** `face` on `get_flat_pattern` and on `export` with
-  `flat: true` — the index of a face of the folded solid, one of a wall's
+  `flat: true` (`args.fixed: { face }` with `output: "flat-pattern"`) — the index of a face of the folded solid, one of a wall's
   two. `get_flat_pattern` lists them as `walls[].faces`;
   `get_face_properties` tells the two apart by their normals. It applies to
   that call only: nothing is kept, and nothing is written to the file. In
@@ -106,11 +106,20 @@ are Down and the flat is mirrored.
   unit. Each kind of line has its own layer: `outer` OUTER 7 continuous,
   `inner` INNER 7 continuous, `bend-up` BEND_UP 5 dashed, `bend-down`
   BEND_DOWN 1 dashed, `bend-extent` BEND_EXTENT 8 continuous and not
-  exported. The project's saved table (`fluidcad.json` `flatExport.layers`)
-  applies over the defaults; `layers` changes kinds for one export.
+  exported. The project's saved table (`fluidcad.json` `flatExport.layers`,
+  then `outputs.flat-pattern.layers`) applies over the defaults; `layers`
+  changes kinds for one export.
+- The flat pattern is one of the engine's outputs, id `flat-pattern`:
+  `flat: true` is `output: "flat-pattern"`, with `part` and `face` as its
+  arguments (`args.part`, `args.fixed: { face }`) and `layers`, `bendLines`
+  (false leaves both bend lines out), `strokeWidth` and `margin` as its
+  options. Both spellings send the same request. `list_outputs` (MCP) and
+  `GET /api/outputs` list the outputs with their formats and options.
 - CLI: `fluidcad export dxf --flat` (or `svg --flat`) writes every sheet metal
   part, one file each, on its default face; `--layer
-  bend-up=color:5,linetype:dashed` and `--bend-lines off` as above. The
+  bend-up=color:5,linetype:dashed` and `--bend-lines off` as above. `--flat`
+  is `--output flat-pattern`, and `--bend-lines off` is `--option
+  bendLines=off`; `fluidcad export --list-outputs` prints the outputs. The
   command line cannot choose the face.
 
 ## Several parts

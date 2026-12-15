@@ -294,9 +294,10 @@ npx fluidcad export stl --resolution fine -o parts/bracket.stl
 npx fluidcad export dxf --plane top               # the top view → <entry>-top.dxf
 npx fluidcad export svg --plane front             # the front view → <entry>-front.svg
 npx fluidcad export png --view front --open
+npx fluidcad export dxf --output flat-pattern     # every sheet metal part unfolded → <entry>-flat.dxf
 ```
 
-Writes a STEP, STL, DXF, SVG, or PNG file straight from the terminal — the same exports the [Export dialog](/docs/import-export/export) produces, without opening the UI.
+Writes a STEP, STL, DXF, SVG, or PNG file straight from the terminal — the same exports the [Export dialog](/docs/import-export/export) produces, without opening the UI — or one of the engine's [outputs](#outputs), such as a sheet metal part's flat pattern.
 
 ### How the model gets rendered
 
@@ -318,6 +319,9 @@ These apply to all five formats:
 | `-o, --out <path>` | Output file | `<entry>.<ext>` in the current directory (`dxf` and `svg`: `<entry>-<view>.<ext>`) |
 | `-p, --port <port>` | Export from the running server on this port instead of discovering one | Auto-discovered |
 | `--timeout <sec>` | Seconds to wait for the server (and, for `png`, for a browser) | `60` |
+| `--output <id>` | Write one of the engine's [outputs](#outputs) instead of the model | — |
+| `--option <name=value>` | With `--output`: set one of its options. Repeatable | The output's defaults |
+| `--list-outputs` | Print the engine's outputs, with their formats and options, and exit | — |
 
 If the workspace holds more than one `.fluid.js` file, `--entry` is required — the CLI won't guess.
 
@@ -371,9 +375,9 @@ Writes a 2D drawing: the model as it looks from one side, drawn flat on a standa
 | `--list-shapes` | Print the scene's shapes and exit without exporting | — |
 | `--configuration <name>` | Draw this [configuration](/docs/part/configurations) (`Default` for the `param()` literals) | The one on screen |
 | `--all-configurations` | Write one file per configuration: `<model>-<view>.dxf` for Default, `<model>-<Row>-<view>.dxf` per row | — |
-| `--flat` | Write the [flat pattern](#flat-patterns) of every sheet metal part instead of a view, one file each | _off_ |
+| `--flat` | Write the [flat pattern](#flat-patterns) of every sheet metal part instead of a view, one file each. The same as `--output flat-pattern` | _off_ |
 | `--layer <kind=changes>` | With `--flat`: change one kind of line's layer for this export. Repeatable | The project's table |
-| `--bend-lines <on\|off>` | With `--flat`: write the bend lines or leave them out | The project's table |
+| `--bend-lines <on\|off>` | With `--flat`: write the bend lines or leave them out. The same as `--option bendLines=on` or `off` | The project's table |
 
 `--plane` takes one of six planes, each under two names:
 
@@ -421,13 +425,14 @@ The file name follows the view as for `export dxf`, and an assembly file cannot 
 
 ### Flat patterns
 
-`export dxf --flat` and `export svg --flat` write the [flat pattern](/docs/sheet-metal/flat-pattern) of every sheet metal part of the model, one file each, as the [export dialog](/docs/import-export/export#flat-pattern) does with **All sheet metal parts**:
+`export dxf --flat` and `export svg --flat` write the [flat pattern](/docs/sheet-metal/flat-pattern) of every sheet metal part of the model, one file each, as the [export dialog](/docs/import-export/export#flat-pattern) does with **All sheet metal parts**. The flat pattern is an [output](#outputs), `flat-pattern`, and `--flat` is short for `--output flat-pattern`: the two write the same files.
 
 ```bash
 npx fluidcad export dxf --flat                                   # tray-flat.dxf
 npx fluidcad export svg --flat -o build/parts.svg                # build/parts-l-bracket.svg, build/parts-u-channel.svg
 npx fluidcad export dxf --flat --layer outer=name:CUT,color:6 --layer inner=name:CUT,color:6
 npx fluidcad export dxf --flat --layer bend-extent=export:on --bend-lines off
+npx fluidcad export dxf --output flat-pattern --option bendLines=off    # the same as --flat --bend-lines off
 ```
 
 Without `-o`, a file is named `<model>-flat.dxf`, or `<model>-<part>-flat.dxf` when the model has several sheet metal parts. With `-o` and one part, the file is that path; with several, the path minus its extension is the base name and each part's name follows it. Each flat is seen from above with the part's first wall fixed, its sketch-plane side on the bench. Another face is chosen in the app, with **Set Face** in the [flat pane](/docs/sheet-metal/flat-pattern#choosing-the-fixed-wall), and applies to exports from the app only. A part that cannot be unfolded fails the export with its message, and no file is written.
@@ -443,6 +448,44 @@ The layers are the project's table (saved by the export dialog in `fluidcad.json
 | `bend-extent` | `BEND_EXTENT`, color 8, continuous, not exported | |
 
 `--bend-lines off` leaves out both bend lines, as `--layer bend-up=export:off --layer bend-down=export:off` would. `--plane`, `--hidden-lines`, `--tangent-edges`, `--shapes`, `--list-shapes`, `--configuration` and `--all-configurations` are views of the model and are refused with `--flat`.
+
+The flat pattern's options, as [`--list-outputs`](#outputs) names them, are `layers`, `bendLines`, `strokeWidth` and `margin`. `--layer` sets `layers`, `--bend-lines` sets `bendLines`, and an SVG's `--stroke-width` and `--margin` set the last two; `--option bendLines=off`, `--option strokeWidth=0.5` and `--option margin=2` set the same. An option set both ways is refused.
+
+### Outputs
+
+An output is a kind of file the engine writes from the model, besides the exports above. FluidCAD has one, the [flat pattern](#flat-patterns), with the id `flat-pattern`; an installed [package](/docs/packages) may add more. `--list-outputs` prints the ones the engine has, each with its formats and options:
+
+```bash
+npx fluidcad export --list-outputs          # every output
+npx fluidcad export dxf --list-outputs      # the outputs that write DXF
+```
+
+```text
+1 output:
+
+  flat-pattern  Flat pattern
+    A sheet metal part unfolded: its outline, cut-outs and bend lines, each on its own layer
+    Formats: dxf, svg. Written from a part.
+    Options:
+      layers       Layers: a layer table of outer, inner, bend-up, bend-down, bend-extent. Also --layer kind=changes.
+      bendLines    Bend lines: on or off, default on. Also --bend-lines on|off.
+      strokeWidth  Stroke width: a number in mm, default 0.25, SVG only. Also --stroke-width <mm>.
+      margin       Margin: a number in mm, default 5, SVG only. Also --margin <mm>.
+
+Write one with: fluidcad export <format> --output <id> [--option name=value ...]
+```
+
+`--output <id>` writes one, in the format given before it. `--option <name>=<value>` sets one of its options, and may be given once per option:
+
+```bash
+npx fluidcad export dxf --output flat-pattern --option bendLines=off
+npx fluidcad export svg --output flat-pattern --option strokeWidth=0.5 --option margin=2
+npx fluidcad export json --output <id> -o build/<file>.json     # a format with no command of its own
+```
+
+A value is read as its option's type: a number, `on` or `off`, or one of its choices, by value or by label. An option left out keeps its default. An id the engine does not list, a format the output does not write and an option it does not have are refused, with what it has. Without `-o`, the engine names the file. The flags of a view, a selection or a mesh (`--plane`, `--shapes`, `--resolution`, `--configuration`, …) are refused with `--output`: an output writes what it writes, and takes its options with `--option`.
+
+A server started by a FluidCAD older than outputs lists none. It still writes the flat pattern, with `--flat` or `--output flat-pattern`.
 
 ### Picking shapes
 

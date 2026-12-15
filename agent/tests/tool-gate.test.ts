@@ -350,6 +350,10 @@ describe('ToolGate classification', () => {
     expect(toolTitle('get_flat_pattern', {}, '/ws')).toBe('Read the flat pattern');
     expect(toolTitle('export', { format: 'dxf', flat: true }, '/ws')).toBe('Export the flat pattern');
     expect(toolTitle('export', { format: 'dxf' }, '/ws')).toBe('Export shapes');
+    expect(toolTitle('export', { format: 'dxf', output: 'flat-pattern' }, '/ws')).toBe('Export the flat pattern');
+    expect(toolTitle('export', { format: 'json', output: '@acme/nest:sheets' }, '/ws')).toBe('Export: @acme/nest:sheets');
+    expect(toolKind('list_outputs')).toBe('read');
+    expect(toolTitle('list_outputs', {}, '/ws')).toBe('List the outputs');
   });
 
   it('titles a provider query as a read, naming the provider', () => {

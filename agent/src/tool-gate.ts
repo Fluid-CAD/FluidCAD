@@ -1291,6 +1291,8 @@ export function toolTitle(name: string, input: unknown, workspacePath: string): 
       return 'Read the flat pattern';
     case 'query':
       return typeof i.provider === 'string' && i.provider.trim() !== '' ? `Ask the engine: ${i.provider.trim()}` : 'Ask the engine';
+    case 'list_outputs':
+      return 'List the outputs';
     case 'resolve_selection':
       return 'Resolve a selection';
     case 'validate':
@@ -1358,8 +1360,14 @@ export function toolTitle(name: string, input: unknown, workspacePath: string): 
       return typeof i.id === 'string' && i.id !== '' ? 'Close a page' : 'Close every page';
     case 'import_step':
       return 'Import a STEP file';
-    case 'export':
-      return i.flat === true ? 'Export the flat pattern' : 'Export shapes';
+    case 'export': {
+      // `flat: true` is `output: "flat-pattern"`; another output by its id.
+      const output = typeof i.output === 'string' ? i.output.trim() : '';
+      if (i.flat === true || output === 'flat-pattern') {
+        return 'Export the flat pattern';
+      }
+      return output !== '' ? `Export: ${output}` : 'Export shapes';
+    }
     case 'pack':
       return 'Pack the package';
     case 'search_hub':

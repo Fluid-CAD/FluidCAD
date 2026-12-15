@@ -261,7 +261,8 @@ const DRAWING_FORMATS: readonly ExportFormat[] = ['dxf', 'svg'];
 const EXPORT_WARNINGS_HEADER = 'x-fluidcad-export-warnings';
 
 export type ExportInput = WorkspaceArg & {
-  format: ExportFormat;
+  /** One of the four model formats, or with `output` one of the formats the output writes. */
+  format: ExportFormat | (string & {});
   /** Solids to export. Exactly one of `shapeIds` / `assembly`. */
   shapeIds?: string[];
   /**
@@ -302,10 +303,27 @@ export type ExportInput = WorkspaceArg & {
   face?: number;
   /** With `flat`: layer changes per kind of line, over the project's table. */
   layers?: Record<string, Record<string, unknown>>;
+  /**
+   * One of the engine's outputs, by id, instead of the shapes: a kind of
+   * file it writes from the model (`list_outputs`, `GET /api/outputs`).
+   * `flat: true` is `output: "flat-pattern"`.
+   */
+  output?: string;
+  /** With `output`: its arguments by name (the flat pattern's `part` and `fixed`). */
+  args?: Record<string, unknown>;
+  /** With `output`: its options by name (the flat pattern's `layers`, `bendLines`, `strokeWidth`, `margin`). */
+  options?: Record<string, unknown>;
 };
 
-/** The options a flat pattern export has no use for: it is not a view, and it writes one part. */
-const NOT_FLAT_INPUTS = ['shapeIds', 'assembly', 'plane', 'hiddenLines', 'tangentEdges', 'resolution', 'includeColors', 'scaleTo', 'configuration'] as const;
+/** The output `flat: true` names. */
+export const FLAT_PATTERN_OUTPUT = 'flat-pattern';
+
+/** The inputs an output export has no use for: an output is not a view, a selection or a mesh. */
+const NOT_OUTPUT_INPUTS = ['shapeIds', 'assembly', 'plane', 'hiddenLines', 'tangentEdges', 'resolution', 'includeColors', 'scaleTo', 'configuration'] as const;
+
+/** The flat pattern's arguments and options, which a server that predates outputs takes in its older body. */
+const OLDER_FLAT_ARGS = ['part', 'fixed'];
+const OLDER_FLAT_OPTIONS = ['layers', 'bendLines', 'strokeWidth', 'margin'];
 
 /** Carries the part a flat pattern export unfolded, URI-encoded. */
 const FLAT_PART_HEADER = 'x-fluidcad-flat-part';
@@ -328,7 +346,7 @@ const EXPORT_POSES_SOURCES: readonly string[] = ['live', 'solved', 'statement'];
  */
 export type ExportSavedOutput = { savedTo: string; bytesWritten: number; posesSource?: ExportPosesSource; warnings?: string[]; part?: string };
 export type ExportBase64Output = {
-  format: ExportFormat;
+  format: ExportFormat | (string & {});
   mimeType: string;
   base64: string;
   bytes: number;
@@ -472,17 +490,21 @@ function headerWarnings(header: unknown): string[] {
 }
 
 export async function exportShapes(input: ExportInput): Promise<ToolResult<ExportOutput>> {
+  if ((input?.flat !== undefined && input.flat !== false) || input?.output !== undefined) {
+    return exportOutput(input);
+  }
   if (input?.format !== 'step' && input?.format !== 'stl' && input?.format !== 'dxf' && input?.format !== 'svg') {
     return err('invalid-input', '`format` is required and must be "step", "stl", "dxf" or "svg".');
-  }
-  if (input.flat !== undefined && input.flat !== false) {
-    return exportFlatPattern(input);
   }
   if (input.part !== undefined || input.layers !== undefined || input.face !== undefined) {
     return err('invalid-input', '`part`, `face` and `layers` describe a flat pattern: they need `flat: true`.');
   }
+  if (input.args !== undefined || input.options !== undefined) {
+    return err('invalid-input', '`args` and `options` are an output\'s: they need `output` (list_outputs lists them).');
+  }
   const formatName = input.format.toUpperCase();
-  const drawing = DRAWING_FORMATS.includes(input.format);
+  // Checked above: one of the four.
+  const drawing = DRAWING_FORMATS.includes(input.format as ExportFormat);
   const wholeAssembly = input?.assembly === true;
   if (input?.assembly !== undefined && typeof input.assembly !== 'boolean') {
     return err('invalid-input', '`assembly` must be a boolean when provided.');
@@ -585,25 +607,102 @@ export async function exportShapes(input: ExportInput): Promise<ToolResult<Expor
   return postExport(input, body);
 }
 
+/** The request of an output export, as `POST /api/export` takes it. */
+type OutputExportBody = {
+  output: string;
+  format: string;
+  args?: Record<string, unknown>;
+  options?: Record<string, unknown>;
+  saveAsPath?: string;
+};
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 /**
- * `flat: true`: a sheet metal part's flat pattern as a DXF or an SVG. The
- * server checks the layer changes and answers 400 with the parts' names
- * when the scene holds several and `part` names none. `face` goes as the
- * request's `fixed`: a face of the part exported, picked by its index.
+ * `output` (and `flat: true`, which is `output: "flat-pattern"`): one of
+ * the engine's outputs, written in `format` from the rendered scene, as
+ * `{ output, format, args, options, saveAsPath }`. The flat pattern's own
+ * fields go in as its arguments and options — `part` and `face` as
+ * `args.part` and `args.fixed: { face }`, `layers`, `strokeWidth` and
+ * `margin` as options of those names — so both spellings send the same
+ * request. What `args` and `options` hold is the engine's to check; the
+ * flat pattern's fields are checked here as they always were.
+ *
+ * The engine's list of outputs (`GET /api/outputs`) is read first. A server
+ * that predates outputs, or one whose workspace's engine lists none, writes
+ * the flat pattern alone: it gets the older body (`flat: true`), which
+ * writes the same file. Another output is refused there, and an id the
+ * engine does not list is refused with the ids it does.
  */
-async function exportFlatPattern(input: ExportInput): Promise<ToolResult<ExportOutput>> {
-  if (input.flat !== true) {
+async function exportOutput(input: ExportInput): Promise<ToolResult<ExportOutput>> {
+  const read = readOutputRequest(input);
+  if (read.ok === false) {
+    return read as ToolResult<ExportOutput>;
+  }
+  const request = read.data;
+  const listing = await callWithClient(input, (client) => client.getRaw('/api/outputs'));
+  if (listing.ok === false) {
+    return listing as ToolResult<ExportOutput>;
+  }
+  const listed = outputIdsOf(listing.data);
+  if (listed === null || !listed.includes(request.output)) {
+    if (request.output === FLAT_PATTERN_OUTPUT) {
+      const older = olderFlatBody(request);
+      return older.ok === false ? older as ToolResult<ExportOutput> : postExport(input, older.data);
+    }
+    return listed === null
+      ? err('not-found', 'This workspace\'s FluidCAD server predates outputs: it writes the flat pattern alone (`flat: true`).')
+      : err(
+        'invalid-input',
+        listed.length > 0
+          ? `No output "${request.output}". The outputs are: ${listed.join(', ')}. list_outputs lists them with their formats and options.`
+          : `No output "${request.output}": the engine lists none.`,
+        { outputs: listed },
+      );
+  }
+  return postExport(input, request);
+}
+
+/**
+ * The output export `input` asks for, checked for its shape: an id, a
+ * format, `args` and `options` as objects, nothing of a view, a selection
+ * or a mesh, and the flat pattern's own fields where the output is the
+ * flat pattern (a field given both on its own and in `args` or `options`
+ * is refused).
+ */
+function readOutputRequest(input: ExportInput): ToolResult<OutputExportBody> {
+  if (input.flat !== undefined && typeof input.flat !== 'boolean') {
     return err('invalid-input', '`flat` must be a boolean when provided.');
   }
-  if (input.format !== 'dxf' && input.format !== 'svg') {
+  const named = typeof input.output === 'string' ? input.output.trim() : input.output;
+  if (named !== undefined && (typeof named !== 'string' || named === '')) {
+    return err('invalid-input', '`output` must be the id of an output, as list_outputs lists them.');
+  }
+  if (input.flat === true && named !== undefined && named !== FLAT_PATTERN_OUTPUT) {
+    return err('invalid-input', `\`flat: true\` is \`output: "${FLAT_PATTERN_OUTPUT}"\`: give one of them, not \`output: "${named}"\` as well.`);
+  }
+  const output = input.flat === true ? FLAT_PATTERN_OUTPUT : named as string;
+  const flat = output === FLAT_PATTERN_OUTPUT;
+  if (typeof input.format !== 'string' || input.format.trim() === '') {
+    return err('invalid-input', '`format` is required: one of the formats the output writes, as list_outputs lists them.');
+  }
+  if (flat && input.format !== 'dxf' && input.format !== 'svg') {
     return err('invalid-input', 'A flat pattern is a DXF or an SVG: `format` must be "dxf" or "svg".');
   }
-  const stray = NOT_FLAT_INPUTS.filter((name) => input[name] !== undefined);
+  const stray = NOT_OUTPUT_INPUTS.filter((name) => input[name] !== undefined);
   if (stray.length > 0) {
+    const verb = stray.length === 1 ? 'does' : 'do';
     return err(
       'invalid-input',
-      `${stray.map((name) => `\`${name}\``).join(', ')} ${stray.length === 1 ? 'does' : 'do'} not apply to a flat pattern. It takes \`part\`, \`face\` and \`layers\`${input.format === 'svg' ? ', and `strokeWidth` and `margin`' : ''}.`,
+      flat
+        ? `${stray.map((name) => `\`${name}\``).join(', ')} ${verb} not apply to a flat pattern. It takes \`part\`, \`face\` and \`layers\`${input.format === 'svg' ? ', and `strokeWidth` and `margin`' : ''}.`
+        : `${stray.map((name) => `\`${name}\``).join(', ')} ${verb} not apply to an output. It takes \`format\`, \`args\`, \`options\` and \`saveAsPath\`.`,
     );
+  }
+  if (!flat && (input.part !== undefined || input.face !== undefined || input.layers !== undefined)) {
+    return err('invalid-input', '`part`, `face` and `layers` are the flat pattern\'s: another output takes its arguments in `args` and its options in `options`.');
   }
   if (input.format !== 'svg' && (input.strokeWidth !== undefined || input.margin !== undefined)) {
     return err('invalid-input', '`strokeWidth` and `margin` describe an SVG\'s page: they need `format: "svg"`.');
@@ -614,27 +713,138 @@ async function exportFlatPattern(input: ExportInput): Promise<ToolResult<ExportO
   if (input.face !== undefined && (!Number.isInteger(input.face) || input.face < 0)) {
     return err('invalid-input', '`face` must be the index of a face of the folded part: a whole number, 0 or more.');
   }
-  if (input.layers !== undefined && (typeof input.layers !== 'object' || input.layers === null || Array.isArray(input.layers))) {
+  if (input.layers !== undefined && !isPlainObject(input.layers)) {
     return err('invalid-input', '`layers` must be an object keyed by kind of line: outer, inner, bend-up, bend-down, bend-extent.');
+  }
+  for (const name of ['args', 'options'] as const) {
+    if (input[name] !== undefined && !isPlainObject(input[name])) {
+      return err('invalid-input', `\`${name}\` must be an object of the output's ${name === 'args' ? 'arguments' : 'options'} by name.`);
+    }
   }
   if (input.saveAsPath !== undefined && typeof input.saveAsPath !== 'string') {
     return err('invalid-input', '`saveAsPath` must be a string when provided.');
   }
-  const body: Record<string, unknown> = {
+  const args: Record<string, unknown> = { ...(input.args ?? {}) };
+  const options: Record<string, unknown> = { ...(input.options ?? {}) };
+  const fields: [keyof ExportInput, Record<string, unknown>, string, unknown][] = [
+    ['part', args, 'part', input.part],
+    ['face', args, 'fixed', input.face !== undefined ? { face: input.face } : undefined],
+    ['layers', options, 'layers', input.layers],
+    ['strokeWidth', options, 'strokeWidth', input.strokeWidth],
+    ['margin', options, 'margin', input.margin],
+  ];
+  for (const [field, into, name, value] of fields) {
+    if (value === undefined) {
+      continue;
+    }
+    if (into[name] !== undefined) {
+      return err('invalid-input', `\`${field}\` is \`${into === args ? 'args' : 'options'}.${name}\`: give it once.`);
+    }
+    into[name] = value;
+  }
+  return ok({
+    output,
     format: input.format,
-    flat: true,
-    ...(input.part !== undefined ? { part: input.part } : {}),
-    ...(input.face !== undefined ? { fixed: { face: input.face } } : {}),
-    ...(input.layers !== undefined ? { layers: input.layers } : {}),
-    ...(input.strokeWidth !== undefined ? { strokeWidth: input.strokeWidth } : {}),
-    ...(input.margin !== undefined ? { margin: input.margin } : {}),
+    ...(Object.keys(args).length > 0 ? { args } : {}),
+    ...(Object.keys(options).length > 0 ? { options } : {}),
     ...(input.saveAsPath !== undefined ? { saveAsPath: input.saveAsPath } : {}),
-  };
-  return postExport(input, body);
+  });
+}
+
+/**
+ * The ids `GET /api/outputs` lists, or null for a server that predates
+ * outputs: it has no such route, and answers with its page or a 404.
+ */
+function outputIdsOf(raw: { statusCode: number; data: Buffer }): string[] | null {
+  const outputs = readOutputList(raw);
+  return outputs === null ? null : outputs.map((output) => (output as { id?: unknown }).id).filter((id): id is string => typeof id === 'string');
+}
+
+/** The list `GET /api/outputs` answered, or null when the answer is no such list. */
+function readOutputList(raw: { statusCode: number; data: Buffer }): unknown[] | null {
+  if (raw.statusCode >= 400) {
+    return null;
+  }
+  try {
+    const body = JSON.parse(raw.data.toString('utf8')) as { outputs?: unknown };
+    return Array.isArray(body?.outputs) ? body.outputs : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The flat pattern's older body, for a server that predates outputs:
+ * `{ format, flat: true, part, fixed, layers, strokeWidth, margin,
+ * saveAsPath }`, `bendLines` folded into the layer table (that body has no
+ * field of its own for it). An argument or option it cannot carry is
+ * refused.
+ */
+function olderFlatBody(request: OutputExportBody): ToolResult<Record<string, unknown>> {
+  const args = request.args ?? {};
+  const options = request.options ?? {};
+  const extra = [
+    ...Object.keys(args).filter((name) => !OLDER_FLAT_ARGS.includes(name)).map((name) => `args.${name}`),
+    ...Object.keys(options).filter((name) => !OLDER_FLAT_OPTIONS.includes(name)).map((name) => `options.${name}`),
+  ];
+  if (extra.length > 0) {
+    return err('invalid-input', `This workspace's FluidCAD server predates outputs, and its flat pattern has no ${extra.join(', ')}: it takes part, fixed, layers, bendLines, strokeWidth and margin.`);
+  }
+  if (options.bendLines !== undefined && typeof options.bendLines !== 'boolean') {
+    return err('invalid-input', '`options.bendLines` must be true or false.');
+  }
+  if (options.layers !== undefined && !isPlainObject(options.layers)) {
+    return err('invalid-input', '`layers` must be an object keyed by kind of line: outer, inner, bend-up, bend-down, bend-extent.');
+  }
+  const layers: Record<string, unknown> = { ...(options.layers as Record<string, unknown> | undefined ?? {}) };
+  if (options.bendLines !== undefined) {
+    for (const kind of ['bend-up', 'bend-down']) {
+      layers[kind] = { ...(layers[kind] as Record<string, unknown> | undefined ?? {}), export: options.bendLines };
+    }
+  }
+  return ok({
+    format: request.format,
+    flat: true,
+    ...(args.part !== undefined ? { part: args.part } : {}),
+    ...(args.fixed !== undefined ? { fixed: args.fixed } : {}),
+    ...(Object.keys(layers).length > 0 ? { layers } : {}),
+    ...(options.strokeWidth !== undefined ? { strokeWidth: options.strokeWidth } : {}),
+    ...(options.margin !== undefined ? { margin: options.margin } : {}),
+    ...(request.saveAsPath !== undefined ? { saveAsPath: request.saveAsPath } : {}),
+  });
+}
+
+export type ListOutputsInput = WorkspaceArg;
+
+/**
+ * The engine's outputs, as `GET /api/outputs` lists them: plain data, each
+ * with its formats, the scenes it writes from and its options. A server or
+ * an engine that predates outputs lists none, and `note` says so.
+ */
+export type ListOutputsOutput = { outputs: unknown[]; note?: string };
+
+export async function listOutputs(input: ListOutputsInput): Promise<ToolResult<ListOutputsOutput>> {
+  const read = await callWithClient(input, (client) => client.getRaw('/api/outputs'));
+  if (read.ok === false) {
+    return read as ToolResult<ListOutputsOutput>;
+  }
+  const outputs = readOutputList(read.data);
+  if (outputs === null && read.data.statusCode >= 400 && read.data.statusCode !== 404) {
+    return err('http-error', `HTTP ${read.data.statusCode}: ${read.data.data.toString('utf8').slice(0, 200)}`, { statusCode: read.data.statusCode });
+  }
+  if (outputs === null || outputs.length === 0) {
+    return ok({
+      outputs: [],
+      note: outputs === null
+        ? 'This workspace\'s FluidCAD server predates outputs: export with `flat: true` still writes the flat pattern.'
+        : 'This workspace\'s FluidCAD engine predates outputs: export with `flat: true` still writes the flat pattern.',
+    });
+  }
+  return ok({ outputs });
 }
 
 /** Posts an export and hands its file back: saved (where it went), an SVG as text, anything else as base64. */
-async function postExport(input: ExportInput, body: Record<string, unknown>): Promise<ToolResult<ExportOutput>> {
+async function postExport(input: ExportInput, body: Record<string, unknown> | OutputExportBody): Promise<ToolResult<ExportOutput>> {
   const resolved = resolveClient(input);
   if (resolved.ok === false) {
     return resolved as ToolResult<ExportOutput>;
@@ -656,7 +866,9 @@ async function postExport(input: ExportInput, body: Record<string, unknown>): Pr
     // A flat pattern says which part it unfolded.
     const partHeader = raw.headers[FLAT_PART_HEADER];
     const flatPart = typeof partHeader === 'string' && partHeader !== '' ? { part: safeDecode(partHeader) } : {};
-    if (raw.contentType.includes('application/json')) {
+    // Saved, the server answers where; otherwise with the file, which an
+    // output may write as JSON itself.
+    if (body.saveAsPath !== undefined && raw.contentType.includes('application/json')) {
       const parsed = JSON.parse(raw.data.toString('utf8')) as ExportSavedOutput;
       // Mirror the server's `savedTo` so the agent always returns absolute
       // paths to the user; double-check the file exists for friendlier errors.

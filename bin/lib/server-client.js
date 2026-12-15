@@ -129,7 +129,9 @@ function isPortFree(port) {
 /**
  * Fork a server, render `entry` in it, and hand back a handle. Resolves only
  * once the scene is on the server's shelf; throws (having reaped the child)
- * on init failure, compile error, timeout, or an early exit.
+ * on init failure, compile error, timeout, or an early exit. With `entry`
+ * null it renders nothing and resolves once the engine is up: for a request
+ * that needs no model, such as the list of outputs.
  */
 export async function startEphemeralServer({ workspacePath, entry, port, deadlineAt }) {
   const child = fork(SERVER_ENTRY, [], {
@@ -189,15 +191,17 @@ export async function startEphemeralServer({ workspacePath, entry, port, deadlin
       throw new Error(`FluidCAD failed to initialize: ${init.error ?? 'unknown error'}`);
     }
 
-    child.send({ type: 'process-file', filePath: entry });
-    const rendered = await waitForIPC(
-      child,
-      'scene-rendered',
-      remaining(deadlineAt),
-      `${basename(entry)} to render`,
-    );
-    if (rendered.compileError) {
-      throw new Error(formatCompileError(rendered.compileError));
+    if (entry) {
+      child.send({ type: 'process-file', filePath: entry });
+      const rendered = await waitForIPC(
+        child,
+        'scene-rendered',
+        remaining(deadlineAt),
+        `${basename(entry)} to render`,
+      );
+      if (rendered.compileError) {
+        throw new Error(formatCompileError(rendered.compileError));
+      }
     }
   } catch (err) {
     kill();

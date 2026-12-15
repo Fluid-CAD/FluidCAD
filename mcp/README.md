@@ -298,7 +298,7 @@ You should see two JSON-RPC responses on stdout: the `initialize` reply and a
 | Visual          | `screenshot`, `screenshot_multi`, `screenshot_shape`, `get_camera_state` |
 | Coordination    | `wait_for_idle`                                                       |
 | Source editing  | `list_fluid_files`, `read_file`, `write_file`, `edit_range`, `try_build` |
-| Engine control  | `recompute`, `rollback_to`, `add_breakpoint`, `clear_breakpoints`, `import_step`, `export` |
+| Engine control  | `recompute`, `rollback_to`, `add_breakpoint`, `clear_breakpoints`, `import_step`, `export`, `list_outputs` (what `export`'s `output` can name: the flat pattern, and outputs installed packages add) |
 | Pages           | `show_html`, `close_html`: an HTML page beside the model, in the FluidCAD window's Page panel, isolated from the app |
 | Packages & hub  | `search_hub`, `get_hub_package`, `install_package`, `list_packages`, `read_package_file`, `pack` |
 

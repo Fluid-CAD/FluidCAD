@@ -49,6 +49,9 @@ export const TOOL_CLASSES: Readonly<Record<string, McpToolClass>> = {
   // Asks a provider (a named question about the rendered scene); the
   // engine computes and keeps the answer, and changes nothing else.
   query: 'read-scene',
+  // The kinds of file the engine writes (GET /api/outputs): a read of the
+  // engine, whatever the scene.
+  list_outputs: 'read-scene',
   measure: 'read-scene',
   hit_test: 'read-scene',
   // Builds a candidate in a throwaway scene and reads that: the rendered

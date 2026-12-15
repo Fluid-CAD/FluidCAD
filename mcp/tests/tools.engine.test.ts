@@ -327,7 +327,10 @@ describe('import_step', () => {
   });
 });
 
-describe('export — a flat pattern (flat: true)', () => {
+// The fake server has no `/api/outputs`: it is a server from before outputs,
+// so `flat: true` sends the older body it takes. Against a server that lists
+// outputs, `flat: true` is `output: "flat-pattern"` (tools.outputs.test.ts).
+describe('export — a flat pattern (flat: true), on a server that predates outputs', () => {
   it('sends flat, part and layers, and says which part it unfolded', async () => {
     exportConfig.body = Buffer.from('0\nSECTION\n');
     exportConfig.flatPart = 'Tray — left';
@@ -346,6 +349,22 @@ describe('export — a flat pattern (flat: true)', () => {
     expect((result.data as { part?: string }).part).toBe('Tray — left');
     expect('plane' in exportConfig.lastBody).toBe(false);
     expect('resolution' in exportConfig.lastBody).toBe(false);
+  });
+
+  it('asks for the outputs first; output: "flat-pattern" sends the same older body, bendLines folded into the layers, and another output is refused', async () => {
+    exportConfig.body = Buffer.from('0\nSECTION\n');
+    await exportShapes({ format: 'dxf', flat: true, part: 'Tray', options: { bendLines: false } });
+    const flat = exportConfig.lastBody;
+    await exportShapes({ format: 'dxf', output: 'flat-pattern', args: { part: 'Tray' }, options: { bendLines: false } });
+    expect(exportConfig.lastBody).toEqual(flat);
+    expect(flat).toEqual({ format: 'dxf', flat: true, part: 'Tray', layers: { 'bend-up': { export: false }, 'bend-down': { export: false } } });
+    expect(requests.map((r) => `${r.method} ${r.url}`)).toEqual(['GET /api/outputs', 'POST /api/export', 'GET /api/outputs', 'POST /api/export']);
+    const other = await exportShapes({ format: 'json', output: 'nest' });
+    expect(other.ok === false && other.code).toBe('not-found');
+    expect(other.ok === false && other.message).toBe('This workspace\'s FluidCAD server predates outputs: it writes the flat pattern alone (`flat: true`).');
+    const extra = await exportShapes({ format: 'dxf', output: 'flat-pattern', options: { shade: true } });
+    expect(extra.ok === false && extra.message).toMatch(/predates outputs, and its flat pattern has no options\.shade/);
+    expect(requests.filter((r) => r.url === '/api/export')).toHaveLength(2);
   });
 
   it('hands an SVG back as text, with its page options, and saves where asked', async () => {
@@ -857,6 +876,7 @@ describe('engine tools over MCP', () => {
         'clear_breakpoints',
         'import_step',
         'export',
+        'list_outputs',
         'pack',
       ]) {
         expect(names.has(expected)).toBe(true);

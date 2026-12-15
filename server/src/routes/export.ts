@@ -4,11 +4,7 @@ import { Router } from 'express';
 import { ShapeExportSelection, type FluidCadServer, type ScratchRender } from '../fluidcad-server/index.ts';
 import type { AssemblyExportPose, DrawingExportOptions, ExportOptions, SolidExportOptions } from '../../../lib/dist/index.js';
 import { STANDARD_PLANES, isStandardPlane, standardPlaneView } from '../../../lib/dist/math/plane.js';
-import { FlatFaceRequests } from '../../../lib/dist/features/sheet-metal/flat-face-request.js';
-import type { FlatFaceRequest } from '../../../lib/dist/features/sheet-metal/flat-face-request.js';
-import { FlatLayers } from '../../../lib/dist/io/drawing/flat-layers.js';
-import type { FlatLayerOverrides } from '../../../lib/dist/io/drawing/flat-layers.js';
-import { projectFlatLayers } from './flat-pattern.ts';
+import { FLAT_PATTERN_OUTPUT, OutputExports, OutputRequests, SOLID_ONLY_OPTIONS, straySvgOptions } from './output-exports.ts';
 
 /** The formats that write the solids themselves. */
 const SOLID_FORMATS = ['step', 'stl'] as const;
@@ -17,12 +13,6 @@ const DRAWING_FORMATS = ['dxf', 'svg'] as const;
 
 type SolidFormat = typeof SOLID_FORMATS[number];
 type DrawingFormat = typeof DRAWING_FORMATS[number];
-
-/** The body fields that only mean something for a 3D format; a drawing request carrying one is refused. */
-const SOLID_ONLY_OPTIONS = ['includeColors', 'resolution', 'customLinearDeflection', 'customAngularDeflectionDeg', 'scaleTo'] as const;
-
-/** The body fields that put an SVG on its page, in millimetres on paper; any other format carrying one is refused. */
-const SVG_ONLY_OPTIONS = ['strokeWidth', 'margin'] as const;
 
 const MIME_TYPES: Record<SolidFormat | DrawingFormat, string> = {
   step: 'application/step',
@@ -37,23 +27,11 @@ export const EXPORT_WARNINGS_HEADER = 'X-FluidCAD-Export-Warnings';
 /** Carries the part a flat pattern export unfolded, URI-encoded. */
 export const FLAT_PART_HEADER = 'X-FluidCAD-Flat-Part';
 
-/** The body fields a flat pattern export has no use for: it is not a view, and it writes one part. */
-const NOT_FLAT_OPTIONS = ['shapeIds', 'assembly', 'plane', 'hiddenLines', 'tangentEdges', 'configuration', ...SOLID_ONLY_OPTIONS] as const;
+/** Carries what an output says about the file it wrote (`info`: the part a flat pattern unfolded), a URI-encoded JSON object. */
+export const OUTPUT_INFO_HEADER = 'X-FluidCAD-Output-Info';
 
 function isDrawingFormat(format: unknown): format is DrawingFormat {
   return (DRAWING_FORMATS as readonly unknown[]).includes(format);
-}
-
-/**
- * The 400 for a body carrying the SVG page options (`strokeWidth`, `margin`)
- * with a format that has no page; null when it carries none.
- */
-function straySvgOptions(format: string, body: Record<string, unknown>): string | null {
-  const stray = SVG_ONLY_OPTIONS.filter((name) => body[name] !== undefined);
-  if (stray.length === 0) {
-    return null;
-  }
-  return `${stray.join(', ')} ${stray.length === 1 ? 'applies' : 'apply'} to an SVG drawing only, not to ${format.toUpperCase()}.`;
 }
 
 /**
@@ -159,84 +137,6 @@ function parseAssemblyPoses(assembly: unknown): AssemblyExportPose[] | undefined
   return parsed;
 }
 
-type FlatExportBody = {
-  format: DrawingFormat;
-  part?: string;
-  fixed?: FlatFaceRequest;
-  layers: FlatLayerOverrides;
-  svg?: { strokeWidth?: number; margin?: number };
-  warnings: string[];
-};
-
-/**
- * A flat pattern body (`flat: true`), checked: the format, the part, the
- * face of it on the bench, the layer table — the project's saved table
- * with the request's changes over it, cell by cell — and the SVG page; or
- * the 400 that says what is wrong.
- */
-function parseFlatBody(body: Record<string, unknown>, workspacePath: string): FlatExportBody | { error: string } {
-  if (body.flat !== true) {
-    return { error: 'flat must be true: it asks for the flat pattern of a sheet metal part.' };
-  }
-  if (!isDrawingFormat(body.format)) {
-    return { error: 'A flat pattern is a DXF or an SVG: format must be "dxf" or "svg".' };
-  }
-  const stray = NOT_FLAT_OPTIONS.filter((name) => body[name] !== undefined);
-  if (stray.length > 0) {
-    return {
-      error: `${stray.join(', ')} ${stray.length === 1 ? 'does' : 'do'} not apply to a flat pattern. `
-        + 'It takes part (a sheet metal part\'s shape id or name), fixed (the face on the bench), layers'
-        + (body.format === 'svg' ? ', strokeWidth and margin.' : '.'),
-    };
-  }
-  if (body.format !== 'svg') {
-    const strayPage = straySvgOptions(body.format, body);
-    if (strayPage) {
-      return { error: strayPage };
-    }
-  }
-  if (body.part !== undefined && (typeof body.part !== 'string' || body.part.trim() === '')) {
-    return { error: 'part must be a sheet metal part\'s shape id or name.' };
-  }
-  if (body.fixed !== undefined) {
-    const problem = FlatFaceRequests.checkOne(body.fixed);
-    if (problem) {
-      return { error: `fixed: ${problem}` };
-    }
-  }
-  if (body.layers !== undefined) {
-    const problem = FlatLayers.check(body.layers);
-    if (problem) {
-      return { error: `layers: ${problem}` };
-    }
-  }
-  const saved = projectFlatLayers(workspacePath);
-  const layers = FlatLayers.merge(saved.layers, (body.layers as FlatLayerOverrides | undefined) ?? {});
-  const page: { strokeWidth?: number; margin?: number } = {};
-  if (body.format === 'svg') {
-    if (body.strokeWidth !== undefined) {
-      if (!isFiniteNumber(body.strokeWidth) || body.strokeWidth <= 0) {
-        return { error: 'strokeWidth must be a number of millimetres greater than 0.' };
-      }
-      page.strokeWidth = body.strokeWidth;
-    }
-    if (body.margin !== undefined) {
-      if (!isFiniteNumber(body.margin) || body.margin < 0) {
-        return { error: 'margin must be a number of millimetres, 0 or more.' };
-      }
-      page.margin = body.margin;
-    }
-  }
-  return {
-    format: body.format,
-    ...(typeof body.part === 'string' ? { part: body.part.trim() } : {}),
-    ...(body.fixed !== undefined ? { fixed: body.fixed as FlatFaceRequest } : {}),
-    layers,
-    ...(Object.keys(page).length > 0 ? { svg: page } : {}),
-    warnings: saved.problem ? [`${saved.problem} The default table was used instead.`] : [],
-  };
-}
-
 /**
  * `POST /api/export` with `configuration`: the named `configurations()` row
  * is rendered for the request alone (`FluidCadServer.renderWithConfiguration`)
@@ -276,25 +176,52 @@ function parseFlatBody(body: Record<string, unknown>, workspacePath: string): Fl
  * other format carrying one of them is a 400. The document has no script,
  * no style sheet and no external reference: it is safe behind an `<img>`.
  *
- * `flat: true` with `dxf` or `svg` writes a sheet metal part's flat pattern
- * instead (step 15): the outline and its cut-outs, the bend lines up and
- * down and, when switched on, the bend extents, each kind of line on its own
- * layer, seen from above with the fixed face on the bench, its lower-left
- * corner at the origin, in the document's unit. `part` names the part (its
- * shape id or its name, as `GET /api/flat-pattern` lists them); it may be
- * left out when the scene has one sheet metal part, and a scene with
- * several answers a 400 that lists them (`parts`). `fixed` is the face of
- * that part that lies on the bench, in either form `GET /api/flat-pattern`
- * takes: `{ face }`, a face picked on the folded part by its index, or
- * `{ statement, wall, side }` as an answer named it; left out, the part
- * lies on its first wall. A face that is no wall's, or that is on the part
- * no more, is a 422 that says so: the export never falls back to another
- * face. `layers` changes the
- * layer table for this export only, over the project's saved table
- * (`fluidcad.json` `flatExport.layers`). A part that cannot be unfolded is a
- * 422 that says why. The file is `<file>-flat.<fmt>`, or
- * `<file>-<part>-flat.<fmt>` when the scene has several parts; the part
- * comes back in `X-FluidCAD-Flat-Part` (or as `part` beside `savedTo`).
+ * `{ output, format, args, options, saveAsPath }` runs one of the engine's
+ * outputs instead (`GET /api/outputs` lists them, each with its formats,
+ * its options and the scenes it writes from): `args` and `options` are the
+ * output's, by name, and the engine checks them. An output with a layer
+ * table option (`type: 'layer-table'`) writes with the table the project
+ * saved for it (`fluidcad.json` `outputs.<id>.layers`) under the request's
+ * changes, cell by cell; a saved table that cannot be used is left out
+ * with a warning. An id the engine does not list, a format the output does
+ * not write and options it does not have are 400s; a request the scene
+ * cannot satisfy is the engine's 422. What the output says about its file
+ * (`info`) comes back in `X-FluidCAD-Output-Info` (a URI-encoded JSON
+ * object), or beside `savedTo`. One file a request.
+ *
+ * `output: "flat-pattern"` with `dxf` or `svg` writes a sheet metal part's
+ * flat pattern (step 15): the outline and its cut-outs, the bend lines up
+ * and down and, when switched on, the bend extents, each kind of line on its
+ * own layer, seen from above with the fixed face on the bench, its
+ * lower-left corner at the origin, in the document's unit. `args.part`
+ * names the part (its shape id or its name, as `GET /api/flat-pattern`
+ * lists them); it may be left out when the scene has one sheet metal part,
+ * and a scene with several answers a 400 that lists them (`parts`).
+ * `args.fixed` is the face of that part that lies on the bench, in either
+ * form `GET /api/flat-pattern` takes: `{ face }`, a face picked on the
+ * folded part by its index, or `{ statement, wall, side }` as an answer
+ * named it; left out, the part lies on its first wall. A face that is no
+ * wall's, or that is on the part no more, is a 422 that says so: the
+ * export never falls back to another face. `options.layers` changes the
+ * layer table for this export only, over the project's saved table (its
+ * older place, `flatExport.layers`, then `outputs.flat-pattern.layers`),
+ * `options.bendLines` writes both bend lines or leaves both out over the
+ * table, and `options.strokeWidth` and `options.margin` put an SVG on its
+ * page. A part that cannot be unfolded is a 422 that says why. The file is
+ * `<file>-flat.<fmt>`, or `<file>-<part>-flat.<fmt>` when the scene has
+ * several parts; the part comes back in `X-FluidCAD-Flat-Part` (or as
+ * `part` beside `savedTo`).
+ *
+ * `flat: true` is the older spelling of that output:
+ * `{ flat: true, format, part, fixed, layers, strokeWidth, margin, saveAsPath }`
+ * is read as `{ output: "flat-pattern", format, args: { part, fixed },
+ * options: { layers, strokeWidth, margin }, saveAsPath }`
+ * (`OutputRequests.fromFlatBody`), checked in the words it always had, so
+ * both spellings write the same file. An engine that predates outputs
+ * writes the flat pattern alone, in either spelling.
+ *
+ * `GET /api/outputs` — `{ outputs }`: every output the engine writes, as
+ * plain data (`OutputSnapshot`); empty for an engine that predates outputs.
  */
 export function createExportRouter(fluidCadServer: FluidCadServer, workspacePath: string): Router {
   const router = Router();
@@ -361,44 +288,47 @@ export function createExportRouter(fluidCadServer: FluidCadServer, workspacePath
     res.send(bytes);
   }
 
+  router.get('/outputs', (_req, res) => {
+    try {
+      res.json({ outputs: (typeof fluidCadServer.listOutputs === 'function' ? fluidCadServer.listOutputs() : null) ?? [] });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || String(err) });
+    }
+  });
+
   router.post('/export', async (req, res) => {
     const { format, shapeIds, assembly, includeColors, resolution, customAngularDeflectionDeg, customLinearDeflection, saveAsPath, scaleTo, configuration } = req.body;
 
-    if (req.body?.flat !== undefined) {
-      const parsed = parseFlatBody(req.body, workspacePath);
-      if ('error' in parsed) {
-        res.status(400).json({ error: parsed.error });
-        return;
-      }
-      if (saveAsPath !== undefined && typeof saveAsPath !== 'string') {
-        res.status(400).json({ error: 'saveAsPath must be a string.' });
+    // An output, in either spelling: the older flat pattern body is read
+    // as the output export it spells, so both write the same file.
+    if (req.body?.flat !== undefined || req.body?.output !== undefined) {
+      const request = req.body.flat !== undefined ? OutputRequests.fromFlatBody(req.body) : OutputRequests.read(req.body);
+      if ('error' in request) {
+        res.status(400).json({ error: request.error });
         return;
       }
       try {
-        const outcome = fluidCadServer.exportFlatPattern({
-          format: parsed.format,
-          layers: parsed.layers,
-          ...(parsed.part ? { part: parsed.part } : {}),
-          ...(parsed.fixed ? { fixed: parsed.fixed } : {}),
-          ...(parsed.svg ? { svg: parsed.svg } : {}),
-        });
-        if (!outcome) {
-          res.status(404).json({ error: 'No active scene to export.' });
+        const delivery = OutputExports.run(fluidCadServer, request, workspacePath);
+        if (delivery.ok === false) {
+          res.status(delivery.status).json(delivery.body);
           return;
         }
-        if ('reason' in outcome) {
-          res.status(outcome.status).json({ error: outcome.reason, ...(outcome.parts ? { parts: outcome.parts } : {}) });
-          return;
+        const { file, info } = delivery;
+        const headers: Record<string, string> = {};
+        if (Object.keys(info).length > 0) {
+          headers[OUTPUT_INFO_HEADER] = encodeURIComponent(JSON.stringify(info));
         }
-        const warnings = [...parsed.warnings, ...(outcome.warnings ?? [])].filter((warning) => typeof warning === 'string' && warning.length > 0);
+        if (request.output === FLAT_PATTERN_OUTPUT && typeof info.part === 'string') {
+          headers[FLAT_PART_HEADER] = encodeURIComponent(info.part);
+        }
         deliver(res, {
-          bytes: Buffer.from(typeof outcome.data === 'string' ? outcome.data : outcome.data),
-          fileName: outcome.fileName,
-          mimeType: MIME_TYPES[parsed.format],
-          warnings,
-          saveAsPath,
-          extra: { part: outcome.part },
-          headers: { [FLAT_PART_HEADER]: encodeURIComponent(outcome.part) },
+          bytes: typeof file.data === 'string' ? Buffer.from(file.data, 'utf-8') : Buffer.from(file.data),
+          fileName: file.fileName,
+          mimeType: file.mime,
+          warnings: delivery.warnings.filter((warning) => typeof warning === 'string' && warning.length > 0),
+          saveAsPath: request.saveAsPath,
+          extra: info,
+          headers,
         });
       } catch (err: any) {
         const status = err?.name === 'BuildError' || err?.name === 'FlatLayerError' ? 422 : 500;

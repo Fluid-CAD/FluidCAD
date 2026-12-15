@@ -46,6 +46,9 @@ import {
   type FlatFaceRequest,
   type FlatPatternExportRequest,
   type FlatPatternExportOutcome,
+  type OutputRunOutcome,
+  type OutputRunRequest,
+  type OutputSnapshot,
   FeatureKey,
 } from '../../../lib/dist/index.js';
 import { scanFileForParts, type PartScanResult, type ScanOptions } from '../part-catalog/scan.ts';
@@ -2616,8 +2619,46 @@ export class FluidCadServer {
         reason: "This workspace's FluidCAD engine cannot export flat patterns: it predates them. Update the fluidcad package the workspace uses.",
       };
     }
-    const baseName = basename(this.currentFileName).replace(/(\.(part|assembly|fluid))?\.js$/, '') || 'export';
-    return this.sceneManager.exportFlatPattern(scene, { ...request, baseName });
+    return this.sceneManager.exportFlatPattern(scene, { ...request, baseName: this.exportBaseName() });
+  }
+
+  /**
+   * Every output a run may name, as plain data (`SceneManager.outputs`):
+   * what `GET /api/outputs` lists. They do not depend on the scene. Null
+   * without an engine, and for one that predates outputs, which writes the
+   * flat pattern alone, through `exportFlatPattern`.
+   */
+  listOutputs(): OutputSnapshot[] | null {
+    if (!this.sceneManager || typeof this.sceneManager.outputs !== 'function') {
+      return null;
+    }
+    return this.sceneManager.outputs();
+  }
+
+  /**
+   * Output `id` written from the current scene (`SceneManager.runOutput`),
+   * its files named after the current file: the files, or why not. Null
+   * when nothing is rendered; a refusal for an engine that predates
+   * outputs (ask `listOutputs` first: it is null for one).
+   */
+  runOutput(id: string, request: Omit<OutputRunRequest, 'baseName' | 'unit'>): OutputRunOutcome | null {
+    const scene = this.currentFileName ? this.previousScenes.get(this.currentFileName) : undefined;
+    if (!scene || !this.sceneManager) {
+      return null;
+    }
+    if (typeof this.sceneManager.runOutput !== 'function') {
+      return {
+        ok: false,
+        status: 422,
+        reason: "This workspace's FluidCAD engine cannot run outputs: it predates them. Update the fluidcad package the workspace uses.",
+      };
+    }
+    return this.sceneManager.runOutput(scene, id, { ...request, baseName: this.exportBaseName() });
+  }
+
+  /** What an export of the current file is named after: the file's name without its `.part.js`, `.fluid.js` or `.js`. */
+  private exportBaseName(): string {
+    return basename(this.currentFileName ?? '').replace(/(\.(part|assembly|fluid))?\.js$/, '') || 'export';
   }
 
   /**

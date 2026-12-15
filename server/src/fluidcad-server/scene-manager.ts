@@ -10,6 +10,9 @@ import type {
   FlatPatternExportOutcome,
   FlatPatternExportRequest,
   FlatPatternView,
+  OutputRunOutcome,
+  OutputRunRequest,
+  OutputSnapshot,
   FeatureSlotRequest,
   FeatureSlotSynthesis,
   GeneratedRenderReport,
@@ -274,4 +277,12 @@ export type SceneManager = {
   query?(scene: any, id: string, args?: unknown): unknown;
   // Optional: may predate providers. The ids a query may name, sorted.
   providers?(): string[];
+  // Optional: may predate outputs. Every output a run may name, as plain
+  // data (`GET /api/outputs`), by id.
+  outputs?(): OutputSnapshot[];
+  // Optional: may predate outputs. Output `id` written from the scene, or
+  // why not (400 for a request that does not read, 422 for one the scene
+  // cannot satisfy). An engine without it still writes the flat pattern
+  // through `exportFlatPattern`.
+  runOutput?(scene: any, id: string, request: OutputRunRequest): OutputRunOutcome;
 };

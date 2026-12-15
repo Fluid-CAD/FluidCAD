@@ -4,23 +4,19 @@ import type { FlatFaceRequest } from '../../../lib/dist/features/sheet-metal/fla
 import { FlatLayers } from '../../../lib/dist/io/drawing/flat-layers.js';
 import type { FlatLayerOverrides } from '../../../lib/dist/io/drawing/flat-layers.js';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
-import { readFlatExportLayers, writeFlatExportLayers } from '../project-config.ts';
+import { writeFlatExportLayers } from '../project-config.ts';
+import { FLAT_PATTERN_OUTPUT, ProjectLayers } from './output-exports.ts';
 
 /**
- * The layer table the project saved, checked: the changes to the default
- * table, or none when the project saved none or what it saved cannot be
- * read (`problem` then says why, and the defaults are used).
+ * The layer table the project saved for the flat pattern, checked: the
+ * changes to the default table, or none when the project saved none or
+ * what it saved cannot be read (`problem` then says why, and the defaults
+ * are used). Read where the export reads it (`ProjectLayers`):
+ * `flatExport.layers`, with `outputs.flat-pattern.layers` laid over it.
  */
 export function projectFlatLayers(workspacePath: string): { layers: FlatLayerOverrides; problem: string | null } {
-  if (!workspacePath) {
-    return { layers: {}, problem: null };
-  }
-  const saved = readFlatExportLayers(workspacePath);
-  if (saved === null) {
-    return { layers: {}, problem: null };
-  }
-  const problem = FlatLayers.check(saved);
-  return problem ? { layers: {}, problem: `fluidcad.json flatExport.layers: ${problem}` } : { layers: saved as FlatLayerOverrides, problem: null };
+  const saved = ProjectLayers.of(workspacePath, FLAT_PATTERN_OUTPUT, 'layers', FlatLayers.TABLE);
+  return { layers: saved.layers as FlatLayerOverrides, problem: saved.problems.length > 0 ? saved.problems.join(' ') : null };
 }
 
 /**

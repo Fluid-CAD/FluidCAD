@@ -508,6 +508,26 @@ export function readFlatExportLayers(workspacePath: string): unknown {
 }
 
 /**
+ * The layer table the project saved for output `outputId` — the changes to
+ * the output's default table, by kind of line — as `fluidcad.json` holds
+ * it under `outputs`:
+ *
+ * ```json
+ * { "outputs": { "flat-pattern": { "layers": { "outer": { "name": "CUT" } } } } }
+ * ```
+ *
+ * Read as it is written, like {@link readFlatExportLayers}; the flat
+ * pattern's older place (`flatExport.layers`) is that function's. Null
+ * when the project saved none.
+ */
+export function readOutputLayers(workspacePath: string, outputId: string): unknown {
+  const record = readConfigRecord(workspacePath);
+  const outputs = record ? asRecord(record.outputs) : null;
+  const output = outputs && Object.hasOwn(outputs, outputId) ? asRecord(outputs[outputId]) : null;
+  return output && output.layers !== undefined ? output.layers : null;
+}
+
+/**
  * Whether the project lets its HTML views (the Page panel) load scripts,
  * styles, pictures and fonts over `https:`, as `fluidcad.json` says:
  *

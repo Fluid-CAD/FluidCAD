@@ -29,12 +29,15 @@ import { FileImport, type ImportContents } from "./io/file-import.js";
 import { BuildError } from "./common/build-error.js";
 import { FileExport } from "./io/file-export.js";
 import type { ExportOptions, ExportResult, FlatExportOptions } from "./io/file-export.js";
-import { FlatFaceRequestError, FlatFaceRequests, type FlatFaceRequest } from "./features/sheet-metal/flat-face-request.js";
-import { FlatPatterns, type PartFlat } from "./features/sheet-metal/flat-pattern-service.js";
+import type { FlatFaceRequest } from "./features/sheet-metal/flat-face-request.js";
 import type { FlatPatternView } from "./features/sheet-metal/flat-pattern-view.js";
 // Loading it registers the `flat-patterns` provider, so it is there before any query.
 import { flatPatternsProvider, FlatPatternsQuery } from "./features/sheet-metal/flat-patterns-provider.js";
+// Loading it registers the `flat-pattern` output, which writes from that provider.
+import { flatPatternOutput } from "./features/sheet-metal/flat-pattern-output.js";
 import { Providers } from "./sdk/provider-registry.js";
+import { Outputs, type OutputRequest } from "./sdk/output-registry.js";
+import { OutputRefusal, UnknownOutputError, type OutputFile, type OutputSnapshot } from "./sdk/output.js";
 import { collectAssemblyExportTree, exportAssemblyTree } from "./io/assembly-export/index.js";
 import type { AssemblyExportOptions, AssemblyExportPose, AssemblyExportPosesSource } from "./io/assembly-export/index.js";
 import type { StepFileUnits } from "./oc/step-units.js";
@@ -686,57 +689,73 @@ class SceneManager {
     return Providers.list().map(provider => provider.id);
   }
 
+  /** Every output a run may name, as plain data, by id: what `GET /api/outputs` lists. */
+  outputs(): OutputSnapshot[] {
+    return Outputs.list();
+  }
+
   /**
-   * One sheet metal part's flat pattern as a DXF or SVG (`FileExport.
-   * exportFlat`), named `<baseName>-flat.<format>`, or
+   * Output `id` written from `scene` (`Outputs.run`): the request's format,
+   * arguments and options (parsed JSON), its files named after
+   * `request.baseName`, their numbers in `request.unit` or else the
+   * scene's. A request the output refuses comes back as why: a 400 for one
+   * that does not read (an output nobody registered, with the `outputs`
+   * there are in `details`; a format it does not write; arguments or
+   * options it cannot use), a 422 for one the scene cannot satisfy (a part
+   * that cannot be unfolded). `details` holds what goes back beside the
+   * message, such as the `parts` there are.
+   */
+  runOutput(scene: Scene, id: string, request: OutputRunRequest): OutputRunOutcome {
+    try {
+      const { unit, ...run } = request;
+      return { ok: true, ...Outputs.run(scene, unit ?? scene.unit, id, run) };
+    } catch (error) {
+      if (error instanceof UnknownOutputError) {
+        return { ok: false, status: 400, reason: error.message, details: { outputs: error.known } };
+      }
+      if (error instanceof OutputRefusal) {
+        return { ok: false, status: error.status, reason: error.message, ...(Object.keys(error.details).length > 0 ? { details: error.details } : {}) };
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * One sheet metal part's flat pattern as a DXF or SVG: the `flat-pattern`
+   * output's run (`runOutput`), in the shape this method has always
+   * answered. Named `<baseName>-flat.<format>`, or
    * `<baseName>-<part>-flat.<format>` when the scene has several. A part
    * that cannot be unfolded is refused with the engine's reason.
    */
   exportFlatPattern(scene: Scene, request: FlatPatternExportRequest): FlatPatternExportOutcome {
-    // A picked face is on the part exported, whatever part it names itself.
-    const fixed = request.fixed === undefined
-      ? []
-      : [FlatFaceRequests.isRef(request.fixed) ? request.fixed : { ...request.fixed, ...(request.part !== undefined ? { part: request.part } : {}) }];
-    let parts: PartFlat[];
-    try {
-      parts = FlatPatterns.of(scene, fixed);
-    } catch (error) {
-      if (error instanceof FlatFaceRequestError) {
-        return { ok: false, status: 400, reason: error.message, ...(error.parts ? { parts: error.parts } : {}) };
-      }
-      throw error;
-    }
-    const labels = parts.map(part => part.label);
-    if (parts.length === 0) {
-      return { ok: false, status: 400, reason: 'This model has no sheet metal part to unfold.' };
-    }
-    let at = 0;
-    if (request.part !== undefined) {
-      at = FlatPatterns.indexOf(parts, request.part);
-      if (at < 0) {
-        return { ok: false, status: 400, reason: `No sheet metal part "${request.part}". The parts are: ${labels.join(', ')}.`, parts: labels };
-      }
-    } else if (parts.length > 1) {
+    const page = request.format === 'svg' ? request.svg ?? {} : {};
+    const outcome = this.runOutput(scene, flatPatternOutput.id, {
+      format: request.format,
+      baseName: request.baseName,
+      ...(request.unit !== undefined ? { unit: request.unit } : {}),
+      args: {
+        ...(request.part !== undefined ? { part: request.part } : {}),
+        ...(request.fixed !== undefined ? { fixed: request.fixed } : {}),
+      },
+      options: { ...(request.layers !== undefined ? { layers: request.layers } : {}), ...page },
+    });
+    if (outcome.ok === false) {
+      const parts = outcome.details?.parts;
       return {
-        ok: false, status: 400,
-        reason: `This model has ${parts.length} sheet metal parts; say which to export (part): ${labels.join(', ')}.`,
-        parts: labels,
+        ok: false,
+        status: outcome.status,
+        reason: outcome.reason,
+        ...(Array.isArray(parts) ? { parts: parts as string[] } : {}),
       };
     }
-    const part = parts[at];
-    if (request.fixed !== undefined && !part.explicit) {
-      // The face named is on no wall of this part: an export never falls back to another face in silence.
-      return {
-        ok: false, status: 422,
-        reason: `The face chosen to lie on the bench is not on ${labels[at]} any more. Choose it again, or leave it out to unfold about the first wall.`,
-      };
-    }
-    if (!part.pattern) {
-      return { ok: false, status: 422, reason: part.error?.message ?? 'This part cannot be unfolded.' };
-    }
-    const fileName = FileExport.flatFileName(request.baseName, parts.length > 1 ? labels[at] : null, request.format);
-    const result = FileExport.exportFlat(part.pattern, { ...request, unit: request.unit ?? scene.unit }, fileName);
-    return { ok: true, part: labels[at], ...result };
+    const [file] = outcome.files;
+    return {
+      ok: true,
+      part: String(outcome.info.part),
+      data: file.data,
+      fileName: file.fileName,
+      ...(outcome.warnings.length > 0 ? { warnings: outcome.warnings } : {}),
+    };
   }
 
   /**
@@ -1047,6 +1066,24 @@ export type FlatPatternExportRequest = FlatExportOptions & { part?: string; fixe
 export type FlatPatternExportOutcome =
   | (ExportResult & { ok: true; part: string })
   | { ok: false; status: 400 | 422; reason: string; parts?: string[] };
+
+/**
+ * One run of an output (`SceneManager.runOutput`): the format to write,
+ * the arguments and options as the request sent them (parsed JSON), the
+ * name the files are named after (the model's file name), and the unit
+ * their numbers are in (the scene's when left out).
+ */
+export type OutputRunRequest = OutputRequest & { unit?: LengthUnit };
+
+/**
+ * An output written — its files, what to tell the user about them, and the
+ * facts that go back beside them (`info`: the part a flat pattern unfolded)
+ * — or refused with why: a 400 for a request that does not read, a 422 for
+ * one the scene cannot satisfy, with `details` to send beside the message.
+ */
+export type OutputRunOutcome =
+  | { ok: true; files: OutputFile[]; warnings: string[]; info: Record<string, unknown> }
+  | { ok: false; status: 400 | 422; reason: string; details?: Record<string, unknown> };
 
 /** A feature that holds a face or an edge in one of its buckets (see SceneManager.getShapeOwners). */
 export type ShapeOwner = { id: string; type: string; uniqueType: string; name: string };

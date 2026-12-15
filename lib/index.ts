@@ -268,7 +268,8 @@ export type { FlatLayerOverride, FlatLayerOverrides, FlatLayerRow, FlatLineKind,
 export { Aci } from './io/drawing/aci.js';
 export type { FlatPatternView, FlatWallView, FlatBendView, FlatPoint } from './features/sheet-metal/flat-pattern-view.js';
 export type { FlatFacePick, FlatFaceRef, FlatFaceRequest } from './features/sheet-metal/flat-face-request.js';
-export type { FlatPatternExportRequest, FlatPatternExportOutcome } from './scene-manager.js';
+export type { FlatPatternExportRequest, FlatPatternExportOutcome, OutputRunRequest, OutputRunOutcome } from './scene-manager.js';
+export type { OutputFile, OutputScene, OutputSnapshot, OutputOptionSnapshot, LayerTableOptionSnapshot } from './sdk/output.js';
 export { STANDARD_PLANES, isStandardPlane, standardPlaneView } from './math/plane.js';
 export type { StandardPlane, StandardView } from './math/plane.js';
 export type {

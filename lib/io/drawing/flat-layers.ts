@@ -290,6 +290,27 @@ export class FlatLayers {
   }
 
   /**
+   * `layers` with both bend lines of the flat pattern written (`on`) or
+   * left out, whatever the rows said: what the flat pattern output's
+   * `bendLines` option and the CLI's `--bend-lines` do.
+   */
+  static withBendLines(layers: FlatLayerOverrides | null | undefined, on: boolean): FlatLayerOverrides {
+    return FlatLayers.merge(layers, { 'bend-up': { export: on }, 'bend-down': { export: on } });
+  }
+
+  /**
+   * The table a listing describes (`GET /api/outputs` lists a layer table
+   * option as its default rows, each with its label): what `check`,
+   * `parseOption` and `merge` take for that output's table.
+   */
+  static tableOf(rows: readonly (LayerRow & { label: string })[]): LayerTable {
+    return {
+      defaults: rows.map(({ label: _label, ...row }) => row),
+      labels: Object.fromEntries(rows.map(row => [row.kind, row.label])),
+    };
+  }
+
+  /**
    * The flat pattern's table, as the default of a method generic in its
    * kinds: a caller that passes no table gets the default kinds too
    * (`FlatLineKind`), so the cast holds.

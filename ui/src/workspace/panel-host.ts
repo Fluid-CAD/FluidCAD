@@ -1,9 +1,10 @@
 import type { LiveHighlight } from '../scene/live-highlight';
 import type { SubSelection } from '../types';
+import type { CommandHandle, CommandRegistry, CommandSpec } from './commands';
 import { PanelFrame } from './panel-frame';
 import type {
-  PanelContext, PanelHandle, PanelInstance, PanelLauncher, PanelModule, PanelPickRequest, PanelPickSession,
-  PanelSceneKind, PanelSceneRender, PanelSlot, PanelSpec,
+  PanelCommandSpec, PanelContext, PanelHandle, PanelInstance, PanelLauncher, PanelModule, PanelPickRequest,
+  PanelPickSession, PanelSceneKind, PanelSceneRender, PanelSlot, PanelSpec,
 } from './panel';
 
 /** What the host needs of the page around it. */
@@ -26,6 +27,13 @@ export type PanelHostEnv = {
    * opened, closed or was resized.
    */
   refitModel?: (coverLeft: number) => void;
+  /**
+   * The page's commands. Given, each panel's buttons ({@link PanelSpec.commands})
+   * are registered there as `<panel id>.<command id>` and drawn from there:
+   * Quick Find lists them while the panel is open, and a shortcut one
+   * declares runs it then.
+   */
+  commands?: CommandRegistry;
 };
 
 /** What is remembered of a panel per workspace. */
@@ -89,6 +97,9 @@ const BOTTOM_SEAT = 'bottom-[calc(var(--fluidcad-scene-bottom,0px)+var(--fluidca
  * A panel may take the viewport's clicks ({@link PanelContext.model}`.pick`):
  * the host shows the hint, ends the pick on Esc, and the page asks
  * {@link isPicking} before its own tools get a click.
+ *
+ * With the page's commands ({@link PanelHostEnv.commands}) a panel's title
+ * bar buttons are commands, offered while it is open and removed with it.
  */
 export class PanelHost {
   private readonly entries: HostedPanel[] = [];
@@ -131,7 +142,7 @@ export class PanelHost {
     if (this.entries.some(entry => entry.spec.id === spec.id)) {
       throw new Error(`A panel "${spec.id}" is already registered.`);
     }
-    const entry = new HostedPanel(this, this.env.container, spec);
+    const entry = new HostedPanel(this, this.env.container, spec, this.env.commands);
     if (spec.slot === 'bottom') {
       PanelHost.seatBottom(entry.frame.root);
     } else {
@@ -145,6 +156,25 @@ export class PanelHost {
       }
     });
     return entry as unknown as PanelHandle<I>;
+  }
+
+  /**
+   * A panel's button as a command of the page: `<panel id>.<command id>`,
+   * listed in Quick Find as "<panel title>: <label>" ("Flat pattern: Fit"),
+   * its tooltip the button's, under the panel's title as its bench.
+   */
+  static commandSpec(panel: PanelSpec, command: PanelCommandSpec): CommandSpec {
+    return {
+      id: PanelFrame.commandId(panel.id, command.id),
+      title: `${panel.title}: ${command.label ?? command.title}`,
+      tip: command.title,
+      icon: command.icon,
+      toolbar: PanelFrame.toolbarOf(panel.id),
+      bench: panel.title,
+      ...(command.toggle ? { toggle: true } : {}),
+      ...(command.keywords ? { keywords: command.keywords } : {}),
+      ...(command.shortcut ? { shortcut: command.shortcut } : {}),
+    };
   }
 
   /**
@@ -279,6 +309,7 @@ export class PanelHost {
     }
     entry.instance.dispose?.();
     entry.frame.dispose();
+    entry.removeCommands();
     this.entries.splice(this.entries.indexOf(entry), 1);
     if (entry.launcher) {
       entry.launcher.onClick = undefined;
@@ -519,7 +550,7 @@ export class PanelHost {
   }
 }
 
-/** A registered panel: its frame, what is remembered of it, and the handle and context it is known by. */
+/** A registered panel: its frame, its commands, what is remembered of it, and the handle and context it is known by. */
 class HostedPanel implements PanelHandle {
   readonly frame: PanelFrame;
   instance!: PanelInstance;
@@ -528,10 +559,36 @@ class HostedPanel implements PanelHandle {
   launcher: PanelLauncher | null = null;
   memory: PanelMemory;
   memoryKey: string | null = null;
+  /** Its buttons as commands of the page; none without the page's commands. */
+  private commands: CommandHandle[] = [];
 
-  constructor(private readonly host: PanelHost, container: HTMLElement, readonly spec: PanelSpec) {
-    this.frame = new PanelFrame(container, spec, () => this.setOpen(false));
+  constructor(private readonly host: PanelHost, container: HTMLElement, readonly spec: PanelSpec, registry?: CommandRegistry) {
+    // The commands first: the frame draws its buttons from them.
+    if (registry && spec.chrome !== 'none') {
+      try {
+        for (const command of spec.commands ?? []) {
+          this.commands.push(registry.register(PanelHost.commandSpec(spec, command), {
+            // The panel's handler, which the frame holds: a press, Quick Find and the keys all land there.
+            run: () => this.frame.runCommand(command.id),
+            isAvailable: () => this.opened,
+          }));
+        }
+      } catch (error) {
+        // A shortcut another command holds: none of the panel's commands stay.
+        this.removeCommands();
+        throw error;
+      }
+    }
+    this.frame = new PanelFrame(container, spec, () => this.setOpen(false), registry);
     this.memory = HostedPanel.defaults(spec);
+  }
+
+  /** Take its commands off the page. */
+  removeCommands(): void {
+    for (const command of this.commands) {
+      command.remove();
+    }
+    this.commands = [];
   }
 
   static defaults(spec: PanelSpec): PanelMemory {

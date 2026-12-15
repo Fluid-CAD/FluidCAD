@@ -4,12 +4,13 @@ import type { Navbar } from '../../ui/navbar';
 import type { NavbarMode } from '../../ui/navbar/navbar';
 import { ICON_IMG_FALLBACK } from '../../ui/object-icons';
 import { showPopupMenu } from '../../ui/popup-menu';
-import { isShownOnBar, toolIndex, type QuickFindTool } from '../../ui/quick-find/tool-index';
+import { isShownOnBar } from '../../ui/quick-find/tool-index';
 import type { ToolbarPins } from '../../ui/toolbar-pins';
 import {
   TOOLBAR_BTN_ACTIVE, TOOLBAR_BTN_BASE, TOOLBAR_BTN_DISABLED, TOOLBAR_BTN_ICON, TOOLBAR_BTN_LABEL,
 } from '../../ui/toolbar-styles';
 import { viewportChrome } from '../../ui/viewport-chrome';
+import { commandRegistry, type CommandHandle, type CommandRegistry, type CommandSpec } from '../../workspace/commands';
 import type { FeatureLauncher } from './feature-button';
 import type { SketchHideable } from './finish-sketch-button';
 
@@ -39,13 +40,15 @@ export type ToolMenuButtonOptions = {
   pins?: ToolbarPins;
   /** What the dropdown says with every entry pinned to the toolbar. */
   allPinnedText?: string;
+  /** Where its tools are registered as commands (default the page's {@link commandRegistry}). */
+  commands?: CommandRegistry;
 };
 
 /** Where a {@link ToolMenu} sits, what it says, and how Quick Find lists its tools. */
 export type ToolMenuOptions = ToolMenuButtonOptions & {
   /** The Quick Find bench its tools list under: `'Curves'`, `'Surfaces'`. */
   bench: string;
-  /** The Quick Find id's head: `<prefix>:<cell id>` (`'part'` for built-in tools). */
+  /** The command id's head, and Quick Find's: `<prefix>:<cell id>` (`'part'` for built-in tools). */
   quickFindPrefix: string;
 };
 
@@ -116,6 +119,10 @@ const GAP = 6;
  * dialog drives it as it would its own toolbar button — and once the tool
  * is pinned to the toolbar, it is one, on the bar: a right-click there
  * unpins it. In the grid a pin at its corner pins it.
+ *
+ * The tool is a command ({@link CommandRegistry}): what the dialog sets on
+ * the cell — greyed, refused, armed — the cell sets on its command, which
+ * Quick Find shows.
  */
 export class ToolMenuCell<S extends ToolMenuCellLook = ToolMenuCellSpec> implements FeatureLauncher {
   onClick?: () => void;
@@ -132,6 +139,8 @@ export class ToolMenuCell<S extends ToolMenuCellLook = ToolMenuCellSpec> impleme
   /** Why the part at hand cannot take the tool ({@link setBlocked}); null while it can. */
   private _blocked: string | null = null;
   private _pinned = false;
+  /** The command the tool is, once its menu registered it. */
+  private _command: CommandHandle | null = null;
 
   constructor(
     readonly spec: S,
@@ -187,6 +196,17 @@ export class ToolMenuCell<S extends ToolMenuCellLook = ToolMenuCellSpec> impleme
     return this._pinned;
   }
 
+  /** The command the tool is registered as; null before its menu lists it. */
+  get command(): CommandHandle | null {
+    return this._command;
+  }
+
+  /** Mirror the cell's state into `command` from now on: the menu that lists the cell registered it. */
+  bindCommand(command: CommandHandle): void {
+    this._command = command;
+    this.syncCommand();
+  }
+
   /**
    * Wear the toolbar button's look (pinned to the bar) or the grid cell's;
    * `pinnable` says whether the grid cell shows its pin (an entry with no
@@ -221,6 +241,7 @@ export class ToolMenuCell<S extends ToolMenuCellLook = ToolMenuCellSpec> impleme
     }
     this._active = active;
     this.syncClass();
+    this.syncCommand();
     this.events.activeChange();
   }
 
@@ -231,6 +252,7 @@ export class ToolMenuCell<S extends ToolMenuCellLook = ToolMenuCellSpec> impleme
     this._unavailable = disabled;
     this.button.disabled = this.disabled;
     this.syncClass();
+    this.syncCommand();
   }
 
   setBlocked(reason: string | null): void {
@@ -241,11 +263,30 @@ export class ToolMenuCell<S extends ToolMenuCellLook = ToolMenuCellSpec> impleme
     this.button.disabled = this.disabled;
     this.syncClass();
     this.syncTip();
+    this.syncCommand();
   }
 
   /** Take the cell out of the menu for good. */
   remove(): void {
     this.events.remove(this);
+  }
+
+  /**
+   * Why the command is refused, as Quick Find says it: the reason the cell
+   * was blocked for, null while it is not.
+   */
+  protected commandBlocked(): string | null {
+    return this._blocked;
+  }
+
+  /** The cell's state on its command: greyed by its dialog or its spec, refused, armed. */
+  protected syncCommand(): void {
+    if (!this._command) {
+      return;
+    }
+    this._command.setEnabled(this.spec.disabled !== true && !this._unavailable);
+    this._command.setBlocked(this.commandBlocked());
+    this._command.setPressed(this._active);
   }
 
   protected syncClass(): void {
@@ -282,7 +323,8 @@ export class ToolMenuCell<S extends ToolMenuCellLook = ToolMenuCellSpec> impleme
  * or a wheel anywhere else, and whenever a dialog opens; it leaves the bar
  * while a sketch is up
  * ({@link setSketchHidden}), and reads as armed while one of its tools'
- * dialogs is open. Each cell is in Quick Find for as long as it is listed.
+ * dialogs is open. Each cell is a command ({@link CommandRegistry}) for as
+ * long as it is listed, and so in Quick Find.
  *
  * Given the toolbar's pins ({@link ToolMenuButtonOptions.pins}), each cell
  * carries a pin: a pinned tool leaves the dropdown for a button on the bar
@@ -313,8 +355,8 @@ export abstract class ToolMenuBase<S extends ToolMenuCellLook, C extends ToolMen
   /** The toolbar's pins; null for a menu whose cells don't pin. */
   protected readonly pins: ToolbarPins | null;
   protected sketchHidden = false;
-  /** Each cell's exit from the Quick Find index. */
-  private readonly unindex = new Map<C, () => void>();
+  /** Where the cells are registered as commands. */
+  private readonly commands: CommandRegistry;
   private opened = false;
   /** The dialogs open when the dropdown opened — one more closes it. */
   private dialogsAtOpen: ReadonlySet<string> = new Set();
@@ -327,6 +369,7 @@ export abstract class ToolMenuBase<S extends ToolMenuCellLook, C extends ToolMen
       ?? 'Every tool here is pinned to the toolbar. Right-click a pinned tool to unpin it.';
     this.gridClass = GRIDS[options.columns ?? 2];
     this.pins = options.pins ?? null;
+    this.commands = options.commands ?? commandRegistry;
     const group = navbar.getGroup(this.groupKey)
       ?? navbar.addGroup(this.groupKey, { visible: false, mode: this.mode, before: options.before });
     this.host = group;
@@ -371,7 +414,8 @@ export abstract class ToolMenuBase<S extends ToolMenuCellLook, C extends ToolMen
 
   /**
    * List a tool; the cell stays until its `remove()`. The cell is the
-   * launcher a dialog service opens from.
+   * launcher a dialog service opens from, and the tool a command: run from
+   * Quick Find (or its shortcut) it does what a click on the cell does.
    */
   add(spec: S): C {
     const cell = this.createCell(spec, {
@@ -387,7 +431,13 @@ export abstract class ToolMenuBase<S extends ToolMenuCellLook, C extends ToolMen
       } : {}),
     });
     this.cells.push(cell);
-    this.unindex.set(cell, toolIndex.register(this.quickFindEntry(cell)));
+    cell.bindCommand(this.commands.register(this.commandSpec(cell), {
+      run: () => {
+        this.close();
+        cell.onClick?.();
+      },
+      isAvailable: () => this.cellShown(cell),
+    }));
     this.layout();
     return cell;
   }
@@ -479,8 +529,8 @@ export abstract class ToolMenuBase<S extends ToolMenuCellLook, C extends ToolMen
   /** The cell for `spec`, wired to `events`. */
   protected abstract createCell(spec: S, events: ToolMenuCellEvents<ToolMenuCell<S>>): C;
 
-  /** How Quick Find lists a cell. */
-  protected abstract quickFindEntry(cell: C): QuickFindTool;
+  /** The command a cell is: its id, and how Quick Find lists it. */
+  protected abstract commandSpec(cell: C): CommandSpec;
 
   /** Order the cells and fill the dropdown, then bring the button in line with them. */
   protected abstract layout(): void;
@@ -566,8 +616,7 @@ export abstract class ToolMenuBase<S extends ToolMenuCellLook, C extends ToolMen
       return;
     }
     this.cells.splice(index, 1);
-    this.unindex.get(cell)?.();
-    this.unindex.delete(cell);
+    cell.command?.remove();
     cell.el.remove();
     this.layout();
   }
@@ -645,22 +694,15 @@ export class ToolMenu extends ToolMenuBase<ToolMenuCellSpec, ToolMenuCell> {
     return new ToolMenuCell(spec, spec.id, events);
   }
 
-  protected quickFindEntry(cell: ToolMenuCell): QuickFindTool {
+  protected commandSpec(cell: ToolMenuCell): CommandSpec {
     const { spec } = cell;
     return {
       id: `${this.quickFindPrefix}:${spec.id}`,
-      label: spec.label,
+      title: spec.label,
       tip: spec.description ?? spec.tip,
-      bench: this.bench,
       iconSrc: spec.iconSrc,
-      isAvailable: () => this.cellShown(cell),
-      isDisabled: () => cell.disabled,
-      disabledReason: () => cell.blockedReason,
-      isActive: () => cell.active,
-      run: () => {
-        this.close();
-        cell.onClick?.();
-      },
+      toolbar: this.groupKey,
+      bench: this.bench,
     };
   }
 

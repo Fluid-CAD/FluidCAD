@@ -74,6 +74,7 @@ import { SheetMetalToolLock } from './interactive/create-feature/sheet-metal-too
 import { FLAT_PANEL } from './interactive/flat-view/flat-view-pane';
 import { FlatViewService } from './interactive/flat-view/flat-view-service';
 import { PanelHost } from './workspace/panel-host';
+import { commandRegistry } from './workspace/commands';
 import type { PanelHandle } from './workspace/panel';
 import { TabFeatureService, type TabPlace } from './interactive/create-feature/tab-service';
 import { FlangeFeatureService } from './interactive/create-feature/flange-service';
@@ -3181,6 +3182,7 @@ const sheetMetalWallToolLock = new SheetMetalToolLock(
 );
 // The workspace's panels: each beside the model with its own title bar and
 // buttons, seated, opened and remembered by the host (docs/workspace-panels-plan.md).
+// The buttons are the page's commands, in Quick Find while their panel is open.
 const panelHost = new PanelHost({
   container,
   scene: document.getElementById('fluidcad-scene') ?? container,
@@ -3188,6 +3190,7 @@ const panelHost = new PanelHost({
   sceneKind: () => sceneDocument.current?.kind ?? null,
   workspaceKey: () => workspaceRoot(),
   refitModel: (coverLeft) => viewer.fitViewBeside(coverLeft),
+  commands: commandRegistry,
 });
 // The flat pattern of the sheet metal parts on screen, in a panel beside the
 // model (under it on a narrow window) with the bend table; its cell toggles it.
@@ -3544,6 +3547,12 @@ const quickFind = new QuickFindPopover({
 });
 globalShortcuts.register('s', () => quickFind.toggleAtPointer(), { when: () => !sketchService.chordsActive });
 sketchService.registerShortcut('s', () => quickFind.toggleAtPointer());
+// The commands' own keys (the toolbar dropdowns' tools, the panels' buttons)
+// live on the same page manager; a letter stands down while the sketch
+// chords are live, as `s` does. A command of one bench is offered on that
+// bench only.
+commandRegistry.bindShortcuts(globalShortcuts, { chordsWhen: () => !sketchService.chordsActive });
+commandRegistry.setContext(() => currentRail?.kind ?? null);
 // The mouse's way in: a toolbar group of its own, just before the Part
 // button (`Undo Redo | Find | Part | Sketch …`). `mode: 'all'` keeps it in
 // both benches and `immune` keeps it reachable while the sketch toolbar owns

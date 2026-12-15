@@ -236,6 +236,28 @@ describe('ShortcutManager registration', () => {
     m.register('mod+shift+z', () => {});
     expect(m.bindings().sort()).toEqual(['c', 'ca', 'mod+shift+z']);
   });
+
+  it('a binding taken out frees its keys, and taking it out twice does nothing to the next one', () => {
+    const fired: string[] = [];
+    const m = make();
+    const offChord = m.register('c', () => fired.push('c'));
+    const offCombo = m.register('mod+e', () => fired.push('mod+e'));
+    m.enable();
+    offChord();
+    offCombo();
+    press('c');
+    press('e', { ctrlKey: true });
+    expect(fired).toEqual([]);
+    expect(m.bindings()).toEqual([]);
+
+    m.register('c', () => fired.push('c again'));
+    m.register('mod+e', () => fired.push('mod+e again'));
+    offChord();
+    offCombo();
+    press('c');
+    press('e', { ctrlKey: true });
+    expect(fired).toEqual(['c again', 'mod+e again']);
+  });
 });
 
 describe('formatShortcut', () => {

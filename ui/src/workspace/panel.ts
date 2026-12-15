@@ -24,16 +24,27 @@ export type PanelSlot = 'split' | 'bottom';
 /** The kinds of scene a panel can apply to. */
 export type PanelSceneKind = 'part' | 'assembly';
 
-/** A button of a panel's title bar, declared so it shows before the panel's code runs. */
+/**
+ * A button of a panel's title bar, declared so it shows before the panel's
+ * code runs. With the page's commands (`PanelHostEnv.commands`) it is the
+ * command `<panel id>.<id>`, in Quick Find as "<panel title>: <label>"
+ * while the panel is open.
+ */
 export type PanelCommandSpec = {
   /** Unique in the panel; the button's `data-ref`. */
   id: string;
   /** The tooltip. */
   title: string;
+  /** Its short name, after the panel's title in Quick Find ("Fit"); default the tooltip. */
+  label?: string;
   /** SVG markup. */
   icon: string;
   /** A button that stays pressed: `aria-pressed` follows {@link PanelCommand.setPressed}. */
   toggle?: boolean;
+  /** More words Quick Find finds it by. */
+  keywords?: readonly string[];
+  /** Keys that run it while the panel is open (a letter chord or a modifier combo). */
+  shortcut?: string;
 };
 
 /** What a panel declares of itself. */

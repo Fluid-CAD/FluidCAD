@@ -1,4 +1,5 @@
 import { ICON_CLOSE } from '../ui/icons';
+import type { CommandRegistry } from './commands';
 import type { PanelCommand, PanelSpec, PanelSurface } from './panel';
 
 const BUTTON = 'btn btn-ghost btn-square btn-xs shrink-0 text-base-content/60 hover:text-base-content';
@@ -9,6 +10,12 @@ const BUTTON = 'btn btn-ghost btn-square btn-xs shrink-0 text-base-content/60 ho
  * body the panel fills. Pure DOM, hidden until {@link setVisible}; where it
  * sits, and over what, is the host's to say.
  *
+ * Given the page's commands, the buttons are the commands whose toolbar is
+ * the panel's (`panel:<id>`; the host registers the spec's there as
+ * `<panel id>.<command id>`): a press runs the command, and each button
+ * shows its command's state, whoever set it. Without, each button is the
+ * frame's own.
+ *
  * With `chrome: 'none'` the frame is the body alone, with no surface of its
  * own: the panel draws everything, its close button too.
  */
@@ -16,9 +23,21 @@ export class PanelFrame implements PanelSurface {
   readonly root: HTMLDivElement;
   readonly header: HTMLElement;
   readonly body: HTMLElement;
-  private readonly commands = new Map<string, FrameCommand>();
+  /** The buttons, by their `data-ref`. */
+  private readonly commands = new Map<string, FrameCommand | RegisteredButton>();
+  private readonly unsubscribe: () => void = () => {};
 
-  constructor(host: HTMLElement, readonly spec: PanelSpec, onClose: () => void = () => {}) {
+  /** The toolbar a panel's commands name: `panel:<panel id>`. */
+  static toolbarOf(panelId: string): string {
+    return `panel:${panelId}`;
+  }
+
+  /** The command id of a panel's button: `<panel id>.<command id>`. */
+  static commandId(panelId: string, commandId: string): string {
+    return `${panelId}.${commandId}`;
+  }
+
+  constructor(host: HTMLElement, readonly spec: PanelSpec, onClose: () => void = () => {}, registry?: CommandRegistry) {
     this.root = document.createElement('div');
     this.root.className = 'fluidcad-panel absolute hidden flex flex-col select-none';
     this.root.dataset.ref = 'panel';
@@ -46,13 +65,38 @@ export class PanelFrame implements PanelSurface {
     this.header = this.root.querySelector<HTMLElement>('[data-ref="panel-header"]')!;
     this.body = PanelFrame.bodyElement();
     this.root.appendChild(this.body);
-    for (const command of spec.commands ?? []) {
-      const button = PanelFrame.button(command.id, command.title, command.icon);
-      if (command.toggle) {
-        button.setAttribute('aria-pressed', 'false');
+    if (registry) {
+      const toolbar = PanelFrame.toolbarOf(spec.id);
+      const prefix = PanelFrame.commandId(spec.id, '');
+      const buttons: RegisteredButton[] = [];
+      for (const command of registry.list()) {
+        if (command.toolbar !== toolbar) {
+          continue;
+        }
+        const ref = command.id.startsWith(prefix) ? command.id.slice(prefix.length) : command.id;
+        const tip = command.tip ?? command.title;
+        const button = PanelFrame.button(ref, tip, command.icon ?? '');
+        bar.appendChild(button);
+        const registered = new RegisteredButton(button, registry, command.id, tip, command.toggle === true);
+        buttons.push(registered);
+        this.commands.set(ref, registered);
       }
-      bar.appendChild(button);
-      this.commands.set(command.id, new FrameCommand(button, command.toggle === true));
+      const sync = () => {
+        for (const button of buttons) {
+          button.sync();
+        }
+      };
+      this.unsubscribe = registry.subscribe(sync);
+      sync();
+    } else {
+      for (const command of spec.commands ?? []) {
+        const button = PanelFrame.button(command.id, command.title, command.icon);
+        if (command.toggle) {
+          button.setAttribute('aria-pressed', 'false');
+        }
+        bar.appendChild(button);
+        this.commands.set(command.id, new FrameCommand(button, command.toggle === true));
+      }
     }
     const close = PanelFrame.button('close', spec.closeTitle ?? `Close ${spec.title}`, ICON_CLOSE);
     close.addEventListener('click', () => onClose());
@@ -76,7 +120,16 @@ export class PanelFrame implements PanelSurface {
     return command;
   }
 
+  /**
+   * What the button `id` does, run from anywhere: the handler the panel
+   * gave it ({@link PanelCommand.onRun}). The host's command runs this.
+   */
+  runCommand(id: string): void {
+    this.commands.get(id)?.fire();
+  }
+
   dispose(): void {
+    this.unsubscribe();
     this.root.remove();
   }
 
@@ -98,11 +151,16 @@ export class PanelFrame implements PanelSurface {
   }
 }
 
+/** A button that is the frame's own: a press runs the panel's handler. */
 class FrameCommand implements PanelCommand {
   private handler: (() => void) | null = null;
 
   constructor(private readonly button: HTMLButtonElement, private readonly toggle: boolean) {
-    button.addEventListener('click', () => this.handler?.());
+    button.addEventListener('click', () => this.fire());
+  }
+
+  fire(): void {
+    this.handler?.();
   }
 
   onRun(handler: () => void): void {
@@ -118,5 +176,55 @@ class FrameCommand implements PanelCommand {
 
   setHidden(hidden: boolean): void {
     this.button.classList.toggle('hidden', hidden);
+  }
+}
+
+/**
+ * A button that is a command of the page: a press runs the command, and the
+ * button shows the command's state — hidden, refused (its reason the
+ * tooltip), pressed. The panel drives it through the command, so Quick Find
+ * and a shortcut see what the button shows. The handler the panel gives
+ * ({@link onRun}) is what the command runs, through the host.
+ */
+class RegisteredButton implements PanelCommand {
+  private handler: (() => void) | null = null;
+
+  constructor(
+    private readonly button: HTMLButtonElement,
+    private readonly registry: CommandRegistry,
+    private readonly id: string,
+    private readonly tip: string,
+    private readonly toggle: boolean,
+  ) {
+    button.addEventListener('click', () => this.registry.get(this.id)?.run());
+  }
+
+  fire(): void {
+    this.handler?.();
+  }
+
+  onRun(handler: () => void): void {
+    this.handler = handler;
+  }
+
+  setPressed(pressed: boolean): void {
+    this.registry.get(this.id)?.setPressed(pressed);
+  }
+
+  setHidden(hidden: boolean): void {
+    this.registry.get(this.id)?.setHidden(hidden);
+  }
+
+  /** Show the command as it is now; a command gone from the page takes its button with it. */
+  sync(): void {
+    const command = this.registry.get(this.id);
+    const pressed = command?.pressed === true;
+    this.button.classList.toggle('hidden', !command || command.hidden);
+    this.button.disabled = !command || !command.enabled || command.blocked !== null;
+    this.button.title = command?.blocked ?? this.tip;
+    if (this.toggle) {
+      this.button.setAttribute('aria-pressed', String(pressed));
+    }
+    this.button.classList.toggle('text-primary', pressed);
   }
 }

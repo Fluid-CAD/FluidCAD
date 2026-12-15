@@ -2,8 +2,8 @@ import type { PackageRef } from '../../../api';
 import { HubIcons } from '../../../ui/hub/hub-icons';
 import type { Navbar } from '../../../ui/navbar';
 import type { NavbarMode } from '../../../ui/navbar/navbar';
-import type { QuickFindTool } from '../../../ui/quick-find/tool-index';
 import type { ToolbarPins } from '../../../ui/toolbar-pins';
+import type { CommandSpec } from '../../../workspace/commands';
 import { ToolMenuBase, ToolMenuCell, type ToolMenuCellEvents } from '../tool-menu';
 
 /** How one feature shows in the menu. */
@@ -53,6 +53,14 @@ export class CustomFeatureCell extends ToolMenuCell<CustomFeatureCellSpec> {
   /** The cell's `data-tool`: its own, else `feature:<id>`; none for an entry with no id. */
   static toolOf(spec: CustomFeatureCellSpec): string | undefined {
     return spec.tool ?? (spec.id !== null ? `feature:${spec.id}` : undefined);
+  }
+
+  /**
+   * Whatever greys a feature, Quick Find gives its tip as the reason: for
+   * an entry the catalog can't offer, the tip says why.
+   */
+  protected override commandBlocked(): string | null {
+    return this.disabled ? this.spec.tip : null;
   }
 
   /**
@@ -182,25 +190,18 @@ export class CustomFeaturesMenu extends ToolMenuBase<CustomFeatureCellSpec, Cust
   }
 
   /**
-   * Quick Find finds the feature whether it sits in the dropdown (the
-   * button on the bar) or, pinned, on the bar itself.
+   * The feature as a command: Quick Find finds it whether it sits in the
+   * dropdown (the button on the bar) or, pinned, on the bar itself.
    */
-  protected quickFindEntry(cell: CustomFeatureCell): QuickFindTool {
+  protected commandSpec(cell: CustomFeatureCell): CommandSpec {
     const { spec } = cell;
     return {
       id: `custom:${spec.tool ?? spec.id ?? spec.label}`,
-      label: spec.label,
+      title: spec.label,
       tip: spec.description ?? spec.tip,
-      bench: this.mode === 'assembly' ? 'Generated' : 'Custom',
       iconSrc: spec.iconSrc,
-      isAvailable: () => this.cellShown(cell),
-      isDisabled: () => cell.disabled,
-      disabledReason: () => (cell.disabled ? spec.tip : null),
-      isActive: () => cell.active,
-      run: () => {
-        this.close();
-        cell.onClick?.();
-      },
+      toolbar: this.groupKey,
+      bench: this.mode === 'assembly' ? 'Generated' : 'Custom',
     };
   }
 

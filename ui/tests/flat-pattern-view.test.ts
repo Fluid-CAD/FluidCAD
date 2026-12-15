@@ -9,6 +9,8 @@ import type { LiveHighlightEntry } from '../src/scene/live-highlight';
 import { FIT_PADDING, FLAT_COLORS, FlatSvg } from '../src/interactive/flat-view/flat-svg';
 import { FLAT_PANEL, FlatViewPane } from '../src/interactive/flat-view/flat-view-pane';
 import { FACE_GONE, FlatViewService } from '../src/interactive/flat-view/flat-view-service';
+import { ToolIndex } from '../src/ui/quick-find/tool-index';
+import { CommandRegistry } from '../src/workspace/commands';
 import { PanelFrame } from '../src/workspace/panel-frame';
 import { PanelHost, STACK_BELOW_PX } from '../src/workspace/panel-host';
 
@@ -426,17 +428,20 @@ describe('FlatViewService', () => {
     const cell = { onClick: undefined as (() => void) | undefined, setActive: vi.fn() };
     const client = { getFlatPatterns: vi.fn(async (_signal?: AbortSignal, fixed: readonly FlatFaceRequest[] = []) => answer(fixed)) } as unknown as EngineClient;
     const onExport = vi.fn();
+    // The page's commands, as the page gives them: the title bar's buttons are drawn from there.
+    const index = new ToolIndex();
     const host = new PanelHost({
       container, scene,
       highlight: { draw: (entries: readonly LiveHighlightEntry[]) => drawn.push([...entries]) },
       sceneKind: () => (partScene ? 'part' : 'assembly'),
       workspaceKey: async () => '/ws',
       refitModel,
+      commands: new CommandRegistry({ index }),
     });
     const panel = host.register(FLAT_PANEL, FlatViewService.module({ client, onExport }));
     panel.bindLauncher(cell);
     const service = panel.instance;
-    return { service, panel, host, cell, client, onExport };
+    return { service, panel, host, cell, client, onExport, index };
   }
 
   /**
@@ -931,6 +936,30 @@ describe('FlatViewService', () => {
     // The refusal was about the pick: it goes with it.
     expect(message.classList.contains('hidden')).toBe(true);
     expect(client.getFlatPatterns).toHaveBeenCalledTimes(1);
+  });
+
+  it('its title bar buttons are in Quick Find while the pane is open, as "Flat pattern: …", and do there what they do in the bar', async () => {
+    views = [lBracket(), uChannel()];
+    const { service, onExport, panel, index } = mountService();
+    await settle();
+    const titles = () => ['extents', 'fit', 'export'].map(id => index.get(`flat-pattern.${id}`)!.label);
+    expect(titles()).toEqual(['Flat pattern: Bend extents', 'Flat pattern: Fit', 'Flat pattern: Export']);
+    expect(index.search('fit')).toEqual([]);
+    panel.setOpen(true);
+    await settle();
+    expect(index.search('fit').map(match => match.tool.id)).toEqual(['flat-pattern.fit']);
+    expect(index.get('flat-pattern.export')!.tip).toBe('Export the flat pattern as a DXF or SVG');
+    index.get('flat-pattern.export')!.run();
+    expect(onExport).toHaveBeenCalledWith(expect.objectContaining({ shapeId: 'solid-l' }));
+    // The extents toggle answers the same from either side.
+    const extents = service.pane.root.querySelector<HTMLButtonElement>('[data-ref="extents"]')!;
+    expect(extents.getAttribute('aria-pressed')).toBe('true');
+    expect(index.get('flat-pattern.extents')!.isActive!()).toBe(true);
+    index.get('flat-pattern.extents')!.run();
+    expect(extents.getAttribute('aria-pressed')).toBe('false');
+    expect(index.get('flat-pattern.extents')!.isActive!()).toBe(false);
+    panel.setOpen(false);
+    expect(index.get('flat-pattern.fit')!.isAvailable()).toBe(false);
   });
 
   it('Export hands the part on screen to the export dialog', async () => {

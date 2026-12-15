@@ -26,17 +26,19 @@ const ICON_CHEVRON = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor"
 
 /**
  * What the flat pane declares to the panel host: its place beside the model,
- * the part scenes it applies to, and the buttons of its title bar.
+ * the part scenes it applies to, and the buttons of its title bar (the
+ * page's commands `flat-pattern.<id>`).
  */
 export const FLAT_PANEL: PanelSpec = {
   id: 'flat-pattern',
   title: 'Flat pattern',
   slot: 'split',
   scenes: ['part'],
+  // In Quick Find while the pane is open: "Flat pattern: Bend extents", "… Fit", "… Export".
   commands: [
     { id: 'extents', title: 'Bend extents', icon: ICON_EXTENTS, toggle: true },
-    { id: 'fit', title: 'Fit the flat to the pane', icon: ICON_FIT },
-    { id: 'export', title: 'Export the flat pattern as a DXF or SVG', icon: ICON_EXPORT },
+    { id: 'fit', title: 'Fit the flat to the pane', label: 'Fit', icon: ICON_FIT },
+    { id: 'export', title: 'Export the flat pattern as a DXF or SVG', label: 'Export', icon: ICON_EXPORT, keywords: ['dxf', 'svg'] },
   ],
   closeTitle: 'Close the flat pattern',
   splitterTitle: 'Drag to share the room between the model and the flat',

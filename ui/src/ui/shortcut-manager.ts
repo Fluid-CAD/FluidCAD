@@ -54,7 +54,8 @@ function createNode(): TrieNode {
   return { children: new Map(), binding: null };
 }
 
-function isChord(keys: string): boolean {
+/** Whether `keys` is a bare letter chord (`c`, `ll`) rather than a modifier combo. */
+export function isChord(keys: string): boolean {
   return /^[a-z]+$/.test(keys);
 }
 
@@ -141,9 +142,11 @@ export class ShortcutManager {
   /**
    * Bind `keys` — a letter chord or a `mod+shift+z`-style combo — to
    * `action`. Throws when the binding is already taken: a silent overwrite
-   * would hide exactly the collision this class exists to prevent.
+   * would hide exactly the collision this class exists to prevent. The
+   * returned function takes this binding out again, freeing the keys (a
+   * command removed with its panel); it does nothing the second time.
    */
-  register(keys: string, action: () => void, options?: ShortcutOptions): void {
+  register(keys: string, action: () => void, options?: ShortcutOptions): () => void {
     const binding: Binding = { action, when: options?.when };
     if (isChord(keys)) {
       let node = this.root;
@@ -159,13 +162,25 @@ export class ShortcutManager {
         throw new Error(`Shortcut "${keys}" is already registered`);
       }
       node.binding = binding;
-      return;
+      const bound = node;
+      return () => {
+        // A node left empty is harmless: matching looks only at bindings.
+        if (bound.binding === binding) {
+          bound.binding = null;
+        }
+      };
     }
     const combo = parseCombo(keys.toLowerCase(), binding);
     if (this.combos.some(c => c.keys === combo.keys)) {
       throw new Error(`Shortcut "${keys}" is already registered`);
     }
     this.combos.push(combo);
+    return () => {
+      const index = this.combos.indexOf(combo);
+      if (index >= 0) {
+        this.combos.splice(index, 1);
+      }
+    };
   }
 
   /** Every registered binding string — for tooltips and tests. */

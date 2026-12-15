@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { FlatFaceRef, FlatFaceRequest, FlatPatternView } from '../src/api';
-import type { EngineClient } from '../src/engine-client';
 import type { SceneObjectRender } from '../src/types';
 import type { LiveHighlightEntry } from '../src/scene/live-highlight';
 import { FIT_PADDING, FLAT_COLORS, FlatSvg } from '../src/interactive/flat-view/flat-svg';
@@ -12,7 +11,7 @@ import { FACE_GONE, FlatViewService } from '../src/interactive/flat-view/flat-vi
 import { ToolIndex } from '../src/ui/quick-find/tool-index';
 import { CommandRegistry } from '../src/workspace/commands';
 import { PanelFrame } from '../src/workspace/panel-frame';
-import { PanelHost, STACK_BELOW_PX } from '../src/workspace/panel-host';
+import { PanelHost, STACK_BELOW_PX, type PanelHostEnv } from '../src/workspace/panel-host';
 
 // The flat pane of step 15: the drawing (FlatSvg), the pane with its bend
 // table (FlatViewPane) and the controller that lights either side from the
@@ -435,7 +434,7 @@ describe('FlatViewService', () => {
     container.getBoundingClientRect = () => ({ left: 0, top: 0, right: width, bottom: 900, width, height: 900, x: 0, y: 0, toJSON: () => ({}) });
     scene.getBoundingClientRect = () => ({ left: 48, top: 104, right: width, bottom: 900, width: width - 48, height: 796, x: 48, y: 104, toJSON: () => ({}) });
     const cell = { onClick: undefined as (() => void) | undefined, setActive: vi.fn() };
-    const client = { getFlatPatterns: vi.fn(async (_signal?: AbortSignal, fixed: readonly FlatFaceRequest[] = []) => answer(fixed)) } as unknown as EngineClient;
+    const query = vi.fn(async (id: string, args?: unknown, _signal?: AbortSignal): Promise<unknown> => ask(id, args));
     const onExport = vi.fn();
     // The page's commands, as the page gives them: the title bar's buttons are drawn from there.
     const index = new ToolIndex();
@@ -456,11 +455,13 @@ describe('FlatViewService', () => {
         },
         clearSelection: () => select([]),
       },
+      // The engine's providers, as the page lends them to its panels.
+      query: query as PanelHostEnv['query'],
     });
-    const panel = host.register(FLAT_PANEL, FlatViewService.module({ client, onExport }));
+    const panel = host.register(FLAT_PANEL, FlatViewService.module({ onExport }));
     panel.bindLauncher(cell);
     const service = panel.instance;
-    return { service, panel, host, cell, client, onExport, index };
+    return { service, panel, host, cell, query, onExport, index };
   }
 
   /**
@@ -471,6 +472,22 @@ describe('FlatViewService', () => {
    * flange deleted (`flangeLine` null), its name finds nothing.
    */
   let flangeLine: number | null = 6;
+  /**
+   * The engine's providers, stood in for: `flat-patterns` answers as
+   * {@link answer} does with the faces its `fixed` names (none when left
+   * out), and refuses as the engine refuses when {@link refusal} is set.
+   * Any other id is one nobody registered.
+   */
+  let refusal: string | null = null;
+  function ask(id: string, args: unknown): FlatPatternView[] {
+    if (id !== 'flat-patterns') {
+      throw new Error(`No provider "${id}".`);
+    }
+    if (refusal !== null) {
+      throw new Error(refusal);
+    }
+    return answer((args as { fixed?: readonly FlatFaceRequest[] } | undefined)?.fixed ?? []);
+  }
   function answer(fixed: readonly FlatFaceRequest[]): FlatPatternView[] {
     return views.map(view => {
       const asked = fixed.find(face => 'face' in face ? face.part === view.shapeId : view.shapeId.startsWith('solid-l'));
@@ -495,6 +512,7 @@ describe('FlatViewService', () => {
   }
   beforeEach(() => {
     flangeLine = 6;
+    refusal = null;
   });
 
   const settle = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -509,13 +527,13 @@ describe('FlatViewService', () => {
   });
 
   it('the menu cell opens the pane beside the model: the scene gives up the room on its right', async () => {
-    const { service, cell, client, panel } = mountService();
+    const { service, cell, query, panel } = mountService();
     await settle();
     cell.onClick!();
     await settle();
     expect(panel.isOpen).toBe(true);
     expect(cell.setActive).toHaveBeenCalledWith(true);
-    expect(client.getFlatPatterns).toHaveBeenCalledTimes(1);
+    expect(query).toHaveBeenCalledTimes(1);
     const right = container.style.getPropertyValue('--fluidcad-scene-right');
     // 45 % of the room right of the scene's left edge, plus the splitter.
     expect(right).toBe(`${Math.round((1600 - 48) * 0.45) + 6}px`);
@@ -680,7 +698,7 @@ describe('FlatViewService', () => {
     await settle();
     const q = <T extends Element>(ref: string): T => mounted.service.pane.root.querySelector<T>(`[data-ref="${ref}"]`)!;
     const chip = () => q('fixed-text').textContent!.trim();
-    const requests = () => (mounted.client.getFlatPatterns as ReturnType<typeof vi.fn>).mock.calls.map(call => call[1] ?? []);
+    const requests = () => mounted.query.mock.calls.map(call => (call[1] as { fixed?: FlatFaceRequest[] }).fixed ?? []);
     /** Set Face, then a click on the flange's inside face. */
     const setOnFlange = async () => {
       q<HTMLButtonElement>('set').click();
@@ -965,7 +983,7 @@ describe('FlatViewService', () => {
   });
 
   it('Esc cancels the pick, and takes the refusal of a click with it', async () => {
-    const { service, client, panel, host } = mountService();
+    const { service, query, panel, host } = mountService();
     await settle();
     panel.setOpen(true);
     await settle();
@@ -978,7 +996,7 @@ describe('FlatViewService', () => {
     expect(host.isPicking).toBe(false);
     // The refusal was about the pick: it goes with it.
     expect(message.classList.contains('hidden')).toBe(true);
-    expect(client.getFlatPatterns).toHaveBeenCalledTimes(1);
+    expect(query).toHaveBeenCalledTimes(1);
   });
 
   it('its title bar buttons are in Quick Find while the pane is open, as "Flat pattern: …", and do there what they do in the bar', async () => {
@@ -1017,7 +1035,7 @@ describe('FlatViewService', () => {
 
   it('follows the model: asks again after every render while open, keeping the part by its label', async () => {
     views = [lBracket(), uChannel()];
-    const { service, client, panel, host } = mountService();
+    const { service, query, panel, host } = mountService();
     await settle();
     panel.setOpen(true);
     await settle();
@@ -1028,8 +1046,55 @@ describe('FlatViewService', () => {
     views = [lBracket(), { ...uChannel(), shapeId: 'solid-u2' }];
     host.handleSceneRendered();
     await settle();
-    expect(client.getFlatPatterns).toHaveBeenCalledTimes(2);
+    expect(query).toHaveBeenCalledTimes(2);
     expect(service.pane.current?.shapeId).toBe('solid-u2');
+  });
+
+  it('asks the engine\'s flat-patterns provider through its panel: fixed left out with no face set, each render\'s request with a signal of its own', async () => {
+    const { query, setOnFlange, host } = await openOnL();
+    expect(query.mock.calls[0][0]).toBe('flat-patterns');
+    expect(query.mock.calls[0][1]).toEqual({});
+    const first = query.mock.calls[0][2];
+    expect(first).toBeInstanceOf(AbortSignal);
+    await setOnFlange();
+    // The pick's own request is not one a render drops.
+    expect(query.mock.calls[1]).toEqual(['flat-patterns', { fixed: [{ part: 'solid-l', face: 4 }] }, undefined]);
+    host.handleSceneRendered({ rows: lRows(), filePath: FILE, complete: true });
+    // A second render before the first is answered: its request takes the place of the first's.
+    host.handleSceneRendered({ rows: lRows(), filePath: FILE, complete: true });
+    await settle();
+    const [, second, third] = query.mock.calls.slice(1).map(call => call[2] as AbortSignal);
+    expect(query.mock.calls[2][1]).toEqual({ fixed: [flangeFace()] });
+    expect([first.aborted, second.aborted, third.aborted]).toEqual([false, true, false]);
+  });
+
+  it('a face the engine refuses is told in the engine\'s words, the pick staying armed; an answer of nothing shows no part', async () => {
+    const { service, q, chip, host, query, panel } = await openOnL();
+    const message = () => q('message').textContent;
+    q<HTMLButtonElement>('set').click();
+    refusal = 'Face 40 is not a face of L bracket: it has 20 faces, 0 to 19.';
+    host.handleClick('solid-l', { type: 'face', index: 40 });
+    await settle();
+    expect(message()).toBe('Face 40 is not a face of L bracket: it has 20 faces, 0 to 19.');
+    expect(host.isPicking).toBe(true);
+    expect(chip()).toBe('Fixed: Tab 1 (default)');
+    expect(service.fixedFaces).toEqual([]);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+
+    // A refresh the engine refuses says why over the flat it had.
+    refusal = 'No sheet metal part "solid-gone". The parts are: L bracket.';
+    host.handleSceneRendered({ rows: lRows(), filePath: FILE, complete: true });
+    await settle();
+    expect(message()).toBe('No sheet metal part "solid-gone". The parts are: L bracket.');
+    expect(service.pane.current?.shapeId).toBe('solid-l');
+    // Nothing to ask (nothing rendered, an older engine): no part, the empty card.
+    refusal = null;
+    query.mockResolvedValueOnce(null);
+    host.handleSceneRendered({ rows: lRows(), filePath: FILE, complete: true });
+    await settle();
+    expect(service.pane.current).toBeNull();
+    expect(q('empty').classList.contains('hidden')).toBe(false);
+    expect(panel.isOpen).toBe(true);
   });
 
   /**

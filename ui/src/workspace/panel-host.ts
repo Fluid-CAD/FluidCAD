@@ -3,7 +3,7 @@ import type { SubSelection } from '../types';
 import type { CommandHandle, CommandRegistry, CommandSpec } from './commands';
 import { PanelFrame } from './panel-frame';
 import type {
-  PanelCommandSpec, PanelContext, PanelHandle, PanelInstance, PanelLauncher, PanelModule, PanelPickRequest,
+  PanelCommandSpec, PanelContext, PanelData, PanelHandle, PanelInstance, PanelLauncher, PanelModule, PanelPickRequest,
   PanelPickSession, PanelSceneKind, PanelSceneRender, PanelSelection, PanelSession, PanelSlot, PanelSpec,
 } from './panel';
 import type { SceneObjectRender } from '../types';
@@ -49,6 +49,12 @@ export type PanelHostEnv = {
   commands?: CommandRegistry;
   /** The model's selection the panels read ({@link PanelContext.selection}); absent, nothing is ever selected. */
   selection?: PanelHostSelection;
+  /**
+   * How the panels ask the engine's providers ({@link PanelContext.data}):
+   * the page's `queryProvider`. Absent, every query answers null, as with
+   * nothing rendered.
+   */
+  query?: PanelData['query'];
   /**
    * The model file on screen, read at each render: what each panel's
    * {@link PanelContext.session} is scoped to. Absent, the file the last
@@ -127,7 +133,8 @@ const BOTTOM_SEAT = 'bottom-[calc(var(--fluidcad-scene-bottom,0px)+var(--fluidca
  * ({@link PanelContext.session}): in memory only, scoped to the file on
  * screen, each file's kept while another tab shows, and readable by the
  * page through the handle ({@link PanelHandle.session}) whether the panel
- * is open or not.
+ * is open or not. It asks the engine's providers through the page
+ * ({@link PanelContext.data}), never the engine client itself.
  *
  * With the page's commands ({@link PanelHostEnv.commands}) a panel's title
  * bar buttons are commands, offered while it is open and removed with it.
@@ -309,6 +316,17 @@ export class PanelHost {
   /** @internal */
   clearSelection(): void {
     this.env.selection?.clearSelection();
+  }
+
+  /**
+   * @internal A panel's query, passed to the page as it was asked. Always
+   * a promise, so a page that throws at once rejects as one that fails later.
+   */
+  async query<T>(id: string, args: unknown, signal: AbortSignal | undefined): Promise<T | null> {
+    if (!this.env.query) {
+      return null;
+    }
+    return this.env.query<T>(id, args, signal);
   }
 
   /** @internal */
@@ -782,6 +800,9 @@ class HostedPanel implements PanelHandle {
         get: () => host.selection(),
         subscribe: listener => host.subscribeSelection(entry, listener),
         clear: () => host.clearSelection(),
+      },
+      data: {
+        query: <T>(id: string, args?: unknown, signal?: AbortSignal) => host.query<T>(id, args, signal),
       },
       model: {
         highlight: entries => host.highlight(entry, entries),

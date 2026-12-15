@@ -406,6 +406,7 @@ export class StandaloneAnimateBar {
       state: { get: <T>(_key: string, fallback: T): T => fallback, set: () => {} },
       session: { get: <T>(_key: string, fallback: T): T => fallback, set: () => {} },
       selection: { get: () => [], subscribe: () => () => {}, clear: () => {} },
+      data: { query: async () => null },
       model: { highlight: () => {}, pick: () => ({ end: () => {} }) },
     };
     this.bar = new AnimateBar(context, host);

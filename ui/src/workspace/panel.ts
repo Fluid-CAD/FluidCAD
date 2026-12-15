@@ -170,6 +170,24 @@ export interface PanelSession {
   set(key: string, value: unknown): void;
 }
 
+/**
+ * Named questions about the scene on screen, which the engine's providers
+ * answer (`GET /api/query/:id`): plain JSON in and out, so a framed panel
+ * can ask the same as a message.
+ */
+export interface PanelData {
+  /**
+   * What provider `id` answers about the scene on screen for `args`. The
+   * engine keeps each answer per render and arguments, so asking again
+   * before the next render costs nothing. Null when there is none to ask
+   * (nothing rendered, an engine that predates providers, a page that lends
+   * no queries, the request aborted through `signal`) and when the provider
+   * answers null. Rejects with the engine's reason for arguments the
+   * provider refuses and for an id nobody registered.
+   */
+  query<T = unknown>(id: string, args?: unknown, signal?: AbortSignal): Promise<T | null>;
+}
+
 /** How the panel is seated. */
 export type PanelLayout = {
   /** Under the model rather than beside it. */
@@ -190,6 +208,8 @@ export interface PanelContext extends PanelSurface {
   readonly session: PanelSession;
   /** The faces and edges the user selected in the model. */
   readonly selection: PanelSelectionAccess;
+  /** What the engine answers about the scene on screen. */
+  readonly data: PanelData;
   readonly model: {
     /** Light faces and edges of the model, in place of what this panel lit before; none clears it. */
     highlight(entries: readonly LiveHighlightEntry[]): void;

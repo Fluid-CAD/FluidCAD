@@ -6,8 +6,8 @@ import type { PanelContext, PanelInstance, PanelSceneKind, PanelSelection, Panel
 import { PanelFrame } from '../src/workspace/panel-frame';
 import { PanelHost, STACK_BELOW_PX, type PanelHostEnv } from '../src/workspace/panel-host';
 
-// The workspace's panel host (docs/workspace-panels-plan.md, phase 1, 2.1
-// and 2.3), with panels that are nobody's in particular: a "Steps" list beside
+// The workspace's panel host (docs/workspace-panels-plan.md, phase 1, 2.1,
+// 2.3 and the data queries of 3.2), with panels that are nobody's in particular: a "Steps" list beside
 // any scene, a "Motion" panel for assemblies only, and a "Scrubber" strip in
 // the bottom slot. The flat pattern pane's own tests
 // (flat-pattern-view.test.ts) cover the host under a real split panel: the
@@ -585,6 +585,48 @@ describe('PanelHost', () => {
     steps.context().selection.clear();
     expect(steps.context().selection.get()).toEqual([]);
     expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('a panel asks the engine\'s providers through the page: the id, the arguments and the signal as it gave them, the answer and the refusal as the page gave them', async () => {
+    const query = vi.fn(async (id: string, args?: unknown, _signal?: AbortSignal): Promise<unknown> => {
+      if (id === 'steps') {
+        return { count: (args as { from: number }).from + 2 };
+      }
+      throw new Error(`No provider "${id}". The providers are: steps.`);
+    });
+    const { host } = mountHost(1600, { query: query as PanelHostEnv['query'] });
+    const steps = recorder();
+    host.register(STEPS, steps.module);
+    const data = steps.context().data;
+    const abort = new AbortController();
+    await expect(data.query('steps', { from: 1 }, abort.signal)).resolves.toEqual({ count: 3 });
+    expect(query).toHaveBeenLastCalledWith('steps', { from: 1 }, abort.signal);
+    // No arguments, no signal: none are made up on the way.
+    await expect(data.query('steps', { from: 0 })).resolves.toEqual({ count: 2 });
+    expect(query.mock.calls[1]).toEqual(['steps', { from: 0 }, undefined]);
+    await expect(data.query('motion')).rejects.toThrow('No provider "motion". The providers are: steps.');
+    expect(query.mock.calls[2]).toEqual(['motion', undefined, undefined]);
+    // Asked whether the panel is open or not.
+    expect(steps.context().isOpen).toBe(false);
+  });
+
+  it('a page that throws as it is asked rejects as one that fails later, and with no way to ask every query answers null', async () => {
+    const failing = mountHost(1600, {
+      query: (() => {
+        throw new Error('The engine is gone.');
+      }) as PanelHostEnv['query'],
+    });
+    const steps = recorder();
+    failing.host.register(STEPS, steps.module);
+    const asked = steps.context().data.query('steps');
+    expect(asked).toBeInstanceOf(Promise);
+    await expect(asked).rejects.toThrow('The engine is gone.');
+
+    mountPage();
+    const { host } = mountHost();
+    const none = recorder();
+    host.register(STEPS, none.module);
+    await expect(none.context().data.query('steps', { from: 1 })).resolves.toBeNull();
   });
 
   it('a session holds values per model file: the file on screen\'s, each file keeping its own while another shows, in no storage', async () => {

@@ -105,7 +105,7 @@ import { captureScreenshot, captureScreenshotMulti } from './screenshot';
 import { LiveHighlight } from './scene/live-highlight';
 import { RenderedInstance, SerializedAssembly, SerializedAssemblyConnector, SerializedAssemblyInstance, SerializedAssemblyMate, SerializedAssemblyRelation } from './types';
 import { onThemeChange } from './scene/theme-colors';
-import { listHtmlViews, reportHtmlView } from './api';
+import { listHtmlViews, queryProvider, reportHtmlView } from './api';
 import { loadPreferences, savePreference, savePreferenceNow, resetPreferences, gotoSource, parseFeatureAt, addBreakpoint, pauseAfterStatement, removeFeature, setSketchClosed, applyInstancePose, renameInstance, setInstanceTransparency, getInstancePoseExpressions, getScopeVariables, setActivePartProvider, explainSelection, getEngineVersion, applyAssemblyConnectorCopy, restartEngine, getGlobalParams, setGlobalParam, EVERY_SOLID, type PauseAfterResult, type ShapeSelection, type UserPreferences } from './api';
 import { SceneIndex } from './helpers/scene-index';
 import { setActivePartLocationProvider, isRollbackViewTruncated, sourceLocKey, findActiveSketch, isHideableRow } from './helpers/scene-utils';
@@ -3203,11 +3203,12 @@ const panelHost = new PanelHost({
   },
   // A panel's session values are the file's on screen, each file keeping its own while another tab shows.
   filePath: () => sceneDocument.current?.absPath ?? null,
+  // What a panel asks the engine's providers (the flat pane its flat patterns).
+  query: queryProvider,
 });
 // The flat pattern of the sheet metal parts on screen, in a panel beside the
 // model (under it on a narrow window) with the bend table; its cell toggles it.
 const flatPanel = panelHost.register(FLAT_PANEL, FlatViewService.module({
-  client: engineClient,
   onExport: (view) => exportDialog.showFlat(shapesExportTarget(EVERY_SOLID), view?.shapeId ?? null),
 }));
 flatPanel.bindLauncher(

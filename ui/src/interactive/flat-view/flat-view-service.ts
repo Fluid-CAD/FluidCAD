@@ -1,5 +1,4 @@
 import type { FlatFaceRef, FlatFaceRequest, FlatPatternView } from '../../api';
-import type { EngineClient } from '../../engine-client';
 import { findEnclosingPartRow, followStatement, statementRowAt } from '../../helpers/scene-utils';
 import type { LiveHighlightEntry } from '../../scene/live-highlight';
 import type { SceneObjectRender, SubSelection } from '../../types';
@@ -10,9 +9,8 @@ import type {
 import type { FlatRegion } from './flat-svg';
 import { FlatViewPane } from './flat-view-pane';
 
-/** What the flat pane needs besides its panel: the engine it asks and where its Export goes. */
+/** What the flat pane needs besides its panel: where its Export goes. It asks the engine through the panel. */
 export type FlatViewDeps = {
-  client: Pick<EngineClient, 'getFlatPatterns'>;
   /** The flat pane's Export: the export dialog on Flat pattern, for this part. */
   onExport: (view: FlatPatternView | null) => void;
 };
@@ -31,6 +29,9 @@ type HeldFace = { face: FlatFaceRef; part: string; lost?: string };
 
 /** What the pane tells when the wall of a set face is no longer in the part. */
 export const FACE_GONE = 'The fixed wall is gone, so the flat is back on the first wall. Pick again with Set Face.';
+
+/** The engine's provider the pane draws from: every sheet metal part unfolded ({@link FlatPatternView}[]). */
+const PROVIDER = 'flat-patterns';
 
 /** The session key of the faces set for a file ({@link HeldFace}[]). */
 const FACES = 'faces';
@@ -55,11 +56,13 @@ const ERROR = '#e5484d';
  * panel host seats it beside the model, opens and closes it, and remembers
  * its place; this class is what is sheet metal about it.
  *
- * Everything shown comes from the engine (`GET /api/flat-pattern`), asked
- * again after every render. A wall or bend under the pointer in the flat or
- * in the table lights its faces in the model, and a face under the pointer
- * in the model lights its wall or bend in the flat. A part that cannot be
- * unfolded shows why, the faces in the way lit in the model.
+ * Everything shown comes from the engine's `flat-patterns` provider (the
+ * answer `GET /api/flat-pattern` gives too), asked through the panel
+ * ({@link PanelContext.data}) again after every render. A wall or bend
+ * under the pointer in the flat or in the table lights its faces in the
+ * model, and a face under the pointer in the model lights its wall or bend
+ * in the flat. A part that cannot be unfolded shows why, the faces in the
+ * way lit in the model.
  *
  * "Set Face" arms a pick of the model ({@link PanelContext.model}): the face clicked lies on the bench
  * and its wall stays fixed. That choice is view state, as the timeline's eye
@@ -114,7 +117,7 @@ export class FlatViewService implements PanelInstance {
     return { mount: context => new FlatViewService(context, deps) };
   }
 
-  constructor(private readonly panel: PanelContext, private readonly deps: FlatViewDeps) {
+  constructor(private readonly panel: PanelContext, deps: FlatViewDeps) {
     this.pane = new FlatViewPane(panel, {
       onSet: () => (this.pick ? this.cancelPick() : this.armPick()),
       onCancelSet: () => this.cancelPick(),
@@ -389,10 +392,6 @@ export class FlatViewService implements PanelInstance {
    * wall's is answered with why, and nothing changes.
    */
   private async setFace(view: FlatPatternView, index: number): Promise<void> {
-    const client = this.deps.client;
-    if (!client.getFlatPatterns) {
-      return;
-    }
     this.pane.setMessage(null);
     const others = this.faces.filter(held => !FlatViewService.isOf(held, view));
     // The model rebuilt under the click has new shape ids: the pane shows the new one, the pick stays armed.
@@ -400,7 +399,7 @@ export class FlatViewService implements PanelInstance {
     let views: FlatPatternView[] | null;
     try {
       const asked = others.filter(held => held.lost === undefined).map(held => held.face);
-      views = await client.getFlatPatterns(undefined, [...asked, { part: view.shapeId, face: index }]);
+      views = await this.ask([...asked, { part: view.shapeId, face: index }]);
     } catch (err: any) {
       if (this.pick && this.open) {
         this.pane.setMessage(this.views.includes(view) ? (err?.message ?? String(err)) : rebuilt);
@@ -489,19 +488,25 @@ export class FlatViewService implements PanelInstance {
     return row ? JSON.stringify([row.type, row.name, row.object ?? null]) : null;
   }
 
+  /**
+   * Every sheet metal part unfolded, asked of the engine's provider with
+   * `fixed` on the bench, `fixed` left out when no face is set (the engine
+   * reads none from either). Null when there is none to ask: nothing
+   * rendered, an older engine, the request aborted. Throws with the
+   * engine's reason for a face it cannot find.
+   */
+  private async ask(fixed: readonly FlatFaceRequest[], signal?: AbortSignal): Promise<FlatPatternView[] | null> {
+    const views = await this.panel.data.query<FlatPatternView[]>(PROVIDER, fixed.length > 0 ? { fixed } : {}, signal);
+    return Array.isArray(views) ? views : null;
+  }
+
   private async refresh(): Promise<void> {
-    const client = this.deps.client;
-    if (!client.getFlatPatterns) {
-      this.views = [];
-      this.pane.setData([], null);
-      return;
-    }
     this.fetchAbort?.abort();
     const abort = new AbortController();
     this.fetchAbort = abort;
     let views: FlatPatternView[] | null;
     try {
-      views = await client.getFlatPatterns(abort.signal, this.fixedFaces);
+      views = await this.ask(this.fixedFaces, abort.signal);
     } catch (err: any) {
       if (abort.signal.aborted || !this.open) {
         return;

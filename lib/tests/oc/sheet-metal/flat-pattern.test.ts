@@ -7,6 +7,7 @@ import flange from "../../../core/sheet-metal/flange.js";
 import contourFlange from "../../../core/sheet-metal/contour-flange.js";
 import sketch from "../../../core/sketch.js";
 import extrude from "../../../core/extrude.js";
+import hole from "../../../core/hole.js";
 import plane from "../../../core/plane.js";
 import repeat from "../../../core/repeat.js";
 import { arc, circle, line } from "../../../core/2d/index.js";
@@ -19,6 +20,7 @@ import type { Scene } from "../../../rendering/scene.js";
 import { Matrix4 } from "../../../math/matrix4.js";
 import { Point } from "../../../math/point.js";
 import { getOC } from "../../../oc/init.js";
+import { BooleanBuilders } from "../../../oc/boolean-builders.js";
 import { FaceOps } from "../../../oc/face-ops.js";
 import { FaceQuery } from "../../../oc/face-query.js";
 import { ShapeOps } from "../../../oc/shape-ops.js";
@@ -42,8 +44,20 @@ const K = 0.45;
 const allowance = (angle: number, radius = R, kFactor = K) => BendMath.allowance(angle, radius, kFactor, T);
 /** Where the flat's area × t departs from the volume over one bend L long: its strip is θ·L·(r + k·t), its section θ·t·(r + t/2). */
 const stretch = (angle: number, length: number, kFactor = K) => rad(angle) * length * T * T * (kFactor - 0.5);
-/** A wall end mitred at 45°: the skin outside the corner reaches t past the inside one, height × t²/2 over the volume. */
-const mitreEnd = (height: number) => height * T * T / 2;
+/**
+ * A wall end mitred through the thickness, the wall bent up by `angle`: the
+ * skin outside the corner reaches t·sin(angle) past the inside one. The flat
+ * keeps what both skins have, the inside length, so the wedge between them —
+ * a triangle t by t·sin(angle) in section, `height` long — is in the volume
+ * and not in the flat.
+ */
+const mitreEnd = (height: number, angle = 90) => height * T * T * Math.sin(rad(angle)) / 2;
+/** The radius a bend is developed at: its neutral layer's. */
+const NEUTRAL = R + K * T;
+/** ∫ ρ² dρ through the thickness of a bend: what a mitre cut across the bend takes of its volume per unit of sin or cos swept. */
+const BEND_WEDGE = ((R + T) ** 3 - R ** 3) / 3;
+/** Along a mitred edge, each side stops half the rules' gap (0.1) short of the corner's bisector: √2 times that along the edge. */
+const MITRE_GAP = 0.05 * Math.SQRT2;
 
 function solidsOf(scene: Scene): Solid[] {
   return scene.getAllSceneObjects()
@@ -157,6 +171,58 @@ function described(pattern: FlatPattern) {
     placements: [...pattern.placements].map(([id, placement]) => [id, placement.elements.map(round)]),
     fixed: [pattern.fixedWall, pattern.side],
   };
+}
+
+/** `first` less `second`, as area: both are faces in one plane. */
+function areaOutside(first: Face[], second: Face[]): number {
+  const oc = getOC();
+  const a = ShapeOps.makeCompoundRaw(first.map(face => face.getShape()));
+  const b = ShapeOps.makeCompoundRaw(second.map(face => face.getShape()));
+  const progress = new oc.Message_ProgressRange();
+  const cut = new oc.BRepAlgoAPI_Cut(a, b, progress);
+  try {
+    const left = cut.Shape();
+    try {
+      return ShapeProps.surfaceArea(left);
+    } finally {
+      left.delete();
+    }
+  } finally {
+    BooleanBuilders.release(cut);
+    progress.delete();
+    b.delete();
+    a.delete();
+  }
+}
+
+/**
+ * The same flat from either side: `other`, made with the other face of the
+ * fixed wall on the bench, lies one thickness from `pattern` and covers
+ * exactly the same material — the same area and size, nothing of either
+ * outside the other.
+ */
+function expectSameFlat(pattern: FlatPattern, other: FlatPattern) {
+  expect(areaOf(other)).toBeCloseTo(areaOf(pattern), 6);
+  expect(other.size.width).toBeCloseTo(pattern.size.width, 6);
+  expect(other.size.height).toBeCloseTo(pattern.size.height, 6);
+  expect(holesOf(other)).toEqual(holesOf(pattern));
+  expect(other.plane.normal.dot(pattern.plane.normal)).toBeCloseTo(-1, 9);
+  const offset = pattern.plane.normal.multiply(other.plane.origin.vectorTo(pattern.plane.origin).dot(pattern.plane.normal));
+  const moved = other.faces.map(face => ShapeOps.transform(face, Matrix4.fromTranslationVector(offset)) as Face);
+  try {
+    expect(areaOutside(pattern.faces, moved)).toBeLessThan(1e-6);
+    expect(areaOutside(moved, pattern.faces)).toBeLessThan(1e-6);
+  } finally {
+    moved.forEach(face => face.dispose());
+  }
+}
+
+/** `model` as a pocket taking the whole of side B would leave it: every wall and bend with its side A only. */
+function oneSided(model: SheetModel): SheetModel {
+  return Object.assign(Object.create(Object.getPrototypeOf(model)), model, {
+    walls: model.walls.map(wall => ({ ...wall, facesB: [] })),
+    bends: model.bends.map(bend => ({ ...bend, facesB: [] })),
+  }) as SheetModel;
 }
 
 /** A 100 × 60 tab on XY, 2 thick, bottom (side A) at z = 0. Its top edges endEdges(0..3): x = 0, y = 0, x = 100, y = 60. */
@@ -351,6 +417,31 @@ describe("FlatPattern", () => {
       expect(excessOf(pattern, model)).toBeCloseTo(stretch(90, 30), 6);
     });
 
+    it("the fixed wall named by its id and side is the wall its face names", () => {
+      sheetMetal(2);
+      SheetFixtures.L(46, 26, 40);
+      const scene = render();
+      const [model] = modelsOf(scene);
+      for (const side of ['a', 'b'] as const) {
+        const face = (side === 'a' ? model.walls[1].facesA : model.walls[1].facesB)[0];
+        const byFace = FlatPattern.unfold(model, { scene, fixed: face });
+        const byWall = FlatPattern.unfold(model, { scene, fixed: { wall: 1, side } });
+        try {
+          expect(described(byWall)).toEqual(described(byFace));
+          expect([byWall.fixedWall, byWall.side]).toEqual([1, side]);
+        } finally {
+          byFace.dispose();
+          byWall.dispose();
+        }
+      }
+      // The cache tells the two sides of one wall apart, and a wall from a face of it.
+      const a = FlatPattern.of(model, { scene, fixed: { wall: 1, side: 'a' } });
+      const b = FlatPattern.of(model, { scene, fixed: { wall: 1, side: 'b' } });
+      expect(a).not.toBe(b);
+      expect(FlatPattern.of(model, { scene, fixed: { wall: 1, side: 'a' } })).toBe(a);
+      expect([a.side, b.side]).toEqual(['a', 'b']);
+    });
+
     it("another fixed wall: the same outline (area, perimeter, size), placed from that wall", () => {
       sheetMetal(2);
       SheetFixtures.L(46, 26, 40);
@@ -389,6 +480,89 @@ describe("FlatPattern", () => {
       expect(pattern.plane.normal.toArray().map(round)).toEqual([0, 0, -1]);
       expect(boxOf(pattern.faces[0]).z).toEqual([0, 0]);
       expect(pattern.size.width).toBeCloseTo(16 + allowance(90) + 146, 9);
+    });
+  });
+
+  describe("the two sides of the sheet: the flat is the blank a square cut makes, whichever side lies on the bench", () => {
+    /** The flat with the first wall's other face on the bench. */
+    const turnedOver = (scene: Scene, model: SheetModel) => unfold(scene, { fixed: model.walls[0].facesB[0] }).pattern;
+
+    it("a part with no bevel: both sides give the flat one skin gives, to the last digit", () => {
+      sheetMetal(2);
+      SheetFixtures.L(46, 26, 40);
+      const scene = render();
+      const { model, pattern } = unfold(scene);
+      expect(pattern.size.width).toBeCloseTo(46 + 26 + allowance(90), 9);
+      expect(areaOf(pattern)).toBeCloseTo((46 + 26 + allowance(90)) * 40, 9);
+      expect(excessOf(pattern, model)).toBeCloseTo(stretch(90, 40), 6);
+      // Every piece is the face on the bench's side itself, moved or developed: nothing was cut.
+      expect(pattern.regions.map(region => round(ShapeProps.surfaceArea(region.face.getShape())))).toEqual(
+        [46 * 40, 26 * 40, allowance(90) * 40].map(round),
+      );
+      expectSameFlat(pattern, turnedOver(scene, model));
+    });
+
+    it("a countersunk hole: the flat has the opening that goes through, the bore, from either side", () => {
+      sheetMetal(2);
+      const base = basePlate();
+      flange(30, topShort(base));
+      // Ø 6 through, countersunk to Ø 8 at 90° from the top face: 8 across on the top skin, 6 on the bottom.
+      hole(6, base.endFaces().center()).countersink(8, 90);
+      const scene = render();
+      const { model, pattern } = unfold(scene);
+      expect(model.foreign).toEqual([]);
+      for (const flat of [pattern, turnedOver(scene, model)]) {
+        expectSound(flat);
+        expect(holesOf(flat)).toEqual([1]);
+        const box = ShapeOps.getExactBoundingBox(flat.faces[0].getHoleWires()[0].getShape());
+        expect([round(box.maxX - box.minX), round(box.maxY - box.minY)]).toEqual([6, 6]);
+        // The plate less the setback, the strip, the wall 26 high, less the bore.
+        expect(areaOf(flat)).toBeCloseTo((96 + allowance(90) + 26) * 60 - Math.PI * 9, 6);
+      }
+      expectSameFlat(pattern, turnedOver(scene, model));
+    });
+
+    it("a pocket open on one side only is no hole, from either side", () => {
+      sheetMetal(2);
+      const base = basePlate();
+      flange(30, topShort(base));
+      // Ø 10, 1 deep from the bottom face: half way through.
+      sketch("xy", () => { circle([50, 30], 10); });
+      extrude(1).remove();
+      const scene = render();
+      const { model, pattern } = unfold(scene);
+      for (const flat of [pattern, turnedOver(scene, model)]) {
+        expectSound(flat);
+        expect(holesOf(flat)).toEqual([0]);
+        expect(areaOf(flat)).toBeCloseTo((96 + allowance(90) + 26) * 60, 6);
+      }
+    });
+
+    it("a hole drilled across a bend line is a hole there too: on the bend it is the smaller of the two skins' openings, from either side", () => {
+      sheetMetal(2);
+      // The wall stands 30 high on the plate's short edge; its bend's skins are 2 and 4 from the axis, 4 above the bottom.
+      const base = basePlate(50, 40);
+      flange(30, topShort(base));
+      // Ø 4 along x at z = 4.5: 2.5 up the wall from the bend line, and 1.5 down into the bend —
+      // asin(1.5 / 4) round the outside skin, asin(1.5 / 2) round the inside one.
+      sketch("yz", () => { circle([20, 4.5], 4); });
+      extrude(200).symmetric().remove();
+      const scene = render();
+      const { model, pattern } = unfold(scene);
+      const onBend = Math.asin(1.5 / 4) / (Math.PI / 2) * allowance(90);
+      for (const flat of [pattern, turnedOver(scene, model)]) {
+        expect(flat.faces).toHaveLength(1);
+        expect(isValid(flat.faces[0])).toBe(true);
+        expect(holesOf(flat)).toEqual([1]);
+        const box = ShapeOps.getExactBoundingBox(flat.faces[0].getHoleWires()[0].getShape());
+        expect(box.maxX - box.minX).toBeCloseTo(2.5 + onBend, 4);
+        expect(box.maxY - box.minY).toBeCloseTo(4, 4);
+        // The hole stops short of the bend's centre line and parts the line the bend starts on: one line, three tangent stretches.
+        expect(flat.bendLines.map(bendLine => lengthOf(bendLine.edge))).toEqual([40]);
+        expect(flat.bendExtents).toHaveLength(3);
+        expect(flat.cuts).toEqual([]);
+      }
+      expectSameFlat(pattern, turnedOver(scene, model));
     });
   });
 
@@ -473,13 +647,22 @@ describe("FlatPattern", () => {
       expect(refusal.faces).toEqual([...model.walls[1].facesA, ...model.walls[1].facesB]);
     });
 
-    it("a fixed face that is no wall's", () => {
+    it("a fixed face that is no wall's: a bend's or one on the thickness, each told what to pick", () => {
       sheetMetal(2);
       SheetFixtures.L(46, 26, 40);
       const [model] = modelsOf(render());
-      const refusal = refusalOf(model, { fixed: model.bends[0].facesA[0] });
-      expect(refusal.reason).toBe('fixed-not-wall');
-      expect(refusal.diagnostic).toBe("This face is a bend, not a flat wall.");
+      const onBend = refusalOf(model, { fixed: model.bends[0].facesA[0] });
+      expect(onBend.reason).toBe('fixed-not-wall');
+      expect(onBend.diagnostic).toBe("This face is a bend, not a flat wall.");
+      expect(onBend.hint).toBe("Pick the top or bottom face of a wall.");
+      expect(onBend.faces).toEqual([model.bends[0].facesA[0]]);
+      const onRim = refusalOf(model, { fixed: model.rim[0] });
+      expect(onRim.reason).toBe('fixed-not-wall');
+      expect(onRim.diagnostic).toBe("This face is on the thickness of the sheet, not on a wall.");
+      expect(onRim.hint).toBe("Pick the top or bottom face of a wall.");
+      const gone = refusalOf(model, { fixed: { wall: 7, side: 'a' } });
+      expect(gone.reason).toBe('fixed-not-wall');
+      expect(gone.diagnostic).toBe("This wall is no longer in the part.");
     });
   });
 
@@ -585,7 +768,16 @@ describe("FlatPattern", () => {
         expect(inFlat(pattern, [2, 2, 0])).toBe(false);
         expect(inFlat(pattern, [7.5, 7.5, 0])).toBe(false);
         expect(inFlat(pattern, [20, 20, 0])).toBe(true);
-        expect(excessOf(pattern, model)).toBeCloseTo(stretch(90, 2 * 44 + 2 * 84) + 8 * mitreEnd(16), 6);
+        // Each of the 8 wall ends stops at its inside skin's end: its wedge (16 × t²/2 = 32) is not in the flat.
+        expect(excessOf(pattern, model)).toBeCloseTo(stretch(90, 2 * 44 + 2 * 84) - 8 * mitreEnd(16), 6);
+        // The plate 92 × 52 less its four 4 × 4 relief corners, the strips 44 and 84 long, and the walls 16 high,
+        // as long as their inside skin: the edge less t and the mitre's gap at each end. 10 741.108.
+        expect(areaOf(pattern)).toBeCloseTo(
+          92 * 52 - 4 * 16
+          + 2 * (44 + 84) * allowance(90)
+          + 2 * 16 * (60 - 2 * (T + MITRE_GAP)) + 2 * 16 * (100 - 2 * (T + MITRE_GAP)),
+          6,
+        );
       });
 
       it("round corner reliefs: the quarter disc is out of the flat", () => {
@@ -598,10 +790,10 @@ describe("FlatPattern", () => {
         expect(inFlat(pattern, [5, 5, 0])).toBe(false);
         // Past the disc (4 from its centre at (4, 4)), the plate is whole.
         expect(inFlat(pattern, [7.5, 7.5, 0])).toBe(true);
-        expect(excessOf(pattern, model)).toBeCloseTo(stretch(90, 2 * 44 + 2 * 84) + 8 * mitreEnd(16), 6);
+        expect(excessOf(pattern, model)).toBeCloseTo(stretch(90, 2 * 44 + 2 * 84) - 8 * mitreEnd(16), 6);
       });
 
-      it("closed corners: the mitred bends overlap on the outside skin and are cut back to the bisector, leaving the corner's gap as a slit", () => {
+      it("closed corners: the mitred bends keep what both skins have, the inside skin's shorter ends, so nothing overlaps", () => {
         sheetMetal(2);
         flange(20, basePlate().endEdges()).cornerRelief("closed");
         const { model, pattern } = unfold(render());
@@ -609,16 +801,30 @@ describe("FlatPattern", () => {
         expect(holesOf(pattern)).toEqual([0]);
         expect(pattern.size.width).toBeCloseTo(width, 6);
         expect(pattern.size.height).toBeCloseTo(height, 6);
-        expect(pattern.bendLines).toHaveLength(4);
         // The plate keeps its corner.
         expect(inFlat(pattern, [6, 6, 0])).toBe(true);
-        // Each corner: the strips meet on the bisector; what departs from the plain strips is at most a triangle the allowance square.
-        const bends = model.bends.map(bend => bend.length);
-        const plain = stretch(90, bends.reduce((sum, length) => sum + length, 0)) + 8 * mitreEnd(16);
-        expect(Math.abs(excessOf(pattern, model) - plain)).toBeLessThan(4 * allowance(90) ** 2 * T / 2);
+        // A bend turned φ from the plate ends, on the skin ρ' from its axis, (r + t) − ρ'·sin φ from the corner
+        // (and the gap): the inside skin (ρ' = r) is the shorter all the way round. Its line (φ = 45°) is the
+        // edge less 2 × ((r + t) − r·sin 45° + gap).
+        const end = R + T - R * Math.SQRT1_2 + MITRE_GAP;
+        expect(pattern.bendLines.map(bendLine => bendLine.edge.getFirstPoint().distanceTo(bendLine.edge.getLastPoint()))).toEqual(
+          [60, 100, 60, 100].map(edge => expect.closeTo(edge - 2 * end, 6) as unknown as number),
+        );
+        // Between its corners each bend runs square, the edge less 2 × (r + t + gap) long. At each of its two ends
+        // it then runs on to the inside skin's mitre: ∫ r·sin φ · ρ dφ = ρ·r of flat, where the volume has
+        // ∫∫ ρ'·sin φ · ρ' dρ' dφ = ((r + t)³ − r³) / 3. The 8 wall ends stop at their inside skin as before.
+        const square = [60, 100, 60, 100].map(edge => edge - 2 * (R + T + MITRE_GAP));
+        expect(excessOf(pattern, model)).toBeCloseTo(
+          stretch(90, square.reduce((sum, length) => sum + length, 0)) + 8 * (NEUTRAL * R * T - BEND_WEDGE) - 8 * mitreEnd(16),
+          6,
+        );
+        // Between the two strips of a corner there is no material: at (3, 3) and (1, 1) the notch, at (1, 3) a strip.
+        expect(inFlat(pattern, [3, 3, 0])).toBe(false);
+        expect(inFlat(pattern, [1, 1, 0])).toBe(false);
+        expect(inFlat(pattern, [1, 3, 0])).toBe(true);
       });
 
-      it("walls leaning out at 60°: their outside skin overlaps along each corner's bisector once flat and is cut back to it, the mitre's gap left as a slit", () => {
+      it("walls leaning out at 60°: each wall ends on its inside skin's mitre line, clear of its neighbour", () => {
         sheetMetal(2);
         flange(20, basePlate().endEdges()).angle(60);
         const scene = render();
@@ -630,28 +836,90 @@ describe("FlatPattern", () => {
         expect(pattern.size.width).toBeCloseTo(100 - 2 * setback + 2 * (allowance(60) + 20 - setback), 6);
         expect(pattern.size.height).toBeCloseTo(60 - 2 * setback + 2 * (allowance(60) + 20 - setback), 6);
         expect(pattern.bendLines.map(bendLine => [bendLine.angle, bendLine.up])).toEqual(Array(4).fill([60, false]));
-        // At the corner (0, 0): on the bisector, and 0.04 to either side, is the slit (the rules' gap is 0.1); 0.14 off, a wall.
-        for (const d of [-0.8, -1, -1.2]) {
-          expect(inFlat(pattern, [d, d, 0])).toBe(false);
-          expect(inFlat(pattern, [d + 0.03, d - 0.03, 0])).toBe(false);
-          expect(inFlat(pattern, [d + 0.1, d - 0.1, 0])).toBe(true);
-          expect(inFlat(pattern, [d - 0.1, d + 0.1, 0])).toBe(true);
+        // The wall on the edge y = 0, s up its outside face from the plate's edge, lies s·cos 60° out from that
+        // edge: the mitre at the corner (0, 0) ends its outside skin at x = −s·cos 60° + gap, and its inside skin
+        // t·sin 60° further in. In the flat the wall is at y = setback − allowance − (s − setback), so its end is
+        // the line x = y·cos 60° + c, c = t·sin 60° + gap − (2·setback − allowance)·cos 60°.
+        const c = T * Math.sin(rad(60)) + MITRE_GAP - (2 * setback - allowance(60)) * Math.cos(rad(60));
+        for (const y of [-2, -8, -16]) {
+          const x = y * Math.cos(rad(60)) + c;
+          expect(inFlat(pattern, [x + 0.02, y, 0])).toBe(true);
+          expect(inFlat(pattern, [x - 0.02, y, 0])).toBe(false);
+          // The neighbour, the wall on the edge x = 0, ends on the mirrored line: nothing lies on the bisector.
+          expect(inFlat(pattern, [y, x + 0.02, 0])).toBe(true);
+          expect(inFlat(pattern, [y, x - 0.02, 0])).toBe(false);
+          expect(inFlat(pattern, [y, y, 0])).toBe(false);
         }
-        // From the inside skin nothing overlaps: nothing is cut, and the walls come out the mitres' t shorter.
-        const inside = unfold(scene, { fixed: model.walls[0].facesB[0] }).pattern;
-        expectSound(inside);
-        expect(excessOf(inside, model)).toBeLessThan(stretch(60, model.bends.reduce((sum, bend) => sum + bend.length, 0)));
+        // The bends are cut back square by the reliefs; each of the 8 wall ends leaves its wedge out, 20 − setback high.
+        expect(excessOf(pattern, model)).toBeCloseTo(
+          stretch(60, model.bends.reduce((sum, bend) => sum + bend.length, 0)) - 8 * mitreEnd(20 - setback, 60),
+          6,
+        );
       });
 
-      it("closed corners seen from the inside skin: nothing overlaps there, nothing is cut", () => {
+      for (const [name, build] of [
+        ["square corner reliefs", () => flange(20, basePlate().endEdges())],
+        ["closed corners", () => flange(20, basePlate().endEdges()).cornerRelief("closed")],
+        ["walls leaning out at 60°", () => flange(20, basePlate().endEdges()).angle(60)],
+      ] as [string, () => void][]) {
+        it(`${name}, the tab's top face on the bench: the same flat, every bend the other way`, () => {
+          sheetMetal(2);
+          build();
+          const scene = render();
+          const { model, pattern } = unfold(scene);
+          const inside = unfold(scene, { fixed: model.walls[0].facesB[0] }).pattern;
+          expectSound(inside);
+          expect(inside.side).toBe('b');
+          expect(inside.bendLines.map(bendLine => bendLine.up)).toEqual(pattern.bendLines.map(bendLine => !bendLine.up));
+          expectSameFlat(pattern, inside);
+        });
+      }
+
+      it("a tray whose inside skin is gone uses the outside skin alone: its closed corners overlap and are cut back to the bisector, the gap left as a slit", () => {
         sheetMetal(2);
         flange(20, basePlate().endEdges()).cornerRelief("closed");
-        const scene = render();
-        const [model] = modelsOf(scene);
-        const { pattern } = unfold(scene, { fixed: model.walls[0].facesB[0] });
-        expectSound(pattern);
-        expect(holesOf(pattern)).toEqual([0]);
-        expect(pattern.bendLines.map(bendLine => bendLine.up)).toEqual([true, true, true, true]);
+        const [whole] = modelsOf(render());
+        // What a pocket taking the whole inside skin would leave: every wall and bend with its side A only.
+        const model = oneSided(whole);
+        const pattern = FlatPattern.unfold(model);
+        try {
+          expectSound(pattern);
+          expect(holesOf(pattern)).toEqual([0]);
+          expect(pattern.size.width).toBeCloseTo(width, 6);
+          expect(pattern.size.height).toBeCloseTo(height, 6);
+          expect(pattern.bendLines).toHaveLength(4);
+          expect(inFlat(pattern, [6, 6, 0])).toBe(true);
+          // The outside skin's strips run past the bisector and are cut back to it: on it, the slit; beside it, a strip.
+          expect(inFlat(pattern, [2, 2, 0])).toBe(false);
+          expect(inFlat(pattern, [2.2, 1.8, 0])).toBe(true);
+          expect(inFlat(pattern, [1.8, 2.2, 0])).toBe(true);
+          // The outside skin's walls are the mitres' t longer at each end: the wedges are in the flat twice over.
+          const bends = model.bends.map(bend => bend.length);
+          const plain = stretch(90, bends.reduce((sum, length) => sum + length, 0)) + 8 * mitreEnd(16);
+          expect(Math.abs(excessOf(pattern, model) - plain)).toBeLessThan(4 * allowance(90) ** 2 * T / 2);
+        } finally {
+          pattern.dispose();
+        }
+      });
+
+      it("walls leaning out at 60° with the inside skin gone: the outside skin's walls overlap along each corner's bisector and are cut back to it", () => {
+        sheetMetal(2);
+        flange(20, basePlate().endEdges()).angle(60);
+        const [whole] = modelsOf(render());
+        const pattern = FlatPattern.unfold(oneSided(whole));
+        try {
+          expectSound(pattern);
+          expect(holesOf(pattern)).toEqual([0]);
+          // At the corner (0, 0): on the bisector, and 0.04 to either side, is the slit (the rules' gap is 0.1); 0.14 off, a wall.
+          for (const d of [-0.8, -1, -1.2]) {
+            expect(inFlat(pattern, [d, d, 0])).toBe(false);
+            expect(inFlat(pattern, [d + 0.03, d - 0.03, 0])).toBe(false);
+            expect(inFlat(pattern, [d + 0.1, d - 0.1, 0])).toBe(true);
+            expect(inFlat(pattern, [d - 0.1, d + 0.1, 0])).toBe(true);
+          }
+        } finally {
+          pattern.dispose();
+        }
       });
     });
 
@@ -857,7 +1125,8 @@ describe("FlatPattern", () => {
         sheetMetal(2);
         const base = basePlate();
         contourFlange(edgeL(), [topLong(base), topShort(base)]);
-        const { model, pattern } = unfold(render());
+        const scene = render();
+        const { model, pattern } = unfold(scene);
         expectSound(pattern);
         expect(holesOf(pattern)).toEqual([0]);
         expect(pattern.size.width).toBeCloseTo(100 + lFlat, 6);
@@ -865,10 +1134,25 @@ describe("FlatPattern", () => {
         expect(pattern.bendLines.map(bendLine => [bendLine.bendId, bendLine.up])).toEqual([[0, false], [1, true], [2, false], [3, true]]);
         // The bends from the plate are cut back by the corner relief (r + t).
         expect([0, 2].map(i => lengthOf(pattern.bendLines[i].edge))).toEqual([100 - (R + T), 60 - (R + T)]);
-        // The walls standing up are mitred at 45° (their outside skin, side A, is the longer); the bends from the plate are straight.
-        const plain = stretch(90, 100 - (R + T)) + stretch(90, 60 - (R + T)) + 2 * mitreEnd(30 - attach - top);
-        const later = [1, 3].map(i => stretch(90, lengthOf(pattern.bendLines[i].edge))).reduce((sum, value) => sum + value, 0);
-        expect(Math.abs(excessOf(pattern, model) - plain - later)).toBeLessThan(2 * allowance(90) * T * T);
+        // The bends from the plate are straight. The walls standing up are mitred at 45°: each stops at its
+        // inside skin's end and leaves its wedge out. The later bends turn outwards about an axis r + t outside
+        // the standing wall, so they run on past the corner: turned φ, the skin ρ' from the axis ends
+        // ρ'·cos φ short of the bend's far end, and the skin outside the bend (ρ' = r + t) is the shorter. Its
+        // line (φ = 45°) is the bend less (r + t)·cos 45°; from the far end back, the flat lacks
+        // ∫ (r + t)·cos φ · ρ dφ = ρ·(r + t), the volume ((r + t)³ − r³) / 3. The top walls meet on a cut square to the sheet.
+        expect([1, 3].map(i => pattern.bendLines[i].edge.getFirstPoint().distanceTo(pattern.bendLines[i].edge.getLastPoint()))).toEqual(
+          [1, 3].map(i => expect.closeTo(model.bends[i].length - (R + T) * Math.SQRT1_2, 6) as unknown as number),
+        );
+        expect(excessOf(pattern, model)).toBeCloseTo(
+          stretch(90, 100 - (R + T)) + stretch(90, 60 - (R + T))
+          + stretch(90, model.bends[1].length) + stretch(90, model.bends[3].length)
+          - 2 * (NEUTRAL * (R + T) * T - BEND_WEDGE)
+          - 2 * mitreEnd(30 - attach - top),
+          6,
+        );
+        // From the other side: the same flat.
+        const inside = unfold(scene, { fixed: model.walls[0].facesB[0] }).pattern;
+        expectSameFlat(pattern, inside);
       });
 
       it("a leading strip in the plate's plane merges with the plate's wall", () => {
@@ -1028,14 +1312,24 @@ describe("FlatPattern", () => {
 
     const parts: [string, () => void, Omit<FlatPatternOptions, 'scene'>?][] = [
       ["a tray (square reliefs)", () => { flange(20, basePlate().endEdges()); }],
-      ["a tray with closed corners (cut back)", () => { flange(20, basePlate().endEdges()).cornerRelief("closed"); }],
+      ["a tray with closed corners (mitred bends)", () => { flange(20, basePlate().endEdges()).cornerRelief("closed"); }],
       ["an L with a hole across its bend", () => {
         SheetFixtures.L(46, 26, 40);
         sketch("xy", () => { testRect(20, 10, { at: [40, 15] }); });
         extrude(20).symmetric().remove();
       }],
       ["a profile of arcs only", () => { contourFlange(sketch("xz", () => { arc([0, 0], [40, 0], [20, 0]); })).distance(50); }],
-      ["a tray leaning out at 60° (walls cut back)", () => { flange(20, basePlate().endEdges()).angle(60); }],
+      ["a tray leaning out at 60° (mitred walls)", () => { flange(20, basePlate().endEdges()).angle(60); }],
+      ["a wall with a hole drilled across its bend line (the two skins' openings differ)", () => {
+        flange(30, topShort(basePlate(50, 40)));
+        sketch("yz", () => { circle([20, 4.5], 4); });
+        extrude(200).symmetric().remove();
+      }],
+      ["a countersunk hole", () => {
+        const base = basePlate();
+        flange(30, topShort(base));
+        hole(6, base.endFaces().center()).countersink(8, 90);
+      }],
       ["an outline with a step (a cut)", () => { flange(20, (tab(sketch("xy", () => { testL(); })) as Chain).endEdges(3)); }],
     ];
     for (const [name, build] of parts) {

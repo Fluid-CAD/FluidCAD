@@ -9,6 +9,7 @@ import type { Solid } from "../../common/solid.js";
 import { SheetModel, type Bend, type SheetScene, type Wall } from "../../features/sheet-metal/sheet-model.js";
 import type { SheetSide } from "../../features/sheet-metal/sheet-record.js";
 import { SubShapeLineage } from "../../helpers/sub-shape-lineage.js";
+import type { BoundingBox } from "../../helpers/types.js";
 import { Matrix4 } from "../../math/matrix4.js";
 import { Plane } from "../../math/plane.js";
 import { Point } from "../../math/point.js";
@@ -76,15 +77,23 @@ export type BendLine = {
 };
 
 /**
- * One wall or bend in the flat: its face on the side the flat is made from,
- * developed and placed (a bend's strip, a wall with its holes). What a view
- * highlights when the same wall or bend is pointed at in the folded part.
+ * One wall or bend in the flat, developed and placed (a bend's strip, a
+ * wall with its holes): the piece a square cut makes of its two sides. What
+ * a view highlights when the same wall or bend is pointed at in the folded
+ * part. A wall or bend can have several.
  */
 export type FlatRegion = { kind: 'wall' | 'bend'; id: number; face: Face };
 
+/** The wall that stays where it is, by its id in the model, and the side of it that lies on the bench. */
+export type FlatFixedWall = { wall: number; side: SheetSide };
+
 export type FlatPatternOptions = {
-  /** A wall's face that stays where it is; its side is the side the flat is made from. Default: the part's first wall, side A. */
-  fixed?: Face;
+  /**
+   * What lies on the bench: a wall's face (its wall stays where it is, its
+   * side is the side on the bench), or the wall and the side. Default: the
+   * part's first wall, side A.
+   */
+  fixed?: Face | FlatFixedWall;
   /** Where the part's statements are, to name a feature the way the timeline does ("Extrude 3") in an error. */
   scene?: SheetScene;
 };
@@ -104,7 +113,7 @@ export type FlatTreeNode = {
   beyond?: Matrix4;
 };
 
-/** The flat's tree, fixed wall first, and the side the flat is made from. */
+/** The flat's tree, fixed wall first, and the side on the bench. */
 export type FlatTreeRead = { nodes: FlatTreeNode[]; fixedWall: number | null; side: SheetSide };
 
 /** One wall or bend placed in the flat: how it moves there from the folded part. */
@@ -143,6 +152,16 @@ type FlatLine = { origin: Point; along: Vector3d };
 /** One face of the flat before the merge, and the node it came from. */
 type Piece = { face: Face; node: Node; strip: Strip | null };
 
+/**
+ * A wall or bend whose two sides differ, both laid in the flat's plane: the
+ * faces of the side on the bench and the other side's. Kept while the flat
+ * is made, for the holes that run from one piece into the next.
+ */
+type TwoSided = { node: Node; strip: Strip | null; own: Face[]; other: Face[] };
+
+/** The loops of one side of a wall or bend in the flat: the outlines of its faces, and their holes. */
+type Loops = { outer: TopoDS_Shape[]; holes: TopoDS_Shape[] };
+
 /** An outside corner where two bends' pieces overlap: the strips, where their start lines cross, its bisector, and the nodes to cut back. */
 type Corner = { first: Strip; second: Strip; corner: Point; bisector: Vector3d; side: Vector3d; nodes: Set<Node> };
 
@@ -158,8 +177,12 @@ type Fused = {
 type CacheEntry = { key: string; outcome: FlatPattern | FlatPatternError };
 
 /**
- * A sheet metal part unfolded into one plane (D5): the outline of the skin
- * the fixed face is on, its cut-outs, the bend lines and every bend's data.
+ * A sheet metal part unfolded into one plane (D5): the blank a square cut
+ * makes — its outline, its cut-outs, the bend lines and every bend's data.
+ * It is the same blank whichever side lies on the bench: where the two
+ * sides of the sheet differ (a flange end mitred through the thickness, a
+ * countersunk hole), the outline keeps the material both sides have and a
+ * hole is what is open on both ({@link FlatSides}).
  *
  * Walls and bends are the model's (D1): the tree, the placements and every
  * number — thickness, radius, angle, direction, K-factor — come from what
@@ -200,7 +223,7 @@ export class FlatPattern {
   readonly size: { width: number; height: number };
   /** The wall that stayed in place, by id; null for a sheet with no wall (fixed on its first bend). */
   readonly fixedWall: number | null;
-  /** The side of the sheet the flat is made from. */
+  /** The side of the sheet that lies on the bench: the flat is on its plane, and `BendLine.up` is told from it. */
   readonly side: SheetSide;
 
   /** Whether the cache owns this pattern: its owner then frees it, not the caller. */
@@ -271,13 +294,24 @@ export class FlatPattern {
     FlatPattern.refuseForeign(model, labelOf);
     const fixed = FlatTree.fixedOf(model, options.fixed);
     const nodes = FlatTree.grow(model, fixed, labelOf);
-    const pieces = FlatPieces.develop(model, nodes, fixed.side);
+    const { pieces, twoSided } = FlatPieces.develop(model, nodes, fixed.side);
     const owned: (Face | Edge)[] = [];
     let kept = false;
     try {
+      const normal = FlatPieces.planeOf(pieces[0]).normal;
       FlatMerge.trimCorners(model, pieces, nodes, fixed.side, labelOf);
-      const { faces, cuts } = FlatMerge.merge(pieces, FlatPieces.planeOf(pieces[0]).normal);
-      owned.push(...faces, ...cuts);
+      let merged = FlatMerge.merge(pieces, normal);
+      owned.push(...merged.faces, ...merged.cuts);
+      const inHoles = FlatSides.throughHoles(twoSided, merged.faces);
+      if (inHoles.length > 0) {
+        // The holes are smaller for what they took back: the flat is joined again.
+        pieces.push(...inHoles);
+        owned.splice(0).forEach(shape => shape.dispose());
+        FlatMerge.trimCorners(model, pieces, nodes, fixed.side, labelOf);
+        merged = FlatMerge.merge(pieces, normal);
+        owned.push(...merged.faces, ...merged.cuts);
+      }
+      const { faces, cuts } = merged;
       const plane = FlatPattern.planeOf(FlatPieces.planeOf(pieces[0]), faces);
       const bendLines: BendLine[] = [];
       const bendExtents: Edge[] = [];
@@ -339,6 +373,7 @@ export class FlatPattern {
       owned.forEach(shape => shape.dispose());
       throw error;
     } finally {
+      FlatPieces.release(twoSided);
       // The pieces are the pattern's regions once it is made.
       if (!kept) {
         pieces.forEach(piece => piece.face.dispose());
@@ -434,14 +469,25 @@ export class FlatPattern {
     const faces = model.solid.getFaces();
     const positions = new Map<Face, number>(faces.map((face, position) => [face, position]));
     const at = (list: Face[]) => list.map(face => positions.get(face) ?? -1);
-    const fixed = options.fixed ? (model.solid.getFace(options.fixed.getShape()) ?? null) : null;
     return JSON.stringify({
       t: model.thickness,
       w: model.walls.map(wall => [at(wall.facesA), at(wall.facesB), labelOf(wall.feature)]),
       b: model.bends.map(bend => [at(bend.facesA), at(bend.facesB), bend.radius, bend.angle, bend.kFactor, bend.up, bend.cone !== null, labelOf(bend.feature)]),
       f: model.foreign.map(foreign => labelOf(foreign.feature)),
-      x: options.fixed ? (fixed ? positions.get(fixed) ?? -2 : -2) : -1,
+      x: FlatPattern.fixedKey(model, options.fixed, positions),
     });
+  }
+
+  /** What `fixed` asks for, for the cache's key: −1 for the default, a face by its position (−2 for one not in the solid), or the wall and side. */
+  private static fixedKey(model: SheetModel, fixed: FlatPatternOptions['fixed'], positions: Map<Face, number>): number | string {
+    if (!fixed) {
+      return -1;
+    }
+    if (FlatTree.isFixedWall(fixed)) {
+      return `${fixed.wall}${fixed.side}`;
+    }
+    const own = model.solid.getFace(fixed.getShape());
+    return own ? positions.get(own) ?? -2 : -2;
   }
 
   /** A model with foreign material has no flat pattern: the error names each feature and shows its faces. */
@@ -549,14 +595,28 @@ class Labels {
 
 /** The fixed wall (or bend) and the tree of placements grown from it over the model's walls and bends. */
 class FlatTree {
-  /** The wall that stays in place and the side the flat is made from; for a sheet with no wall, its first bend. */
-  static fixedOf(model: SheetModel, face: Face | undefined): { wall: Wall | null; bend: Bend | null; side: SheetSide } {
-    if (face) {
-      const wall = SheetModel.wallAtFace(model, face);
-      if (SheetModel.isFailure(wall)) {
-        throw new FlatPatternError('fixed-not-wall', wall.message, wall.hint, wall.faces);
+  /** What a face that is no wall's is answered with: what to pick instead. */
+  static readonly PICK_A_WALL = "Pick the top or bottom face of a wall.";
+
+  static isFixedWall(fixed: Face | FlatFixedWall): fixed is FlatFixedWall {
+    return typeof (fixed as FlatFixedWall).wall === 'number';
+  }
+
+  /** The wall that stays in place and the side on the bench; for a sheet with no wall, its first bend. */
+  static fixedOf(model: SheetModel, fixed: Face | FlatFixedWall | undefined): { wall: Wall | null; bend: Bend | null; side: SheetSide } {
+    if (fixed) {
+      if (FlatTree.isFixedWall(fixed)) {
+        const wall = model.walls[fixed.wall];
+        if (!wall) {
+          throw new FlatPatternError('fixed-not-wall', "This wall is no longer in the part.", FlatTree.PICK_A_WALL, []);
+        }
+        return { wall, bend: null, side: fixed.side };
       }
-      const own = model.solid.getFace(face.getShape())!;
+      const wall = SheetModel.wallAtFace(model, fixed);
+      if (SheetModel.isFailure(wall)) {
+        throw new FlatPatternError('fixed-not-wall', wall.message, FlatTree.PICK_A_WALL, wall.faces);
+      }
+      const own = model.solid.getFace(fixed.getShape())!;
       return { wall, bend: null, side: wall.facesA.includes(own) ? 'a' : 'b' };
     }
     if (model.walls.length > 0) {
@@ -861,67 +921,96 @@ class EdgeMiddle {
   }
 }
 
-/** The faces of the flat before the merge: walls moved, bends developed, all from one skin. */
+/**
+ * The faces of the flat before the merge: walls moved, bends developed. A
+ * wall or bend that has both its sides gives what a square cut makes of
+ * them ({@link FlatSides}), so the flat is the same whichever side lies on
+ * the bench; one that lost a side gives the side it has.
+ */
 class FlatPieces {
-  static develop(model: SheetModel, nodes: Node[], side: SheetSide): Piece[] {
+  /**
+   * Every wall's and bend's faces in the flat, and the walls and bends
+   * whose two sides differ (`twoSided`), which the caller frees with
+   * {@link release} once the flat is made.
+   */
+  static develop(model: SheetModel, nodes: Node[], side: SheetSide): { pieces: Piece[]; twoSided: TwoSided[] } {
     const pieces: Piece[] = [];
+    const twoSided: TwoSided[] = [];
     try {
       for (const node of nodes) {
         if (node.kind === 'wall') {
-          pieces.push(...FlatPieces.wallPieces(model.walls[node.id], node, side, model.thickness));
+          pieces.push(...FlatPieces.wallPieces(model.walls[node.id], node, side, model.thickness, twoSided));
         } else {
-          pieces.push(...FlatPieces.bendPieces(model, model.bends[node.id], node, side));
+          pieces.push(...FlatPieces.bendPieces(model, model.bends[node.id], node, side, twoSided));
         }
       }
-      return pieces;
+      return { pieces, twoSided };
     } catch (error) {
       pieces.forEach(piece => piece.face.dispose());
+      FlatPieces.release(twoSided);
       throw error;
     }
   }
 
-  /**
-   * A wall's faces on `side`, moved into the flat. A wall that lost that
-   * side (a pocket took it all) gives its other side's faces, carried
-   * through the thickness onto the skin's plane.
-   */
-  private static wallPieces(wall: Wall, node: Node, side: SheetSide, thickness: number): Piece[] {
-    const own = side === 'a' ? wall.facesA : wall.facesB;
-    const faces = own.length > 0 ? own : (side === 'a' ? wall.facesB : wall.facesA);
-    return faces.map(face => {
-      let placement = node.placement;
-      if (own.length === 0) {
-        placement = placement.multiply(Matrix4.fromTranslationVector(face.calculateNormal().multiply(-thickness)));
-      }
-      const moved = ShapeOps.transformRaw(face.getShape(), placement);
-      try {
-        return { face: Face.fromTopoDSFace(getOC().TopoDS.Face(moved)), node, strip: null };
-      } finally {
-        moved.delete();
-      }
-    });
+  /** Frees the two sides kept of the walls and bends whose sides differ. */
+  static release(twoSided: TwoSided[]): void {
+    for (const entry of twoSided) {
+      [...entry.own, ...entry.other].forEach(face => face.dispose());
+    }
   }
 
   /**
-   * A bend's faces on `side`, developed onto its strip. A bend that lost
-   * that side gives its other side's faces, developed onto the skin's plane.
+   * A wall's faces moved into the flat, on the plane of its `side` face:
+   * that side's faces, and the other side's carried through the thickness
+   * onto the same plane, cut square together. A wall that lost a side (a
+   * pocket took it all) gives the other side's faces alone.
    */
-  private static bendPieces(model: SheetModel, bend: Bend, node: Node, side: SheetSide): Piece[] {
+  private static wallPieces(wall: Wall, node: Node, side: SheetSide, thickness: number, twoSided: TwoSided[]): Piece[] {
+    const own = side === 'a' ? wall.facesA : wall.facesB;
+    const other = side === 'a' ? wall.facesB : wall.facesA;
+    const moved = (face: Face, through: boolean) => {
+      const placement = through
+        ? node.placement.multiply(Matrix4.fromTranslationVector(face.calculateNormal().multiply(-thickness)))
+        : node.placement;
+      const raw = ShapeOps.transformRaw(face.getShape(), placement);
+      try {
+        return Face.fromTopoDSFace(getOC().TopoDS.Face(raw));
+      } finally {
+        raw.delete();
+      }
+    };
+    const faces = FlatPieces.sides(
+      () => FlatPieces.each(own, face => moved(face, false)),
+      () => FlatPieces.each(other, face => moved(face, true)),
+      own.length > 0,
+      other.length > 0,
+      kept => twoSided.push({ node, strip: null, ...kept }),
+    );
+    return faces.map(face => ({ face, node, strip: null }));
+  }
+
+  /**
+   * A bend's faces developed onto its strip, on the plane of its `side`
+   * face: that side's faces, and the other side's developed onto the same
+   * plane, cut square together. A bend that lost a side gives the other
+   * side's faces alone.
+   */
+  private static bendPieces(model: SheetModel, bend: Bend, node: Node, side: SheetSide, twoSided: TwoSided[]): Piece[] {
     const frame = node.frame!;
     const own = side === 'a' ? bend.facesA : bend.facesB;
-    const faces = own.length > 0 ? own : (side === 'a' ? bend.facesB : bend.facesA);
+    const other = side === 'a' ? bend.facesB : bend.facesA;
     if (frame.cone) {
-      return FlatPieces.conePieces(model, bend, node, side, faces, own.length > 0);
+      return FlatPieces.conePieces(model, bend, node, side, own, other, twoSided);
     }
-    const radius = BendZone.radiusOf(faces[0]);
-    // The skin's radius: the face's own, or through the thickness from the other side.
+    // The skin's radius: its face's own, or through the thickness from the other side's.
     const skinRadius = own.length > 0
-      ? radius
-      : radius + (BendZone.isOutside(faces[0], frame) ? -model.thickness : model.thickness);
+      ? BendZone.radiusOf(own[0])
+      : BendZone.radiusOf(other[0]) + (BendZone.isOutside(other[0], frame) ? -model.thickness : model.thickness);
     const developedRadius = FlatTree.developedRadius(bend, model);
-    const placement = own.length > 0
-      ? node.placement
-      : node.placement.multiply(Matrix4.fromTranslationVector(frame.start.multiply(skinRadius - radius)));
+    // A face develops onto the plane tangent to it where the bend starts: the other side's is moved onto the skin's.
+    const through = () => node.placement.multiply(
+      Matrix4.fromTranslationVector(frame.start.multiply(skinRadius - BendZone.radiusOf(other[0]))),
+    );
     const origin = node.placement.transformPoint(frame.origin.add(frame.start.multiply(skinRadius)));
     const across = node.placement.transformVector(frame.axis.cross(frame.start)).normalize();
     const along = node.placement.transformVector(frame.axis).normalize();
@@ -931,34 +1020,34 @@ class FlatPieces {
       end: { origin: origin.add(across.multiply(width)), along },
       middle: { origin: origin.add(across.multiply(width / 2)), along },
     };
-    const pieces: Piece[] = [];
-    try {
-      for (const face of faces) {
-        pieces.push({ face: BendZone.flatten(face, frame, developedRadius, placement), node, strip });
-      }
-      return pieces;
-    } catch (error) {
-      pieces.forEach(piece => piece.face.dispose());
-      throw error;
-    }
+    const faces = FlatPieces.sides(
+      () => FlatPieces.each(own, face => BendZone.flatten(face, frame, developedRadius, node.placement)),
+      () => {
+        const placement = through();
+        return FlatPieces.each(other, face => BendZone.flatten(face, frame, developedRadius, placement));
+      },
+      own.length > 0,
+      other.length > 0,
+      kept => twoSided.push({ node, strip, ...kept }),
+    );
+    return faces.map(face => ({ face, node, strip }));
   }
 
   /**
    * A conical bend's faces developed onto its sector: the start line runs
    * from the developed apex along the cone, the end line is turned from it
-   * by the sector's angle, the centre line by half of it.
+   * by the sector's angle, the centre line by half of it. Both sides
+   * develop onto the plane of the `side` face, as a cylinder's do.
    */
-  private static conePieces(model: SheetModel, bend: Bend, node: Node, side: SheetSide, faces: Face[], own: boolean): Piece[] {
+  private static conePieces(model: SheetModel, bend: Bend, node: Node, side: SheetSide, own: Face[], other: Face[], twoSided: TwoSided[]): Piece[] {
     const frame = node.frame!;
     const lines = FlatTree.coneLines(frame);
     const sector = frame.angle * Math.PI / 180 * Math.sin(frame.cone!.halfAngle);
     // Where the skin lies from the layer that keeps its length, away from the axis.
     const inside = (side === 'a') === bend.up;
     const skin = inside ? -bend.kFactor * model.thickness : (1 - bend.kFactor) * model.thickness;
-    const other = inside ? skin + model.thickness : skin - model.thickness;
-    const placement = own
-      ? node.placement
-      : node.placement.multiply(Matrix4.fromTranslationVector(lines.outward.multiply(skin - other)));
+    const otherSkin = inside ? skin + model.thickness : skin - model.thickness;
+    const through = node.placement.multiply(Matrix4.fromTranslationVector(lines.outward.multiply(skin - otherSkin)));
     const apex = node.placement.transformPoint(frame.origin.add(lines.outward.multiply(skin)));
     const along = node.placement.transformVector(lines.ruling).normalize();
     const across = node.placement.transformVector(lines.round).normalize();
@@ -969,14 +1058,60 @@ class FlatPieces {
       end: { origin: apex, along: turned(sector) },
       middle: { origin: apex, along: turned(sector / 2) },
     };
-    const pieces: Piece[] = [];
+    const faces = FlatPieces.sides(
+      () => FlatPieces.each(own, face => BendZone.flatten(face, frame, 0, node.placement)),
+      () => FlatPieces.each(other, face => BendZone.flatten(face, frame, 0, through)),
+      own.length > 0,
+      other.length > 0,
+      kept => twoSided.push({ node, strip, ...kept }),
+    );
+    return faces.map(face => ({ face, node, strip }));
+  }
+
+  /**
+   * One wall's or bend's faces in the flat: both sides cut square together
+   * when it has both, else the side it has. `own` and `other` make the two
+   * sides' faces in the flat's plane; the caller owns what is returned.
+   * Sides that differ are handed to `keep`, which owns them from then on.
+   */
+  private static sides(
+    own: () => Face[],
+    other: () => Face[],
+    hasOwn: boolean,
+    hasOther: boolean,
+    keep: (sides: { own: Face[]; other: Face[] }) => void,
+  ): Face[] {
+    if (!hasOwn) {
+      return other();
+    }
+    const first = own();
+    if (!hasOther) {
+      return first;
+    }
+    let second: Face[];
+    try {
+      second = other();
+    } catch (error) {
+      first.forEach(face => face.dispose());
+      throw error;
+    }
+    const cut = FlatSides.squareCut(first, second);
+    if (cut !== first) {
+      keep({ own: first, other: second });
+    }
+    return cut;
+  }
+
+  /** `make` of every face; what was made is freed when one fails. */
+  private static each(faces: Face[], make: (face: Face) => Face): Face[] {
+    const made: Face[] = [];
     try {
       for (const face of faces) {
-        pieces.push({ face: BendZone.flatten(face, frame, 0, placement), node, strip });
+        made.push(make(face));
       }
-      return pieces;
+      return made;
     } catch (error) {
-      pieces.forEach(piece => piece.face.dispose());
+      made.forEach(face => face.dispose());
       throw error;
     }
   }
@@ -992,7 +1127,299 @@ class FlatPieces {
   }
 }
 
-/** The pieces joined: overlaps found (and the skin trimmed at corners where it overreaches), seams removed, cuts kept. */
+/**
+ * The two sides of one wall or bend laid in one plane, made the piece a
+ * square cut gives: the blank is cut through the thickness square to the
+ * sheet, so it can only hold what both sides have.
+ *
+ * - **Outline.** Where the two sides differ — a flange end mitred through
+ *   the thickness reaches further on the outside of the corner than on the
+ *   inside — the piece keeps the material both have: the shorter side. A
+ *   blank cut to the longer side would run into its neighbour when folded.
+ * - **Holes.** Where the two sides of a hole differ (a countersink, a
+ *   chamfered hole), the piece has the opening that goes through: what is
+ *   open on both sides. A pocket open on one side only is no hole.
+ *
+ * In sets: `common(outerA, outerB)` less `common(holesA, holesB)`, `outer`
+ * being a face without its holes — the same as `common(outerA, outerB) ∩
+ * fuse(faceA, faceB)`.
+ *
+ * A piece whose sides agree is the face on the bench's side, untouched, so
+ * a part with no bevel unfolds exactly as one skin does.
+ */
+class FlatSides {
+  /** Below this, two sides differ by nothing (mm²). */
+  private static readonly SAME_AREA = 1e-3;
+  /** Points closer than this are one (mm). */
+  private static readonly SAME_POINT = 1e-6;
+
+  /**
+   * The piece `own` and `other` make. When the sides agree it is `own`
+   * itself, and `other` is freed. When they differ it is new faces looking
+   * the way `own` does, and both lists stay the caller's (see
+   * {@link throughHoles}). When it fails, both lists are freed.
+   */
+  static squareCut(own: Face[], other: Face[]): Face[] {
+    const loops = { own: FlatSides.loopsOf(own), other: FlatSides.loopsOf(other) };
+    const made: TopoDS_Shape[] = [];
+    let same = false;
+    let done = false;
+    try {
+      const cut = FlatSides.cut(own, loops, made);
+      same = cut === own;
+      done = true;
+      return cut;
+    } finally {
+      Explorer.deleteAll(made);
+      Explorer.deleteAll([...loops.own.outer, ...loops.own.holes, ...loops.other.outer, ...loops.other.holes]);
+      if (same || !done) {
+        other.forEach(face => face.dispose());
+      }
+      if (!done) {
+        own.forEach(face => face.dispose());
+      }
+    }
+  }
+
+  /** {@link squareCut}'s work: `own` when the sides agree, else the cut piece. Every kernel shape made on the way goes to `made`. */
+  private static cut(own: Face[], loops: { own: Loops; other: Loops }, made: TopoDS_Shape[]): Face[] {
+    let outerSame = FlatSides.sameEdges(loops.own.outer, loops.other.outer);
+    let holesSame = FlatSides.sameEdges(loops.own.holes, loops.other.holes);
+    if (outerSame && holesSame) {
+      return own;
+    }
+    const filled = (wires: TopoDS_Shape[]) => wires.map(wire => {
+      const face = FlatSides.filled(wire);
+      made.push(face);
+      return face;
+    });
+    const joined = (kind: 'common' | 'cut', first: TopoDS_Shape[], second: TopoDS_Shape[]) => {
+      const faces = FlatSides.boolean(kind, first, second);
+      made.push(...faces);
+      return faces;
+    };
+    // Loops that run the same way but are split into edges differently bound the same area.
+    const within = (whole: TopoDS_Shape[], part: TopoDS_Shape[]) => FlatSides.areaOf(whole) - FlatSides.areaOf(part) < FlatSides.SAME_AREA;
+
+    // The outline: the material both sides have.
+    let outline = filled(loops.own.outer);
+    if (!outerSame) {
+      const otherOuter = filled(loops.other.outer);
+      const shared = joined('common', outline, otherOuter);
+      // Sides that share nothing are not two sides of one piece: the side on the bench stands.
+      outerSame = shared.length === 0 || (within(outline, shared) && within(otherOuter, shared));
+      outline = outerSame ? outline : shared;
+    }
+    // The holes: what is open on both sides.
+    let through = filled(loops.own.holes);
+    if (!holesSame) {
+      const otherHoles = filled(loops.other.holes);
+      const shared = through.length > 0 && otherHoles.length > 0 ? joined('common', through, otherHoles) : [];
+      holesSame = within(through, shared) && within(otherHoles, shared);
+      through = holesSame ? through : shared;
+    }
+    if (outerSame && holesSame) {
+      return own;
+    }
+    const cut = through.length > 0 ? joined('cut', outline, through) : outline;
+    return FlatSides.facing(cut, FaceOps.getPlane(own[0]).normal);
+  }
+
+  /**
+   * What the holes of the flat take back. A hole that runs from one wall
+   * or bend into the next is, for each of them, a notch in its outline, and
+   * {@link squareCut} cut it as an outline: to the material both sides
+   * have. It is a hole all the same, and a hole is where the sheet is open
+   * on both sides: inside each hole of `flat`, what either side of a
+   * two-sided wall or bend has is material. Returns it as pieces to add to
+   * the flat; none when no hole reaches such a wall or bend.
+   */
+  static throughHoles(twoSided: TwoSided[], flat: Face[]): Piece[] {
+    if (twoSided.length === 0) {
+      return [];
+    }
+    const boxed = (shape: TopoDS_Shape) => ShapeOps.getExactBoundingBoxRaw(shape);
+    const apart = (a: BoundingBox, b: BoundingBox) =>
+      a.maxX < b.minX || b.maxX < a.minX || a.maxY < b.minY || b.maxY < a.minY || a.maxZ < b.minZ || b.maxZ < a.minZ;
+    const loops = FlatSides.loopsOf(flat);
+    const holes: { face: TopoDS_Shape; box: BoundingBox }[] = [];
+    const pieces: Piece[] = [];
+    try {
+      for (const wire of loops.holes) {
+        const face = FlatSides.filled(wire);
+        holes.push({ face, box: boxed(face) });
+      }
+      for (const { node, strip, own, other } of holes.length > 0 ? twoSided : []) {
+        const normal = FaceOps.getPlane(own[0]).normal;
+        for (const side of [...own, ...other]) {
+          const box = boxed(side.getShape());
+          for (const hole of holes) {
+            if (apart(box, hole.box)) {
+              continue;
+            }
+            const inside = FlatSides.boolean('common', [side.getShape()], [hole.face]);
+            try {
+              if (FlatSides.areaOf(inside) > FlatSides.SAME_AREA) {
+                pieces.push(...FlatSides.facing(inside, normal).map(face => ({ face, node, strip })));
+              }
+            } finally {
+              Explorer.deleteAll(inside);
+            }
+          }
+        }
+      }
+      return pieces;
+    } catch (error) {
+      pieces.forEach(piece => piece.face.dispose());
+      throw error;
+    } finally {
+      Explorer.deleteAll(holes.map(hole => hole.face));
+      Explorer.deleteAll([...loops.outer, ...loops.holes]);
+    }
+  }
+
+  /** The faces' outlines and the loops of their holes. The caller owns the wires. */
+  private static loopsOf(faces: Face[]): Loops {
+    const oc = getOC();
+    const WIRE = oc.TopAbs_ShapeEnum.TopAbs_WIRE as TopAbs_ShapeEnum;
+    const outer: TopoDS_Shape[] = [];
+    const holes: TopoDS_Shape[] = [];
+    for (const face of faces) {
+      const typed = oc.TopoDS.Face(face.getShape());
+      const outline = oc.BRepTools.OuterWire(typed);
+      typed.delete();
+      for (const wire of Explorer.findShapes(face.getShape(), WIRE)) {
+        if (wire.IsSame(outline)) {
+          wire.delete();
+        } else {
+          holes.push(wire);
+        }
+      }
+      outer.push(outline);
+    }
+    return { outer, holes };
+  }
+
+  /**
+   * Whether two sets of loops run the same edges: every edge of one has an
+   * edge of the other with the same ends and the same middle. Loops that
+   * agree but are split into edges differently are told apart by area
+   * instead ({@link squareCut}).
+   */
+  private static sameEdges(first: TopoDS_Shape[], second: TopoDS_Shape[]): boolean {
+    const [mine, theirs] = [FlatSides.edgesOf(first), FlatSides.edgesOf(second)];
+    if (mine.length !== theirs.length) {
+      return false;
+    }
+    const near = (a: Point, b: Point) => a.distanceTo(b) < FlatSides.SAME_POINT;
+    const free = theirs.map(() => true);
+    return mine.every(edge => {
+      const at = theirs.findIndex((candidate, i) => free[i] && near(edge.middle, candidate.middle)
+        && ((near(edge.first, candidate.first) && near(edge.last, candidate.last))
+          || (near(edge.first, candidate.last) && near(edge.last, candidate.first))));
+      if (at < 0) {
+        return false;
+      }
+      free[at] = false;
+      return true;
+    });
+  }
+
+  /** The ends and the middle of every edge of `wires`. */
+  private static edgesOf(wires: TopoDS_Shape[]): { first: Point; last: Point; middle: Point }[] {
+    const oc = getOC();
+    const EDGE = oc.TopAbs_ShapeEnum.TopAbs_EDGE as TopAbs_ShapeEnum;
+    return wires.flatMap(wire => Explorer.withShapes(wire, EDGE, edges => edges.map(edge => {
+      const typed = oc.TopoDS.Edge(edge);
+      const adaptor = new oc.BRepAdaptor_Curve(typed);
+      try {
+        const [from, to] = [adaptor.FirstParameter(), adaptor.LastParameter()];
+        return {
+          first: Convert.toPoint(adaptor.Value(from), true),
+          last: Convert.toPoint(adaptor.Value(to), true),
+          middle: Convert.toPoint(adaptor.Value((from + to) / 2), true),
+        };
+      } finally {
+        adaptor.delete();
+        typed.delete();
+      }
+    })));
+  }
+
+  /** The planar face a loop bounds, with no hole. */
+  private static filled(wire: TopoDS_Shape): TopoDS_Shape {
+    const oc = getOC();
+    const typed = oc.TopoDS.Wire(wire);
+    const maker = new oc.BRepBuilderAPI_MakeFace(typed, true);
+    try {
+      if (!maker.IsDone()) {
+        throw new Error("FlatPattern: the kernel could not fill a loop of the flat");
+      }
+      return maker.Face();
+    } finally {
+      maker.delete();
+      typed.delete();
+    }
+  }
+
+  /** The faces of `first` with `second` (common) or less `second` (cut). The caller owns them. */
+  private static boolean(kind: 'common' | 'cut', first: TopoDS_Shape[], second: TopoDS_Shape[]): TopoDS_Shape[] {
+    const oc = getOC();
+    const FACE = oc.TopAbs_ShapeEnum.TopAbs_FACE as TopAbs_ShapeEnum;
+    const one = (shapes: TopoDS_Shape[]) => shapes.length === 1 ? shapes[0] : ShapeOps.makeCompoundRaw(shapes);
+    const [a, b] = [one(first), one(second)];
+    const progress = new oc.Message_ProgressRange();
+    const builder = kind === 'common' ? new oc.BRepAlgoAPI_Common(a, b, progress) : new oc.BRepAlgoAPI_Cut(a, b, progress);
+    try {
+      if (!builder.IsDone() || builder.HasErrors()) {
+        throw new Error("FlatPattern: the kernel could not cut the two sides of a wall together");
+      }
+      const result = builder.Shape();
+      try {
+        return Explorer.findShapes(result, FACE);
+      } finally {
+        result.delete();
+      }
+    } finally {
+      BooleanBuilders.release(builder);
+      progress.delete();
+      if (first.length !== 1) {
+        a.delete();
+      }
+      if (second.length !== 1) {
+        b.delete();
+      }
+    }
+  }
+
+  private static areaOf(shapes: TopoDS_Shape[]): number {
+    return shapes.reduce((sum, shape) => sum + ShapeProps.surfaceArea(shape), 0);
+  }
+
+  /** `faces` as the flat's own, each looking out along `normal`. */
+  private static facing(faces: TopoDS_Shape[], normal: Vector3d): Face[] {
+    const oc = getOC();
+    return faces.map(face => {
+      const typed = oc.TopoDS.Face(face);
+      try {
+        const outward = FaceOps.outwardNormalRaw(typed);
+        if (outward && outward.dot(normal) < 0) {
+          const reversed = typed.Reversed();
+          try {
+            return Face.fromTopoDSFace(oc.TopoDS.Face(reversed));
+          } finally {
+            reversed.delete();
+          }
+        }
+        return Face.fromTopoDSFace(oc.TopoDS.Face(typed));
+      } finally {
+        typed.delete();
+      }
+    });
+  }
+}
+
+/** The pieces joined: overlaps found (and a lone skin trimmed at corners where it overreaches), seams removed, cuts kept. */
 class FlatMerge {
   /** Below this, a shared area in the flat is a touch, not an overlap (mm²). */
   private static readonly OVERLAP_AREA = 1e-3;
@@ -1000,12 +1427,16 @@ class FlatMerge {
   private static readonly TOUCH = 1e-6;
 
   /**
-   * Corners where the skin overreaches: two bends from one wall, mitred into
+   * Corners where a skin overreaches: two bends from one wall, mitred into
    * an outside corner, overlap a little in the flat on the skin outside the
    * bends (its radius exceeds the neutral one) when the corner is closed,
    * and the walls beyond them do when they lean out. The overlap lies along
    * the corner's bisector: each of the two is cut back to it, so they meet
    * there. Any other overlap is refused, naming the two walls.
+   *
+   * The skin inside the bends does not overreach, and a piece made of both
+   * its sides keeps what both have ({@link FlatSides}): only pieces that
+   * have lost their inside skin (a pocket took it all) come to be cut here.
    */
   static trimCorners(model: SheetModel, pieces: Piece[], nodes: Node[], side: SheetSide, labelOf: (feature: SceneObject) => string): void {
     const overlaps = FlatMerge.overlaps(pieces);

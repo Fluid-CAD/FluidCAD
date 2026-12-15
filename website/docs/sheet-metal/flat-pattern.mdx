@@ -22,7 +22,7 @@ The flat pattern is a sheet metal part unfolded: the one flat outline cut from t
   alt="The tray in the model view on the left, its flat pattern on the right: a cross-shaped outline with a round hole, four numbered bend lines, the Fixed pin, the overall size and the bend table"
   markers={[
     {n: 1, x: 56.3, y: 50, label: 'Splitter', description: 'Drag it to share the room between the model and the flat. The model is framed again when you let go.'},
-    {n: 2, x: 84.5, y: 17.5, label: 'Fixed and Set', description: 'The wall that stays fixed, (default) until you choose one. Set picks it on the model: see below.'},
+    {n: 2, x: 84.5, y: 17.5, label: 'Fixed and Set Face', description: 'The wall that stays fixed, (default) until you choose one. Set Face picks it on the model: see below.'},
     {n: 3, x: 94.9, y: 17.5, label: 'Bend extents, Fit, Export, Close', description: 'Bend extents shows or hides the thin lines where each bend starts and ends. Fit fits the whole flat in the pane again (drag in the pane to pan, use the wheel to zoom). Export opens the export dialog on the flat pattern. × closes the pane.'},
     {n: 4, x: 65.2, y: 52, label: 'Bend line', description: 'A numbered line where a bend goes: blue for Up, red dashed for Down.'},
     {n: 5, x: 76.8, y: 37.9, label: 'Fixed', description: 'Marks the wall that stays fixed.'},
@@ -61,7 +61,10 @@ A legend at the bottom of the pane repeats the line styles.
 Where two walls meet at a corner, the flat shows how they were made:
 
 - A **mitred corner** leaves the walls their gap apart and the corner relief cut out, as in the tray.
-- A **closed corner**, or walls that lean in toward each other, leave a **slit**: the two walls are cut along the corner's bisector so they do not overlap once flat. A slit that has no width is still drawn, as a line on the cut, so the cutter separates the walls there.
+- A **closed corner** has no relief: the two bends run out to the corner of the base, with an open notch between the walls.
+- Walls bent to another angle than 90° end on a slant, so they meet along the corner once folded.
+
+The flat is [the blank a square cut makes](#one-blank-from-either-side): at each of these corners a wall ends where its inside face ends, so two walls never share material.
 
 ## The bend table
 
@@ -94,26 +97,25 @@ A [hem](/docs/sheet-metal/hem#the-flat-pattern) is a bend of 180° or more and u
 
 When a part is unfolded one wall stays where it is, with one of its two faces on the bench, and every other wall is laid flat around it. By default that is the part's first wall: the base a [Tab](/docs/sheet-metal/tab) made, on the face its sketch is drawn on, or the first wall of a [Contour Flange](/docs/sheet-metal/contour-flange), on the face its drawn lines are on. The tray's base lies on its bottom face, so its four walls rise toward you: Up.
 
-To choose another:
+To put another face on the bench:
 
-1. Click **Set** beside **Fixed** in the pane. A hint asks for a face; <kbd>Esc</kbd> or **Cancel** stops.
+1. Click **Set Face** beside **Fixed** in the pane. A hint asks for a face; <kbd>Esc</kbd> or **Cancel** stops.
 2. Click a flat face of a wall on the model: the face that should lie on the bench. A face of a bend, or one on the thickness of the sheet, is refused with a message saying why, and you can click again.
-3. FluidCAD writes `flatPattern(face)` at the end of the part, and the timeline gains a **Flat Pattern 1** row. The flat is drawn again from that wall.
+3. The flat is drawn again from that wall. **Fixed** names it, and **Reset** appears beside **Set Face**.
 
-![The Set hint over the model: the tray's floor is lit, and the pane asks for the face of a wall that lies on the bench](/img/docs/ui/flat-pattern-set.png)
+![The Set Face hint over the model: the tray's floor is lit, and the pane asks for the face of a wall that lies on the bench](/img/docs/ui/flat-pattern-set.png)
 
-Here the face picked is the tray's floor, the top face of the base. The flat is the same size, seen from the other side, so it is mirrored and every bend is Down:
+Here the face picked is the tray's floor, the top face of the base. The flat is the same blank turned over: mirrored, with every bend Down.
 
-![The flat after Set: the bends dashed red and numbered right to left, Fixed: Tab 1, and a Flat Pattern 1 row in the timeline](/img/docs/ui/flat-pattern-set-result.png)
+![The flat after Set Face: the bends dashed red and numbered right to left, Fixed: Tab 1 with Reset beside it, and no new row in the History](/img/docs/ui/flat-pattern-set-result.png)
 
-```js
-// Written by Set: the tray's floor lies on the bench.
-flatPattern(base.endFaces());
-```
+Click **Reset** to go back to the default, or **Set Face** again to pick another face.
 
-Its area is 256 mm² less, because the flat is made from the face on the bench. At a mitred corner the outside face of a wall runs one thickness further than its inside face, so each mitred end of a wall adds t along the wall's height: 16 × 2 = 32 mm² per mitred end on the tray, eight ends in all. A cutter cuts square through the sheet, so the flat can follow only one of the two faces: it follows the one on the bench.
+The face is a setting of the pane, not a feature of the part: nothing is added to the History or written to the model file. FluidCAD keeps it while the file is open and uses it for every export from the app. It follows the wall when you edit the part. It is not saved with the file: after FluidCAD is started again, the flat is back on the first wall. If the feature that built the wall is deleted, the flat goes back to the first wall and the pane says so. In a file with several sheet metal parts each part keeps its own face.
 
-Clicking **Set** again replaces the statement. Delete the **Flat Pattern 1** row to go back to the default. In a file with several sheet metal parts each part has its own statement; `flatPattern(face)` applies to the part its face is on.
+### One blank from either side
+
+A cutter cuts square through the sheet, so a part has one blank, whichever face lies on the bench. Where the two faces of the sheet differ, the flat keeps the material both have. At a mitred corner the outside face of a wall runs one thickness further than its inside face: the flat ends the wall at the inside length. A hole is what is open on both faces, so a countersunk hole is drawn as its bore.
 
 ## Exporting the flat
 

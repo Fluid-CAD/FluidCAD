@@ -12,7 +12,9 @@ A sheet metal part is made of one sheet of constant thickness, folded along stra
 Every sheet metal tool needs the same few values: how thick the sheet is, how tightly it bends and how much it stretches when it does. They are stated once per part, as its **rules**, and every tool of the part follows them.
 
 :::note
-A sheet metal part starts with a [Tab](/docs/sheet-metal/tab): a flat wall filled from a sketch, which is the part's base. A [Flange](/docs/sheet-metal/flange) bends a new wall up from an edge of a wall. A [Contour Flange](/docs/sheet-metal/contour-flange) folds an open sketch profile into walls and bends: it starts a part from an L, a Z or a hat, or runs along edges of a wall. A [Bend](/docs/sheet-metal/bend) folds a flat wall along a line drawn on it. A [Hem](/docs/sheet-metal/hem) folds the border of a wall back on itself to stiffen it and hide its sharp edge. A [Cut-out](/docs/sheet-metal/cutout) cuts a sketch's profile through the walls it meets, square to the sheet, wherever the sketch is drawn. An [Unbend and a Rebend](/docs/sheet-metal/unbend-rebend) lay bends flat and fold them back, so a cut can cross a bend line. A [Jog](/docs/sheet-metal/jog) steps a wall along a line drawn on it, with two opposite bends. A [Lofted Flange](/docs/sheet-metal/lofted-flange) joins two sketch profiles with a sheet that unfolds: a square-to-round, a cone, a hopper. The [Flat Pattern](/docs/sheet-metal/flat-pattern) shows the part unfolded beside the model, with its bend table, and exports it as a DXF or SVG for cutting. The other tools follow. Each gets a page in this section as it arrives.
+A sheet metal part starts with a [Tab](/docs/sheet-metal/tab): a flat wall filled from a sketch, which is the part's base. A [Flange](/docs/sheet-metal/flange) bends a new wall up from an edge of a wall. A [Contour Flange](/docs/sheet-metal/contour-flange) folds an open sketch profile into walls and bends: it starts a part from an L, a Z or a hat, or runs along edges of a wall. A [Bend](/docs/sheet-metal/bend) folds a flat wall along a line drawn on it. A [Hem](/docs/sheet-metal/hem) folds the border of a wall back on itself to stiffen it and hide its sharp edge. A [Cut-out](/docs/sheet-metal/cutout) cuts a sketch's profile through the walls it meets, square to the sheet, wherever the sketch is drawn. An [Unbend and a Rebend](/docs/sheet-metal/unbend-rebend) lay bends flat and fold them back, so a cut can cross a bend line. A [Jog](/docs/sheet-metal/jog) steps a wall along a line drawn on it, with two opposite bends. A [Lofted Flange](/docs/sheet-metal/lofted-flange) joins two sketch profiles with a sheet that unfolds: a square-to-round, a cone, a hopper. The [Flat Pattern](/docs/sheet-metal/flat-pattern) shows the part unfolded beside the model, with its bend table, and exports it as a DXF or SVG for cutting.
+
+[From tab to DXF](/docs/sheet-metal/workflow) walks through a whole part, an enclosure, in the order the tools are used.
 :::
 
 ## The rules
@@ -130,6 +132,28 @@ The dialog holds **Apply** on a value no sheet has and says which. Typed in code
 | A relief that is not one of the three | `sheetMetal: "oval" is not a bend relief.` |
 
 `sheetMetal()` belongs in a part: at the top level of an assembly file it is refused.
+
+## Ordinary features work too
+
+A sheet metal part is an ordinary solid whose walls and bends were recorded by the tools that built them. The features you use on any part work on it and keep it a sheet metal part:
+
+- [**Extrude**](/docs/3d-operations/extrude) on its **Remove** tab and [**Hole**](/docs/3d-operations/hole), with a sketch or a point on a wall: the hole goes through the sheet and shows in the flat pattern. A cut made at an angle to the wall leaves slanted edges, and the flat pattern shows only what is open through the sheet; for a sketch that is not on the wall, use [Cut-out](/docs/sheet-metal/cutout), which cuts square to the sheet.
+- [**Fillet**](/docs/3d-operations/fillet) and [**Chamfer**](/docs/3d-operations/chamfer) on the corners of a wall's outline (the short edges through the thickness): the flat pattern shows the rounded or cut corners.
+- **Repeat** rebuilds the features it repeats, sheet metal ones included, so their copies are walls and bends too.
+- **Mirror** of a body, as a new body (see below).
+
+A feature that **adds** material, such as an extruded boss fused to a wall, still builds, and the sheet metal tools still work on the walls around it, but the part no longer unfolds: the Flat Pattern names the feature that added the material.
+
+## What is not a sheet metal part
+
+A part is sheet metal because its sheet metal tools built it, never because of its shape. A plate made with **Extrude**, a box hollowed with **Shell**, a surface thickened with **Thicken** or a folded part imported from a STEP file are ordinary solids, even in a part that states rules and even when they are one constant thickness. The sheet metal tools refuse them:
+
+```
+This body was not made with sheet metal tools.
+Hint: Start it with tab() or contourFlange().
+```
+
+and the Flat Pattern offers nothing for them. To make such a part in sheet metal, build it again from a [Tab](/docs/sheet-metal/tab), a [Contour Flange](/docs/sheet-metal/contour-flange) or a [Lofted Flange](/docs/sheet-metal/lofted-flange): its outline can be drawn over the imported part, or projected from it.
 
 ## Moving and copying a sheet metal part
 

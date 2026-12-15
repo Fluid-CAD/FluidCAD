@@ -4,7 +4,7 @@ title: cutout(profile)
 summary: Cuts a closed sketch profile through the walls of a sheet metal part square to the sheet, as a laser or a punch cuts it in the flat, wherever the sketch is drawn. The profile is projected along its sketch's normal onto every wall it meets and the footprint is cut through each wall along the wall's own normal, so the edges of the hole are square to the sheet even when the sketch is tilted to the wall. .extent() chooses the footprint where the sketch is tilted, .through("first") cuts only the wall nearest the sketch, .scope() limits the parts. A cut that would reach a bend is refused. Imported from fluidcad/sheet-metal, not fluidcad/core.
 tags: [api, 3d, sheet-metal, cutout, cut-out, normal cut, punch, laser cut, slot, hole, square edges]
 symbols: [cutout]
-seeAlso: [api/sheet-metal, api/tab, api/flange, api/contour-flange, api/bend, api/jog, api/lofted-flange, api/hem, api/unbend, api/rebend, api/flat-pattern, api/extrude, api/hole, api/types/cutout]
+seeAlso: [api/sheet-metal, api/tab, api/flange, api/contour-flange, api/bend, api/jog, api/lofted-flange, api/hem, api/unbend, api/rebend, concepts/flat-pattern, api/extrude, api/hole, api/types/cutout]
 ---
 
 # cutout
@@ -31,8 +31,9 @@ cut goes along the wall's normal and its edges are square to the sheet;
 Use `cutout()` when the sketch is **not on the wall**: a sketch on a plane
 above a sloping flange, or one sketch whose profile lands on several walls.
 A plain cut goes along the sketch's normal, so on a wall tilted to the
-sketch it leaves slanted edges, which no laser or punch cuts and which the
-flat pattern draws as the hole on one face only. `cutout()` projects the
+sketch it leaves slanted edges, which no laser or punch cuts; the flat
+pattern draws only what is open through the sheet, less than the hole's
+outline on either face. `cutout()` projects the
 profile onto each wall and cuts it square to that wall.
 
 ## How the profile lands

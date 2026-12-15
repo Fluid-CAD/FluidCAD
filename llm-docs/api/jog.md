@@ -4,7 +4,7 @@ title: jog(line, offset)
 summary: Makes a step in a flat wall of a sheet metal part along a straight line drawn on it — two opposite bends of the same radius and angle with a short wall between them, so the far side ends up parallel to where it was, shifted by the offset. The larger side stays and the other steps toward the face the line is drawn on, with two 90° bends, the offset measured between the skins that face each other across the step; material is preserved (the flat pattern is unchanged, the far side comes closer). .measure("outside" | "overall"), .angle(), .flip(), .keep("other"), .fixedLength(), .radius() and .kFactor() change that. Imported from fluidcad/sheet-metal, not fluidcad/core.
 tags: [api, 3d, sheet-metal, jog, joggle, offset bend, step, z bend, double bend]
 symbols: [jog]
-seeAlso: [api/sheet-metal, api/tab, api/flange, api/contour-flange, api/bend, api/hem, api/cutout, api/unbend, api/rebend, api/lofted-flange, api/flat-pattern, api/types/jog]
+seeAlso: [api/sheet-metal, api/tab, api/flange, api/contour-flange, api/bend, api/hem, api/cutout, api/unbend, api/rebend, api/lofted-flange, concepts/flat-pattern, api/types/jog]
 ---
 
 # jog
@@ -70,8 +70,8 @@ The two bends need room: the offset must be more than the step two bends of
 this radius and angle make with no wall between them, `(2r + t)(1 − cos θ)`
 less `t` (inside), less nothing (outside) or plus `t` (overall). With the
 rules of `sheetMetal(2)` (radius 2) at 90° that is 4 inside, 6 outside, 8
-overall; at 45° it is 0, 1.757 and 3.757. A smaller offset is refused with the
-minimum. Exactly the minimum is refused too (there would be no middle wall).
+overall; at 45° it is 0, 1.757 and 3.757. A smaller offset, or exactly that
+one (there would be no middle wall), is refused with the bound it must exceed.
 
 ## Material
 
@@ -148,7 +148,7 @@ two more walls and two more bends per jog.
 
 | Situation | Message |
 |---|---|
-| The offset is too small for the two bends | "The offset is too small for two bends of this radius and angle (minimum 4 mm)." Hint: "Use an offset over 4 mm, or a smaller radius or angle." |
+| The offset is too small for the two bends | "The offset must be more than 4 mm for two bends of this radius and angle." Hint: "Use an offset of more than 4 mm, or a smaller radius or angle." |
 | The step needs more flat wall past the line than there is, and a smaller offset fits | "The jog runs off the wall (needs 7.833 mm past the line, has 7 mm): use an offset under 4.166 mm." |
 | No offset fits, and the other side has room | "The jog runs off the wall (needs 7.833 mm past the line, has 6 mm): use .keep("other")." (the dialog says "use Fixed side Other.") |
 | The step reaches a bend past the line | "The jog runs into a bend (needs 7.833 mm of flat wall past the line, has 6 mm)…", with the same endings |

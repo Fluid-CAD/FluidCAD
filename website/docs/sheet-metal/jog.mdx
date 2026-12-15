@@ -64,13 +64,13 @@ The offset is measured square to the walls, between two skins of the sheet. **Me
 
 The two bends need room for a middle wall. The offset must be more than the step two bends of this radius and angle make with nothing between them. With a 2 mm sheet and an inside radius of 2:
 
-| Measure | Smallest offset at 90° | At 45° |
+| Measure | The offset must be more than, at 90° | At 45° |
 |---|---|---|
 | **Inside** | 4 | 0 |
 | **Outside** | 6 | 1.757 |
 | **Overall** | 8 | 3.757 |
 
-A smaller offset, or exactly that one, is refused, and the message names the minimum.
+A smaller offset, or exactly that one, is refused, and the message names the bound the offset must exceed.
 
 ## Angle
 
@@ -106,7 +106,7 @@ The [Flat Pattern](/docs/sheet-metal/flat-pattern)'s bend table lists the jog's 
 
 | Message | What to change |
 |---|---|
-| The offset is too small for two bends of this radius and angle (minimum 4 mm). | Use a larger offset, or a smaller radius or angle. |
+| The offset must be more than 4 mm for two bends of this radius and angle. | Use an offset of more than 4 mm, or a smaller radius or angle. |
 | The jog runs off the wall (needs 7.833 mm past the line, has 7 mm): use an offset under 4.166 mm. | The side that steps is too short for the step: use a smaller offset, or move the line. |
 | The jog runs off the wall (needs 7.833 mm past the line, has 6 mm): use Fixed side Other. | No offset fits on this side, and the other side has room: keep the other side. In the code the message says `.keep("other")`. |
 | The jog runs into a bend (needs 7.833 mm of flat wall past the line, has 6 mm): … | A bend is closer to the line than the step is long. The message ends as above. |

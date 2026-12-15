@@ -430,7 +430,7 @@ npx fluidcad export dxf --flat --layer outer=name:CUT,color:6 --layer inner=name
 npx fluidcad export dxf --flat --layer bend-extent=export:on --bend-lines off
 ```
 
-Without `-o`, a file is named `<model>-flat.dxf`, or `<model>-<part>-flat.dxf` when the model has several sheet metal parts. With `-o` and one part, the file is that path; with several, the path minus its extension is the base name and each part's name follows it. Each flat is seen from above with the fixed face on the bench; `flatPattern(face)` in the model chooses that face. A part that cannot be unfolded fails the export with its message, and no file is written.
+Without `-o`, a file is named `<model>-flat.dxf`, or `<model>-<part>-flat.dxf` when the model has several sheet metal parts. With `-o` and one part, the file is that path; with several, the path minus its extension is the base name and each part's name follows it. Each flat is seen from above with the part's first wall fixed, its sketch-plane side on the bench. Another face is chosen in the app, with **Set Face** in the [flat pane](/docs/sheet-metal/flat-pattern#choosing-the-fixed-wall), and applies to exports from the app only. A part that cannot be unfolded fails the export with its message, and no file is written.
 
 The layers are the project's table (saved by the export dialog in `fluidcad.json`), over the defaults. `--layer` changes one kind for this export and may be given once per kind:
 

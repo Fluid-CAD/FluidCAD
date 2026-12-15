@@ -1,0 +1,135 @@
+---
+id: concepts/flat-pattern
+title: "The flat pattern of a sheet metal part — reading it, the face on the bench, exporting it"
+summary: "Every sheet metal part has a flat pattern, computed from the folded part on demand: nothing is written in the model to get one, and there is no flat pattern statement. get_flat_pattern reads its size, area, walls and bend table, or why the part cannot be unfolded; export with flat true writes it as a DXF or an SVG with a layer per kind of line. By default the part's first wall stays fixed, its sketch-plane side on the bench; `face` on either tool lays another face down for that call. The flat is the blank a square cut makes, the same from either side: at a mitred corner a wall ends at its inside length, and a hole is what is open on both faces."
+tags: [concept, sheet-metal, flat pattern, unfold, development, bend table, dxf, svg, laser, fixed face, mitre]
+seeAlso: [api/sheet-metal, api/tab, api/flange, api/contour-flange, api/bend, api/jog, api/lofted-flange, api/hem, api/cutout, api/unbend, api/rebend]
+---
+
+# The flat pattern
+
+A sheet metal part always has a flat pattern, or a reason it has none. It is
+worked out from the folded part each time it is asked for, so it is never out
+of date. **Nothing is written in the model to get one**: flattening is done
+after the model, and `fluidcad/sheet-metal` has no flat pattern statement.
+
+## The fixed wall and the face on the bench
+
+When a part is unfolded one wall stays where it is, one of its two faces on
+the bench, and every other wall is laid flat around it.
+
+- **Default:** the part's first wall, on the face its sketch is drawn on (a
+  base `tab()`: the face on the sketch plane; a `contourFlange()`: the face on
+  the drawn line). A part with no wall is fixed on its first bend.
+- **Another face:** `face` on `get_flat_pattern` and on `export` with
+  `flat: true` — the index of a face of the folded solid, one of a wall's
+  two. `get_flat_pattern` lists them as `walls[].faces`;
+  `get_face_properties` tells the two apart by their normals. It applies to
+  that call only: nothing is kept, and nothing is written to the file. In
+  the app the same choice is the flat pane's **Set Face**, held by the pane
+  while the file is open and never saved with it.
+- A bend's face, or a face round the thickness, is refused
+  (`fixed-not-wall`): pick the top or bottom face of a wall.
+
+## Up and Down
+
+The flat is seen from above as it lies on the bench, the fixed face down. A
+bend is **Up** when its flange rises toward the viewer, **Down** when it goes
+away. The other face of the same wall gives the same blank turned over: its
+mirror image, every Up a Down. The `BEND_UP` / `BEND_DOWN` layers of the
+export, the table's Direction and `get_flat_pattern`'s `direction` all use
+this meaning.
+
+## One blank from either side
+
+A cutter cuts square through the sheet, so the flat is the blank a square cut
+makes, and it is the same whichever face lies on the bench: the same size,
+the same area, mirrored.
+
+- Where the two faces of the sheet differ, the **outline** keeps the material
+  both have. At a mitred corner a wall's outside face runs one thickness
+  further than its inside face; the flat ends the wall at the inside length.
+- A **hole** is what is open on both faces: a countersunk hole is its bore, a
+  cut made at an angle to the wall is the opening that goes through, and a
+  pocket that does not go through is no hole.
+- So `area × thickness` is a little under the folded part's volume wherever
+  the model has such a bevel: by `t² / 2` times the wall's height at each
+  mitred end of a wall bent 90°.
+
+```fluid.js
+import { sketch, line } from "fluidcad/core";
+import { coincident, distance, fix, horizontal, vertical } from "fluidcad/constraints";
+import { sheetMetal, tab, flange } from "fluidcad/sheet-metal";
+
+sheetMetal(2);
+
+// A tray: a base 100 × 60, four walls 20 high, mitred at the corners.
+const base = tab(sketch("xy", () => {
+  const b = line([0, 0], [100, 0]);
+  const r = line([100, 0], [100, 60]);
+  const t = line([100, 60], [0, 60]);
+  const l = line([0, 60], [0, 0]);
+  coincident(b.end(), r.start());
+  coincident(r.end(), t.start());
+  coincident(t.end(), l.start());
+  coincident(l.end(), b.start());
+  horizontal(b);
+  vertical(r);
+  horizontal(t);
+  vertical(l);
+  fix(b.start(), [0, 0]);
+  distance(b.start(), b.end(), 100);
+  distance(r.start(), r.end(), 60);
+}));
+flange(20, base.endEdges());
+```
+
+The tray's flat is 133.11 × 93.11: the base between its bends
+(100 − 2 × (R + t) = 92), two bends of allowance π/2 × (R + K t) = 4.555, two
+walls straight for 20 − 4 = 16. Its area is 10 741.11 mm² from either face:
+the base less its four corner reliefs (92 × 52 − 4 × 16), the four bends
+(2 × (44 + 84) × 4.555) and the four walls at their inside length
+(2 × (56 + 96) × 16, less the gap at each end). On the default face the four
+bends are Up; with the floor on the bench (`face`: the base's top face) they
+are Down and the flat is mirrored.
+
+## Reading and exporting it
+
+- `get_flat_pattern` (MCP) returns per sheet metal part: the fixed wall and
+  whether this call's `face` chose it, the size, the area, the walls with
+  their face indices, the bend table (number, angle, direction, inside
+  radius, K-factor, allowance, length) and any unfold error.
+- `export` with `format: "dxf"` or `"svg"` and `flat: true` writes one part's
+  flat (`part`: its solid's shape id or its part name, needed when there
+  are several; `face`: the face on the bench), seen from above with the
+  fixed face on the bench, its lower-left corner at 0, 0, in the document's
+  unit. Each kind of line has its own layer: `outer` OUTER 7 continuous,
+  `inner` INNER 7 continuous, `bend-up` BEND_UP 5 dashed, `bend-down`
+  BEND_DOWN 1 dashed, `bend-extent` BEND_EXTENT 8 continuous and not
+  exported. The project's saved table (`fluidcad.json` `flatExport.layers`)
+  applies over the defaults; `layers` changes kinds for one export.
+- CLI: `fluidcad export dxf --flat` (or `svg --flat`) writes every sheet metal
+  part, one file each, on its default face; `--layer
+  bend-up=color:5,linetype:dashed` and `--bend-lines off` as above. The
+  command line cannot choose the face.
+
+## Several parts
+
+Each sheet metal part has its own flat pattern and its own face on the bench.
+`face` is a face of one part: pass `shapeId` (or `part`) with it when the
+scene holds several. Parts that are not sheet metal have no flat pattern.
+
+## When a part has no flat pattern
+
+The pane, `get_flat_pattern` and the export give the reason, and the faces in
+the way: the flat overlaps itself (two walls named; e.g. flanges meeting at an
+inside corner), the sheet closes on itself (a tube: leave a gap), an ordinary
+feature such as `extrude()` added material that is not sheet metal (cuts are
+fine), or a wall is not joined to the rest by a bend.
+
+| Situation | What comes back |
+|---|---|
+| `face` is a bend's face | `fixed-not-wall`: "This face is a bend, not a flat wall." Hint: "Pick the top or bottom face of a wall." |
+| `face` is round the thickness | `fixed-not-wall`: "This face is on the thickness of the sheet, not on a wall." with the same hint |
+| `face` is past the solid's faces | refused, naming how many faces the part has |
+| `face` with several sheet metal parts and no part named | refused, listing the parts |

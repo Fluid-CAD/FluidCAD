@@ -170,7 +170,7 @@ Model the proportions, not the pixels: round to sensible values (a 3 mm wall, a 
 
 Say so before starting, not after three features:
 
-- Parts that fundamentally need **sheet metal** are outside FluidCAD's current scope (see the FluidCAD skill's known limitations). Name the limitation and offer the closest solid-modeling approximation as an explicit choice, rather than quietly faking it.
+- A **sheet metal** drawing (a gauge or thickness note, bend lines, a flat pattern view, bend radii called out inside) is built with the sheet metal tools (the FluidCAD skill's **Sheet metal** section): the thickness and the inside bend radius from the title block or the callouts go into `sheetMetal()`, and a flat pattern view on the sheet is checked against `get_flat_pattern`'s size. A form the tools do not make (a louvre, a dimple, an embossed rib) is named as a limitation with the closest approximation offered as an explicit choice, rather than quietly faked.
 - If the drawing appears **internally inconsistent** — a chain that does not close, one view contradicting another — the working assumption is that *you* misread, not that the sheet is wrong: re-verify the entries involved with a fresh whole-sheet look before anything else. Only if the contradiction survives that re-read do you stop and surface it, showing both readings. Do not silently pick the interpretation that is easier to model.
 
 ## Quick reference: the drawing loop

@@ -4,7 +4,7 @@ title: sheetMetal(thickness)
 summary: States the sheet metal rules of a part — the sheet's thickness, the inside bend radius, the K-factor, the bend and corner reliefs and the minimal gap. It builds no geometry; the sheet metal tools after it in the same part follow it. Imported from fluidcad/sheet-metal, not fluidcad/core.
 tags: [api, 3d, sheet-metal, rules]
 symbols: [sheetMetal]
-seeAlso: [api/tab, api/flange, api/contour-flange, api/bend, api/jog, api/lofted-flange, api/hem, api/cutout, api/unbend, api/rebend, api/flat-pattern, api/part, api/param, api/types/sheet-metal-rules, concepts/units]
+seeAlso: [api/tab, api/flange, api/contour-flange, api/bend, api/jog, api/lofted-flange, api/hem, api/cutout, api/unbend, api/rebend, concepts/flat-pattern, api/part, api/param, api/types/sheet-metal-rules, concepts/units]
 ---
 
 # sheetMetal
@@ -119,6 +119,20 @@ sheetMetal(3).radius(1);  // followed by the tools written from here on
 ## What a sheet metal part cannot take
 
 A part that states rules is a sheet metal part. `translate()`, `rotate()` and `copy()` refuse its bodies (`translate: a sheet metal part cannot be moved with translate().`): draw its first sketch where the part belongs, repeat its features with `repeat()`, or place the part in an assembly with `insert()`. Sketches, curves and connectors of the part still move and copy. `mirror()` of a body works as a new body only: `mirror(plane, body).new()` gives a second sheet metal body with the same walls and bends; without `.new()` it fails (`mirror: a sheet metal part can only be mirrored as a new body.`), since the image joined to the part would be material no sheet metal tool built. Mirror features into the same body with `repeat("mirror", plane, feature)`.
+
+## What is not a sheet metal part
+
+A body is sheet metal because sheet metal tools built it, never because of
+its shape. A plate made with `extrude()` (the round blank above), a box
+hollowed with `shell()`, a thickened surface, or a folded part imported from
+STEP with `load()` is an ordinary solid, also in a part that states rules and
+also when it is one constant thickness. Every sheet metal tool that acts on a
+wall refuses it ("This body was not made with sheet metal tools.", hint
+"Start it with tab() or contourFlange()."), `cutout()` finds no sheet metal
+part to cut, and it has no flat pattern (`get_flat_pattern` and the Flat
+Pattern pane leave it out). Build such a part again with `tab()`,
+`contourFlange()` or `loftedFlange()`; its outline can be drawn over the
+imported body or projected from it.
 
 ## Errors
 

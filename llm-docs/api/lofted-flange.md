@@ -4,7 +4,7 @@ title: loftedFlange(first, second)
 summary: Makes a sheet metal transition between two sketch profiles on parallel planes — a square-to-round, a cone, a hopper — that unfolds into a flat pattern. Straight sides become flat walls; curves become flat facets with a bend of the rules' radius between each two (.facets(n) or .tolerance(t)), or stay smooth with .rolled() where they are a cone or a cylinder; a sharp corner needs no rounding. Closed profiles are split by the rules' gap at the rip (.rip(point)). .side("inside" | "center") puts the thickness elsewhere. Imported from fluidcad/sheet-metal, not fluidcad/core.
 tags: [api, 3d, sheet-metal, lofted flange, transition, square to round, cone, hopper, duct, loft]
 symbols: [loftedFlange]
-seeAlso: [api/sheet-metal, api/tab, api/flange, api/contour-flange, api/bend, api/hem, api/cutout, api/unbend, api/rebend, api/jog, api/flat-pattern, api/types/lofted-flange]
+seeAlso: [api/sheet-metal, api/tab, api/flange, api/contour-flange, api/bend, api/hem, api/cutout, api/unbend, api/rebend, api/jog, concepts/flat-pattern, api/types/lofted-flange]
 ---
 
 # loftedFlange
@@ -112,8 +112,8 @@ outside of their corners (the right of a profile that turns neither way).
 
 ## Flat pattern
 
-The part unfolds like any sheet metal part (`flatPattern()`,
-`get_flat_pattern`, the Flat Pattern pane, DXF / SVG export): the walls and
+The part unfolds like any sheet metal part (`get_flat_pattern`, the Flat
+Pattern pane, DXF / SVG export; see [[concepts/flat-pattern]]): the walls and
 facets as drawn, each bend as a strip with its bend line. A rolled cone
 develops into its annular sector, with true arcs in the export; in the bend
 table a cone between walls is marked "cone", its angle the turn about the

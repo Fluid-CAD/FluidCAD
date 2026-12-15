@@ -48,10 +48,10 @@ The circle is projected straight down, along its sketch's normal. The wall is ti
 
 [Extrude](/docs/3d-operations/extrude) in **Remove** mode and [Hole](/docs/3d-operations/hole) cut a sheet metal part too, and the part stays sheet metal: its walls, bends and flat pattern read through the cut. A plain cut goes along its sketch's normal. With the sketch **on the face of a wall**, that is the wall's normal, and the plain cut is the cut-out: use either.
 
-Use a cut-out when the sketch is **not on the wall**: drawn above a sloping wall, or one sketch whose outline lands on several walls. A plain cut along the sketch's normal leaves the sides of the hole slanted, which no laser or punch cuts, and the flat pattern can show only one face's outline of such a hole. The cut-out projects the outline onto each wall and cuts it square to that wall.
+Use a cut-out when the sketch is **not on the wall**: drawn above a sloping wall, or one sketch whose outline lands on several walls. A plain cut along the sketch's normal leaves the sides of the hole slanted, which no laser or punch cuts, and the flat pattern shows only what is open through the sheet: less than the hole's outline on either face. The cut-out projects the outline onto each wall and cuts it square to that wall.
 
 <ModeTable columns={[
-  {title: 'Extrude, Remove', code: 'extrude(100, marks).symmetric().remove()', image: '/img/docs/sheet-metal/cutout-section-extrude.png', description: 'Cut straight down: the sides of the hole stand upright, 60° off the wall\'s normal. The flat pattern shows a hole 16 × 8, its outline on one face; through the sheet the hole runs 19.46 down the slope.'},
+  {title: 'Extrude, Remove', code: 'extrude(100, marks).symmetric().remove()', image: '/img/docs/sheet-metal/cutout-section-extrude.png', description: 'Cut straight down: the sides of the hole stand upright, 60° off the wall\'s normal. Each face has a hole 16 × 8, the two 3.46 apart down the slope. The flat pattern shows what is open through the sheet: 12.54 × 7.81.'},
   {title: 'Cut-out', code: 'cutout(marks)', image: '/img/docs/sheet-metal/cutout-section-cutout.png', description: 'Cut square to the wall. The flat pattern shows the hole as it is through the whole sheet: 19.46 × 8.'},
 ]} />
 

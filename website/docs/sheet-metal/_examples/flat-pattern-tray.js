@@ -39,5 +39,5 @@ sketch(base.endFaces(), () => {
 });
 cut();
 
-// No flatPattern() statement: the flat keeps its defaults. The base stays
+// Nothing more is written for the flat pattern. By default the base stays
 // fixed, its bottom face on the bench, so the four walls rise toward you: Up.

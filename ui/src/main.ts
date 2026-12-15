@@ -2014,6 +2014,8 @@ function wireTimelinePanel(panel: TimelinePanel): void {
       sheetMetalWallToolLock.sync();
       // The Shape Properties panel's Part mode shows the timeline's part.
       shapePropertiesModal.syncSelectedPart();
+      // The panels follow the timeline's active row (the flat pane shows that part's flat).
+      panelHost.handleActiveRow(activeTimelineRow());
     }
     return changed;
   };
@@ -3191,6 +3193,14 @@ const panelHost = new PanelHost({
   workspaceKey: () => workspaceRoot(),
   refitModel: (coverLeft) => viewer.fitViewBeside(coverLeft),
   commands: commandRegistry,
+  // What a panel reads of the model's selection: the measure selection, as the chat's scene host lends it.
+  selection: {
+    selection: () => measureController.selection,
+    addSelectionListener: (fn) => measureController.addSelectionListener(() => fn()),
+    clearSelection: () => measureController.clearSelection(),
+  },
+  // A panel's session values are the file's on screen, each file keeping its own while another tab shows.
+  filePath: () => sceneDocument.current?.absPath ?? null,
 });
 // The flat pattern of the sheet metal parts on screen, in a panel beside the
 // model (under it on a narrow window) with the bend table; its cell toggles it.
@@ -3207,10 +3217,11 @@ flatPanel.bindLauncher(
     order: 90,
   }),
 );
-// A flat pattern exported from anywhere lies on the face the pane shows it on.
-exportDialog.setFlatFaces(() => flatPanel.instance.fixedFaces);
+// A flat pattern exported from anywhere lies on the face the pane shows it on:
+// read from the panel's session for the file on screen, open or not.
+exportDialog.setFlatFaces(() => FlatViewService.fixedFacesIn(flatPanel.session()));
 sceneRenderedListeners.add(() => panelHost.handleSceneRendered(lastPartRender
-  ? { rows: lastPartRender.result, filePath: lastPartRender.absPath, complete: lastPartRender.complete }
+  ? { rows: lastPartRender.result, filePath: lastPartRender.absPath, complete: lastPartRender.complete, activeRow: activeTimelineRow() }
   : undefined));
 const helixService = new HelixFeatureService(container, viewer, navbar,
   curvesMenu.add({
@@ -4396,6 +4407,23 @@ let lastPartRender: {
   /** The whole build is on screen: not rolled back, not stopped at a breakpoint. */
   complete: boolean;
 } | null = null;
+
+/**
+ * The row the timeline has active, as the panels are told it: the row a
+ * rollback (or a breakpoint) stopped at, else the active part's row. Null
+ * for a whole build at the file's top level, and on an assembly. One of the
+ * last render's rows.
+ */
+function activeTimelineRow(): SceneObjectRender | null {
+  if (!lastPartRender) {
+    return null;
+  }
+  const rows = lastPartRender.result;
+  if (lastPartRender.isRollback && lastPartRender.rollbackStop != null) {
+    return rows[lastPartRender.rollbackStop] ?? null;
+  }
+  return rows.find(row => activePartTracker.isActive(row)) ?? null;
+}
 
 /**
  * A part-row click repointed the active part (or stepped out of it to the

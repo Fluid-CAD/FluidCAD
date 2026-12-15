@@ -121,7 +121,54 @@ export type PanelSceneRender = {
   filePath: string | null;
   /** The whole build: not rolled back, not stopped at a breakpoint. */
   complete: boolean;
+  /**
+   * The row the timeline has active, one of {@link rows}: the row a
+   * rollback stopped at, else the row of the part the user works in. Null
+   * (or absent) when neither: a whole build at the file's top level. It
+   * also changes between renders, when a part row is clicked
+   * ({@link PanelInstance.onActiveRow}).
+   */
+  activeRow?: SceneObjectRender | null;
 };
+
+/**
+ * A face or an edge of the model the user selected, as a panel reads it:
+ * plain data, good for the render it was picked in.
+ */
+export type PanelSelection = {
+  shapeId: string;
+  sub: { type: 'face' | 'edge'; index: number };
+  /** The assembly instance it was picked in; null in a part. */
+  instanceId: string | null;
+};
+
+/** The model's selection, as a panel reads and drops it. */
+export interface PanelSelectionAccess {
+  /** What is selected now, in the order it was picked; empty when nothing is. */
+  get(): PanelSelection[];
+  /**
+   * Called with the selection whenever the user changes it. A render drops
+   * the selection without a call: what it held named the shapes of the
+   * scene before. Returns the unsubscribe; what is left is dropped with the
+   * panel.
+   */
+  subscribe(listener: (selection: PanelSelection[]) => void): () => void;
+  /** Select nothing. */
+  clear(): void;
+}
+
+/**
+ * View state a panel holds for each model file while the page lives, kept
+ * by the host so the page can read it while the panel is closed (the flat
+ * pane's face on the bench, which an export sends). Scoped to the file on
+ * screen; a file keeps its values while another tab shows. Never written
+ * anywhere: a reload starts empty. Plain data, replaced by `set` rather
+ * than changed in place.
+ */
+export interface PanelSession {
+  get<T>(key: string, fallback: T): T;
+  set(key: string, value: unknown): void;
+}
 
 /** How the panel is seated. */
 export type PanelLayout = {
@@ -139,6 +186,10 @@ export interface PanelContext extends PanelSurface {
     get<T>(key: string, fallback: T): T;
     set(key: string, value: unknown): void;
   };
+  /** Values held for the model file on screen while the page lives; the page reads them through {@link PanelHandle.session}. */
+  readonly session: PanelSession;
+  /** The faces and edges the user selected in the model. */
+  readonly selection: PanelSelectionAccess;
   readonly model: {
     /** Light faces and edges of the model, in place of what this panel lit before; none clears it. */
     highlight(entries: readonly LiveHighlightEntry[]): void;
@@ -168,6 +219,12 @@ export interface PanelInstance {
   onSceneRendered?(render: PanelSceneRender | undefined): void;
   /** What is under the pointer in the model, while the panel is open. */
   onModelHover?(shapeId: string | null, sub: SubSelection | null): void;
+  /**
+   * The timeline made another row active between renders (a part row was
+   * clicked): `row` is one of the last render's rows, or null. A render
+   * says it in {@link PanelSceneRender.activeRow}. Open or not.
+   */
+  onActiveRow?(row: SceneObjectRender | null): void;
   dispose?(): void;
 }
 
@@ -197,6 +254,12 @@ export interface PanelHandle<I extends PanelInstance = PanelInstance> {
   toggle(): void;
   /** A press toggles the panel, and the launcher shows whether it is open. */
   bindLauncher(launcher: PanelLauncher): void;
+  /**
+   * What the panel holds in its {@link PanelContext.session} for
+   * `filePath`, by default the file on screen: what the page reads of it
+   * (the Export dialog, the flat pane's face on the bench), open or not.
+   */
+  session(filePath?: string): Pick<PanelSession, 'get'>;
   /**
    * Close the panel, unmount its code and remove its frame; the id is free
    * to be registered again. The handle does nothing afterwards.

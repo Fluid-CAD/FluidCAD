@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LiveHighlightEntry } from '../src/scene/live-highlight';
-import type { PanelContext, PanelInstance, PanelSceneKind, PanelSpec } from '../src/workspace/panel';
+import type { SceneObjectRender } from '../src/types';
+import type { PanelContext, PanelInstance, PanelSceneKind, PanelSelection, PanelSpec } from '../src/workspace/panel';
 import { PanelFrame } from '../src/workspace/panel-frame';
-import { PanelHost, STACK_BELOW_PX } from '../src/workspace/panel-host';
+import { PanelHost, STACK_BELOW_PX, type PanelHostEnv } from '../src/workspace/panel-host';
 
-// The workspace's panel host (docs/workspace-panels-plan.md, phases 1 and
-// 2.1), with panels that are nobody's in particular: a "Steps" list beside
+// The workspace's panel host (docs/workspace-panels-plan.md, phase 1, 2.1
+// and 2.3), with panels that are nobody's in particular: a "Steps" list beside
 // any scene, a "Motion" panel for assemblies only, and a "Scrubber" strip in
 // the bottom slot. The flat pattern pane's own tests
 // (flat-pattern-view.test.ts) cover the host under a real split panel: the
@@ -103,7 +104,7 @@ describe('PanelHost', () => {
     document.body.appendChild(container);
   }
 
-  function mountHost(width = 1600) {
+  function mountHost(width = 1600, env: Partial<PanelHostEnv> = {}) {
     container.getBoundingClientRect = () => ({ left: 0, top: 0, right: width, bottom: 900, width, height: 900, x: 0, y: 0, toJSON: () => ({}) });
     scene.getBoundingClientRect = () => ({ left: 48, top: 104, right: width, bottom: 900, width: width - 48, height: 796, x: 48, y: 104, toJSON: () => ({}) });
     const onPickingChange = vi.fn();
@@ -115,6 +116,7 @@ describe('PanelHost', () => {
       workspaceKey: async () => '/ws',
       onPickingChange,
       refitModel,
+      ...env,
     });
     return { host, onPickingChange, refitModel };
   }
@@ -131,6 +133,7 @@ describe('PanelHost', () => {
       onStateRestored: () => calls.push('restored'),
       onSceneRendered: render => calls.push(render ? `render ${render.filePath}` : 'render'),
       onModelHover: shapeId => calls.push(`hover ${shapeId}`),
+      onActiveRow: row => calls.push(`active ${row ? row.id : null}`),
     };
     return {
       calls,
@@ -511,6 +514,155 @@ describe('PanelHost', () => {
     panel.setOpen(true);
     panel.dispose();
     expect(JSON.parse(localStorage.getItem('fluidcad.panel:steps:/ws')!).open).toBe(true);
+  });
+
+  /** The page's selection, stood in for: what the measure selection holds, and its listeners. */
+  function pageSelection() {
+    let held: { shapeId: string; sub: { type: string; index: number }; instanceId?: string | null }[] = [];
+    const listeners = new Set<() => void>();
+    const source = {
+      selection: () => held,
+      addSelectionListener: (fn: () => void) => {
+        listeners.add(fn);
+        return () => {
+          listeners.delete(fn);
+        };
+      },
+      clearSelection: vi.fn(() => {
+        held = [];
+        listeners.forEach(fn => fn());
+      }),
+    };
+    const select = (next: typeof held) => {
+      held = next;
+      listeners.forEach(fn => fn());
+    };
+    return { source, select, listeners };
+  }
+
+  it('a panel reads the model\'s selection as plain faces and edges, is told when it changes, and can drop it', () => {
+    const page = pageSelection();
+    const { host } = mountHost(1600, { selection: page.source });
+    const steps = recorder();
+    const panel = host.register(STEPS, steps.module);
+    const selection = steps.context().selection;
+    expect(selection.get()).toEqual([]);
+    const told: PanelSelection[][] = [];
+    const unsubscribe = selection.subscribe(next => told.push(next));
+    page.select([
+      { shapeId: 'solid-1', sub: { type: 'face', index: 3 } },
+      { shapeId: 'solid-2', sub: { type: 'edge', index: 7 }, instanceId: 'bolt-1' },
+      // A vertex is not a panel's: only faces and edges cross.
+      { shapeId: 'solid-1', sub: { type: 'vertex', index: 0 } },
+    ]);
+    const expected: PanelSelection[] = [
+      { shapeId: 'solid-1', sub: { type: 'face', index: 3 }, instanceId: null },
+      { shapeId: 'solid-2', sub: { type: 'edge', index: 7 }, instanceId: 'bolt-1' },
+    ];
+    expect(told).toEqual([expected]);
+    expect(selection.get()).toEqual(expected);
+    // Plain data: a copy, not the page's own entries.
+    expect(selection.get()[0]).not.toBe(page.source.selection()[0]);
+    selection.clear();
+    expect(page.source.clearSelection).toHaveBeenCalledTimes(1);
+    expect(told.at(-1)).toEqual([]);
+    unsubscribe();
+    page.select([{ shapeId: 'solid-3', sub: { type: 'face', index: 0 } }]);
+    expect(told).toHaveLength(2);
+    // What a panel left subscribed goes with it.
+    selection.subscribe(next => told.push(next));
+    expect(page.listeners.size).toBe(1);
+    panel.dispose();
+    expect(page.listeners.size).toBe(0);
+  });
+
+  it('with no selection on the page a panel reads none and is never told', () => {
+    const { host } = mountHost();
+    const steps = recorder();
+    host.register(STEPS, steps.module);
+    const listener = vi.fn();
+    steps.context().selection.subscribe(listener)();
+    steps.context().selection.clear();
+    expect(steps.context().selection.get()).toEqual([]);
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('a session holds values per model file: the file on screen\'s, each file keeping its own while another shows, in no storage', async () => {
+    const { host } = mountHost();
+    const steps = recorder();
+    const panel = host.register(STEPS, steps.module);
+    await settle();
+    const session = steps.context().session;
+    host.handleSceneRendered({ rows: [], filePath: '/ws/a.part.js', complete: true });
+    expect(session.get('step', 0)).toBe(0);
+    session.set('step', 3);
+    session.set('names', ['Base', 'Lid']);
+    expect(session.get('step', 0)).toBe(3);
+    // Another tab: its own values, none of the first file's.
+    host.handleSceneRendered({ rows: [], filePath: '/ws/b.part.js', complete: true });
+    expect(session.get('step', 0)).toBe(0);
+    session.set('step', 9);
+    // The page reads them through the handle, the file on screen's or any file's, open or not.
+    expect(panel.isOpen).toBe(false);
+    expect(panel.session().get('step', 0)).toBe(9);
+    expect(panel.session('/ws/a.part.js').get('names', [])).toEqual(['Base', 'Lid']);
+    expect('set' in panel.session()).toBe(false);
+    // Back on the first tab: its values are there.
+    host.handleSceneRendered({ rows: [], filePath: '/ws/a.part.js', complete: true });
+    expect(session.get('step', 0)).toBe(3);
+    // A render with no rows (an assembly) leaves the file as it was.
+    host.handleSceneRendered();
+    expect(session.get('step', 0)).toBe(3);
+    // Memory only: the panel's own state is remembered, its session is not.
+    steps.context().state.set('numbers', true);
+    const stored = Object.keys(localStorage).map(key => `${key} ${localStorage.getItem(key)}`).join(' ');
+    expect(stored).toContain('fluidcad.panel:steps:/ws');
+    expect(stored).not.toMatch(/step"|Base|Lid/);
+    expect(sessionStorage.length).toBe(0);
+
+    // Nothing outlives the page, nor the panel.
+    mountPage();
+    const next = mountHost();
+    const again = recorder();
+    const reloaded = next.host.register(STEPS, again.module);
+    next.host.handleSceneRendered({ rows: [], filePath: '/ws/a.part.js', complete: true });
+    expect(again.context().session.get('step', 0)).toBe(0);
+    reloaded.dispose();
+    expect(panel.session('/ws/a.part.js').get('step', 0)).toBe(3);
+    panel.dispose();
+    expect(panel.session('/ws/a.part.js').get('step', 0)).toBe(0);
+  });
+
+  it('the page names the file on screen, an assembly\'s included, when it says which', () => {
+    let file: string | null = '/ws/a.part.js';
+    const { host } = mountHost(1600, { filePath: () => file });
+    const steps = recorder();
+    const panel = host.register(STEPS, steps.module);
+    host.handleSceneRendered({ rows: [], filePath: file, complete: true });
+    steps.context().session.set('step', 3);
+    file = '/ws/rig.assembly.js';
+    host.handleSceneRendered();
+    expect(steps.context().session.get('step', 0)).toBe(0);
+    steps.context().session.set('step', 5);
+    expect(panel.session('/ws/rig.assembly.js').get('step', 0)).toBe(5);
+    expect(panel.session('/ws/a.part.js').get('step', 0)).toBe(3);
+  });
+
+  it('every panel is told the timeline\'s active row: with a render, and when it changes between renders', () => {
+    const { host } = mountHost();
+    const steps = recorder();
+    const other = recorder();
+    host.register(STEPS, steps.module).setOpen(true);
+    host.register({ ...STEPS, id: 'other' }, other.module);
+    const part = { id: 'p1', type: 'part', name: 'Base', sceneShapes: [] } as unknown as SceneObjectRender;
+    let told: unknown;
+    host.register({ ...STEPS, id: 'third' }, { mount: () => ({ onSceneRendered: render => (told = render?.activeRow) }) });
+    host.handleSceneRendered({ rows: [part], filePath: '/ws/a.part.js', complete: true, activeRow: part });
+    expect(told).toBe(part);
+    host.handleActiveRow(null);
+    host.handleActiveRow(part);
+    expect(steps.calls.filter(call => call.startsWith('active'))).toEqual(['active null', 'active p1']);
+    expect(other.calls.filter(call => call.startsWith('active'))).toEqual(['active null', 'active p1']);
   });
 
   it('a panel lights the model through the host, and closes itself', () => {

@@ -4,8 +4,21 @@ import type { CommandHandle, CommandRegistry, CommandSpec } from './commands';
 import { PanelFrame } from './panel-frame';
 import type {
   PanelCommandSpec, PanelContext, PanelHandle, PanelInstance, PanelLauncher, PanelModule, PanelPickRequest,
-  PanelPickSession, PanelSceneKind, PanelSceneRender, PanelSlot, PanelSpec,
+  PanelPickSession, PanelSceneKind, PanelSceneRender, PanelSelection, PanelSession, PanelSlot, PanelSpec,
 } from './panel';
+import type { SceneObjectRender } from '../types';
+
+/**
+ * The page's selection of the model, as the host reads it: the same calls
+ * the chat's scene host lends (`ChatSceneHost`), so one object can serve
+ * both. Entries other than faces and edges are not a panel's.
+ */
+export type PanelHostSelection = {
+  selection(): readonly { shapeId: string; sub: { type: string; index: number }; instanceId?: string | null }[];
+  /** Called whenever the user changes the selection; returns the unsubscribe. */
+  addSelectionListener(listener: () => void): () => void;
+  clearSelection(): void;
+};
 
 /** What the host needs of the page around it. */
 export type PanelHostEnv = {
@@ -34,6 +47,14 @@ export type PanelHostEnv = {
    * declares runs it then.
    */
   commands?: CommandRegistry;
+  /** The model's selection the panels read ({@link PanelContext.selection}); absent, nothing is ever selected. */
+  selection?: PanelHostSelection;
+  /**
+   * The model file on screen, read at each render: what each panel's
+   * {@link PanelContext.session} is scoped to. Absent, the file the last
+   * render named.
+   */
+  filePath?: () => string | null;
 };
 
 /** What is remembered of a panel per workspace. */
@@ -96,7 +117,17 @@ const BOTTOM_SEAT = 'bottom-[calc(var(--fluidcad-scene-bottom,0px)+var(--fluidca
  *
  * A panel may take the viewport's clicks ({@link PanelContext.model}`.pick`):
  * the host shows the hint, ends the pick on Esc, and the page asks
- * {@link isPicking} before its own tools get a click.
+ * {@link isPicking} before its own tools get a click. That one question in
+ * the page's click chain serves every panel: the viewer's click
+ * interceptors are asked before a click is picked and never see what it
+ * hit, so the host cannot take the click there.
+ *
+ * A panel reads the model's selection ({@link PanelContext.selection}) and
+ * holds view state per model file in its session
+ * ({@link PanelContext.session}): in memory only, scoped to the file on
+ * screen, each file's kept while another tab shows, and readable by the
+ * page through the handle ({@link PanelHandle.session}) whether the panel
+ * is open or not.
  *
  * With the page's commands ({@link PanelHostEnv.commands}) a panel's title
  * bar buttons are commands, offered while it is open and removed with it.
@@ -112,6 +143,8 @@ export class PanelHost {
   private picking: { entry: HostedPanel; request: PanelPickRequest } | null = null;
   /** The panel whose light is on the model, so closing another leaves it lit. */
   private lit: HostedPanel | null = null;
+  /** The model file on screen as of the last render: the file the sessions are of. */
+  private sceneFile: string | null = null;
   private readonly onKey = (event: KeyboardEvent) => {
     if (event.key === 'Escape' && this.picking) {
       event.preventDefault();
@@ -211,11 +244,16 @@ export class PanelHost {
   }
 
   /**
-   * After every render: a panel the scene is not for closes, every panel is
-   * told, and one left open in this workspace opens with the first scene it
-   * applies to.
+   * After every render: the sessions turn to the file on screen, a panel
+   * the scene is not for closes, every panel is told, and one left open in
+   * this workspace opens with the first scene it applies to.
    */
   handleSceneRendered(render?: PanelSceneRender): void {
+    if (this.env.filePath) {
+      this.sceneFile = this.env.filePath();
+    } else if (render) {
+      this.sceneFile = render.filePath;
+    }
     for (const entry of this.entries) {
       const applies = this.applies(entry);
       if (entry.opened && !applies) {
@@ -229,6 +267,48 @@ export class PanelHost {
         this.setOpen(entry, true);
       }
     }
+  }
+
+  /**
+   * The timeline made another row active without a render (a part row
+   * clicked): every panel is told, open or not. `row` is one of the last
+   * render's rows, or null.
+   */
+  handleActiveRow(row: SceneObjectRender | null): void {
+    for (const entry of [...this.entries]) {
+      entry.instance.onActiveRow?.(row);
+    }
+  }
+
+  /** @internal The file the panels' sessions are of now. */
+  get sessionFile(): string | null {
+    return this.sceneFile;
+  }
+
+  /** @internal The model's faces and edges selected, as plain data. */
+  selection(): PanelSelection[] {
+    const selected: PanelSelection[] = [];
+    for (const entity of this.env.selection?.selection() ?? []) {
+      const { type, index } = entity.sub;
+      if (type === 'face' || type === 'edge') {
+        selected.push({ shapeId: entity.shapeId, sub: { type, index }, instanceId: entity.instanceId ?? null });
+      }
+    }
+    return selected;
+  }
+
+  /** @internal */
+  subscribeSelection(entry: HostedPanel, listener: (selection: PanelSelection[]) => void): () => void {
+    if (!this.env.selection || !this.entries.includes(entry)) {
+      return () => {};
+    }
+    const off = this.env.selection.addSelectionListener(() => listener(this.selection()));
+    return entry.hold(off);
+  }
+
+  /** @internal */
+  clearSelection(): void {
+    this.env.selection?.clearSelection();
   }
 
   /** @internal */
@@ -310,6 +390,7 @@ export class PanelHost {
     entry.instance.dispose?.();
     entry.frame.dispose();
     entry.removeCommands();
+    entry.release();
     this.entries.splice(this.entries.indexOf(entry), 1);
     if (entry.launcher) {
       entry.launcher.onClick = undefined;
@@ -561,6 +642,10 @@ class HostedPanel implements PanelHandle {
   memoryKey: string | null = null;
   /** Its buttons as commands of the page; none without the page's commands. */
   private commands: CommandHandle[] = [];
+  /** Its session values by model file (`''` for none): memory only, for the page's life. */
+  private readonly sessions = new Map<string, Map<string, unknown>>();
+  /** What the panel subscribed to on the page, dropped with it. */
+  private readonly held = new Set<() => void>();
 
   constructor(private readonly host: PanelHost, container: HTMLElement, readonly spec: PanelSpec, registry?: CommandRegistry) {
     // The commands first: the frame draws its buttons from them.
@@ -589,6 +674,47 @@ class HostedPanel implements PanelHandle {
       command.remove();
     }
     this.commands = [];
+  }
+
+  /**
+   * Keep a subscription the panel took on the page until it unsubscribes or
+   * goes ({@link release}); the unsubscribe handed back does both.
+   */
+  hold(unsubscribe: () => void): () => void {
+    this.held.add(unsubscribe);
+    return () => {
+      if (this.held.delete(unsubscribe)) {
+        unsubscribe();
+      }
+    };
+  }
+
+  /** The panel is gone: what it subscribed to and what it held per file go with it. */
+  release(): void {
+    for (const unsubscribe of [...this.held]) {
+      unsubscribe();
+    }
+    this.held.clear();
+    this.sessions.clear();
+  }
+
+  /** The panel's session values for one model file. */
+  sessionOf(filePath: string | null): PanelSession {
+    const key = filePath ?? '';
+    return {
+      get: <T>(name: string, fallback: T): T => {
+        const values = this.sessions.get(key);
+        return values?.has(name) ? values.get(name) as T : fallback;
+      },
+      set: (name, value) => {
+        let values = this.sessions.get(key);
+        if (!values) {
+          values = new Map();
+          this.sessions.set(key, values);
+        }
+        values.set(name, value);
+      },
+    };
   }
 
   static defaults(spec: PanelSpec): PanelMemory {
@@ -625,6 +751,11 @@ class HostedPanel implements PanelHandle {
     this.host.dispose(this);
   }
 
+  session(filePath?: string): Pick<PanelSession, 'get'> {
+    const { get } = this.sessionOf(filePath ?? this.host.sessionFile);
+    return { get };
+  }
+
   context(): PanelContext {
     const entry = this;
     const { host, frame, spec } = this;
@@ -641,6 +772,16 @@ class HostedPanel implements PanelHandle {
       state: {
         get: <T>(key: string, fallback: T): T => (key in entry.memory.state ? entry.memory.state[key] as T : fallback),
         set: (key, value) => host.remember(entry, { state: { ...entry.memory.state, [key]: value } }),
+      },
+      // The file is the one on screen at each call: a render of another tab turns the session to that file's.
+      session: {
+        get: <T>(key: string, fallback: T): T => entry.sessionOf(host.sessionFile).get(key, fallback),
+        set: (key, value) => entry.sessionOf(host.sessionFile).set(key, value),
+      },
+      selection: {
+        get: () => host.selection(),
+        subscribe: listener => host.subscribeSelection(entry, listener),
+        clear: () => host.clearSelection(),
       },
       model: {
         highlight: entries => host.highlight(entry, entries),

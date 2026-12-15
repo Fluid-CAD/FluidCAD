@@ -411,11 +411,20 @@ describe('FlatViewService', () => {
   let container: HTMLDivElement;
   let scene: HTMLDivElement;
   let partScene: boolean;
+  /** The page's selection of the model, stood in for: what the measure selection holds. */
+  let selected: { shapeId: string; sub: { type: string; index: number } }[];
+  let selectionListeners: Set<() => void>;
+  const select = (next: typeof selected) => {
+    selected = next;
+    selectionListeners.forEach(fn => fn());
+  };
 
   beforeEach(() => {
     views = [lBracket()];
     drawn = [];
     partScene = true;
+    selected = [];
+    selectionListeners = new Set();
     container = document.createElement('div');
     scene = document.createElement('div');
     container.appendChild(scene);
@@ -437,6 +446,16 @@ describe('FlatViewService', () => {
       workspaceKey: async () => '/ws',
       refitModel,
       commands: new CommandRegistry({ index }),
+      selection: {
+        selection: () => selected,
+        addSelectionListener: (fn) => {
+          selectionListeners.add(fn);
+          return () => {
+            selectionListeners.delete(fn);
+          };
+        },
+        clearSelection: () => select([]),
+      },
     });
     const panel = host.register(FLAT_PANEL, FlatViewService.module({ client, onExport }));
     panel.bindLauncher(cell);
@@ -867,7 +886,7 @@ describe('FlatViewService', () => {
 
   it('each sheet metal part keeps its own face, and another file has none of them', async () => {
     views = [lBracket(), uChannel()];
-    const { service, q, chip, requests, setOnFlange, host } = await openOnL();
+    const { service, q, chip, requests, setOnFlange, host, panel } = await openOnL();
     await setOnFlange();
     expect(chip()).toBe('Fixed: Flange 1');
     const select = q<HTMLSelectElement>('part');
@@ -880,16 +899,19 @@ describe('FlatViewService', () => {
     select.dispatchEvent(new Event('change'));
     expect(chip()).toBe('Fixed: Flange 1');
     expect(q('reset').classList.contains('hidden')).toBe(false);
+    // Held in the panel's session for the file, where the page reads it: the L's face only.
+    expect(FlatViewService.fixedFacesIn(panel.session())).toEqual([flangeFace()]);
     // Another file on screen: nothing of this one is asked of it.
     host.handleSceneRendered({ rows: [], filePath: '/ws/other.part.js', complete: true });
     await settle();
     expect(service.fixedFaces).toEqual([]);
+    expect(FlatViewService.fixedFacesIn(panel.session())).toEqual([]);
     expect(requests().at(-1)).toEqual([]);
     expect(q('notice').classList.contains('hidden')).toBe(true);
   });
 
   it('a file keeps its face while another tab is on screen, and follows what was edited meanwhile', async () => {
-    const { service, chip, requests, setOnFlange, host } = await openOnL();
+    const { service, chip, requests, setOnFlange, host, panel } = await openOnL();
     await setOnFlange();
     // The other tab: its own scene, no face of this file asked of it.
     const mine = views;
@@ -898,12 +920,19 @@ describe('FlatViewService', () => {
     await settle();
     expect(service.fixedFaces).toEqual([]);
     expect(chip()).toBe('Fixed: Tab 1 (default)');
+    // The first file's face waits in the session, for that file: the page can read it, pane open or not.
+    expect(FlatViewService.fixedFacesIn(panel.session(FILE))).toEqual([flangeFace(6)]);
+    panel.setOpen(false);
+    expect(FlatViewService.fixedFacesIn(panel.session(FILE))).toEqual([flangeFace(6)]);
+    panel.setOpen(true);
+    await settle();
     // Back on the first tab, where two lines were added above the flange meanwhile.
     views = mine;
     flangeLine = 8;
     host.handleSceneRendered({ rows: lRows(2), filePath: FILE, complete: true });
     await settle();
     expect(service.fixedFaces).toEqual([flangeFace(8)]);
+    expect(FlatViewService.fixedFacesIn(panel.session())).toEqual([flangeFace(8)]);
     expect(requests().at(-1)).toEqual([flangeFace(8)]);
     expect(chip()).toBe('Fixed: Flange 1');
     // And the other tab again has none.
@@ -914,11 +943,25 @@ describe('FlatViewService', () => {
   });
 
   it('nothing is kept past the page: the set face is in no storage', async () => {
-    const { service, setOnFlange } = await openOnL();
+    const { service, setOnFlange, panel } = await openOnL();
     await setOnFlange();
     expect(service.fixedFaces).toHaveLength(1);
+    expect(FlatViewService.fixedFacesIn(panel.session(FILE))).toHaveLength(1);
     const stored = Object.keys(localStorage).map(key => localStorage.getItem(key)).join(' ') + JSON.stringify({ ...sessionStorage });
     expect(stored).not.toMatch(/statement|Flange|"wall"/);
+    // The next page: the pane opens again (its layout is remembered), on no face of the file.
+    document.body.innerHTML = '';
+    container = document.createElement('div');
+    scene = document.createElement('div');
+    container.appendChild(scene);
+    document.body.appendChild(container);
+    const next = mountService();
+    await settle();
+    next.host.handleSceneRendered({ rows: lRows(), filePath: FILE, complete: true });
+    await settle();
+    expect(next.panel.isOpen).toBe(true);
+    expect(FlatViewService.fixedFacesIn(next.panel.session(FILE))).toEqual([]);
+    expect(next.service.fixedFaces).toEqual([]);
   });
 
   it('Esc cancels the pick, and takes the refusal of a click with it', async () => {
@@ -987,5 +1030,108 @@ describe('FlatViewService', () => {
     await settle();
     expect(client.getFlatPatterns).toHaveBeenCalledTimes(2);
     expect(service.pane.current?.shapeId).toBe('solid-u2');
+  });
+
+  /**
+   * A file of two sheet metal parts, each in its `part()`: the L on lines
+   * 2–5, the U on lines 10–13. The L's solid is held by its flange row,
+   * the U's by its flange row.
+   */
+  function twoParts(): SceneObjectRender[] {
+    const row = (id: string, type: string, line: number, name: string, parentId: string | null, shapeId?: string): SceneObjectRender =>
+      ({
+        id, type, name, parentId, ownShapes: [],
+        sceneShapes: shapeId ? [{ shapeId, meshes: [] }] : [],
+        sourceLocation: { filePath: FILE, line, column: 1 },
+      } as SceneObjectRender);
+    return [
+      row('pl', 'part', 2, 'L bracket', null),
+      row('lt', 'tab', 3, 'Tab 1', 'pl'),
+      row('lf', 'flange', 4, 'Flange 1', 'pl', 'solid-l'),
+      row('pu', 'part', 10, 'U channel', null),
+      row('ut', 'tab', 11, 'Tab 2', 'pu'),
+      row('uf', 'flange', 12, 'Flange 2', 'pu', 'solid-u'),
+    ];
+  }
+
+  it('finds the sheet metal part of a timeline row: the one it holds, else the one of its part', () => {
+    const rows = twoParts();
+    const both = [lBracket(), uChannel()];
+    const named = (name: string) => rows.find(row => row.name === name)!;
+    expect(FlatViewService.partOfRow(rows[3], rows, both)?.shapeId).toBe('solid-u');
+    expect(FlatViewService.partOfRow(rows[1], rows, both)?.shapeId).toBe('solid-l');
+    expect(FlatViewService.partOfRow(named('Flange 2'), rows, both)?.shapeId).toBe('solid-u');
+    // A body built outside every part: the row that holds it.
+    const loose = { ...rows[5], parentId: null } as SceneObjectRender;
+    expect(FlatViewService.partOfRow(loose, [...rows.slice(0, 5), loose], [lBracket({ partName: null }), { ...uChannel(), partName: null }])?.shapeId).toBe('solid-u');
+    // A sketch at the top level, a part with no sheet metal: none.
+    const sketch = { id: 's', type: 'sketch', name: 'Sketch 9', parentId: null, sceneShapes: [], ownShapes: [] } as unknown as SceneObjectRender;
+    expect(FlatViewService.partOfRow(sketch, [...rows, sketch], both)).toBeNull();
+    const plain = { ...rows[0], id: 'pp', name: 'Spacer' } as SceneObjectRender;
+    expect(FlatViewService.partOfRow(plain, [...rows, plain], both)).toBeNull();
+  });
+
+  it('shows the sheet metal part of the timeline\'s active row, and keeps a part chosen in the select until that row names another', async () => {
+    views = [lBracket(), uChannel()];
+    const { service, panel, host } = mountService();
+    await settle();
+    const rows = twoParts();
+    const part = () => service.pane.current?.shapeId;
+    // The U's part is the active one: the pane opens on it, not on the first part.
+    host.handleSceneRendered({ rows, filePath: FILE, complete: true, activeRow: rows[3] });
+    panel.setOpen(true);
+    await settle();
+    expect(part()).toBe('solid-u');
+    // The select chooses the L; a rebuild with the U still active leaves it there.
+    const select = service.pane.root.querySelector<HTMLSelectElement>('[data-ref="part"]')!;
+    select.value = 'solid-l';
+    select.dispatchEvent(new Event('change'));
+    host.handleSceneRendered({ rows, filePath: FILE, complete: true, activeRow: rows[3] });
+    await settle();
+    expect(part()).toBe('solid-l');
+    // The L's part row clicked, then the U's: the pane follows, with no render between.
+    host.handleActiveRow(rows[0]);
+    expect(part()).toBe('solid-l');
+    host.handleActiveRow(rows[3]);
+    expect(part()).toBe('solid-u');
+    expect(select.value).toBe('solid-u');
+    // Stepped out to the top level: nothing named, nothing changes.
+    host.handleActiveRow(null);
+    expect(part()).toBe('solid-u');
+    // A rollback to the L's tab: the row's part is the L.
+    host.handleSceneRendered({ rows, filePath: FILE, complete: false, activeRow: rows[1] });
+    await settle();
+    expect(part()).toBe('solid-l');
+    // Closed, the pane follows when it opens again.
+    panel.setOpen(false);
+    host.handleActiveRow(rows[5]);
+    panel.setOpen(true);
+    await settle();
+    expect(part()).toBe('solid-u');
+  });
+
+  it('a face or an edge selected on a sheet metal part brings that part on screen; elsewhere, or closed, nothing changes', async () => {
+    views = [lBracket(), uChannel()];
+    const { service, panel } = mountService();
+    await settle();
+    const part = () => service.pane.current?.shapeId;
+    select([{ shapeId: 'solid-u', sub: { type: 'face', index: 3 } }]);
+    panel.setOpen(true);
+    await settle();
+    expect(part()).toBe('solid-l');
+    select([{ shapeId: 'solid-u', sub: { type: 'edge', index: 2 } }]);
+    expect(part()).toBe('solid-u');
+    expect(service.pane.root.querySelector<HTMLSelectElement>('[data-ref="part"]')!.value).toBe('solid-u');
+    // The last one picked decides; a shape that is no sheet metal part's is passed over.
+    select([{ shapeId: 'solid-u', sub: { type: 'face', index: 1 } }, { shapeId: 'solid-l', sub: { type: 'face', index: 1 } }, { shapeId: 'block', sub: { type: 'face', index: 0 } }]);
+    expect(part()).toBe('solid-l');
+    select([{ shapeId: 'block', sub: { type: 'face', index: 0 } }]);
+    select([]);
+    expect(part()).toBe('solid-l');
+    panel.setOpen(false);
+    select([{ shapeId: 'solid-u', sub: { type: 'face', index: 3 } }]);
+    panel.setOpen(true);
+    await settle();
+    expect(part()).toBe('solid-l');
   });
 });

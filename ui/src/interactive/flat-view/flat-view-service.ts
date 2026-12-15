@@ -1,10 +1,11 @@
 import type { FlatFaceRef, FlatFaceRequest, FlatPatternView } from '../../api';
 import type { EngineClient } from '../../engine-client';
-import { followStatement, statementRowAt } from '../../helpers/scene-utils';
+import { findEnclosingPartRow, followStatement, statementRowAt } from '../../helpers/scene-utils';
 import type { LiveHighlightEntry } from '../../scene/live-highlight';
 import type { SceneObjectRender, SubSelection } from '../../types';
 import type {
-  PanelContext, PanelInstance, PanelLayout, PanelModule, PanelPick, PanelPickSession, PanelSceneRender,
+  PanelContext, PanelInstance, PanelLayout, PanelModule, PanelPick, PanelPickSession, PanelSceneRender, PanelSelection,
+  PanelSession,
 } from '../../workspace/panel';
 import type { FlatRegion } from './flat-svg';
 import { FlatViewPane } from './flat-view-pane';
@@ -30,6 +31,15 @@ type HeldFace = { face: FlatFaceRef; part: string; lost?: string };
 
 /** What the pane tells when the wall of a set face is no longer in the part. */
 export const FACE_GONE = 'The fixed wall is gone, so the flat is back on the first wall. Pick again with Set Face.';
+
+/** The session key of the faces set for a file ({@link HeldFace}[]). */
+const FACES = 'faces';
+/**
+ * The session key of the rows the file's set faces are followed from at
+ * its next whole build: its last whole build's. Kept only while the file
+ * holds a face — the rows carry the meshes.
+ */
+const ROWS = 'rows';
 
 /** The line over the model while the Set Face pick is armed. */
 const PICK_HINT = 'Click the face that lies on the bench · Esc to cancel';
@@ -62,23 +72,39 @@ const ERROR = '#e5484d';
  * the default and the pane says so, until the face is set again, reset, or
  * the pane closed — or the statement is back, as after an undo. Each sheet
  * metal part has its own, a file keeps its own while another tab is on
- * screen, and "Reset" drops it.
+ * screen, and "Reset" drops it. The faces live in the panel's session
+ * ({@link PanelContext.session}), not in this class, so the page reads them
+ * through the panel's handle ({@link FlatViewService.fixedFacesIn}) for an
+ * export from anywhere.
+ *
+ * With several sheet metal parts the pane shows the one the user works on
+ * (sheet metal follow-up F3): the part of the row the timeline has active
+ * — the row a rollback stopped at, else the active part — whenever that
+ * row comes to name another part, and the part a selection in the model
+ * lands on. The part select in the title bar chooses any of them, and its
+ * choice stays over rebuilds until one of those changes.
  */
 export class FlatViewService implements PanelInstance {
   readonly pane: FlatViewPane;
   private pick: PanelPickSession | null = null;
   private views: FlatPatternView[] = [];
   private shapeId: string | null = null;
-  /** The faces set, at most one a part. */
-  private faces: HeldFace[] = [];
-  /** The rows of the last complete build: where the statements of the set faces are followed from. */
-  private rows: SceneObjectRender[] = [];
-  /** The file those rows are of: the set faces are that file's. */
-  private filePath: string | null = null;
-  /** The set faces of the files that are not on screen, each with its rows as they last were: a file keeps its faces while another tab shows. */
-  private readonly away = new Map<string, { faces: HeldFace[]; rows: SceneObjectRender[] }>();
   /** Whether the scene on screen is the whole build: not rolled back, not stopped at a breakpoint. */
   private complete = true;
+  /** The file the scene on screen is of. */
+  private sceneFile: string | null = null;
+  /** The last whole build on screen, and its file: what a face set now is followed from at the next. */
+  private whole: { filePath: string | null; rows: SceneObjectRender[] } = { filePath: null, rows: [] };
+  /** The rows of the scene on screen, whole or not: where the timeline's active row is placed. */
+  private sceneRows: SceneObjectRender[] = [];
+  /** The row the timeline has active, one of {@link sceneRows}; null for none. */
+  private activeRow: SceneObjectRender | null = null;
+  /**
+   * The label of the part the active row named when the pane last looked:
+   * the pane turns to the part the row names only when that changes, so a
+   * part chosen in the select stays over a rebuild.
+   */
+  private followed: string | null = null;
   private fetchAbort: AbortController | null = null;
   private modelRegion: FlatRegion | null = null;
   private flatRegion: FlatRegion | null = null;
@@ -96,27 +122,52 @@ export class FlatViewService implements PanelInstance {
       onExport: () => deps.onExport(this.pane.current),
       onToggleExtents: (on) => panel.state.set('extents', on),
       onHover: (region) => this.hoverFlat(region),
-      onSelectPart: (shapeId) => {
-        this.shapeId = shapeId;
-        this.pane.setData(this.views, shapeId);
-        this.showFace();
-        this.drawModelHighlight();
-      },
+      onSelectPart: (shapeId) => this.showPart(shapeId),
       onTableCollapsed: (collapsed) => panel.state.set('collapsed', collapsed),
     });
+    panel.selection.subscribe(selection => this.selected(selection));
   }
 
   private get open(): boolean {
     return this.panel.isOpen;
   }
 
+  /** The faces set for the file on screen, at most one a part: in the panel's session, where the page reads them too. */
+  private get faces(): HeldFace[] {
+    return this.panel.session.get<HeldFace[]>(FACES, []);
+  }
+
   /**
-   * The faces set to lie on the bench, one a part at most, as a request
-   * names them: what the flat pane's own requests carry, and what an export
-   * of the flat patterns sends so the file shows what the pane shows.
+   * Hold `faces` for the file on screen, with the rows they are followed
+   * from at the next whole build: those they were last followed on, else
+   * the file's last whole build. A file that holds none keeps nothing.
+   */
+  private set faces(faces: HeldFace[]) {
+    const session = this.panel.session;
+    session.set(FACES, faces);
+    if (faces.length === 0) {
+      session.set(ROWS, null);
+    } else if (session.get<SceneObjectRender[] | null>(ROWS, null) === null) {
+      session.set(ROWS, this.whole.filePath === this.sceneFile ? this.whole.rows : []);
+    }
+  }
+
+  /**
+   * The faces set to lie on the bench for the file on screen, one a part at
+   * most, as a request names them: what the flat pane's own requests carry.
    */
   get fixedFaces(): FlatFaceRequest[] {
-    return this.faces.filter(held => held.lost === undefined).map(held => held.face);
+    return FlatViewService.fixedFacesIn(this.panel.session);
+  }
+
+  /**
+   * The faces set to lie on the bench in a session of the flat pane, as a
+   * request names them: what an export of the flat patterns sends so the
+   * file shows what the pane shows. The page reads the session through the
+   * panel's handle, open or not.
+   */
+  static fixedFacesIn(session: Pick<PanelSession, 'get'>): FlatFaceRequest[] {
+    return session.get<HeldFace[]>(FACES, []).filter(held => held.lost === undefined).map(held => held.face);
   }
 
   onStateRestored(): void {
@@ -132,7 +183,10 @@ export class FlatViewService implements PanelInstance {
   onHide(): void {
     this.cancelPick();
     // Closing the pane is the end of a face whose wall is gone: it is not told again.
-    this.faces = this.faces.filter(held => held.lost === undefined);
+    const faces = this.faces;
+    if (faces.some(held => held.lost !== undefined)) {
+      this.faces = faces.filter(held => held.lost === undefined);
+    }
     this.modelRegion = null;
     this.flatRegion = null;
   }
@@ -162,12 +216,89 @@ export class FlatViewService implements PanelInstance {
    * them is kept for when the build is whole again.
    */
   onSceneRendered(render?: PanelSceneRender): void {
+    this.sceneFile = render?.filePath ?? null;
+    this.sceneRows = render?.rows ?? [];
+    this.activeRow = render?.activeRow ?? null;
     if (render) {
       this.follow(render);
     }
     if (this.open) {
       void this.refresh();
     }
+  }
+
+  /** The timeline made another row active (a part row clicked): the pane turns to its sheet metal part, if it names another. */
+  onActiveRow(row: SceneObjectRender | null): void {
+    this.activeRow = row;
+    if (this.open && this.views.length > 0 && this.followActiveRow()) {
+      this.showPart(this.shapeId);
+    }
+  }
+
+  /**
+   * The selection changed: a face or an edge of a sheet metal part, the
+   * last one picked, brings its part on screen. The timeline marks the
+   * feature that made it; the pane shows the part it belongs to.
+   */
+  private selected(selection: PanelSelection[]): void {
+    if (!this.open) {
+      return;
+    }
+    for (let i = selection.length - 1; i >= 0; i--) {
+      const view = this.views.find(candidate => candidate.shapeId === selection[i].shapeId);
+      if (view) {
+        if (view.shapeId !== this.shapeId) {
+          this.showPart(view.shapeId);
+        }
+        return;
+      }
+    }
+  }
+
+  /**
+   * The sheet metal part a timeline row is about, among `views`: the one
+   * the row holds (the build stopped at one of its features), else the one
+   * built in the row's `part()` — the row itself, or the part it is written
+   * in. Null for a row about none: a sketch at the file's top level, a part
+   * with no sheet metal.
+   */
+  static partOfRow(row: SceneObjectRender, rows: SceneObjectRender[], views: readonly FlatPatternView[]): FlatPatternView | null {
+    const held = views.find(view => row.sceneShapes?.some(shape => shape.shapeId === view.shapeId));
+    if (held) {
+      return held;
+    }
+    const part = row.type === 'part' ? row : findEnclosingPartRow(row, rows);
+    if (!part?.name) {
+      return null;
+    }
+    return views.find(view => view.partName === part.name) ?? null;
+  }
+
+  /**
+   * Turn to the part the active row names when it names another than it
+   * did when the pane last looked. True when the part on screen changes.
+   */
+  private followActiveRow(): boolean {
+    const named = this.activeRow ? FlatViewService.partOfRow(this.activeRow, this.sceneRows, this.views) : null;
+    const label = named?.label ?? null;
+    const turned = named !== null && label !== this.followed;
+    this.followed = label;
+    if (!turned || named.shapeId === this.shapeId) {
+      return false;
+    }
+    this.shapeId = named.shapeId;
+    return true;
+  }
+
+  /** One part on screen, by the select, the active row or the selection: its flat, its face, nothing of the last one lit. */
+  private showPart(shapeId: string | null): void {
+    this.shapeId = shapeId;
+    this.modelRegion = null;
+    this.flatRegion = null;
+    this.pane.setData(this.views, shapeId);
+    this.pane.setHighlight(null);
+    this.showFace();
+    this.drawModelHighlight();
   }
 
   /** A face under the pointer in the model: its wall or bend lit in the flat. */
@@ -324,38 +455,32 @@ export class FlatViewService implements PanelInstance {
    * new place in the file. One whose statement is gone is lost — kept, asked
    * of nothing, and told in the pane — and found again only if that very
    * statement is back where it was. Another file on screen has its own set
-   * faces: this one's are put away with its rows, and followed from them
-   * when the file is on screen again.
+   * faces: the session is that file's (the host turns it with the render),
+   * and this file's wait in it with their rows, followed from them when the
+   * file is on screen again.
    */
   private follow(render: PanelSceneRender): void {
     this.complete = render.complete;
-    if (render.filePath !== this.filePath) {
-      if (this.filePath !== null && this.faces.length > 0) {
-        this.away.set(this.filePath, { faces: this.faces, rows: this.rows });
-      }
-      const kept = render.filePath !== null ? this.away.get(render.filePath) : undefined;
-      if (render.filePath !== null) {
-        this.away.delete(render.filePath);
-      }
-      this.filePath = render.filePath;
-      this.faces = kept?.faces ?? [];
-      this.rows = kept?.rows ?? [];
-    }
     if (!render.complete) {
       return;
     }
-    this.faces = this.faces.map(held => {
-      if (held.lost !== undefined) {
-        const back = FlatViewService.statementAt(held.face.statement, render.rows) === held.lost;
-        return back ? { face: held.face, part: held.part } : held;
-      }
-      const statement = followStatement(held.face.statement, this.rows, render.rows);
-      if (!statement) {
-        return { ...held, lost: FlatViewService.statementAt(held.face.statement, this.rows) ?? '' };
-      }
-      return { ...held, face: { ...held.face, statement } };
-    });
-    this.rows = render.rows;
+    this.whole = { filePath: render.filePath, rows: render.rows };
+    const faces = this.faces;
+    if (faces.length > 0) {
+      const before = this.panel.session.get<SceneObjectRender[] | null>(ROWS, null) ?? [];
+      this.panel.session.set(ROWS, render.rows);
+      this.faces = faces.map(held => {
+        if (held.lost !== undefined) {
+          const back = FlatViewService.statementAt(held.face.statement, render.rows) === held.lost;
+          return back ? { face: held.face, part: held.part } : held;
+        }
+        const statement = followStatement(held.face.statement, before, render.rows);
+        if (!statement) {
+          return { ...held, lost: FlatViewService.statementAt(held.face.statement, before) ?? '' };
+        }
+        return { ...held, face: { ...held.face, statement } };
+      });
+    }
   }
 
   /** What the statement at `location` is, in the words of its row: its type, its name and its values. Null when no statement is there. */
@@ -392,27 +517,35 @@ export class FlatViewService implements PanelInstance {
     this.show(views ?? []);
   }
 
-  /** The engine's answer on screen: the parts, the one shown, and what the pane holds for it. */
+  /**
+   * The engine's answer on screen: the parts, the one shown — the active
+   * row's when it names another than before, else the same part as before,
+   * else the first — and what the pane holds for it.
+   */
   private show(views: FlatPatternView[]): void {
     this.views = views;
+    this.followActiveRow();
     if (!this.views.some(view => view.shapeId === this.shapeId)) {
       // The part on screen was rebuilt under a new id: keep the same part by its label.
       const before = this.pane.current;
       this.shapeId = this.views.find(view => before && view.label === before.label)?.shapeId ?? this.views[0]?.shapeId ?? null;
     }
+    const held = this.faces;
+    let faces = held;
     if (this.complete) {
       // A lost face of a part that is no longer in the file has no pane to be told in.
-      this.faces = this.faces.filter(held => held.lost === undefined || views.some(view => view.label === held.part));
+      faces = faces.filter(candidate => candidate.lost === undefined || views.some(view => view.label === candidate.part));
     }
     // A held face goes by the label its part has now.
-    for (const held of this.faces) {
-      if (held.lost !== undefined) {
-        continue;
+    faces = faces.map(candidate => {
+      if (candidate.lost !== undefined) {
+        return candidate;
       }
-      const part = this.views.find(view => view.fixed.explicit && FlatViewService.sameFace(view.fixed.face, held.face));
-      if (part) {
-        held.part = part.label;
-      }
+      const part = this.views.find(view => view.fixed.explicit && FlatViewService.sameFace(view.fixed.face, candidate.face));
+      return part && part.label !== candidate.part ? { ...candidate, part: part.label } : candidate;
+    });
+    if (faces.length !== held.length || faces.some((face, i) => face !== held[i])) {
+      this.faces = faces;
     }
     this.pane.setData(this.views, this.shapeId);
     this.showFace();

@@ -1,0 +1,161 @@
+import type { LiveHighlightEntry } from '../scene/live-highlight';
+import type { SceneObjectRender, SubSelection } from '../types';
+
+/**
+ * A workspace panel: a surface beside the model that a feature fills and
+ * owns (`docs/workspace-panels-plan.md`). The host ({@link PanelHost}) gives
+ * it a place, a lifecycle and the calls below; it draws nothing of the
+ * panel's own.
+ *
+ * Everything that crosses between a panel and the host is plain data: a
+ * panel is handed elements to fill and an object to call, never the viewer,
+ * the engine client or the page's state. That is what lets a panel run
+ * behind a frame later with the same calls as messages.
+ */
+
+/** Where a panel sits. `split`: beside the model, under it on a narrow window, a splitter between. */
+export type PanelSlot = 'split';
+
+/** The kinds of scene a panel can apply to. */
+export type PanelSceneKind = 'part' | 'assembly';
+
+/** A button of a panel's title bar, declared so it shows before the panel's code runs. */
+export type PanelCommandSpec = {
+  /** Unique in the panel; the button's `data-ref`. */
+  id: string;
+  /** The tooltip. */
+  title: string;
+  /** SVG markup. */
+  icon: string;
+  /** A button that stays pressed: `aria-pressed` follows {@link PanelCommand.setPressed}. */
+  toggle?: boolean;
+};
+
+/** What a panel declares of itself. */
+export type PanelSpec = {
+  /** Unique in the workspace; the key its layout is remembered under. */
+  id: string;
+  title: string;
+  slot: PanelSlot;
+  /** The scenes it applies to; omitted, every scene. It closes on any other. */
+  scenes?: readonly PanelSceneKind[];
+  commands?: readonly PanelCommandSpec[];
+  /** The model's share of the width side by side, and of the height stacked, before the splitter is dragged. */
+  split?: { ratio: number; stackedRatio: number };
+  /** What the close button and the splitter say. */
+  closeTitle?: string;
+  splitterTitle?: string;
+};
+
+/** A title bar button, as the panel drives it. */
+export interface PanelCommand {
+  /** What a press does. One handler: a second replaces the first. */
+  onRun(handler: () => void): void;
+  setPressed(pressed: boolean): void;
+  setHidden(hidden: boolean): void;
+}
+
+/** The elements a panel fills. */
+export interface PanelSurface {
+  /** The whole panel, title bar included: where a panel looks its own elements up. Its place and visibility are the host's. */
+  readonly root: HTMLElement;
+  /** The panel's own part of the title bar, between the title and the command buttons. */
+  readonly header: HTMLElement;
+  /** Everything under the title bar. */
+  readonly body: HTMLElement;
+  /** A button declared in {@link PanelSpec.commands}. */
+  command(id: string): PanelCommand;
+}
+
+/** A click on the model the panel asked for: the shape and what of it was hit. */
+export type PanelPick = { shapeId: string | null; sub: SubSelection | null };
+
+/** A pick of the model in progress. */
+export interface PanelPickSession {
+  /** Hand the viewport's clicks back. Does nothing the second time. */
+  end(): void;
+}
+
+export type PanelPickRequest = {
+  /** The line shown over the model while the pick is armed. */
+  hint: string;
+  /** A click on the model. The pick stays armed until {@link PanelPickSession.end}. */
+  onPick(pick: PanelPick): void;
+  /** Esc: the host ended the pick. */
+  onCancel?(): void;
+};
+
+/** A render as a panel is told of it. */
+export type PanelSceneRender = {
+  /** The statements of the file, in order; empty for an assembly. */
+  rows: SceneObjectRender[];
+  filePath: string | null;
+  /** The whole build: not rolled back, not stopped at a breakpoint. */
+  complete: boolean;
+};
+
+/** How the panel is seated. */
+export type PanelLayout = {
+  /** Under the model rather than beside it. */
+  stacked: boolean;
+};
+
+/** What a panel is handed when it is mounted. */
+export interface PanelContext extends PanelSurface {
+  readonly spec: PanelSpec;
+  readonly isOpen: boolean;
+  close(): void;
+  /** Values remembered per workspace, as JSON: the panel's own toggles and folds. */
+  readonly state: {
+    get<T>(key: string, fallback: T): T;
+    set(key: string, value: unknown): void;
+  };
+  readonly model: {
+    /** Light faces and edges of the model, in place of what this panel lit before; none clears it. */
+    highlight(entries: readonly LiveHighlightEntry[]): void;
+    /** Take the viewport's clicks until the session ends. */
+    pick(request: PanelPickRequest): PanelPickSession;
+  };
+}
+
+/** What the host calls on a mounted panel. Every hook is optional. */
+export interface PanelInstance {
+  /** The panel is on screen. */
+  onShow?(): void;
+  /** The panel left the screen. */
+  onHide?(): void;
+  /** The panel was seated: side by side or stacked. Its size follows a frame later ({@link onResized}). */
+  onLayout?(layout: PanelLayout): void;
+  /** The panel has its new size. */
+  onResized?(): void;
+  /** The remembered state was read (it arrives after the mount). */
+  onStateRestored?(): void;
+  /** After every render, open or not; `render` absent for a scene with no part rows (an assembly). */
+  onSceneRendered?(render: PanelSceneRender | undefined): void;
+  /** What is under the pointer in the model, while the panel is open. */
+  onModelHover?(shapeId: string | null, sub: SubSelection | null): void;
+  dispose?(): void;
+}
+
+/** A panel's code. */
+export interface PanelModule<I extends PanelInstance = PanelInstance> {
+  mount(context: PanelContext): I;
+}
+
+/** The menu cell (or any button) a panel is toggled from. */
+export interface PanelLauncher {
+  onClick?: () => void;
+  setActive(active: boolean): void;
+}
+
+/** A registered panel, as the page holds it. */
+export interface PanelHandle<I extends PanelInstance = PanelInstance> {
+  readonly spec: PanelSpec;
+  readonly instance: I;
+  readonly surface: PanelSurface;
+  readonly isOpen: boolean;
+  setOpen(open: boolean): void;
+  toggle(): void;
+  /** A press toggles the panel, and the launcher shows whether it is open. */
+  bindLauncher(launcher: PanelLauncher): void;
+}

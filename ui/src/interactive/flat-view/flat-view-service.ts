@@ -1,44 +1,20 @@
 import type { FlatFaceRef, FlatFaceRequest, FlatPatternView } from '../../api';
 import type { EngineClient } from '../../engine-client';
 import { followStatement, statementRowAt } from '../../helpers/scene-utils';
-import type { LiveHighlight, LiveHighlightEntry } from '../../scene/live-highlight';
+import type { LiveHighlightEntry } from '../../scene/live-highlight';
 import type { SceneObjectRender, SubSelection } from '../../types';
+import type {
+  PanelContext, PanelInstance, PanelLayout, PanelModule, PanelPick, PanelPickSession, PanelSceneRender,
+} from '../../workspace/panel';
 import type { FlatRegion } from './flat-svg';
 import { FlatViewPane } from './flat-view-pane';
 
-/** The menu cell the pane is toggled from. */
-export interface FlatViewCell {
-  onClick?: () => void;
-  setActive(active: boolean): void;
-}
-
-/** What the service needs of the page around it. */
-export type FlatViewHost = {
-  /** The full-size element the scene and its chrome are in (`#fluidcad-viewer`). */
-  container: HTMLElement;
-  /** The element the 3D scene renders into (`#fluidcad-scene`). */
-  scene: HTMLElement;
-  client: EngineClient;
-  /** The model's own highlight, drawn again after every render. */
-  highlight: LiveHighlight;
-  /** Whether the scene on screen is a part file (an assembly has no flat pane). */
-  isPartScene: () => boolean;
-  /** The workspace root the layout is remembered for; null when unknown. */
-  workspaceKey: () => Promise<string | null>;
+/** What the flat pane needs besides its panel: the engine it asks and where its Export goes. */
+export type FlatViewDeps = {
+  client: Pick<EngineClient, 'getFlatPatterns'>;
   /** The flat pane's Export: the export dialog on Flat pattern, for this part. */
   onExport: (view: FlatPatternView | null) => void;
-  /** Told when the Set Face pick arms or ends, so other tools step aside. */
-  onPickingChange?: () => void;
-  /**
-   * Frames the model in the scene again, as Fit to view does, clear of the
-   * `coverLeft` px of the scene's left edge a side panel lies over: the pane
-   * opened, closed or was resized.
-   */
-  refitModel?: (coverLeft: number) => void;
 };
-
-/** What is remembered per workspace. */
-type FlatViewMemory = { open: boolean; ratio: number; stackedRatio: number; extents: boolean; collapsed: boolean };
 
 /**
  * A face set to lie on the bench, as the pane holds it: how a request names
@@ -55,30 +31,19 @@ type HeldFace = { face: FlatFaceRef; part: string; lost?: string };
 /** What the pane tells when the wall of a set face is no longer in the part. */
 export const FACE_GONE = 'The fixed wall is gone, so the flat is back on the first wall. Pick again with Set Face.';
 
-const MEMORY_PREFIX = 'fluidcad.flatView:';
-/** Air a refit leaves between the side panel and the model, in px. */
-const SIDE_PANEL_AIR_PX = 12;
-
-/** Narrower than this the panes stack: the model on top, the flat below. */
-export const STACK_BELOW_PX = 1100;
-/** The splitter's thickness. */
-const SPLITTER_PX = 6;
-/** The model's share of the width side by side, and of the height stacked. */
-const DEFAULTS: FlatViewMemory = { open: false, ratio: 0.55, stackedRatio: 0.58, extents: true, collapsed: false };
-/** How far the splitter goes either way: neither pane gets less than this share. */
-const MIN_SHARE = 0.22;
+/** The line over the model while the Set Face pick is armed. */
+const PICK_HINT = 'Click the face that lies on the bench · Esc to cancel';
 
 /** The colours the model is lit in from the flat. */
 const LIT = '#4DA5DF';
 const ERROR = '#e5484d';
 
 /**
- * The split view of a sheet metal part (step 15): the model on the left, its
- * flat pattern on the right, seen from above with the fixed face on the
- * bench, the bend table docked under the flat. On a window narrower than
- * {@link STACK_BELOW_PX} the flat goes under the model, the table beside it.
- * The splitter between them is dragged; where it sits, whether the pane is
- * open, the extents and the table's fold are remembered per workspace.
+ * The flat pattern of a sheet metal part, as a workspace panel (step 15;
+ * `docs/workspace-panels-plan.md`): the part unfolded, seen from above with
+ * the fixed face on the bench, the bend table docked under the flat. The
+ * panel host seats it beside the model, opens and closes it, and remembers
+ * its place; this class is what is sheet metal about it.
  *
  * Everything shown comes from the engine (`GET /api/flat-pattern`), asked
  * again after every render. A wall or bend under the pointer in the flat or
@@ -86,7 +51,7 @@ const ERROR = '#e5484d';
  * in the model lights its wall or bend in the flat. A part that cannot be
  * unfolded shows why, the faces in the way lit in the model.
  *
- * "Set Face" arms a pick: the face clicked in the model lies on the bench
+ * "Set Face" arms a pick of the model ({@link PanelContext.model}): the face clicked lies on the bench
  * and its wall stays fixed. That choice is view state, as the timeline's eye
  * is: the pane holds it while the file is open and says it again with every
  * request — it is never written to the model file or to the project, and
@@ -99,12 +64,9 @@ const ERROR = '#e5484d';
  * metal part has its own, a file keeps its own while another tab is on
  * screen, and "Reset" drops it.
  */
-export class FlatViewService {
+export class FlatViewService implements PanelInstance {
   readonly pane: FlatViewPane;
-  private readonly splitter: HTMLDivElement;
-  private readonly hint: HTMLDivElement;
-  private open = false;
-  private armed = false;
+  private pick: PanelPickSession | null = null;
   private views: FlatPatternView[] = [];
   private shapeId: string | null = null;
   /** The faces set, at most one a part. */
@@ -117,30 +79,22 @@ export class FlatViewService {
   private readonly away = new Map<string, { faces: HeldFace[]; rows: SceneObjectRender[] }>();
   /** Whether the scene on screen is the whole build: not rolled back, not stopped at a breakpoint. */
   private complete = true;
-  private memory: FlatViewMemory = { ...DEFAULTS };
-  private memoryKey: string | null = null;
   private fetchAbort: AbortController | null = null;
   private modelRegion: FlatRegion | null = null;
   private flatRegion: FlatRegion | null = null;
-  private stacked = false;
-  private dragging: { pointer: number; moved: boolean } | null = null;
-  private refitFrame = 0;
-  private readonly onKey = (event: KeyboardEvent) => {
-    if (event.key === 'Escape' && this.armed) {
-      event.preventDefault();
-      event.stopPropagation();
-      this.cancelPick();
-    }
-  };
 
-  constructor(private readonly cell: FlatViewCell, private readonly host: FlatViewHost) {
-    this.pane = new FlatViewPane(host.container, {
-      onClose: () => this.setOpen(false),
-      onSet: () => (this.armed ? this.cancelPick() : this.armPick()),
+  /** The flat pane as the panel host mounts it. */
+  static module(deps: FlatViewDeps): PanelModule<FlatViewService> {
+    return { mount: context => new FlatViewService(context, deps) };
+  }
+
+  constructor(private readonly panel: PanelContext, private readonly deps: FlatViewDeps) {
+    this.pane = new FlatViewPane(panel, {
+      onSet: () => (this.pick ? this.cancelPick() : this.armPick()),
       onCancelSet: () => this.cancelPick(),
       onReset: () => this.resetFace(),
-      onExport: () => host.onExport(this.pane.current),
-      onToggleExtents: (on) => this.remember({ extents: on }),
+      onExport: () => deps.onExport(this.pane.current),
+      onToggleExtents: (on) => panel.state.set('extents', on),
       onHover: (region) => this.hoverFlat(region),
       onSelectPart: (shapeId) => {
         this.shapeId = shapeId;
@@ -148,32 +102,12 @@ export class FlatViewService {
         this.showFace();
         this.drawModelHighlight();
       },
-      onTableCollapsed: (collapsed) => this.remember({ collapsed }),
+      onTableCollapsed: (collapsed) => panel.state.set('collapsed', collapsed),
     });
-    this.splitter = document.createElement('div');
-    this.splitter.dataset.ref = 'flat-splitter';
-    this.splitter.className = 'absolute z-[91] hidden bg-base-content/10 hover:bg-primary/40 transition-colors';
-    this.splitter.title = 'Drag to share the room between the model and the flat';
-    host.container.appendChild(this.splitter);
-    this.hint = document.createElement('div');
-    this.hint.dataset.ref = 'flat-pick-hint';
-    this.hint.className = 'absolute top-[calc(var(--fluidcad-chrome-top,104px)+12px)] z-[150] hidden -translate-x-1/2 '
-      + 'panel-bg border border-primary/40 rounded-full px-4 py-1.5 text-xs text-base-content/85 shadow pointer-events-none';
-    this.hint.textContent = 'Click the face that lies on the bench · Esc to cancel';
-    host.container.appendChild(this.hint);
-    this.bindSplitter();
-    cell.onClick = () => this.setOpen(!this.open);
-    window.addEventListener('resize', () => this.layout());
-    void this.restore();
   }
 
-  get isOpen(): boolean {
-    return this.open;
-  }
-
-  /** The Set Face pick owns the viewport's clicks while armed. */
-  get isPicking(): boolean {
-    return this.armed;
+  private get open(): boolean {
+    return this.panel.isOpen;
   }
 
   /**
@@ -185,34 +119,36 @@ export class FlatViewService {
     return this.faces.filter(held => held.lost === undefined).map(held => held.face);
   }
 
-  setOpen(open: boolean): void {
-    if (open === this.open) {
-      return;
-    }
-    if (open && !this.host.isPartScene()) {
-      return;
-    }
-    this.open = open;
-    this.cell.setActive(open);
-    if (!open) {
-      this.cancelPick();
-      // Closing the pane is the end of a face whose wall is gone: it is not told again.
-      this.faces = this.faces.filter(held => held.lost === undefined);
-      this.pane.hide();
-      this.splitter.classList.add('hidden');
-      this.host.highlight.draw([]);
-      this.modelRegion = null;
-      this.flatRegion = null;
-    } else {
-      this.pane.setExtents(this.memory.extents);
-      this.pane.setTableCollapsed(this.memory.collapsed);
-      this.pane.show();
-      this.splitter.classList.remove('hidden');
-      void this.refresh();
-    }
-    this.layout();
-    this.refitModel();
-    this.remember({ open });
+  onStateRestored(): void {
+    this.applyState();
+  }
+
+  onShow(): void {
+    this.applyState();
+    this.pane.shown();
+    void this.refresh();
+  }
+
+  onHide(): void {
+    this.cancelPick();
+    // Closing the pane is the end of a face whose wall is gone: it is not told again.
+    this.faces = this.faces.filter(held => held.lost === undefined);
+    this.modelRegion = null;
+    this.flatRegion = null;
+  }
+
+  onLayout(layout: PanelLayout): void {
+    this.pane.setStacked(layout.stacked);
+  }
+
+  onResized(): void {
+    this.pane.relayout();
+  }
+
+  /** The extents and the table's fold, as the workspace remembers them. */
+  private applyState(): void {
+    this.pane.setExtents(this.panel.state.get('extents', true));
+    this.pane.setTableCollapsed(this.panel.state.get('collapsed', false));
   }
 
   /**
@@ -225,26 +161,17 @@ export class FlatViewService {
    * breakpoint lacks the rows after the stop, and a face set on one of
    * them is kept for when the build is whole again.
    */
-  handleSceneRendered(render?: { rows: SceneObjectRender[]; filePath: string | null; complete: boolean }): void {
+  onSceneRendered(render?: PanelSceneRender): void {
     if (render) {
       this.follow(render);
     }
-    if (!this.host.isPartScene()) {
-      if (this.open) {
-        this.setOpen(false);
-      }
-      return;
-    }
     if (this.open) {
       void this.refresh();
-    } else if (this.memory.open && this.memoryKey !== null) {
-      // Left open in this workspace: it opens again with the first part on screen.
-      this.setOpen(true);
     }
   }
 
   /** A face under the pointer in the model: its wall or bend lit in the flat. */
-  handleModelHover(shapeId: string | null, sub: SubSelection | null): void {
+  onModelHover(shapeId: string | null, sub: SubSelection | null): void {
     if (!this.open) {
       return;
     }
@@ -263,8 +190,8 @@ export class FlatViewService {
    * thickness or one of another body says why, changes nothing and stays
    * armed.
    */
-  handleClick(shapeId: string | null, sub: SubSelection | null): void {
-    if (!this.armed) {
+  private picked({ shapeId, sub }: PanelPick): void {
+    if (!this.pick) {
       return;
     }
     if (!shapeId || sub?.type !== 'face') {
@@ -300,29 +227,28 @@ export class FlatViewService {
   // -------------------------------------------------------------------------
 
   private armPick(): void {
-    if (this.armed) {
+    if (this.pick) {
       return;
     }
-    this.armed = true;
     this.pane.setArmed(true);
     this.pane.setMessage(null);
-    this.hint.classList.remove('hidden');
-    this.positionHint();
-    window.addEventListener('keydown', this.onKey, true);
-    this.host.onPickingChange?.();
+    this.pick = this.panel.model.pick({
+      hint: PICK_HINT,
+      onPick: pick => this.picked(pick),
+      onCancel: () => this.cancelPick(),
+    });
   }
 
   private cancelPick(): void {
-    if (!this.armed) {
+    const pick = this.pick;
+    if (!pick) {
       return;
     }
-    this.armed = false;
+    this.pick = null;
     this.pane.setArmed(false);
     // Why a click was refused is about the pick: it goes with it.
     this.pane.setMessage(null);
-    this.hint.classList.add('hidden');
-    window.removeEventListener('keydown', this.onKey, true);
-    this.host.onPickingChange?.();
+    pick.end();
   }
 
   /**
@@ -332,7 +258,7 @@ export class FlatViewService {
    * wall's is answered with why, and nothing changes.
    */
   private async setFace(view: FlatPatternView, index: number): Promise<void> {
-    const client = this.host.client;
+    const client = this.deps.client;
     if (!client.getFlatPatterns) {
       return;
     }
@@ -345,13 +271,13 @@ export class FlatViewService {
       const asked = others.filter(held => held.lost === undefined).map(held => held.face);
       views = await client.getFlatPatterns(undefined, [...asked, { part: view.shapeId, face: index }]);
     } catch (err: any) {
-      if (this.armed && this.open) {
+      if (this.pick && this.open) {
         this.pane.setMessage(this.views.includes(view) ? (err?.message ?? String(err)) : rebuilt);
       }
       return;
     }
     const answer = views?.find(candidate => candidate.shapeId === view.shapeId);
-    if (!this.armed || !this.open) {
+    if (!this.pick || !this.open) {
       return;
     }
     if (!views || !answer) {
@@ -401,7 +327,7 @@ export class FlatViewService {
    * faces: this one's are put away with its rows, and followed from them
    * when the file is on screen again.
    */
-  private follow(render: { rows: SceneObjectRender[]; filePath: string | null; complete: boolean }): void {
+  private follow(render: PanelSceneRender): void {
     this.complete = render.complete;
     if (render.filePath !== this.filePath) {
       if (this.filePath !== null && this.faces.length > 0) {
@@ -439,7 +365,7 @@ export class FlatViewService {
   }
 
   private async refresh(): Promise<void> {
-    const client = this.host.client;
+    const client = this.deps.client;
     if (!client.getFlatPatterns) {
       this.views = [];
       this.pane.setData([], null);
@@ -527,7 +453,7 @@ export class FlatViewService {
   private drawModelHighlight(): void {
     const view = this.pane.current;
     if (!this.open || !view) {
-      this.host.highlight.draw([]);
+      this.panel.model.highlight([]);
       return;
     }
     let entries: LiveHighlightEntry[] = [];
@@ -536,187 +462,6 @@ export class FlatViewService {
     } else if (this.flatRegion) {
       entries = FlatViewService.facesOf(view, this.flatRegion).map(index => ({ shapeId: view.shapeId, kind: 'face' as const, index, color: LIT }));
     }
-    this.host.highlight.draw(entries);
-  }
-
-  // -------------------------------------------------------------------------
-  // Layout
-
-  /**
-   * Seat the panes: side by side, the flat taking what the model leaves of
-   * the width right of the scene's left gutter; stacked under a narrow
-   * window, the flat taking the bottom of the height. The scene shrinks by
-   * `--fluidcad-scene-right` / `--fluidcad-scene-bottom`, which the scene and
-   * the chrome hung on its right and bottom edges read.
-   */
-  layout(): void {
-    const style = this.host.container.style;
-    if (!this.open) {
-      style.removeProperty('--fluidcad-scene-right');
-      style.removeProperty('--fluidcad-scene-bottom');
-      return;
-    }
-    const containerRect = this.host.container.getBoundingClientRect();
-    const sceneRect = this.host.scene.getBoundingClientRect();
-    const left = Math.max(0, sceneRect.left - containerRect.left);
-    const top = Math.max(0, sceneRect.top - containerRect.top);
-    const width = containerRect.width;
-    const height = containerRect.height;
-    this.stacked = width < STACK_BELOW_PX;
-    this.pane.setStacked(this.stacked);
-    const pane = this.pane.root.style;
-    const splitter = this.splitter.style;
-    if (!this.stacked) {
-      const room = Math.max(0, width - left);
-      const paneWidth = Math.round(room * (1 - this.memory.ratio));
-      style.setProperty('--fluidcad-scene-right', `${paneWidth + SPLITTER_PX}px`);
-      style.removeProperty('--fluidcad-scene-bottom');
-      Object.assign(pane, { top: `${top}px`, right: '0px', bottom: '0px', left: '', width: `${paneWidth}px`, height: '' });
-      Object.assign(splitter, { top: `${top}px`, bottom: '0px', right: `${paneWidth}px`, left: '', width: `${SPLITTER_PX}px`, height: '', cursor: 'col-resize' });
-      this.pane.root.classList.add('border-l');
-      this.pane.root.classList.remove('border-t');
-    } else {
-      const room = Math.max(0, height - top);
-      const paneHeight = Math.round(room * (1 - this.memory.stackedRatio));
-      style.setProperty('--fluidcad-scene-bottom', `${paneHeight + SPLITTER_PX}px`);
-      style.removeProperty('--fluidcad-scene-right');
-      Object.assign(pane, { top: '', right: '0px', bottom: '0px', left: `${left}px`, width: '', height: `${paneHeight}px` });
-      Object.assign(splitter, { top: '', bottom: `${paneHeight}px`, right: '0px', left: `${left}px`, width: '', height: `${SPLITTER_PX}px`, cursor: 'row-resize' });
-      this.pane.root.classList.add('border-t');
-      this.pane.root.classList.remove('border-l');
-    }
-    this.positionHint();
-    // The scene's size changes with the variables; the pane draws once it has its own.
-    requestAnimationFrame(() => this.pane.relayout());
-  }
-
-  /**
-   * Frame the model in the room the pane leaves it, two frames on: the scene
-   * takes its new size from the layout's variables and the canvas follows it
-   * a frame later, and a fit solved before that would frame the old size.
-   * Only on the edges — the pane opening or closing, the splitter let go —
-   * never on a render.
-   */
-  private refitModel(): void {
-    if (!this.host.refitModel) {
-      return;
-    }
-    cancelAnimationFrame(this.refitFrame);
-    this.refitFrame = requestAnimationFrame(() => {
-      this.refitFrame = requestAnimationFrame(() => {
-        this.refitFrame = 0;
-        this.host.refitModel?.(this.sidePanelCover());
-      });
-    });
-  }
-
-  /**
-   * How far into the scene, from its left edge, the History (or Parts) panel
-   * reaches, with a little air: the room a refit leaves it. 0 when none shows.
-   */
-  sidePanelCover(): number {
-    const sceneRect = this.host.scene.getBoundingClientRect();
-    let cover = 0;
-    for (const panel of this.host.container.querySelectorAll<HTMLElement>('[data-rail-panel]')) {
-      if (panel.classList.contains('hidden') || panel.getClientRects().length === 0) {
-        continue;
-      }
-      cover = Math.max(cover, panel.getBoundingClientRect().right - sceneRect.left + SIDE_PANEL_AIR_PX);
-    }
-    return Math.max(0, Math.round(cover));
-  }
-
-  private positionHint(): void {
-    const containerRect = this.host.container.getBoundingClientRect();
-    const sceneRect = this.host.scene.getBoundingClientRect();
-    this.hint.style.left = `${sceneRect.left - containerRect.left + sceneRect.width / 2}px`;
-  }
-
-  private bindSplitter(): void {
-    this.splitter.addEventListener('pointerdown', (event) => {
-      if (event.button !== 0) {
-        return;
-      }
-      event.preventDefault();
-      this.dragging = { pointer: event.pointerId, moved: false };
-      this.splitter.setPointerCapture?.(event.pointerId);
-    });
-    this.splitter.addEventListener('pointermove', (event) => {
-      if (!this.dragging) {
-        return;
-      }
-      const containerRect = this.host.container.getBoundingClientRect();
-      const sceneRect = this.host.scene.getBoundingClientRect();
-      if (!this.stacked) {
-        const left = sceneRect.left;
-        const room = containerRect.right - left;
-        const ratio = (event.clientX - left) / room;
-        this.memory.ratio = Math.min(1 - MIN_SHARE, Math.max(MIN_SHARE, ratio));
-      } else {
-        const top = sceneRect.top;
-        const room = containerRect.bottom - top;
-        const ratio = (event.clientY - top) / room;
-        this.memory.stackedRatio = Math.min(1 - MIN_SHARE, Math.max(MIN_SHARE, ratio));
-      }
-      this.dragging.moved = true;
-      this.layout();
-    });
-    const release = (event: PointerEvent) => {
-      if (this.dragging?.pointer === event.pointerId) {
-        this.splitter.releasePointerCapture?.(event.pointerId);
-        const moved = this.dragging.moved;
-        this.dragging = null;
-        this.remember({});
-        if (moved) {
-          this.refitModel();
-        }
-      }
-    };
-    this.splitter.addEventListener('pointerup', release);
-    this.splitter.addEventListener('pointercancel', release);
-  }
-
-  // -------------------------------------------------------------------------
-  // Memory
-
-  private async restore(): Promise<void> {
-    const key = await this.host.workspaceKey().catch(() => null);
-    this.memoryKey = MEMORY_PREFIX + (key ?? 'default');
-    try {
-      const raw = globalThis.localStorage?.getItem(this.memoryKey);
-      if (raw) {
-        const saved = JSON.parse(raw) as Partial<FlatViewMemory>;
-        this.memory = {
-          open: saved.open === true,
-          ratio: FlatViewService.share(saved.ratio, DEFAULTS.ratio),
-          stackedRatio: FlatViewService.share(saved.stackedRatio, DEFAULTS.stackedRatio),
-          extents: saved.extents !== false,
-          collapsed: saved.collapsed === true,
-        };
-      }
-    } catch {
-      this.memory = { ...DEFAULTS };
-    }
-    this.pane.setExtents(this.memory.extents);
-    this.pane.setTableCollapsed(this.memory.collapsed);
-    if (this.memory.open && !this.open && this.host.isPartScene()) {
-      this.setOpen(true);
-    }
-  }
-
-  private remember(change: Partial<FlatViewMemory>): void {
-    this.memory = { ...this.memory, ...change };
-    if (!this.memoryKey) {
-      return;
-    }
-    try {
-      globalThis.localStorage?.setItem(this.memoryKey, JSON.stringify(this.memory));
-    } catch {
-      // A browser that keeps nothing: the layout is not remembered.
-    }
-  }
-
-  private static share(value: unknown, fallback: number): number {
-    return typeof value === 'number' && Number.isFinite(value) ? Math.min(1 - MIN_SHARE, Math.max(MIN_SHARE, value)) : fallback;
+    this.panel.model.highlight(entries);
   }
 }

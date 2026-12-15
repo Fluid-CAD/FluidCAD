@@ -1,11 +1,10 @@
 import type { FlatBendView, FlatPatternView } from '../../api';
-import { ICON_CLOSE } from '../../ui/icons';
 import { ScrollEdgeFade } from '../../ui/scroll-edge-fade';
+import type { PanelSpec, PanelSurface } from '../../workspace/panel';
 import { FLAT_COLORS, FlatSvg, type FlatRegion, type FlatViewBox } from './flat-svg';
 
 /** What the pane asks of whoever owns it. */
 export type FlatViewPaneEvents = {
-  onClose?: () => void;
   /** "Set Face": arm the pick of the face that lies on the bench. */
   onSet?: () => void;
   onCancelSet?: () => void;
@@ -20,31 +19,47 @@ export type FlatViewPaneEvents = {
   onTableCollapsed?: (collapsed: boolean) => void;
 };
 
-const BUTTON = 'btn btn-ghost btn-square btn-xs shrink-0 text-base-content/60 hover:text-base-content';
-
 const ICON_FIT = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg>';
 const ICON_EXTENTS = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M5 2v12M11 2v12"/><path d="M8 2v12" stroke-dasharray="2 2"/></svg>';
 const ICON_EXPORT = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 2v8M5 5l3-3 3 3M3 10v4h10v-4"/></svg>';
 const ICON_CHEVRON = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 4.5l3 3 3-3"/></svg>';
 
 /**
+ * What the flat pane declares to the panel host: its place beside the model,
+ * the part scenes it applies to, and the buttons of its title bar.
+ */
+export const FLAT_PANEL: PanelSpec = {
+  id: 'flat-pattern',
+  title: 'Flat pattern',
+  slot: 'split',
+  scenes: ['part'],
+  commands: [
+    { id: 'extents', title: 'Bend extents', icon: ICON_EXTENTS, toggle: true },
+    { id: 'fit', title: 'Fit the flat to the pane', icon: ICON_FIT },
+    { id: 'export', title: 'Export the flat pattern as a DXF or SVG', icon: ICON_EXPORT },
+  ],
+  closeTitle: 'Close the flat pattern',
+  splitterTitle: 'Drag to share the room between the model and the flat',
+};
+
+/**
  * The flat pane: the part's flat pattern seen from above with the fixed face
- * on the bench, read-only. Its chrome — the title, the part select, the Fixed
- * chip with Set Face (and Reset once a face is set), the extents, fit, export
- * and close buttons — the drawing
- * (pan by dragging, zoom with the wheel, fit), its legend, and the bend table
- * docked under the flat (beside it when the panes are stacked), collapsible
- * to its header line. Pure DOM: the owner feeds it the data and does what
- * its events ask.
+ * on the bench, read-only. It fills a panel's surface ({@link PanelSurface}):
+ * in the title bar the part select and the Fixed chip with Set Face (and
+ * Reset once a face is set), beside the extents, fit and export buttons it
+ * declares in {@link FLAT_PANEL}; in the body the drawing (pan by dragging,
+ * zoom with the wheel, fit), its legend, and the bend table docked under the
+ * flat (beside it when the panes are stacked), collapsible to its header
+ * line. Pure DOM: the owner feeds it the data and does what its events ask;
+ * where the panel sits and whether it shows are the host's.
  */
 export class FlatViewPane {
-  readonly root: HTMLDivElement;
+  readonly root: HTMLElement;
   private readonly partSelect: HTMLSelectElement;
   private readonly readOnlyTag: HTMLElement;
   private readonly fixedChip: HTMLSpanElement;
   private readonly setButton: HTMLButtonElement;
   private readonly resetButton: HTMLButtonElement;
-  private readonly extentsButton: HTMLButtonElement;
   private readonly armedRow: HTMLDivElement;
   private readonly messageRow: HTMLDivElement;
   private readonly noticeRow: HTMLDivElement;
@@ -74,13 +89,9 @@ export class FlatViewPane {
   private stacked = false;
   private drag: { x: number; y: number; box: FlatViewBox; pointer: number } | null = null;
 
-  constructor(host: HTMLElement, private readonly events: FlatViewPaneEvents = {}) {
-    this.root = document.createElement('div');
-    this.root.className = 'fluidcad-flat-pane absolute z-[90] hidden flex flex-col panel-bg border-base-content/10 text-base-content select-none';
-    this.root.dataset.ref = 'flat-pane';
-    this.root.innerHTML = `
-      <div class="flex items-center gap-2 px-3 h-10 shrink-0 border-b border-base-content/10">
-        <span class="text-sm font-medium text-base-content/90 whitespace-nowrap shrink-0">Flat pattern</span>
+  constructor(private readonly surface: PanelSurface, private readonly events: FlatViewPaneEvents = {}) {
+    this.root = surface.root;
+    surface.header.innerHTML = `
         <span data-ref="read-only" class="text-[10px] uppercase tracking-wide text-base-content/45 border border-base-content/15 rounded px-1.5 py-[1px] whitespace-nowrap shrink-0">Read-only</span>
         <select data-ref="part" class="select select-xs select-bordered w-auto max-w-[11rem] min-w-[5rem] shrink-[3] hidden" title="The sheet metal part shown"></select>
         <span class="flex-1 min-w-0"></span>
@@ -89,11 +100,8 @@ export class FlatViewPane {
           <button data-ref="set" type="button" class="btn btn-xs h-5 min-h-0 px-2 rounded-full btn-ghost text-primary whitespace-nowrap shrink-0" title="Pick the face that lies on the bench: its wall stays fixed">Set Face</button>
           <button data-ref="reset" type="button" class="hidden btn btn-xs h-5 min-h-0 px-2 rounded-full btn-ghost text-base-content/60 hover:text-base-content shrink-0" title="Back to the default: the first wall, its sketch-plane side on the bench">Reset</button>
         </span>
-        <button data-ref="extents" type="button" class="${BUTTON}" title="Bend extents" aria-pressed="true"><span class="[&>svg]:size-4">${ICON_EXTENTS}</span></button>
-        <button data-ref="fit" type="button" class="${BUTTON}" title="Fit the flat to the pane"><span class="[&>svg]:size-4">${ICON_FIT}</span></button>
-        <button data-ref="export" type="button" class="${BUTTON}" title="Export the flat pattern as a DXF or SVG"><span class="[&>svg]:size-4">${ICON_EXPORT}</span></button>
-        <button data-ref="close" type="button" class="${BUTTON}" title="Close the flat pattern"><span class="[&>svg]:size-4">${ICON_CLOSE}</span></button>
-      </div>
+    `;
+    surface.body.innerHTML = `
       <div data-ref="armed" class="hidden flex items-center gap-2 px-3 py-1.5 text-xs bg-primary/10 text-base-content/85 border-b border-base-content/10">
         <span class="flex-1">Click the face of a wall that lies on the bench. That wall stays fixed. <span class="text-base-content/50">Esc to cancel</span></span>
         <button data-ref="cancel-set" type="button" class="btn btn-ghost btn-xs h-5 min-h-0">Cancel</button>
@@ -127,7 +135,6 @@ export class FlatViewPane {
         </div>
       </div>
     `;
-    host.appendChild(this.root);
 
     const ref = <T extends Element>(name: string) => this.root.querySelector<T>(`[data-ref="${name}"]`)!;
     this.partSelect = ref('part');
@@ -135,7 +142,6 @@ export class FlatViewPane {
     this.fixedChip = ref('fixed-text');
     this.setButton = ref('set');
     this.resetButton = ref('reset');
-    this.extentsButton = ref('extents');
     this.armedRow = ref('armed');
     this.messageRow = ref('message');
     this.noticeRow = ref('notice');
@@ -153,16 +159,16 @@ export class FlatViewPane {
     // A long table scrolls; its last rows fade while more are below, never a half-cut row.
     this.tableFade = new ScrollEdgeFade(this.tableBody);
 
-    ref<HTMLButtonElement>('close').addEventListener('click', () => this.events.onClose?.());
-    ref<HTMLButtonElement>('fit').addEventListener('click', () => this.fit());
-    ref<HTMLButtonElement>('export').addEventListener('click', () => this.events.onExport?.());
+    surface.command('fit').onRun(() => this.fit());
+    surface.command('export').onRun(() => this.events.onExport?.());
     ref<HTMLButtonElement>('cancel-set').addEventListener('click', () => this.events.onCancelSet?.());
     this.setButton.addEventListener('click', () => this.events.onSet?.());
     this.resetButton.addEventListener('click', () => this.events.onReset?.());
-    this.extentsButton.addEventListener('click', () => {
+    surface.command('extents').onRun(() => {
       this.setExtents(!this.extents);
       this.events.onToggleExtents?.(this.extents);
     });
+    surface.command('extents').setPressed(this.extents);
     this.partSelect.addEventListener('change', () => this.events.onSelectPart?.(this.partSelect.value));
     this.tableHeader.addEventListener('click', () => {
       this.setTableCollapsed(!this.collapsed);
@@ -180,13 +186,9 @@ export class FlatViewPane {
     return this.view;
   }
 
-  show(): void {
-    this.root.classList.remove('hidden');
+  /** The panel is on screen: draw at its size. */
+  shown(): void {
     this.draw();
-  }
-
-  hide(): void {
-    this.root.classList.add('hidden');
   }
 
   /** Every sheet metal part of the scene, and which one to show (its solid id; the first when absent or gone). */
@@ -217,8 +219,7 @@ export class FlatViewPane {
 
   setExtents(on: boolean): void {
     this.extents = on;
-    this.extentsButton.setAttribute('aria-pressed', String(on));
-    this.extentsButton.classList.toggle('text-primary', on);
+    this.surface.command('extents').setPressed(on);
     this.root.querySelector('[data-ref="legend-extents"]')!.classList.toggle('hidden', !on);
     this.drawGeometry();
   }

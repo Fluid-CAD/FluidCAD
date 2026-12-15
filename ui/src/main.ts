@@ -71,7 +71,9 @@ import { CompositeCurveFeatureService } from './interactive/create-feature/compo
 import { ThickenFeatureService } from './interactive/create-feature/thicken-service';
 import { SheetMetalRulesService, SHEET_METAL_RULES_ROW } from './interactive/create-feature/sheet-metal-rules-service';
 import { SheetMetalToolLock } from './interactive/create-feature/sheet-metal-tool-lock';
+import { FLAT_PANEL } from './interactive/flat-view/flat-view-pane';
 import { FlatViewService } from './interactive/flat-view/flat-view-service';
+import { PanelHost } from './workspace/panel-host';
 import { TabFeatureService, type TabPlace } from './interactive/create-feature/tab-service';
 import { FlangeFeatureService } from './interactive/create-feature/flange-service';
 import { ContourFlangeFeatureService } from './interactive/create-feature/contour-flange-service';
@@ -3177,9 +3179,23 @@ const sheetMetalWallToolLock = new SheetMetalToolLock(
   () => !sheetMetalRulesService.partStatesRules,
   FlangeFeatureService.NEEDS_RULES,
 );
-// The flat pattern of the sheet metal parts on screen, in a pane beside the
+// The workspace's panels: each beside the model with its own title bar and
+// buttons, seated, opened and remembered by the host (docs/workspace-panels-plan.md).
+const panelHost = new PanelHost({
+  container,
+  scene: document.getElementById('fluidcad-scene') ?? container,
+  highlight: new LiveHighlight(() => viewer.sceneContext),
+  sceneKind: () => sceneDocument.current?.kind ?? null,
+  workspaceKey: () => workspaceRoot(),
+  refitModel: (coverLeft) => viewer.fitViewBeside(coverLeft),
+});
+// The flat pattern of the sheet metal parts on screen, in a panel beside the
 // model (under it on a narrow window) with the bend table; its cell toggles it.
-const flatViewService = new FlatViewService(
+const flatPanel = panelHost.register(FLAT_PANEL, FlatViewService.module({
+  client: engineClient,
+  onExport: (view) => exportDialog.showFlat(shapesExportTarget(EVERY_SOLID), view?.shapeId ?? null),
+}));
+flatPanel.bindLauncher(
   sheetMetalMenu.add({
     id: 'flat-pattern',
     label: 'Flat Pattern',
@@ -3187,20 +3203,10 @@ const flatViewService = new FlatViewService(
     tip: 'Show the part unfolded beside the model, with its bend table',
     order: 90,
   }),
-  {
-    container,
-    scene: document.getElementById('fluidcad-scene') ?? container,
-    client: engineClient,
-    highlight: new LiveHighlight(() => viewer.sceneContext),
-    isPartScene: () => sceneDocument.current?.kind === 'part',
-    workspaceKey: () => workspaceRoot(),
-    onExport: (view) => exportDialog.showFlat(shapesExportTarget(EVERY_SOLID), view?.shapeId ?? null),
-    refitModel: (coverLeft) => viewer.fitViewBeside(coverLeft),
-  },
 );
 // A flat pattern exported from anywhere lies on the face the pane shows it on.
-exportDialog.setFlatFaces(() => flatViewService.fixedFaces);
-sceneRenderedListeners.add(() => flatViewService.handleSceneRendered(lastPartRender
+exportDialog.setFlatFaces(() => flatPanel.instance.fixedFaces);
+sceneRenderedListeners.add(() => panelHost.handleSceneRendered(lastPartRender
   ? { rows: lastPartRender.result, filePath: lastPartRender.absPath, complete: lastPartRender.complete }
   : undefined));
 const helixService = new HelixFeatureService(container, viewer, navbar,
@@ -3916,8 +3922,8 @@ function failedSetsDiffer(a: Set<string>, b: Set<string>): boolean {
 // the armed connector tool and the hole dialog float their anchor suggestion
 // at the hovered face/edge — the gizmo nearest the cursor.
 viewer.setHoverHandler((shapeId, sub, clientX, clientY) => {
-  // The flat pane lights the wall or bend of the face under the pointer; it takes nothing from the tools.
-  flatViewService.handleModelHover(shapeId, sub);
+  // The open panels are told what is under the pointer (the flat pane lights its wall or bend); they take nothing from the tools.
+  panelHost.handleModelHover(shapeId, sub);
   if (modifyService.isActive) {
     modifyService.handleHover(shapeId, sub, clientX, clientY);
   } else {
@@ -4103,9 +4109,9 @@ viewer.setSelectionHandler((shapeId, sub, instanceId, modifiers) => {
     }
     return;
   }
-  // The flat pane's Set pick owns the clicks while armed: the face clicked lies on the bench.
-  if (flatViewService.isPicking) {
-    flatViewService.handleClick(shapeId, sub);
+  // A panel's pick owns the clicks while armed (the flat pane's Set Face: the face clicked lies on the bench).
+  if (panelHost.isPicking) {
+    panelHost.handleClick(shapeId, sub);
     return;
   }
   // Any other click drops a neutral-mode pending plane.

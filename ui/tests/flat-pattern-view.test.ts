@@ -5,15 +5,17 @@ import { resolve } from 'node:path';
 import type { FlatFaceRef, FlatFaceRequest, FlatPatternView } from '../src/api';
 import type { EngineClient } from '../src/engine-client';
 import type { SceneObjectRender } from '../src/types';
-import type { LiveHighlight, LiveHighlightEntry } from '../src/scene/live-highlight';
+import type { LiveHighlightEntry } from '../src/scene/live-highlight';
 import { FIT_PADDING, FLAT_COLORS, FlatSvg } from '../src/interactive/flat-view/flat-svg';
-import { FlatViewPane } from '../src/interactive/flat-view/flat-view-pane';
-import { FACE_GONE, FlatViewService, STACK_BELOW_PX } from '../src/interactive/flat-view/flat-view-service';
+import { FLAT_PANEL, FlatViewPane } from '../src/interactive/flat-view/flat-view-pane';
+import { FACE_GONE, FlatViewService } from '../src/interactive/flat-view/flat-view-service';
+import { PanelFrame } from '../src/workspace/panel-frame';
+import { PanelHost, STACK_BELOW_PX } from '../src/workspace/panel-host';
 
 // The flat pane of step 15: the drawing (FlatSvg), the pane with its bend
-// table (FlatViewPane) and the controller that seats it beside the model,
-// lights either side from the other and holds the face set to lie on the
-// bench (FlatViewService). The numbers are an L bracket's: a tab 50 × 40, a
+// table (FlatViewPane) and the controller that lights either side from the
+// other and holds the face set to lie on the bench (FlatViewService), as a
+// panel of the workspace's host (PanelHost), which seats it beside the model. The numbers are an L bracket's: a tab 50 × 40, a
 // flange 30 high, 2 thick, R 2, K 0.45 — 76.555 wide flat, one Up bend.
 
 const FILE = '/ws/l.part.js';
@@ -191,14 +193,21 @@ describe('FlatViewPane', () => {
       onClose: vi.fn(), onSet: vi.fn(), onCancelSet: vi.fn(), onReset: vi.fn(), onExport: vi.fn(), onToggleExtents: vi.fn(),
       onHover: vi.fn(), onSelectPart: vi.fn(), onTableCollapsed: vi.fn(),
     };
-    const pane = new FlatViewPane(host, events);
+    // The panel's frame as the host builds it; `shown` as the host shows it.
+    const frame = new PanelFrame(host, FLAT_PANEL, events.onClose);
+    const pane = new FlatViewPane(frame, events);
+    const drawn = pane.shown.bind(pane);
+    pane.shown = () => {
+      frame.setVisible(true);
+      drawn();
+    };
     const q = <T extends Element>(ref: string): T => pane.root.querySelector<T>(`[data-ref="${ref}"]`)!;
     return { pane, events, q };
   }
 
   it('shows the bend table — its header line with t, the flat size and the area — and the fixed wall', () => {
     const { pane, q } = mountPane();
-    pane.show();
+    pane.shown();
     pane.setData([lBracket()], 'solid-l');
     expect(q('table-header').textContent!.replace(/\s+/g, ' ').trim()).toBe('L bracket Bends 1 t 2 mm Flat 76.56 × 40 mm Area 3 062.20 mm²');
     const rows = [...pane.root.querySelectorAll('tr[data-bend]')].map(row => [...row.querySelectorAll('td')].map(td => td.textContent!.trim()));
@@ -209,7 +218,7 @@ describe('FlatViewPane', () => {
 
   it('stacked beside the flat, the table moves the units up to its headers and takes its own width, scrolling within itself', () => {
     const { pane, q } = mountPane();
-    pane.show();
+    pane.shown();
     pane.setData([lBracket()], 'solid-l');
     const heads = () => [...pane.root.querySelectorAll('th')].map(th => th.textContent!.replace(/\s+/g, ' ').trim());
     const cells = () => [...pane.root.querySelectorAll('tr[data-bend] td')].map(td => td.textContent!.trim());
@@ -235,7 +244,7 @@ describe('FlatViewPane', () => {
 
   it('folds the table to its header line, and says so', () => {
     const { pane, events, q } = mountPane();
-    pane.show();
+    pane.shown();
     pane.setData([lBracket()], null);
     q<HTMLButtonElement>('table-header').click();
     expect(events.onTableCollapsed).toHaveBeenCalledWith(true);
@@ -247,7 +256,7 @@ describe('FlatViewPane', () => {
 
   it('a row under the pointer lights its bend; the highlight lights the row and the region', () => {
     const { pane, events } = mountPane();
-    pane.show();
+    pane.shown();
     pane.setData([lBracket()], null);
     const row = pane.root.querySelector<HTMLTableRowElement>('tr[data-bend="0"]')!;
     row.dispatchEvent(new Event('pointerenter'));
@@ -264,7 +273,7 @@ describe('FlatViewPane', () => {
 
   it('offers a part select with several parts, and shows the one chosen', () => {
     const { pane, events, q } = mountPane();
-    pane.show();
+    pane.shown();
     pane.setData([lBracket(), uChannel()], 'solid-u');
     const select = q<HTMLSelectElement>('part');
     expect([...select.options].map(option => option.textContent)).toEqual(['L bracket', 'U channel']);
@@ -286,7 +295,7 @@ describe('FlatViewPane', () => {
 
   it('a part that cannot be unfolded shows why, its hint on its own line, and no table', () => {
     const { pane, q } = mountPane();
-    pane.show();
+    pane.shown();
     pane.setData([lBracket({
       size: null, area: null, bends: [], walls: [], loops: [],
       fixed: { wall: null, label: null, explicit: false, face: null },
@@ -302,7 +311,7 @@ describe('FlatViewPane', () => {
 
   it('a part rolled throughout names the feature it unrolls from, and says why the table has no row', () => {
     const { pane, q } = mountPane();
-    pane.show();
+    pane.shown();
     pane.setData([lBracket({
       label: 'Cone', bends: [], walls: [],
       fixed: { wall: null, label: 'Lofted Flange 1', explicit: false, face: null },
@@ -316,7 +325,7 @@ describe('FlatViewPane', () => {
 
   it('the fixed chip: the default wall with Set Face; a set wall with Reset; neither tooltip speaks of a statement or the History', () => {
     const { pane, events, q } = mountPane();
-    pane.show();
+    pane.shown();
     pane.setData([lBracket()], null);
     const set = q<HTMLButtonElement>('set');
     const reset = q<HTMLButtonElement>('reset');
@@ -348,7 +357,7 @@ describe('FlatViewPane', () => {
 
   it('with no sheet metal part the chip and its buttons go, its display with them', () => {
     const { pane, q } = mountPane();
-    pane.show();
+    pane.shown();
     pane.setData([lBracket()], null);
     const chip = q('fixed-chip');
     expect([chip.classList.contains('hidden'), chip.classList.contains('inline-flex')]).toEqual([false, true]);
@@ -361,7 +370,7 @@ describe('FlatViewPane', () => {
 
   it('a face held for a part whose wall is not there: the default chip, Reset to drop it, and the notice on one line', () => {
     const { pane, q } = mountPane();
-    pane.show();
+    pane.shown();
     pane.setData([lBracket()], null);
     expect(q('notice').classList.contains('hidden')).toBe(true);
     pane.setFace({ set: true, notice: FACE_GONE });
@@ -376,7 +385,7 @@ describe('FlatViewPane', () => {
 
   it('the buttons: extents toggle, Set Face, Export, close; armed shows the hint row', () => {
     const { pane, events, q } = mountPane();
-    pane.show();
+    pane.shown();
     pane.setData([lBracket()], null);
     pane.setExtents(true);
     q<HTMLButtonElement>('extents').click();
@@ -416,16 +425,18 @@ describe('FlatViewService', () => {
     scene.getBoundingClientRect = () => ({ left: 48, top: 104, right: width, bottom: 900, width: width - 48, height: 796, x: 48, y: 104, toJSON: () => ({}) });
     const cell = { onClick: undefined as (() => void) | undefined, setActive: vi.fn() };
     const client = { getFlatPatterns: vi.fn(async (_signal?: AbortSignal, fixed: readonly FlatFaceRequest[] = []) => answer(fixed)) } as unknown as EngineClient;
-    const highlight = { draw: (entries: readonly LiveHighlightEntry[]) => drawn.push([...entries]) } as unknown as LiveHighlight;
     const onExport = vi.fn();
-    const service = new FlatViewService(cell, {
-      container, scene, client, highlight,
-      isPartScene: () => partScene,
+    const host = new PanelHost({
+      container, scene,
+      highlight: { draw: (entries: readonly LiveHighlightEntry[]) => drawn.push([...entries]) },
+      sceneKind: () => (partScene ? 'part' : 'assembly'),
       workspaceKey: async () => '/ws',
-      onExport,
       refitModel,
     });
-    return { service, cell, client, onExport };
+    const panel = host.register(FLAT_PANEL, FlatViewService.module({ client, onExport }));
+    panel.bindLauncher(cell);
+    const service = panel.instance;
+    return { service, panel, host, cell, client, onExport };
   }
 
   /**
@@ -474,11 +485,11 @@ describe('FlatViewService', () => {
   });
 
   it('the menu cell opens the pane beside the model: the scene gives up the room on its right', async () => {
-    const { service, cell, client } = mountService();
+    const { service, cell, client, panel } = mountService();
     await settle();
     cell.onClick!();
     await settle();
-    expect(service.isOpen).toBe(true);
+    expect(panel.isOpen).toBe(true);
     expect(cell.setActive).toHaveBeenCalledWith(true);
     expect(client.getFlatPatterns).toHaveBeenCalledTimes(1);
     const right = container.style.getPropertyValue('--fluidcad-scene-right');
@@ -487,13 +498,13 @@ describe('FlatViewService', () => {
     expect(container.style.getPropertyValue('--fluidcad-scene-bottom')).toBe('');
     expect(service.pane.visible).toBe(true);
     cell.onClick!();
-    expect(service.isOpen).toBe(false);
+    expect(panel.isOpen).toBe(false);
     expect(container.style.getPropertyValue('--fluidcad-scene-right')).toBe('');
   });
 
   it('measures how far the side panel reaches into the scene, a hidden one not at all', () => {
-    const { service } = mountService();
-    expect(service.sidePanelCover()).toBe(0);
+    const { host } = mountService();
+    expect(host.sidePanelCover()).toBe(0);
     const panel = (right: number, hidden: boolean) => {
       const el = document.createElement('div');
       el.dataset.railPanel = 'history';
@@ -504,10 +515,10 @@ describe('FlatViewService', () => {
       return el;
     };
     panel(400, true);
-    expect(service.sidePanelCover()).toBe(0);
+    expect(host.sidePanelCover()).toBe(0);
     const shown = panel(280, false);
     // The scene starts at 48: the panel covers 232 px of it, and 12 px of air.
-    expect(service.sidePanelCover()).toBe(280 - 48 + 12);
+    expect(host.sidePanelCover()).toBe(280 - 48 + 12);
     shown.remove();
   });
 
@@ -522,9 +533,9 @@ describe('FlatViewService', () => {
       }
     };
     try {
-      const { service } = mountService(1600, refit);
+      const { panel, host } = mountService(1600, refit);
       await settle();
-      service.setOpen(true);
+      panel.setOpen(true);
       // Not in the frame the layout changed in: the canvas takes its new size a frame later.
       expect(refit).not.toHaveBeenCalled();
       await settle();
@@ -533,12 +544,12 @@ describe('FlatViewService', () => {
       // Clear of the side panel: none shows here.
       expect(refit).toHaveBeenLastCalledWith(0);
       // A render redraws the pane, not the camera.
-      service.handleSceneRendered();
+      host.handleSceneRendered();
       await settle();
       nextFrames();
       expect(refit).toHaveBeenCalledTimes(1);
       // The splitter: a click that moves nothing leaves the camera; a drag refits once, when let go.
-      const splitter = container.querySelector<HTMLDivElement>('[data-ref="flat-splitter"]')!;
+      const splitter = container.querySelector<HTMLDivElement>('[data-ref="panel-splitter"]')!;
       const pointer = (type: string, clientX: number) => {
         const event = new MouseEvent(type, { button: 0, clientX, bubbles: true });
         Object.defineProperty(event, 'pointerId', { value: 1 });
@@ -556,7 +567,7 @@ describe('FlatViewService', () => {
       pointer('pointerup', 760);
       nextFrames();
       expect(refit).toHaveBeenCalledTimes(2);
-      service.setOpen(false);
+      panel.setOpen(false);
       nextFrames();
       expect(refit).toHaveBeenCalledTimes(3);
     } finally {
@@ -565,9 +576,9 @@ describe('FlatViewService', () => {
   });
 
   it('stacks under a narrow window: the flat takes the bottom', async () => {
-    const { service } = mountService(STACK_BELOW_PX - 100);
+    const { panel } = mountService(STACK_BELOW_PX - 100);
     await settle();
-    service.setOpen(true);
+    panel.setOpen(true);
     await settle();
     expect(container.style.getPropertyValue('--fluidcad-scene-right')).toBe('');
     expect(container.style.getPropertyValue('--fluidcad-scene-bottom')).toBe(`${Math.round((900 - 104) * 0.42) + 6}px`);
@@ -576,10 +587,10 @@ describe('FlatViewService', () => {
   it('remembers per workspace whether it is open, the extents and the table\'s fold; reopens with the first part scene', async () => {
     const first = mountService();
     await settle();
-    first.service.setOpen(true);
+    first.panel.setOpen(true);
     await settle();
     first.service.pane.root.querySelector<HTMLButtonElement>('[data-ref="extents"]')!.click();
-    expect(JSON.parse(localStorage.getItem('fluidcad.flatView:/ws')!)).toMatchObject({ open: true, extents: false, collapsed: false });
+    expect(JSON.parse(localStorage.getItem('fluidcad.panel:flat-pattern:/ws')!)).toMatchObject({ open: true, state: { extents: false } });
     document.body.innerHTML = '';
     container = document.createElement('div');
     scene = document.createElement('div');
@@ -588,50 +599,50 @@ describe('FlatViewService', () => {
     partScene = false;
     const second = mountService();
     await settle();
-    expect(second.service.isOpen).toBe(false);
+    expect(second.panel.isOpen).toBe(false);
     partScene = true;
-    second.service.handleSceneRendered();
+    second.host.handleSceneRendered();
     await settle();
-    expect(second.service.isOpen).toBe(true);
+    expect(second.panel.isOpen).toBe(true);
     expect(second.service.pane.extentsShown).toBe(false);
   });
 
   it('closes on an assembly scene', async () => {
-    const { service } = mountService();
+    const { panel, host } = mountService();
     await settle();
-    service.setOpen(true);
+    panel.setOpen(true);
     await settle();
     partScene = false;
-    service.handleSceneRendered();
-    expect(service.isOpen).toBe(false);
+    host.handleSceneRendered();
+    expect(panel.isOpen).toBe(false);
   });
 
   it('lights the model from the flat, and the flat from the model', async () => {
-    const { service } = mountService();
+    const { service, panel, host } = mountService();
     await settle();
-    service.setOpen(true);
+    panel.setOpen(true);
     await settle();
     const wall = service.pane.root.querySelector('[data-region="wall"][data-id="1"]')!;
     wall.dispatchEvent(new Event('pointermove', { bubbles: true }));
     expect(drawn.at(-1)).toEqual([3, 4].map(index => ({ shapeId: 'solid-l', kind: 'face', index, color: '#4DA5DF' })));
     service.pane.root.querySelector('[data-ref="svg"]')!.dispatchEvent(new Event('pointerleave'));
     expect(drawn.at(-1)).toEqual([]);
-    service.handleModelHover('solid-l', { type: 'face', index: 5 });
+    host.handleModelHover('solid-l', { type: 'face', index: 5 });
     expect(service.pane.root.querySelector('[data-region="bend"]')!.getAttribute('data-lit')).toBe('true');
-    service.handleModelHover(null, null);
+    host.handleModelHover(null, null);
     expect(service.pane.root.querySelectorAll('[data-lit="true"]')).toHaveLength(0);
     // A render drops the model's hover without a word: the flat lets it go too.
-    service.handleModelHover('solid-l', { type: 'face', index: 3 });
-    service.handleSceneRendered();
+    host.handleModelHover('solid-l', { type: 'face', index: 3 });
+    host.handleSceneRendered();
     await settle();
     expect(service.pane.root.querySelectorAll('[data-lit="true"]')).toHaveLength(0);
   });
 
   it('lights the faces in the way, red, for a part that cannot be unfolded', async () => {
     views = [lBracket({ size: null, area: null, bends: [], walls: [], loops: [], error: { reason: 'overlap', message: 'm', hint: null, faces: [2, 18] } })];
-    const { service } = mountService();
+    const { service, panel } = mountService();
     await settle();
-    service.setOpen(true);
+    panel.setOpen(true);
     await settle();
     expect(drawn.at(-1)).toEqual([2, 18].map(index => ({ shapeId: 'solid-l', kind: 'face', index, color: '#e5484d' })));
   });
@@ -640,8 +651,8 @@ describe('FlatViewService', () => {
   async function openOnL() {
     const mounted = mountService();
     await settle();
-    mounted.service.handleSceneRendered({ rows: lRows(), filePath: FILE, complete: true });
-    mounted.service.setOpen(true);
+    mounted.host.handleSceneRendered({ rows: lRows(), filePath: FILE, complete: true });
+    mounted.panel.setOpen(true);
     await settle();
     const q = <T extends Element>(ref: string): T => mounted.service.pane.root.querySelector<T>(`[data-ref="${ref}"]`)!;
     const chip = () => q('fixed-text').textContent!.trim();
@@ -649,28 +660,28 @@ describe('FlatViewService', () => {
     /** Set Face, then a click on the flange's inside face. */
     const setOnFlange = async () => {
       q<HTMLButtonElement>('set').click();
-      mounted.service.handleClick('solid-l', { type: 'face', index: 4 });
+      mounted.host.handleClick('solid-l', { type: 'face', index: 4 });
       await settle();
     };
     return { ...mounted, q, chip, requests, setOnFlange };
   }
 
   it('Set Face arms a pick: a bend\'s face or the thickness is refused in the engine\'s words, nothing changes and the pick stays armed', async () => {
-    const { service, q, chip, requests } = await openOnL();
+    const { service, q, chip, requests, host } = await openOnL();
     q<HTMLButtonElement>('set').click();
-    expect(service.isPicking).toBe(true);
+    expect(host.isPicking).toBe(true);
     const message = () => q('message').textContent;
-    service.handleClick('solid-l', { type: 'face', index: 5 });
+    host.handleClick('solid-l', { type: 'face', index: 5 });
     await settle();
     expect(message()).toBe('This face is a bend, not a flat wall. Pick the top or bottom face of a wall.');
-    service.handleClick('solid-l', { type: 'face', index: 9 });
+    host.handleClick('solid-l', { type: 'face', index: 9 });
     await settle();
     expect(message()).toBe('This face is on the thickness of the sheet, not on a wall. Pick the top or bottom face of a wall.');
-    service.handleClick('other', { type: 'face', index: 1 });
+    host.handleClick('other', { type: 'face', index: 1 });
     expect(message()).toBe('That face is not on a sheet metal part.');
-    service.handleClick('solid-l', { type: 'edge', index: 1 });
+    host.handleClick('solid-l', { type: 'edge', index: 1 });
     expect(message()).toBe('Click a face: the face of a wall that lies on the bench.');
-    expect(service.isPicking).toBe(true);
+    expect(host.isPicking).toBe(true);
     // Nothing changed: the flat is the default one still, and nothing is held.
     expect(chip()).toBe('Fixed: Tab 1 (default)');
     expect(service.pane.current?.error).toBeNull();
@@ -680,9 +691,9 @@ describe('FlatViewService', () => {
   });
 
   it('a wall\'s face is asked of the engine by its index, and held by the name the engine answers with: the chip names the wall and Reset shows', async () => {
-    const { service, q, chip, requests, setOnFlange } = await openOnL();
+    const { service, q, chip, requests, setOnFlange, host } = await openOnL();
     await setOnFlange();
-    expect(service.isPicking).toBe(false);
+    expect(host.isPicking).toBe(false);
     expect(requests()[1]).toEqual([{ part: 'solid-l', face: 4 }]);
     expect(chip()).toBe('Fixed: Flange 1');
     expect(q('reset').classList.contains('hidden')).toBe(false);
@@ -691,24 +702,24 @@ describe('FlatViewService', () => {
     expect(service.fixedFaces).toEqual([flangeFace()]);
     expect(JSON.stringify(service.fixedFaces)).not.toMatch(/solid-l|"face"/);
     // Every later request says it again: the server keeps none of it.
-    service.handleSceneRendered({ rows: lRows(), filePath: FILE, complete: true });
+    host.handleSceneRendered({ rows: lRows(), filePath: FILE, complete: true });
     await settle();
     expect(requests()[2]).toEqual([flangeFace()]);
     expect(chip()).toBe('Fixed: Flange 1');
   });
 
   it('the set face follows its statement: a dimension changed, a statement added above — and a part rebuilt under a new id', async () => {
-    const { service, chip, requests, setOnFlange } = await openOnL();
+    const { service, chip, requests, setOnFlange, host } = await openOnL();
     await setOnFlange();
     // A dimension changed: the same rows, the solid rebuilt under a new id.
     views = [lBracket({ shapeId: 'solid-l2' })];
-    service.handleSceneRendered({ rows: lRows(), filePath: FILE, complete: true });
+    host.handleSceneRendered({ rows: lRows(), filePath: FILE, complete: true });
     await settle();
     expect(service.fixedFaces).toEqual([flangeFace(6)]);
     expect(chip()).toBe('Fixed: Flange 1');
     // Two lines added above the flange: its statement is on line 8 now, and the face is asked for there.
     flangeLine = 8;
-    service.handleSceneRendered({ rows: lRows(2), filePath: FILE, complete: true });
+    host.handleSceneRendered({ rows: lRows(2), filePath: FILE, complete: true });
     await settle();
     expect(service.fixedFaces).toEqual([flangeFace(8)]);
     expect(requests().at(-1)).toEqual([flangeFace(8)]);
@@ -717,10 +728,10 @@ describe('FlatViewService', () => {
   });
 
   it('the wall\'s feature deleted: the flat is back on the default, the pane says so on one line, and the face is asked of nothing', async () => {
-    const { service, q, chip, requests, setOnFlange } = await openOnL();
+    const { service, q, chip, requests, setOnFlange, host } = await openOnL();
     await setOnFlange();
     flangeLine = null;
-    service.handleSceneRendered({ rows: lRows(0, false), filePath: FILE, complete: true });
+    host.handleSceneRendered({ rows: lRows(0, false), filePath: FILE, complete: true });
     await settle();
     expect(service.fixedFaces).toEqual([]);
     expect(requests().at(-1)).toEqual([]);
@@ -728,9 +739,9 @@ describe('FlatViewService', () => {
     expect(q('notice').classList.contains('hidden')).toBe(false);
     expect(q('notice').textContent).toBe('The fixed wall is gone, so the flat is back on the first wall. Pick again with Set Face.');
     // It is told through later edits, a stopped build included, and Reset is there to end it.
-    service.handleSceneRendered({ rows: lRows(1, false), filePath: FILE, complete: true });
+    host.handleSceneRendered({ rows: lRows(1, false), filePath: FILE, complete: true });
     await settle();
-    service.handleSceneRendered({ rows: lRows(1, false).slice(0, 2), filePath: FILE, complete: false });
+    host.handleSceneRendered({ rows: lRows(1, false).slice(0, 2), filePath: FILE, complete: false });
     await settle();
     expect(q('notice').classList.contains('hidden')).toBe(false);
     expect(q('reset').classList.contains('hidden')).toBe(false);
@@ -742,15 +753,15 @@ describe('FlatViewService', () => {
   });
 
   it('the deleted feature back where it was (an undo) is fixed again; a feature written anew is not', async () => {
-    const { service, q, chip, requests, setOnFlange } = await openOnL();
+    const { service, q, chip, requests, setOnFlange, host } = await openOnL();
     await setOnFlange();
     flangeLine = null;
-    service.handleSceneRendered({ rows: lRows(0, false), filePath: FILE, complete: true });
+    host.handleSceneRendered({ rows: lRows(0, false), filePath: FILE, complete: true });
     await settle();
     expect(chip()).toBe('Fixed: Tab 1 (default)');
     // Undo: the very statement, on its line.
     flangeLine = 6;
-    service.handleSceneRendered({ rows: lRows(), filePath: FILE, complete: true });
+    host.handleSceneRendered({ rows: lRows(), filePath: FILE, complete: true });
     await settle();
     expect(service.fixedFaces).toEqual([flangeFace(6)]);
     expect(requests().at(-1)).toEqual([flangeFace(6)]);
@@ -759,16 +770,16 @@ describe('FlatViewService', () => {
 
     // Deleted again, then a flange written on another line, or another flange on that line: the default stays.
     flangeLine = null;
-    service.handleSceneRendered({ rows: lRows(0, false), filePath: FILE, complete: true });
+    host.handleSceneRendered({ rows: lRows(0, false), filePath: FILE, complete: true });
     await settle();
     flangeLine = 7;
-    service.handleSceneRendered({ rows: lRows(1), filePath: FILE, complete: true });
+    host.handleSceneRendered({ rows: lRows(1), filePath: FILE, complete: true });
     await settle();
     expect(chip()).toBe('Fixed: Tab 1 (default)');
     flangeLine = 6;
     const other = lRows();
     other[3] = { ...other[3], object: { length: 55 } } as SceneObjectRender;
-    service.handleSceneRendered({ rows: other, filePath: FILE, complete: true });
+    host.handleSceneRendered({ rows: other, filePath: FILE, complete: true });
     await settle();
     expect(service.fixedFaces).toEqual([]);
     expect(chip()).toBe('Fixed: Tab 1 (default)');
@@ -781,34 +792,34 @@ describe('FlatViewService', () => {
   });
 
   it('closing the pane ends a face whose wall is gone; a face whose wall is there is kept for when the pane opens again', async () => {
-    const { service, q, chip, setOnFlange } = await openOnL();
+    const { q, chip, setOnFlange, panel, host } = await openOnL();
     await setOnFlange();
-    service.setOpen(false);
-    service.setOpen(true);
+    panel.setOpen(false);
+    panel.setOpen(true);
     await settle();
     expect(chip()).toBe('Fixed: Flange 1');
     flangeLine = null;
-    service.handleSceneRendered({ rows: lRows(0, false), filePath: FILE, complete: true });
+    host.handleSceneRendered({ rows: lRows(0, false), filePath: FILE, complete: true });
     await settle();
     expect(q('notice').classList.contains('hidden')).toBe(false);
-    service.setOpen(false);
-    service.setOpen(true);
+    panel.setOpen(false);
+    panel.setOpen(true);
     await settle();
     expect(q('notice').classList.contains('hidden')).toBe(true);
     expect(q('reset').classList.contains('hidden')).toBe(true);
     // The statement back does not bring back what closing the pane ended.
     flangeLine = 6;
-    service.handleSceneRendered({ rows: lRows(), filePath: FILE, complete: true });
+    host.handleSceneRendered({ rows: lRows(), filePath: FILE, complete: true });
     await settle();
     expect(chip()).toBe('Fixed: Tab 1 (default)');
   });
 
   it('a build stopped before the wall (a breakpoint, a rollback) keeps the face for when the build is whole again', async () => {
-    const { service, q, chip, setOnFlange } = await openOnL();
+    const { service, q, chip, setOnFlange, host } = await openOnL();
     await setOnFlange();
     // An edit of the tab puts a breakpoint after it: the flange is not built, its row not listed.
     flangeLine = null;
-    service.handleSceneRendered({ rows: lRows(0, false), filePath: FILE, complete: false });
+    host.handleSceneRendered({ rows: lRows(0, false), filePath: FILE, complete: false });
     await settle();
     expect(chip()).toBe('Fixed: Tab 1 (default)');
     expect(service.fixedFaces).toEqual([flangeFace(6)]);
@@ -816,22 +827,22 @@ describe('FlatViewService', () => {
     expect(q('reset').classList.contains('hidden')).toBe(false);
     // Applied: the whole build again.
     flangeLine = 6;
-    service.handleSceneRendered({ rows: lRows(), filePath: FILE, complete: true });
+    host.handleSceneRendered({ rows: lRows(), filePath: FILE, complete: true });
     await settle();
     expect(chip()).toBe('Fixed: Flange 1');
   });
 
   it('a statement that is there but whose wall is not in the part (its feature fails): the default with the notice, the face kept', async () => {
-    const { service, q, chip, setOnFlange } = await openOnL();
+    const { service, q, chip, setOnFlange, host } = await openOnL();
     await setOnFlange();
     flangeLine = null;
-    service.handleSceneRendered({ rows: lRows(), filePath: FILE, complete: true });
+    host.handleSceneRendered({ rows: lRows(), filePath: FILE, complete: true });
     await settle();
     expect(chip()).toBe('Fixed: Tab 1 (default)');
     expect(q('notice').textContent).toBe(FACE_GONE);
     expect(service.fixedFaces).toEqual([flangeFace(6)]);
     flangeLine = 6;
-    service.handleSceneRendered({ rows: lRows(), filePath: FILE, complete: true });
+    host.handleSceneRendered({ rows: lRows(), filePath: FILE, complete: true });
     await settle();
     expect(chip()).toBe('Fixed: Flange 1');
     expect(q('notice').classList.contains('hidden')).toBe(true);
@@ -851,7 +862,7 @@ describe('FlatViewService', () => {
 
   it('each sheet metal part keeps its own face, and another file has none of them', async () => {
     views = [lBracket(), uChannel()];
-    const { service, q, chip, requests, setOnFlange } = await openOnL();
+    const { service, q, chip, requests, setOnFlange, host } = await openOnL();
     await setOnFlange();
     expect(chip()).toBe('Fixed: Flange 1');
     const select = q<HTMLSelectElement>('part');
@@ -865,7 +876,7 @@ describe('FlatViewService', () => {
     expect(chip()).toBe('Fixed: Flange 1');
     expect(q('reset').classList.contains('hidden')).toBe(false);
     // Another file on screen: nothing of this one is asked of it.
-    service.handleSceneRendered({ rows: [], filePath: '/ws/other.part.js', complete: true });
+    host.handleSceneRendered({ rows: [], filePath: '/ws/other.part.js', complete: true });
     await settle();
     expect(service.fixedFaces).toEqual([]);
     expect(requests().at(-1)).toEqual([]);
@@ -873,26 +884,26 @@ describe('FlatViewService', () => {
   });
 
   it('a file keeps its face while another tab is on screen, and follows what was edited meanwhile', async () => {
-    const { service, chip, requests, setOnFlange } = await openOnL();
+    const { service, chip, requests, setOnFlange, host } = await openOnL();
     await setOnFlange();
     // The other tab: its own scene, no face of this file asked of it.
     const mine = views;
     views = [lBracket({ shapeId: 'solid-x', partName: 'Other', label: 'Other' })];
-    service.handleSceneRendered({ rows: [], filePath: '/ws/other.part.js', complete: true });
+    host.handleSceneRendered({ rows: [], filePath: '/ws/other.part.js', complete: true });
     await settle();
     expect(service.fixedFaces).toEqual([]);
     expect(chip()).toBe('Fixed: Tab 1 (default)');
     // Back on the first tab, where two lines were added above the flange meanwhile.
     views = mine;
     flangeLine = 8;
-    service.handleSceneRendered({ rows: lRows(2), filePath: FILE, complete: true });
+    host.handleSceneRendered({ rows: lRows(2), filePath: FILE, complete: true });
     await settle();
     expect(service.fixedFaces).toEqual([flangeFace(8)]);
     expect(requests().at(-1)).toEqual([flangeFace(8)]);
     expect(chip()).toBe('Fixed: Flange 1');
     // And the other tab again has none.
     views = [lBracket({ shapeId: 'solid-x', partName: 'Other', label: 'Other' })];
-    service.handleSceneRendered({ rows: [], filePath: '/ws/other.part.js', complete: true });
+    host.handleSceneRendered({ rows: [], filePath: '/ws/other.part.js', complete: true });
     await settle();
     expect(service.fixedFaces).toEqual([]);
   });
@@ -906,17 +917,17 @@ describe('FlatViewService', () => {
   });
 
   it('Esc cancels the pick, and takes the refusal of a click with it', async () => {
-    const { service, client } = mountService();
+    const { service, client, panel, host } = mountService();
     await settle();
-    service.setOpen(true);
+    panel.setOpen(true);
     await settle();
     service.pane.root.querySelector<HTMLButtonElement>('[data-ref="set"]')!.click();
-    expect(service.isPicking).toBe(true);
-    service.handleClick('other', { type: 'face', index: 1 });
+    expect(host.isPicking).toBe(true);
+    host.handleClick('other', { type: 'face', index: 1 });
     const message = service.pane.root.querySelector('[data-ref="message"]')!;
     expect(message.classList.contains('hidden')).toBe(false);
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-    expect(service.isPicking).toBe(false);
+    expect(host.isPicking).toBe(false);
     // The refusal was about the pick: it goes with it.
     expect(message.classList.contains('hidden')).toBe(true);
     expect(client.getFlatPatterns).toHaveBeenCalledTimes(1);
@@ -924,9 +935,9 @@ describe('FlatViewService', () => {
 
   it('Export hands the part on screen to the export dialog', async () => {
     views = [lBracket(), uChannel()];
-    const { service, onExport } = mountService();
+    const { service, onExport, panel } = mountService();
     await settle();
-    service.setOpen(true);
+    panel.setOpen(true);
     await settle();
     service.pane.root.querySelector<HTMLButtonElement>('[data-ref="export"]')!.click();
     expect(onExport).toHaveBeenCalledWith(expect.objectContaining({ shapeId: 'solid-l' }));
@@ -934,16 +945,16 @@ describe('FlatViewService', () => {
 
   it('follows the model: asks again after every render while open, keeping the part by its label', async () => {
     views = [lBracket(), uChannel()];
-    const { service, client } = mountService();
+    const { service, client, panel, host } = mountService();
     await settle();
-    service.setOpen(true);
+    panel.setOpen(true);
     await settle();
     const select = service.pane.root.querySelector<HTMLSelectElement>('[data-ref="part"]')!;
     select.value = 'solid-u';
     select.dispatchEvent(new Event('change'));
     // The rebuild gives the U a new solid id.
     views = [lBracket(), { ...uChannel(), shapeId: 'solid-u2' }];
-    service.handleSceneRendered();
+    host.handleSceneRendered();
     await settle();
     expect(client.getFlatPatterns).toHaveBeenCalledTimes(2);
     expect(service.pane.current?.shapeId).toBe('solid-u2');

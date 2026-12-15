@@ -1,5 +1,6 @@
 import { ICON_CUBE, ICON_FILE_CODE, ICON_FOLDER, ICON_PUZZLE, ICON_SLIDERS } from '../ui/icons';
 import { listWorkspaceFiles, type FileKind, type WorkspaceFileEntry } from './editor-api';
+import { FileKinds } from './file-kinds';
 import { fuzzyScore } from './fuzzy-score';
 import { ASSEMBLY_ACCENT, splitModelName } from './model-name';
 
@@ -30,28 +31,19 @@ export interface QuickOpenHandlers {
 /**
  * What the query offers to create when nothing answers to it yet. A bare
  * name is offered as each kind of file a project is made of — `type` says
- * which — while a name spelled with its extension is created as typed.
+ * which: a file kind's id (`FileKinds`) — while a name spelled with its
+ * extension is created as typed.
  */
-type CreateTarget = { kind: 'file' | 'folder'; path: string; type?: CreateType };
-
-type CreateType = 'part' | 'assembly' | 'params' | 'feature';
+type CreateTarget = { kind: 'file' | 'folder'; path: string; type?: string };
 
 /** A row of the list: an existing file to open, or a name to create. */
 type Row = { kind: 'open'; file: WorkspaceFileEntry } | { kind: 'create'; target: CreateTarget };
 
-/** The file each offer for a bare name creates, in the order they are listed. */
-const CREATE_TYPES: ReadonlyArray<{ type: CreateType; suffix: string; label: string }> = [
-  { type: 'part', suffix: '.part.js', label: 'part' },
-  { type: 'assembly', suffix: '.assembly.js', label: 'assembly' },
-  { type: 'params', suffix: '.params.js', label: 'global params' },
-  { type: 'feature', suffix: '.feature.js', label: 'feature' },
-];
-
-/** A custom feature module (`*.feature.js`): the server's `FeatureModules.SUFFIX`. */
-const FEATURE_SUFFIX = '.feature.js';
-
-/** A global params file (`*.params.js`), the Parameters column's sliders. */
-const PARAMS_SUFFIX = '.params.js';
+/**
+ * An offer to create a file of a kind from a bare name: the kind, the suffix
+ * the file takes, its name in the row, and whether it is a model (a cube).
+ */
+type CreateType = { type: string; suffix: string; label: string; model: boolean };
 
 const MAX_RESULTS = 12;
 
@@ -244,7 +236,7 @@ export class QuickOpen {
     }
     const targets: CreateTarget[] = /\.[a-z0-9]+$/i.test(name)
       ? [{ kind: 'file', path: name }]
-      : CREATE_TYPES.map(({ type, suffix }) => ({ kind: 'file', path: `${name}${suffix}`, type }));
+      : QuickOpen.createTypes().map(({ type, suffix }) => ({ kind: 'file', path: `${name}${suffix}`, type }));
     return targets.filter((target) => !this.files.some((file) => file.path === target.path));
   }
 
@@ -257,8 +249,22 @@ export class QuickOpen {
    */
   private createFirst(): boolean {
     const name = this.query.trim();
-    return !this.files.some((file) =>
-      file.path === `${name}.part.js` || file.path === `${name}.assembly.js`);
+    const models = FileKinds.list().filter((kind) => kind.role === 'model').map((kind) => `${name}${kind.suffix}`);
+    return !this.files.some((file) => models.includes(file.path));
+  }
+
+  /**
+   * The file each offer for a bare name creates, in the order they are
+   * listed: the kinds a new file starts from a template for (a part, an
+   * assembly, global params, a feature), named as a sentence says them.
+   */
+  private static createTypes(): CreateType[] {
+    return FileKinds.creatable().map((kind) => ({
+      type: kind.id,
+      suffix: kind.suffix,
+      label: kind.title.toLowerCase(),
+      model: kind.role === 'model',
+    }));
   }
 
   private activate(index: number, list: HTMLElement): void {
@@ -411,10 +417,11 @@ export class QuickOpen {
     if (kind === 'model') {
       return ICON_CUBE;
     }
-    if (basename.endsWith(FEATURE_SUFFIX)) {
+    const id = FileKinds.of(basename)?.id;
+    if (id === 'feature') {
       return ICON_PUZZLE;
     }
-    return basename.endsWith(PARAMS_SUFFIX) ? ICON_SLIDERS : ICON_FILE_CODE;
+    return id === 'params' ? ICON_SLIDERS : ICON_FILE_CODE;
   }
 
   /**
@@ -426,11 +433,12 @@ export class QuickOpen {
     if (target.kind === 'folder') {
       return ICON_FOLDER;
     }
-    const type = target.type ?? CREATE_TYPES.find(({ suffix }) => target.path.endsWith(suffix))?.type;
+    const offers = QuickOpen.createTypes();
+    const type = target.type ?? offers.find(({ suffix }) => target.path.endsWith(suffix))?.type;
+    if (offers.find((entry) => entry.type === type)?.model) {
+      return ICON_CUBE;
+    }
     switch (type) {
-      case 'part':
-      case 'assembly':
-        return ICON_CUBE;
       case 'params':
         return ICON_SLIDERS;
       case 'feature':
@@ -453,7 +461,7 @@ export class QuickOpen {
     if (target.kind === 'folder') {
       return { icon, label: `Create folder ${target.path}/` };
     }
-    const offer = CREATE_TYPES.find((entry) => entry.type === target.type);
+    const offer = QuickOpen.createTypes().find((entry) => entry.type === target.type);
     if (!offer) {
       return { icon, label: `Create ${target.path}` };
     }
@@ -500,10 +508,11 @@ export class QuickOpen {
     if (splitModelName(basename)?.type === 'Part') {
       return 'text-primary';
     }
-    if (basename.endsWith(PARAMS_SUFFIX)) {
+    const id = FileKinds.of(basename)?.id;
+    if (id === 'params') {
       return 'text-accent';
     }
-    if (basename.endsWith(FEATURE_SUFFIX)) {
+    if (id === 'feature') {
       return 'text-feature';
     }
     return 'text-base-content/40';

@@ -59,6 +59,7 @@ import { createAssemblyReplicateRouter } from './routes/assembly-replicate.ts';
 import { createTextRouter } from './routes/text.ts';
 import { createFeatureGhostRouter } from './routes/feature-ghost/index.ts';
 import { createFilesRouter } from './routes/files.ts';
+import { createFileKindsRouter } from './routes/file-kinds.ts';
 import { createEngineTypesRouter } from './routes/engine-types.ts';
 import { createWorkspaceStateRouter, WorkspaceUiStateStore } from './routes/workspace-state.ts';
 import { createAgentRoutes } from './routes/agent.ts';
@@ -375,6 +376,7 @@ app.use('/api', createFilesRouter({
   closeFile: (absPath) => closeFile(absPath),
   onWrite: (absPath, content) => pageWrites.record(absPath, content),
 }));
+app.use('/api', createFileKindsRouter());
 app.use('/api', createEngineTypesRouter(PACKAGE_VERSION));
 app.use('/api', createEngineRouter(engineHealth, {
   exit: (code) => {

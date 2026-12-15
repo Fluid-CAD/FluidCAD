@@ -1,6 +1,7 @@
 import { monaco } from '../monaco-setup';
 import type { WorkspaceModels, ModelEntry } from '../models';
 import { ackEdit } from '../editor-api';
+import { FileKinds } from '../file-kinds';
 import { TRANSFORMS, postCodeEdit, targetPathOf } from './transforms';
 
 /**
@@ -336,9 +337,12 @@ export class EditorHost {
   }
 }
 
-/** A project-parameters file: its exports are the catalog the Parameters column lists. */
+/**
+ * A project-parameters file: its exports are the catalog the Parameters
+ * column lists. Its kind is the server's (`FileKinds`).
+ */
 export function isParamsFile(absPath: string): boolean {
-  return absPath.endsWith('.params.js');
+  return FileKinds.isParamsFile(absPath);
 }
 
 export { monaco };

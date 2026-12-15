@@ -220,7 +220,15 @@ function startEditorSurface(): void {
       setTabs: (tabs, activePath, currentModelPath) => topBar.setTabs(tabs, activePath, currentModelPath),
       setWorkspaceName: (name) => topBar.setWorkspaceName(name),
       onEditRefused: (message) => showToast(message),
-      onOpenParamsFile: (absPath) => globalParamsPanel.showFile(absPath),
+      // A document's tab opens its kind's panel: one of the panel host's, or
+      // — a `*.params.js` file — the Parameters column, which is the page's
+      // own. The host is told either way, so it leaves the last document.
+      onOpenDocument: (absPath, kind) => {
+        if (!panelHost.openForDocument(kind, absPath) && kind.panel === 'parameters') {
+          globalParamsPanel.showFile(absPath);
+        }
+      },
+      onLeaveDocument: () => panelHost.leaveDocument(),
       slot: leftSlot,
       occupant: editorOccupant,
       initialOpen: editorPaneOpenOnArrival || editorPreferences.open,

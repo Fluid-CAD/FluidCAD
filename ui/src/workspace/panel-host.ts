@@ -4,7 +4,7 @@ import type { CommandHandle, CommandRegistry, CommandSpec } from './commands';
 import { PanelFrame } from './panel-frame';
 import type {
   PanelCommandSpec, PanelContext, PanelData, PanelHandle, PanelInstance, PanelLauncher, PanelModule, PanelOutputs, PanelPickRequest,
-  PanelPickSession, PanelSceneKind, PanelSceneRender, PanelSelection, PanelSession, PanelSlot, PanelSpec,
+  PanelDocumentArgs, PanelPickSession, PanelSceneKind, PanelSceneRender, PanelSelection, PanelSession, PanelSlot, PanelSpec,
 } from './panel';
 import type { SceneObjectRender } from '../types';
 
@@ -79,6 +79,42 @@ export type PanelHostEnv = {
 
 /** What is remembered of a panel per workspace. */
 type PanelMemory = { open: boolean; ratio: number; stackedRatio: number; state: Record<string, unknown> };
+
+/**
+ * What a panel is opened or closed by, which decides what is remembered of it.
+ * - `user`: by hand, or by the page for the user: its launcher, its close
+ *   button, the panel closing itself, the page's handle.
+ * - `scene`: a render, the panel applying to the scene on screen or not.
+ * - `document`: a document's tab entered or left ({@link PanelHost.openForDocument}).
+ */
+type PanelCause = 'user' | 'scene' | 'document';
+
+/**
+ * A kind of document as the host reads it (`FileKinds` of the editor): the
+ * panel opening a file of the kind opens, by its id.
+ */
+export type PanelDocumentKind = { readonly panel?: string };
+
+/** The document whose tab is active, and what the host did for it. */
+type HeldDocument = {
+  /** The file, as its tab names it. */
+  path: string;
+  /** Its kind's panel. */
+  entry: HostedPanel;
+  /**
+   * The panel was closed when the file was entered, so the document is what
+   * holds it open: leaving closes it again, and while the file stays active
+   * a render that takes it away brings it back with a scene it applies to.
+   * Nothing of it is remembered in the workspace: the tab is what opens it.
+   */
+  owns: boolean;
+  /** The user closed the panel while the file stayed active: activating the file again does not reopen it. */
+  dismissed: boolean;
+  /** The panel the document's took the slot from, which leaving puts back. */
+  displaced: HostedPanel | null;
+  /** What the panel was opened with. */
+  args: unknown;
+};
 
 const MEMORY_PREFIX = 'fluidcad.panel:';
 /** Air a refit leaves between the side panel and the model, in px. */
@@ -158,6 +194,11 @@ const BOTTOM_SEAT = 'bottom-[calc(var(--fluidcad-scene-bottom,0px)+var(--fluidca
  *
  * With the page's commands ({@link PanelHostEnv.commands}) a panel's title
  * bar buttons are commands, offered while it is open and removed with it.
+ *
+ * A document's tab opens its kind's panel ({@link openForDocument}) and
+ * leaving the tab closes it again ({@link leaveDocument}): the tab, not the
+ * workspace's memory, holds such a panel open, and one the user closes
+ * stays closed until the file is opened again.
  */
 export class PanelHost {
   private readonly entries: HostedPanel[] = [];
@@ -172,6 +213,8 @@ export class PanelHost {
   private lit: HostedPanel | null = null;
   /** The model file on screen as of the last render: the file the sessions are of. */
   private sceneFile: string | null = null;
+  /** The document whose tab is active, while its kind's panel is one of the host's. */
+  private document: HeldDocument | null = null;
   private readonly onKey = (event: KeyboardEvent) => {
     if (event.key === 'Escape' && this.picking) {
       event.preventDefault();
@@ -285,18 +328,123 @@ export class PanelHost {
     }
     for (const entry of this.entries) {
       const applies = this.applies(entry);
+      const held = this.heldByDocument(entry);
       if (entry.opened && !applies) {
-        this.setOpen(entry, false);
+        this.setOpen(entry, false, undefined, 'scene');
         // The scene took it away, not the user: it stays open in the
-        // workspace's memory and comes back with the first scene it applies to.
-        this.remember(entry, { open: true });
+        // workspace's memory and comes back with the first scene it applies
+        // to — a document's, while its file stays active.
+        if (!held) {
+          this.remember(entry, { open: true });
+        }
       }
       entry.instance.onSceneRendered?.(render);
-      if (!entry.opened && applies && entry.memory.open && entry.memoryKey !== null) {
-        this.setOpen(entry, true);
+      const wanted = held || (entry.memory.open && entry.memoryKey !== null);
+      // A document's panel keeps its slot while its file is active: one
+      // remembered open waits until the file is left.
+      if (!entry.opened && applies && wanted && !this.slotHeldByDocument(entry)) {
+        this.setOpen(entry, true, held ? this.document?.args : undefined, 'scene');
       }
       this.blockLauncher(entry);
     }
+  }
+
+  /**
+   * A document's tab became active (`kind`, the file's kind, names the panel
+   * it opens): the kind's panel opens, if it is one of the host's, with
+   * `args` (default {@link PanelDocumentArgs}), and the document entered
+   * before is left. Activated again while it stays active — its tab clicked
+   * again — the panel is told the new arguments; one the user closed in the
+   * meantime stays closed until the file is left and opened again.
+   *
+   * The document holds its panel only while its file is active: nothing of
+   * it is remembered in the workspace, a render that takes it away brings it
+   * back with a scene it applies to, and a panel remembered open in the same
+   * slot waits until the file is left. A panel that was open already is the
+   * user's, and stays open when the file is left.
+   *
+   * Returns whether the kind's panel is one of the host's: when not (the
+   * Parameters column, which is the page's own), the page opens it.
+   */
+  openForDocument(kind: PanelDocumentKind, absPath: string, args?: unknown): boolean {
+    const entry = kind.panel === undefined ? undefined : this.entries.find(candidate => candidate.spec.id === kind.panel);
+    const held = this.document;
+    if (held && entry && held.entry === entry && held.path === absPath) {
+      // The same file again: told anything new, or opened again if a render
+      // took it away — never against the user's close.
+      if (!held.dismissed && (args !== undefined || !entry.opened)) {
+        if (args !== undefined) {
+          held.args = args;
+        }
+        this.open(entry, held.args, 'document');
+      }
+      return true;
+    }
+    // Another document: the last one's panel makes way, and the panel it
+    // took the slot from waits to see whether this one's takes it too.
+    const waiting = this.leave(false);
+    if (entry) {
+      const shown: PanelDocumentArgs = { document: absPath };
+      this.document = { path: absPath, entry, owns: !entry.opened, dismissed: false, displaced: null, args: args ?? shown };
+      this.open(entry, this.document.args, 'document');
+    }
+    if (waiting) {
+      const now = this.document;
+      if (now && now.owns && now.entry.opened && now.entry.spec.slot === waiting.spec.slot) {
+        now.displaced ??= waiting;
+      } else {
+        this.setOpen(waiting, true, undefined, 'document');
+      }
+    }
+    return entry !== undefined;
+  }
+
+  /**
+   * The document's tab is no longer active (another tab is, or none): the
+   * panel it opened closes and the panel it took the slot from comes back.
+   * A panel the user closed or opened by hand meanwhile is left as it is.
+   */
+  leaveDocument(): void {
+    this.leave(true);
+  }
+
+  /**
+   * Leave the document entered, if any. Returns the panel it took the slot
+   * from, when `restore` is false and that panel is to come back: the caller
+   * decides.
+   */
+  private leave(restore: boolean): HostedPanel | null {
+    const held = this.document;
+    if (!held) {
+      return null;
+    }
+    const owned = this.heldByDocument(held.entry);
+    if (owned && held.entry.opened) {
+      // Closed while still held, so the workspace's memory of it stays as it was.
+      this.setOpen(held.entry, false, undefined, 'document');
+    }
+    this.document = null;
+    const displaced = held.displaced;
+    if (!owned || !displaced || !this.entries.includes(displaced) || displaced.opened) {
+      return null;
+    }
+    if (restore) {
+      this.setOpen(displaced, true, undefined, 'document');
+      return null;
+    }
+    return displaced;
+  }
+
+  /** Whether the active document holds the panel open: it opened it, and the user has not closed it since. */
+  private heldByDocument(entry: HostedPanel): boolean {
+    const held = this.document;
+    return held !== null && held.entry === entry && held.owns && !held.dismissed;
+  }
+
+  /** Whether another panel holds `entry`'s slot for the active document. */
+  private slotHeldByDocument(entry: HostedPanel): boolean {
+    const holder = this.document?.entry;
+    return holder !== undefined && holder !== entry && holder.opened && holder.spec.slot === entry.spec.slot && this.heldByDocument(holder);
   }
 
   /**
@@ -377,9 +525,9 @@ export class PanelHost {
   }
 
   /** @internal */
-  open(entry: HostedPanel, args: unknown): void {
+  open(entry: HostedPanel, args: unknown, cause: PanelCause = 'user'): void {
     if (!entry.opened) {
-      this.setOpen(entry, true, args);
+      this.setOpen(entry, true, args, cause);
       return;
     }
     if (this.entries.includes(entry)) {
@@ -388,18 +536,29 @@ export class PanelHost {
   }
 
   /** @internal */
-  setOpen(entry: HostedPanel, open: boolean, args?: unknown): void {
+  setOpen(entry: HostedPanel, open: boolean, args?: unknown, cause: PanelCause = 'user'): void {
     if (open === entry.opened || !this.entries.includes(entry)) {
       return;
     }
     if (open && !this.applies(entry)) {
       return;
     }
+    const held = this.document;
+    if (!open && cause === 'user' && held?.entry === entry) {
+      // Closed by the user while its file is active: not reopened for it until the file is opened again.
+      held.dismissed = true;
+    }
     if (open) {
-      // One panel holds a slot: the one there leaves it.
+      // One panel holds a slot: the one there leaves it — for the document,
+      // when it is the document's panel that takes it, to come back when the
+      // file is left.
+      const forDocument = this.heldByDocument(entry);
       for (const other of this.entries) {
         if (other !== entry && other.opened && other.spec.slot === entry.spec.slot) {
-          this.setOpen(other, false);
+          if (forDocument && held) {
+            held.displaced ??= other;
+          }
+          this.setOpen(other, false, undefined, forDocument ? 'document' : cause);
         }
       }
     }
@@ -433,13 +592,24 @@ export class PanelHost {
       this.layout();
       this.refitModel();
     }
-    this.remember(entry, { open });
+    // A document's tab opens and closes its panel, not the user: the
+    // workspace's memory of the panel, and of the one it made way for, stays.
+    if (cause !== 'document' && !this.heldByDocument(entry)) {
+      this.remember(entry, { open });
+    }
   }
 
   /** @internal */
   dispose(entry: HostedPanel): void {
     if (!this.entries.includes(entry)) {
       return;
+    }
+    if (this.document?.entry === entry) {
+      // The document's panel going away leaves the document.
+      this.leave(true);
+    }
+    if (this.document?.displaced === entry) {
+      this.document.displaced = null;
     }
     // Going away is not a close by hand: what is remembered stays as it was.
     entry.memoryKey = null;

@@ -865,4 +865,174 @@ describe('PanelHost', () => {
     expect(panel.isOpen).toBe(false);
     expect(steps.context().isOpen).toBe(false);
   });
+
+  // Document kinds (WP 4.2): a fake kind whose files (`*.steps.json`) open
+  // the Steps panel, as a `*.params.js` file opens the Parameters column.
+  const STEPS_DOC = { id: 'steps', panel: 'steps' };
+  const NOTES: PanelSpec = { id: 'notes', title: 'Notes', slot: 'split' };
+  const memoryOf = (id: string) => JSON.parse(localStorage.getItem(`fluidcad.panel:${id}:/ws`) ?? 'null') as { open: boolean } | null;
+
+  it('a document\'s tab opens its kind\'s panel on the file, remembering nothing, and leaving the tab closes it', async () => {
+    const { host } = mountHost();
+    const steps = recorder();
+    const panel = host.register(STEPS, steps.module);
+    await settle();
+    expect(host.openForDocument(STEPS_DOC, '/ws/a.steps.json')).toBe(true);
+    expect(panel.isOpen).toBe(true);
+    expect(steps.calls).toContain('show {"document":"/ws/a.steps.json"}');
+    // The tab holds it open, not the workspace.
+    expect(memoryOf('steps')).toBeNull();
+    host.handleSceneRendered();
+    expect(panel.isOpen).toBe(true);
+    host.leaveDocument();
+    expect(panel.isOpen).toBe(false);
+    expect(steps.calls.at(-1)).toBe('hide');
+    expect(memoryOf('steps')).toBeNull();
+    host.handleSceneRendered();
+    expect(panel.isOpen).toBe(false);
+    // A kind whose panel is not the host's (the Parameters column is the page's): the page opens it.
+    expect(host.openForDocument({ panel: 'parameters' }, '/ws/project.params.js')).toBe(false);
+    expect(host.openForDocument({}, '/ws/x.steps.json')).toBe(false);
+    expect(panel.isOpen).toBe(false);
+  });
+
+  it('a panel the user closed stays closed while its file stays active, and opens again when the file is opened again', async () => {
+    const { host } = mountHost();
+    const panel = host.register(STEPS, recorder().module);
+    await settle();
+    host.openForDocument(STEPS_DOC, '/ws/a.steps.json');
+    panel.surface.root.querySelector<HTMLButtonElement>('[data-ref="close"]')!.click();
+    expect(panel.isOpen).toBe(false);
+    // Its tab clicked again, a render: still closed.
+    host.openForDocument(STEPS_DOC, '/ws/a.steps.json');
+    host.handleSceneRendered();
+    expect(panel.isOpen).toBe(false);
+    // Another file of the kind is another document.
+    host.openForDocument(STEPS_DOC, '/ws/b.steps.json');
+    expect(panel.isOpen).toBe(true);
+    // The first file left and opened again.
+    host.leaveDocument();
+    host.openForDocument(STEPS_DOC, '/ws/a.steps.json');
+    expect(panel.isOpen).toBe(true);
+  });
+
+  it('the panel goes from file to file with what the page opens it on, and is told it again only when there is something new', async () => {
+    const { host } = mountHost();
+    const steps = recorder();
+    const panel = host.register(STEPS, steps.module);
+    await settle();
+    host.openForDocument(STEPS_DOC, '/ws/a.steps.json', { id: 'v1' });
+    host.openForDocument(STEPS_DOC, '/ws/b.steps.json', { id: 'v2' });
+    host.openForDocument(STEPS_DOC, '/ws/b.steps.json');
+    host.openForDocument(STEPS_DOC, '/ws/b.steps.json', { id: 'v3' });
+    expect(steps.calls.filter(call => /^(show|hide)/.test(call))).toEqual([
+      'show {"id":"v1"}', 'hide', 'show {"id":"v2"}', 'show {"id":"v3"}',
+    ]);
+    expect(panel.isOpen).toBe(true);
+  });
+
+  it('a document\'s panel takes the slot from the one there and gives it back when the file is left, and the workspace remembers that one open', async () => {
+    const { host } = mountHost();
+    const steps = host.register(STEPS, recorder().module);
+    const notesCalls = recorder();
+    const notes = host.register(NOTES, notesCalls.module);
+    await settle();
+    notes.setOpen(true);
+    expect(memoryOf('notes')!.open).toBe(true);
+    host.openForDocument(STEPS_DOC, '/ws/a.steps.json');
+    expect(steps.isOpen).toBe(true);
+    expect(notes.isOpen).toBe(false);
+    expect(memoryOf('notes')!.open).toBe(true);
+    // A render does not bring the remembered one back over the document's.
+    host.handleSceneRendered();
+    expect(notes.isOpen).toBe(false);
+    // From one document to the next it stays out of the way.
+    const shown = notesCalls.calls.filter(call => call === 'show').length;
+    host.openForDocument(STEPS_DOC, '/ws/b.steps.json');
+    expect(notesCalls.calls.filter(call => call === 'show')).toHaveLength(shown);
+    host.leaveDocument();
+    expect(steps.isOpen).toBe(false);
+    expect(notes.isOpen).toBe(true);
+    expect(memoryOf('steps')).toBeNull();
+    // A document of a kind with no panel of the host's gives it back at once.
+    host.openForDocument(STEPS_DOC, '/ws/a.steps.json');
+    host.openForDocument({ panel: 'parameters' }, '/ws/project.params.js');
+    expect(steps.isOpen).toBe(false);
+    expect(notes.isOpen).toBe(true);
+  });
+
+  it('a render that takes the document\'s panel away brings it back while the file stays active, and not after', async () => {
+    const { host } = mountHost();
+    sceneKind = 'part';
+    const motion = host.register(MOTION, recorder().module);
+    await settle();
+    // Not for this scene: it waits for one it applies to.
+    host.openForDocument({ panel: 'motion' }, '/ws/rig.motion.json');
+    expect(motion.isOpen).toBe(false);
+    sceneKind = 'assembly';
+    host.handleSceneRendered();
+    expect(motion.isOpen).toBe(true);
+    sceneKind = 'part';
+    host.handleSceneRendered();
+    expect(motion.isOpen).toBe(false);
+    expect(memoryOf('motion')?.open ?? false).toBe(false);
+    sceneKind = 'assembly';
+    host.handleSceneRendered();
+    expect(motion.isOpen).toBe(true);
+    host.leaveDocument();
+    expect(motion.isOpen).toBe(false);
+    sceneKind = 'part';
+    host.handleSceneRendered();
+    sceneKind = 'assembly';
+    host.handleSceneRendered();
+    expect(motion.isOpen).toBe(false);
+  });
+
+  it('a panel open already is the user\'s: told of the document, and left open with it', async () => {
+    const { host } = mountHost();
+    const steps = recorder();
+    const panel = host.register(STEPS, steps.module);
+    await settle();
+    panel.setOpen(true);
+    host.openForDocument(STEPS_DOC, '/ws/a.steps.json');
+    expect(steps.calls.at(-1)).toBe('show {"document":"/ws/a.steps.json"}');
+    host.leaveDocument();
+    expect(panel.isOpen).toBe(true);
+    expect(memoryOf('steps')!.open).toBe(true);
+  });
+
+  it('another panel opened over the document\'s closes it for as long as the file stays active, and stays when the file is left', async () => {
+    const { host } = mountHost();
+    const steps = host.register(STEPS, recorder().module);
+    const notes = host.register(NOTES, recorder().module);
+    await settle();
+    host.openForDocument(STEPS_DOC, '/ws/a.steps.json');
+    notes.setOpen(true);
+    expect(steps.isOpen).toBe(false);
+    host.openForDocument(STEPS_DOC, '/ws/a.steps.json');
+    expect(steps.isOpen).toBe(false);
+    expect(notes.isOpen).toBe(true);
+    host.leaveDocument();
+    expect(notes.isOpen).toBe(true);
+    // Opened again by hand while its file is active, it is the user's too.
+    host.openForDocument(STEPS_DOC, '/ws/b.steps.json');
+    steps.setOpen(false);
+    steps.setOpen(true);
+    host.leaveDocument();
+    expect(steps.isOpen).toBe(true);
+  });
+
+  it('the document\'s panel going away leaves the document and gives the slot back', async () => {
+    const { host } = mountHost();
+    const steps = host.register(STEPS, recorder().module);
+    const notes = host.register(NOTES, recorder().module);
+    await settle();
+    notes.setOpen(true);
+    host.openForDocument(STEPS_DOC, '/ws/a.steps.json');
+    steps.dispose();
+    expect(notes.isOpen).toBe(true);
+    host.leaveDocument();
+    expect(notes.isOpen).toBe(true);
+    expect(host.openForDocument(STEPS_DOC, '/ws/a.steps.json')).toBe(false);
+  });
 });

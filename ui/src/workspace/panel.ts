@@ -252,11 +252,18 @@ export interface PanelContext extends PanelSurface {
   };
 }
 
+/**
+ * What a panel opened for a document is shown with when the page gives
+ * nothing else (`PanelHost.openForDocument`): the file whose tab is active.
+ */
+export type PanelDocumentArgs = { document: string };
+
 /** What the host calls on a mounted panel. Every hook is optional. */
 export interface PanelInstance {
   /**
    * The panel is on screen, with what it was opened with
-   * ({@link PanelHandle.open}; nothing from a launcher or a restored
+   * ({@link PanelHandle.open}; for a document's tab what the page passed,
+   * else {@link PanelDocumentArgs}; nothing from a launcher or a restored
    * layout). Called again, with the new arguments, when an open panel is
    * opened again.
    */

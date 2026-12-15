@@ -12,6 +12,7 @@ vi.mock('../src/editor/editor-api', () => ({
 }));
 
 import { QuickOpen } from '../src/editor/quick-open';
+import { FileKinds } from '../src/editor/file-kinds';
 
 function entry(path: string, kind: 'model' | 'module' = 'model') {
   return { path, absPath: `/ws/${path}`, kind };
@@ -89,6 +90,26 @@ describe('QuickOpen create rows', () => {
     const { rows } = await openWith([entry('desk.part.js'), entry('desk-box.part.js')], 'desk');
     expect(rows[0].startsWith('Create')).toBe(false);
     expect(rows.at(-1)).toContain('Create feature "desk"');
+  });
+
+  it('offer each kind of file the server says a new one has a template for, in its order and by its name', async () => {
+    // The core kinds as the server lists them, and a document kind of a package's.
+    FileKinds.use([
+      ...FileKinds.CORE,
+      { id: 'guide', suffix: '.guide.js', role: 'document', title: 'Assembly guide', panel: 'guide', template: true },
+      { id: 'html', suffix: '.html', role: 'document', title: 'HTML page', panel: 'html-view', template: false },
+    ]);
+    try {
+      const { rows, handlers, type, enter } = await openWith([], 'desk');
+      expect(rows.map((row) => row.replace(/desk\..*$/, ''))).toEqual([
+        'Create part "desk"', 'Create assembly "desk"', 'Create global params "desk"', 'Create feature "desk"', 'Create assembly guide "desk"',
+      ]);
+      type('desk.guide.js');
+      enter();
+      expect(handlers.onCreate).toHaveBeenCalledWith('desk.guide.js');
+    } finally {
+      FileKinds.reset();
+    }
   });
 });
 

@@ -1704,17 +1704,22 @@ installDesktopMenu({
   redo: () => runEditorHistory('redo'),
   'report-bug': () => bugReportPanel.show(),
   import: () => fileImporter.openPicker(),
-  // An assembly exports whole, where its parts sit; a part scene offers
-  // every solid of the scene exported — the server collects them from the
-  // configuration's own render, so a row that adds a body exports it.
-  export: () => exportDialog.show(
-    currentRail?.kind === 'assembly' ? { kind: 'assembly' } : shapesExportTarget(EVERY_SOLID),
-  ),
+  export: () => exportDialog.show(sceneExportTarget()),
 });
 
 /** An export of `shapeIds` in the scene on screen — see {@link ExportDialog.shapesTarget}. */
 function shapesExportTarget(shapeIds: ShapeSelection): ExportTarget {
   return ExportDialog.shapesTarget(shapeIds, sceneDocument.current);
+}
+
+/**
+ * What File ▸ Export exports, and what a panel's output is written from:
+ * an assembly whole, where its parts sit; a part scene every solid of the
+ * scene exported — the server collects them from the configuration's own
+ * render, so a row that adds a body exports it.
+ */
+function sceneExportTarget(): ExportTarget {
+  return currentRail?.kind === 'assembly' ? { kind: 'assembly' } : shapesExportTarget(EVERY_SOLID);
 }
 
 // The tools pinned to the toolbar from its dropdowns (Curves, Surfaces,
@@ -3205,12 +3210,12 @@ const panelHost = new PanelHost({
   filePath: () => sceneDocument.current?.absPath ?? null,
   // What a panel asks the engine's providers (the flat pane its flat patterns).
   query: queryProvider,
+  // A panel's Export (the flat pane's): the Export dialog on one of the engine's outputs, for the scene on screen.
+  openOutput: (id, args) => exportDialog.showOutput(sceneExportTarget(), id, args),
 });
 // The flat pattern of the sheet metal parts on screen, in a panel beside the
 // model (under it on a narrow window) with the bend table; its cell toggles it.
-const flatPanel = panelHost.register(FLAT_PANEL, FlatViewService.module({
-  onExport: (view) => exportDialog.showFlat(shapesExportTarget(EVERY_SOLID), view?.shapeId ?? null),
-}));
+const flatPanel = panelHost.register(FLAT_PANEL, FlatViewService.module());
 flatPanel.bindLauncher(
   sheetMetalMenu.add({
     id: 'flat-pattern',

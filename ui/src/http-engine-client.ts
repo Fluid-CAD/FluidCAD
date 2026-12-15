@@ -11,9 +11,10 @@ import {
   editorRedo,
   editorUndo,
   exportShapes,
-  exportFlatPattern,
+  exportOutput,
   getFlatExportLayers,
   getFlatPatterns,
+  listOutputs,
   queryProvider,
   saveFlatExportLayers,
   getEdgeProperties,
@@ -38,7 +39,7 @@ import {
   setPartAppearance,
   setProjectUnit,
 } from './api';
-import type { FlatExportRequestBody, FlatExportResult, FlatExportTable, FlatFaceRequest, FlatLayerOverrides, FlatPatternView } from './api';
+import type { FlatExportTable, FlatFaceRequest, FlatLayerOverrides, FlatPatternView, OutputExportRequestBody, OutputExportResult, OutputSnapshot } from './api';
 import type { CatalogParamValue, ConfigurationEditResult, ConfigurationSourceTable, ConfigurationTableCommit, EdgeProperties, EditorHistoryResult, ExportRequestBody, ExportResult, FaceProperties, Material, MeasureEntityRef, MeasureResult, MoveToPartResult, PartProperties, PauseAfterOptions, PauseAfterResult, RemoveFeaturePreview, RemoveFeatureResult, SetUnitResult, ShapeProperties, SourceLocation, SourceLocationParam, UserPreferences } from './api';
 import type { EngineClient, EngineEditorClient } from './engine-client';
 import type { LengthUnit } from './units/units';
@@ -221,8 +222,12 @@ export class HttpEngineClient implements EngineClient {
     return saveFlatExportLayers(layers);
   }
 
-  exportFlatPattern(body: FlatExportRequestBody): Promise<FlatExportResult> {
-    return exportFlatPattern(body);
+  listOutputs(): Promise<OutputSnapshot[] | null> {
+    return listOutputs();
+  }
+
+  exportOutput(body: OutputExportRequestBody): Promise<OutputExportResult> {
+    return exportOutput(body);
   }
 
   loadPreferences(): Promise<UserPreferences | null> {

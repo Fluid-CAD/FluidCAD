@@ -435,7 +435,8 @@ describe('FlatViewService', () => {
     scene.getBoundingClientRect = () => ({ left: 48, top: 104, right: width, bottom: 900, width: width - 48, height: 796, x: 48, y: 104, toJSON: () => ({}) });
     const cell = { onClick: undefined as (() => void) | undefined, setActive: vi.fn() };
     const query = vi.fn(async (id: string, args?: unknown, _signal?: AbortSignal): Promise<unknown> => ask(id, args));
-    const onExport = vi.fn();
+    // The page's Export dialog, as the page lends it to its panels: the pane's Export opens it on the flat pattern.
+    const openOutput = vi.fn();
     // The page's commands, as the page gives them: the title bar's buttons are drawn from there.
     const index = new ToolIndex();
     const host = new PanelHost({
@@ -457,11 +458,12 @@ describe('FlatViewService', () => {
       },
       // The engine's providers, as the page lends them to its panels.
       query: query as PanelHostEnv['query'],
+      openOutput,
     });
-    const panel = host.register(FLAT_PANEL, FlatViewService.module({ onExport }));
+    const panel = host.register(FLAT_PANEL, FlatViewService.module());
     panel.bindLauncher(cell);
     const service = panel.instance;
-    return { service, panel, host, cell, query, onExport, index };
+    return { service, panel, host, cell, query, openOutput, index };
   }
 
   /**
@@ -1001,7 +1003,7 @@ describe('FlatViewService', () => {
 
   it('its title bar buttons are in Quick Find while the pane is open, as "Flat pattern: …", and do there what they do in the bar', async () => {
     views = [lBracket(), uChannel()];
-    const { service, onExport, panel, index } = mountService();
+    const { service, openOutput, panel, index } = mountService();
     await settle();
     const titles = () => ['extents', 'fit', 'export'].map(id => index.get(`flat-pattern.${id}`)!.label);
     expect(titles()).toEqual(['Flat pattern: Bend extents', 'Flat pattern: Fit', 'Flat pattern: Export']);
@@ -1011,7 +1013,7 @@ describe('FlatViewService', () => {
     expect(index.search('fit').map(match => match.tool.id)).toEqual(['flat-pattern.fit']);
     expect(index.get('flat-pattern.export')!.tip).toBe('Export the flat pattern as a DXF or SVG');
     index.get('flat-pattern.export')!.run();
-    expect(onExport).toHaveBeenCalledWith(expect.objectContaining({ shapeId: 'solid-l' }));
+    expect(openOutput).toHaveBeenCalledWith('flat-pattern', { part: 'solid-l' });
     // The extents toggle answers the same from either side.
     const extents = service.pane.root.querySelector<HTMLButtonElement>('[data-ref="extents"]')!;
     expect(extents.getAttribute('aria-pressed')).toBe('true');
@@ -1023,14 +1025,20 @@ describe('FlatViewService', () => {
     expect(index.get('flat-pattern.fit')!.isAvailable()).toBe(false);
   });
 
-  it('Export hands the part on screen to the export dialog', async () => {
+  it('Export opens the export dialog on the flat-pattern output, for the part on screen', async () => {
     views = [lBracket(), uChannel()];
-    const { service, onExport, panel } = mountService();
+    const { service, openOutput, panel } = mountService();
     await settle();
     panel.setOpen(true);
     await settle();
     service.pane.root.querySelector<HTMLButtonElement>('[data-ref="export"]')!.click();
-    expect(onExport).toHaveBeenCalledWith(expect.objectContaining({ shapeId: 'solid-l' }));
+    expect(openOutput).toHaveBeenCalledWith('flat-pattern', { part: 'solid-l' });
+    // The part chosen in the title bar is the one exported.
+    const select = service.pane.root.querySelector<HTMLSelectElement>('[data-ref="part"]')!;
+    select.value = 'solid-u';
+    select.dispatchEvent(new Event('change'));
+    service.pane.root.querySelector<HTMLButtonElement>('[data-ref="export"]')!.click();
+    expect(openOutput).toHaveBeenLastCalledWith('flat-pattern', { part: 'solid-u' });
   });
 
   it('follows the model: asks again after every render while open, keeping the part by its label', async () => {

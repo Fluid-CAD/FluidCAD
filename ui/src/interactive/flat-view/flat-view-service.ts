@@ -9,12 +9,6 @@ import type {
 import type { FlatRegion } from './flat-svg';
 import { FlatViewPane } from './flat-view-pane';
 
-/** What the flat pane needs besides its panel: where its Export goes. It asks the engine through the panel. */
-export type FlatViewDeps = {
-  /** The flat pane's Export: the export dialog on Flat pattern, for this part. */
-  onExport: (view: FlatPatternView | null) => void;
-};
-
 /**
  * A face set to lie on the bench, as the pane holds it: how a request names
  * it (the statement that built its wall, which of its walls, the side), and
@@ -32,6 +26,9 @@ export const FACE_GONE = 'The fixed wall is gone, so the flat is back on the fir
 
 /** The engine's provider the pane draws from: every sheet metal part unfolded ({@link FlatPatternView}[]). */
 const PROVIDER = 'flat-patterns';
+
+/** The engine's output the pane's Export writes: one sheet metal part's flat pattern, as a DXF or an SVG. */
+const OUTPUT = 'flat-pattern';
 
 /** The session key of the faces set for a file ({@link HeldFace}[]). */
 const FACES = 'faces';
@@ -58,7 +55,9 @@ const ERROR = '#e5484d';
  *
  * Everything shown comes from the engine's `flat-patterns` provider (the
  * answer `GET /api/flat-pattern` gives too), asked through the panel
- * ({@link PanelContext.data}) again after every render. A wall or bend
+ * ({@link PanelContext.data}) again after every render, and Export opens the
+ * page's Export dialog on the engine's `flat-pattern` output for the part
+ * on screen ({@link PanelContext.outputs}). A wall or bend
  * under the pointer in the flat or in the table lights its faces in the
  * model, and a face under the pointer in the model lights its wall or bend
  * in the flat. A part that cannot be unfolded shows why, the faces in the
@@ -113,16 +112,16 @@ export class FlatViewService implements PanelInstance {
   private flatRegion: FlatRegion | null = null;
 
   /** The flat pane as the panel host mounts it. */
-  static module(deps: FlatViewDeps): PanelModule<FlatViewService> {
-    return { mount: context => new FlatViewService(context, deps) };
+  static module(): PanelModule<FlatViewService> {
+    return { mount: context => new FlatViewService(context) };
   }
 
-  constructor(private readonly panel: PanelContext, deps: FlatViewDeps) {
+  constructor(private readonly panel: PanelContext) {
     this.pane = new FlatViewPane(panel, {
       onSet: () => (this.pick ? this.cancelPick() : this.armPick()),
       onCancelSet: () => this.cancelPick(),
       onReset: () => this.resetFace(),
-      onExport: () => deps.onExport(this.pane.current),
+      onExport: () => this.exportPart(),
       onToggleExtents: (on) => panel.state.set('extents', on),
       onHover: (region) => this.hoverFlat(region),
       onSelectPart: (shapeId) => this.showPart(shapeId),
@@ -425,6 +424,16 @@ export class FlatViewService implements PanelInstance {
     this.fetchAbort?.abort();
     this.fetchAbort = null;
     this.show(views);
+  }
+
+  /**
+   * "Export": the page's Export dialog on the flat pattern of the part on
+   * screen. The dialog reads the faces set to lie on the bench from the
+   * panel's session, so the file shows the part as the pane does.
+   */
+  private exportPart(): void {
+    const view = this.pane.current;
+    this.panel.outputs.open(OUTPUT, view ? { part: view.shapeId } : undefined);
   }
 
   /** "Reset": the part on screen back on its default face. */

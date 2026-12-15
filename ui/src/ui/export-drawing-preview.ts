@@ -1,7 +1,7 @@
-import type { ExportRequestBody, FlatExportRequestBody } from '../api';
+import type { ExportRequestBody, OutputExportRequestBody } from '../api';
 
-/** What the preview draws: a view of the solids, or a flat pattern. */
-export type DrawingPreviewBody = ExportRequestBody | FlatExportRequestBody;
+/** What the preview draws: a view of the solids, or an output written as an SVG (a flat pattern). */
+export type DrawingPreviewBody = ExportRequestBody | OutputExportRequestBody;
 
 /** How long the options must rest before the preview asks the server for them. */
 export const PREVIEW_DEBOUNCE_MS = 250;

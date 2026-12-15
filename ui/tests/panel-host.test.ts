@@ -7,7 +7,7 @@ import { PanelFrame } from '../src/workspace/panel-frame';
 import { PanelHost, STACK_BELOW_PX, type PanelHostEnv } from '../src/workspace/panel-host';
 
 // The workspace's panel host (docs/workspace-panels-plan.md, phase 1, 2.1,
-// 2.3 and the data queries of 3.2), with panels that are nobody's in particular: a "Steps" list beside
+// 2.3, the data queries of 3.2 and the outputs of 3.6), with panels that are nobody's in particular: a "Steps" list beside
 // any scene, a "Motion" panel for assemblies only, and a "Scrubber" strip in
 // the bottom slot. The flat pattern pane's own tests
 // (flat-pattern-view.test.ts) cover the host under a real split panel: the
@@ -627,6 +627,28 @@ describe('PanelHost', () => {
     const none = recorder();
     host.register(STEPS, none.module);
     await expect(none.context().data.query('steps', { from: 1 })).resolves.toBeNull();
+  });
+
+  it('a panel opens the page\'s Export dialog on an output: the id and the arguments as it gave them, nothing once it is gone or with no dialog to open', async () => {
+    const openOutput = vi.fn();
+    const { host } = mountHost(1600, { openOutput });
+    const steps = recorder();
+    const panel = host.register(STEPS, steps.module);
+    const outputs = steps.context().outputs;
+    // Open or not: an export is the page's.
+    outputs.open('steps-sheet', { from: 2 });
+    expect(openOutput).toHaveBeenLastCalledWith('steps-sheet', { from: 2 });
+    outputs.open('steps-sheet');
+    expect(openOutput).toHaveBeenLastCalledWith('steps-sheet', undefined);
+    panel.dispose();
+    outputs.open('steps-sheet', { from: 3 });
+    expect(openOutput).toHaveBeenCalledTimes(2);
+
+    mountPage();
+    const bare = mountHost();
+    const none = recorder();
+    bare.host.register(STEPS, none.module);
+    expect(() => none.context().outputs.open('steps-sheet')).not.toThrow();
   });
 
   it('a session holds values per model file: the file on screen\'s, each file keeping its own while another shows, in no storage', async () => {

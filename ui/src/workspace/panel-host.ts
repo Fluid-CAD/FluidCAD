@@ -3,7 +3,7 @@ import type { SubSelection } from '../types';
 import type { CommandHandle, CommandRegistry, CommandSpec } from './commands';
 import { PanelFrame } from './panel-frame';
 import type {
-  PanelCommandSpec, PanelContext, PanelData, PanelHandle, PanelInstance, PanelLauncher, PanelModule, PanelPickRequest,
+  PanelCommandSpec, PanelContext, PanelData, PanelHandle, PanelInstance, PanelLauncher, PanelModule, PanelOutputs, PanelPickRequest,
   PanelPickSession, PanelSceneKind, PanelSceneRender, PanelSelection, PanelSession, PanelSlot, PanelSpec,
 } from './panel';
 import type { SceneObjectRender } from '../types';
@@ -55,6 +55,11 @@ export type PanelHostEnv = {
    * nothing rendered.
    */
   query?: PanelData['query'];
+  /**
+   * How the panels open the page's Export dialog on one of the engine's
+   * outputs ({@link PanelContext.outputs}). Absent, opening one does nothing.
+   */
+  openOutput?: PanelOutputs['open'];
   /**
    * The model file on screen, read at each render: what each panel's
    * {@link PanelContext.session} is scoped to. Absent, the file the last
@@ -134,7 +139,9 @@ const BOTTOM_SEAT = 'bottom-[calc(var(--fluidcad-scene-bottom,0px)+var(--fluidca
  * screen, each file's kept while another tab shows, and readable by the
  * page through the handle ({@link PanelHandle.session}) whether the panel
  * is open or not. It asks the engine's providers through the page
- * ({@link PanelContext.data}), never the engine client itself.
+ * ({@link PanelContext.data}), never the engine client itself, and has the
+ * engine's outputs written through the page's Export dialog
+ * ({@link PanelContext.outputs}).
  *
  * With the page's commands ({@link PanelHostEnv.commands}) a panel's title
  * bar buttons are commands, offered while it is open and removed with it.
@@ -327,6 +334,13 @@ export class PanelHost {
       return null;
     }
     return this.env.query<T>(id, args, signal);
+  }
+
+  /** @internal A panel's output, handed to the page's Export dialog as it was asked; nothing from a panel that is gone. */
+  openOutput(entry: HostedPanel, id: string, args: Record<string, unknown> | undefined): void {
+    if (this.entries.includes(entry)) {
+      this.env.openOutput?.(id, args);
+    }
   }
 
   /** @internal */
@@ -803,6 +817,9 @@ class HostedPanel implements PanelHandle {
       },
       data: {
         query: <T>(id: string, args?: unknown, signal?: AbortSignal) => host.query<T>(id, args, signal),
+      },
+      outputs: {
+        open: (id, args) => host.openOutput(entry, id, args),
       },
       model: {
         highlight: entries => host.highlight(entry, entries),

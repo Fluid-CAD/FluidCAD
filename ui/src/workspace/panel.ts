@@ -188,6 +188,22 @@ export interface PanelData {
   query<T = unknown>(id: string, args?: unknown, signal?: AbortSignal): Promise<T | null>;
 }
 
+/**
+ * The files the engine writes from the scene (its outputs, `GET
+ * /api/outputs`: a sheet metal part's flat pattern, a package's), as a
+ * panel offers them: through the page's Export dialog, where the user picks
+ * the format and the options and the file is delivered as every export is.
+ */
+export interface PanelOutputs {
+  /**
+   * Open the Export dialog on output `id` (`'flat-pattern'`), with `args`
+   * its arguments as the output reads them (`{ part }`, plain JSON): the
+   * output chosen, on the format picked if it writes it, else on its first.
+   * Does nothing on a page that lends no Export dialog.
+   */
+  open(id: string, args?: Record<string, unknown>): void;
+}
+
 /** How the panel is seated. */
 export type PanelLayout = {
   /** Under the model rather than beside it. */
@@ -210,6 +226,8 @@ export interface PanelContext extends PanelSurface {
   readonly selection: PanelSelectionAccess;
   /** What the engine answers about the scene on screen. */
   readonly data: PanelData;
+  /** The files the engine writes from the scene, through the page's Export dialog. */
+  readonly outputs: PanelOutputs;
   readonly model: {
     /** Light faces and edges of the model, in place of what this panel lit before; none clears it. */
     highlight(entries: readonly LiveHighlightEntry[]): void;

@@ -6,8 +6,6 @@ import type {
   EdgeProperties,
   EditorHistoryResult,
   ExportRequestBody,
-  FlatExportRequestBody,
-  FlatExportResult,
   FlatExportTable,
   FlatLayerOverrides,
   FlatFaceRequest,
@@ -18,6 +16,9 @@ import type {
   MeasureEntityRef,
   MeasureResult,
   MoveToPartResult,
+  OutputExportRequestBody,
+  OutputExportResult,
+  OutputSnapshot,
   PartProperties,
   RemoveFeaturePreview,
   RemoveFeatureResult,
@@ -222,8 +223,21 @@ export interface EngineClient {
   getFlatExportLayers?(): Promise<FlatExportTable | null>;
   /** Save the layer table's changes in the project; null goes back to the defaults. */
   saveFlatExportLayers?(layers: FlatLayerOverrides | null): Promise<FlatExportTable>;
-  /** One part's flat pattern as a DXF or SVG. */
-  exportFlatPattern?(body: FlatExportRequestBody): Promise<FlatExportResult>;
+  /**
+   * `GET /api/outputs` — every output the engine writes (a sheet metal
+   * part's flat pattern, a package's), what the Export dialog offers under
+   * each format. Empty for an engine that predates outputs; null when the
+   * server cannot say. Optional, as {@link getFlatPatterns}: a host without
+   * it lists none.
+   */
+  listOutputs?(): Promise<OutputSnapshot[] | null>;
+  /**
+   * `POST /api/export` with `output` — one file of an output, written from
+   * the scene on screen: its name and what the output said about it beside
+   * it. Throws with the server's reason. Optional: a host without it
+   * exports no output.
+   */
+  exportOutput?(body: OutputExportRequestBody): Promise<OutputExportResult>;
   loadPreferences(): Promise<UserPreferences | null>;
   savePreference<K extends keyof UserPreferences>(key: K, value: UserPreferences[K]): void;
   /** Editing affordances; null in read-only hosts. */

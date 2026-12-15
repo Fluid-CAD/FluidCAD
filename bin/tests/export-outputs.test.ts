@@ -17,6 +17,7 @@ import {
 import { registerExportCommand } from '../commands/export.js';
 import { FlatLayers } from '../../lib/dist/io/drawing/flat-layers.js';
 import '../../lib/dist/features/sheet-metal/flat-pattern-output.js';
+import '../../lib/dist/features/sheet-metal/flat-manifest-output.js';
 import { Outputs } from '../../lib/dist/sdk/output-registry.js';
 
 // `fluidcad export <format> --output <id>` (WP 3.7): the flags as the
@@ -54,11 +55,19 @@ const OBJECT_LIST = {
 describe('readOutputFlags', () => {
   it('--flat names the flat pattern, as --output flat-pattern does, and the two together are one', () => {
     const flat = readOutputFlags({ flat: true }, 'dxf');
-    expect(flat).toEqual({ output: 'flat-pattern', format: 'dxf', layers: [], settings: [] });
+    expect(flat).toEqual({ output: 'flat-pattern', format: 'dxf', layers: [], settings: [], manifest: false });
     expect(readOutputFlags({ output: 'flat-pattern' }, 'dxf')).toEqual(flat);
     expect(readOutputFlags({ output: ' flat-pattern ', flat: true }, 'dxf')).toEqual(flat);
     expect(() => readOutputFlags({ flat: true, output: 'nest' }, 'dxf')).toThrow('--flat is --output flat-pattern: give one of them, not --output nest as well.');
     expect(() => readOutputFlags({ output: '  ' }, 'dxf')).toThrow(/--output needs the id of an output/);
+  });
+
+  it('--manifest asks for the manifest beside the flat patterns, and goes with them only', () => {
+    expect(readOutputFlags({ flat: true, manifest: true }, 'svg', [{ key: 'manifest', flag: '--manifest' }])).toMatchObject({ output: 'flat-pattern', manifest: true });
+    expect(readOutputFlags({ output: 'flat-pattern', manifest: true }, 'dxf')).toMatchObject({ manifest: true });
+    expect(() => readOutputFlags({ output: 'flat-manifest', manifest: true }, 'json')).toThrow(
+      '--manifest writes the flat patterns\' manifest beside their files: it goes with --flat (--output flat-pattern). For the manifest alone: fluidcad export json --output flat-manifest.',
+    );
   });
 
   it('keeps the --layer changes in order, and reads --bend-lines, an SVG\'s page and every --option with the flag it came from', () => {
@@ -211,11 +220,17 @@ describe('formatOutputList — --list-outputs', () => {
   it('lists each output with its formats, what it writes from and its options, with the flags that set them', () => {
     const text = formatOutputList(LISTED());
     expect(text).toBe([
-      '1 output:',
+      '2 outputs:',
+      '',
+      '  flat-manifest  Flat pattern manifest',
+      '    The flat pattern files as a JSON list: each part\'s file, quantity, material, properties, thickness, size and origin',
+      '    Formats: json. Written from a part or an assembly.',
+      '    Options:',
+      '      files  Flat pattern files: one of dxf, svg, default dxf.',
       '',
       '  flat-pattern  Flat pattern',
       '    A sheet metal part unfolded: its outline, cut-outs and bend lines, each on its own layer',
-      '    Formats: dxf, svg. Written from a part.',
+      '    Formats: dxf, svg. Written from a part or an assembly.',
       '    Options:',
       '      layers       Layers: a layer table of outer, inner, bend-up, bend-down, bend-extent. Also --layer kind=changes.',
       '      bendLines    Bend lines: on or off, default on. Also --bend-lines on|off.',
@@ -228,7 +243,8 @@ describe('formatOutputList — --list-outputs', () => {
 
   it('keeps to the outputs of a format when given one', () => {
     const both = [...LISTED(), OBJECT_LIST];
-    expect(formatOutputList(both, 'json')).toMatch(/^1 output that writes JSON:\n\n {2}@acme\/stock:object-list {2}Object list\n {4}Formats: json\. Written from a part or an assembly\./);
+    expect(formatOutputList(both, 'json')).toMatch(/^2 outputs that write JSON:\n\n {2}flat-manifest {2}Flat pattern manifest\n/);
+    expect(formatOutputList(both, 'json')).toMatch(/\n {2}@acme\/stock:object-list {2}Object list\n {4}Formats: json\. Written from a part or an assembly\./);
     expect(formatOutputList(both, 'json')).toContain('sort     Sort: one of name, 2.');
     expect(formatOutputList(both, 'json')).toContain('tags     Tags: some of a, b.');
     expect(formatOutputList(both, 'step')).toBe('No output writes STEP.');
@@ -239,7 +255,10 @@ describe('formatOutputList — --list-outputs', () => {
 // The commands, run against a fake server on --port: what they ask for and
 // what they post.
 
-type Served = { outputs: 'listed' | 'page' | 'none'; extra?: object[]; parts?: { shapeId: string; label: string }[] };
+type Served = { outputs: 'listed' | 'page' | 'none'; extra?: object[]; parts?: { shapeId: string; label: string; quantity?: number }[]; omit?: string[] };
+
+/** A part's label as the engine writes it in a file name. */
+const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
 let server: http.Server;
 let port = 0;
@@ -280,13 +299,23 @@ beforeEach(async () => {
           res.writeHead(200, { 'content-type': 'text/html' });
           res.end('<!doctype html><html></html>');
         } else {
-          json(200, { outputs: served.outputs === 'none' ? [] : [...LISTED(), ...(served.extra ?? [])] });
+          const listed = [...LISTED(), ...(served.extra ?? [])].filter((output: any) => !(served.omit ?? []).includes(output.id));
+          json(200, { outputs: served.outputs === 'none' ? [] : listed });
         }
       } else if (url === '/api/flat-pattern') {
         json(200, { parts: served.parts ?? [{ shapeId: 's1', label: 'Tray' }] });
       } else if (url === '/api/export' && req.method === 'POST') {
         const body = JSON.parse(text);
-        const name = body.output === OBJECT_LIST.id ? 'tray-objects.json' : `tray-flat.${body.format}`;
+        const parts = served.parts ?? [{ shapeId: 's1', label: 'Tray' }];
+        if (body.output === 'flat-manifest') {
+          // The engine names each part's file as its flat pattern export does.
+          const rows = parts.map((part) => ({ part: part.label, file: `tray-${slug(part.label)}-flat.${body.options?.files ?? 'dxf'}`, quantity: part.quantity ?? 1 }));
+          res.writeHead(200, { 'content-type': 'application/json', 'content-disposition': 'attachment; filename="tray-flat-manifest.json"' });
+          res.end(`${JSON.stringify({ unit: 'mm', parts: rows }, null, 2)}\n`);
+          return;
+        }
+        const label = parts.length > 1 ? parts.find((part) => part.shapeId === body.args?.part)?.label : undefined;
+        const name = body.output === OBJECT_LIST.id ? 'tray-objects.json' : label ? `tray-${slug(label)}-flat.${body.format}` : `tray-flat.${body.format}`;
         res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename="${name}"` });
         res.end(`file of ${JSON.stringify(body)}`);
       } else {
@@ -352,6 +381,50 @@ describe('fluidcad export dxf / svg --flat and --output flat-pattern', () => {
     ]);
   });
 
+  it('--manifest: every part\'s flat, then the manifest naming the files written, with -o renamed and without', async () => {
+    served.parts = [{ shapeId: 's1', label: 'tray', quantity: 2 }, { shapeId: 's2', label: 'tray (Long)', quantity: 1 }];
+    await run('dxf', '--flat', '--manifest', '-p', String(port), '-o', path.join(dir, 'rig.dxf'));
+    expect(exports()).toEqual([
+      { output: 'flat-pattern', format: 'dxf', args: { part: 's1' } },
+      { output: 'flat-pattern', format: 'dxf', args: { part: 's2' } },
+      { output: 'flat-manifest', format: 'json', options: { files: 'dxf' } },
+    ]);
+    expect(fs.readdirSync(dir).sort()).toEqual(['rig-manifest.json', 'rig-tray-long.dxf', 'rig-tray.dxf']);
+    const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'rig-manifest.json'), 'utf8'));
+    expect(manifest.parts).toEqual([
+      { part: 'tray', file: 'rig-tray.dxf', quantity: 2 },
+      { part: 'tray (Long)', file: 'rig-tray-long.dxf', quantity: 1 },
+    ]);
+    const size = (name: string) => fs.statSync(path.join(dir, name)).size;
+    expect(logged).toEqual([
+      `Wrote ${path.join(dir, 'rig-tray.dxf')} (${size('rig-tray.dxf')} bytes, flat pattern of tray, quantity 2)`,
+      `Wrote ${path.join(dir, 'rig-tray-long.dxf')} (${size('rig-tray-long.dxf')} bytes, flat pattern of tray (Long), quantity 1)`,
+      `Wrote ${path.join(dir, 'rig-manifest.json')} (${size('rig-manifest.json')} bytes, manifest of 2 parts)`,
+    ]);
+
+    // Without -o the engine's names, in the current directory: the manifest's files are those.
+    const here = fs.mkdtempSync(path.join(dir, 'cwd-'));
+    vi.spyOn(process, 'cwd').mockReturnValue(here);
+    await run('svg', '--flat', '--manifest', '-p', String(port));
+    expect(exports()[5]).toEqual({ output: 'flat-manifest', format: 'json', options: { files: 'svg' } });
+    expect(fs.readdirSync(here).sort()).toEqual(['tray-flat-manifest.json', 'tray-tray-flat.svg', 'tray-tray-long-flat.svg']);
+    expect(JSON.parse(fs.readFileSync(path.join(here, 'tray-flat-manifest.json'), 'utf8')).parts.map((row: any) => row.file))
+      .toEqual(['tray-tray-flat.svg', 'tray-tray-long-flat.svg']);
+    expect(failed).toEqual([]);
+  });
+
+  it('--manifest is refused without --flat, and against a server whose engine does not write it, before any export', async () => {
+    await expect(run('dxf', '--plane', 'top', '--manifest', '-p', String(port))).rejects.toThrow('exit 1');
+    expect(failed.pop()).toBe('--layer, --bend-lines and --manifest are flat pattern options: add --flat (or --output flat-pattern).');
+    served.omit = ['flat-manifest'];
+    await expect(run('dxf', '--flat', '--manifest', '-p', String(port), '-o', path.join(dir, 'a.dxf'))).rejects.toThrow('exit 1');
+    expect(failed.pop()).toBe(`The server on port ${port} does not write the flat patterns' manifest: its fluidcad predates it. Drop --manifest, or update fluidcad.`);
+    served.outputs = 'page';
+    await expect(run('dxf', '--flat', '--manifest', '-p', String(port), '-o', path.join(dir, 'a.dxf'))).rejects.toThrow('exit 1');
+    expect(exports()).toEqual([]);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
   it('against a server that predates outputs, --flat sends the older body: what the CLI sent before them', async () => {
     served.outputs = 'page';
     await run('dxf', '--flat', '--layer', 'bend-up=color:3', '--bend-lines', 'ON', '-p', String(port), '-o', path.join(dir, 'a.dxf'));
@@ -368,7 +441,7 @@ describe('fluidcad export dxf / svg --flat and --output flat-pattern', () => {
 
   it('refuses, before any export, what the listing says is not there', async () => {
     await expect(run('dxf', '--output', 'nest', '-p', String(port))).rejects.toThrow('exit 1');
-    expect(failed.pop()).toBe('No output "nest". The outputs are: flat-pattern (fluidcad export --list-outputs).');
+    expect(failed.pop()).toBe('No output "nest". The outputs are: flat-manifest, flat-pattern (fluidcad export --list-outputs).');
     await expect(run('step', '--output', 'flat-pattern', '-p', String(port))).rejects.toThrow('exit 1');
     expect(failed.pop()).toBe('Flat pattern (flat-pattern) is written as DXF or SVG: fluidcad export dxf --output flat-pattern.');
     await expect(run('dxf', '--flat', '--option', 'shade=on', '-p', String(port))).rejects.toThrow('exit 1');

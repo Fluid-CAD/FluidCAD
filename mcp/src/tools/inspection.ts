@@ -181,6 +181,10 @@ class FlatPatternReads {
 type FlatPartAnswer = {
   shapeId: string;
   label: string;
+  /** On an assembly: how many of the part it holds, the configuration it was inserted with, and its instances. */
+  quantity?: number;
+  configuration?: string;
+  instances?: { id: string; name: string }[];
   unit: string;
   thickness: number;
   fixed: { wall: number | null; label: string | null; explicit: boolean };
@@ -191,12 +195,19 @@ type FlatPartAnswer = {
   bends: { number: number; angle: number; direction: 'up' | 'down'; radius: number; kFactor: number; allowance: number; length: number; conical?: true }[];
 };
 
-/** A part's flat pattern for an agent: the numbers, not the drawing's loops. */
+/**
+ * A part's flat pattern for an agent: the numbers, not the drawing's loops.
+ * On an assembly, with how many of the part it holds, the configuration it
+ * was inserted with and its instances, as the engine answers them.
+ */
 class FlatPatternSummary {
   static of(part: FlatPartAnswer) {
     return {
       shapeId: part.shapeId,
       label: part.label,
+      ...(typeof part.quantity === 'number' ? { quantity: part.quantity } : {}),
+      ...(typeof part.configuration === 'string' ? { configuration: part.configuration } : {}),
+      ...(Array.isArray(part.instances) ? { instances: part.instances.map((instance) => ({ id: instance.id, name: instance.name })) } : {}),
       unit: part.unit,
       thickness: part.thickness,
       fixed: { wall: part.fixed?.label ?? null, explicit: part.fixed?.explicit === true },

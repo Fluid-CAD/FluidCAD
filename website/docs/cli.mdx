@@ -375,7 +375,8 @@ Writes a 2D drawing: the model as it looks from one side, drawn flat on a standa
 | `--list-shapes` | Print the scene's shapes and exit without exporting | — |
 | `--configuration <name>` | Draw this [configuration](/docs/part/configurations) (`Default` for the `param()` literals) | The one on screen |
 | `--all-configurations` | Write one file per configuration: `<model>-<view>.dxf` for Default, `<model>-<Row>-<view>.dxf` per row | — |
-| `--flat` | Write the [flat pattern](#flat-patterns) of every sheet metal part instead of a view, one file each. The same as `--output flat-pattern` | _off_ |
+| `--flat` | Write the [flat pattern](#flat-patterns) of every sheet metal part instead of a view, one file each; on an assembly each part it inserts once. The same as `--output flat-pattern` | _off_ |
+| `--manifest` | With `--flat`: also write the [manifest](#the-manifest), a JSON list of the files with each part's quantity, material and properties | _off_ |
 | `--layer <kind=changes>` | With `--flat`: change one kind of line's layer for this export. Repeatable | The project's table |
 | `--bend-lines <on\|off>` | With `--flat`: write the bend lines or leave them out. The same as `--option bendLines=on` or `off` | The project's table |
 
@@ -413,7 +414,7 @@ Writes the same 2D drawing as [`export dxf`](#fluidcad-export-dxf), as an SVG si
 | `--list-shapes` | Print the scene's shapes and exit without exporting | — |
 | `--configuration <name>` | Draw this [configuration](/docs/part/configurations) (`Default` for the `param()` literals) | The one on screen |
 | `--all-configurations` | Write one file per configuration: `<model>-<view>.svg` for Default, `<model>-<Row>-<view>.svg` per row | — |
-| `--flat`, `--layer`, `--bend-lines` | The [flat pattern](#flat-patterns), as for `export dxf`; `--stroke-width` and `--margin` set its page too | — |
+| `--flat`, `--manifest`, `--layer`, `--bend-lines` | The [flat pattern](#flat-patterns), as for `export dxf`; `--stroke-width` and `--margin` set its page too | — |
 
 ```bash
 npx fluidcad export svg --plane top                        # bracket-top.svg
@@ -451,9 +452,51 @@ The layers are the project's table (saved by the export dialog in `fluidcad.json
 
 The flat pattern's options, as [`--list-outputs`](#outputs) names them, are `layers`, `bendLines`, `strokeWidth` and `margin`. `--layer` sets `layers`, `--bend-lines` sets `bendLines`, and an SVG's `--stroke-width` and `--margin` set the last two; `--option bendLines=off`, `--option strokeWidth=0.5` and `--option margin=2` set the same. An option set both ways is refused.
 
+#### An assembly's flats
+
+On an assembly file, `--flat` writes each sheet metal part the assembly inserts once, however many times it is inserted, in the part's own frame and on its default face. A part inserted with a [configuration](/docs/assembly/configurations) is a part of its own, named after both, and a part a sub-assembly inserts counts with the rest:
+
+```bash
+npx fluidcad export dxf --flat              # rig-tray-flat.dxf, rig-tray-long-flat.dxf, rig-plate-flat.dxf
+```
+
+Each line of the CLI's report gives the quantity: `Wrote …/rig-tray-flat.dxf (… bytes, flat pattern of tray, quantity 2)`. Only sheet metal parts have a flat pattern; the assembly's other parts are left out.
+
+#### The manifest
+
+`--manifest` writes, after the flat patterns, a JSON file that lists them: `<model>-flat-manifest.json`, or with `-o` the path minus its extension then `-manifest.json`. It works on a part file too, with a quantity of 1.
+
+```bash
+npx fluidcad export dxf --flat --manifest                     # rig-*-flat.dxf, rig-flat-manifest.json
+npx fluidcad export svg --flat --manifest -o build/rig.svg    # build/rig-tray.svg, …, build/rig-manifest.json
+```
+
+```json
+{
+  "unit": "mm",
+  "parts": [
+    {
+      "part": "tray",
+      "file": "rig-tray-flat.dxf",
+      "quantity": 2,
+      "instances": [{ "id": "inst-0", "name": "tray" }, { "id": "inst-1", "name": "right tray" }],
+      "material": "fluidcad-steel-1020",
+      "properties": { "finish": "powder" },
+      "thickness": 2,
+      "size": { "width": 133.1106, "height": 93.1106 },
+      "origin": [-16.5553, -16.5553]
+    }
+  ]
+}
+```
+
+Each row gives the part's file as the CLI wrote it, relative to the manifest; the quantity (on an assembly the number of its instances, nested sub-assemblies and replicas counted) and the instances; the part's [material](/docs/part/part-definition#material) or `null`; its [`property()`](/docs/part/property) values; the sheet thickness; the flat's size; and `origin`, where the flat's lower-left corner sits from the part's own origin along the flat's x and y. Adding `origin` to a point of the flat file gives the point in the part's frame, seen from above the fixed face. `configuration` is added for a part inserted with one.
+
+The manifest is the output `flat-manifest`, format `json`: `fluidcad export json --output flat-manifest` writes it alone, its `files` option (`dxf` or `svg`) naming the files as the engine would.
+
 ### Outputs
 
-An output is a kind of file the engine writes from the model, besides the exports above. FluidCAD has one, the [flat pattern](#flat-patterns), with the id `flat-pattern`; an installed [package](/docs/packages) may add more. `--list-outputs` prints the ones the engine has, each with its formats and options:
+An output is a kind of file the engine writes from the model, besides the exports above. FluidCAD has two: the [flat pattern](#flat-patterns), with the id `flat-pattern`, and its [manifest](#the-manifest), `flat-manifest`; an installed [package](/docs/packages) may add more. `--list-outputs` prints the ones the engine has, each with its formats and options:
 
 ```bash
 npx fluidcad export --list-outputs          # every output
@@ -461,11 +504,17 @@ npx fluidcad export dxf --list-outputs      # the outputs that write DXF
 ```
 
 ```text
-1 output:
+2 outputs:
+
+  flat-manifest  Flat pattern manifest
+    The flat pattern files as a JSON list: each part's file, quantity, material, properties, thickness, size and origin
+    Formats: json. Written from a part or an assembly.
+    Options:
+      files  Flat pattern files: one of dxf, svg, default dxf.
 
   flat-pattern  Flat pattern
     A sheet metal part unfolded: its outline, cut-outs and bend lines, each on its own layer
-    Formats: dxf, svg. Written from a part.
+    Formats: dxf, svg. Written from a part or an assembly.
     Options:
       layers       Layers: a layer table of outer, inner, bend-up, bend-down, bend-extent. Also --layer kind=changes.
       bendLines    Bend lines: on or off, default on. Also --bend-lines on|off.

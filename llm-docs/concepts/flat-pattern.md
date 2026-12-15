@@ -120,7 +120,31 @@ are Down and the flat is mirrored.
   bend-up=color:5,linetype:dashed` and `--bend-lines off` as above. `--flat`
   is `--output flat-pattern`, and `--bend-lines off` is `--option
   bendLines=off`; `fluidcad export --list-outputs` prints the outputs. The
-  command line cannot choose the face.
+  command line cannot choose the face. `--manifest` (with `--flat`) also
+  writes `<model>-flat-manifest.json` (with `-o`: `<out>-manifest.json`),
+  each row's `file` the path the CLI wrote.
+
+## Assemblies
+
+On an assembly, `get_flat_pattern`, the `flat-patterns` provider and the
+`flat-pattern` output list each sheet metal part the assembly inserts once,
+in the part's own frame (not where it sits): its `label` is the part name,
+with the configuration it was inserted with (`tray (Long)`), numbered when
+two would share one (`tray 2`); `quantity` counts its instances (nested
+sub-assemblies and replicas counted), and `configuration` and `instances`
+(`{ id, name }`) are added. A part file's answer has none of the three.
+Parts that are not sheet metal are left out. The flat pane is for part
+files only; the Export dialog's whole assembly offers the flats.
+
+The output `flat-manifest` (format `json`, part or assembly) lists the flat
+files: `{ unit, parts: [{ part, file, quantity, instances?, configuration?,
+material, properties, thickness, size, origin }] }`. `file` is the name the
+flat pattern export gives the part (`options.files`: `dxf` default or
+`svg`); `material` is the part's material id or null; `properties` its
+`property()` values; `origin` `[x, y]` is the flat's lower-left corner
+measured from the part's own origin along the flat's axes (add it to a point
+of the file to get the part-frame point). `args.fixed` lays faces down as
+for `flat-pattern`.
 
 ## Several parts
 

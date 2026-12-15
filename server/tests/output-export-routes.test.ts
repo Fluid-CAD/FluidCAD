@@ -23,6 +23,9 @@ import { createExportRouter, FLAT_PART_HEADER, OUTPUT_INFO_HEADER } from '../src
 import { createFlatPatternRouter } from '../src/routes/flat-pattern.ts';
 import { locatedIn } from './fixtures/profile-feature-routes.ts';
 import sketch from '../../lib/core/sketch.js';
+import part from '../../lib/core/part.js';
+import insert from '../../lib/core/insert.js';
+import property from '../../lib/core/property.js';
 import sheetMetal from '../../lib/core/sheet-metal/sheet-metal.js';
 import tab from '../../lib/core/sheet-metal/tab.js';
 import flange from '../../lib/core/sheet-metal/flange.js';
@@ -135,14 +138,18 @@ describe('outputs through the export route', () => {
     const served = await serve(host, workspace());
     const { status, body } = await get(`${served.base}/outputs`);
     expect(status).toBe(200);
+    expect(body.outputs.map((output: any) => output.id)).toEqual(['flat-manifest', 'flat-pattern']);
     const flat = body.outputs.find((output: any) => output.id === 'flat-pattern');
-    expect(flat).toMatchObject({ id: 'flat-pattern', title: 'Flat pattern', formats: ['dxf', 'svg'], from: 'flat-patterns', scenes: ['part'] });
+    expect(flat).toMatchObject({ id: 'flat-pattern', title: 'Flat pattern', formats: ['dxf', 'svg'], from: 'flat-patterns', scenes: ['part', 'assembly'] });
     expect(Object.keys(flat.options)).toEqual(['layers', 'bendLines', 'strokeWidth', 'margin']);
     expect(flat.options.layers).toMatchObject({ type: 'layer-table', label: 'Layers', lineTypes: ['continuous', 'dashed', 'chain'] });
     expect(flat.options.layers.rows).toEqual(FlatLayers.DEFAULTS.map(row => ({ ...row, label: FlatLayers.LABELS[row.kind] })));
     expect(flat.options.bendLines).toMatchObject({ type: 'boolean', default: true, label: 'Bend lines' });
     expect(flat.options.strokeWidth).toMatchObject({ type: 'number', default: 0.25, min: 0, suffix: 'mm', formats: ['svg'] });
     expect(flat.options.margin).toMatchObject({ type: 'number', default: 5, min: 0, suffix: 'mm', formats: ['svg'] });
+    const manifest = body.outputs.find((output: any) => output.id === 'flat-manifest');
+    expect(manifest).toMatchObject({ title: 'Flat pattern manifest', formats: ['json'], from: 'flat-patterns', scenes: ['part', 'assembly'] });
+    expect(manifest.options.files).toMatchObject({ type: 'radio', default: 'dxf', options: [{ value: 'dxf', label: 'DXF' }, { value: 'svg', label: 'SVG' }] });
     await served.close();
 
     const old = await serve(predating, workspace());
@@ -216,7 +223,7 @@ describe('outputs through the export route', () => {
     const { host } = tray();
     const served = await serve(host, workspace());
     expect(await post(`${served.base}/export`, { output: 'nest', format: 'dxf' })).toMatchObject({
-      status: 400, body: { error: 'No output "nest". The outputs are: flat-pattern.', outputs: ['flat-pattern'] },
+      status: 400, body: { error: 'No output "nest". The outputs are: flat-manifest, flat-pattern.', outputs: ['flat-manifest', 'flat-pattern'] },
     });
     expect(await post(`${served.base}/export`, { output: 'flat-pattern', format: 'step' })).toMatchObject({
       status: 400, body: { error: 'Flat pattern (flat-pattern) is written as DXF or SVG: format must be "dxf" or "svg".', formats: ['dxf', 'svg'] },
@@ -258,6 +265,77 @@ describe('outputs through the export route', () => {
     for (const [body, status, answer] of cases) {
       expect(await post(`${served.base}/export`, body), JSON.stringify(body)).toMatchObject({ status, body: answer });
     }
+    await served.close();
+  });
+
+  it('on an assembly: lists each sheet metal part once with its quantity, writes a flat a part, and the manifest beside them', async () => {
+    getSceneManager().startScene();
+    const scene = getSceneManager().startAssemblyScene();
+    const trayPart = part('tray', () => {
+      sheetMetal(2);
+      const base = tab(sketch('xy', () => {
+        line([0, 0], [100, 0]);
+        line([100, 0], [100, 60]);
+        line([100, 60], [0, 60]);
+        line([0, 60], [0, 0]);
+      })) as any;
+      flange(20, base.endEdges());
+      property('Finish', 'finish', 'powder');
+    }).material('fluidcad-steel-1020');
+    const platePart = part('plate', () => {
+      sheetMetal(1.5);
+      tab(sketch('xy', () => {
+        line([0, 0], [80, 0]);
+        line([80, 0], [80, 40]);
+        line([80, 40], [0, 40]);
+        line([0, 40], [0, 0]);
+      }));
+    });
+    insert(trayPart).grounded();
+    insert(trayPart).translate(200, 0, 0);
+    insert(platePart).translate(0, 200, 0);
+    render();
+    const manager = getSceneManager();
+    const host = {
+      getFlatPatterns: (fixed: any) => manager.flatPatterns(scene, fixed),
+      exportFlatPattern: (req: any) => manager.exportFlatPattern(scene, { ...req, baseName: 'rig' }),
+      listOutputs: () => manager.outputs(),
+      runOutput: (id: string, req: any) => manager.runOutput(scene, id, { ...req, baseName: 'rig' }),
+    };
+    const served = await serve(host, workspace());
+
+    const listed = await get(`${served.base}/flat-pattern`);
+    expect(listed.status).toBe(200);
+    expect(listed.body.parts.map((p: any) => [p.label, p.quantity, p.instances.map((i: any) => i.id)])).toEqual([
+      ['tray', 2, ['inst-0', 'inst-1']],
+      ['plate', 1, ['inst-2']],
+    ]);
+
+    const tray = await post(`${served.base}/export`, { output: 'flat-pattern', format: 'dxf', args: { part: 'tray' } });
+    expect(tray.status).toBe(200);
+    expect(tray.headers.get('content-disposition')).toBe('attachment; filename="rig-tray-flat.dxf"');
+    expect(tray.headers.get(FLAT_PART_HEADER)).toBe('tray');
+    expect(JSON.parse(decodeURIComponent(tray.headers.get(OUTPUT_INFO_HEADER)!))).toEqual({ part: 'tray', quantity: 2 });
+    // The older spelling writes the same file.
+    expect(Buffer.compare((await post(`${served.base}/export`, { format: 'dxf', flat: true, part: 'tray' })).bytes, tray.bytes)).toBe(0);
+    expect(await post(`${served.base}/export`, { output: 'flat-pattern', format: 'dxf' })).toMatchObject({
+      status: 400, body: { error: 'This model has 2 sheet metal parts; say which to export (part): tray, plate.', parts: ['tray', 'plate'] },
+    });
+
+    const manifest = await post(`${served.base}/export`, { output: 'flat-manifest', format: 'json' });
+    expect(manifest.status).toBe(200);
+    expect(manifest.headers.get('content-type')).toMatch(/^application\/json/);
+    expect(manifest.headers.get('content-disposition')).toBe('attachment; filename="rig-flat-manifest.json"');
+    expect(manifest.body.unit).toBe('mm');
+    expect(manifest.body.parts.map((row: any) => [row.part, row.file, row.quantity, row.material, row.properties, row.thickness, row.origin])).toEqual([
+      ['tray', 'rig-tray-flat.dxf', 2, 'fluidcad-steel-1020', { finish: 'powder' }, 2, [expect.closeTo(-16.5553, 3), expect.closeTo(-16.5553, 3)]],
+      ['plate', 'rig-plate-flat.dxf', 1, null, {}, 1.5, [0, 0]],
+    ]);
+    const svgNames = await post(`${served.base}/export`, { output: 'flat-manifest', format: 'json', options: { files: 'svg' } });
+    expect(svgNames.body.parts.map((row: any) => row.file)).toEqual(['rig-tray-flat.svg', 'rig-plate-flat.svg']);
+    expect(await post(`${served.base}/export`, { output: 'flat-manifest', format: 'dxf' })).toMatchObject({
+      status: 400, body: { error: 'Flat pattern manifest (flat-manifest) is written as JSON: format must be "json".' },
+    });
     await served.close();
   });
 

@@ -9121,6 +9121,12 @@ export type FlatPatternView = {
   shapeId: string;
   partName: string | null;
   label: string;
+  /** On an assembly: how many of the part it holds (its instances, nested ones and replicas counted). Absent on a part. */
+  quantity?: number;
+  /** On an assembly: the configuration the part was inserted with; absent for the literals. */
+  configuration?: string;
+  /** On an assembly: the part's instances, in insert order. */
+  instances?: { id: string; name: string }[];
   unit: string;
   thickness: number;
   /**

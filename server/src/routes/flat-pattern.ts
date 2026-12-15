@@ -50,7 +50,13 @@ export function fixedFacesOf(raw: unknown): { fixed: FlatFaceRequest[] } | { err
  *   in the folded part (for cross-highlighting), and the error of a part
  *   that cannot be unfolded with the faces to show. Parts that are not
  *   sheet metal are left out. The engine caches the patterns, so the pane
- *   asks again after every render.
+ *   asks again after every render. On an assembly each part template —
+ *   a part as one `insert()` built it, a configuration its own — is
+ *   listed once, in the part's own frame, labelled so no two share a name
+ *   (`tray`, `tray (Long)`, `tray 2`), with `quantity` (the instances the
+ *   assembly holds, nested ones and replicas counted), `configuration`
+ *   when it was inserted with one, and `instances` (`{ id, name }`). A
+ *   part's answer carries none of the three.
  *
  *   The face on the bench is the request's to say, in `fixed`: a JSON list
  *   (URL-encoded) with at most one face a part. A face is picked on the

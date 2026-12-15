@@ -168,9 +168,19 @@ export class FileExport {
    * lower case, its spaces and other separators as dashes.
    */
   static flatFileName(base: string, part: string | null, format: DrawingFormat): string {
-    const slug = (text: string) => text.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    const slug = FileExport.slug;
     const parts = [slug(base) || 'export', ...(part !== null && slug(part) ? [slug(part)] : []), 'flat'];
     return `${parts.join('-')}.${format}`;
+  }
+
+  /** The flat patterns' manifest's file name: `<base>-flat-manifest.json`, the base as {@link flatFileName} writes it. */
+  static flatManifestFileName(base: string): string {
+    return `${FileExport.slug(base) || 'export'}-flat-manifest.json`;
+  }
+
+  /** A name as a file name holds it: lower case, its spaces and other separators as single dashes. */
+  private static slug(text: string): string {
+    return text.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   }
 
   private static exportStep(bodies: ColoredBody<BodyShape>[], options: SolidExportOptions): { data: string; fileName: string } {

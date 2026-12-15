@@ -211,6 +211,8 @@ Everything else follows the core skill: `render.state`, `objectErrors` (a failin
 
 `export` with `assembly: true` (an open `*.assembly.js` file) writes the whole assembly: STEP keeps the tree (shared part prototypes, one component per instance, sub-assemblies nested, names carried); STL flattens every placed part into one mesh, scaled to mm by default; DXF and SVG (with a `plane`) draw the whole assembly as seen from one side, hidden lines removed, a part in front hiding what is behind it. The result's `posesSource` is `"solved"`: every part sits where the mates put it, the rest configuration. `"statement"` means the mates could not be solved and parts sit where the source places them: tell the user. For a mechanism in a position the user dragged it to, point them at the viewer's Export. Pass `saveAsPath`; never round-trip the bytes through the conversation.
 
+Sheet metal parts of an assembly are cut flat: `get_flat_pattern` on the assembly lists each one once, in its own frame, with `quantity` (its instances) and `instances`. Export each with `flat: true` and `part` (no `assembly`), and the list the shop cuts from with `output: "flat-manifest"`, `format: "json"`: each part's file, quantity, material, `property()` values, thickness, size and origin (the fluidcad skill's `references/handoff.md`, "Flat pattern").
+
 ## Traps specific to assemblies
 
 - **Overrides in the wrong unit.** `insert(def, { Length: 10 })` reads 10 in the part file's unit, even in a project with a different unit. Convert by hand once, comment it.

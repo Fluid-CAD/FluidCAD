@@ -308,7 +308,7 @@ describe("the flat-pattern output", () => {
       description: expect.any(String),
       formats: ['dxf', 'svg'],
       from: 'flat-patterns',
-      scenes: ['part'],
+      scenes: ['part', 'assembly'],
       options: {
         layers: {
           type: 'layer-table',
@@ -384,7 +384,7 @@ describe("the flat-pattern output", () => {
     expect(FlatLayers.withBendLines({ 'bend-up': { color: 3 } }, false)).toEqual({ 'bend-up': { color: 3, export: false }, 'bend-down': { export: false } });
   });
 
-  it("refuses arguments and options it cannot use, a scene with no sheet metal part, and an assembly's scene", () => {
+  it("refuses arguments and options it cannot use, and a scene with no sheet metal part, an assembly's too", () => {
     const scene = renderL();
     const manager = getSceneManager();
     const refusal = (request: { format: string; args?: unknown; options?: unknown }, on = scene) => {
@@ -408,6 +408,7 @@ describe("the flat-pattern output", () => {
 
     const assembly = getSceneManager().startAssemblyScene();
     render();
-    expect(refusal({ format: 'dxf' }, assembly)).toEqual({ status: 422, reason: 'Flat pattern (flat-pattern) is written from a part, not from an assembly.' });
+    // An assembly writes its sheet metal parts' flats (lib/tests/features/sheet-metal/assembly-flats.test.ts); this one has none.
+    expect(refusal({ format: 'dxf' }, assembly)).toEqual({ status: 400, reason: 'This model has no sheet metal part to unfold.' });
   });
 });

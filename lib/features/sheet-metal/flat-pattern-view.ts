@@ -14,6 +14,7 @@ import { Curves, DRAWING_TOLERANCE_MM } from "../../io/drawing/drawing.js";
 import type { Curve2D, Vec2 } from "../../io/drawing/drawing.js";
 import { FlatDrawing } from "../../io/flat-drawing.js";
 import type { Plane } from "../../math/plane.js";
+import { Point } from "../../math/point.js";
 import type { LengthUnit } from "../../units/units.js";
 import { withUnit } from "../../units/registry.js";
 import type { FlatFaceRef, FlatFaceRequest } from "./flat-face-request.js";
@@ -60,13 +61,32 @@ export type FlatBendView = {
   faces: number[];
 };
 
-/** One sheet metal part's flat pattern, as the flat pane draws it and `get_flat_pattern` reports it. */
+/** An instance of a part in an assembly, as a flat pattern lists it. */
+export type FlatInstanceView = { id: string; name: string };
+
+/**
+ * One sheet metal part's flat pattern, as the flat pane draws it and
+ * `get_flat_pattern` reports it. On an assembly, one part template's — a
+ * part as one `insert()` built it — in the part's own frame, with how many
+ * of it the assembly holds.
+ */
 export type FlatPatternView = {
   /** The folded solid's id in the scene: the shape the model's faces are indexed in. */
   shapeId: string;
   partName: string | null;
-  /** What the pane and the table call the part: its part's name, else the feature holding it ("Tab 1"). */
+  /**
+   * What the pane and the table call the part: its part's name, else the
+   * feature holding it ("Tab 1"). On an assembly, the part's name with the
+   * configuration it was inserted with (`tray (Long)`), and a number where
+   * two templates would share one (`tray 2`): no two parts share a label.
+   */
   label: string;
+  /** On an assembly: how many of the part it holds — its instances, those in nested assemblies and the replicas counted. Absent on a part. */
+  quantity?: number;
+  /** On an assembly: the configuration the part was inserted with; absent for the literals, and on a part. */
+  configuration?: string;
+  /** On an assembly: the part's instances, in insert order. Absent on a part. */
+  instances?: FlatInstanceView[];
   unit: LengthUnit;
   thickness: number;
   fixed: {
@@ -140,6 +160,7 @@ export class FlatPatternViews {
         shapeId: part.solid.id,
         partName: part.partName,
         label: part.label,
+        ...FlatPatternViews.insertedOf(part),
         unit,
         thickness: model.thickness,
         fixed: {
@@ -207,6 +228,30 @@ export class FlatPatternViews {
     } finally {
       faceIndex.delete();
     }
+  }
+
+  /**
+   * Where the flat lies from its part's own origin: the flat's lower-left
+   * corner — the origin of its drawing and of its DXF — measured from the
+   * part's origin (0, 0, 0) along the flat's x and y, the origin seen on
+   * the bench plane. Add it to a point of the drawing to measure that point
+   * from the part's origin instead. In `unit`, rounded as the views are.
+   */
+  static cornerFromOrigin(pattern: FlatPattern, unit: LengthUnit): FlatPoint {
+    return withUnit(unit, () => new FlatDrawer(pattern, unit).cornerFromOrigin());
+  }
+
+  /** What a view adds on an assembly: the quantity, the configuration and the instances; nothing on a part. */
+  private static insertedOf(part: PartFlat): Pick<FlatPatternView, 'quantity' | 'configuration' | 'instances'> {
+    const inserted = part.inserted;
+    if (!inserted) {
+      return {};
+    }
+    return {
+      quantity: inserted.instances.length,
+      ...(inserted.configuration !== null ? { configuration: inserted.configuration } : {}),
+      instances: inserted.instances.map(instance => ({ id: instance.instanceId, name: instance.name })),
+    };
   }
 
   /**
@@ -289,6 +334,12 @@ class FlatDrawer {
       const chains = DrawingCleanup.chain(this.curves(wire.getEdges()).map(curve => ({ layer: 'outer' as const, curve })), this.tolerance);
       return chains.map(chain => this.polyline(chain, true));
     });
+  }
+
+  /** The drawing's origin (the flat's lower-left corner) measured from the world's, along the view's axes. */
+  cornerFromOrigin(): FlatPoint {
+    const origin = this.plane.worldToLocal(new Point(0, 0, 0));
+    return [FlatDrawer.round(this.offset.x - origin.x), FlatDrawer.round(this.offset.y - origin.y)];
   }
 
   /** Each edge as an open polyline. */

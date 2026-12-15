@@ -274,6 +274,21 @@ describe('PanelHost', () => {
     expect(panel.isOpen).toBe(false);
   });
 
+  it('a panel the scene closed, not the user, opens again when a scene it applies to comes back', async () => {
+    const { host } = mountHost();
+    sceneKind = 'assembly';
+    const panel = host.register(MOTION, recorder().module);
+    await settle();
+    panel.setOpen(true);
+    sceneKind = 'part';
+    host.handleSceneRendered();
+    expect(panel.isOpen).toBe(false);
+    expect(JSON.parse(localStorage.getItem('fluidcad.panel:motion:/ws')!).open).toBe(true);
+    sceneKind = 'assembly';
+    host.handleSceneRendered();
+    expect(panel.isOpen).toBe(true);
+  });
+
   it('the splitter shares the room: dragged, the panel is seated again and the share remembered, within its limits', async () => {
     const { host } = mountHost();
     host.register(STEPS, recorder().module).setOpen(true);

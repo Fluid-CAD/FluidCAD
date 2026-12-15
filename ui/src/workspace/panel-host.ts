@@ -190,6 +190,9 @@ export class PanelHost {
       const applies = this.applies(entry);
       if (entry.opened && !applies) {
         this.setOpen(entry, false);
+        // The scene took it away, not the user: it stays open in the
+        // workspace's memory and comes back with the first scene it applies to.
+        this.remember(entry, { open: true });
       }
       entry.instance.onSceneRendered?.(render);
       if (!entry.opened && applies && entry.memory.open && entry.memoryKey !== null) {

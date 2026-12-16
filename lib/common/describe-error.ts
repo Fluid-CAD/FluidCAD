@@ -1,4 +1,5 @@
 import { getOC } from "../oc/init.js";
+import { info } from "./log.js";
 
 /**
  * Convert any thrown value to a readable string. OCC throws come through
@@ -19,7 +20,7 @@ export function describeError(error: unknown): string {
       }
       return `OCC error (ptr=${error})`;
     } catch (e) {
-      console.log("[describeError] decode failed:", e);
+      info("[describeError] decode failed:", e);
     }
   }
   return String(error);

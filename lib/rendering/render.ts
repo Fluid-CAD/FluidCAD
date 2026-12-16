@@ -29,7 +29,7 @@ import { KernelTraps } from "../oc/kernel-traps.js";
 import { BuildError } from "../common/build-error.js";
 import { withUnit } from "../units/registry.js";
 import type { LengthUnit } from "../units/units.js";
-import { debug } from "../common/log.js";
+import { debug, info } from "../common/log.js";
 import { topologyFaceVertices, topologyVertices } from "../selection/vertex-pick.js";
 import type { Solid } from "../common/solid.js";
 import { SheetMetalRules } from "../features/sheet-metal/rules.js";
@@ -143,7 +143,7 @@ export class SceneRenderer {
   render(scene: Scene): Scene {
     scene.renderStarting();
     const sceneObjects = scene.getAllSceneObjects();
-    console.log("============ Rendering ==============", sceneObjects.length);
+    info("============ Rendering ==============", sceneObjects.length);
     this.occurrenceIndexes = computeCallSiteOccurrences(sceneObjects);
 
     // Generated parts (generator templates, generated parts' variants) the
@@ -280,7 +280,7 @@ export class SceneRenderer {
    * their own set.
    */
   renderRollback(scene: Scene, rollbackIndex: number, scope?: Set<SceneObject>): Scene {
-    console.log("============ Rollback Rendering ==============", rollbackIndex);
+    info("============ Rollback Rendering ==============", rollbackIndex);
 
     this.occurrenceIndexes = computeCallSiteOccurrences(scene.getAllSceneObjects());
     const rows = scene.getTimelineObjects();
@@ -393,7 +393,7 @@ export class SceneRenderer {
         compound.delete();
       }
     }
-    console.log(`Batched mesh: ${total} shapes in ${buckets.size} bucket(s) in ${(performance.now() - t0).toFixed(1)}ms`);
+    info(`Batched mesh: ${total} shapes in ${buckets.size} bucket(s) in ${(performance.now() - t0).toFixed(1)}ms`);
   }
 
   private prepareRenderedShapes(

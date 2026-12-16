@@ -3,6 +3,7 @@ import { openSync, create } from "fontkit";
 import type { Font, FontCollection } from "fontkit";
 import { FileImport } from "./file-import.js";
 import { AssetRoots, type AssetRoot } from "./asset-roots.js";
+import { info } from "../common/log.js";
 
 // get-system-fonts ships a CJS default export; nodenext types the default import
 // as the module namespace, so cast it to its callable signature (the runtime
@@ -134,7 +135,7 @@ export class FontRegistry {
     }
 
     this.index = index;
-    console.debug(`FontRegistry: indexed ${index.size} families from ${files.length} files`);
+    info(`FontRegistry: indexed ${index.size} families from ${files.length} files`);
   }
 
   /**

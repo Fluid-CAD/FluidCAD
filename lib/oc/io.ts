@@ -16,6 +16,7 @@ import { MM_PER_UNIT, unitFactor } from "../units/units.js";
 import type { LengthUnit } from "../units/units.js";
 import { parseStepFileUnits } from "./step-units.js";
 import type { StepFileUnits } from "./step-units.js";
+import { info } from "../common/log.js";
 
 /** What a body read from a file is to the user: a solid, a surface, or a curve. */
 export type ImportedBodyKind = 'solid' | 'surface' | 'curve';
@@ -149,9 +150,9 @@ export class OcIO {
     const builder = new oc.BRep_Builder();
     const progress = new oc.Message_ProgressRange();
 
-    console.log(`Deserializing shape from virtual file ${fileName}`);
+    info(`Deserializing shape from virtual file ${fileName}`);
     oc.BRepTools.Read(shape, fileName, builder, progress);
-    console.log(`Shape deserialized from virtual file ${fileName} successfully`);
+    info(`Shape deserialized from virtual file ${fileName} successfully`);
 
     oc.FS.unlink(fileName);
     progress.delete();
@@ -162,14 +163,14 @@ export class OcIO {
   static writeBRepRaw(shape: TopoDS_Shape, fileName: string): string {
     const oc = getOC();
 
-    console.log(`Serializing shape to file ${fileName} in virtual FS`);
+    info(`Serializing shape to file ${fileName} in virtual FS`);
     const writeProgress = new oc.Message_ProgressRange();
     oc.BRepTools.Write(shape, fileName, writeProgress);
 
     const file = oc.FS.readFile(fileName, { encoding: "utf8" });
     writeProgress.delete();
 
-    console.log(`Serialized shape to file ${fileName}, size: ${file.length} bytes`);
+    info(`Serialized shape to file ${fileName}, size: ${file.length} bytes`);
     return file;
   }
 
@@ -301,7 +302,7 @@ export class OcIO {
 
     const colorLabels = new oc.TDF_LabelSequence();
     colorTool.GetColors(colorLabels);
-    console.log(`Total color definitions in document: ${colorLabels.Length()}`);
+    info(`Total color definitions in document: ${colorLabels.Length()}`);
     colorLabels.delete();
 
     const faceColorByHash = new Map<number, string>();
@@ -360,7 +361,7 @@ export class OcIO {
     }
     allLabels.delete();
 
-    console.log(`Label tree: ${simpleShapeCount} simple shapes, ${subShapeColorCount} sub-shape colors, ${faceColorByHash.size} face entries, ${solidColorByHash.size} solid entries`);
+    info(`Label tree: ${simpleShapeCount} simple shapes, ${subShapeColorCount} sub-shape colors, ${faceColorByHash.size} face entries, ${solidColorByHash.size} solid entries`);
 
     const freeLabels = new oc.TDF_LabelSequence();
     shapeTool.GetFreeShapes(freeLabels);

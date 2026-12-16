@@ -116,6 +116,7 @@ import type {
   ApplyFeatureKind, ApplyFeatureSynthesis, ExplainResult, PickChain, PickRef,
   SelectionBoundary, SelectionScene, SynthesizeOptions,
 } from "./selection/types.js";
+import { info } from "./common/log.js";
 
 type BoundaryFailure = { ok: false; reason: string };
 
@@ -185,7 +186,7 @@ class SceneManager {
     this.startUnitRegistry();
     this.renderInputs = new Set();
     this.currentScene = new Scene(options);
-    console.log("Starting new scene");
+    info("Starting new scene");
     this.notifySceneStarted(this.currentScene);
     return this.currentScene;
   }
@@ -196,7 +197,7 @@ class SceneManager {
     this.renderInputs = new Set();
     const scene = new AssemblyScene(options);
     this.currentScene = scene;
-    console.log("Starting new assembly scene");
+    info("Starting new assembly scene");
     this.notifySceneStarted(scene);
     return scene;
   }
@@ -1143,7 +1144,7 @@ export function resolveMeshQuality(options: FluidCADOptions | undefined, project
 }
 
 export function createManager(rootPath: string, options?: FluidCADOptions) {
-  console.log(`Creating SceneManager with root path: ${rootPath}`);
+  info(`Creating SceneManager with root path: ${rootPath}`);
   const projectUnit = resolveProjectUnit(rootPath, options);
   currentManager = new SceneManager(rootPath, resolveMeshQuality(options, projectUnit), projectUnit);
   return currentManager;

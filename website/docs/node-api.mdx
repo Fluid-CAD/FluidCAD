@@ -75,7 +75,7 @@ The workspace is an ordinary FluidCAD project: a folder with `init.js` and `flui
 - **One scene at a time.** A server holds one current file: the last one rendered. Every reading and export method works on that file's last render. Render another file and the answers are about that one.
 - **One engine per process.** Renders run one after another, never in parallel. Start one `FluidCadServer` per process.
 - **Ids change on every render.** Shape ids are minted afresh each time. Read them from the render you are working with; never keep them across renders.
-- **The engine writes progress to standard output.** If your script prints JSON for another program, write your own output to a file, or keep standard output for the engine and use standard error.
+- **The engine writes progress to standard output.** Set the `FLUIDCAD_LOG` environment variable to `stderr` to send those lines to standard error, or to `silent` to drop them, when your script prints its own result for another program. Warnings and errors go to standard error either way.
 - **Lengths are in the model's unit.** `rendered.unit` and `getSceneUnit()` say which.
 
 ## Starting and stopping
@@ -110,7 +110,7 @@ All three return the render's data, or `null` when there is no engine or no file
 | Method | What it renders |
 |---|---|
 | `processFile(filePath, ignoreCache?)` | The file as it is on disk. Pass `true` for `ignoreCache` in a script to force a fresh render. |
-| `updateLiveCode(fileName, code)` | `code` in place of the file's content, without touching the disk. Imports resolve as if the code were in that file. |
+| `updateLiveCode(fileName, code)` | `code` in place of the file's content, without touching the disk. Imports resolve as if the code were in that file. The code stays in place for that file: a later `processFile` of it renders this code, not the disk's. |
 | `recomputeCurrentFile(forceFullRebuild?)` | The current file again, for example after `setParam`. |
 
 The returned object carries, among other fields:
@@ -125,7 +125,7 @@ The returned object carries, among other fields:
 
 There are two kinds of failure, and they surface differently.
 
-- **The file cannot be loaded or run**: a syntax error, an import that does not resolve, an exception at the top level. The render method rejects. Catch it with `try`/`catch`.
+- **The file cannot be loaded or run**: a syntax error, an import that does not resolve, an exception at the top level. The render method rejects. Catch it with `try`/`catch`, or read `getCompileError()` afterwards: it returns `{ message, filePath, sourceLocation? }` for the last failed render and `null` once a render succeeds.
 - **A feature cannot be built**: a fillet too large for its edge, a cut that removes nothing. The render does not reject. The row is marked as failed and the rest of the model is still built.
 
 So a render that resolves is not proof the model is right. Always check:

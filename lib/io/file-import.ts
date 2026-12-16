@@ -9,6 +9,7 @@ import type { LengthUnit } from "../units/units.js";
 import type { StepFileUnits } from "../oc/step-units.js";
 import { AssetRoots, type AssetRoot } from "./asset-roots.js";
 import { describeImportContents, type ImportContents } from "./import-contents.js";
+import { info } from "../common/log.js";
 
 export type { ImportContents } from "./import-contents.js";
 
@@ -83,14 +84,14 @@ export class FileImport {
 
     const relPath = FileImport.workspacePath(join('imports', fileName));
 
-    console.log(`Reading file ${fileName}`);
+    info(`Reading file ${fileName}`);
     const result = FileImport.readAssetText(relPath, root);
     if (!result.exists) {
       throw new Error(root
         ? AssetRoots.describeMissing('Imported asset not found', relPath, root, "load(name, { from: 'project' })")
         : `Imported asset not found: ${relPath}`);
     }
-    console.log(`File ${relPath} read successfully, size: ${result.text.length} bytes`);
+    info(`File ${relPath} read successfully, size: ${result.text.length} bytes`);
 
     return OcIO.readBRepBodies(fileName, result.text);
   }
@@ -98,7 +99,7 @@ export class FileImport {
   static serializeShape(shape: Shape, workspacePath: string, fileName: string) {
     const file = OcIO.writeBRep(shape, fileName);
 
-    console.log(`Writing file ${fileName} to actual filesystem at ${workspacePath}`);
+    info(`Writing file ${fileName} to actual filesystem at ${workspacePath}`);
     fs.writeFileSync(
       join(ensureImportsDir(workspacePath), fileName.replace(/\.(step|stp)$/i, '.brep')),
       file);
@@ -112,7 +113,7 @@ export class FileImport {
    * annotations) is not imported.
    */
   static importFile(workspacePath: string, fileName: string, data: Uint8Array): ImportFileResult {
-    console.log(`Importing file: ${fileName}, size: ${data.length} bytes`);
+    info(`Importing file: ${fileName}, size: ${data.length} bytes`);
 
     const sourceUnits = OcIO.readStepFileUnits(data);
     const { docHandle, cleanup } = OcIO.readStepXCAF(fileName, data);
@@ -145,7 +146,7 @@ export class FileImport {
     const jsonFileName = fileName.replace(/\.(step|stp)$/i, '.colors.json');
     const jsonPath = join(importsDir, jsonFileName);
     fs.writeFileSync(jsonPath, JSON.stringify(colorData, null, 2));
-    console.log(`Written color metadata to ${jsonPath}`);
+    info(`Written color metadata to ${jsonPath}`);
 
     // The reader converts every file unit into mm, so the cache is mm
     // whatever the source declared; load() scales into the loading document.
@@ -159,7 +160,7 @@ export class FileImport {
     const metaPath = join(importsDir, fileName.replace(/\.(step|stp)$/i, '.import.json'));
     fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2));
 
-    console.log(`Imported ${describeImportContents(contents) ?? 'nothing'} with color metadata (file units: ${sourceUnits.length.join(', ') || 'undeclared'})`);
+    info(`Imported ${describeImportContents(contents) ?? 'nothing'} with color metadata (file units: ${sourceUnits.length.join(', ') || 'undeclared'})`);
     return { bodies, contents, unit: 'mm', sourceUnits };
   }
 
@@ -375,7 +376,7 @@ export class FileImport {
       const result = FileImport.readAssetText(relPath, root);
       if (result.exists) {
         colorData = JSON.parse(result.text);
-        console.log(`Loaded color metadata from ${relPath}`);
+        info(`Loaded color metadata from ${relPath}`);
       }
     }
 
@@ -405,7 +406,7 @@ export class FileImport {
       bodies.push({ body, colors });
     }
 
-    console.log(`Deserialized ${bodies.length} bodies with color metadata`);
+    info(`Deserialized ${bodies.length} bodies with color metadata`);
     return bodies;
   }
 

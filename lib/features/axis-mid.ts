@@ -1,6 +1,7 @@
 import { Axis, AxisTransformOptions } from "../math/axis.js";
 import { SceneObject } from "../common/scene-object.js";
 import { AxisObjectBase } from "./axis-renderable-base.js";
+import { info } from "../common/log.js";
 
 export class AxisMiddle extends AxisObjectBase {
 
@@ -13,7 +14,7 @@ export class AxisMiddle extends AxisObjectBase {
 
     let axis2 = this.axis2.getAxis()
 
-    console.log("AxisMiddle: Retrieved axes:", axis1, axis2);
+    info("AxisMiddle: Retrieved axes:", axis1, axis2);
 
     const parallel = axis1.isParallelTo(axis2);
 

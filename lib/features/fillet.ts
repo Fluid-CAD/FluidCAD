@@ -5,6 +5,7 @@ import { FusionScope } from "./extrude-options.js";
 import { FilletOps } from "../oc/fillet-ops.js";
 import { refuseSurfaceParts, requireShapes } from "../common/operand-check.js";
 import { recordModifierHistory } from "../helpers/scene-helpers.js";
+import { info } from "../common/log.js";
 
 export class Fillet extends SceneObject {
   private _targetEdges: SceneObject[] = [];
@@ -69,8 +70,8 @@ export class Fillet extends SceneObject {
       }
     }
 
-    console.log('Fillet: Target edges total count:', edges.length);
-    console.log('Fillet: Scene objects count:', sceneObjectsMap.size);
+    info('Fillet: Target edges total count:', edges.length);
+    info('Fillet: Scene objects count:', sceneObjectsMap.size);
 
     if (edges.length === 0) {
       this.setError(
@@ -99,7 +100,7 @@ export class Fillet extends SceneObject {
     for (const shape of allTargetSceneShapes) {
       const solid = shape as Solid;
       const targetEdges = edges.filter(e => solid.hasEdge(e.getShape()));
-      console.log('Fillet: Target edges count:', targetEdges.length);
+      info('Fillet: Target edges count:', targetEdges.length);
       if (!targetEdges.length) {
         continue;
       }

@@ -570,7 +570,7 @@ describe('one package\'s page cannot name another\'s files in its policy', () =>
     fs.cpSync(acme.dir, project.packageDir('@bea-tools/kit', '0.1.0'), { recursive: true });
     ownPackage();
     await serve();
-    const sources = [];
+    const sources: string[] = [];
     for (const url of [kit('sheets.html'), '/api/package-ui/@bea-tools/kit/0.1.0/sheets.html', '/api/package-ui/workspace/teeth.html']) {
       const answer = await request(url);
       expect(answer.status, url).toBe(200);

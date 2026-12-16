@@ -59,6 +59,9 @@ const NAMED_VIEWS = [
 /** How the shared server resolution words its messages for this command. */
 const EXPORT_TASK = { verb: 'export', doing: 'exporting' };
 
+/** Why a part of `GET /api/flat-pattern?slabs=true` has no flat: it was asked for as a plain slab and is not one. */
+const NOT_A_SLAB = 'not-a-slab';
+
 const STL_RESOLUTIONS = ['coarse', 'medium', 'fine', 'custom'];
 /** STL has no unit; slicers assume mm, so that is the default target. */
 const STL_SCALE_TARGETS = ['mm', 'document'];
@@ -76,7 +79,7 @@ export function registerExportCommand(program) {
   // the format or after it: each format's command declares the ones it
   // shares for its help, and reads their values through optsWithGlobals().
   // None has a default here, so only a flag typed reaches a format's command.
-  const exportCommand = withOutputOptions(withServerOptions(program.command('export')))
+  const exportCommand = withSlabsOption(withOutputOptions(withServerOptions(program.command('export'))))
     .description('Export the model to a STEP, STL, DXF, SVG, or PNG file, or write one of the engine\'s outputs')
     .argument('[format]', 'with --output: a format the output writes that has no command of its own, such as json')
     .addHelpText('after', EXPORT_HELP)
@@ -115,6 +118,7 @@ export function registerExportCommand(program) {
     .option('--all-configurations', 'export every configurations() row: <model>-<view>.dxf for Default, <model>-<Row>-<view>.dxf per row')
     .option('--flat', 'the flat pattern of every sheet metal part, one file each, instead of a view on a plane (--output flat-pattern); on an assembly each part once')
     .option('--manifest', 'with --flat: also write <model>-flat-manifest.json, each part\'s file with how many to cut, its material and properties (--output flat-manifest)')
+    .option('--slabs', 'with --flat: also unfold the plain flat plates, solids of one thickness that no sheet metal tool built (a laser-cut panel modelled as an extrude)')
     .option('--layer <kind=changes>', 'with --flat: one kind of line\'s layer, e.g. bend-up=color:5,linetype:dashed (repeatable)', collectOption)
     .option('--bend-lines <on|off>', 'with --flat: write the bend lines or leave them out (default: the layer table\'s)')
     .addHelpText('after', drawingPlanesHelp('dxf'))
@@ -135,6 +139,7 @@ export function registerExportCommand(program) {
     .option('--all-configurations', 'export every configurations() row: <model>-<view>.svg for Default, <model>-<Row>-<view>.svg per row')
     .option('--flat', 'the flat pattern of every sheet metal part, one file each, instead of a view on a plane (--output flat-pattern); on an assembly each part once')
     .option('--manifest', 'with --flat: also write <model>-flat-manifest.json, each part\'s file with how many to cut, its material and properties (--output flat-manifest)')
+    .option('--slabs', 'with --flat: also unfold the plain flat plates, solids of one thickness that no sheet metal tool built (a laser-cut panel modelled as an extrude)')
     .option('--layer <kind=changes>', 'with --flat: one kind of line\'s layer, e.g. bend-up=color:5,linetype:dashed (repeatable)', collectOption)
     .option('--bend-lines <on|off>', 'with --flat: write the bend lines or leave them out (default: the layer table\'s)')
     .addHelpText('after', drawingPlanesHelp('svg'))
@@ -189,6 +194,12 @@ function withOutputOptions(command) {
     .option('--output <id>', 'write one of the engine\'s outputs in this format instead, e.g. flat-pattern (see --list-outputs)')
     .option('--option <name=value>', 'with --output: one of its options, e.g. bendLines=off (repeatable)', collectOption)
     .option('--list-outputs', 'print the outputs the engine writes, with their formats and options, and exit');
+}
+
+/** `--slabs` on the export command itself, for the flat outputs written in a format with no command of its own (`fluidcad export json --output flat-manifest --slabs`). */
+function withSlabsOption(command) {
+  return command
+    .option('--slabs', 'with --output flat-pattern or flat-manifest: also unfold the plain flat plates, solids of one thickness that no sheet metal tool built');
 }
 
 const EXPORT_HELP = `
@@ -248,6 +259,9 @@ function formatRunner(format, run) {
     if (opts.option !== undefined) {
       throw new Error('--option sets an option of an output: add --output <id> (fluidcad export --list-outputs lists them).');
     }
+    if (opts.slabs !== undefined && format !== 'dxf' && format !== 'svg') {
+      throw new Error('--slabs unfolds plain flat plates as flat patterns: it goes with fluidcad export dxf --flat, or svg, or with --output flat-manifest.');
+    }
     return run(opts, command);
   });
 }
@@ -292,8 +306,8 @@ function runStlExport(opts) {
  * several planes.
  */
 function runDrawingExport(format, opts) {
-  if (opts.layer !== undefined || opts.bendLines !== undefined || opts.manifest !== undefined) {
-    throw new Error('--layer, --bend-lines and --manifest are flat pattern options: add --flat (or --output flat-pattern).');
+  if (opts.layer !== undefined || opts.bendLines !== undefined || opts.manifest !== undefined || opts.slabs !== undefined) {
+    throw new Error('--layer, --bend-lines, --manifest and --slabs are flat pattern options: add --flat (or --output flat-pattern).');
   }
   // --list-shapes prints the scene and exports nothing: it needs no plane.
   if (opts.listShapes && opts.plane === undefined) {
@@ -381,9 +395,11 @@ async function runShapeExport(format, opts, formatBody, nameSuffix = '') {
  * The flat pattern writes every sheet metal part, one request each, and
  * with `--manifest` the manifest beside them, one more (see
  * {@link exportEachFlatPattern}); any other output is one request, one
- * file. A server, or a workspace's engine, that predates outputs writes the
- * flat pattern alone: it gets the older body (`flat: true`), which writes
- * the same file, and has no manifest to write.
+ * file. `--slabs` is the `slabs` argument of the flat pattern and of its
+ * manifest: the plain flat plates are parts too. A server, or a
+ * workspace's engine, that predates outputs writes the flat pattern
+ * alone: it gets the older body (`flat: true`), which writes the same
+ * file, and has no manifest to write and no slab to unfold.
  */
 async function runOutputExport(format, opts, command) {
   const flags = readOutputFlags(opts, format, givenFlags(command));
@@ -412,12 +428,16 @@ async function runOutputExport(format, opts, command) {
       if (flags.manifest && !listed?.some((candidate) => candidate.id === FLAT_MANIFEST_OUTPUT)) {
         throw new Error(`The server on port ${ctx.port} does not write the flat patterns' manifest: its fluidcad predates it. Drop --manifest, or update fluidcad.`);
       }
+      if (flags.slabs && !output) {
+        throw new Error(`The server on port ${ctx.port} does not unfold plain slabs: its fluidcad predates them. Drop --slabs, or update fluidcad.`);
+      }
+      const slabs = flags.slabs ? { slabs: true } : {};
       await exportEachFlatPattern(ctx, opts, format, output
-        ? (part) => outputExportBody(FLAT_PATTERN_OUTPUT, format, options, { part })
-        : (part) => ({ ...olderFlatBody(format, options), part }), flags.manifest);
+        ? (part) => outputExportBody(FLAT_PATTERN_OUTPUT, format, options, { part, ...slabs })
+        : (part) => ({ ...olderFlatBody(format, options), part }), flags);
       return;
     }
-    const result = await postForBuffer(ctx.port, '/api/export', outputExportBody(known.id, format, options));
+    const result = await postForBuffer(ctx.port, '/api/export', outputExportBody(known.id, format, options, flags.slabs ? { slabs: true } : undefined));
     if (!result.ok) {
       throw new Error(`Export failed: ${exportFailure(ctx, result)}`);
     }
@@ -437,17 +457,32 @@ async function runOutputExport(format, opts, command) {
  * files in `format`), its files naming the ones written here. Every file
  * is exported before any is written, so a part that cannot be unfolded
  * leaves no partial set behind, and is named in the failure.
+ *
+ * With `slabs` the plain flat plates are parts too
+ * (`GET /api/flat-pattern?slabs=true`). The scene's other solids come back
+ * with why each is no slab: they are no parts to cut, so each is left out
+ * with a note on stderr, and the export fails only when nothing is left.
  */
-async function exportEachFlatPattern(ctx, opts, format, bodyOf, manifest = false) {
-  const listed = await getJson(ctx.port, '/api/flat-pattern');
+async function exportEachFlatPattern(ctx, opts, format, bodyOf, { manifest = false, slabs = false } = {}) {
+  const listed = await getJson(ctx.port, `/api/flat-pattern${slabs ? '?slabs=true' : ''}`);
   if (!listed.ok) {
     throw new Error(listed.status === 404
       ? `The server on port ${ctx.port} has not rendered a model yet, or it cannot unfold sheet metal.`
       : `Could not read the model's sheet metal parts: ${listed.body?.error ?? `HTTP ${listed.status}`}`);
   }
-  const parts = Array.isArray(listed.body?.parts) ? listed.body.parts : [];
+  const every = Array.isArray(listed.body?.parts) ? listed.body.parts : [];
+  if (every.length === 0) {
+    throw new Error(slabs
+      ? 'The model has no sheet metal part and no solid to unfold as a plain slab.'
+      : 'The model has no sheet metal part to unfold.');
+  }
+  const leftOut = every.filter((part) => part.error?.reason === NOT_A_SLAB);
+  const parts = every.filter((part) => !leftOut.includes(part));
   if (parts.length === 0) {
-    throw new Error('The model has no sheet metal part to unfold.');
+    throw new Error(`Export failed: no body of the model is a flat sheet.\n${leftOut.map((part) => `${part.label}: ${part.error.message}`).join('\n')}`);
+  }
+  for (const part of leftOut) {
+    process.stderr.write(`Note: ${part.label} is left out: ${part.error.message}\n`);
   }
   const files = [];
   for (const part of parts) {
@@ -469,7 +504,7 @@ async function exportEachFlatPattern(ctx, opts, format, bodyOf, manifest = false
   }
   let list = null;
   if (manifest) {
-    const result = await postForBuffer(ctx.port, '/api/export', outputExportBody(FLAT_MANIFEST_OUTPUT, 'json', { files: format }));
+    const result = await postForBuffer(ctx.port, '/api/export', outputExportBody(FLAT_MANIFEST_OUTPUT, 'json', { files: format }, slabs ? { slabs: true } : undefined));
     if (!result.ok) {
       throw new Error(`Export failed: the manifest: ${exportFailure(ctx, result)}`);
     }

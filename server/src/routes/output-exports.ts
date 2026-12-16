@@ -110,8 +110,8 @@ export class OutputRequests {
    * the one place the older spelling becomes the newer, so both give the
    * same file.
    *
-   * `{ flat: true, format, part, fixed, layers, strokeWidth, margin, saveAsPath }`
-   * is `{ output: 'flat-pattern', format, args: { part, fixed },
+   * `{ flat: true, format, part, fixed, slabs, layers, strokeWidth, margin, saveAsPath }`
+   * is `{ output: 'flat-pattern', format, args: { part, fixed, slabs },
    * options: { layers, strokeWidth, margin }, saveAsPath }`. It is checked
    * as it always was, in the words it always had: a format other than DXF
    * or SVG, a field of a view or a solid, the page options on a DXF, and
@@ -148,6 +148,7 @@ export class OutputRequests {
       args: {
         ...(body.part !== undefined ? { part: typeof body.part === 'string' && body.part.trim() !== '' ? body.part.trim() : body.part } : {}),
         ...(body.fixed !== undefined ? { fixed: body.fixed } : {}),
+        ...(body.slabs !== undefined ? { slabs: body.slabs } : {}),
       },
       options: {
         ...(body.layers !== undefined ? { layers: body.layers } : {}),
@@ -176,7 +177,7 @@ export class FlatPatternRequests {
 
   static readonly FORMAT_ERROR = 'A flat pattern is a DXF or an SVG: format must be "dxf" or "svg".';
 
-  private static readonly ARGS = ['part', 'fixed'];
+  private static readonly ARGS = ['part', 'fixed', 'slabs'];
 
   private static readonly OPTIONS = ['layers', 'bendLines', 'strokeWidth', 'margin'];
 
@@ -188,7 +189,10 @@ export class FlatPatternRequests {
     const args = request.args ?? {};
     const extraArgs = Object.keys(args).filter((name) => args[name] !== undefined && !FlatPatternRequests.ARGS.includes(name));
     if (extraArgs.length > 0) {
-      return `${extraArgs.join(', ')} ${extraArgs.length === 1 ? 'is not an argument' : 'are not arguments'} of flat-pattern: it takes part (a sheet metal part's shape id or name) and fixed (the face on the bench).`;
+      return `${extraArgs.join(', ')} ${extraArgs.length === 1 ? 'is not an argument' : 'are not arguments'} of flat-pattern: it takes part (a sheet metal part's shape id or name), fixed (the face on the bench) and slabs (true to unfold a plain flat plate too).`;
+    }
+    if (args.slabs !== undefined && typeof args.slabs !== 'boolean') {
+      return 'slabs must be true or false: true unfolds the plain flat plates too, those no sheet metal tool built.';
     }
     if (args.part !== undefined && (typeof args.part !== 'string' || args.part.trim() === '')) {
       return 'part must be a sheet metal part\'s shape id or name.';
@@ -409,6 +413,7 @@ export class OutputExports {
       layers: typeof options.bendLines === 'boolean' ? FlatLayers.withBendLines(layers, options.bendLines) : layers,
       ...(typeof args.part === 'string' ? { part: args.part.trim() } : {}),
       ...(args.fixed !== undefined ? { fixed: args.fixed as FlatFaceRequest } : {}),
+      ...(args.slabs === true ? { slabs: true } : {}),
       ...(Object.keys(page).length > 0 ? { svg: page } : {}),
     });
     if (!outcome) {

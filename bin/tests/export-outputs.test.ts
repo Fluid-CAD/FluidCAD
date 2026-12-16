@@ -55,7 +55,7 @@ const OBJECT_LIST = {
 describe('readOutputFlags', () => {
   it('--flat names the flat pattern, as --output flat-pattern does, and the two together are one', () => {
     const flat = readOutputFlags({ flat: true }, 'dxf');
-    expect(flat).toEqual({ output: 'flat-pattern', format: 'dxf', layers: [], settings: [], manifest: false });
+    expect(flat).toEqual({ output: 'flat-pattern', format: 'dxf', layers: [], settings: [], manifest: false, slabs: false });
     expect(readOutputFlags({ output: 'flat-pattern' }, 'dxf')).toEqual(flat);
     expect(readOutputFlags({ output: ' flat-pattern ', flat: true }, 'dxf')).toEqual(flat);
     expect(() => readOutputFlags({ flat: true, output: 'nest' }, 'dxf')).toThrow('--flat is --output flat-pattern: give one of them, not --output nest as well.');
@@ -67,6 +67,14 @@ describe('readOutputFlags', () => {
     expect(readOutputFlags({ output: 'flat-pattern', manifest: true }, 'dxf')).toMatchObject({ manifest: true });
     expect(() => readOutputFlags({ output: 'flat-manifest', manifest: true }, 'json')).toThrow(
       '--manifest writes the flat patterns\' manifest beside their files: it goes with --flat (--output flat-pattern). For the manifest alone: fluidcad export json --output flat-manifest.',
+    );
+  });
+
+  it('--slabs asks for the plain slabs too, and goes with the flat pattern and its manifest only', () => {
+    expect(readOutputFlags({ flat: true, slabs: true }, 'dxf', [{ key: 'slabs', flag: '--slabs' }])).toMatchObject({ output: 'flat-pattern', slabs: true });
+    expect(readOutputFlags({ output: 'flat-manifest', slabs: true }, 'json')).toMatchObject({ output: 'flat-manifest', slabs: true });
+    expect(() => readOutputFlags({ output: '@acme/stock:object-list', slabs: true }, 'json')).toThrow(
+      '--slabs unfolds plain flat plates as well as sheet metal parts: it goes with --flat (--output flat-pattern) or --output flat-manifest.',
     );
   });
 
@@ -255,7 +263,7 @@ describe('formatOutputList — --list-outputs', () => {
 // The commands, run against a fake server on --port: what they ask for and
 // what they post.
 
-type Served = { outputs: 'listed' | 'page' | 'none'; extra?: object[]; parts?: { shapeId: string; label: string; quantity?: number }[]; omit?: string[] };
+type Served = { outputs: 'listed' | 'page' | 'none'; extra?: object[]; parts?: { shapeId: string; label: string; quantity?: number }[]; omit?: string[]; slabs?: { shapeId: string; label: string; slab: true; quantity?: number; error: { reason: string; message: string } | null }[] };
 
 /** A part's label as the engine writes it in a file name. */
 const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
@@ -304,9 +312,15 @@ beforeEach(async () => {
         }
       } else if (url === '/api/flat-pattern') {
         json(200, { parts: served.parts ?? [{ shapeId: 's1', label: 'Tray' }] });
+      } else if (url === '/api/flat-pattern?slabs=true') {
+        // With slabs asked for, the plain plates and the bodies that are none are listed too.
+        json(200, { parts: [...(served.parts ?? [{ shapeId: 's1', label: 'Tray' }]), ...(served.slabs ?? [])] });
       } else if (url === '/api/export' && req.method === 'POST') {
         const body = JSON.parse(text);
-        const parts = served.parts ?? [{ shapeId: 's1', label: 'Tray' }];
+        const parts: { shapeId: string; label: string; quantity?: number }[] = [
+          ...(served.parts ?? [{ shapeId: 's1', label: 'Tray' }]),
+          ...(body.args?.slabs === true ? (served.slabs ?? []).filter((part) => part.error === null) : []),
+        ];
         if (body.output === 'flat-manifest') {
           // The engine names each part's file as its flat pattern export does.
           const rows = parts.map((part) => ({ part: part.label, file: `tray-${slug(part.label)}-flat.${body.options?.files ?? 'dxf'}`, quantity: part.quantity ?? 1 }));
@@ -415,12 +429,60 @@ describe('fluidcad export dxf / svg --flat and --output flat-pattern', () => {
 
   it('--manifest is refused without --flat, and against a server whose engine does not write it, before any export', async () => {
     await expect(run('dxf', '--plane', 'top', '--manifest', '-p', String(port))).rejects.toThrow('exit 1');
-    expect(failed.pop()).toBe('--layer, --bend-lines and --manifest are flat pattern options: add --flat (or --output flat-pattern).');
+    expect(failed.pop()).toBe('--layer, --bend-lines, --manifest and --slabs are flat pattern options: add --flat (or --output flat-pattern).');
     served.omit = ['flat-manifest'];
     await expect(run('dxf', '--flat', '--manifest', '-p', String(port), '-o', path.join(dir, 'a.dxf'))).rejects.toThrow('exit 1');
     expect(failed.pop()).toBe(`The server on port ${port} does not write the flat patterns' manifest: its fluidcad predates it. Drop --manifest, or update fluidcad.`);
     served.outputs = 'page';
     await expect(run('dxf', '--flat', '--manifest', '-p', String(port), '-o', path.join(dir, 'a.dxf'))).rejects.toThrow('exit 1');
+    expect(exports()).toEqual([]);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  it('--slabs: asks for the slabs, sends it with every part and the manifest, and leaves the bodies that are no slab out with a note', async () => {
+    const noSlab = { reason: 'not-a-slab', message: 'This body is not a flat sheet: it has no flat face.' };
+    served.parts = [];
+    served.slabs = [
+      { shapeId: 'p1', label: 'side', slab: true, quantity: 2, error: null },
+      { shapeId: 'p2', label: 'bolt', slab: true, quantity: 8, error: noSlab },
+      { shapeId: 'p3', label: 'base', slab: true, quantity: 1, error: null },
+    ];
+    const notes = vi.mocked(process.stderr.write);
+    await run('dxf', '--flat', '--slabs', '--manifest', '-p', String(port), '-o', path.join(dir, 'kit.dxf'));
+    expect(requests.filter((r) => r.url.startsWith('/api/flat-pattern')).map((r) => r.url)).toEqual(['/api/flat-pattern?slabs=true']);
+    expect(exports()).toEqual([
+      { output: 'flat-pattern', format: 'dxf', args: { part: 'p1', slabs: true } },
+      { output: 'flat-pattern', format: 'dxf', args: { part: 'p3', slabs: true } },
+      { output: 'flat-manifest', format: 'json', args: { slabs: true }, options: { files: 'dxf' } },
+    ]);
+    expect(notes.mock.calls.map(([text]) => String(text))).toContain('Note: bolt is left out: This body is not a flat sheet: it has no flat face.\n');
+    expect(fs.readdirSync(dir).sort()).toEqual(['kit-base.dxf', 'kit-manifest.json', 'kit-side.dxf']);
+    // The manifest alone takes it too, as the output's argument.
+    vi.spyOn(process, 'cwd').mockReturnValue(dir);
+    await run('json', '--output', 'flat-manifest', '--slabs', '-p', String(port));
+    expect(exports()[3]).toEqual({ output: 'flat-manifest', format: 'json', args: { slabs: true } });
+    // Without --slabs nothing of it is sent.
+    served.parts = [{ shapeId: 's1', label: 'Tray' }];
+    await run('dxf', '--flat', '-p', String(port), '-o', path.join(dir, 'plain.dxf'));
+    expect(requests.filter((r) => r.url.startsWith('/api/flat-pattern')).pop()!.url).toBe('/api/flat-pattern');
+    expect(exports()[4]).toEqual({ output: 'flat-pattern', format: 'dxf', args: { part: 's1' } });
+  });
+
+  it('--slabs fails when no body is a flat sheet, saying why of each, and is refused where it does not apply, before any export', async () => {
+    served.parts = [];
+    served.slabs = [{ shapeId: 'p2', label: 'wedge', slab: true, error: { reason: 'not-a-slab', message: 'This body is not a flat sheet: a face is tilted.' } }];
+    await expect(run('dxf', '--flat', '--slabs', '-p', String(port), '-o', path.join(dir, 'a.dxf'))).rejects.toThrow('exit 1');
+    expect(failed.pop()).toBe('Export failed: no body of the model is a flat sheet.\nwedge: This body is not a flat sheet: a face is tilted.');
+    served.slabs = [];
+    await expect(run('dxf', '--flat', '--slabs', '-p', String(port), '-o', path.join(dir, 'a.dxf'))).rejects.toThrow('exit 1');
+    expect(failed.pop()).toBe('The model has no sheet metal part and no solid to unfold as a plain slab.');
+    await expect(run('dxf', '--plane', 'top', '--slabs', '-p', String(port))).rejects.toThrow('exit 1');
+    expect(failed.pop()).toBe('--layer, --bend-lines, --manifest and --slabs are flat pattern options: add --flat (or --output flat-pattern).');
+    await expect(run('--slabs', 'step', '-p', String(port))).rejects.toThrow('exit 1');
+    expect(failed.pop()).toMatch(/^--slabs unfolds plain flat plates as flat patterns/);
+    served.outputs = 'page';
+    await expect(run('dxf', '--flat', '--slabs', '-p', String(port), '-o', path.join(dir, 'a.dxf'))).rejects.toThrow('exit 1');
+    expect(failed.pop()).toBe(`The server on port ${port} does not unfold plain slabs: its fluidcad predates them. Drop --slabs, or update fluidcad.`);
     expect(exports()).toEqual([]);
     expect(fs.readdirSync(dir)).toEqual([]);
   });

@@ -2587,14 +2587,18 @@ export class FluidCadServer {
    * `flat-patterns` provider, as `query` does); null when nothing is
    * rendered, and for an engine that predates flat patterns. `fixed` is
    * the request's: the faces it puts on the bench. Nothing of it is kept —
-   * the next call without it gives the defaults again.
+   * the next call without it gives the defaults again. `options.slabs`
+   * lists the plain slabs too, flat plates no sheet metal tool built; an
+   * engine that predates them lists the sheet metal parts alone.
    */
-  getFlatPatterns(fixed: readonly FlatFaceRequest[] = []): FlatPatternView[] | null {
+  getFlatPatterns(fixed: readonly FlatFaceRequest[] = [], options: { slabs?: boolean } = {}): FlatPatternView[] | null {
     const scene = this.currentFileName ? this.previousScenes.get(this.currentFileName) : undefined;
     if (!scene || !this.sceneManager || typeof this.sceneManager.flatPatterns !== 'function') {
       return null;
     }
-    return this.sceneManager.flatPatterns(scene, fixed);
+    return options.slabs === true
+      ? this.sceneManager.flatPatterns(scene, fixed, { slabs: true })
+      : this.sceneManager.flatPatterns(scene, fixed);
   }
 
   /**

@@ -378,6 +378,7 @@ Writes a 2D drawing: the model as it looks from one side, drawn flat on a standa
 | `--all-configurations` | Write one file per configuration: `<model>-<view>.dxf` for Default, `<model>-<Row>-<view>.dxf` per row | — |
 | `--flat` | Write the [flat pattern](#flat-patterns) of every sheet metal part instead of a view, one file each; on an assembly each part it inserts once. The same as `--output flat-pattern` | _off_ |
 | `--manifest` | With `--flat`: also write the [manifest](#the-manifest), a JSON list of the files with each part's quantity, material and properties | _off_ |
+| `--slabs` | With `--flat`: also write the [plain slabs](#plain-slabs), the flat plates that were not built with the sheet metal tools | _off_ |
 | `--layer <kind=changes>` | With `--flat`: change one kind of line's layer for this export. Repeatable | The project's table |
 | `--bend-lines <on\|off>` | With `--flat`: write the bend lines or leave them out. The same as `--option bendLines=on` or `off` | The project's table |
 
@@ -415,7 +416,7 @@ Writes the same 2D drawing as [`export dxf`](#fluidcad-export-dxf), as an SVG si
 | `--list-shapes` | Print the scene's shapes and exit without exporting | — |
 | `--configuration <name>` | Draw this [configuration](/docs/part/configurations) (`Default` for the `param()` literals) | The one on screen |
 | `--all-configurations` | Write one file per configuration: `<model>-<view>.svg` for Default, `<model>-<Row>-<view>.svg` per row | — |
-| `--flat`, `--manifest`, `--layer`, `--bend-lines` | The [flat pattern](#flat-patterns), as for `export dxf`; `--stroke-width` and `--margin` set its page too | — |
+| `--flat`, `--manifest`, `--slabs`, `--layer`, `--bend-lines` | The [flat pattern](#flat-patterns), as for `export dxf`; `--stroke-width` and `--margin` set its page too | — |
 
 ```bash
 npx fluidcad export svg --plane top                        # bracket-top.svg
@@ -494,6 +495,28 @@ npx fluidcad export svg --flat --manifest -o build/rig.svg    # build/rig-tray.s
 Each row gives the part's file as the CLI wrote it, relative to the manifest; the quantity (on an assembly the number of its instances, nested sub-assemblies and replicas counted) and the instances; the part's [material](/docs/part/part-definition#material) or `null`; its [`property()`](/docs/part/property) values; the sheet thickness; the flat's size; and `origin`, where the flat's lower-left corner sits from the part's own origin along the flat's x and y. Adding `origin` to a point of the flat file gives the point in the part's frame, seen from above the fixed face. `configuration` is added for a part inserted with one.
 
 The manifest is the output `flat-manifest`, format `json`: `fluidcad export json --output flat-manifest` writes it alone, its `files` option (`dxf` or `svg`) naming the files as the engine would.
+
+#### Plain slabs
+
+A flat plate that was modelled with ordinary features, such as a laser-cut panel extruded from its outline, is not a sheet metal part, and `--flat` leaves it out. `--slabs` writes such plates too. A plain slab is a solid with two parallel flat sides and every other face square to them: its flat pattern is its outline with its holes, notches and fingers, and it has no bend line.
+
+```bash
+npx fluidcad export dxf --flat --slabs                  # panel-flat.dxf
+npx fluidcad export dxf --flat --slabs --manifest       # box-side-flat.dxf, box-base-flat.dxf, box-flat-manifest.json
+npx fluidcad export json --output flat-manifest --slabs # the manifest alone
+```
+
+A plate is named after its part, or outside a part after the feature that made it (`Extrude 1`). On an assembly each plate is written once with its quantity, as a sheet metal part is, and the manifest gives each one's thickness as it was measured on the model. The model's sheet metal parts are written as they are without `--slabs`.
+
+With `--slabs` every solid of the model is looked at, and one that is not a flat plate is left out with a note that says why:
+
+```text
+Note: standoff is left out: This body is not a flat sheet: it has rounded faces that do not run straight through it, as a bend or a rounded edge has.
+```
+
+The reasons are a face tilted against the plate (a taper, a draft, a chamfer), a step or a pocket that is not cut through, a curved face that does not run straight through the plate (a bend, a rounded edge, a countersink), and a body thicker than it is wide (a rod, a standoff). A bent part has a flat pattern only when it is built with the [sheet metal tools](/docs/sheet-metal/flat-pattern). The export fails when the model has no flat plate and no sheet metal part at all.
+
+`--slabs` is the `slabs` argument of the `flat-pattern` and `flat-manifest` outputs.
 
 ### Outputs
 

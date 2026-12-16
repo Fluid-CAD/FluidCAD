@@ -394,7 +394,7 @@ describe("the flat-pattern output", () => {
     expect(refusal({ format: 'step' })).toEqual({ status: 400, reason: 'Flat pattern (flat-pattern) is written as DXF or SVG: format must be "dxf" or "svg".' });
     expect(refusal({ format: 'dxf', args: { part: '' } })).toEqual({ status: 400, reason: 'part must be a sheet metal part\'s shape id or name.' });
     expect(refusal({ format: 'dxf', args: { face: 3 } })).toEqual({
-      status: 400, reason: 'face is not an argument of flat-pattern: it takes part (a sheet metal part\'s shape id or name) and fixed (the face on the bench).',
+      status: 400, reason: 'face is not an argument of flat-pattern: it takes part (a sheet metal part\'s shape id or name), fixed (the face on the bench) and slabs (true to unfold a plain flat plate too).',
     });
     expect(refusal({ format: 'dxf', args: { fixed: [{ face: 4 }] } })).toEqual({ status: 400, reason: 'fixed: a face is { part, face } or { statement, wall, side }.' });
     expect(refusal({ format: 'dxf', args: { part: 'Lid' } })).toEqual({ status: 400, reason: expect.stringMatching(/^No sheet metal part "Lid"\. The parts are: /), details: { parts: [expect.any(String)] } });

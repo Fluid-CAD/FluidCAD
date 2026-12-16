@@ -22,7 +22,10 @@ export const FLAT_MANIFEST_OUTPUT = 'flat-manifest';
  * file, the output and its options. Any other flag of a format's command is
  * a view, a selection or a mesh setting, and is refused.
  */
-const OUTPUT_KEYS = ['workspace', 'entry', 'out', 'port', 'timeout', 'listOutputs', 'output', 'option', 'flat', 'layer', 'bendLines', 'manifest'];
+const OUTPUT_KEYS = ['workspace', 'entry', 'out', 'port', 'timeout', 'listOutputs', 'output', 'option', 'flat', 'layer', 'bendLines', 'manifest', 'slabs'];
+
+/** The outputs `--slabs` goes with: those written from the flat patterns, which take it as their `slabs` argument. */
+const SLAB_OUTPUTS = [FLAT_PATTERN_OUTPUT, FLAT_MANIFEST_OUTPUT];
 
 /** The flags that put an SVG on its page: an output with options of these names takes them. */
 const PAGE_FLAGS = [['strokeWidth', '--stroke-width'], ['margin', '--margin']];
@@ -74,13 +77,19 @@ const OFF = ['off', 'false', 'no'];
  * (`{ key, flag }`); one an output has no use for (`--plane`, `--shapes`,
  * `--resolution`, …) is refused. `--manifest` asks for the flat patterns'
  * manifest beside their files (`manifest: true`), and so goes with the
- * flat pattern only.
+ * flat pattern only. `--slabs` asks for the plain slabs too — flat plates
+ * no sheet metal tool built — (`slabs: true`), and goes with the flat
+ * pattern and its manifest: it is their argument of that name.
  */
 export function readOutputFlags(opts, format, given = []) {
   const output = outputIdOf(opts);
   const manifest = opts.manifest === true;
   if (manifest && output !== FLAT_PATTERN_OUTPUT) {
     throw new Error(`--manifest writes the flat patterns' manifest beside their files: it goes with --flat (--output ${FLAT_PATTERN_OUTPUT}). For the manifest alone: fluidcad export json --output ${FLAT_MANIFEST_OUTPUT}.`);
+  }
+  const slabs = opts.slabs === true;
+  if (slabs && !SLAB_OUTPUTS.includes(output)) {
+    throw new Error(`--slabs unfolds plain flat plates as well as sheet metal parts: it goes with --flat (--output ${FLAT_PATTERN_OUTPUT}) or --output ${FLAT_MANIFEST_OUTPUT}.`);
   }
   const page = format === 'svg' ? PAGE_FLAGS.map(([key]) => key) : [];
   const stray = given.filter(({ key }) => !OUTPUT_KEYS.includes(key) && !page.includes(key)).map(({ flag }) => flag);
@@ -117,7 +126,7 @@ export function readOutputFlags(opts, format, given = []) {
     }
     settings.push({ name, text: text.slice(at + 1), flag: `--option ${text}` });
   }
-  return { output, format, layers: [...(opts.layer ?? [])], settings, manifest };
+  return { output, format, layers: [...(opts.layer ?? [])], settings, manifest, slabs };
 }
 
 /** The output the flags name: `--output`, or `--flat` for the flat pattern; the two together name the same one or are refused. */

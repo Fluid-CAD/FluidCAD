@@ -105,8 +105,11 @@ export async function getSceneSummary(input: GetSceneSummaryInput) {
  * its index among the folded solid's faces, as `walls[].faces` lists them —
  * and needs one part addressed: `shapeId`, or a scene with one sheet metal
  * part. Nothing of it is kept: the next call without it is the default.
+ * `slabs: true` reads the plain slabs too — flat plates of one thickness
+ * that no sheet metal tool built — each marked `slab`, and every other
+ * solid with why it is no slab as its error.
  */
-export type GetFlatPatternInput = WorkspaceArg & { shapeId?: string; face?: number };
+export type GetFlatPatternInput = WorkspaceArg & { shapeId?: string; face?: number; slabs?: boolean };
 export async function getFlatPattern(input: GetFlatPatternInput) {
   if (input?.shapeId !== undefined && (typeof input.shapeId !== 'string' || input.shapeId.trim() === '')) {
     return err('invalid-input', '`shapeId` must be a sheet metal part\'s shape id or part name when provided.');
@@ -114,15 +117,19 @@ export async function getFlatPattern(input: GetFlatPatternInput) {
   if (input?.face !== undefined && (!Number.isInteger(input.face) || input.face < 0)) {
     return err('invalid-input', '`face` must be the index of a face of the folded part: a whole number, 0 or more.');
   }
+  if (input?.slabs !== undefined && typeof input.slabs !== 'boolean') {
+    return err('invalid-input', '`slabs` must be true or false: true reads the plain flat plates too, those no sheet metal tool built.');
+  }
+  const slabs = input?.slabs === true;
   const wanted = input?.shapeId?.trim();
   const face = input?.face;
   const isWanted = (part: { shapeId: string; label: string }) =>
     wanted === undefined || part.shapeId === wanted || part.label.toLowerCase() === wanted.toLowerCase();
   const read = await callWithClient(input ?? {}, async (client): Promise<FlatPatternRead> => {
-    const listed = await FlatPatternReads.ask(client, null);
+    const listed = await FlatPatternReads.ask(client, null, slabs);
     const mine = listed.parts?.filter(isWanted) ?? [];
     // A face is one part's: the part `shapeId` names, or the scene's only sheet metal part.
-    return face === undefined || mine.length !== 1 ? listed : FlatPatternReads.ask(client, { part: mine[0].shapeId, face });
+    return face === undefined || mine.length !== 1 ? listed : FlatPatternReads.ask(client, { part: mine[0].shapeId, face }, slabs);
   });
   if (read.ok === false) {
     return read;
@@ -153,10 +160,13 @@ type FlatPatternRead = { parts: ReturnType<typeof FlatPatternSummary.of>[] | nul
 
 /** `GET /api/flat-pattern`, read whatever its status. */
 class FlatPatternReads {
-  /** Every sheet metal part's flat pattern, `fixed` — a face picked on one of them — on the bench for this call. */
-  static async ask(client: FluidCadClient, fixed: { part: string; face: number } | null): Promise<FlatPatternRead> {
-    const query = fixed ? `?fixed=${encodeURIComponent(JSON.stringify([fixed]))}` : '';
-    const raw = await client.getRaw(`/api/flat-pattern${query}`);
+  /** Every sheet metal part's flat pattern, `fixed` — a face picked on one of them — on the bench for this call; with `slabs`, the plain slabs' too. */
+  static async ask(client: FluidCadClient, fixed: { part: string; face: number } | null, slabs = false): Promise<FlatPatternRead> {
+    const asked = [
+      ...(fixed ? [`fixed=${encodeURIComponent(JSON.stringify([fixed]))}`] : []),
+      ...(slabs ? ['slabs=true'] : []),
+    ];
+    const raw = await client.getRaw(`/api/flat-pattern${asked.length > 0 ? `?${asked.join('&')}` : ''}`);
     const text = raw.data.toString('utf8');
     let body: { parts?: unknown[]; error?: unknown } = {};
     try {
@@ -185,6 +195,8 @@ type FlatPartAnswer = {
   quantity?: number;
   configuration?: string;
   instances?: { id: string; name: string }[];
+  /** Asked for with `slabs`: a plain slab, or a body that is not one (its `error` then says why). */
+  slab?: true;
   unit: string;
   thickness: number;
   fixed: { wall: number | null; label: string | null; explicit: boolean };
@@ -198,7 +210,8 @@ type FlatPartAnswer = {
 /**
  * A part's flat pattern for an agent: the numbers, not the drawing's loops.
  * On an assembly, with how many of the part it holds, the configuration it
- * was inserted with and its instances, as the engine answers them.
+ * was inserted with and its instances, as the engine answers them. A
+ * plain slab, and a body asked for as one, keeps its `slab` mark.
  */
 class FlatPatternSummary {
   static of(part: FlatPartAnswer) {
@@ -208,6 +221,7 @@ class FlatPatternSummary {
       ...(typeof part.quantity === 'number' ? { quantity: part.quantity } : {}),
       ...(typeof part.configuration === 'string' ? { configuration: part.configuration } : {}),
       ...(Array.isArray(part.instances) ? { instances: part.instances.map((instance) => ({ id: instance.id, name: instance.name })) } : {}),
+      ...(part.slab === true ? { slab: true } : {}),
       unit: part.unit,
       thickness: part.thickness,
       fixed: { wall: part.fixed?.label ?? null, explicit: part.fixed?.explicit === true },

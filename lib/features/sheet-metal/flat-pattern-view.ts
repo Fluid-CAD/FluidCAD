@@ -18,7 +18,7 @@ import { Point } from "../../math/point.js";
 import type { LengthUnit } from "../../units/units.js";
 import { withUnit } from "../../units/registry.js";
 import type { FlatFaceRef, FlatFaceRequest } from "./flat-face-request.js";
-import { FlatPatterns, type FlatScene, type PartFlat } from "./flat-pattern-service.js";
+import { FlatPatterns, type FlatPatternsOptions, type FlatScene, type PartFlat } from "./flat-pattern-service.js";
 
 /** A point of the flat, in the document's unit: x to the right, y up, the flat's lower-left corner at the origin. */
 export type FlatPoint = [number, number];
@@ -87,7 +87,15 @@ export type FlatPatternView = {
   configuration?: string;
   /** On an assembly: the part's instances, in insert order. Absent on a part. */
   instances?: FlatInstanceView[];
+  /**
+   * Set for a plain slab — a flat plate no sheet metal tool built, which
+   * the request asked for with `slabs` — and for a body asked for as one
+   * that is not (`error.reason` is then `not-a-slab`). Absent on a sheet
+   * metal part.
+   */
+  slab?: true;
   unit: LengthUnit;
+  /** The sheet's thickness: the rules', or for a plain slab the distance found between its two sides. 0 for a body that is no slab. */
   thickness: number;
   fixed: {
     /** The wall that stays fixed; null for a sheet with no wall. */
@@ -132,10 +140,19 @@ const DECIMALS = 4;
  * came from, which is what lets either pane light up the other.
  */
 export class FlatPatternViews {
-  /** `fixed`: the faces a request puts on the bench, as {@link FlatPatterns.of} takes them. */
-  static of(scene: FlatScene, unit: LengthUnit, fixed: readonly FlatFaceRequest[] = []): FlatPatternView[] {
+  /** `fixed`: the faces a request puts on the bench, and `options`: whether it asks for the plain slabs too, as {@link FlatPatterns.of} takes them. */
+  static of(scene: FlatScene, unit: LengthUnit, fixed: readonly FlatFaceRequest[] = [], options: FlatPatternsOptions = {}): FlatPatternView[] {
     const labelOf = FlatPatterns.labelsOf(scene);
-    return withUnit(unit, () => FlatPatterns.of(scene, fixed).map(part => FlatPatternViews.ofPart(part, unit, labelOf)));
+    return withUnit(unit, () => FlatPatterns.of(scene, fixed, options).map(part => FlatPatternViews.ofPart(part, unit, labelOf)));
+  }
+
+  /**
+   * Whether a view is of a body asked for as a plain slab that is not one.
+   * It has no flat pattern to write and is no part to cut: a run that
+   * writes every part leaves it out, and says so.
+   */
+  static isNoSlab(view: FlatPatternView): boolean {
+    return view.error?.reason === 'not-a-slab';
   }
 
   /**
@@ -148,7 +165,7 @@ export class FlatPatternViews {
     if (part.fixed) {
       return part.fixed.wall;
     }
-    return part.explicit || part.model.walls.length === 0 ? null : 0;
+    return part.explicit || !part.model || part.model.walls.length === 0 ? null : 0;
   }
 
   static ofPart(part: PartFlat, unit: LengthUnit, labelOf: (obj: SceneObject) => string): FlatPatternView {
@@ -161,13 +178,16 @@ export class FlatPatternViews {
         partName: part.partName,
         label: part.label,
         ...FlatPatternViews.insertedOf(part),
+        ...(part.slab ? { slab: true as const } : {}),
         unit,
-        thickness: model.thickness,
+        thickness: model ? model.thickness : 0,
         fixed: {
           wall: fixedWall,
-          label: fixedWall !== null
-            ? labelOf(model.walls[fixedWall].feature)
-            : model.walls.length === 0 && model.bends.length > 0 ? labelOf(model.bends[0].feature) : null,
+          label: !model
+            ? null
+            : fixedWall !== null
+              ? labelOf(model.walls[fixedWall].feature)
+              : model.walls.length === 0 && model.bends.length > 0 ? labelOf(model.bends[0].feature) : null,
           explicit: part.explicit,
           face: part.fixedRef,
         },
@@ -179,7 +199,7 @@ export class FlatPatternViews {
         walls: [],
         bends: [],
       };
-      if (!pattern) {
+      if (!pattern || !model) {
         const error = part.error!;
         view.error = {
           reason: error instanceof FlatPatternError ? error.reason : 'refused',

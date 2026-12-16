@@ -143,7 +143,11 @@ Flat pattern (--flat):
   <model>-flat-manifest.json (with -o, <base>-manifest.json): each part's
   file, how many to cut, its material and property() values, its
   thickness, its size, and where the flat sits from the part's origin
-  (--output flat-manifest). The flat is seen from above with the first wall of the part on
+  (--output flat-manifest). --slabs unfolds the plain flat plates too:
+  solids of one thickness that no sheet metal tool built, such as a
+  laser-cut panel modelled as an extrude, each written as its outline and
+  its holes. A body that is no flat plate (a bolt, a bent bracket) is then
+  left out, with a note that says why. The flat is seen from above with the first wall of the part on
   the bench, its sketch-plane side down; another face is chosen in the
   app's flat pane (Set Face), not here. Each kind of line has its own
   layer — the outline (outer), the cut-outs (inner), the bend lines

@@ -223,7 +223,7 @@ describe("sheet metal flats of an assembly", () => {
     expect(getSceneManager().runOutput(scene, "flat-manifest", { format: "json", baseName: "rig" }))
       .toEqual({ ok: false, status: 400, reason: "This model has no sheet metal part to unfold." });
     expect(getSceneManager().runOutput(scene, "flat-manifest", { format: "json", baseName: "rig", args: { face: 1 } }))
-      .toMatchObject({ ok: false, status: 400, reason: "face is not an argument of flat-manifest: it takes fixed, the faces to lay on the bench." });
+      .toMatchObject({ ok: false, status: 400, reason: "face is not an argument of flat-manifest: it takes fixed, the faces to lay on the bench, and slabs, true to list plain flat plates too." });
   });
 
   it("leave a part scene's flats as they were, and list its part once in a manifest", () => {

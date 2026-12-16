@@ -135,6 +135,10 @@ type Claim = {
  * bend is, and the thickness is the rules': a solid no sheet metal tool
  * built has no model, whatever its shape. The only geometry read is that of
  * faces the records already name — a wall's plane, a bend's axis.
+ *
+ * The one model made otherwise is a plain slab's ({@link slab}): a flat
+ * plate no sheet metal tool built, which a request for flat patterns may
+ * ask to have unfolded too. `SheetModel.of` never answers with one.
  */
 export class SheetModel {
   /** The solid the model describes. */
@@ -191,6 +195,41 @@ export class SheetModel {
       answers.set(solid, answer);
     }
     return answer;
+  }
+
+  /**
+   * The model of a plain slab: a flat plate of one thickness that no sheet
+   * metal tool built, as `SlabSheets` read it off the solid. One wall, its
+   * two flat sides, and no bend, so its flat pattern is its outline with
+   * its holes. `maker` — the feature that made the body — stands for the
+   * tool that made the wall, in the labels and in the wall's entry; it has
+   * no record, so no statement names the wall after a rebuild. The rules
+   * are the thickness found with the bend values left at their defaults:
+   * a slab has no bend to read them.
+   */
+  static slab(init: { solid: Solid; maker: SceneObject; thickness: number; sideA: Face[]; sideB: Face[]; rim: Face[] }): SheetModel {
+    const { solid, maker, thickness, sideA, sideB, rim } = init;
+    const entry: RecordEntry = { recorder: maker, at: 0 };
+    return new SheetModel({
+      solid,
+      rules: {
+        thickness,
+        radius: thickness,
+        kFactor: SheetMetalRules.DEFAULT_K_FACTOR,
+        relief: 'rectangle',
+        reliefDepth: thickness / 2,
+        reliefWidth: thickness,
+        cornerRelief: 'square',
+        gap: 0,
+      },
+      thickness,
+      sideA,
+      sideB,
+      rim,
+      walls: [{ id: 0, facesA: sideA, facesB: sideB, plane: FaceOps.tryGetPlane(sideA[0]), feature: maker, entry, origin: entry }],
+      bends: [],
+      foreign: [],
+    });
   }
 
   private static isObjectList(scene: SheetScene): scene is readonly SceneObject[] {

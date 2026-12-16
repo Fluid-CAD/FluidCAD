@@ -265,7 +265,9 @@ export type SceneManager = {
   // Optional: may predate flat patterns. Every sheet metal part's flat
   // pattern, as the flat pane draws it and the bend table lists it, with
   // the faces the request puts on the bench (`fixed`, at most one a part).
-  flatPatterns?(scene: any, fixed?: readonly FlatFaceRequest[]): FlatPatternView[];
+  // `options.slabs` lists the plain slabs too (flat plates no sheet metal
+  // tool built); an engine that predates them does not read it.
+  flatPatterns?(scene: any, fixed?: readonly FlatFaceRequest[], options?: { slabs?: boolean }): FlatPatternView[];
   // Optional: may predate flat patterns. One part's flat pattern as a DXF
   // or SVG, or why it cannot be written.
   exportFlatPattern?(scene: any, request: FlatPatternExportRequest): FlatPatternExportOutcome;

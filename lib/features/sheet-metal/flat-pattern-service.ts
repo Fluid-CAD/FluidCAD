@@ -3,9 +3,10 @@ import { BuildError } from "../../common/build-error.js";
 import type { Face } from "../../common/face.js";
 import type { SceneObject, SourceLocation } from "../../common/scene-object.js";
 import type { Solid } from "../../common/solid.js";
-import { heldBodiesOf } from "../../helpers/live-solids.js";
+import type { Shape } from "../../common/shape.js";
+import { heldBodiesOf, successorsOf } from "../../helpers/live-solids.js";
 import { getOC } from "../../oc/init.js";
-import { FlatPattern, type FlatFixedWall, type FlatPatternError } from "../../oc/sheet-metal/flat-pattern.js";
+import { FlatPattern, FlatPatternError, type FlatFixedWall } from "../../oc/sheet-metal/flat-pattern.js";
 import { AssemblyScene, type AssemblyInstance } from "../../rendering/assembly-scene.js";
 import { DefaultNames } from "../../rendering/default-names.js";
 import { Part } from "../part.js";
@@ -13,6 +14,7 @@ import { FlatFaceRequestError, FlatFaceRequests, type FlatFacePick, type FlatFac
 import { SheetMetalRules } from "./rules.js";
 import { SheetModel, type Wall } from "./sheet-model.js";
 import { SheetRecords, type SheetSide } from "./sheet-record.js";
+import { SlabSheets } from "./slab-sheet.js";
 
 /** A scene, as the flat patterns read it. */
 export type FlatScene = { getAllSceneObjects(): SceneObject[]; getTimelineObjects?(): SceneObject[] };
@@ -32,9 +34,18 @@ export type InsertedPart = {
 };
 
 /**
+ * What a request for flat patterns asks beside the faces on the bench.
+ * `slabs`: unfold the plain slabs too — flat plates of one thickness that
+ * no sheet metal tool built (`SlabSheets`). Off unless asked for.
+ */
+export type FlatPatternsOptions = { slabs?: boolean };
+
+/**
  * One sheet metal part of a scene and its flat pattern — or why it has
  * none. `pattern` is the engine's cached one: the caller neither keeps it
- * past the scene nor disposes it.
+ * past the scene nor disposes it. With slabs asked for, also a plain slab
+ * (`slab`), and a body that is neither sheet metal nor a slab, which has
+ * no model and whose `error` says why it is no slab.
  */
 export type PartFlat = {
   solid: Solid;
@@ -44,7 +55,10 @@ export type PartFlat = {
   partName: string | null;
   /** What a view and a file name call the part: its part's name, else the feature that built its first wall ("Tab 1"). */
   label: string;
-  model: SheetModel;
+  /** Its walls and bends; null for a body asked for as a plain slab that is not one. */
+  model: SheetModel | null;
+  /** Whether it is a plain slab, or a body asked for as one: no sheet metal tool built it. */
+  slab: boolean;
   /** Whether the request chose the face on the bench — also one that is no wall's, which `error` then says. */
   explicit: boolean;
   /** The wall and side the request put on the bench; null for the default: the part's first wall, side A. */
@@ -52,7 +66,7 @@ export type PartFlat = {
   /** That choice as a request names it again after a rebuild; null for the default, and for a wall no statement of a file built. */
   fixedRef: FlatFaceRef | null;
   pattern: FlatPattern | null;
-  /** Why the part has no flat pattern: the engine's refusal. */
+  /** Why the part has no flat pattern: the engine's refusal; for a body that is no slab, what makes it none (`not-a-slab`). */
   error: FlatPatternError | BuildError | null;
   /** On an assembly: the part template the solid is of, and its instances. Absent on a part. */
   inserted?: InsertedPart;
@@ -73,6 +87,13 @@ export type PartFlat = {
  * frame: each sheet metal part is listed once however often it is
  * inserted, with its instances (`PartFlat.inserted`), and labelled so no
  * two share a name ({@link inserted}).
+ *
+ * A request may ask for the plain slabs too (`slabs`): every solid with no
+ * sheet model is then read as a flat plate of one thickness
+ * (`SlabSheets`), and listed with its outline as its flat pattern — a
+ * laser-cut panel modelled as a plain extrude. A solid that is not one is
+ * listed too, with why as its error, so a panel left out of the cut list
+ * is never left out without a word.
  */
 export class FlatPatterns {
   /**
@@ -82,7 +103,7 @@ export class FlatPatterns {
    * default. Throws a {@link FlatFaceRequestError} for a picked face the
    * scene cannot find.
    */
-  static of(scene: FlatScene, fixed: readonly FlatFaceRequest[] = []): PartFlat[] {
+  static of(scene: FlatScene, fixed: readonly FlatFaceRequest[] = [], options: FlatPatternsOptions = {}): PartFlat[] {
     const objects = scene.getAllSceneObjects();
     const labelOf = FlatPatterns.labelsOf(scene);
     const found: PartFlat[] = [];
@@ -91,14 +112,26 @@ export class FlatPatterns {
         continue;
       }
       const solid = body as Solid;
+      const partName = FlatPatterns.partNameOf(holder);
       const model = SheetModel.of(solid, scene);
-      if (SheetModel.isFailure(model)) {
+      if (!SheetModel.isFailure(model)) {
+        found.push({
+          solid, holder, partName, label: partName ?? labelOf(model.walls[0]?.feature ?? holder), model, slab: false,
+          explicit: false, fixed: null, fixedRef: null, pattern: null, error: null,
+        });
         continue;
       }
-      const partName = FlatPatterns.partNameOf(holder);
+      if (options.slabs !== true) {
+        continue;
+      }
+      // Named after the feature that first made the body, so a hole cut later does not rename it.
+      const maker = FlatPatterns.firstMakerOf(solid, holder, objects);
+      const slab = SlabSheets.of(solid, maker);
+      const refused = SlabSheets.isRefusal(slab);
       found.push({
-        solid, holder, partName, label: partName ?? labelOf(model.walls[0]?.feature ?? holder), model,
-        explicit: false, fixed: null, fixedRef: null, pattern: null, error: null,
+        solid, holder, partName, label: partName ?? labelOf(maker), model: refused ? null : slab, slab: true,
+        explicit: false, fixed: null, fixedRef: null, pattern: null,
+        error: refused ? new FlatPatternError('not-a-slab', slab.message, slab.hint, slab.faces) : null,
       });
     }
     // Labelled before the requests are read: a request names a part by its label.
@@ -109,6 +142,9 @@ export class FlatPatterns {
       FlatPatterns.choose(request, parts, objects, notWalls);
     }
     for (const part of parts) {
+      if (!part.model) {
+        continue;
+      }
       const chosen = notWalls.get(part) ?? part.fixed;
       try {
         part.pattern = FlatPattern.of(part.model, { ...(chosen ? { fixed: chosen } : {}), scene });
@@ -226,6 +262,35 @@ export class FlatPatterns {
     return parts;
   }
 
+  /**
+   * The feature that first made the body `solid` came from: the solid is
+   * followed back through each feature that took a body to make it (a cut,
+   * a fillet, a fuse — the first body it took, for one that took several)
+   * to the one that took none.
+   */
+  private static firstMakerOf(solid: Solid, holder: SceneObject, objects: readonly SceneObject[]): SceneObject {
+    let body: Shape = solid;
+    let maker = holder;
+    const seen = new Set<Shape>();
+    while (!seen.has(body)) {
+      seen.add(body);
+      let source: { body: Shape; maker: SceneObject } | null = null;
+      for (const object of objects) {
+        const removal = object.getRemovedShapes().find(taken =>
+          !taken.soft && taken.removedBy === maker && taken.shape.isBody() && successorsOf(taken).includes(body));
+        if (removal) {
+          source = { body: removal.shape, maker: object };
+          break;
+        }
+      }
+      if (!source) {
+        break;
+      }
+      ({ body, maker } = source);
+    }
+    return maker;
+  }
+
   /** `wanted`, or `wanted 2`, `wanted 3`, … — the first no label in `taken` has, case aside; taken with it. */
   private static unique(wanted: string, taken: Set<string>): string {
     let label = wanted;
@@ -251,7 +316,7 @@ export class FlatPatterns {
     if (FlatFaceRequests.isRef(request)) {
       const places = FlatPatterns.placesAt(objects, request.statement);
       for (const part of parts) {
-        const wall = part.model.walls.find(candidate => {
+        const wall = part.model?.walls.find(candidate => {
           const first = places.get(candidate.origin.recorder);
           return first !== undefined && first + candidate.origin.at === request.wall;
         });
@@ -263,6 +328,10 @@ export class FlatPatterns {
       return;
     }
     const part = FlatPatterns.partOf(request, parts);
+    if (!part.model) {
+      // No slab, so no wall to lay on the bench: its error already says why.
+      return;
+    }
     const faces = FlatPatterns.viewerFaces(part.solid);
     const face = faces[request.face];
     if (!face) {
@@ -281,20 +350,25 @@ export class FlatPatterns {
     set(part, wall, wall.facesA.includes(face) ? 'a' : 'b');
   }
 
-  /** The part a picked face is on: the one it names, or the scene's only one. */
+  /**
+   * The part a picked face is on: the one it names, or the scene's only
+   * one. A body that is no slab has no face to lay on the bench, so it is
+   * not counted when the pick names no part.
+   */
   private static partOf(pick: FlatFacePick, parts: PartFlat[]): PartFlat {
     const labels = parts.map(part => part.label);
     if (parts.length === 0) {
       throw new FlatFaceRequestError('This model has no sheet metal part to unfold.');
     }
     if (pick.part === undefined) {
-      if (parts.length > 1) {
+      const unfolded = parts.filter(part => part.model !== null);
+      if (unfolded.length > 1) {
         throw new FlatFaceRequestError(
-          `This model has ${parts.length} sheet metal parts; say which the face is on (part): ${labels.join(', ')}.`,
-          labels,
+          `This model has ${unfolded.length} sheet metal parts; say which the face is on (part): ${unfolded.map(part => part.label).join(', ')}.`,
+          unfolded.map(part => part.label),
         );
       }
-      return parts[0];
+      return unfolded[0] ?? parts[0];
     }
     const at = FlatPatterns.indexOf(parts, pick.part);
     if (at < 0) {

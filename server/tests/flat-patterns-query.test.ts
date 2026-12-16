@@ -139,7 +139,7 @@ describe('the flat patterns through the flat pattern route and the query route',
     expect(flat.body.error).toBe(asked.body.error);
     // An argument flat-patterns does not take is refused by the query route; the flat route has only `fixed`.
     expect(await get(`${served.base}/query/flat-patterns?args=${encodeURIComponent(JSON.stringify({ face: 4 }))}`)).toEqual({
-      status: 400, body: { error: 'face is not an argument of flat-patterns: it takes fixed, the faces to lay on the bench.' },
+      status: 400, body: { error: 'face is not an argument of flat-patterns: it takes fixed, the faces to lay on the bench, and slabs, true to unfold plain flat plates too.' },
     });
     await served.close();
     FlatPattern.clearCache();

@@ -205,6 +205,42 @@ export class FaceOps {
   }
 
   /**
+   * Whether the face runs straight along `direction` everywhere: a plane
+   * holding it, a cylinder about it, any surface swept along it — the wall
+   * a cut square through a plate leaves. Its outward normals, read on a
+   * grid over its UV bounds, are all square to `direction` within
+   * `tolerance` (the sine of the angle allowed). A point where the normal
+   * is undefined says nothing.
+   */
+  static runsAlongRaw(face: TopoDS_Face, direction: Vector3d, tolerance: number): boolean {
+    const oc = getOC();
+    const rawFace = oc.TopoDS.Face(face);
+    try {
+      const along = direction.normalize();
+      const bounds = oc.BRepTools.UVBounds(rawFace);
+      const uStep = (bounds.UMax - bounds.UMin) / FaceOps.RUNS_ALONG_GRID;
+      const vStep = (bounds.VMax - bounds.VMin) / FaceOps.RUNS_ALONG_GRID;
+      if (!Number.isFinite(uStep) || !Number.isFinite(vStep)) {
+        return false;
+      }
+      for (let i = 0; i < FaceOps.RUNS_ALONG_GRID; i++) {
+        for (let j = 0; j < FaceOps.RUNS_ALONG_GRID; j++) {
+          const normal = FaceOps.outwardNormalRaw(rawFace, { u: bounds.UMin + (i + 0.5) * uStep, v: bounds.VMin + (j + 0.5) * vStep });
+          if (normal && Math.abs(normal.dot(along)) > tolerance) {
+            return false;
+          }
+        }
+      }
+      return true;
+    } finally {
+      rawFace.delete();
+    }
+  }
+
+  /** Points a side of the grid {@link runsAlongRaw} reads a face's normals on. */
+  private static readonly RUNS_ALONG_GRID = 5;
+
+  /**
    * How long the mean of a face's unit normals must be for the face to
    * face anywhere — unit: dimensionless. A flat face's is 1, a half
    * cylinder's 0.64, a hemisphere's 0.5; a cylinder open by a 20° slit

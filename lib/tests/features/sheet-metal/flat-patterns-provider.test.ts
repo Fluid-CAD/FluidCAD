@@ -74,12 +74,12 @@ describe("the flat-patterns provider", () => {
       expect(error.message).toBe(`fixed: ${FlatFaceRequests.check(fixed)}`);
     }
     expect(refusal({ fixed: [{ face: 'top' }] }).message).toBe('fixed: face must be a whole number, 0 or more: the index of a face of the folded part.');
-    expect(refusal([{ face: 4 }])).toMatchObject({ name: 'ProviderArgsError', message: expect.stringMatching(/^flat-patterns takes an object, \{ fixed \}/) });
+    expect(refusal([{ face: 4 }])).toMatchObject({ name: 'ProviderArgsError', message: expect.stringMatching(/^flat-patterns takes an object, \{ fixed, slabs \}/) });
     expect(refusal('[]')).toMatchObject({ name: 'ProviderArgsError', message: expect.stringMatching(/^flat-patterns takes an object/) });
     expect(refusal({ face: 4 })).toMatchObject({
-      name: 'ProviderArgsError', message: 'face is not an argument of flat-patterns: it takes fixed, the faces to lay on the bench.',
+      name: 'ProviderArgsError', message: 'face is not an argument of flat-patterns: it takes fixed, the faces to lay on the bench, and slabs, true to unfold plain flat plates too.',
     });
-    expect(refusal({ face: 4, part: 's1', fixed: [] }).message).toBe('face, part are not arguments of flat-patterns: it takes fixed, the faces to lay on the bench.');
+    expect(refusal({ face: 4, part: 's1', fixed: [] }).message).toBe('face, part are not arguments of flat-patterns: it takes fixed, the faces to lay on the bench, and slabs, true to unfold plain flat plates too.');
   });
 
   it("answers what FlatPatternViews gives, the same answer flatPatterns gives, kept for the scene", () => {

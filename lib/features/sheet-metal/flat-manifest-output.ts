@@ -6,6 +6,7 @@ import { Outputs } from "../../sdk/output-registry.js";
 import type { LengthUnit } from "../../units/units.js";
 import { FlatFaceRequests, type FlatFaceRequest } from "./flat-face-request.js";
 import { FlatPatterns } from "./flat-pattern-service.js";
+import { FlatPatternOutput } from "./flat-pattern-output.js";
 import { FlatPatternViews, type FlatInstanceView, type FlatPatternView, type FlatPoint } from "./flat-pattern-view.js";
 import { flatPatternsProvider, type FlatPatternsArgs } from "./flat-patterns-provider.js";
 
@@ -13,9 +14,11 @@ import { flatPatternsProvider, type FlatPatternsArgs } from "./flat-patterns-pro
  * What a `flat-manifest` run lists the parts unfolded about: the faces on
  * the bench, as the `flat-patterns` provider takes them (`fixed`, at most
  * one a part). Left out, each part's first wall: what the flat pattern
- * files are drawn about when they name no face.
+ * files are drawn about when they name no face. `slabs: true` lists the
+ * plain slabs too: flat plates of one thickness that no sheet metal tool
+ * built.
  */
-export type FlatManifestArgs = { fixed?: FlatFaceRequest[] };
+export type FlatManifestArgs = { fixed?: FlatFaceRequest[]; slabs?: true };
 
 /** The options of a `flat-manifest` run: the format of the flat pattern files it names (`files`). */
 export type FlatManifestOptions = { files?: DrawingFormat };
@@ -54,11 +57,12 @@ export type FlatManifest = { unit: LengthUnit; parts: FlatManifestPart[] };
 export class FlatManifestOutput {
 
   /** The arguments it takes, as the messages name them. */
-  private static readonly ARGS = ['fixed'];
+  private static readonly ARGS = ['fixed', 'slabs'];
 
   /**
-   * The arguments a run sent (parsed JSON), read: `{ fixed }`, optional,
-   * the list `GET /api/flat-pattern` takes. Anything else is an
+   * The arguments a run sent (parsed JSON), read: `{ fixed, slabs }`, both
+   * optional: the list `GET /api/flat-pattern` takes, and whether the
+   * plain slabs are listed too (kept only when true). Anything else is an
    * {@link OutputRefusal}.
    */
   static readArgs(raw: unknown): FlatManifestArgs {
@@ -66,26 +70,30 @@ export class FlatManifestOutput {
       return {};
     }
     if (typeof raw !== 'object' || Array.isArray(raw)) {
-      throw new OutputRefusal('flat-manifest takes { fixed }: the faces to lay on the bench, at most one a part.');
+      throw new OutputRefusal('flat-manifest takes { fixed, slabs }: fixed the faces to lay on the bench, at most one a part; slabs: true lists plain flat plates too.');
     }
     const extra = Object.keys(raw).filter(key => !FlatManifestOutput.ARGS.includes(key));
     if (extra.length > 0) {
-      throw new OutputRefusal(`${extra.join(', ')} ${extra.length === 1 ? 'is not an argument' : 'are not arguments'} of flat-manifest: it takes fixed, the faces to lay on the bench.`);
+      throw new OutputRefusal(`${extra.join(', ')} ${extra.length === 1 ? 'is not an argument' : 'are not arguments'} of flat-manifest: it takes fixed, the faces to lay on the bench, and slabs, true to list plain flat plates too.`);
     }
-    const fixed = (raw as { fixed?: unknown }).fixed;
+    const { fixed, slabs } = raw as { fixed?: unknown; slabs?: unknown };
+    if (slabs !== undefined && typeof slabs !== 'boolean') {
+      throw new OutputRefusal(FlatPatternOutput.SLABS_ERROR);
+    }
+    const asked = slabs === true ? { slabs: true as const } : {};
     if (fixed === undefined) {
-      return {};
+      return asked;
     }
     const problem = FlatFaceRequests.check(fixed);
     if (problem) {
       throw new OutputRefusal(`fixed: ${problem}`);
     }
-    return { fixed: [...fixed as FlatFaceRequest[]] };
+    return { fixed: [...fixed as FlatFaceRequest[]], ...asked };
   }
 
   /** What the `flat-patterns` provider is asked for a run. */
   static queryOf(args: FlatManifestArgs): FlatPatternsArgs {
-    return { fixed: args.fixed ?? [] };
+    return { fixed: args.fixed ?? [], ...(args.slabs === true ? { slabs: true as const } : {}) };
   }
 
   /**
@@ -98,19 +106,30 @@ export class FlatManifestOutput {
    * and face). A scene with no sheet metal part, and one with a part that
    * cannot be unfolded, writes no manifest: a list that leaves a part out
    * would cut too few. Named `<baseName>-flat-manifest.json`.
+   *
+   * With slabs asked for, a body that is no slab — a bolt, a bent bracket
+   * beside the panels — is no part to cut: it is left out of the list, as
+   * the flat pattern files leave it out, and a warning names it with why,
+   * so a panel that was meant to be flat is not missed in silence.
    */
   static write(views: readonly FlatPatternView[], options: FlatManifestOptions, context: OutputContext<FlatManifestArgs>): OutputWritten {
     if (views.length === 0) {
-      throw new OutputRefusal('This model has no sheet metal part to unfold.');
+      throw new OutputRefusal(FlatPatternOutput.nothingToUnfold(context.args.slabs === true));
     }
-    const labels = views.map(view => view.label);
-    const refused = views.find(view => view.error !== null);
+    const listed = FlatPatternOutput.partsOf(views);
+    const leftOut = views.filter(view => !listed.includes(view));
+    if (listed.length === 0) {
+      throw new OutputRefusal(FlatPatternOutput.noSlabAmong(views), 422);
+    }
+    const labels = listed.map(view => view.label);
+    const refused = listed.find(view => view.error !== null);
     if (refused) {
       throw new OutputRefusal(`${refused.label} cannot be unfolded: ${refused.error!.message}`, 422, { parts: labels });
     }
-    const flats = FlatPatterns.of(context.scene, FlatManifestOutput.queryOf(context.args).fixed);
+    const query = FlatManifestOutput.queryOf(context.args);
+    const flats = FlatPatterns.of(context.scene, query.fixed, { slabs: query.slabs === true });
     const files = options.files ?? 'dxf';
-    const parts = views.map((view): FlatManifestPart => {
+    const parts = listed.map((view): FlatManifestPart => {
       const flat = flats.find(candidate => candidate.solid.id === view.shapeId);
       if (!flat?.pattern) {
         throw new OutputRefusal(`${view.label} cannot be unfolded: ${flat?.error?.message ?? 'the engine found no flat pattern for it.'}`, 422, { parts: labels });
@@ -118,7 +137,7 @@ export class FlatManifestOutput {
       const part = flat.inserted?.part ?? FlatPatterns.enclosingPart(flat.holder);
       return {
         part: view.label,
-        file: FileExport.flatFileName(context.baseName, views.length > 1 ? view.label : null, files),
+        file: FileExport.flatFileName(context.baseName, listed.length > 1 ? view.label : null, files),
         quantity: view.quantity ?? 1,
         ...(view.configuration !== undefined ? { configuration: view.configuration } : {}),
         ...(view.instances !== undefined ? { instances: view.instances } : {}),
@@ -136,6 +155,7 @@ export class FlatManifestOutput {
         data: `${JSON.stringify(manifest, null, 2)}\n`,
         mime: 'application/json',
       }],
+      warnings: leftOut.map(view => `${view.label} is left out: ${view.error!.message}`),
       info: { parts: labels },
     };
   }
@@ -151,8 +171,10 @@ export class FlatManifestOutput {
  * On an assembly each part template is listed once with the instances the
  * assembly holds as its quantity. It writes from the `flat-patterns`
  * provider, as `flat-pattern` does, so the two agree on the parts, their
- * labels and their file names. Registered when this module loads, which
- * the scene manager's does.
+ * labels and their file names. With the `slabs` argument the plain slabs —
+ * flat plates of one thickness that no sheet metal tool built — are parts
+ * too, and the other bodies are left out with a warning each. Registered
+ * when this module loads, which the scene manager's does.
  */
 export const flatManifestOutput = defineOutput<FlatManifestArgs, FlatManifestOptions>({
   id: 'flat-manifest',

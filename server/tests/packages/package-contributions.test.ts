@@ -489,3 +489,55 @@ describe('PackageFields: the block with contributions', () => {
     expect(merged).not.toHaveProperty('contributions');
   });
 });
+
+describe('PackageContributions: what a package\'s panels may do, as the user is told (WP 5.4)', () => {
+  it('words each permission as what the panel\'s page may do, for one panel and for several', () => {
+    expect(PackageContributions.permissionSentence('scene:read', 1)).toBe(
+      'Its panel can read the model on screen: which file is open, the name and type of each feature, '
+        + 'and what FluidCAD and installed packages work out from it, such as flat patterns.');
+    expect(PackageContributions.permissionSentence('selection', 2)).toBe(
+      'Its panels can see what you point at and select in the 3D view, clear the selection, '
+        + 'light up faces and edges there, and ask you to click on the model to pick something.');
+    expect(PackageContributions.noPermissionSentence(1)).toBe('Its panel draws in its own frame and reads nothing of the model.');
+    expect(PackageContributions.noPermissionSentence(3)).toBe('Its panels draw in their own frame and read nothing of the model.');
+    // A name this FluidCAD does not know is said, and not granted.
+    expect(PackageContributions.permissionSentence('files', 1)).toBe('Its panel asks for "files", which this FluidCAD does not know and will not grant.');
+  });
+
+  it('reads a manifest\'s panels and the lines of what they may do: the known permissions in the table\'s order, then the unknown ones', () => {
+    const manifest = { panels: nest().panels, permissions: ['files', 'selection', 'scene:read', 'selection'] };
+    expect(PackageContributions.accessOf(manifest)).toEqual({
+      panels: [{ id: 'sheets', title: 'Cut sheets' }],
+      lines: [
+        PackageContributions.permissionSentence('scene:read', 1),
+        PackageContributions.permissionSentence('selection', 1),
+        PackageContributions.permissionSentence('files', 1),
+      ],
+    });
+  });
+
+  it('says the panels read nothing when they ask for nothing it grants, and nothing at all of a package without panels', () => {
+    const two = [{ id: 'a', title: 'A', entry: 'ui/a.html' }, { id: 'b', title: 'B', entry: 'ui/b.html' }];
+    expect(PackageContributions.accessOf({ panels: two })!.lines).toEqual([PackageContributions.noPermissionSentence(2)]);
+    expect(PackageContributions.accessOf({ panels: two, permissions: ['network'] })!.lines).toEqual([
+      PackageContributions.noPermissionSentence(2),
+      PackageContributions.permissionSentence('network', 2),
+    ]);
+    expect(PackageContributions.accessOf({ permissions: ['scene:read'], commands: [] })).toBeNull();
+    expect(PackageContributions.accessOf(null)).toBeNull();
+  });
+
+  it('tells a panel API newer than the engine\'s only for a package with panels, and only a whole number', () => {
+    const panels = nest().panels;
+    expect(PackageContributions.newerPanelApi({ panels, panelApi: 2 }, 1)).toBe(2);
+    expect(PackageContributions.newerPanelApi({ panels, panelApi: 1 }, 1)).toBeNull();
+    // Packed before panelApi was written: version 1.
+    expect(PackageContributions.newerPanelApi({ panels }, 1)).toBeNull();
+    expect(PackageContributions.newerPanelApi({ panelApi: 2 }, 1)).toBeNull();
+    expect(PackageContributions.newerPanelApi({ panels, panelApi: '2' }, 1)).toBeNull();
+    expect(PackageContributions.isPanelApi(1)).toBe(true);
+    for (const bad of [0, -1, 1.5, '1', null]) {
+      expect(PackageContributions.isPanelApi(bad), String(bad)).toBe(false);
+    }
+  });
+});

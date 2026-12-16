@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { PANEL_API_VERSION } from '../../../lib/dist/sdk/version.js';
 import { readProjectConfig } from '../project-config.ts';
 import {
   PackageContributions,
@@ -26,7 +27,9 @@ type CatalogSource = {
   /**
    * Why the package can't be used here (its files differ from the pin, or
    * this engine is too old), worded as the render would refuse it: the
-   * page says so instead of opening anything of it.
+   * page says so instead of opening anything of it. On a panel, also why
+   * the package's panels alone can't open here: they were packed against a
+   * newer panel API than this engine's.
    */
   problem?: string;
 };
@@ -61,6 +64,13 @@ export type PanelPages = {
 type Contributor = CatalogSource & {
   name: string;
   contributions: PackageContributionSet;
+  /**
+   * Why its panels, and they alone, can't open here: they were packed
+   * against a newer panel API than this engine's. Its commands, its icons
+   * and the rest of the package are untouched; a command that opens one of
+   * these panels is refused on the page with the panel's launcher.
+   */
+  panelProblem?: string;
   /** The directory `ui/` sits in: the installed package, or the workspace. */
   directory: string;
   /** The package paths it ships, from its manifest; null for the workspace, which ships what `ui/` holds. */
@@ -83,6 +93,11 @@ type Contributor = CatalogSource & {
  * Ids are keyed by the package (`PackageContributions.keyOf`), so two
  * packages' panels never share one. A pin of the workspace's own name is
  * left out: the author's block is the one being tried.
+ *
+ * A package packed against a newer panel API than this engine's
+ * (`PANEL_API_VERSION`) has its panels listed with a `problem` saying so,
+ * and nothing else of it changes: its features and parts do not depend on
+ * its panels.
  */
 export class PanelCatalog {
   /** The catalog of `project`: the pins (by name), the library's packages (by name), then the workspace's own; empty without a project. */
@@ -96,8 +111,11 @@ export class PanelCatalog {
         ...(contributor.problem !== undefined ? { problem: contributor.problem } : {}),
       };
       const key = (id: string) => PackageContributions.keyOf(contributor.name, id);
+      const panelSource: CatalogSource = contributor.problem === undefined && contributor.panelProblem !== undefined
+        ? { ...source, problem: contributor.panelProblem }
+        : source;
       for (const panel of contributor.contributions.panels) {
-        panels.push({ ...panel, id: key(panel.id), ...source });
+        panels.push({ ...panel, id: key(panel.id), ...panelSource });
       }
       for (const command of contributor.contributions.commands) {
         const run = 'panel' in command.run ? { ...command.run, panel: key(command.run.panel) } : command.run;
@@ -173,6 +191,12 @@ export class PanelCatalog {
     };
   }
 
+  /** Why a package's panels stay off on this engine, while the rest of it works. */
+  static newerPanelApiSentence(name: string, version: string, panelApi: number): string {
+    return `${name} ${version}'s panels need a newer FluidCAD (panel API ${panelApi}; this one has ${PANEL_API_VERSION}). `
+      + 'Its features and parts still work.';
+  }
+
   /** The packages the catalog reads, in its order; the ones that declare nothing left out. */
   private static contributors(project: string | null, resolver?: PackageResolver): Contributor[] {
     if (!project) {
@@ -186,6 +210,7 @@ export class PanelCatalog {
       if (offer.name === own?.name) {
         continue;
       }
+      const panelApi = PackageContributions.newerPanelApi(offer.manifest, PANEL_API_VERSION);
       out.push({
         name: offer.name,
         package: { name: offer.name, version: offer.version, availability: offer.availability },
@@ -194,6 +219,7 @@ export class PanelCatalog {
         directory: offer.directory,
         files: Array.isArray(offer.manifest.files) ? offer.manifest.files : [],
         ...(offer.problem !== undefined ? { problem: offer.problem } : {}),
+        ...(panelApi !== null ? { panelProblem: PanelCatalog.newerPanelApiSentence(offer.name, offer.version, panelApi) } : {}),
       });
     }
     if (own?.contributions) {

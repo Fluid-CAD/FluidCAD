@@ -17,7 +17,7 @@ import { FeatureModules } from '../feature-catalog/walk.ts';
 import type { FeatureScanResult } from '../feature-catalog/scan.ts';
 import type { CatalogConfiguration, GeneratedEntryFields, PartScanResult } from '../part-catalog/scan.ts';
 import { FeatureDocs, GeneratedSchemas, listFeatureAssets, type DocGap, type FeatureMetaSnapshot } from '../../../lib/dist/index.js';
-import { SDK_MINOR_SINCE, SDK_SINCE, SDK_VERSION } from '../../../lib/dist/sdk/version.js';
+import { PANEL_API_SINCE, PANEL_API_VERSION, SDK_MINOR_SINCE, SDK_SINCE, SDK_VERSION } from '../../../lib/dist/sdk/version.js';
 import { GeneratedAssets } from '../part-catalog/generated.ts';
 import { DocLinks } from './doc-links.ts';
 import { EsbuildPlugins } from './esbuild-plugins.ts';
@@ -203,7 +203,10 @@ export async function packPackage(inputs: PackPackageInputs): Promise<PackPackag
  *    outside the workspace, each file at most 4 MB and the folder at most
  *    16 MB and 500 files (`ui-too-large`). No module of the three folders
  *    imports a file of `ui/` (check 5's `outside-layout`): engine code and
- *    page code do not import each other.
+ *    page code do not import each other. A package with panels records the
+ *    panel API it is packed against (`panelApi`), and its `minEngine` is no
+ *    older than the first FluidCAD that reads panels (`PANEL_API_SINCE`), or
+ *    than the packing engine when that one is older still.
  *
  * Nothing is refused for missing documentation (DOC4). Two things are
  * warned about instead ({@link PackWarning}), and the package still packs:
@@ -261,6 +264,7 @@ export class PackageBuilder {
 
   private async build(): Promise<PackPackageResult> {
     this.checkMinEngine();
+    this.checkPanelMinEngine();
     const exports = this.exports();
     const closure = await this.closure(exports);
     this.checkLiveBuffers(closure);
@@ -787,6 +791,34 @@ export class PackageBuilder {
   // Check 10: ui/
   // ---------------------------------------------------------------------------
 
+  /**
+   * A package with panels shows none of them on an engine older than the
+   * first FluidCAD that reads panels (`PANEL_API_SINCE`) — or, when the
+   * packing engine is older still (a pre-release build), than that engine:
+   * the oldest one known to show them. A `minEngine` below that floor is
+   * refused before anything is evaluated, as for generated definitions, so
+   * the package's `minEngine` alone says which FluidCAD it needs.
+   */
+  private checkPanelMinEngine(): void {
+    const [panel] = this.contributions().panels;
+    if (!panel) {
+      return;
+    }
+    const since = Semver.parse(PANEL_API_SINCE);
+    const packing = Semver.parse(this.inputs.fluidcadVersion);
+    const floor = since && packing && Semver.compare(packing, since) < 0 ? this.inputs.fluidcadVersion : PANEL_API_SINCE;
+    const { version } = this.minEngine();
+    const declared = Semver.parse(version);
+    const least = Semver.parse(floor);
+    if (!declared || !least || Semver.compare(declared, least) >= 0) {
+      return;
+    }
+    throw new PackageBuildError(
+      `${this.info.name} can't declare minEngine ${version}: its package block declares the panel '${panel.id}', ` +
+        `and FluidCAD ${floor} is the first to show panels. Set "minEngine" in the package block to ${floor} or later, then try again.`,
+    );
+  }
+
   /** What the block declares for the page; nothing for a package without panels or commands. */
   private contributions(): PackageContributionSet {
     return this.info.contributions ?? { permissions: [], panels: [], commands: [] };
@@ -1083,9 +1115,10 @@ export class PackageBuilder {
       contents.push('parts');
     }
     // Each key only when it holds something: a package that declares none
-    // packs to the bytes it always did.
+    // packs to the bytes it always did. The panel API goes with the panels.
     const { permissions, panels, commands } = this.contributions();
     const contributed: Partial<PackageManifest> = {
+      ...(panels.length > 0 ? { panelApi: PANEL_API_VERSION } : {}),
       ...(permissions.length > 0 ? { permissions } : {}),
       ...(panels.length > 0 ? { panels } : {}),
       ...(commands.length > 0 ? { commands } : {}),

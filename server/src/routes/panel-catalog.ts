@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { PANEL_API_VERSION } from '../../../lib/dist/sdk/version.js';
 import { ImageAssets } from '../files/image-assets.ts';
 import { PanelCatalog } from '../packages/panel-catalog.ts';
 
@@ -12,9 +13,11 @@ export function createPanelCatalogRouter(workspacePath: string): Router {
   const router = Router();
   const project = workspacePath || null;
 
+  // `api`: the panel API this engine speaks (`PANEL_API_VERSION`), the
+  // number the page keeps as `FRAME_API_VERSION`.
   router.get('/panels/catalog', (_req, res) => {
     try {
-      res.json(PanelCatalog.of(project));
+      res.json({ api: PANEL_API_VERSION, ...PanelCatalog.of(project) });
     } catch (err: any) {
       res.status(500).json({ error: err?.message ?? String(err) });
     }

@@ -48,6 +48,8 @@
 (function () {
   'use strict';
   var CHANNEL = 'fluidcad-frame';
+  // The panel API this client speaks: the engine's PANEL_API_VERSION and the
+  // page's FRAME_API_VERSION, kept equal by server/tests/panel-api-version.test.ts.
   var API = 1;
   var TIMEOUT_MS = 30000;
   var host = window.parent && window.parent !== window ? window.parent : null;

@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from 'express';
 import type { IncomingMessage } from 'http';
+import { PublicBases } from './public-base.ts';
 
 /**
  * The workspace server has no authentication: whoever can reach it can read
@@ -62,18 +63,43 @@ export function isOpaqueOrigin(origin: string | string[] | undefined): boolean {
 }
 
 /**
- * The checks of a WebSocket upgrade, in the shape `ws`'s verifyClient wants:
- * the Host check above, and no opaque origin, which is refused however the
- * server is bound.
+ * True for an upgrade a page of another origin asked for: its `Origin` is
+ * neither the address the request came to (`Host`), nor an address a proxy
+ * says the page goes by ({@link PublicBases}), nor this machine's loopback.
  *
- * An `Origin` that names another host than `Host` is not refused: behind
- * `npx fluidcad`'s proxy the page's origin is the start server's while the
- * proxy sets `Host` to the engine's own address (`launcher/src/server/
- * engine-proxy.ts`), so the two never agree there.
+ * Loopback origins pass whatever their port: the page behind a start server
+ * that predates the proxy's header, and a dev server's page, are on another
+ * loopback port than the engine. An origin that cannot be read is foreign.
+ */
+export function isForeignOrigin(headers: IncomingMessage['headers']): boolean {
+  const origin = Array.isArray(headers.origin) ? headers.origin[0] : headers.origin;
+  if (typeof origin !== 'string') {
+    return false;
+  }
+  let url: URL;
+  try {
+    url = new URL(origin);
+  } catch {
+    return true;
+  }
+  const host = url.host.toLowerCase();
+  const ours = [headers.host, ...PublicBases.announcedHosts(headers)]
+    .filter((name): name is string => typeof name === 'string')
+    .map(name => name.trim().toLowerCase());
+  return !ours.includes(host) && !isLoopbackHostHeader(host);
+}
+
+/**
+ * The checks of a WebSocket upgrade, in the shape `ws`'s verifyClient wants:
+ * the Host check above, and neither an opaque origin nor another site's,
+ * both refused however the server is bound. A client that is no browser
+ * (the MCP server) sends no `Origin` and passes.
  */
 export function createHostGuardVerifyClient(bindAddress: string): (info: { req: IncomingMessage }) => boolean {
   const enforce = isLoopbackBindAddress(bindAddress);
-  return ({ req }) => !isOpaqueOrigin(req.headers.origin) && (!enforce || isLoopbackHostHeader(req.headers.host));
+  return ({ req }) => !isOpaqueOrigin(req.headers.origin)
+    && !isForeignOrigin(req.headers)
+    && (!enforce || isLoopbackHostHeader(req.headers.host));
 }
 
 function stripPort(host: string): string {

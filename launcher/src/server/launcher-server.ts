@@ -240,6 +240,7 @@ export async function startLauncherServer(options: LauncherServerOptions): Promi
     startPageFor: (id) => sessions.startPageFor(id),
     signedIn: (request) => auth.signedIn(request),
     sameOrigin: (request) => auth.sameOrigin(request),
+    pageOrigins: (request) => auth.pageOrigins(request),
   });
 
   const app = express();

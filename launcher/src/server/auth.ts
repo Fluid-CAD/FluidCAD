@@ -256,6 +256,21 @@ export class LauncherAuth {
     return isSameOrigin(request, this.publicOrigin);
   }
 
+  /**
+   * The origins this server's pages go by for a request: the Host it came
+   * to, and the public URL when a reverse proxy in front presents one. The
+   * Host's is written with `http:`, which a page's policy also takes for
+   * `https:`.
+   */
+  pageOrigins(request: HeaderSource): string[] {
+    const host = header(request, 'host');
+    const origins = host ? [`http://${host}`] : [];
+    if (this.publicOrigin !== null && !origins.includes(this.publicOrigin)) {
+      origins.push(this.publicOrigin);
+    }
+    return origins;
+  }
+
   private matches(candidate: string): boolean {
     const expected = Buffer.from(this.token);
     const offered = Buffer.from(candidate);

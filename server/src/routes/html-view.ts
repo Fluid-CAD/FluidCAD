@@ -5,6 +5,7 @@ import { HtmlDocuments } from '../html-view/html-document.ts';
 import { HtmlViewError, HtmlViews, type HtmlViewReport, type HtmlViewSource } from '../html-view/html-views.ts';
 import { resolveWorkspaceFile, WorkspacePathError, type WorkspaceFile } from '../files/workspace-paths.ts';
 import { readHtmlViewNetwork } from '../project-config.ts';
+import { PublicBases } from '../public-base.ts';
 import type { UIHtmlViewClosedMessage, UIHtmlViewMessage } from '../ws-protocol.ts';
 
 /**
@@ -71,8 +72,8 @@ export function createHtmlViewRouter(deps: HtmlViewRouterDeps): Router {
 
   /** The isolation headers of an answer about view `id` (null: no view, so no files to lend). */
   const isolate = (req: Request, res: Response, id: string | null) => {
-    const base = id === null ? null : HtmlViewRoutes.filesBase(req, id);
-    for (const [name, value] of Object.entries(HtmlDocuments.headers(base, { network: network() }))) {
+    const [base = null, ...sources] = id === null ? [] : HtmlViewRoutes.filesSources(req, id);
+    for (const [name, value] of Object.entries(HtmlDocuments.headers(base, { network: network(), sources }))) {
       res.setHeader(name, value);
     }
   };
@@ -342,22 +343,29 @@ export class HtmlViewRoutes {
   }
 
   /**
-   * The absolute URL prefix of view `id`'s files, as the policy's
-   * path-limited source: `http://<host>/api/html-view/<id>/files/`. Null for
-   * a Host a source expression cannot hold (an IPv6 literal, anything with
-   * more than a name and a port): the page is then lent no files rather
-   * than a policy the Host could rewrite.
+   * The absolute URL prefixes of view `id`'s files, as the policy's
+   * path-limited sources: `http://<host>/api/html-view/<id>/files/`, one per
+   * address the page goes by ({@link PublicBases}). None for a Host a source
+   * expression cannot hold (an IPv6 literal, anything with more than a name
+   * and a port): the page is then lent no files rather than a policy the
+   * Host could rewrite.
    */
-  static filesBase(req: Request, id: string): string | null {
-    const host = HtmlViewRoutes.host(req);
-    return host === null ? null : `${req.protocol}://${host}${req.baseUrl}/html-view/${id}/files/`;
+  static filesSources(req: Request, id: string): string[] {
+    return PublicBases.of(req).map(base => `${base}${req.baseUrl}/html-view/${id}/files/`);
   }
 
-  /** The URL of view `id`'s document: absolute when the Host allows, else the path. */
+  /**
+   * The URL of view `id`'s document. Behind a proxy, the path under the
+   * proxy's prefix, which the page resolves against whichever origin it was
+   * loaded from; served directly, absolute when the Host allows, else the path.
+   */
   static documentUrl(req: Request, id: string): string {
-    const host = HtmlViewRoutes.host(req);
     const pathname = `${req.baseUrl}/html-view/${id}/`;
-    return host === null ? pathname : `${req.protocol}://${host}${pathname}`;
+    if (PublicBases.announced(req.headers).length > 0) {
+      return `${PublicBases.pathPrefix(req.headers)}${pathname}`;
+    }
+    const [base] = PublicBases.of(req);
+    return base === undefined ? pathname : `${base}${pathname}`;
   }
 
   /** A query flag: `?await=1`, `?await=true`, `?await` alone. */
@@ -382,15 +390,6 @@ export class HtmlViewRoutes {
     return new HtmlViewError(404, 'No HTML view has this id: it was closed, let go for a newer one, or the engine restarted.', 'unknown-view');
   }
 
-  /**
-   * The request's Host when a policy's source expression can hold it (a name
-   * or an IPv4 address, and a port), else null: what a path-limited source is
-   * built on, here and for a package's pages (`routes/package-ui.ts`).
-   */
-  static host(req: Request): string | null {
-    const host = req.headers.host;
-    return typeof host === 'string' && /^[A-Za-z0-9.-]+(?::\d{1,5})?$/.test(host) ? host : null;
-  }
 
   private static confined(err: unknown): unknown {
     return err instanceof WorkspacePathError ? new HtmlViewError(403, err.message, 'outside-workspace') : err;

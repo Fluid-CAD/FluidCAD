@@ -3,7 +3,7 @@ import { HtmlDocuments } from '../html-view/html-document.ts';
 import { PackageUi, type PackageUiFile, type PackageUiRefusal } from '../packages/package-ui.ts';
 import { PackageName } from '../packages/package-name.ts';
 import { Semver } from '../packages/semver.ts';
-import { HtmlViewRoutes } from './html-view.ts';
+import { PublicBases } from '../public-base.ts';
 
 /** The path segment that names the open workspace's own package. A package's scope starts with `@`, so no package has it. */
 const WORKSPACE = 'workspace';
@@ -74,20 +74,20 @@ export class PackageUiRoutes {
    * (`@acme/nest/0.3.0/`, `workspace/`); null lends the page no files.
    */
   static isolate(req: Request, res: Response, prefix: string | null): void {
-    const base = prefix === null ? null : PackageUiRoutes.base(req, prefix);
-    for (const [name, value] of Object.entries(HtmlDocuments.headers(base))) {
+    const [base = null, ...sources] = prefix === null ? [] : PackageUiRoutes.sources(req, prefix);
+    for (const [name, value] of Object.entries(HtmlDocuments.headers(base, { sources }))) {
       res.setHeader(name, value);
     }
   }
 
   /**
-   * The absolute URL prefix of a package version's pages, as the policy's
-   * path-limited source: `http://<host>/api/package-ui/@acme/nest/0.3.0/`.
-   * Null for a Host a source expression cannot hold.
+   * The absolute URL prefixes of a package version's pages, as the policy's
+   * path-limited sources: `http://<host>/api/package-ui/@acme/nest/0.3.0/`,
+   * one per address the page goes by ({@link PublicBases}). None for a Host
+   * a source expression cannot hold.
    */
-  static base(req: Request, prefix: string): string | null {
-    const host = HtmlViewRoutes.host(req);
-    return host === null ? null : `${req.protocol}://${host}${req.baseUrl}/package-ui/${prefix}`;
+  static sources(req: Request, prefix: string): string[] {
+    return PublicBases.of(req).map(base => `${base}${req.baseUrl}/package-ui/${prefix}`);
   }
 
   /** The path under `ui/` a request names, one decoded segment each. */

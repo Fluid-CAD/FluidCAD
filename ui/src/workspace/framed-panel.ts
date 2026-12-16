@@ -1,11 +1,16 @@
+import type { LiveHighlightEntry } from '../scene/live-highlight';
+import type { SceneObjectRender, SubSelection } from '../types';
 import {
-  FRAME_API_VERSION, FRAME_EVENTS, FRAME_HELLO_TIMEOUT_MS, FRAME_KEY_MAX_CHARS, FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_PENDING,
-  FRAME_MAX_REQUESTS_PER_SECOND, FRAME_MAX_STATE_BYTES, FRAME_METHODS, FrameJson, PANEL_PERMISSIONS,
-  type FrameErrorCode, type FrameRequest, type FrameTheme, type PanelPermission,
+  FRAME_API_VERSION, FRAME_EVENTS, FRAME_HELLO_TIMEOUT_MS, FRAME_HINT_MAX_CHARS, FRAME_ID_MAX_CHARS, FRAME_KEY_MAX_CHARS,
+  FRAME_MAX_ARGS_BYTES, FRAME_MAX_HIGHLIGHTS, FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_OUT_BYTES, FRAME_MAX_PENDING,
+  FRAME_MAX_REQUESTS_PER_SECOND, FRAME_MAX_STATE_BYTES, FRAME_MESSAGE_MAX_CHARS, FRAME_METHODS, FrameJson, PANEL_PERMISSIONS,
+  type FrameErrorCode, type FrameInit, type FrameRequest, type FrameScene, type FrameTheme, type PanelPermission,
 } from './frame-bridge';
 import { FrameErrors } from './frame-errors';
 import { FrameThemes } from './frame-theme';
-import type { PanelContext, PanelInstance, PanelLayout, PanelModule } from './panel';
+import type {
+  PanelContext, PanelInstance, PanelLayout, PanelModule, PanelPickSession, PanelSceneKind, PanelSceneRender, PanelSelection,
+} from './panel';
 import { SandboxedFrame } from './sandboxed-frame';
 
 /** What a framed panel needs of the page. */
@@ -16,6 +21,16 @@ export type FramedPanelDeps = {
   permissions: readonly PanelPermission[];
   /** Where the app's theme is read and watched; default the page's own. */
   theme?: Pick<typeof FrameThemes, 'read' | 'observe'>;
+  /**
+   * `absPath` from the workspace's root, with forward slashes; null for a
+   * file that is not under it or while the root is not known. A frame is
+   * never told an absolute path.
+   */
+  relativePath(absPath: string): string | null;
+  /** The kind of scene on screen; null when there is none. */
+  sceneKind(): PanelSceneKind | null;
+  /** The facts the engine told of the scene on screen; null when it told none. */
+  sceneFacts(): readonly string[] | null;
 };
 
 /**
@@ -29,8 +44,14 @@ const VALUES_KEY = 'frame';
 /** What a handler answers: the request's result (none is null), and what the panel does once the answer is sent. */
 type FrameAnswer = { result?: unknown; after?(): void };
 
-/** What one method does, with `params` already plain JSON. It throws a {@link FrameRefusal} to refuse. */
-type FrameHandler = (panel: FramedPanel, params: unknown) => FrameAnswer | Promise<FrameAnswer>;
+/** What one method does for the frame that asked (`life`), with `params` already plain JSON. It throws a {@link FrameRefusal} to refuse. */
+type FrameHandler = (panel: FramedPanel, params: unknown, life: FrameLife) => FrameAnswer | Promise<FrameAnswer>;
+
+/** The fields a `model.highlight` entry may have: those of {@link LiveHighlightEntry}. */
+const HIGHLIGHT_FIELDS: readonly (keyof LiveHighlightEntry)[] = ['shapeId', 'kind', 'index', 'instanceId', 'color', 'dim'];
+
+/** A highlight's colour, as the viewport reads one: `#rgb` or `#rrggbb`. */
+const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 
 /** A request refused, with the code and the sentence its response carries. */
 class FrameRefusal extends Error {
@@ -49,6 +70,20 @@ type FrameLife = {
   /** The second being counted for the request rate, and the requests in it. */
   windowStart: number;
   windowCount: number;
+  /** Aborts the queries the frame is waiting on. */
+  readonly queries: AbortController;
+  /** The pick of the model the frame holds, under the number the frame knows it by. */
+  pick: { id: number; session: PanelPickSession } | null;
+  /** The number of the last pick the frame started. */
+  picks: number;
+  /** The frame lit something on the model. */
+  lit: boolean;
+  /** The session values the frame's client holds, as JSON: what `init` or the last `session` event carried, and what it set since. */
+  sessionTold: string;
+  /** What the frame was last told is under the pointer. */
+  hover: string | null;
+  /** Stops the selection being told to the frame; null when the panel may not see it. */
+  stopSelection: (() => void) | null;
 };
 
 /**
@@ -67,6 +102,15 @@ type FrameLife = {
  * be plain JSON of a bounded size, which each method then checks field by
  * field. Every request that passes the token gets exactly one response.
  * Events go through {@link FRAME_EVENTS} the same way.
+ *
+ * What the frame is told of the model is plain data made here, field by
+ * field, and copied once more on its way out ({@link FrameJson}): no object
+ * of the page's crosses, and of a render only each row's id, type, name and
+ * parent. What only some panels may know is not made for the others: a
+ * panel without `selection` never listens to the selection.
+ *
+ * What the frame holds of the model (a pick, a light, queries it waits on)
+ * ends with the frame, whatever takes it down.
  *
  * The frame exists only while the panel is open: a closed panel runs none
  * of the package's code. What the page wants kept, it keeps through
@@ -108,8 +152,100 @@ export class FramedPanel implements PanelInstance {
       panel.panel.state.set(VALUES_KEY, FramedPanel.withValue('state.set', panel.values(panel.panel.state), params));
       return {};
     },
-    'session.set': (panel, params) => {
-      panel.panel.session.set(VALUES_KEY, FramedPanel.withValue('session.set', panel.values(panel.panel.session), params));
+    'session.set': (panel, params, life) => {
+      const next = FramedPanel.withValue('session.set', panel.values(panel.panel.session), params);
+      panel.panel.session.set(VALUES_KEY, next);
+      // The frame's client holds the same now: nothing to tell it at the next render of this file.
+      life.sessionTold = JSON.stringify(next);
+      return {};
+    },
+    'outputs.open': (panel, params) => {
+      const { id, args } = FramedPanel.record(params, ['id', 'args']);
+      if (!FramedPanel.isId(id)) {
+        throw new FrameRefusal('bad-params', `outputs.open: "id" is a string of 1 to ${FRAME_ID_MAX_CHARS} characters.`);
+      }
+      if (args !== undefined && (!FramedPanel.isRecord(args) || FrameJson.size(args, FRAME_MAX_ARGS_BYTES) < 0)) {
+        throw new FrameRefusal('bad-params', `outputs.open: "args" is an object of at most ${FRAME_MAX_ARGS_BYTES} bytes.`);
+      }
+      panel.panel.outputs.open(id, args as Record<string, unknown> | undefined);
+      return {};
+    },
+    'data.query': async (panel, params, life) => {
+      const record = FramedPanel.record(params, ['provider', 'args']);
+      const { provider, args } = record;
+      if (!FramedPanel.isId(provider)) {
+        throw new FrameRefusal('bad-params', `data.query: "provider" is a string of 1 to ${FRAME_ID_MAX_CHARS} characters.`);
+      }
+      if (args !== undefined && FrameJson.size(args, FRAME_MAX_ARGS_BYTES) < 0) {
+        throw new FrameRefusal('bad-params', `data.query: "args" is at most ${FRAME_MAX_ARGS_BYTES} bytes.`);
+      }
+      let answer: unknown;
+      try {
+        answer = await panel.panel.data.query(provider, args, life.queries.signal);
+      } catch (err) {
+        // The engine's own sentence: arguments the provider refuses, an id nobody registered.
+        const reason = err instanceof Error && err.message !== '' ? err.message : `The engine could not answer "${provider}".`;
+        throw new FrameRefusal('failed', reason.slice(0, FRAME_MESSAGE_MAX_CHARS));
+      }
+      return { result: answer ?? null };
+    },
+    'selection.get': (panel, params) => {
+      if (params !== null) {
+        throw new FrameRefusal('bad-params', 'selection.get takes no params.');
+      }
+      return { result: FramedPanel.selectionOf(panel.panel.selection.get()) };
+    },
+    'selection.clear': (panel, params) => {
+      if (params !== null) {
+        throw new FrameRefusal('bad-params', 'selection.clear takes no params.');
+      }
+      panel.panel.selection.clear();
+      return {};
+    },
+    'model.highlight': (panel, params, life) => {
+      const entries = FramedPanel.highlights(FramedPanel.record(params, ['entries']).entries);
+      // An entry that names nothing of the scene on screen lights nothing, and is answered as any other: what the scene holds is not told here.
+      panel.panel.model.highlight(entries);
+      life.lit = entries.length > 0;
+      return {};
+    },
+    'model.pick': (panel, params, life) => {
+      const { hint } = FramedPanel.record(params, ['hint']);
+      const text = typeof hint === 'string' ? FramedPanel.oneLine(hint).slice(0, FRAME_HINT_MAX_CHARS) : '';
+      if (text === '') {
+        throw new FrameRefusal('bad-params', 'model.pick: "hint" is the line shown over the model, a string that is not empty.');
+      }
+      // One pick a frame: the one it held ends.
+      FramedPanel.endPick(life);
+      life.picks += 1;
+      const id = life.picks;
+      const session = panel.panel.model.pick({
+        // Under the panel's name, so the line over the model says who asks.
+        hint: `${panel.panel.spec.title}: ${text}`,
+        onPick: (pick) => {
+          if (life.pick?.id === id) {
+            panel.tell('pick', { pick: id, shapeId: FramedPanel.text(pick.shapeId), sub: FramedPanel.subOf(pick.sub) });
+          }
+        },
+        onCancel: () => {
+          if (life.pick?.id === id) {
+            life.pick = null;
+            panel.tell('pick-cancelled', { pick: id });
+          }
+        },
+      });
+      life.pick = { id, session };
+      return { result: { pick: id } };
+    },
+    'model.endPick': (_panel, params, life) => {
+      const { pick } = FramedPanel.record(params, ['pick']);
+      if (!Number.isSafeInteger(pick) || (pick as number) < 1 || (pick as number) > life.picks) {
+        throw new FrameRefusal('bad-params', 'model.endPick: "pick" is not a pick this panel started.');
+      }
+      // A pick that ended already (Esc, a later pick) ends again without a word, as the host's does.
+      if (life.pick?.id === pick) {
+        FramedPanel.endPick(life);
+      }
       return {};
     },
   } satisfies Record<string, FrameHandler>);
@@ -130,6 +266,8 @@ export class FramedPanel implements PanelInstance {
   private layout: PanelLayout = { stacked: false };
   private helloTimer: ReturnType<typeof setTimeout> | null = null;
   private stopTheme: (() => void) | null = null;
+  /** The last render as a frame is told it, kept while the panel is closed so `init` carries it; null before the first, and always for a panel that may not read the scene. */
+  private scene: FrameScene | null = null;
 
   static module(deps: FramedPanelDeps): PanelModule<FramedPanel> {
     return { mount: context => new FramedPanel(context, deps) };
@@ -202,6 +340,54 @@ export class FramedPanel implements PanelInstance {
     this.tell('state', { state: this.values(this.panel.state) });
   }
 
+  /**
+   * A render. The frame's session values are those of the model file on
+   * screen: when the render brought another file's, the frame is told them.
+   * A panel that may read the scene keeps the render, cut down, and tells
+   * the frame.
+   */
+  onSceneRendered(render: PanelSceneRender | undefined): void {
+    const life = this.life;
+    if (life && life.token !== null) {
+      const sessionValues = this.values(this.panel.session);
+      const told = JSON.stringify(sessionValues);
+      if (told !== life.sessionTold) {
+        life.sessionTold = told;
+        this.tell('session', { sessionValues });
+      }
+    }
+    if (!this.sends('scene')) {
+      return;
+    }
+    this.scene = this.sceneOf(render);
+    this.tell('scene', this.scene);
+  }
+
+  onActiveRow(row: SceneObjectRender | null): void {
+    if (!this.sends('active-row')) {
+      return;
+    }
+    const id = FramedPanel.text(row?.id);
+    if (this.scene) {
+      this.scene = { ...this.scene, activeRow: id };
+    }
+    this.tell('active-row', id === null ? null : { id });
+  }
+
+  /** What is under the pointer in the model: told when it changes, not at every move. */
+  onModelHover(shapeId: string | null, sub: SubSelection | null): void {
+    const life = this.life;
+    if (!life || !this.sends('hover')) {
+      return;
+    }
+    const data = { shapeId: FramedPanel.text(shapeId), sub: FramedPanel.subOf(sub) };
+    const hover = JSON.stringify(data);
+    if (hover !== life.hover) {
+      life.hover = hover;
+      this.tell('hover', data);
+    }
+  }
+
   dispose(): void {
     this.takeDown();
   }
@@ -216,7 +402,10 @@ export class FramedPanel implements PanelInstance {
       return;
     }
     this.stage.classList.remove('hidden');
-    const life: FrameLife = { frame: null!, token: null, pending: 0, windowStart: 0, windowCount: 0 };
+    const life: FrameLife = {
+      frame: null!, token: null, pending: 0, windowStart: 0, windowCount: 0,
+      queries: new AbortController(), pick: null, picks: 0, lit: false, sessionTold: '', hover: null, stopSelection: null,
+    };
     life.frame = new SandboxedFrame(this.stage, {
       url: this.deps.url,
       title: this.panel.spec.title,
@@ -231,6 +420,9 @@ export class FramedPanel implements PanelInstance {
     this.life = life;
     this.helloTimer = setTimeout(() => this.stalled(life), FRAME_HELLO_TIMEOUT_MS);
     this.stopTheme = this.themes.observe(theme => this.tell('theme', FramedPanel.themeOf(theme)));
+    if (this.sends('selection')) {
+      life.stopSelection = this.panel.selection.subscribe(selection => this.tell('selection', FramedPanel.selectionOf(selection)));
+    }
   }
 
   /** The frame out of the page, and everything that waited on it or watched for it stopped. */
@@ -241,8 +433,20 @@ export class FramedPanel implements PanelInstance {
     }
     this.stopTheme?.();
     this.stopTheme = null;
-    this.life?.frame.dispose();
+    const life = this.life;
     this.life = null;
+    if (life) {
+      life.frame.dispose();
+      // What the frame held of the model goes with it: its pick, its light, the listening, the queries it waited on.
+      FramedPanel.endPick(life);
+      life.stopSelection?.();
+      life.stopSelection = null;
+      life.queries.abort();
+      if (life.lit) {
+        life.lit = false;
+        this.panel.model.highlight([]);
+      }
+    }
     this.stage.classList.add('hidden');
     // How the buttons looked was the page's doing (command.set): the next page starts with them as declared.
     for (const id of this.commandIds) {
@@ -285,7 +489,9 @@ export class FramedPanel implements PanelInstance {
       this.helloTimer = null;
     }
     life.token = crypto.randomUUID();
-    life.frame.post({
+    const sessionValues = this.values(this.panel.session);
+    life.sessionTold = JSON.stringify(sessionValues);
+    const init: FrameInit = {
       type: 'init',
       api: FRAME_API_VERSION,
       token: life.token,
@@ -294,9 +500,13 @@ export class FramedPanel implements PanelInstance {
       theme: FramedPanel.themeOf(this.themes.read()),
       layout: this.layout,
       state: this.values(this.panel.state),
-      sessionValues: this.values(this.panel.session),
+      sessionValues,
       show: { args: this.showArgs },
-    });
+    };
+    if (this.sends('scene')) {
+      init.scene = FramedPanel.plain(this.scene, FRAME_MAX_OUT_BYTES) as FrameScene | null;
+    }
+    life.frame.post(init);
   }
 
   /**
@@ -349,7 +559,9 @@ export class FramedPanel implements PanelInstance {
     life.pending += 1;
     const done = (answer: FrameAnswer) => {
       life.pending -= 1;
-      const sent = life.frame.post({ type: 'response', id, ok: true, result: answer?.result ?? null });
+      // The answer leaves as plain JSON, copied: nothing of the page's own goes with it.
+      const result = FrameJson.read(answer?.result, FRAME_MAX_OUT_BYTES);
+      const sent = result !== null && life.frame.post({ type: 'response', id, ok: true, result: result.value });
       if (!sent && life.frame.live) {
         // A result that cannot cross: the request still gets its one answer.
         refuse('failed', `${method}: the answer could not be sent.`);
@@ -367,7 +579,7 @@ export class FramedPanel implements PanelInstance {
     };
     let answer: FrameAnswer | Promise<FrameAnswer>;
     try {
-      answer = FramedPanel.HANDLERS[method](this, params.value);
+      answer = FramedPanel.HANDLERS[method](this, params.value, life);
     } catch (err) {
       fail(err);
       return;
@@ -386,14 +598,143 @@ export class FramedPanel implements PanelInstance {
    */
   private tell(name: string, data?: unknown): void {
     const life = this.life;
-    if (!life || life.token === null || !Object.hasOwn(FRAME_EVENTS, name)) {
+    if (!life || life.token === null || !this.sends(name)) {
       return;
+    }
+    if (data === undefined) {
+      life.frame.post({ type: 'event', name });
+      return;
+    }
+    // What is told leaves as plain JSON, copied; what is not, or is too long, is not told.
+    const plain = FrameJson.read(data, FRAME_MAX_OUT_BYTES);
+    if (plain !== null) {
+      life.frame.post({ type: 'event', name, data: plain.value });
+    }
+  }
+
+  /**
+   * Whether this panel's frame may be told event `name`: a row of
+   * {@link FRAME_EVENTS} whose permission the panel holds. Also what says
+   * whether the panel gathers what the event would carry at all.
+   */
+  private sends(name: string): boolean {
+    if (!Object.hasOwn(FRAME_EVENTS, name)) {
+      return false;
     }
     const needs = FRAME_EVENTS[name].permission;
-    if (needs !== null && !this.permissions.has(needs)) {
-      return;
+    return needs === null || this.permissions.has(needs);
+  }
+
+  /**
+   * A render as a frame is told it: where the file is in the workspace, the
+   * scene's kind and facts, and of each row its id, type, name and parent.
+   * Nothing else of a row is read: not its object, not its shapes, not a
+   * mesh. A scene with no part rows (an assembly) is told with its kind and
+   * facts and no rows; null when there is no scene at all.
+   */
+  private sceneOf(render: PanelSceneRender | undefined): FrameScene | null {
+    const kind = this.deps.sceneKind();
+    if (!render && kind === null) {
+      return null;
     }
-    life.frame.post(data === undefined ? { type: 'event', name } : { type: 'event', name, data });
+    const facts = this.deps.sceneFacts();
+    return {
+      filePath: render && typeof render.filePath === 'string' ? this.pathOf(render.filePath) : null,
+      kind: kind === 'part' || kind === 'assembly' ? kind : null,
+      facts: Array.isArray(facts) ? facts.filter(fact => typeof fact === 'string') : null,
+      complete: render ? render.complete === true : true,
+      activeRow: FramedPanel.text(render?.activeRow?.id),
+      rows: (render?.rows ?? []).map(row => ({
+        id: FramedPanel.text(row.id),
+        type: FramedPanel.text(row.type),
+        name: FramedPanel.text(row.name),
+        parentId: FramedPanel.text(row.parentId),
+      })),
+    };
+  }
+
+  /** A file's path from the workspace's root, as the page says it; null when the page gives none, or one that is not relative. */
+  private pathOf(absPath: string): string | null {
+    const path = this.deps.relativePath(absPath);
+    if (typeof path !== 'string' || path === '' || /^([/\\]|[A-Za-z]:)/.test(path) || path.split(/[/\\]/).includes('..')) {
+      return null;
+    }
+    return path;
+  }
+
+  /** End the pick the frame holds, if it holds one. The frame is not told: it asked, or it is gone. */
+  private static endPick(life: FrameLife): void {
+    const pick = life.pick;
+    life.pick = null;
+    pick?.session.end();
+  }
+
+  /** The entries of a `model.highlight`, each made anew of the fields {@link LiveHighlightEntry} has; refused when it is anything else. */
+  private static highlights(entries: unknown): LiveHighlightEntry[] {
+    if (!Array.isArray(entries) || entries.length > FRAME_MAX_HIGHLIGHTS) {
+      throw new FrameRefusal('bad-params', `model.highlight: "entries" is a list of at most ${FRAME_MAX_HIGHLIGHTS}.`);
+    }
+    return entries.map((entry) => {
+      const { shapeId, kind, index, instanceId, color, dim } = FramedPanel.record(entry, HIGHLIGHT_FIELDS);
+      if (!FramedPanel.isId(shapeId) || (kind !== 'face' && kind !== 'edge') || !Number.isSafeInteger(index) || (index as number) < 0) {
+        throw new FrameRefusal('bad-params', 'model.highlight: an entry is { shapeId, kind: "face" or "edge", index }, the index a whole number from 0.');
+      }
+      if (instanceId !== undefined && !FramedPanel.isId(instanceId)) {
+        throw new FrameRefusal('bad-params', 'model.highlight: "instanceId" is a string that is not empty.');
+      }
+      if (color !== undefined && (typeof color !== 'string' || !HEX_COLOR.test(color))) {
+        throw new FrameRefusal('bad-params', 'model.highlight: "color" is a hex colour, #rgb or #rrggbb.');
+      }
+      if (dim !== undefined && typeof dim !== 'boolean') {
+        throw new FrameRefusal('bad-params', 'model.highlight: "dim" is true or false.');
+      }
+      const made: LiveHighlightEntry = { shapeId, kind, index: index as number };
+      if (typeof instanceId === 'string') {
+        made.instanceId = instanceId;
+      }
+      if (typeof color === 'string') {
+        made.color = color;
+      }
+      if (typeof dim === 'boolean') {
+        made.dim = dim;
+      }
+      return made;
+    });
+  }
+
+  /** The selection as a frame is told it: each entry made anew of its three fields. */
+  private static selectionOf(selection: readonly PanelSelection[]): PanelSelection[] {
+    const told: PanelSelection[] = [];
+    for (const entry of selection) {
+      const sub = FramedPanel.subOf(entry.sub);
+      if (typeof entry.shapeId === 'string' && sub && (sub.type === 'face' || sub.type === 'edge')) {
+        told.push({ shapeId: entry.shapeId, sub: { type: sub.type, index: sub.index }, instanceId: FramedPanel.text(entry.instanceId) });
+      }
+    }
+    return told;
+  }
+
+  /** What of a shape was hit, as a frame is told it: its type and index, nothing else it carries. */
+  private static subOf(sub: SubSelection | null | undefined): { type: string; index: number } | null {
+    if (!sub || typeof sub.type !== 'string' || !Number.isSafeInteger(sub.index)) {
+      return null;
+    }
+    return { type: sub.type, index: sub.index };
+  }
+
+  /** A string as it is; anything else null. */
+  private static text(value: unknown): string | null {
+    return typeof value === 'string' ? value : null;
+  }
+
+  /** A string on one line: control characters and runs of white space are one space each, none at the ends. */
+  private static oneLine(text: string): string {
+    return text.replace(/[\u0000-\u001f\u007f-\u009f\s]+/g, ' ').trim();
+  }
+
+  /** A provider's, an output's or a shape's id: a string that is not empty and not long. */
+  private static isId(value: unknown): value is string {
+    return typeof value === 'string' && value !== '' && value.length <= FRAME_ID_MAX_CHARS;
   }
 
   /** What the frame kept through `state.set` or `session.set`: one object under {@link VALUES_KEY}, read as plain JSON; empty when there is none or it is not one. */
@@ -423,14 +764,14 @@ export class FramedPanel implements PanelInstance {
     return next;
   }
 
-  /** `params` as an object holding no key but `keys`; refused otherwise. */
+  /** `params` (or an entry of a list in it) as an object holding no key but `keys`; refused otherwise. */
   private static record(params: unknown, keys: readonly string[]): Record<string, unknown> {
     if (!FramedPanel.isRecord(params)) {
-      throw new FrameRefusal('bad-params', '"params" must be an object.');
+      throw new FrameRefusal('bad-params', 'An object was expected: "params", or an entry of a list in it.');
     }
     for (const key of Object.keys(params)) {
       if (!keys.includes(key)) {
-        throw new FrameRefusal('bad-params', `"params" has a field this method does not read: "${key.slice(0, FRAME_KEY_MAX_CHARS)}".`);
+        throw new FrameRefusal('bad-params', `A field this method does not read: "${key.slice(0, FRAME_KEY_MAX_CHARS)}".`);
       }
     }
     return params;
@@ -440,9 +781,9 @@ export class FramedPanel implements PanelInstance {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
   }
 
-  /** What a panel was opened with, as a frame may be handed it: plain JSON, or null. */
-  private static plain(value: unknown): unknown {
-    return FrameJson.read(value, FRAME_MAX_MESSAGE_BYTES)?.value ?? null;
+  /** A value as a frame may be handed it (what a panel was opened with, the last render): plain JSON of at most `maxBytes`, or null. */
+  private static plain(value: unknown, maxBytes = FRAME_MAX_MESSAGE_BYTES): unknown {
+    return FrameJson.read(value, maxBytes)?.value ?? null;
   }
 
   /** A theme's three fields and nothing else, its variables as strings. */

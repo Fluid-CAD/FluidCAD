@@ -107,12 +107,20 @@ describe('panel-client.js', () => {
     expect(ready).toEqual({
       api: 1, panel: { id: '@acme/nest:sheets', title: 'Sheets' }, permissions: [],
       theme: THEME, layout: { stacked: true }, show: { args: { part: 'p1' } },
+      // No scene:read: the host said nothing of the scene.
+      scene: null,
     });
     expect(panel.state.get('fold', false)).toBe(true);
     expect(panel.state.get('other', 'fallback')).toBe('fallback');
     expect(panel.session.get('zoom', 1)).toBe(2);
     expect(panel.theme).toEqual(THEME);
     expect(panel.layout).toEqual({ stacked: true });
+  });
+
+  it('hands on the last render init carries, for a panel with scene:read', async () => {
+    const scene = { filePath: 'parts/bracket.fluid.js', kind: 'part', facts: ['sheetMetal'], complete: true, activeRow: null, rows: [{ id: 'r1', type: 'extrude', name: 'Base', parentId: null }] };
+    tell(init({ permissions: ['scene:read'], scene }));
+    expect((await page.fluidcad!.panel.ready).scene).toEqual(scene);
   });
 
   it('takes the first init only: a second cannot change the token', async () => {
@@ -264,6 +272,14 @@ describe('panel-client.js', () => {
     tell(envelope({ type: 'event', name: 'state', data: { state: { fold: false, side: 'left' } } }));
     expect(panel.state.get('side', null)).toBe('left');
     expect(panel.state.get('fold', null)).toBe(false);
+    // Another model file on screen: the session values are that file's from then on.
+    const sessions: any[] = [];
+    panel.on('session', data => sessions.push(data));
+    expect(panel.session.get('zoom', null)).toBe(2);
+    tell(envelope({ type: 'event', name: 'session', data: { sessionValues: { side: 'top' } } }));
+    expect(panel.session.get('zoom', null)).toBeNull();
+    expect(panel.session.get('side', null)).toBe('top');
+    expect(sessions).toEqual([{ sessionValues: { side: 'top' } }]);
     // An event with no name is nothing.
     tell(envelope({ type: 'event', name: 7, data: {} }));
   });

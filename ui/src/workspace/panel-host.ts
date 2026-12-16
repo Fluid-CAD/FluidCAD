@@ -640,6 +640,7 @@ export class PanelHost {
 
   /** @internal */
   startPick(entry: HostedPanel, request: PanelPickRequest): PanelPickSession {
+    const displaced = this.picking;
     this.endPick();
     const picking = { entry, request };
     this.picking = picking;
@@ -648,6 +649,10 @@ export class PanelHost {
     this.positionHint();
     window.addEventListener('keydown', this.onKey, true);
     this.env.onPickingChange?.();
+    // Another panel's pick ended by this one is told as Esc tells it: that panel did not end it itself.
+    if (displaced && displaced.entry !== entry) {
+      displaced.request.onCancel?.();
+    }
     return {
       end: () => {
         if (this.picking === picking) {

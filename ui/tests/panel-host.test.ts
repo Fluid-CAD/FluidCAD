@@ -511,6 +511,30 @@ describe('PanelHost', () => {
     expect(host.isPicking).toBe(false);
   });
 
+  it('a pick another panel\'s pick takes the clicks from is told as Esc tells it; a panel replacing its own pick is not told', () => {
+    const { host } = mountHost();
+    sceneKind = 'assembly';
+    const steps = recorder();
+    const scrubber = recorder();
+    host.register(STEPS, steps.module).setOpen(true);
+    host.register(SCRUBBER, scrubber.module).setOpen(true);
+    const onCancel = vi.fn();
+    const first = steps.context().model.pick({ hint: 'One', onPick: vi.fn(), onCancel });
+    steps.context().model.pick({ hint: 'Two', onPick: vi.fn(), onCancel });
+    expect(onCancel).not.toHaveBeenCalled();
+    const theirs = vi.fn();
+    scrubber.context().model.pick({ hint: 'Theirs', onPick: theirs, onCancel: vi.fn() });
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    // The pick that took the clicks is armed while the other is told, and stays so whatever that panel ends.
+    first.end();
+    expect(host.isPicking).toBe(true);
+    host.handleClick('solid-2', null);
+    expect(theirs).toHaveBeenCalledTimes(1);
+    // Nothing stays armed after the test: the host listens for Esc on the window while a pick is.
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(host.isPicking).toBe(false);
+  });
+
   it('a bottom panel lies over the scene: no room taken, no splitter, no refit, and no title bar', async () => {
     const { host, refitModel } = mountHost();
     sceneKind = 'assembly';

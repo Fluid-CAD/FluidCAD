@@ -133,7 +133,7 @@ export type PanelPickRequest = {
   hint: string;
   /** A click on the model. The pick stays armed until {@link PanelPickSession.end}. */
   onPick(pick: PanelPick): void;
-  /** Esc: the host ended the pick. */
+  /** The host ended the pick: Esc, the model covered by a panel in its place, or another panel's pick taking the clicks. */
   onCancel?(): void;
 };
 

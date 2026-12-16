@@ -3,7 +3,7 @@
 // it serves under /api/package-ui/, right after bridge.js and before any of
 // the page's own scripts, and it gives the page `window.fluidcad.panel`:
 //
-//   panel.ready                    a promise of { api, panel, permissions, theme, layout, show }
+//   panel.ready                    a promise of { api, panel, permissions, theme, layout, show, scene }
 //   panel.request(method, params)  a promise of the answer; rejects with an Error carrying `code`
 //   panel.on(name, listener)       an event; returns the call that removes the listener
 //   panel.close()
@@ -12,6 +12,16 @@
 //   panel.command(id).set({ pressed, hidden })
 //   panel.theme, panel.layout      as last told
 //
+// The methods and events, and the permission each needs, are listed in
+// ui/src/workspace/frame-bridge.ts. A panel with "scene:read" asks the engine
+// with panel.request('data.query', { provider, args }), hears 'scene' and
+// 'active-row', and finds the last render in `ready`'s `scene` (null without
+// the permission). One with "selection" has 'selection.get', 'selection.clear',
+// 'model.highlight', 'model.pick' and 'model.endPick', and hears 'selection',
+// 'hover', 'pick' and 'pick-cancelled'. The session values are those of the
+// model file on screen: when another file comes on screen the host says
+// 'session', and panel.session reads that file's from then on.
+//
 // What it says to the host, with postMessage:
 //
 //   { channel: 'fluidcad-frame', version: 1, type: 'hello', api: 1 }
@@ -19,7 +29,7 @@
 //
 // and what it is told:
 //
-//   { ..., type: 'init', api, token, panel, permissions, theme, layout, state, sessionValues, show }
+//   { ..., type: 'init', api, token, panel, permissions, theme, layout, state, sessionValues, show, scene }
 //   { ..., type: 'response', id, ok: true, result }
 //   { ..., type: 'response', id, ok: false, error: { code, message } }
 //   { ..., type: 'event', name, data }
@@ -206,7 +216,8 @@
       permissions: Array.isArray(data.permissions) ? data.permissions : [],
       theme: panel.theme,
       layout: panel.layout,
-      show: record(data.show)
+      show: record(data.show),
+      scene: data.scene && typeof data.scene === 'object' ? data.scene : null
     });
   }
   function respond(data) {
@@ -231,6 +242,8 @@
       panel.layout = record(data.data);
     } else if (data.name === 'state') {
       values.state = record(record(data.data).state);
+    } else if (data.name === 'session') {
+      values.session = record(record(data.data).sessionValues);
     }
     emit(data.name, data.data);
   }

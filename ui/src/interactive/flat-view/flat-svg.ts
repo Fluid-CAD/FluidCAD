@@ -1,4 +1,5 @@
 import type { FlatBendView, FlatPatternView, FlatPoint } from '../../api';
+import { DrawingView, type DrawingBox, type DrawingPadding, type DrawingRegion } from '../../workspace/kit/drawing-view';
 
 /** A region of the flat the panes light up together: a wall or a bend, by its id. */
 export type FlatRegion = { kind: 'wall' | 'bend'; id: number };
@@ -12,7 +13,7 @@ export type FlatSvgOptions = {
 };
 
 /** The viewBox the drawing is seen through, in the flat's own unit with y down. */
-export type FlatViewBox = { x: number; y: number; width: number; height: number };
+export type FlatViewBox = DrawingBox;
 
 /** The colours of the bend lines: the legend draws the same. */
 export const FLAT_COLORS = {
@@ -32,7 +33,7 @@ const PAGE = 'var(--color-base-100, #1e1e1e)';
 const DIMENSION_DECIMALS = 2;
 
 /** Pixels kept clear round the flat when it is fitted: the height's dimension on the left, the width's and the legend below. */
-export type FlatFitPadding = { left: number; right: number; top: number; bottom: number };
+export type FlatFitPadding = DrawingPadding;
 export const FIT_PADDING: FlatFitPadding = { left: 48, right: 24, top: 24, bottom: 72 };
 
 /**
@@ -51,18 +52,7 @@ export const FIT_PADDING: FlatFitPadding = { left: 48, right: 24, top: 24, botto
 export class FlatSvg {
   /** The box the drawing area shows the whole flat in, its pixels `pad` clear of the flat on each side. */
   static fitBox(view: FlatPatternView, pixels: { width: number; height: number }, pad: FlatFitPadding = FIT_PADDING): FlatViewBox {
-    const width = Math.max(view.size?.width ?? 1, 1e-6);
-    const height = Math.max(view.size?.height ?? 1, 1e-6);
-    const pxWidth = pixels.width > 0 ? pixels.width : 600;
-    const pxHeight = pixels.height > 0 ? pixels.height : 400;
-    // The room the drawing has once the dimensions and the legend have theirs, in pixels.
-    const roomX = Math.max(pxWidth - pad.left - pad.right, 24);
-    const roomY = Math.max(pxHeight - pad.top - pad.bottom, 24);
-    const unitsPerPixel = Math.max(width / roomX, height / roomY);
-    // Centred in that room; the box is the whole drawing area (the SVG's y runs down, the flat from 0 to its height).
-    const x = -pad.left * unitsPerPixel - (roomX * unitsPerPixel - width) / 2;
-    const y = -pad.top * unitsPerPixel - (roomY * unitsPerPixel - height) / 2;
-    return { x, y, width: pxWidth * unitsPerPixel, height: pxHeight * unitsPerPixel };
+    return DrawingView.fitBox({ width: view.size?.width ?? 1, height: view.size?.height ?? 1 }, pixels, pad);
   }
 
   /** The flat, its regions, outline, cuts, bend lines and (when asked) extents. */
@@ -158,14 +148,12 @@ export class FlatSvg {
 
   /** The region under a pointer: the region path an event landed on, else null. */
   static regionOf(target: EventTarget | null): FlatRegion | null {
-    const el = target as Element | null;
-    const path = el?.closest?.('[data-region]');
-    if (!path) {
-      return null;
-    }
-    const kind = path.getAttribute('data-region');
-    const id = Number(path.getAttribute('data-id'));
-    return (kind === 'wall' || kind === 'bend') && Number.isInteger(id) ? { kind, id } : null;
+    return FlatSvg.flatRegion(DrawingView.regionOf(target));
+  }
+
+  /** A region of the drawing as the flat's: a wall or a bend, else null. */
+  static flatRegion(region: DrawingRegion | null): FlatRegion | null {
+    return region && (region.kind === 'wall' || region.kind === 'bend') ? { kind: region.kind, id: region.id } : null;
   }
 
   /** A length as the drawing writes it: two decimals, trailing zeros dropped. */

@@ -1,7 +1,8 @@
 import type { FlatBendView, FlatPatternView } from '../../api';
 import { ScrollEdgeFade } from '../../ui/scroll-edge-fade';
+import { DrawingView } from '../../workspace/kit/drawing-view';
 import type { PanelSpec, PanelSurface } from '../../workspace/panel';
-import { FLAT_COLORS, FlatSvg, type FlatRegion, type FlatViewBox } from './flat-svg';
+import { FIT_PADDING, FLAT_COLORS, FlatSvg, type FlatRegion } from './flat-svg';
 
 /** What the pane asks of whoever owns it. */
 export type FlatViewPaneEvents = {
@@ -70,10 +71,8 @@ export class FlatViewPane {
   private readonly messageRow: HTMLDivElement;
   private readonly noticeRow: HTMLDivElement;
   private readonly body: HTMLDivElement;
-  private readonly drawing: HTMLDivElement;
-  private readonly svg: SVGSVGElement;
-  private readonly geometryLayer: SVGGElement;
-  private readonly labelLayer: SVGGElement;
+  /** The flat itself: the view that pans, zooms and fits it, in the drawing element under the legend and the cards. */
+  private readonly drawing: DrawingView;
   private readonly legend: HTMLDivElement;
   private readonly errorCard: HTMLDivElement;
   private readonly emptyCard: HTMLDivElement;
@@ -88,12 +87,8 @@ export class FlatViewPane {
   private faceSet = false;
   private extents = true;
   private highlight: FlatRegion | null = null;
-  private box: FlatViewBox | null = null;
-  /** The view box was moved by hand: a new render keeps it rather than fitting again. */
-  private moved = false;
   private collapsed = false;
   private stacked = false;
-  private drag: { x: number; y: number; box: FlatViewBox; pointer: number } | null = null;
 
   constructor(private readonly surface: PanelSurface, private readonly events: FlatViewPaneEvents = {}) {
     this.root = surface.root;
@@ -115,11 +110,7 @@ export class FlatViewPane {
       <div data-ref="message" class="hidden px-3 py-1.5 text-xs text-error border-b border-base-content/10"></div>
       <div data-ref="notice" class="hidden px-3 py-1.5 text-xs text-warning border-b border-base-content/10"></div>
       <div data-ref="body" class="flex-1 min-h-0 flex flex-col">
-        <div data-ref="drawing" class="relative flex-1 min-h-[120px] min-w-0 overflow-hidden cursor-grab">
-          <svg data-ref="svg" class="absolute inset-0 w-full h-full text-base-content" xmlns="http://www.w3.org/2000/svg">
-            <g data-ref="geometry"></g>
-            <g data-ref="labels"></g>
-          </svg>
+        <div data-ref="drawing" class="relative flex-1 min-h-[120px] min-w-0 overflow-hidden">
           <div data-ref="legend" class="absolute left-2 bottom-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-base-content/70 bg-base-100/80 rounded px-2 py-1 pointer-events-none">
             <span class="inline-flex items-center gap-1"><svg width="18" height="6"><line x1="0" y1="3" x2="18" y2="3" stroke="${FLAT_COLORS.up}" stroke-width="2"/></svg>Up</span>
             <span class="inline-flex items-center gap-1"><svg width="18" height="6"><line x1="0" y1="3" x2="18" y2="3" stroke="${FLAT_COLORS.down}" stroke-width="2" stroke-dasharray="5 3"/></svg>Down</span>
@@ -152,10 +143,11 @@ export class FlatViewPane {
     this.messageRow = ref('message');
     this.noticeRow = ref('notice');
     this.body = ref('body');
-    this.drawing = ref('drawing');
-    this.svg = ref('svg');
-    this.geometryLayer = ref('geometry');
-    this.labelLayer = ref('labels');
+    // The fit leaves room for the height's dimension on the left, and the width's and the legend below.
+    this.drawing = new DrawingView(ref<HTMLElement>('drawing'), {
+      padding: FIT_PADDING,
+      onHover: region => this.events.onHover?.(FlatSvg.flatRegion(region)),
+    });
     this.legend = ref('legend');
     this.errorCard = ref('error');
     this.emptyCard = ref('empty');
@@ -180,7 +172,6 @@ export class FlatViewPane {
       this.setTableCollapsed(!this.collapsed);
       this.events.onTableCollapsed?.(this.collapsed);
     });
-    this.bindDrawing();
   }
 
   get visible(): boolean {
@@ -203,7 +194,7 @@ export class FlatViewPane {
     this.views = views;
     this.view = views.find(view => view.shapeId === shapeId) ?? views[0] ?? null;
     if (!previous || !this.view || previous.shapeId !== this.view.shapeId || !FlatViewPane.sameSize(previous, this.view)) {
-      this.moved = false;
+      this.drawing.resetView();
     }
     this.renderPartSelect();
     this.renderChrome();
@@ -277,7 +268,7 @@ export class FlatViewPane {
     if (changed) {
       this.renderTable();
     }
-    this.moved = false;
+    this.drawing.resetView();
     this.draw();
   }
 
@@ -294,15 +285,12 @@ export class FlatViewPane {
 
   /** Fit the whole flat to the drawing area. */
   fit(): void {
-    this.moved = false;
+    this.drawing.resetView();
     this.draw();
   }
 
   /** Draw again at the pane's size: after the layout moved it. */
   relayout(): void {
-    if (!this.moved) {
-      this.box = null;
-    }
     this.draw();
   }
 
@@ -432,105 +420,33 @@ export class FlatViewPane {
       this.root.querySelector('[data-ref="error-hint"]')!.textContent = view.error.hint ?? '';
     }
     if (!view || view.error || !view.size) {
-      this.geometryLayer.innerHTML = '';
-      this.labelLayer.innerHTML = '';
+      this.drawing.setContent(null);
       return;
     }
-    const rect = this.drawing.getBoundingClientRect();
-    if (!this.moved || !this.box) {
-      this.box = FlatSvg.fitBox(view, { width: rect.width, height: rect.height });
-    }
-    this.applyBox();
-    this.drawGeometry();
+    // Fitted to the drawing element as it is now, unless the user moved the view.
+    this.drawing.setContent({
+      size: view.size,
+      geometry: FlatSvg.geometry(view, { extents: this.extents, highlight: this.highlight }),
+      labels: scale => FlatSvg.labels(view, scale, this.highlight),
+    });
   }
 
+  /** The flat's first layer again, the view as it is: the extents or the lit region changed. */
   private drawGeometry(): void {
     const view = this.view;
     if (!view || view.error || !view.size || !this.visible) {
       return;
     }
-    this.geometryLayer.innerHTML = FlatSvg.geometry(view, { extents: this.extents, highlight: this.highlight });
+    this.drawing.setGeometry(FlatSvg.geometry(view, { extents: this.extents, highlight: this.highlight }));
   }
 
-  private applyBox(): void {
-    const box = this.box!;
-    this.svg.setAttribute('viewBox', `${box.x} ${box.y} ${box.width} ${box.height}`);
-    this.svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
-    this.drawLabels();
-  }
-
+  /** The labels again, the view as it is: the lit bend's tag changed. */
   private drawLabels(): void {
     const view = this.view;
-    if (!view || !this.box) {
+    if (!view) {
       return;
     }
-    const rect = this.drawing.getBoundingClientRect();
-    const scale = rect.width > 0 && rect.height > 0
-      ? Math.max(this.box.width / rect.width, this.box.height / rect.height)
-      : this.box.width / 600;
-    this.labelLayer.innerHTML = FlatSvg.labels(view, scale, this.highlight);
-  }
-
-  private bindDrawing(): void {
-    this.svg.addEventListener('pointermove', (event) => {
-      if (this.drag) {
-        const rect = this.drawing.getBoundingClientRect();
-        const scale = Math.max(this.drag.box.width / rect.width, this.drag.box.height / rect.height);
-        this.box = {
-          ...this.drag.box,
-          x: this.drag.box.x - (event.clientX - this.drag.x) * scale,
-          y: this.drag.box.y - (event.clientY - this.drag.y) * scale,
-        };
-        this.moved = true;
-        this.applyBox();
-        return;
-      }
-      this.events.onHover?.(FlatSvg.regionOf(event.target));
-    });
-    this.svg.addEventListener('pointerleave', () => {
-      if (!this.drag) {
-        this.events.onHover?.(null);
-      }
-    });
-    this.svg.addEventListener('pointerdown', (event) => {
-      if (event.button !== 0 || !this.box) {
-        return;
-      }
-      this.drag = { x: event.clientX, y: event.clientY, box: { ...this.box }, pointer: event.pointerId };
-      this.svg.setPointerCapture?.(event.pointerId);
-      this.drawing.classList.add('cursor-grabbing');
-    });
-    const release = (event: PointerEvent) => {
-      if (this.drag?.pointer === event.pointerId) {
-        this.svg.releasePointerCapture?.(event.pointerId);
-        this.drag = null;
-        this.drawing.classList.remove('cursor-grabbing');
-      }
-    };
-    this.svg.addEventListener('pointerup', release);
-    this.svg.addEventListener('pointercancel', release);
-    this.svg.addEventListener('wheel', (event) => {
-      if (!this.box) {
-        return;
-      }
-      event.preventDefault();
-      const rect = this.drawing.getBoundingClientRect();
-      const factor = Math.exp(event.deltaY * 0.0015);
-      const scale = Math.max(this.box.width / rect.width, this.box.height / rect.height);
-      // The point under the pointer stays put.
-      const offsetX = (rect.width * scale - this.box.width) / 2;
-      const offsetY = (rect.height * scale - this.box.height) / 2;
-      const px = this.box.x - offsetX + (event.clientX - rect.left) * scale;
-      const py = this.box.y - offsetY + (event.clientY - rect.top) * scale;
-      this.box = {
-        x: px - (px - this.box.x) * factor,
-        y: py - (py - this.box.y) * factor,
-        width: this.box.width * factor,
-        height: this.box.height * factor,
-      };
-      this.moved = true;
-      this.applyBox();
-    }, { passive: false });
+    this.drawing.setLabels(scale => FlatSvg.labels(view, scale, this.highlight));
   }
 
   private static sameSize(a: FlatPatternView, b: FlatPatternView): boolean {

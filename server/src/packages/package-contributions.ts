@@ -127,6 +127,13 @@ export class PackageContributions {
 
   /** The folder a package keeps its pages and their files in. */
   static readonly UI_FOLDER = 'ui';
+  /**
+   * The name directly under {@link UI_FOLDER} that is FluidCAD's: every
+   * panel page finds FluidCAD's own files there, beside its own (the panel
+   * kit's stylesheet, `ui/_fluidcad/panel-kit.css`). A package ships nothing
+   * by that name, in any case, and names nothing under it.
+   */
+  static readonly UI_RESERVED = '_fluidcad';
   /** The longest a panel's title may be. */
   static readonly TITLE_LENGTH = 60;
   /** The longest a toolbar group's name may be. */
@@ -186,6 +193,13 @@ export class PackageContributions {
     const segments = value.split('/');
     return segments.length >= 2 && segments[0] === PackageContributions.UI_FOLDER
       && segments.every((segment) => segment !== '' && segment !== '.' && segment !== '..');
+  }
+
+  /** Whether a package path is, or is under, {@link UI_RESERVED}: `ui/_fluidcad`, `ui/_FluidCAD/x.css`. */
+  static isReservedUiPath(value: string): boolean {
+    const segments = value.split('/');
+    return segments.length >= 2 && segments[0] === PackageContributions.UI_FOLDER
+      && segments[1].toLowerCase() === PackageContributions.UI_RESERVED;
   }
 
   /**
@@ -752,6 +766,9 @@ export class PackageContributions {
     }
     if (!PackageContributions.isUiPath(value)) {
       return `${JSON.stringify(value)} that is not a path under ${PackageContributions.UI_FOLDER}/ (as "${PackageContributions.UI_FOLDER}/…", without "..")`;
+    }
+    if (PackageContributions.isReservedUiPath(value)) {
+      return `${JSON.stringify(value)} under ${PackageContributions.UI_FOLDER}/${PackageContributions.UI_RESERVED}/, a name that is FluidCAD's`;
     }
     if (!pattern.test(value)) {
       return `${JSON.stringify(value)} that is not ${kind}`;

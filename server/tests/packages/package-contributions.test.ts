@@ -140,6 +140,22 @@ describe('PackageContributions.parse: the author\'s block', () => {
       .toBe('whose command "nest" has an "icon" "ui/icons/nest.html" that is not an .svg or .png image');
   });
 
+  it('refuses an entry or icon under ui/_fluidcad/, in any case: the name is FluidCAD\'s', () => {
+    const reserved = (path: string) => `${JSON.stringify(path)} under ui/_fluidcad/, a name that is FluidCAD's`;
+    expect(problem((b) => { b.panels[0].entry = 'ui/_fluidcad/sheets.html'; })).toBe(`whose panel "sheets" has an "entry" ${reserved('ui/_fluidcad/sheets.html')}`);
+    expect(problem((b) => { b.panels[0].entry = 'ui/_FluidCAD/pages/sheets.html'; })).toBe(`whose panel "sheets" has an "entry" ${reserved('ui/_FluidCAD/pages/sheets.html')}`);
+    expect(problem((b) => { b.panels[0].icon = 'ui/_fluidcad/sheets.svg'; })).toBe(`whose panel "sheets" has an "icon" ${reserved('ui/_fluidcad/sheets.svg')}`);
+    expect(problem((b) => { b.panels[0].commands[0].icon = 'ui/_fluidcad/fit.svg'; }))
+      .toBe(`whose panel "sheets" has a button "fit" with an "icon" ${reserved('ui/_fluidcad/fit.svg')}`);
+    expect(problem((b) => { b.commands[0].icon = 'ui/_fluidcad/nest.svg'; })).toBe(`whose command "nest" has an "icon" ${reserved('ui/_fluidcad/nest.svg')}`);
+    // Deeper down, or as part of a longer name, it is the package's own.
+    const block = nest();
+    block.panels[0].entry = 'ui/pages/_fluidcad/sheets.html';
+    block.panels[0].icon = 'ui/_fluidcad-icons/sheets.svg';
+    block.commands[0].icon = 'ui/_fluidcad.svg';
+    expect(PackageContributions.parse(block)).not.toHaveProperty('problem');
+  });
+
   it('refuses a slot other than split or full: the bottom slot is not offered to packages', () => {
     expect(problem((b) => { b.panels[0].slot = 'bottom'; }))
       .toBe('whose panel "sheets" has a "slot" "bottom" that is not one of: split, full');
@@ -392,6 +408,12 @@ describe('PackageContributions.read: an installed manifest', () => {
     expect(read.commands).toEqual([{ id: 'dxf', title: 'Export sheets', run: { output: 'flat-pattern' } }]);
   });
 
+  it('drops a panel whose page is under ui/_fluidcad/, which is never the package\'s to serve', () => {
+    const block = nest();
+    block.panels.push({ id: 'stock', title: 'Stock', entry: 'ui/_fluidcad/stock.html' });
+    expect(PackageContributions.read(block).panels.map((panel) => panel.id)).toEqual(['sheets']);
+  });
+
   it('drops an unknown or reserved permission, so an older engine grants less', () => {
     expect(PackageContributions.read({ permissions: ['scene:read', 'network', 'clipboard', 7, 'scene:read'] }).permissions).toEqual(['scene:read']);
   });
@@ -413,6 +435,16 @@ describe('PackageContributions: keys, paths and the files a set names', () => {
     expect(PackageContributions.keyOf('@acme/nest', 'sheets')).toBe(FeatureKey.of('@acme/nest', 'sheets'));
     expect(PackageContributions.parseKey('@acme/nest:sheets')).toEqual(FeatureKey.parse('@acme/nest:sheets'));
     expect(PackageContributions.parseKey('sheets')).toEqual({ packageName: null, id: 'sheets' });
+  });
+
+  it('names the folder of ui/ that is FluidCAD\'s, and tells a path under it, in any case', () => {
+    expect(PackageContributions.UI_RESERVED).toBe('_fluidcad');
+    for (const path of ['ui/_fluidcad', 'ui/_fluidcad/panel-kit.css', 'ui/_FLUIDCAD/a/b.svg']) {
+      expect(PackageContributions.isReservedUiPath(path), path).toBe(true);
+    }
+    for (const path of ['ui/sheets.html', 'ui/lib/_fluidcad/x.css', 'ui/_fluidcad.css', '_fluidcad/panel-kit.css', 'docs/_fluidcad/x.md', 'ui']) {
+      expect(PackageContributions.isReservedUiPath(path), path).toBe(false);
+    }
   });
 
   it('names the facts the engine tells of every scene', () => {

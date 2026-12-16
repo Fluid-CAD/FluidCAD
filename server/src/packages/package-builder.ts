@@ -101,7 +101,7 @@ export type PackWarning = {
  * - `outside-layout`: a shipped module outside the three folders, or a script in `docs/`;
  * - `docs-file`: a file in `docs/` that is neither a markdown page nor an image;
  * - `docs-too-large`: a doc page, a doc image or the whole of `docs/` over its cap;
- * - `ui-file`: a file in `ui/` of a type a panel's page cannot load;
+ * - `ui-file`: a file in `ui/` of a type a panel's page cannot load, or by the name that is FluidCAD's (`ui/_fluidcad`);
  * - `ui-too-large`: a file in `ui/`, or the whole of it, over its cap.
  * Three more name what the author must do before packing again, for a page
  * that offers the step (the Publish dialog, ui-packages-plan N3/N4):
@@ -198,10 +198,12 @@ export async function packPackage(inputs: PackPackageInputs): Promise<PackPackag
  *    packing engine when that one, older still, evaluated them.
  * 10. every page and icon the block's panels and commands name
  *    (`PackageContributions`) is a file under `ui/` that stays inside it
- *    once links are resolved; and `ui/`, which ships whole at its workspace
- *    paths, holds only the types a page loads (`ui-file`), none leading
- *    outside the workspace, each file at most 4 MB and the folder at most
- *    16 MB and 500 files (`ui-too-large`). No module of the three folders
+ *    once links are resolved, none under `ui/_fluidcad/`; and `ui/`, which
+ *    ships whole at its workspace paths, holds nothing named `_fluidcad` in
+ *    any case, a name that is FluidCAD's, and only the types a page loads
+ *    (both `ui-file`), none leading outside the workspace, each file at
+ *    most 4 MB and the folder at most 16 MB and 500 files
+ *    (`ui-too-large`). No module of the three folders
  *    imports a file of `ui/` (check 5's `outside-layout`): engine code and
  *    page code do not import each other. A package with panels records the
  *    panel API it is packed against (`panelApi`), and its `minEngine` is no
@@ -849,6 +851,12 @@ export class PackageBuilder {
             'Declare the panel under "panels" in the package block, or remove the folder.',
         }],
       };
+    }
+
+    // Every page finds FluidCAD's own files under this name: a package's would never be served.
+    const reserved = PackageLayout.reservedUiEntry(this.workspace);
+    if (reserved !== null) {
+      throw new PackageBuildError(PackageLayout.describeUiReserved(reserved), 'ui-file');
     }
 
     let realWorkspace: string;

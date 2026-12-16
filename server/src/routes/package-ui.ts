@@ -17,6 +17,7 @@ const WORKSPACE = 'workspace';
  * |---|---|
  * | `GET /api/package-ui/@scope/name/<version>/<path>` | the file `ui/<path>` of an installed package the panel catalog lists: one the project pins, at that version, or the library's newest of one it does not pin |
  * | `GET /api/package-ui/workspace/<path>` | the file `ui/<path>` of the open workspace when it is a package that declares a panel, read from disk on every request: the author's page before it is packed |
+ * | `GET /api/package-ui/<package>/_fluidcad/panel-kit.css` | for either of the above (`@scope/name/<version>` or `workspace`): the panel kit's stylesheet, which FluidCAD lends every page beside its own files (`PanelKit`), served as they are; `_fluidcad/` is never the package's own |
  *
  * Which file a request names, and whether it is served at all, is
  * `PackageUi`'s to say. A page goes out with the bridge first in it, then

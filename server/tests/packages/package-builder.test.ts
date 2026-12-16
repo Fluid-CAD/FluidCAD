@@ -1146,6 +1146,39 @@ describe('what pack refuses in ui/ and in the block\'s panels', () => {
     expect(error.message).toContain('ui/tools/nest.exe can\'t ship');
   });
 
+  it('anything named _fluidcad in ui/, a folder or a file, in any case: ui-file, the name being FluidCAD\'s', async () => {
+    writePanel();
+    write('ui/_fluidcad/panel-kit.css', 'body { margin: 0; }\n');
+    const folder = await refused();
+    expect(folder.code).toBe('ui-file');
+    expect(folder.message).toBe(PackageLayout.describeUiReserved('ui/_fluidcad'));
+    expect(folder.message).toBe('ui/_fluidcad can\'t ship: ui/_fluidcad is FluidCAD\'s, where every panel\'s page finds the files FluidCAD lends it (its stylesheet, ui/_fluidcad/panel-kit.css). Rename it.');
+
+    fs.rmSync(at('ui/_fluidcad'), { recursive: true });
+    write('ui/_FluidCAD', 'x');
+    const file = await refused();
+    expect(file.code).toBe('ui-file');
+    expect(file.message).toBe(PackageLayout.describeUiReserved('ui/_FluidCAD'));
+
+    // Deeper down, the name is the package's own.
+    fs.rmSync(at('ui/_FluidCAD'));
+    write('ui/lib/_fluidcad/theme.css', 'p { margin: 0; }\n');
+    const { manifest } = await pack();
+    expect(manifest.files).toContain('ui/lib/_fluidcad/theme.css');
+  });
+
+  it('a page or an icon named under ui/_fluidcad/: bad-config, before the folder is read', async () => {
+    writePanel((block) => { block.panels[0].entry = 'ui/_fluidcad/sheets.html'; });
+    const entry = await refused();
+    expect(entry.code).toBe('bad-config');
+    expect(entry.message).toBe('fluidcad.json has a "package" whose panel "sheets" has an "entry" "ui/_fluidcad/sheets.html" under ui/_fluidcad/, a name that is FluidCAD\'s. Fix it, then try again.');
+
+    writePanel((block) => { block.commands[0].icon = 'ui/_fluidcad/nest.svg'; });
+    const icon = await refused();
+    expect(icon.code).toBe('bad-config');
+    expect(icon.message).toContain('"ui/_fluidcad/nest.svg" under ui/_fluidcad/, a name that is FluidCAD\'s');
+  });
+
   it('a page script that imports a Node built-in: ui-file, before the installer would refuse it', async () => {
     writePanel();
     write('ui/sheets.js', "import { readFileSync } from 'fs';\ndocument.body.textContent = 'Sheets';\n");

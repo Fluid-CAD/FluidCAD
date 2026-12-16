@@ -120,3 +120,20 @@ export const DEFAULT_ICON_SRC = iconUrl('solid');
  * so a missing default can't trigger an infinite loop.
  */
 export const ICON_IMG_FALLBACK = `onerror="this.onerror=null;this.src='${DEFAULT_ICON_SRC}'"`;
+
+/**
+ * An icon `<img>` built in code: a picture a package gives (a panel's, a
+ * command's), set only as the image's source and never as markup. A
+ * picture that does not load shows the default icon instead, once.
+ */
+export function iconImage(src: string, className: string): HTMLImageElement {
+  const img = document.createElement('img');
+  img.src = src;
+  img.alt = '';
+  img.draggable = false;
+  img.className = className;
+  img.addEventListener('error', () => {
+    img.src = DEFAULT_ICON_SRC;
+  }, { once: true });
+  return img;
+}

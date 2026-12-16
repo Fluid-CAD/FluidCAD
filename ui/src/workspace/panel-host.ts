@@ -1,5 +1,6 @@
 import type { LiveHighlight } from '../scene/live-highlight';
 import type { SubSelection } from '../types';
+import type { RailPanelButton } from '../ui/panel-rail';
 import type { CommandHandle, CommandRegistry, CommandSpec } from './commands';
 import { PanelFrame } from './panel-frame';
 import type {
@@ -82,6 +83,19 @@ export type PanelHostEnv = {
    * render named.
    */
   filePath?: () => string | null;
+  /**
+   * The page's side rail. Given, a panel that asks for one
+   * ({@link PanelSpec.rail}) has a button there while it is registered.
+   */
+  rail?: PanelRailHost;
+};
+
+/** The side rail, as the host puts its panels' buttons on it ({@link PanelHostEnv.rail}). */
+export type PanelRailHost = {
+  /** Add a panel's button; returns its removal. */
+  addPanel(button: RailPanelButton): () => void;
+  /** Read every button's state again: a panel opened or closed, a render changed what the panels wait on. */
+  sync(): void;
 };
 
 /** The page's toolbar, as a `full` panel takes it over ({@link PanelHostEnv.toolbar}). */
@@ -126,7 +140,7 @@ export const STACK_BELOW_PX = 1100;
 /** The splitter's thickness. */
 const SPLITTER_PX = 6;
 /** The model's share of the width side by side, and of the height stacked. */
-const DEFAULT_SPLIT = { ratio: 0.55, stackedRatio: 0.58 };
+export const DEFAULT_SPLIT = { ratio: 0.55, stackedRatio: 0.58 };
 /** How far the splitter goes either way: neither side gets less than this share. */
 const MIN_SHARE = 0.22;
 /** Over the scene and its overlays; under the bottom slot and the dialogs. */
@@ -225,6 +239,11 @@ const FULL_FLAG = 'panelFull';
  * ({@link openForDocument}) and leaving the tab closes it again
  * ({@link leaveDocument}): the tab, not the workspace's memory, holds such
  * a panel open.
+ *
+ * A panel may be registered at any time: one registered after a render is
+ * told of that render at once, as the others were, and one left open in
+ * the workspace opens as soon as its memory is read. A panel that asks for
+ * it has a button in the side rail ({@link PanelSpec.rail}).
  */
 export class PanelHost {
   private readonly entries: HostedPanel[] = [];
@@ -241,6 +260,8 @@ export class PanelHost {
   private sceneFile: string | null = null;
   /** The document whose tab is active, while its kind's panel is one of the host's. */
   private document: HeldDocument | null = null;
+  /** The last render the panels were told of; null before the first. */
+  private rendered: { render: PanelSceneRender | undefined } | null = null;
   private readonly onKey = (event: KeyboardEvent) => {
     if (event.key === 'Escape' && this.picking) {
       event.preventDefault();
@@ -288,6 +309,11 @@ export class PanelHost {
     }
     this.entries.push(entry);
     entry.instance = module.mount(entry.context());
+    // Registered after a render: told of it as the panels registered before were.
+    if (this.rendered) {
+      entry.instance.onSceneRendered?.(this.rendered.render);
+    }
+    this.addRailButton(entry);
     void this.workspace.then((key) => {
       if (this.entries.includes(entry)) {
         this.restore(entry, key);
@@ -306,13 +332,20 @@ export class PanelHost {
       id: PanelFrame.commandId(panel.id, command.id),
       title: `${panel.title}: ${command.label ?? command.title}`,
       tip: command.title,
-      icon: command.icon,
+      ...(command.icon !== undefined ? { icon: command.icon } : {}),
+      ...(command.iconSrc !== undefined ? { iconSrc: command.iconSrc } : {}),
       toolbar: PanelFrame.toolbarOf(panel.id),
       bench: panel.title,
       ...(command.toggle ? { toggle: true } : {}),
       ...(command.keywords ? { keywords: command.keywords } : {}),
       ...(command.shortcut ? { shortcut: command.shortcut } : {}),
+      ...(panel.package !== undefined ? { package: panel.package } : {}),
     };
+  }
+
+  /** What a panel's rail button is called: its title, and the package that adds it. */
+  static railLabelOf(spec: PanelSpec): string {
+    return spec.package !== undefined ? `${spec.title} (${spec.package})` : spec.title;
   }
 
   /**
@@ -356,6 +389,7 @@ export class PanelHost {
    * has what its panel waits on.
    */
   handleSceneRendered(render?: PanelSceneRender): void {
+    this.rendered = { render };
     if (this.env.filePath) {
       this.sceneFile = this.env.filePath();
     } else if (render) {
@@ -380,6 +414,8 @@ export class PanelHost {
       }
       this.blockLauncher(entry);
     }
+    // What the panels wait on may hold now, or no more: the rail's buttons say so.
+    this.env.rail?.sync();
   }
 
   /**
@@ -578,6 +614,27 @@ export class PanelHost {
     if (cause !== 'document' && this.document?.entry !== entry) {
       this.remember(entry, { open });
     }
+    this.env.rail?.sync();
+  }
+
+  /**
+   * A panel's button in the side rail, when it asks for one and has a
+   * picture to show there: removed with the panel. Not for a panel of the
+   * `full` slot, which its document's tab opens.
+   */
+  private addRailButton(entry: HostedPanel): void {
+    const { spec } = entry;
+    if (!spec.rail || !this.env.rail || spec.slot === 'full' || (spec.icon === undefined && spec.iconSrc === undefined)) {
+      return;
+    }
+    entry.hold(this.env.rail.addPanel({
+      id: spec.id,
+      label: PanelHost.railLabelOf(spec),
+      ...(spec.iconSrc !== undefined ? { iconSrc: spec.iconSrc } : { icon: spec.icon }),
+      isOpen: () => entry.opened,
+      blocked: () => (this.entries.includes(entry) && this.factMissing(entry) ? PanelHost.whenMissingOf(spec) : null),
+      toggle: () => entry.toggle(),
+    }));
   }
 
   /**

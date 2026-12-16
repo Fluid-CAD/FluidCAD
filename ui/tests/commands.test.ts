@@ -231,6 +231,149 @@ describe('shortcuts', () => {
   });
 });
 
+// A package's shortcut (D19): the app's keys always win, whichever came
+// first, and between packages the catalog's order decides. A shortcut that
+// lost is not bound; the command stays, and Quick Find says why.
+describe('a package\'s shortcuts', () => {
+  it('give way to an app command that holds the keys first: no throw, the command stays, and Quick Find says why', () => {
+    const index = new ToolIndex();
+    const shortcuts = keyboard();
+    const registry = new CommandRegistry({ index, shortcuts });
+    shortcuts.enable();
+    const app = vi.fn();
+    const nest = vi.fn();
+    registry.register({ id: 'part:export', title: 'Export', shortcut: 'mod+k' }, app);
+    const handle = registry.register({ id: 'command:@acme/nest:nest', title: 'Nest', shortcut: 'ctrl+k', package: '@acme/nest' }, nest);
+    expect(registry.get('command:@acme/nest:nest')).toBe(handle);
+    expect(handle.shortcutUnbound).toBe('Ctrl+K is not bound: FluidCAD uses it.');
+    expect(index.get('command:@acme/nest:nest')!.shortcutUnbound!()).toBe('Ctrl+K is not bound: FluidCAD uses it.');
+    press('k', { ctrlKey: true });
+    expect(app).toHaveBeenCalledTimes(1);
+    expect(nest).not.toHaveBeenCalled();
+    // Still reachable from Quick Find.
+    index.get('command:@acme/nest:nest')!.run();
+    expect(nest).toHaveBeenCalledTimes(1);
+    // The app's command gone, the package's is bound.
+    registry.get('part:export')!.remove();
+    expect(handle.shortcutUnbound).toBeNull();
+    press('k', { ctrlKey: true });
+    expect(nest).toHaveBeenCalledTimes(2);
+  });
+
+  it('give way to keys the app takes after them: an app command, or a binding on the manager itself', () => {
+    const shortcuts = keyboard();
+    const registry = new CommandRegistry({ shortcuts });
+    shortcuts.enable();
+    const nest = vi.fn();
+    const handle = registry.register({ id: 'command:@acme/nest:nest', title: 'Nest', shortcut: 'mod+k', package: '@acme/nest' }, nest);
+    press('k', { ctrlKey: true });
+    expect(nest).toHaveBeenCalledTimes(1);
+    const changes = vi.fn();
+    registry.subscribe(changes);
+    const app = vi.fn();
+    expect(() => registry.register({ id: 'part:export', title: 'Export', shortcut: 'mod+k' }, app)).not.toThrow();
+    expect(handle.shortcutUnbound).toBe('Ctrl+K is not bound: FluidCAD uses it.');
+    expect(changes).toHaveBeenCalled();
+    press('k', { ctrlKey: true });
+    expect(app).toHaveBeenCalledTimes(1);
+    expect(nest).toHaveBeenCalledTimes(1);
+
+    // The page's own `m` (the assembly Move tool), bound on the manager after the package's.
+    const move = registry.register({ id: 'command:@acme/nest:mark', title: 'Mark', shortcut: 'm', package: '@acme/nest' }, () => {});
+    expect(move.shortcutUnbound).toBeNull();
+    expect(() => shortcuts.register('m', () => {})).not.toThrow();
+    expect(move.shortcutUnbound).toBe('m is not bound: FluidCAD uses it.');
+  });
+
+  it('may not take the page\'s own keys, the reserved ones, or a chord that would make one of them wait', () => {
+    const shortcuts = keyboard();
+    shortcuts.register('s', () => {});
+    shortcuts.register('mod+z', () => {});
+    const registry = new CommandRegistry({ shortcuts, reserved: ['mod+b'] });
+    const quick = registry.register({ id: 'command:@acme/nest:a', title: 'A', shortcut: 's', package: '@acme/nest' }, () => {});
+    const chord = registry.register({ id: 'command:@acme/nest:b', title: 'B', shortcut: 'sx', package: '@acme/nest' }, () => {});
+    const undo = registry.register({ id: 'command:@acme/nest:c', title: 'C', shortcut: 'meta+z', package: '@acme/nest' }, () => {});
+    const editor = registry.register({ id: 'command:@acme/nest:d', title: 'D', shortcut: 'ctrl+b', package: '@acme/nest' }, () => {});
+    const bad = registry.register({ id: 'command:@acme/nest:e', title: 'E', shortcut: 'ctrl+', package: '@acme/nest' }, () => {});
+    expect(quick.shortcutUnbound).toBe('s is not bound: FluidCAD uses it.');
+    expect(chord.shortcutUnbound).toBe('sx is not bound: FluidCAD uses s.');
+    expect(undo.shortcutUnbound).toBe('Meta+Z is not bound: FluidCAD uses it.');
+    expect(editor.shortcutUnbound).toBe('Ctrl+B is not bound: FluidCAD uses it.');
+    expect(bad.shortcutUnbound).toBe('"ctrl+" is not bound: it is not a shortcut FluidCAD reads.');
+    expect(shortcuts.bindings().sort()).toEqual(['mod+z', 's']);
+  });
+
+  it('between packages, the one first in the order wins, in either order of registration', () => {
+    const index = new ToolIndex();
+    const shortcuts = keyboard();
+    const registry = new CommandRegistry({ index, shortcuts });
+    shortcuts.enable();
+    registry.setPackageOrder(['@pins/first', '@lib/second']);
+    const second = vi.fn();
+    const first = vi.fn();
+    const later = registry.register({ id: 'command:@lib/second:go', title: 'Go', shortcut: 'mod+j', package: '@lib/second' }, second);
+    expect(later.shortcutUnbound).toBeNull();
+    const earlier = registry.register({ id: 'command:@pins/first:go', title: 'Go', shortcut: 'mod+j', package: '@pins/first' }, first);
+    expect(earlier.shortcutUnbound).toBeNull();
+    expect(later.shortcutUnbound).toBe('Ctrl+J is not bound: @pins/first uses it.');
+    press('j', { ctrlKey: true });
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).not.toHaveBeenCalled();
+
+    // The order changes: so does the winner.
+    registry.setPackageOrder(['@lib/second', '@pins/first']);
+    expect(later.shortcutUnbound).toBeNull();
+    expect(earlier.shortcutUnbound).toBe('Ctrl+J is not bound: @lib/second uses it.');
+    press('j', { ctrlKey: true });
+    expect(second).toHaveBeenCalledTimes(1);
+
+    // The winner gone, the other has the keys.
+    later.remove();
+    expect(earlier.shortcutUnbound).toBeNull();
+    press('j', { ctrlKey: true });
+    expect(first).toHaveBeenCalledTimes(2);
+  });
+
+  it('a package\'s commands registered before the page binds its keys are settled when it does, after the app\'s', () => {
+    const registry = new CommandRegistry();
+    const nest = registry.register({ id: 'command:@acme/nest:nest', title: 'Nest', shortcut: 'mod+k', package: '@acme/nest' }, () => {});
+    registry.register({ id: 'part:export', title: 'Export', shortcut: 'mod+k' }, () => {});
+    expect(nest.shortcutUnbound).toBeNull();
+    const shortcuts = keyboard();
+    expect(() => registry.bindShortcuts(shortcuts)).not.toThrow();
+    expect(nest.shortcutUnbound).toBe('Ctrl+K is not bound: FluidCAD uses it.');
+    expect(shortcuts.bindings()).toEqual(['mod+k']);
+  });
+
+  it('a panel\'s button of a package gives way too: the panel is not refused', () => {
+    const container = document.createElement('div');
+    const scene = document.createElement('div');
+    container.appendChild(scene);
+    document.body.appendChild(container);
+    const shortcuts = keyboard();
+    const registry = new CommandRegistry({ shortcuts });
+    registry.register({ id: 'part:add', title: 'Add', shortcut: 'mod+shift+a' }, () => {});
+    const host = new PanelHost({
+      container, scene,
+      highlight: { draw: () => {} },
+      sceneKind: () => 'part',
+      workspaceKey: async () => '/ws',
+      commands: registry,
+    });
+    const panel = host.register({
+      id: '@acme/nest:sheets',
+      title: 'Sheets',
+      slot: 'split',
+      package: '@acme/nest',
+      commands: [{ id: 'add', title: 'Add a sheet', iconSrc: 'api/panels/asset?panel=x&path=ui%2Fadd.svg', shortcut: 'mod+shift+a' }],
+    }, { mount: () => ({}) });
+    expect(registry.get('@acme/nest:sheets.add')!.shortcutUnbound).toBe('Ctrl+Shift+A is not bound: FluidCAD uses it.');
+    const img = panel.surface.root.querySelector<HTMLImageElement>('[data-ref="add"] img')!;
+    expect(img.getAttribute('src')).toBe('api/panels/asset?panel=x&path=ui%2Fadd.svg');
+    expect(img.alt).toBe('');
+  });
+});
+
 describe('a toolbar dropdown\'s tools', () => {
   function mountMenu(registry: CommandRegistry) {
     const container = document.createElement('div');

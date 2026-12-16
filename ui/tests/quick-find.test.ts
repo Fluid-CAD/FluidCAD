@@ -48,6 +48,7 @@ function fake(index: ToolIndex, id: string, label: string, extra: Partial<QuickF
     iconSrc: extra.iconSrc ?? `icons/${label.toLowerCase()}.png`,
     shortcut: extra.shortcut,
     keywords: extra.keywords,
+    ...(extra.shortcutUnbound ? { shortcutUnbound: extra.shortcutUnbound } : {}),
     isAvailable: () => state.available,
     isDisabled: () => state.disabled,
     disabledReason: () => (state.disabled ? `${label} is busy` : null),
@@ -401,6 +402,29 @@ describe('QuickFindPopover', () => {
     sketch.click();
     expect(tools.sketch.runs).not.toHaveBeenCalled();
     expect(popover.isOpen).toBe(true);
+  });
+
+  // A package's shortcut that the app's keys, or another package's, hold (D19).
+  it('a tool whose shortcut is not bound says so, and why, in place of its keys', () => {
+    const index = new ToolIndex();
+    let unbound: string | null = 'Ctrl+K is not bound: FluidCAD uses it.';
+    fake(index, 'command:@acme/nest:nest', 'Nest <b>parts</b>', { bench: '@acme/nest', shortcut: 'mod+k', shortcutUnbound: () => unbound });
+    const { popover, type, el } = mount({ index });
+    popover.openAt({ x: 100, y: 100 });
+    type('nest');
+    const row = () => el()!.querySelector<HTMLElement>('[data-tool="command:@acme/nest:nest"]')!;
+    const note = row().querySelector<HTMLElement>('[data-ref="shortcut-unbound"]')!;
+    expect(note.textContent).toBe('Ctrl+K is not bound: FluidCAD uses it.');
+    expect(note.title).toBe('Ctrl+K is not bound: FluidCAD uses it.');
+    expect(row().querySelector('kbd')).toBeNull();
+    // A package's title is text, never markup.
+    expect(row().querySelector('b')).toBeNull();
+    expect(row().textContent).toContain('Nest <b>parts</b>');
+
+    unbound = null;
+    type('nes');
+    expect(row().querySelector('[data-ref="shortcut-unbound"]')).toBeNull();
+    expect(row().querySelector('kbd')!.textContent).toBe('mod+k');
   });
 
   it('typing lists the matching tools with their chord; Enter runs the first, the arrows move the highlight', () => {

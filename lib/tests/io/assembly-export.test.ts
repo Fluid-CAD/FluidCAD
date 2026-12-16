@@ -10,10 +10,12 @@ import assembly from "../../core/assembly.js";
 import insert from "../../core/insert.js";
 import param from "../../core/param.js";
 import configurations from "../../core/configurations.js";
+import property from "../../core/property.js";
 import { getOC } from "../../oc/init.js";
 import { Explorer } from "../../oc/explorer.js";
 import { testRect } from "../helpers/profiles.js";
 import { readStepBack, stlBounds } from "./helpers.js";
+import { collectAssemblyExportTree } from "../../io/assembly-export/index.js";
 import type { AssemblyExportPose } from "../../io/assembly-export/index.js";
 
 /** A 20×20×10 block on the origin corner: centroid (10, 10, 5). */
@@ -261,6 +263,32 @@ describe("assembly export", () => {
       livePoses: [{ instanceId: a.record.instanceId, position: { x: 0, y: 0, z: 0 }, quaternion: { x: 0, y: 0, z: 0, w: 1 } }],
     });
     expect(!('reason' in live) && live.posesSource).toBe("live");
+  });
+
+  it("carries each part's material and property() values on its template, and leaves them out where it sets none", () => {
+    const scene = startAssembly();
+    const housing = part("housing", () => {
+      sketch("xy", () => { testRect(20, 20); });
+      extrude(10);
+      property("Finish", "finish", "anodised");
+      property("Bolt count", "boltCount", 4);
+    }).material("fluidcad-aluminium-6061");
+    insert(housing);
+    insert(housing).translate(50, 0, 0);
+    insert(blockDefinition());
+    render();
+
+    const collected = collectAssemblyExportTree(scene, { name: "rig" });
+    if ('reason' in collected) {
+      throw new Error(collected.reason);
+    }
+    const parts = [...collected.tree.parts.values()].map(({ name, material, properties }) => ({ name, material, properties }));
+    expect(parts).toEqual([
+      { name: "housing", material: "fluidcad-aluminium-6061", properties: { finish: "anodised", boltCount: 4 } },
+      { name: "block", material: undefined, properties: undefined },
+    ]);
+    expect([...collected.tree.parts.values()][1]).not.toHaveProperty("material");
+    expect([...collected.tree.parts.values()][1]).not.toHaveProperty("properties");
   });
 
   it("refuses a part scene", () => {

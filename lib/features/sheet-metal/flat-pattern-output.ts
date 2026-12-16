@@ -104,7 +104,8 @@ export class FlatPatternOutput {
    * unfold of that part (`FlatPatterns.of`, cached per solid and face), so
    * its curves are the kernel's, not the view's polylines. Named
    * `<baseName>-flat.<format>`, or `<baseName>-<part>-flat.<format>` when
-   * the scene has several parts; `info.part` is the part's label.
+   * the scene has several parts; `info.part` is the part's label, and on an
+   * assembly `info.quantity` how many of it the assembly holds.
    */
   static write(views: readonly FlatPatternView[], options: FlatPatternOutputOptions, format: DrawingFormat, context: OutputContext<FlatPatternOutputArgs>): OutputWritten {
     if (options.strokeWidth !== undefined && options.strokeWidth <= 0) {
@@ -151,7 +152,7 @@ export class FlatPatternOutput {
     return {
       files: [{ fileName: result.fileName, data: result.data, mime: FlatPatternOutput.MIME[format] }],
       warnings: result.warnings ?? [],
-      info: { part: labels[at] },
+      info: { part: labels[at], ...(view.quantity !== undefined ? { quantity: view.quantity } : {}) },
     };
   }
 
@@ -169,8 +170,11 @@ export class FlatPatternOutput {
  * bench, its lower-left corner at the origin, in the document's unit.
  *
  * It writes from the `flat-patterns` provider, so the parts, their labels
- * and their refusals are the ones the flat pane shows. Registered when
- * this module loads, which the scene manager's does.
+ * and their refusals are the ones the flat pane shows. On an assembly the
+ * parts are its part templates, each once in its own frame: a file a part,
+ * however many of it the assembly holds (the `flat-manifest` output says
+ * how many). Registered when this module loads, which the scene manager's
+ * does.
  */
 export const flatPatternOutput = defineOutput<FlatPatternOutputArgs, FlatPatternOutputOptions>({
   id: 'flat-pattern',
@@ -178,7 +182,7 @@ export const flatPatternOutput = defineOutput<FlatPatternOutputArgs, FlatPattern
   description: 'A sheet metal part unfolded: its outline, cut-outs and bend lines, each on its own layer',
   formats: ['dxf', 'svg'],
   from: flatPatternsProvider,
-  scenes: ['part'],
+  scenes: ['part', 'assembly'],
   args: raw => FlatPatternOutput.readArgs(raw),
   query: args => FlatPatternOutput.queryOf(args),
   options: {

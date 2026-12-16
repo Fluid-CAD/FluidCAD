@@ -35,6 +35,8 @@ import type { FlatPatternView } from "./features/sheet-metal/flat-pattern-view.j
 import { flatPatternsProvider, FlatPatternsQuery } from "./features/sheet-metal/flat-patterns-provider.js";
 // Loading it registers the `flat-pattern` output, which writes from that provider.
 import { flatPatternOutput } from "./features/sheet-metal/flat-pattern-output.js";
+// Loading it registers the `flat-manifest` output, the JSON list beside the flat pattern files.
+import "./features/sheet-metal/flat-manifest-output.js";
 import { Providers } from "./sdk/provider-registry.js";
 import { SceneFacts } from "./rendering/scene-facts.js";
 import { Outputs, type OutputRequest } from "./sdk/output-registry.js";

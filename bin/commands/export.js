@@ -14,10 +14,13 @@ import {
   collectOption,
   drawingPlanesHelp,
   exportWarnings,
+  flatManifestOutPath,
   flatOutPaths,
+  manifestWithFiles,
   parseDrawingOptions,
 } from '../lib/export-drawing.js';
 import {
+  FLAT_MANIFEST_OUTPUT,
   FLAT_PATTERN_OUTPUT,
   flatPatternListing,
   formatList,
@@ -110,7 +113,8 @@ export function registerExportCommand(program) {
     .option('--shapes <ids...>', 'shapes to draw by position, feature name, or id (defaults to every solid and surface; on an assembly, to the whole assembly)')
     .option('--list-shapes', 'print the scene\'s shapes and exit without exporting')
     .option('--all-configurations', 'export every configurations() row: <model>-<view>.dxf for Default, <model>-<Row>-<view>.dxf per row')
-    .option('--flat', 'the flat pattern of every sheet metal part, one file each, instead of a view on a plane (--output flat-pattern)')
+    .option('--flat', 'the flat pattern of every sheet metal part, one file each, instead of a view on a plane (--output flat-pattern); on an assembly each part once')
+    .option('--manifest', 'with --flat: also write <model>-flat-manifest.json, each part\'s file with how many to cut, its material and properties (--output flat-manifest)')
     .option('--layer <kind=changes>', 'with --flat: one kind of line\'s layer, e.g. bend-up=color:5,linetype:dashed (repeatable)', collectOption)
     .option('--bend-lines <on|off>', 'with --flat: write the bend lines or leave them out (default: the layer table\'s)')
     .addHelpText('after', drawingPlanesHelp('dxf'))
@@ -129,7 +133,8 @@ export function registerExportCommand(program) {
     .option('--shapes <ids...>', 'shapes to draw by position, feature name, or id (defaults to every solid and surface; on an assembly, to the whole assembly)')
     .option('--list-shapes', 'print the scene\'s shapes and exit without exporting')
     .option('--all-configurations', 'export every configurations() row: <model>-<view>.svg for Default, <model>-<Row>-<view>.svg per row')
-    .option('--flat', 'the flat pattern of every sheet metal part, one file each, instead of a view on a plane (--output flat-pattern)')
+    .option('--flat', 'the flat pattern of every sheet metal part, one file each, instead of a view on a plane (--output flat-pattern); on an assembly each part once')
+    .option('--manifest', 'with --flat: also write <model>-flat-manifest.json, each part\'s file with how many to cut, its material and properties (--output flat-manifest)')
     .option('--layer <kind=changes>', 'with --flat: one kind of line\'s layer, e.g. bend-up=color:5,linetype:dashed (repeatable)', collectOption)
     .option('--bend-lines <on|off>', 'with --flat: write the bend lines or leave them out (default: the layer table\'s)')
     .addHelpText('after', drawingPlanesHelp('svg'))
@@ -287,8 +292,8 @@ function runStlExport(opts) {
  * several planes.
  */
 function runDrawingExport(format, opts) {
-  if (opts.layer !== undefined || opts.bendLines !== undefined) {
-    throw new Error('--layer and --bend-lines are flat pattern options: add --flat (or --output flat-pattern).');
+  if (opts.layer !== undefined || opts.bendLines !== undefined || opts.manifest !== undefined) {
+    throw new Error('--layer, --bend-lines and --manifest are flat pattern options: add --flat (or --output flat-pattern).');
   }
   // --list-shapes prints the scene and exports nothing: it needs no plane.
   if (opts.listShapes && opts.plane === undefined) {
@@ -373,11 +378,12 @@ async function runShapeExport(format, opts, formatBody, nameSuffix = '') {
  * `format`. The flags are read before anything is spawned, then against
  * the output's listing: its formats, and its options by name and type.
  *
- * The flat pattern writes every sheet metal part, one request each (see
+ * The flat pattern writes every sheet metal part, one request each, and
+ * with `--manifest` the manifest beside them, one more (see
  * {@link exportEachFlatPattern}); any other output is one request, one
  * file. A server, or a workspace's engine, that predates outputs writes the
  * flat pattern alone: it gets the older body (`flat: true`), which writes
- * the same file.
+ * the same file, and has no manifest to write.
  */
 async function runOutputExport(format, opts, command) {
   const flags = readOutputFlags(opts, format, givenFlags(command));
@@ -403,9 +409,12 @@ async function runOutputExport(format, opts, command) {
     }
     const options = outputOptions(flags, known, parseLayer);
     if (known.id === FLAT_PATTERN_OUTPUT) {
+      if (flags.manifest && !listed?.some((candidate) => candidate.id === FLAT_MANIFEST_OUTPUT)) {
+        throw new Error(`The server on port ${ctx.port} does not write the flat patterns' manifest: its fluidcad predates it. Drop --manifest, or update fluidcad.`);
+      }
       await exportEachFlatPattern(ctx, opts, format, output
         ? (part) => outputExportBody(FLAT_PATTERN_OUTPUT, format, options, { part })
-        : (part) => ({ ...olderFlatBody(format, options), part }));
+        : (part) => ({ ...olderFlatBody(format, options), part }), flags.manifest);
       return;
     }
     const result = await postForBuffer(ctx.port, '/api/export', outputExportBody(known.id, format, options));
@@ -422,11 +431,14 @@ async function runOutputExport(format, opts, command) {
 /**
  * The flat pattern of every sheet metal part the server's scene holds
  * (`GET /api/flat-pattern`), one export request each, `bodyOf(part)` the
- * request for a part's shape id. Every part is exported before any file is
- * written, so a part that cannot be unfolded leaves no partial set behind,
- * and is named in the failure.
+ * request for a part's shape id. On an assembly that is each part once,
+ * whatever it holds of it: the quantity is said beside each file. With
+ * `manifest`, the flat patterns' manifest too (`flat-manifest`, naming
+ * files in `format`), its files naming the ones written here. Every file
+ * is exported before any is written, so a part that cannot be unfolded
+ * leaves no partial set behind, and is named in the failure.
  */
-async function exportEachFlatPattern(ctx, opts, format, bodyOf) {
+async function exportEachFlatPattern(ctx, opts, format, bodyOf, manifest = false) {
   const listed = await getJson(ctx.port, '/api/flat-pattern');
   if (!listed.ok) {
     throw new Error(listed.status === 404
@@ -447,13 +459,33 @@ async function exportEachFlatPattern(ctx, opts, format, bodyOf) {
     if (!result.ok) {
       throw new Error(`Export failed: ${name}${exportFailure(ctx, result)}`);
     }
-    files.push({ label: part.label, fileName: basename(fileNameOf(result.headers) ?? `${ctx.modelName}-flat.${format}`), buffer: result.buffer, headers: result.headers });
+    files.push({
+      label: part.label,
+      quantity: Number.isInteger(part.quantity) ? part.quantity : null,
+      fileName: basename(fileNameOf(result.headers) ?? `${ctx.modelName}-flat.${format}`),
+      buffer: result.buffer,
+      headers: result.headers,
+    });
   }
-  const outPaths = flatOutPaths(files, { outOption: opts.out, modelSlug: slugOf(ctx.modelName), extension: `.${format}` });
+  let list = null;
+  if (manifest) {
+    const result = await postForBuffer(ctx.port, '/api/export', outputExportBody(FLAT_MANIFEST_OUTPUT, 'json', { files: format }));
+    if (!result.ok) {
+      throw new Error(`Export failed: the manifest: ${exportFailure(ctx, result)}`);
+    }
+    list = { fileName: basename(fileNameOf(result.headers) ?? `${slugOf(ctx.modelName)}-flat-manifest.json`), buffer: result.buffer };
+  }
+  const extension = `.${format}`;
+  const outPaths = flatOutPaths(files, { outOption: opts.out, modelSlug: slugOf(ctx.modelName), extension });
   files.forEach((file, index) => {
-    writeOutput(outPaths[index], file.buffer, `flat pattern of ${file.label}`);
+    writeOutput(outPaths[index], file.buffer, `flat pattern of ${file.label}${file.quantity !== null ? `, quantity ${file.quantity}` : ''}`);
     printWarnings(file.headers);
   });
+  if (list) {
+    const outPath = flatManifestOutPath(list.fileName, { outOption: opts.out, extension });
+    const text = manifestWithFiles(list.buffer.toString('utf-8'), files.map((file, index) => ({ part: file.label, path: outPaths[index] })), outPath);
+    writeOutput(outPath, Buffer.from(text, 'utf-8'), `manifest of ${files.length} part${files.length === 1 ? '' : 's'}`);
+  }
 }
 
 /**

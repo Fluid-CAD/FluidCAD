@@ -1,10 +1,13 @@
 import type { FlatFaceRequest, FlatLayerOverrides, FlatPatternView, OutputSnapshot } from '../api';
 import { FlatLayers } from '../../../lib/io/drawing/flat-layers';
 import { FlatLayerTable, SAVE_DELAY_MS } from './flat-layer-table';
-import type { OutputFileRequest, OutputView, OutputViewHost } from './export-outputs';
+import { OutputForm, type OutputFileRequest, type OutputView, type OutputViewHost } from './export-outputs';
 
 /** The output the flat pattern is written by. */
 export const FLAT_PATTERN_OUTPUT = 'flat-pattern';
+
+/** The output that lists the flat pattern files, as JSON. */
+export const FLAT_MANIFEST_OUTPUT = 'flat-manifest';
 
 /** The Part select's option for every sheet metal part, one file each. */
 const ALL_FLAT_PARTS = '*';
@@ -26,6 +29,9 @@ const ALL_FLAT_PARTS = '*';
  * (`options.layers`, what the project saves); the server lays them over the
  * project's own. The bend lines are the table's to say: `bendLines` is
  * never sent.
+ *
+ * On an assembly the parts are its part templates, each once with how many
+ * of it the assembly holds (`tray × 2`): one file a part.
  */
 export class FlatPatternExportView implements OutputView {
   /**
@@ -162,7 +168,7 @@ export class FlatPatternExportView implements OutputView {
     for (const part of this.parts) {
       const option = document.createElement('option');
       option.value = part.shapeId;
-      option.textContent = part.label;
+      option.textContent = part.quantity !== undefined ? `${part.label} × ${part.quantity}` : part.label;
       this.partSelect.appendChild(option);
     }
     if (this.parts.length > 1) {
@@ -207,5 +213,32 @@ export class FlatPatternExportView implements OutputView {
         this.host.showError(err?.message ?? String(err));
       }
     }, SAVE_DELAY_MS);
+  }
+}
+
+/**
+ * The flat pattern manifest's part of the Export dialog (output
+ * `flat-manifest`): the form of its options, as any output's, with its
+ * parts unfolded about the faces the flat pane set — as the flat pattern
+ * files the dialog writes are — so the sizes and origins it lists are those
+ * files'.
+ */
+export class FlatManifestExportView extends OutputForm {
+  /** The view of the manifest, for any host: it asks for nothing of its own. */
+  static create(output: OutputSnapshot, host: OutputViewHost): FlatManifestExportView {
+    return new FlatManifestExportView(output, host);
+  }
+
+  constructor(output: OutputSnapshot, private readonly host: OutputViewHost) {
+    super(output, host);
+  }
+
+  requests(format: string): OutputFileRequest[] | { error: string } {
+    const requests = super.requests(format);
+    const fixed = this.host.fixedFaces();
+    if ('error' in requests || fixed.length === 0) {
+      return requests;
+    }
+    return requests.map(request => ({ ...request, args: { ...(request.args ?? {}), fixed: [...fixed] } }));
   }
 }

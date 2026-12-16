@@ -6,6 +6,7 @@ import type { Solid } from "../../common/solid.js";
 import { heldBodiesOf } from "../../helpers/live-solids.js";
 import { getOC } from "../../oc/init.js";
 import { FlatPattern, type FlatFixedWall, type FlatPatternError } from "../../oc/sheet-metal/flat-pattern.js";
+import { AssemblyScene, type AssemblyInstance } from "../../rendering/assembly-scene.js";
 import { DefaultNames } from "../../rendering/default-names.js";
 import { Part } from "../part.js";
 import { FlatFaceRequestError, FlatFaceRequests, type FlatFacePick, type FlatFaceRef, type FlatFaceRequest } from "./flat-face-request.js";
@@ -15,6 +16,20 @@ import { SheetRecords, type SheetSide } from "./sheet-record.js";
 
 /** A scene, as the flat patterns read it. */
 export type FlatScene = { getAllSceneObjects(): SceneObject[]; getTimelineObjects?(): SceneObject[] };
+
+/**
+ * On an assembly, the part template a flat is of, and the instances of it
+ * the assembly holds. A template is a part as one `insert()` built it: its
+ * name with the configuration or the values it was inserted with, so two
+ * configurations of a part are two templates.
+ */
+export type InsertedPart = {
+  part: Part;
+  /** The configuration it was inserted with (`insert(tray, 'Long')`); null for the literals. */
+  configuration: string | null;
+  /** Every instance of the template in the tree — those in nested assemblies and the replicas too — in insert order. */
+  instances: AssemblyInstance[];
+};
 
 /**
  * One sheet metal part of a scene and its flat pattern — or why it has
@@ -39,6 +54,8 @@ export type PartFlat = {
   pattern: FlatPattern | null;
   /** Why the part has no flat pattern: the engine's refusal. */
   error: FlatPatternError | BuildError | null;
+  /** On an assembly: the part template the solid is of, and its instances. Absent on a part. */
+  inserted?: InsertedPart;
 };
 
 /**
@@ -51,6 +68,11 @@ export type PartFlat = {
  * Nothing about the flat is kept in the scene or in the file: flattening
  * is done after the model, on request, and the face on the bench is the
  * request's to say.
+ *
+ * On an assembly the solids are its part templates, in each part's own
+ * frame: each sheet metal part is listed once however often it is
+ * inserted, with its instances (`PartFlat.inserted`), and labelled so no
+ * two share a name ({@link inserted}).
  */
 export class FlatPatterns {
   /**
@@ -63,7 +85,7 @@ export class FlatPatterns {
   static of(scene: FlatScene, fixed: readonly FlatFaceRequest[] = []): PartFlat[] {
     const objects = scene.getAllSceneObjects();
     const labelOf = FlatPatterns.labelsOf(scene);
-    const parts: PartFlat[] = [];
+    const found: PartFlat[] = [];
     for (const { holder, body } of heldBodiesOf(objects)) {
       if (!body.isSolid()) {
         continue;
@@ -74,11 +96,13 @@ export class FlatPatterns {
         continue;
       }
       const partName = FlatPatterns.partNameOf(holder);
-      parts.push({
+      found.push({
         solid, holder, partName, label: partName ?? labelOf(model.walls[0]?.feature ?? holder), model,
         explicit: false, fixed: null, fixedRef: null, pattern: null, error: null,
       });
     }
+    // Labelled before the requests are read: a request names a part by its label.
+    const parts = scene instanceof AssemblyScene ? FlatPatterns.inserted(found, scene) : found;
     // A picked face that is no wall's: the engine refuses it, saying what it is and what to pick.
     const notWalls = new Map<PartFlat, Face>();
     for (const request of fixed) {
@@ -127,9 +151,14 @@ export class FlatPatterns {
 
   /** The name of the `part()` an object is built in; null outside every part. */
   static partNameOf(obj: SceneObject): string | null {
+    return FlatPatterns.enclosingPart(obj)?.partName ?? null;
+  }
+
+  /** The `part()` an object is built in — on an assembly, the part template; null outside every part. */
+  static enclosingPart(obj: SceneObject): Part | null {
     for (let at: SceneObject | null = obj; at; at = at.getParent()) {
       if (at instanceof Part) {
-        return at.partName;
+        return at;
       }
     }
     return null;
@@ -161,6 +190,51 @@ export class FlatPatterns {
   }
 
   // -------------------------------------------------------------------------
+
+  /**
+   * An assembly's flats: of each sheet metal body of a part template the
+   * assembly inserts, with the template's instances — how many of it the
+   * assembly holds. A body in no inserted part is in no instance, and is
+   * left out. Each is labelled with its part's name and the configuration
+   * it was inserted with (`tray (Long)`), and a label two would share —
+   * parts inserted with different values, a part with two bodies — takes a
+   * number (`tray 2`), so a request, a file name and a manifest row each
+   * name one.
+   */
+  private static inserted(found: readonly PartFlat[], scene: AssemblyScene): PartFlat[] {
+    const instancesOf = new Map<string, AssemblyInstance[]>();
+    for (const instance of scene.getInstances()) {
+      const listed = instancesOf.get(instance.part.id);
+      if (listed) {
+        listed.push(instance);
+      } else {
+        instancesOf.set(instance.part.id, [instance]);
+      }
+    }
+    const taken = new Set<string>();
+    const parts: PartFlat[] = [];
+    for (const flat of found) {
+      const part = FlatPatterns.enclosingPart(flat.holder);
+      const instances = part ? instancesOf.get(part.id) : undefined;
+      if (!part || !instances) {
+        continue;
+      }
+      const configuration = instances.find(instance => instance.configuration !== undefined)?.configuration ?? null;
+      const label = FlatPatterns.unique(configuration === null ? part.partName : `${part.partName} (${configuration})`, taken);
+      parts.push({ ...flat, label, inserted: { part, configuration, instances } });
+    }
+    return parts;
+  }
+
+  /** `wanted`, or `wanted 2`, `wanted 3`, … — the first no label in `taken` has, case aside; taken with it. */
+  private static unique(wanted: string, taken: Set<string>): string {
+    let label = wanted;
+    for (let n = 2; taken.has(label.toLowerCase()); n++) {
+      label = `${wanted} ${n}`;
+    }
+    taken.add(label.toLowerCase());
+    return label;
+  }
 
   /**
    * One request applied to the part it names: the wall and side on the

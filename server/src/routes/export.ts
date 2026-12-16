@@ -210,7 +210,22 @@ function parseAssemblyPoses(assembly: unknown): AssemblyExportPose[] | undefined
  * page. A part that cannot be unfolded is a 422 that says why. The file is
  * `<file>-flat.<fmt>`, or `<file>-<part>-flat.<fmt>` when the scene has
  * several parts; the part comes back in `X-FluidCAD-Flat-Part` (or as
- * `part` beside `savedTo`).
+ * `part` beside `savedTo`). On an assembly the parts are its part
+ * templates, each once in its own frame and named as `GET
+ * /api/flat-pattern` lists them (`tray`, `tray (Long)`): a file a part,
+ * whatever the assembly holds of it, with that count in `info.quantity`.
+ *
+ * `output: "flat-manifest"` with `json` writes the list that goes beside
+ * those files, `<file>-flat-manifest.json`: `{ unit, parts }`, each part
+ * with its label, the file the flat pattern export names for it (in the
+ * format `options.files` names, `dxf` by default), the quantity to cut
+ * (an assembly's instances of it; 1 on a part), its material and
+ * `property()` values, its thickness, the flat's size, and `origin`, the
+ * flat's lower-left corner measured from the part's own origin.
+ * `args.fixed` lays faces on the bench as `GET /api/flat-pattern` takes
+ * them. A model with a part that cannot be unfolded writes none (422).
+ * One request writes one file, so a set of flats and its manifest is a
+ * request each: the CLI's `--flat --manifest` sends them in turn.
  *
  * `flat: true` is the older spelling of that output:
  * `{ flat: true, format, part, fixed, layers, strokeWidth, margin, saveAsPath }`

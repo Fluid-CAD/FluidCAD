@@ -14,12 +14,15 @@ import { parsePageLength } from './export-drawing.js';
 /** The output `--flat` names: `--flat` is `--output flat-pattern`. */
 export const FLAT_PATTERN_OUTPUT = 'flat-pattern';
 
+/** The output `--manifest` writes beside the flat patterns: their list, as JSON. */
+export const FLAT_MANIFEST_OUTPUT = 'flat-manifest';
+
 /**
  * The flags an output export reads, by option key: where the server is, the
  * file, the output and its options. Any other flag of a format's command is
  * a view, a selection or a mesh setting, and is refused.
  */
-const OUTPUT_KEYS = ['workspace', 'entry', 'out', 'port', 'timeout', 'listOutputs', 'output', 'option', 'flat', 'layer', 'bendLines'];
+const OUTPUT_KEYS = ['workspace', 'entry', 'out', 'port', 'timeout', 'listOutputs', 'output', 'option', 'flat', 'layer', 'bendLines', 'manifest'];
 
 /** The flags that put an SVG on its page: an output with options of these names takes them. */
 const PAGE_FLAGS = [['strokeWidth', '--stroke-width'], ['margin', '--margin']];
@@ -69,10 +72,16 @@ const OFF = ['off', 'false', 'no'];
  *
  * `given` lists the flags of the format's command typed on the command line
  * (`{ key, flag }`); one an output has no use for (`--plane`, `--shapes`,
- * `--resolution`, …) is refused.
+ * `--resolution`, …) is refused. `--manifest` asks for the flat patterns'
+ * manifest beside their files (`manifest: true`), and so goes with the
+ * flat pattern only.
  */
 export function readOutputFlags(opts, format, given = []) {
   const output = outputIdOf(opts);
+  const manifest = opts.manifest === true;
+  if (manifest && output !== FLAT_PATTERN_OUTPUT) {
+    throw new Error(`--manifest writes the flat patterns' manifest beside their files: it goes with --flat (--output ${FLAT_PATTERN_OUTPUT}). For the manifest alone: fluidcad export json --output ${FLAT_MANIFEST_OUTPUT}.`);
+  }
   const page = format === 'svg' ? PAGE_FLAGS.map(([key]) => key) : [];
   const stray = given.filter(({ key }) => !OUTPUT_KEYS.includes(key) && !page.includes(key)).map(({ flag }) => flag);
   if (stray.length > 0) {
@@ -108,7 +117,7 @@ export function readOutputFlags(opts, format, given = []) {
     }
     settings.push({ name, text: text.slice(at + 1), flag: `--option ${text}` });
   }
-  return { output, format, layers: [...(opts.layer ?? [])], settings };
+  return { output, format, layers: [...(opts.layer ?? [])], settings, manifest };
 }
 
 /** The output the flags name: `--output`, or `--flat` for the flat pattern; the two together name the same one or are refused. */

@@ -5,7 +5,7 @@
  * (`bin/tests/export-drawing.test.ts`).
  */
 
-import { resolve as resolvePath } from 'path';
+import { dirname, relative, resolve as resolvePath, sep } from 'path';
 
 /**
  * The standard planes a drawing can be made on, each with the view it shows
@@ -137,7 +137,13 @@ Flat pattern (--flat):
   --flat is --output flat-pattern. Every sheet metal part of the model
   unfolded, one file each: <model>-flat.<ext>, or <model>-<part>-flat.<ext>
   when there are several (with -o, its path minus the extension is the base
-  name). The flat is seen from above with the first wall of the part on
+  name). On an assembly each part is written once, in its own frame,
+  however many times it is inserted; a configuration is a part of its own
+  (<model>-tray-long-flat.<ext>). --manifest also writes
+  <model>-flat-manifest.json (with -o, <base>-manifest.json): each part's
+  file, how many to cut, its material and property() values, its
+  thickness, its size, and where the flat sits from the part's origin
+  (--output flat-manifest). The flat is seen from above with the first wall of the part on
   the bench, its sketch-plane side down; another face is chosen in the
   app's flat pane (Set Face), not here. Each kind of line has its own
   layer — the outline (outer), the cut-outs (inner), the bend lines
@@ -150,6 +156,42 @@ Flat pattern (--flat):
   Keys: name, color (an AutoCAD colour index 1-255), linetype (continuous,
   dashed, chain), export (on, off). --bend-lines off leaves both bend
   lines out (--option bendLines=off).`;
+
+/**
+ * Where the flat patterns' manifest goes: the server's name for it
+ * (`<model>-flat-manifest.json`) in the current directory, or with -o its
+ * path minus the drawing's extension, then `-manifest.json`, beside the
+ * flats.
+ */
+export function flatManifestOutPath(fileName, { outOption, extension, cwd = process.cwd() }) {
+  if (!outOption) {
+    return resolvePath(cwd, fileName);
+  }
+  const out = resolvePath(outOption);
+  const base = out.toLowerCase().endsWith(extension.toLowerCase()) ? out.slice(0, -extension.length) : out;
+  return `${base}-manifest.json`;
+}
+
+/**
+ * The manifest's text with each part's `file` naming the file the CLI
+ * wrote for that part (`written`: `{ part, path }`, the part by its
+ * label), relative to the manifest's directory, so it still points at the
+ * flats when -o renamed them. A part the CLI wrote no file for keeps the
+ * server's name. Written back as the server wrote it: two spaces, a
+ * newline at the end.
+ */
+export function manifestWithFiles(text, written, manifestPath) {
+  const manifest = JSON.parse(text);
+  const at = dirname(manifestPath);
+  const paths = new Map(written.map(({ part, path }) => [part, path]));
+  for (const row of Array.isArray(manifest?.parts) ? manifest.parts : []) {
+    const path = paths.get(row?.part);
+    if (typeof path === 'string') {
+      row.file = relative(at, path).split(sep).join('/');
+    }
+  }
+  return `${JSON.stringify(manifest, null, 2)}\n`;
+}
 
 /** Commander's collector for a repeatable option. */
 export function collectOption(value, previous) {

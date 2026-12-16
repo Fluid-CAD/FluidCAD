@@ -80,8 +80,11 @@ export class FlatPatternsQuery {
  * `flat-patterns`: every sheet metal part of the scene unfolded, as the
  * flat pane draws it and the bend table lists it (`FlatPatternView`), with
  * the faces `fixed` names on the bench. Parts that are not sheet metal are
- * left out; one that cannot be unfolded carries its error. The answer is
- * plain data: the unfold itself is cached per solid below it
+ * left out; one that cannot be unfolded carries its error. On an assembly,
+ * each part template once — a part as one `insert()` built it, so a
+ * configuration is its own — in the part's own frame, with `quantity`, the
+ * instances the assembly holds, and those instances. The answer is plain
+ * data: the unfold itself is cached per solid below it
  * (`FlatPattern.cache`), so there is nothing to dispose.
  *
  * Registered when this module loads, which the scene manager's does, so it

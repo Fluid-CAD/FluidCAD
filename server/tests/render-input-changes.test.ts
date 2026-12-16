@@ -145,6 +145,15 @@ describe('FluidCadServer.isRenderBehind', () => {
     server.setSceneManager(manager as any);
   });
 
+  it('records the compile error of a render that throws, and forgets it on the next good render', async () => {
+    const file = at('model.part.js');
+    await expect(server.updateLiveCode(file, `throw new Error('top level boom');\n`)).rejects.toThrow('top level boom');
+    expect(server.getCompileError()).toMatchObject({ message: 'top level boom', filePath: file });
+
+    await server.updateLiveCode(file, MODEL_CODE);
+    expect(server.getCompileError()).toBeNull();
+  });
+
   it('answers false with no model open', () => {
     expect(server.isRenderBehind(at('standoff.feature.js'))).toBe(false);
   });

@@ -1011,13 +1011,16 @@ export class FluidCadServer {
           run.packageProblems = packageProblems;
         } else {
           this.packageProblems = packageProblems;
+          // Recorded here so a script driving the class reads it too; the
+          // server program reports the same description to its pages.
+          this.compileError = CompileErrors.describe(normalizedFileName, error, FluidCadServer.problemsOf(packageProblems));
         }
         if (owed && !compared) {
           // The cached scene is still the one built with the old code.
           this.featureRebuilds.restore(sessionId, owed);
         }
         this.invalidateModules();
-        console.log('Error processing file:', error);
+        console.error('Error processing file:', error);
         throw error;
       }
       finally {

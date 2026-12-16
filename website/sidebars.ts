@@ -107,6 +107,7 @@ const sidebars: SidebarsConfig = {
     'user-interface',
     'agent',
     'cli',
+    'node-api',
     {
       type: 'category',
       label: 'Tutorials',

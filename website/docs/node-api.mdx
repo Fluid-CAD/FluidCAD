@@ -1,0 +1,219 @@
+---
+sidebar_position: 17
+title: "Node API"
+description: "Render, inspect, check and export FluidCAD models from your own Node script with FluidCadServer."
+---
+
+# Node API
+
+`FluidCadServer` is the class behind the editor, the CLI and the MCP server: it loads a workspace's engine, renders a model file and answers questions about the result. You can use it from your own Node script to render a model, change its parameters, check it and write files, with no browser and no HTTP server.
+
+Reach for it when the [CLI](/docs/cli) is not enough. `fluidcad export` and `fluidcad interfere` already cover the common cases of writing files and checking for overlaps from a terminal or a CI job. A script on `FluidCadServer` is for the rest: several renders in one process, a custom report, or post-processing that needs the scene itself.
+
+```js
+import { FluidCadServer, LocalSceneHost } from 'fluidcad/server/api';
+```
+
+:::warning
+Import from `fluidcad/server/api`. The shorter `fluidcad/server` is the server program itself: importing it starts an HTTP server.
+:::
+
+## A complete script
+
+This renders an assembly, refuses to continue when parts overlap, and writes a STEP file.
+
+```js
+import { writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { FluidCadServer, LocalSceneHost } from 'fluidcad/server/api';
+
+const workspace = resolve('.');
+const entry = join(workspace, 'stack.assembly.js');
+
+const host = new LocalSceneHost(undefined, { linkEngine: false });
+const server = new FluidCadServer(host);
+
+try {
+  await server.init(workspace);
+  const missing = server.describeMissingEngine();
+  if (missing) {
+    throw new Error(missing);
+  }
+
+  const rendered = await server.processFile(entry, true);
+  if (!rendered) {
+    throw new Error('Nothing was rendered.');
+  }
+  const failed = FluidCadServer.collectObjectErrors(rendered.result);
+  if (failed.length > 0) {
+    throw new Error(failed.map((f) => `${f.name}: ${f.message}`).join('\n'));
+  }
+
+  const check = server.interfere({});
+  if (check.kind === 'refused') {
+    throw new Error(check.reason);
+  }
+  if (!check.report.ok) {
+    throw new Error(`${check.report.clashes.length} pair(s) of parts overlap.`);
+  }
+
+  const step = server.exportAssembly({ format: 'step' });
+  if (!step?.ok) {
+    throw new Error(step?.reason ?? 'Nothing to export.');
+  }
+  writeFileSync(step.fileName, step.data);
+} finally {
+  server.closeCurrentFile();
+  await host.server?.close();
+}
+```
+
+The workspace is an ordinary FluidCAD project: a folder with `init.js` and `fluidcad` installed, as `npx fluidcad init` makes it.
+
+## Things to know first
+
+- **One scene at a time.** A server holds one current file: the last one rendered. Every reading and export method works on that file's last render. Render another file and the answers are about that one.
+- **One engine per process.** Renders run one after another, never in parallel. Start one `FluidCadServer` per process.
+- **Ids change on every render.** Shape ids are minted afresh each time. Read them from the render you are working with; never keep them across renders.
+- **The engine writes progress to standard output.** If your script prints JSON for another program, write your own output to a file, or keep standard output for the engine and use standard error.
+- **Lengths are in the model's unit.** `rendered.unit` and `getSceneUnit()` say which.
+
+## Starting and stopping
+
+### `new LocalSceneHost(packages?, options?)`
+
+The host reads model files from disk. Pass `{ linkEngine: false }` in a script: the host then writes nothing into the workspace's `node_modules`. Leave the first argument `undefined` for the default package resolver.
+
+### `new FluidCadServer(host?)`
+
+Without a host it makes a default `LocalSceneHost`, which does link the engine into the workspace as the editor needs.
+
+### `init(workspacePath)`
+
+Loads the workspace's engine through its `init.js`. Await it once before anything else.
+
+A workspace without `init.js` does not throw here. Call `describeMissingEngine()` afterwards: it returns the reason as text, or `null` when the engine is loaded.
+
+### Stopping
+
+```js
+server.closeCurrentFile();
+await host.server?.close();
+```
+
+`host.server` is the host's module loader. Close it, or the process stays alive.
+
+## Rendering
+
+All three return the render's data, or `null` when there is no engine or no file.
+
+| Method | What it renders |
+|---|---|
+| `processFile(filePath, ignoreCache?)` | The file as it is on disk. Pass `true` for `ignoreCache` in a script to force a fresh render. |
+| `updateLiveCode(fileName, code)` | `code` in place of the file's content, without touching the disk. Imports resolve as if the code were in that file. |
+| `recomputeCurrentFile(forceFullRebuild?)` | The current file again, for example after `setParam`. |
+
+The returned object carries, among other fields:
+
+- `sceneKind`: `'part'` or `'assembly'`.
+- `unit`: the unit every length is in.
+- `result`: one entry per row of the timeline.
+
+`getCurrentFileName()` returns the path of the current file. It is also the session id the parameter methods below take.
+
+### When a render fails
+
+There are two kinds of failure, and they surface differently.
+
+- **The file cannot be loaded or run**: a syntax error, an import that does not resolve, an exception at the top level. The render method rejects. Catch it with `try`/`catch`.
+- **A feature cannot be built**: a fillet too large for its edge, a cut that removes nothing. The render does not reject. The row is marked as failed and the rest of the model is still built.
+
+So a render that resolves is not proof the model is right. Always check:
+
+```js
+const failed = FluidCadServer.collectObjectErrors(rendered.result);
+// [{ id, name, uniqueKind, message, sourceLocation }]
+```
+
+## Parameters and configurations
+
+These change what the next render builds. None of them edits the source file. `sessionId` is `server.getCurrentFileName()`.
+
+| Method | What it does |
+|---|---|
+| `getParamDefinitions()` | Every `param()` of the last render: `label`, `defaultValue`, `currentValue`, `body` (the part or assembly declaring it), `sourceLocation`. |
+| `setParam(sessionId, label, value, body?)` | Overrides one parameter. Returns `null` when set, or the refusal as text when two bodies declare the label and `body` does not say which. |
+| `resetParams(sessionId)` | Drops every override. |
+| `getConfigurations(sessionId)` | The `configurations()` rows the last render declared and the active one. |
+| `selectConfiguration(sessionId, name)` | Shows a row on the next render; `'Default'` for the literals. Drops the overrides. |
+
+An override applies on the next render:
+
+```js
+const file = server.getCurrentFileName();
+server.setParam(file, 'offset', 2);
+await server.recomputeCurrentFile();
+```
+
+A label no render has declared is kept and applies once it renders, so a mistyped label is not refused. Check `getParamDefinitions()` when you need to be sure.
+
+## Reading the scene
+
+All of these read the last render and return `null` before one.
+
+| Method | What it returns |
+|---|---|
+| `getShapesList()` | `{ shapes }`: every rendered shape with its `shapeId`, `kind`, `label` and `part`. |
+| `getSceneSummary()` | The whole scene as plain data: objects, and for an assembly its instances, their poses and its mates. What the MCP `get_scene_summary` tool returns. |
+| `getRenderedInstances()` | The instances of an assembly: `instanceId`, `name`, `partId`, and the `property()` values of each. Empty for a part file. |
+| `getShapeProperties(shapeId)` | Volume, surface area, centroid and bounding box of one shape. |
+| `getPartProperties(partId)` | The same summed over a part's solids, with its material and, when the material resolves, its mass. |
+| `getSceneUnit()` | The unit of the current scene. |
+
+## Checking
+
+Both return `{ kind: 'report', report }`, or `{ kind: 'refused', code, reason }` when there is nothing to check.
+
+- **`validate(request)`** checks that the rendered shapes are sound solids. `validate({})` checks everything. `report.ok` is the verdict and `report.findings` lists the problems.
+- **`interfere(request)`** finds the volume parts share. `interfere({})` checks every solid.
+  - `tolerance`: the smallest shared volume that counts, in the model's unit cubed. The default is the equivalent of 1 mm³.
+  - `instanceIds`: limit the check to these instances of an assembly.
+  - `shapeIds`: limit it to these shapes.
+  - `report.ok` is true only when at least two parts were compared and none overlapped. `report.clashes` lists the pairs with their shared `volume`. `report.inconclusive` says why when the check could not decide.
+
+## Exporting
+
+The export methods return the file's content in `data` (text for STEP, DXF and SVG; bytes for STL) and a suggested `fileName`. They never write to disk.
+
+### `exportShapes(selection, options)`
+
+For a part file. `selection` is `'all'` or a list of shape ids from `getShapesList()`.
+
+```js
+server.exportShapes('all', { format: 'step' });
+server.exportShapes('all', { format: 'stl', resolution: 'fine' });
+server.exportShapes('all', { format: 'svg', plane: 'top', hiddenLines: true });
+```
+
+Returns `{ data, fileName, warnings? }`, or `{ status, reason }` when the selection names nothing in the scene, or `null` before a render. `plane` is required for `dxf` and `svg`.
+
+### `exportAssembly(options)`
+
+For an assembly file: every instance where the mates put it. Takes the same `options`.
+
+Returns `{ ok: true, data, fileName, warnings? }`, or `{ ok: false, reason }` when the current file is not an assembly.
+
+### Flat patterns and outputs
+
+- `getFlatPatterns()` returns every sheet metal part of the scene unfolded, as plain data: outline, bend lines and the bend table.
+- `exportFlatPattern({ format, part? })` writes one part's flat pattern as `dxf` or `svg`; `part` is the part's name or shape id, and when left out the first sheet metal part of the scene is written.
+- `listOutputs()` lists the named outputs the engine and the installed packages offer; `runOutput(id, request)` writes one.
+- `listProviders()` lists the questions that can be asked about a scene; `query(id, args?)` asks one and returns `{ value }`.
+
+## What is stable
+
+FluidCAD is before 1.0. The methods on this page are the supported surface of `FluidCadServer`: we keep them working across releases as far as we can.
+
+The class has many more public methods. They serve the editor (ghost previews, picking, timeline edits, sessions for several viewers) and change whenever the editor needs them to. Do not build on a method this page does not list; if you need one, [open an issue](https://github.com/Fluid-CAD/FluidCAD/issues) and say what for.
+
+`fluidcad/server/api` exports more than this class: the HTTP and WebSocket plumbing and the read-only route factories a viewer-style server mounts. Those are not covered here yet.

@@ -731,6 +731,12 @@ export function renderIndexPage(): string {
   lines.push('');
   lines.push('- [**Constraints**](/docs/api/constraints) - Geometric constraints (`coincident()`, `tangent()`, `symmetric()`, ...) and dimensions (`distance()`, `angle()`, `radius()`, `diameter()`)');
   lines.push('');
+  lines.push('## Node API');
+  lines.push('');
+  lines.push('Driving FluidCAD from your own Node script.');
+  lines.push('');
+  lines.push('- [**FluidCadServer**](/docs/node-api) - Render, inspect, check and export models without the editor, imported from `fluidcad/server/api`');
+  lines.push('');
 
   return lines.join('\n');
 }

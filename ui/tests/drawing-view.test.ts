@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DrawingView, type DrawingBox, type DrawingContent, type DrawingPadding } from '../src/workspace/kit/drawing-view';
+import { DrawingView, type DrawingBox, type DrawingContent, type DrawingPadding } from '../src/interactive/flat-view/drawing-view';
 
-// The kit's drawing view on its own: a 100 × 50 drawing in a host of
+// The flat pane's drawing view on its own: a 100 × 50 drawing in a host of
 // 600 × 400 pixels at (10, 20) on the page, with a padding of its own.
 
 const PADDING: DrawingPadding = { left: 40, right: 20, top: 10, bottom: 30 };

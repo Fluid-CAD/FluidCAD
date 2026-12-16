@@ -3,6 +3,12 @@ import path from 'path';
 import type { FeatureMetaSnapshot, GeneratedSchema } from '../../../lib/dist/index.js';
 import type { CatalogParamDef } from '../part-catalog/scan.ts';
 import type { LengthUnit } from '../project-config.ts';
+import {
+  PackageContributions,
+  type PackageCommand,
+  type PackagePanel,
+  type PackagePermission,
+} from './package-contributions.ts';
 import { PackageName } from './package-name.ts';
 
 /** One feature builder a package exports, as its manifest snapshots it. */
@@ -111,6 +117,17 @@ export type PackageManifest = {
   contents: ('features' | 'parts')[];
   features: PackageManifestFeature[];
   parts: PackageManifestPart[];
+  /**
+   * What the package's panels may ask of the host (`PackageContributions`);
+   * absent when the package declares none. This key and the two below are
+   * copied, checked, from the `package` block, and each is written only
+   * when it holds something, so a package without panels has none of them.
+   */
+  permissions?: PackagePermission[];
+  /** The panels the package adds, each a page under `ui/`, `slot` filled in. */
+  panels?: PackagePanel[];
+  /** The commands the package adds, which exist while no panel is open. */
+  commands?: PackageCommand[];
   /** Every file of the archive except `manifest.json` itself, sorted. */
   files: string[];
 };
@@ -189,6 +206,8 @@ export type PackageContents = {
   models: number;
   /** The author's doc pages, `docs/**\/*.md` in `files` order ({@link PackageLayout.docPagesOf}); empty for a package without `docs/`. */
   docs: string[];
+  /** The panels the package adds, in manifest order; empty for a package without any. */
+  panels: { id: string; title: string }[];
 };
 
 /**
@@ -232,6 +251,16 @@ export type PackageContents = {
  * (`api/src/format/package-layout.ts`) mirrors these rules, their codes,
  * their caps and their sentences.
  *
+ * **`ui/` (package panels).** An optional fifth folder, for the pages of
+ * the panels a package declares (`PackageContributions`) and everything
+ * those pages load: HTML, styles, scripts, JSON, pictures and fonts
+ * ({@link UI_FILE}), nested folders allowed. Pack ships all of it when the
+ * package declares a panel, since a page names its scripts and pictures in
+ * HTML, which no import shows; without one the folder stays home. Its
+ * scripts are page code, not modules: nothing in the three folders may
+ * import one (`outside-layout`), and they export nothing. A file of another
+ * type is `ui-file`, and a file or the folder over its cap `ui-too-large`.
+ *
  * Node builtins and import-free siblings only (the type imports vanish at
  * compile time): `package-fields.ts`, which the plain-JS CLI imports
  * compiled through `project-config.ts`, names the folders from here.
@@ -267,6 +296,23 @@ export class PackageLayout {
   static readonly DOCS_BYTES = 4 * 1024 * 1024;
   /** The most files `docs/` may hold: 200 (the hub's `docsFiles`). */
   static readonly DOCS_FILES = 200;
+
+  /** The optional folder of panel pages and the files they load, never a module. */
+  static readonly UI = PackageContributions.UI_FOLDER;
+  /**
+   * A file `ui/` may hold, by its extension: a page, and the types a page's
+   * files are served as (`FILE_TYPES` in `html-view/html-document.ts`).
+   */
+  static readonly UI_FILE = /\.(?:html?|css|m?js|json|svg|png|jpe?g|gif|webp|avif|woff2?|ttf|otf)$/i;
+  /** The extensions {@link UI_FILE} takes, for a sentence. */
+  private static readonly UI_FILE_TYPES =
+    '.html, .htm, .css, .js, .mjs, .json, .svg, .png, .jpg, .jpeg, .gif, .webp, .avif, .woff, .woff2, .ttf, .otf';
+  /** The largest file in `ui/`: 4 MB. */
+  static readonly UI_FILE_BYTES = 4 * 1024 * 1024;
+  /** All of `ui/` together: 16 MB. */
+  static readonly UI_BYTES = 16 * 1024 * 1024;
+  /** The most files `ui/` may hold: 500. */
+  static readonly UI_FILES = 500;
 
   /**
    * The suffix ↔ folder table: which folder each kind of module belongs in.
@@ -432,13 +478,54 @@ export class PackageLayout {
     return `${PackageLayout.DOCS}/ holds ${PackageLayout.size(bytes)}; it can hold at most ${PackageLayout.size(PackageLayout.DOCS_BYTES)}.`;
   }
 
+  /** Whether a package path sits in `ui/`. */
+  static isUiPath(packagePath: string): boolean {
+    return packagePath.startsWith(`${PackageLayout.UI}/`);
+  }
+
+  /** Whether a package path is a file `ui/` may hold: inside it, of a type in {@link UI_FILE}. */
+  static isUiFile(packagePath: string): boolean {
+    return PackageLayout.isUiPath(packagePath) && PackageLayout.UI_FILE.test(packagePath);
+  }
+
+  /**
+   * Every file under the workspace's `ui/`, workspace-relative and sorted,
+   * nested folders included. Dot-entries and `node_modules` are skipped, as
+   * in `docs/`; empty without a `ui/` folder.
+   */
+  static uiIn(workspacePath: string): string[] {
+    const out: string[] = [];
+    PackageLayout.walk(path.join(workspacePath, PackageLayout.UI), PackageLayout.UI, out);
+    return out.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  }
+
+  /** The `ui-file` sentence: a file in `ui/` of a type a page cannot load. */
+  static describeUiFile(packagePath: string): string {
+    return `${packagePath} can't ship: ${PackageLayout.UI}/ holds a panel's pages and the files they load ` +
+      `(${PackageLayout.UI_FILE_TYPES}) only. Move it out of ${PackageLayout.UI}/ or remove it.`;
+  }
+
+  /** The `ui-too-large` sentence for one file over its cap. */
+  static describeUiFileTooLarge(packagePath: string, bytes: number): string {
+    return `${packagePath} is ${PackageLayout.size(bytes)}; a file in ${PackageLayout.UI}/ can be at most ` +
+      `${PackageLayout.size(PackageLayout.UI_FILE_BYTES)}. Make it smaller.`;
+  }
+
+  /** The `ui-too-large` sentence for the whole folder: too many files, or too many bytes. */
+  static describeUiFolderTooLarge(files: number, bytes: number): string {
+    if (files > PackageLayout.UI_FILES) {
+      return `${PackageLayout.UI}/ holds ${files} files; it can hold at most ${PackageLayout.UI_FILES}.`;
+    }
+    return `${PackageLayout.UI}/ holds ${PackageLayout.size(bytes)}; it can hold at most ${PackageLayout.size(PackageLayout.UI_BYTES)}.`;
+  }
+
   /** The parts and assemblies a manifest lists: what H6's `no-models` preflight counts. */
   static modelCount(manifest: Pick<PackageManifest, 'parts'>): number {
     return manifest.parts.length;
   }
 
-  /** A manifest's entries by folder: features, parts, assemblies, each in manifest order, and the doc pages. */
-  static contentsOf(manifest: Pick<PackageManifest, 'features' | 'parts'> & Partial<Pick<PackageManifest, 'files'>>): PackageContents {
+  /** A manifest's entries by folder: features, parts, assemblies, each in manifest order, the doc pages, and the panels. */
+  static contentsOf(manifest: Pick<PackageManifest, 'features' | 'parts'> & Partial<Pick<PackageManifest, 'files' | 'panels' | 'commands'>>): PackageContents {
     const model = (p: PackageManifestPart) => ({
       exportName: p.exportName,
       name: p.name,
@@ -451,6 +538,7 @@ export class PackageLayout {
       assemblies: manifest.parts.filter((p) => p.kind === 'assembly').map(model),
       models: PackageLayout.modelCount(manifest),
       docs: PackageLayout.docPagesOf(manifest),
+      panels: PackageContributions.read(manifest).panels.map((panel) => ({ id: panel.id, title: panel.title })),
     };
   }
 

@@ -1,0 +1,176 @@
+import fs from 'fs';
+import path from 'path';
+import { readProjectConfig } from '../project-config.ts';
+import {
+  PackageContributions,
+  type PackageCommand,
+  type PackageContributionSet,
+  type PackagePanel,
+  type PackagePermission,
+} from './package-contributions.ts';
+import { PackageLayout } from './package-manifest.ts';
+import { PackageOffers, type PackageRef } from './package-offers.ts';
+import { PackageResolver } from './resolver.ts';
+
+/** What every entry of the catalog says of where it comes from. */
+type CatalogSource = {
+  /**
+   * The package it belongs to, and whether the project pins it
+   * (`dependency`) or it is the library's newest version of one the project
+   * does not pin (`library`); null for the open workspace's own package,
+   * which is read from its `fluidcad.json`.
+   */
+  package: PackageRef | null;
+  /** What the package's panels may ask of the host. */
+  permissions: PackagePermission[];
+  /**
+   * Why the package can't be used here (its files differ from the pin, or
+   * this engine is too old), worded as the render would refuse it: the
+   * page says so instead of opening anything of it.
+   */
+  problem?: string;
+};
+
+/** A panel as the page reads it: the declaration, with its id keyed by its package (`@acme/nest:sheets`). */
+export type PanelCatalogEntry = PackagePanel & CatalogSource;
+
+/**
+ * A command as the page reads it: the declaration, with its id keyed by its
+ * package (`@acme/nest:nest`), and so the panel its `run` opens. An output
+ * a `run` names stays as written.
+ */
+export type CommandCatalogEntry = PackageCommand & CatalogSource;
+
+export type PanelCatalogList = { panels: PanelCatalogEntry[]; commands: CommandCatalogEntry[] };
+
+/** Where a catalog asset is, or the answer that refuses it. */
+export type PanelAssetLookup = { file: string } | { status: number; error: string };
+
+/** One package the catalog reads: its name, what it declares, and where its files are. */
+type Contributor = CatalogSource & {
+  name: string;
+  contributions: PackageContributionSet;
+  /** The directory `ui/` sits in: the installed package, or the workspace. */
+  directory: string;
+  /** The package paths it ships, from its manifest; null for the workspace, which ships what `ui/` holds. */
+  files: readonly string[] | null;
+};
+
+/**
+ * The panels and commands the packages of a project add to the page, read
+ * from their declarations without running any package code:
+ *
+ * - every package the feature catalog offers features from
+ *   (`PackageOffers`): the ones the project pins, at the pinned version,
+ *   then the newest version of each package in the user library it does
+ *   not pin, each from its installed manifest. An entry says which it is
+ *   (`package.availability`);
+ * - the open workspace's own package, when the workspace is one, from the
+ *   `package` block of its `fluidcad.json`: the author has not packed, and
+ *   tries a panel from the workspace's own `ui/` folder.
+ *
+ * Ids are keyed by the package (`PackageContributions.keyOf`), so two
+ * packages' panels never share one. A pin of the workspace's own name is
+ * left out: the author's block is the one being tried.
+ */
+export class PanelCatalog {
+  /** The catalog of `project`: the pins (by name), the library's packages (by name), then the workspace's own; empty without a project. */
+  static of(project: string | null, resolver?: PackageResolver): PanelCatalogList {
+    const panels: PanelCatalogEntry[] = [];
+    const commands: CommandCatalogEntry[] = [];
+    for (const contributor of PanelCatalog.contributors(project, resolver)) {
+      const source: CatalogSource = {
+        package: contributor.package,
+        permissions: [...contributor.permissions],
+        ...(contributor.problem !== undefined ? { problem: contributor.problem } : {}),
+      };
+      const key = (id: string) => PackageContributions.keyOf(contributor.name, id);
+      for (const panel of contributor.contributions.panels) {
+        panels.push({ ...panel, id: key(panel.id), ...source });
+      }
+      for (const command of contributor.contributions.commands) {
+        const run = 'panel' in command.run ? { ...command.run, panel: key(command.run.panel) } : command.run;
+        commands.push({ ...command, id: key(command.id), run, ...source });
+      }
+    }
+    return { panels, commands };
+  }
+
+  /**
+   * The file behind an icon of the package that declares the panel or
+   * command `key`. `packagePath` must be a path under `ui/` that the
+   * package ships (its manifest lists it; for the workspace's own package,
+   * `ui/` holds it), and the file must stay inside the package's `ui/`
+   * once links are resolved. A package that can't be used here serves
+   * nothing.
+   */
+  static asset(project: string | null, key: string, packagePath: string, resolver?: PackageResolver): PanelAssetLookup {
+    const { packageName, id } = PackageContributions.parseKey(key);
+    const contributor = PanelCatalog.contributors(project, resolver).find((candidate) =>
+      candidate.name === packageName
+      && (candidate.contributions.panels.some((panel) => panel.id === id)
+        || candidate.contributions.commands.some((command) => command.id === id)));
+    if (!contributor) {
+      return { status: 404, error: `no panel or command '${key}' in this workspace` };
+    }
+    if (contributor.problem !== undefined) {
+      return { status: 404, error: contributor.problem };
+    }
+    if (!PackageContributions.isUiPath(packagePath)) {
+      return { status: 403, error: `'${packagePath}' is not a path under ${PackageLayout.UI}/` };
+    }
+    const shipped = contributor.files ?? PackageLayout.uiIn(contributor.directory);
+    if (!shipped.includes(packagePath)) {
+      return { status: 404, error: `${contributor.name} ships no '${packagePath}'` };
+    }
+    const directory = path.join(contributor.directory, PackageLayout.UI);
+    let realDirectory: string;
+    let realFile: string;
+    try {
+      realDirectory = fs.realpathSync(directory);
+      realFile = fs.realpathSync(path.join(contributor.directory, packagePath));
+    } catch {
+      return { status: 404, error: `'${packagePath}' does not exist in ${contributor.name}` };
+    }
+    if (!realFile.startsWith(realDirectory + path.sep)) {
+      return { status: 403, error: `'${packagePath}' leads outside ${contributor.name}'s ${PackageLayout.UI}/` };
+    }
+    return { file: realFile };
+  }
+
+  /** The packages the catalog reads, in its order; the ones that declare nothing left out. */
+  private static contributors(project: string | null, resolver?: PackageResolver): Contributor[] {
+    if (!project) {
+      return [];
+    }
+    const config = readProjectConfig(project);
+    const own = config.package ?? null;
+    const out: Contributor[] = [];
+    const offers = resolver ? PackageOffers.of(project, resolver) : PackageOffers.of(project);
+    for (const offer of offers) {
+      if (offer.name === own?.name) {
+        continue;
+      }
+      out.push({
+        name: offer.name,
+        package: { name: offer.name, version: offer.version, availability: offer.availability },
+        contributions: PackageContributions.read(offer.manifest),
+        permissions: PackageContributions.read(offer.manifest).permissions,
+        directory: offer.directory,
+        files: Array.isArray(offer.manifest.files) ? offer.manifest.files : [],
+        ...(offer.problem !== undefined ? { problem: offer.problem } : {}),
+      });
+    }
+    if (own?.contributions) {
+      out.push({
+        name: own.name,
+        package: null,
+        contributions: own.contributions,
+        permissions: own.contributions.permissions,
+        directory: project,
+        files: null,
+      });
+    }
+    return out.filter((contributor) => contributor.contributions.panels.length > 0 || contributor.contributions.commands.length > 0);
+  }
+}

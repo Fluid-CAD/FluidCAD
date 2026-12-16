@@ -17,6 +17,14 @@ export function isFluidScriptFile(filePath: string): boolean {
   return detectKind(filePath) !== null;
 }
 
+/**
+ * A document (a params file, an `.html` page): not a model, never rendered
+ * as the scene; opening it opens its panel (`FileKinds`).
+ */
+export function isDocumentFile(filePath: string): boolean {
+  return FileKinds.of(filePath)?.role === 'document';
+}
+
 /** The suffix of a global-parameters module (`docs/global-parameters-plan.md` §2.2). */
 export const PARAMS_FILE_SUFFIX = FileKinds.PARAMS_SUFFIX;
 

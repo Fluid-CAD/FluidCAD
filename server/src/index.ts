@@ -86,7 +86,7 @@ import {
 } from './project-config.ts';
 import { PageWriteLedger } from './files/page-write-ledger.ts';
 import type { CompileError, ExportPosesSource, SerializedAssembly, ServerToUIMessage } from './ws-protocol.ts';
-import { detectKind, isParamsFile } from './file-kind.ts';
+import { detectKind, isDocumentFile, isParamsFile } from './file-kind.ts';
 import type { FluidScriptKind } from './file-kind.ts';
 import { writeInstanceFile, deleteInstanceFile } from './instance-file.ts';
 import { addInstance, removeInstance } from './global-registry.ts';
@@ -791,9 +791,10 @@ async function runLiveRender(
  * behaviour, so they land on identical code.
  */
 async function processFile(filePath: string): Promise<void> {
-  if (isParamsFile(filePath)) {
-    // Opening a params file shows its code, never a scene — the editor's
-    // business; nothing here changes.
+  if (isDocumentFile(filePath)) {
+    // A document (a params file, an `.html` page) is never the scene:
+    // opening one opens its panel or its code — the editor's business;
+    // nothing here changes.
     return;
   }
   const myVersion = ++renderVersion;

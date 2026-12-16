@@ -5,6 +5,12 @@ import path from 'path';
 export type HtmlDocumentOptions = {
   /** The project allows loads from the network (`"htmlView": { "network": true }` in fluidcad.json). */
   network?: boolean;
+  /**
+   * More path-limited sources, each an absolute URL prefix, allowed wherever
+   * the document's own files are: files the server lends the page from
+   * outside its own folder. Written by the server, never taken from a request.
+   */
+  sources?: readonly string[];
 };
 
 /**
@@ -85,6 +91,16 @@ const FILE_TYPES: Readonly<Record<string, string>> = Object.freeze({
 /** The extensions a file view's document may have. */
 const DOCUMENT_EXTENSIONS: readonly string[] = ['.html', '.htm'];
 
+/**
+ * The scripts the server puts first in a document, by file name: the files
+ * beside this module that {@link HtmlDocuments.script} reads. A name that is
+ * not listed here is never read from disk.
+ */
+const SCRIPTS = ['bridge.js'] as const;
+
+/** The name of a script the server puts in a document. */
+export type HtmlDocumentScript = (typeof SCRIPTS)[number];
+
 /** A doctype, at the start of what it is matched against. */
 const DOCTYPE = /^<!doctype[^>]*>/i;
 
@@ -94,8 +110,8 @@ const DOCTYPE = /^<!doctype[^>]*>/i;
  * view's files may be.
  */
 export class HtmlDocuments {
-  /** The bridge script's source, read once at start (`bridge.js` beside this module). */
-  private static bridge: string | null = null;
+  /** The scripts' sources as they are put in a document, each read once (the files of {@link SCRIPTS} beside this module). */
+  private static readonly scripts = new Map<HtmlDocumentScript, string>();
 
   /**
    * The headers of every response under `/api/html-view/<id>/`: the policy
@@ -115,6 +131,9 @@ export class HtmlDocuments {
       if (row.files && base !== null) {
         sources.push(base);
       }
+      if (row.files && options.sources) {
+        sources.push(...options.sources);
+      }
       if (row.network && options.network) {
         sources.push('https:');
       }
@@ -123,14 +142,14 @@ export class HtmlDocuments {
   }
 
   /**
-   * `html` with `script` put first in it, as an inline `<script>`: right
-   * after the doctype when there is one (before it would put the document
-   * in quirks mode), else at the very start. A byte order mark is dropped:
-   * the response says its charset.
+   * `html` with `scripts` put first in it, each as an inline `<script>`, in
+   * the order given: right after the doctype when there is one (before it
+   * would put the document in quirks mode), else at the very start. A byte
+   * order mark is dropped: the response says its charset.
    */
-  static withBridge(html: string, script: string): string {
+  static withBridge(html: string, ...scripts: string[]): string {
     const text = html.charCodeAt(0) === 0xfeff ? html.slice(1) : html;
-    const tag = `<script>${script}</script>`;
+    const tag = scripts.map(script => `<script>${script}</script>`).join('');
     const end = HtmlDocuments.doctypeEnd(text);
     return end < 0 ? tag + text : text.slice(0, end) + tag + text.slice(end);
   }
@@ -161,17 +180,24 @@ export class HtmlDocuments {
   }
 
   /**
-   * The bridge as it is put in a document: `bridge.js` on one line, its
+   * A script as it is put in a document: the file `name` on one line, its
    * comment lines dropped, so the page's own line numbers are unchanged.
    */
-  static bridgeScript(): string {
-    if (HtmlDocuments.bridge === null) {
-      HtmlDocuments.bridge = HtmlDocuments.compact(HtmlDocuments.readBridge());
+  static script(name: HtmlDocumentScript): string {
+    let source = HtmlDocuments.scripts.get(name);
+    if (source === undefined) {
+      source = HtmlDocuments.compact(HtmlDocuments.readScript(name));
+      HtmlDocuments.scripts.set(name, source);
     }
-    return HtmlDocuments.bridge;
+    return source;
   }
 
-  /** Source on one line: comment lines dropped, the rest trimmed and joined. Every statement in `bridge.js` ends with a semicolon for this. */
+  /** The bridge as it is put in a document (`bridge.js`). */
+  static bridgeScript(): string {
+    return HtmlDocuments.script('bridge.js');
+  }
+
+  /** Source on one line: comment lines dropped, the rest trimmed and joined. Every statement in a script of {@link SCRIPTS} ends with a semicolon for this. */
   static compact(source: string): string {
     return source
       .split(/\r?\n/)
@@ -210,15 +236,19 @@ export class HtmlDocuments {
   }
 
   /**
-   * `bridge.js` from beside this module: `server/src/html-view/` when the
-   * server runs from source, `server/dist/html-view/` in a build, where
-   * `build:server` copies it. A build that lacks the copy reads the source
-   * beside it; with neither, documents go out without the bridge, which
-   * costs the reports and nothing of the isolation.
+   * A script of {@link SCRIPTS} from beside this module:
+   * `server/src/html-view/` when the server runs from source,
+   * `server/dist/html-view/` in a build, where `build:server` copies it. A
+   * build that lacks the copy reads the source beside it; with neither,
+   * documents go out without the script, which costs what it reports and
+   * nothing of the isolation.
    */
-  private static readBridge(): string {
+  private static readScript(name: HtmlDocumentScript): string {
+    if (!SCRIPTS.includes(name)) {
+      return '';
+    }
     const here = import.meta.dirname;
-    const candidates = [path.join(here, 'bridge.js'), path.resolve(here, '../../src/html-view/bridge.js')];
+    const candidates = [path.join(here, name), path.resolve(here, '../../src/html-view', name)];
     for (const candidate of candidates) {
       try {
         return fs.readFileSync(candidate, 'utf8');
@@ -226,7 +256,7 @@ export class HtmlDocuments {
         // The next place.
       }
     }
-    console.warn('FluidCAD: the HTML view bridge (bridge.js) is missing; pages will load without reporting errors.');
+    console.warn(`FluidCAD: the HTML view script ${name} is missing; pages will load without it.`);
     return '';
   }
 
@@ -238,4 +268,6 @@ export class HtmlDocuments {
 const NAMED: Readonly<Record<string, string>> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 
 // Read at start, so a missing file shows in the log when the server comes up.
-HtmlDocuments.bridgeScript();
+for (const name of SCRIPTS) {
+  HtmlDocuments.script(name);
+}

@@ -48,10 +48,32 @@ export function createHostGuard(bindAddress: string): (req: Request, res: Respon
   };
 }
 
-/** The same check for WebSocket upgrades, in the shape `ws`'s verifyClient wants. */
+/**
+ * True for an upgrade whose `Origin` header is `null`: a document of an
+ * opaque origin asked for it. That is a sandboxed frame (an HTML view, a
+ * package panel's page) or a `data:` document such a frame moved itself to,
+ * and neither may hold the workspace's socket. The app's own page always
+ * names an origin, and a client that is no browser (the MCP server) sends
+ * no `Origin` at all.
+ */
+export function isOpaqueOrigin(origin: string | string[] | undefined): boolean {
+  const values = Array.isArray(origin) ? origin : [origin];
+  return values.some(value => typeof value === 'string' && value.trim().toLowerCase() === 'null');
+}
+
+/**
+ * The checks of a WebSocket upgrade, in the shape `ws`'s verifyClient wants:
+ * the Host check above, and no opaque origin, which is refused however the
+ * server is bound.
+ *
+ * An `Origin` that names another host than `Host` is not refused: behind
+ * `npx fluidcad`'s proxy the page's origin is the start server's while the
+ * proxy sets `Host` to the engine's own address (`launcher/src/server/
+ * engine-proxy.ts`), so the two never agree there.
+ */
 export function createHostGuardVerifyClient(bindAddress: string): (info: { req: IncomingMessage }) => boolean {
   const enforce = isLoopbackBindAddress(bindAddress);
-  return ({ req }) => !enforce || isLoopbackHostHeader(req.headers.host);
+  return ({ req }) => !isOpaqueOrigin(req.headers.origin) && (!enforce || isLoopbackHostHeader(req.headers.host));
 }
 
 function stripPort(host: string): string {

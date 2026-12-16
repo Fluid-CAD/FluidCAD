@@ -24,6 +24,7 @@ import { readSavedTheme, themeBackground } from '../../../launcher/src/start/the
 import { START_URL, isStartPageUrl } from '../start/protocol';
 import type { UpgradeChoice } from '../upgrade-prompt';
 import { OpenCancelledError, ProjectSession } from './project-session';
+import { FrameNavigation } from './frame-navigation';
 import type { WindowSnapshot } from './registry';
 import { confirmTeardown, type TeardownAction, type TeardownPrompt } from './unsaved-guard';
 
@@ -730,10 +731,14 @@ export class AppWindow implements ReopenTarget {
         void shell.openExternal(url);
       }
     });
-    // No frame may load a shell document. The start page's CSP already
-    // refuses to be framed; this stops the request from being made at all.
+    // A frame stays on the origin of the window's own document. The engine's
+    // page frames only pages the engine serves (an HTML view, a package
+    // panel's page), so a frame asking for anything else is leaving: another
+    // site, a `data:` or `blob:` document, a shell document. The start
+    // page's CSP already refuses to be framed; this stops the request from
+    // being made at all.
     contents.on('will-frame-navigate', (event) => {
-      if (!event.isMainFrame && !isHttpUrl(event.url)) {
+      if (!event.isMainFrame && !FrameNavigation.allowed(event.url, contents.getURL())) {
         event.preventDefault();
       }
     });

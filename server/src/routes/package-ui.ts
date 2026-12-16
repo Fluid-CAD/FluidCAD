@@ -1,0 +1,128 @@
+import { Router, type Request, type Response } from 'express';
+import { HtmlDocuments } from '../html-view/html-document.ts';
+import { PackageUi, type PackageUiFile, type PackageUiRefusal } from '../packages/package-ui.ts';
+import { PackageName } from '../packages/package-name.ts';
+import { Semver } from '../packages/semver.ts';
+import { HtmlViewRoutes } from './html-view.ts';
+
+/** The path segment that names the open workspace's own package. A package's scope starts with `@`, so no package has it. */
+const WORKSPACE = 'workspace';
+
+/**
+ * The pages of package panels (plan 2.11): a panel's HTML file under its
+ * package's `ui/` folder, and the styles, scripts, pictures and fonts beside
+ * it, served to a sandboxed frame.
+ *
+ * | Route | |
+ * |---|---|
+ * | `GET /api/package-ui/@scope/name/<version>/<path>` | the file `ui/<path>` of an installed package the panel catalog lists: one the project pins, at that version, or the library's newest of one it does not pin |
+ * | `GET /api/package-ui/workspace/<path>` | the file `ui/<path>` of the open workspace when it is a package that declares a panel, read from disk on every request: the author's page before it is packed |
+ *
+ * Which file a request names, and whether it is served at all, is
+ * `PackageUi`'s to say. A page goes out with the bridge first in it.
+ *
+ * Every answer under `/api/package-ui/`, a refusal included, carries the
+ * isolation headers of an HTML view (`HtmlDocuments.headers`): a sandbox
+ * with an opaque origin and no connections, and the package version's own
+ * prefix as the only source the page loads files from, so one package's
+ * page cannot load another's files. Nothing loads from the network. An
+ * unknown path under the route is answered here and never falls through to
+ * the app's page.
+ *
+ * A file that is not a page is also answered with
+ * `Access-Control-Allow-Origin: *`, for `GET` only. A sandboxed page has an
+ * opaque origin, so its module scripts and fonts are cross-origin loads the
+ * browser makes in CORS mode, and without the header neither loads. The
+ * header also lets any other web page read those files from this server:
+ * the scripts, styles, pictures and fonts of installed packages' `ui/`
+ * folders and of the workspace's own. `*` never goes with credentials, and
+ * no other CORS header is sent, so a request that needs a preflight is not
+ * allowed. Pages and refusals go out without it.
+ */
+export function createPackageUiRouter(workspacePath: string): Router {
+  const router = Router();
+  const project = workspacePath || null;
+
+  router.get(`/package-ui/${WORKSPACE}/*path`, async (req, res) => {
+    PackageUiRoutes.isolate(req, res, `${WORKSPACE}/`);
+    await PackageUiRoutes.send(req, res, PackageUi.resolveWorkspace(project, PackageUiRoutes.segments(req)));
+  });
+
+  router.get('/package-ui/:scope/:name/:version/*path', async (req, res) => {
+    const name = `${req.params.scope}/${req.params.name}`;
+    const version = req.params.version;
+    // The prefix goes into the policy, so it is built only from a name and a version of the strict grammars.
+    PackageUiRoutes.isolate(req, res, PackageName.isValid(name) && Semver.isValid(version) ? `${name}/${version}/` : null);
+    await PackageUiRoutes.send(req, res, PackageUi.resolve(project, name, version, PackageUiRoutes.segments(req)));
+  });
+
+  // Anything else under /api/package-ui: refused here, with the isolation
+  // headers, rather than falling through to the app's index.html — a frame
+  // that navigates itself must not land on the app.
+  router.use('/package-ui', (req, res) => {
+    PackageUiRoutes.isolate(req, res, null);
+    res.status(404).json({ error: `No package page route for ${req.method} ${req.originalUrl}.`, code: 'not-found' });
+  });
+
+  return router;
+}
+
+/** The answers of the package page routes. */
+export class PackageUiRoutes {
+  /**
+   * Set the isolation headers of an answer about the pages under `prefix`
+   * (`@acme/nest/0.3.0/`, `workspace/`); null lends the page no files.
+   */
+  static isolate(req: Request, res: Response, prefix: string | null): void {
+    const base = prefix === null ? null : PackageUiRoutes.base(req, prefix);
+    for (const [name, value] of Object.entries(HtmlDocuments.headers(base))) {
+      res.setHeader(name, value);
+    }
+  }
+
+  /**
+   * The absolute URL prefix of a package version's pages, as the policy's
+   * path-limited source: `http://<host>/api/package-ui/@acme/nest/0.3.0/`.
+   * Null for a Host a source expression cannot hold.
+   */
+  static base(req: Request, prefix: string): string | null {
+    const host = HtmlViewRoutes.host(req);
+    return host === null ? null : `${req.protocol}://${host}${req.baseUrl}/package-ui/${prefix}`;
+  }
+
+  /** The path under `ui/` a request names, one decoded segment each. */
+  static segments(req: Request): string[] {
+    const value: unknown = req.params.path;
+    return Array.isArray(value) ? value.map(String) : [String(value ?? '')];
+  }
+
+  /** Answer with the file, or with the refusal. */
+  static async send(req: Request, res: Response, found: PackageUiFile | PackageUiRefusal): Promise<void> {
+    try {
+      if ('status' in found) {
+        PackageUiRoutes.refuse(res, found);
+        return;
+      }
+      const content = await PackageUi.read(found);
+      if (!Buffer.isBuffer(content)) {
+        PackageUiRoutes.refuse(res, content);
+        return;
+      }
+      res.setHeader('Content-Type', found.type);
+      if (found.document) {
+        res.send(HtmlDocuments.withBridge(content.toString('utf8'), HtmlDocuments.script('bridge.js')));
+        return;
+      }
+      if (req.method === 'GET') {
+        res.setHeader('Access-Control-Allow-Origin', '*');
+      }
+      res.send(content);
+    } catch (err) {
+      res.status(500).json({ error: (err as Error)?.message ?? String(err), code: 'internal' });
+    }
+  }
+
+  static refuse(res: Response, refusal: PackageUiRefusal): void {
+    res.status(refusal.status).json({ error: refusal.error, code: refusal.code });
+  }
+}

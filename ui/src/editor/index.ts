@@ -42,8 +42,12 @@ export interface EditorSurfaceDeps {
   container: HTMLElement;
   /** Send a message to the server over the UI WebSocket. */
   send(msg: unknown): boolean;
-  /** Hand the top bar the tab strip's state to render. */
-  setTabs(tabs: FileTab[], activePath: string | null, currentModelPath: string | null): void;
+  /**
+   * Hand the top bar the tab strip's state to render: `shownPath` is the
+   * tab whose content fills the workspace (the underline), the scene's
+   * model or a document whose page is in its place.
+   */
+  setTabs(tabs: FileTab[], activePath: string | null, currentModelPath: string | null, shownPath: string | null): void;
   /** Name the workspace in the top bar, once loading it reveals its root. */
   setWorkspaceName?(name: string): void;
   /** The left slot the pane docks in, and the editor's place in it (see `EditorPaneOptions`). */
@@ -62,8 +66,11 @@ export interface EditorSurfaceDeps {
    * or the pane's toggle. Called on every activation, the same tab's again
    * included, with how it came about ({@link DocumentActivation}): the page
    * decides which panels open on a jump to the code or a restored session.
+   * Returns true when what it opened is in the model's place (an `.html`
+   * page): the tab is then the one the workspace shows, and wears the
+   * underline the model's tab otherwise wears.
    */
-  onOpenDocument?(absPath: string, kind: FileKindInfo, activation: DocumentActivation): void;
+  onOpenDocument?(absPath: string, kind: FileKindInfo, activation: DocumentActivation): boolean | void;
   /**
    * The document {@link onOpenDocument} opened is no longer the active tab:
    * another tab became active, or it was closed or renamed with none to
@@ -108,6 +115,8 @@ export class EditorSurface {
   private currentModelPath: string | null = null;
   /** The document tab {@link EditorSurfaceDeps.onOpenDocument} opened, while it stays the active tab. */
   private documentPath: string | null = null;
+  /** {@link documentPath}'s panel is in the model's place: its tab is the one the workspace shows. */
+  private documentShown = false;
 
   private constructor(private readonly deps: EditorSurfaceDeps) {
     this.pane = new EditorPane({
@@ -559,7 +568,7 @@ export class EditorSurface {
   /** A document's tab is active: the page opens its panel. Entering it leaves the last document, if another: the page is told once. */
   private enterDocument(absPath: string, kind: FileKindInfo, activation: DocumentActivation): void {
     this.documentPath = absPath;
-    this.deps.onOpenDocument?.(absPath, kind, activation);
+    this.documentShown = this.deps.onOpenDocument?.(absPath, kind, activation) === true;
   }
 
   /** The document tab is no longer active: the page puts away what opening it opened. */
@@ -568,6 +577,7 @@ export class EditorSurface {
       return;
     }
     this.documentPath = null;
+    this.documentShown = false;
     this.deps.onLeaveDocument?.();
   }
 
@@ -621,7 +631,8 @@ export class EditorSurface {
           }]
         : [];
     });
-    this.deps.setTabs(tabs, this.activePath, this.currentModelPath);
+    const shownPath = this.documentShown ? this.documentPath : this.currentModelPath;
+    this.deps.setTabs(tabs, this.activePath, this.currentModelPath, shownPath);
   }
 
   // ---------------------------------------------------------------------------

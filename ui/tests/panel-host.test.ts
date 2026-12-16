@@ -41,7 +41,7 @@ afterEach(() => {
 describe('PanelFrame', () => {
   it('builds the title bar from what the panel declares: the title, its buttons in order, and close last', () => {
     const onClose = vi.fn();
-    const frame = new PanelFrame(document.body, STEPS, onClose);
+    const frame = new PanelFrame(document.body, STEPS, { onClose });
     expect(frame.root.dataset.panel).toBe('steps');
     expect(frame.visible).toBe(false);
     expect(frame.root.querySelector('[data-ref="panel-title"]')!.textContent).toBe('Steps');
@@ -77,7 +77,7 @@ describe('PanelFrame', () => {
 
   it('a panel of the full slot has its title bar and buttons but no close: its tab closes it', () => {
     const onClose = vi.fn();
-    const frame = new PanelFrame(document.body, REPORT, onClose);
+    const frame = new PanelFrame(document.body, REPORT, { onClose });
     const buttons = [...frame.root.querySelectorAll<HTMLButtonElement>('[data-ref="panel-bar"] > button')];
     expect(buttons.map(button => button.dataset.ref)).toEqual(['reload']);
     expect(frame.root.querySelector('[data-ref="close"]')).toBeNull();

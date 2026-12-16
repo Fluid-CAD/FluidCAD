@@ -447,4 +447,63 @@ describe('a panel\'s buttons', () => {
     expect(() => host.register({ ...STEPS, id: 'more' }, { mount: () => ({}) })).toThrow('Shortcut "mod+shift+a" is already registered');
     expect(registry.list().map(spec => spec.id)).toEqual(['steps.numbers', 'steps.add']);
   });
+
+  // A document's page in the model's place (an `.html` tab): its buttons are
+  // all the page's toolbar shows while it is open.
+  it('a full panel\'s are toolbar cells, all the page\'s toolbar shows while it is open, and none is in its title bar', () => {
+    const container = document.createElement('div');
+    const scene = document.createElement('div');
+    container.appendChild(scene);
+    document.body.appendChild(container);
+    const registry = new CommandRegistry({ index: new ToolIndex(), shortcuts: keyboard() });
+    const covers: (HTMLElement | null)[] = [];
+    const host = new PanelHost({
+      container, scene,
+      highlight: { draw: () => {} },
+      sceneKind: () => 'part',
+      workspaceKey: async () => '/ws',
+      commands: registry,
+      toolbar: { cover: tools => covers.push(tools) },
+    });
+    const ran: string[] = [];
+    let context!: PanelContext;
+    const page = host.register({ ...STEPS, id: 'page', title: 'Page', slot: 'full' }, {
+      mount: (mounted) => {
+        context = mounted;
+        mounted.command('numbers').onRun(() => ran.push('numbers'));
+        mounted.command('add').onRun(() => ran.push('add'));
+        return {};
+      },
+    });
+    expect(page.surface.root.querySelector('button')).toBeNull();
+    expect(covers).toEqual([]);
+
+    host.openForDocument({ panel: 'page' }, '/ws/a.html');
+    const tools = covers.at(-1)!;
+    expect(tools.dataset).toMatchObject({ ref: 'panel-tools', panel: 'page' });
+    const cell = (ref: string) => tools.querySelector<HTMLButtonElement>(`[data-ref="${ref}"]`)!;
+    // Captioned as the toolbar's tools are, the short name else the tooltip; the tooltip on the wrapper.
+    expect([...tools.querySelectorAll<HTMLButtonElement>('button')].map(button => [
+      button.dataset.ref, button.textContent, button.parentElement!.dataset.tip,
+    ])).toEqual([['numbers', 'Numbers', 'Show the step numbers'], ['add', 'Add a step', 'Add a step']]);
+    cell('add').click();
+    expect(ran).toEqual(['add']);
+
+    context.command('numbers').setPressed(true);
+    expect(cell('numbers').getAttribute('aria-pressed')).toBe('true');
+    expect(cell('numbers').classList.contains('btn-primary')).toBe(true);
+    context.command('numbers').setPressed(false);
+    expect(cell('numbers').classList.contains('btn-primary')).toBe(false);
+    context.command('add').setHidden(true);
+    expect(cell('add').parentElement!.classList.contains('hidden')).toBe(true);
+    context.command('add').setHidden(false);
+    registry.get('page.add')!.setBlocked('Nothing to add a step to.');
+    expect(cell('add').disabled).toBe(true);
+    expect(cell('add').parentElement!.dataset.tip).toBe('Nothing to add a step to.');
+
+    host.leaveDocument();
+    expect(covers.at(-1)).toBeNull();
+    page.dispose();
+    expect(tools.isConnected).toBe(false);
+  });
 });

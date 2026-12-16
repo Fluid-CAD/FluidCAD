@@ -56,6 +56,13 @@ export type PanelHostEnv = {
    * declares runs it then.
    */
   commands?: CommandRegistry;
+  /**
+   * The page's toolbar. Given, a `full` panel's buttons are toolbar cells,
+   * not title bar buttons, and while it is open they are all the toolbar
+   * shows: the model's tools are not the page's. Absent, they stay in its
+   * title bar.
+   */
+  toolbar?: PanelToolbar;
   /** The model's selection the panels read ({@link PanelContext.selection}); absent, nothing is ever selected. */
   selection?: PanelHostSelection;
   /**
@@ -75,6 +82,12 @@ export type PanelHostEnv = {
    * render named.
    */
   filePath?: () => string | null;
+};
+
+/** The page's toolbar, as a `full` panel takes it over ({@link PanelHostEnv.toolbar}). */
+export type PanelToolbar = {
+  /** Show `tools` on the bar in place of every tool of its own; null, give the bar back. */
+  cover(tools: HTMLElement | null): void;
 };
 
 /** What is remembered of a panel per workspace. */
@@ -171,7 +184,9 @@ const FULL_FLAG = 'panelFull';
  * content ({@link openForDocument}): the scene is hidden, not taken down,
  * so the model does not rebuild when the panel goes, and nothing about it
  * is laid out again or framed again either way. A panel open in the split
- * slot stays beside it. Nothing of a full panel is remembered.
+ * slot stays beside it. Nothing of a full panel is remembered. On a page
+ * with a toolbar ({@link PanelHostEnv.toolbar}) its buttons are all the
+ * toolbar shows meanwhile.
  *
  * One panel holds a slot at a time: opening another closes it. The slots
  * are independent of each other.
@@ -258,7 +273,7 @@ export class PanelHost {
     if (this.entries.some(entry => entry.spec.id === spec.id)) {
       throw new Error(`A panel "${spec.id}" is already registered.`);
     }
-    const entry = new HostedPanel(this, this.env.container, spec, this.env.commands);
+    const entry = new HostedPanel(this, this.env.container, spec, this.env.commands, this.env.toolbar !== undefined);
     const root = entry.frame.root;
     if (spec.slot === 'bottom') {
       PanelHost.seatBottom(root);
@@ -570,11 +585,14 @@ export class PanelHost {
    * — its canvas, its camera, the model on it — so nothing rebuilds and
    * nothing is framed again on the way back; the container marked with the
    * panel's id, which hides the readouts drawn over the scene above the
-   * panel's layer (`[data-scene-overlay]`, styles.css). A pick of the model
+   * panel's layer (`[data-scene-overlay]`, styles.css); the toolbar showing
+   * the panel's buttons in place of the model's tools. A pick of the model
    * ends, told as Esc tells it: there is no model to click.
    */
   private coverModel(entry: HostedPanel, covered: boolean): void {
     this.env.scene.style.visibility = covered ? 'hidden' : '';
+    // A panel with no title bar has no cells: the bar is emptied all the same.
+    this.env.toolbar?.cover(covered ? entry.frame.tools ?? document.createElement('div') : null);
     if (covered) {
       this.env.container.dataset[FULL_FLAG] = entry.spec.id;
     } else {
@@ -892,7 +910,13 @@ class HostedPanel implements PanelHandle {
   /** What the panel subscribed to on the page, dropped with it. */
   private readonly held = new Set<() => void>();
 
-  constructor(private readonly host: PanelHost, container: HTMLElement, readonly spec: PanelSpec, registry?: CommandRegistry) {
+  constructor(
+    private readonly host: PanelHost,
+    container: HTMLElement,
+    readonly spec: PanelSpec,
+    registry?: CommandRegistry,
+    toolbar = false,
+  ) {
     // The commands first: the frame draws its buttons from them.
     if (registry && spec.chrome !== 'none') {
       try {
@@ -909,7 +933,7 @@ class HostedPanel implements PanelHandle {
         throw error;
       }
     }
-    this.frame = new PanelFrame(container, spec, () => this.setOpen(false), registry);
+    this.frame = new PanelFrame(container, spec, { onClose: () => this.setOpen(false), registry, toolbar });
     this.memory = HostedPanel.defaults(spec);
   }
 

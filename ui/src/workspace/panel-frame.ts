@@ -1,8 +1,34 @@
 import { ICON_CLOSE } from '../ui/icons';
+import { TOOLBAR_BTN_ACTIVE, TOOLBAR_BTN_BASE, TOOLBAR_BTN_LABEL } from '../ui/toolbar-styles';
 import type { CommandRegistry } from './commands';
 import type { PanelCommand, PanelSpec, PanelSurface } from './panel';
 
 const BUTTON = 'btn btn-ghost btn-square btn-xs shrink-0 text-base-content/60 hover:text-base-content';
+
+/** How a panel's frame is built, beyond its spec. */
+export type PanelFrameOptions = {
+  /** What the close button does. */
+  onClose?: () => void;
+  /** The page's commands, which the buttons are drawn from. */
+  registry?: CommandRegistry;
+  /**
+   * The page has a toolbar a `full` panel's buttons go on ({@link PanelFrame.tools}),
+   * in place of the title bar.
+   */
+  toolbar?: boolean;
+};
+
+/**
+ * A button as the frame draws it: a small icon in the title bar, or a
+ * toolbar cell (an icon over its caption, the tooltip on a wrapper).
+ */
+type ButtonView = {
+  readonly button: HTMLButtonElement;
+  /** What is hidden to take it off screen. */
+  readonly outer: HTMLElement;
+  setTip(tip: string): void;
+  setPressed(pressed: boolean): void;
+};
 
 /**
  * A panel's element: the title bar — the title, the panel's own header
@@ -20,12 +46,17 @@ const BUTTON = 'btn btn-ghost btn-square btn-xs shrink-0 text-base-content/60 ho
  * own: the panel draws everything, its close button too.
  *
  * A panel of the `full` slot has no close button: it is a document tab's
- * content, and the tab is what opens and closes it.
+ * content, and the tab is what opens and closes it. On a page with a
+ * toolbar its buttons are not in its title bar either but toolbar cells,
+ * in {@link tools}, which the host puts on the page's toolbar in place of
+ * the model's tools while the panel is open.
  */
 export class PanelFrame implements PanelSurface {
   readonly root: HTMLDivElement;
   readonly header: HTMLElement;
   readonly body: HTMLElement;
+  /** A `full` panel's buttons as toolbar cells, for the page's toolbar; null for any other panel, and on a page without a toolbar. */
+  readonly tools: HTMLElement | null = null;
   /** The buttons, by their `data-ref`. */
   private readonly commands = new Map<string, FrameCommand | RegisteredButton>();
   private readonly unsubscribe: () => void = () => {};
@@ -40,7 +71,8 @@ export class PanelFrame implements PanelSurface {
     return `${panelId}.${commandId}`;
   }
 
-  constructor(host: HTMLElement, readonly spec: PanelSpec, onClose: () => void = () => {}, registry?: CommandRegistry) {
+  constructor(host: HTMLElement, readonly spec: PanelSpec, options: PanelFrameOptions = {}) {
+    const { onClose = () => {}, registry } = options;
     this.root = document.createElement('div');
     this.root.className = 'fluidcad-panel absolute hidden flex flex-col select-none';
     this.root.dataset.ref = 'panel';
@@ -68,6 +100,26 @@ export class PanelFrame implements PanelSurface {
     this.header = this.root.querySelector<HTMLElement>('[data-ref="panel-header"]')!;
     this.body = PanelFrame.bodyElement();
     this.root.appendChild(this.body);
+    let tools: HTMLElement | null = null;
+    if (spec.slot === 'full' && options.toolbar) {
+      tools = document.createElement('div');
+      tools.dataset.ref = 'panel-tools';
+      tools.dataset.panel = spec.id;
+      tools.className = 'flex items-center gap-0.5 shrink-0';
+      this.tools = tools;
+    }
+    const declared = new Map((spec.commands ?? []).map(command => [command.id, command]));
+    const draw = (ref: string, tip: string, icon: string): ButtonView => {
+      if (!tools) {
+        const view = PanelFrame.button(ref, tip, icon);
+        bar.appendChild(view.outer);
+        return view;
+      }
+      const command = declared.get(ref);
+      const view = PanelFrame.toolButton(ref, tip, command?.label ?? command?.title ?? tip, icon);
+      tools.appendChild(view.outer);
+      return view;
+    };
     if (registry) {
       const toolbar = PanelFrame.toolbarOf(spec.id);
       const prefix = PanelFrame.commandId(spec.id, '');
@@ -78,9 +130,8 @@ export class PanelFrame implements PanelSurface {
         }
         const ref = command.id.startsWith(prefix) ? command.id.slice(prefix.length) : command.id;
         const tip = command.tip ?? command.title;
-        const button = PanelFrame.button(ref, tip, command.icon ?? '');
-        bar.appendChild(button);
-        const registered = new RegisteredButton(button, registry, command.id, tip, command.toggle === true);
+        const view = draw(ref, tip, command.icon ?? '');
+        const registered = new RegisteredButton(view, registry, command.id, tip, command.toggle === true);
         buttons.push(registered);
         this.commands.set(ref, registered);
       }
@@ -93,18 +144,17 @@ export class PanelFrame implements PanelSurface {
       sync();
     } else {
       for (const command of spec.commands ?? []) {
-        const button = PanelFrame.button(command.id, command.title, command.icon);
+        const view = draw(command.id, command.title, command.icon);
         if (command.toggle) {
-          button.setAttribute('aria-pressed', 'false');
+          view.button.setAttribute('aria-pressed', 'false');
         }
-        bar.appendChild(button);
-        this.commands.set(command.id, new FrameCommand(button, command.toggle === true));
+        this.commands.set(command.id, new FrameCommand(view, command.toggle === true));
       }
     }
     if (spec.slot !== 'full') {
       const close = PanelFrame.button('close', spec.closeTitle ?? `Close ${spec.title}`, ICON_CLOSE);
-      close.addEventListener('click', () => onClose());
-      bar.appendChild(close);
+      close.button.addEventListener('click', () => onClose());
+      bar.appendChild(close.outer);
     }
     host.appendChild(this.root);
   }
@@ -136,6 +186,7 @@ export class PanelFrame implements PanelSurface {
   dispose(): void {
     this.unsubscribe();
     this.root.remove();
+    this.tools?.remove();
   }
 
   private static bodyElement(): HTMLDivElement {
@@ -145,14 +196,52 @@ export class PanelFrame implements PanelSurface {
     return body;
   }
 
-  private static button(ref: string, title: string, icon: string): HTMLButtonElement {
+  /** A title bar button: a small icon, its tooltip the native one. */
+  private static button(ref: string, title: string, icon: string): ButtonView {
     const button = document.createElement('button');
     button.type = 'button';
     button.dataset.ref = ref;
     button.className = BUTTON;
     button.title = title;
     button.innerHTML = `<span class="[&>svg]:size-4">${icon}</span>`;
-    return button;
+    return {
+      button,
+      outer: button,
+      setTip: (tip) => {
+        button.title = tip;
+      },
+      setPressed: (pressed) => {
+        button.classList.toggle('text-primary', pressed);
+      },
+    };
+  }
+
+  /** A toolbar cell, as the toolbar's own tools are drawn: the icon over its caption, the tooltip on a wrapper. */
+  private static toolButton(ref: string, tip: string, label: string, icon: string): ButtonView {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.ref = ref;
+    button.className = TOOLBAR_BTN_BASE;
+    button.setAttribute('aria-label', tip);
+    button.innerHTML = `<span class="w-7 h-7 shrink-0 flex items-center justify-center [&>svg]:w-6 [&>svg]:h-6">${icon}</span>`;
+    const caption = document.createElement('span');
+    caption.className = TOOLBAR_BTN_LABEL;
+    caption.textContent = label;
+    button.appendChild(caption);
+    const wrap = document.createElement('span');
+    wrap.className = 'tooltip tooltip-bottom shrink-0';
+    wrap.dataset.tip = tip;
+    wrap.appendChild(button);
+    return {
+      button,
+      outer: wrap,
+      setTip: (text) => {
+        wrap.dataset.tip = text;
+      },
+      setPressed: (pressed) => {
+        button.className = pressed ? TOOLBAR_BTN_ACTIVE : TOOLBAR_BTN_BASE;
+      },
+    };
   }
 }
 
@@ -160,8 +249,8 @@ export class PanelFrame implements PanelSurface {
 class FrameCommand implements PanelCommand {
   private handler: (() => void) | null = null;
 
-  constructor(private readonly button: HTMLButtonElement, private readonly toggle: boolean) {
-    button.addEventListener('click', () => this.fire());
+  constructor(private readonly view: ButtonView, private readonly toggle: boolean) {
+    view.button.addEventListener('click', () => this.fire());
   }
 
   fire(): void {
@@ -174,13 +263,13 @@ class FrameCommand implements PanelCommand {
 
   setPressed(pressed: boolean): void {
     if (this.toggle) {
-      this.button.setAttribute('aria-pressed', String(pressed));
+      this.view.button.setAttribute('aria-pressed', String(pressed));
     }
-    this.button.classList.toggle('text-primary', pressed);
+    this.view.setPressed(pressed);
   }
 
   setHidden(hidden: boolean): void {
-    this.button.classList.toggle('hidden', hidden);
+    this.view.outer.classList.toggle('hidden', hidden);
   }
 }
 
@@ -195,13 +284,13 @@ class RegisteredButton implements PanelCommand {
   private handler: (() => void) | null = null;
 
   constructor(
-    private readonly button: HTMLButtonElement,
+    private readonly view: ButtonView,
     private readonly registry: CommandRegistry,
     private readonly id: string,
     private readonly tip: string,
     private readonly toggle: boolean,
   ) {
-    button.addEventListener('click', () => this.registry.get(this.id)?.run());
+    view.button.addEventListener('click', () => this.registry.get(this.id)?.run());
   }
 
   fire(): void {
@@ -224,12 +313,13 @@ class RegisteredButton implements PanelCommand {
   sync(): void {
     const command = this.registry.get(this.id);
     const pressed = command?.pressed === true;
-    this.button.classList.toggle('hidden', !command || command.hidden);
-    this.button.disabled = !command || !command.enabled || command.blocked !== null;
-    this.button.title = command?.blocked ?? this.tip;
+    const { button } = this.view;
+    this.view.outer.classList.toggle('hidden', !command || command.hidden);
+    button.disabled = !command || !command.enabled || command.blocked !== null;
+    this.view.setTip(command?.blocked ?? this.tip);
     if (this.toggle) {
-      this.button.setAttribute('aria-pressed', String(pressed));
+      button.setAttribute('aria-pressed', String(pressed));
     }
-    this.button.classList.toggle('text-primary', pressed);
+    this.view.setPressed(pressed);
   }
 }

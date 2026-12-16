@@ -101,8 +101,8 @@ export class TopBar {
     return this.tabs.addAnchor;
   }
 
-  setTabs(tabs: FileTab[], activePath: string | null, currentModelPath: string | null): void {
-    this.tabs.setTabs(tabs, activePath, currentModelPath);
+  setTabs(tabs: FileTab[], activePath: string | null, currentModelPath: string | null, shownPath?: string | null): void {
+    this.tabs.setTabs(tabs, activePath, currentModelPath, shownPath);
   }
 }
 

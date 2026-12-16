@@ -197,7 +197,7 @@ describe('FlatViewPane', () => {
       onHover: vi.fn(), onSelectPart: vi.fn(), onTableCollapsed: vi.fn(),
     };
     // The panel's frame as the host builds it; `shown` as the host shows it.
-    const frame = new PanelFrame(host, FLAT_PANEL, events.onClose);
+    const frame = new PanelFrame(host, FLAT_PANEL, { onClose: events.onClose });
     const pane = new FlatViewPane(frame, events);
     const drawn = pane.shown.bind(pane);
     pane.shown = () => {

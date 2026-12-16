@@ -208,17 +208,26 @@ async function install() {
     },
   }));
   const showParams = vi.fn<(absPath: string) => void>();
+  /** The tab strip as the surface last drew it: the active tab and the underlined one. */
+  const strip = { active: null as string | null, shown: null as string | null };
   const surface = await EditorSurface.install({
     container,
     send: () => true,
-    setTabs: () => {},
+    setTabs: (_tabs, activePath, _currentModelPath, shownPath) => {
+      strip.active = activePath;
+      strip.shown = shownPath;
+    },
     slot: {} as never,
     occupant: {} as never,
-    // As main.ts wires them: the host's full panel whatever the activation, else the Parameters column on a click or a pick.
+    // As main.ts wires them: the host's full panel whatever the activation, in the model's place; else the Parameters column on a click or a pick.
     onOpenDocument: (absPath, kind, activation) => {
-      if (!host.openForDocument(kind, absPath) && kind.panel === 'parameters' && activation.reveal === undefined) {
+      if (host.openForDocument(kind, absPath)) {
+        return true;
+      }
+      if (kind.panel === 'parameters' && activation.reveal === undefined) {
         showParams(absPath);
       }
+      return false;
     },
     onLeaveDocument: () => host.leaveDocument(),
   });
@@ -227,7 +236,7 @@ async function install() {
   const frameOf = (handle: typeof page | typeof agentPage) => handle.surface.root.querySelector('[data-ref="frame"]')?.getAttribute('src') ?? null;
   /** The file whose code the editor shows. */
   const codeShown = () => (surface.pane.getEditor() as unknown as { getModel(): { relPath: string } | null }).getModel()?.relPath ?? null;
-  return { surface, host, scene, steps, shown, showParams, page, pageAsked, agentPage, frameOf, codeShown };
+  return { surface, host, scene, steps, shown, showParams, page, pageAsked, agentPage, frameOf, codeShown, strip };
 }
 
 /** Pick a file in the `+` picker: what the picker hands the surface for the row Enter takes (quick-open.test.ts covers the rows). */
@@ -266,6 +275,32 @@ describe('EditorSurface document tabs', () => {
     // The last session's tabs coming back open no column either.
     await surface.activateTab('/ws/project.params.js', { reveal: false });
     expect(showParams).toHaveBeenCalledTimes(3);
+  });
+
+  it('a document whose page is in the model\'s place wears the underline while its tab is active; the model takes it back after', async () => {
+    const { surface, strip, showParams } = await install();
+    await surface.openFile('/ws/a.part.js');
+    surface.setSceneFile('/ws/a.part.js');
+    await settle();
+    expect(strip).toEqual({ active: '/ws/a.part.js', shown: '/ws/a.part.js' });
+    await quickOpen('reports/sweep.html');
+    expect(strip).toEqual({ active: '/ws/reports/sweep.html', shown: '/ws/reports/sweep.html' });
+    // Its code shown beside it: still the page in the model's place.
+    await surface.gotoSource({ filePath: '/ws/reports/sweep.html', line: 1 });
+    expect(strip.shown).toBe('/ws/reports/sweep.html');
+    // A params tab's column sits beside the scene: the model keeps the underline.
+    await surface.openFile('/ws/project.params.js');
+    expect(showParams).toHaveBeenCalledWith('/ws/project.params.js');
+    expect(strip).toEqual({ active: '/ws/project.params.js', shown: '/ws/a.part.js' });
+    await surface.activateTab('/ws/reports/sweep.html');
+    expect(strip.shown).toBe('/ws/reports/sweep.html');
+    await surface.activateTab('/ws/helper.js');
+    expect(strip).toEqual({ active: '/ws/helper.js', shown: '/ws/a.part.js' });
+    // Closed while active: the tab that follows takes over, and with it the underline.
+    await surface.activateTab('/ws/reports/sweep.html');
+    surface.closeTab('/ws/reports/sweep.html');
+    await settle();
+    expect(strip.shown).toBe('/ws/a.part.js');
   });
 
   it('a plain source tab still opens its code', async () => {

@@ -217,7 +217,7 @@ function startEditorSurface(): void {
     editorSurface = await EditorSurface.install({
       container,
       send: sendToServer,
-      setTabs: (tabs, activePath, currentModelPath) => topBar.setTabs(tabs, activePath, currentModelPath),
+      setTabs: (tabs, activePath, currentModelPath, shownPath) => topBar.setTabs(tabs, activePath, currentModelPath, shownPath),
       setWorkspaceName: (name) => topBar.setWorkspaceName(name),
       onEditRefused: (message) => showToast(message),
       // A document's tab opens its kind's panel: one of the panel host's, in
@@ -225,11 +225,16 @@ function startEditorSurface(): void {
       // activated, its code beside it on a jump to it — or, a `*.params.js`
       // file, the Parameters column, which is the page's own and opens only
       // on a tab click or a quick-open pick. The host is told either way, so
-      // it leaves the last document.
+      // it leaves the last document. The page in the model's place makes its
+      // tab the one the workspace shows.
       onOpenDocument: (absPath, kind, activation) => {
-        if (!panelHost.openForDocument(kind, absPath) && kind.panel === 'parameters' && activation.reveal === undefined) {
+        if (panelHost.openForDocument(kind, absPath)) {
+          return true;
+        }
+        if (kind.panel === 'parameters' && activation.reveal === undefined) {
           globalParamsPanel.showFile(absPath);
         }
+        return false;
       },
       onLeaveDocument: () => panelHost.leaveDocument(),
       slot: leftSlot,
@@ -3221,6 +3226,8 @@ const panelHost = new PanelHost({
   workspaceKey: () => workspaceRoot(),
   refitModel: (coverLeft) => viewer.fitViewBeside(coverLeft),
   commands: commandRegistry,
+  // A document's page in the model's place (an `.html` tab) takes the bar over: its buttons only.
+  toolbar: navbar,
   // What a panel reads of the model's selection: the measure selection, as the chat's scene host lends it.
   selection: {
     selection: () => measureController.selection,

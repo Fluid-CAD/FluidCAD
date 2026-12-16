@@ -116,8 +116,9 @@ export const HTML_PANEL: PanelSpec = {
  * the model's place, the full slot, while the tab is active. The `html`
  * file kind names it as its panel. Its code is the rail's Code editor
  * button away, in the code column beside the page, so the title bar holds
- * only the page's title, the error badge and Reload; and no close button,
- * the tab being what closes it.
+ * only the page's title and the error badge, and Reload is all the page's
+ * toolbar shows while the tab is active (in the title bar on a page with
+ * no toolbar); and no close button, the tab being what closes it.
  */
 export const HTML_PAGE_PANEL: PanelSpec = {
   id: 'html-page',

@@ -70,4 +70,27 @@ describe('navbar workbench modes', () => {
     expect(hidden(hosts.assembly)).toBe(false);
     expect(hidden(hosts.all)).toBe(false);
   });
+
+  it('cover shows the given tools in place of every group, whatever the mode, and gives the bar back as the owners left it', () => {
+    const { navbar, hosts } = mount();
+    const bar = hosts.part.parentElement!;
+    const tools = document.createElement('div');
+    navbar.cover(tools);
+    expect(navbar.isCovered).toBe(true);
+    expect(tools.isConnected).toBe(true);
+    expect(hidden(bar)).toBe(true);
+    expect(hidden(tools.parentElement!)).toBe(false);
+    // The owners go on setting their groups underneath.
+    navbar.setMode('assembly');
+    navbar.setGroupVisible('connector', false);
+    expect(hidden(bar)).toBe(true);
+
+    navbar.cover(null);
+    expect(navbar.isCovered).toBe(false);
+    expect(tools.isConnected).toBe(false);
+    expect(hidden(bar)).toBe(false);
+    expect(hidden(hosts.part)).toBe(true);
+    expect(hidden(hosts.assembly)).toBe(false);
+    expect(hidden(hosts.all)).toBe(true);
+  });
 });

@@ -19,7 +19,9 @@ const WORKSPACE = 'workspace';
  * | `GET /api/package-ui/workspace/<path>` | the file `ui/<path>` of the open workspace when it is a package that declares a panel, read from disk on every request: the author's page before it is packed |
  *
  * Which file a request names, and whether it is served at all, is
- * `PackageUi`'s to say. A page goes out with the bridge first in it.
+ * `PackageUi`'s to say. A page goes out with the bridge first in it, then
+ * the panel client (`panel-client.js`), which gives the page's own scripts
+ * `window.fluidcad.panel`. An HTML view's page gets the bridge alone.
  *
  * Every answer under `/api/package-ui/`, a refusal included, carries the
  * isolation headers of an HTML view (`HtmlDocuments.headers`): a sandbox
@@ -110,7 +112,7 @@ export class PackageUiRoutes {
       }
       res.setHeader('Content-Type', found.type);
       if (found.document) {
-        res.send(HtmlDocuments.withBridge(content.toString('utf8'), HtmlDocuments.script('bridge.js')));
+        res.send(HtmlDocuments.withBridge(content.toString('utf8'), HtmlDocuments.bridgeScript(), HtmlDocuments.panelClientScript()));
         return;
       }
       if (req.method === 'GET') {

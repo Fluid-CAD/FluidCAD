@@ -1,7 +1,8 @@
 import { ICON_FILE_CODE, ICON_REFRESH } from '../ui/icons';
 import type { CommandHandle, CommandRegistry, CommandSpec } from './commands';
-import { FrameBridge } from './frame-bridge';
+import { FrameErrors } from './frame-errors';
 import type { PanelContext, PanelDocumentArgs, PanelHandle, PanelInstance, PanelModule, PanelSpec } from './panel';
+import { SandboxedFrame } from './sandboxed-frame';
 
 /**
  * An HTML view as the server lists it (`GET /api/html-view`) and announces
@@ -79,11 +80,6 @@ export type HtmlViewOpenArgs = {
 /** A browser window with a page in it: the Quick Find entry's icon. */
 const ICON_PAGE = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 8h18"/><path d="M7 12h10M7 15.5h6"/></svg>';
 
-/** Errors a frame's badge keeps, the first ones. */
-const MAX_ERRORS = 50;
-/** After a quiet open's page has loaded, focus that moves into it this soon goes back: the page took it, not the user. */
-const QUIET_FOCUS_MS = 1000;
-
 /** The title bar's Reload, the same in both Page panels. */
 const RELOAD_COMMAND = { id: 'reload', title: 'Load the page again', label: 'Reload', icon: ICON_REFRESH };
 
@@ -129,13 +125,10 @@ export const HTML_PAGE_PANEL: PanelSpec = {
 };
 
 /**
- * What both Page panels share: one view at a time in an `<iframe>` built
- * here — `sandbox="allow-scripts allow-forms"` (no `allow-same-origin`: an
- * opaque origin, which the server's policy says again), `referrerpolicy=
- * "no-referrer"`, and `src` the view's own URL, never `srcdoc`, so the
- * document never runs with the page's origin. What the frame says comes
- * through a {@link FrameBridge} and is passed to the server; its errors
- * show as a badge, their text set as text.
+ * What both Page panels share: one view at a time in a
+ * {@link SandboxedFrame} on the view's own URL. What the frame says comes
+ * through its bridge and is passed to the server; its errors show as a
+ * badge ({@link FrameErrors}), their text set as text.
  *
  * A frame loads once. A second `load` of the same frame is the page
  * navigating itself away (no policy stops that): the frame is taken down
@@ -145,27 +138,16 @@ export const HTML_PAGE_PANEL: PanelSpec = {
 abstract class HtmlViewBase implements PanelInstance {
   /** The view the panel is on, open or not. */
   protected current: HtmlViewEntry | null = null;
-  protected frame: HTMLIFrameElement | null = null;
+  /** The frame the view on screen is in; null while none shows. */
+  private sandbox: SandboxedFrame | null = null;
   /** The version of the view the current frame shows. */
   protected frameVersion = 0;
-  private bridge: FrameBridge | null = null;
-  /** `load` events of the current frame: the second is the page leaving. */
-  private loads = 0;
-  private errors: string[] = [];
+  private readonly errors = new FrameErrors();
   /** Reports go to the server one after another, in the order the frame said them. */
   private reports: Promise<void> = Promise.resolve();
-  /**
-   * A frame loaded by no doing of the user's (a view arriving, its file
-   * changed): focus it takes before this time — its load, and a moment
-   * after — goes back to {@link focusBefore}.
-   */
-  private quietUntil = 0;
-  private focusBefore: Element | null = null;
 
   protected readonly select: HTMLSelectElement;
   private readonly viewTitle: HTMLElement;
-  private readonly badge: HTMLButtonElement;
-  private readonly errorList: HTMLElement;
   private readonly stage: HTMLElement;
   private readonly notice: HTMLElement;
   private readonly empty: HTMLElement;
@@ -174,11 +156,9 @@ abstract class HtmlViewBase implements PanelInstance {
     panel.header.innerHTML = `
       <select data-ref="views" class="select select-xs select-bordered w-auto max-w-[14rem] min-w-[5rem] shrink-[3] hidden" title="The page shown"></select>
       <span data-ref="view-title" class="text-xs text-base-content/60 truncate min-w-0 shrink"></span>
-      <button data-ref="errors" type="button" class="hidden btn btn-ghost btn-xs h-5 min-h-0 px-1.5 rounded-full text-[11px] font-normal text-error/80 hover:text-error shrink-0"></button>
       <span class="flex-1 min-w-0"></span>
     `;
     panel.body.innerHTML = `
-      <ul data-ref="error-list" class="hidden max-h-32 overflow-auto px-3 py-1.5 text-xs text-error/90 border-b border-base-content/10 select-text space-y-0.5"></ul>
       <div data-ref="stage" class="relative flex-1 min-h-0 flex flex-col"></div>
       <div data-ref="left" class="hidden flex-1 flex flex-col items-center justify-center gap-2 px-6 text-center text-xs text-base-content/70">
         <p class="text-sm font-medium text-base-content/85">The page tried to leave</p>
@@ -190,15 +170,20 @@ abstract class HtmlViewBase implements PanelInstance {
     const ref = <T extends HTMLElement>(name: string) => panel.root.querySelector<T>(`[data-ref="${name}"]`)!;
     this.select = ref<HTMLSelectElement>('views');
     this.viewTitle = ref('view-title');
-    this.badge = ref<HTMLButtonElement>('errors');
-    this.errorList = ref('error-list');
     this.stage = ref('stage');
     this.notice = ref('left');
     this.empty = ref('empty');
 
-    this.badge.addEventListener('click', () => this.errorList.classList.toggle('hidden'));
+    // The badge after the view's title, the list over the page.
+    this.viewTitle.after(this.errors.badge);
+    panel.body.prepend(this.errors.list);
     ref<HTMLButtonElement>('notice-reload').addEventListener('click', () => this.reload());
     panel.command('reload').onRun(() => this.reload());
+  }
+
+  /** The `<iframe>` of the view on screen; null while none shows. */
+  protected get frame(): HTMLIFrameElement | null {
+    return this.sandbox?.element ?? null;
   }
 
   /** The id of the view the panel is on; null when none. */
@@ -238,36 +223,24 @@ abstract class HtmlViewBase implements PanelInstance {
   protected load(quiet = false): void {
     this.unload();
     this.notice.classList.add('hidden');
-    this.errors = [];
-    this.quietUntil = quiet ? Number.POSITIVE_INFINITY : 0;
-    this.focusBefore = quiet ? document.activeElement : null;
+    this.errors.clear();
     const view = this.current;
     if (!view || !this.panel.isOpen) {
       this.render();
       return;
     }
-    const frame = document.createElement('iframe');
-    frame.dataset.ref = 'frame';
-    frame.className = 'flex-1 w-full min-h-0 border-0 bg-white';
-    frame.title = view.title;
-    frame.setAttribute('sandbox', 'allow-scripts allow-forms');
-    frame.setAttribute('referrerpolicy', 'no-referrer');
-    // Before the frame is in the page, so it loads the view and nothing first.
-    frame.setAttribute('src', this.deps.url?.(view.id) ?? HtmlViewBase.urlOf(view.id));
     const { id, version } = view;
-    this.bridge = new FrameBridge(frame, {
-      onLoaded: () => {
-        this.send(id, { version, type: 'loaded' });
-        this.keepFocus(frame);
+    this.sandbox = new SandboxedFrame(this.stage, {
+      url: this.deps.url?.(view.id) ?? HtmlViewBase.urlOf(view.id),
+      title: view.title,
+      quiet,
+      handlers: {
+        onLoaded: () => this.send(id, { version, type: 'loaded' }),
+        onError: message => this.noteError(id, version, message),
       },
-      onError: message => this.noteError(id, version, message),
+      onLeft: () => this.left(),
     });
-    frame.addEventListener('load', () => this.frameLoaded(frame));
-    frame.addEventListener('focus', () => this.keepFocus(frame));
-    this.frame = frame;
     this.frameVersion = version;
-    this.loads = 0;
-    this.stage.appendChild(frame);
     this.render();
   }
 
@@ -275,62 +248,23 @@ abstract class HtmlViewBase implements PanelInstance {
   protected clear(): void {
     this.unload();
     this.notice.classList.add('hidden');
-    this.errors = [];
+    this.errors.clear();
   }
 
   private unload(): void {
-    this.bridge?.dispose();
-    this.bridge = null;
-    this.frame?.remove();
-    this.frame = null;
-    this.loads = 0;
+    this.sandbox?.dispose();
+    this.sandbox = null;
   }
 
-  /** The frame loaded: once is the view; again, the page navigated itself away. */
-  private frameLoaded(frame: HTMLIFrameElement): void {
-    if (frame !== this.frame) {
-      return;
-    }
-    this.loads += 1;
-    if (this.loads > 1) {
-      this.left();
-      return;
-    }
-    if (this.quietUntil === Number.POSITIVE_INFINITY) {
-      this.quietUntil = performance.now() + QUIET_FOCUS_MS;
-    }
-    this.keepFocus(frame);
-  }
-
-  /** The page left: its frame comes down, and a notice offers it again. */
+  /** The page left: its frame came down, and a notice offers it again. */
   private left(): void {
     this.unload();
     this.notice.classList.remove('hidden');
     this.render();
   }
 
-  /**
-   * Loaded by no doing of the user's, the panel never takes the keyboard:
-   * focus the page moves into its frame while it loads, and just after,
-   * goes back where it was.
-   */
-  private keepFocus(frame: HTMLIFrameElement): void {
-    if (frame !== this.frame || document.activeElement !== frame || performance.now() > this.quietUntil) {
-      return;
-    }
-    const before = this.focusBefore;
-    if (before instanceof HTMLElement && before.isConnected && before !== frame && before !== document.body) {
-      before.focus({ preventScroll: true });
-    } else {
-      frame.blur();
-    }
-  }
-
   private noteError(id: string, version: number, message: string): void {
-    if (this.errors.length < MAX_ERRORS) {
-      this.errors.push(message);
-      this.renderErrors();
-    }
+    this.errors.add(message);
     this.send(id, { version, type: 'error', message });
   }
 
@@ -363,25 +297,7 @@ abstract class HtmlViewBase implements PanelInstance {
     // As text: a refusal's sentence comes from the server.
     this.empty.textContent = this.emptyText();
     this.rendered();
-    this.renderErrors();
-  }
-
-  /** The badge: how many errors the frame reported, their text in its tooltip and in the list it opens. */
-  private renderErrors(): void {
-    const count = this.errors.length;
-    this.badge.classList.toggle('hidden', count === 0);
-    if (count === 0) {
-      this.errorList.classList.add('hidden');
-      this.errorList.replaceChildren();
-      return;
-    }
-    this.badge.textContent = count === 1 ? '1 error' : `${count} errors`;
-    this.badge.title = `The page reported ${count === 1 ? 'an error' : `${count} errors`}:\n${this.errors.slice(0, 10).join('\n')}`;
-    this.errorList.replaceChildren(...this.errors.map((message) => {
-      const item = document.createElement('li');
-      item.textContent = message;
-      return item;
-    }));
+    this.errors.render();
   }
 
   /** A view's document, beside the page: `api/html-view/<id>/`. */

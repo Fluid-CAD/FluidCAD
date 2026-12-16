@@ -1,0 +1,300 @@
+// @vitest-environment jsdom
+import fs from 'fs';
+import path from 'path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { HtmlDocuments } from '../src/html-view/html-document.ts';
+
+// The panel client (docs/workspace-panels-plan.md, 2.11, WP 5.3a): the script
+// the server puts in a package panel's page, which gives the page
+// `window.fluidcad.panel`. It is run here as it is served — on one line — in
+// the window of a real frame, whose parent is this test's page: what the
+// client posts lands on a spy of the parent's postMessage, and the host's
+// side is played by messages dispatched on the frame's window.
+
+const CHANNEL = 'fluidcad-frame';
+const source = HtmlDocuments.panelClientScript();
+
+type Panel = {
+  ready: Promise<any>;
+  request(method: string, params?: unknown): Promise<any>;
+  on(name: string, listener: (data: any) => void): () => void;
+  close(): Promise<any>;
+  state: { get(key: string, fallback?: unknown): any; set(key: string, value: unknown): Promise<any> };
+  session: { get(key: string, fallback?: unknown): any; set(key: string, value: unknown): Promise<any> };
+  command(id: string): { set(look: { pressed?: boolean; hidden?: boolean }): Promise<any> };
+  theme: any;
+  layout: any;
+};
+
+let frame: HTMLIFrameElement;
+let page: Window & { fluidcad?: { panel: Panel } };
+/** The frame's parent, as the frame's window names it: the host. */
+let host: Window;
+/** What the client posted to its parent, in order. */
+let posted: any[];
+
+/** Run the client in `inWindow`, as a script of that window's document would. */
+function run(inWindow: Window): void {
+  new Function('window', 'document', source)(inWindow, inWindow.document);
+}
+
+/** A message to the page, from `from` (default its parent: the host). */
+function tell(data: unknown, from: unknown = host): void {
+  page.dispatchEvent(new MessageEvent('message', { data, source: from as Window }));
+}
+
+const envelope = (fields: object) => ({ channel: CHANNEL, version: 1, ...fields });
+
+const THEME = { name: 'fluidcad-light', scheme: 'light', vars: { '--color-base-100': '#fafafa', '--color-primary': '#0969da' } };
+
+function init(extra: object = {}): object {
+  return envelope({
+    type: 'init', api: 1, token: 'tok-1', panel: { id: '@acme/nest:sheets', title: 'Sheets' }, permissions: [],
+    theme: THEME, layout: { stacked: true }, state: { fold: true }, sessionValues: { zoom: 2 }, show: { args: { part: 'p1' } },
+    ...extra,
+  });
+}
+
+const requests = () => posted.filter(message => message.type === 'request');
+const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
+beforeEach(() => {
+  posted = [];
+  document.body.innerHTML = '';
+  frame = document.createElement('iframe');
+  document.body.appendChild(frame);
+  page = frame.contentWindow as typeof page;
+  host = page.parent;
+  vi.spyOn(host, 'postMessage').mockImplementation(((data: unknown, target: unknown) => {
+    posted.push({ ...(data as object), target });
+  }) as typeof window.postMessage);
+  run(page);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  document.body.innerHTML = '';
+});
+
+describe('panel-client.js', () => {
+  it('is read from panel-client.js, on one line, parses, and cannot close the script element it is put in', () => {
+    expect(source).toBe(HtmlDocuments.compact(fs.readFileSync(path.join(import.meta.dirname, '../src/html-view/panel-client.js'), 'utf8')));
+    expect(source).toBe(HtmlDocuments.script('panel-client.js'));
+    expect(source).not.toContain('\n');
+    expect(source.toLowerCase()).not.toContain('</script');
+    expect(source).not.toContain('<!--');
+    expect(() => new Function(source)).not.toThrow();
+  });
+
+  it('posts hello first, to its parent with target *, before anything else', () => {
+    expect(host === page).toBe(false);
+    expect(posted).toEqual([{ channel: CHANNEL, version: 1, type: 'hello', api: 1, target: '*' }]);
+    expect(typeof page.fluidcad!.panel.request).toBe('function');
+  });
+
+  it('resolves ready on init, with what the host said, and holds the state, the session values, the theme and the layout', async () => {
+    const panel = page.fluidcad!.panel;
+    let ready: any = null;
+    void panel.ready.then((value) => {
+      ready = value;
+    });
+    await settle();
+    expect(ready).toBeNull();
+    expect(panel.state.get('fold', 'unset')).toBe('unset');
+    tell(init());
+    await settle();
+    expect(ready).toEqual({
+      api: 1, panel: { id: '@acme/nest:sheets', title: 'Sheets' }, permissions: [],
+      theme: THEME, layout: { stacked: true }, show: { args: { part: 'p1' } },
+    });
+    expect(panel.state.get('fold', false)).toBe(true);
+    expect(panel.state.get('other', 'fallback')).toBe('fallback');
+    expect(panel.session.get('zoom', 1)).toBe(2);
+    expect(panel.theme).toEqual(THEME);
+    expect(panel.layout).toEqual({ stacked: true });
+  });
+
+  it('takes the first init only: a second cannot change the token', async () => {
+    const panel = page.fluidcad!.panel;
+    tell(init());
+    tell(init({ token: 'tok-2', state: { fold: false } }));
+    void panel.request('panel.close').catch(() => undefined);
+    await settle();
+    expect(requests()[0].token).toBe('tok-1');
+    expect(panel.state.get('fold', null)).toBe(true);
+  });
+
+  it('sets the theme\'s variables and color-scheme on its root, on init and on every theme event', async () => {
+    const root = page.document.documentElement;
+    tell(init());
+    expect(root.style.getPropertyValue('--color-base-100')).toBe('#fafafa');
+    expect(root.style.getPropertyValue('--color-primary')).toBe('#0969da');
+    expect(root.style.getPropertyValue('color-scheme')).toBe('light');
+    const dark = { name: 'fluidcad-dark', scheme: 'dark', vars: { '--color-base-100': '#1e1e1e', color: 'red', '--color-primary': 7 } };
+    const seen: any[] = [];
+    page.fluidcad!.panel.on('theme', theme => seen.push(theme));
+    tell(envelope({ type: 'event', name: 'theme', data: dark }));
+    expect(root.style.getPropertyValue('--color-base-100')).toBe('#1e1e1e');
+    expect(root.style.getPropertyValue('color-scheme')).toBe('dark');
+    // Only custom properties with a string value are set.
+    expect(root.style.getPropertyValue('color')).toBe('');
+    expect(root.style.getPropertyValue('--color-primary')).toBe('#0969da');
+    expect(page.fluidcad!.panel.theme).toEqual(dark);
+    expect(seen).toEqual([dark]);
+  });
+
+  it('sends a request with a new id and the token, resolves it on its response and rejects it on a refusal', async () => {
+    const panel = page.fluidcad!.panel;
+    tell(init());
+    const first = panel.request('state.set', { key: 'a', value: 1 });
+    const second = panel.request('data.query', { provider: 'flat' });
+    await settle();
+    const [one, two] = requests();
+    expect(one).toMatchObject({ channel: CHANNEL, version: 1, type: 'request', token: 'tok-1', method: 'state.set', params: { key: 'a', value: 1 }, target: '*' });
+    expect(two).toMatchObject({ method: 'data.query', token: 'tok-1' });
+    expect(two.id).not.toBe(one.id);
+    tell(envelope({ type: 'response', id: two.id, ok: false, error: { code: 'denied', message: 'No.' } }));
+    tell(envelope({ type: 'response', id: one.id, ok: true, result: { fine: true } }));
+    await expect(first).resolves.toEqual({ fine: true });
+    await expect(second).rejects.toMatchObject({ code: 'denied', message: 'No.' });
+    // An answer to nothing, and a second answer to the same request, change nothing.
+    tell(envelope({ type: 'response', id: 999, ok: true, result: 1 }));
+    tell(envelope({ type: 'response', id: one.id, ok: false, error: { code: 'failed', message: 'late' } }));
+    await expect(first).resolves.toEqual({ fine: true });
+  });
+
+  it('sends a request made before init once init came, with its token', async () => {
+    const panel = page.fluidcad!.panel;
+    const early = panel.state.set('fold', false);
+    await settle();
+    expect(requests()).toEqual([]);
+    // What the page set before init stays over what init brings.
+    expect(panel.state.get('fold', null)).toBe(false);
+    tell(init());
+    await settle();
+    expect(panel.state.get('fold', null)).toBe(false);
+    const [sent] = requests();
+    expect(sent).toMatchObject({ token: 'tok-1', method: 'state.set', params: { key: 'fold', value: false } });
+    tell(envelope({ type: 'response', id: sent.id, ok: true, result: null }));
+    await expect(early).resolves.toBeNull();
+  });
+
+  it('rejects a request the host does not answer in 30 seconds with timeout', async () => {
+    const panel = page.fluidcad!.panel;
+    tell(init());
+    await settle();
+    vi.useFakeTimers();
+    const asked = panel.request('panel.close');
+    const outcome = asked.then(() => 'answered', (error: any) => error.code);
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(requests()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1_500);
+    await expect(outcome).resolves.toBe('timeout');
+  });
+
+  it('rejects what is pending when the page goes away', async () => {
+    const panel = page.fluidcad!.panel;
+    tell(init());
+    const asked = panel.request('state.set', { key: 'a', value: 1 });
+    await settle();
+    page.dispatchEvent(new Event('pagehide'));
+    await expect(asked).rejects.toMatchObject({ code: 'timeout' });
+  });
+
+  it('ignores a message that is not from its parent, and one outside the envelope', async () => {
+    const panel = page.fluidcad!.panel;
+    const other = document.createElement('iframe');
+    document.body.appendChild(other);
+    let ready = false;
+    void panel.ready.then(() => {
+      ready = true;
+    });
+    // From another frame, from the page itself, from nobody: no init.
+    tell(init(), other.contentWindow);
+    tell(init(), page);
+    tell(init(), null);
+    // From the parent, in no known shape.
+    for (const data of [null, 'init', [init()], { ...init(), channel: 'other' }, { ...init(), version: 2 }, { ...init(), token: 7 }]) {
+      tell(data);
+    }
+    await settle();
+    expect(ready).toBe(false);
+    tell(init());
+    await settle();
+    expect(ready).toBe(true);
+    // A response and an event from another window do nothing either.
+    const asked = panel.request('panel.close');
+    await settle();
+    const [sent] = requests();
+    const seen: unknown[] = [];
+    panel.on('layout', data => seen.push(data));
+    tell(envelope({ type: 'response', id: sent.id, ok: false, error: { code: 'failed', message: 'forged' } }), other.contentWindow);
+    tell(envelope({ type: 'event', name: 'layout', data: { stacked: false } }), other.contentWindow);
+    expect(seen).toEqual([]);
+    expect(panel.layout).toEqual({ stacked: true });
+    tell(envelope({ type: 'response', id: sent.id, ok: true, result: null }));
+    await expect(asked).resolves.toBeNull();
+  });
+
+  it('hands events to their listeners until they are removed, and keeps the layout and the state as last told', () => {
+    const panel = page.fluidcad!.panel;
+    tell(init());
+    const commands: any[] = [];
+    const again: any[] = [];
+    const off = panel.on('command', data => commands.push(data));
+    const offThrower = panel.on('command', () => {
+      throw new Error('a listener that throws');
+    });
+    panel.on('command', data => again.push(data));
+    vi.useFakeTimers();
+    tell(envelope({ type: 'event', name: 'command', data: { id: 'fit' } }));
+    // The listener after the one that threw still ran; the error is thrown on its own turn, for the page's handlers.
+    expect(commands).toEqual([{ id: 'fit' }]);
+    expect(again).toEqual([{ id: 'fit' }]);
+    expect(() => vi.runAllTimers()).toThrow('a listener that throws');
+    vi.useRealTimers();
+    off();
+    offThrower();
+    tell(envelope({ type: 'event', name: 'command', data: { id: 'fit' } }));
+    expect(commands).toHaveLength(1);
+    expect(again).toHaveLength(2);
+    tell(envelope({ type: 'event', name: 'layout', data: { stacked: false } }));
+    expect(panel.layout).toEqual({ stacked: false });
+    tell(envelope({ type: 'event', name: 'state', data: { state: { fold: false, side: 'left' } } }));
+    expect(panel.state.get('side', null)).toBe('left');
+    expect(panel.state.get('fold', null)).toBe(false);
+    // An event with no name is nothing.
+    tell(envelope({ type: 'event', name: 7, data: {} }));
+  });
+
+  it('turns close, state.set, session.set and command(id).set into requests, and keeps what it set', async () => {
+    const panel = page.fluidcad!.panel;
+    tell(init());
+    void panel.state.set('fold', false);
+    void panel.session.set('zoom', 3);
+    void panel.command('fit').set({ pressed: true });
+    void panel.command('grid').set({ hidden: true, pressed: 'yes' as any });
+    void panel.close();
+    await settle();
+    expect(requests().map(({ method, params }) => ({ method, params }))).toEqual([
+      { method: 'state.set', params: { key: 'fold', value: false } },
+      { method: 'session.set', params: { key: 'zoom', value: 3 } },
+      { method: 'command.set', params: { id: 'fit', pressed: true } },
+      { method: 'command.set', params: { id: 'grid', hidden: true } },
+      { method: 'panel.close', params: undefined },
+    ]);
+    expect(panel.state.get('fold', null)).toBe(false);
+    expect(panel.session.get('zoom', null)).toBe(3);
+  });
+
+  it('opened on its own, with no parent, posts nothing and refuses requests', async () => {
+    posted = [];
+    const alone = { parent: null as unknown, addEventListener: vi.fn(), document: page.document } as any;
+    alone.parent = alone;
+    run(alone);
+    expect(posted).toEqual([]);
+    expect(alone.addEventListener).not.toHaveBeenCalled();
+    await expect(alone.fluidcad.panel.request('panel.close')).rejects.toMatchObject({ code: 'failed' });
+  });
+});

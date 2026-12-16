@@ -1,4 +1,5 @@
 import { ICON_CLOSE } from '../ui/icons';
+import { iconImage } from '../ui/object-icons';
 import { TOOLBAR_BTN_ACTIVE, TOOLBAR_BTN_BASE, TOOLBAR_BTN_LABEL } from '../ui/toolbar-styles';
 import type { CommandRegistry } from './commands';
 import type { PanelCommand, PanelSpec, PanelSurface } from './panel';
@@ -22,6 +23,9 @@ export type PanelFrameOptions = {
  * A button as the frame draws it: a small icon in the title bar, or a
  * toolbar cell (an icon over its caption, the tooltip on a wrapper).
  */
+/** A button's picture: SVG markup of the app's own, or an image URL a package's icon is drawn from. */
+type ButtonIcon = { icon?: string; iconSrc?: string };
+
 type ButtonView = {
   readonly button: HTMLButtonElement;
   /** What is hidden to take it off screen. */
@@ -109,7 +113,7 @@ export class PanelFrame implements PanelSurface {
       this.tools = tools;
     }
     const declared = new Map((spec.commands ?? []).map(command => [command.id, command]));
-    const draw = (ref: string, tip: string, icon: string): ButtonView => {
+    const draw = (ref: string, tip: string, icon: ButtonIcon): ButtonView => {
       if (!tools) {
         const view = PanelFrame.button(ref, tip, icon);
         bar.appendChild(view.outer);
@@ -130,7 +134,7 @@ export class PanelFrame implements PanelSurface {
         }
         const ref = command.id.startsWith(prefix) ? command.id.slice(prefix.length) : command.id;
         const tip = command.tip ?? command.title;
-        const view = draw(ref, tip, command.icon ?? '');
+        const view = draw(ref, tip, { icon: command.icon, iconSrc: command.iconSrc });
         const registered = new RegisteredButton(view, registry, command.id, tip, command.toggle === true);
         buttons.push(registered);
         this.commands.set(ref, registered);
@@ -144,7 +148,7 @@ export class PanelFrame implements PanelSurface {
       sync();
     } else {
       for (const command of spec.commands ?? []) {
-        const view = draw(command.id, command.title, command.icon);
+        const view = draw(command.id, command.title, command);
         if (command.toggle) {
           view.button.setAttribute('aria-pressed', 'false');
         }
@@ -152,7 +156,7 @@ export class PanelFrame implements PanelSurface {
       }
     }
     if (spec.slot !== 'full') {
-      const close = PanelFrame.button('close', spec.closeTitle ?? `Close ${spec.title}`, ICON_CLOSE);
+      const close = PanelFrame.button('close', spec.closeTitle ?? `Close ${spec.title}`, { icon: ICON_CLOSE });
       close.button.addEventListener('click', () => onClose());
       bar.appendChild(close.outer);
     }
@@ -196,14 +200,30 @@ export class PanelFrame implements PanelSurface {
     return body;
   }
 
+  /**
+   * A button's picture in `box`: SVG markup of the app's own, set as it is;
+   * an image URL as an `<img>` of class `image`, so a package's picture is
+   * never markup in the page.
+   */
+  private static picture(look: ButtonIcon, box: string, image: string): HTMLSpanElement {
+    const span = document.createElement('span');
+    span.className = box;
+    if (look.iconSrc !== undefined) {
+      span.appendChild(iconImage(look.iconSrc, image));
+    } else {
+      span.innerHTML = look.icon ?? '';
+    }
+    return span;
+  }
+
   /** A title bar button: a small icon, its tooltip the native one. */
-  private static button(ref: string, title: string, icon: string): ButtonView {
+  private static button(ref: string, title: string, look: ButtonIcon): ButtonView {
     const button = document.createElement('button');
     button.type = 'button';
     button.dataset.ref = ref;
     button.className = BUTTON;
     button.title = title;
-    button.innerHTML = `<span class="[&>svg]:size-4">${icon}</span>`;
+    button.appendChild(PanelFrame.picture(look, '[&>svg]:size-4', 'block size-4 object-contain pointer-events-none'));
     return {
       button,
       outer: button,
@@ -217,13 +237,13 @@ export class PanelFrame implements PanelSurface {
   }
 
   /** A toolbar cell, as the toolbar's own tools are drawn: the icon over its caption, the tooltip on a wrapper. */
-  private static toolButton(ref: string, tip: string, label: string, icon: string): ButtonView {
+  private static toolButton(ref: string, tip: string, label: string, look: ButtonIcon): ButtonView {
     const button = document.createElement('button');
     button.type = 'button';
     button.dataset.ref = ref;
     button.className = TOOLBAR_BTN_BASE;
     button.setAttribute('aria-label', tip);
-    button.innerHTML = `<span class="w-7 h-7 shrink-0 flex items-center justify-center [&>svg]:w-6 [&>svg]:h-6">${icon}</span>`;
+    button.appendChild(PanelFrame.picture(look, 'w-7 h-7 shrink-0 flex items-center justify-center [&>svg]:w-6 [&>svg]:h-6', 'w-6 h-6 object-contain pointer-events-none'));
     const caption = document.createElement('span');
     caption.className = TOOLBAR_BTN_LABEL;
     caption.textContent = label;

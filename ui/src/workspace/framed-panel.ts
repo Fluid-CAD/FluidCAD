@@ -31,6 +31,12 @@ export type FramedPanelDeps = {
   sceneKind(): PanelSceneKind | null;
   /** The facts the engine told of the scene on screen; null when it told none. */
   sceneFacts(): readonly string[] | null;
+  /**
+   * A title bar button of the host's own, among the spec's, that loads the
+   * page again (the author's page being written). It is not the page's: a
+   * press is never told to the frame, and `command.set` cannot change it.
+   */
+  reload?: string;
 };
 
 /**
@@ -275,7 +281,7 @@ export class FramedPanel implements PanelInstance {
 
   constructor(private readonly panel: PanelContext, private readonly deps: FramedPanelDeps) {
     this.permissions = new Set(deps.permissions.filter(permission => PANEL_PERMISSIONS.includes(permission)));
-    this.commandIds = new Set((panel.spec.commands ?? []).map(command => command.id));
+    this.commandIds = new Set((panel.spec.commands ?? []).map(command => command.id).filter(id => id !== deps.reload));
     this.themes = deps.theme ?? FrameThemes;
 
     panel.body.innerHTML = `
@@ -304,6 +310,10 @@ export class FramedPanel implements PanelInstance {
     // A press of a declared button is the frame's to handle: it is told, and says how the button looks with command.set.
     for (const id of this.commandIds) {
       panel.command(id).onRun(() => this.tell('command', { id }));
+    }
+    const declared = new Set((panel.spec.commands ?? []).map(command => command.id));
+    if (deps.reload !== undefined && declared.has(deps.reload)) {
+      panel.command(deps.reload).onRun(() => this.load());
     }
   }
 

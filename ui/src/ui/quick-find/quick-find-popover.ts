@@ -519,10 +519,20 @@ export class QuickFindPopover {
     label.className = `shrink-0 ${tool.isActive?.() ? 'text-primary' : ''}`;
     label.textContent = tool.label;
     const detail = document.createElement('span');
-    detail.className = 'grow min-w-0 truncate text-[11px] text-base-content/45';
-    detail.textContent = tool.tip !== tool.label ? tool.tip : tool.bench;
+    const unbound = tool.shortcut ? tool.shortcutUnbound?.() ?? null : null;
+    if (unbound) {
+      // The keys do nothing here: say so, and why, in place of what it does
+      // and of the keys, on up to two lines so the reason is read whole.
+      detail.dataset.ref = 'shortcut-unbound';
+      detail.className = 'grow min-w-0 line-clamp-2 leading-tight text-[11px] text-warning';
+      detail.textContent = unbound;
+      detail.title = unbound;
+    } else {
+      detail.className = 'grow min-w-0 truncate text-[11px] text-base-content/45';
+      detail.textContent = tool.tip !== tool.label ? tool.tip : tool.bench;
+    }
     row.append(label, detail);
-    if (tool.shortcut) {
+    if (tool.shortcut && !unbound) {
       const kbd = document.createElement('kbd');
       kbd.className = 'kbd kbd-xs shrink-0';
       kbd.textContent = tool.shortcut;

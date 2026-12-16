@@ -76,6 +76,8 @@ import { HTML_PAGE_PANEL, HTML_PANEL, HtmlPagePanel, HtmlViewPanel } from './wor
 import { FlatViewService } from './interactive/flat-view/flat-view-service';
 import { PanelHost } from './workspace/panel-host';
 import { commandRegistry } from './workspace/commands';
+import { ContributedPanels } from './workspace/contributed-panels';
+import { PackageToolbar } from './workspace/package-toolbar';
 import type { PanelHandle } from './workspace/panel';
 import { TabFeatureService, type TabPlace } from './interactive/create-feature/tab-service';
 import { FlangeFeatureService } from './interactive/create-feature/flange-service';
@@ -105,7 +107,7 @@ import { captureScreenshot, captureScreenshotMulti } from './screenshot';
 import { LiveHighlight } from './scene/live-highlight';
 import { RenderedInstance, SerializedAssembly, SerializedAssemblyConnector, SerializedAssemblyInstance, SerializedAssemblyMate, SerializedAssemblyRelation } from './types';
 import { onThemeChange } from './scene/theme-colors';
-import { listHtmlViews, queryProvider, reportHtmlView, showHtmlFile } from './api';
+import { fetchPanelCatalog, listHtmlViews, packageUiUrl, panelAssetUrl, queryProvider, reportHtmlView, showHtmlFile } from './api';
 import { loadPreferences, savePreference, savePreferenceNow, resetPreferences, gotoSource, parseFeatureAt, addBreakpoint, pauseAfterStatement, removeFeature, setSketchClosed, applyInstancePose, renameInstance, setInstanceTransparency, getInstancePoseExpressions, getScopeVariables, setActivePartProvider, explainSelection, getEngineVersion, applyAssemblyConnectorCopy, restartEngine, getGlobalParams, setGlobalParam, EVERY_SOLID, type PauseAfterResult, type ShapeSelection, type UserPreferences } from './api';
 import { SceneIndex } from './helpers/scene-index';
 import { setActivePartLocationProvider, isRollbackViewTruncated, sourceLocKey, findActiveSketch, isHideableRow } from './helpers/scene-utils';
@@ -1147,6 +1149,7 @@ const hubClient = new HttpHubClient();
 function packagesChanged(options: { fromHubPanel?: boolean } = {}): void {
   void packagesState.refresh();
   void featureCatalog.refresh();
+  void contributedPanels.refresh();
   if (generatedMenu.isLoaded) {
     void generatedMenu.refresh();
   }
@@ -1448,8 +1451,11 @@ async function workspaceRoot(): Promise<string | null> {
     return known;
   }
   const listing = await listWorkspaceFiles().catch(() => null);
+  knownWorkspaceRoot = listing?.workspacePath ?? knownWorkspaceRoot;
   return listing?.workspacePath ?? null;
 }
+/** The workspace's root as last learned, for what must answer at once (a package panel's file path); null until then. */
+let knownWorkspaceRoot: string | null = null;
 
 // The panel rail on the window's left edge: one latch button per surface it
 // opens. Its tree button covers whichever rail the scene kind mounted — the
@@ -3240,6 +3246,8 @@ const panelHost = new PanelHost({
   query: queryProvider,
   // A panel's Export (the flat pane's): the Export dialog on one of the engine's outputs, for the scene on screen.
   openOutput: (id, args) => exportDialog.showOutput(sceneExportTarget(), id, args),
+  // A panel that asks for one has a button in the side rail, after the app's.
+  rail: panelRail,
 });
 // The flat pattern of the sheet metal parts on screen, in a panel beside the
 // model (under it on a narrow window) with the bend table; its cell toggles it.
@@ -3286,6 +3294,23 @@ const htmlPagePanel = panelHost.register(HTML_PAGE_PANEL, HtmlPagePanel.module({
   report: reportHtmlView,
   showFile: showHtmlFile,
 }));
+// The panels and commands the workspace's packages add (the panel catalog):
+// each panel a sandboxed page of its package beside the model, toggled from
+// Quick Find and, when it asks, the side rail; each command in Quick Find
+// and, when it names a group, on the toolbar. Read again when the packages,
+// the pins or the workspace's own fluidcad.json change; what is the same is
+// left as it is.
+const contributedPanels = new ContributedPanels(panelHost, commandRegistry, {
+  fetchCatalog: () => fetchPanelCatalog(),
+  pageUrl: packageUiUrl,
+  iconUrl: (key, packagePath, ref) => panelAssetUrl(key, packagePath, ref?.version),
+  relativePath: (absPath) => ContributedPanels.relativeTo(editorSurface?.models.workspacePath ?? knownWorkspaceRoot, absPath),
+  sceneKind: () => sceneDocument.current?.kind ?? null,
+  sceneFacts: () => sceneFacts,
+  openOutput: (id, args) => exportDialog.showOutput(sceneExportTarget(), id, args),
+  toolbar: new PackageToolbar(navbar, commandRegistry),
+});
+void contributedPanels.refresh();
 sceneRenderedListeners.add(() => panelHost.handleSceneRendered(lastPartRender
   ? { rows: lastPartRender.result, filePath: lastPartRender.absPath, complete: lastPartRender.complete, activeRow: activeTimelineRow() }
   : undefined));
@@ -4840,9 +4865,10 @@ function connectWebSocket() {
         } else {
           loadingOverlay.hide();
           // The engine is up: the workspace's custom features can be listed,
-          // and the project's packages.
+          // and the project's packages, and the panels they add.
           void featureCatalog.refresh();
           void packagesState.refresh();
+          void contributedPanels.refresh();
         }
         break;
       case 'features-changed':
@@ -4851,6 +4877,8 @@ function connectWebSocket() {
         // and the generated definitions a feature or a pin may change.
         void featureCatalog.refresh({ changed: true });
         void packagesState.refresh();
+        // The panels and commands the pins and the workspace's own package declare.
+        void contributedPanels.refresh();
         if (generatedMenu.isLoaded) {
           void generatedMenu.refresh();
         }

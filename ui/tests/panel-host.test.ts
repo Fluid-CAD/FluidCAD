@@ -190,6 +190,68 @@ describe('PanelHost', () => {
     expect(drawn.at(-1)).toEqual([]);
   });
 
+  // A panel registered late (a package's, once the catalog answers) is told
+  // of the render the others were, and opens if it was left open.
+  it('tells a panel registered after a render of that render, and reopens it from the workspace\'s memory', async () => {
+    const { host } = mountHost();
+    host.handleSceneRendered({ rows: [], filePath: '/ws/a.fluid.js', complete: true });
+    localStorage.setItem('fluidcad.panel:steps:/ws', JSON.stringify({ open: true, ratio: 0.6, stackedRatio: 0.5, state: {} }));
+    const steps = recorder();
+    const panel = host.register(STEPS, steps.module);
+    expect(steps.calls).toEqual(['render /ws/a.fluid.js']);
+    await settle();
+    expect(steps.calls).toEqual(['render /ws/a.fluid.js', 'restored', 'show', 'beside']);
+    expect(panel.isOpen).toBe(true);
+    // Before any render, nothing to tell.
+    const fresh = mountHost();
+    const late = recorder();
+    fresh.host.register({ ...STEPS, id: 'later' }, late.module);
+    expect(late.calls).toEqual([]);
+    localStorage.clear();
+  });
+
+  // The side rail's button of a panel that asks for one (D18/D25).
+  it('gives a panel that asks for it a rail button while it is registered, which toggles it and follows it', async () => {
+    const added: any[] = [];
+    const removed = vi.fn();
+    const sync = vi.fn();
+    const { host } = mountHost(1600, { rail: { addPanel: (button) => { added.push(button); return removed; }, sync } });
+    host.register({ ...STEPS, id: 'plain' }, recorder().module);
+    host.register({ ...STEPS, id: 'no-icon', rail: true }, recorder().module);
+    host.register({ ...REPORT, id: 'doc', rail: true, iconSrc: 'doc.svg' }, recorder().module);
+    expect(added).toEqual([]);
+    const panel = host.register({
+      ...STEPS, id: '@acme/nest:sheets', title: 'Sheets', package: '@acme/nest', rail: true, iconSrc: 'api/panels/asset?x', when: 'sheetMetal', whenMissing: 'Needs sheet metal.',
+    }, recorder().module);
+    expect(added).toHaveLength(1);
+    const [button] = added;
+    expect(button).toMatchObject({ id: '@acme/nest:sheets', label: 'Sheets (@acme/nest)', iconSrc: 'api/panels/asset?x' });
+    expect(button.icon).toBeUndefined();
+    expect(button.isOpen()).toBe(false);
+    button.toggle();
+    expect(panel.isOpen).toBe(true);
+    expect(button.isOpen()).toBe(true);
+    expect(sync).toHaveBeenCalled();
+    button.toggle();
+    expect(panel.isOpen).toBe(false);
+    expect(button.blocked()).toBeNull();
+    panel.dispose();
+    expect(removed).toHaveBeenCalledTimes(1);
+    // An app's panel with an SVG icon passes it as it is.
+    host.register({ ...STEPS, id: 'mine', rail: true, icon: '<svg data-mine></svg>' }, recorder().module);
+    expect(added.at(-1)).toMatchObject({ id: 'mine', label: 'Steps', icon: '<svg data-mine></svg>' });
+  });
+
+  it('a rail button says why its panel cannot open while the scene lacks what it waits on', () => {
+    let facts: readonly string[] | null = [];
+    const added: any[] = [];
+    const { host } = mountHost(1600, { sceneFacts: () => facts, rail: { addPanel: (button) => { added.push(button); return () => {}; }, sync: () => {} } });
+    host.register({ ...STEPS, rail: true, icon: '<svg></svg>', when: 'sheetMetal', whenMissing: 'Needs sheet metal.' }, recorder().module);
+    expect(added[0].blocked()).toBe('Needs sheet metal.');
+    facts = ['sheetMetal'];
+    expect(added[0].blocked()).toBeNull();
+  });
+
   it('refuses a second panel of the same id', () => {
     const { host } = mountHost();
     host.register(STEPS, recorder().module);

@@ -42,8 +42,13 @@ export type PanelCommandSpec = {
   title: string;
   /** Its short name, after the panel's title in Quick Find ("Fit"); default the tooltip. */
   label?: string;
-  /** SVG markup. */
-  icon: string;
+  /** SVG markup, set in the page as it is: the app's own buttons only. One of this and {@link iconSrc}. */
+  icon?: string;
+  /**
+   * An image URL, drawn as an `<img>`: a package's button, whose picture is
+   * never put in the page as markup. One of this and {@link icon}.
+   */
+  iconSrc?: string;
   /** A button that stays pressed: `aria-pressed` follows {@link PanelCommand.setPressed}. */
   toggle?: boolean;
   /** More words Quick Find finds it by. */
@@ -97,6 +102,23 @@ export type PanelSpec = {
    * A panel of the `full` slot is never remembered: its tab opens it.
    */
   remember?: boolean;
+  /**
+   * The package that adds the panel (`@acme/nest`); omitted, the app's own.
+   * Its buttons' shortcuts give way to the app's keys, and its rail
+   * button's tooltip names it.
+   */
+  package?: string;
+  /**
+   * A button in the side rail that opens and closes the panel, as its
+   * launcher does, and shows whether it is open. It is the panel's
+   * {@link icon} or {@link iconSrc}; a panel with neither, or of the `full`
+   * slot, gets none. Omitted, no button.
+   */
+  rail?: boolean;
+  /** The panel's picture, as SVG markup: the app's own panels only. */
+  icon?: string;
+  /** The panel's picture, as an image URL drawn as an `<img>`: a package's. */
+  iconSrc?: string;
 };
 
 /** A title bar button, as the panel drives it. */

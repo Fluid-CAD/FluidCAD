@@ -11204,6 +11204,101 @@ export function featureAssetUrl(id: string, path: string, revision = 0): string 
   return `api/features/asset?${qs.toString()}`;
 }
 
+/** A button of a package panel's title bar, as the panel catalog lists it. */
+export type PanelCatalogButton = {
+  id: string;
+  /** The tooltip. */
+  title: string;
+  label?: string;
+  /** A package path under `ui/` to its picture. */
+  icon: string;
+  toggle?: boolean;
+  keywords?: string[];
+  shortcut?: string;
+};
+
+/** Where a catalog entry comes from, and what its package's panels may ask of the host. */
+export type PanelCatalogSource = {
+  /** The installed package it comes from; null for the open workspace's own, read from its `fluidcad.json`. */
+  package: PackageRef | null;
+  permissions: string[];
+  /** Why the package can't be used here: its panel is offered refused, saying this. */
+  problem?: string;
+};
+
+/** A package's panel, as `GET /api/panels/catalog` lists it: its id keyed by the package (`@acme/nest:sheets`). */
+export type PanelCatalogEntry = PanelCatalogSource & {
+  id: string;
+  title: string;
+  /** Its page: a package path under `ui/`. */
+  entry: string;
+  slot: 'split' | 'full';
+  scenes?: ('part' | 'assembly')[];
+  when?: string;
+  whenMissing?: string;
+  /** A package path under `ui/` to its picture. */
+  icon?: string;
+  /** A button in the side rail. */
+  rail?: boolean;
+  split?: { ratio?: number; stackedRatio?: number };
+  commands?: PanelCatalogButton[];
+};
+
+/** A package's command, as `GET /api/panels/catalog` lists it: keyed by the package (`@acme/nest:nest`), and so the panel its `run` opens. */
+export type CommandCatalogEntry = PanelCatalogSource & {
+  id: string;
+  title: string;
+  tip?: string;
+  icon?: string;
+  keywords?: string[];
+  context?: 'part' | 'assembly';
+  /** The toolbar group its button sits in. */
+  toolbar?: string;
+  shortcut?: string;
+  run: { panel: string; args?: unknown } | { output: string; args?: unknown };
+};
+
+/** The panels and commands the workspace's packages add to the page. */
+export type PanelCatalog = { panels: PanelCatalogEntry[]; commands: CommandCatalogEntry[] };
+
+/**
+ * `GET /api/panels/catalog` — the panels and commands the project's
+ * packages and the workspace's own declare. Null when the server can't
+ * answer.
+ */
+export async function fetchPanelCatalog(signal?: AbortSignal): Promise<PanelCatalog | null> {
+  const data = await getJson<Partial<PanelCatalog>>('api/panels/catalog', undefined, signal);
+  if (!data || !Array.isArray(data.panels) || !Array.isArray(data.commands)) {
+    return null;
+  }
+  return { panels: data.panels, commands: data.commands };
+}
+
+/**
+ * Where a package panel's page is served (`/api/package-ui/…`, the
+ * sandboxed route): an installed package's at its version, the open
+ * workspace's own read from its `ui/` folder. `packagePath` is under `ui/`.
+ */
+export function packageUiUrl(ref: PackageRef | null, packagePath: string): string {
+  const inUi = packagePath.replace(/^ui\//, '').split('/').map(encodeURIComponent).join('/');
+  // The name goes in as it is, `@` and all: the page's policy names the same prefix.
+  return ref ? `api/package-ui/${ref.name}/${encodeURIComponent(ref.version)}/${inUi}` : `api/package-ui/workspace/${inUi}`;
+}
+
+/**
+ * Where an icon of a package's panel or command is served: `key` the
+ * panel's or the command's keyed id, `packagePath` as its declaration names
+ * it. `version` keeps a newer version's picture from being one cached for
+ * an older.
+ */
+export function panelAssetUrl(key: string, packagePath: string, version?: string): string {
+  const qs = new URLSearchParams({ panel: key, path: packagePath });
+  if (version) {
+    qs.set('v', version);
+  }
+  return `api/panels/asset?${qs.toString()}`;
+}
+
 /** One thing a custom feature dialog picked for a value. */
 export type CustomPickInput =
   /** Faces or edges picked in the viewport — one per value, every picked shape in it. */

@@ -28,6 +28,12 @@ export type QuickFindTool = {
   readonly iconSvg?: string;
   /** The letter chord that also fires it, where there is one. */
   readonly shortcut?: string;
+  /**
+   * Why {@link shortcut} does not fire it (other keys of the app's, or of
+   * another package's, hold it), as a short sentence shown in place of the
+   * keys; null while it does.
+   */
+  shortcutUnbound?(): string | null;
   /** More words that find it: what other CAD tools call it. */
   readonly keywords?: readonly string[];
   /** On the bar right now: the bench shows it and nothing hides it. */

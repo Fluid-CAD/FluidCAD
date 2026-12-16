@@ -177,6 +177,33 @@ describe('skills policy', () => {
     expect(start).toBeLessThan(core.indexOf('## When something is wrong'));
   });
 
+  it('introduces show_html to every client, with what a page is for, the isolation, the limit, the id and when not to call it', () => {
+    const core = fs.readFileSync(path.join(skillsDir, 'fluidcad', 'SKILL.md'), 'utf8');
+    const start = core.indexOf('## A page beside the model: `show_html`');
+    expect(start).toBeGreaterThan(0);
+    const block = core.slice(start, core.indexOf('\n## ', start + 1));
+    expect(block).toContain('Every client has it, the in-app chat and a standalone MCP client alike');
+    expect(block).toContain('**The default is not to call it.**');
+    expect(block).toContain('a table (a bill of materials, measurements), a chart (a parameter sweep), a report, a comparison of variants');
+    // When not: the description's words.
+    expect(block).toContain('for what fits in a few lines of chat');
+    expect(block).toContain('after every edit');
+    expect(block).toContain('to show the model itself');
+    expect(block).toContain('the page cannot answer you');
+    // Isolated, self-contained, bare.
+    expect(block).toContain('**The page is isolated and starts bare.**');
+    expect(block).toContain('Write self-contained HTML: inline <style> and <script>, pictures as `data:` URLs or inline SVG');
+    expect(block).toContain('print a URL as text the user can copy');
+    // The limit, path, id, and the answer.
+    expect(block).toContain('`html` is at most 1 MiB');
+    expect(block).toContain('update that page in place');
+    expect(block).toContain('`shown: false`');
+    expect(block).toContain('You cannot see the page');
+    // After the pointing tool, before rollback.
+    expect(start).toBeGreaterThan(core.indexOf('### `show_user`'));
+    expect(start).toBeLessThan(core.indexOf('## When something is wrong'));
+  });
+
   it('finds the skill files', () => {
     const skillFiles = files.filter((f) => path.basename(f) === 'SKILL.md');
     expect(skillFiles.length).toBeGreaterThanOrEqual(3);

@@ -2,6 +2,10 @@
 
 import type { Request, Response } from 'express';
 import {
+  BEND_EXPORTS,
+  BEND_ROWS,
+  JOG_EXPORTS,
+  JOG_ROWS,
   BridgeEnds,
   SurfaceProfiles,
   COMPOSITE_CURVE_FEATURE,
@@ -42,6 +46,8 @@ import { AxisInputs } from '../axis-inputs.ts';
 import { CurveProfile } from '../curve-profile.ts';
 import { DirectionInputs } from '../direction-inputs.ts';
 import { EndInputs, type PointSynthesisContext } from '../end-inputs.ts';
+import { FLANGE_PICKS, FlangePicks } from '../flange-picks.ts';
+import { UNBEND_PICKS, UnbendPicks } from './unbend.ts';
 import { OperandInputs } from '../operand-inputs.ts';
 import type { OperandRowFeature } from '../operand-row-create.ts';
 import { SplitCutInputs } from '../split-cut-inputs.ts';
@@ -98,6 +104,9 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       ...(request.extrudeProfile ? [request.extrudeProfile] : []),
       ...CurveProfile.statements(request.profileCurves ?? []),
       ...(request.ribSpine ? [request.ribSpine] : []),
+      ...(request.tabProfile ? [request.tabProfile] : []),
+      ...(request.cutoutProfile ? [request.cutoutProfile] : []),
+      ...(request.rebendUnbend ? [request.rebendUnbend] : []),
       ...(request.scope ?? []).flatMap(t => t.kind === 'feature' ? [t.loc] : []),
       ...(request.sweepPath?.kind === 'sketch' ? [request.sweepPath] : []),
       ...(request.sweepProfile ? [request.sweepProfile] : []),
@@ -117,6 +126,10 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       ...(request.copyTargets ?? []).flatMap(t => t.kind === 'feature' || t.kind === 'connector' ? [t.loc] : []),
       ...(request.copyPattern?.kind === 'repeat' ? [request.copyPattern.loc] : []),
       ...(request.mirrorPlane?.kind === 'plane' ? [request.mirrorPlane.loc] : []),
+      ...(request.flange?.upTo?.kind === 'plane' ? [request.flange.upTo.loc] : []),
+      ...(request.contourFlange?.profile ? [request.contourFlange.profile] : []),
+      ...(request.loftedFlange?.profile ? [request.loftedFlange.profile] : []),
+      ...(request.loftedFlange?.second ? [request.loftedFlange.second] : []),
       ...(request.mirrorTargets ?? []).flatMap(t => t.kind === 'feature' ? [t.loc] : []),
       ...(request.splitPlane?.kind === 'plane' ? [request.splitPlane.loc] : []),
       ...(request.splitPlane?.kind === 'sketchEdge' ? [request.splitPlane.sketch, request.splitPlane.line] : []),
@@ -137,6 +150,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       ...OperandInputs.rowStatements(request.offsetSurface?.rows),
       ...OperandInputs.rowStatements(request.fill?.rows),
       ...OperandInputs.rowStatements(request.deleteFace?.rows),
+      ...OperandInputs.rowStatements(request.bend?.rows),
       ...(request.projectedCurve?.direction && request.projectedCurve.direction.kind !== 'cleared'
         ? [DirectionInputs.statement(request.projectedCurve.direction)].filter((loc): loc is SketchLoc => loc !== null)
         : []),
@@ -185,7 +199,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
     /** Synthesize one re-picked slot against the pre-statement scene. */
     const synthesizeSlot = (
       picks: Pick[],
-      kind: 'extrude' | 'sweep' | 'loft' | 'revolve' | 'fillet' | 'chamfer' | 'shell' | 'wrap' | 'sketch' | 'plane' | 'helix' | 'project' | 'connector' | 'color' | OperandRowFeature,
+      kind: 'extrude' | 'sweep' | 'loft' | 'revolve' | 'fillet' | 'chamfer' | 'shell' | 'wrap' | 'sketch' | 'plane' | 'helix' | 'project' | 'connector' | 'color' | 'flange' | Exclude<OperandRowFeature, 'bend' | 'jog'>,
       value: ValueExpr | undefined,
       chains: PickChain[],
       extra?: { connector?: { anchor?: ConnectorAnchorSpec } },
@@ -227,7 +241,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
      * argument (a loft's profile), with the tangent-chain groups they were
      * picked in: more than one selector part is refused with `one.multi`.
      */
-    const synthesizeRepickedRow = (kind: OperandRowFeature, crossFile: string, one?: { multi: string; chains: PickChain[] }) =>
+    const synthesizeRepickedRow = (kind: Exclude<OperandRowFeature, 'bend' | 'jog'> | 'plane' | 'flange', crossFile: string, one?: { multi: string; chains: PickChain[] }) =>
       (entities: Pick[]): number[] | null => {
         const synthesis = synthesizeSlot(entities, kind, undefined, one?.chains ?? []);
         if (!synthesis) {
@@ -284,6 +298,19 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       }
       edit.extrude!.profile = { kind: 'selector', part: foldSynthesis(synthesis) };
     }
+    if (request.tabProfile) {
+      edit.tab!.profile = { kind: 'sketch', producer: sketchRef(request.tabProfile, 's') };
+      edit.tab!.regionSketch = { line: request.tabProfile.line, column: request.tabProfile.column };
+    }
+    if (request.cutoutProfile) {
+      edit.cutout!.profile = { kind: 'sketch', producer: sketchRef(request.cutoutProfile, 's') };
+    }
+    if (request.rebendUnbend) {
+      // Another unbend, bound to its variable as the create binds it.
+      edit.rebend!.unbend = mergeProducer({
+        line: request.rebendUnbend.line, column: request.rebendUnbend.column, featureType: 'unbend', nameHint: 'ub', bind: true,
+      });
+    }
     if (request.ribSpine) {
       edit.rib!.spine = { kind: 'sketch', producer: sketchRef(request.ribSpine, 's') };
     }
@@ -301,7 +328,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
             featureType: 'feature', nameHint: 'f', bind: true,
           }),
         });
-      const scoped = edit.rib ?? edit.extrude ?? edit.sweep ?? edit.loft ?? edit.revolve ?? edit.hole ?? edit.thicken;
+      const scoped = edit.rib ?? edit.extrude ?? edit.sweep ?? edit.loft ?? edit.revolve ?? edit.hole ?? edit.thicken ?? edit.tab ?? edit.cutout;
       if (scoped) {
         scoped.scope = scopeTargets;
       }
@@ -1243,6 +1270,36 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       }
       Object.assign(edit.deleteFace!, rows);
     }
+    if (request.feature === 'bend' && request.bend) {
+      // The new list of lines: the statement's own kept by their place, a
+      // line of a sketch by its sketch and its own statement (exported from
+      // the sketch before the statement is written), a curve bound by call
+      // site, straight edges of a body synthesized together as a composite
+      // curve's are (`operandRowSynthesis`), against the pre-statement scene.
+      const rows = await OperandInputs.resolveRowEdits(
+        request.bend.rows, BEND_ROWS.kinds, { producers, merge: mergeProducer },
+        synthesizeRepickedRow(COMPOSITE_CURVE_FEATURE, 'a re-picked line lives in a different file than the edited statement'),
+      );
+      if (!rows) {
+        return;
+      }
+      Object.assign(edit.bend!, rows);
+    }
+    if (request.feature === 'jog' && request.jog) {
+      // The new line: the statement's own kept by its place, a line of a
+      // sketch by its sketch and its own statement (exported from the sketch
+      // before the statement is written), a curve bound by call site, a
+      // straight edge of a body synthesized as a bend's lines are, against
+      // the pre-statement scene.
+      const rows = await OperandInputs.resolveRowEdits(
+        request.jog.rows, JOG_ROWS.kinds, { producers, merge: mergeProducer },
+        synthesizeRepickedRow(COMPOSITE_CURVE_FEATURE, 'a re-picked line lives in a different file than the edited statement'),
+      );
+      if (!rows) {
+        return;
+      }
+      Object.assign(edit.jog!, rows);
+    }
     if (request.feature === COMPOSITE_CURVE_FEATURE && request.compositeCurve) {
       // The new list of pieces, in its order: a piece the statement keeps
       // by its place, a whole sketch or curve bound by call site, an edge
@@ -1297,6 +1354,94 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       }
       Object.assign(edit.fill!, rows);
     }
+    if (request.feature === 'flange' && request.flange) {
+      // The re-picked edges, synthesized together as the create does (a
+      // whole outline named by its accessor), and a picked target face, one
+      // selector part named as a plane's base is, against the pre-statement
+      // scene; a target plane bound by call site.
+      const flange = edit.flange!;
+      if (request.flange.edges) {
+        const parts = synthesizeRepickedRow(FlangePicks.EDGES, FLANGE_PICKS.edges.repicked)(request.flange.edges);
+        if (!parts) {
+          return;
+        }
+        flange.edges = parts;
+      }
+      const target = request.flange.upTo;
+      if (target?.kind === 'face') {
+        const part = synthesizeRepickedRow(
+          FlangePicks.TARGET, FLANGE_PICKS.target.repicked, { multi: FLANGE_PICKS.target.multi, chains: [] },
+        )([target.pick])?.[0] ?? null;
+        if (part === null) {
+          return;
+        }
+        flange.upTo = { kind: 'selector', part };
+      } else if (target?.kind === 'plane') {
+        flange.upTo = { kind: 'plane', producer: FlangePicks.planeProducer(target.loc, mergeProducer) };
+      } else if (target?.kind === 'standard') {
+        flange.upTo = { kind: 'standard', plane: target.plane };
+      }
+    }
+    if (request.feature === 'contour-flange' && request.contourFlange) {
+      // Another profile sketch bound by call site; the re-picked edges
+      // synthesized together as the create does, against the pre-statement
+      // scene — an empty list makes it one that starts a part.
+      const contourFlange = edit.contourFlange!;
+      if (request.contourFlange.profile) {
+        contourFlange.profile = { kind: 'sketch', producer: sketchRef(request.contourFlange.profile, 's') };
+      }
+      const edges = request.contourFlange.edges;
+      if (edges && edges.length > 0) {
+        const parts = synthesizeRepickedRow(FlangePicks.EDGES, FLANGE_PICKS.edges.repicked)(edges);
+        if (!parts) {
+          return;
+        }
+        contourFlange.edges = parts;
+      } else if (edges) {
+        contourFlange.edges = [];
+      }
+    }
+    if (request.feature === 'lofted-flange' && request.loftedFlange) {
+      // Another sketch for either profile, bound by call site.
+      const loftedFlange = edit.loftedFlange!;
+      for (const slot of ['profile', 'second'] as const) {
+        const loc = request.loftedFlange[slot];
+        if (loc) {
+          loftedFlange[slot] = { kind: 'sketch', producer: sketchRef(loc, 's') };
+        }
+      }
+    }
+    if (request.feature === 'hem' && request.hem?.edges) {
+      // The re-picked edges, synthesized together as the create does (a
+      // whole outline named by its accessor), against the pre-statement
+      // scene.
+      const parts = synthesizeRepickedRow(FlangePicks.EDGES, FLANGE_PICKS.edges.repicked)(request.hem.edges);
+      if (!parts) {
+        return;
+      }
+      edit.hem!.edges = parts;
+    }
+    if (request.feature === 'unbend' && request.unbend) {
+      // The re-picked bend faces, synthesized together as the create does,
+      // and a re-picked fixed face on its own, against the pre-statement
+      // scene.
+      if (request.unbend.bends) {
+        const parts = synthesizeRepickedRow(UnbendPicks.BENDS, UNBEND_PICKS.bends.repicked)(request.unbend.bends);
+        if (!parts) {
+          return;
+        }
+        edit.unbend!.bends = parts;
+      }
+      if (request.unbend.fixed) {
+        const part = synthesizeRepickedRow(
+          UnbendPicks.FIXED, UNBEND_PICKS.fixed.repicked, { multi: UNBEND_PICKS.fixed.multi, chains: [] },
+        )([request.unbend.fixed])?.[0] ?? null;
+        if (part === null) {
+          return;
+        }
+        edit.unbend!.fixed = part;
+      }
+    }
     if (request.feature === 'bridge' && request.bridge) {
       // Each new end: a curve's start or end bound by call site, an edge's
       // synthesized on its own and a vertex through the point synthesis,
@@ -1345,8 +1490,11 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
       // inside the same transform, so it can't race the rewrite — and the
       // model runs on (to the next pending stop, or its tip). The sketch
       // retarget opens without a double-click, so it has no breakpoint to
-      // lift (and must not touch ones the user placed).
-      clearBreakpoints: request.feature !== 'sketch' ? (fluidCadServer.getActiveBreakpoint?.() ?? true) : false,
+      // lift (and must not touch ones the user placed); neither do the
+      // sheet metal rules, whose dialog picks nothing and pauses nothing.
+      clearBreakpoints: request.feature !== 'sketch' && request.feature !== 'sheet-metal-rules'
+        ? (fluidCadServer.getActiveBreakpoint?.() ?? true)
+        : false,
     };
     // Truthful preview: parse the live buffer and render the exact
     // statement the transform will write, with the same variable names
@@ -1380,6 +1528,10 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
               ? await BridgeEnds.prepare(code, spec)
               : spec.feature === 'fill'
                 ? await FILL_EXPORTS.prepare(code, spec)
+                : spec.feature === 'bend'
+                ? await BEND_EXPORTS.prepare(code, spec)
+                : spec.feature === 'jog'
+                ? await JOG_EXPORTS.prepare(code, spec)
                 : SurfaceProfiles.needsStaging(spec)
                 ? await SurfaceProfiles.prepare(code, spec)
                 : { code, spec };

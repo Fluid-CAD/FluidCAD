@@ -166,6 +166,7 @@ export class PartsPanel {
     // Docked exactly like the part-design timeline (see RAIL_PANEL_CLASS).
     // The TopBar owns the logo and file name for both rails.
     this.panel.className = RAIL_PANEL_CLASS;
+    this.panel.dataset.railPanel = 'parts';
     container.appendChild(this.panel);
 
     // One slot per section, so the three share one left-rail column under

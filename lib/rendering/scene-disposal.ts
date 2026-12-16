@@ -35,10 +35,16 @@ export type ShapeKeeper = {
  * Wrappers held in feature instance fields (outside the state map) are not
  * walked — features that keep native resources there free them in their
  * `onDestroy` override.
+ *
+ * Whoever keeps something of its own per scene — the answers providers
+ * gave (`Providers`) — hears each scene's disposal through
+ * {@link onDispose}, before the scene's objects and shapes go.
  */
 export class SceneDisposal {
 
   private static readonly keepers = new Set<ShapeKeeper>();
+
+  private static readonly disposeListeners = new Set<(scene: Scene) => void>();
 
   /**
    * Register a {@link ShapeKeeper}: from now on no pass releases a wrapper
@@ -50,6 +56,22 @@ export class SceneDisposal {
     SceneDisposal.keepers.add(keeper);
     return () => {
       SceneDisposal.keepers.delete(keeper);
+    };
+  }
+
+  /**
+   * Hear every scene that is disposed: the scene a compare replaced
+   * ({@link disposeReplaced}) and each one dropped without a compare
+   * ({@link disposeScenes}). The listener runs before the scene's objects
+   * are destroyed and its shapes released, so what it frees may still read
+   * them; a scene may be heard twice (a compare's, then a teardown's). A
+   * listener that throws is logged and the disposal goes on. Answers the
+   * unsubscribe.
+   */
+  static onDispose(listener: (scene: Scene) => void): () => void {
+    SceneDisposal.disposeListeners.add(listener);
+    return () => {
+      SceneDisposal.disposeListeners.delete(listener);
     };
   }
 
@@ -74,6 +96,7 @@ export class SceneDisposal {
     oldSceneShapes: Set<Shape>,
     handedOver?: ReadonlySet<SceneObject>,
   ): void {
+    SceneDisposal.notifyDisposed(oldScene);
     for (const obj of oldScene.getAllSceneObjects()) {
       if (!matched.has(obj) && !handedOver?.has(obj)) {
         obj.destroy();
@@ -101,6 +124,9 @@ export class SceneDisposal {
    * deleted-handle set makes each handle go once.
    */
   static disposeScenes(scenes: Scene[]): void {
+    for (const scene of scenes) {
+      SceneDisposal.notifyDisposed(scene);
+    }
     const objects = scenes.flatMap((scene) => scene.getAllSceneObjects());
     const shapes = SceneDisposal.collectShapes(objects);
     for (const obj of objects) {
@@ -158,6 +184,16 @@ export class SceneDisposal {
    */
   static releaseOwned(shapes: ReadonlySet<Shape>): void {
     SceneDisposal.releaseShapes(shapes, new Set());
+  }
+
+  private static notifyDisposed(scene: Scene): void {
+    for (const listener of SceneDisposal.disposeListeners) {
+      try {
+        listener(scene);
+      } catch (error) {
+        console.error('A scene disposal listener failed:', error);
+      }
+    }
   }
 
   private static releaseShapes(candidates: ReadonlySet<Shape>, survivors: ReadonlySet<Shape>): void {

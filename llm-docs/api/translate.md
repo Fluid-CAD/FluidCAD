@@ -41,6 +41,10 @@ The `copy: true` overload duplicates the source rather than moving it,
 producing a new independent object. Use it for one-off duplicates; for
 patterns use [[api/copy]] or [[api/repeat]].
 
+## In a sheet metal part
+
+A part that states `sheetMetal()` rules (`api/sheet-metal`) is a sheet metal part, and its bodies cannot be moved with `translate()`: the statement fails with `translate: a sheet metal part cannot be moved with translate().` (`copied`, with `copy: true`). Draw the part's first sketch where the part belongs, or place the part in an assembly with `insert()`. Its sketches and curves still move.
+
 ## Example
 
 ```fluid.js

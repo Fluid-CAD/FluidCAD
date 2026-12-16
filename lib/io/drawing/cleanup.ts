@@ -1,5 +1,5 @@
 import type { Curve2D, DrawingEntity, DrawingLayer, Vec2 } from "./drawing.js";
-import { Curves, DRAWING_LAYERS } from "./drawing.js";
+import { Curves, DRAWING_LAYERS, DrawingLayers } from "./drawing.js";
 import { BSplineCurve2D } from "./bspline.js";
 import { Conic } from "./conic.js";
 
@@ -39,11 +39,17 @@ type Ellipse = Extract<Curve2D, { kind: 'ellipse' }>;
  * and a deterministic order — the same model always writes the same bytes.
  *
  * Everything takes `tolerance`, a length in the drawing's unit: how close two
- * points are to be one.
+ * points are to be one. The passes that weigh layers against each other also
+ * take `order`, the drawing's layers from the one that wins an overlap to the
+ * one that yields (`Drawing2D.layerOrder`), the built-in order when left out.
+ * A layer the entities are on that the order leaves out comes after it, in
+ * the order the entities first show it: no entity is dropped for its layer.
  */
 export class DrawingCleanup {
   /** All passes: the entities ready for a writer, in chain order. */
-  static run(entities: readonly DrawingEntity[], tolerance: number): DrawingEntity[] {
+  static run(entities: readonly DrawingEntity[], tolerance: number, order: readonly DrawingLayer[] = DRAWING_LAYERS): DrawingEntity[] {
+    // Fixed once, on the raw entities, so every pass weighs the layers alike.
+    const layers = DrawingLayers.complete(order, entities);
     const canonical: DrawingEntity[] = [];
     for (const entity of entities) {
       const curve = DrawingCleanup.canonicalize(entity.curve, tolerance);
@@ -51,9 +57,9 @@ export class DrawingCleanup {
         canonical.push({ layer: entity.layer, curve });
       }
     }
-    const merged = DrawingCleanup.mergeOverlaps(canonical, tolerance);
+    const merged = DrawingCleanup.mergeOverlaps(canonical, tolerance, layers);
     const ordered: DrawingEntity[] = [];
-    for (const chain of DrawingCleanup.chain(merged, tolerance)) {
+    for (const chain of DrawingCleanup.chain(merged, tolerance, layers)) {
       for (const item of chain.items) {
         // A line walked backwards is written the way it is walked, so each
         // one ends where the next begins. (Arcs and ellipses have one
@@ -144,29 +150,34 @@ export class DrawingCleanup {
    * only deduplicated whole — the same curve reported twice, in either
    * direction.
    */
-  static mergeOverlaps(entities: readonly DrawingEntity[], tolerance: number): DrawingEntity[] {
-    const sorted = [...entities].sort(DrawingCleanup.compareEntities);
+  static mergeOverlaps(entities: readonly DrawingEntity[], tolerance: number, order: readonly DrawingLayer[] = DRAWING_LAYERS): DrawingEntity[] {
+    const layers = DrawingLayers.complete(order, entities);
+    const compare = DrawingCleanup.comparer(layers);
+    const sorted = [...entities].sort(compare);
     const lines = sorted.filter((e) => e.curve.kind === 'line');
     const arcs = sorted.filter((e) => e.curve.kind === 'circle' || e.curve.kind === 'arc');
     const ellipses = sorted.filter((e) => e.curve.kind === 'ellipse');
     const freeform = sorted.filter((e) => e.curve.kind === 'bspline' || e.curve.kind === 'polyline');
     return [
-      ...DrawingCleanup.mergeLines(lines, tolerance),
-      ...DrawingCleanup.mergeArcs(arcs, tolerance),
-      ...DrawingCleanup.mergeEllipses(ellipses, tolerance),
-      ...DrawingCleanup.dedupeFreeform(freeform, tolerance),
-    ].sort(DrawingCleanup.compareEntities);
+      ...DrawingCleanup.mergeLines(lines, tolerance, layers),
+      ...DrawingCleanup.mergeArcs(arcs, tolerance, layers),
+      ...DrawingCleanup.mergeEllipses(ellipses, tolerance, layers),
+      ...DrawingCleanup.dedupeFreeform(freeform, tolerance, layers),
+    ].sort(compare);
   }
 
   /**
    * The entities joined into chains — per layer, by shared end points — and
    * the chains in their written order: by layer, then by where their bounds
-   * start (bottom first, then left). The input's own order never shows.
+   * start (bottom first, then left). The input's own order never shows,
+   * except in where a layer that `order` leaves out is put.
    */
-  static chain(entities: readonly DrawingEntity[], tolerance: number): DrawingChain[] {
+  static chain(entities: readonly DrawingEntity[], tolerance: number, order: readonly DrawingLayer[] = DRAWING_LAYERS): DrawingChain[] {
+    const layers = DrawingLayers.complete(order, entities);
+    const compare = DrawingCleanup.comparer(layers);
     const chains: DrawingChain[] = [];
-    for (const layer of DRAWING_LAYERS) {
-      const curves = entities.filter((e) => e.layer === layer).sort(DrawingCleanup.compareEntities).map((e) => e.curve);
+    for (const layer of layers) {
+      const curves = entities.filter((e) => e.layer === layer).sort(compare).map((e) => e.curve);
       const ofLayer = DrawingCleanup.chainLayer(layer, curves, tolerance);
       const keyed = ofLayer.map((chain) => ({ chain, key: DrawingCleanup.chainKey(chain) }));
       keyed.sort((p, q) => DrawingCleanup.compareNumbers(p.key, q.key));
@@ -180,7 +191,7 @@ export class DrawingCleanup {
   /** Angle bins the carrier search looks in; a segment long enough to have a trustworthy direction only meets its neighbours. */
   private static readonly LINE_BINS = 180;
 
-  private static mergeLines(entities: DrawingEntity[], tolerance: number): DrawingEntity[] {
+  private static mergeLines(entities: DrawingEntity[], tolerance: number, order: readonly DrawingLayer[]): DrawingEntity[] {
     type Line = Extract<Curve2D, { kind: 'line' }>;
     const length = (l: Line) => Math.hypot(l.b.x - l.a.x, l.b.y - l.a.y);
     // Longest first: the longest segment on a carrier fixes its direction best.
@@ -241,7 +252,7 @@ export class DrawingCleanup {
 
     const result: DrawingEntity[] = [];
     for (const cluster of clusters) {
-      for (const { layer, spans } of DrawingCleanup.layered(cluster.members, tolerance)) {
+      for (const { layer, spans } of DrawingCleanup.layered(cluster.members, tolerance, order)) {
         for (const span of spans) {
           // The ends are members' own end points: merging moves no coordinate.
           result.push({ layer, curve: { kind: 'line', a: span.loTag, b: span.hiTag } });
@@ -253,7 +264,7 @@ export class DrawingCleanup {
 
   // ─── Circles and arcs ───────────────────────────────────────────────────
 
-  private static mergeArcs(entities: DrawingEntity[], tolerance: number): DrawingEntity[] {
+  private static mergeArcs(entities: DrawingEntity[], tolerance: number, order: readonly DrawingLayer[]): DrawingEntity[] {
     type Cluster = { center: Vec2; radius: number; members: { layer: DrawingLayer; span: Span<null> }[] };
     const grid = new PointGrid<Cluster>(tolerance);
     const clusters: Cluster[] = [];
@@ -276,7 +287,7 @@ export class DrawingCleanup {
     const result: DrawingEntity[] = [];
     for (const cluster of clusters) {
       const angular = tolerance / cluster.radius;
-      for (const { layer, spans } of DrawingCleanup.layered(cluster.members, angular)) {
+      for (const { layer, spans } of DrawingCleanup.layered(cluster.members, angular, order)) {
         for (const span of DrawingCleanup.rewrap(spans, angular)) {
           if (span.hi - span.lo >= TWO_PI - angular) {
             result.push({ layer, curve: { kind: 'circle', center: cluster.center, radius: cluster.radius } });
@@ -295,7 +306,7 @@ export class DrawingCleanup {
 
   // ─── Ellipses ───────────────────────────────────────────────────────────
 
-  private static mergeEllipses(entities: DrawingEntity[], tolerance: number): DrawingEntity[] {
+  private static mergeEllipses(entities: DrawingEntity[], tolerance: number, order: readonly DrawingLayer[]): DrawingEntity[] {
     type Cluster = { ellipse: Ellipse; members: { layer: DrawingLayer; span: Span<null> }[] };
     const grid = new PointGrid<Cluster>(tolerance);
     const clusters: Cluster[] = [];
@@ -339,7 +350,7 @@ export class DrawingCleanup {
     for (const cluster of clusters) {
       const { center, major, ratio } = cluster.ellipse;
       const angular = tolerance / Math.hypot(major.x, major.y);
-      for (const { layer, spans } of DrawingCleanup.layered(cluster.members, angular)) {
+      for (const { layer, spans } of DrawingCleanup.layered(cluster.members, angular, order)) {
         for (const span of DrawingCleanup.rewrap(spans, angular)) {
           const full = span.hi - span.lo >= TWO_PI - angular;
           const start = full ? 0 : Curves.normalizeAngle(span.lo);
@@ -356,8 +367,9 @@ export class DrawingCleanup {
   /** Points a freeform curve is compared on; two curves agreeing on all of them, either way round, are one. */
   private static readonly SIGNATURE_SAMPLES = 16;
 
-  private static dedupeFreeform(entities: DrawingEntity[], tolerance: number): DrawingEntity[] {
-    const priority = (layer: DrawingLayer) => DRAWING_LAYERS.indexOf(layer);
+  private static dedupeFreeform(entities: DrawingEntity[], tolerance: number, order: readonly DrawingLayer[]): DrawingEntity[] {
+    const rank = DrawingCleanup.ranks(DrawingLayers.complete(order, entities));
+    const priority = (layer: DrawingLayer) => rank.get(layer)!;
     const kept: { entity: DrawingEntity; signature: Vec2[] }[] = [];
     const same = (p: Vec2[], q: Vec2[]) => {
       const n = p.length;
@@ -377,16 +389,18 @@ export class DrawingCleanup {
   // ─── Spans ──────────────────────────────────────────────────────────────
 
   /**
-   * A carrier's members resolved layer by layer, highest priority first:
-   * each layer's spans unioned, minus what the layers above it cover.
+   * A carrier's members resolved layer by layer, highest priority first
+   * (`order`, and after it any layer of a member it leaves out): each
+   * layer's spans unioned, minus what the layers above it cover.
    */
   private static layered<T>(
     members: { layer: DrawingLayer; span: Span<T> }[],
     tolerance: number,
+    order: readonly DrawingLayer[],
   ): { layer: DrawingLayer; spans: Span<T>[] }[] {
     const result: { layer: DrawingLayer; spans: Span<T>[] }[] = [];
     let covered: Span<T>[] = [];
-    for (const layer of DRAWING_LAYERS) {
+    for (const layer of DrawingLayers.complete(order, members)) {
       const own = members.filter((m) => m.layer === layer).map((m) => m.span);
       if (own.length === 0) {
         continue;
@@ -647,17 +661,28 @@ export class DrawingCleanup {
     return p.length - q.length;
   }
 
-  /** A total order on entities that depends on nothing but their own values. */
-  private static compareEntities(p: DrawingEntity, q: DrawingEntity): number {
-    const layer = DRAWING_LAYERS.indexOf(p.layer) - DRAWING_LAYERS.indexOf(q.layer);
-    if (layer !== 0) {
-      return layer;
-    }
-    const kind = DrawingCleanup.KIND_ORDER[p.curve.kind] - DrawingCleanup.KIND_ORDER[q.curve.kind];
-    if (kind !== 0) {
-      return kind;
-    }
-    return DrawingCleanup.compareNumbers(DrawingCleanup.curveKey(p.curve), DrawingCleanup.curveKey(q.curve));
+  /** Each layer's place in `order`. */
+  private static ranks(order: readonly DrawingLayer[]): Map<DrawingLayer, number> {
+    return new Map(order.map((layer, index) => [layer, index]));
+  }
+
+  /**
+   * A total order on entities that depends on nothing but their own values
+   * and the layers' `order`, which must hold every layer compared.
+   */
+  private static comparer(order: readonly DrawingLayer[]): (p: DrawingEntity, q: DrawingEntity) => number {
+    const rank = DrawingCleanup.ranks(order);
+    return (p, q) => {
+      const layer = rank.get(p.layer)! - rank.get(q.layer)!;
+      if (layer !== 0) {
+        return layer;
+      }
+      const kind = DrawingCleanup.KIND_ORDER[p.curve.kind] - DrawingCleanup.KIND_ORDER[q.curve.kind];
+      if (kind !== 0) {
+        return kind;
+      }
+      return DrawingCleanup.compareNumbers(DrawingCleanup.curveKey(p.curve), DrawingCleanup.curveKey(q.curve));
+    };
   }
 }
 

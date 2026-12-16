@@ -13,7 +13,7 @@ import { curveCallees, editableKindOf, partToolCallee, placementOf, readsAsCurve
  * would produce broken code, so we refuse instead.
  */
 const PRODUCER_CALLEES = new Set([
-  'extrude', 'cut', 'revolve', 'sweep', 'loft', 'rib', 'wrap', 'shell', 'hole', 'thicken',
+  'extrude', 'cut', 'revolve', 'sweep', 'loft', 'rib', 'wrap', 'shell', 'hole', 'thicken', 'tab', 'flange', 'contourFlange', 'loftedFlange', 'hem', 'cutout',
 ]);
 
 /**
@@ -33,7 +33,15 @@ const PRODUCER_CALLEES = new Set([
  * bridge is a `bridge(…)`, a composite curve a `curve(…)`, a fill a
  * `fill(…)` and a split a `split(…)`, each of one form. A delete face is a
  * `deleteFace(…)`, bound for the caps it made (`df.capFaces()`) and the rim
- * it left open (`df.boundaryEdges()`).
+ * it left open (`df.boundaryEdges()`). A bend is a `bend(…)`, bound for
+ * the bends it made (`bd.bendFaces()`), the faces it moved
+ * (`bd.movedFaces()`) and the two walls its line left, each by skin
+ * (`bd.fixedWall()`, `bd.farWall("back")`). A jog is a `jog(…)`, bound for
+ * the bends it made (`jg.bendFaces()`) and its three walls
+ * (`jg.fixedWall()`, `jg.middleWall()`, `jg.farWall()`): a click on a wall
+ * after a fold is written through the fold, since the face its line was
+ * drawn on no longer names one plane. An unbend is an `unbend(…)`, bound
+ * for the rebend that folds it back (`rebend(ub)`).
  */
 const RESULT_PRODUCER_CALLEES: Record<string, string[]> = {
   helix: ['helix'],
@@ -46,6 +54,9 @@ const RESULT_PRODUCER_CALLEES: Record<string, string[]> = {
   curve: ['curve'],
   split: ['split'],
   'delete-face': ['deleteFace'],
+  bend: ['bend'],
+  jog: ['jog'],
+  unbend: ['unbend'],
 };
 
 /**
@@ -76,6 +87,10 @@ const REPEAT_TARGET_CALLEES = new Set([
   // A delete face holds the body it changed, as a fillet does — a solid, or
   // the surface an opened solid becomes.
   'deleteFace',
+  // A bend holds the sheet metal part it folded, as a flange holds the
+  // part it grew; an unbend and a rebend hold it laid flat and folded back.
+  // A jog holds the part it stepped, as a bend does.
+  'bend', 'unbend', 'rebend', 'jog',
 ]);
 
 /**

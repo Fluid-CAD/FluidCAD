@@ -156,8 +156,9 @@ class FakeService {
 
 const PART_ORDER = [
   'extrude', 'rib', 'hole', 'revolve', 'sweep', 'wrap', 'loft', 'helix', 'intersection-curve', 'projected-curve',
-  'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'repeat', 'copy', 'mirror', 'translate',
-  'rotate', 'split', 'connector', 'boolean', 'color', 'plane', 'text',
+  'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'sheet-metal-rules', 'tab', 'flange',
+  'contour-flange', 'lofted-flange', 'bend', 'jog', 'hem', 'cutout', 'unbend', 'rebend', 'repeat', 'copy', 'mirror', 'translate', 'rotate', 'split', 'connector', 'boolean',
+  'color', 'plane', 'text',
 ] as const;
 type PartId = typeof PART_ORDER[number];
 
@@ -299,6 +300,9 @@ describe('PartFeatureDialogs', () => {
       compositeCurve: fakes.curve,
       offsetSurface: fakes['offset-surface'],
       deleteFace: fakes['delete-face'],
+      sheetMetalRules: fakes['sheet-metal-rules'],
+      contourFlange: fakes['contour-flange'],
+      loftedFlange: fakes['lofted-flange'],
     };
     PartFeatureDialogs.register(registry, services as unknown as PartDialogServices);
   });
@@ -383,7 +387,7 @@ describe('PartFeatureDialogs', () => {
   });
 
   it('routes plane quads, connector gizmos and sketch wires to the dialogs that take them', () => {
-    for (const id of ['repeat', 'mirror', 'split', 'plane'] as PartId[]) {
+    for (const id of ['flange', 'repeat', 'mirror', 'split', 'plane'] as PartId[]) {
       arm(id);
       expect(registry.routePlanePick('q1'), id).toBe(false);
       fakes[id].planePicking = true;
@@ -417,7 +421,8 @@ describe('PartFeatureDialogs', () => {
     }
 
     const sketchTakers: PartId[] = [
-      'extrude', 'rib', 'revolve', 'sweep', 'wrap', 'loft', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'fill', 'split', 'plane',
+      'extrude', 'rib', 'revolve', 'sweep', 'wrap', 'loft', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'fill', 'tab',
+      'contour-flange', 'lofted-flange', 'bend', 'jog', 'cutout', 'split', 'plane',
     ];
     for (const id of PART_ORDER) {
       arm(id);
@@ -427,7 +432,7 @@ describe('PartFeatureDialogs', () => {
   });
 
   it('routes timeline picks to every dialog with timeline slots', () => {
-    const takersOfRows = PART_ORDER.filter((id) => id !== 'connector' && id !== 'text');
+    const takersOfRows = PART_ORDER.filter((id) => id !== 'connector' && id !== 'text' && id !== 'sheet-metal-rules');
     for (const id of PART_ORDER) {
       arm(id);
       expect(registry.routeTimelinePick(ROW), id).toBe(takersOfRows.includes(id));
@@ -503,7 +508,7 @@ describe('PartFeatureDialogs', () => {
       fakes[id].suspended = false;
       return pinned;
     });
-    expect(pinners).toEqual(['extrude', 'rib', 'hole', 'revolve', 'sweep', 'wrap', 'loft', 'connector', 'plane']);
+    expect(pinners).toEqual(['extrude', 'rib', 'hole', 'revolve', 'sweep', 'wrap', 'loft', 'tab', 'contour-flange', 'lofted-flange', 'cutout', 'connector', 'plane']);
     // Armed but not suspended (armed outside a sketch): no pin.
     arm('extrude');
     expect(registry.pinsSketchToolbar).toBe(false);
@@ -535,7 +540,8 @@ describe('PartFeatureDialogs', () => {
   it('edits the rows each dialog owns, and opens the dialog for its parsed kind', () => {
     const rowTypes = [
       'extrude', 'cut', 'rib', 'hole', 'revolve', 'sweep', 'wrap', 'loft', 'helix', 'intersection-curve', 'projected-curve',
-      'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'repeat-linear', 'repeat-circular', 'repeat-matrix',
+      'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'sheet-metal-rules', 'tab', 'flange', 'contour-flange', 'lofted-flange', 'bend', 'jog', 'hem', 'cutout', 'unbend', 'rebend', 'repeat-linear', 'repeat-circular',
+      'repeat-matrix',
       'copy-linear',
       'copy-circular', 'copy-pattern',
       'mirror', 'translate', 'rotate', 'split', 'connector', 'fuse', 'subtract', 'common', 'color', 'plane', 'text',
@@ -550,7 +556,8 @@ describe('PartFeatureDialogs', () => {
       ['extrude', 'extrude'], ['rib', 'rib'], ['hole', 'hole'], ['revolve', 'revolve'], ['sweep', 'sweep'],
       ['wrap', 'wrap'], ['loft', 'loft'], ['helix', 'helix'], ['intersection-curve', 'intersection-curve'],
       ['projected-curve', 'projected-curve'], ['offset-curve', 'offset-curve'], ['bridge', 'bridge'], ['curve', 'curve'],
-      ['thicken', 'thicken'], ['offset-surface', 'offset-surface'], ['fill', 'fill'], ['delete-face', 'delete-face'], ['repeat', 'repeat'],
+      ['thicken', 'thicken'], ['offset-surface', 'offset-surface'], ['fill', 'fill'], ['delete-face', 'delete-face'],
+      ['sheet-metal-rules', 'sheet-metal-rules'], ['tab', 'tab'], ['flange', 'flange'], ['contour-flange', 'contour-flange'], ['lofted-flange', 'lofted-flange'], ['bend', 'bend'], ['jog', 'jog'], ['hem', 'hem'], ['cutout', 'cutout'], ['unbend', 'unbend'], ['rebend', 'rebend'], ['repeat', 'repeat'],
       ['copy', 'copy'],
       ['mirror', 'mirror'], ['translate', 'translate'], ['rotate', 'rotate'], ['split', 'split'], ['connector', 'connector'], ['boolean', 'boolean'],
       ['color', 'color'], ['plane', 'plane'], ['text', 'text'],
@@ -755,6 +762,307 @@ describe('PartFeatureDialogs', () => {
     expect(registry.routeConnectorPick('c1', {})).toBe(false);
     expect(registry.routeHover('s1', FACE, 1, 2)).toBe(false);
     expect(takers('click')).toEqual(['curve']);
+    // Nor does it pin the sketch toolbar: it finishes no sketch.
+    service.suspended = true;
+    expect(registry.pinsSketchToolbar).toBe(false);
+  });
+
+  it('registers the sheet metal Rules for their rows, opened from the Sheet Metal menu with its icons, taking no pick', () => {
+    const dialog = registry.get('sheet-metal-rules')!;
+    expect(dialog.editRowTypes).toEqual(['sheet-metal-rules']);
+    expect(registry.forParsedFeature('sheet-metal-rules')).toBe(dialog);
+    expect(dialog.toolbarButton).toBeNull();
+    const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
+    // The menu follows Surfaces on the bar, and hides with it in sketch mode.
+    expect(main.indexOf('const sheetMetalMenu = new ToolMenu(')).toBeGreaterThan(main.indexOf('const surfacesMenu = new ToolMenu('));
+    expect(main).toMatch(/const sheetMetalMenu = new ToolMenu\(navbar, \{\s*group: 'sheet-metal',\s*label: 'Sheet Metal',\s*icon: 'sheet-metal',/);
+    expect(main).toMatch(/new SheetMetalRulesService\(container, viewer,\s*sheetMetalMenu\.add\(\{\s*id: 'sheet-metal-rules',\s*label: 'Rules',\s*iconSrc: iconUrl\('sheet-metal-rules'\),[^}]*order: 0,/);
+    expect(main).toMatch(/curvesMenu,\s*surfacesMenu,\s*sheetMetalMenu,\s*modifyService\.sketchButton,/);
+    for (const icon of ['sheet-metal', 'sheet-metal-rules']) {
+      expect(existsSync(fileURLToPath(new URL(`../public/icons/${icon}.png`, import.meta.url))), icon).toBe(true);
+    }
+
+    // Armed, it claims nothing of the viewport or the timeline.
+    arm('sheet-metal-rules', {
+      picking: true, axisPicking: true, planePicking: true, connectorPicking: true, hoverPicking: true,
+    } as Partial<FakeService>);
+    expect(dialog.isPicking).toBe(false);
+    expect(registry.routeClick('s1', FACE)).toBe(false);
+    expect(registry.routeAxisPick('a1', AXIS)).toBe(false);
+    expect(registry.routePlanePick('q1')).toBe(false);
+    expect(registry.routeConnectorPick('c1', {})).toBe(false);
+    expect(registry.routeTimelinePick(ROW)).toBe(false);
+    expect(registry.routeSketchPick('w1')).toBe(false);
+  });
+
+  it('registers the sheet metal Tab for tab rows, opened from the Sheet Metal menu after Rules, finishing a sketch as Extrude does', () => {
+    const dialog = registry.get('tab')!;
+    expect(dialog.editRowTypes).toEqual(['tab']);
+    expect(registry.forParsedFeature('tab')).toBe(dialog);
+    // A sheet metal tool has no create-group button: its cell in the Sheet Metal menu opens it.
+    expect(dialog.toolbarButton).toBeNull();
+    const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
+    expect(main).toMatch(/new TabFeatureService\(container, viewer,\s*sheetMetalMenu\.add\(\{\s*id: 'tab',\s*label: 'Tab',\s*iconSrc: iconUrl\('tab'\),[^}]*order: 10,/);
+    expect(existsSync(fileURLToPath(new URL('../public/icons/tab.png', import.meta.url)))).toBe(true);
+    // The rules dialog takes each render first: the tab reads its thickness off those rows.
+    expect(registry.ids.indexOf('tab')).toBe(registry.ids.indexOf('sheet-metal-rules') + 1);
+
+    // A new tab holds the viewport for its sketch and regions; a click is its own only with the scope slot armed.
+    const service = arm('tab');
+    expect(dialog.isPicking).toBe(true);
+    expect(registry.routeClick('s1', FACE)).toBe(false);
+    service.scopePicking = true;
+    expect(registry.routeClick('s1', FACE)).toBe(true);
+    expect(takers('click')).toEqual(['tab']);
+    expect(registry.routeSketchPick('w1')).toBe(true);
+    expect(registry.routeTimelinePick(ROW)).toBe(true);
+    // An edit takes picks for its scope alone.
+    Object.assign(service, { editing: true, scopePicking: false });
+    expect(dialog.isPicking).toBe(false);
+    // Armed from a sketch, it keeps the sketch toolbar pinned until it is applied.
+    Object.assign(service, { editing: false, suspended: true });
+    expect(registry.pinsSketchToolbar).toBe(true);
+  });
+
+  it('registers the sheet metal Contour Flange for contour-flange rows, opened from the Sheet Metal menu after Flange, taking a sketch and edges', () => {
+    const dialog = registry.get('contour-flange')!;
+    expect(dialog.editRowTypes).toEqual(['contour-flange']);
+    expect(registry.forParsedFeature('contour-flange')).toBe(dialog);
+    expect(dialog.toolbarButton).toBeNull();
+    const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
+    expect(main).toMatch(/new ContourFlangeFeatureService\(container, viewer,\s*sheetMetalMenu\.add\(\{\s*id: 'contour-flange',\s*label: 'Contour Flange',\s*iconSrc: iconUrl\('contour-flange'\),[^}]*order: 30,/);
+    expect(existsSync(fileURLToPath(new URL('../public/icons/contour-flange.png', import.meta.url)))).toBe(true);
+    // It starts a part without rules too, so no lock holds its cell off.
+    expect(main).not.toMatch(/SheetMetalToolLock\(\s*\[[^\]]*contourFlange/);
+    expect(registry.ids.indexOf('contour-flange')).toBe(registry.ids.indexOf('flange') + 1);
+    // Armed, a sketch's wire lands in it (its profile), and clicks and the pointer as its rows ask.
+    const service = arm('contour-flange');
+    expect(registry.routeSketchPick('w1')).toBe(true);
+    expect(registry.routeClick('s1', FACE)).toBe(true);
+    expect(service.calls).toEqual(['sketch', 'click']);
+  });
+
+  it('registers the sheet metal Lofted Flange for lofted-flange rows, opened from the Sheet Metal menu after Contour Flange, taking two sketches and a point of the first', () => {
+    const dialog = registry.get('lofted-flange')!;
+    expect(dialog.editRowTypes).toEqual(['lofted-flange']);
+    expect(registry.forParsedFeature('lofted-flange')).toBe(dialog);
+    expect(dialog.toolbarButton).toBeNull();
+    const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
+    expect(main).toMatch(/new LoftedFlangeFeatureService\(container, viewer,\s*sheetMetalMenu\.add\(\{\s*id: 'lofted-flange',\s*label: 'Lofted Flange',\s*iconSrc: iconUrl\('lofted-flange'\),[^}]*order: 35,/);
+    // The marker of where the sheet is split follows the dialog.
+    expect(main).toMatch(/new RipMarkerOverlay\(viewer, loftedFlangeService\);\s*loftedFlangeService\.onRipChanged = \(\) => loftedFlangeRipMarker\.refresh\(\);/);
+    expect(existsSync(fileURLToPath(new URL('../public/icons/lofted-flange.png', import.meta.url)))).toBe(true);
+    // It starts a part without rules too, so no lock holds its cell off.
+    expect(main).not.toMatch(/SheetMetalToolLock\(\s*\[[^\]]*loftedFlange/);
+    expect(registry.ids.indexOf('lofted-flange')).toBe(registry.ids.indexOf('contour-flange') + 1);
+    // Armed, a sketch's wire lands in it (a profile, or the rip on the first), and clicks and timeline rows as its rows ask.
+    expect(dialog.isPicking).toBe(false);
+    const service = arm('lofted-flange');
+    expect(dialog.isPicking).toBe(true);
+    expect(registry.routeSketchPick('w1')).toBe(true);
+    expect(registry.routeClick('s1', FACE)).toBe(true);
+    expect(registry.routeTimelinePick(ROW)).toBe(true);
+    expect(service.calls).toEqual(['sketch', 'click', 'timeline']);
+    // No plane, axis or hover: its rows take none.
+    Object.assign(service, { planePicking: true, axisPicking: true, hoverPicking: true });
+    expect(registry.routePlanePick('q1')).toBe(false);
+    expect(registry.routeAxisPick('a1', AXIS)).toBe(false);
+  });
+
+  it('registers the sheet metal Bend for bend rows, opened from the Sheet Metal menu after Lofted Flange, taking lines of sketches, edges and curves', () => {
+    const dialog = registry.get('bend')!;
+    expect(dialog.editRowTypes).toEqual(['bend']);
+    expect(registry.forParsedFeature('bend')).toBe(dialog);
+    expect(dialog.toolbarButton).toBeNull();
+    const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
+    expect(main).toMatch(/const bendCell = sheetMetalMenu\.add\(\{\s*id: 'bend',\s*label: 'Bend',\s*iconSrc: iconUrl\('bend'\),[^}]*order: 40,/);
+    expect(main).toMatch(/new BendFeatureService\(container, viewer, bendCell,/);
+    // The arrow on the model follows the preview.
+    expect(main).toMatch(/new BendSideOverlay\(viewer, container, bendService\);\s*bendService\.onFrameChanged = \(\) => bendSideOverlay\.refresh\(\);/);
+    expect(existsSync(fileURLToPath(new URL('../public/icons/bend.png', import.meta.url)))).toBe(true);
+    expect(registry.ids.indexOf('bend')).toBe(registry.ids.indexOf('lofted-flange') + 1);
+    // Armed, a sketch's wire lands in it (the line drawn there), and clicks, double-clicks, right-clicks and timeline rows as its row asks.
+    expect(dialog.isPicking).toBe(false);
+    const service = arm('bend');
+    expect(dialog.isPicking).toBe(true);
+    expect(registry.routeSketchPick('w1')).toBe(true);
+    expect(registry.routeClick('s1', FACE)).toBe(true);
+    expect(registry.routeContextMenu('s1', FACE, 1, 2)).toBe(true);
+    expect(registry.routeDoubleClick('s1', FACE)).toBe(true);
+    expect(registry.routeTimelinePick(ROW)).toBe(true);
+    expect(service.calls).toEqual(['sketch', 'click', 'context', 'dblclick', 'timeline']);
+    // No plane, axis or hover: the row takes none.
+    Object.assign(service, { planePicking: true, axisPicking: true, hoverPicking: true });
+    expect(registry.routePlanePick('q1')).toBe(false);
+    expect(registry.routeAxisPick('a1', AXIS)).toBe(false);
+  });
+
+  it('registers the sheet metal Jog for jog rows, opened from the Sheet Metal menu after Bend, taking a line of a sketch, an edge or a curve as the bend does', () => {
+    const dialog = registry.get('jog')!;
+    expect(dialog.editRowTypes).toEqual(['jog']);
+    expect(registry.forParsedFeature('jog')).toBe(dialog);
+    expect(dialog.toolbarButton).toBeNull();
+    const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
+    expect(main).toMatch(/const jogCell = sheetMetalMenu\.add\(\{\s*id: 'jog',\s*label: 'Jog',\s*iconSrc: iconUrl\('jog'\),[^}]*order: 45,/);
+    expect(main).toMatch(/new JogFeatureService\(container, viewer, jogCell,/);
+    // The bend's arrow on the model, on the jog's line, follows the preview.
+    expect(main).toMatch(/new BendSideOverlay\(viewer, container, jogService\);\s*jogService\.onFrameChanged = \(\) => jogSideOverlay\.refresh\(\);/);
+    expect(existsSync(fileURLToPath(new URL('../public/icons/jog.png', import.meta.url)))).toBe(true);
+    expect(registry.ids.indexOf('jog')).toBe(registry.ids.indexOf('bend') + 1);
+    // Armed, a sketch's wire lands in it (the line drawn there), and clicks, double-clicks, right-clicks and timeline rows as its row asks.
+    expect(dialog.isPicking).toBe(false);
+    const service = arm('jog');
+    expect(dialog.isPicking).toBe(true);
+    expect(registry.routeSketchPick('w1')).toBe(true);
+    expect(registry.routeClick('s1', FACE)).toBe(true);
+    expect(registry.routeContextMenu('s1', FACE, 1, 2)).toBe(true);
+    expect(registry.routeDoubleClick('s1', FACE)).toBe(true);
+    expect(registry.routeTimelinePick(ROW)).toBe(true);
+    expect(service.calls).toEqual(['sketch', 'click', 'context', 'dblclick', 'timeline']);
+    // No plane, axis or hover: the row takes none.
+    Object.assign(service, { planePicking: true, axisPicking: true, hoverPicking: true });
+    expect(registry.routePlanePick('q1')).toBe(false);
+    expect(registry.routeAxisPick('a1', AXIS)).toBe(false);
+  });
+
+  it('registers the sheet metal Hem for hem rows, opened from the Sheet Metal menu after Jog, taking edges as the flange does', () => {
+    const dialog = registry.get('hem')!;
+    expect(dialog.editRowTypes).toEqual(['hem']);
+    expect(registry.forParsedFeature('hem')).toBe(dialog);
+    expect(dialog.toolbarButton).toBeNull();
+    const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
+    expect(main).toMatch(/const hemCell = sheetMetalMenu\.add\(\{\s*id: 'hem',\s*label: 'Hem',\s*iconSrc: iconUrl\('hem'\),[^}]*order: 50,/);
+    expect(main).toMatch(/new HemFeatureService\(container, viewer, hemCell,/);
+    // A hem narrower than its edge wears the flange's dimensions on the model.
+    expect(main).toMatch(/new FlangeSpanOverlay\(viewer, container, hemService\);\s*hemService\.onFrameChanged = \(\) => hemSpanOverlay\.refresh\(\);/);
+    expect(existsSync(fileURLToPath(new URL('../public/icons/hem.png', import.meta.url)))).toBe(true);
+    expect(registry.ids.indexOf('hem')).toBe(registry.ids.indexOf('jog') + 1);
+    // Armed, clicks, double-clicks, right-clicks and timeline rows land in its Edge row; with several edges it follows the pointer.
+    expect(dialog.isPicking).toBe(false);
+    const service = arm('hem');
+    expect(dialog.isPicking).toBe(true);
+    expect(registry.routeClick('s1', FACE)).toBe(true);
+    expect(registry.routeContextMenu('s1', FACE, 1, 2)).toBe(true);
+    expect(registry.routeDoubleClick('s1', FACE)).toBe(true);
+    expect(registry.routeTimelinePick(ROW)).toBe(true);
+    expect(service.calls).toEqual(['click', 'context', 'dblclick', 'timeline']);
+    // No sketch wire, plane or axis: the row takes edges of solids alone.
+    expect(registry.routeSketchPick('w1')).toBe(false);
+    Object.assign(service, { planePicking: true, axisPicking: true });
+    expect(registry.routePlanePick('q1')).toBe(false);
+    expect(registry.routeAxisPick('a1', AXIS)).toBe(false);
+  });
+
+  it('registers the sheet metal Cut-out for cutout rows, opened from the Sheet Metal menu after Hem, taking a sketch and solids', () => {
+    const dialog = registry.get('cutout')!;
+    expect(dialog.editRowTypes).toEqual(['cutout']);
+    expect(registry.forParsedFeature('cutout')).toBe(dialog);
+    expect(dialog.toolbarButton).toBeNull();
+    const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
+    expect(main).toMatch(/const cutoutCell = sheetMetalMenu\.add\(\{\s*id: 'cutout',\s*label: 'Cut-out',\s*iconSrc: iconUrl\('cutout'\),[^}]*order: 60,/);
+    expect(main).toMatch(/new CutoutFeatureService\(container, viewer, cutoutCell,/);
+    expect(existsSync(fileURLToPath(new URL('../public/icons/cutout.png', import.meta.url)))).toBe(true);
+    expect(registry.ids.indexOf('cutout')).toBe(registry.ids.indexOf('hem') + 1);
+    // Armed, a sketch's wire lands in it (its profile), and clicks, double-clicks, right-clicks and timeline rows as its rows ask.
+    expect(dialog.isPicking).toBe(false);
+    const service = arm('cutout');
+    expect(dialog.isPicking).toBe(true);
+    expect(registry.routeSketchPick('w1')).toBe(true);
+    expect(registry.routeClick('s1', FACE)).toBe(true);
+    expect(registry.routeContextMenu('s1', FACE, 1, 2)).toBe(true);
+    expect(registry.routeDoubleClick('s1', FACE)).toBe(true);
+    expect(registry.routeTimelinePick(ROW)).toBe(true);
+    expect(service.calls).toEqual(['sketch', 'click', 'context', 'dblclick', 'timeline']);
+    // No plane, axis or hover: neither row takes them.
+    Object.assign(service, { planePicking: true, axisPicking: true, hoverPicking: true });
+    expect(registry.routePlanePick('q1')).toBe(false);
+    expect(registry.routeAxisPick('a1', AXIS)).toBe(false);
+  });
+
+  it('registers the sheet metal Unbend for unbend rows, opened from the Sheet Metal menu after Cut-out, taking faces', () => {
+    const dialog = registry.get('unbend')!;
+    expect(dialog.editRowTypes).toEqual(['unbend']);
+    expect(registry.forParsedFeature('unbend')).toBe(dialog);
+    expect(dialog.toolbarButton).toBeNull();
+    const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
+    expect(main).toMatch(/const unbendCell = sheetMetalMenu\.add\(\{\s*id: 'unbend',\s*label: 'Unbend',\s*iconSrc: iconUrl\('unbend'\),[^}]*order: 70,/);
+    expect(main).toMatch(/new UnbendFeatureService\(container, viewer, unbendCell,/);
+    expect(existsSync(fileURLToPath(new URL('../public/icons/unbend.png', import.meta.url)))).toBe(true);
+    expect(registry.ids.indexOf('unbend')).toBe(registry.ids.indexOf('cutout') + 1);
+    // Armed, clicks, double-clicks, right-clicks and timeline rows land in its rows; no sketch's wire, plane, axis or hover.
+    const service = arm('unbend');
+    expect(dialog.isPicking).toBe(true);
+    expect(registry.routeSketchPick('w1')).toBe(false);
+    expect(registry.routeClick('s1', FACE)).toBe(true);
+    expect(registry.routeContextMenu('s1', FACE, 1, 2)).toBe(true);
+    expect(registry.routeDoubleClick('s1', FACE)).toBe(true);
+    expect(registry.routeTimelinePick(ROW)).toBe(true);
+    expect(service.calls).toEqual(['click', 'context', 'dblclick', 'timeline']);
+    Object.assign(service, { planePicking: true, axisPicking: true, hoverPicking: true });
+    expect(registry.routePlanePick('q1')).toBe(false);
+    expect(registry.routeAxisPick('a1', AXIS)).toBe(false);
+  });
+
+  it('registers the sheet metal Rebend for rebend rows, opened from the Sheet Metal menu after Unbend, taking an unbend\'s row', () => {
+    const dialog = registry.get('rebend')!;
+    expect(dialog.editRowTypes).toEqual(['rebend']);
+    expect(registry.forParsedFeature('rebend')).toBe(dialog);
+    expect(dialog.toolbarButton).toBeNull();
+    const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
+    expect(main).toMatch(/const rebendCell = sheetMetalMenu\.add\(\{\s*id: 'rebend',\s*label: 'Rebend',\s*iconSrc: iconUrl\('rebend'\),[^}]*order: 71,/);
+    expect(main).toMatch(/new RebendFeatureService\(container, viewer, rebendCell,/);
+    expect(existsSync(fileURLToPath(new URL('../public/icons/rebend.png', import.meta.url)))).toBe(true);
+    expect(registry.ids.indexOf('rebend')).toBe(registry.ids.indexOf('unbend') + 1);
+    // Armed, a timeline row lands in its row; the view's clicks and right-clicks are the dialog's, its double-clicks not.
+    const service = arm('rebend');
+    expect(registry.routeSketchPick('w1')).toBe(false);
+    expect(registry.routeClick('s1', FACE)).toBe(true);
+    expect(registry.routeContextMenu('s1', FACE, 1, 2)).toBe(true);
+    expect(registry.routeDoubleClick('s1', FACE)).toBe(false);
+    expect(registry.routeTimelinePick(ROW)).toBe(true);
+    expect(service.calls).toEqual(['click', 'context', 'timeline']);
+  });
+
+  it('registers the sheet metal Flange for flange rows, opened from the Sheet Metal menu after Tab, with the claims of its edge and its target', () => {
+    const dialog = registry.get('flange')!;
+    expect(dialog.editRowTypes).toEqual(['flange']);
+    expect(registry.forParsedFeature('flange')).toBe(dialog);
+    // A sheet metal tool has no create-group button: its cell in the Sheet Metal menu opens it.
+    expect(dialog.toolbarButton).toBeNull();
+    const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
+    expect(main).toMatch(/const flangeCell = sheetMetalMenu\.add\(\{\s*id: 'flange',\s*label: 'Flange',\s*iconSrc: iconUrl\('flange'\),[^}]*order: 20,/);
+    expect(main).toMatch(/new FlangeFeatureService\(container, viewer, flangeCell,/);
+    expect(existsSync(fileURLToPath(new URL('../public/icons/flange.png', import.meta.url)))).toBe(true);
+    // The cells of the Sheet Metal menu: Rules, Tab, Flange, Contour Flange, Lofted Flange, Bend, Jog, Hem, Cut-out, Unbend, Rebend, and Flat Pattern last.
+    const orders = [...main.matchAll(/sheetMetalMenu\.add\(\{[^}]*?order: (\d+),/g)].map(match => Number(match[1]));
+    expect(orders).toEqual([0, 10, 20, 30, 35, 40, 45, 50, 60, 70, 71, 90]);
+    // Its cell is off, saying why, while the part at hand states no rules — the Bend, Jog, Hem, Cut-out, Unbend and Rebend cells with it.
+    expect(main).toMatch(/new SheetMetalToolLock\(\s*\[flangeCell, bendCell, jogCell, hemCell, cutoutCell, unbendCell, rebendCell\],\s*\(\) => !sheetMetalRulesService\.partStatesRules,\s*FlangeFeatureService\.NEEDS_RULES,/);
+    expect(main.match(/sheetMetalWallToolLock\.sync\(\)/g)).toHaveLength(2);
+    expect(registry.ids.indexOf('flange')).toBe(registry.ids.indexOf('tab') + 1);
+
+    // Armed, a click lands in the armed row — the edge, or the face the
+    // flange runs up to — and a timeline row is the armed row's to take or
+    // refuse. Neither row takes a sketch's wire.
+    expect(dialog.isPicking).toBe(false);
+    expect(registry.routeClick('s1', FACE)).toBe(false);
+    const service = arm('flange');
+    expect(dialog.isPicking).toBe(true);
+    expect(registry.routeClick('s1', FACE)).toBe(true);
+    expect(registry.routeContextMenu('s1', FACE, 1, 2)).toBe(true);
+    expect(registry.routeDoubleClick('s1', FACE)).toBe(true);
+    expect(registry.routeTimelinePick(ROW)).toBe(true);
+    expect(registry.routeSketchPick('w1')).toBe(false);
+    expect(service.calls).toEqual(['click', 'context', 'dblclick', 'timeline']);
+    // A plane quad is the target's, while Up to is armed.
+    expect(registry.routePlanePick('q1')).toBe(false);
+    service.planePicking = true;
+    expect(registry.routePlanePick('q1')).toBe(true);
+    // No axis, connector or hover: neither row takes them.
+    Object.assign(service, { axisPicking: true, connectorPicking: true, directionPicking: true, hoverPicking: true });
+    expect(registry.routeAxisPick('a1', AXIS)).toBe(false);
+    expect(registry.routeConnectorPick('c1', {})).toBe(false);
+    expect(registry.routeHover('s1', FACE, 1, 2)).toBe(false);
     // Nor does it pin the sketch toolbar: it finishes no sketch.
     service.suspended = true;
     expect(registry.pinsSketchToolbar).toBe(false);

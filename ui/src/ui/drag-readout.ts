@@ -33,7 +33,8 @@ export class DragReadout {
   constructor(private readonly container: HTMLElement) {
     this.pill = document.createElement('div');
     // Centered on the scene rather than the window, on the same row as the
-    // animate bar (see animate-bar.ts for the `lg` breakpoint reasoning).
+    // animate bar (see the bottom slot in workspace/panel-host.ts for the `lg`
+    // breakpoint reasoning).
     this.pill.className = 'absolute bottom-6 max-lg:bottom-[68px] left-[calc(50%+var(--fluidcad-scene-left,0px)/2)] -translate-x-1/2 z-[110] panel-bg border border-base-content/10 rounded-full px-4 py-2 text-xs text-base-content/80 select-none flex items-center gap-2 cursor-default hidden';
 
     this.label = document.createElement('span');

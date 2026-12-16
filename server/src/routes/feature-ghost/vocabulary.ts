@@ -17,7 +17,7 @@ export type GhostBody = {
   translation?: unknown;
   value?: unknown;
   isAngle?: unknown;
-  /** Fillet / chamfer: the picked edges. The offset curve: its edges row's picks. */
+  /** Fillet / chamfer: the picked edges. The offset curve: its edges row's picks. The flange: the edges it grows from. */
   edges?: unknown;
   axis?: { kind?: unknown; axis?: unknown; filePath?: unknown; line?: unknown; shapeId?: unknown; index?: unknown };
   profile?: { filePath?: unknown; line?: unknown; kind?: unknown; shapeId?: unknown; index?: unknown; edges?: unknown };
@@ -51,7 +51,7 @@ export type GhostBody = {
   startCondition?: unknown;
   endCondition?: unknown;
   source?: unknown;
-  /** The intersection curve: the picks of its first and second rows. */
+  /** The intersection curve: the picks of its first and second rows. The lofted flange: `second` is its second profile sketch, by call site. */
   first?: unknown;
   second?: unknown;
   /** The projected curve: the target row's picks (`source` is its source row), its mode and its direction. */
@@ -97,8 +97,18 @@ export type GhostBody = {
   rotateZ?: unknown;
   rotationAxes?: unknown;
   position?: unknown;
+  /** Bend: the lines row's picks. */
+  lines?: unknown;
+  /** Jog: its line row's one pick. */
+  line?: unknown;
+  /** Jog: what its offset is measured between. */
+  measure?: unknown;
+  /** Jog: the far side keeps its place, and the flat grows. */
+  fixedLength?: unknown;
+  /** Bend: where its strip lies on each line. */
+  align?: unknown;
   skip?: unknown;
-  /** Split: the side kept — a literal, or an expression resolved at the statement. The projected curve: which images stay. */
+  /** Split: the side kept — a literal, or an expression resolved at the statement. The projected curve: which images stay. A bend: the side of its lines that stays. */
   keep?: unknown;
   /** Split: the picks of a surface or a curve to cut with, in place of `plane`. */
   cut?: unknown;
@@ -108,6 +118,57 @@ export type GhostBody = {
   entities?: unknown;
   center?: unknown;
   regions?: unknown;
+  /**
+   * The tab: the side of the sketch plane its thickness goes to (`thickness` the one its dialog asks for while the part states no rules).
+   * The contour flange: the side of the profile its sheet goes to.
+   */
+  side?: unknown;
+  /**
+   * The flange: its picked edges, where its walls end — `length`, or the
+   * target `upTo` — and its options (`angle`, `flip`, `position`, `from`
+   * and `radius` are its own too): the K-factor, the width with the end
+   * its `offset` is measured from, or the two insets, its bend relief
+   * with its sizes, whether its corners are mitred, the gap kept there and
+   * its corner relief.
+   * The hem: its picked edges, its `length` (none for a roll), its `type`
+   * and `position` words, its `gap`, `radius` and `angle`, and the
+   * flange's K-factor, width, inset, relief and mitre.
+   */
+  miter?: unknown;
+  /**
+   * The lofted flange: its second profile sketch by call site (`profile`
+   * the first), the bends per curved region or the tolerance they follow
+   * from, whether curved regions stay smooth, and the point of the first
+   * profile where the sheet is split. Its `second` is the intersection
+   * curve's field of that name.
+   */
+  facets?: unknown;
+  tolerance?: unknown;
+  rolled?: unknown;
+  rip?: unknown;
+  /** The cut-out: which footprint is cut where its sketch is tilted to the wall, and which walls along the projection — `.extent()` and `.through()` words. */
+  extent?: unknown;
+  through?: unknown;
+  /**
+   * The unbend: the picked faces of its bends, `all` for every bend of the
+   * part, and the face kept in place (`fixed`). The rebend: the unbend it
+   * folds back, by call site.
+   */
+  bends?: unknown;
+  all?: unknown;
+  fixed?: unknown;
+  unbend?: unknown;
+  gap?: unknown;
+  cornerRelief?: unknown;
+  length?: unknown;
+  upTo?: unknown;
+  kFactor?: unknown;
+  width?: unknown;
+  offsetFrom?: unknown;
+  inset?: unknown;
+  relief?: unknown;
+  reliefDepth?: unknown;
+  reliefWidth?: unknown;
   /** Where the dialog's statement sits — see `GhostValueScope`. */
   valueScope?: unknown;
 };
@@ -116,7 +177,7 @@ export const FEATURES = [
   'extrude', 'revolve', 'sweep', 'loft', 'fillet', 'chamfer', 'helix', 'repeat', 'copy', 'mirror',
   'rotate', 'translate', 'plane', 'rib', 'hole', 'offset', 'fillet2d', 'copy2d', 'mirror2d', 'split',
   'shell', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill',
-  'delete-face',
+  'delete-face', 'tab', 'flange', 'contour-flange', 'lofted-flange', 'bend', 'jog', 'hem', 'cutout', 'unbend', 'rebend',
 ];
 
 /** How a bridge meets an end — its `.continuity()` words; 'g1' is the default. */
@@ -138,10 +199,14 @@ export const SPLIT_KEEPS = ['both', 'front', 'back'];
  * which read the solids they cut or fuse, the thicken, whose surface the
  * applied statement consumed, the offset surface, whose faces a later
  * statement may have changed, the fill, which reads the bodies beside
- * its boundary, and the delete face, whose faces the applied statement
- * took away.
+ * its boundary, the delete face, whose faces the applied statement took
+ * away, the tab, whose wall the applied statement merged with, the bend,
+ * whose lines the applied statement took and whose wall it folded, the
+ * jog, which took its line and stepped its wall, the cut-out, whose hole the applied statement already cut, and the unbend
+ * and the rebend, whose part the applied statement already laid flat or
+ * folded back.
  */
-export const EXCLUDING_FEATURES = ['rib', 'hole', 'copy', 'mirror', 'rotate', 'translate', 'split', 'thicken', 'offset-surface', 'fill', 'delete-face'];
+export const EXCLUDING_FEATURES = ['rib', 'hole', 'copy', 'mirror', 'rotate', 'translate', 'split', 'thicken', 'offset-surface', 'fill', 'delete-face', 'tab', 'bend', 'jog', 'cutout', 'unbend', 'rebend'];
 
 /** The features that modify edges of an existing solid rather than sweep a profile. */
 export const BAND_FEATURES = ['fillet', 'chamfer'];
@@ -150,7 +215,16 @@ export const BAND_FEATURES = ['fillet', 'chamfer'];
 export const SHELL_JOINS = ['arc', 'intersection', 'tangent'];
 
 /** The features that sweep one profile — the only ones carrying a profile ref. */
-export const PROFILE_FEATURES = ['extrude', 'revolve', 'sweep'];
+export const PROFILE_FEATURES = ['extrude', 'revolve', 'sweep', 'tab', 'contour-flange'];
+
+/** The operations of a sheet metal wall — a tab, a flange, a contour flange, a lofted flange: it is added to a part or starts one, and removes nothing. */
+export const WALL_OPS = ['add', 'new'];
+
+/** The sheet metal walls, which take {@link WALL_OPS} alone. */
+export const WALL_FEATURES = ['tab', 'flange', 'contour-flange', 'lofted-flange'];
+
+/** The tab's sides of its sketch plane — one `.flip()` / `.symmetric()` choice; the first is the default. */
+export const TAB_SIDES = ['one', 'flip', 'symmetric'];
 
 /**
  * The profile features with a surface mode — `.surface()`: their preview

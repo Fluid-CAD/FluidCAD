@@ -8,7 +8,7 @@ import type { GeneratedRenderReport } from '../../../lib/dist/index.js';
 import { CompileErrors } from '../fluidcad-server/compile-errors.ts';
 import { RenderClock } from '../fluidcad-server/render-clock.ts';
 import type { SceneRenderedData } from '../fluidcad-server/render-types.ts';
-import { scenePreviewFields, sceneStopFields, sceneUnitFields } from '../fluidcad-server/scene-summary.ts';
+import { sceneFactFields, scenePreviewFields, sceneStopFields, sceneUnitFields } from '../fluidcad-server/scene-summary.ts';
 import { normalizePath } from '../normalize-path.ts';
 import { PackageAdoption, type PackageAdoptionPlan } from '../packages/package-adoption.ts';
 import type { PackageDependencies } from '../project-config.ts';
@@ -433,6 +433,7 @@ export class AssemblyPreviews {
       breakpointHit: data.breakpointHit,
       objectWarnings: data.objectWarnings,
       ...(data.assembly ? { assembly: data.assembly } : {}),
+      ...sceneFactFields(data),
       ...scenePreviewFields(data),
     };
   }

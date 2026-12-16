@@ -16,6 +16,14 @@ export type SectionArrowCallbacks = {
   onCommitAbsolute(offset: number): void;
 };
 
+/** What sets one host's arrow apart from another's. */
+export type SectionArrowOptions = {
+  /** The value input's captions: while dragging, and when the arrow is clicked to type a value. */
+  labels?: { delta: string; absolute: string };
+  /** On-screen size of the arrow. */
+  pixelSize?: number;
+};
+
 const UNIT_X = new Vector3(1, 0, 0);
 
 /**
@@ -32,7 +40,12 @@ export class SectionArrow {
   private shown = false;
   private readonly removeInterceptors: (() => void)[] = [];
 
-  constructor(viewer: Viewer, container: HTMLElement, private readonly callbacks: SectionArrowCallbacks) {
+  constructor(
+    viewer: Viewer,
+    container: HTMLElement,
+    private readonly callbacks: SectionArrowCallbacks,
+    options: SectionArrowOptions = {},
+  ) {
     const ctx = viewer.sceneContext;
     this.gizmo = new TransformGizmo(
       {
@@ -58,8 +71,8 @@ export class SectionArrow {
       },
       {
         handles: { arrows: true, rings: false, planes: false, center: false },
-        pixelSize: 110,
-        labels: { tx: { delta: 'dOffset', absolute: 'Offset' } },
+        pixelSize: options.pixelSize ?? 110,
+        labels: { tx: options.labels ?? { delta: 'dOffset', absolute: 'Offset' } },
       },
     );
     this.gizmo.setEnabledHandles(new Set(['tx']));

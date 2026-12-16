@@ -3,6 +3,7 @@ import { setupOC, render } from "../setup.js";
 import sketch from "../../core/sketch.js";
 import extrude from "../../core/extrude.js";
 import copy from "../../core/copy.js";
+import repeat from "../../core/repeat.js";
 import { } from "../../core/2d/index.js";
 import axis from "../../core/axis.js";
 import { ExtrudeBase } from "../../features/extrude-base.js";
@@ -146,5 +147,24 @@ describe("copy linear", () => {
 
     // Original (1) + 1 copy (skipped index 1, kept index 2) = 2
     expect(countShapes(scene)).toBe(2);
+  });
+
+  it("should leave the sketches a repeat re-applied out of a copy of that repeat", () => {
+    sketch("xy", () => {
+        testRect(10, 10);
+      });
+    const e = extrude(10).new() as ExtrudeBase;
+    const r = repeat("linear", "x", { count: 3, offset: 30 }, e) as unknown as SceneObject;
+
+    const c = copy("linear", "z", { count: 2, offset: 40 }, r) as unknown as SceneObject;
+
+    render();
+
+    // The two instances the repeat placed and their two copies: the
+    // instances' sketches, used and hidden by their extrudes, are not copied
+    // as loose edges.
+    const shapes = c.getShapes();
+    expect(shapes.filter(shape => !shape.isBody())).toHaveLength(0);
+    expect(shapes).toHaveLength(4);
   });
 });

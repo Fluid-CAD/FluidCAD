@@ -1,0 +1,39 @@
+---
+sidebar_position: 1
+title: "sheetMetal"
+description: "States the sheet metal rules of a part: the thickness of the sheet and, through chained methods, the inside bend radius (`.radius()`), the K-factor (`.kFactor()`), the bend relief (`.relief()`, `.reliefSize()`), the corner relief (`.cornerRelief()`) and the minimal gap (`.gap()`). It builds nothing: every sheet metal tool after it in the same part, and the flat pattern, follow these rules. A part may state rules more than once; a tool uses the nearest statement before it."
+---
+
+# sheetMetal()
+
+States the sheet metal rules of a part: the thickness of the sheet and,
+through chained methods, the inside bend radius (`.radius()`), the
+K-factor (`.kFactor()`), the bend relief (`.relief()`, `.reliefSize()`),
+the corner relief (`.cornerRelief()`) and the minimal gap (`.gap()`).
+It builds nothing: every sheet metal tool after it in the same part,
+and the flat pattern, follow these rules. A part may state rules more
+than once; a tool uses the nearest statement before it.
+
+**Returns**: [**`SheetMetalRules`**](/docs/api/types/sheet-metal-rules)
+
+:::tip
+See the [guide](/docs/sheet-metal/introduction) for detailed usage examples.
+:::
+
+## Signatures
+
+```ts
+sheetMetal(thickness: NumberParam): SheetMetalRules
+```
+
+States the sheet metal rules of a part: the thickness of the sheet and,
+through chained methods, the inside bend radius (`.radius()`), the
+K-factor (`.kFactor()`), the bend relief (`.relief()`, `.reliefSize()`),
+the corner relief (`.cornerRelief()`) and the minimal gap (`.gap()`).
+It builds nothing: every sheet metal tool after it in the same part,
+and the flat pattern, follow these rules. A part may state rules more
+than once; a tool uses the nearest statement before it.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `thickness` | NumberParam | The thickness of the sheet, greater than 0. |

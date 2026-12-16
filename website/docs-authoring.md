@@ -28,6 +28,10 @@ website/docs/
                      table row per tool as it lands; a tool that is a tab of a 3D operation is
                      documented on that operation's page, under a "Surface" heading), thicken, offset, fill,
                      trim (trimming a surface with Split, Keep Front / Back; split itself stays in 3d-operations/)
+  sheet-metal/       introduction (what a sheet metal part is, the rules and the Rules dialog), tab, flange, contour-flange, bend, hem, cutout,
+                     unbend-rebend (the pair on one page), jog, lofted-flange,
+                     flat-pattern (the flat pane, the bend table, the fixed face; its export is on import-export/export),
+                     workflow (a whole part, an enclosure, from tab to DXF); one page per sheet metal tool
   booleans/          introduction, fuse, common, subtract
   transforms/        introduction, translate, rotate, mirror
   patterns/          copy, repeat
@@ -294,7 +298,10 @@ document unit / mm / in / *Same as project*.
 (Fuse / Subtract / Common), **Split**; the **Transform** menu (**Mirror**,
 **Translate**, **Rotate**), the **Curves** menu (**Helix**, **Intersect**,
 **Project**, **Offset**, **Bridge**, **Composite**), the **Surfaces** menu
-(**Thicken**, **Offset**, **Fill**, **Delete face**); **Color**,
+(**Thicken**, **Offset**, **Fill**, **Delete face**), the **Sheet Metal**
+menu (**Rules**, **Tab**, **Flange**, **Contour Flange**, **Lofted Flange**,
+**Bend**, **Jog**, **Hem**, **Cut-out**, **Unbend**, **Rebend**, **Flat
+Pattern**); **Color**,
 **Connector**, and the **Custom** menu. Extrude, Revolve, Sweep and Loft
 open on **Solid** / **Surface** tabs. A menu tool pinned from its cell sits
 right after its menu's button. A tool that cannot run now is greyed

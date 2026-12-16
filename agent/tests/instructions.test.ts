@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { buildCliText, composeInstructions, describeGeometry, formatSceneReferences, IN_APP_PREAMBLE, inAppPreamble, interruptedTurnNote, paramChangesNote, workspaceStateTag } from '../src/instructions.ts';
 import type { SceneReference } from '../src/types.ts';
-import { SERVER_INSTRUCTIONS } from '../../mcp/dist/server.js';
+import { SERVER_INSTRUCTIONS, SHOW_HTML_DESCRIPTION } from '../../mcp/dist/server.js';
 
 describe('instructions', () => {
   it('puts the in-app preamble before the MCP server instructions, in full', () => {
@@ -62,6 +62,37 @@ describe('instructions', () => {
     expect(words).toContain('a problem on a particular face or edge, the candidates of a question, a proposal touching particular geometry');
     expect(words).toContain('Never after every edit, to illustrate what you just built, for a whole body, or again in the same turn');
     expect(words).toContain('the few items your text refers to');
+    // Every agent is told, the API agent included.
+    expect(inAppPreamble('api')).toContain(words.slice(0, 60));
+  });
+
+  it('says in six lines what show_html is for and when not to call it, in the tool description\'s words', () => {
+    const lines = IN_APP_PREAMBLE.split('\n');
+    const start = lines.findIndex((line) => line.startsWith('show_html '));
+    expect(start).toBeGreaterThan(0);
+    // Its own paragraph, after the pointing one: six lines between two empty ones.
+    expect([lines[start - 1], lines[start + 6]]).toEqual(['', '']);
+    expect(lines[start - 2]).toContain('show the few items your text refers to');
+    const words = lines.slice(start, start + 6).join(' ');
+    expect(words).toContain('a table, a chart, a report, a comparison of variants');
+    expect(words).toContain('Not by default');
+    expect(words).toContain('never for what fits in a few lines of chat, after every edit, to show the model itself');
+    expect(words).toContain('the page cannot answer you');
+    expect(words).toContain('isolated and starts bare');
+    expect(words).toContain('inline <style> and <script>, pictures as `data:` URLs or inline SVG');
+    expect(words).toContain('at most 1 MiB');
+    expect(words).toContain('update that page in place');
+    expect(words).toContain('You cannot see the page');
+    // The same words as the tool's description.
+    for (const phrase of [
+      'for what fits in a few lines of chat, after every edit, to show the model itself',
+      'the page cannot answer you',
+      'inline <style> and <script>, pictures as `data:` URLs or inline SVG',
+      'update that page in place',
+      'You cannot see the page',
+    ]) {
+      expect(SHOW_HTML_DESCRIPTION, phrase).toContain(phrase);
+    }
     // Every agent is told, the API agent included.
     expect(inAppPreamble('api')).toContain(words.slice(0, 60));
   });

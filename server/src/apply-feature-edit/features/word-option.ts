@@ -51,12 +51,15 @@ export class WordOption<T extends string> {
     return this.requested(raw);
   }
 
+  /** The refusal of a value that is none of the words. */
+  get refusal(): string {
+    return `${this.name} must be ${this.words.map(word => `"${word}"`).join(' or ')}`;
+  }
+
   private requested(raw: unknown): { value: T | undefined } | { error: string } {
     if (raw === undefined || raw === null) {
       return { value: undefined };
     }
-    return this.has(raw)
-      ? { value: raw }
-      : { error: `${this.name} must be ${this.words.map(word => `"${word}"`).join(' or ')}` };
+    return this.has(raw) ? { value: raw } : { error: this.refusal };
   }
 }

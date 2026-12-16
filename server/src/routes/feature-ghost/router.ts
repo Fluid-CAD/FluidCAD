@@ -2,6 +2,10 @@
 
 import { Router } from 'express';
 import {
+  BEND_ALIGN,
+  BEND_DEFAULT_ANGLE,
+  BEND_KEEP,
+  BEND_ROWS,
   COMPOSITE_CURVE_FEATURE,
   COMPOSITE_CURVE_ROWS,
   DELETE_FACE_MODE,
@@ -9,11 +13,20 @@ import {
   FILL_CONTINUITY,
   FILL_OPERATION,
   FILL_ROWS,
+  FLANGE_DEFAULT_ANGLE,
+  FIXED_LENGTH,
+  JOG_DEFAULT_ANGLE,
+  JOG_KEEP,
+  JOG_MEASURE,
+  JOG_ROWS,
   INTERSECTION_CURVE_ROWS,
   OFFSET_CURVE_ROWS,
   OFFSET_SURFACE_ROWS,
   PROJECTED_CURVE_ROWS,
   THICKEN_ROWS,
+  type BendAlign,
+  type BendKeep,
+  type BendRow,
   type ChoiceSlot,
   type CompositeCurveRow,
   type DeleteFaceMode,
@@ -23,6 +36,9 @@ import {
   type FillOp,
   type FillRow,
   type IntersectionCurveRow,
+  type JogKeep,
+  type JogMeasureWord,
+  type JogRow,
   type OffsetCurveRow,
   type OffsetSurfaceRow,
   type PlaneRotationAxes,
@@ -44,6 +60,12 @@ import type {
 import { MAX_COPY_TARGETS, SplitTargets, validateRegionPicks } from '../apply-feature/index.ts';
 import type { RegionPickSpec } from '../../apply-feature-edit/index.ts';
 import { CONDITION_CHOICES, parseCondition, parseLoftConnections } from './loft.ts';
+import { parseFlange, type RawFlange } from './flange.ts';
+import { parseContourFlange, type RawContourFlange } from './contour-flange.ts';
+import { parseLoftedFlange, type RawLoftedFlange } from './lofted-flange.ts';
+import { parseHem, type RawHem } from './hem.ts';
+import { parseCutout, type RawCutout } from './cutout.ts';
+import { parseRebend, parseUnbend, type RawRebend, type RawUnbend } from './unbend.ts';
 import {
   parseAxis,
   parseDirection,
@@ -87,7 +109,7 @@ import { ValueScope } from './value-scope.ts';
 import type { GlobalParamCatalog } from '../../global-params/catalog.ts';
 import { isThin, isValueExpr, isValueExprOrNull, type ValueExpr } from './values.ts';
 import {
-  BAND_FEATURES, BRIDGE_CONTINUITIES, EXCLUDING_FEATURES, FEATURES, OPS, PLANE_TYPES, PROFILE_FEATURES, PROJECTION_KEEPS, PROJECTION_MODES, SHELL_JOINS, SURFACE_FEATURES,
+  BAND_FEATURES, BRIDGE_CONTINUITIES, EXCLUDING_FEATURES, FEATURES, OPS, PLANE_TYPES, PROFILE_FEATURES, PROJECTION_KEEPS, PROJECTION_MODES, SHELL_JOINS, SURFACE_FEATURES, TAB_SIDES, WALL_FEATURES, WALL_OPS,
   SPLIT_KEEPS, type GhostBody,
 } from './vocabulary.ts';
 
@@ -160,6 +182,22 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
     // So is the delete face: it changes the bodies its faces belong to, in
     // place, as its mode says.
     const isDeleteFace = body.feature === 'delete-face';
+    // So is the bend: it folds the sheet metal part its lines are on, in
+    // place, adding and removing nothing.
+    const isBend = body.feature === 'bend';
+    // So is the jog: it steps the part its line is on, in place, adding
+    // material only where the far side keeps its place.
+    const isJog = body.feature === 'jog';
+    // So is the hem: it joins the part its edges are on, and its op is
+    // `add` or absent — its own check below.
+    const isHem = body.feature === 'hem';
+    // So is the cut-out: it only removes, and its op is `remove` or absent
+    // — its own check below.
+    const isCutout = body.feature === 'cutout';
+    // So are the unbend and the rebend: they lay a part's bends flat and
+    // fold them back, and name no op — their own checks below.
+    const isUnbend = body.feature === 'unbend';
+    const isRebend = body.feature === 'rebend';
     const isRepeat = body.feature === 'repeat';
     const isCopy = body.feature === 'copy';
     // The mirror is NOT exempt: its reflected bodies land the way its own op
@@ -179,7 +217,7 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
     const isMirror2D = body.feature === 'mirror2d';
     // A hole is always a removal — no op to declare.
     const isHole = body.feature === 'hole';
-    if (!isHole && !isBand && !isShell && !isHelix && !isIntersectionCurve && !isProjectedCurve && !isOffsetCurve && !isOffsetSurface && !isFill && !isDeleteFace && !isBridge && !isCompositeCurve && !isRepeat && !isCopy && !isRotate && !isTranslate && !isSplit && !isPlane
+    if (!isHole && !isBand && !isShell && !isHelix && !isIntersectionCurve && !isProjectedCurve && !isOffsetCurve && !isOffsetSurface && !isFill && !isDeleteFace && !isBend && !isJog && !isHem && !isCutout && !isUnbend && !isRebend && !isBridge && !isCompositeCurve && !isRepeat && !isCopy && !isRotate && !isTranslate && !isSplit && !isPlane
       && !isOffset && !isFillet2D && !isCopy2D && !isMirror2D && (typeof body.op !== 'string' || !OPS.includes(body.op))) {
       res.status(400).json({ success: false, reason: 'Invalid op' });
       return;
@@ -304,6 +342,97 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         return;
       }
       toFace = parsed;
+    }
+    // A sheet metal wall has no cut.
+    if (WALL_FEATURES.includes(body.feature) && !WALL_OPS.includes(body.op as string)) {
+      res.status(400).json({ success: false, reason: 'Invalid op' });
+      return;
+    }
+    // The tab has one choice of side where an extrude has flags.
+    const isTab = body.feature === 'tab';
+    if (isTab && (typeof body.side !== 'string' || !TAB_SIDES.includes(body.side))) {
+      res.status(400).json({ success: false, reason: 'Invalid side' });
+      return;
+    }
+    // The flange's picked edges, where its walls end and its choices. Its
+    // values resolve with every other below; the engine refuses what the
+    // build would, and says why (422).
+    const isFlange = body.feature === 'flange';
+    let flange: RawFlange | null = null;
+    if (isFlange) {
+      const parsed = parseFlange(body);
+      if (typeof parsed === 'string') {
+        res.status(400).json({ success: false, reason: parsed });
+        return;
+      }
+      flange = parsed;
+    }
+    // The contour flange's picked edges (none starting a part) and its
+    // choices; its values resolve with every other below.
+    const isContourFlange = body.feature === 'contour-flange';
+    let contourFlange: RawContourFlange | null = null;
+    if (isContourFlange) {
+      const parsed = parseContourFlange(body);
+      if (typeof parsed === 'string') {
+        res.status(400).json({ success: false, reason: parsed });
+        return;
+      }
+      contourFlange = parsed;
+    }
+    // The lofted flange's two sketches and its choices; its count and its
+    // tolerance resolve with every other value below.
+    const isLoftedFlange = body.feature === 'lofted-flange';
+    let loftedFlange: RawLoftedFlange | null = null;
+    if (isLoftedFlange) {
+      const parsed = parseLoftedFlange(body);
+      if (typeof parsed === 'string') {
+        res.status(400).json({ success: false, reason: parsed });
+        return;
+      }
+      loftedFlange = parsed;
+    }
+    // The hem's picked edges and its words; its values resolve with every
+    // other below. The kernel reads only the values its type uses, and
+    // refuses what the build would, and says why (422).
+    let hem: RawHem | null = null;
+    if (isHem) {
+      const parsed = parseHem(body);
+      if (typeof parsed === 'string') {
+        res.status(400).json({ success: false, reason: parsed });
+        return;
+      }
+      hem = parsed;
+    }
+    // The cut-out's profile sketch, its words and its scope; nothing of it
+    // resolves. The kernel refuses what the build would, and says why (422).
+    let cutout: RawCutout | null = null;
+    if (isCutout) {
+      const parsed = parseCutout(body);
+      if (typeof parsed === 'string') {
+        res.status(400).json({ success: false, reason: parsed });
+        return;
+      }
+      cutout = parsed;
+    }
+    // The unbend's picked bend faces and fixed face, the rebend's unbend;
+    // the kernel refuses what the build would, and says why (422).
+    let unbend: RawUnbend | null = null;
+    if (isUnbend) {
+      const parsed = parseUnbend(body);
+      if (typeof parsed === 'string') {
+        res.status(400).json({ success: false, reason: parsed });
+        return;
+      }
+      unbend = parsed;
+    }
+    let rebend: RawRebend | null = null;
+    if (isRebend) {
+      const parsed = parseRebend(body);
+      if (typeof parsed === 'string') {
+        res.status(400).json({ success: false, reason: parsed });
+        return;
+      }
+      rebend = parsed;
     }
     const isRib = body.feature === 'rib';
     let spineRef: { filePath: string; line: number } | null = null;
@@ -473,6 +602,55 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
         return;
       }
       deleteFace = { rows, mode: mode.value };
+    }
+    // The lines row's picks in pick order — a sketch line by its own
+    // statement, a straight edge by its viewport address — the flip, the
+    // side kept and the alignment, each its default when absent; the angle,
+    // the radius and the K-factor resolve with every other value below. The
+    // engine refuses what the build would, and says why (422).
+    let bend: { rows: Record<BendRow, GhostOperandRef[]>; flip: boolean; keep: BendKeep; align: BendAlign } | null = null;
+    if (isBend) {
+      const rows = parseOperandRows(body, BEND_ROWS.kinds);
+      if (!rows) {
+        res.status(400).json({ success: false, reason: 'Invalid bend lines' });
+        return;
+      }
+      if (body.flip !== undefined && body.flip !== null && typeof body.flip !== 'boolean') {
+        res.status(400).json({ success: false, reason: 'Invalid bend flip' });
+        return;
+      }
+      const keep = BEND_KEEP.fromRequest(body.keep);
+      const align = BEND_ALIGN.fromRequest(body.align);
+      if ('error' in keep || 'error' in align || !isValueExprOrNull(body.kFactor)) {
+        res.status(400).json({ success: false, reason: 'Invalid bend options' });
+        return;
+      }
+      bend = { rows, flip: body.flip === true, keep: keep.value, align: align.value };
+    }
+    // The line row's one pick — a sketch line by its own statement, a
+    // straight edge by its viewport address — the measure, the flip, the side
+    // kept and the fixed length, each its default when absent; the offset,
+    // the angle, the radius and the K-factor resolve with every other value
+    // below. The engine refuses what the build would, and says why (422).
+    let jogged: { rows: Record<JogRow, GhostOperandRef[]>; measure: JogMeasureWord; flip: boolean; keep: JogKeep; fixedLength: boolean } | null = null;
+    if (isJog) {
+      const rows = parseOperandRows(body, JOG_ROWS.kinds);
+      if (!rows || rows.line.length !== 1) {
+        res.status(400).json({ success: false, reason: 'Invalid jog line' });
+        return;
+      }
+      if (body.flip !== undefined && body.flip !== null && typeof body.flip !== 'boolean') {
+        res.status(400).json({ success: false, reason: 'Invalid jog flip' });
+        return;
+      }
+      const measure = JOG_MEASURE.fromRequest(body.measure);
+      const keep = JOG_KEEP.fromRequest(body.keep);
+      const fixedLength = FIXED_LENGTH.fromRequest(body.fixedLength);
+      if ('error' in measure || 'error' in keep || 'error' in fixedLength || !isValueExprOrNull(body.kFactor)) {
+        res.status(400).json({ success: false, reason: 'Invalid jog options' });
+        return;
+      }
+      jogged = { rows, measure: measure.value, flip: body.flip === true, keep: keep.value, fixedLength: fixedLength.value };
     }
     // Each end as its row holds it, how the bridge meets each ('g1' when
     // left out), and each magnitude a value — 1 when left out — except at
@@ -699,7 +877,36 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
     const rotateX = resolve(body.rotateX);
     const rotateY = resolve(body.rotateY);
     const rotateZ = resolve(body.rotateZ);
-    const position = resolve(body.position);
+    // A flange's and a hem's position is a word, not a number.
+    const position = isFlange || isHem ? null : resolve(body.position);
+    const flangeValues = flange && {
+      length: resolve(flange.length),
+      kFactor: resolve(flange.kFactor),
+      width: resolve(flange.width),
+      inset: flange.inset && flange.inset.map(v => resolve(v)) as [number, number],
+      reliefDepth: resolve(flange.reliefDepth),
+      reliefWidth: resolve(flange.reliefWidth),
+      gap: resolve(flange.gap),
+    };
+    const contourFlangeValues = contourFlange && {
+      width: resolve(contourFlange.width),
+      inset: contourFlange.inset && contourFlange.inset.map(v => resolve(v)) as [number, number],
+      gap: resolve(contourFlange.gap),
+    };
+    const loftedFlangeValues = loftedFlange && {
+      facets: resolve(loftedFlange.facets),
+      tolerance: resolve(loftedFlange.tolerance),
+    };
+    const hemValues = hem && {
+      length: resolve(hem.length),
+      gap: resolve(hem.gap),
+      kFactor: resolve(hem.kFactor),
+      width: resolve(hem.width),
+      inset: hem.inset && hem.inset.map(v => resolve(v)) as [number, number],
+      reliefDepth: resolve(hem.reliefDepth),
+      reliefWidth: resolve(hem.reliefWidth),
+    };
+    const bendKFactor = isBend || isJog ? resolve(body.kFactor) : null;
     const holeDiameter = isHole ? resolve(body.diameter) : null;
     const holeDepth = isHole ? resolve(body.depth) : null;
     const holeTip = isHole ? resolve(body.tipAngle) : null;
@@ -831,6 +1038,38 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
       };
     } else if (isDeleteFace) {
       request = { feature: 'delete-face', ...deleteFace!.rows, mode: deleteFace!.mode, ...(exclude ? { exclude } : {}) };
+    } else if (isBend) {
+      request = {
+        feature: 'bend',
+        ...bend!.rows,
+        // A statement without `.angle()` folds by the default.
+        angle: angle ?? BEND_DEFAULT_ANGLE,
+        flip: bend!.flip,
+        keep: bend!.keep,
+        align: bend!.align,
+        radius,
+        kFactor: bendKFactor,
+        ...(exclude ? { exclude } : {}),
+      };
+    } else if (isJog) {
+      if (offset === null) {
+        res.status(422).json({ success: false, reason: 'Give the offset.' });
+        return;
+      }
+      request = {
+        feature: 'jog',
+        ...jogged!.rows,
+        offset,
+        measure: jogged!.measure,
+        // A statement without `.angle()` steps by the default.
+        angle: angle ?? JOG_DEFAULT_ANGLE,
+        flip: jogged!.flip,
+        keep: jogged!.keep,
+        fixedLength: jogged!.fixedLength,
+        radius,
+        kFactor: bendKFactor,
+        ...(exclude ? { exclude } : {}),
+      };
     } else if (isBridge) {
       // Every magnitude resolved above, or the request never reached here.
       request = { feature: 'bridge', ...bridge!, startMagnitude: bridgeStartMagnitude!, endMagnitude: bridgeEndMagnitude! };
@@ -1034,6 +1273,83 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
           }
           : null,
       };
+    } else if (isTab) {
+      // Absent, the thickness is the rules' of the part; given, it is the
+      // one the dialog will state, which the rules refuse at zero or below.
+      if (thickness !== null && thickness <= 0) {
+        res.status(400).json({ success: false, reason: 'Invalid thickness' });
+        return;
+      }
+      request = {
+        feature: 'tab',
+        op: body.op as 'add' | 'new',
+        flip: body.side === 'flip',
+        symmetric: body.side === 'symmetric',
+        profile: profileRef!,
+        regions,
+        thickness,
+        ...(exclude ? { exclude } : {}),
+      };
+    } else if (isFlange) {
+      request = {
+        ...flange!,
+        ...flangeValues!,
+        feature: 'flange',
+        op: body.op as 'add' | 'new',
+        // A statement without `.angle()` bends by the default.
+        angle: angle ?? FLANGE_DEFAULT_ANGLE,
+        radius,
+        offset,
+      };
+    } else if (isHem) {
+      request = {
+        ...hem!,
+        ...hemValues!,
+        feature: 'hem',
+        // Null takes the type's default (a roll's 270°, the rules' radius).
+        angle,
+        radius,
+        offset,
+      };
+    } else if (isCutout) {
+      request = { ...cutout!, feature: 'cutout', ...(exclude ? { exclude } : {}) };
+    } else if (isUnbend) {
+      request = { ...unbend!, feature: 'unbend', ...(exclude ? { exclude } : {}) };
+    } else if (isRebend) {
+      request = { ...rebend!, feature: 'rebend', ...(exclude ? { exclude } : {}) };
+    } else if (isContourFlange) {
+      // Starting a part, the thickness is the rules' of the part, or the one
+      // the dialog will state; along edges, the rules' of the part the edges are on.
+      if (thickness !== null && thickness <= 0) {
+        res.status(400).json({ success: false, reason: 'Invalid thickness' });
+        return;
+      }
+      request = {
+        ...contourFlange!,
+        ...contourFlangeValues!,
+        feature: 'contour-flange',
+        op: body.op as 'add' | 'new',
+        profile: profileRef!,
+        distance,
+        distance2,
+        radius,
+        thickness,
+        offset,
+      };
+    } else if (isLoftedFlange) {
+      // The thickness is the rules' of the part, or the one the dialog will
+      // state; a count or a tolerance the build refuses is refused in its words.
+      if (thickness !== null && thickness <= 0) {
+        res.status(400).json({ success: false, reason: 'Invalid thickness' });
+        return;
+      }
+      request = {
+        ...loftedFlange!,
+        ...loftedFlangeValues!,
+        feature: 'lofted-flange',
+        op: body.op as 'add' | 'new',
+        thickness,
+      };
     } else if (isRib) {
       if (thickness === null || thickness === 0) {
         res.status(400).json({ success: false, reason: 'Invalid thickness' });
@@ -1134,6 +1450,9 @@ export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options
       // What the build of these values would warn of: the dialog says it
       // beside the preview.
       ...(result.warnings ? { warnings: result.warnings } : {}),
+      // What the build settled from the picks (a tab's sketch lying on a
+      // wall): the dialog follows it.
+      ...(result.derived ? { derived: result.derived } : {}),
       // The bodies stand in for what the build refuses, in these words: the
       // dialog draws them as feedback and says the refusal beside them.
       ...(result.approximate ? { approximate: result.approximate } : {}),

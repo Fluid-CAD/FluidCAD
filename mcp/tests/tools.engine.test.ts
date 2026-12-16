@@ -44,6 +44,8 @@ type ExportConfig = {
   warnings?: unknown;
   /** The raw `X-FluidCAD-Export-Warnings` header, for a server that sends something unreadable. */
   rawWarningsHeader?: string;
+  /** The `X-FluidCAD-Flat-Part` header a flat pattern export answers with (sent URI-encoded). */
+  flatPart?: string;
 };
 let exportConfig: ExportConfig = {};
 
@@ -113,9 +115,10 @@ function startFakeServer(): Promise<number> {
           const parsed = JSON.parse(body);
           exportConfig.lastBody = parsed;
           const status = exportConfig.status ?? 200;
-          const posesHeader: Record<string, string> = exportConfig.posesSource
-            ? { 'x-fluidcad-assembly-poses': exportConfig.posesSource }
-            : {};
+          const posesHeader: Record<string, string> = {
+            ...(exportConfig.posesSource ? { 'x-fluidcad-assembly-poses': exportConfig.posesSource } : {}),
+            ...(exportConfig.flatPart ? { 'x-fluidcad-flat-part': encodeURIComponent(exportConfig.flatPart) } : {}),
+          };
           if (parsed.saveAsPath && exportConfig.saveBytes !== null) {
             const bytes = exportConfig.saveBytes ?? Buffer.from('ISO-10303-21;\nEND-ISO-10303-21;\n');
             // Mimic the real server: write to disk + return JSON.
@@ -321,6 +324,114 @@ describe('import_step', () => {
     expect(result.ok).toBe(false);
     if (result.ok) { return; }
     expect(result.code).toBe('invalid-input');
+  });
+});
+
+// The fake server has no `/api/outputs`: it is a server from before outputs,
+// so `flat: true` sends the older body it takes. Against a server that lists
+// outputs, `flat: true` is `output: "flat-pattern"` (tools.outputs.test.ts).
+describe('export — a flat pattern (flat: true), on a server that predates outputs', () => {
+  it('sends flat, part and layers, and says which part it unfolded', async () => {
+    exportConfig.body = Buffer.from('0\nSECTION\n');
+    exportConfig.flatPart = 'Tray — left';
+    const result = await exportShapes({
+      format: 'dxf',
+      flat: true,
+      part: 'Tray',
+      layers: { outer: { color: 6 }, 'bend-up': { name: 'BEND', lineType: 'chain' } },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) { return; }
+    expect(exportConfig.lastBody).toEqual({
+      format: 'dxf', flat: true, part: 'Tray',
+      layers: { outer: { color: 6 }, 'bend-up': { name: 'BEND', lineType: 'chain' } },
+    });
+    expect((result.data as { part?: string }).part).toBe('Tray — left');
+    expect('plane' in exportConfig.lastBody).toBe(false);
+    expect('resolution' in exportConfig.lastBody).toBe(false);
+  });
+
+  it('asks for the outputs first; output: "flat-pattern" sends the same older body, bendLines folded into the layers, and another output is refused', async () => {
+    exportConfig.body = Buffer.from('0\nSECTION\n');
+    await exportShapes({ format: 'dxf', flat: true, part: 'Tray', options: { bendLines: false } });
+    const flat = exportConfig.lastBody;
+    await exportShapes({ format: 'dxf', output: 'flat-pattern', args: { part: 'Tray' }, options: { bendLines: false } });
+    expect(exportConfig.lastBody).toEqual(flat);
+    expect(flat).toEqual({ format: 'dxf', flat: true, part: 'Tray', layers: { 'bend-up': { export: false }, 'bend-down': { export: false } } });
+    expect(requests.map((r) => `${r.method} ${r.url}`)).toEqual(['GET /api/outputs', 'POST /api/export', 'GET /api/outputs', 'POST /api/export']);
+    const other = await exportShapes({ format: 'json', output: 'nest' });
+    expect(other.ok === false && other.code).toBe('not-found');
+    expect(other.ok === false && other.message).toBe('This workspace\'s FluidCAD server predates outputs: it writes the flat pattern alone (`flat: true`).');
+    const extra = await exportShapes({ format: 'dxf', output: 'flat-pattern', options: { shade: true } });
+    expect(extra.ok === false && extra.message).toMatch(/predates outputs, and its flat pattern has no options\.shade/);
+    expect(requests.filter((r) => r.url === '/api/export')).toHaveLength(2);
+  });
+
+  it('hands an SVG back as text, with its page options, and saves where asked', async () => {
+    exportConfig.body = Buffer.from('<svg/>');
+    const svg = await exportShapes({ format: 'svg', flat: true, strokeWidth: 0.5, margin: 0 });
+    expect(svg.ok).toBe(true);
+    if (!svg.ok) { return; }
+    expect((svg.data as { text: string }).text).toBe('<svg/>');
+    expect(exportConfig.lastBody).toEqual({ format: 'svg', flat: true, strokeWidth: 0.5, margin: 0 });
+    exportConfig.saveBytes = Buffer.from('0\nEOF\n');
+    exportConfig.flatPart = 'Tray';
+    const out = path.join(workspace, 'tray-flat.dxf');
+    const saved = await exportShapes({ format: 'dxf', flat: true, saveAsPath: out });
+    expect(saved.ok).toBe(true);
+    if (!saved.ok) { return; }
+    expect(saved.data).toMatchObject({ savedTo: out, bytesWritten: 6, part: 'Tray' });
+  });
+
+  it('refuses the options of a view or a solid, a format that is not a drawing, and part or layers without flat', async () => {
+    const view = await exportShapes({ format: 'dxf', flat: true, plane: 'top', shapeIds: ['sh-1'] });
+    expect(view.ok).toBe(false);
+    if (view.ok) { return; }
+    expect(view.code).toBe('invalid-input');
+    expect(view.message).toBe('`shapeIds`, `plane` do not apply to a flat pattern. It takes `part`, `face` and `layers`.');
+    const step = await exportShapes({ format: 'step', flat: true });
+    expect(step.ok === false && step.message).toBe('A flat pattern is a DXF or an SVG: `format` must be "dxf" or "svg".');
+    const page = await exportShapes({ format: 'dxf', flat: true, margin: 2 });
+    expect(page.ok === false && page.message).toMatch(/describe an SVG's page/);
+    const stray = await exportShapes({ format: 'dxf', shapeIds: ['sh-1'], plane: 'top', layers: { outer: { color: 3 } } });
+    expect(stray.ok === false && stray.message).toBe('`part`, `face` and `layers` describe a flat pattern: they need `flat: true`.');
+    const strayFace = await exportShapes({ format: 'dxf', shapeIds: ['sh-1'], plane: 'top', face: 3 });
+    expect(strayFace.ok === false && strayFace.message).toBe('`part`, `face` and `layers` describe a flat pattern: they need `flat: true`.');
+    expect(requests.filter((r) => r.url === '/api/export')).toHaveLength(0);
+  });
+
+  it('`face` goes as the request\'s fixed face of the part exported; one that is no index is refused before anything is sent', async () => {
+    exportConfig.body = Buffer.from('0\nSECTION\n');
+    exportConfig.flatPart = 'Tray';
+    const turned = await exportShapes({ format: 'dxf', flat: true, part: 'Tray', face: 7 });
+    expect(turned.ok).toBe(true);
+    expect(exportConfig.lastBody).toEqual({ format: 'dxf', flat: true, part: 'Tray', fixed: { face: 7 } });
+    const alone = await exportShapes({ format: 'svg', flat: true, face: 0 });
+    expect(alone.ok).toBe(true);
+    expect(exportConfig.lastBody).toEqual({ format: 'svg', flat: true, fixed: { face: 0 } });
+    const sent = requests.filter((r) => r.url === '/api/export').length;
+    for (const face of [-1, 1.5, '3' as unknown as number]) {
+      const refused = await exportShapes({ format: 'dxf', flat: true, face });
+      expect(refused.ok === false && refused.message).toBe('`face` must be the index of a face of the folded part: a whole number, 0 or more.');
+    }
+    expect(requests.filter((r) => r.url === '/api/export')).toHaveLength(sent);
+    // A face that is no wall's: the engine's refusal comes back as it is.
+    exportConfig.status = 422;
+    exportConfig.contentType = 'application/json';
+    exportConfig.body = Buffer.from(JSON.stringify({ error: 'This face is a bend, not a flat wall.\nHint: Pick the top or bottom face of a wall.' }));
+    const onBend = await exportShapes({ format: 'dxf', flat: true, face: 5 });
+    expect(onBend.ok === false && onBend.message).toMatch(/HTTP 422: .*This face is a bend, not a flat wall\..*Pick the top or bottom face of a wall\./);
+  });
+
+  it('relays the engine\'s refusal, naming the parts when the scene holds several', async () => {
+    exportConfig.status = 400;
+    exportConfig.contentType = 'application/json';
+    exportConfig.body = Buffer.from(JSON.stringify({ error: 'The scene holds several sheet metal parts: name one with part.', parts: ['L bracket', 'U channel'] }));
+    const result = await exportShapes({ format: 'dxf', flat: true });
+    expect(result.ok).toBe(false);
+    if (result.ok) { return; }
+    expect(result.code).toBe('http-error');
+    expect(result.message).toMatch(/HTTP 400: .*several sheet metal parts.*L bracket/);
   });
 });
 
@@ -765,6 +876,7 @@ describe('engine tools over MCP', () => {
         'clear_breakpoints',
         'import_step',
         'export',
+        'list_outputs',
         'pack',
       ]) {
         expect(names.has(expected)).toBe(true);

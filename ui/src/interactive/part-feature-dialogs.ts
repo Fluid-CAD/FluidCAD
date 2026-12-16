@@ -14,6 +14,15 @@ import type { LoftFeatureService } from './create-feature/loft-service';
 import type { MirrorFeatureService } from './create-feature/mirror-service';
 import type { OffsetCurveFeatureService } from './create-feature/offset-curve-service';
 import type { FillFeatureService } from './create-feature/fill-service';
+import type { FlangeFeatureService } from './create-feature/flange-service';
+import type { ContourFlangeFeatureService } from './create-feature/contour-flange-service';
+import type { LoftedFlangeFeatureService } from './create-feature/lofted-flange-service';
+import type { BendFeatureService } from './create-feature/bend-service';
+import type { JogFeatureService } from './create-feature/jog-service';
+import type { HemFeatureService } from './create-feature/hem-service';
+import type { CutoutFeatureService } from './create-feature/cutout-service';
+import type { UnbendFeatureService } from './create-feature/unbend-service';
+import type { RebendFeatureService } from './create-feature/rebend-service';
 import type { DeleteFaceFeatureService } from './create-feature/delete-face-service';
 import type { OffsetSurfaceFeatureService } from './create-feature/offset-surface-service';
 import type { PlaneFeatureService } from './create-feature/plane-service';
@@ -22,8 +31,10 @@ import type { RepeatFeatureService } from './create-feature/repeat-service';
 import type { RevolveFeatureService } from './create-feature/revolve-service';
 import type { RibFeatureService } from './create-feature/rib-service';
 import type { RotateFeatureService } from './create-feature/rotate-service';
+import type { SheetMetalRulesService } from './create-feature/sheet-metal-rules-service';
 import type { SplitFeatureService } from './create-feature/split-service';
 import type { SweepFeatureService } from './create-feature/sweep-service';
+import type { TabFeatureService } from './create-feature/tab-service';
 import type { TextEditService } from './create-feature/text-edit-service';
 import type { ThickenFeatureService } from './create-feature/thicken-service';
 import type { TranslateFeatureService } from './create-feature/translate-service';
@@ -52,6 +63,17 @@ export type PartDialogServices = {
   offsetSurface: OffsetSurfaceFeatureService;
   fill: FillFeatureService;
   deleteFace: DeleteFaceFeatureService;
+  sheetMetalRules: SheetMetalRulesService;
+  tab: TabFeatureService;
+  flange: FlangeFeatureService;
+  contourFlange: ContourFlangeFeatureService;
+  loftedFlange: LoftedFlangeFeatureService;
+  bend: BendFeatureService;
+  jog: JogFeatureService;
+  hem: HemFeatureService;
+  cutout: CutoutFeatureService;
+  unbend: UnbendFeatureService;
+  rebend: RebendFeatureService;
   repeat: RepeatFeatureService;
   copy: CopyFeatureService;
   mirror: MirrorFeatureService;
@@ -399,6 +421,167 @@ export class PartFeatureDialogs {
         click: (d) => d.isPicking,
         contextMenu: (d) => d.isPicking,
         doubleClick: (d) => d.isPicking,
+      },
+      timelinePicks: true,
+    }));
+    registry.register(new ServiceDialog('sheet-metal-rules', s.sheetMetalRules, {
+      edit: {
+        rowTypes: ['sheet-metal-rules'],
+        kind: 'sheet-metal-rules',
+        open: (t, p, i) => s.sheetMetalRules.enterEdit(t, p, i),
+      },
+      // The rules name no geometry: the dialog takes no pick of any kind.
+      picking: () => false,
+    }));
+    // After the rules: on a render the tab reads the thickness off the rows
+    // the rules dialog has just taken.
+    registry.register(new ServiceDialog('tab', s.tab, {
+      edit: { rowTypes: ['tab'], kind: 'tab', open: (t, p, i, row) => s.tab.enterEdit(t, p, i, row) },
+      pinsSketchToolbar: true,
+      // A sketch's wires and its regions are the profile for as long as a
+      // new tab is composed; a face or edge is a whole solid only with the
+      // scope slot armed.
+      picking: (d) => (d.isActive && !d.isEditing) || d.isScopePicking,
+      claims: { click: (d) => d.isScopePicking },
+      timelinePicks: true,
+      sketchPicks: true,
+    }));
+    registry.register(new ServiceDialog('flange', s.flange, {
+      edit: { rowTypes: ['flange'], kind: 'flange', open: (t, p, i) => s.flange.enterEdit(t, p, i) },
+      picking: (d) => d.isPicking,
+      // Two rows. A click lands in the armed one: in Edge an edge of a wall,
+      // or the narrow face along it, added to the list or taken off it; in
+      // Up to a face, a plane quad or an origin plane. A double-click grows
+      // Edge by the group of the edge (a wall's outline); the right-click
+      // menu grows neither. A plane's timeline row lands in Up to, any other
+      // is refused in the armed row's words. With several edges the dialog
+      // follows the pointer: the picked edge under it shows its distances.
+      claims: {
+        click: (d) => d.isPicking,
+        contextMenu: (d) => d.isPicking,
+        doubleClick: (d) => d.isPicking,
+        plane: (d) => d.isPlanePicking,
+        hover: (d) => d.isEdgeHovering,
+      },
+      timelinePicks: true,
+    }));
+    registry.register(new ServiceDialog('contour-flange', s.contourFlange, {
+      edit: { rowTypes: ['contour-flange'], kind: 'contour-flange', open: (t, p, i) => s.contourFlange.enterEdit(t, p, i) },
+      pinsSketchToolbar: true,
+      picking: (d) => d.isPicking,
+      // Two rows. Profile takes a sketch — its wires in the view, its row
+      // in the timeline; Edges an edge of a wall, or the narrow face along
+      // it, added to the list or taken off it, a double-click growing it by
+      // the wall's outline. With several edges the dialog follows the
+      // pointer: the picked edge under it shows its distances.
+      claims: {
+        click: (d) => d.isPicking,
+        contextMenu: (d) => d.isPicking,
+        doubleClick: (d) => d.isPicking,
+        hover: (d) => d.isEdgeHovering,
+      },
+      timelinePicks: true,
+      sketchPicks: true,
+    }));
+    registry.register(new ServiceDialog('lofted-flange', s.loftedFlange, {
+      edit: { rowTypes: ['lofted-flange'], kind: 'lofted-flange', open: (t, p, i) => s.loftedFlange.enterEdit(t, p, i) },
+      pinsSketchToolbar: true,
+      picking: (d) => d.isPicking,
+      // Three rows. Profile 1 and Profile 2 each take a sketch — its wires
+      // in the view, its row in the timeline —, the first handing the
+      // border to the second; Rip point takes a click on a wire of Profile
+      // 1's sketch, at the point of it under the pointer.
+      claims: {
+        click: (d) => d.isPicking,
+        contextMenu: (d) => d.isPicking,
+        doubleClick: (d) => d.isPicking,
+      },
+      timelinePicks: true,
+      sketchPicks: true,
+    }));
+    registry.register(new ServiceDialog('bend', s.bend, {
+      edit: { rowTypes: ['bend'], kind: 'bend', open: (t, p, i) => s.bend.enterEdit(t, p, i) },
+      picking: (d) => d.isPicking,
+      // One row of lines. A click lands in it: on a sketch's wire the line
+      // drawn there, written through its sketch; a straight edge as that
+      // edge; a curve object whole. A sketch's or a curve's timeline row is
+      // taken whole. A click on the arrow the dialog draws on the model is
+      // the overlay's (it keeps the other side), never a pick.
+      claims: {
+        click: (d) => d.isPicking,
+        contextMenu: (d) => d.isPicking,
+        doubleClick: (d) => d.isPicking,
+      },
+      timelinePicks: true,
+      sketchPicks: true,
+    }));
+    registry.register(new ServiceDialog('jog', s.jog, {
+      edit: { rowTypes: ['jog'], kind: 'jog', open: (t, p, i) => s.jog.enterEdit(t, p, i) },
+      picking: (d) => d.isPicking,
+      // One row, the line, as a bend's: on a sketch's wire the line drawn
+      // there, written through its sketch; a straight edge as that edge; a
+      // curve object whole. A sketch's or a curve's timeline row is taken
+      // whole. A click on the arrow the dialog draws on the model is the
+      // overlay's (it keeps the other side), never a pick.
+      claims: {
+        click: (d) => d.isPicking,
+        contextMenu: (d) => d.isPicking,
+        doubleClick: (d) => d.isPicking,
+      },
+      timelinePicks: true,
+      sketchPicks: true,
+    }));
+    registry.register(new ServiceDialog('hem', s.hem, {
+      edit: { rowTypes: ['hem'], kind: 'hem', open: (t, p, i) => s.hem.enterEdit(t, p, i) },
+      picking: (d) => d.isPicking,
+      // One row, as the flange's Edge: a click takes an edge of a wall, or
+      // the narrow face along it, onto the list or off it; a double-click
+      // grows it by the wall's outline. With several edges the dialog
+      // follows the pointer: the picked edge under it shows its distances.
+      claims: {
+        click: (d) => d.isPicking,
+        contextMenu: (d) => d.isPicking,
+        doubleClick: (d) => d.isPicking,
+        hover: (d) => d.isEdgeHovering,
+      },
+      timelinePicks: true,
+    }));
+    registry.register(new ServiceDialog('cutout', s.cutout, {
+      edit: { rowTypes: ['cutout'], kind: 'cutout', open: (t, p, i) => s.cutout.enterEdit(t, p, i) },
+      pinsSketchToolbar: true,
+      picking: (d) => d.isPicking,
+      // Two rows. Profile takes a sketch — its wires in the view, its row
+      // in the timeline; Scope a solid — a face or an edge of one in the
+      // view, or its row — onto the list or off it.
+      claims: {
+        click: (d) => d.isPicking,
+        contextMenu: (d) => d.isPicking,
+        doubleClick: (d) => d.isPicking,
+      },
+      timelinePicks: true,
+      sketchPicks: true,
+    }));
+    registry.register(new ServiceDialog('unbend', s.unbend, {
+      edit: { rowTypes: ['unbend'], kind: 'unbend', open: (t, p, i) => s.unbend.enterEdit(t, p, i) },
+      picking: (d) => d.isPicking,
+      // Two rows. Bends takes the curved face of a bend onto the list or
+      // off it, a double-click growing it by the face's group; Fixed one
+      // face of a wall, in place of the one it held.
+      claims: {
+        click: (d) => d.isPicking,
+        contextMenu: (d) => d.isPicking,
+        doubleClick: (d) => d.isPicking,
+      },
+      timelinePicks: true,
+    }));
+    registry.register(new ServiceDialog('rebend', s.rebend, {
+      edit: { rowTypes: ['rebend'], kind: 'rebend', open: (t, p, i) => s.rebend.enterEdit(t, p, i) },
+      picking: (d) => d.isPicking,
+      // One row, chosen in its dropdown or by an unbend's timeline row; the
+      // view takes no pick.
+      claims: {
+        click: (d) => d.isPicking,
+        contextMenu: (d) => d.isPicking,
       },
       timelinePicks: true,
     }));

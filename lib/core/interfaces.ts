@@ -2257,3 +2257,1013 @@ export interface IHelix extends ICurveResult {
    */
   ccw(): this;
 }
+
+/**
+ * The rules the sheet metal tools of a part share: the sheet's thickness,
+ * the inside bend radius, the K-factor, the reliefs and the minimal gap.
+ * Made by `sheetMetal()`; it builds nothing. A tool uses the nearest
+ * `sheetMetal()` before it in the same part.
+ */
+export interface ISheetMetalRules extends ISceneObject {
+  /**
+   * The inside radius of every bend. Default: the thickness.
+   * @param radius - The inside bend radius, greater than 0.
+   */
+  radius(radius: number): this;
+
+  /**
+   * Where through the thickness the layer that keeps its length in a bend
+   * lies: 0 is the inside face, 1 the outside face. The flat length of a
+   * bend is `angle × (radius + kFactor × thickness)`. Default 0.45.
+   * @param kFactor - A number from 0 to 1.
+   */
+  kFactor(kFactor: number): this;
+
+  /**
+   * The shape of the cut made at the end of a bend that is narrower than
+   * its edge. Default `"rectangle"`.
+   * @param type - `"rectangle"`, `"obround"` (a rounded end) or `"tear"` (a slit with no width).
+   */
+  relief(type: 'rectangle' | 'obround' | 'tear'): this;
+
+  /**
+   * The size of a bend relief; a value left out keeps its default.
+   * @param size - `depth`: how far the relief runs past the bend, 0 or more (default: half the bend radius). `width`: its width, greater than 0 (default: the thickness).
+   */
+  reliefSize(size: { depth?: number; width?: number }): this;
+
+  /**
+   * The shape of the cut made where two or more bends meet. Default `"square"`.
+   * @param type - `"square"`, `"round"` or `"closed"` (the walls brought together, the minimal gap apart).
+   */
+  cornerRelief(type: 'square' | 'round' | 'closed'): this;
+
+  /**
+   * The gap left between two walls that would otherwise touch: at a mitred
+   * corner, at a rip, in a closed hem. Default 0.1 mm.
+   * @param gap - The gap, greater than 0.
+   */
+  gap(gap: number): this;
+}
+
+/**
+ * A flat wall of sheet metal: what `tab()` makes from a closed sketch
+ * profile, as thick as the part's rules say. It is added to the model like
+ * an extrude's solid (`.add()`, the default), or kept apart (`.new()`).
+ */
+export interface ITab extends ISceneObject {
+  /**
+   * Puts the thickness on the other side of the sketch plane. It has no
+   * effect, and warns, when the sketch lies on a wall: the tab is then
+   * added inside that wall's thickness.
+   */
+  flip(): this;
+
+  /**
+   * Puts half the thickness on each side of the sketch plane. It has no
+   * effect, and warns, when the sketch lies on a wall.
+   */
+  symmetric(): this;
+
+  /**
+   * Fills only the named regions of the sketch, by the names their
+   * `region()` declarations gave them.
+   * @param names - The names of the regions to fill.
+   */
+  region(...names: string[]): this;
+
+  /**
+   * Follows these rules instead of the nearest `sheetMetal()` before the
+   * statement.
+   * @param rules - What `sheetMetal()` returned.
+   */
+  rules(rules: ISheetMetalRules): this;
+
+  /**
+   * Fuses the tab with the bodies it touches (the default). Use `.scope()`
+   * to name the bodies it may fuse with.
+   */
+  add(): this;
+
+  /**
+   * Keeps the tab as a body of its own, even where it touches another.
+   */
+  'new'(): this;
+
+  /**
+   * Limits the bodies the tab fuses with.
+   * @param objects - The bodies it may fuse with.
+   */
+  scope(...objects: ISceneObject[]): this;
+
+  /**
+   * Selects the tab's face on the sketch plane's side.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  startFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the tab's face on the other side, the thickness away from the start face.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  endFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the narrow faces round the thickness: along the outline and round every hole.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  sideFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the faces of the bends the statement built. A tab is flat and has none.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  bendFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the edges of the start face.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  startEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the edges of the end face.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  endEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the edges that run through the thickness, between the start and the end face.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  sideEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+}
+
+/**
+ * A wall bent up from a straight edge of a sheet metal part: what `flange()`
+ * makes. A bend of the rules' radius joins it to the wall the edge is on,
+ * which is trimmed back so the bend fits where `.position()` puts the
+ * flange. Narrower than its edge (`.width()`, `.inset()`), it gets a bend
+ * relief at each end of its bend that stops inside the wall.
+ */
+export interface IFlange extends ISceneObject {
+  /**
+   * Sets how far the wall turns from the wall it grows from. 90 (the
+   * default) is square to it; a smaller angle leans outward, a larger one
+   * back over the wall.
+   * @param degrees - More than 0 and less than 180.
+   */
+  angle(degrees: number): this;
+
+  /**
+   * Bends to the other side of the sheet. Without it the flange bends
+   * towards the face the picked edge belongs to: the top edge bends up, the
+   * bottom edge down.
+   */
+  flip(): this;
+
+  /**
+   * Sets where the flange sits relative to the plane of the wall's edge.
+   * `"material-inside"` (the default) keeps the flange inside that plane,
+   * so the part gets no longer: the wall is trimmed back by the bend's
+   * outside setback. `"material-outside"` puts the flange's inner face on
+   * the plane. `"bend-outside"` starts the bend on the edge and leaves the
+   * wall untouched: the part grows by the radius and the thickness.
+   * @param position - `"material-inside"`, `"material-outside"` or `"bend-outside"`.
+   */
+  position(position: 'material-inside' | 'material-outside' | 'bend-outside'): this;
+
+  /**
+   * Sets what the length is measured from: `"outer"` (the default) is the
+   * corner the outside faces of the two walls would make, `"inner"` the
+   * corner of their inside faces, `"bend"` the end of the bend. Past 90°
+   * the two corners are taken at the supplementary angle.
+   * @param reference - `"outer"`, `"inner"` or `"bend"`.
+   */
+  from(reference: 'outer' | 'inner' | 'bend'): this;
+
+  /**
+   * Ends the wall on a target instead of at a length: `flange(edge).upTo(target)`.
+   * @param target - A flat face, a plane (`plane("xy", 30)`, or an origin plane by name: `"xy"`) or a vertex.
+   */
+  upTo(target: ISceneObject | PlaneLike): this;
+
+  /**
+   * Sets the inside radius of this bend, instead of the rules'.
+   * @param radius - Greater than 0.
+   */
+  radius(radius: number): this;
+
+  /**
+   * Sets the K-factor of this bend, instead of the rules'.
+   * @param kFactor - Between 0 and 1.
+   */
+  kFactor(kFactor: number): this;
+
+  /**
+   * Makes the flange narrower than its edge. Alone, it is centred on the
+   * edge; chain `.offset()` to place it from one end.
+   * @param width - The flange's width along the edge.
+   */
+  width(width: number): this;
+
+  /**
+   * With `.width()`: the distance from an end of the edge to the flange.
+   * The start of the edge is the end that keeps the wall on the left, seen
+   * from the side the flange bends to.
+   * @param offset - The distance, 0 or more.
+   * @param from - `"start"` (the default) or `"end"`.
+   */
+  offset(offset: number, from?: 'start' | 'end'): this;
+
+  /**
+   * Leaves a distance at each end of the edge; the flange takes what
+   * remains. Used instead of `.width()` and `.offset()`.
+   * @param fromStart - The distance from the edge's start.
+   * @param fromEnd - The distance from the edge's end.
+   */
+  inset(fromStart: number, fromEnd: number): this;
+
+  /**
+   * Sets the bend relief of this flange, instead of the rules': the cut at
+   * each end of the bend that stops inside the wall.
+   * @param type - `"rectangle"`, `"obround"` or `"tear"`.
+   * @param size - How far it runs past the bend (`depth`) and how wide it is (`width`); a tear has neither.
+   */
+  relief(type: 'rectangle' | 'obround' | 'tear', size?: { depth?: number; width?: number }): this;
+
+  /**
+   * With several edges: whether the walls of two edges meeting at an
+   * outside corner are trimmed to meet on the corner's bisector (on, the
+   * default) or end square, the gap apart. Inside corners and edges on
+   * opposite sides of the sheet always end square.
+   * @param on - `false` for square ends.
+   */
+  miter(on?: boolean): this;
+
+  /**
+   * With several edges: the gap left between two walls that meet at a
+   * corner, instead of the rules' minimal gap.
+   * @param gap - Greater than 0.
+   */
+  gap(gap: number): this;
+
+  /**
+   * Sets the corner relief of this flange, instead of the rules': the cut
+   * where its bend and a neighbouring bend meet at a corner of the wall —
+   * another edge of this flange, or an earlier flange.
+   * @param type - `"square"`, `"round"` or `"closed"` (no cut: the mitre alone closes the corner).
+   */
+  cornerRelief(type: 'square' | 'round' | 'closed'): this;
+
+  /**
+   * Follows these rules instead of the nearest `sheetMetal()` before the
+   * statement.
+   * @param rules - What `sheetMetal()` returned.
+   */
+  rules(rules: ISheetMetalRules): this;
+
+  /**
+   * Joins the flange to the part its edge is on (the default).
+   */
+  add(): this;
+
+  /**
+   * Keeps the bend and the wall as a body of their own; the wall the edge
+   * is on is still trimmed for them.
+   */
+  'new'(): this;
+
+  /**
+   * Selects the new wall's face on the side the flange bends towards.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  startFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the new wall's face on the outside of the bend.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  endFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the narrow faces round the thickness: the far end and the two sides.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  sideFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the two faces of the bend: inside, then outside.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  bendFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the edges of the start face, except the one at the far end.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  startEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the two long edges of the wall's far end, where the next
+   * flange or a hem goes: `endEdges(0)` on the side the flange bent
+   * towards, `endEdges(1)` on the outside. With n edges, `endEdges(0)` to
+   * `endEdges(n - 1)` are the inside ones, in the order of the edges, and
+   * `endEdges(n)` to `endEdges(2n - 1)` the outside ones.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  endEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the other edges of the narrow faces.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  sideEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+}
+
+/**
+ * Walls and bends folded from an open sketch profile: what
+ * `contourFlange()` makes. Alone it starts a sheet metal part, the profile
+ * swept along its sketch's normal; given edges of a wall it runs along
+ * them, joined to the wall by a bend that starts on the edge.
+ */
+export interface IContourFlange extends ISceneObject {
+  /**
+   * Sets how far a contour flange that starts a part is swept along its
+   * sketch plane's normal; with a second distance, how far against it too.
+   * @param distance - Along the normal, greater than 0 (0 or more with a second distance).
+   * @param distance2 - Against the normal, 0 or more.
+   */
+  distance(distance: number, distance2?: number): this;
+
+  /**
+   * Splits the distance in two, half along the sketch plane's normal and
+   * half against it.
+   */
+  symmetric(): this;
+
+  /**
+   * Sets which side of the profile the sheet goes to, looking along it
+   * from its start with the sketch's normal towards you: `"left"` (the
+   * default), `"right"`, or `"center"` for half the thickness each side.
+   * The profile is that face of the sheet: on the inside of a corner it is
+   * rounded by the bend radius, on the outside by the radius and the
+   * thickness. Along edges the side is the wall's and this is refused.
+   * @param side - `"left"`, `"right"` or `"center"`.
+   */
+  side(side: 'left' | 'right' | 'center'): this;
+
+  /**
+   * Sets the inside radius of the bends at the profile's sharp corners,
+   * instead of the rules'. Drawn arcs keep their own radius.
+   * @param radius - Greater than 0.
+   */
+  radius(radius: number): this;
+
+  /**
+   * Sets the K-factor of every bend of the statement, instead of the rules'.
+   * @param kFactor - Between 0 and 1.
+   */
+  kFactor(kFactor: number): this;
+
+  /**
+   * Along edges: makes the contour flange narrower than its edge. Alone,
+   * it is centred on the edge; chain `.offset()` to place it from one end.
+   * @param width - The width along the edge.
+   */
+  width(width: number): this;
+
+  /**
+   * Along edges, with `.width()`: the distance from an end of the edge.
+   * @param offset - The distance, 0 or more.
+   * @param from - `"start"` (the default) or `"end"`.
+   */
+  offset(offset: number, from?: 'start' | 'end'): this;
+
+  /**
+   * Along edges: leaves a distance at each end of the edge; the contour
+   * flange takes what remains.
+   * @param fromStart - The distance from the edge's start.
+   * @param fromEnd - The distance from the edge's end.
+   */
+  inset(fromStart: number, fromEnd: number): this;
+
+  /**
+   * Along several edges: whether the walls of two edges meeting at an
+   * outside corner are mitred (on, the default) or end square.
+   * @param on - `false` for square ends.
+   */
+  miter(on?: boolean): this;
+
+  /**
+   * Along several edges: the gap left between two walls that meet at a
+   * corner, instead of the rules' minimal gap.
+   * @param gap - Greater than 0.
+   */
+  gap(gap: number): this;
+
+  /**
+   * Along edges: the corner relief where the first bend meets a
+   * neighbouring bend at a corner of the wall, instead of the rules'.
+   * @param type - `"square"`, `"round"` or `"closed"`.
+   */
+  cornerRelief(type: 'square' | 'round' | 'closed'): this;
+
+  /**
+   * Follows these rules instead of the nearest `sheetMetal()` before the
+   * statement.
+   * @param rules - What `sheetMetal()` returned.
+   */
+  rules(rules: ISheetMetalRules): this;
+
+  /**
+   * Fuses the contour flange with the bodies it touches, or along edges
+   * joins it to the part they are on (the default).
+   */
+  add(): this;
+
+  /**
+   * Keeps the contour flange as a body of its own.
+   */
+  'new'(): this;
+
+  /**
+   * Selects the walls' faces on the profile's side: the faces the drawn
+   * segments lie on (for `"center"`, the side `"left"` would put there).
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  startFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the walls' faces on the other side of the sheet.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  endFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the narrow faces round the thickness: the profile's two ends
+   * and the sweep's two ends.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  sideFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the faces of the bends, both sides of the sheet.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  bendFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the edges of the start faces, except those at the profile's far end.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  startEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the two long edges of the profile's far end, where a flange or
+   * a hem goes next: `endEdges(0)` on the profile's side, `endEdges(1)` on
+   * the other. Along n edges, `endEdges(0)` to `endEdges(n - 1)` are on the
+   * profile's side, in the order of the edges, and `endEdges(n)` to
+   * `endEdges(2n - 1)` on the other.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  endEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the other edges of the narrow faces.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  sideEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+}
+
+/**
+ * A `bend(line)` statement: a flat wall of a sheet metal part folded along
+ * a straight line drawn on it. Material is folded, not added: the part's
+ * flat pattern is the same before and after.
+ */
+export interface IBend extends ISceneObject {
+  /**
+   * Sets how far the side that moves turns. 90 (the default) folds it
+   * square to the wall.
+   * @param degrees - More than 0 and less than 180.
+   */
+  angle(degrees: number): this;
+
+  /**
+   * Folds away from the face the line is drawn on instead of towards it.
+   */
+  flip(): this;
+
+  /**
+   * Sets which side of the line stays where it is. `"larger"` (the default)
+   * keeps the side with more material; `"other"` keeps the other one.
+   * @param side - `"larger"` or `"other"`.
+   */
+  keep(side: 'larger' | 'other'): this;
+
+  /**
+   * Sets where the bend sits on the line. `"center"` (the default) centres
+   * the bend on it; `"start"` starts the bend at the line, on the side that
+   * moves; `"end"` ends it at the line, on the side that stays.
+   * @param alignment - `"center"`, `"start"` or `"end"`.
+   */
+  align(alignment: 'center' | 'start' | 'end'): this;
+
+  /**
+   * Sets the inside radius of the bend, instead of the rules'.
+   * @param radius - Greater than 0.
+   */
+  radius(radius: number): this;
+
+  /**
+   * Sets the K-factor of the bend, instead of the rules'.
+   * @param kFactor - Between 0 and 1.
+   */
+  kFactor(kFactor: number): this;
+
+  /**
+   * Follows these rules instead of the nearest `sheetMetal()` before the
+   * statement.
+   * @param rules - What `sheetMetal()` returned.
+   */
+  rules(rules: ISheetMetalRules): this;
+
+  /**
+   * Selects the faces of the bends the statement made, both sides of the sheet.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  bendFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the faces of the sheet's two sides that moved: the walls and
+   * bends beyond each line, in their folded place.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  movedFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the wall on the side of the line that stayed, as one face of
+   * the sheet: the skin on the side the line was drawn on, or the other
+   * with `"back"`. After a bend the face the line was drawn on is several
+   * faces on different planes; this names one of them, e.g. to sketch on.
+   * A bend of several lines takes the line first, counted from 0:
+   * `fixedWall(1)`, `fixedWall(1, "back")`.
+   * @param side - `"back"` for the skin on the other side of the sheet; nothing for the side the line was drawn on.
+   */
+  fixedWall(side?: 'back'): ISelection;
+
+  /**
+   * Selects the wall that stayed at one line of a bend of several lines,
+   * as the whole statement leaves it: in a channel folded by two lines,
+   * `fixedWall(0)` and `fixedWall(1)` are both the base.
+   * @param line - Which line, counted from 0 in the order written.
+   * @param side - `"back"` for the skin on the other side of the sheet; nothing for the side the line was drawn on.
+   */
+  fixedWall(line: number, side?: 'back'): ISelection;
+
+  /**
+   * Selects the wall beyond the line, in its folded place, as one face of
+   * the sheet: the skin on the side the line was drawn on, or the other
+   * with `"back"`. A bend of several lines takes the line first, counted
+   * from 0: `farWall(1)`, `farWall(1, "back")`.
+   * @param side - `"back"` for the skin on the other side of the sheet; nothing for the side the line was drawn on.
+   */
+  farWall(side?: 'back'): ISelection;
+
+  /**
+   * Selects the wall folded at one line of a bend of several lines, in
+   * its folded place.
+   * @param line - Which line, counted from 0 in the order written.
+   * @param side - `"back"` for the skin on the other side of the sheet; nothing for the side the line was drawn on.
+   */
+  farWall(line: number, side?: 'back'): ISelection;
+}
+
+/**
+ * A `jog(line, offset)` statement: a step in a flat wall of a sheet metal
+ * part along a straight line drawn on it — two opposite bends with a short
+ * wall between them, so the far side ends up parallel to where it was,
+ * shifted by the offset.
+ */
+export interface IJog extends ISceneObject {
+  /**
+   * Sets the angle of both bends. 90 (the default) makes a square step; a
+   * smaller angle slopes the wall between them.
+   * @param degrees - More than 0 and at most 90.
+   */
+  angle(degrees: number): this;
+
+  /**
+   * Steps away from the face the line is drawn on instead of towards it.
+   */
+  flip(): this;
+
+  /**
+   * Sets which side of the line stays where it is. `"larger"` (the default)
+   * keeps the side with more material; `"other"` keeps the other one.
+   * @param side - `"larger"` or `"other"`.
+   */
+  keep(side: 'larger' | 'other'): this;
+
+  /**
+   * Sets what the offset is measured between. `"inside"` (the default):
+   * the two skins that face each other across the step; `"outside"`: the
+   * skins on the same side of the sheet, so the offset is how far the sheet
+   * moves; `"overall"`: the two outermost skins.
+   * @param measure - `"inside"`, `"outside"` or `"overall"`.
+   */
+  measure(measure: 'inside' | 'outside' | 'overall'): this;
+
+  /**
+   * Keeps the far side where it is seen square to the walls: material is
+   * added and the flat pattern gets longer. By default material is
+   * preserved: the flat pattern is unchanged and the far side comes closer.
+   */
+  fixedLength(): this;
+
+  /**
+   * Sets the inside radius of both bends, instead of the rules'.
+   * @param radius - Greater than 0.
+   */
+  radius(radius: number): this;
+
+  /**
+   * Sets the K-factor of both bends, instead of the rules'.
+   * @param kFactor - Between 0 and 1.
+   */
+  kFactor(kFactor: number): this;
+
+  /**
+   * Follows these rules instead of the nearest `sheetMetal()` before the
+   * statement.
+   * @param rules - What `sheetMetal()` returned.
+   */
+  rules(rules: ISheetMetalRules): this;
+
+  /**
+   * Selects the faces of the jog's two bends, both sides of the sheet: four faces.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  bendFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the wall on the side of the line that stayed, as one face of
+   * the sheet: the skin on the side the line was drawn on, or the other
+   * with `"back"`. After a jog the face the line was drawn on is three
+   * faces on different planes; this names one of them, e.g. to sketch on.
+   * @param side - `"back"` for the skin on the other side of the sheet; nothing for the side the line was drawn on.
+   */
+  fixedWall(side?: 'back'): ISelection;
+
+  /**
+   * Selects the wall between the jog's two bends: the skin on the side the
+   * line was drawn on, or the other with `"back"`.
+   * @param side - `"back"` for the skin on the other side of the sheet; nothing for the side the line was drawn on.
+   */
+  middleWall(side?: 'back'): ISelection;
+
+  /**
+   * Selects the wall beyond the jog, where it stepped to: the skin on the
+   * side the line was drawn on, or the other with `"back"`.
+   * @param side - `"back"` for the skin on the other side of the sheet; nothing for the side the line was drawn on.
+   */
+  farWall(side?: 'back'): ISelection;
+}
+
+/**
+ * The border of a wall folded back on itself along a straight edge: what
+ * `hem()` makes. Its fold and, but for a roll, the flat it brings back over
+ * the wall are swept along the edge as a flange's section is: the wall is
+ * trimmed back so the fold stays inside the part (`.position("inside")`),
+ * a hem narrower than its edge gets bend reliefs, and neighbouring edges
+ * are mitred.
+ */
+export interface IHem extends ISceneObject {
+  /**
+   * Sets the shape of the fold. `"closed"` (the default) lies flat against
+   * the wall, the rules' minimal gap from it; `"open"` keeps a gap (the
+   * thickness, unless `.gap()` says); `"teardrop"` curls round a radius and
+   * brings the flat back down to the wall; `"rolled"` is a curl with a
+   * radius and an angle and no flat.
+   * @param type - `"closed"`, `"open"`, `"teardrop"` or `"rolled"`.
+   */
+  type(type: 'closed' | 'open' | 'teardrop' | 'rolled'): this;
+
+  /**
+   * Sets the distance between the wall and the returning flat — for a
+   * teardrop, between the wall and the flat's end. Defaults to the rules'
+   * minimal gap for a closed hem and a teardrop, the thickness for an open
+   * hem. A closed or open hem folds round half the gap.
+   * @param gap - Greater than 0.
+   */
+  gap(gap: number): this;
+
+  /**
+   * Sets the inside radius of a teardrop's or a roll's curl. A teardrop
+   * defaults to the rules' bend radius; a rolled hem needs one.
+   * @param radius - Greater than 0.
+   */
+  radius(radius: number): this;
+
+  /**
+   * Sets how far a rolled hem turns.
+   * @param degrees - More than 180 and less than 360; 270 by default.
+   */
+  angle(degrees: number): this;
+
+  /**
+   * Folds to the other side of the sheet. Without it the hem folds towards
+   * the face the picked edge belongs to: the top edge folds over the top.
+   */
+  flip(): this;
+
+  /**
+   * Sets where the hem sits against the plane of the wall's edge.
+   * `"inside"` (the default) keeps the part's size: the wall is shortened
+   * so the outside of the fold lies on that plane. `"outside"` starts the
+   * fold on the edge and adds it beyond.
+   * @param position - `"inside"` or `"outside"`.
+   */
+  position(position: 'inside' | 'outside'): this;
+
+  /**
+   * Sets the K-factor of this hem's bend, instead of the rules'.
+   * @param kFactor - Between 0 and 1.
+   */
+  kFactor(kFactor: number): this;
+
+  /**
+   * Makes the hem narrower than its edge. Alone, it is centred on the
+   * edge; chain `.offset()` to place it from one end.
+   * @param width - The hem's width along the edge.
+   */
+  width(width: number): this;
+
+  /**
+   * With `.width()`: the distance from an end of the edge to the hem. The
+   * start of the edge is the end that keeps the wall on the left, seen from
+   * the side the hem folds to.
+   * @param offset - The distance, 0 or more.
+   * @param from - `"start"` (the default) or `"end"`.
+   */
+  offset(offset: number, from?: 'start' | 'end'): this;
+
+  /**
+   * Leaves a distance at each end of the edge; the hem takes what remains.
+   * Used instead of `.width()` and `.offset()`.
+   * @param fromStart - The distance from the edge's start.
+   * @param fromEnd - The distance from the edge's end.
+   */
+  inset(fromStart: number, fromEnd: number): this;
+
+  /**
+   * Sets the bend relief of this hem, instead of the rules': the cut at
+   * each end of the fold that stops inside the wall.
+   * @param type - `"rectangle"`, `"obround"` or `"tear"`.
+   * @param size - How far it runs past the fold (`depth`) and how wide it is (`width`); a tear has neither.
+   */
+  relief(type: 'rectangle' | 'obround' | 'tear', size?: { depth?: number; width?: number }): this;
+
+  /**
+   * With several edges: whether the hems of two edges meeting at an outside
+   * corner are trimmed to meet on the corner's bisector (on, the default)
+   * or end square, the rules' minimal gap apart.
+   * @param on - `false` for square ends.
+   */
+  miter(on?: boolean): this;
+
+  /**
+   * Follows these rules instead of the nearest `sheetMetal()` before the
+   * statement.
+   * @param rules - What `sheetMetal()` returned.
+   */
+  rules(rules: ISheetMetalRules): this;
+
+  /**
+   * Selects the returning flat's face towards the wall.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  startFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the returning flat's face away from the wall.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  endFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the narrow faces round the thickness: the far end and the two sides.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  sideFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the two faces of the fold: inside, then outside.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  bendFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the edges of the start face, except the one at the far end.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  startEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the two long edges of the hem's far end: `endEdges(0)` on the
+   * inside of the fold, `endEdges(1)` on the outside. With n edges,
+   * `endEdges(0)` to `endEdges(n - 1)` are the inside ones, in the order of
+   * the edges, and `endEdges(n)` to `endEdges(2n - 1)` the outside ones.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  endEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the other edges of the narrow faces.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  sideEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+}
+
+/**
+ * A closed profile cut through the walls of a sheet metal part square to
+ * the sheet: what `cutout()` makes. The profile is projected along its
+ * sketch's normal onto each wall it meets, and the footprint is cut through
+ * that wall along the wall's own normal, as a laser or a punch cuts it in
+ * the flat.
+ */
+export interface ICutout extends ISceneObject {
+  /**
+   * Chooses which footprint is cut where the sketch is tilted to the wall:
+   * the profile then lands differently on the wall's two faces. A sketch
+   * parallel to the wall lands the same on both, and the choice changes
+   * nothing.
+   * @param extent - `"union"` (the default): everything a straight cut along
+   * the sketch's normal would touch. `"near"`: the footprint on the face
+   * nearer the sketch. `"far"`: the footprint on the other face.
+   * `"middle"`: the footprint half way through the sheet.
+   */
+  extent(extent: 'union' | 'near' | 'far' | 'middle'): this;
+
+  /**
+   * Chooses which walls along the projection are cut.
+   * @param through - `"all"` (the default): every wall the projection
+   * meets, on both sides of the sketch. `"first"`: only the wall nearest
+   * the sketch.
+   */
+  through(through: 'all' | 'first'): this;
+
+  /**
+   * Limits the parts the cut-out goes through.
+   * @param objects - The bodies it may cut.
+   */
+  scope(...objects: ISceneObject[]): this;
+
+  /**
+   * Selects the faces the cut-out made round each hole, through the
+   * thickness: the new rim of the sheet, square to it.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  sideFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the edges the cut-out made: round each hole on both faces of
+   * the sheet, and where the faces round a hole meet.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  sideEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+}
+
+/**
+ * Bends of a sheet metal part laid flat: what `unbend()` makes. Each bend
+ * becomes a flat strip as wide as its allowance, and the side beyond it
+ * lies flat beside the strip, as in the flat pattern. `rebend()` folds the
+ * bends back.
+ */
+export interface IUnbend extends ISceneObject {
+  /**
+   * Keeps another wall in place: the side of each bend holding this face
+   * stays where it is, and the other side moves. By default the side
+   * holding the part's first wall stays.
+   * @param face - A face of a wall of the part.
+   */
+  fixed(face: ISceneObject): this;
+}
+
+/**
+ * The bends of an `unbend()` folded back: what `rebend()` makes. It folds
+ * them back as the unbend recorded them — the same axis, radius, angle,
+ * direction and K-factor — with what was cut through the strips between.
+ */
+export interface IRebend extends ISceneObject {}
+
+/**
+ * A lofted flange: a sheet metal transition between two profiles on
+ * parallel planes, made of flat walls and bends so that it unfolds.
+ */
+export interface ILoftedFlange extends ISceneObject {
+  /**
+   * Sets how many bends each curved region is made with, instead of taking
+   * them from the tolerance: a circle facing a circle becomes that many
+   * flat facets, a corner facing a quarter circle fans out along that many
+   * bend lines.
+   * @param count - A whole number, 1 or more.
+   */
+  facets(count: number): this;
+
+  /**
+   * Sets how far a flat facet may stand off the curve it replaces; the
+   * number of bends follows from it (the default is 0.1 mm).
+   * @param tolerance - Greater than 0.
+   */
+  tolerance(tolerance: number): this;
+
+  /**
+   * Keeps a curved region smooth where it is a cone or a cylinder: two
+   * arcs on one axis (round to round). A region that is neither stays
+   * faceted, with a warning.
+   */
+  rolled(): this;
+
+  /**
+   * Sets where closed profiles are split so the part can unfold: the point
+   * of the first profile nearest the given one. The split crosses a flat
+   * wall, or a round-to-round transition anywhere. By default it is the
+   * middle of the longest straight side.
+   * @param point - A point on the first profile, e.g. `[50, 0, 0]`.
+   */
+  rip(point: PointLike): this;
+
+  /**
+   * Sets which side of the profiles the sheet's thickness goes to:
+   * `"outside"` (the default) keeps the profiles as the inside of the part,
+   * `"inside"` as its outside, `"center"` puts half the thickness each way.
+   * @param side - `"outside"`, `"inside"` or `"center"`.
+   */
+  side(side: 'outside' | 'inside' | 'center'): this;
+
+  /**
+   * Sets the K-factor of every bend of the statement, instead of the rules'.
+   * @param kFactor - Between 0 and 1.
+   */
+  kFactor(kFactor: number): this;
+
+  /**
+   * Follows the given rules instead of the nearest `sheetMetal()` before
+   * the statement.
+   * @param rules - A `sheetMetal()` statement.
+   */
+  rules(rules: ISheetMetalRules): this;
+
+  /** Joins the transition to the bodies it touches (the default). */
+  add(): this;
+
+  /** Keeps the transition as a body of its own. */
+  'new'(): this;
+
+  /**
+   * Selects the walls' faces on the profiles' side.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  startFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the walls' faces on the other side of the sheet.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  endFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the narrow faces round the thickness: along both profiles, and
+   * the two sides of the rip (or the ends of open profiles).
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  sideFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the faces of the bends, both sides of the sheet.
+   * @param args - Numeric indices or {@link FaceFilterBuilder} instances to filter the selection.
+   */
+  bendFaces(...args: (number | FaceFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the sheet's long edges along the first profile, where a flange
+   * or a hem goes on: those of the profiles' side in the order the profile
+   * runs from the rip, one per wall and one per bend, then those of the
+   * other side.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  startEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the sheet's long edges along the second profile, in the same order.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  endEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+
+  /**
+   * Selects the other edges of the sheet.
+   * @param args - Numeric indices or {@link EdgeFilterBuilder} instances to filter the selection.
+   */
+  sideEdges(...args: (number | EdgeFilterBuilder)[]): ISelection;
+}

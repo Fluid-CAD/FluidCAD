@@ -2,7 +2,8 @@ import fs from 'fs';
 import path from 'path';
 import { createWorkspaceIgnore } from './workspace-ignore.ts';
 import { normalizePath } from '../normalize-path.ts';
-import { isFluidScriptFile, isParamsFile } from '../file-kind.ts';
+import { isParamsFile } from '../file-kind.ts';
+import { FileKinds } from '../file-kinds.ts';
 import { PackageRoots } from '../packages/package-roots.ts';
 
 /**
@@ -14,14 +15,16 @@ import { PackageRoots } from '../packages/package-roots.ts';
 export type FileKind =
   /**
    * A FluidCAD script — `.part.js`, `.assembly.js`, or the legacy `.fluid.js`
-   * (`file-kind.ts`). Opening it changes the rendered scene.
+   * (a `model` kind of `file-kinds.ts`). Opening it changes the rendered scene.
    */
   | 'model'
   /**
-   * A plain source file the model may import. Editor-only. A `*.params.js`
-   * global-parameters module is a `source` file too — the editor opens it
-   * like any other module — and carries `params: true` beside its kind, so
-   * every consumer that switches on the three kinds keeps working.
+   * A plain source file the model may import. Editor-only. A file of a
+   * document or module kind (`file-kinds.ts`) is a `source` file too — the
+   * editor loads it like any other file, and its tab decides what opening it
+   * shows. A `*.params.js` global-parameters module also carries
+   * `params: true` beside its kind, so every consumer that switches on the
+   * three kinds keeps working.
    */
   | 'source'
   /** Everything else — listed, but not something the editor opens by default. */
@@ -44,9 +47,18 @@ const SOURCE_EXTENSIONS = new Set(['.js', '.mjs', '.cjs', '.json']);
 /** Cap the walk so a workspace that happens to contain a huge tree can't hang the server. */
 const MAX_ENTRIES = 20_000;
 
+/**
+ * A model kind's file is a `model`; a file of any other registered kind is
+ * `source`, whatever its extension, so the editor lists and loads it; the
+ * rest go by their extension.
+ */
 export function classifyFile(filePath: string): FileKind {
-  if (isFluidScriptFile(filePath)) {
+  const kind = FileKinds.of(filePath);
+  if (kind?.role === 'model') {
     return 'model';
+  }
+  if (kind) {
+    return 'source';
   }
   return SOURCE_EXTENSIONS.has(path.extname(filePath)) ? 'source' : 'other';
 }

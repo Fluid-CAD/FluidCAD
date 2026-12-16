@@ -3,7 +3,7 @@ import { setDimensionLabel, setDistanceTangency, type PauseAfterResult } from '.
 import { SceneIndex } from '../helpers/scene-index';
 import { TimelineView } from '../helpers/timeline-view';
 import type { TimelineEntry } from '../../../lib/dist/common/timeline';
-import { findActiveObject, findActiveSketch, findEnclosingPartRow, findMatchingRow, rollbackScopeIds, isRollbackViewTruncated, isHiddenTimelineRow, isShowableConsumedRow } from '../helpers/scene-utils';
+import { findActiveObject, findActiveSketch, findEnclosingPartRow, findMatchingRow, rollbackScopeIds, isRollbackViewTruncated, isHiddenTimelineRow, isHideableRow, isShowableConsumedRow } from '../helpers/scene-utils';
 import type { EngineClient } from '../engine-client';
 import { ICON_CIRCLE_CHECK, ICON_REFRESH, ICON_CHEVRON_RIGHT, ICON_DOTS_VERTICAL, ICON_CHECK, ICON_ALERT_DOT, ICON_ALERT_TRIANGLE, ICON_PAUSE, ICON_PENCIL, ICON_ADJUSTMENTS, ICON_TRASH, ICON_EYE, ICON_EYE_OFF, ICON_COPY, ICON_SCALE, ICON_PALETTE, ICON_PACKAGE } from './icons';
 import { ObjectIcons, ICON_IMG_FALLBACK, CONSTRAINT_KIND_ICONS } from './object-icons';
@@ -13,6 +13,7 @@ import { CLICK_THROUGH, RAIL_PANEL_CLASS } from './rail-styles';
 import { viewerSettings, type ViewerSettings } from '../scene/viewer-settings';
 import { iconUrl } from './icon-url';
 import { TimelineBreakpointBar, type BreakpointStop } from './timeline-breakpoint-bar';
+import { ScrollEdgeFade } from './scroll-edge-fade';
 
 function formatDuration(ms: number): string {
   if (ms < 1000) {
@@ -34,6 +35,16 @@ const isHiddenRow = isHiddenTimelineRow;
  * grouped behind one "N constraints" toggle row under their sketch —
  * FreeCAD-style — instead of flooding the timeline.
  */
+/**
+ * What the active part's row wears: its tint, its name's colour and its dot.
+ * An ordinary part wears the primary blue; a part that states sheet metal
+ * rules the sheet metal colour (`--color-sheet-metal`).
+ */
+const PART_TONE = {
+  plain: { tint: 'bg-primary/10', text: 'text-primary', dot: 'bg-primary' },
+  sheetMetal: { tint: 'bg-sheet-metal/10', text: 'text-sheet-metal', dot: 'bg-sheet-metal' },
+} as const;
+
 function isConstraintRow(obj: SceneObjectRender): boolean {
   return obj.uniqueType?.startsWith('constraint-') === true;
 }
@@ -272,6 +283,8 @@ export class TimelinePanel {
 
   private panel: HTMLDivElement;
   private timelineBody: HTMLDivElement;
+  /** Fades the History's last rows while more are below: the list never seems to end on a half-cut row. */
+  private historyFade: ScrollEdgeFade | null = null;
   private breakpointBar: TimelineBreakpointBar | null = null;
   private breakpointFilePath: string | undefined;
   private breakpointStop = -1;
@@ -396,6 +409,7 @@ export class TimelinePanel {
     // Docked in the scene's left gutter, below the host chrome and any inset
     // an embedding host has claimed (see RAIL_PANEL_CLASS).
     this.panel.className = RAIL_PANEL_CLASS;
+    this.panel.dataset.railPanel = 'history';
     container.appendChild(this.panel);
     this.applyPanelWidth();
 
@@ -421,6 +435,7 @@ export class TimelinePanel {
     }
     this.timelineBody = this.historySection.body;
     this.timelineBody.classList.add('relative');
+    this.historyFade = new ScrollEdgeFade(this.timelineBody);
     if (this.client.editor?.moveTimelineBreakpoint) {
       this.breakpointBar = new TimelineBreakpointBar(this.timelineBody, async stop => {
         const row = stop.before ? this.timelineView.rows[Number(stop.before.dataset.displayIndex)] : undefined;
@@ -996,6 +1011,11 @@ export class TimelinePanel {
   // ---------------------------------------------------------------------------
 
   private renderTimeline(): void {
+    this.renderTimelineRows();
+    this.historyFade?.sync();
+  }
+
+  private renderTimelineRows(): void {
     const items = this.timelineView.rows;
     const rollbackStop = this.rollbackStop;
 
@@ -1348,6 +1368,19 @@ export class TimelinePanel {
   }
 
   /**
+   * Open `row`'s edit dialog as its double-click does. False when the
+   * timeline does not list the row or cannot edit it.
+   */
+  editRow(row: SceneObjectRender): boolean {
+    const index = this.sceneObjects.findIndex(listed => listed === row || (row.id != null && listed.id === row.id));
+    if (index < 0 || !this.isFeatureEditable?.(this.sceneObjects[index])) {
+      return false;
+    }
+    this.enterBreakpointAt(index);
+    return true;
+  }
+
+  /**
    * The enter-breakpoint gesture, shared by row double-click and the context
    * menu's "Edit feature": place the breakpoint after the row (unless the
    * feature's edit manages its own pause), jump to the source line, and open
@@ -1611,7 +1644,8 @@ export class TimelinePanel {
     const isImageHidden = !unevaluated && isImageRow && this.isImageHidden?.(obj) === true;
     const isInvisible = isImageRow
       ? isImageHidden
-      : obj.visible === false && !isConstraintRow(obj) && !isRegionRow(obj) && obj.type !== 'exposed';
+      : (obj.visible === false && !isConstraintRow(obj) && !isRegionRow(obj) && obj.type !== 'exposed')
+        || (!unevaluated && isHideableRow(obj) && this.isRowShown?.(obj) === false);
     const isTopLevel = depth === 0;
     const isActivePart = !unevaluated && isTopLevel && obj.type === 'part' && this.isPartRowActive?.(obj) === true;
     const isSelected = this.selectedIndices.has(index);
@@ -1620,8 +1654,13 @@ export class TimelinePanel {
       && obj.type === 'part' && obj.sourceLocation != null && !TimelinePanel.isPackageRow(obj);
     const name = obj.name || 'Unknown';
     let iconSrc = ObjectIcons.srcFor(obj.uniqueType, obj.type);
+    // A part that states sheet metal rules wears the sheet metal colour
+    // wherever a part wears the primary blue, and its cube wears it always:
+    // the row says what kind of part it is before it is made active.
+    const isSheetMetalPart = obj.type === 'part' && this.statesSheetMetalRules(obj);
+    const partTone = isSheetMetalPart ? PART_TONE.sheetMetal : PART_TONE.plain;
     if (obj.type === 'part') {
-      iconSrc = isActivePart ? iconUrl('box-blue') : iconUrl('box');
+      iconSrc = iconUrl(isSheetMetalPart ? 'box-sheet-metal' : isActivePart ? 'box-blue' : 'box');
     }
 
     let itemClass = 'group flex items-center gap-1 px-3 py-1.5 cursor-pointer hover:bg-base-content/[0.06] text-sm';
@@ -1653,11 +1692,13 @@ export class TimelinePanel {
     } else if (highlightCurrent) {
       itemClass += ' border-l-2 border-primary bg-primary/10';
     } else if (isActivePart) {
-      itemClass += ' bg-primary/10';
+      itemClass += ` ${partTone.tint}`;
     }
     if (effectiveError) {
       itemClass += ' text-error';
-    } else if (highlightCurrent || isActivePart) {
+    } else if (isActivePart) {
+      itemClass += ` ${partTone.text}`;
+    } else if (highlightCurrent) {
       itemClass += ' text-primary';
     } else if (unevaluated || isPast || isInvisible) {
       itemClass += ' text-base-content/60';
@@ -1694,7 +1735,18 @@ export class TimelinePanel {
     // a rollback or pause un-consumes it — rows jumping under the pointer
     // on every double-click and exit.
     let eyeBtn = '';
-    if (!unevaluated && isShowableConsumedRow(obj) && this.onToggleRowShown) {
+    const beingEdited = this.sketchActive && findActiveSketch(this.sceneObjects)?.id === obj.id;
+    if (!unevaluated && isHideableRow(obj) && !beingEdited && this.onToggleRowShown) {
+      // A sketch, plane or axis no feature used draws by default, so the
+      // shapes panel's convention applies as is: a hidden one wears its
+      // crossed eye always, a shown one reveals the eye on hover.
+      // The sketch being edited has no eye: sketch mode keeps it on screen.
+      const shown = this.isRowShown?.(obj) !== false;
+      const eyeIcon = shown ? ICON_EYE : ICON_EYE_OFF;
+      const eyeVisibility = shown ? 'opacity-0 group-hover:opacity-100 text-base-content/40' : 'opacity-100 text-base-content/70';
+      const eyeTitle = shown ? `Hide the ${obj.type}` : `Show the ${obj.type}`;
+      eyeBtn = `<button class="ml-auto btn btn-ghost btn-square btn-xs h-5 min-h-0 ${eyeVisibility} hover:text-base-content/70 shrink-0 [&>svg]:size-4" data-show-eye="${index}" title="${eyeTitle}">${eyeIcon}</button>`;
+    } else if (!unevaluated && isShowableConsumedRow(obj) && this.onToggleRowShown) {
       const shown = this.isRowShown?.(obj) === true;
       const eyeIcon = shown ? ICON_EYE : ICON_EYE_OFF;
       const eyeVisibility = shown ? 'opacity-100 text-base-content/70' : 'opacity-0 group-hover:opacity-100 text-base-content/40';
@@ -1746,7 +1798,7 @@ export class TimelinePanel {
       ? `<span class="shrink-0 text-base-content/45 [&>svg]:size-3.5" data-package-badge="${this.escapeHtml(obj.package.name)}" title="${this.escapeHtml(TimelinePanel.packageNote(obj.package))}">${ICON_PACKAGE}</span>`
       : '';
     const activeDot = isActivePart
-      ? '<span class="ml-0.5 w-1.5 h-1.5 rounded-full bg-primary shrink-0" title="Active part — new features land inside its body"></span>'
+      ? `<span class="ml-0.5 w-1.5 h-1.5 rounded-full ${partTone.dot} shrink-0" title="Active part — new features land inside its body"></span>`
       : '';
     const nameClass = isActivePart ? 'truncate font-semibold' : 'truncate';
     const rowTarget = unevaluated
@@ -1754,7 +1806,7 @@ export class TimelinePanel {
       : `data-index="${index}" data-rollback-index="${rollbackIndex}"`;
 
     return `
-      <div class="${itemClass}" ${rowTarget} data-display-index="${displayIndex}" data-container="${obj.isContainer ?? false}" data-current="${isCurrent}" data-active-part="${isActivePart}" data-picked="${isPicked}"${isDraggable ? ' draggable="true" data-movable="true"' : ''}${isDropTarget ? ' data-drop-part="true"' : ''}>
+      <div class="${itemClass}" ${rowTarget} data-display-index="${displayIndex}" data-container="${obj.isContainer ?? false}" data-current="${isCurrent}" data-active-part="${isActivePart}"${isSheetMetalPart ? ' data-sheet-metal="true"' : ''} data-picked="${isPicked}"${isDraggable ? ' draggable="true" data-movable="true"' : ''}${isDropTarget ? ' data-drop-part="true"' : ''}>
         ${chevron}
         ${errorDot}${warningMark}
         <img src="${iconSrc}" ${ICON_IMG_FALLBACK} class="${imgClass}" alt="" />
@@ -1765,6 +1817,11 @@ export class TimelinePanel {
         ${statusIcon}
       </div>
     `;
+  }
+
+  /** Whether the part row's body holds a `sheetMetal()` statement: a sheet metal part. */
+  private statesSheetMetalRules(part: SceneObjectRender): boolean {
+    return part.id != null && this.sceneObjects.some(row => row.type === 'sheet-metal-rules' && row.parentId === part.id);
   }
 
   // ---------------------------------------------------------------------------

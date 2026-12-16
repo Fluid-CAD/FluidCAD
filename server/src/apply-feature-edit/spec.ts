@@ -42,6 +42,8 @@ import type { ProjectedCurveEdit, ProjectedCurveEditOptions } from './features/p
 import type { OffsetCurveEdit, OffsetCurveEditOptions } from './features/offset-curve.ts';
 import type { OffsetSurfaceEdit, OffsetSurfaceEditOptions } from './features/offset-surface.ts';
 import type { BridgeEdit, BridgeEditOptions } from './features/bridge.ts';
+import type { SheetMetalRulesOptions } from './features/sheet-metal-rules.ts';
+import type { StatementPosition } from './insertion.ts';
 import type { FillEdit, FillEditOptions } from './features/fill.ts';
 import type { DeleteFaceEdit, DeleteFaceEditOptions } from './features/delete-face.ts';
 import type { CompositeCurveEdit, CompositeCurveEditOptions } from './features/composite-curve.ts';
@@ -73,6 +75,15 @@ import type { ShellEditOptions, ShellJoinSlot } from './features/shell.ts';
 import type { SweepEditOptions } from './features/sweep.ts';
 import type { TextStatementOptions } from './features/text.ts';
 import type { ThickenEdit, ThickenEditOptions } from './features/thicken.ts';
+import type { TabEdit, TabEditOptions } from './features/tab.ts';
+import type { FlangeEdit, FlangeEditOptions } from './features/flange.ts';
+import type { ContourFlangeEdit, ContourFlangeEditOptions } from './features/contour-flange.ts';
+import type { LoftedFlangeEdit, LoftedFlangeEditOptions } from './features/lofted-flange.ts';
+import type { BendEdit, BendEditOptions } from './features/bend.ts';
+import type { JogEdit, JogEditOptions } from './features/jog.ts';
+import type { HemEdit, HemEditOptions } from './features/hem.ts';
+import type { CutoutEdit, CutoutEditOptions } from './features/cutout.ts';
+import type { RebendEdit, RebendEditOptions, UnbendEdit, UnbendEditOptions } from './features/unbend.ts';
 import type { WrapEditOptions } from './features/wrap.ts';
 import type { HoleFastenSpec, HolePlacementSpec, HoleValueOptions } from './features/hole.ts';
 import type { HoleEditOptions } from './features/hole.ts';
@@ -86,7 +97,7 @@ import type { BooleanSlot, TextSlot } from './value-slots.ts';
  * here so the transform stays a dependency-free string function.
  */
 export type ApplyFeatureEditSpec = {
-  feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'text' | 'wrap' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'project' | 'offset' | 'rib' | 'connector' | 'expose' | 'part' | 'section' | 'hole' | 'split' | 'color' | 'custom' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face';
+  feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'text' | 'wrap' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'project' | 'offset' | 'rib' | 'connector' | 'expose' | 'part' | 'section' | 'hole' | 'split' | 'color' | 'custom' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face' | 'sheet-metal-rules' | 'tab' | 'flange' | 'contour-flange' | 'lofted-flange' | 'bend' | 'jog' | 'hem' | 'cutout' | 'unbend' | 'rebend';
   /** Numeric parameter (radius/distance/thickness); absent for sketch. */
   value?: ValueExpr;
   /**
@@ -144,6 +155,34 @@ export type ApplyFeatureEditSpec = {
   plane?: PlaneEditOptions;
   /** Revolve-only payload; `parts` (if any) render the axis-edge selector. */
   revolve?: RevolveEditOptions;
+  /** Sheet metal rules payload: the thickness and the chained rules. The statement references no existing code. */
+  sheetMetalRules?: SheetMetalRulesOptions;
+  /** Tab-only payload; the profile is a sketch (producers[0]), the scope bound solid statements. */
+  tab?: TabEditOptions;
+  /** Flange-only payload: the edges one or more selector parts, the target an origin plane, a bound plane statement or a selector part. */
+  flange?: FlangeEditOptions;
+  /** Contour-flange-only payload: the profile a bound sketch (producers[0]), the edges selector parts — none for one that starts a part. */
+  contourFlange?: ContourFlangeEditOptions;
+  /** Lofted-flange-only payload: the two profiles bound sketches (producers[0] and producers[1]); it has no selector parts. */
+  loftedFlange?: LoftedFlangeEditOptions;
+  /** Bend-only payload: the lines row's picks (sketch lines staged into their exports first) and every option. */
+  bend?: BendEditOptions;
+  /** Jog-only payload: the line row's one pick (a sketch line staged into its export first), the offset and every option. */
+  jog?: JogEditOptions;
+  /** Hem-only payload: the edges one or more selector parts, as a flange's; the length null for a roll. */
+  hem?: HemEditOptions;
+  /** Cut-out-only payload: the profile a bound sketch (producers[0]), the scope bound solid statements after it. */
+  cutout?: CutoutEditOptions;
+  /** Unbend-only payload: the bends' faces selector parts — none for every bend — and the fixed face one more, or none. */
+  unbend?: UnbendEditOptions;
+  /** Rebend-only payload: the unbend it folds back, a bound producer. */
+  rebend?: RebendEditOptions;
+  /**
+   * Where a create that references no existing code lands in its scope —
+   * the active part's body, or the file's top level without one: at the
+   * end when absent, as every feature does.
+   */
+  position?: StatementPosition;
   /** Helix-only payload; `parts` (if any) render the source (axis-edge or face) selector. */
   helix?: HelixEditOptions;
   /**
@@ -864,6 +903,28 @@ export type FeatureStatementEditTarget = {
     /** Re-sourced source; absent keeps the statement's own source text. */
     source?: HelixSourceSpec;
   };
+  /** Sheet metal rules: the thickness and every chained rule as the dialog holds them; the chains are rewritten from it. */
+  sheetMetalRules?: SheetMetalRulesOptions;
+  /** Tab: the operation and the side replaced; the profile, the regions and the scope under the extrude's rules (absent keeps). */
+  tab?: TabEdit;
+  /** Flange: every option restated; the edge argument and a kept target the statement's own (absent `edges` keeps the argument verbatim). */
+  flange?: FlangeEdit;
+  /** Contour flange: every option restated; the profile and the edge argument the statement's own while absent. */
+  contourFlange?: ContourFlangeEdit;
+  /** Lofted flange: every option restated; each profile the statement's own while absent, the rip kept as written on `'keep'`. */
+  loftedFlange?: LoftedFlangeEdit;
+  /** Bend: every option restated; the lines row the statement's own while absent or kept, else its whole new list. */
+  bend?: BendEdit;
+  /** Jog: every option and the offset restated; the line row the statement's own while absent or kept, else its new pick. */
+  jog?: JogEdit;
+  /** Hem: every option restated; the edge argument the statement's own while absent; the length the edit's, else the statement's own — none for a roll. */
+  hem?: HemEdit;
+  /** Cut-out: every option restated; the profile and the scope under the tab's rules (absent keeps). */
+  cutout?: CutoutEdit;
+  /** Unbend: the bends and the fixed face the statement's own while absent, else re-picked — no bends for every bend, a null face for none. */
+  unbend?: UnbendEdit;
+  /** Rebend: the unbend the statement's own while absent, else another bound by its call site. */
+  rebend?: RebendEdit;
   /**
    * Intersection curve slots: each `keep` (or absent) re-emits the
    * statement's own argument verbatim; `picks` writes the re-picked surfaces

@@ -29,7 +29,7 @@ The export is of the scene as served. Confirm `render.state` is `rendered` with 
 - **Several shapes** are drawn together, the nearer hiding the farther. To cut parts separately, export each on its own.
 - `resolution`, `includeColors` and `scaleTo` belong to the 3D formats and are refused here. `assembly: true` in place of `shapeIds` draws the whole assembly, every part where it sits, one hiding another.
 - If the result has `warnings` (curves that had to be approximated by polylines), tell the user.
-- A drawing is checked like a model: it shows what the view shows. Look at the same view with `screenshot` (`view: "top"`, …) before handing it over; a feature on the far side is not in the outline.
+- A drawing is checked like a model: it shows what the view shows. Look at the same view with `screenshot` (`view: { kind: "named", name: "top" }`, …) before handing it over; a feature on the far side is not in the outline.
 
 ## SVG, the same drawing for laser software, documents and the web
 
@@ -40,6 +40,14 @@ The export is of the scene as served. Confirm `render.state` is `rendered` with 
 - **Layers** are groups: `<g id="visible">`, `<g id="hidden">` (dashed), `<g id="tangent">`, which Inkscape opens as layers. Each joined outline is one `<path>` (`L` straight sides, `A` arcs, `C` / `Q` splines, `Z` closing a loop); a full circle is a `<circle>`.
 - **Reading it back.** Without `saveAsPath` the result holds the SVG source in `text`. It is small and exact, so it is a quick way to check a profile yourself: the paths list the outline's corners, arc radii and hole centres in the model's own numbers. Still pass `saveAsPath` for the file the user gets.
 - The file holds no script, style sheet or external reference. `warnings`, the 3D options and `assembly: true` behave as for DXF.
+
+## Flat pattern, for cutting a sheet metal part
+
+- A sheet metal part is cut flat and then bent: hand over its flat pattern, not a view of the folded part. Read it first with `get_flat_pattern` (size, area, the bend table, and `error` when it cannot unfold: the reason and the faces in the way), then `export` with `format: "dxf"` (or `"svg"`), `flat: true`, `part` when the scene holds several sheet metal parts, and `saveAsPath`. One part per call; export each part in turn. `flat: true` is `output: "flat-pattern"`, one of the engine's outputs: `list_outputs` lists them with their formats and options, and `options: { bendLines: false }` leaves the bend lines out.
+- The flat is seen from above with the fixed face on the bench, its lower-left corner at (0, 0), in the document's unit. The fixed wall is the part's first wall, its sketch-plane side down, unless the call passes `face`: the index of the wall face that lies on the bench, one of `get_flat_pattern`'s `walls[].faces`. Which face is down sets Up / Down and mirrors the drawing; the blank itself, its size and its area are the same from either face (`read_doc concepts/flat-pattern`). Nothing of `face` is kept: pass it again with each call that needs it. Ask which side the shop bends from when it matters.
+- **Layers.** One per kind of line: OUTER (the outline), INNER (holes and reliefs), BEND_UP and BEND_DOWN (dashed), BEND_EXTENT (off). The project's saved table (`fluidcad.json` `flatExport.layers`, set in the export dialog) applies; pass `layers` only for what the user asked for this file, e.g. `{ "outer": { "name": "CUT", "color": 6 }, "inner": { "name": "CUT", "color": 6 } }`, or `{ "bend-up": { "export": false }, "bend-down": { "export": false } }` for a cutter that must not mark the bends. Colours are AutoCAD Color Index numbers 1–255.
+- The bend lines are drawn on their own layers so the shop can mark or ignore them. When the file goes to a cutter that cuts every line it is given, say so and export with the bend layers off (`{ "bend-up": { "export": false }, "bend-down": { "export": false } }`), or ask the user which the shop wants.
+- `plane`, `shapeIds`, `assembly`, `hiddenLines`, `tangentEdges` and `configuration` are refused with `flat`. The result's `part` names the part written; tell the user the size and the bend count from `get_flat_pattern` with the file.
 
 ## A package, for sharing features and parts
 

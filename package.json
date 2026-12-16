@@ -50,6 +50,7 @@
     "./filters": "./lib/dist/filters/index.js",
     "./constraints": "./lib/dist/core/constraints/index.js",
     "./shapes": "./lib/dist/core/shapes/index.js",
+    "./sheet-metal": "./lib/dist/core/sheet-metal/index.js",
     "./server": "./server/dist/index.js",
     "./server/api": "./server/dist/api.js",
     "./math": "./lib/dist/math/index.js",
@@ -67,7 +68,7 @@
   "scripts": {
     "clean": "rm -rf lib/dist server/dist ui/dist ui/dist-start launcher/dist mcp/dist agent/dist lib/tsconfig.tsbuildinfo server/tsconfig.tsbuildinfo mcp/tsconfig.tsbuildinfo agent/tsconfig.tsbuildinfo",
     "build:lib": "tsc -p lib/tsconfig.json",
-    "build:server": "tsc -p server/tsconfig.json",
+    "build:server": "tsc -p server/tsconfig.json && node -e \"require('fs').cpSync('server/src/html-view/bridge.js', 'server/dist/html-view/bridge.js')\"",
     "build:ui": "vite build --config ui/vite.config.ts",
     "build:viewer-ui": "vite build --config ui/vite.lib.config.ts && node scripts/viewer-ui-types.mjs",
     "build:start-ui": "vite build --config ui/vite.start.config.ts",

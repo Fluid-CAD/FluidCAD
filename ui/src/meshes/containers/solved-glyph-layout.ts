@@ -205,6 +205,13 @@ function unitDir(p: PlaneProjection, d: Vec2, fallback: Pt): Pt {
  * zoom or orientation bucket changes, then writes transforms straight onto
  * the sprite groups.
  */
+/**
+ * What glyphs are laid out against: the plane their coordinates are in, and
+ * the geometry drawn on it that a label is routed around. A sketch gives its
+ * own; dimensions drawn outside a sketch give a plane and no geometry.
+ */
+export type GlyphSurroundings = Pick<SolvedSketchModel, 'plane' | 'entities'>;
+
 export class SolvedGlyphLayout {
   /** Pills live here so the sketch mesh can add one child and forget. */
   readonly pillGroup = new Group();
@@ -222,7 +229,7 @@ export class SolvedGlyphLayout {
     private badges: BadgeSprite[],
     private dimensions: DimensionSprite[],
     private fixed: FixedAnnotation[],
-    model: SolvedSketchModel,
+    model: GlyphSurroundings,
     pillColor: Color,
   ) {
     this.pillColor = pillColor;

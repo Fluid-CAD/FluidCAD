@@ -1281,10 +1281,18 @@ export function toolTitle(name: string, input: unknown, workspacePath: string): 
       return 'Check for a compile error';
     case 'list_global_params':
       return 'List project parameters';
+    case 'list_materials':
+      return 'List materials';
     case 'get_shape_properties':
     case 'get_face_properties':
     case 'get_edge_properties':
       return 'Read geometry properties';
+    case 'get_flat_pattern':
+      return 'Read the flat pattern';
+    case 'query':
+      return typeof i.provider === 'string' && i.provider.trim() !== '' ? `Ask the engine: ${i.provider.trim()}` : 'Ask the engine';
+    case 'list_outputs':
+      return 'List the outputs';
     case 'resolve_selection':
       return 'Resolve a selection';
     case 'validate':
@@ -1342,10 +1350,24 @@ export function toolTitle(name: string, input: unknown, workspacePath: string): 
       return 'Add a breakpoint';
     case 'clear_breakpoints':
       return 'Clear breakpoints';
+    case 'show_html': {
+      // The page's title, else its file; the agent's words, so kept short.
+      const title = typeof i.title === 'string' ? i.title.replace(/\s+/g, ' ').trim() : '';
+      const named = title !== '' ? (title.length > 80 ? `${title.slice(0, 79)}…` : title) : rel(i.path);
+      return named ? `Show a page: ${named}` : 'Show a page';
+    }
+    case 'close_html':
+      return typeof i.id === 'string' && i.id !== '' ? 'Close a page' : 'Close every page';
     case 'import_step':
       return 'Import a STEP file';
-    case 'export':
-      return 'Export shapes';
+    case 'export': {
+      // `flat: true` is `output: "flat-pattern"`; another output by its id.
+      const output = typeof i.output === 'string' ? i.output.trim() : '';
+      if (i.flat === true || output === 'flat-pattern') {
+        return 'Export the flat pattern';
+      }
+      return output !== '' ? `Export: ${output}` : 'Export shapes';
+    }
     case 'pack':
       return 'Pack the package';
     case 'search_hub':

@@ -345,6 +345,40 @@ describe('ToolGate classification', () => {
     expect(toolTitle('try_build', {}, '/ws')).toBe('Try a build');
   });
 
+  it('titles the flat pattern tools: reading it, and an export that writes it', () => {
+    expect(toolKind('get_flat_pattern')).toBe('read');
+    expect(toolTitle('get_flat_pattern', {}, '/ws')).toBe('Read the flat pattern');
+    expect(toolTitle('export', { format: 'dxf', flat: true }, '/ws')).toBe('Export the flat pattern');
+    expect(toolTitle('export', { format: 'dxf' }, '/ws')).toBe('Export shapes');
+    expect(toolTitle('export', { format: 'dxf', output: 'flat-pattern' }, '/ws')).toBe('Export the flat pattern');
+    expect(toolTitle('export', { format: 'json', output: '@acme/nest:sheets' }, '/ws')).toBe('Export: @acme/nest:sheets');
+    expect(toolKind('list_outputs')).toBe('read');
+    expect(toolTitle('list_outputs', {}, '/ws')).toBe('List the outputs');
+  });
+
+  it('titles a provider query as a read, naming the provider', () => {
+    expect(toolKind('query')).toBe('read');
+    expect([needsApproval('query', 'ask'), needsApproval('query', 'auto-edits')]).toEqual([false, false]);
+    expect(toolTitle('query', { provider: 'flat-patterns' }, '/ws')).toBe('Ask the engine: flat-patterns');
+    expect(toolTitle('query', {}, '/ws')).toBe('Ask the engine');
+  });
+
+  it('titles the html view tools as session edits, naming the page', () => {
+    expect([toolKind('show_html'), toolKind('close_html')]).toEqual(['edit', 'edit']);
+    expect([needsApproval('show_html', 'ask'), needsApproval('show_html', 'auto-edits'), canAllowForSession('show_html')]).toEqual([true, false, true]);
+    expect(toolTitle('show_html', { html: '<p/>', title: '  Bill of\n materials ' }, '/ws')).toBe('Show a page: Bill of materials');
+    expect(toolTitle('show_html', { path: '/ws/reports/bom.html' }, '/ws')).toBe('Show a page: reports/bom.html');
+    expect(toolTitle('show_html', { html: '<p/>' }, '/ws')).toBe('Show a page');
+    expect(toolTitle('show_html', { html: '<p/>', title: 'x'.repeat(200) }, '/ws')).toBe(`Show a page: ${'x'.repeat(79)}…`);
+    expect(toolTitle('close_html', { id: 'a1' }, '/ws')).toBe('Close a page');
+    expect(toolTitle('close_html', {}, '/ws')).toBe('Close every page');
+  });
+
+  it('titles the materials list as a read', () => {
+    expect(toolKind('list_materials')).toBe('read');
+    expect(toolTitle('list_materials', {}, '/ws')).toBe('List materials');
+  });
+
   it('asks per class and permission mode (§12.1), for every tool', () => {
     const expected: Record<string, [ask: boolean, autoEdits: boolean, sessionOffered: boolean]> = {
       'read-docs': [false, false, false],

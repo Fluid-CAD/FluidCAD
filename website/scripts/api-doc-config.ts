@@ -1,4 +1,4 @@
-export type FeatureCategory = '2d' | '3d' | 'transforms' | 'utilities' | 'assembly';
+export type FeatureCategory = '2d' | '3d' | 'transforms' | 'utilities' | 'assembly' | 'sheet-metal';
 
 export interface FeatureEntry {
   name: string;
@@ -65,6 +65,7 @@ export const categoryLabels: Record<FeatureCategory, string> = {
   'transforms': 'Transforms',
   'utilities': 'Utilities',
   'assembly': 'Parts & Assemblies',
+  'sheet-metal': 'Sheet Metal',
 };
 
 export const categoryPositions: Record<FeatureCategory, number> = {
@@ -73,9 +74,23 @@ export const categoryPositions: Record<FeatureCategory, number> = {
   'transforms': 3,
   'utilities': 4,
   'assembly': 5,
+  'sheet-metal': 6,
 };
 
 export const features: FeatureEntry[] = [
+  // Sheet metal (fluidcad/sheet-metal)
+  { name: 'sheetMetal', displayName: 'sheetMetal', category: 'sheet-metal', sourceFile: 'core/sheet-metal/sheet-metal.ts', interfaceName: 'SheetMetalFunction', returnType: 'ISheetMetalRules', relatedGuide: '/docs/sheet-metal/introduction', sidebarPosition: 1 },
+  { name: 'tab', displayName: 'tab', category: 'sheet-metal', sourceFile: 'core/sheet-metal/tab.ts', interfaceName: 'TabFunction', returnType: 'ITab', relatedGuide: '/docs/sheet-metal/tab', sidebarPosition: 2 },
+  { name: 'flange', displayName: 'flange', category: 'sheet-metal', sourceFile: 'core/sheet-metal/flange.ts', interfaceName: 'FlangeFunction', returnType: 'IFlange', relatedGuide: '/docs/sheet-metal/flange', sidebarPosition: 3 },
+  { name: 'contourFlange', displayName: 'contourFlange', category: 'sheet-metal', sourceFile: 'core/sheet-metal/contour-flange.ts', interfaceName: 'ContourFlangeFunction', returnType: 'IContourFlange', relatedGuide: '/docs/sheet-metal/contour-flange', sidebarPosition: 4 },
+  { name: 'bend', displayName: 'bend', category: 'sheet-metal', sourceFile: 'core/sheet-metal/bend.ts', interfaceName: 'BendFunction', returnType: 'IBend', relatedGuide: '/docs/sheet-metal/bend', sidebarPosition: 5 },
+  { name: 'hem', displayName: 'hem', category: 'sheet-metal', sourceFile: 'core/sheet-metal/hem.ts', interfaceName: 'HemFunction', returnType: 'IHem', relatedGuide: '/docs/sheet-metal/hem', sidebarPosition: 6 },
+  { name: 'cutout', displayName: 'cutout', category: 'sheet-metal', sourceFile: 'core/sheet-metal/cutout.ts', interfaceName: 'CutoutFunction', returnType: 'ICutout', relatedGuide: '/docs/sheet-metal/cutout', sidebarPosition: 7 },
+  { name: 'unbend', displayName: 'unbend', category: 'sheet-metal', sourceFile: 'core/sheet-metal/unbend.ts', interfaceName: 'UnbendFunction', returnType: 'IUnbend', relatedGuide: '/docs/sheet-metal/unbend-rebend', sidebarPosition: 8 },
+  { name: 'rebend', displayName: 'rebend', category: 'sheet-metal', sourceFile: 'core/sheet-metal/rebend.ts', interfaceName: 'RebendFunction', returnType: 'IRebend', relatedGuide: '/docs/sheet-metal/unbend-rebend', sidebarPosition: 9 },
+  { name: 'jog', displayName: 'jog', category: 'sheet-metal', sourceFile: 'core/sheet-metal/jog.ts', interfaceName: 'JogFunction', returnType: 'IJog', relatedGuide: '/docs/sheet-metal/jog', sidebarPosition: 10 },
+  { name: 'loftedFlange', displayName: 'loftedFlange', category: 'sheet-metal', sourceFile: 'core/sheet-metal/lofted-flange.ts', interfaceName: 'LoftedFlangeFunction', returnType: 'ILoftedFlange', relatedGuide: '/docs/sheet-metal/lofted-flange', sidebarPosition: 11 },
+
   // 2D Sketching — Basic Geometry
   { name: 'line', displayName: 'line', category: '2d', sourceFile: 'core/2d/line.ts', interfaceName: 'LineFunction', returnType: 'ISolvedLine', relatedGuide: '/docs/sketching/introduction', sidebarPosition: 1 },
   { name: 'arc', displayName: 'arc', category: '2d', sourceFile: 'core/2d/arc.ts', interfaceName: 'ArcFunction', returnType: 'ISolvedArc', sidebarPosition: 2 },
@@ -204,6 +219,17 @@ export const types: TypeEntry[] = [
   { name: 'IOffsetSurface', displayName: 'OffsetSurface', sourceFile: 'core/interfaces.ts', extendsType: 'ISurfaceResult', sidebarPosition: 12.797 },
   { name: 'IFill', displayName: 'Fill', sourceFile: 'core/interfaces.ts', extendsType: 'ISurfaceResult', sidebarPosition: 12.798 },
   { name: 'IDeleteFace', displayName: 'DeleteFace', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.799 },
+  { name: 'ISheetMetalRules', displayName: 'SheetMetalRules', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.7995 },
+  { name: 'ITab', displayName: 'Tab', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.7996 },
+  { name: 'IFlange', displayName: 'Flange', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.7997 },
+  { name: 'IContourFlange', displayName: 'ContourFlange', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.79965 },
+  { name: 'IBend', displayName: 'Bend', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.79967 },
+  { name: 'IHem', displayName: 'Hem', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.799675 },
+  { name: 'ICutout', displayName: 'Cutout', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.799677 },
+  { name: 'IUnbend', displayName: 'Unbend', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.799678 },
+  { name: 'IRebend', displayName: 'Rebend', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.799679 },
+  { name: 'IJog', displayName: 'Jog', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.7996795 },
+  { name: 'ILoftedFlange', displayName: 'LoftedFlange', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.7996797 },
   { name: 'IHole', displayName: 'Hole', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.8 },
   { name: 'IText', displayName: 'Text', sourceFile: 'core/interfaces.ts', extendsType: 'IExtrudableGeometry', sidebarPosition: 17.5 },
   { name: 'IOffset', displayName: 'Offset', sourceFile: 'core/interfaces.ts', extendsType: 'IExtrudableGeometry', sidebarPosition: 32 },
@@ -391,6 +417,17 @@ export const typeDisplayNameMap: Record<string, string> = {
   'IOffsetSurface': 'OffsetSurface',
   'IFill': 'Fill',
   'IDeleteFace': 'DeleteFace',
+  'ISheetMetalRules': 'SheetMetalRules',
+  'ITab': 'Tab',
+  'IFlange': 'Flange',
+  'IContourFlange': 'ContourFlange',
+  'IBend': 'Bend',
+  'IHem': 'Hem',
+  'ICutout': 'Cutout',
+  'IUnbend': 'Unbend',
+  'IRebend': 'Rebend',
+  'IJog': 'Jog',
+  'ILoftedFlange': 'LoftedFlange',
   'IHole': 'Hole',
   'IText': 'Text',
   'IOffset': 'Offset',

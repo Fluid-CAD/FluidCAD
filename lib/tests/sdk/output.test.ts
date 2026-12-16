@@ -1,0 +1,413 @@
+// Outputs write a kind of file from a rendered scene, out of a provider's
+// answer, through one run path (Outputs.run, SceneManager.runOutput), and
+// are listed as plain data for the Export dialog, the CLI and MCP
+// (`GET /api/outputs`). The flat pattern is the first: its files are the
+// ones `exportFlatPattern` has always written. The scenes here are real
+// renders through the manager.
+
+import { describe, it, expect, afterEach, vi } from "vitest";
+import { setupOC, render } from "../setup.js";
+import { getSceneManager } from "../../scene-manager.js";
+import type { Scene } from "../../rendering/scene.js";
+import sketch from "../../core/sketch.js";
+import extrude from "../../core/extrude.js";
+import sheetMetal from "../../core/sheet-metal/sheet-metal.js";
+import tab from "../../core/sheet-metal/tab.js";
+import flange from "../../core/sheet-metal/flange.js";
+import { testRect } from "../helpers/profiles.js";
+import { viewerFaceIndex } from "../helpers/sheet-metal-fixtures.js";
+import { BuildError } from "../../common/build-error.js";
+import { FileExport } from "../../io/file-export.js";
+import { FlatLayers } from "../../io/drawing/flat-layers.js";
+import { FlatPatterns } from "../../features/sheet-metal/flat-pattern-service.js";
+import { FlatPatternViews } from "../../features/sheet-metal/flat-pattern-view.js";
+import { FlatPattern } from "../../oc/sheet-metal/flat-pattern.js";
+import { flatPatternOutput } from "../../features/sheet-metal/flat-pattern-output.js";
+import { defineProvider, ProviderArgsError, type ProviderContext } from "../../sdk/provider.js";
+import { Providers } from "../../sdk/provider-registry.js";
+import { defineOutput, Output, OutputRefusal, UnknownOutputError, type OutputSpec } from "../../sdk/output.js";
+import { Outputs } from "../../sdk/output-registry.js";
+
+/** A rendered box, in a scene of its own. */
+function renderBox(depth: number): Scene {
+  const scene = getSceneManager().startScene();
+  sketch("xy", () => {
+    testRect(40, 20);
+  });
+  extrude(depth);
+  render();
+  return scene;
+}
+
+/** The L of the flat export tests: a tab 50 × 40, a flange 30 high on its short edge. */
+function renderL(): Scene {
+  sheetMetal(2);
+  const base = tab(sketch("xy", () => { testRect(50, 40); })) as any;
+  flange(30, base.endEdges(0));
+  return render();
+}
+
+type Answer = { objects: number; unit: string; args: unknown };
+
+/** A provider that counts its computes. */
+function counting(id: string, args?: (raw: unknown) => unknown) {
+  const compute = vi.fn(({ scene, unit }: ProviderContext, read: unknown): Answer => ({ objects: scene.getAllSceneObjects().length, unit, args: read }));
+  const provider = defineProvider<unknown, Answer>({ id, compute, ...(args ? { args } : {}) });
+  return { provider, compute };
+}
+
+/** An output that writes what it was given as JSON, one file. */
+function echo(id: string, from: ReturnType<typeof counting>["provider"], extra: Partial<OutputSpec<any, any>> = {}) {
+  const write = vi.fn((data: unknown, options: unknown, format: string, context: { args: unknown; baseName: string; unit: string }) => ({
+    files: [{ fileName: `${context.baseName}.${format}`, data: JSON.stringify({ data, options, args: context.args, unit: context.unit }), mime: 'application/json' }],
+    warnings: ['a note', ''],
+    info: { written: 1 },
+  }));
+  const output = defineOutput<any, any>({ id, title: 'Echo', formats: ['json', 'txt'], from, write, ...extra });
+  return { output, write };
+}
+
+describe("outputs", () => {
+  setupOC();
+
+  // The registries are the process's: every provider and output a test registers goes when it ends.
+  const unregisters: (() => void)[] = [];
+  function registered<T extends { id: string }>(item: T): T {
+    unregisters.push(item instanceof Output ? Outputs.register(item) : Providers.register(item as any));
+    return item;
+  }
+
+  afterEach(() => {
+    while (unregisters.length > 0) {
+      unregisters.pop()!();
+    }
+    vi.restoreAllMocks();
+  });
+
+  it("refuses a spec that cannot work, naming the field", () => {
+    const { provider } = counting("test-define");
+    const write = () => ({ files: [] });
+    const base = { id: 'test-out', title: 'Test', formats: ['json'], from: provider, write };
+    expect(() => defineOutput(null as any)).toThrow(/describes the output/);
+    expect(() => defineOutput({ ...base, id: 'two words' })).toThrow("'id' must be a name without spaces");
+    expect(() => defineOutput({ ...base, formt: ['json'] } as any)).toThrow("output 'test-out': 'formt' is not a field of an output");
+    expect(() => defineOutput({ ...base, title: ' ' })).toThrow("'title' must be the words a dialog calls it");
+    expect(() => defineOutput({ ...base, formats: [] })).toThrow("'formats' must list the formats it writes");
+    expect(() => defineOutput({ ...base, formats: ['DXF'] })).toThrow("'formats' must list the formats it writes");
+    expect(() => defineOutput({ ...base, from: { id: 'x' } as any })).toThrow("'from' must be the provider it writes from");
+    expect(() => defineOutput({ ...base, write: undefined as any })).toThrow("'write' must be a function");
+    expect(() => defineOutput({ ...base, scenes: ['sheet'] as any })).toThrow("'scenes' must list one or both of part, assembly");
+    expect(() => defineOutput({ ...base, options: { page: { type: 'number', formats: ['svg'] } } })).toThrow("option 'page': 'formats' must list some of the output's formats (json)");
+    expect(() => defineOutput({ ...base, options: { face: { picker: 'face' } } })).toThrow("option 'face' is a picker");
+    expect(() => defineOutput({ ...base, options: { depth: { type: 'length', colour: 3 } as any } })).toThrow(/unknown field 'colour'/);
+    expect(() => defineOutput({ ...base, options: { layers: { type: 'layer-table', table: { defaults: [{ kind: 'cut' }], labels: {} } } as any } }))
+      .toThrow("option 'layers': 'table' must be a layer table");
+  });
+
+  it("lists every output as plain data, by id: typed-in options as a feature's snapshot lists them, a layer table as its rows", () => {
+    const { provider } = counting("test-list");
+    registered(provider);
+    const table = { defaults: [{ kind: 'cut', name: 'CUT', color: 1, lineType: 'continuous' as const, export: true }], labels: { cut: 'Cut line' } };
+    registered(echo('test-b', provider, {
+      description: 'Writes it twice.',
+      scenes: ['assembly'],
+      options: {
+        twice: { type: 'boolean', description: 'Write it twice.' },
+        gap: { type: 'length', default: 2, min: 0, formats: ['txt'] },
+        layers: { type: 'layer-table', table, label: 'Layers' },
+      },
+    }).output);
+    registered(echo('test-a', provider).output);
+
+    const listed = Outputs.list().filter(output => output.id.startsWith('test-'));
+    expect(listed.map(output => output.id)).toEqual(['test-a', 'test-b']);
+    expect(JSON.parse(JSON.stringify(listed))).toEqual(listed);
+    expect(listed[0]).toEqual({ id: 'test-a', title: 'Echo', formats: ['json', 'txt'], from: 'test-list', options: {}, scenes: ['part', 'assembly'] });
+    expect(listed[1]).toEqual({
+      id: 'test-b',
+      title: 'Echo',
+      description: 'Writes it twice.',
+      formats: ['json', 'txt'],
+      from: 'test-list',
+      scenes: ['assembly'],
+      options: {
+        twice: { type: 'boolean', description: 'Write it twice.', default: false, label: 'Twice' },
+        gap: { type: 'length', default: 2, min: 0, label: 'Gap', formats: ['txt'] },
+        layers: {
+          type: 'layer-table',
+          label: 'Layers',
+          rows: [{ kind: 'cut', name: 'CUT', color: 1, lineType: 'continuous', export: true, label: 'Cut line' }],
+          lineTypes: ['continuous', 'dashed', 'chain'],
+        },
+      },
+    });
+    // The rows a listing gives are a table again, for the CLI's --layer.
+    expect(FlatLayers.tableOf((listed[1].options.layers as any).rows)).toEqual(table);
+  });
+
+  it("refuses a second output under an id already taken; the same one again is harmless", () => {
+    const { provider } = counting("test-taken");
+    const first = echo('test-taken', provider).output;
+    registered(first);
+    expect(() => Outputs.register(first)).not.toThrow();
+    expect(() => Outputs.register(echo('test-taken', provider).output)).toThrow('An output "test-taken" is registered already');
+  });
+
+  it("runs an output from its provider's answer: the arguments read, the provider asked once per scene and arguments, the options as the request set them", () => {
+    const { provider, compute } = counting("test-run");
+    registered(provider);
+    const { output, write } = echo('test-run', provider, {
+      args: raw => ({ n: (raw as { n?: number } | undefined)?.n ?? 1 }),
+      query: args => ({ size: (args as { n: number }).n * 10 }),
+      options: { twice: { type: 'boolean' }, gap: { type: 'length', default: 2 } },
+    });
+    registered(output);
+    const scene = renderBox(10);
+
+    const first = Outputs.run(scene, 'mm', 'test-run', { format: 'json', args: { n: 3 }, options: { twice: true, gap: null }, baseName: 'box' });
+    expect(first.files).toHaveLength(1);
+    expect(first.files[0]).toMatchObject({ fileName: 'box.json', mime: 'application/json' });
+    expect(JSON.parse(first.files[0].data as string)).toEqual({
+      data: { objects: scene.getAllSceneObjects().length, unit: 'mm', args: { size: 30 } },
+      options: { twice: true },
+      args: { n: 3 },
+      unit: 'mm',
+    });
+    expect(first.warnings).toEqual(['a note']);
+    expect(first.info).toEqual({ written: 1 });
+    expect(write.mock.calls[0][2]).toBe('json');
+    expect(write.mock.calls[0][3]).toMatchObject({ scene, unit: 'mm', baseName: 'box' });
+
+    // The same arguments again, in another format: the provider's answer is the one it gave.
+    Outputs.run(scene, 'mm', 'test-run', { format: 'txt', args: { n: 3 }, baseName: 'box' });
+    expect(compute).toHaveBeenCalledTimes(1);
+    Outputs.run(scene, 'mm', 'test-run', { format: 'txt', args: { n: 4 }, baseName: 'box' });
+    expect(compute).toHaveBeenCalledTimes(2);
+    // A new render computes again.
+    Outputs.run(renderBox(12), 'mm', 'test-run', { format: 'txt', args: { n: 3 }, baseName: 'box' });
+    expect(compute).toHaveBeenCalledTimes(3);
+  });
+
+  it("refuses an unknown id with the ids there are, a format the output does not write, and a scene it does not write from", () => {
+    const { provider } = counting("test-refuse");
+    registered(provider);
+    registered(echo('test-refuse', provider, { scenes: ['assembly'] }).output);
+    registered(echo('test-refuse-part', provider).output);
+    const scene = renderBox(10);
+
+    const unknown = (() => { try { Outputs.run(scene, 'mm', 'test-nothing', { format: 'json', baseName: 'b' }); } catch (error) { return error; } })();
+    expect(unknown).toBeInstanceOf(UnknownOutputError);
+    expect((unknown as UnknownOutputError).name).toBe('UnknownOutputError');
+    expect((unknown as UnknownOutputError).known).toEqual(expect.arrayContaining(['flat-pattern', 'test-refuse', 'test-refuse-part']));
+    expect((unknown as Error).message).toMatch(/^No output "test-nothing"\. The outputs are: .*flat-pattern/);
+
+    const refusal = (format: string, id = 'test-refuse-part') => {
+      try {
+        Outputs.run(scene, 'mm', id, { format, baseName: 'b' });
+      } catch (error) {
+        return error as OutputRefusal;
+      }
+      throw new Error('not refused');
+    };
+    expect(refusal('dxf')).toMatchObject({ name: 'OutputRefusal', status: 400, message: 'Echo (test-refuse-part) is written as JSON or TXT: format must be "json" or "txt".' });
+    expect(refusal('json', 'test-refuse')).toMatchObject({ status: 422, message: 'Echo (test-refuse) is written from an assembly, not from a part.' });
+  });
+
+  it("refuses options it does not have, a value its declaration refuses, an option for another format, and a layer table that cannot be used", () => {
+    const { provider } = counting("test-options");
+    registered(provider);
+    const { output, write } = echo('test-options', provider, {
+      options: {
+        twice: { type: 'boolean' },
+        gap: { type: 'length', min: 0, formats: ['txt'] },
+        layers: { type: 'layer-table', table: FlatLayers.TABLE },
+      },
+    });
+    registered(output);
+    const scene = renderBox(10);
+    const run = (format: string, options: unknown) => () => Outputs.run(scene, 'mm', 'test-options', { format, options, baseName: 'b' });
+
+    expect(run('json', [1])).toThrow('options must be an object of test-options\'s options by name.');
+    expect(run('json', { twise: true })).toThrow('test-options has no option "twise": its options are twice, gap, layers.');
+    expect(run('json', { twice: 'yes' })).toThrow("test-options: 'twice' must be true or false, got 'yes'");
+    expect(run('json', { gap: 1 })).toThrow('gap applies to TXT only, not to JSON.');
+    expect(run('txt', { gap: -1 })).toThrow("test-options: 'gap' must be at least 0, got -1");
+    expect(run('json', { layers: { etch: { color: 3 } } })).toThrow('layers: Unknown kind of line "etch": the rows are outer, inner, bend-up, bend-down, bend-extent.');
+    expect(write).not.toHaveBeenCalled();
+    expect(() => run('txt', { twice: false, gap: 0, layers: { outer: { color: 6 } } })()).not.toThrow();
+    expect(write.mock.calls[0][1]).toEqual({ twice: false, gap: 0, layers: { outer: { color: 6 } } });
+  });
+
+  it("passes the provider's refusal of the arguments on as a 400, keeping the parts it names, and what the engine refuses to build as a 422", () => {
+    const { provider } = counting("test-args", raw => {
+      if (raw !== undefined) {
+        throw new ProviderArgsError('No part "Lid".', { cause: Object.assign(new Error('No part "Lid".'), { parts: ['Tray'] }) });
+      }
+      return raw;
+    });
+    registered(provider);
+    registered(echo('test-args', provider).output);
+    registered(echo('test-build', provider, { write: () => { throw new BuildError('Nothing to export.', 'Pick a solid.'); } }).output);
+    const scene = renderBox(10);
+
+    let refused: unknown;
+    try {
+      Outputs.run(scene, 'mm', 'test-args', { format: 'json', args: { part: 'Lid' }, baseName: 'b' });
+    } catch (error) {
+      refused = error;
+    }
+    expect(refused).toBeInstanceOf(OutputRefusal);
+    expect(refused).toMatchObject({ status: 400, message: 'No part "Lid".', details: { parts: ['Tray'] } });
+    expect(() => Outputs.run(scene, 'mm', 'test-build', { format: 'json', baseName: 'b' })).toThrow(expect.objectContaining({ name: 'OutputRefusal', status: 422, message: 'Nothing to export.\nHint: Pick a solid.' }));
+  });
+
+  it("refuses an answer with no file, or a file without a name, a content or a media type", () => {
+    const { provider } = counting("test-files");
+    registered(provider);
+    registered(echo('test-none', provider, { write: () => ({ files: [] }) }).output);
+    registered(echo('test-nameless', provider, { write: () => ({ files: [{ fileName: '', data: 'x', mime: 'text/plain' }] }) }).output);
+    const scene = renderBox(10);
+    expect(() => Outputs.run(scene, 'mm', 'test-none', { format: 'json', baseName: 'b' })).toThrow('Output "test-none" wrote no file');
+    expect(() => Outputs.run(scene, 'mm', 'test-nameless', { format: 'json', baseName: 'b' })).toThrow('wrote a file without a name, a content or a media type');
+  });
+
+  it("SceneManager.runOutput answers with the files, or with why: an unknown id is a 400 naming the outputs there are", () => {
+    const { provider } = counting("test-manager");
+    registered(provider);
+    registered(echo('test-manager', provider).output);
+    const scene = renderBox(10);
+    const manager = getSceneManager();
+
+    expect(manager.outputs().map(output => output.id)).toEqual(expect.arrayContaining(['flat-pattern', 'test-manager']));
+    const written = manager.runOutput(scene, 'test-manager', { format: 'txt', baseName: 'box' });
+    expect(written).toMatchObject({ ok: true, files: [{ fileName: 'box.txt' }], warnings: ['a note'], info: { written: 1 } });
+    const inches = manager.runOutput(scene, 'test-manager', { format: 'txt', baseName: 'box', unit: 'in' });
+    expect(JSON.parse((inches as any).files[0].data).unit).toBe('in');
+
+    const unknown = manager.runOutput(scene, 'test-nothing', { format: 'txt', baseName: 'box' });
+    expect(unknown).toMatchObject({ ok: false, status: 400, details: { outputs: expect.arrayContaining(['flat-pattern', 'test-manager']) } });
+    expect(manager.runOutput(scene, 'test-manager', { format: 'dxf', baseName: 'box' })).toEqual({
+      ok: false, status: 400, reason: 'Echo (test-manager) is written as JSON or TXT: format must be "json" or "txt".',
+    });
+  });
+});
+
+describe("the flat-pattern output", () => {
+  setupOC();
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    FlatPattern.clearCache();
+  });
+
+  it("is listed with its formats, the scenes it writes from and its options: the layer table, bendLines and the SVG page", () => {
+    const listed = getSceneManager().outputs().find(output => output.id === 'flat-pattern');
+    expect(listed).toEqual({
+      id: 'flat-pattern',
+      title: 'Flat pattern',
+      description: expect.any(String),
+      formats: ['dxf', 'svg'],
+      from: 'flat-patterns',
+      scenes: ['part'],
+      options: {
+        layers: {
+          type: 'layer-table',
+          label: 'Layers',
+          description: expect.any(String),
+          rows: FlatLayers.DEFAULTS.map(row => ({ ...row, label: FlatLayers.LABELS[row.kind] })),
+          lineTypes: ['continuous', 'dashed', 'chain'],
+        },
+        bendLines: { type: 'boolean', default: true, label: 'Bend lines', description: expect.any(String) },
+        strokeWidth: { type: 'number', default: 0.25, min: 0, suffix: 'mm', label: 'Stroke width', description: expect.any(String), formats: ['svg'] },
+        margin: { type: 'number', default: 5, min: 0, suffix: 'mm', label: 'Margin', description: expect.any(String), formats: ['svg'] },
+      },
+    });
+    expect(FlatLayers.tableOf((listed!.options.layers as any).rows)).toEqual(FlatLayers.TABLE);
+  });
+
+  it("writes the file FileExport.exportFlat writes, from the flat-patterns provider's answer the pane already asked for", () => {
+    const scene = renderL();
+    const manager = getSceneManager();
+    const views = vi.spyOn(FlatPatternViews, 'of');
+    manager.flatPatterns(scene);
+    expect(views).toHaveBeenCalledTimes(1);
+
+    const [part] = FlatPatterns.of(scene);
+    for (const format of ['dxf', 'svg'] as const) {
+      const outcome = manager.runOutput(scene, flatPatternOutput.id, { format, baseName: 'model' });
+      const expected = FileExport.exportFlat(part.pattern!, { format, unit: 'mm', layers: {} }, `model-flat.${format}`);
+      expect(outcome).toEqual({
+        ok: true,
+        files: [{ fileName: `model-flat.${format}`, data: expected.data, mime: format === 'dxf' ? 'image/vnd.dxf' : 'image/svg+xml' }],
+        warnings: expected.warnings ?? [],
+        info: { part: part.label },
+      });
+      // The same file exportFlatPattern writes.
+      expect((manager.exportFlatPattern(scene, { format, baseName: 'model' }) as { data: string }).data).toBe(expected.data);
+    }
+    // Every run asked the provider for the faces the pane asked for: answered from its cache.
+    expect(views).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes the part, the face on the bench, the layer table and the SVG page as exportFlatPattern takes them", () => {
+    const scene = renderL();
+    const manager = getSceneManager();
+    const [part] = FlatPatterns.of(scene);
+    const run = (request: { format: 'dxf' | 'svg'; args?: unknown; options?: unknown }) =>
+      (manager.runOutput(scene, 'flat-pattern', { ...request, baseName: 'model' }) as { files: { data: string }[] }).files[0].data;
+    const old = (request: Record<string, unknown>) =>
+      (manager.exportFlatPattern(scene, { format: 'dxf', baseName: 'model', ...request } as any) as { data: string }).data;
+
+    expect(run({ format: 'dxf', args: { part: part.label } })).toBe(old({ part: part.label }));
+    expect(run({ format: 'dxf', args: { part: ` ${part.solid.id} ` } })).toBe(old({}));
+    const layers = { outer: { name: 'CUT', color: 6 }, 'bend-extent': { export: true } };
+    expect(run({ format: 'dxf', options: { layers } })).toBe(old({ layers }));
+    expect(run({ format: 'svg', options: { strokeWidth: 0.5, margin: 0 } }))
+      .toBe((manager.exportFlatPattern(scene, { format: 'svg', baseName: 'model', svg: { strokeWidth: 0.5, margin: 0 } }) as { data: string }).data);
+    // The tab's top face on the bench: the blank turned over, as exportFlatPattern turns it.
+    const top = { face: viewerFaceIndex(part.solid, part.model.walls[0].facesB[0]) };
+    expect(run({ format: 'dxf', args: { fixed: top } })).toBe(old({ fixed: top }));
+    expect(run({ format: 'dxf', args: { fixed: top } })).not.toBe(old({}));
+  });
+
+  it("bendLines over the layer table: false leaves both bend lines out, true writes them where the table left them out", () => {
+    const scene = renderL();
+    const manager = getSceneManager();
+    const dxf = (options: unknown) => (manager.runOutput(scene, 'flat-pattern', { format: 'dxf', options, baseName: 'model' }) as { files: { data: string }[] }).files[0].data;
+    const bendLayers = (text: string) => ['BEND_UP', 'BEND_DOWN'].filter(layer => text.split(/\r?\n/).some((line, i, all) => line === layer && all[i - 1]?.trim() === '8'));
+
+    expect(bendLayers(dxf({}))).toEqual(['BEND_UP']);
+    expect(bendLayers(dxf({ bendLines: false }))).toEqual([]);
+    const off = { 'bend-up': { export: false }, 'bend-down': { export: false } };
+    expect(bendLayers(dxf({ layers: off }))).toEqual([]);
+    expect(dxf({ layers: off, bendLines: true })).toBe(dxf({}));
+    expect(FlatLayers.withBendLines({ 'bend-up': { color: 3 } }, false)).toEqual({ 'bend-up': { color: 3, export: false }, 'bend-down': { export: false } });
+  });
+
+  it("refuses arguments and options it cannot use, a scene with no sheet metal part, and an assembly's scene", () => {
+    const scene = renderL();
+    const manager = getSceneManager();
+    const refusal = (request: { format: string; args?: unknown; options?: unknown }, on = scene) => {
+      const outcome = manager.runOutput(on, 'flat-pattern', { ...request, baseName: 'model' });
+      return outcome.ok === false ? { status: outcome.status, reason: outcome.reason, ...(outcome.details ? { details: outcome.details } : {}) } : null;
+    };
+    expect(refusal({ format: 'step' })).toEqual({ status: 400, reason: 'Flat pattern (flat-pattern) is written as DXF or SVG: format must be "dxf" or "svg".' });
+    expect(refusal({ format: 'dxf', args: { part: '' } })).toEqual({ status: 400, reason: 'part must be a sheet metal part\'s shape id or name.' });
+    expect(refusal({ format: 'dxf', args: { face: 3 } })).toEqual({
+      status: 400, reason: 'face is not an argument of flat-pattern: it takes part (a sheet metal part\'s shape id or name) and fixed (the face on the bench).',
+    });
+    expect(refusal({ format: 'dxf', args: { fixed: [{ face: 4 }] } })).toEqual({ status: 400, reason: 'fixed: a face is { part, face } or { statement, wall, side }.' });
+    expect(refusal({ format: 'dxf', args: { part: 'Lid' } })).toEqual({ status: 400, reason: expect.stringMatching(/^No sheet metal part "Lid"\. The parts are: /), details: { parts: [expect.any(String)] } });
+    expect(refusal({ format: 'dxf', args: { fixed: { face: 400 } } })).toMatchObject({ status: 400, reason: expect.stringMatching(/^Face 400 is not a face of /) });
+    expect(refusal({ format: 'dxf', options: { strokeWidth: 0.5 } })).toEqual({ status: 400, reason: 'strokeWidth applies to SVG only, not to DXF.' });
+    expect(refusal({ format: 'svg', options: { strokeWidth: 0 } })).toEqual({ status: 400, reason: 'strokeWidth must be a number of millimetres greater than 0.' });
+    expect(refusal({ format: 'dxf', options: { layers: { outer: { lineType: 'dotted' } } } })).toEqual({
+      status: 400, reason: 'layers: Outer outline: the line type is one of continuous, dashed, chain; got dotted.',
+    });
+    expect(refusal({ format: 'dxf' }, renderBox(5))).toEqual({ status: 400, reason: 'This model has no sheet metal part to unfold.' });
+
+    const assembly = getSceneManager().startAssemblyScene();
+    render();
+    expect(refusal({ format: 'dxf' }, assembly)).toEqual({ status: 422, reason: 'Flat pattern (flat-pattern) is written from a part, not from an assembly.' });
+  });
+});

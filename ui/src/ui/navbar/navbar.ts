@@ -69,6 +69,8 @@ export class Navbar {
   private layout: Map<HTMLElement, string | null> | null = null;
   /** A feature edit session owns the view — see {@link freeze}. */
   private frozen = false;
+  /** Where the tools covering the bar's own sit ({@link cover}), before the groups' track. */
+  private readonly coverHost: HTMLDivElement;
 
   constructor(container: HTMLElement) {
     this.el = document.createElement('div');
@@ -87,7 +89,30 @@ export class Navbar {
         e.preventDefault();
       }
     });
+    this.coverHost = document.createElement('div');
+    this.coverHost.dataset.ref = 'navbar-cover';
+    this.coverHost.className = 'hidden flex items-center gap-0.5 shrink-0';
+    this.el.appendChild(this.coverHost);
     this.scroller = new ToolbarScroller(this.el);
+  }
+
+  /**
+   * Show `tools` on the bar in place of every group of its own, whatever the
+   * mode, an exclusive group or a freeze says: a document's page in the
+   * model's place shows its own buttons only. The groups stay as their
+   * owners set them underneath, out of sight (so Quick Find offers none of
+   * them meanwhile), and null gives the bar back to them as they stand then.
+   */
+  cover(tools: HTMLElement | null): void {
+    this.coverHost.replaceChildren(...(tools ? [tools] : []));
+    this.coverHost.classList.toggle('hidden', tools === null);
+    this.scroller.track.classList.toggle('hidden', tools !== null);
+    this.scroller.refresh();
+  }
+
+  /** Whether {@link cover} has tools on the bar in place of its own. */
+  get isCovered(): boolean {
+    return !this.coverHost.classList.contains('hidden');
   }
 
   /**

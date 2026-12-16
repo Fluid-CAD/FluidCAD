@@ -186,6 +186,8 @@ export class OperandSlotControl {
   private readonly sketchEntities: boolean;
   /** The row picks entities of sketches always, whatever {@link setEntityPicking} is told. */
   private readonly alwaysEntities: boolean;
+  /** Edit mode: a kept element that resolves to one pick reads as that pick's chip. */
+  private readonly keptAsPicks: boolean;
   /** A click on a sketch's wire is the entity clicked, not the sketch — while the row does not always pick so. */
   private entityToggle = false;
   /** The whole objects the scene offers, and what a click stands for among them. */
@@ -216,8 +218,11 @@ export class OperandSlotControl {
       facesOnly?: boolean;
       /** A curve row where a click on a sketch's wire is always the one entity drawn there, never the sketch. */
       sketchEdges?: boolean;
+      /** Edit mode: a kept element that resolves to one pick reads as that pick's chip. */
+      keptAsPicks?: boolean;
     },
   ) {
+    this.keptAsPicks = opts.keptAsPicks === true;
     this.kind = opts.kind;
     this.prompt = opts.prompt;
     this.ordered = opts.ordered === true;
@@ -787,18 +792,29 @@ export class OperandSlotControl {
     const badge = this.multiple ? undefined : '●';
     if (pick.kind === 'kept') {
       // The element as written; one that names a statement jumps to it.
-      const { text, ref } = this.keepAt(pick);
-      return ref?.kind === 'sketch'
+      const keep = this.keepAt(pick);
+      const { text, ref } = keep;
+      return this.keptChip(keep, ref?.kind === 'sketch'
         ? { label: text, removable: true, line: ref.line, onGoto: () => gotoSource({ filePath: ref.filePath, line: ref.line, column: ref.column }) }
-        : { label: text, removable: true };
+        : { label: text, removable: true });
     }
     return pickChip(pick, { badge });
+  }
+
+  /**
+   * A kept element's chip: on a row whose kept elements read as picks, the
+   * chip of the one pick it resolves to — as a create labels it — with the
+   * element as written for its tooltip; else `written`.
+   */
+  private keptChip(keep: OperandKeep, written: PickSlotChip): PickSlotChip {
+    const own = this.keptAsPicks ? this.resolved(keep) : null;
+    return own?.length === 1 ? { ...pickChip(own[0]), title: keep.text } : written;
   }
 
   private render(): void {
     const chips = this.keeping
       ? (this.keeps ?? []).map((keep): PickSlotChip => this.keepsSelection ? LAST_SELECTION_CHIP
-        : this.multiple ? { label: `Current: ${keep.text}`, title: keep.text, removable: true }
+        : this.multiple ? this.keptChip(keep, { label: `Current: ${keep.text}`, title: keep.text, removable: true })
           : keepChip(keep.text))
       : this.picked.map(pick => this.chipFor(pick));
     this.slot.setChips(chips);

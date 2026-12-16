@@ -41,7 +41,7 @@ See the [guide](/docs/curves/bridge) for detailed usage examples.
 ## Signatures
 
 ```ts
-bridge(from: Vertex | SceneObject, to: Vertex | SceneObject): Bridge
+bridge(from: SceneObject | Vertex, to: SceneObject | Vertex): Bridge
 ```
 
 A smooth curve between two curve ends — closing a gap between two
@@ -69,8 +69,8 @@ used up.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `from` | [Vertex](/docs/api/types/vertex) \| [SceneObject](/docs/api/types/scene-object) | Where the bridge starts: `.start()` or `.end()` of an edge selection or of a curve (`c.end()`, `c.edges(0).start()`, `e.sideEdges(2).end()`), a sketch entity's end (`sk.geometries.l.end()`), or a point (a sketch point, a vertex). |
-| `to` | [Vertex](/docs/api/types/vertex) \| [SceneObject](/docs/api/types/scene-object) | Where it ends: the same kinds as `from`. |
+| `from` | [SceneObject](/docs/api/types/scene-object) \| [Vertex](/docs/api/types/vertex) | Where the bridge starts: `.start()` or `.end()` of an edge selection or of a curve (`c.end()`, `c.edges(0).start()`, `e.sideEdges(2).end()`), a sketch entity's end (`sk.geometries.l.end()`), or a point (a sketch point, a vertex). |
+| `to` | [SceneObject](/docs/api/types/scene-object) \| [Vertex](/docs/api/types/vertex) | Where it ends: the same kinds as `from`. |
 
 ## Examples
 

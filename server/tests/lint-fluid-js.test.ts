@@ -3,6 +3,7 @@ import { CONFIGURATIONS_AFTER_PARAM_MESSAGE, lintFluidJs, listEngineSymbols } fr
 import { CONFIGURATIONS_IN_PARAMS_FILE_MESSAGE } from '../src/global-params/lint.ts';
 import { PartRules } from '../../lib/dist/index.js';
 import * as core from '../../lib/dist/core/index.js';
+import * as sheetMetalModule from '../../lib/dist/core/sheet-metal/index.js';
 
 describe('lintFluidJs', () => {
   it('reports every FluidCAD symbol used without an import', async () => {
@@ -658,5 +659,119 @@ describe('lintFluidJs — the core symbol list', () => {
     const result = await lintFluidJs("const w = param('w', 4);\nunit('in');\n");
     expect(result.missing.map((m) => m.symbol).sort()).toEqual(['param', 'unit']);
     expect(result.diagnostics ?? []).toEqual([]);
+  });
+});
+
+describe('lintFluidJs — the sheet metal module', () => {
+  it('lists every public export of lib/core/sheet-metal/index.ts, and nothing else', () => {
+    const listed = listEngineSymbols()
+      .filter((symbol) => symbol.module === 'fluidcad/sheet-metal')
+      .map((symbol) => symbol.name)
+      .sort();
+    expect(listed).toEqual(Object.keys(sheetMetalModule).sort());
+  });
+
+  it('asks for the import of tab from fluidcad/sheet-metal, beside the rules', async () => {
+    const result = await lintFluidJs('import { sketch } from "fluidcad/core";\nsheetMetal(2);\nsketch("xy", () => {});\ntab();\n');
+    expect(result.missing.map((m) => [m.symbol, m.module])).toEqual([
+      ['sheetMetal', 'fluidcad/sheet-metal'],
+      ['tab', 'fluidcad/sheet-metal'],
+    ]);
+    expect(result.suggestion).toBe('import { sheetMetal, tab } from "fluidcad/sheet-metal";');
+  });
+
+  it('asks for the import of flange from fluidcad/sheet-metal, beside the tab', async () => {
+    const result = await lintFluidJs('import { sheetMetal } from "fluidcad/sheet-metal";\nsheetMetal(2);\nconst tb = tab();\nflange(40, tb.endEdges(1));\n');
+    expect(result.missing.map((m) => [m.symbol, m.module])).toEqual([
+      ['flange', 'fluidcad/sheet-metal'],
+      ['tab', 'fluidcad/sheet-metal'],
+    ]);
+    expect(result.suggestion).toBe('import { flange, tab } from "fluidcad/sheet-metal";');
+  });
+
+  it('asks for the import of contourFlange from fluidcad/sheet-metal', async () => {
+    const result = await lintFluidJs('import { sketch } from "fluidcad/core";\nimport { sheetMetal } from "fluidcad/sheet-metal";\nsheetMetal(2);\nconst s = sketch("xz", () => {});\ncontourFlange(s).distance(120);\n');
+    expect(result.missing.map((m) => [m.symbol, m.module])).toEqual([['contourFlange', 'fluidcad/sheet-metal']]);
+    expect(result.suggestion).toBe('import { contourFlange } from "fluidcad/sheet-metal";');
+  });
+
+  it('asks for the import of bend from fluidcad/sheet-metal, beside the sketch', async () => {
+    const result = await lintFluidJs('import { sheetMetal, tab } from "fluidcad/sheet-metal";\nsheetMetal(2);\nconst tb = tab();\nlet l;\nsketch(tb.endFaces(), () => { l = line([0, 0], [0, 10]); });\nbend(l).angle(45);\n');
+    expect(result.missing.map((m) => [m.symbol, m.module])).toEqual([
+      ['bend', 'fluidcad/sheet-metal'],
+      ['line', 'fluidcad/core'],
+      ['sketch', 'fluidcad/core'],
+    ]);
+    expect(result.suggestion.split('\n').sort()).toEqual([
+      'import { bend } from "fluidcad/sheet-metal";',
+      'import { line, sketch } from "fluidcad/core";',
+    ]);
+  });
+
+  it('asks for the import of hem from fluidcad/sheet-metal, for a hem and for a roll', async () => {
+    const result = await lintFluidJs('import { sheetMetal, tab } from "fluidcad/sheet-metal";\nsheetMetal(2);\nconst tb = tab();\nhem(8, tb.endEdges(1)).type("open").gap(1);\nhem(tb.endEdges(0)).type("rolled").radius(2);\n');
+    expect(result.missing.map((m) => [m.symbol, m.module])).toEqual([['hem', 'fluidcad/sheet-metal']]);
+    expect(result.suggestion).toBe('import { hem } from "fluidcad/sheet-metal";');
+  });
+
+  it('asks for the import of cutout from fluidcad/sheet-metal, for a sketch named and for the last one', async () => {
+    const result = await lintFluidJs('import { sketch } from "fluidcad/core";\nimport { sheetMetal, tab } from "fluidcad/sheet-metal";\nsheetMetal(2);\nconst tb = tab();\nconst s = sketch(tb.endFaces(), () => {});\ncutout(s).extent("near").through("first").scope(tb);\ncutout();\n');
+    expect(result.missing.map((m) => [m.symbol, m.module])).toEqual([['cutout', 'fluidcad/sheet-metal']]);
+    expect(result.suggestion).toBe('import { cutout } from "fluidcad/sheet-metal";');
+  });
+
+  it('asks for the imports of unbend and rebend from fluidcad/sheet-metal, for every bend, picked bends with a fixed face and a named unbend', async () => {
+    const result = await lintFluidJs('import { sheetMetal, tab, flange } from "fluidcad/sheet-metal";\nsheetMetal(2);\nconst tb = tab();\nconst fg = flange(40, tb.endEdges(2));\nconst ub = unbend(fg.bendFaces(0)).fixed(tb.endFaces(0));\nrebend(ub);\nunbend();\nrebend();\n');
+    expect(result.missing.map((m) => [m.symbol, m.module])).toEqual([
+      ['rebend', 'fluidcad/sheet-metal'],
+      ['unbend', 'fluidcad/sheet-metal'],
+    ]);
+    expect(result.suggestion).toBe('import { rebend, unbend } from "fluidcad/sheet-metal";');
+  });
+
+  it('asks for the import of jog from fluidcad/sheet-metal, beside the sketch', async () => {
+    const result = await lintFluidJs('import { sheetMetal, tab } from "fluidcad/sheet-metal";\nsheetMetal(2);\nconst tb = tab();\nlet l;\nsketch(tb.endFaces(), () => { l = line([0, 0], [0, 10]); });\njog(l, 5).measure("outside").fixedLength();\n');
+    expect(result.missing.map((m) => [m.symbol, m.module])).toEqual([
+      ['jog', 'fluidcad/sheet-metal'],
+      ['line', 'fluidcad/core'],
+      ['sketch', 'fluidcad/core'],
+    ]);
+    expect(result.suggestion.split('\n').sort()).toEqual([
+      'import { jog } from "fluidcad/sheet-metal";',
+      'import { line, sketch } from "fluidcad/core";',
+    ]);
+  });
+
+  it('asks for the import of loftedFlange from fluidcad/sheet-metal', async () => {
+    const result = await lintFluidJs('import { sketch, plane } from "fluidcad/core";\nimport { sheetMetal } from "fluidcad/sheet-metal";\nsheetMetal(2);\nconst a = sketch("xy", () => {});\nconst b = sketch(plane("xy", { offset: 80 }), () => {});\nloftedFlange(a, b).rolled().rip([50, 0, 0]);\n');
+    expect(result.missing.map((m) => [m.symbol, m.module])).toEqual([['loftedFlange', 'fluidcad/sheet-metal']]);
+    expect(result.suggestion).toBe('import { loftedFlange } from "fluidcad/sheet-metal";');
+  });
+
+  it('asks for the import of sheetMetal from fluidcad/sheet-metal', async () => {
+    const result = await lintFluidJs('sheetMetal(2).radius(2);\n');
+    expect(result.missing.map((m) => [m.symbol, m.module])).toEqual([['sheetMetal', 'fluidcad/sheet-metal']]);
+    expect(result.suggestion).toBe('import { sheetMetal } from "fluidcad/sheet-metal";');
+  });
+
+  it('groups it apart from the core symbols used beside it', async () => {
+    const result = await lintFluidJs('sheetMetal(2);\nsketch("xy", () => {});\n');
+    expect(result.suggestion.split('\n').sort()).toEqual([
+      'import { sheetMetal } from "fluidcad/sheet-metal";',
+      'import { sketch } from "fluidcad/core";',
+    ]);
+  });
+
+  it('accepts the statement with its import', async () => {
+    const imported = await lintFluidJs('import { sheetMetal } from "fluidcad/sheet-metal";\nsheetMetal(2);\n');
+    expect(imported.missing).toEqual([]);
+  });
+
+  it('treats the statement as geometry: unit() cannot follow it', async () => {
+    const result = await lintFluidJs(
+      'import { unit } from "fluidcad/core";\nimport { sheetMetal } from "fluidcad/sheet-metal";\nsheetMetal(2);\nunit("in");\n',
+      { filePath: '/ws/bracket.part.js' },
+    );
+    expect((result.diagnostics ?? []).length).toBe(1);
   });
 });

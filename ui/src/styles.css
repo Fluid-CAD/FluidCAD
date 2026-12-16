@@ -35,6 +35,7 @@
   --color-variable: #f472b6;
   --color-property: #2dd4bf;
   --color-feature: #a78bfa;
+  --color-sheet-metal: #f0883e;
   --radius-selector: 0.5rem;
   --radius-field: 0.25rem;
   --radius-box: 0.5rem;
@@ -97,6 +98,7 @@
   --color-variable: #db2777;
   --color-property: #0d9488;
   --color-feature: #7c3aed;
+  --color-sheet-metal: #b45309;
   --radius-selector: 0.5rem;
   --radius-field: 0.25rem;
   --radius-box: 0.5rem;
@@ -152,6 +154,16 @@
    nothing else in the UI claims; deepened per theme above. */
 @theme {
   --color-feature: #a78bfa;
+}
+
+/* A sheet metal part's copper, worn by its row in the History panel where
+   any other part wears the primary blue: a part that states `sheetMetal()`
+   rules reads apart from an ordinary one at a glance. A hue of its own, away
+   from the part's blue, the assembly's teal and the error red; deepened for
+   the light theme above. The toolbar icons of the sheet metal tools keep the
+   solids' accent: this is the row's colour only. */
+@theme {
+  --color-sheet-metal: #f0883e;
 }
 
 /* The Hub panel's type scale (the user, 2026-10-12: "increase the font
@@ -295,11 +307,30 @@ html.fluidcad-editor-animating {
   position: absolute;
   /* Height of the host's top chrome (top bar + navbar). Viewing hosts with
      no toolbar set --fluidcad-chrome-top: 0px for a full-bleed scene. */
-  inset: var(--fluidcad-chrome-top, 104px) 0 0 var(--fluidcad-scene-left, 0px);
+  /* The flat pane (step 15) takes the right of the scene, or its bottom on a
+     narrow window, by these two (see FlatViewService.layout). */
+  inset: var(--fluidcad-chrome-top, 104px) var(--fluidcad-scene-right, 0px) var(--fluidcad-scene-bottom, 0px) var(--fluidcad-scene-left, 0px);
+}
+
+/* A scrolling list that does not end on a half-cut row: its last rows fade
+   out while there is more below (see ScrollEdgeFade). */
+[data-scroll-fade="bottom"] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
 }
 
 #fluidcad-scene canvas {
   display: block;
+}
+
+/* A panel in the full slot (PanelHost: a document's tab, an `.html` page)
+   takes the model's place. The host hides #fluidcad-scene itself and marks
+   the viewer with data-panel-full; the readouts that sit over the scene on a
+   layer above the panel's (the bottom-right status row, the measure panel,
+   the shape properties card, a pick's hint) step back with the scene until
+   it leaves. Hidden, not removed: each keeps its own state for the way back. */
+[data-panel-full] > [data-scene-overlay] {
+  visibility: hidden;
 }
 
 /* Monaco's overflowing widgets (hover, signature help, suggest, find) are

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Command } from 'commander';
-import { DRAWING_PLANES, exportWarnings, parseDrawingOptions } from '../lib/export-drawing.js';
+import { DRAWING_PLANES, exportWarnings, flatOutPaths, parseDrawingOptions } from '../lib/export-drawing.js';
 import { registerExportCommand } from '../commands/export.js';
 import { STANDARD_PLANES, standardPlaneView } from '../../lib/dist/math/plane.js';
 
@@ -161,5 +161,49 @@ describe('fluidcad export svg — the command', () => {
     expect(help).toContain('bracket-top.svg');
     expect(help).not.toContain('.dxf');
     expect(help).toContain('millimetres on paper');
+  });
+});
+
+// `--flat`: every sheet metal part's flat pattern, one file each (step 15).
+// How its flags become the request is in export-outputs.test.ts: `--flat`
+// is `--output flat-pattern`.
+
+describe('flatOutPaths', () => {
+  const files = [{ fileName: 'two-l-bracket-flat.dxf' }, { fileName: 'two-u-channel-flat.dxf' }];
+
+  it('takes the server\'s names in the current directory', () => {
+    expect(flatOutPaths(files, { outOption: undefined, modelSlug: 'two', extension: '.dxf', cwd: '/w' }))
+      .toEqual(['/w/two-l-bracket-flat.dxf', '/w/two-u-channel-flat.dxf']);
+  });
+
+  it('with -o: its path for one part, its path minus the extension then -<part> for several', () => {
+    expect(flatOutPaths([{ fileName: 'tray-flat.dxf' }], { outOption: '/out/cut.dxf', modelSlug: 'tray', extension: '.dxf' })).toEqual(['/out/cut.dxf']);
+    expect(flatOutPaths(files, { outOption: '/out/parts.dxf', modelSlug: 'two', extension: '.dxf' }))
+      .toEqual(['/out/parts-l-bracket.dxf', '/out/parts-u-channel.dxf']);
+  });
+});
+
+describe('fluidcad export dxf / svg --flat — the commands', () => {
+  function command(name: 'dxf' | 'svg'): Command {
+    const program = new Command();
+    registerExportCommand(program);
+    const exportCommand = program.commands.find((c) => c.name() === 'export')!;
+    return exportCommand.commands.find((c) => c.name() === name)!;
+  }
+
+  it('takes --flat, a repeatable --layer and --bend-lines, and says what they do in the help', () => {
+    for (const name of ['dxf', 'svg'] as const) {
+      const flags = command(name).options.map((o) => o.long);
+      expect(flags).toEqual(expect.arrayContaining(['--flat', '--layer', '--bend-lines']));
+      const layer = command(name).parseOptions(['--layer', 'outer=color:6', '--layer', 'inner=color:6']);
+      expect(layer.unknown).toEqual([]);
+      let help = '';
+      const cmd = command(name);
+      cmd.configureOutput({ writeOut: (text) => { help += text; } });
+      cmd.outputHelp();
+      expect(help).toContain('Flat pattern (--flat)');
+      expect(help).toContain(`<model>-<part>-flat.<ext>`);
+      expect(help).toContain('--layer bend-up=color:5,linetype:dashed');
+    }
   });
 });

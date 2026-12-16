@@ -1,0 +1,65 @@
+---
+sidebar_position: 13
+title: "From tab to DXF"
+---
+
+import CodeBlock from '@theme/CodeBlock';
+import enclosure from '!!raw-loader!./_examples/workflow-enclosure.js';
+import {OpenInViewer} from '@site/src/components/docs/OpenInViewer';
+
+# From tab to DXF
+
+A sheet metal part is built in the order it is made in the shop: a flat blank, bent up, finished at its edges, cut where it needs openings, then laid flat again for the laser. This page walks through a whole part in that order, an open enclosure 120 × 80 × 40 folded from 1.5 mm sheet, and points to each tool's own page for the details.
+
+![An open box folded from one sheet: a base, four walls mitred at the corners, a hem along the top of the back wall and a rectangular opening in the front wall](/img/docs/sheet-metal/workflow-enclosure.png)
+
+## 1. State the rules
+
+Open the **Sheet Metal** menu on the toolbar and click **Rules**. Type the **Thickness**, 1.5, and leave the other fields blank: the bend radius then follows the thickness and the K-factor is 0.45. Click **Apply**.
+
+The rules are the part's sheet: every tool after them reads the thickness, the bend radius, the K-factor and the reliefs from them, and none asks for a thickness of its own. Change them later and every wall and bend follows. See [Introduction](/docs/sheet-metal/introduction#the-rules) for what each rule means.
+
+## 2. Start with a tab
+
+Sketch the base on the XY plane: a rectangle 120 × 80. Then click **Sheet Metal ▸ Tab**. The dialog takes the sketch, shows the thickness read from the rules, and previews the plate. Click **Apply**: the part's row in the History panel turns copper, the sign of a sheet metal part.
+
+A part can also start from an open profile folded at once ([Contour Flange](/docs/sheet-metal/contour-flange)) or from two profiles joined by a transition ([Lofted Flange](/docs/sheet-metal/lofted-flange)). See [Tab](/docs/sheet-metal/tab).
+
+## 3. Bend the walls up
+
+Click **Sheet Metal ▸ Flange**, then **double-click** an edge of the plate's top face: the dialog takes the whole outline, four edges. Type a **Length** of 40 and click **Apply**. The four walls stand up from the plate, mitred where they meet, with a corner relief cut where their bends meet.
+
+The length is measured from the outside of the sheet, and by default each wall stands inside the plate's outline, so the box keeps the 120 × 80 the tab was drawn at. See [Flange](/docs/sheet-metal/flange) for positions, partial widths and corners.
+
+## 4. Finish an edge
+
+Click **Sheet Metal ▸ Hem** and click the inside top edge of the back wall. Leave the **Type** on **Closed** and type a **Length** of 6. **Apply** folds the top of the wall back over its inside face, the rules' minimal gap from it, so the edge is a fold rather than a cut. See [Hem](/docs/sheet-metal/hem) for the other three types.
+
+## 5. Cut the openings
+
+Sketch on the outside face of the front wall: a rectangle 30 × 12, 45 from the wall's left end and 15 up. Click **Sheet Metal ▸ Cut-out**: the dialog takes the sketch and previews in red what it removes. A cut-out cuts every wall in line with the sketch, and the back wall is, so set **Through** to **First**: only the front wall is cut. Click **Apply**.
+
+A cut-out cuts square to the sheet whatever the sketch's plane. For a sketch on the wall itself, **Extrude** on its **Remove** tab and **Hole** work too (see [Ordinary features work too](/docs/sheet-metal/introduction#ordinary-features-work-too)). An opening across a bend is cut with the bend laid flat: [Unbend and Rebend](/docs/sheet-metal/unbend-rebend).
+
+## 6. Check the flat pattern
+
+Click **Sheet Metal ▸ Flat Pattern**. The view splits: the part stays on the left, and the pane shows it unfolded, with its size, its area and a row per bend.
+
+![The enclosure beside its flat pattern: a cross-shaped blank 194.83 × 160.01 with the opening in the front wall's flap, five bend lines and the bend table](/img/docs/ui/workflow-flat-pattern.png)
+
+Check it after each feature, not only at the end: a part that cannot be unfolded says why in the pane, and names the feature in the way. Here the blank is 194.83 × 160.01: the plate, the four walls laid out around it, each bend's allowance between them, and the hem's flat beyond the back wall. The flat is the blank a square cut makes, so it is the same whichever face lies on the bench. **Set Face** in the pane lays another face down, which turns the drawing over and swaps the bends between Up and Down; the choice is kept while the file is open and is not saved with it. See [Flat Pattern](/docs/sheet-metal/flat-pattern) for the bend table and for choosing the wall that stays on the bench.
+
+## 7. Export the DXF
+
+Click **Export** in the pane. The export dialog opens on the part's flat pattern, with the outline, the holes and the bend lines each on a layer of their own. Choose **DXF** and click **Export** to save the file the shop cuts from. See [Export](/docs/import-export/export#flat-pattern) for the layer table and the command line.
+
+<details>
+<summary>The code behind it</summary>
+
+The file the steps above write, tidied: each sketch is fully constrained, and the walls are taken from the tools that made them (`base.endEdges()` is the plate's whole top outline, `walls.endEdges(3)` the inside top edge of the fourth wall, `walls.endFaces(1)` the outside face of the second).
+
+<CodeBlock language="js" title="enclosure.fluid.js">{enclosure.replace(/^\/\/ @screenshot.*\n/, '')}</CodeBlock>
+
+</details>
+
+<OpenInViewer code={enclosure} entry="enclosure.fluid.js" />

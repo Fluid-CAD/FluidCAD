@@ -42,6 +42,13 @@ import {
   type SceneValidationOutcome,
   type ValidateSceneRequest,
   type RenderDetail,
+  type FlatPatternView,
+  type FlatFaceRequest,
+  type FlatPatternExportRequest,
+  type FlatPatternExportOutcome,
+  type OutputRunOutcome,
+  type OutputRunRequest,
+  type OutputSnapshot,
   FeatureKey,
 } from '../../../lib/dist/index.js';
 import { scanFileForParts, type PartScanResult, type ScanOptions } from '../part-catalog/scan.ts';
@@ -111,7 +118,7 @@ import { PackageRoots } from '../packages/package-roots.ts';
 import { PackageAssetRoots } from '../packages/package-asset-roots.ts';
 import { PackageManifests } from '../packages/package-manifests.ts';
 import type { PackageResolveError, ResolvedPackage } from '../packages/resolver.ts';
-import { AssemblySummary, sceneShapeKindOf } from './scene-summary.ts';
+import { AssemblySummary, sceneShapeKindOf, sheetMetalOf } from './scene-summary.ts';
 import type { SceneSummary, SceneSummaryObject, SceneSummaryShape, ShapeList, ShapeListEntry } from './scene-summary.ts';
 import { ShapeLabels } from '../../../lib/dist/rendering/shape-labels.js';
 import { ShapeExportSelection, type ShapeExportRefusal, type ShapeSelection } from './shape-export-selection.ts';
@@ -980,6 +987,7 @@ export class FluidCadServer {
           objectErrors: FluidCadServer.collectObjectErrors(result),
           objectWarnings: this.collectObjectWarnings(result),
           ...(assembly ? { assembly } : {}),
+          ...this.sceneFactsOf(scene),
         };
 
         // No other session's cache is touched: a dependent's cached render
@@ -1725,6 +1733,8 @@ export class FluidCadServer {
       objectErrors: FluidCadServer.collectObjectErrors(result),
       objectWarnings: this.collectObjectWarnings(result),
       ...(assembly ? { assembly } : {}),
+      // Of the whole scene, which a rollback only shows less of.
+      ...this.sceneFactsOf(scene),
       ...(this.previewScenes.has(scene) ? { preview: { token: this.previewScenes.get(scene)! } } : {}),
     };
   }
@@ -1775,6 +1785,26 @@ export class FluidCadServer {
       this.getSceneUnit(),
       (file) => this.packageMaterialsFor(file),
     );
+  }
+
+  /**
+   * The scene's facts as a render's data carries them (`SceneRenderedData.facts`):
+   * `{ facts }`, or nothing from an engine that predates facts. A fact the
+   * engine could not tell is logged and leaves the field out; it never
+   * fails the render, and a page without facts gates no panel on them.
+   */
+  private sceneFactsOf(scene: unknown): Pick<SceneRenderedData, 'facts'> {
+    const manager = this.sceneManager;
+    if (!manager || typeof manager.facts !== 'function') {
+      return {};
+    }
+    try {
+      const facts = manager.facts(scene);
+      return Array.isArray(facts) ? { facts: facts.filter((fact): fact is string => typeof fact === 'string') } : {};
+    } catch (error) {
+      console.warn('Could not tell the scene facts:', error);
+      return {};
+    }
   }
 
   /** The render's non-fatal notices — see `PartPropertiesAggregator.collectWarnings`. */
@@ -2104,7 +2134,7 @@ export class FluidCadServer {
 
   synthesizeApplyFeature(
     refs: { shapeId: string; sub: { type: 'edge' | 'face'; index: number } }[],
-    feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'wrap' | 'helix' | 'project' | 'connector' | 'expose' | 'hole' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'split' | 'delete-face',
+    feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'wrap' | 'helix' | 'project' | 'connector' | 'expose' | 'hole' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'split' | 'delete-face' | 'flange',
     value: number | string | undefined,
     chains: {
       seed: { shapeId: string; sub: { type: 'edge' | 'face'; index: number } };
@@ -2546,6 +2576,112 @@ export class FluidCadServer {
       };
     }
     return exported;
+  }
+
+  /**
+   * The flat pattern of every sheet metal part of the current scene, as the
+   * flat pane draws it (`SceneManager.flatPatterns`, which asks the engine's
+   * `flat-patterns` provider, as `query` does); null when nothing is
+   * rendered, and for an engine that predates flat patterns. `fixed` is
+   * the request's: the faces it puts on the bench. Nothing of it is kept —
+   * the next call without it gives the defaults again.
+   */
+  getFlatPatterns(fixed: readonly FlatFaceRequest[] = []): FlatPatternView[] | null {
+    const scene = this.currentFileName ? this.previousScenes.get(this.currentFileName) : undefined;
+    if (!scene || !this.sceneManager || typeof this.sceneManager.flatPatterns !== 'function') {
+      return null;
+    }
+    return this.sceneManager.flatPatterns(scene, fixed);
+  }
+
+  /**
+   * What provider `id` answers about the current scene for `args` (the
+   * request's, parsed JSON; undefined for none), as `{ value }`, so an
+   * answer that is null still reads as one. The engine keeps each answer
+   * per scene and arguments (`SceneManager.query`): asked again before the
+   * next render, it gives the same one without computing it. Null when
+   * nothing is rendered, and for an engine that predates providers. Throws
+   * the engine's `UnknownProviderError` and `ProviderArgsError`, which a
+   * route tells apart by their names.
+   */
+  query(id: string, args?: unknown): { value: unknown } | null {
+    const scene = this.currentFileName ? this.previousScenes.get(this.currentFileName) : undefined;
+    if (!scene || !this.sceneManager || typeof this.sceneManager.query !== 'function') {
+      return null;
+    }
+    return { value: this.sceneManager.query(scene, id, args) };
+  }
+
+  /**
+   * The ids a query may name, sorted (`SceneManager.providers`). They do
+   * not depend on the scene. Empty without an engine, and for one that
+   * predates providers.
+   */
+  listProviders(): string[] {
+    if (!this.sceneManager || typeof this.sceneManager.providers !== 'function') {
+      return [];
+    }
+    return this.sceneManager.providers();
+  }
+
+  /**
+   * One sheet metal part's flat pattern of the current scene as a DXF or
+   * SVG (`SceneManager.exportFlatPattern`), named after the current file.
+   * Null when nothing is rendered; a refusal for an engine that predates
+   * flat patterns.
+   */
+  exportFlatPattern(request: Omit<FlatPatternExportRequest, 'baseName'>): FlatPatternExportOutcome | null {
+    const scene = this.currentFileName ? this.previousScenes.get(this.currentFileName) : undefined;
+    if (!scene || !this.sceneManager) {
+      return null;
+    }
+    if (typeof this.sceneManager.exportFlatPattern !== 'function') {
+      return {
+        ok: false,
+        status: 422,
+        reason: "This workspace's FluidCAD engine cannot export flat patterns: it predates them. Update the fluidcad package the workspace uses.",
+      };
+    }
+    return this.sceneManager.exportFlatPattern(scene, { ...request, baseName: this.exportBaseName() });
+  }
+
+  /**
+   * Every output a run may name, as plain data (`SceneManager.outputs`):
+   * what `GET /api/outputs` lists. They do not depend on the scene. Null
+   * without an engine, and for one that predates outputs, which writes the
+   * flat pattern alone, through `exportFlatPattern`.
+   */
+  listOutputs(): OutputSnapshot[] | null {
+    if (!this.sceneManager || typeof this.sceneManager.outputs !== 'function') {
+      return null;
+    }
+    return this.sceneManager.outputs();
+  }
+
+  /**
+   * Output `id` written from the current scene (`SceneManager.runOutput`),
+   * its files named after the current file: the files, or why not. Null
+   * when nothing is rendered; a refusal for an engine that predates
+   * outputs (ask `listOutputs` first: it is null for one).
+   */
+  runOutput(id: string, request: Omit<OutputRunRequest, 'baseName' | 'unit'>): OutputRunOutcome | null {
+    const scene = this.currentFileName ? this.previousScenes.get(this.currentFileName) : undefined;
+    if (!scene || !this.sceneManager) {
+      return null;
+    }
+    if (typeof this.sceneManager.runOutput !== 'function') {
+      return {
+        ok: false,
+        status: 422,
+        reason: "This workspace's FluidCAD engine cannot run outputs: it predates them. Update the fluidcad package the workspace uses.",
+      };
+    }
+    return this.sceneManager.runOutput(scene, id, { ...request, baseName: this.exportBaseName() });
+  }
+
+  /** What an export of the current file is named after: the file's name without its `.part.js`, `.fluid.js` or `.js`. */
+  private exportBaseName(): string {
+    return basename(this.currentFileName ?? '').replace(/(\.(part|assembly|fluid))?\.js$/, '') || 'export';
   }
 
   /**
@@ -3587,12 +3723,14 @@ export class FluidCadServer {
   private static summaryShape(shape: any, labels: ReadonlyMap<string, { label: string; part: string | null }>): SceneSummaryShape {
     const labelled = labels.get(shape.shapeId);
     const kind = sceneShapeKindOf(shape.shapeType);
+    const sheetMetal = sheetMetalOf(shape);
     return {
       shapeId: shape.shapeId,
       type: shape.shapeType,
       ...(kind ? { kind } : {}),
       ...(labelled ? { label: labelled.label, part: labelled.part } : {}),
       ...(typeof shape.lineageKey === 'string' ? { lineageKey: shape.lineageKey } : {}),
+      ...(sheetMetal ? { sheetMetal } : {}),
       ...(shape.isMetaShape ? { isMetaShape: true as const } : {}),
     };
   }

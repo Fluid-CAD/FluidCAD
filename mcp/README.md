@@ -294,11 +294,12 @@ You should see two JSON-RPC responses on stdout: the `initialize` reply and a
 | Discovery       | `list_workspaces`                                                     |
 | Docs            | `list_docs`, `read_doc`, `search_docs`, `get_api_signature`, `get_type_definition` |
 | Skills          | `list_skills`, `read_skill` (plus SEP-2640 `skills/list`, `skills/get`, `skill://` resources) |
-| Inspection      | `get_scene_summary`, `list_shapes`, `list_global_params`, `get_shape_properties`, `get_face_properties`, `get_edge_properties`, `get_compile_error`, `hit_test`, `resolve_selection`, `measure`, `validate` |
+| Inspection      | `get_scene_summary`, `list_shapes`, `list_global_params`, `list_materials`, `get_shape_properties`, `get_face_properties`, `get_edge_properties`, `get_compile_error`, `hit_test`, `resolve_selection`, `measure`, `validate` |
 | Visual          | `screenshot`, `screenshot_multi`, `screenshot_shape`, `get_camera_state` |
 | Coordination    | `wait_for_idle`                                                       |
 | Source editing  | `list_fluid_files`, `read_file`, `write_file`, `edit_range`, `try_build` |
-| Engine control  | `recompute`, `rollback_to`, `add_breakpoint`, `clear_breakpoints`, `import_step`, `export` |
+| Engine control  | `recompute`, `rollback_to`, `add_breakpoint`, `clear_breakpoints`, `import_step`, `export`, `list_outputs` (what `export`'s `output` can name: the flat pattern, and outputs installed packages add) |
+| Pages           | `show_html`, `close_html`: an HTML page beside the model, in the FluidCAD window's Page panel, isolated from the app |
 | Packages & hub  | `search_hub`, `get_hub_package`, `install_package`, `list_packages`, `read_package_file`, `pack` |
 
 ### Trying a candidate

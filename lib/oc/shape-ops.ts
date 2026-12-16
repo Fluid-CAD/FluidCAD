@@ -107,20 +107,7 @@ export class ShapeOps {
   static transformTracking<T extends Shape>(shape: Shape, matrix: Matrix4, subShapes: readonly T[]): { shape: Shape; images: (T | null)[] } {
     let images: (T | null)[] = [];
     const moved = ShapeOps.transformThrough(shape, matrix, transformer => {
-      if (subShapes.length === 0) {
-        return;
-      }
-      const oc = getOC();
-      const held = new oc.TopTools_IndexedMapOfShape();
-      try {
-        oc.TopExp.MapShapes(shape.getShape(), oc.TopAbs_ShapeEnum.TopAbs_FACE as TopAbs_ShapeEnum, held);
-        oc.TopExp.MapShapes(shape.getShape(), oc.TopAbs_ShapeEnum.TopAbs_EDGE as TopAbs_ShapeEnum, held);
-        images = subShapes.map(sub => held.FindIndex(sub.getShape()) === 0
-          ? null
-          : ShapeFactory.fromShape(transformer.ModifiedShape(sub.getShape())) as Shape as T);
-      } finally {
-        held.delete();
-      }
+      images = ShapeOps.imagesOf(shape, transformer, subShapes);
     });
     return { shape: moved, images };
   }
@@ -130,8 +117,12 @@ export class ShapeOps {
    * moved faces, authors kept — what a move, a mirror or a copy records on
    * itself as the new holder.
    */
-  static transformColored(source: SourceColors, matrix: Matrix4): { shape: Shape; colors: CarriedColor[] } {
+  static transformColored(source: SourceColors, matrix: Matrix4): { shape: Shape; colors: CarriedColor[] };
+  /** Also answering where each of `faces` went, as {@link transformTracking} does. */
+  static transformColored<T extends Shape>(source: SourceColors, matrix: Matrix4, faces: readonly T[]): { shape: Shape; colors: CarriedColor[]; images: (T | null)[] };
+  static transformColored<T extends Shape>(source: SourceColors, matrix: Matrix4, faces: readonly T[] = []): { shape: Shape; colors: CarriedColor[]; images: (T | null)[] } {
     const colors: CarriedColor[] = [];
+    let images: (T | null)[] = [];
     const shape = ShapeOps.transformThrough(source.shape, matrix, (transformer, transformed) => {
       for (const entry of source.colors.entries()) {
         const moved = transformer.ModifiedShape(entry.face.getShape());
@@ -143,8 +134,27 @@ export class ShapeOps {
         });
         moved.delete();
       }
+      images = ShapeOps.imagesOf(source.shape, transformer, faces);
     });
-    return { shape, colors };
+    return { shape, colors, images };
+  }
+
+  /** Where the transform put each of `subShapes` of `shape`: null for one `shape` does not hold. */
+  private static imagesOf<T extends Shape>(shape: Shape, transformer: BRepBuilderAPI_Transform, subShapes: readonly T[]): (T | null)[] {
+    if (subShapes.length === 0) {
+      return [];
+    }
+    const oc = getOC();
+    const held = new oc.TopTools_IndexedMapOfShape();
+    try {
+      oc.TopExp.MapShapes(shape.getShape(), oc.TopAbs_ShapeEnum.TopAbs_FACE as TopAbs_ShapeEnum, held);
+      oc.TopExp.MapShapes(shape.getShape(), oc.TopAbs_ShapeEnum.TopAbs_EDGE as TopAbs_ShapeEnum, held);
+      return subShapes.map(sub => held.FindIndex(sub.getShape()) === 0
+        ? null
+        : ShapeFactory.fromShape(transformer.ModifiedShape(sub.getShape())) as Shape as T);
+    } finally {
+      held.delete();
+    }
   }
 
   private static transformThrough(

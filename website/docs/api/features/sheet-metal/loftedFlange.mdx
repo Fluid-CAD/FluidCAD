@@ -1,0 +1,67 @@
+---
+sidebar_position: 11
+title: "loftedFlange"
+description: "Makes a sheet metal transition between two sketch profiles on parallel planes — a square-to-round, a cone, a hopper — that still unfolds. Each profile is one chain of lines and arcs, both open or both closed; a closed one bulges outward everywhere. The sheet touches both profiles along straight lines: a straight side becomes a flat wall, facing the parallel side or the point of the other profile that runs its way; a curve becomes flat facets with a bend of the rules' radius (`sheetMetal()`) between each two — `.facets(n)` or `.tolerance(t)` say how many — or stays smooth with `.rolled()` where it is a cone or a cylinder. A sharp corner needs no rounding: facing a corner it is one bend, facing a curve it is rounded by the bend radius and the facets fan out from it."
+---
+
+import loftedFlange_basicExample from '!!raw-loader!../../_examples/loftedFlange-basic.js';
+import CodeBlock from '@theme/CodeBlock';
+
+# loftedFlange()
+
+Makes a sheet metal transition between two sketch profiles on parallel
+planes — a square-to-round, a cone, a hopper — that still unfolds.
+Each profile is one chain of lines and arcs, both open or both closed;
+a closed one bulges outward everywhere. The sheet touches both profiles
+along straight lines: a straight side becomes a flat wall, facing the
+parallel side or the point of the other profile that runs its way; a
+curve becomes flat facets with a bend of the rules' radius
+(`sheetMetal()`) between each two — `.facets(n)` or `.tolerance(t)` say
+how many — or stays smooth with `.rolled()` where it is a cone or a
+cylinder. A sharp corner needs no rounding: facing a corner it is one
+bend, facing a curve it is rounded by the bend radius and the facets
+fan out from it.
+
+The sheet is as thick as the rules say, outside the profiles
+(`.side()` for inside or centred). Closed profiles are split by the
+rules' gap in the middle of the longest straight side (`.rip(point)`
+for another place), so the part opens flat.
+
+**Returns**: [**`LoftedFlange`**](/docs/api/types/lofted-flange)
+
+:::tip
+See the [guide](/docs/sheet-metal/lofted-flange) for detailed usage examples.
+:::
+
+## Signatures
+
+```ts
+loftedFlange(first: SceneObject, second: SceneObject): LoftedFlange
+```
+
+Makes a sheet metal transition between two sketch profiles on parallel
+planes — a square-to-round, a cone, a hopper — that still unfolds.
+Each profile is one chain of lines and arcs, both open or both closed;
+a closed one bulges outward everywhere. The sheet touches both profiles
+along straight lines: a straight side becomes a flat wall, facing the
+parallel side or the point of the other profile that runs its way; a
+curve becomes flat facets with a bend of the rules' radius
+(`sheetMetal()`) between each two — `.facets(n)` or `.tolerance(t)` say
+how many — or stays smooth with `.rolled()` where it is a cone or a
+cylinder. A sharp corner needs no rounding: facing a corner it is one
+bend, facing a curve it is rounded by the bend radius and the facets
+fan out from it.
+
+The sheet is as thick as the rules say, outside the profiles
+(`.side()` for inside or centred). Closed profiles are split by the
+rules' gap in the middle of the longest straight side (`.rip(point)`
+for another place), so the part opens flat.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `first` | [SceneObject](/docs/api/types/scene-object) | A sketch holding one chain of lines and arcs. |
+| `second` | [SceneObject](/docs/api/types/scene-object) | A sketch on a parallel plane, open or closed like the first. |
+
+## Examples
+
+<CodeBlock language="js">{loftedFlange_basicExample}</CodeBlock>

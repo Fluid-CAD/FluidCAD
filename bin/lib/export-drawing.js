@@ -5,6 +5,8 @@
  * (`bin/tests/export-drawing.test.ts`).
  */
 
+import { resolve as resolvePath } from 'path';
+
 /**
  * The standard planes a drawing can be made on, each with the view it shows
  * — where the viewer stands. Six planes, each under its axis name and its
@@ -69,7 +71,7 @@ Page:
  * undefined when the flag was not given. `allowZero` is the margin's: a
  * stroke of no width draws nothing.
  */
-function parsePageLength(flag, raw, { allowZero }) {
+export function parsePageLength(flag, raw, { allowZero }) {
   if (raw === undefined) {
     return undefined;
   }
@@ -126,4 +128,53 @@ export function exportWarnings(headers) {
   } catch {
     return [];
   }
+}
+
+// ─── Flat pattern (`--flat`) ─────────────────────────────────────────────
+
+export const FLAT_HELP = `
+Flat pattern (--flat):
+  --flat is --output flat-pattern. Every sheet metal part of the model
+  unfolded, one file each: <model>-flat.<ext>, or <model>-<part>-flat.<ext>
+  when there are several (with -o, its path minus the extension is the base
+  name). The flat is seen from above with the first wall of the part on
+  the bench, its sketch-plane side down; another face is chosen in the
+  app's flat pane (Set Face), not here. Each kind of line has its own
+  layer — the outline (outer), the cut-outs (inner), the bend lines
+  (bend-up, bend-down) and the bend extents (bend-extent, off by default) —
+  with the project's saved table (fluidcad.json "flatExport") over the
+  defaults. --layer changes one kind for this export, and may be given
+  again:
+    --layer bend-up=color:5,linetype:dashed --layer outer=name:CUT,color:6
+    --layer bend-extent=export:on
+  Keys: name, color (an AutoCAD colour index 1-255), linetype (continuous,
+  dashed, chain), export (on, off). --bend-lines off leaves both bend
+  lines out (--option bendLines=off).`;
+
+/** Commander's collector for a repeatable option. */
+export function collectOption(value, previous) {
+  return [...(previous ?? []), value];
+}
+
+/**
+ * Where each part's file goes: the server's name for it
+ * (`<model>[-<part>]-flat.<ext>`) in the current directory, or with -o its
+ * path for one part and its path minus the extension, then `-<part>`, for
+ * several.
+ */
+export function flatOutPaths(files, { outOption, modelSlug, extension, cwd = process.cwd() }) {
+  if (!outOption) {
+    return files.map((file) => resolvePath(cwd, file.fileName));
+  }
+  const out = resolvePath(outOption);
+  if (files.length === 1) {
+    return [out];
+  }
+  const base = out.toLowerCase().endsWith(extension.toLowerCase()) ? out.slice(0, -extension.length) : out;
+  return files.map((file) => {
+    // The server's name is <model>-<part>-flat.<ext>: the part's piece follows the model's.
+    const stem = file.fileName.slice(0, -extension.length).replace(/-flat$/, '');
+    const piece = stem.startsWith(`${modelSlug}-`) ? stem.slice(modelSlug.length + 1) : stem;
+    return `${base}-${piece}${extension}`;
+  });
 }

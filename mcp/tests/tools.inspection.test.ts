@@ -11,10 +11,12 @@ import {
   getCompileError,
   getEdgeProperties,
   getFaceProperties,
+  getFlatPattern,
   getSceneSummary,
   getShapeProperties,
   hitTest,
   listGlobalParams,
+  listMaterials,
   listShapes,
   measure,
   resolveClient,
@@ -151,7 +153,11 @@ describe('resolveClient', () => {
 });
 
 describe('inspection tools (unit)', () => {
+  /** Whether the scene holds the tray alone: `face` then needs no `shapeId`. */
+  let onePart = false;
+
   beforeEach(async () => {
+    onePart = false;
     fakePort = await startFakeServer({
       '/api/scene/summary': () => ({
         status: 200,
@@ -182,6 +188,14 @@ describe('inspection tools (unit)', () => {
           }],
           projectUnit: 'mm',
         },
+      }),
+      '/api/materials': () => ({
+        status: 200,
+        body: [
+          { id: 'fluidcad-aluminum-6061', name: 'Aluminum 6061', density: 2.7, densityUnit: 'g/cm³', source: 'builtin' },
+          { id: 'alloy-steel', name: 'Alloy Steel', density: 7.7, densityUnit: 'g/cm³', source: 'project' },
+          { id: 'delrin', name: 'Delrin', density: 1410, densityUnit: 'kg/m³', source: 'global' },
+        ],
       }),
       '/api/scene/shapes': () => ({
         status: 200,
@@ -286,8 +300,148 @@ describe('inspection tools (unit)', () => {
           },
         };
       },
+      '/api/flat-pattern': (req) => {
+        const asked = new URL(req.url ?? '', 'http://x').searchParams.get('fixed');
+        const fixed: { part?: string; face: number }[] = asked ? JSON.parse(asked) : [];
+        const onTray = fixed.find((face) => face.part === 'sh-2');
+        if (onTray && onTray.face > 20) {
+          return { status: 400, body: { error: `Face ${onTray.face} is not a face of Tray: it has 21 faces, 0 to 20.` } };
+        }
+        // Face 4 is the flange's inside face; 5 a bend's.
+        const tray = onTray?.face === 5
+          ? {
+            fixed: { wall: null, label: null, explicit: true, face: null },
+            error: { reason: 'fixed-not-wall', message: 'This face is a bend, not a flat wall.\nHint: Pick the top or bottom face of a wall.', hint: 'Pick the top or bottom face of a wall.', faces: [5] },
+            size: null, area: null, bends: [],
+          }
+          : {
+            fixed: onTray
+              ? { wall: 1, label: 'Flange 1', explicit: true, face: { statement: { filePath: '/w/tray.part.js', line: 31, column: 3 }, wall: 0, side: 'b' } }
+              : { wall: 0, label: 'Tab 1', explicit: false, face: null },
+            error: null, size: { width: 133.1106, height: 93.1106 }, area: 10741.1082,
+            bends: [{ id: 0, number: 1, angle: 90, direction: onTray ? 'down' : 'up', radius: 2, kFactor: 0.45, allowance: 4.5553, length: 44, lines: [[[0, 0], [0, 44]]], extents: [], loops: [], faces: [5, 6] }],
+          };
+        return {
+          status: 200,
+          body: {
+            parts: [
+              {
+                shapeId: 'sh-2', partName: 'Tray', label: 'Tray', unit: 'mm', thickness: 2,
+                loops: [[[0, 0], [133.1106, 0]]], cuts: [],
+                walls: [{ id: 0, label: 'Tab 1', loops: [], faces: [1, 2] }, { id: 1, label: 'Flange 1', loops: [], faces: [3, 4] }],
+                ...tray,
+              },
+              ...(onePart ? [] : [{
+                shapeId: 'sh-9', partName: null, label: 'Tab 3', unit: 'mm', thickness: 2,
+                fixed: { wall: 0, label: 'Tab 3', explicit: false, face: null },
+                error: { reason: 'overlap', message: 'This part cannot be unfolded: the flat pattern overlaps itself.\nHint: Shorten one.', hint: 'Shorten one.', faces: [2, 18] },
+                size: null, area: null, loops: [], cuts: [], walls: [], bends: [],
+              }]),
+            ],
+          },
+        };
+      },
     });
     writeRegistry([entry()]);
+  });
+
+  it('get_flat_pattern reports each sheet metal part\'s numbers and bend table, without the drawing', async () => {
+    const result = await getFlatPattern({});
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(lastRequest?.url).toBe('/api/flat-pattern');
+    expect(result.data).toEqual({
+      parts: [
+        {
+          shapeId: 'sh-2', label: 'Tray', unit: 'mm', thickness: 2,
+          fixed: { wall: 'Tab 1', explicit: false },
+          size: { width: 133.1106, height: 93.1106 }, area: 10741.1082,
+          walls: [{ label: 'Tab 1', faces: [1, 2] }, { label: 'Flange 1', faces: [3, 4] }],
+          bends: [{ number: 1, angle: 90, direction: 'up', radius: 2, kFactor: 0.45, allowance: 4.5553, length: 44 }],
+          error: null,
+        },
+        {
+          shapeId: 'sh-9', label: 'Tab 3', unit: 'mm', thickness: 2,
+          fixed: { wall: 'Tab 3', explicit: false },
+          size: null, area: null, walls: [], bends: [],
+          error: { reason: 'overlap', message: 'This part cannot be unfolded: the flat pattern overlaps itself.\nHint: Shorten one.', hint: 'Shorten one.', faces: [2, 18] },
+        },
+      ],
+    });
+  });
+
+  it('get_flat_pattern keeps one part by shape id or part name, and names the parts when none matches', async () => {
+    const byName = await getFlatPattern({ shapeId: 'Tray' });
+    expect(byName.ok && (byName.data as { parts: { shapeId: string }[] }).parts.map((part) => part.shapeId)).toEqual(['sh-2']);
+    const byId = await getFlatPattern({ shapeId: 'sh-9' });
+    expect(byId.ok && (byId.data as { parts: { label: string }[] }).parts.map((part) => part.label)).toEqual(['Tab 3']);
+    const missing = await getFlatPattern({ shapeId: 'Bracket' });
+    expect(missing.ok).toBe(false);
+    if (missing.ok) {
+      return;
+    }
+    expect(missing.code).toBe('not-found');
+    expect(missing.message).toBe('No sheet metal part "Bracket" in the scene.');
+    expect(missing.details).toEqual({ parts: [{ shapeId: 'sh-2', label: 'Tray' }, { shapeId: 'sh-9', label: 'Tab 3' }] });
+    const empty = await getFlatPattern({ shapeId: ' ' });
+    expect(empty.ok === false && empty.code).toBe('invalid-input');
+  });
+
+  it('get_flat_pattern with `face` lays that face of the one part on the bench, for this call only', async () => {
+    const turned = await getFlatPattern({ shapeId: 'Tray', face: 4 });
+    expect(turned.ok).toBe(true);
+    if (!turned.ok) {
+      return;
+    }
+    // The face goes to the engine as a picked face of the part's solid.
+    expect(new URL(lastRequest!.url, 'http://x').searchParams.get('fixed')).toBe('[{"part":"sh-2","face":4}]');
+    const [part] = (turned.data as { parts: any[] }).parts;
+    expect((turned.data as { parts: any[] }).parts).toHaveLength(1);
+    expect(part.fixed).toEqual({ wall: 'Flange 1', explicit: true });
+    expect(part.bends[0].direction).toBe('down');
+    expect(part.area).toBe(10741.1082);
+    // Nothing is kept: the next call is the default again.
+    const after = await getFlatPattern({ shapeId: 'Tray' });
+    expect(lastRequest?.url).toBe('/api/flat-pattern');
+    expect(after.ok && (after.data as { parts: any[] }).parts[0].fixed).toEqual({ wall: 'Tab 1', explicit: false });
+  });
+
+  it('`face` needs one part: the scene\'s only one, or the one `shapeId` names', async () => {
+    const several = await getFlatPattern({ face: 4 });
+    expect(several.ok).toBe(false);
+    if (several.ok) {
+      return;
+    }
+    expect(several.code).toBe('invalid-input');
+    expect(several.message).toBe('`face` is a face of one part: pass `shapeId`. The scene holds 2 sheet metal parts.');
+    expect(several.details).toEqual({ parts: [{ shapeId: 'sh-2', label: 'Tray' }, { shapeId: 'sh-9', label: 'Tab 3' }] });
+    expect(lastRequest?.url).toBe('/api/flat-pattern');
+    onePart = true;
+    const only = await getFlatPattern({ face: 4 });
+    expect(only.ok && (only.data as { parts: any[] }).parts.map((part) => part.fixed)).toEqual([{ wall: 'Flange 1', explicit: true }]);
+    const missing = await getFlatPattern({ shapeId: 'Bracket', face: 4 });
+    expect(missing.ok === false && [missing.code, missing.message]).toEqual(['not-found', 'No sheet metal part "Bracket" in the scene.']);
+  });
+
+  it('`face` that is no wall\'s is the part\'s error, a face the part does not have and a value that is no index are refused', async () => {
+    const onBend = await getFlatPattern({ shapeId: 'sh-2', face: 5 });
+    expect(onBend.ok).toBe(true);
+    if (!onBend.ok) {
+      return;
+    }
+    expect((onBend.data as { parts: any[] }).parts[0]).toMatchObject({
+      fixed: { wall: null, explicit: true },
+      size: null,
+      error: { reason: 'fixed-not-wall', hint: 'Pick the top or bottom face of a wall.', faces: [5] },
+    });
+    const past = await getFlatPattern({ shapeId: 'sh-2', face: 99 });
+    expect(past.ok === false && [past.code, past.message]).toEqual(['invalid-input', 'Face 99 is not a face of Tray: it has 21 faces, 0 to 20.']);
+    for (const face of [-1, 2.5]) {
+      const refused = await getFlatPattern({ shapeId: 'sh-2', face });
+      expect(refused.ok === false && refused.message).toBe('`face` must be the index of a face of the folded part: a whole number, 0 or more.');
+    }
   });
 
   it('interfere posts an empty body for the whole scene and returns the report', async () => {
@@ -579,6 +733,23 @@ describe('inspection tools (unit)', () => {
     expect(data.files[0].params[1].derived).toBe(true);
   });
 
+  it('list_materials answers the merged list: built-in, project and the user\'s global materials', async () => {
+    const result = await listMaterials({});
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(lastRequest?.method).toBe('GET');
+    expect(lastRequest?.url).toBe('/api/materials');
+    const data = result.data as any;
+    expect(data.materials.map((m: any) => [m.id, m.source])).toEqual([
+      ['fluidcad-aluminum-6061', 'builtin'],
+      ['alloy-steel', 'project'],
+      ['delrin', 'global'],
+    ]);
+    expect(data.materials[2]).toMatchObject({ name: 'Delrin', density: 1410, densityUnit: 'kg/m³' });
+  });
+
   it('property and measure payloads pass the document unit through untouched', async () => {
     const shape = await getShapeProperties({ shapeId: 'sh-2' });
     expect(shape.ok && (shape.data as any).unit).toBe('in');
@@ -706,6 +877,7 @@ describe('inspection tools (over MCP)', () => {
         'list_shapes',
         'get_compile_error',
         'list_global_params',
+        'list_materials',
         'get_shape_properties',
         'get_face_properties',
         'get_edge_properties',
@@ -805,6 +977,12 @@ describe('inspection tools (over MCP)', () => {
       expect(byName.get('list_global_params')).toContain('`*.params.js`');
       expect(byName.get('list_global_params')).toContain('no model open');
       expect(byName.get('list_global_params')).toContain('`projectUnit`');
+      // list_materials must say what an id is, where each source lives and
+      // that a global material is copied into fluidcad.json before it is named.
+      expect(byName.get('list_materials')).toContain('`.material(id)`');
+      expect(byName.get('list_materials')).toContain('`global`');
+      expect(byName.get('list_materials')).toContain('`fluidcad.json`');
+      expect(byName.get('list_materials')).toContain('no model open');
       expect(byName.get('list_shapes')).toContain('lineageKey');
       expect(byName.get('list_shapes')).toContain('`label`');
       // Surfaces and curves are listed and measured as what they are; the

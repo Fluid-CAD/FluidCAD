@@ -30,7 +30,9 @@ export type {
  * anything else (a selected face, a point). `lineageKey` (solids and
  * surfaces) is the body's identity across renders — stable through the
  * agent's own edits, where `shapeId` is minted afresh whenever the holder
- * rebuilds.
+ * rebuilds. `sheetMetal` is present on a solid the sheet metal tools built,
+ * in a part that states rules: its thickness and how many walls and bends
+ * it has.
  */
 export type SceneSummaryShape = {
   shapeId: string;
@@ -39,8 +41,21 @@ export type SceneSummaryShape = {
   label?: string;
   part?: string | null;
   lineageKey?: string;
+  sheetMetal?: SceneSummarySheetMetal;
   isMetaShape?: true;
 };
+
+/** A sheet metal part in numbers: the sheet thickness, in the scene's unit, and its wall and bend counts. */
+export type SceneSummarySheetMetal = { thickness: number; walls: number; bends: number };
+
+/** The numbers of a rendered solid the engine marked as a sheet metal part; undefined for any other shape. */
+export function sheetMetalOf(shape: { sheetMetal?: unknown }): SceneSummarySheetMetal | undefined {
+  const marked = shape.sheetMetal as Partial<SceneSummarySheetMetal> | undefined;
+  if (!marked || typeof marked.thickness !== 'number' || typeof marked.walls !== 'number' || typeof marked.bends !== 'number') {
+    return undefined;
+  }
+  return { thickness: marked.thickness, walls: marked.walls, bends: marked.bends };
+}
 
 export type SceneSummaryObject = {
   index: number;
@@ -117,6 +132,17 @@ export function sceneStopFields(data: SceneStopFields): SceneStopFields {
  */
 export function scenePreviewFields(data: Pick<SceneRenderedData, 'preview'>): Pick<SceneRenderedData, 'preview'> {
   return data.preview ? { preview: { token: data.preview.token } } : {};
+}
+
+/**
+ * The facts a `scene-rendered` message to the pages carries
+ * (`SceneRenderedData.facts`): spread by every emitter of a scene, a
+ * rollback's and an error replay's included, since the page's panels wait
+ * on them and a message without them gates nothing. Empty for data with
+ * none (an engine that predates facts).
+ */
+export function sceneFactFields(data: Pick<SceneRenderedData, 'facts'>): Pick<SceneRenderedData, 'facts'> {
+  return data.facts ? { facts: [...data.facts] } : {};
 }
 
 /**

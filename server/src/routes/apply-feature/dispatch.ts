@@ -16,11 +16,21 @@ import { handleIntersectionCurve } from './handlers/intersection-curve.ts';
 import { handleProjectedCurve } from './handlers/projected-curve.ts';
 import { handleOffsetCurve } from './handlers/offset-curve.ts';
 import { handleBridge } from './handlers/bridge.ts';
+import { handleSheetMetalRules } from './handlers/sheet-metal-rules.ts';
+import { handleTab } from './handlers/tab.ts';
+import { handleFlange } from './handlers/flange.ts';
+import { handleContourFlange } from './handlers/contour-flange.ts';
+import { handleLoftedFlange } from './handlers/lofted-flange.ts';
+import { handleHem } from './handlers/hem.ts';
+import { handleCutout } from './handlers/cutout.ts';
+import { handleRebend, handleUnbend } from './handlers/unbend.ts';
 import { handleCompositeCurve } from './handlers/composite-curve.ts';
 import { handleThicken } from './handlers/thicken.ts';
 import { handleOffsetSurface } from './handlers/offset-surface.ts';
 import { handleFill } from './handlers/fill.ts';
 import { handleDeleteFace } from './handlers/delete-face.ts';
+import { handleBend } from './handlers/bend.ts';
+import { handleJog } from './handlers/jog.ts';
 import { handleLoft } from './handlers/loft.ts';
 import { handlePlane } from './handlers/plane.ts';
 import { handleRepeat } from './handlers/repeat.ts';
@@ -204,6 +214,77 @@ export function registerApplyFeatureEndpoint(router: Router, services: ApplyFeat
       return;
     }
 
+    // The sheet metal rules — `sheetMetal(thickness)` and its chains —
+    // reference no geometry and open the part they are written in.
+    if (feature === 'sheet-metal-rules') {
+      await handleSheetMetalRules(ctx, req, res);
+      return;
+    }
+
+    // The tab — `tab(profile)` — takes a sketch as an extrude does, a side
+    // of its plane and an operation; its thickness is the rules', which it
+    // brings along into a part that states none.
+    if (feature === 'tab') {
+      await handleTab(ctx, req, res);
+      return;
+    }
+
+    // The flange — `flange(length, edge)` — takes one picked edge of a
+    // wall, where its wall ends — a length, or a target as a mirror takes
+    // its plane — and its chained options; its rules are the part's.
+    if (feature === 'flange') {
+      await handleFlange(ctx, req, res);
+      return;
+    }
+
+    // The contour flange — `contourFlange(profile[, edges])` — takes a
+    // sketch by call site, and along edges the picked edges of a wall as a
+    // flange does; starting a part it brings the rules along into a part
+    // that states none, as a tab does.
+    if (feature === 'contour-flange') {
+      await handleContourFlange(ctx, req, res);
+      return;
+    }
+
+    // The lofted flange — `loftedFlange(a, b)` — takes its two profile
+    // sketches by call site; it brings the rules along into a part that
+    // states none, as a tab does.
+    if (feature === 'lofted-flange') {
+      await handleLoftedFlange(ctx, req, res);
+      return;
+    }
+
+    // The hem — `hem(length, edges)`, or `hem(edges)` for a roll — takes
+    // the picked edges of a wall as a flange does, and its chained options;
+    // it has no operation, and its rules are the part's.
+    if (feature === 'hem') {
+      await handleHem(ctx, req, res);
+      return;
+    }
+
+    // The cut-out — `cutout(profile)` — takes a sketch by call site as a
+    // contour flange does, and a scope of solids as a tab does; it only
+    // removes, and its rules are the part's.
+    if (feature === 'cutout') {
+      await handleCutout(ctx, req, res);
+      return;
+    }
+
+    // The unbend — `unbend()`, or `unbend(<bends>)` — takes the curved
+    // faces of the bends picked in the model, or none for every bend of the
+    // part, and the face of a wall kept in place.
+    if (feature === 'unbend') {
+      await handleUnbend(ctx, req, res);
+      return;
+    }
+
+    // The rebend — `rebend(<unbend>)` — takes the unbend it folds back by
+    // call site, bound to its variable.
+    if (feature === 'rebend') {
+      await handleRebend(ctx, req, res);
+      return;
+    }
+
     // The composite curve — `curve(...parts)` — takes one ordered row of
     // curve picks, each a whole object by its statement or an edge
     // synthesized on its own: every pick is an argument of its own, in the
@@ -245,6 +326,23 @@ export function registerApplyFeatureEndpoint(router: Router, services: ApplyFeat
     // then what happens to the gap they leave, `.mode()` at cap and open.
     if (feature === 'delete-face') {
       await handleDeleteFace(ctx, req, res);
+      return;
+    }
+
+    // The bend — `bend(lines)` — takes one row of curve picks: lines of
+    // sketches drawn on a wall, each exported from its sketch, curves whole
+    // or straight edges of a body — one bare, several as a list — then its
+    // angle, flip, kept side, alignment, radius and K-factor as chains.
+    if (feature === 'bend') {
+      await handleBend(ctx, req, res);
+      return;
+    }
+
+    // The jog — `jog(line, offset)` — takes one row holding one curve pick,
+    // as a bend's lines row holds its lines, then its offset and its
+    // measure, angle, flip, kept side, fixed length, radius and K-factor.
+    if (feature === 'jog') {
+      await handleJog(ctx, req, res);
       return;
     }
 

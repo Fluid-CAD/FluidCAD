@@ -6,6 +6,7 @@ import {
   type FileKind,
   type WorkspaceFileEntry,
 } from './editor-api';
+import { ModelLanguage } from './model-language';
 
 /**
  * One Monaco model per workspace source file, created eagerly and
@@ -96,8 +97,10 @@ export class WorkspaceModels {
     // A `file:///…` URI is load-bearing: it is what lets the TS worker resolve
     // `import … from 'fluidcad/core'` by walking up to the declarations
     // registered under `file:///node_modules/fluidcad` (see engine-types.ts).
+    // JavaScript unless the extension says otherwise: an `.html` page is
+    // HTML, which the TS worker never sees.
     const uri = monaco.Uri.file(absPath);
-    const model = monaco.editor.getModel(uri) ?? monaco.editor.createModel(content, 'javascript', uri);
+    const model = monaco.editor.getModel(uri) ?? monaco.editor.createModel(content, ModelLanguage.of(absPath), uri);
     const entry: ModelEntry = { model, relPath, absPath, kind, mtimeMs };
     this.entries.set(absPath, entry);
     this.savedVersions.set(absPath, model.getVersionId());

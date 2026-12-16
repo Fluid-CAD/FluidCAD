@@ -49,3 +49,7 @@ export type {
   MeasurePrimaryKey,
   MeasureVec,
 } from "./measure/measure-types.js";
+export { FlatPattern, FlatPatternError } from "./sheet-metal/flat-pattern.js";
+export type { BendLine, FlatPatternFailureReason, FlatPatternOptions } from "./sheet-metal/flat-pattern.js";
+export { BendZone } from "./sheet-metal/bend-zone.js";
+export type { BendFrame } from "./sheet-metal/bend-zone.js";

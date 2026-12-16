@@ -706,6 +706,7 @@ export function renderIndexPage(): string {
   lines.push('- **3D Operations** - Extrude, revolve, loft, sweep, booleans, and modifications');
   lines.push('- **Transforms** - Translate, rotate, mirror, copy, and repeat');
   lines.push('- **Utilities** - Select, color, remove, load, and other utilities');
+  lines.push('- **Sheet Metal** - The rules of a sheet metal part, imported from `fluidcad/sheet-metal`');
   lines.push('');
   lines.push('## Types');
   lines.push('');

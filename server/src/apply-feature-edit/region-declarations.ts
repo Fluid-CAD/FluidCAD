@@ -44,8 +44,8 @@ import type { ApplyFeatureEditSpec } from './spec.ts';
 import type { RegionCrossingRefSpec, RegionEdgeRefSpec, RegionItemRefSpec, RegionPickSpec } from './value-expr.ts';
 
 /** The features whose statements carry a `.region(…)` chain. */
-type RegionFeature = 'extrude' | 'revolve' | 'sweep' | 'wrap';
-const REGION_FEATURES: RegionFeature[] = ['extrude', 'revolve', 'sweep', 'wrap'];
+type RegionFeature = 'extrude' | 'revolve' | 'sweep' | 'wrap' | 'tab';
+const REGION_FEATURES: RegionFeature[] = ['extrude', 'revolve', 'sweep', 'wrap', 'tab'];
 
 /** Region names the pass allocates: `r1`, `r2`, … past the highest the sketch already declares. */
 const ALLOCATED_NAME = /^r(\d+)$/;

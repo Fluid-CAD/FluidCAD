@@ -31,6 +31,7 @@ import { renderEditedProjectedCurve } from '../features/projected-curve.ts';
 import { renderEditedOffsetCurve } from '../features/offset-curve.ts';
 import { renderEditedOffsetSurface } from '../features/offset-surface.ts';
 import { renderEditedBridge } from '../features/bridge.ts';
+import { renderSheetMetalRulesStatement, sheetMetalRulesError } from '../features/sheet-metal-rules.ts';
 import { renderEditedFill } from '../features/fill.ts';
 import { renderEditedDeleteFace } from '../features/delete-face.ts';
 import { COMPOSITE_CURVE_FEATURE, renderEditedCompositeCurve } from '../features/composite-curve.ts';
@@ -47,6 +48,15 @@ import { SurfaceProfiles } from '../features/surface-profile.ts';
 import { renderSweepStatement, sweepPathEdit } from '../features/sweep.ts';
 import { renderTextStatement, textLiteralBlank, textOptionsNeedPath, validTextStatementOptions } from '../features/text.ts';
 import { renderEditedThicken } from '../features/thicken.ts';
+import { renderEditedTab } from '../features/tab.ts';
+import { renderEditedFlange } from '../features/flange.ts';
+import { renderEditedContourFlange } from '../features/contour-flange.ts';
+import { renderEditedLoftedFlange } from '../features/lofted-flange.ts';
+import { renderEditedBend } from '../features/bend.ts';
+import { renderEditedJog } from '../features/jog.ts';
+import { renderEditedHem } from '../features/hem.ts';
+import { renderEditedCutout } from '../features/cutout.ts';
+import { renderEditedRebend, renderEditedUnbend } from '../features/unbend.ts';
 import { renderWrapStatement } from '../features/wrap.ts';
 import { CustomFeatureStatement } from '../features/custom.ts';
 import { profileArguments, type ParsedFeatureStatement } from '../parse/parsed-statement.ts';
@@ -618,11 +628,49 @@ export function renderEditedStatement(
   if (parsed.feature === 'bridge') {
     return renderEditedBridge(parsed, spec, varFor);
   }
+  if (parsed.feature === 'sheet-metal-rules') {
+    const rules = spec.edit?.sheetMetalRules;
+    const refusal = sheetMetalRulesError(rules);
+    if (refusal || spec.producers.length > 0 || spec.parts.length > 0) {
+      return { error: `malformed sheet metal rules edit spec${refusal ? `: ${refusal}` : ''}` };
+    }
+    return { statement: renderSheetMetalRulesStatement(rules!) };
+  }
   if (parsed.feature === COMPOSITE_CURVE_FEATURE) {
     return renderEditedCompositeCurve(parsed, spec, varFor);
   }
   if (parsed.feature === 'thicken') {
     return renderEditedThicken(parsed, spec, varFor);
+  }
+  if (parsed.feature === 'tab') {
+    return renderEditedTab(parsed, spec, varFor);
+  }
+  if (parsed.feature === 'flange') {
+    return renderEditedFlange(parsed, spec, varFor);
+  }
+  if (parsed.feature === 'contour-flange') {
+    return renderEditedContourFlange(parsed, spec, varFor);
+  }
+  if (parsed.feature === 'lofted-flange') {
+    return renderEditedLoftedFlange(parsed, spec, varFor);
+  }
+  if (parsed.feature === 'bend') {
+    return renderEditedBend(parsed, spec, varFor);
+  }
+  if (parsed.feature === 'jog') {
+    return renderEditedJog(parsed, spec, varFor);
+  }
+  if (parsed.feature === 'hem') {
+    return renderEditedHem(parsed, spec, varFor);
+  }
+  if (parsed.feature === 'cutout') {
+    return renderEditedCutout(parsed, spec, varFor);
+  }
+  if (parsed.feature === 'unbend') {
+    return renderEditedUnbend(parsed, spec, varFor);
+  }
+  if (parsed.feature === 'rebend') {
+    return renderEditedRebend(parsed, spec, varFor);
   }
   if (parsed.feature === 'text') {
     const opts = spec.edit?.text;

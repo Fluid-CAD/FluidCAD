@@ -57,6 +57,136 @@ export {
 } from './features/extrude.ts';
 export { renderRibStatement, type RibEditOptions } from './features/rib.ts';
 export {
+  renderCreatedTab,
+  TAB_CALLEE,
+  validTabOperation,
+  validTabSide,
+  type TabEdit,
+  type TabEditOptions,
+  type TabOperation,
+  type TabSide,
+} from './features/tab.ts';
+export {
+  FLANGE_DEFAULT_ANGLE,
+  FLANGE_CORNER_RELIEF,
+  FLANGE_FROM,
+  FLANGE_MITER,
+  FLANGE_OFFSET_ENDS,
+  FLANGE_OPERATION,
+  FLANGE_POSITION,
+  flangeExtentError,
+  flangeOptionsError,
+  renderCreatedFlange,
+  type FlangeEdit,
+  type FlangeEditOptions,
+  type FlangeOptions,
+  type FlangePlacement,
+  type FlangeRelief,
+} from './features/flange.ts';
+export {
+  CONTOUR_FLANGE_OPERATION,
+  CONTOUR_FLANGE_SIDE,
+  contourFlangeOptionsError,
+  renderCreatedContourFlange,
+  type ContourFlangeEdit,
+  type ContourFlangeEditOptions,
+  type ContourFlangeExtent,
+  type ContourFlangeOptions,
+  type ContourFlangeSide,
+} from './features/contour-flange.ts';
+export {
+  LOFTED_FLANGE_OPERATION,
+  LOFTED_FLANGE_ROLLED,
+  LOFTED_FLANGE_SIDE,
+  SAME_PROFILE,
+  loftedFlangeOptionsError,
+  renderCreatedLoftedFlange,
+  validRipPoint,
+  type LoftedFlangeEdit,
+  type LoftedFlangeEditOptions,
+  type LoftedFlangeOptions,
+  type LoftedFlangeSide,
+  type RipPoint,
+} from './features/lofted-flange.ts';
+export {
+  BEND_ALIGN,
+  BEND_ALIGNS,
+  BEND_CALLEE,
+  BEND_DEFAULT_ANGLE,
+  BEND_EXPORTS,
+  BEND_KEEP,
+  BEND_KEEPS,
+  BEND_ROWS,
+  bendOptionsError,
+  renderBendStatement,
+  type BendAlign,
+  type BendEdit,
+  type BendEditOptions,
+  type BendKeep,
+  type BendOptions,
+  type BendRow,
+} from './features/bend.ts';
+export {
+  FIXED_LENGTH,
+  JOG_CALLEE,
+  JOG_DEFAULT_ANGLE,
+  JOG_EXPORTS,
+  JOG_KEEP,
+  JOG_KEEPS,
+  JOG_MEASURE,
+  JOG_MEASURES,
+  JOG_ROWS,
+  jogOptionsError,
+  renderJogStatement,
+  type JogEdit,
+  type JogEditOptions,
+  type JogKeep,
+  type JogMeasureWord,
+  type JogOptions,
+  type JogRow,
+} from './features/jog.ts';
+export {
+  HEM_CALLEE,
+  HEM_POSITION,
+  HEM_POSITIONS,
+  HEM_TYPE,
+  HEM_TYPES,
+  hemLengthError,
+  hemOptionsError,
+  renderCreatedHem,
+  renderHemStatement,
+  type HemEdit,
+  type HemEditOptions,
+  type HemOptions,
+} from './features/hem.ts';
+export {
+  CUTOUT_CALLEE,
+  CUTOUT_EXTENT,
+  CUTOUT_EXTENTS,
+  CUTOUT_THROUGH,
+  CUTOUT_THROUGHS,
+  cutoutOptionsError,
+  renderCreatedCutout,
+  renderCutoutStatement,
+  type CutoutEdit,
+  type CutoutEditOptions,
+  type CutoutExtent,
+  type CutoutOptions,
+  type CutoutThrough,
+} from './features/cutout.ts';
+export {
+  REBEND_CALLEE,
+  UNBEND_CALLEE,
+  renderCreatedRebend,
+  renderCreatedUnbend,
+  renderRebendStatement,
+  renderUnbendStatement,
+  type RebendEdit,
+  type RebendEditOptions,
+  type UnbendEdit,
+  type UnbendEditOptions,
+} from './features/unbend.ts';
+export {
   HOLE_FITS,
   HoleRefSlots,
   renderHolePlacementExprs,
@@ -330,7 +460,7 @@ export {
   type RowPicks,
 } from './features/operand-rows.ts';
 export { WordOption } from './features/word-option.ts';
-export { FlagOption, SYMMETRIC } from './features/flag-option.ts';
+export { FlagOption, FLIP, SYMMETRIC } from './features/flag-option.ts';
 export { Directions, type DirectionEdit, type DirectionSpec } from './features/direction.ts';
 export { TypedInKinds, type TypedInExpr, type TypedInKind, type TypedInRef, type TypedInSource, type TypedInSpec, type TypedInValue } from './features/typed-in-kinds.ts';
 export {
@@ -372,3 +502,17 @@ export {
 export { GlobalImports } from './global-imports.ts';
 export { SketchExports } from './sketch-exports.ts';
 export { LoftConnections } from './loft-connections.ts';
+export {
+  BEND_RELIEF,
+  BEND_RELIEFS,
+  CORNER_RELIEF,
+  CORNER_RELIEFS,
+  SHEET_METAL_RULES_CALLEE,
+  renderSheetMetalRulesStatement,
+  sheetMetalRulesError,
+  sheetMetalRulesFromRequest,
+  StatedRules,
+  type BendRelief,
+  type CornerRelief,
+  type SheetMetalRulesOptions,
+} from './features/sheet-metal-rules.ts';

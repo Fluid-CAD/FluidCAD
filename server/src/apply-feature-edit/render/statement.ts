@@ -32,6 +32,16 @@ import { renderShellJoinChain } from '../features/shell.ts';
 import { renderCreatedSweep } from '../features/sweep.ts';
 import { renderTextStatement } from '../features/text.ts';
 import { renderThickenStatement } from '../features/thicken.ts';
+import { renderCreatedTab } from '../features/tab.ts';
+import { renderCreatedFlange } from '../features/flange.ts';
+import { CONTOUR_FLANGE_CALLEE, renderCreatedContourFlange } from '../features/contour-flange.ts';
+import { LOFTED_FLANGE_CALLEE, renderCreatedLoftedFlange } from '../features/lofted-flange.ts';
+import { renderBendStatement } from '../features/bend.ts';
+import { renderJogStatement } from '../features/jog.ts';
+import { renderCreatedHem } from '../features/hem.ts';
+import { renderCreatedCutout } from '../features/cutout.ts';
+import { renderCreatedRebend, renderCreatedUnbend } from '../features/unbend.ts';
+import { renderSheetMetalRulesStatement, SHEET_METAL_RULES_CALLEE } from '../features/sheet-metal-rules.ts';
 import { renderWrapStatement } from '../features/wrap.ts';
 import { partToolCallee } from '../parse/parsed-statement.ts';
 import type { ProducerBinding } from '../producers/bindings.ts';
@@ -52,6 +62,15 @@ export function statementCallee(spec: ApplyFeatureEditSpec): string {
   }
   if (spec.feature === 'delete-face') {
     return DELETE_FACE_CALLEE;
+  }
+  if (spec.feature === 'sheet-metal-rules') {
+    return SHEET_METAL_RULES_CALLEE;
+  }
+  if (spec.feature === 'contour-flange') {
+    return CONTOUR_FLANGE_CALLEE;
+  }
+  if (spec.feature === 'lofted-flange') {
+    return LOFTED_FLANGE_CALLEE;
   }
   return partToolCallee(spec.feature) ?? spec.feature;
 }
@@ -130,6 +149,41 @@ export function buildStatement(
   }
   if (spec.feature === 'bridge') {
     return renderBridgeStatement(spec.bridge!, spec.parts, i => bindings[i].varName);
+  }
+  if (spec.feature === 'sheet-metal-rules') {
+    return renderSheetMetalRulesStatement(spec.sheetMetalRules!);
+  }
+  if (spec.feature === 'tab') {
+    const tab = spec.tab!;
+    return renderCreatedTab(tab, i => bindings[i].varName, scopeVarNames(tab.scope));
+  }
+  if (spec.feature === 'flange') {
+    return renderCreatedFlange(spec.flange!, spec.parts, i => bindings[i].varName);
+  }
+  if (spec.feature === 'contour-flange') {
+    return renderCreatedContourFlange(spec.contourFlange!, spec.parts, i => bindings[i].varName);
+  }
+  if (spec.feature === 'lofted-flange') {
+    return renderCreatedLoftedFlange(spec.loftedFlange!, i => bindings[i].varName);
+  }
+  if (spec.feature === 'bend') {
+    return renderBendStatement(spec.bend!, spec.parts, i => bindings[i].varName);
+  }
+  if (spec.feature === 'jog') {
+    return renderJogStatement(spec.jog!, spec.parts, i => bindings[i].varName);
+  }
+  if (spec.feature === 'hem') {
+    return renderCreatedHem(spec.hem!, spec.parts, i => bindings[i].varName);
+  }
+  if (spec.feature === 'cutout') {
+    const cutout = spec.cutout!;
+    return renderCreatedCutout(cutout, i => bindings[i].varName, scopeVarNames(cutout.scope));
+  }
+  if (spec.feature === 'unbend') {
+    return renderCreatedUnbend(spec.unbend!, spec.parts, i => bindings[i].varName);
+  }
+  if (spec.feature === 'rebend') {
+    return renderCreatedRebend(spec.rebend!, i => bindings[i].varName);
   }
   if (spec.feature === COMPOSITE_CURVE_FEATURE) {
     return renderCompositeCurveStatement(spec.compositeCurve!, spec.parts, i => bindings[i].varName);

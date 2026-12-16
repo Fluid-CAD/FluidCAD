@@ -4,6 +4,7 @@ import { Router } from 'express';
 import { ShapeExportSelection, type FluidCadServer, type ScratchRender } from '../fluidcad-server/index.ts';
 import type { AssemblyExportPose, DrawingExportOptions, ExportOptions, SolidExportOptions } from '../../../lib/dist/index.js';
 import { STANDARD_PLANES, isStandardPlane, standardPlaneView } from '../../../lib/dist/math/plane.js';
+import { FLAT_PATTERN_OUTPUT, OutputExports, OutputRequests, SOLID_ONLY_OPTIONS, straySvgOptions } from './output-exports.ts';
 
 /** The formats that write the solids themselves. */
 const SOLID_FORMATS = ['step', 'stl'] as const;
@@ -12,12 +13,6 @@ const DRAWING_FORMATS = ['dxf', 'svg'] as const;
 
 type SolidFormat = typeof SOLID_FORMATS[number];
 type DrawingFormat = typeof DRAWING_FORMATS[number];
-
-/** The body fields that only mean something for a 3D format; a drawing request carrying one is refused. */
-const SOLID_ONLY_OPTIONS = ['includeColors', 'resolution', 'customLinearDeflection', 'customAngularDeflectionDeg', 'scaleTo'] as const;
-
-/** The body fields that put an SVG on its page, in millimetres on paper; any other format carrying one is refused. */
-const SVG_ONLY_OPTIONS = ['strokeWidth', 'margin'] as const;
 
 const MIME_TYPES: Record<SolidFormat | DrawingFormat, string> = {
   step: 'application/step',
@@ -29,20 +24,14 @@ const MIME_TYPES: Record<SolidFormat | DrawingFormat, string> = {
 /** Carries an export's warnings on a binary answer: a URI-encoded JSON array of strings. */
 export const EXPORT_WARNINGS_HEADER = 'X-FluidCAD-Export-Warnings';
 
+/** Carries the part a flat pattern export unfolded, URI-encoded. */
+export const FLAT_PART_HEADER = 'X-FluidCAD-Flat-Part';
+
+/** Carries what an output says about the file it wrote (`info`: the part a flat pattern unfolded), a URI-encoded JSON object. */
+export const OUTPUT_INFO_HEADER = 'X-FluidCAD-Output-Info';
+
 function isDrawingFormat(format: unknown): format is DrawingFormat {
   return (DRAWING_FORMATS as readonly unknown[]).includes(format);
-}
-
-/**
- * The 400 for a body carrying the SVG page options (`strokeWidth`, `margin`)
- * with a format that has no page; null when it carries none.
- */
-function straySvgOptions(format: string, body: Record<string, unknown>): string | null {
-  const stray = SVG_ONLY_OPTIONS.filter((name) => body[name] !== undefined);
-  if (stray.length === 0) {
-    return null;
-  }
-  return `${stray.join(', ')} ${stray.length === 1 ? 'applies' : 'apply'} to an SVG drawing only, not to ${format.toUpperCase()}.`;
 }
 
 /**
@@ -186,6 +175,53 @@ function parseAssemblyPoses(assembly: unknown): AssemblyExportPose[] | undefined
  * drawing, both in millimetres on paper whatever the document's unit. Any
  * other format carrying one of them is a 400. The document has no script,
  * no style sheet and no external reference: it is safe behind an `<img>`.
+ *
+ * `{ output, format, args, options, saveAsPath }` runs one of the engine's
+ * outputs instead (`GET /api/outputs` lists them, each with its formats,
+ * its options and the scenes it writes from): `args` and `options` are the
+ * output's, by name, and the engine checks them. An output with a layer
+ * table option (`type: 'layer-table'`) writes with the table the project
+ * saved for it (`fluidcad.json` `outputs.<id>.layers`) under the request's
+ * changes, cell by cell; a saved table that cannot be used is left out
+ * with a warning. An id the engine does not list, a format the output does
+ * not write and options it does not have are 400s; a request the scene
+ * cannot satisfy is the engine's 422. What the output says about its file
+ * (`info`) comes back in `X-FluidCAD-Output-Info` (a URI-encoded JSON
+ * object), or beside `savedTo`. One file a request.
+ *
+ * `output: "flat-pattern"` with `dxf` or `svg` writes a sheet metal part's
+ * flat pattern (step 15): the outline and its cut-outs, the bend lines up
+ * and down and, when switched on, the bend extents, each kind of line on its
+ * own layer, seen from above with the fixed face on the bench, its
+ * lower-left corner at the origin, in the document's unit. `args.part`
+ * names the part (its shape id or its name, as `GET /api/flat-pattern`
+ * lists them); it may be left out when the scene has one sheet metal part,
+ * and a scene with several answers a 400 that lists them (`parts`).
+ * `args.fixed` is the face of that part that lies on the bench, in either
+ * form `GET /api/flat-pattern` takes: `{ face }`, a face picked on the
+ * folded part by its index, or `{ statement, wall, side }` as an answer
+ * named it; left out, the part lies on its first wall. A face that is no
+ * wall's, or that is on the part no more, is a 422 that says so: the
+ * export never falls back to another face. `options.layers` changes the
+ * layer table for this export only, over the project's saved table (its
+ * older place, `flatExport.layers`, then `outputs.flat-pattern.layers`),
+ * `options.bendLines` writes both bend lines or leaves both out over the
+ * table, and `options.strokeWidth` and `options.margin` put an SVG on its
+ * page. A part that cannot be unfolded is a 422 that says why. The file is
+ * `<file>-flat.<fmt>`, or `<file>-<part>-flat.<fmt>` when the scene has
+ * several parts; the part comes back in `X-FluidCAD-Flat-Part` (or as
+ * `part` beside `savedTo`).
+ *
+ * `flat: true` is the older spelling of that output:
+ * `{ flat: true, format, part, fixed, layers, strokeWidth, margin, saveAsPath }`
+ * is read as `{ output: "flat-pattern", format, args: { part, fixed },
+ * options: { layers, strokeWidth, margin }, saveAsPath }`
+ * (`OutputRequests.fromFlatBody`), checked in the words it always had, so
+ * both spellings write the same file. An engine that predates outputs
+ * writes the flat pattern alone, in either spelling.
+ *
+ * `GET /api/outputs` — `{ outputs }`: every output the engine writes, as
+ * plain data (`OutputSnapshot`); empty for an engine that predates outputs.
  */
 export function createExportRouter(fluidCadServer: FluidCadServer, workspacePath: string): Router {
   const router = Router();
@@ -199,8 +235,107 @@ export function createExportRouter(fluidCadServer: FluidCadServer, workspacePath
     }
   })();
 
+  /**
+   * Sends the file, or writes it at `saveAsPath` inside the workspace and
+   * answers where (with `extra` beside `savedTo`). Warnings travel in
+   * `X-FluidCAD-Export-Warnings`, or as `warnings` beside `savedTo`.
+   */
+  function deliver(
+    res: import('express').Response,
+    file: {
+      bytes: Buffer;
+      fileName: string;
+      mimeType: string;
+      warnings: string[];
+      saveAsPath?: string;
+      extra?: Record<string, unknown>;
+      headers?: Record<string, string>;
+    },
+  ): void {
+    const { bytes, fileName, mimeType, warnings, saveAsPath } = file;
+    if (saveAsPath) {
+      // Resolve against the workspace root, then verify the canonical path
+      // (after symlink resolution of the parent) still lives inside it.
+      const candidate = path.resolve(workspaceRoot, saveAsPath);
+      const parent = path.dirname(candidate);
+      let parentReal: string;
+      try {
+        parentReal = fs.realpathSync(parent);
+      } catch {
+        res.status(400).json({ error: `Parent directory does not exist: ${parent}` });
+        return;
+      }
+      const canonical = path.join(parentReal, path.basename(candidate));
+      const rel = path.relative(workspaceRoot, canonical);
+      if (rel.startsWith('..') || path.isAbsolute(rel)) {
+        res.status(400).json({ error: `saveAsPath escapes workspace root: ${saveAsPath}` });
+        return;
+      }
+      fs.writeFileSync(canonical, bytes);
+      res.json({ savedTo: canonical, bytesWritten: bytes.length, ...(file.extra ?? {}), ...(warnings.length > 0 ? { warnings } : {}) });
+      return;
+    }
+
+    res.setHeader('Content-Type', mimeType);
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    for (const [name, value] of Object.entries(file.headers ?? {})) {
+      res.setHeader(name, value);
+    }
+    if (warnings.length > 0) {
+      // Header values are Latin-1: the list travels URI-encoded.
+      res.setHeader(EXPORT_WARNINGS_HEADER, encodeURIComponent(JSON.stringify(warnings)));
+    }
+    res.send(bytes);
+  }
+
+  router.get('/outputs', (_req, res) => {
+    try {
+      res.json({ outputs: (typeof fluidCadServer.listOutputs === 'function' ? fluidCadServer.listOutputs() : null) ?? [] });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || String(err) });
+    }
+  });
+
   router.post('/export', async (req, res) => {
     const { format, shapeIds, assembly, includeColors, resolution, customAngularDeflectionDeg, customLinearDeflection, saveAsPath, scaleTo, configuration } = req.body;
+
+    // An output, in either spelling: the older flat pattern body is read
+    // as the output export it spells, so both write the same file.
+    if (req.body?.flat !== undefined || req.body?.output !== undefined) {
+      const request = req.body.flat !== undefined ? OutputRequests.fromFlatBody(req.body) : OutputRequests.read(req.body);
+      if ('error' in request) {
+        res.status(400).json({ error: request.error });
+        return;
+      }
+      try {
+        const delivery = OutputExports.run(fluidCadServer, request, workspacePath);
+        if (delivery.ok === false) {
+          res.status(delivery.status).json(delivery.body);
+          return;
+        }
+        const { file, info } = delivery;
+        const headers: Record<string, string> = {};
+        if (Object.keys(info).length > 0) {
+          headers[OUTPUT_INFO_HEADER] = encodeURIComponent(JSON.stringify(info));
+        }
+        if (request.output === FLAT_PATTERN_OUTPUT && typeof info.part === 'string') {
+          headers[FLAT_PART_HEADER] = encodeURIComponent(info.part);
+        }
+        deliver(res, {
+          bytes: typeof file.data === 'string' ? Buffer.from(file.data, 'utf-8') : Buffer.from(file.data),
+          fileName: file.fileName,
+          mimeType: file.mime,
+          warnings: delivery.warnings.filter((warning) => typeof warning === 'string' && warning.length > 0),
+          saveAsPath: request.saveAsPath,
+          extra: info,
+          headers,
+        });
+      } catch (err: any) {
+        const status = err?.name === 'BuildError' || err?.name === 'FlatLayerError' ? 422 : 500;
+        res.status(status).json({ error: err?.message || String(err) });
+      }
+      return;
+    }
 
     const drawingFormat = isDrawingFormat(format);
     if (!drawingFormat && !(SOLID_FORMATS as readonly unknown[]).includes(format)) {
@@ -354,36 +489,7 @@ export function createExportRouter(fluidCadServer: FluidCadServer, workspacePath
         ? Buffer.from(result.data, 'utf-8')
         : Buffer.from(result.data);
 
-      if (saveAsPath) {
-        // Resolve against the workspace root, then verify the canonical path
-        // (after symlink resolution of the parent) still lives inside it.
-        const candidate = path.resolve(workspaceRoot, saveAsPath);
-        const parent = path.dirname(candidate);
-        let parentReal: string;
-        try {
-          parentReal = fs.realpathSync(parent);
-        } catch {
-          res.status(400).json({ error: `Parent directory does not exist: ${parent}` });
-          return;
-        }
-        const canonical = path.join(parentReal, path.basename(candidate));
-        const rel = path.relative(workspaceRoot, canonical);
-        if (rel.startsWith('..') || path.isAbsolute(rel)) {
-          res.status(400).json({ error: `saveAsPath escapes workspace root: ${saveAsPath}` });
-          return;
-        }
-        fs.writeFileSync(canonical, bytes);
-        res.json({ savedTo: canonical, bytesWritten: bytes.length, ...(warnings.length > 0 ? { warnings } : {}) });
-        return;
-      }
-
-      res.setHeader('Content-Type', mimeType);
-      res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
-      if (warnings.length > 0) {
-        // Header values are Latin-1: the list travels URI-encoded.
-        res.setHeader(EXPORT_WARNINGS_HEADER, encodeURIComponent(JSON.stringify(warnings)));
-      }
-      res.send(bytes);
+      deliver(res, { bytes, fileName, mimeType, warnings, saveAsPath });
     } catch (err: any) {
       // A build error is the request asking for what the format cannot hold
       // (surfaces alone as STL): the user's to fix, not the server's fault.

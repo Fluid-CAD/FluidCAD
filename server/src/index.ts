@@ -2,7 +2,7 @@ import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import express from 'express';
-import { FluidCadServer, scenePreviewFields, sceneStopFields, sceneUnitFields } from './fluidcad-server/index.ts';
+import { FluidCadServer, sceneFactFields, scenePreviewFields, sceneStopFields, sceneUnitFields } from './fluidcad-server/index.ts';
 import { CompileErrors } from './fluidcad-server/compile-errors.ts';
 import { AssemblyPreviews } from './assembly-preview/assembly-previews.ts';
 import { createAssemblyPreviewRouter } from './routes/assembly-preview.ts';
@@ -23,6 +23,10 @@ import { createTimelineRouter } from './routes/timeline.ts';
 import { createSketchEditsRouter } from './routes/sketch-edits.ts';
 import { createApplyFeatureRouter } from './routes/apply-feature/index.ts';
 import { createExportRouter } from './routes/export.ts';
+import { createFlatPatternRouter } from './routes/flat-pattern.ts';
+import { createQueryRouter } from './routes/query.ts';
+import { createHtmlViewRouter } from './routes/html-view.ts';
+import { HtmlViews } from './html-view/html-views.ts';
 import { createScreenshotRouter } from './routes/screenshot.ts';
 import { createConfigurationScreenshot } from './routes/screenshot-configuration.ts';
 import { createPreferencesRouter } from './routes/preferences.ts';
@@ -55,6 +59,7 @@ import { createAssemblyReplicateRouter } from './routes/assembly-replicate.ts';
 import { createTextRouter } from './routes/text.ts';
 import { createFeatureGhostRouter } from './routes/feature-ghost/index.ts';
 import { createFilesRouter } from './routes/files.ts';
+import { createFileKindsRouter } from './routes/file-kinds.ts';
 import { createEngineTypesRouter } from './routes/engine-types.ts';
 import { createWorkspaceStateRouter, WorkspaceUiStateStore } from './routes/workspace-state.ts';
 import { createAgentRoutes } from './routes/agent.ts';
@@ -81,7 +86,7 @@ import {
 } from './project-config.ts';
 import { PageWriteLedger } from './files/page-write-ledger.ts';
 import type { CompileError, ExportPosesSource, SerializedAssembly, ServerToUIMessage } from './ws-protocol.ts';
-import { detectKind, isParamsFile } from './file-kind.ts';
+import { detectKind, isDocumentFile, isParamsFile } from './file-kind.ts';
 import type { FluidScriptKind } from './file-kind.ts';
 import { writeInstanceFile, deleteInstanceFile } from './instance-file.ts';
 import { addInstance, removeInstance } from './global-registry.ts';
@@ -343,6 +348,8 @@ app.use('/api', createApplyFeatureRouter(fluidCadServer, sendToHost, {
   dispatcher: editDispatcher, callees: sceneCallees, catalog: featureCatalog, globals: globalParamCatalog,
 }));
 app.use('/api', createExportRouter(fluidCadServer, WORKSPACE_PATH));
+app.use('/api', createFlatPatternRouter(fluidCadServer, WORKSPACE_PATH));
+app.use('/api', createQueryRouter(fluidCadServer));
 app.use('/api', createShareRouter(fluidCadServer, WORKSPACE_PATH, PACKAGE_VERSION));
 app.use('/api', createScreenshotRouter(
   requestScreenshot,
@@ -369,6 +376,7 @@ app.use('/api', createFilesRouter({
   closeFile: (absPath) => closeFile(absPath),
   onWrite: (absPath, content) => pageWrites.record(absPath, content),
 }));
+app.use('/api', createFileKindsRouter());
 app.use('/api', createEngineTypesRouter(PACKAGE_VERSION));
 app.use('/api', createEngineRouter(engineHealth, {
   exit: (code) => {
@@ -433,6 +441,16 @@ app.use('/api', createAgentRoutes({
     return target === 'project' && WORKSPACE_PATH ? 'project' : 'library';
   },
   modelParams: () => fluidCadServer.getParamDefinitions(),
+}));
+// HTML views (docs/workspace-panels-plan.md, 2.9): pages shown in the page's
+// Page panel beside the model, by an agent or from a workspace .html file,
+// each served isolated under /api/html-view/<id>/. Held in memory: a
+// restart forgets them.
+app.use('/api', createHtmlViewRouter({
+  workspacePath: WORKSPACE_PATH,
+  views: new HtmlViews(),
+  broadcast: (msg) => broadcastToUI(msg),
+  pages: () => [...core.uiClients].filter(client => client.ws.readyState === client.ws.OPEN).length,
 }));
 app.use('/api', MeshesRoute.router(core.meshes));
 app.use('/api', PackageEditGuard.errorHandler());
@@ -531,6 +549,8 @@ const lastSceneByFile = new Map<string, {
   unit: LengthUnit;
   declaredUnit: LengthUnit | null;
   assembly?: SerializedAssembly;
+  /** The render's facts, replayed with a compile error: the scene on screen is still this one. */
+  facts?: string[];
 }>();
 
 attachEditorHostTransport({ core, hosts, dispatcher: editDispatcher, dirtyBufferState, replay: (send) => engineHealth.replay(send) });
@@ -546,7 +566,7 @@ function emitSuccess(version: number, data: SceneRenderedData, { fitView = false
   // error replay keeps showing the file's own last scene.
   const preview = data.preview !== undefined;
   if (!preview) {
-    lastSceneByFile.set(absPath, { result, ...sceneStopFields(data), sceneKind, unit, declaredUnit, assembly });
+    lastSceneByFile.set(absPath, { result, ...sceneStopFields(data), sceneKind, unit, declaredUnit, assembly, ...sceneFactFields(data) });
     fluidCadServer.setCompileError(null);
   }
   // A global registers with the render's registry like any param, but it is
@@ -582,6 +602,7 @@ function emitSuccess(version: number, data: SceneRenderedData, { fitView = false
     objectWarnings,
     ...(data.configurations ? { configurations: data.configurations } : {}),
     ...(assembly ? { assembly } : {}),
+    ...sceneFactFields(data),
     ...(fitView ? { fitView: true } : {}),
     ...scenePreviewFields(data),
   });
@@ -629,6 +650,8 @@ function emitCompileError(version: number, filePath: string, err: any): CompileE
     ...stop,
     compileError,
     ...(assembly ? { assembly } : {}),
+    // The last good scene's facts with its rows; none with no rows to show.
+    ...sceneFactFields(prev ?? { facts: [] }),
   });
   broadcastToUI({ type: 'render-version', version, state: 'error', absPath: key });
   return compileError;
@@ -661,7 +684,8 @@ function emitMissingEngine(version: number, filePath: string): boolean {
   };
   fluidCadServer.setCompileError(compileError);
   sendToExtension({ type: 'scene-rendered', absPath: key, sceneKind, ...units, result: [], rollbackStop: -1, compileError });
-  broadcastToUI({ type: 'scene-rendered', result: [], absPath: key, sceneKind, ...units, rollbackStop: -1, compileError });
+  // Nothing rendered: no fact holds of an empty scene.
+  broadcastToUI({ type: 'scene-rendered', result: [], absPath: key, sceneKind, ...units, rollbackStop: -1, compileError, facts: [] });
   broadcastToUI({ type: 'render-version', version, state: 'error', absPath: key });
   return true;
 }
@@ -767,9 +791,10 @@ async function runLiveRender(
  * behaviour, so they land on identical code.
  */
 async function processFile(filePath: string): Promise<void> {
-  if (isParamsFile(filePath)) {
-    // Opening a params file shows its code, never a scene — the editor's
-    // business; nothing here changes.
+  if (isDocumentFile(filePath)) {
+    // A document (a params file, an `.html` page) is never the scene:
+    // opening one opens its panel or its code — the editor's business;
+    // nothing here changes.
     return;
   }
   const myVersion = ++renderVersion;

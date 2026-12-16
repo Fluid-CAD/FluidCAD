@@ -94,6 +94,7 @@ export class ReferenceImageController implements ReferenceImageHost {
     rows: readonly SceneObjectRender[],
     activeSketchId: string | null,
     shownIds: ReadonlySet<string>,
+    hiddenIds: ReadonlySet<string> = new Set(),
   ): ReferenceImageSource[] {
     const byId = new Map(rows.map(row => [row.id, row]));
     const sources: ReferenceImageSource[] = [];
@@ -107,7 +108,7 @@ export class ReferenceImageController implements ReferenceImageHost {
       }
       const onScreen = activeSketchId
         ? sketch.id === activeSketchId
-        : sketch.visible || shownIds.has(sketch.id);
+        : (sketch.visible && !hiddenIds.has(sketch.id)) || shownIds.has(sketch.id);
       const spec = row.object?.image as SketchImageData | undefined;
       const plane = (row.object?.plane ?? sketch.object?.plane) as PlaneData | undefined;
       const loc = row.sourceLocation;

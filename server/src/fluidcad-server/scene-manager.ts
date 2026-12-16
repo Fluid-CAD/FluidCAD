@@ -6,6 +6,13 @@ import type {
   AssemblySolution,
   ExportOptions,
   ExportResult,
+  FlatFaceRequest,
+  FlatPatternExportOutcome,
+  FlatPatternExportRequest,
+  FlatPatternView,
+  OutputRunOutcome,
+  OutputRunRequest,
+  OutputSnapshot,
   FeatureSlotRequest,
   FeatureSlotSynthesis,
   GeneratedRenderReport,
@@ -99,7 +106,7 @@ export type SceneManager = {
   synthesizeApplyFeature(
     scene: any,
     refs: { shapeId: string; sub: { type: 'edge' | 'face'; index: number } }[],
-    feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'wrap' | 'helix' | 'project' | 'connector' | 'expose' | 'hole' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'split' | 'delete-face',
+    feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'wrap' | 'helix' | 'project' | 'connector' | 'expose' | 'hole' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'split' | 'delete-face' | 'flange',
     value: number | string | undefined,
     chains?: {
       seed: { shapeId: string; sub: { type: 'edge' | 'face'; index: number } };
@@ -255,4 +262,32 @@ export type SceneManager = {
     scene: any,
     options: ExportOptions & { name: string; livePoses?: AssemblyExportPose[] },
   ): AssemblyExportOutcome;
+  // Optional: may predate flat patterns. Every sheet metal part's flat
+  // pattern, as the flat pane draws it and the bend table lists it, with
+  // the faces the request puts on the bench (`fixed`, at most one a part).
+  flatPatterns?(scene: any, fixed?: readonly FlatFaceRequest[]): FlatPatternView[];
+  // Optional: may predate flat patterns. One part's flat pattern as a DXF
+  // or SVG, or why it cannot be written.
+  exportFlatPattern?(scene: any, request: FlatPatternExportRequest): FlatPatternExportOutcome;
+  // Optional: may predate providers. What provider `id` answers about the
+  // scene for the arguments a query sent (parsed JSON; undefined for none),
+  // kept per scene and arguments until the scene is disposed. Throws an
+  // error named `UnknownProviderError` (with `known`, the ids there are) or
+  // `ProviderArgsError` for a request it cannot answer.
+  query?(scene: any, id: string, args?: unknown): unknown;
+  // Optional: may predate providers. The ids a query may name, sorted.
+  providers?(): string[];
+  // Optional: may predate scene facts. The names of the facts that hold of
+  // the scene (`sheetMetal`, `mates`, `sectionView`, then each provider's
+  // whose fact holds, by its id), read off what the render built: sent with
+  // every `scene-rendered`, for the page's panels to wait on.
+  facts?(scene: any): string[];
+  // Optional: may predate outputs. Every output a run may name, as plain
+  // data (`GET /api/outputs`), by id.
+  outputs?(): OutputSnapshot[];
+  // Optional: may predate outputs. Output `id` written from the scene, or
+  // why not (400 for a request that does not read, 422 for one the scene
+  // cannot satisfy). An engine without it still writes the flat pattern
+  // through `exportFlatPattern`.
+  runOutput?(scene: any, id: string, request: OutputRunRequest): OutputRunOutcome;
 };

@@ -133,7 +133,9 @@ function isPortFree(port) {
 /**
  * Fork a server, render `entry` in it, and hand back a handle. Resolves only
  * once the scene is on the server's shelf; throws (having reaped the child)
- * on init failure, compile error, timeout, or an early exit.
+ * on init failure, compile error, timeout, or an early exit. With `entry`
+ * null it renders nothing and resolves once the engine is up: for a request
+ * that needs no model, such as the list of outputs.
  */
 export async function startEphemeralServer({ workspacePath, entry, port, deadlineAt }) {
   const child = fork(SERVER_ENTRY, [], {
@@ -193,15 +195,17 @@ export async function startEphemeralServer({ workspacePath, entry, port, deadlin
       throw new Error(`FluidCAD failed to initialize: ${init.error ?? 'unknown error'}`);
     }
 
-    child.send({ type: 'process-file', filePath: entry });
-    const rendered = await waitForIPC(
-      child,
-      'scene-rendered',
-      remaining(deadlineAt),
-      `${basename(entry)} to render`,
-    );
-    if (rendered.compileError) {
-      throw new Error(formatCompileError(rendered.compileError));
+    if (entry) {
+      child.send({ type: 'process-file', filePath: entry });
+      const rendered = await waitForIPC(
+        child,
+        'scene-rendered',
+        remaining(deadlineAt),
+        `${basename(entry)} to render`,
+      );
+      if (rendered.compileError) {
+        throw new Error(formatCompileError(rendered.compileError));
+      }
     }
   } catch (err) {
     kill();
@@ -284,8 +288,11 @@ function formatCompileError(compileError) {
  * `--workspace`, `--entry`, `--port` and `--timeout` flags as typed; the
  * timeout and the port are read before anything is probed or started.
  * `task` words the messages: `{ verb: 'export', doing: 'exporting' }`.
+ * `render: false` is for a request that needs no model (`fluidcad export
+ * --list-outputs`): a fresh server then renders nothing, and the workspace
+ * needs no entry file.
  */
-export async function withServer(opts, task, run) {
+export async function withServer(opts, task, run, { render = true } = {}) {
   const workspace = resolve(opts.workspace ?? process.cwd());
   const timeoutMs = parseTimeout(opts.timeout);
   const explicitPort = parseIntegerOption(opts.port, '--port', { min: 1, max: 65535 });
@@ -296,9 +303,9 @@ export async function withServer(opts, task, run) {
     return run({ mode: 'attached', port: attachedPort, workspace, timeoutMs, file: served.file, modelName: served.modelName });
   }
 
-  const entry = findEntry(workspace, opts.entry);
+  const entry = render ? findEntry(workspace, opts.entry) : null;
   const port = await getFreePort();
-  process.stderr.write(`Starting FluidCAD and rendering ${basename(entry)}...\n`);
+  process.stderr.write(entry ? `Starting FluidCAD and rendering ${basename(entry)}...\n` : 'Starting FluidCAD...\n');
   const server = await startEphemeralServer({
     workspacePath: workspace,
     entry,
@@ -314,7 +321,7 @@ export async function withServer(opts, task, run) {
       timeoutMs,
       entry,
       file: entry,
-      modelName: modelName(entry),
+      modelName: entry ? modelName(entry) : 'model',
     });
   } finally {
     server.kill();

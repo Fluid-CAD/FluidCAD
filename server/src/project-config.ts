@@ -489,6 +489,72 @@ export function writeProjectUnit(workspacePath: string, unit: LengthUnit): strin
   return mergeIntoProjectConfig(workspacePath, { unit });
 }
 
+/**
+ * The flat pattern export's layer table the project saved — the changes to
+ * the default table, by kind of line, as `fluidcad.json` holds them beside
+ * the unit:
+ *
+ * ```json
+ * { "unit": "mm", "flatExport": { "layers": { "outer": { "color": 6 }, "bend-up": { "lineType": "chain" } } } }
+ * ```
+ *
+ * Read as it is written: the engine's `FlatLayers.check` is what judges it
+ * (this module stays dependency-free). Null when the project saved none.
+ */
+export function readFlatExportLayers(workspacePath: string): unknown {
+  const record = readConfigRecord(workspacePath);
+  const flatExport = record ? asRecord(record.flatExport) : null;
+  return flatExport && flatExport.layers !== undefined ? flatExport.layers : null;
+}
+
+/**
+ * The layer table the project saved for output `outputId` — the changes to
+ * the output's default table, by kind of line — as `fluidcad.json` holds
+ * it under `outputs`:
+ *
+ * ```json
+ * { "outputs": { "flat-pattern": { "layers": { "outer": { "name": "CUT" } } } } }
+ * ```
+ *
+ * Read as it is written, like {@link readFlatExportLayers}; the flat
+ * pattern's older place (`flatExport.layers`) is that function's. Null
+ * when the project saved none.
+ */
+export function readOutputLayers(workspacePath: string, outputId: string): unknown {
+  const record = readConfigRecord(workspacePath);
+  const outputs = record ? asRecord(record.outputs) : null;
+  const output = outputs && Object.hasOwn(outputs, outputId) ? asRecord(outputs[outputId]) : null;
+  return output && output.layers !== undefined ? output.layers : null;
+}
+
+/**
+ * Whether the project lets its HTML views (the Page panel) load scripts,
+ * styles, pictures and fonts over `https:`, as `fluidcad.json` says:
+ *
+ * ```json
+ * { "htmlView": { "network": true } }
+ * ```
+ *
+ * Off unless it says exactly `true`. Read on every document request, so a
+ * change needs no restart. Connections (fetch, WebSocket) stay closed either
+ * way: this opens loads, not a channel out.
+ */
+export function readHtmlViewNetwork(workspacePath: string): boolean {
+  if (!workspacePath) {
+    return false;
+  }
+  const record = readConfigRecord(workspacePath);
+  const htmlView = record ? asRecord(record.htmlView) : null;
+  return htmlView?.network === true;
+}
+
+/** Save the layer table's changes (null: back to the defaults), keeping every other key of `flatExport` and of the file. */
+export function writeFlatExportLayers(workspacePath: string, layers: Record<string, unknown> | null): string {
+  const flatExport = { ...(asRecord(readConfigRecord(workspacePath)?.flatExport) ?? {}), layers: layers ?? undefined };
+  const kept = Object.values(flatExport).some(value => value !== undefined);
+  return mergeIntoProjectConfig(workspacePath, { flatExport: kept ? flatExport : undefined });
+}
+
 /** Write the whole `materials` map into the workspace's `fluidcad.json`, keeping every other key. */
 export function writeProjectMaterials(workspacePath: string, materials: ProjectMaterials): string {
   return mergeIntoProjectConfig(workspacePath, { materials });

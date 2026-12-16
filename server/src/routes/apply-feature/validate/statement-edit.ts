@@ -43,6 +43,16 @@ import { validateThickenEdit, type ThickenEditRequest } from './thicken.ts';
 import { validateOffsetSurfaceEdit, type OffsetSurfaceEditRequest } from './offset-surface.ts';
 import { validateFillEdit, type FillEditRequest } from './fill.ts';
 import { validateDeleteFaceEdit, type DeleteFaceEditRequest } from './delete-face.ts';
+import { validateBendEdit, type BendEditRequest } from './bend.ts';
+import { validateJogEdit, type JogEditRequest } from './jog.ts';
+import { validateSheetMetalRules } from './sheet-metal-rules.ts';
+import { validateTabOptions } from './tab.ts';
+import { validateFlangeEdit, type FlangeEditRequest } from './flange.ts';
+import { validateContourFlangeEdit, type ContourFlangeEditRequest } from './contour-flange.ts';
+import { validateLoftedFlangeEdit } from './lofted-flange.ts';
+import { validateHemEdit, type HemEditRequest } from './hem.ts';
+import { validateCutoutEdit } from './cutout.ts';
+import { validateRebendEdit, validateUnbendEdit } from './unbend.ts';
 import { EndInputs, type EndInput } from '../end-inputs.ts';
 import { DirectionInputs } from '../direction-inputs.ts';
 import { CurveProfile, type ProfileEditInput } from '../curve-profile.ts';
@@ -79,7 +89,7 @@ import { SurfaceRequests } from './surface.ts';
 import { sweepKindRefusal, sweepPathIsProfile, validateSweepOptions, validateSweepPath, type SweepPathInput } from './sweep.ts';
 
 /** Features whose statements the dialogs can rewrite in place. */
-const EDITABLE_FEATURES = new Set(['extrude', 'sweep', 'loft', 'shell', 'fillet', 'chamfer', 'revolve', 'text', 'wrap', 'sketch', 'repeat', 'copy', 'mirror', 'rotate', 'translate', 'boolean', 'helix', 'plane', 'offset', 'project', 'rib', 'connector', 'hole', 'split', 'color', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face']);
+const EDITABLE_FEATURES = new Set(['extrude', 'sweep', 'loft', 'shell', 'fillet', 'chamfer', 'revolve', 'text', 'wrap', 'sketch', 'repeat', 'copy', 'mirror', 'rotate', 'translate', 'boolean', 'helix', 'plane', 'offset', 'project', 'rib', 'connector', 'hole', 'split', 'color', 'intersection-curve', 'projected-curve', 'offset-curve', 'bridge', 'curve', 'thicken', 'offset-surface', 'fill', 'delete-face', 'sheet-metal-rules', 'tab', 'flange', 'contour-flange', 'lofted-flange', 'bend', 'jog', 'hem', 'cutout', 'unbend', 'rebend']);
 
 export type StatementEditRequest = {
   feature: ApplyFeatureEditSpec['feature'];
@@ -115,6 +125,26 @@ export type StatementEditRequest = {
   profileCurves?: ProfileEditInput[];
   /** Re-picked extrude up-to-face target; the keep case rides the edit target. */
   extrudeToFace?: Pick;
+  /** Re-sourced tab profile sketch; absent keeps the statement's. */
+  tabProfile?: SketchLoc;
+  /** The flange's re-picked edges and its target, kept, re-sourced or none; its values ride the edit target itself. */
+  flange?: { edges?: FlangeEditRequest['edges']; upTo: FlangeEditRequest['upTo'] };
+  /** The contour flange's re-sourced profile and re-picked edges; its values ride the edit target itself. */
+  contourFlange?: { profile?: ContourFlangeEditRequest['profile']; edges?: ContourFlangeEditRequest['edges'] };
+  /** The lofted flange's re-sourced profile sketches; each absent keeps the statement's own. Its values ride the edit target itself. */
+  loftedFlange?: { profile?: SketchLoc; second?: SketchLoc };
+  /** The hem's re-picked edges; absent keeps the statement's argument. Its values ride the edit target itself. */
+  hem?: { edges?: HemEditRequest['edges'] };
+  /** Re-sourced cut-out profile sketch; absent keeps the statement's. Its values ride the edit target itself, its scope the shared `scope`. */
+  cutoutProfile?: SketchLoc;
+  /**
+   * The unbend's re-picked bend faces and fixed face, each absent to keep
+   * the statement's own; `all` bends and a dropped face ride the edit
+   * target itself.
+   */
+  unbend?: { bends?: Pick[]; fixed?: Pick };
+  /** The rebend's other unbend, by call site; absent keeps the statement's. */
+  rebendUnbend?: SketchLoc;
   /** Re-sourced rib spine sketch; absent keeps the statement's. */
   ribSpine?: SketchLoc;
   /**
@@ -160,6 +190,10 @@ export type StatementEditRequest = {
   fill?: { rows: FillEditRequest['rows'] };
   /** The delete face's new list of faces; absent keeps the statement's arguments. The mode rides the edit target itself. */
   deleteFace?: Omit<DeleteFaceEditRequest, 'mode'>;
+  /** The bend's new list of lines; absent keeps the statement's argument. Its options ride the edit target itself. */
+  bend?: { rows: BendEditRequest['rows'] };
+  /** The jog's new line; absent keeps the statement's argument. Its offset and options ride the edit target itself. */
+  jog?: { rows: JogEditRequest['rows'] };
   /**
    * Full replacement loft profile list, one argument each — kept, a sketch,
    * a face, or a surface's curves (`loft(a, b, …).surface()`); absent keeps
@@ -342,7 +376,7 @@ const SurfaceEdits = {
 export function validateStatementEdit(body: any): StatementEditRequest | { error: string } {
   const { feature, selectorOverride } = body ?? {};
   if (typeof feature !== 'string' || !EDITABLE_FEATURES.has(feature)) {
-    return { error: 'feature must be "extrude", "rib", "sweep", "wrap", "loft", "revolve", "helix", "plane", "shell", "fillet", "chamfer", "text", "sketch", "repeat", "copy", "mirror", "rotate", "translate", "boolean", "offset", "project", "hole", "split", "intersection-curve", "projected-curve", "offset-curve", "bridge", "curve", "thicken", "offset-surface", "fill" or "delete-face" for an edit' };
+    return { error: 'feature must be "extrude", "rib", "sweep", "wrap", "loft", "revolve", "helix", "plane", "shell", "fillet", "chamfer", "text", "sketch", "repeat", "copy", "mirror", "rotate", "translate", "boolean", "offset", "project", "hole", "split", "intersection-curve", "projected-curve", "offset-curve", "bridge", "curve", "thicken", "offset-surface", "fill", "delete-face", "sheet-metal-rules", "tab", "flange", "contour-flange", "lofted-flange", "bend", "jog", "hem", "cutout", "unbend" or "rebend" for an edit' };
   }
   const target = validateSketchLoc(body?.edit);
   if (!target) {
@@ -739,6 +773,169 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
     const { mode, ...slots } = request;
     edit.deleteFace = mode !== undefined ? { mode } : {};
     return { ...base, deleteFace: slots, needsPicks: OperandInputs.rowsPickGeometry(slots.rows) };
+  }
+
+  if (feature === 'bend') {
+    // Every option restated; the lines kept or given anew. A `.rules(…)` is
+    // the statement's own and stays as written.
+    const request = validateBendEdit(body);
+    if ('error' in request) {
+      return request;
+    }
+    const { rows, ...options } = request;
+    edit.bend = options;
+    return { ...base, bend: { rows }, needsPicks: OperandInputs.rowsPickGeometry(rows) };
+  }
+
+  if (feature === 'jog') {
+    // The offset and every option restated; the line kept or given anew. A
+    // `.rules(…)` is the statement's own and stays as written.
+    const request = validateJogEdit(body);
+    if ('error' in request) {
+      return request;
+    }
+    const { rows, ...options } = request;
+    edit.jog = options;
+    return { ...base, jog: { rows }, needsPicks: OperandInputs.rowsPickGeometry(rows) };
+  }
+
+  if (feature === 'sheet-metal-rules') {
+    // No picks: the rules as the dialog holds them replace the chains.
+    const rules = validateSheetMetalRules(body);
+    if ('error' in rules) {
+      return rules;
+    }
+    edit.sheetMetalRules = rules;
+    return base;
+  }
+
+  if (feature === 'tab') {
+    // The operation and the side replaced; the scope and the region picks
+    // as every profile feature sends them; the profile kept, or another
+    // sketch. A `.rules(…)` is the statement's own and stays as written.
+    const options = validateTabOptions(body);
+    if ('error' in options) {
+      return options;
+    }
+    edit.tab = options;
+    const result: StatementEditRequest = base;
+    const placement = SurfaceEdits.placement(body, result, edit.tab, regionSketch);
+    if (placement) {
+      return placement;
+    }
+    if (isKeepSlot(body?.profile)) {
+      return result;
+    }
+    const loc = validateSketchLoc(body.profile);
+    if (body.profile?.mode !== 'bound' || !loc || !isSketchProfileFeature(body.profile?.feature)) {
+      return { error: 'an edited tab profile must be {mode: "bound", filePath, line} of the sketch' };
+    }
+    return { ...result, tabProfile: loc };
+  }
+
+  if (feature === 'flange') {
+    // Every option restated; the edges kept or re-picked; the wall ending
+    // on a target — kept, or re-sourced here once producers exist — or at
+    // a length. A `.rules(…)` is the statement's own and stays as written.
+    const request = validateFlangeEdit(body);
+    if ('error' in request) {
+      return request;
+    }
+    const { edges, upTo, ...options } = request;
+    edit.flange = { ...options, upTo: upTo === null ? null : { kind: 'keep' } };
+    return {
+      ...base,
+      flange: { ...(edges ? { edges } : {}), upTo },
+      needsPicks: edges !== undefined || upTo?.kind === 'face',
+    };
+  }
+
+  if (feature === 'contour-flange') {
+    // Every option restated; the profile kept or another sketch; the edges
+    // kept or re-picked. A `.rules(…)` is the statement's own and stays as
+    // written.
+    const request = validateContourFlangeEdit(body);
+    if ('error' in request) {
+      return request;
+    }
+    const { profile, edges, ...options } = request;
+    edit.contourFlange = options;
+    return {
+      ...base,
+      contourFlange: { ...(profile ? { profile } : {}), ...(edges ? { edges } : {}) },
+      needsPicks: edges !== undefined && edges.length > 0,
+    };
+  }
+
+  if (feature === 'lofted-flange') {
+    // Every option restated, the rip kept as written or given anew; each
+    // profile kept or another sketch. A `.rules(…)` is the statement's own
+    // and stays as written.
+    const request = validateLoftedFlangeEdit(body);
+    if ('error' in request) {
+      return request;
+    }
+    const { profile, second, ...options } = request;
+    edit.loftedFlange = options;
+    return { ...base, loftedFlange: { ...(profile ? { profile } : {}), ...(second ? { second } : {}) } };
+  }
+
+  if (feature === 'hem') {
+    // Every option restated; the edges kept or re-picked; the length the
+    // request's, else the statement's own — none for a roll. A `.rules(…)`
+    // is the statement's own and stays as written.
+    const request = validateHemEdit(body);
+    if ('error' in request) {
+      return request;
+    }
+    const { edges, ...options } = request;
+    edit.hem = options;
+    return { ...base, hem: edges ? { edges } : {}, needsPicks: edges !== undefined };
+  }
+
+  if (feature === 'cutout') {
+    // Every option restated; the scope as every profile feature sends it;
+    // the profile kept, or another sketch.
+    const request = validateCutoutEdit(body);
+    if ('error' in request) {
+      return request;
+    }
+    const { profile, ...options } = request;
+    edit.cutout = options;
+    const scope = validateScopeEdits(body);
+    if ('error' in scope) {
+      return scope;
+    }
+    return { ...base, scope: scope.scope, ...(profile ? { cutoutProfile: profile } : {}) };
+  }
+
+  if (feature === 'unbend') {
+    // The bends kept, every bend (`unbend()`) or re-picked; the fixed face
+    // kept, dropped or re-picked. A `.rules(…)` is the statement's own and
+    // stays as written.
+    const request = validateUnbendEdit(body);
+    if ('error' in request) {
+      return request;
+    }
+    edit.unbend = {
+      ...(request.bends === 'all' ? { bends: [] } : {}),
+      ...(request.fixed === null ? { fixed: null } : {}),
+    };
+    const picks = {
+      ...(Array.isArray(request.bends) ? { bends: request.bends } : {}),
+      ...(request.fixed ? { fixed: request.fixed } : {}),
+    };
+    return { ...base, unbend: picks, needsPicks: picks.bends !== undefined || picks.fixed !== undefined };
+  }
+
+  if (feature === 'rebend') {
+    // The unbend kept, or another by call site.
+    const request = validateRebendEdit(body);
+    if ('error' in request) {
+      return request;
+    }
+    edit.rebend = {};
+    return { ...base, ...(request.unbend ? { rebendUnbend: request.unbend } : {}) };
   }
 
   if (feature === 'bridge') {

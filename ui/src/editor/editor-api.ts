@@ -84,6 +84,36 @@ export function listWorkspaceFiles(): Promise<WorkspaceListing> {
   return request('api/files/tree');
 }
 
+/**
+ * One kind of workspace file, as `GET /api/file-kinds` lists it
+ * (`server/src/file-kinds.ts`): the suffix the server knows it by, what it
+ * is to the workspace, and — a document — the panel opening it opens.
+ */
+export type FileKindInfo = {
+  /** Unique: `part`, `params`, a package's `@acme/nest:job`. */
+  id: string;
+  /** What a file of the kind ends in, and what a new one is named with. */
+  suffix: string;
+  /** Other suffixes read as the same kind: the part's legacy `.fluid.js`. */
+  aliases?: string[];
+  /** `model` renders as the scene; `document` opens its panel; `module` is imported source. */
+  role: 'model' | 'document' | 'module';
+  sceneKind?: 'part' | 'assembly';
+  /** What one file of the kind is called, as at the start of a sentence: "Part", "Global params". */
+  title: string;
+  /** The panel a document opens (`parameters` is the Parameters column). */
+  panel?: string;
+  workbench?: string;
+  subject?: 'import' | 'field' | 'none';
+  /** A new file of the kind starts from a template: quick-open offers to create one from a bare name. */
+  template: boolean;
+};
+
+/** The kinds of file the workspace knows by suffix. */
+export function fetchFileKinds(): Promise<{ kinds: FileKindInfo[] }> {
+  return request('api/file-kinds');
+}
+
 export function readWorkspaceFile(path: string): Promise<FileContents> {
   return request(`api/files/read?path=${encodeURIComponent(path)}`);
 }

@@ -32,7 +32,7 @@ import {
 } from 'three';
 import type { PlaneData, SourceLocation, Vec3Data } from '../../types';
 import type {
-  ArcStretch, ConstraintGlyph, GlyphColorRole, SolvedSketchModel,
+  ArcStretch, ConstraintGlyph, GlyphColorRole,
 } from '../../sketch-solver-client';
 import { angleLabelPlacement } from '../../sketch-solver-client';
 import type { Placement } from '../../sketch-solver-client/declutter';
@@ -51,7 +51,7 @@ import {
   createGlyphSprite,
   createLinkLine,
 } from './solved-glyph-layout';
-import type { BadgeSprite, BoxPx, DimensionSprite, FixedAnnotation } from './solved-glyph-layout';
+import type { BadgeSprite, BoxPx, DimensionSprite, FixedAnnotation, GlyphSurroundings } from './solved-glyph-layout';
 
 const ICON_RENDER_ORDER = GLYPH_RENDER_ORDER;
 const TEXT_PX_SIZE = LABEL_PX_SIZE;
@@ -380,7 +380,7 @@ function anchorKey(at: [number, number]): string {
 }
 
 export function buildSolvedConstraintMeshes(
-  model: SolvedSketchModel,
+  model: GlyphSurroundings,
   glyphs: ConstraintGlyph[],
 ): SolvedConstraintVisuals {
   const plane = model.plane;

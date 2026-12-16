@@ -58,7 +58,8 @@ interface MirrorFunction {
   /**
   * [3D] Mirror given shapes across a given plane. A mirrored solid follows the
   * add / new / remove mode; the image of a surface or a curve is always a
-  * separate body.
+  * separate body. In a sheet metal part a mirrored solid must be kept as a
+  * new body (`.new()`): the image is then a sheet metal body too.
   * @param plane The plane to mirror across
   * @param objects The objects to mirror: their solids, surfaces and the curves they hold
   */

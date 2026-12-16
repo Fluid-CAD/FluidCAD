@@ -5,6 +5,7 @@ import { decomposeChain, type ChainSegment } from '../ast/chain.ts';
 import { insideSketchCallback } from '../ast/nodes.ts';
 import type { BooleanKind } from '../features/boolean.ts';
 import type { BridgeContinuity } from '../features/bridge.ts';
+import type { BendRelief, CornerRelief } from '../features/sheet-metal-rules.ts';
 import type { FillContinuity, FillOp } from '../features/fill.ts';
 import type { DeleteFaceMode } from '../features/delete-face.ts';
 import type { ConnectorOffsetSpec, ConnectorRotateSpec } from '../features/connector.ts';
@@ -17,12 +18,21 @@ import type { ShellJoinSlot } from '../features/shell.ts';
 import type { ParsedHole } from '../features/hole.ts';
 import type { ParsedCustomFeature } from '../features/custom.ts';
 import type { SplitKeepSlot } from '../features/split.ts';
+import type { FlangeMeasure, FlangePosition } from '../../../../lib/dist/features/sheet-metal/flange-geometry.js';
+import type { FlangeOperation, ParsedFlangePlacement } from '../features/flange.ts';
+import type { ContourFlangeOperation, ContourFlangeSide, ParsedContourFlangeExtent } from '../features/contour-flange.ts';
+import type { LoftedFlangeOperation, LoftedFlangeSide, RipPoint } from '../features/lofted-flange.ts';
+import type { BendAlign, BendKeep } from '../features/bend.ts';
+import type { JogKeep, JogMeasureWord } from '../features/jog.ts';
+import type { HemPosition, HemType } from '../../../../lib/dist/oc/sheet-metal/hem-section.js';
+import type { TabOperation, TabSide } from '../features/tab.ts';
+import type { CutoutExtent, CutoutThrough } from '../features/cutout.ts';
 import type { TextAlignment } from '../features/text.ts';
 import type { RegionName, ValueExpr } from '../value-expr.ts';
 import type { BooleanSlot, ChoiceSlot, TextSlot } from '../value-slots.ts';
 
 /** Feature kinds whose statements the edit dialogs can rewrite in place. */
-export type EditableFeatureKind = 'extrude' | 'sweep' | 'loft' | 'shell' | 'fillet' | 'chamfer' | 'revolve' | 'text' | 'wrap' | 'sketch' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'plane' | 'offset' | 'project' | 'rib' | 'connector' | 'hole' | 'split' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face';
+export type EditableFeatureKind = 'extrude' | 'sweep' | 'loft' | 'shell' | 'fillet' | 'chamfer' | 'revolve' | 'text' | 'wrap' | 'sketch' | 'repeat' | 'copy' | 'mirror' | 'rotate' | 'translate' | 'boolean' | 'helix' | 'plane' | 'offset' | 'project' | 'rib' | 'connector' | 'hole' | 'split' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face' | 'sheet-metal-rules' | 'tab' | 'flange' | 'contour-flange' | 'lofted-flange' | 'bend' | 'jog' | 'hem' | 'cutout' | 'unbend' | 'rebend';
 
 /**
  * A statement's parsed `.scope(…)` chain, shared by every feature that
@@ -326,6 +336,210 @@ export type ParsedFeatureStatement =
     partsRefs: ({ line: number; column: number } | null)[];
     /** The argument list as written, from the first piece to the last — what an edit that keeps the pieces writes back. */
     partsArg: string;
+  }
+  | (ParsedScopeChain & ParsedRegionChain & {
+    feature: 'tab';
+    op: TabOperation;
+    /** `.flip()` / `.symmetric()` as the one choice they make; both read as `symmetric`. */
+    side: TabSide;
+    /** The profile argument text (`s`), or null for implicit consumption. */
+    profileText: string | null;
+    /** The argument of `.rules(…)`, kept as written by an edit; null when the chain is absent. */
+    rulesText: string | null;
+  })
+  | {
+    feature: 'flange';
+    op: FlangeOperation;
+    /** The edge argument as written — one selector (`tb.endEdges(1)`, `tb.endEdges()`) or a list (`[a, b]`): what an edit that keeps the edges writes back. */
+    edgeText: string;
+    /** The length argument as written; null for a wall that ends on `.upTo(…)`. */
+    lengthText: string | null;
+    /** The argument of `.upTo(…)` as written; null for a wall with a length. */
+    upToText: string | null;
+    /** The argument of `.angle(…)` as written; null when the chain is absent (90). */
+    angleText: string | null;
+    flip: boolean;
+    /** 'material-inside' when `.position()` is absent. */
+    position: FlangePosition;
+    /** 'outer' when `.from()` is absent. */
+    from: FlangeMeasure;
+    /** The arguments of `.radius(…)` and `.kFactor(…)` as written; null when the rules give them. */
+    radiusText: string | null;
+    kFactorText: string | null;
+    /** `.width()`, `.offset()` and `.inset()` as the one placement they make, each value as written. */
+    placement: ParsedFlangePlacement;
+    /** `.relief(type, { depth, width })`: the type and each size as written; null when the rules give the relief. */
+    relief: { type: BendRelief; depthText: string | null; widthText: string | null } | null;
+    /** False for `.miter(false)`: walls meeting at a corner end square; true when the chain is absent. */
+    miter: boolean;
+    /** The argument of `.gap(…)` as written; null when the rules give the gap. */
+    gapText: string | null;
+    /** `.cornerRelief(type)`; null when the rules give the corner relief. */
+    cornerRelief: CornerRelief | null;
+    /** The argument of `.rules(…)`, kept as written by an edit; null when the chain is absent. */
+    rulesText: string | null;
+  }
+  | {
+    feature: 'contour-flange';
+    op: ContourFlangeOperation;
+    /** The profile argument as written (`s`). */
+    profileText: string;
+    /** The edge argument as written — one selector or a list —; null for one that starts a part. */
+    edgeText: string | null;
+    /** `.distance(…)` and `.symmetric()` as the one extent they make, each value as written; null without `.distance()`. */
+    extent: ParsedContourFlangeExtent | null;
+    /** 'left' when `.side()` is absent. */
+    side: ContourFlangeSide;
+    /** The arguments of `.radius(…)` and `.kFactor(…)` as written; null when the rules give them. */
+    radiusText: string | null;
+    kFactorText: string | null;
+    /** `.width()`, `.offset()` and `.inset()` as the one placement they make, each value as written. */
+    placement: ParsedFlangePlacement;
+    /** False for `.miter(false)`; true when the chain is absent. */
+    miter: boolean;
+    /** The argument of `.gap(…)` as written; null when the rules give the gap. */
+    gapText: string | null;
+    /** `.cornerRelief(type)`; null when the rules give the corner relief. */
+    cornerRelief: CornerRelief | null;
+    /** The argument of `.rules(…)`, kept as written by an edit; null when the chain is absent. */
+    rulesText: string | null;
+  }
+  | {
+    feature: 'lofted-flange';
+    op: LoftedFlangeOperation;
+    /** The two profile arguments as written (`a`, `b`). */
+    profileText: string;
+    secondText: string;
+    /** The arguments of `.facets(…)` and `.tolerance(…)` as written; null when the chain is absent. Never both. */
+    facetsText: string | null;
+    toleranceText: string | null;
+    /** True for `.rolled()`. */
+    rolled: boolean;
+    /** The argument of `.rip(…)` as written; null when the chain is absent. */
+    ripText: string | null;
+    /** The rip as the point it names when written as three plain numbers; null otherwise. */
+    rip: RipPoint | null;
+    /** 'outside' when `.side()` is absent. */
+    side: LoftedFlangeSide;
+    /** The argument of `.kFactor(…)` as written; null when the rules give it. */
+    kFactorText: string | null;
+    /** The argument of `.rules(…)`, kept as written by an edit; null when the chain is absent. */
+    rulesText: string | null;
+  }
+  | {
+    feature: 'hem';
+    /** The edge argument as written — one selector (`tb.endEdges(1)`, `tb.endEdges()`) or a list (`[a, b]`): what an edit that keeps the edges writes back. */
+    edgeText: string;
+    /** The length argument as written; null for the edges alone, a roll's form. */
+    lengthText: string | null;
+    /** 'closed' when `.type()` is absent. */
+    type: HemType;
+    /** The arguments of `.gap(…)`, `.radius(…)` and `.angle(…)` as written; null when the chain is absent (the type's default). */
+    gapText: string | null;
+    radiusText: string | null;
+    angleText: string | null;
+    flip: boolean;
+    /** 'inside' when `.position()` is absent. */
+    position: HemPosition;
+    /** The argument of `.kFactor(…)` as written; null when the rules give it. */
+    kFactorText: string | null;
+    /** `.width()`, `.offset()` and `.inset()` as the one placement they make, each value as written. */
+    placement: ParsedFlangePlacement;
+    /** `.relief(type, { depth, width })`: the type and each size as written; null when the rules give the relief. */
+    relief: { type: BendRelief; depthText: string | null; widthText: string | null } | null;
+    /** False for `.miter(false)`: hems meeting at a corner end square; true when the chain is absent. */
+    miter: boolean;
+    /** The argument of `.rules(…)`, kept as written by an edit; null when the chain is absent. */
+    rulesText: string | null;
+  }
+  | (ParsedScopeChain & {
+    feature: 'cutout';
+    /** The sketch argument as written; null for `cutout()`, which takes the last sketch. */
+    profileText: string | null;
+    /** 'union' when `.extent()` is absent. */
+    extent: CutoutExtent;
+    /** 'all' when `.through()` is absent. */
+    through: CutoutThrough;
+  })
+  | {
+    feature: 'unbend';
+    /** The bends argument as written; null for `unbend()`, every bend of the part. */
+    bendsText: string | null;
+    /** The argument of `.fixed(…)` as written; null when the statement leaves the part's first wall in place. */
+    fixedText: string | null;
+    /** The argument of `.rules(…)`, kept as written by an edit; null when the chain is absent. */
+    rulesText: string | null;
+  }
+  | {
+    feature: 'rebend';
+    /** The unbend argument as written; null for `rebend()`, the nearest open unbend before it. */
+    unbendText: string | null;
+  }
+  | {
+    feature: 'bend';
+    /** The lines, verbatim: the one argument, or a list's elements. */
+    linesTexts: string[];
+    /** The statement each line names, by call site, or null (same length as `linesTexts`). */
+    linesRefs: ({ line: number; column: number } | null)[];
+    /** The argument as written — what a kept row writes back. */
+    linesArg: string;
+    /** The argument of `.angle(…)` as written; null when the chain is absent (90). */
+    angleText: string | null;
+    flip: boolean;
+    /** 'larger' when `.keep()` is absent. */
+    keep: BendKeep;
+    /** 'center' when `.align()` is absent. */
+    align: BendAlign;
+    /** The arguments of `.radius(…)` and `.kFactor(…)` as written; null when the rules give them. */
+    radiusText: string | null;
+    kFactorText: string | null;
+    /** The argument of `.rules(…)`, kept as written by an edit; null when the chain is absent. */
+    rulesText: string | null;
+  }
+  | {
+    feature: 'jog';
+    /** The line, verbatim: the first argument, one operand. */
+    lineTexts: string[];
+    /** The statement the line names, by call site, or null (same length as `lineTexts`). */
+    lineRefs: ({ line: number; column: number } | null)[];
+    /** The argument as written — what a kept row writes back. */
+    lineArg: string;
+    /** The offset — a number, or the expression computing it — and as written. */
+    offset: ValueExpr;
+    offsetArg: string;
+    /** 'inside' when `.measure()` is absent. */
+    measure: JogMeasureWord;
+    /** The argument of `.angle(…)` as written; null when the chain is absent (90). */
+    angleText: string | null;
+    flip: boolean;
+    /** 'larger' when `.keep()` is absent. */
+    keep: JogKeep;
+    /** `.fixedLength()`; false preserves material. */
+    fixedLength: boolean;
+    /** The arguments of `.radius(…)` and `.kFactor(…)` as written; null when the rules give them. */
+    radiusText: string | null;
+    kFactorText: string | null;
+    /** The argument of `.rules(…)`, kept as written by an edit; null when the chain is absent. */
+    rulesText: string | null;
+  }
+  | {
+    feature: 'sheet-metal-rules';
+    /** The thickness — a number, or the expression computing it. */
+    thickness: ValueExpr;
+    /** `.radius(…)`; null when the chain is absent and the radius follows the thickness. */
+    radius: ValueExpr | null;
+    /** `.kFactor(…)`; null when absent. */
+    kFactor: ValueExpr | null;
+    /** `.relief(…)`; `'rectangle'` when absent. */
+    relief: BendRelief;
+    /** The `depth` of `.reliefSize({ … })`; null when absent. */
+    reliefDepth: ValueExpr | null;
+    /** The `width` of `.reliefSize({ … })`; null when absent. */
+    reliefWidth: ValueExpr | null;
+    /** `.cornerRelief(…)`; `'square'` when absent. */
+    cornerRelief: CornerRelief;
+    /** `.gap(…)`; null when absent. */
+    gap: ValueExpr | null;
   }
   | {
     feature: 'bridge';
@@ -726,6 +940,17 @@ const EDITABLE_CALLEES: Record<string, EditableFeatureKind> = {
   thicken: 'thicken',
   fill: 'fill',
   deleteFace: 'delete-face',
+  sheetMetal: 'sheet-metal-rules',
+  tab: 'tab',
+  flange: 'flange',
+  contourFlange: 'contour-flange',
+  loftedFlange: 'lofted-flange',
+  bend: 'bend',
+  jog: 'jog',
+  hem: 'hem',
+  cutout: 'cutout',
+  unbend: 'unbend',
+  rebend: 'rebend',
 };
 
 /** A call chain as {@link editableKindOf} reads it: the root call and its chained members. */
@@ -925,6 +1150,16 @@ export const DISPLAY_TYPE_BY_CALLEE: Record<string, string> = {
   bridge: 'Bridge',
   curve: 'Composite Curve',
   thicken: 'Thicken',
+  tab: 'Tab',
+  flange: 'Flange',
+  contourFlange: 'Contour Flange',
+  loftedFlange: 'Lofted Flange',
+  bend: 'Bend',
+  jog: 'Jog',
+  hem: 'Hem',
+  cutout: 'Cut-out',
+  unbend: 'Unbend',
+  rebend: 'Rebend',
   fill: 'Fill',
   deleteFace: 'Delete Face',
   plane: 'Plane',
@@ -1044,6 +1279,86 @@ export const OPTION_MEMBERS: Record<EditableFeatureKind, Set<string>> = {
   // any order and written in this one. `.name()` and friends are
   // unrecognized members and survive verbatim.
   fill: new Set(['continuity', 'adjacent', 'guides', 'new']),
+  // The thickness is the root call's argument and every other rule a
+  // chained option, read in any order and written in this one. `.name()`
+  // and friends are unrecognized members and survive verbatim.
+  'sheet-metal-rules': new Set(['radius', 'kFactor', 'relief', 'reliefSize', 'cornerRelief', 'gap']),
+  // The profile is the root call's one argument; the side, the regions,
+  // the rules, the operation and the scope are the chains, read in any
+  // order and written in this one. `.rules()` is read to be kept: no
+  // dialog writes it. `.add()` is the default operation, read as written
+  // and never written. `.name()` and friends are unrecognized members and
+  // survive verbatim.
+  tab: new Set(['flip', 'symmetric', 'region', 'rules', 'add', 'new', 'scope']),
+  // The length and the edge are the root call's arguments; every other
+  // option is a chain, read in any order and written in this one.
+  // `.rules()` is read to be kept: no dialog writes it. `.add()` is the
+  // default operation, read as written and never written. `.remove()` and
+  // `.scope()` are read to be refused: a flange takes neither. `.name()`
+  // and friends are unrecognized members and survive verbatim.
+  flange: new Set([
+    'angle', 'flip', 'position', 'from', 'upTo', 'radius', 'kFactor', 'width', 'offset', 'inset', 'miter', 'gap',
+    'relief', 'cornerRelief', 'rules', 'add', 'new', 'remove', 'scope',
+  ]),
+  // The profile and the edges are the root call's arguments; every other
+  // option is a chain, read in any order and written in this one.
+  // `.rules()` is read to be kept: no dialog writes it. `.add()` is the
+  // default operation, read as written and never written. `.remove()`,
+  // `.scope()` and `.region()` are read to be refused: a contour flange
+  // takes none. `.name()` and friends are unrecognized members and survive
+  // verbatim.
+  'contour-flange': new Set([
+    'distance', 'symmetric', 'side', 'radius', 'kFactor', 'width', 'offset', 'inset', 'miter', 'gap',
+    'cornerRelief', 'rules', 'add', 'new', 'remove', 'scope', 'region',
+  ]),
+  // The two profiles are the root call's arguments; every option is a
+  // chain, read in any order and written in this one. `.rules()` is read to
+  // be kept: no dialog writes it. `.add()` is the default operation, read
+  // as written and never written. `.remove()`, `.scope()`, `.region()`,
+  // `.symmetric()` and `.radius()` are read to be refused: a lofted flange
+  // takes none. `.name()` and friends are unrecognized members and survive
+  // verbatim.
+  'lofted-flange': new Set([
+    'facets', 'tolerance', 'rolled', 'rip', 'side', 'kFactor', 'rules', 'add', 'new',
+    'remove', 'scope', 'region', 'symmetric', 'radius',
+  ]),
+  // The lines are the root call's one argument; every other option is a
+  // chain, read in any order and written in this one. `.rules()` is read to
+  // be kept: no dialog writes it. `.name()` and friends are unrecognized
+  // members and survive verbatim.
+  bend: new Set(['angle', 'flip', 'keep', 'align', 'radius', 'kFactor', 'rules']),
+  // The line and the offset are the root call's arguments; every other
+  // option is a chain, read in any order and written in this one.
+  // `.rules()` is read to be kept: no dialog writes it. `.name()` and
+  // friends are unrecognized members and survive verbatim.
+  jog: new Set(['measure', 'angle', 'flip', 'keep', 'fixedLength', 'radius', 'kFactor', 'rules']),
+  // The length and the edges are the root call's arguments; every other
+  // option is a chain, read in any order and written in this one.
+  // `.rules()` is read to be kept: no dialog writes it. `.from()`,
+  // `.upTo()`, `.cornerRelief()` and the operation and scope chains are
+  // read to be refused: a hem takes none. `.name()` and friends are
+  // unrecognized members and survive verbatim.
+  hem: new Set([
+    'type', 'gap', 'radius', 'angle', 'flip', 'position', 'kFactor', 'width', 'offset', 'inset', 'miter', 'relief', 'rules',
+    'from', 'upTo', 'cornerRelief', 'add', 'new', 'remove', 'scope',
+  ]),
+  // The profile is the root call's one argument; the extent, the walls and
+  // the scope are chains, read in any order and written in this one. The
+  // chains of an extrude a cut-out has no use for are read to be refused,
+  // left to the source where the build says why. `.name()` and friends are
+  // unrecognized members and survive verbatim.
+  cutout: new Set([
+    'extent', 'through', 'scope',
+    'thin', 'draft', 'endOffset', 'drill', 'region', 'add', 'remove', 'new', 'symmetric', 'surface',
+  ]),
+  // The bends are the root call's one argument (none for every bend); the
+  // face kept in place is a chain. `.rules()` is read to be kept: no dialog
+  // writes it. `.name()` and friends are unrecognized members and survive
+  // verbatim.
+  unbend: new Set(['fixed', 'rules']),
+  // The unbend is the root call's one argument (none for the nearest open
+  // one); a rebend has no chain of its own.
+  rebend: new Set([]),
   // The faces are the root call's arguments; what happens to the gap is the
   // one chained option. `.name()` and friends are unrecognized members and
   // survive verbatim, and a `.mode()` after them is refused.

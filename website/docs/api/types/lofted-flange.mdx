@@ -1,0 +1,271 @@
+---
+sidebar_position: 12.7996797
+title: "LoftedFlange"
+description: "The LoftedFlange type. Extends SceneObject."
+---
+
+# LoftedFlange
+
+Extends [`SceneObject`](/docs/api/types/scene-object)
+
+
+<details>
+<summary>Inherited from [`SceneObject`](/docs/api/types/scene-object)</summary>
+
+### name()
+
+```ts
+name(value: string): this
+```
+
+Sets a custom display name for this object, overriding the default type-based name.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `value` | string | The display name to assign. |
+
+
+</details>
+
+## Methods
+
+### facets()
+
+```ts
+facets(count: number): this
+```
+
+Sets how many bends each curved region is made with, instead of taking
+them from the tolerance: a circle facing a circle becomes that many
+flat facets, a corner facing a quarter circle fans out along that many
+bend lines.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `count` | number | A whole number, 1 or more. |
+
+---
+
+### tolerance()
+
+```ts
+tolerance(tolerance: number): this
+```
+
+Sets how far a flat facet may stand off the curve it replaces; the
+number of bends follows from it (the default is 0.1 mm).
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `tolerance` | number | Greater than 0. |
+
+---
+
+### rolled()
+
+```ts
+rolled(): this
+```
+
+Keeps a curved region smooth where it is a cone or a cylinder: two
+arcs on one axis (round to round). A region that is neither stays
+faceted, with a warning.
+
+---
+
+### rip()
+
+```ts
+rip(point: PointLike): this
+```
+
+Sets where closed profiles are split so the part can unfold: the point
+of the first profile nearest the given one. The split crosses a flat
+wall, or a round-to-round transition anywhere. By default it is the
+middle of the longest straight side.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `point` | [PointLike](/docs/api/types/point-like) | A point on the first profile, e.g. `[50, 0, 0]`. |
+
+---
+
+### side()
+
+```ts
+side(side: "center" | "inside" | "outside"): this
+```
+
+Sets which side of the profiles the sheet's thickness goes to:
+`"outside"` (the default) keeps the profiles as the inside of the part,
+`"inside"` as its outside, `"center"` puts half the thickness each way.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `side` | "center" \| "inside" \| "outside" | `"outside"`, `"inside"` or `"center"`. |
+
+---
+
+### kFactor()
+
+```ts
+kFactor(kFactor: number): this
+```
+
+Sets the K-factor of every bend of the statement, instead of the rules'.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `kFactor` | number | Between 0 and 1. |
+
+---
+
+### rules()
+
+```ts
+rules(rules: SheetMetalRules): this
+```
+
+Follows the given rules instead of the nearest `sheetMetal()` before
+the statement.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `rules` | [SheetMetalRules](/docs/api/types/sheet-metal-rules) | A `sheetMetal()` statement. |
+
+---
+
+### add()
+
+```ts
+add(): this
+```
+
+Joins the transition to the bodies it touches (the default).
+
+---
+
+### 'new'()
+
+```ts
+'new'(): this
+```
+
+Keeps the transition as a body of its own.
+
+---
+
+### startFaces()
+
+```ts
+startFaces(...args: (number | FaceFilter)[]): ISelection
+```
+
+Selects the walls' faces on the profiles' side.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| FaceFilter)[] | Numeric indices or `FaceFilterBuilder` instances to filter the selection. *(optional)* |
+
+---
+
+### endFaces()
+
+```ts
+endFaces(...args: (number | FaceFilter)[]): ISelection
+```
+
+Selects the walls' faces on the other side of the sheet.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| FaceFilter)[] | Numeric indices or `FaceFilterBuilder` instances to filter the selection. *(optional)* |
+
+---
+
+### sideFaces()
+
+```ts
+sideFaces(...args: (number | FaceFilter)[]): ISelection
+```
+
+Selects the narrow faces round the thickness: along both profiles, and
+the two sides of the rip (or the ends of open profiles).
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| FaceFilter)[] | Numeric indices or `FaceFilterBuilder` instances to filter the selection. *(optional)* |
+
+---
+
+### bendFaces()
+
+```ts
+bendFaces(...args: (number | FaceFilter)[]): ISelection
+```
+
+Selects the faces of the bends, both sides of the sheet.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| FaceFilter)[] | Numeric indices or `FaceFilterBuilder` instances to filter the selection. *(optional)* |
+
+---
+
+### startEdges()
+
+```ts
+startEdges(...args: (number | EdgeFilter)[]): ISelection
+```
+
+Selects the sheet's long edges along the first profile, where a flange
+or a hem goes on: those of the profiles' side in the order the profile
+runs from the rip, one per wall and one per bend, then those of the
+other side.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| EdgeFilter)[] | Numeric indices or `EdgeFilterBuilder` instances to filter the selection. *(optional)* |
+
+---
+
+### endEdges()
+
+```ts
+endEdges(...args: (number | EdgeFilter)[]): ISelection
+```
+
+Selects the sheet's long edges along the second profile, in the same order.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| EdgeFilter)[] | Numeric indices or `EdgeFilterBuilder` instances to filter the selection. *(optional)* |
+
+---
+
+### sideEdges()
+
+```ts
+sideEdges(...args: (number | EdgeFilter)[]): ISelection
+```
+
+Selects the other edges of the sheet.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| EdgeFilter)[] | Numeric indices or `EdgeFilterBuilder` instances to filter the selection. *(optional)* |
+

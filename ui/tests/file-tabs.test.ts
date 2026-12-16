@@ -229,6 +229,23 @@ describe('FileTabs rename', () => {
     expect(h.handlers.onRename).not.toHaveBeenCalled();
   });
 
+  it('the underline marks what the workspace shows: the scene\'s model, or a document whose page is in its place', () => {
+    const h = mount();
+    const underlined = () => h.tabEls().map((el) => el.querySelector('.bg-primary') !== null);
+    expect(underlined()).toEqual([true, false, false]);
+    const page: FileTab = { absPath: '/ws/report.html', relPath: 'report.html', kind: 'source', dirty: false };
+    const tabs = new FileTabs(h.container, h.handlers, true);
+    const track = h.container.querySelectorAll<HTMLElement>('.w-max')[1];
+    const marks = () => Array.from(track.children).map((el) => el.querySelector('.bg-primary') !== null);
+    tabs.setTabs([...TABS, page], page.absPath, TABS[0].absPath, page.absPath);
+    expect(marks()).toEqual([false, false, false, true]);
+    // The model's icon keeps its full strength: the scene is still its own.
+    expect(track.children[0].querySelector('.opacity-40')).toBeNull();
+    // A helper's code beside the scene shows no page: the model keeps the underline.
+    tabs.setTabs([...TABS, page], TABS[2].absPath, TABS[0].absPath);
+    expect(marks()).toEqual([true, false, false, false]);
+  });
+
   it('the menu also closes the tab, and is absent without handlers', () => {
     const h = mount();
     menuRow(openMenu(h, h.tabEls()[1]), 'Close').click();

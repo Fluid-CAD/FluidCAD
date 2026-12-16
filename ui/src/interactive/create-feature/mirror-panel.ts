@@ -28,6 +28,9 @@ export type MirrorValues = {
  * picked entities, previews, and the apply call.
  */
 export class MirrorPanel extends FeaturePanel {
+  /** What the Add tab's tooltip says while a sheet metal part rules it out. */
+  static readonly SHEET_METAL_ADD_REASON = 'Not available in a sheet metal part: keep the image as a new body, or mirror the part\'s sheet metal features with Repeat';
+
   /** The target chip at `index` was removed. */
   onRemoveTarget?: (index: number) => void;
   /** The plane slot left face mode (✕, a standard/plane pick) — drop the entity. */
@@ -69,6 +72,19 @@ export class MirrorPanel extends FeaturePanel {
     this.planeSlot.onArm = () => this.armSlot('plane');
     this.planeSlot.onModeChange = () => this.onPlaneModeChange?.();
     this.planeSlot.onChange = () => this.onChange?.();
+  }
+
+  /**
+   * In a sheet metal part a mirrored solid is kept as a body of its own —
+   * the engine refuses joining it to the part — so the Add tab is ruled out
+   * with the reason as its tooltip, and a dialog standing on it moves to
+   * New. `false` lets Add back in. Call after {@link show} / {@link showEdit}.
+   */
+  setSheetMetalPart(inSheetMetalPart: boolean): void {
+    this.tabs.setBlocked('add', inSheetMetalPart ? MirrorPanel.SHEET_METAL_ADD_REASON : null);
+    if (inSheetMetalPart && this.tabs.op === 'add') {
+      this.tabs.setOp('new');
+    }
   }
 
   show(): void {

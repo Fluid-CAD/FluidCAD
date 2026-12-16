@@ -7,6 +7,7 @@ import {
   ensureSymbolImport,
   findEditableCallAt,
   findEnclosingPart,
+  findPartAt,
   getJavaScriptParser,
   indentOf,
   spliceCode,
@@ -26,6 +27,23 @@ import { projectedCurveCreateError } from '../features/projected-curve.ts';
 import { offsetCurveCreateError } from '../features/offset-curve.ts';
 import { offsetSurfaceCreateError } from '../features/offset-surface.ts';
 import { bridgeCreateError } from '../features/bridge.ts';
+import {
+  renderSheetMetalRulesStatement,
+  sheetMetalRulesError,
+  SHEET_METAL_RULES_CALLEE,
+  StatedRules,
+  type SheetMetalRulesOptions,
+} from '../features/sheet-metal-rules.ts';
+import { tabCreateError } from '../features/tab.ts';
+import { flangeCreateError } from '../features/flange.ts';
+import { contourFlangeCreateError } from '../features/contour-flange.ts';
+import { loftedFlangeCreateError } from '../features/lofted-flange.ts';
+import { bendCreateError } from '../features/bend.ts';
+import { jogCreateError } from '../features/jog.ts';
+import { hemCreateError } from '../features/hem.ts';
+import { cutoutCreateError } from '../features/cutout.ts';
+import { UNBEND_CALLEE, rebendCreateError, renderCreatedUnbend, unbendCreateError } from '../features/unbend.ts';
+import { relocateCallLines } from '../call-site-relocation.ts';
 import { fillCreateError } from '../features/fill.ts';
 import { deleteFaceCreateError } from '../features/delete-face.ts';
 import { COMPOSITE_CURVE_FEATURE, compositeCurveCreateError } from '../features/composite-curve.ts';
@@ -57,7 +75,7 @@ import {
   isSketchProducer,
   isWireProducer,
 } from '../producers/predicates.ts';
-import { importsForRawArgs, MODULE_FOR_IMPORT } from '../render/selectors.ts';
+import { importsForRawArgs, moduleForImport } from '../render/selectors.ts';
 import { buildStatement, statementCallee } from '../render/statement.ts';
 import { renderNewVariableDecls } from '../render/variable-decls.ts';
 import type { ApplyFeatureEditResult, ApplyFeatureEditSpec } from '../spec.ts';
@@ -213,6 +231,97 @@ export async function applyCreateEdit(
     // the guides curve picks or points, a sketch point staged; the two
     // chained rows may be empty.
     const refusal = fillCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
+    }
+  } else if (spec.feature === 'sheet-metal-rules') {
+    // The rules reference no existing code: no producers, no selector
+    // parts. The statement lands where the spec's position says.
+    const rules = spec.sheetMetalRules;
+    const refusal = sheetMetalRulesError(rules);
+    if (refusal || spec.producers.length > 0 || spec.parts.length > 0) {
+      return { newCode: code, error: `malformed sheet metal rules edit spec${refusal ? `: ${refusal}` : ''}` };
+    }
+    return writeRulesStatement(code, rules!, spec.activePart, spec.position, spec.newVariables);
+  } else if (spec.feature === 'tab') {
+    const refusal = tabCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
+    }
+  } else if (spec.feature === 'flange') {
+    // The edge is one selector part, the target an origin plane, a bound
+    // plane statement or a selector part of its own; a literal the engine
+    // refuses is refused as it refuses it.
+    const refusal = flangeCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
+    }
+  } else if (spec.feature === 'contour-flange') {
+    // The profile a bound sketch, the edges selector parts — none for one
+    // that starts a part, which alone may state the rules with it.
+    const refusal = contourFlangeCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
+    }
+  } else if (spec.feature === 'lofted-flange') {
+    // The two profiles bound sketches, two different ones; no selector
+    // parts. It may state the rules with it, as a tab does.
+    const refusal = loftedFlangeCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
+    }
+  } else if (spec.feature === 'hem') {
+    // The edges selector parts, as a flange's; a roll without a length,
+    // every other type with one; a literal the engine refuses is refused as
+    // it refuses it.
+    const refusal = hemCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
+    }
+  } else if (spec.feature === 'cutout') {
+    // The profile a bound sketch, the scope bound solid statements after
+    // it; a cut-out has no selector parts.
+    const refusal = cutoutCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
+    }
+  } else if (spec.feature === 'unbend') {
+    // The bends' faces selector parts — none for every bend of the part —
+    // and the fixed face one more, or none.
+    const refusal = unbendCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
+    }
+    // Every bend, no face picked: the statement reads no existing one and
+    // appends like a pick-less sketch, in the file's semicolon style.
+    if (spec.producers.length === 0 && spec.parts.length === 0) {
+      return appendTopLevelStatement(
+        code,
+        () => renderCreatedUnbend(spec.unbend!, spec.parts, () => null),
+        UNBEND_CALLEE,
+        spec.newVariables,
+        spec.activePart,
+      );
+    }
+  } else if (spec.feature === 'rebend') {
+    // The unbend it folds back, one bound producer; no selector parts.
+    const refusal = rebendCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
+    }
+  } else if (spec.feature === 'bend') {
+    // The lines hold curve picks — a sketch line staged into its export —
+    // each a bound producer or an edge selector part; a literal the engine
+    // refuses is refused as it refuses it.
+    const refusal = bendCreateError(spec);
+    if (refusal) {
+      return { newCode: code, error: refusal };
+    }
+  } else if (spec.feature === 'jog') {
+    // The line one curve pick — a sketch line staged into its export — a
+    // bound producer or an edge selector part; a literal the engine refuses
+    // is refused as it refuses it.
+    const refusal = jogCreateError(spec);
     if (refusal) {
       return { newCode: code, error: refusal };
     }
@@ -813,7 +922,26 @@ export async function applyCreateEdit(
     return { newCode: code, error: landed.error };
   }
   result = landed.newCode;
-  result = customImport ? await customImport.ensure(result) : await ensureSymbolImport(result, statementCallee(spec));
+  const imported = customImport
+    ? await customImport.ensure(result)
+    : await ensureSymbolImport(result, statementCallee(spec), moduleForImport(statementCallee(spec)));
+  const broughtRules = spec.feature === 'tab' ? spec.tab!.rules
+    : spec.feature === 'contour-flange' ? spec.contourFlange!.rules
+      : spec.feature === 'lofted-flange' ? spec.loftedFlange!.rules
+        : undefined;
+  if (broughtRules) {
+    // After the tool's own import, so the module's import names the rules
+    // first, as the part does. The part the tool landed in held its line
+    // through every edit before the import: they all went into its body,
+    // or onto lines that already existed.
+    const stated = await stateMissingRules(imported, broughtRules, await relocatedPartLine(result, imported, partLine));
+    if (stated.error) {
+      return { newCode: code, error: stated.error };
+    }
+    result = stated.newCode;
+  } else {
+    result = imported;
+  }
   const imports = new Set(spec.imports ?? []);
   if (spec.rawArgs?.trim()) {
     for (const symbol of importsForRawArgs(spec.rawArgs)) {
@@ -824,9 +952,61 @@ export async function applyCreateEdit(
     imports.add(symbol);
   }
   for (const symbol of imports) {
-    result = await ensureSymbolImport(result, symbol, MODULE_FOR_IMPORT[symbol] ?? 'fluidcad/core');
+    result = await ensureSymbolImport(result, symbol, moduleForImport(symbol));
   }
   return { newCode: result };
+}
+
+/**
+ * Write a rules statement where nothing it reads from exists yet: in the
+ * part at `partLoc`, or the file's top level without one, at `position`.
+ */
+function writeRulesStatement(
+  code: string,
+  rules: SheetMetalRulesOptions,
+  partLoc: { line: number; column: number } | undefined,
+  position: ApplyFeatureEditSpec['position'],
+  newVariables?: ApplyFeatureEditSpec['newVariables'],
+): Promise<ApplyFeatureEditResult> {
+  return appendTopLevelStatement(
+    code,
+    () => renderSheetMetalRulesStatement(rules),
+    SHEET_METAL_RULES_CALLEE,
+    newVariables,
+    partLoc,
+    undefined,
+    position,
+  );
+}
+
+/** The line of the part at `partLine` of `before` once an import was written above it; null for no part. */
+async function relocatedPartLine(before: string, after: string, partLine: number | null): Promise<number | null> {
+  if (partLine === null || before === after) {
+    return partLine;
+  }
+  return (await relocateCallLines(before, after, [partLine]))?.get(partLine) ?? partLine;
+}
+
+/**
+ * State `rules` at the top of the part starting on `partLine` — of the
+ * file, when null — unless that scope states rules already: a tool written
+ * into a part with none brings them, and never a second set.
+ */
+async function stateMissingRules(code: string, rules: SheetMetalRulesOptions, partLine: number | null): Promise<ApplyFeatureEditResult> {
+  const parser = await getJavaScriptParser();
+  const tree = parser.parse(code);
+  let scope = tree.rootNode;
+  if (partLine !== null) {
+    const part = findPartAt(tree, splitLines(code), partLine);
+    if ('error' in part) {
+      return { newCode: code, error: part.error };
+    }
+    scope = part.body;
+  }
+  if (StatedRules.in(scope)) {
+    return { newCode: code };
+  }
+  return writeRulesStatement(code, rules, partLine === null ? undefined : { line: partLine, column: 0 }, 'top');
 }
 
 /**

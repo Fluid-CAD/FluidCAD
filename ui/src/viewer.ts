@@ -38,7 +38,7 @@ import {
 } from './interactive/pick-visibility';
 import { EntityGeometry } from './meshes/entity-geometry';
 import { SceneIndex } from './helpers/scene-index';
-import { carryShownKeys, findActiveSketch, isSceneEmpty, isShowableConsumedRow, sketchIdentityKey, sourceLocKey } from './helpers/scene-utils';
+import { carryShownKeys, findActiveSketch, isHideableRow, isSceneEmpty, isShowableConsumedRow, sketchIdentityKey, sourceLocKey } from './helpers/scene-utils';
 import { findGeometryRoot, geometryBoundsOf, geometryPartsOf, sceneGeometryBounds, unionBox } from './scene/scene-geometry-bounds';
 import { filterToReferencedParts } from './scene/referenced-parts';
 
@@ -340,6 +340,9 @@ export class Viewer {
   private selectionHandler: ((shapeId: string | null, sub: SubSelection, instanceId: string | null, modifiers: SelectionModifiers) => void) | null = null;
   private hoverHandler: ((shapeId: string | null, sub: SubSelection, clientX: number, clientY: number) => void) | null = null;
   private hoverMoveHandler: ((shapeId: string, sub: SubSelection, clientX: number, clientY: number) => void) | null = null;
+  private selectedHoverHandler: ((shapeId: string, sub: SubSelection) => void) | null = null;
+  /** The selected sub-shape the cursor last rested on, so its handler hears of it once. */
+  private selectedHoverKey: string | null = null;
   private contextMenuHandler: ((shapeId: string | null, sub: SubSelection, clientX: number, clientY: number, instanceId: string | null) => void) | null = null;
   private doubleClickHandler: ((shapeId: string | null, sub: SubSelection) => void) | null = null;
   private centroidIndicator = new CentroidIndicator();
@@ -410,6 +413,11 @@ export class Viewer {
    * — nothing in the file changes.
    */
   private shownKeys = new Set<string>();
+  /**
+   * Sketches, planes and axes no feature used that the timeline eye hid, by
+   * source-location key. View state only, like {@link shownKeys}.
+   */
+  private hiddenRowKeys = new Set<string>();
   /** Source-location keys of the `image()` rows the timeline eye hid. View state only. */
   private hiddenImageKeys = new Set<string>();
   private revealedKeys = new Set<string>();
@@ -606,6 +614,15 @@ export class Viewer {
     this.hoverHandler = fn;
   }
 
+  /**
+   * Notified when the cursor comes to rest on a sub-shape the view shows as
+   * selected (a dialog's picks), which the hover handler is not told of: it
+   * paints no hover over them. Once per sub-shape, until the cursor leaves it.
+   */
+  setSelectedHoverHandler(fn: (shapeId: string, sub: SubSelection) => void): void {
+    this.selectedHoverHandler = fn;
+  }
+
   /** Notified when the cursor moves but stays on the hovered sub-shape. */
   setHoverMoveHandler(fn: (shapeId: string, sub: SubSelection, clientX: number, clientY: number) => void): void {
     this.hoverMoveHandler = fn;
@@ -754,6 +771,31 @@ export class Viewer {
    */
   fitView(options: Partial<FitPolicy> = {}, { transition = true }: { transition?: boolean } = {}): void {
     this.fitViewToScene(options, transition);
+  }
+
+  /**
+   * Frame the whole model as {@link fitView} does, in the part of the canvas
+   * a panel laid over its left edge leaves free: `coverLeft` CSS pixels are
+   * under it. The model fits the free width and is centred in it. A camera
+   * move like any fit — Fit to view afterwards frames the whole canvas again.
+   * A host framing in its own way (`tight`, a named view) gets a plain fit.
+   */
+  fitViewBeside(coverLeft: number): void {
+    const policy = this.fitPolicy;
+    if (coverLeft <= 0 || policy.mode !== 'sphere' || policy.view.kind !== 'current') {
+      this.fitViewToScene();
+      return;
+    }
+    const parts = this.sceneGeometryParts();
+    if (!parts) {
+      return;
+    }
+    const box = unionBox(parts);
+    if (box.isEmpty()) {
+      return;
+    }
+    this.ctx.fitToBox(box, true, { mode: 'sphere', padding: policy.padding, coverLeft });
+    this.lastFitBox = box.clone();
   }
 
   /**
@@ -1565,6 +1607,9 @@ export class Viewer {
     if (this.shownKeys.size > 0 && sceneObjects !== this.sceneObjects) {
       this.shownKeys = carryShownKeys(this.shownKeys, this.sceneObjects, sceneObjects);
     }
+    if (this.hiddenRowKeys.size > 0 && sceneObjects !== this.sceneObjects) {
+      this.hiddenRowKeys = carryShownKeys(this.hiddenRowKeys, this.sceneObjects, sceneObjects);
+    }
     if (this.hiddenImageKeys.size > 0 && sceneObjects !== this.sceneObjects) {
       this.hiddenImageKeys = carryShownKeys(this.hiddenImageKeys, this.sceneObjects, sceneObjects);
       this.referenceImage.setHidden(this.hiddenImageKeys);
@@ -1654,7 +1699,7 @@ export class Viewer {
         : null;
     }
 
-    const mesh = buildSceneMesh(sceneObjects, this.activeSketchId, this.ctx.camera, isRollback, this.shownIds());
+    const mesh = buildSceneMesh(sceneObjects, this.activeSketchId, this.ctx.camera, isRollback, this.shownIds(), this.hiddenIds());
     this.ctx.scene.add(mesh);
     this.syncReferenceImages(sceneObjects);
     this.applyShapeOverridesAndPrune(sceneObjects);
@@ -1884,6 +1929,12 @@ export class Viewer {
     // origin, and so the controller's part-template map / connector lookup
     // doesn't waste time on them.
     sceneObjects = filterToReferencedParts(sceneObjects, assembly.instances);
+    if (this.shownKeys.size > 0) {
+      this.shownKeys = carryShownKeys(this.shownKeys, this.sceneObjects ?? [], sceneObjects);
+    }
+    if (this.hiddenRowKeys.size > 0) {
+      this.hiddenRowKeys = carryShownKeys(this.hiddenRowKeys, this.sceneObjects ?? [], sceneObjects);
+    }
     this.sceneObjects = sceneObjects;
     // The render wipes the selection and the hover. The controller keeps the
     // groups of unchanged instances (S6b), so their marks are taken off here
@@ -1936,6 +1987,9 @@ export class Viewer {
       this.ctx.scene.add(container);
     }
 
+    // Scene ids are new every render: hand the eye's rows over before the
+    // update builds the instance groups from them.
+    this.assemblyController.setRowDisplay(this.shownIds(), this.hiddenIds(), { rebuild: false });
     this.assemblyController.update(sceneObjects, assembly);
 
     if (!this.hasRendered || (this.fitPolicy.refit === 'auto' && !this.cameraIsTheVisitors)) {
@@ -2558,8 +2612,14 @@ export class Viewer {
       if (this.hoverState) {
         this.clearHover();
       }
+      const key = `${result.shapeId}:${result.sub?.type}:${result.sub?.index}`;
+      if (key !== this.selectedHoverKey) {
+        this.selectedHoverKey = key;
+        this.selectedHoverHandler?.(result.shapeId, result.sub);
+      }
       return;
     }
+    this.selectedHoverKey = null;
 
     this.clearHover();
     this.hoverState = { shapeId: result.shapeId, sub: result.sub, instanceId: result.instanceId ?? null };
@@ -2801,7 +2861,7 @@ export class Viewer {
    * the compiled mesh, so ghosting and the section clip leave them alone.
    */
   private syncReferenceImages(sceneObjects: SceneObjectRender[]): void {
-    this.referenceImage.sync(ReferenceImageController.sourcesOf(sceneObjects, this.activeSketchId, this.shownIds()));
+    this.referenceImage.sync(ReferenceImageController.sourcesOf(sceneObjects, this.activeSketchId, this.shownIds(), this.hiddenIds()));
   }
 
   // ---------------------------------------------------------------------------
@@ -2949,7 +3009,7 @@ export class Viewer {
       return;
     }
     this.removeCompiledMesh();
-    const mesh = buildSceneMesh(this.sceneObjects, this.activeSketchId, this.ctx.camera, this.lastRenderIsRollback, this.shownIds());
+    const mesh = buildSceneMesh(this.sceneObjects, this.activeSketchId, this.ctx.camera, this.lastRenderIsRollback, this.shownIds(), this.hiddenIds());
     this.ctx.scene.add(mesh);
     this.syncReferenceImages(this.sceneObjects);
     this.applyShapeOverridesAndPrune(this.sceneObjects);
@@ -2995,7 +3055,49 @@ export class Viewer {
     } else {
       this.shownKeys.delete(key);
     }
+    this.rebuildRowDisplay();
+  }
+
+  /** Whether the timeline eye hid this sketch, plane or axis no feature used (by its source-location key). */
+  isRowHidden(key: string): boolean {
+    return this.hiddenRowKeys.has(key);
+  }
+
+  /** The timeline eye on a row that still draws: stop (or resume) drawing it. */
+  setRowHidden(key: string, hidden: boolean): void {
+    if (hidden) {
+      this.hiddenRowKeys.add(key);
+    } else {
+      this.hiddenRowKeys.delete(key);
+    }
+    this.rebuildRowDisplay();
+  }
+
+  /**
+   * Redraw after the eye changed a row. An assembly draws its parts through
+   * the controller's instance groups (there is no compiled mesh to rebuild),
+   * so the shown and hidden rows go to it.
+   */
+  private rebuildRowDisplay(): void {
+    if (this.assemblyController?.getContainer().parent) {
+      this.assemblyController.setRowDisplay(this.shownIds(), this.hiddenIds());
+      return;
+    }
     this.rebuildSceneMesh();
+  }
+
+  /** The scene ids of the rows the timeline eye hid in the current render. */
+  private hiddenIds(): Set<string> {
+    const ids = new Set<string>();
+    if (this.hiddenRowKeys.size === 0) {
+      return ids;
+    }
+    for (const obj of this.sceneObjects ?? []) {
+      if (isHideableRow(obj) && this.hiddenRowKeys.has(sourceLocKey(obj.sourceLocation!))) {
+        ids.add(obj.id);
+      }
+    }
+    return ids;
   }
 
   /** Whether the timeline eye hides this `image()` row's picture (by its source-location key). */

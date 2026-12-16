@@ -5,7 +5,13 @@ import { deliverFile } from '../desktop';
 import type { DesktopFileFilter } from '../desktop';
 import type { EngineClient } from '../engine-client';
 import { toExportResult } from '../api';
-import type { ExportDrawingView, ExportFormat, ExportFormatOptions, ExportInstancePose, ExportRequestBody, MeasurePose, ShapeSelection } from '../api';
+import type {
+  ExportDrawingView, ExportFormat, ExportFormatOptions, ExportInstancePose, ExportRequestBody, FlatFaceRequest, MeasurePose,
+  OutputExportRequestBody, OutputExportResult, OutputScene, OutputSnapshot, ShapeSelection,
+} from '../api';
+import { ChoiceTabs } from '../interactive/create-feature/panel-controls';
+import { ExportOutputs, OutputForm, type OutputView, type OutputViewFactory, type OutputViewHost } from './export-outputs';
+import { FLAT_PATTERN_OUTPUT, FlatPatternExportView } from './flat-pattern-export-view';
 import type { UIConfigurations } from '../types';
 import type { SceneDocument } from '../units/scene-document';
 import { ConfigurationExport, type ConfigurationPick } from './export-configurations';
@@ -67,6 +73,30 @@ const MIN_STROKE_WIDTH_MM = 0.01;
 const ZIP_FILTER: DesktopFileFilter = { name: 'ZIP Archives', extensions: ['zip'] };
 
 /**
+ * The formats that are the model's own: its solids (STEP, STL) and the
+ * viewport's picture (PNG). No output is offered under them; DXF and SVG
+ * choose between the model's view and the outputs, and any other format an
+ * output writes gets a pill of its own.
+ */
+const MODEL_FORMATS: ReadonlySet<string> = new Set(['step', 'stl', 'png']);
+
+/** The formats the dialog has a pill of its own for; an output's other formats get theirs as it is offered. */
+const OWN_FORMATS: ReadonlySet<string> = new Set(['step', 'stl', 'dxf', 'svg', 'png']);
+
+/** What a drawing format draws when no output is chosen: the model's view on a plane. */
+const MODEL_VIEW = 'model';
+
+/** The option an output takes the dialog's SVG stroke width in: one Stroke width field for every SVG the dialog writes. */
+const STROKE_OPTION = 'strokeWidth';
+
+/** The dialog's width, and its width with a wide output view (the flat pattern's layer table). */
+const WIDTH_CLASS = 'w-[380px]';
+const WIDE_CLASS = 'w-[468px]';
+
+/** An output the dialog offers, with its view. */
+type OfferedOutput = { listing: OutputSnapshot; view: OutputView };
+
+/**
  * Why a configuration other than the one on screen can sit differently: the
  * engine solves its mates from the source's poses, as when a file opens,
  * while the row on screen exports wherever its parts were dragged or driven.
@@ -85,6 +115,22 @@ export function exportBaseName(absPath: string): string {
 }
 
 export class ExportDialog {
+  /** The outputs with a view of their own, by id: each one's view, and what to offer it as when the engine lists no outputs. */
+  private static readonly registered = new Map<string, { factory: OutputViewFactory; listing?: OutputSnapshot }>();
+
+  /**
+   * Give output `outputId` a view of its own in every Export dialog, in
+   * place of the form generated from its options: `factory` builds it for a
+   * dialog (null: that dialog's host cannot serve the output, and it is not
+   * offered). `listing` is what the dialog offers the output as while the
+   * engine's listing is on its way, and when the engine lists no outputs —
+   * for an output every server writes, as the flat pattern (an engine that
+   * predates outputs writes it alone).
+   */
+  static registerOptionsView(outputId: string, factory: OutputViewFactory, listing?: OutputSnapshot): void {
+    ExportDialog.registered.set(outputId, { factory, ...(listing ? { listing } : {}) });
+  }
+
   /**
    * The shapes target for `shapeIds` in the scene `document` shows. A part
    * scene's solids are its file's output, so the target names the file: the
@@ -143,6 +189,32 @@ export class ExportDialog {
   private configurationPick: ConfigurationPick | null = null;
   /** Bumped by every show() and hide(): an export still running for an earlier opening drops its result. */
   private session = 0;
+  private card: HTMLDivElement;
+  private drawingKindSection: HTMLDivElement;
+  private drawingKindLabel: HTMLLabelElement;
+  private drawingKindHost: HTMLDivElement;
+  /** The choice under a format: Model view and the outputs that write it. Built again when the outputs offered change. */
+  private drawingKindTabs: ChoiceTabs<string>;
+  /** The choices {@link drawingKindTabs} was built with, as text: unchanged, it is kept. */
+  private drawingKindChoices = '';
+  /** What the format writes: {@link MODEL_VIEW}, or an output's id. */
+  private drawingKind: string = MODEL_VIEW;
+  private viewOptions: HTMLDivElement;
+  private previewSection: HTMLDivElement;
+  private outputOptions: HTMLDivElement;
+  /** The outputs the engine listed at the last answer; null until one lands, and when the server cannot say. */
+  private outputs: OutputSnapshot[] | null = null;
+  /** Each output's view, by id, with the listing it was built from; null for one this dialog's host cannot serve. */
+  private views = new Map<string, { view: OutputView | null; listing: string }>();
+  /** The views opened for this opening: each is opened once an opening, when its output is first offered. */
+  private opened = new Set<OutputView>();
+  /** The output the opener asked for (`showOutput`) and its arguments, until it is chosen; null from any other opening. */
+  private wantedOutput: { id: string; args?: Record<string, unknown> } | null = null;
+  private wantedChosen = false;
+  /** The faces set to lie on the bench in the flat pane, one a part at most; none until a host says. */
+  private flatFaces: () => readonly FlatFaceRequest[] = () => [];
+  /** What every output view is lent. */
+  private readonly viewHost: OutputViewHost;
 
   /**
    * `assembly` is the host's window onto the live assembly; a host that never
@@ -181,7 +253,9 @@ export class ExportDialog {
         image: this.overlay.querySelector('[data-ref="drawing-preview-image"]')!,
         status: this.overlay.querySelector('[data-ref="drawing-preview-status"]')!,
       },
-      async (body) => toExportResult(await this.client.exportShapes(body)).blob,
+      async (body) => ('output' in body
+        ? (await this.client.exportOutput!(body)).blob
+        : toExportResult(await this.client.exportShapes(body)).blob),
     );
     for (const { view: name, label } of DrawingViews.OPTIONS) {
       const option = document.createElement('option');
@@ -214,8 +288,57 @@ export class ExportDialog {
     this.configurationSection = this.overlay.querySelector('[data-ref="configuration-section"]')!;
     this.configurationSelect = this.overlay.querySelector('[data-ref="configuration"]')!;
     this.configurationNote = this.overlay.querySelector('[data-ref="configuration-note"]')!;
+    this.card = this.overlay.querySelector('[data-ref="card"]')!;
+    this.drawingKindSection = this.overlay.querySelector('[data-ref="drawing-kind-section"]')!;
+    this.drawingKindLabel = this.overlay.querySelector('[data-ref="drawing-kind-label"]')!;
+    this.drawingKindHost = this.overlay.querySelector('[data-ref="drawing-kind"]')!;
+    this.drawingKindTabs = this.renderKinds(true, []);
+    this.viewOptions = this.overlay.querySelector('[data-ref="view-options"]')!;
+    this.previewSection = this.overlay.querySelector('[data-ref="preview-section"]')!;
+    this.outputOptions = this.overlay.querySelector('[data-ref="output-options"]')!;
+    this.viewHost = {
+      client,
+      fixedFaces: () => this.flatFaces(),
+      changed: (force) => {
+        this.syncDrawingSection();
+        this.syncConfigurationControls();
+        this.syncPreview(force);
+      },
+      showError: (message) => this.showError(message),
+    };
 
     this.bindEvents();
+  }
+
+  /**
+   * Where a flat pattern export reads the face each part lies on: the flat
+   * pane's Set Face. The file then shows the part as the pane shows it,
+   * whichever way the dialog was opened and for every part of "All sheet
+   * metal parts".
+   */
+  setFlatFaces(faces: () => readonly FlatFaceRequest[]): void {
+    this.flatFaces = faces;
+  }
+
+  /**
+   * Open on a sheet metal part's flat pattern — `shapeId` the part chosen in
+   * the Part select: {@link showOutput} on `flat-pattern`.
+   */
+  showFlat(target: ExportTarget, shapeId: string | null): void {
+    this.showOutput(target, FLAT_PATTERN_OUTPUT, shapeId ? { part: shapeId } : undefined);
+  }
+
+  /**
+   * Open on output `id`, its arguments `args` as the output reads them
+   * (`{ part }` for the flat pattern): a panel's Export
+   * (`PanelContext.outputs.open`). The format stays the one picked if the
+   * output writes it, else becomes the first it writes (a flat pattern: SVG
+   * stays, anything else is DXF), and the output is chosen under it. An
+   * output still on its way in the engine's listing is chosen when it lands;
+   * one the scene does not offer leaves the dialog as {@link show} opens it.
+   */
+  showOutput(target: ExportTarget, id: string, args?: Record<string, unknown>): void {
+    this.open(target, { id, ...(args !== undefined ? { args } : {}) });
   }
 
   /**
@@ -239,6 +362,15 @@ export class ExportDialog {
   }
 
   show(target: ExportTarget): void {
+    this.open(target, null);
+  }
+
+  /**
+   * Open on `target`, every opening afresh: the engine's outputs asked for
+   * again, and each output's view opened on the scene; `wanted` is the
+   * output the opener asked for ({@link showOutput}), chosen once offered.
+   */
+  private open(target: ExportTarget, wanted: { id: string; args?: Record<string, unknown> } | null): void {
     this.target = target;
     const whole = target.kind === 'assembly';
     this.titleEl.textContent = whole ? 'Export assembly' : 'Export';
@@ -250,9 +382,15 @@ export class ExportDialog {
     // An export still running belongs to the opening before: this one can press Export.
     this.setBusy(false);
     this.session++;
-    // Every opening starts on the row on screen.
+    // Every opening starts on the row on screen, and a drawing on the model's
+    // view — or on the output asked for, once it is offered.
     this.configurationPick = null;
-    this.syncDrawingSection();
+    this.drawingKind = MODEL_VIEW;
+    this.wantedOutput = wanted;
+    this.wantedChosen = false;
+    this.opened.clear();
+    void this.loadOutputs();
+    this.syncOutputs();
     // ...and a drawing on the side the model is being looked at from.
     this.drawingViewSelect.value = DrawingViews.facing(this.view?.eyeDirection() ?? null);
     this.syncConfigurationControls();
@@ -274,7 +412,7 @@ export class ExportDialog {
 
   private buildHTML(): string {
     return `
-      <div class="w-[380px] max-h-[calc(100vh-2rem)] overflow-y-auto bg-base-100 border border-base-content/10 rounded-lg p-5 shadow-[0_4px_24px_rgba(0,0,0,0.5)]">
+      <div data-ref="card" class="${WIDTH_CLASS} max-h-[calc(100vh-2rem)] overflow-y-auto bg-base-100 border border-base-content/10 rounded-lg p-5 shadow-[0_4px_24px_rgba(0,0,0,0.5)]">
         <div class="flex items-center justify-between mb-4">
           <h3 data-ref="title" class="text-sm font-medium text-base-content/90">Export</h3>
           <button data-ref="close-btn" class="btn btn-ghost btn-square btn-xs text-base-content/60">
@@ -336,7 +474,11 @@ export class ExportDialog {
           </div>
 
           <div data-ref="drawing-section" class="hidden flex flex-col gap-3">
-            <div>
+            <div data-ref="drawing-kind-section">
+              <label data-ref="drawing-kind-label" class="text-xs text-base-content/60 mb-1.5 block">Drawing</label>
+              <div data-ref="drawing-kind" class="join w-full"></div>
+            </div>
+            <div data-ref="preview-section">
               <label class="text-xs text-base-content/60 mb-1 block">Preview</label>
               <div data-ref="drawing-preview" class="relative h-[180px] rounded-md border border-base-content/10 bg-white overflow-hidden">
                 <img data-ref="drawing-preview-image" class="hidden w-full h-full object-contain p-2 transition-opacity" alt="The drawing these options export" />
@@ -344,18 +486,21 @@ export class ExportDialog {
               </div>
               <p data-ref="drawing-preview-note" class="hidden mt-1.5 text-[11px] text-base-content/50"></p>
             </div>
-            <div>
-              <label class="text-xs text-base-content/60 mb-1 block">View</label>
-              <select data-ref="drawing-view" class="select select-sm select-bordered w-full"></select>
+            <div data-ref="view-options" class="flex flex-col gap-3">
+              <div>
+                <label class="text-xs text-base-content/60 mb-1 block">View</label>
+                <select data-ref="drawing-view" class="select select-sm select-bordered w-full"></select>
+              </div>
+              <label class="flex items-center justify-between cursor-pointer">
+                <span class="text-xs text-base-content/70">Hidden lines (dashed, on their own layer)</span>
+                <input type="checkbox" data-ref="hidden-lines" class="toggle toggle-sm toggle-primary" />
+              </label>
+              <label class="flex items-center justify-between cursor-pointer">
+                <span class="text-xs text-base-content/70">Tangent edges</span>
+                <input type="checkbox" data-ref="tangent-edges" class="toggle toggle-sm toggle-primary" />
+              </label>
             </div>
-            <label class="flex items-center justify-between cursor-pointer">
-              <span class="text-xs text-base-content/70">Hidden lines (dashed, on their own layer)</span>
-              <input type="checkbox" data-ref="hidden-lines" class="toggle toggle-sm toggle-primary" />
-            </label>
-            <label class="flex items-center justify-between cursor-pointer">
-              <span class="text-xs text-base-content/70">Tangent edges</span>
-              <input type="checkbox" data-ref="tangent-edges" class="toggle toggle-sm toggle-primary" />
-            </label>
+            <div data-ref="output-options" class="contents"></div>
             <div data-ref="stroke-section" class="hidden">
               <label class="text-xs text-base-content/60 mb-1 block">Stroke width (mm)</label>
               <input data-ref="stroke-width" type="number" class="input input-sm input-bordered w-full" value="${DEFAULT_STROKE_WIDTH_MM}" min="${MIN_STROKE_WIDTH_MM}" step="0.05" />
@@ -412,15 +557,267 @@ export class ExportDialog {
     this.stepSection.classList.toggle('hidden', format !== 'step');
     this.stlSection.classList.toggle('hidden', format !== 'stl');
     this.pngSection.classList.toggle('hidden', format !== 'png');
-    this.strokeSection.classList.toggle('hidden', format !== 'svg');
     this.syncDrawingSection();
     this.syncConfigurationControls();
     this.syncPreview();
   }
 
-  /** Show the drawing options for a drawing format. */
+  /**
+   * The outputs the engine writes, asked for at every opening. An answer
+   * for an earlier opening is dropped; until one lands, the dialog offers
+   * what the last one listed.
+   */
+  private async loadOutputs(): Promise<void> {
+    if (typeof this.client.listOutputs !== 'function') {
+      return;
+    }
+    const session = this.session;
+    const listed = await this.client.listOutputs().catch(() => null);
+    if (session !== this.session) {
+      return;
+    }
+    this.outputs = listed;
+    this.syncOutputs();
+    this.syncConfigurationControls();
+    this.syncPreview();
+  }
+
+  /**
+   * The outputs to offer from: the engine's listing; while there is none —
+   * the first opening, an engine that predates outputs (an empty list), a
+   * server that cannot say — the outputs registered with a listing of their
+   * own (the flat pattern, which every server writes). None for a host that
+   * cannot export an output.
+   */
+  private listing(): OutputSnapshot[] {
+    if (typeof this.client.exportOutput !== 'function') {
+      return [];
+    }
+    if (this.outputs && this.outputs.length > 0) {
+      return ExportOutputs.ordered(this.outputs);
+    }
+    return ExportOutputs.ordered([...ExportDialog.registered.values()].flatMap(entry => (entry.listing ? [entry.listing] : [])));
+  }
+
+  /**
+   * The kind of scene an output would write from: the assembly's, or a part
+   * scene's when the solids are its file's output. None for solids that
+   * name no file (an assembly's part template): they export as on screen.
+   */
+  private sceneKind(): OutputScene | null {
+    if (this.target.kind === 'assembly') {
+      return 'assembly';
+    }
+    return this.target.fileBase !== undefined ? 'part' : null;
+  }
+
+  /** The outputs that write from the scene of this opening and that this dialog can serve, each with its view. */
+  private applicable(): OfferedOutput[] {
+    const kind = this.sceneKind();
+    if (kind === null) {
+      return [];
+    }
+    const offered: OfferedOutput[] = [];
+    for (const listing of this.listing()) {
+      const view = ExportOutputs.writesFrom(listing, kind) ? this.viewOf(listing) : null;
+      if (view) {
+        offered.push({ listing, view });
+      }
+    }
+    return offered;
+  }
+
+  /** The outputs offered under `format`: none under the model's own formats. */
+  private offered(format: string): OfferedOutput[] {
+    return MODEL_FORMATS.has(format) ? [] : this.applicable().filter(({ listing }) => listing.formats.includes(format));
+  }
+
+  /**
+   * The view of an output, built the first time the output is listed: its
+   * registered view, else a form of its options. A registered view is kept
+   * for the dialog's life; a form is built again when the listing
+   * describes its output otherwise.
+   */
+  private viewOf(listing: OutputSnapshot): OutputView | null {
+    const registered = ExportDialog.registered.get(listing.id);
+    const described = registered ? '' : JSON.stringify(listing);
+    const built = this.views.get(listing.id);
+    if (built && built.listing === described) {
+      return built.view;
+    }
+    built?.view?.root.remove();
+    if (built?.view) {
+      this.opened.delete(built.view);
+    }
+    const view = registered
+      ? registered.factory(listing, this.viewHost)
+      : new OutputForm(listing, this.viewHost, ExportDialog.takesStroke(listing) ? [STROKE_OPTION] : []);
+    if (view) {
+      view.root.classList.add('hidden');
+      this.outputOptions.appendChild(view.root);
+    }
+    this.views.set(listing.id, { view, listing: described });
+    return view;
+  }
+
+  /**
+   * Bring the dialog in step with the outputs offered: each one's view
+   * opened once an opening (with the opener's arguments for the output it
+   * asked for), a pill for each format only outputs write, the output asked
+   * for chosen once it is offered, then the drawing section.
+   */
+  private syncOutputs(): void {
+    const applicable = this.applicable();
+    for (const { listing, view } of applicable) {
+      if (!this.opened.has(view)) {
+        this.opened.add(view);
+        view.open(this.wantedOutput?.id === listing.id ? this.wantedOutput.args : undefined);
+      }
+    }
+    this.renderOutputPills(applicable);
+    this.chooseWanted(applicable);
+    this.syncDrawingSection();
+  }
+
+  /**
+   * A pill for each format the outputs offered write that no pill of the
+   * dialog's own stands for (a `json`, a `csv`), between SVG and PNG. A
+   * picked pill that goes away gives way to STEP.
+   */
+  private renderOutputPills(applicable: OfferedOutput[]): void {
+    const formats = [...new Set(applicable.flatMap(({ listing }) => listing.formats))].filter(format => !OWN_FORMATS.has(format));
+    const pills = [...this.pillsContainer.querySelectorAll<HTMLInputElement>('[data-output-format]')];
+    if (pills.map(pill => pill.dataset.format).join(' ') === formats.join(' ')) {
+      return;
+    }
+    pills.forEach(pill => pill.remove());
+    const png = this.pillsContainer.querySelector<HTMLInputElement>('[data-format="png"]')!;
+    for (const format of formats) {
+      const pill = document.createElement('input');
+      pill.className = 'join-item btn btn-sm flex-1 border-0 border-r border-base-content/10 checked:btn-primary';
+      pill.type = 'radio';
+      pill.name = 'export-format';
+      pill.setAttribute('aria-label', format.toUpperCase());
+      pill.dataset.format = format;
+      pill.dataset.outputFormat = '';
+      pill.addEventListener('change', () => this.setFormat(format));
+      png.before(pill);
+    }
+    if (!OWN_FORMATS.has(this.selectedFormat) && !formats.includes(this.selectedFormat)) {
+      this.pickFormat('step');
+    }
+  }
+
+  /** Check `format`'s pill and show its options. */
+  private pickFormat(format: string): void {
+    const pill = this.pillsContainer.querySelector<HTMLInputElement>(`[data-format="${format}"]`);
+    if (pill) {
+      pill.checked = true;
+    }
+    this.setFormat(format);
+  }
+
+  /**
+   * The output the opener asked for, chosen once it is offered: on the
+   * format picked if the output writes it, else on the first it writes.
+   * Once an opening: a later listing leaves the user's choice alone.
+   */
+  private chooseWanted(applicable: OfferedOutput[]): void {
+    const wanted = this.wantedOutput;
+    const found = wanted && !this.wantedChosen ? applicable.find(({ listing }) => listing.id === wanted.id) : undefined;
+    if (!found) {
+      return;
+    }
+    this.wantedChosen = true;
+    const formats = found.listing.formats.filter(format => !MODEL_FORMATS.has(format)
+      && this.pillsContainer.querySelector(`[data-format="${format}"]`) !== null);
+    if (formats.length === 0) {
+      return;
+    }
+    this.drawingKind = found.listing.id;
+    if (!formats.includes(this.selectedFormat)) {
+      this.pickFormat(formats[0]);
+    }
+  }
+
+  /**
+   * Show the options of the format picked. Under DXF and SVG, a choice
+   * between the model's view (the plane, hidden lines, tangent edges) and
+   * each output that writes the format and applies to the scene (its own
+   * view: the flat pattern's part and layer table, the dialog wider for
+   * it); under a format only outputs write, a choice among them. An output
+   * that cannot be chosen now says why on its choice, and the choice moves
+   * off it. The preview shows for a drawing that can be drawn as an SVG,
+   * and the stroke width for an SVG that takes it.
+   */
   private syncDrawingSection(): void {
-    this.drawingSection.classList.toggle('hidden', !DRAWING_FORMATS.has(this.selectedFormat));
+    const format = this.selectedFormat;
+    const drawing = DRAWING_FORMATS.has(format);
+    const offered = this.offered(format);
+    this.drawingSection.classList.toggle('hidden', !drawing && offered.length === 0);
+    this.drawingKindSection.classList.toggle('hidden', drawing ? offered.length === 0 : offered.length < 2);
+    this.drawingKindLabel.textContent = drawing ? 'Drawing' : 'Output';
+    this.drawingKindTabs = this.renderKinds(drawing, offered);
+    // Under STEP, STL or PNG the choice waits as it was, for the next drawing.
+    const open = offered.filter(({ view }) => view.blocked() === null);
+    if (!MODEL_FORMATS.has(format) && !open.some(({ listing }) => listing.id === this.drawingKind)) {
+      this.drawingKind = drawing || open.length === 0 ? MODEL_VIEW : open[0].listing.id;
+    }
+    this.drawingKindTabs.setValue(this.drawingKind);
+    const chosen = this.chosenOutput();
+    for (const built of this.views.values()) {
+      built.view?.root.classList.toggle('hidden', built.view !== chosen?.view);
+    }
+    chosen?.view.setFormat(format);
+    this.viewOptions.classList.toggle('hidden', !drawing || chosen !== null);
+    this.previewSection.classList.toggle('hidden', !drawing || (chosen !== null && !chosen.listing.formats.includes('svg')));
+    this.strokeSection.classList.toggle('hidden', format !== 'svg' || (chosen !== null && !ExportDialog.takesStroke(chosen.listing)));
+    const wide = chosen?.view.wide === true;
+    this.card.classList.toggle(WIDTH_CLASS, !wide);
+    this.card.classList.toggle(WIDE_CLASS, wide);
+  }
+
+  /**
+   * The choice row for `offered`, built again only when its choices change
+   * (the same tabs otherwise), each output's tab blocked with why it cannot
+   * be chosen now.
+   */
+  private renderKinds(drawing: boolean, offered: OfferedOutput[]): ChoiceTabs<string> {
+    const choices = [
+      ...(drawing ? [{ key: MODEL_VIEW, label: 'Model view', title: 'The solids seen on a plane, hidden lines removed' }] : []),
+      ...offered.map(({ listing }) => ({ key: listing.id, label: listing.title, title: listing.description ?? listing.title })),
+    ];
+    let tabs = this.drawingKindTabs;
+    const described = JSON.stringify(choices);
+    if (!tabs || described !== this.drawingKindChoices) {
+      this.drawingKindChoices = described;
+      this.drawingKindHost.replaceChildren();
+      tabs = new ChoiceTabs<string>(this.drawingKindHost, choices, this.drawingKind);
+      tabs.onChange = () => {
+        this.drawingKind = tabs.value;
+        this.syncDrawingSection();
+        this.syncConfigurationControls();
+        this.syncPreview();
+      };
+    }
+    for (const { listing, view } of offered) {
+      tabs.setBlocked(listing.id, view.blocked());
+    }
+    return tabs;
+  }
+
+  /** The output Export writes under the format picked; null for the model. */
+  private chosenOutput(): OfferedOutput | null {
+    if (this.drawingKind === MODEL_VIEW) {
+      return null;
+    }
+    return this.offered(this.selectedFormat).find(({ listing, view }) => listing.id === this.drawingKind && view.blocked() === null) ?? null;
+  }
+
+  /** Whether an output takes the dialog's SVG stroke width: it declares {@link STROKE_OPTION} for SVG. */
+  private static takesStroke(listing: OutputSnapshot): boolean {
+    const option = listing.options[STROKE_OPTION];
+    return option !== undefined && !ExportOutputs.isLayerTable(option) && ExportOutputs.appliesTo(option, 'svg');
   }
 
   private setBusy(busy: boolean): void {
@@ -438,7 +835,9 @@ export class ExportDialog {
    * drawing, and only an SVG can be shown. It leaves the stroke width out —
    * the preview draws its lines one pixel wide at any scale, so the width on
    * paper would not show — and for "All configurations" it draws the row on
-   * screen and says so.
+   * screen and says so. An output is drawn as its view says (the flat
+   * pattern: the part chosen, the first for every part), with the options
+   * that apply to an SVG; one that writes no SVG has no preview.
    */
   private syncPreview(force = false): void {
     if (this.overlay.classList.contains('hidden')) {
@@ -446,6 +845,19 @@ export class ExportDialog {
     }
     if (!DRAWING_FORMATS.has(this.selectedFormat)) {
       this.preview.pause();
+      return;
+    }
+    const chosen = this.chosenOutput();
+    if (chosen) {
+      const shown = chosen.listing.formats.includes('svg') ? chosen.view.preview(this.selectedFormat) : null;
+      if (!shown) {
+        this.previewNote.classList.add('hidden');
+        this.preview.pause();
+        return;
+      }
+      this.previewNote.textContent = shown.note;
+      this.previewNote.classList.toggle('hidden', shown.note === '');
+      this.preview.show(ExportDialog.outputBody(chosen.listing, 'svg', shown.request), force);
       return;
     }
     const configuration = this.configurationToExport();
@@ -537,7 +949,8 @@ export class ExportDialog {
    * (an assembly's part templates) export what is on screen.
    */
   private configurationsOffered(): boolean {
-    if (this.configurations === null) {
+    // An output writes from the scene on screen: it has no configuration to pick.
+    if (this.configurations === null || this.chosenOutput() !== null) {
       return false;
     }
     return this.target.kind === 'assembly' || this.target.fileBase !== undefined;
@@ -638,6 +1051,16 @@ export class ExportDialog {
       return this.exportPng();
     }
 
+    const chosen = this.chosenOutput();
+    if (chosen) {
+      return this.exportOutput(chosen, this.selectedFormat);
+    }
+    if (!DRAWING_FORMATS.has(this.selectedFormat) && !MODEL_FORMATS.has(this.selectedFormat)) {
+      // A format only outputs write, none of them to be had now: each says why on its choice.
+      const blocked = this.offered(this.selectedFormat).map(({ view }) => view.blocked()).find(reason => reason !== null);
+      this.showError(blocked ?? `Nothing here is written as ${this.selectedFormat.toUpperCase()}.`);
+      return;
+    }
     const format = ExportDialog.fileFormat(this.selectedFormat);
     const options = this.formatOptions(format);
 
@@ -747,6 +1170,98 @@ export class ExportDialog {
         this.setBusy(false);
       }
     }
+  }
+
+  /**
+   * An output's export: one request a file, as its view says — the flat
+   * pattern's part chosen, or every sheet metal part one file each (as the
+   * CLI writes them) — one after the other with the progress in the status
+   * line. What the view still has on its way (a layer table edit) goes
+   * first. A file that fails stops the run and, among several, is named.
+   * Each file is named as the server names it.
+   */
+  private async exportOutput({ listing, view }: OfferedOutput, format: string): Promise<void> {
+    const requests = view.requests(format);
+    if ('error' in requests) {
+      this.showError(requests.error);
+      return;
+    }
+    const session = this.session;
+    await view.settle?.();
+    if (session !== this.session) {
+      return;
+    }
+    this.setBusy(true);
+    this.statusEl.classList.remove('hidden');
+    const several = requests.length > 1;
+    const filter = ExportDialog.outputFilter(format);
+    try {
+      const warnings: string[] = [];
+      let cancelled = false;
+      for (const [index, request] of requests.entries()) {
+        const label = request.label ?? listing.title;
+        this.showProgress(several ? `Exporting ${label} (${index + 1} of ${requests.length})...` : 'Exporting...');
+        let result: OutputExportResult;
+        try {
+          result = await this.client.exportOutput!(ExportDialog.outputBody(listing, format, request, this.strokeWidth()));
+        } catch (err: any) {
+          throw new Error(several ? `${label}: ${err?.message ?? String(err)}` : (err?.message ?? String(err)));
+        }
+        if (session !== this.session) {
+          return;
+        }
+        // The server names the file; should it not, the output's id stands in, made a file name.
+        const name = result.fileName ?? `${this.downloadBase()}-${listing.id.replace(/[^\w.-]+/g, '-')}.${format}`;
+        const outcome = await deliverFile(result.blob, name, [filter]);
+        if (outcome === 'failed') {
+          throw new Error('The file could not be written.');
+        }
+        cancelled = cancelled || outcome === 'cancelled';
+        warnings.push(...result.warnings.map((warning) => (several ? `${label}: ${warning}` : warning)));
+      }
+      this.finishDelivery(session, cancelled && !several, warnings);
+    } catch (err: any) {
+      if (session === this.session) {
+        this.showError(err?.message ?? String(err));
+      }
+    } finally {
+      if (session === this.session) {
+        this.setBusy(false);
+      }
+    }
+  }
+
+  /**
+   * The body of an output's request in `format`: its arguments, and the
+   * options that apply to the format, the dialog's SVG stroke width among
+   * them for an output that takes it (`strokeWidth`, when given: the
+   * preview leaves it out). Empty arguments and options are left out.
+   */
+  private static outputBody(listing: OutputSnapshot, format: string, request: { args?: Record<string, unknown>; options?: Record<string, unknown> }, strokeWidth?: number): OutputExportRequestBody {
+    const options: Record<string, unknown> = {};
+    for (const [name, value] of Object.entries(request.options ?? {})) {
+      const option = listing.options[name];
+      if (!option || ExportOutputs.appliesTo(option, format)) {
+        options[name] = value;
+      }
+    }
+    if (format === 'svg' && strokeWidth !== undefined && ExportDialog.takesStroke(listing)) {
+      options[STROKE_OPTION] = strokeWidth;
+    }
+    return {
+      output: listing.id,
+      format,
+      ...(request.args && Object.keys(request.args).length > 0 ? { args: request.args } : {}),
+      ...(Object.keys(options).length > 0 ? { options } : {}),
+    };
+  }
+
+  /** The Save dialog's filter for an output's format: the dialog's own for DXF and SVG, else by extension. */
+  private static outputFilter(format: string): DesktopFileFilter {
+    if (format === 'dxf' || format === 'svg') {
+      return ExportDialog.fileType(format).filter;
+    }
+    return { name: `${format.toUpperCase()} Files`, extensions: [format] };
   }
 
   /**
@@ -904,3 +1419,7 @@ export class ExportDialog {
     }
   }
 }
+
+// The flat pattern keeps the view it always had: the Part select, "All sheet
+// metal parts" and the layer table saved in the project.
+ExportDialog.registerOptionsView(FLAT_PATTERN_OUTPUT, FlatPatternExportView.create, FlatPatternExportView.LISTING);

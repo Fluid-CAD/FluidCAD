@@ -7,7 +7,11 @@ import { unitFactor } from "../units/units.js";
 import type { LengthUnit } from "../units/units.js";
 import { standardPlaneView } from "../math/plane.js";
 import { DrawingExport, DxfWriter, SvgWriter } from "./drawing/index.js";
-import type { Drawing2D, DrawingExportOptions } from "./drawing/index.js";
+import type { Drawing2D, DrawingExportOptions, DrawingFormat } from "./drawing/index.js";
+import { FlatLayers } from "./drawing/flat-layers.js";
+import type { FlatLayerOverrides } from "./drawing/flat-layers.js";
+import { FlatDrawing } from "./flat-drawing.js";
+import type { FlatPattern } from "../oc/sheet-metal/flat-pattern.js";
 
 /** The options of a 3D export: the bodies themselves, as B-rep (STEP) or mesh (STL). */
 export interface SolidExportOptions {
@@ -38,6 +42,20 @@ export interface SolidExportOptions {
 export type ExportOptions = SolidExportOptions | DrawingExportOptions;
 
 export type { DrawingExportOptions } from "./drawing/index.js";
+
+/**
+ * The options of a flat pattern export: the part unfolded, drawn seen from
+ * above with the fixed face on the bench, one layer per kind of line.
+ */
+export interface FlatExportOptions {
+  format: DrawingFormat;
+  /** Changes to the default layer table, already merged with the project's (see `FlatLayers`). */
+  layers?: FlatLayerOverrides;
+  /** The unit the pattern's numbers are in; the drawing keeps them and declares it. Defaults to mm. */
+  unit?: LengthUnit;
+  /** SVG only: the page, in millimetres on paper. */
+  svg?: { strokeWidth?: number; margin?: number };
+}
 
 /**
  * A written file. `warnings` is what the user should be told about it — a
@@ -126,6 +144,33 @@ export class FileExport {
       ? SvgWriter.write(drawing, { ...options.svg, title: `${view[0].toUpperCase()}${view.slice(1)} view` })
       : DxfWriter.write(drawing);
     return { data, fileName, ...(drawing.warnings.length > 0 ? { warnings: drawing.warnings } : {}) };
+  }
+
+  /**
+   * One part's flat pattern as a DXF or SVG named `fileName`: the outline on
+   * its layer, the cut-outs on theirs, the bend lines up and down, the bend
+   * extents, each as the layer table says (a kind switched off is left out,
+   * its layer with it). Throws a `FlatLayerError` for a table that cannot be
+   * used.
+   */
+  static exportFlat(pattern: FlatPattern, options: FlatExportOptions, fileName: string): ExportResult {
+    const rows = FlatLayers.resolve(options.layers);
+    const drawing = FlatDrawing.of(pattern, rows, options.unit ?? 'mm');
+    const data = options.format === 'svg'
+      ? SvgWriter.write(drawing, { ...options.svg, title: 'Flat pattern' })
+      : DxfWriter.write(drawing);
+    return { data, fileName, ...(drawing.warnings.length > 0 ? { warnings: drawing.warnings } : {}) };
+  }
+
+  /**
+   * A flat pattern's file name: `<base>-flat.dxf`, or `<base>-<part>-flat.dxf`
+   * when the file holds several sheet metal parts — the part's name in
+   * lower case, its spaces and other separators as dashes.
+   */
+  static flatFileName(base: string, part: string | null, format: DrawingFormat): string {
+    const slug = (text: string) => text.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    const parts = [slug(base) || 'export', ...(part !== null && slug(part) ? [slug(part)] : []), 'flat'];
+    return `${parts.join('-')}.${format}`;
   }
 
   private static exportStep(bodies: ColoredBody<BodyShape>[], options: SolidExportOptions): { data: string; fileName: string } {

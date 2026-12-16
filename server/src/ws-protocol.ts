@@ -642,6 +642,16 @@ export type UISceneRenderedMessage = {
   breakpoints?: { line: number; column: number }[];
   compileError?: CompileError;
   assembly?: SerializedAssembly;
+  /**
+   * The names of the scene's facts that hold: `sheetMetal` (a sheet metal
+   * part to unfold), `mates` (an assembly with a mate), `sectionView` (a
+   * saved section view), and each engine provider's whose fact holds, by
+   * its id. The page's panels wait on them (`PanelSpec.when`): the flat
+   * pattern pane on `sheetMetal`. A compile error's replay carries the
+   * last good scene's; a scene with nothing in it carries none. Absent from
+   * an engine that predates facts: then no panel is held back by one.
+   */
+  facts?: string[];
   params?: UIParamDefinition[];
   /** Part scenes only: the file's `property()` declarations. */
   properties?: UIPropertyDefinition[];
@@ -871,12 +881,15 @@ export type UIEditorCapabilitiesMessage = {
 
 
 /**
- * A workspace file changed on disk outside the page. The in-page editor
- * reloads the file's model when it has no unsaved changes, and flags a
- * conflict when it does — without this, an agent writing through MCP or a
- * `git checkout` would be silently overwritten by the next save.
+ * A workspace file changed on disk. The in-page editor reloads the file's
+ * model when it has no unsaved changes, and flags a conflict when it does —
+ * without this, an agent writing through MCP or a `git checkout` would be
+ * silently overwritten by the next save.
  *
- * Never emitted for the page's own writes through `/api/files/write`.
+ * Emitted for every change the watcher sees, the page's own writes through
+ * `/api/files/write` included: the editor drops one no newer than what it
+ * last wrote (`mtimeMs`), and a page showing the file as an HTML view (an
+ * `.html` tab, a file an agent showed) loads it again.
  */
 export type UIFileEventMessage = {
   type: 'file-added' | 'file-changed' | 'file-removed';
@@ -886,6 +899,44 @@ export type UIFileEventMessage = {
   kind: 'model' | 'source' | 'other';
   /** Absent for `file-removed`. */
   mtimeMs?: number;
+};
+
+
+/**
+ * An HTML view was shown, or replaced in place under its id
+ * (`POST /api/html-view`, plan 2.9). The page lists an agent's view in its
+ * Page panel and, with `reveal`, opens the panel on it — without taking the
+ * keyboard. A replaced view a panel shows loads again. A file tab's view
+ * (`tab`) is that tab's page alone. The document itself is at
+ * `/api/html-view/<id>/`, served isolated; nothing of it travels here.
+ * UI-only — no editor host receives it.
+ */
+export type UIHtmlViewMessage = {
+  type: 'html-view';
+  id: string;
+  title: string;
+  reveal: boolean;
+  /** Counts the shows of this id; the page's reports name it. */
+  version: number;
+  /** `file`: a workspace file, whose `file-changed` reloads it. */
+  source: 'inline' | 'file';
+  /** A file view's file: workspace-relative, and absolute. */
+  path?: string;
+  absPath?: string;
+  updatedAt: number;
+  /** Shown for a page's `.html` file tab, not by an agent: no Page panel lists it. */
+  tab?: true;
+};
+
+/**
+ * An HTML view is gone (`DELETE /api/html-view/:id`, or the oldest let go to
+ * make room): the Page panel drops it, and shows another or closes when it
+ * was the one on screen; a file tab whose view it was asks for its file
+ * again. UI-only.
+ */
+export type UIHtmlViewClosedMessage = {
+  type: 'html-view-closed';
+  id: string;
 };
 
 
@@ -968,6 +1019,8 @@ export type ServerToUIMessage =
   | UIRenderVersionMessage
   | UIEditorCapabilitiesMessage
   | UIFileEventMessage
+  | UIHtmlViewMessage
+  | UIHtmlViewClosedMessage
   | UIFeaturesChangedMessage
   | UIEngineSuspectMessage
   | UIHostMessage

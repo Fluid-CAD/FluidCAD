@@ -4,6 +4,8 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import JSZip from 'jszip';
+import { PANEL_API_SINCE } from '../../../lib/sdk/version.ts';
+import { Semver } from '../../src/packages/semver.ts';
 
 /**
  * `fluidcad pack`, run as the user runs it: the real `bin/fluidcad.js` in a
@@ -322,6 +324,9 @@ describe('fluidcad pack', () => {
     write('ui/sheets.js', "document.body.textContent = 'Sheets';\n");
     write('ui/icons/sheets.svg', svg);
     const config = JSON.parse(fs.readFileSync(path.join(workspace, 'fluidcad.json'), 'utf8'));
+    // A package with panels needs the first FluidCAD that shows them, or the packing one when that is older.
+    const packing = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8')).version;
+    config.package.minEngine = Semver.compare(Semver.parse(packing)!, Semver.parse(PANEL_API_SINCE)!) < 0 ? packing : PANEL_API_SINCE;
     config.package.permissions = ['scene:read'];
     config.package.panels = [{ id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html', icon: 'ui/icons/sheets.svg' }];
     config.package.commands = [{ id: 'nest', title: 'Nest parts', shortcut: 'np', run: { panel: 'sheets' } }];

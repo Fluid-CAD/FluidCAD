@@ -1,3 +1,4 @@
+import { PackageContributions, type PackageContributionSet } from './package-contributions.ts';
 import { PackageLayout } from './package-manifest.ts';
 import { PackageName } from './package-name.ts';
 import { Semver } from './semver.ts';
@@ -20,6 +21,10 @@ import { Semver } from './semver.ts';
  * There is no list of exports: the `features/`, `parts/` and `assemblies/`
  * folders decide what a package exports (`PackageLayout`, HD20), and a
  * block that still has `exports` is refused with a sentence saying so.
+ *
+ * A package that adds panels or commands to the page declares them in the
+ * block too, under `permissions`, `panels` and `commands`
+ * (`PackageContributions`); they are read into {@link contributions}.
  */
 export type PackageInfo = {
   name: string;
@@ -30,6 +35,8 @@ export type PackageInfo = {
   homepage?: string;
   keywords?: string[];
   minEngine?: string;
+  /** The panels, commands and permissions the block declares; absent when it declares none. */
+  contributions?: PackageContributionSet;
 };
 
 /**
@@ -59,8 +66,13 @@ export type PackageDependencies = Record<string, PackagePin>;
  * the plain-JS CLI imports it compiled.
  */
 export class PackageFields {
-  /** The keys of the `package` block this engine reads, in the order the writer puts them. */
-  static readonly INFO_KEYS: readonly (keyof PackageInfo)[] = [
+  /**
+   * The identity keys of the `package` block, in the order the writer puts
+   * them. The block's contributions (`PackageContributions.KEYS`) are read
+   * too but are not among them: the writer never rewrites those, and keeps
+   * them where and as the author wrote them.
+   */
+  static readonly INFO_KEYS: readonly Exclude<keyof PackageInfo, 'contributions'>[] = [
     'name', 'version', 'description', 'license', 'author', 'homepage', 'keywords', 'minEngine',
   ];
 
@@ -149,6 +161,14 @@ export class PackageFields {
       info.minEngine = block.minEngine;
     }
 
+    const contributed = PackageContributions.parse(block);
+    if ('problem' in contributed) {
+      return contributed;
+    }
+    if (!PackageContributions.isEmpty(contributed.contributions)) {
+      info.contributions = contributed.contributions;
+    }
+
     return { info };
   }
 
@@ -197,10 +217,12 @@ export class PackageFields {
   }
 
   /**
-   * The block as the writer stores it: the known keys in `INFO_KEYS` order,
-   * then whatever keys of `existing` this engine does not read (a newer
-   * engine's fields survive an older one's write). A known key `info`
-   * leaves out is removed, and so is a retired one.
+   * The block as the writer stores it: the identity keys in `INFO_KEYS`
+   * order, then every other key of `existing` as it stands: the block's
+   * `permissions`, `panels` and `commands`, which only the author writes
+   * (`info.contributions` is never written back), and whatever this engine
+   * does not read (a newer engine's fields survive an older one's write).
+   * An identity key `info` leaves out is removed, and so is a retired one.
    */
   static mergeInfo(info: PackageInfo, existing: unknown): Record<string, unknown> {
     const out: Record<string, unknown> = {};

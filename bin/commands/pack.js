@@ -15,13 +15,13 @@ import { readPackageVersion } from '../lib/workspace.js';
  * Nothing in the workspace is written but the archive.
  *
  * `--json` prints one JSON object instead of the summary: the archive's
- * identity and path, its contents by folder and its doc pages
+ * identity and path, its contents by folder, its doc pages and its panels
  * (`PackageLayout.contentsOf`, what the MCP `pack` tool returns as
  * `contents`), and the pack's `warnings`. A refusal prints
  * `{ "error", "code" }` and exits 1.
  *
- * Warnings — fields without a description, doc links that lead nowhere —
- * are printed under the summary. They never stop the pack or change the
+ * Warnings — fields without a description, doc links that lead nowhere, a
+ * `ui/` folder no panel uses — are printed under the summary. They never stop the pack or change the
  * exit code.
  */
 async function runPack(opts) {
@@ -98,7 +98,7 @@ async function quietly(fn) {
   }
 }
 
-/** The summary, folder by folder: the feature ids, then the parts and assemblies by export name. */
+/** The summary, folder by folder: the feature ids, the parts and assemblies by export name, then the doc pages and the panels by id. */
 function printSummary(manifest, contents, outPath, bytes) {
   console.log(`Packed ${manifest.name} ${manifest.version} → ${outPath}`);
   const rows = [
@@ -108,6 +108,9 @@ function printSummary(manifest, contents, outPath, bytes) {
   ];
   if (contents.docs.length > 0) {
     rows.push(['docs/', count(contents.docs.length, 'page'), contents.docs.map((page) => page.slice('docs/'.length))]);
+  }
+  if (contents.panels.length > 0) {
+    rows.push(['ui/', count(contents.panels.length, 'panel'), contents.panels.map((panel) => panel.id)]);
   }
   for (const [folder, counted, names] of rows) {
     console.log(`  ${folder.padEnd(12)}${counted}${names.length ? `: ${names.join(', ')}` : ''}`);
@@ -151,7 +154,7 @@ export function registerPackCommand(program) {
     .description('Pack this package workspace (its features/, parts/ and assemblies/) into a .fluidpkg archive to look at, without publishing (`fluidcad publish` packs on its own)')
     .option('-w, --workspace <path>', 'Workspace directory (defaults to cwd)')
     .option('-o, --out <path>', 'Output file, or a directory to write it into (defaults to <scope>-<name>-<version>.fluidpkg in the workspace)')
-    .option('--json', 'Print the result as JSON: the archive and its features, parts and assemblies by folder')
+    .option('--json', 'Print the result as JSON: the archive and its features, parts, assemblies and panels by folder')
     .action((opts) => {
       runPack(opts).catch((err) => {
         console.error(err?.message ?? err);

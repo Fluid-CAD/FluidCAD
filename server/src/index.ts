@@ -50,6 +50,7 @@ import { createShareRouter } from './routes/share.ts';
 import { createPartCatalogRouter } from './routes/part-catalog.ts';
 import { createScratchBuildRouter } from './routes/scratch-build.ts';
 import { createFeatureCatalogRouter } from './routes/feature-catalog.ts';
+import { createPanelCatalogRouter } from './routes/panel-catalog.ts';
 import { FeatureCatalog } from './feature-catalog/catalog.ts';
 import { createInstancePoseRouter } from './routes/instance-pose.ts';
 import { createSectionRouter } from './routes/section.ts';
@@ -417,6 +418,7 @@ app.use('/api', createHostActionsRouter({ send: sendToHost, hasHost: () => hosts
 app.use('/api', createPartCatalogRouter(fluidCadServer, WORKSPACE_PATH, editDispatcher));
 app.use('/api', createScratchBuildRouter(fluidCadServer, WORKSPACE_PATH));
 app.use('/api', createFeatureCatalogRouter(featureCatalog, WORKSPACE_PATH));
+app.use('/api', createPanelCatalogRouter(WORKSPACE_PATH));
 app.use('/api', createGlobalParamsRouter(globalParamsDeps));
 app.use('/api', createInstancePoseRouter(fluidCadServer, editDispatcher, WORKSPACE_PATH));
 app.use('/api', createSectionRouter(fluidCadServer, editDispatcher));

@@ -4,6 +4,7 @@ import path from 'path';
 import JSZip from 'jszip';
 import { SDK_VERSION } from '../../../lib/dist/sdk/version.js';
 import { BlockedImports } from '../host/blocked-imports.ts';
+import { PackageContributions } from './package-contributions.ts';
 import { PackageName } from './package-name.ts';
 import { GeneratedManifestEntry, PackageLayout, type PackageManifest } from './package-manifest.ts';
 import { PackageScratch } from './package-scratch.ts';
@@ -74,7 +75,8 @@ export type PackageInspectOptions = {
  * climbs out with `..`, or is a link; an archive without `manifest.json`;
  * the old model packer's archive (its manifest has `schemaVersion`, not
  * `manifestVersion`), which `fluidcad publish` still writes; a manifest a
- * newer FluidCAD wrote, or one whose identity or file list doesn't hold up;
+ * newer FluidCAD wrote, or one whose identity or file list doesn't hold up,
+ * or whose panels or commands name a page or an icon the archive lacks;
  * and any `.js` file importing a blocked Node built-in.
  *
  * Fields the manifest has beyond the ones checked are accepted and kept
@@ -300,6 +302,10 @@ export class PackageArchive {
       if (problem !== null) {
         throw new PackageArchiveError('bad-manifest', `${raw.name}'s ${PackageLayout.MANIFEST} is malformed: ${problem}.`);
       }
+    }
+    const contributed = PackageContributions.manifestProblem(raw, raw.files);
+    if (contributed !== null) {
+      throw new PackageArchiveError('bad-manifest', `${raw.name}'s ${PackageLayout.MANIFEST} is malformed: ${contributed}.`);
     }
     return raw as PackageManifest;
   }

@@ -153,7 +153,16 @@ describe('PackageLayout.modelCount and contentsOf', () => {
       assemblies: [{ exportName: 'train', name: 'Train', module: 'assemblies/train.assembly.js', params: 0 }],
       models: 2,
       docs: [],
+      panels: [],
     });
+  });
+
+  it('lists the panels a manifest declares by id and title, leaving a malformed one out', () => {
+    const panels = [
+      { id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html', slot: 'split' },
+      { id: 'broken', title: 'Broken', entry: '../elsewhere.html', slot: 'split' },
+    ];
+    expect(PackageLayout.contentsOf({ ...manifest, panels: panels as any }).panels).toEqual([{ id: 'sheets', title: 'Cut sheets' }]);
   });
 
   it('lists the doc pages from files: docs/**/*.md, nested too, never an image or a page elsewhere', () => {
@@ -215,6 +224,71 @@ describe('PackageLayout: docs/ (package-docs DOC6)', () => {
     expect(PackageLayout.describeDocsFolderTooLarge(30, 4.25 * 1024 * 1024)).toBe('docs/ holds 4.3 MB; it can hold at most 4 MB.');
     expect([PackageLayout.DOCS_PAGE_BYTES, PackageLayout.DOCS_IMAGE_BYTES, PackageLayout.DOCS_BYTES, PackageLayout.DOCS_FILES])
       .toEqual([262_144, 2_097_152, 4_194_304, 200]);
+  });
+});
+
+describe('PackageLayout: ui/ (package panels)', () => {
+  it('lists the files under ui/, nested and sorted, skipping dot-entries and node_modules; none without the folder', () => {
+    expect(PackageLayout.uiIn(ws)).toEqual([]);
+    write('ui/sheets.html');
+    write('ui/icons/sheets.svg');
+    write('ui/app/sheets.js');
+    write('ui/.cache/old.js');
+    write('ui/node_modules/dep/index.js');
+    write('pages/ui/other.html');
+    expect(PackageLayout.uiIn(ws)).toEqual(['ui/app/sheets.js', 'ui/icons/sheets.svg', 'ui/sheets.html']);
+  });
+
+  it('keeps the three module folders as they were: ui/ exports nothing and is not one of them', () => {
+    write('ui/sheets.part.js');
+    write('ui/sheets.feature.js');
+    expect(PackageLayout.FOLDERS).toEqual(['features', 'parts', 'assemblies']);
+    expect(PackageLayout.exportsOf(ws)).toEqual([]);
+    expect(PackageLayout.misplacedIn(ws)).toEqual([]);
+    expect(PackageLayout.folderOf('ui/sheets.js')).toBeNull();
+  });
+
+  it('tells what sits in ui/, and which files it may hold', () => {
+    expect(PackageLayout.UI).toBe('ui');
+    expect(PackageLayout.isUiPath('ui/sheets.html')).toBe(true);
+    expect(PackageLayout.isUiPath('ui/icons/fit.svg')).toBe(true);
+    expect(PackageLayout.isUiPath('ui')).toBe(false);
+    expect(PackageLayout.isUiPath('uix/sheets.html')).toBe(false);
+    expect(PackageLayout.isUiPath('parts/ui/sheets.html')).toBe(false);
+    const allowed = ['html', 'htm', 'css', 'js', 'mjs', 'json', 'svg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'woff', 'woff2', 'ttf', 'otf'];
+    for (const extension of allowed) {
+      expect(PackageLayout.isUiFile(`ui/a/file.${extension}`), extension).toBe(true);
+      expect(PackageLayout.isUiFile(`ui/a/FILE.${extension.toUpperCase()}`), extension).toBe(true);
+    }
+    for (const extension of ['exe', 'cjs', 'wasm', 'zip', 'md', 'ts', 'map', 'bmp', 'ico', 'htmlx', 'xhtml']) {
+      expect(PackageLayout.isUiFile(`ui/file.${extension}`), extension).toBe(false);
+    }
+    expect(PackageLayout.isUiFile('ui/LICENSE')).toBe(false);
+    expect(PackageLayout.isUiFile('docs/page.html')).toBe(false);
+  });
+
+  it('serves every type it may hold: each is a document or a type the HTML view serves', async () => {
+    const { HtmlDocuments } = await import('../../src/html-view/html-document.ts');
+    for (const extension of ['css', 'js', 'mjs', 'json', 'svg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'woff', 'woff2', 'ttf', 'otf']) {
+      expect(HtmlDocuments.fileType(`ui/file.${extension}`), extension).not.toBeNull();
+    }
+    expect(HtmlDocuments.isDocument('ui/sheets.html')).toBe(true);
+    expect(HtmlDocuments.isDocument('ui/sheets.htm')).toBe(true);
+  });
+
+  it('words the refusals, naming the file and the caps', () => {
+    expect(PackageLayout.UI_FILE_BYTES).toBe(4 * 1024 * 1024);
+    expect(PackageLayout.UI_BYTES).toBe(16 * 1024 * 1024);
+    expect(PackageLayout.UI_FILES).toBe(500);
+    expect(PackageLayout.describeUiFile('ui/tools/nest.exe')).toBe(
+      'ui/tools/nest.exe can\'t ship: ui/ holds a panel\'s pages and the files they load ' +
+      '(.html, .htm, .css, .js, .mjs, .json, .svg, .png, .jpg, .jpeg, .gif, .webp, .avif, .woff, .woff2, .ttf, .otf) only. ' +
+      'Move it out of ui/ or remove it.',
+    );
+    expect(PackageLayout.describeUiFileTooLarge('ui/app.js', 5 * 1024 * 1024))
+      .toBe('ui/app.js is 5 MB; a file in ui/ can be at most 4 MB. Make it smaller.');
+    expect(PackageLayout.describeUiFolderTooLarge(501, 10)).toBe('ui/ holds 501 files; it can hold at most 500.');
+    expect(PackageLayout.describeUiFolderTooLarge(10, 17 * 1024 * 1024)).toBe('ui/ holds 17 MB; it can hold at most 16 MB.');
   });
 });
 

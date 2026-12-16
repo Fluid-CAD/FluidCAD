@@ -1,4 +1,5 @@
 import { readFileSync, realpathSync, statSync } from 'fs';
+import { BlockedImports } from '../host/blocked-imports.ts';
 import { readFile, readdir } from 'fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'path';
 import JSZip from 'jszip';
@@ -23,6 +24,7 @@ import { EsbuildPlugins } from './esbuild-plugins.ts';
 import { InProcessEngine } from './in-process-engine.ts';
 import { ModuleClosure } from './module-closure.ts';
 import { PackageAuthoring } from './package-authoring.ts';
+import { PackageContributions, type PackageContributionSet } from './package-contributions.ts';
 import {
   PackageLayout,
   type PackageManifest,
@@ -70,14 +72,16 @@ export type PackPackageResult = {
  *   assembly parameters without a useful description (`FeatureDocs`), one
  *   warning per module;
  * - `docs-link`: a relative link or image in a doc page that leads to no
- *   shipped file, or out of the package, one warning per link.
+ *   shipped file, or out of the package, one warning per link;
+ * - `ui-unused`: a `ui/` folder in a package that declares no panel, which
+ *   stays out of the archive.
  */
-export type PackWarningCode = 'undocumented-fields' | 'docs-link';
+export type PackWarningCode = 'undocumented-fields' | 'docs-link' | 'ui-unused';
 
 /** Something pack noticed but packs anyway: the CLI prints it under the summary, `--json` and the MCP `pack` carry it. */
 export type PackWarning = {
   code: PackWarningCode;
-  /** The file it is about: the module, or the page that holds the link. */
+  /** The file it is about: the module, the page that holds the link, or the `ui` folder. */
   file: string;
   /** One sentence naming the file, for the author. */
   message: string;
@@ -96,14 +100,16 @@ export type PackWarning = {
  * - `wrong-folder`: a module whose suffix belongs in another of the three;
  * - `outside-layout`: a shipped module outside the three folders, or a script in `docs/`;
  * - `docs-file`: a file in `docs/` that is neither a markdown page nor an image;
- * - `docs-too-large`: a doc page, a doc image or the whole of `docs/` over its cap.
- * Two more name what the author must do before packing again, for a page
+ * - `docs-too-large`: a doc page, a doc image or the whole of `docs/` over its cap;
+ * - `ui-file`: a file in `ui/` of a type a panel's page cannot load;
+ * - `ui-too-large`: a file in `ui/`, or the whole of it, over its cap.
+ * Three more name what the author must do before packing again, for a page
  * that offers the step (the Publish dialog, ui-packages-plan N3/N4):
  * - `not-a-package`: the workspace has no `package` block;
  * - `bad-config`: `fluidcad.json` can't be read, or its block, pin, unit or materials are broken;
  * - `unsaved-changes`: a shipped file whose editor buffer differs from the disk (a running engine packs).
  */
-export type PackageBuildErrorCode = 'refused' | 'no-exports' | 'wrong-folder' | 'outside-layout' | 'docs-file' | 'docs-too-large' | 'not-a-package' | 'bad-config' | 'unsaved-changes';
+export type PackageBuildErrorCode = 'refused' | 'no-exports' | 'wrong-folder' | 'outside-layout' | 'docs-file' | 'docs-too-large' | 'ui-file' | 'ui-too-large' | 'not-a-package' | 'bad-config' | 'unsaved-changes';
 
 /** A refusal to pack, worded for the author: one sentence that names the file. */
 export class PackageBuildError extends Error {
@@ -145,11 +151,13 @@ export async function packPackage(inputs: PackPackageInputs): Promise<PackPackag
  * sources verbatim — the exports' closure, the images their features
  * declare, the files the exported parts and assemblies read as they build
  * (a `load()`'s `imports/` geometry, a `text()`'s font file), the README,
- * LICENSE and CHANGELOG, and the `docs/` folder's pages and images — plus
+ * LICENSE and CHANGELOG, the `docs/` folder's pages and images, and, for a
+ * package that declares a panel, the whole `ui/` folder — plus
  * three generated files at its root: `index.js` (named re-exports), a
  * reduced `fluidcad.json` (`unit`, `materials`) and `manifest.json`. A
  * workspace without `docs/` packs exactly as it did before `docs/` shipped,
- * and one whose parts read no files exactly as it did before they shipped.
+ * one whose parts read no files exactly as it did before they shipped, and
+ * one that declares no panel or command exactly as it did before `ui/` shipped.
  *
  * Every check is a refusal ({@link PackageBuildError}) naming the file:
  * 1. the `package` block is valid, and its `minEngine` is no older than
@@ -188,11 +196,20 @@ export async function packPackage(inputs: PackPackageInputs): Promise<PackPackag
  *    package's `minEngine` is no older than the first FluidCAD that speaks
  *    the SDK revision that added them (`SDK_MINOR_SINCE`), or than the
  *    packing engine when that one, older still, evaluated them.
+ * 10. every page and icon the block's panels and commands name
+ *    (`PackageContributions`) is a file under `ui/` that stays inside it
+ *    once links are resolved; and `ui/`, which ships whole at its workspace
+ *    paths, holds only the types a page loads (`ui-file`), none leading
+ *    outside the workspace, each file at most 4 MB and the folder at most
+ *    16 MB and 500 files (`ui-too-large`). No module of the three folders
+ *    imports a file of `ui/` (check 5's `outside-layout`): engine code and
+ *    page code do not import each other.
  *
  * Nothing is refused for missing documentation (DOC4). Two things are
  * warned about instead ({@link PackWarning}), and the package still packs:
  * fields without a useful description (`undocumented-fields`, the
- * `FeatureDocs` rule), and doc links that lead nowhere (`docs-link`).
+ * `FeatureDocs` rule), and doc links that lead nowhere (`docs-link`). A
+ * `ui/` folder no panel or command uses is warned about too (`ui-unused`).
  */
 export class PackageBuilder {
   /** Root files that ship when present, matched without regard to case. */
@@ -248,6 +265,7 @@ export class PackageBuilder {
     const closure = await this.closure(exports);
     this.checkLiveBuffers(closure);
     const docs = this.docs();
+    const ui = this.ui();
 
     const evaluated = this.inputs.engine
       ? await this.evaluate(this.inputs.engine, exports)
@@ -262,9 +280,9 @@ export class PackageBuilder {
     const images = this.generatedImages(parts);
     const read = this.readAssets(evaluated);
     const extras = await this.extras();
-    const shipped = [...new Set([...closure, ...assets, ...images, ...read, ...extras, ...docs])].sort();
+    const shipped = [...new Set([...closure, ...assets, ...images, ...read, ...extras, ...docs, ...ui.files])].sort();
     const result = await this.archive(shipped, features, parts);
-    return { ...result, warnings: [...this.undocumented(evaluated), ...this.docLinks(result.files)] };
+    return { ...result, warnings: [...this.undocumented(evaluated), ...this.docLinks(result.files), ...ui.warnings] };
   }
 
   // ---------------------------------------------------------------------------
@@ -766,6 +784,98 @@ export class PackageBuilder {
   }
 
   // ---------------------------------------------------------------------------
+  // Check 10: ui/
+  // ---------------------------------------------------------------------------
+
+  /** What the block declares for the page; nothing for a package without panels or commands. */
+  private contributions(): PackageContributionSet {
+    return this.info.contributions ?? { permissions: [], panels: [], commands: [] };
+  }
+
+  /**
+   * Every file under `ui/`, workspace-relative and sorted, for a package
+   * whose panels or commands name a file there: the pages and icons they
+   * name must exist inside `ui/`, and the folder must hold only what a page
+   * loads, each file within its cap and the folder within its own. A
+   * package that names no file of `ui/` ships none of it, and is warned
+   * when the folder holds something.
+   */
+  private ui(): { files: string[]; warnings: PackWarning[] } {
+    const files = PackageLayout.uiIn(this.workspace);
+    const declared = PackageContributions.filesOf(this.contributions());
+    if (declared.length === 0) {
+      if (files.length === 0) {
+        return { files: [], warnings: [] };
+      }
+      const held = `${files.length} ${files.length === 1 ? 'file' : 'files'}`;
+      return {
+        files: [],
+        warnings: [{
+          code: 'ui-unused',
+          file: PackageLayout.UI,
+          message: `${PackageLayout.UI}/ holds ${held}, but the package block declares no panel: ${PackageLayout.UI}/ was left out. ` +
+            'Declare the panel under "panels" in the package block, or remove the folder.',
+        }],
+      };
+    }
+
+    let realWorkspace: string;
+    try {
+      realWorkspace = realpathSync(this.workspace);
+    } catch {
+      realWorkspace = this.workspace;
+    }
+    const realUi = join(realWorkspace, PackageLayout.UI);
+    for (const file of declared) {
+      const where = `The ${file.owner} names the ${file.role} ${file.path}`;
+      let real: string;
+      try {
+        real = realpathSync(join(this.workspace, file.path));
+      } catch {
+        throw new PackageBuildError(`${where}, which doesn't exist in the workspace.`);
+      }
+      if (!real.startsWith(realUi + sep)) {
+        throw new PackageBuildError(`${where}, which leads outside ${PackageLayout.UI}/: a panel's files live in ${PackageLayout.UI}/.`);
+      }
+      if (!statSync(real).isFile()) {
+        throw new PackageBuildError(`${where}, which is not a file.`);
+      }
+    }
+
+    let bytes = 0;
+    for (const rel of files) {
+      if (!PackageLayout.isUiFile(rel)) {
+        throw new PackageBuildError(PackageLayout.describeUiFile(rel), 'ui-file');
+      }
+      // A linked file ships its target's bytes: it must be the workspace's own.
+      const real = realpathSync(join(this.workspace, rel));
+      if (!real.startsWith(realWorkspace + sep)) {
+        throw new PackageBuildError(`${rel} links to a file outside the workspace: a package ships only its own files.`);
+      }
+      const size = statSync(real).size;
+      if (size > PackageLayout.UI_FILE_BYTES) {
+        throw new PackageBuildError(PackageLayout.describeUiFileTooLarge(rel, size), 'ui-too-large');
+      }
+      // The installer scans every script of the archive for Node built-ins
+      // and refuses the package on one: said here, before it is published.
+      if (/\.(?:js|mjs)$/.test(rel)) {
+        const blocked = BlockedImports.firstIn(readFileSync(real, 'utf8'));
+        if (blocked) {
+          throw new PackageBuildError(
+            `${rel} imports "${blocked}": a panel's page runs in the browser, where Node's modules do not exist, and the package would be refused when it is installed.`,
+            'ui-file',
+          );
+        }
+      }
+      bytes += size;
+    }
+    if (files.length > PackageLayout.UI_FILES || bytes > PackageLayout.UI_BYTES) {
+      throw new PackageBuildError(PackageLayout.describeUiFolderTooLarge(files.length, bytes), 'ui-too-large');
+    }
+    return { files, warnings: [] };
+  }
+
+  // ---------------------------------------------------------------------------
   // Check 8: the files the parts read as they build
   // ---------------------------------------------------------------------------
 
@@ -972,6 +1082,14 @@ export class PackageBuilder {
     if (parts.length > 0) {
       contents.push('parts');
     }
+    // Each key only when it holds something: a package that declares none
+    // packs to the bytes it always did.
+    const { permissions, panels, commands } = this.contributions();
+    const contributed: Partial<PackageManifest> = {
+      ...(permissions.length > 0 ? { permissions } : {}),
+      ...(panels.length > 0 ? { panels } : {}),
+      ...(commands.length > 0 ? { commands } : {}),
+    };
     return {
       manifestVersion: PackageLayout.MANIFEST_VERSION,
       name: info.name,
@@ -985,15 +1103,16 @@ export class PackageBuilder {
       contents,
       features: [...features].sort((a, b) => PackageBuilder.byModuleThenName(a, b)),
       parts: [...parts].sort((a, b) => PackageBuilder.byModuleThenName(a, b)),
+      ...contributed,
       files: Object.keys(files).sort(),
     };
   }
 
-  /** Every shipped script's `unit()` declaration, read statically. */
+  /** Every shipped model script's `unit()` declaration, read statically. A page's script in `ui/` is no model and declares none. */
   private static async fileUnits(files: Record<string, Buffer>): Promise<Record<string, LengthUnit>> {
     const units: Record<string, LengthUnit> = {};
     for (const rel of Object.keys(files).sort()) {
-      if (!isScriptPath(rel)) {
+      if (!isScriptPath(rel) || PackageLayout.isUiPath(rel)) {
         continue;
       }
       const unit = await readDeclaredUnit(files[rel].toString('utf8'));

@@ -383,9 +383,9 @@ export type PackInput = WorkspaceArg & {
 /**
  * The archive's identity, and what it holds by folder: the features in
  * `features/`, the parts in `parts/`, the assemblies in `assemblies/`,
- * `models` (parts + assemblies) and the `docs/` pages. `contents` and
- * `warnings` (undocumented fields, broken doc links; the package still
- * packed) are what `fluidcad pack --json` prints under the same keys.
+ * `models` (parts + assemblies), the `docs/` pages and the panels.
+ * `contents` and `warnings` (undocumented fields, broken doc links, an
+ * unused `ui/` folder; the package still packed) are what `fluidcad pack --json` prints under the same keys.
  */
 type PackIdentity = { packageName: string; version: string; fileName: string; contents: PackageContents; warnings: PackWarning[] };
 
@@ -398,7 +398,7 @@ export type PackOutput =
  * same packer as `fluidcad pack`). A refusal — not a package, a failed pack
  * check — comes back as `pack-refused` with the packer's sentence, and its
  * `code` (`wrong-folder`, `outside-layout`, `no-exports`, `docs-file`,
- * `docs-too-large`, else `refused`) in `details`. The pack's warnings pass
+ * `docs-too-large`, `ui-file`, `ui-too-large`, else `refused`) in `details`. The pack's warnings pass
  * through as `warnings`.
  */
 export async function packPackage(input: PackInput): Promise<ToolResult<PackOutput>> {

@@ -275,6 +275,7 @@ describe('fluidcad pack', () => {
         assemblies: [],
         models: 1,
         docs: [],
+        panels: [],
       },
       warnings: [
         expect.objectContaining({ code: 'undocumented-fields', file: 'features/fastener.feature.js' }),
@@ -313,6 +314,48 @@ describe('fluidcad pack', () => {
       target: './guide.md',
       line: 5,
     }]);
+  });
+
+  it('lists the panels in the summary and in --json, ships ui/, and writes them into the manifest', async () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"/>\n';
+    write('ui/sheets.html', '<!doctype html>\n<script src="sheets.js"></script>\n');
+    write('ui/sheets.js', "document.body.textContent = 'Sheets';\n");
+    write('ui/icons/sheets.svg', svg);
+    const config = JSON.parse(fs.readFileSync(path.join(workspace, 'fluidcad.json'), 'utf8'));
+    config.package.permissions = ['scene:read'];
+    config.package.panels = [{ id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html', icon: 'ui/icons/sheets.svg' }];
+    config.package.commands = [{ id: 'nest', title: 'Nest parts', shortcut: 'np', run: { panel: 'sheets' } }];
+    write('fluidcad.json', JSON.stringify(config, null, 2) + '\n');
+
+    const run = cli(['pack']);
+
+    expect(run.stderr).toBe('');
+    expect(run.status).toBe(0);
+    expect(run.stdout.split('\n')).toContain('  ui/         1 panel: sheets');
+    const manifest = await manifestOf(path.join(workspace, 'acme-kit-0.1.0.fluidpkg'));
+    expect(manifest.files.filter((f: string) => f.startsWith('ui/'))).toEqual(['ui/icons/sheets.svg', 'ui/sheets.html', 'ui/sheets.js']);
+    expect(manifest.permissions).toEqual(['scene:read']);
+    expect(manifest.panels).toEqual([{ id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html', slot: 'split', icon: 'ui/icons/sheets.svg' }]);
+    expect(manifest.commands).toEqual([{ id: 'nest', title: 'Nest parts', run: { panel: 'sheets' }, shortcut: 'np' }]);
+
+    const json = JSON.parse(cli(['pack', '--json', '-o', scratch]).stdout);
+    expect(json.contents.panels).toEqual([{ id: 'sheets', title: 'Cut sheets' }]);
+
+    // A file of a type no page loads is refused with its code.
+    write('ui/tool.exe', 'MZ');
+    const refused = cli(['pack', '--json', '-o', scratch]);
+    expect(refused.status).toBe(1);
+    expect(JSON.parse(refused.stdout).code).toBe('ui-file');
+  });
+
+  it('warns about a ui/ folder with no panel declared, and leaves it out', async () => {
+    write('ui/sheets.html', '<!doctype html>\n');
+    const run = cli(['pack']);
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain('  ! ui/ holds 1 file, but the package block declares no panel: ui/ was left out.');
+    expect(run.stdout).not.toContain('  ui/ ');
+    const manifest = await manifestOf(path.join(workspace, 'acme-kit-0.1.0.fluidpkg'));
+    expect(manifest.files.some((f: string) => f.startsWith('ui/'))).toBe(false);
   });
 
   it('prints no warnings for a package whose fields are all documented and whose links resolve', () => {

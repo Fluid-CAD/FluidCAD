@@ -361,7 +361,9 @@ export class PanelHost {
    * it is remembered in the workspace, a render that takes it away brings it
    * back with a scene it applies to, and a panel remembered open in the same
    * slot waits until the file is left. A panel that was open already is the
-   * user's, and stays open when the file is left.
+   * user's, and stays open when the file is left; so is one the page opens
+   * again through its handle while the file is active (the user's Quick
+   * Find, an agent's page shown in it).
    *
    * Returns whether the kind's panel is one of the host's: when not (the
    * Parameters column, which is the page's own), the page opens it.
@@ -526,6 +528,22 @@ export class PanelHost {
 
   /** @internal */
   open(entry: HostedPanel, args: unknown, cause: PanelCause = 'user'): void {
+    const held = this.document;
+    if (cause === 'user' && held?.entry === entry && this.heldByDocument(entry)) {
+      // Opened by the user, or by the page for the user (an agent's page
+      // shown in it), while a document's tab holds it: the panel is the
+      // user's now, and stays open — on what it shows — when the file is
+      // left. Remembered as if opened by hand: open, and the panel it took
+      // the slot from closed, not to come back.
+      held.owns = false;
+      if (held.displaced) {
+        this.remember(held.displaced, { open: false });
+        held.displaced = null;
+      }
+      if (entry.opened) {
+        this.remember(entry, { open: true });
+      }
+    }
     if (!entry.opened) {
       this.setOpen(entry, true, args, cause);
       return;

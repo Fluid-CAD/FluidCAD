@@ -11,10 +11,10 @@ import { FileKinds as PageFileKinds } from '../../ui/src/editor/file-kinds.ts';
 // table of suffixes. `file-kind.test.ts` checks, untouched, that the
 // functions the server asks of a path answer as they did before the table;
 // this checks the table itself, the route that serves it, and that a kind
-// registered later (a package's, the HTML view's) reaches the file tree.
+// registered later (a package's) reaches the file tree.
 
-/** A document kind as WP H.3 registers it: a suffix that is no `.js`, an alias, a panel. */
-const HTML: FileKindEntry = { id: 'html', suffix: '.html', aliases: ['.htm'], role: 'document', title: 'HTML page', panel: 'html-view', subject: 'none' };
+/** A document kind as a package might register one: a suffix that is no `.js`, an alias, a panel. */
+const NEST: FileKindEntry = { id: 'nest', suffix: '.nest.json', aliases: ['.nest.jsonc'], role: 'document', title: 'Nesting job', panel: 'nest', subject: 'none' };
 
 const unregister: Array<() => void> = [];
 
@@ -25,12 +25,13 @@ afterEach(() => {
 });
 
 describe('FileKinds', () => {
-  it('registers the core kinds: parts (two suffixes), assemblies, params as a document with the Parameters column, features as modules', () => {
+  it('registers the core kinds: parts (two suffixes), assemblies, params as a document with the Parameters column, features as modules, HTML pages as a document with the Page panel', () => {
     expect(FileKinds.list().map(kind => [kind.id, FileKinds.suffixesOf(kind), kind.role])).toEqual([
       ['part', ['.part.js', '.fluid.js'], 'model'],
       ['assembly', ['.assembly.js'], 'model'],
       ['params', ['.params.js'], 'document'],
       ['feature', ['.feature.js'], 'module'],
+      ['html', ['.html', '.htm'], 'document'],
     ]);
     const params = FileKinds.byId('params')!;
     expect(params.panel).toBe('parameters');
@@ -60,28 +61,34 @@ describe('FileKinds', () => {
   });
 
   it('refuses a kind whose id or suffix another kind holds, naming it, and takes a registered kind out again', () => {
-    expect(() => FileKinds.register({ ...HTML, id: 'params' })).toThrow('A file kind "params" is already registered.');
-    expect(() => FileKinds.register({ ...HTML, aliases: ['.fluid.js'] }))
-      .toThrow('The suffix ".fluid.js" of file kind "html" is already file kind "part"\'s.');
-    expect(FileKinds.byId('html')).toBeNull();
-    const off = FileKinds.register(HTML);
-    expect(FileKinds.of('/ws/report.htm')?.id).toBe('html');
+    expect(() => FileKinds.register({ ...NEST, id: 'params' })).toThrow('A file kind "params" is already registered.');
+    expect(() => FileKinds.register({ ...NEST, aliases: ['.fluid.js'] }))
+      .toThrow('The suffix ".fluid.js" of file kind "nest" is already file kind "part"\'s.');
+    // A core document kind's suffix, its alias too, is no package's to take.
+    expect(() => FileKinds.register({ ...NEST, suffix: '.html', aliases: [] }))
+      .toThrow('The suffix ".html" of file kind "nest" is already file kind "html"\'s.');
+    expect(() => FileKinds.register({ ...NEST, aliases: ['.htm'] }))
+      .toThrow('The suffix ".htm" of file kind "nest" is already file kind "html"\'s.');
+    expect(FileKinds.byId('nest')).toBeNull();
+    const off = FileKinds.register(NEST);
+    expect(FileKinds.of('/ws/sheet.nest.jsonc')?.id).toBe('nest');
     off();
     off();
-    expect(FileKinds.of('/ws/report.htm')).toBeNull();
+    expect(FileKinds.of('/ws/sheet.nest.jsonc')).toBeNull();
     expect(FileKinds.list()).toHaveLength(FileKinds.CORE.length);
   });
 
   it('a registered document kind is no model, starts blank without a template, and is listed as source whatever its extension', () => {
-    expect(classifyFile('report.html')).toBe('other');
-    unregister.push(FileKinds.register(HTML));
-    expect(detectKind('report.html')).toBeNull();
-    expect(isFluidScriptFile('report.html')).toBe(false);
-    expect(isParamsFile('report.html')).toBe(false);
-    expect(isFeatureFile('report.html')).toBe(false);
-    expect(newFileContent('report.html')).toBe('');
-    expect(classifyFile('report.html')).toBe('source');
-    expect(describeFile('old/report.htm')).toEqual({ kind: 'source' });
+    expect(classifyFile('sheet.nest.json')).toBe('source');
+    expect(classifyFile('sheet.nest.jsonc')).toBe('other');
+    unregister.push(FileKinds.register(NEST));
+    expect(detectKind('sheet.nest.json')).toBeNull();
+    expect(isFluidScriptFile('sheet.nest.json')).toBe(false);
+    expect(isParamsFile('sheet.nest.json')).toBe(false);
+    expect(isFeatureFile('sheet.nest.json')).toBe(false);
+    expect(newFileContent('sheet.nest.json')).toBe('');
+    expect(classifyFile('sheet.nest.jsonc')).toBe('source');
+    expect(describeFile('old/sheet.nest.jsonc')).toEqual({ kind: 'source' });
     // The core kinds are listed as before.
     expect(describeFile('a.part.js')).toEqual({ kind: 'model' });
     expect(describeFile('project.params.js')).toEqual({ kind: 'source', params: true });
@@ -89,10 +96,34 @@ describe('FileKinds', () => {
     expect(describeFile('notes.txt')).toEqual({ kind: 'other' });
   });
 
+  it('an .html or .htm file is an HTML page: a document that opens the Page panel, about no model, listed as source and started blank', () => {
+    const html = FileKinds.byId('html')!;
+    expect(html).toEqual({ id: 'html', suffix: '.html', aliases: ['.htm'], role: 'document', title: 'HTML page', panel: 'html-view', subject: 'none' });
+    expect(FileKinds.of('/ws/reports/sweep.html')).toBe(html);
+    expect(FileKinds.of('C:\\proj\\old.htm')).toBe(html);
+    // Matched by case, as every kind is, and by what the name ends in.
+    expect(FileKinds.of('REPORT.HTML')).toBeNull();
+    expect(FileKinds.of('report.Htm')).toBeNull();
+    expect(FileKinds.of('report.html.bak')).toBeNull();
+    expect(FileKinds.of('report.xhtml')).toBeNull();
+    expect(detectKind('report.html')).toBeNull();
+    expect(isFluidScriptFile('report.html')).toBe(false);
+    expect(isParamsFile('report.html')).toBe(false);
+    expect(isFeatureFile('report.html')).toBe(false);
+    expect(newFileContent('report.html')).toBe('');
+    expect(newFileContent('old.htm')).toBe('');
+    expect(classifyFile('report.html')).toBe('source');
+    expect(describeFile('reports/old.htm')).toEqual({ kind: 'source' });
+    expect(describeFile('REPORT.HTML')).toEqual({ kind: 'other' });
+  });
+
   it('serves the kinds as plain data: whether a template exists, never the template', () => {
-    unregister.push(FileKinds.register(HTML));
+    unregister.push(FileKinds.register(NEST));
     const info = FileKinds.info();
-    expect(info.find(kind => kind.id === 'html')).toEqual({ ...HTML, template: false });
+    expect(info.find(kind => kind.id === 'nest')).toEqual({ ...NEST, template: false });
+    expect(info.find(kind => kind.id === 'html')).toEqual({
+      id: 'html', suffix: '.html', aliases: ['.htm'], role: 'document', title: 'HTML page', panel: 'html-view', subject: 'none', template: false,
+    });
     expect(info.find(kind => kind.id === 'params')).toEqual({
       id: 'params', suffix: '.params.js', role: 'document', title: 'Global params', panel: 'parameters', subject: 'none', template: true,
     });
@@ -135,14 +166,15 @@ describe('GET /api/file-kinds', () => {
         { id: 'assembly', suffix: '.assembly.js', role: 'model', sceneKind: 'assembly', title: 'Assembly', template: true },
         { id: 'params', suffix: '.params.js', role: 'document', title: 'Global params', panel: 'parameters', subject: 'none', template: true },
         { id: 'feature', suffix: '.feature.js', role: 'module', title: 'Feature', template: true },
+        { id: 'html', suffix: '.html', aliases: ['.htm'], role: 'document', title: 'HTML page', panel: 'html-view', subject: 'none', template: false },
       ],
     });
   });
 
   it('lists a kind registered while the server runs', async () => {
-    unregister.push(FileKinds.register(HTML));
+    unregister.push(FileKinds.register(NEST));
     const { body } = await kinds();
-    expect(body.kinds.map((kind: { id: string }) => kind.id)).toEqual(['part', 'assembly', 'params', 'feature', 'html']);
-    expect(body.kinds.at(-1)).toEqual({ ...HTML, template: false });
+    expect(body.kinds.map((kind: { id: string }) => kind.id)).toEqual(['part', 'assembly', 'params', 'feature', 'html', 'nest']);
+    expect(body.kinds.at(-1)).toEqual({ ...NEST, template: false });
   });
 });

@@ -5,9 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // is a document opens its kind's panel when its tab is activated — from the
 // tab strip or a quick-open pick — instead of its code, and activating
 // another tab leaves it. `*.params.js` is the first such kind, its panel the
-// Parameters column; `*.steps.json` here is a fake one whose panel is the
-// panel host's. The real EditorSurface and PanelHost, wired as main.ts wires
-// them, over a fake Monaco, file store and server.
+// Parameters column; `.html` / `.htm` pages (WP H.3) are the second, their
+// panel the Page panel, which has the server show the file; `*.steps.json`
+// here is a fake one whose panel is the panel host's. The real
+// EditorSurface, PanelHost and Page panel, wired as main.ts wires them, over
+// a fake Monaco, file store and server.
 //
 // The suite runs unisolated (vitest.config.ts): a module another file loaded
 // first stays bound to that file's mocks, and resetting the modules would
@@ -17,7 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fake = vi.hoisted(() => ({
   /** The workspace's files, relative. */
-  files: ['a.part.js', 'project.params.js', 'helper.js', 'b.steps.json', 'c.steps.json'],
+  files: ['a.part.js', 'project.params.js', 'helper.js', 'b.steps.json', 'c.steps.json', 'reports/sweep.html', 'old.htm'],
   /** What the server answers `GET /api/file-kinds` with; null for a server without the route. */
   kinds: null as unknown[] | null,
   /** Every request the page made: its URL and JSON body. */
@@ -135,6 +137,8 @@ vi.mock('../src/editor/models', () => ({
 import type { FileKindInfo } from '../src/editor/editor-api';
 import { FileKinds } from '../src/editor/file-kinds';
 import { EditorSurface } from '../src/editor/index';
+import { ModelLanguage } from '../src/editor/model-language';
+import { HTML_PANEL, HtmlViewPanel, type HtmlViewFileRequest } from '../src/workspace/html-view-panel';
 import type { PanelSpec } from '../src/workspace/panel';
 import { PanelHost } from '../src/workspace/panel-host';
 
@@ -172,6 +176,19 @@ async function install() {
   });
   const shown: string[] = [];
   const steps = host.register(STEPS, { mount: () => ({ onShow: (args?: unknown) => shown.push(JSON.stringify(args)) }) });
+  // The Page panel, its server a fake that shows every file asked for as view `v<n>`.
+  const pageAsked: HtmlViewFileRequest[] = [];
+  let editor: EditorSurface | null = null;
+  const page = host.register(HTML_PANEL, HtmlViewPanel.module({
+    list: async () => [],
+    report: async () => {},
+    showFile: async (request) => {
+      pageAsked.push(request);
+      return { id: `v${pageAsked.length}`, title: request.path, source: 'file', absPath: request.path, updatedAt: pageAsked.length, version: 1 };
+    },
+    // As main.ts wires it: the file in the in-page editor.
+    openSource: (absPath) => void editor?.gotoSource({ filePath: absPath, line: 1, column: 0 }),
+  }));
   const showParams = vi.fn<(absPath: string) => void>();
   const surface = await EditorSurface.install({
     container,
@@ -187,8 +204,9 @@ async function install() {
     },
     onLeaveDocument: () => host.leaveDocument(),
   });
+  editor = surface;
   await settle();
-  return { surface, host, steps, shown, showParams };
+  return { surface, host, steps, shown, showParams, page, pageAsked };
 }
 
 /** Pick a file in the `+` picker: what the picker hands the surface for the row Enter takes (quick-open.test.ts covers the rows). */
@@ -305,5 +323,51 @@ describe('EditorSurface document tabs', () => {
     await surface.openFile('/ws/b.steps.json');
     expect(steps.isOpen).toBe(false);
     expect(surface.isOpen()).toBe(true);
+  });
+
+  it('an .html or .htm tab opens the Page panel on the file through the server, not its code, which shows only on Open source', async () => {
+    const { surface, steps, page, pageAsked } = await install();
+    const frameSrc = () => page.surface.root.querySelector('[data-ref="frame"]')?.getAttribute('src') ?? null;
+    await surface.openFile('/ws/reports/sweep.html');
+    expect(page.isOpen).toBe(true);
+    expect(surface.isOpen()).toBe(false);
+    expect(pageAsked).toEqual([{ path: '/ws/reports/sweep.html', reveal: false }]);
+    await settle();
+    expect(frameSrc()).toBe('api/html-view/v1/');
+    // Its code on Open source, the page staying beside it.
+    page.surface.root.querySelector<HTMLButtonElement>('[data-ref="open-source"]')!.click();
+    await settle();
+    expect(surface.isOpen()).toBe(true);
+    expect(page.isOpen).toBe(true);
+    // Another tab leaves it.
+    await surface.openFile('/ws/a.part.js');
+    expect(page.isOpen).toBe(false);
+    // Picked in quick-open: an .htm page.
+    await quickOpen('old.htm');
+    expect(page.isOpen).toBe(true);
+    expect(pageAsked.at(-1)).toEqual({ path: '/ws/old.htm', reveal: false });
+    await settle();
+    expect(frameSrc()).toBe('api/html-view/v2/');
+    // Back to the first page: shown again under its view's id.
+    await surface.activateTab('/ws/reports/sweep.html');
+    expect(pageAsked.at(-1)).toEqual({ path: '/ws/reports/sweep.html', id: 'v1', reveal: false });
+    // A steps document after it: one panel in the split slot at a time.
+    await surface.openFile('/ws/b.steps.json');
+    expect(page.isOpen).toBe(false);
+    expect(steps.isOpen).toBe(true);
+    // The last session's tabs coming back open no page.
+    const asks = pageAsked.length;
+    await surface.activateTab('/ws/old.htm', { reveal: false });
+    expect(page.isOpen).toBe(false);
+    expect(pageAsked).toHaveLength(asks);
+  });
+
+  it('an .html page\'s code is HTML, never checked as JavaScript; everything else the editor loads is JavaScript', () => {
+    expect(ModelLanguage.of('/ws/reports/sweep.html')).toBe('html');
+    expect(ModelLanguage.of('C:\\proj\\old.HTM')).toBe('html');
+    expect(ModelLanguage.of('/ws/a.part.js')).toBe('javascript');
+    expect(ModelLanguage.of('/ws/project.params.js')).toBe('javascript');
+    expect(ModelLanguage.of('/ws/fluidcad.json')).toBe('javascript');
+    expect(ModelLanguage.of('/ws/Makefile')).toBe('javascript');
   });
 });

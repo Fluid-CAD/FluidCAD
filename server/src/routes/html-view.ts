@@ -47,7 +47,7 @@ export type HtmlViewRouterDeps = {
  *
  * | Route | |
  * |---|---|
- * | `POST /api/html-view` | `{ html \| path, title?, id?, reveal? }` → `{ id, title, url, pages, replaced, version }`, and with `?await=1` also `{ loaded, errors }`: the errors thrown up to a short grace after the load; broadcasts `html-view` |
+ * | `POST /api/html-view` | `{ html \| path, title?, id?, reveal? }` → `{ id, title, url, pages, replaced, version }` and the rest of the view as listed (`source`, `updatedAt`, a file view's `path` and `absPath`), and with `?await=1` also `{ loaded, errors }`: the errors thrown up to a short grace after the load; broadcasts `html-view` |
  * | `GET /api/html-view` | the views, the newest first |
  * | `DELETE /api/html-view` | forget every view → `{ closed: [ids] }` |
  * | `GET /api/html-view/:id/` | the document, the bridge first in it; a file view redirects to its file under `files/`, so the page's relative URLs land among its siblings |
@@ -92,13 +92,14 @@ export function createHtmlViewRouter(deps: HtmlViewRouterDeps): Router {
       }
       deps.broadcast({ type: 'html-view', ...HtmlViews.listing(view), reveal: request.reveal });
       const pages = deps.pages();
+      // The view as it is listed and announced, so the page that showed it
+      // (a workspace file opened from its tab) lists it at once, whichever of
+      // this answer and the broadcast reaches it first.
       const answer: Record<string, unknown> = {
-        id: view.id,
-        title: view.title,
+        ...HtmlViews.listing(view),
         url: HtmlViewRoutes.documentUrl(req, view.id),
         pages,
         replaced,
-        version: view.version,
       };
       if (HtmlViewRoutes.flag(req.query.await)) {
         // Nothing loads with no page to load it, or a view added without being shown.

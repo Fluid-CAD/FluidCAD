@@ -7,8 +7,9 @@
  *
  * Core registers its kinds here: parts and assemblies (models, which render
  * as the scene), `*.params.js` (a document, which opens the Parameters
- * column rather than rendering) and `*.feature.js` (a module the toolbar's
- * Custom menu reads). A package's document kinds join later (WP 4.3).
+ * column rather than rendering), `*.feature.js` (a module the toolbar's
+ * Custom menu reads) and `.html` / `.htm` pages (a document, which opens the
+ * Page panel on the file). A package's document kinds join later (WP 4.3).
  */
 
 /**
@@ -202,7 +203,10 @@ export class FileTemplates {
 /**
  * The registry. A path's kind is the one whose suffix (or alias) the path
  * ends in, the longest such suffix winning, so a kind never depends on the
- * order it was registered in. Matching is by case, as it always was.
+ * order it was registered in. Matching is by case, as it always was, for
+ * every kind alike: `REPORT.HTML` is of no kind, so it is listed as `other`
+ * and opens no panel (an agent can still show it by path: the HTML view's
+ * route takes either case).
  */
 export class FileKinds {
   /** The suffix of a global-parameters module (`docs/global-parameters-plan.md` §2.2). */
@@ -249,6 +253,21 @@ export class FileKinds {
       role: 'module',
       title: 'Feature',
       template: (filePath) => FileTemplates.feature(filePath),
+    },
+    {
+      // A web page in the workspace: a report, a table, a chart written to a
+      // file. Opening it shows the page in the Page panel, served isolated
+      // through `/api/html-view` (workspace-panels-plan 2.9); its code only
+      // when asked for. About no model, so the scene stays as it is. No
+      // template: quick-open offers no "Create HTML page", and a name typed
+      // with `.html` starts blank.
+      id: 'html',
+      suffix: '.html',
+      aliases: ['.htm'],
+      role: 'document',
+      title: 'HTML page',
+      panel: 'html-view',
+      subject: 'none',
     },
   ];
 

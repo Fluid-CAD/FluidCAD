@@ -3,8 +3,9 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { ToolIndex } from '../src/ui/quick-find/tool-index';
 import { CommandRegistry } from '../src/workspace/commands';
 import { FrameBridge, FRAME_CHANNEL } from '../src/workspace/frame-bridge';
+import { FileKinds } from '../src/editor/file-kinds';
 import {
-  HTML_PANEL, HtmlViewPanel, type HtmlViewEntry, type HtmlViewPanelDeps, type HtmlViewReport, type HtmlViewShown,
+  HTML_PANEL, HtmlViewPanel, type HtmlViewEntry, type HtmlViewFileRequest, type HtmlViewPanelDeps, type HtmlViewReport, type HtmlViewShown,
 } from '../src/workspace/html-view-panel';
 import type { PanelHandle, PanelSpec } from '../src/workspace/panel';
 import { PanelHost } from '../src/workspace/panel-host';
@@ -26,6 +27,8 @@ const FLAT: PanelSpec = { id: 'flat-pattern', title: 'Flat pattern', slot: 'spli
 let served: HtmlViewEntry[];
 let reports: { id: string; report: HtmlViewReport }[];
 let opened: string[];
+/** What the panel asked the server to show a file with, and the answer each ask waits on. */
+let asked: { request: HtmlViewFileRequest; answer: (view: HtmlViewEntry) => void; refuse: (err: Error) => void }[];
 let index: ToolIndex;
 let registry: CommandRegistry;
 let host: PanelHost;
@@ -56,6 +59,7 @@ beforeEach(() => {
   served = [];
   reports = [];
   opened = [];
+  asked = [];
   document.body.innerHTML = '';
   const container = document.createElement('div');
   const scene = document.createElement('div');
@@ -77,6 +81,9 @@ beforeEach(() => {
       reports.push({ id, report });
     },
     openSource: absPath => opened.push(absPath),
+    showFile: request => new Promise((answer, refuse) => {
+      asked.push({ request, answer, refuse });
+    }),
   };
   panel = host.register(HTML_PANEL, HtmlViewPanel.module(deps));
   HtmlViewPanel.registerQuickFind(registry, panel);
@@ -288,6 +295,189 @@ describe('HtmlViewPanel', () => {
     served = [];
     await panel.instance.refresh();
     expect(panel.instance.hasViews).toBe(false);
+    expect(panel.isOpen).toBe(false);
+  });
+});
+
+// Workspace `.html` / `.htm` files (WP H.3): the `html` file kind names the
+// Page panel, so the file's tab opens it through the host's
+// `openForDocument`, as main.ts's `onOpenDocument` does, and the panel has the
+// server show the file.
+describe('HtmlViewPanel opening a workspace file', () => {
+  /** The core kind of an HTML page, as the editor knows it before asking the server. */
+  const HTML_KIND = FileKinds.of('/ws/r/report.html')!;
+
+  /** A file view as the server answers one. */
+  function fileView(id: string, absPath: string, extra: Partial<HtmlViewEntry> = {}): HtmlViewEntry {
+    return view(id, 10, { source: 'file', absPath, path: absPath.replace(/^\/ws\//, ''), title: absPath.split('/').pop(), ...extra });
+  }
+
+  const openSource = () => registry.get('html-view.open-source')!;
+
+  it('is the page kind of the editor: .html and .htm, a document whose panel is the Page panel', () => {
+    expect(HTML_KIND).toMatchObject({ id: 'html', role: 'document', panel: HTML_PANEL.id, subject: 'none', template: false });
+    expect(FileKinds.documentOf('/ws/old.htm')).toBe(HTML_KIND);
+    expect(FileKinds.documentOf('/ws/REPORT.HTML')).toBeNull();
+  });
+
+  it('a file\'s tab opens the panel at once, asks the server to show the file without revealing it on other pages, and shows the view it answers', async () => {
+    expect(host.openForDocument(HTML_KIND, '/ws/r/report.html')).toBe(true);
+    expect(panel.isOpen).toBe(true);
+    expect(frame()).toBeNull();
+    expect(hidden(ref('empty'))).toBe(false);
+    expect(ref('empty').textContent).toBe('Opening report.html…');
+    expect(asked.map(ask => ask.request)).toEqual([{ path: '/ws/r/report.html', reveal: false }]);
+    // Open source works before the page is there.
+    expect(openSource().hidden).toBe(false);
+    asked[0].answer(fileView('f1', '/ws/r/report.html'));
+    await settle();
+    expect(panel.instance.shownId).toBe('f1');
+    expect(frame()!.getAttribute('src')).toBe('api/html-view/f1/');
+    expect(hidden(ref('empty'))).toBe(true);
+    expect(ref('view-title').textContent).toBe('report.html');
+    // The server's broadcast of that same show lists it, and the frame stays.
+    const before = frame()!;
+    HtmlViewPanel.receive(panel, shown(fileView('f1', '/ws/r/report.html'), false));
+    expect(frame()).toBe(before);
+    // Saved, in the page's editor or anywhere: the watcher's file-changed loads it again.
+    panel.instance.handleFileEvent({ type: 'file-changed', absPath: '/ws/r/report.html' });
+    expect(frame()).not.toBe(before);
+    openSource().run();
+    expect(opened).toEqual(['/ws/r/report.html']);
+    // Its tab clicked again while it stays active: nothing new asked, the frame stays.
+    const now = frame()!;
+    host.openForDocument(HTML_KIND, '/ws/r/report.html');
+    expect(asked).toHaveLength(1);
+    expect(frame()).toBe(now);
+    // Another tab: the panel the tab opened closes, and the page with it.
+    host.leaveDocument();
+    expect(panel.isOpen).toBe(false);
+    expect(frame()).toBeNull();
+  });
+
+  it('a file opened again is shown under its view\'s id, replaced in place, not piled up; another file is another view; an agent\'s view of the file is reused', async () => {
+    host.openForDocument(HTML_KIND, '/ws/a.html');
+    asked[0].answer(fileView('fa', '/ws/a.html'));
+    await settle();
+    host.leaveDocument();
+    host.openForDocument(HTML_KIND, '/ws/a.html');
+    expect(asked[1].request).toEqual({ path: '/ws/a.html', id: 'fa', reveal: false });
+    asked[1].answer(fileView('fa', '/ws/a.html', { version: 2 }));
+    await settle();
+    expect(panel.instance.shownId).toBe('fa');
+    expect(hidden(ref('views'))).toBe(true);
+    // From one file to the next.
+    host.openForDocument(HTML_KIND, '/ws/b.htm');
+    expect(asked[2].request).toEqual({ path: '/ws/b.htm', reveal: false });
+    asked[2].answer(fileView('fb', '/ws/b.htm'));
+    await settle();
+    expect(panel.instance.shownId).toBe('fb');
+    expect([...ref<HTMLSelectElement>('views').options].map(option => option.value).sort()).toEqual(['fa', 'fb']);
+    // A file view an agent showed of a file is that file's view.
+    HtmlViewPanel.receive(panel, shown(fileView('agent', '/ws/c.html'), false));
+    host.openForDocument(HTML_KIND, '/ws/c.html');
+    expect(asked[3].request).toEqual({ path: '/ws/c.html', id: 'agent', reveal: false });
+  });
+
+  it('a file left before the server answers is not shown, an answer for a file passed over is not shown, and a refusal is said as text', async () => {
+    host.openForDocument(HTML_KIND, '/ws/a.html');
+    host.leaveDocument();
+    asked[0].answer(fileView('fa', '/ws/a.html'));
+    await settle();
+    expect(panel.isOpen).toBe(false);
+    expect(frame()).toBeNull();
+    // Listed all the same: Quick Find's "Page" offers it.
+    expect(panel.instance.hasViews).toBe(true);
+    // From one file to the next before the first answer.
+    host.openForDocument(HTML_KIND, '/ws/b.html');
+    host.openForDocument(HTML_KIND, '/ws/c.html');
+    asked[1].answer(fileView('fb', '/ws/b.html'));
+    await settle();
+    expect(frame()).toBeNull();
+    expect(ref('empty').textContent).toBe('Opening c.html…');
+    asked[2].refuse(new Error('<b>c.html</b> does not exist.'));
+    await settle();
+    expect(frame()).toBeNull();
+    expect(ref('empty').textContent).toBe('c.html could not be shown: <b>c.html</b> does not exist.');
+    expect(ref('empty').querySelector('b')).toBeNull();
+    // Its code is still a click away.
+    openSource().run();
+    expect(opened).toEqual(['/ws/c.html']);
+  });
+
+  it('goes by the path the tab names the file by, when the server resolves it elsewhere (a workspace reached through a link)', async () => {
+    host.openForDocument(HTML_KIND, '/ws/r.html');
+    asked[0].answer(fileView('fr', '/real/ws/r.html'));
+    await settle();
+    const before = frame()!;
+    panel.instance.handleFileEvent({ type: 'file-changed', absPath: '/ws/r.html' });
+    expect(frame()).not.toBe(before);
+    openSource().run();
+    expect(opened).toEqual(['/ws/r.html']);
+    host.leaveDocument();
+    host.openForDocument(HTML_KIND, '/ws/r.html');
+    expect(asked[1].request).toEqual({ path: '/ws/r.html', id: 'fr', reveal: false });
+  });
+
+  it('a file\'s view the server lost by restarting is shown again when the page connects, where an agent\'s page lost so closes the panel as before', async () => {
+    host.openForDocument(HTML_KIND, '/ws/a.html');
+    asked[0].answer(fileView('fa', '/ws/a.html'));
+    await settle();
+    served = [];
+    await panel.instance.refresh();
+    expect(panel.isOpen).toBe(true);
+    expect(asked[1].request).toEqual({ path: '/ws/a.html', reveal: false });
+    asked[1].answer(fileView('fa2', '/ws/a.html'));
+    await settle();
+    expect(panel.instance.shownId).toBe('fa2');
+    expect(frame()!.getAttribute('src')).toBe('api/html-view/fa2/');
+    // Still the file's: leaving it closes the panel.
+    host.leaveDocument();
+    expect(panel.isOpen).toBe(false);
+    HtmlViewPanel.receive(panel, shown(view('bom', 30)));
+    await panel.instance.refresh();
+    expect(panel.isOpen).toBe(false);
+    expect(asked).toHaveLength(2);
+  });
+
+  it('takes the split slot from the flat pane for as long as the file is active, and the user\'s close holds until the file is opened again', async () => {
+    const flat = host.register(FLAT, { mount: () => ({}) });
+    flat.setOpen(true);
+    host.openForDocument(HTML_KIND, '/ws/a.html');
+    expect(flat.isOpen).toBe(false);
+    asked[0].answer(fileView('fa', '/ws/a.html'));
+    await settle();
+    host.leaveDocument();
+    expect(panel.isOpen).toBe(false);
+    expect(flat.isOpen).toBe(true);
+    host.openForDocument(HTML_KIND, '/ws/a.html');
+    panel.surface.root.querySelector<HTMLButtonElement>('[data-ref="close"]')!.click();
+    expect(panel.isOpen).toBe(false);
+    host.openForDocument(HTML_KIND, '/ws/a.html');
+    expect(panel.isOpen).toBe(false);
+    // A late answer for the file closed meanwhile opens nothing.
+    asked[1].answer(fileView('fa', '/ws/a.html', { version: 2 }));
+    await settle();
+    expect(panel.isOpen).toBe(false);
+  });
+
+  it('an agent\'s page shown while a file holds the panel makes the panel the user\'s: leaving the file leaves the agent\'s page open', async () => {
+    host.openForDocument(HTML_KIND, '/ws/a.html');
+    asked[0].answer(fileView('fa', '/ws/a.html'));
+    await settle();
+    HtmlViewPanel.receive(panel, shown(view('bom', 20, { title: 'Bill of materials' })));
+    expect(panel.instance.shownId).toBe('bom');
+    host.leaveDocument();
+    expect(panel.isOpen).toBe(true);
+    expect(panel.instance.shownId).toBe('bom');
+    // Closed by hand, then opened by a file again: the file's, which leaving it closes.
+    panel.surface.root.querySelector<HTMLButtonElement>('[data-ref="close"]')!.click();
+    host.openForDocument(HTML_KIND, '/ws/b.html');
+    expect(panel.isOpen).toBe(true);
+    asked[1].answer(fileView('fb', '/ws/b.html'));
+    await settle();
+    expect(panel.instance.shownId).toBe('fb');
+    host.leaveDocument();
     expect(panel.isOpen).toBe(false);
   });
 });

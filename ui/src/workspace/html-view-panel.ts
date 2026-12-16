@@ -28,6 +28,14 @@ export type HtmlViewClosed = { type: 'html-view-closed'; id: string };
 /** What the panel tells the server a frame said (`POST /api/html-view/:id/report`). */
 export type HtmlViewReport = { version: number; type: 'loaded' } | { version: number; type: 'error'; message: string };
 
+/**
+ * What the panel asks the server to show a workspace file with (`POST
+ * /api/html-view`): the file, the id of the view it had already, and never
+ * `reveal` — the panel is open on it already, and no other page opens its
+ * own for a file this one opened.
+ */
+export type HtmlViewFileRequest = { path: string; id?: string; reveal: false };
+
 /** What the panel needs of the page. */
 export type HtmlViewPanelDeps = {
   /** The views the server holds. */
@@ -36,6 +44,13 @@ export type HtmlViewPanelDeps = {
   report(id: string, report: HtmlViewReport): Promise<void>;
   /** Open a file view's file in the editor. */
   openSource(absPath: string): void;
+  /**
+   * Show a workspace `.html` / `.htm` file as a view (`POST /api/html-view`
+   * with its path), for the file's tab ({@link HtmlViewOpenArgs.document}):
+   * answers the view as the server lists it; rejects, with a sentence to
+   * show, when the file cannot be shown.
+   */
+  showFile(request: HtmlViewFileRequest): Promise<HtmlViewEntry>;
   /** The URL of a view's document; default `api/html-view/<id>/`, beside the page. */
   url?(id: string): string;
 };
@@ -46,6 +61,13 @@ export type HtmlViewOpenArgs = {
   id?: string;
   /** Opened by a view arriving, not by the user: the keyboard stays where it is. */
   quiet?: boolean;
+  /**
+   * With no `id`: the workspace `.html` / `.htm` file whose tab opened the
+   * panel (the host's `PanelDocumentArgs`). The panel asks the server to
+   * show it — under the id of the view it has already, so a file keeps one
+   * view however often it is opened — and shows the view the server answers.
+   */
+  document?: string;
 };
 
 /** A browser window with a page in it: the Quick Find entry's icon. */
@@ -58,10 +80,12 @@ const QUIET_FOCUS_MS = 1000;
 
 /**
  * The Page panel: an HTML document beside the model (plan 2.9). No toolbar
- * or rail button (D9): it opens when a view is shown with `reveal`, and
- * Quick Find's "Page" brings it back while the server holds a view. Its
- * title bar holds a select of the views when there is more than one, a
- * quiet error badge, Reload, and — for a file view — Open source.
+ * or rail button (D9): it opens when a view is shown with `reveal`, when a
+ * workspace `.html` / `.htm` file's tab becomes active (the `html` file kind
+ * names it as its panel, WP H.3), and Quick Find's "Page" brings it back
+ * while the server holds a view. Its title bar holds a select of the views
+ * when there is more than one, a quiet error badge, Reload, and — for a file
+ * view — Open source.
  */
 export const HTML_PANEL: PanelSpec = {
   id: 'html-view',
@@ -91,6 +115,11 @@ export const HTML_PANEL: PanelSpec = {
  * navigating itself away (no policy stops that): the frame is taken down
  * and a notice says so, with a Reload button. The panel's own reloads build
  * a new frame.
+ *
+ * Opened for a workspace file's tab, the panel has the server show that file
+ * as a view (`showFile`) and shows it once the server answers; a file view
+ * on screen loads again when its file changes on disk, the server's watcher
+ * saying so (`file-changed`), a save in the page's own editor included.
  */
 export class HtmlViewPanel implements PanelInstance {
   /** Quick Find's "Page": the panel on the view shown last, listed only while the server holds a view. */
@@ -122,6 +151,18 @@ export class HtmlViewPanel implements PanelInstance {
    */
   private quietUntil = 0;
   private focusBefore: Element | null = null;
+  /**
+   * The views shown for a workspace file's tab, by id: the file as its tab
+   * names it, which may differ from the server's resolved `absPath` (a
+   * workspace reached through a link). The file is opened again under its
+   * view's id, its changes reload it, and Open source opens it.
+   */
+  private readonly documents = new Map<string, string>();
+  /** The file whose tab opened the panel, while the server is asked to show it; `ticket` tells one ask from the next. */
+  private opening: { absPath: string; ticket: number } | null = null;
+  private tickets = 0;
+  /** Why the file the panel was opened for could not be shown: said where the page would be. */
+  private failure: { absPath: string; message: string } | null = null;
 
   private readonly select: HTMLSelectElement;
   private readonly viewTitle: HTMLElement;
@@ -189,8 +230,9 @@ export class HtmlViewPanel implements PanelInstance {
     ref<HTMLButtonElement>('notice-reload').addEventListener('click', () => this.load());
     panel.command('reload').onRun(() => this.load());
     panel.command('open-source').onRun(() => {
-      if (this.current?.source === 'file' && this.current.absPath) {
-        this.deps.openSource(this.current.absPath);
+      const file = this.sourceFile();
+      if (file !== null) {
+        this.deps.openSource(file);
       }
     });
     this.render();
@@ -209,7 +251,9 @@ export class HtmlViewPanel implements PanelInstance {
   /**
    * Read the server's views again (the page connected: after a restart it
    * holds none). The view on screen that is gone gives way to the newest,
-   * and the panel closes when none is left.
+   * and the panel closes when none is left — except a workspace file's view,
+   * which the server is asked to show again: the file is still there, and
+   * still what the panel was opened on.
    */
   async refresh(): Promise<void> {
     let views: HtmlViewEntry[];
@@ -218,13 +262,23 @@ export class HtmlViewPanel implements PanelInstance {
     } catch {
       return;
     }
-    this.views = HtmlViewPanel.newestFirst(views.filter(HtmlViewPanel.isEntry));
     const before = this.current;
+    const document = before ? this.documents.get(before.id) : undefined;
+    this.views = HtmlViewPanel.newestFirst(views.filter(HtmlViewPanel.isEntry));
+    for (const id of this.documents.keys()) {
+      if (!this.viewOf(id)) {
+        this.documents.delete(id);
+      }
+    }
     if (!before) {
       this.render();
       return;
     }
     const now = this.viewOf(before.id);
+    if (!now && document !== undefined && this.panel.isOpen) {
+      this.openDocument(document);
+      return;
+    }
     if (!now) {
       this.lost();
       return;
@@ -237,7 +291,11 @@ export class HtmlViewPanel implements PanelInstance {
     this.render();
   }
 
-  /** A view shown or replaced: listed, and loaded again when it is the one on screen. */
+  /**
+   * A view shown or replaced: listed, and loaded again when it is the one on
+   * screen — unless its frame shows this very version already (the server's
+   * answer to the panel's own show and its broadcast both arrive).
+   */
   handleShown(view: HtmlViewEntry): void {
     if (!HtmlViewPanel.isEntry(view)) {
       return;
@@ -253,8 +311,9 @@ export class HtmlViewPanel implements PanelInstance {
     };
     this.views = HtmlViewPanel.newestFirst([entry, ...this.views.filter(other => other.id !== entry.id)]);
     if (this.current?.id === entry.id) {
+      const onScreen = this.frame !== null && this.frameVersion === entry.version;
       this.current = entry;
-      if (this.panel.isOpen) {
+      if (this.panel.isOpen && !onScreen) {
         this.load(true);
         return;
       }
@@ -265,6 +324,7 @@ export class HtmlViewPanel implements PanelInstance {
   /** A view gone: the one on screen gives way to the newest, and the panel closes when none is left. */
   handleClosed(id: string): void {
     this.views = this.views.filter(view => view.id !== id);
+    this.documents.delete(id);
     if (this.current?.id === id) {
       this.lost();
       return;
@@ -272,10 +332,17 @@ export class HtmlViewPanel implements PanelInstance {
     this.render();
   }
 
-  /** A workspace file changed on disk: the file view on screen of it loads again. */
+  /**
+   * A workspace file changed on disk: the file view on screen of it loads
+   * again. Matched by the server's path of the view's file, and by the path
+   * its tab names it by when it was opened from one.
+   */
   handleFileEvent(event: { type: string; absPath?: string }): void {
     const view = this.current;
-    if (!this.panel.isOpen || view?.source !== 'file' || !view.absPath || event.absPath !== view.absPath) {
+    if (!this.panel.isOpen || view?.source !== 'file' || !event.absPath) {
+      return;
+    }
+    if (event.absPath !== view.absPath && event.absPath !== this.documents.get(view.id)) {
       return;
     }
     // Quiet: the user may be typing that very file in the editor.
@@ -286,6 +353,13 @@ export class HtmlViewPanel implements PanelInstance {
 
   onShow(args?: unknown): void {
     const open = (args ?? {}) as HtmlViewOpenArgs;
+    if (open.id === undefined && typeof open.document === 'string') {
+      this.openDocument(open.document);
+      return;
+    }
+    // Asked for a view, or for none in particular: no file is being opened any more.
+    this.opening = null;
+    this.failure = null;
     const id = open.id ?? this.current?.id ?? this.views[0]?.id;
     const view = id !== undefined ? this.viewOf(id) : null;
     if (!view) {
@@ -303,9 +377,11 @@ export class HtmlViewPanel implements PanelInstance {
   }
 
   onHide(): void {
-    // A page off screen runs nothing.
+    // A page off screen runs nothing, and a file still being asked for is not shown when the answer comes.
     this.unload();
     this.notice.classList.add('hidden');
+    this.opening = null;
+    this.failure = null;
   }
 
   dispose(): void {
@@ -318,8 +394,102 @@ export class HtmlViewPanel implements PanelInstance {
     if (!view || view.id === this.current?.id) {
       return;
     }
+    this.opening = null;
+    this.failure = null;
     this.current = view;
     this.load();
+  }
+
+  /**
+   * Show the workspace file `absPath`, whose tab opened the panel: the
+   * server is asked to show it — under the id of the view it has already,
+   * replaced in place, so views do not pile up — and the view it answers is
+   * shown, unless the panel was closed or turned to another page meanwhile.
+   * Until then the panel says it is opening the file; if the server refuses,
+   * it says why. A frame on the file's view already stays.
+   */
+  private openDocument(absPath: string): void {
+    const known = this.viewOfDocument(absPath);
+    if (known && this.frame && this.current?.id === known.id && this.frameVersion === known.version) {
+      this.opening = null;
+      this.failure = null;
+      return;
+    }
+    const ticket = ++this.tickets;
+    this.opening = { absPath, ticket };
+    this.failure = null;
+    this.current = null;
+    this.unload();
+    this.notice.classList.add('hidden');
+    this.errors = [];
+    this.render();
+    const request: HtmlViewFileRequest = { path: absPath, ...(known ? { id: known.id } : {}), reveal: false };
+    let asked: Promise<HtmlViewEntry>;
+    try {
+      asked = this.deps.showFile(request);
+    } catch (err) {
+      asked = Promise.reject(err);
+    }
+    asked.then(
+      view => this.documentShown(absPath, ticket, view),
+      err => this.documentFailed(absPath, ticket, err),
+    );
+  }
+
+  /** The server showed the file the panel asked for: its view, on screen if it is still the one wanted. */
+  private documentShown(absPath: string, ticket: number, view: HtmlViewEntry): void {
+    if (!HtmlViewPanel.isEntry(view)) {
+      this.documentFailed(absPath, ticket, new Error('The server answered with no page.'));
+      return;
+    }
+    // The file's view from now on, wanted on screen still or not.
+    this.documents.set(view.id, absPath);
+    const wanted = this.opening?.ticket === ticket;
+    if (wanted) {
+      this.opening = null;
+    }
+    this.handleShown(view);
+    if (wanted) {
+      this.current = this.viewOf(view.id);
+      this.load();
+    }
+  }
+
+  private documentFailed(absPath: string, ticket: number, err: unknown): void {
+    if (this.opening?.ticket !== ticket) {
+      return;
+    }
+    this.opening = null;
+    this.failure = { absPath, message: err instanceof Error ? err.message : String(err) };
+    this.render();
+  }
+
+  /**
+   * The listed view of the workspace file `absPath`: the one shown for its
+   * tab, else a file view of it an agent showed — what opening the file
+   * again replaces in place.
+   */
+  private viewOfDocument(absPath: string): HtmlViewEntry | null {
+    for (const [id, document] of this.documents) {
+      const view = document === absPath ? this.viewOf(id) : null;
+      if (view) {
+        return view;
+      }
+    }
+    return this.views.find(view => view.source === 'file' && view.absPath === absPath) ?? null;
+  }
+
+  /**
+   * The file Open source opens: the file view's on screen, as its tab names
+   * it when it was opened from one; else the file being opened, or the one
+   * that could not be shown. Null for an agent's inline page.
+   */
+  private sourceFile(): string | null {
+    const view = this.current;
+    if (view) {
+      return view.source === 'file' ? this.documents.get(view.id) ?? view.absPath ?? null : null;
+    }
+    return this.opening?.absPath ?? this.failure?.absPath ?? null;
   }
 
   /** The listed view of id `id`, or null. */
@@ -469,7 +639,13 @@ export class HtmlViewPanel implements PanelInstance {
     const leftShown = !this.notice.classList.contains('hidden');
     this.stage.classList.toggle('hidden', !showing);
     this.empty.classList.toggle('hidden', showing || leftShown || this.current !== null);
-    this.panel.command('open-source').setHidden(this.current?.source !== 'file');
+    // As text: a refusal's sentence comes from the server.
+    this.empty.textContent = this.failure
+      ? `${HtmlViewPanel.nameOf(this.failure.absPath)} could not be shown: ${this.failure.message}`
+      : this.opening
+        ? `Opening ${HtmlViewPanel.nameOf(this.opening.absPath)}…`
+        : 'No page to show.';
+    this.panel.command('open-source').setHidden(this.sourceFile() === null);
     this.renderErrors();
   }
 
@@ -509,5 +685,10 @@ export class HtmlViewPanel implements PanelInstance {
 
   private static newestFirst(views: HtmlViewEntry[]): HtmlViewEntry[] {
     return [...views].sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  /** `/ws/reports/sweep.html` → `sweep.html`. */
+  private static nameOf(absPath: string): string {
+    return absPath.split(/[\\/]/).pop() || absPath;
   }
 }

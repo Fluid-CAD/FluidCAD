@@ -93,11 +93,12 @@ describe('QuickOpen create rows', () => {
   });
 
   it('offer each kind of file the server says a new one has a template for, in its order and by its name', async () => {
-    // The core kinds as the server lists them, and a document kind of a package's.
+    // The core kinds as the server lists them — an HTML page among them, with
+    // no template, so not offered — and a document kind of a package's.
+    expect(FileKinds.CORE.find((kind) => kind.id === 'html')).toMatchObject({ role: 'document', panel: 'html-view', template: false });
     FileKinds.use([
       ...FileKinds.CORE,
       { id: 'guide', suffix: '.guide.js', role: 'document', title: 'Assembly guide', panel: 'guide', template: true },
-      { id: 'html', suffix: '.html', role: 'document', title: 'HTML page', panel: 'html-view', template: false },
     ]);
     try {
       const { rows, handlers, type, enter } = await openWith([], 'desk');

@@ -105,7 +105,7 @@ import { captureScreenshot, captureScreenshotMulti } from './screenshot';
 import { LiveHighlight } from './scene/live-highlight';
 import { RenderedInstance, SerializedAssembly, SerializedAssemblyConnector, SerializedAssemblyInstance, SerializedAssemblyMate, SerializedAssemblyRelation } from './types';
 import { onThemeChange } from './scene/theme-colors';
-import { listHtmlViews, queryProvider, reportHtmlView } from './api';
+import { listHtmlViews, queryProvider, reportHtmlView, showHtmlFile } from './api';
 import { loadPreferences, savePreference, savePreferenceNow, resetPreferences, gotoSource, parseFeatureAt, addBreakpoint, pauseAfterStatement, removeFeature, setSketchClosed, applyInstancePose, renameInstance, setInstanceTransparency, getInstancePoseExpressions, getScopeVariables, setActivePartProvider, explainSelection, getEngineVersion, applyAssemblyConnectorCopy, restartEngine, getGlobalParams, setGlobalParam, EVERY_SOLID, type PauseAfterResult, type ShapeSelection, type UserPreferences } from './api';
 import { SceneIndex } from './helpers/scene-index';
 import { setActivePartLocationProvider, isRollbackViewTruncated, sourceLocKey, findActiveSketch, isHideableRow } from './helpers/scene-utils';
@@ -220,9 +220,10 @@ function startEditorSurface(): void {
       setTabs: (tabs, activePath, currentModelPath) => topBar.setTabs(tabs, activePath, currentModelPath),
       setWorkspaceName: (name) => topBar.setWorkspaceName(name),
       onEditRefused: (message) => showToast(message),
-      // A document's tab opens its kind's panel: one of the panel host's, or
-      // — a `*.params.js` file — the Parameters column, which is the page's
-      // own. The host is told either way, so it leaves the last document.
+      // A document's tab opens its kind's panel: one of the panel host's — an
+      // `.html` file's is the Page panel, which has the server show the file
+      // itself — or, a `*.params.js` file, the Parameters column, which is
+      // the page's own. The host is told either way, so it leaves the last document.
       onOpenDocument: (absPath, kind) => {
         if (!panelHost.openForDocument(kind, absPath) && kind.panel === 'parameters') {
           globalParamsPanel.showFile(absPath);
@@ -3249,11 +3250,13 @@ exportDialog.setFlatFaces(() => FlatViewService.fixedFacesIn(flatPanel.session()
 // The Page panel: an HTML document beside the model, shown by an agent or
 // from a workspace file through the server (/api/html-view), each in a
 // sandboxed frame of its own. No toolbar or rail button: a view shown with
-// `reveal` opens it, and Quick Find's "Page" brings it back while the server
-// holds a view. It shares the split slot with the flat pane, one at a time.
+// `reveal` opens it, an `.html` file's tab opens it on that file, and Quick
+// Find's "Page" brings it back while the server holds a view. It shares the
+// split slot with the flat pane, one at a time.
 const htmlPanel = panelHost.register(HTML_PANEL, HtmlViewPanel.module({
   list: listHtmlViews,
   report: reportHtmlView,
+  showFile: showHtmlFile,
   // "Open source": the file in the in-page editor, or in the host's.
   openSource: (absPath) => {
     if (editorSurfaceEnabled) {

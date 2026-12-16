@@ -331,7 +331,11 @@ describe('HTML view routes', () => {
     it('shows a workspace .html file: its document read from disk on every request, its siblings beside it', async () => {
       fs.cpSync(PROBE, path.join(workspace, 'reports'), { recursive: true });
       const answer = await show({ path: 'reports/probe.html' });
-      expect(answer.body).toMatchObject({ title: 'HTML view probe', replaced: false });
+      // The view as it is listed, too: what a page that opened the file lists it by.
+      expect(answer.body).toMatchObject({
+        title: 'HTML view probe', replaced: false, version: 1,
+        source: 'file', path: 'reports/probe.html', absPath: path.join(workspace, 'reports/probe.html'), updatedAt: expect.any(Number),
+      });
       expect(sent.at(-1)).toMatchObject({
         type: 'html-view', source: 'file', path: 'reports/probe.html', absPath: path.join(workspace, 'reports/probe.html'),
       });

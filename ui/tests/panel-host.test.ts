@@ -1022,6 +1022,33 @@ describe('PanelHost', () => {
     expect(steps.isOpen).toBe(true);
   });
 
+  it('a panel the page opens again through its handle while a document holds it is the user\'s: told what it is opened on, kept open when the file is left, the slot not given back', async () => {
+    const { host } = mountHost();
+    const stepsCalls = recorder();
+    const steps = host.register(STEPS, stepsCalls.module);
+    const notes = host.register(NOTES, recorder().module);
+    await settle();
+    notes.setOpen(true);
+    host.openForDocument(STEPS_DOC, '/ws/a.steps.json');
+    expect(notes.isOpen).toBe(false);
+    expect(memoryOf('steps')).toBeNull();
+    // Quick Find, an agent's page: the page's handle, for the user.
+    steps.open({ id: 'agent' });
+    expect(stepsCalls.calls.at(-1)).toBe('show {"id":"agent"}');
+    // Remembered as if opened by hand: this one open, the one it took the slot from closed.
+    expect(memoryOf('steps')!.open).toBe(true);
+    expect(memoryOf('notes')!.open).toBe(false);
+    host.leaveDocument();
+    expect(steps.isOpen).toBe(true);
+    expect(notes.isOpen).toBe(false);
+    // The document's own opening is no such thing: the next file's panel is the file's again once closed by hand.
+    steps.setOpen(false);
+    host.openForDocument(STEPS_DOC, '/ws/b.steps.json', { id: 'b' });
+    host.openForDocument(STEPS_DOC, '/ws/b.steps.json', { id: 'b2' });
+    host.leaveDocument();
+    expect(steps.isOpen).toBe(false);
+  });
+
   it('the document\'s panel going away leaves the document and gives the slot back', async () => {
     const { host } = mountHost();
     const steps = host.register(STEPS, recorder().module);

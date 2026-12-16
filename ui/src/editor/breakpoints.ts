@@ -38,7 +38,8 @@ export class Breakpoints {
       }
       const line = event.target.position?.lineNumber;
       const model = editor.getModel();
-      const entry = model ? this.deps.models.findByModel(model) : undefined;
+      // A breakpoint is a `breakpoint()` call: only JavaScript holds one, never an `.html` page's code.
+      const entry = model && model.getLanguageId() === 'javascript' ? this.deps.models.findByModel(model) : undefined;
       if (line && entry) {
         void this.toggle(entry.absPath, line);
       }

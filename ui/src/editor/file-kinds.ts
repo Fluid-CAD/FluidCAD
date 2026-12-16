@@ -20,6 +20,7 @@ export class FileKinds {
     { id: 'assembly', suffix: '.assembly.js', role: 'model', sceneKind: 'assembly', title: 'Assembly', template: true },
     { id: 'params', suffix: '.params.js', role: 'document', title: 'Global params', panel: 'parameters', subject: 'none', template: true },
     { id: 'feature', suffix: '.feature.js', role: 'module', title: 'Feature', template: true },
+    { id: 'html', suffix: '.html', aliases: ['.htm'], role: 'document', title: 'HTML page', panel: 'html-view', subject: 'none', template: false },
   ];
 
   private static kinds: readonly FileKindInfo[] = FileKinds.CORE;

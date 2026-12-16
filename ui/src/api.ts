@@ -3,7 +3,7 @@ import type { LengthUnit } from './units/units';
 import type { ContactEntity } from '../../lib/assembly-solver/types.js';
 import type { FontMeasure, FontMeasureRequest } from '../../lib/io/drawing/imported-text.js';
 import type { MeshLookup } from './scene/scene-meshes';
-import type { HtmlViewEntry, HtmlViewReport } from './workspace/html-view-panel';
+import type { HtmlViewEntry, HtmlViewFileRequest, HtmlViewReport } from './workspace/html-view-panel';
 import type {
   GlobalParamsSnapshot,
   SceneObjectMesh,
@@ -12229,6 +12229,26 @@ export async function listHtmlViews(): Promise<HtmlViewEntry[]> {
   }
   const body = await res.json();
   return Array.isArray(body) ? body : [];
+}
+
+/**
+ * Show a workspace `.html` / `.htm` file as a view (`POST /api/html-view`
+ * with its path): the Page panel opening the file whose tab is active. The
+ * server answers the view as it lists it. Throws, with the server's
+ * sentence when it gave one, when the file cannot be shown (gone, too large,
+ * outside the workspace).
+ */
+export async function showHtmlFile(request: HtmlViewFileRequest): Promise<HtmlViewEntry> {
+  const res = await fetch('api/html-view', {
+    method: 'POST',
+    headers: JSON_HEADERS,
+    body: JSON.stringify(request),
+  });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(typeof body?.error === 'string' && body.error !== '' ? body.error : `HTTP ${res.status}`);
+  }
+  return body;
 }
 
 /**

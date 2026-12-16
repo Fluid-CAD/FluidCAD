@@ -1,6 +1,8 @@
-import type { HubPinMarks, PackagesOverview, PinnedPackage } from '../../api';
+import type { HubPinMarks, InstalledPackage, PackageManifest, PackagesOverview, PinnedPackage } from '../../api';
 import { ICON_CLOSE } from '../icons';
 import { HubIcons } from '../hub/hub-icons';
+import { HubText } from '../hub/hub-text';
+import { PackagePanelLines } from './package-panel-lines';
 import { PackageText, type PackagesState } from './packages-state';
 
 export type ProjectPackagesDialogDeps = {
@@ -40,6 +42,12 @@ const CHIP = 'badge badge-xs shrink-0 whitespace-nowrap';
  * - What the hub's owner said about a pin (H12, `hubMarks`, kept by the
  *   engine for 10 minutes): a **deprecated** package, with "Deprecated:
  *   <message>".
+ * - The **panels** a pin adds, with what their pages may do, in the install
+ *   dialog's words: a package that came with a cloned project asks nothing
+ *   more before its panels are offered (D21), so this is where they are
+ *   told. Below the pins, the packages of the user library the project
+ *   does not pin that add panels here too, as they do in every project
+ *   (the newest version of each, as the panel catalog takes it).
  *
  * Project-level, so not in Settings (whose tabs are the user's own
  * preferences): it is a project action beside Import, Export and Share.
@@ -47,6 +55,7 @@ const CHIP = 'badge badge-xs shrink-0 whitespace-nowrap';
 export class ProjectPackagesDialog {
   private readonly overlay: HTMLDivElement;
   private readonly list: HTMLDivElement;
+  private readonly libraryPanels: HTMLDivElement;
   private readonly status: HTMLDivElement;
   private readonly unsubscribe: () => void;
   /** The pin an action is running on, so its buttons wait. */
@@ -74,6 +83,7 @@ export class ProjectPackagesDialog {
           or from a copy in the project's <span class="font-mono">packages/</span> folder when there is one.
         </p>
         <div data-ref="list" class="overflow-y-auto min-h-0 border border-base-content/10 rounded-md"></div>
+        <div data-ref="library-panels" class="hidden flex flex-col min-h-0 mt-3"></div>
         <div data-ref="status" class="text-xs min-h-4 mt-2 shrink-0"></div>
         <div data-ref="footer" class="flex items-center justify-end gap-2 pt-2 shrink-0">
           <button data-ref="done" type="button" class="btn btn-sm">Close</button>
@@ -82,6 +92,7 @@ export class ProjectPackagesDialog {
     `;
     container.appendChild(this.overlay);
     this.list = this.overlay.querySelector<HTMLDivElement>('[data-ref="list"]')!;
+    this.libraryPanels = this.overlay.querySelector<HTMLDivElement>('[data-ref="library-panels"]')!;
     this.status = this.overlay.querySelector<HTMLDivElement>('[data-ref="status"]')!;
     this.overlay.querySelector('[data-ref="close"]')!.addEventListener('click', () => this.hide());
     this.overlay.querySelector('[data-ref="done"]')!.addEventListener('click', () => this.hide());
@@ -141,6 +152,7 @@ export class ProjectPackagesDialog {
 
   private render(overview: PackagesOverview | null): void {
     this.list.replaceChildren();
+    this.renderLibraryPanels(overview);
     if (!overview) {
       this.list.appendChild(ProjectPackagesDialog.empty('The engine did not answer.'));
       return;
@@ -161,25 +173,97 @@ export class ProjectPackagesDialog {
     }
     for (const pin of pins) {
       const version = overview.updates?.[pin.name];
-      this.list.appendChild(this.row(pin, version ? { version, from: overview.updatesFrom?.[pin.name] ?? 'library' } : null, overview.hubMarks?.[pin.name] ?? null));
+      const update = version ? { version, from: overview.updatesFrom?.[pin.name] ?? 'library' } : null;
+      this.list.appendChild(this.row(pin, update, overview.hubMarks?.[pin.name] ?? null, ProjectPackagesDialog.manifestOf(overview, pin)));
     }
   }
 
-  private row(pin: PinnedPackage, update: { version: string; from: 'library' | 'hub' } | null, marks: HubPinMarks | null): HTMLDivElement {
+  /** The installed manifest of a pin, from where it loads; null when it is installed nowhere or can't be read. */
+  private static manifestOf(overview: PackagesOverview, pin: PinnedPackage): PackageManifest | null {
+    const installed = pin.availability === 'project' ? overview.project?.packages : pin.availability === 'library' ? overview.library.packages : null;
+    return installed?.find((entry) => entry.name === pin.name && entry.version === pin.version)?.manifest ?? null;
+  }
+
+  /**
+   * The packages of the user library that add panels to this project
+   * without being pinned: the newest version of each name the project does
+   * not pin, and not the workspace's own, whose manifest declares a panel.
+   * The panel catalog offers the same set (D14).
+   */
+  static libraryPanelPackages(overview: PackagesOverview): InstalledPackage[] {
+    const pinned = new Set((overview.pins ?? []).map((pin) => pin.name));
+    const newest = new Map<string, InstalledPackage>();
+    for (const entry of overview.library.packages) {
+      if (pinned.has(entry.name) || entry.name === overview.package?.name || !entry.manifest) {
+        continue;
+      }
+      const held = newest.get(entry.name);
+      if (!held || HubText.compareVersions(entry.version, held.version) > 0) {
+        newest.set(entry.name, entry);
+      }
+    }
+    return [...newest.values()].filter((entry) => PackageText.panelsOf(entry.manifest).length > 0);
+  }
+
+  /** "Panels from your library": what the library's packages add to this project as to every other; hidden when none does. */
+  private renderLibraryPanels(overview: PackagesOverview | null): void {
+    this.libraryPanels.replaceChildren();
+    const packages = overview?.project && !overview.pinsProblem ? ProjectPackagesDialog.libraryPanelPackages(overview) : [];
+    this.libraryPanels.classList.toggle('hidden', packages.length === 0);
+    if (packages.length === 0) {
+      return;
+    }
+    const heading = document.createElement('div');
+    heading.className = 'text-[11px] uppercase tracking-wide text-base-content/50 mb-1 shrink-0';
+    heading.textContent = 'Panels from your library';
+    const hint = document.createElement('p');
+    hint.className = 'text-xs text-base-content/55 leading-snug mb-2 shrink-0';
+    hint.textContent = "This project doesn't pin these packages; from your library, each adds its panels to every project.";
+    const list = document.createElement('div');
+    list.className = 'overflow-y-auto min-h-0 max-h-[30vh] border border-base-content/10 rounded-md';
+    for (const entry of packages) {
+      const row = document.createElement('div');
+      row.className = ROW;
+      row.dataset.libraryPackage = entry.name;
+      const text = document.createElement('div');
+      text.className = 'flex-1 min-w-0';
+      text.append(ProjectPackagesDialog.title(entry.name, entry.version));
+      const panels = PackagePanelLines.of(entry.manifest);
+      if (panels) {
+        text.appendChild(panels);
+      }
+      row.appendChild(text);
+      list.appendChild(row);
+    }
+    this.libraryPanels.append(heading, hint, list);
+  }
+
+  /** A package's name and version, as a row's first line. */
+  private static title(name: string, version: string): HTMLDivElement {
+    const title = document.createElement('div');
+    title.className = 'flex items-center gap-1.5 min-w-0';
+    const nameEl = document.createElement('span');
+    nameEl.className = 'text-xs font-medium text-base-content/90 truncate';
+    nameEl.textContent = name;
+    const versionEl = document.createElement('span');
+    versionEl.className = 'text-[11px] text-base-content/55 tabular-nums shrink-0';
+    versionEl.textContent = version;
+    title.append(nameEl, versionEl);
+    return title;
+  }
+
+  private row(
+    pin: PinnedPackage,
+    update: { version: string; from: 'library' | 'hub' } | null,
+    marks: HubPinMarks | null,
+    manifest: PackageManifest | null,
+  ): HTMLDivElement {
     const row = document.createElement('div');
     row.className = ROW;
     row.dataset.pin = pin.name;
     const text = document.createElement('div');
     text.className = 'flex-1 min-w-0';
-    const title = document.createElement('div');
-    title.className = 'flex items-center gap-1.5 min-w-0';
-    const name = document.createElement('span');
-    name.className = 'text-xs font-medium text-base-content/90 truncate';
-    name.textContent = pin.name;
-    const version = document.createElement('span');
-    version.className = 'text-[11px] text-base-content/55 tabular-nums shrink-0';
-    version.textContent = pin.version;
-    title.append(name, version);
+    const title = ProjectPackagesDialog.title(pin.name, pin.version);
     if (update) {
       const chip = document.createElement('span');
       chip.dataset.ref = 'update';
@@ -224,6 +308,10 @@ export class ProjectPackagesDialog {
     }
     for (const line of ProjectPackagesDialog.markLines(marks)) {
       text.appendChild(line);
+    }
+    const panels = PackagePanelLines.of(manifest);
+    if (panels) {
+      text.appendChild(panels);
     }
     row.appendChild(text);
 

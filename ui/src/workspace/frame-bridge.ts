@@ -29,7 +29,8 @@
  *
  * ```
  * { type: 'init', api: 1, token: '<random>', panel: { id, title }, permissions: [],
- *   theme: { name, scheme, vars }, layout: { stacked }, state: {}, sessionValues: {}, show: { args } }
+ *   theme: { name, scheme, vars }, layout: { stacked }, state: {}, sessionValues: {}, show: { args },
+ *   scene?: { filePath, kind, facts, complete, activeRow, rows: [{ id, type, name, parentId }] } | null }
  * { type: 'response', id: 7, ok: true, result: <json> }
  * { type: 'response', id: 7, ok: false, error: { code: 'bad-params', message: '<sentence>' } }
  * { type: 'event', name: 'theme', data?: <json> }
@@ -37,7 +38,37 @@
  *
  * The methods a `request` may name are the rows of {@link FRAME_METHODS},
  * the events a frame may be told the rows of {@link FRAME_EVENTS}; each row
- * says the permission it needs.
+ * says the permission it needs. `init` carries `scene` only for a panel
+ * granted `scene:read`.
+ *
+ * What each method reads and answers, and what each event carries:
+ *
+ * ```
+ * panel.close      none → none
+ * command.set      { id, pressed?, hidden? } → none
+ * state.set        { key, value } → none
+ * session.set      { key, value } → none
+ * outputs.open     { id, args? } → none
+ * data.query       { provider, args? } → the provider's answer, or null
+ * selection.get    none → [{ shapeId, sub: { type, index }, instanceId }]
+ * selection.clear  none → none
+ * model.highlight  { entries: [{ shapeId, kind, index, instanceId?, color?, dim? }] } → none
+ * model.pick       { hint } → { pick: 3 }
+ * model.endPick    { pick } → none
+ *
+ * show            { args }
+ * layout          { stacked }
+ * theme           { name, scheme, vars }
+ * command         { id }
+ * state           { state }
+ * session         { sessionValues }: the model file on screen changed, and these are the panel's values for it
+ * scene           as `init`'s `scene`
+ * active-row      { id } | null
+ * selection       as `selection.get` answers
+ * hover           { shapeId, sub: { type, index } | null }
+ * pick            { pick, shapeId, sub: { type, index } | null }
+ * pick-cancelled  { pick }
+ * ```
  */
 
 /** What a frame said, as the page reads it. */
@@ -74,6 +105,17 @@ export const FRAME_MAX_DEPTH = 32;
 export const FRAME_MAX_STATE_BYTES = 256 * 1024;
 /** A key of `state.set` and `session.set` is at most this long. */
 export const FRAME_KEY_MAX_CHARS = 128;
+
+/** A provider's or an output's id is at most this long. */
+export const FRAME_ID_MAX_CHARS = 128;
+/** The `args` of `data.query` and `outputs.open` as JSON may be this long, in bytes: a query's go to the engine in an address. */
+export const FRAME_MAX_ARGS_BYTES = 4096;
+/** Faces and edges one `model.highlight` may light. */
+export const FRAME_MAX_HIGHLIGHTS = 2000;
+/** A pick's hint is cut to this many characters. */
+export const FRAME_HINT_MAX_CHARS = 200;
+/** What the page says to a frame in one answer or one event may be this long as JSON, in bytes; a longer one is not sent. */
+export const FRAME_MAX_OUT_BYTES = 32 * 1024 * 1024;
 
 /** What a package's panel may be allowed, beyond drawing in its own frame (plan 2.11, "Permissions"). */
 export type PanelPermission = 'scene:read' | 'selection';
@@ -116,6 +158,7 @@ export const FRAME_EVENTS: Readonly<Record<string, FrameGate>> = Object.freeze(O
   theme: { permission: null },
   command: { permission: null },
   state: { permission: null },
+  session: { permission: null },
   scene: { permission: 'scene:read' },
   'active-row': { permission: 'scene:read' },
   selection: { permission: 'selection' },
@@ -133,6 +176,24 @@ export type FrameErrorCode = 'denied' | 'unknown-method' | 'bad-params' | 'busy'
  */
 export type FrameTheme = { name: string; scheme: 'dark' | 'light'; vars: Record<string, string> };
 
+/** A statement of the file on screen, as a frame is told it: nothing of its shapes or its meshes. */
+export type FrameSceneRow = { id: string | null; type: string | null; name: string | null; parentId: string | null };
+
+/** A render, as a frame with `scene:read` is told it. */
+export type FrameScene = {
+  /** The file on screen, from the workspace's root; null when it is not known or not under it. */
+  filePath: string | null;
+  kind: 'part' | 'assembly' | null;
+  /** The facts the engine told of the scene; null when it told none. */
+  facts: string[] | null;
+  /** The whole build: not rolled back, not stopped at a breakpoint. */
+  complete: boolean;
+  /** The id of the row the timeline has active; null for none. */
+  activeRow: string | null;
+  /** The statements of the file, in order; empty for an assembly. */
+  rows: FrameSceneRow[];
+};
+
 /** Everything a panel needs to draw its first frame without a call. */
 export type FrameInit = {
   type: 'init';
@@ -148,6 +209,8 @@ export type FrameInit = {
   sessionValues: Record<string, unknown>;
   /** What the panel was opened with; null for nothing. */
   show: { args: unknown };
+  /** The last render, for a panel granted `scene:read` (null before the first); absent for any other. */
+  scene?: FrameScene | null;
 };
 
 /** The answer to the request of that `id`. */

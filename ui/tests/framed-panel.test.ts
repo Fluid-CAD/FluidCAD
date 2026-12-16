@@ -3,18 +3,21 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { ToolIndex } from '../src/ui/quick-find/tool-index';
 import { CommandRegistry } from '../src/workspace/commands';
 import {
-  FRAME_API_VERSION, FRAME_CHANNEL, FRAME_EVENTS, FRAME_HELLO_TIMEOUT_MS, FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_PENDING,
-  FRAME_MAX_REQUESTS_PER_SECOND, FRAME_MAX_STATE_BYTES, FRAME_METHODS, FrameBridge, FrameJson, type FrameTheme, type PanelPermission,
+  FRAME_API_VERSION, FRAME_CHANNEL, FRAME_EVENTS, FRAME_HELLO_TIMEOUT_MS, FRAME_HINT_MAX_CHARS, FRAME_MAX_ARGS_BYTES,
+  FRAME_MAX_HIGHLIGHTS, FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_PENDING, FRAME_MAX_REQUESTS_PER_SECOND, FRAME_MAX_STATE_BYTES,
+  FRAME_METHODS, FrameBridge, FrameJson, PANEL_PERMISSIONS, type FrameTheme, type PanelPermission,
 } from '../src/workspace/frame-bridge';
 import { FrameThemes } from '../src/workspace/frame-theme';
 import { FramedPanel } from '../src/workspace/framed-panel';
-import type { PanelHandle, PanelSpec } from '../src/workspace/panel';
+import type { PanelData, PanelHandle, PanelSceneKind, PanelSceneRender, PanelSpec } from '../src/workspace/panel';
 import { PanelHost } from '../src/workspace/panel-host';
 
 // A package's panel (docs/workspace-panels-plan.md, 2.11, WP 5.3a): the
 // host's title bar over a sandboxed frame on the package's own page, the
-// page's requests coming in by the frame bridge and through one gate. The
-// panel runs on a real panel host; the frame is jsdom's, whose window never
+// page's requests coming in by the frame bridge and through one gate (WP
+// 5.3b: the model, behind permissions). The panel runs on a real panel host,
+// whose page (the selection, the engine's providers, the Export dialog, the
+// model's light) is fakes that count their calls; the frame is jsdom's, whose window never
 // loads the page: the page's side is played by messages dispatched from that
 // window, and what the host says to it lands on a spy of its postMessage.
 
@@ -45,6 +48,41 @@ let sent: any[];
 let theme: FrameTheme;
 let themeListeners: ((theme: FrameTheme) => void)[];
 
+/** The page around the host: what the panels reach of the model, each call counted. */
+let page: {
+  /** The model file on screen, its scene's kind and the facts the engine told of it. */
+  file: string | null;
+  kind: PanelSceneKind | null;
+  facts: readonly string[] | null;
+  selected: { shapeId: string; sub: { type: string; index: number }; instanceId?: string | null }[];
+  selectionListeners: (() => void)[];
+  /** What the engine answers a query with; a function is called with the query. */
+  answer: unknown;
+  queries: { id: string; args: unknown; signal: AbortSignal | undefined }[];
+  outputs: { id: string; args: unknown }[];
+  draws: unknown[][];
+  selectionReads: number;
+  selectionClears: number;
+  subscriptions: number;
+  picksStarted: number;
+  picksEnded: number;
+};
+/** How often the page was asked for anything of the model a permission covers. */
+const modelTouches = () => page.queries.length + page.draws.length + page.selectionReads + page.selectionClears
+  + page.subscriptions + page.picksStarted + page.picksEnded;
+/** Forget the calls counted so far. */
+function forget(): void {
+  page.queries = [];
+  page.outputs = [];
+  page.draws = [];
+  page.selectionReads = 0;
+  page.selectionClears = 0;
+  page.subscriptions = 0;
+  page.picksStarted = 0;
+  page.picksEnded = 0;
+}
+const pickHint = () => document.querySelector<HTMLElement>('[data-ref="panel-pick-hint"]');
+
 const frame = () => panel.surface.root.querySelector<HTMLIFrameElement>('[data-ref="frame"]');
 const ref = <T extends HTMLElement>(name: string) => panel.surface.root.querySelector<T>(`[data-ref="${name}"]`)!;
 const hidden = (element: Element) => element.classList.contains('hidden');
@@ -64,6 +102,9 @@ async function register(permissions: readonly PanelPermission[] = [], spec: Pane
   panel = host.register(spec, FramedPanel.module({
     url: URL,
     permissions,
+    relativePath: absPath => (absPath.startsWith('/ws/') ? absPath.slice('/ws/'.length) : null),
+    sceneKind: () => page.kind,
+    sceneFacts: () => page.facts,
     theme: {
       read: () => theme,
       observe: (listener) => {
@@ -127,18 +168,61 @@ beforeEach(async () => {
   const scene = document.createElement('div');
   container.appendChild(scene);
   document.body.appendChild(container);
+  page = {
+    file: '/ws/parts/bracket.fluid.js', kind: 'part', facts: ['sheetMetal'], selected: [], selectionListeners: [], answer: null,
+    queries: [], outputs: [], draws: [], selectionReads: 0, selectionClears: 0, subscriptions: 0, picksStarted: 0, picksEnded: 0,
+  };
   host = new PanelHost({
     container,
     scene,
-    highlight: { draw: () => {} },
-    sceneKind: () => 'part',
+    highlight: { draw: entries => void page.draws.push([...entries]) },
+    sceneKind: () => page.kind,
+    sceneFacts: () => page.facts,
     workspaceKey: async () => '/ws',
     commands: new CommandRegistry({ index: new ToolIndex() }),
+    filePath: () => page.file,
+    selection: {
+      selection: () => {
+        page.selectionReads += 1;
+        return page.selected;
+      },
+      addSelectionListener: (listener) => {
+        page.subscriptions += 1;
+        page.selectionListeners.push(listener);
+        return () => {
+          page.selectionListeners = page.selectionListeners.filter(other => other !== listener);
+        };
+      },
+      clearSelection: () => {
+        page.selectionClears += 1;
+      },
+    },
+    query: (async (id: string, args?: unknown, signal?: AbortSignal) => {
+      page.queries.push({ id, args, signal });
+      return typeof page.answer === 'function' ? page.answer(id, args, signal) : page.answer;
+    }) as PanelData['query'],
+    openOutput: (id, args) => void page.outputs.push({ id, args }),
+  });
+  // Every pick a panel starts and ends is counted.
+  const startPick = host.startPick.bind(host);
+  vi.spyOn(host, 'startPick').mockImplementation((entry, request) => {
+    page.picksStarted += 1;
+    const session = startPick(entry, request);
+    return {
+      end: () => {
+        page.picksEnded += 1;
+        session.end();
+      },
+    };
   });
   await register();
 });
 
 afterEach(() => {
+  // A pick left armed would keep the host's Esc listener on the window, for the tests after this file too.
+  while (host.isPicking) {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  }
   vi.useRealTimers();
   vi.restoreAllMocks();
   document.body.innerHTML = '';
@@ -227,6 +311,8 @@ describe('FramedPanel: the handshake', () => {
       state: { fold: true },
       sessionValues: {},
       show: { args: { command: 'nest', args: { sheet: 2 } } },
+      // Nothing rendered yet.
+      scene: null,
     });
     expect(init.token).toMatch(/^[0-9a-f-]{36}$/);
   });
@@ -436,8 +522,14 @@ describe('FramedPanel: requests', () => {
     for (const method of ['panel.open', 'eval', 'constructor', 'toString', '__proto__', 'hasOwnProperty', 'state.get']) {
       expect(responseTo(request(own, token, method, {})), method).toMatchObject({ ok: false, error: { code: 'unknown-method' } });
     }
-    // A method of the table this build does not answer yet.
-    expect(responseTo(request(own, token, 'outputs.open', { id: 'flat-pattern' }))).toMatchObject({ ok: false, error: { code: 'unknown-method' } });
+    // A row of the table with no handler is refused the same, past its permission.
+    const handler = FramedPanel.HANDLERS['outputs.open'];
+    delete FramedPanel.HANDLERS['outputs.open'];
+    try {
+      expect(responseTo(request(own, token, 'outputs.open', { id: 'flat-pattern' }))).toMatchObject({ ok: false, error: { code: 'unknown-method' } });
+    } finally {
+      FramedPanel.HANDLERS['outputs.open'] = handler;
+    }
     // A method name too long to be one is no request at all.
     sent = [];
     request(own, token, 'm'.repeat(65));
@@ -463,8 +555,9 @@ describe('FramedPanel: requests', () => {
     await register(['scene:read']);
     const own = open();
     const token = hello(own);
-    // Past the permission: not answered by this build yet, which is another refusal.
-    expect(responseTo(request(own, token, 'data.query', { provider: 'flat' }))).toMatchObject({ ok: false, error: { code: 'unknown-method' } });
+    const asked = request(own, token, 'data.query', { provider: 'flat' });
+    await settle();
+    expect(responseTo(asked)).toMatchObject({ ok: true, result: null });
     expect(responseTo(request(own, token, 'selection.get'))).toMatchObject({ ok: false, error: { code: 'denied' } });
   });
 
@@ -597,6 +690,656 @@ describe('FramedPanel: events', () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// The model, behind permissions (WP 5.3b)
+// ---------------------------------------------------------------------------
+
+/** A render with everything a row carries that a frame must never see. */
+const RENDER: PanelSceneRender = (() => {
+  const shape = {
+    shapeId: 'SCENE-SECRET-shape',
+    meshes: [{ vertices: [1, 2, 3], normals: [0, 0, 1], indices: [0, 1, 2] }],
+    vertices: [1, 2, 3],
+    metaData: { note: 'SCENE-SECRET-meta' },
+  };
+  const base = {
+    id: 'SCENE-SECRET-row-1',
+    type: 'extrude',
+    name: 'SCENE-SECRET Base',
+    parentId: null,
+    object: { secret: 'SCENE-SECRET-object', run: () => 'not data' },
+    sceneShapes: [shape],
+    ownShapes: [shape],
+    referencedShapes: [shape],
+    hiddenShapes: [shape],
+    sourceLocation: { filePath: '/ws/parts/SCENE-SECRET-abs.fluid.js', line: 3, column: 0 },
+    errorMessage: 'SCENE-SECRET-error',
+    package: { name: '@acme/SCENE-SECRET', version: '1.0.0' },
+  };
+  const fillet = { id: 'SCENE-SECRET-row-2', type: 'fillet', name: 'Fillet 1', parentId: 'SCENE-SECRET-row-1', sceneShapes: [], ownShapes: [] };
+  return {
+    rows: [base, fillet] as unknown as PanelSceneRender['rows'],
+    filePath: '/ws/parts/SCENE-SECRET-bracket.fluid.js',
+    complete: true,
+    activeRow: fillet as unknown as PanelSceneRender['rows'][number],
+  };
+})();
+/** {@link RENDER} as a frame with `scene:read` is told it. */
+const SCENE = {
+  filePath: 'parts/SCENE-SECRET-bracket.fluid.js',
+  kind: 'part',
+  facts: ['SCENE-SECRET-fact'],
+  complete: true,
+  activeRow: 'SCENE-SECRET-row-2',
+  rows: [
+    { id: 'SCENE-SECRET-row-1', type: 'extrude', name: 'SCENE-SECRET Base', parentId: null },
+    { id: 'SCENE-SECRET-row-2', type: 'fillet', name: 'Fillet 1', parentId: 'SCENE-SECRET-row-1' },
+  ],
+};
+
+/** Every set of permissions a panel can be granted. */
+const GRANTS: PanelPermission[][] = PANEL_PERMISSIONS.reduce<PanelPermission[][]>(
+  (sets, permission) => [...sets, ...sets.map(set => [...set, permission])], [[]]);
+const nameOf = (grant: readonly PanelPermission[]) => (grant.length > 0 ? grant.join(' + ') : 'no permission');
+const escape = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+
+/** A panel granted `grant`, open on a scene whose every part is marked, its frame greeted; the calls counted from here. */
+async function fresh(grant: readonly PanelPermission[]): Promise<{ own: Window; token: string }> {
+  panel.dispose();
+  page.file = RENDER.filePath;
+  page.facts = ['SCENE-SECRET-fact'];
+  page.answer = { flats: ['SCENE-SECRET-answer'] };
+  page.selected = [{ shapeId: 'SELECTION-SECRET-selected', sub: { type: 'face', index: 4 } }];
+  await register(grant);
+  const own = open();
+  const token = hello(own);
+  forget();
+  return { own, token };
+}
+
+/**
+ * One case for every row of FRAME_METHODS: params the method takes, what to
+ * do first, and how the test knows the call reached the page.
+ */
+const METHOD_CASES: Record<string, {
+  params?: unknown;
+  before?(own: Window, token: string): void;
+  reached(): boolean;
+}> = {
+  'panel.close': { reached: () => !panel.isOpen },
+  'command.set': { params: { id: 'grid', pressed: true }, reached: () => ref('grid').getAttribute('aria-pressed') === 'true' },
+  'state.set': { params: { key: 'fold', value: true }, reached: () => memory().state?.frame?.fold === true },
+  'session.set': { params: { key: 'zoom', value: 2 }, reached: () => panel.session().get<any>('frame', null)?.zoom === 2 },
+  'outputs.open': { params: { id: 'flat-pattern', args: { part: 's1' } }, reached: () => page.outputs.length === 1 },
+  'data.query': { params: { provider: 'flat-patterns', args: {} }, reached: () => page.queries.length === 1 },
+  'selection.get': { reached: () => page.selectionReads === 1 },
+  'selection.clear': { reached: () => page.selectionClears === 1 },
+  'model.highlight': { params: { entries: [{ shapeId: 's1', kind: 'face', index: 0 }] }, reached: () => page.draws.length === 1 && page.draws[0].length === 1 },
+  'model.pick': { params: { hint: 'Click a face' }, reached: () => page.picksStarted === 1 && host.isPicking },
+  'model.endPick': {
+    params: { pick: 1 },
+    before: (own, token) => void request(own, token, 'model.pick', { hint: 'Click a face' }),
+    reached: () => page.picksEnded === 1 && !host.isPicking,
+  },
+};
+
+/** One case for every row of FRAME_EVENTS: what happens in the page that the event tells of. */
+const EVENT_CASES: Record<string, (own: Window, token: string) => void> = {
+  show: () => panel.open({ sheet: 2 }),
+  layout: () => panel.instance.onLayout({ stacked: true }),
+  theme: () => themeListeners.forEach(listener => listener(LIGHT)),
+  command: () => ref<HTMLButtonElement>('fit').click(),
+  state: () => panel.instance.onStateRestored(),
+  session: (own, token) => {
+    // Another model file comes on screen, where the panel kept nothing.
+    request(own, token, 'session.set', { key: 'zoom', value: 2 });
+    page.file = '/ws/other.fluid.js';
+    host.handleSceneRendered({ ...RENDER, filePath: page.file });
+  },
+  scene: () => host.handleSceneRendered(RENDER),
+  'active-row': () => host.handleActiveRow(RENDER.rows[0]),
+  selection: () => page.selectionListeners.forEach(listener => listener()),
+  hover: () => host.handleModelHover('SELECTION-SECRET-hovered', { type: 'face', index: 2 }),
+  pick: (own, token) => {
+    request(own, token, 'model.pick', { hint: 'Click a face' });
+    host.handleClick('SELECTION-SECRET-clicked', { type: 'face', index: 1 });
+  },
+  'pick-cancelled': (own, token) => {
+    request(own, token, 'model.pick', { hint: 'Click a face' });
+    // Esc ends a pick the frame holds; with none armed the host has nothing to cancel.
+    escape();
+  },
+};
+
+describe('FramedPanel: the permission table', () => {
+  it('has a case here for every method and every event, so a row added to a table is tested or fails this', () => {
+    expect(Object.keys(METHOD_CASES).sort()).toEqual(Object.keys(FRAME_METHODS).sort());
+    expect(Object.keys(EVENT_CASES).sort()).toEqual(Object.keys(FRAME_EVENTS).sort());
+    for (const gate of [...Object.values(FRAME_METHODS), ...Object.values(FRAME_EVENTS)]) {
+      expect(gate.permission === null || PANEL_PERMISSIONS.includes(gate.permission)).toBe(true);
+    }
+    expect(GRANTS).toHaveLength(2 ** PANEL_PERMISSIONS.length);
+  });
+
+  for (const grant of GRANTS) {
+    for (const method of Object.keys(FRAME_METHODS)) {
+      const allowed = FRAME_METHODS[method].permission === null || grant.includes(FRAME_METHODS[method].permission!);
+      it(`${method}, with ${nameOf(grant)}: ${allowed ? 'reaches the page' : 'is denied, and the page is asked nothing'}`, async () => {
+        const row = METHOD_CASES[method];
+        expect(row, `no case for the method "${method}"`).toBeDefined();
+        const { own, token } = await fresh(grant);
+        row.before?.(own, token);
+        const id = request(own, token, method, row.params);
+        await settle();
+        const response = responseTo(id);
+        if (allowed) {
+          expect(response).toMatchObject({ ok: true });
+          expect(row.reached()).toBe(true);
+          return;
+        }
+        const needs = FRAME_METHODS[method].permission;
+        expect(response).toEqual(envelope({
+          type: 'response', id, ok: false,
+          error: { code: 'denied', message: `${method} needs the permission "${needs}", which this panel does not declare.` },
+        }));
+        expect(row.reached()).toBe(false);
+        expect(modelTouches()).toBe(0);
+        expect(page.outputs).toEqual([]);
+        // The refusal says the same whatever was asked: it is given before the params are read.
+        for (const params of [undefined, null, 7, { made: 'up' }, { provider: 'SCENE-SECRET-row-1' }, 'x'.repeat(FRAME_MAX_MESSAGE_BYTES + 1)]) {
+          const again = request(own, token, method, params);
+          expect(responseTo(again).error).toEqual(response.error);
+        }
+        await settle();
+        expect(modelTouches()).toBe(0);
+        // Nothing but refusals was said to the frame.
+        expect(sent.filter(message => message.type !== 'init').every(message => message.type === 'response' && message.ok === false)).toBe(true);
+      });
+    }
+
+    for (const name of Object.keys(FRAME_EVENTS)) {
+      const allowed = FRAME_EVENTS[name].permission === null || grant.includes(FRAME_EVENTS[name].permission!);
+      it(`the event ${name}, with ${nameOf(grant)}: ${allowed ? 'reaches the frame' : 'is never sent'}`, async () => {
+        const happen = EVENT_CASES[name];
+        expect(happen, `no case for the event "${name}"`).toBeDefined();
+        const { own, token } = await fresh(grant);
+        happen(own, token);
+        await settle();
+        expect(events(name).length > 0).toBe(allowed);
+        // Whatever else that made the panel say, every event of it is one this panel may be told.
+        for (const message of sent.filter(other => other.type === 'event')) {
+          const needs = FRAME_EVENTS[message.name].permission;
+          expect(needs === null || grant.includes(needs), `${message.name} was sent`).toBe(true);
+        }
+      });
+    }
+
+    it(`with ${nameOf(grant)}, a frame that asks for everything while everything happens is told only what its permissions cover`, async () => {
+      await fresh(grant);
+      // A render while the panel is closed: what the next frame's init carries of it.
+      panel.setOpen(false);
+      host.handleSceneRendered(RENDER);
+      const again = open();
+      const next = hello(again);
+      forget();
+      const reads = grant.includes('scene:read');
+      const selects = grant.includes('selection');
+      expect('scene' in sent[0]).toBe(reads);
+      for (const [name, happen] of Object.entries(EVENT_CASES)) {
+        if (name !== 'session') {
+          happen(again, next);
+        }
+      }
+      for (const [method, row] of Object.entries(METHOD_CASES)) {
+        if (method !== 'panel.close') {
+          row.before?.(again, next);
+          request(again, next, method, row.params);
+        }
+      }
+      await settle();
+      const said = JSON.stringify(sent);
+      expect(said.includes('SCENE-SECRET')).toBe(reads);
+      expect(said.includes('SELECTION-SECRET')).toBe(selects);
+      // Of a row, only its four fields ever cross.
+      for (const never of ['SCENE-SECRET-shape', 'SCENE-SECRET-object', 'SCENE-SECRET-meta', 'SCENE-SECRET-abs', 'SCENE-SECRET-error', '@acme/SCENE-SECRET', '/ws/']) {
+        expect(said.includes(never), never).toBe(false);
+      }
+      // A panel that may not see the selection never listens to it, reads it, clears it, lights the model or takes its clicks.
+      if (!selects) {
+        expect(page.subscriptions + page.selectionReads + page.selectionClears + page.draws.length + page.picksStarted).toBe(0);
+        expect(page.selectionListeners).toEqual([]);
+        expect(host.isPicking).toBe(false);
+      }
+      if (!reads) {
+        expect(page.queries).toEqual([]);
+      }
+    });
+  }
+});
+
+describe('FramedPanel: the scene, with scene:read', () => {
+  it('tells a render as scene: a workspace-relative path, the kind, the facts, and of each row only its id, type, name and parent', async () => {
+    const { own } = await fresh(['scene:read']);
+    host.handleSceneRendered(RENDER);
+    expect(events('scene')).toEqual([envelope({ type: 'event', name: 'scene', data: SCENE })]);
+    // Exactly the four fields: no object, no shapes, no mesh.
+    for (const row of events('scene')[0].data.rows) {
+      expect(Object.keys(row).sort()).toEqual(['id', 'name', 'parentId', 'type']);
+    }
+    expect(own).toBe(frame()!.contentWindow);
+  });
+
+  it('init carries the last render, told while the panel was closed, with the row made active since', async () => {
+    const { own } = await fresh(['scene:read']);
+    expect(sent[0].scene).toBeNull();
+    panel.setOpen(false);
+    host.handleSceneRendered(RENDER);
+    host.handleActiveRow(RENDER.rows[0]);
+    expect(own === open()).toBe(false);
+    hello(frame()!.contentWindow!);
+    expect(sent[0].scene).toEqual({ ...SCENE, activeRow: 'SCENE-SECRET-row-1' });
+  });
+
+  it('tells the row the timeline made active as active-row: its id, or null for none', async () => {
+    await fresh(['scene:read']);
+    host.handleActiveRow(RENDER.rows[0]);
+    host.handleActiveRow(null);
+    host.handleActiveRow({ sceneShapes: [], ownShapes: [] });
+    expect(events('active-row').map(event => event.data)).toEqual([{ id: 'SCENE-SECRET-row-1' }, null, null]);
+  });
+
+  it('never tells an absolute path: a file outside the workspace, and a page that answers with one, are null', async () => {
+    await fresh(['scene:read']);
+    host.handleSceneRendered({ ...RENDER, filePath: '/elsewhere/part.fluid.js' });
+    expect(events('scene')[0].data.filePath).toBeNull();
+    panel.dispose();
+    for (const answer of ['/ws/abs.fluid.js', 'C:\\ws\\abs.fluid.js', '\\\\host\\share\\a.js', '../up.fluid.js', 'a/../../up.js', '', 7 as unknown as string]) {
+      panel = host.register(SHEETS, FramedPanel.module({
+        url: URL, permissions: ['scene:read'], relativePath: () => answer, sceneKind: () => 'part', sceneFacts: () => null,
+      }));
+      hello(open());
+      host.handleSceneRendered(RENDER);
+      expect(events('scene')[0].data, String(answer)).toMatchObject({ filePath: null, facts: null });
+      panel.dispose();
+    }
+  });
+
+  it('tells an assembly, whose render has no rows, with its kind and facts; and no scene at all as null', async () => {
+    await fresh(['scene:read']);
+    page.kind = 'assembly';
+    page.facts = ['mates'];
+    host.handleSceneRendered(undefined);
+    page.kind = null;
+    host.handleSceneRendered(undefined);
+    expect(events('scene').map(event => event.data)).toEqual([
+      { filePath: null, kind: 'assembly', facts: ['mates'], complete: true, activeRow: null, rows: [] },
+      null,
+    ]);
+  });
+
+  it('a row with fields of the wrong kind is told with nulls in their place', async () => {
+    await fresh(['scene:read']);
+    const odd = { id: 7, type: { toString: () => 'x' }, name: ['n'], parentId: undefined, sceneShapes: [], ownShapes: [] };
+    host.handleSceneRendered({ rows: [odd as any], filePath: null, complete: false });
+    expect(events('scene')[0].data).toEqual({
+      filePath: null, kind: 'part', facts: ['SCENE-SECRET-fact'], complete: false, activeRow: null,
+      rows: [{ id: null, type: null, name: null, parentId: null }],
+    });
+  });
+});
+
+describe('FramedPanel: data.query, with scene:read', () => {
+  it('asks the provider with the arguments, and answers what it answers', async () => {
+    const { own, token } = await fresh(['scene:read']);
+    page.answer = [{ part: 'p1', outline: [[0, 0], [10, 0]] }];
+    const asked = request(own, token, 'data.query', { provider: '@acme/nest:sheets', args: { fixed: [{ part: 'p1', face: 3 }] } });
+    const bare = request(own, token, 'data.query', { provider: 'flat-patterns' });
+    await settle();
+    expect(page.queries.map(({ id, args }) => ({ id, args }))).toEqual([
+      { id: '@acme/nest:sheets', args: { fixed: [{ part: 'p1', face: 3 }] } },
+      { id: 'flat-patterns', args: undefined },
+    ]);
+    expect(responseTo(asked)).toEqual(envelope({ type: 'response', id: asked, ok: true, result: [{ part: 'p1', outline: [[0, 0], [10, 0]] }] }));
+    expect(responseTo(bare)).toMatchObject({ ok: true });
+    // The answer is a copy: not the page's own object.
+    expect(responseTo(asked).result).not.toBe(page.answer);
+  });
+
+  it('answers failed with the engine\'s sentence when the engine refuses', async () => {
+    const { own, token } = await fresh(['scene:read']);
+    page.answer = () => {
+      throw new Error('There is no provider "nope". There are: flat-patterns.');
+    };
+    const refused = request(own, token, 'data.query', { provider: 'nope' });
+    await settle();
+    expect(responseTo(refused)).toMatchObject({ ok: false, error: { code: 'failed', message: 'There is no provider "nope". There are: flat-patterns.' } });
+    page.answer = () => Promise.reject('not an error');
+    const odd = request(own, token, 'data.query', { provider: 'nope' });
+    await settle();
+    expect(responseTo(odd)).toMatchObject({ ok: false, error: { code: 'failed', message: 'The engine could not answer "nope".' } });
+  });
+
+  it('answers failed for an answer that is not plain data: nothing of the page\'s own crosses', async () => {
+    const { own, token } = await fresh(['scene:read']);
+    for (const answer of [{ run: () => 1 }, { at: new Date(0) }, document.createElement('div'), new (class Shape { id = 1; })(), { n: Number.NaN }]) {
+      page.answer = answer;
+      const asked = request(own, token, 'data.query', { provider: 'flat-patterns' });
+      await settle();
+      expect(responseTo(asked)).toMatchObject({ ok: false, error: { code: 'failed' } });
+    }
+  });
+
+  it('aborts the queries a frame waits on when the panel closes, and when the frame is taken down', async () => {
+    const { own, token } = await fresh(['scene:read']);
+    page.answer = () => new Promise(() => {});
+    request(own, token, 'data.query', { provider: 'flat-patterns' });
+    await settle();
+    expect(page.queries[0].signal?.aborted).toBe(false);
+    panel.setOpen(false);
+    expect(page.queries[0].signal?.aborted).toBe(true);
+    const again = open();
+    request(again, hello(again), 'data.query', { provider: 'flat-patterns' });
+    await settle();
+    expect(page.queries[1].signal?.aborted).toBe(false);
+    // The document replaced: the frame comes down with the panel still open.
+    say(again, envelope({ type: 'hello', api: 1 }));
+    expect(panel.isOpen).toBe(true);
+    expect(page.queries[1].signal?.aborted).toBe(true);
+  });
+
+  it('answers bad-params for a provider or arguments it does not read, and asks nothing', async () => {
+    const { own, token } = await fresh(['scene:read']);
+    const bad: unknown[] = [
+      undefined, 'flat-patterns', {}, { provider: '' }, { provider: 7 }, { provider: 'p'.repeat(129) },
+      { provider: 'flat-patterns', args: { big: 'x'.repeat(FRAME_MAX_ARGS_BYTES) } },
+      { provider: 'flat-patterns', signal: {} },
+    ];
+    for (const [at, params] of bad.entries()) {
+      const asked = request(own, token, 'data.query', params);
+      await settle();
+      expect(responseTo(asked), `row ${at}`).toMatchObject({ ok: false, error: { code: 'bad-params' } });
+    }
+    expect(page.queries).toEqual([]);
+  });
+});
+
+describe('FramedPanel: outputs.open', () => {
+  it('opens the Export dialog on the output, with its arguments, for a panel with no permission', async () => {
+    const { own, token } = await fresh([]);
+    expect(responseTo(request(own, token, 'outputs.open', { id: 'flat-pattern', args: { part: 's1' } }))).toMatchObject({ ok: true, result: null });
+    expect(responseTo(request(own, token, 'outputs.open', { id: '@acme/nest:sheets' }))).toMatchObject({ ok: true });
+    expect(page.outputs).toEqual([{ id: 'flat-pattern', args: { part: 's1' } }, { id: '@acme/nest:sheets', args: undefined }]);
+  });
+
+  it('answers bad-params for an id or arguments it does not read, and opens nothing', async () => {
+    const { own, token } = await fresh([]);
+    const bad: unknown[] = [
+      undefined, {}, { id: '' }, { id: 7 }, { id: 'o'.repeat(129) }, { id: 'flat-pattern', args: 'p1' }, { id: 'flat-pattern', args: ['p1'] },
+      { id: 'flat-pattern', args: null }, { id: 'flat-pattern', args: { big: 'x'.repeat(FRAME_MAX_ARGS_BYTES) } }, { id: 'flat-pattern', format: 'dxf' },
+    ];
+    for (const [at, params] of bad.entries()) {
+      expect(responseTo(request(own, token, 'outputs.open', params)), `row ${at}`).toMatchObject({ ok: false, error: { code: 'bad-params' } });
+    }
+    expect(page.outputs).toEqual([]);
+  });
+});
+
+describe('FramedPanel: the selection, with selection', () => {
+  it('selection.get answers the faces and edges selected, as plain data; selection.clear selects nothing', async () => {
+    const { own, token } = await fresh(['selection']);
+    page.selected = [
+      { shapeId: 's1', sub: { type: 'face', index: 4 } },
+      { shapeId: 's2', sub: { type: 'edge', index: 1 }, instanceId: 'i7' },
+      { shapeId: 's3', sub: { type: 'vertex', index: 0 } },
+    ];
+    expect(responseTo(request(own, token, 'selection.get')).result).toEqual([
+      { shapeId: 's1', sub: { type: 'face', index: 4 }, instanceId: null },
+      { shapeId: 's2', sub: { type: 'edge', index: 1 }, instanceId: 'i7' },
+    ]);
+    expect(responseTo(request(own, token, 'selection.clear'))).toMatchObject({ ok: true, result: null });
+    expect(page.selectionClears).toBe(1);
+    expect(responseTo(request(own, token, 'selection.get', {}))).toMatchObject({ ok: false, error: { code: 'bad-params' } });
+    expect(responseTo(request(own, token, 'selection.clear', { all: true }))).toMatchObject({ ok: false, error: { code: 'bad-params' } });
+    expect(page.selectionClears).toBe(1);
+  });
+
+  it('tells the frame the selection when the user changes it, while the frame lives', async () => {
+    await fresh(['selection']);
+    expect(page.selectionListeners).toHaveLength(1);
+    page.selected = [{ shapeId: 's1', sub: { type: 'face', index: 4 } }];
+    page.selectionListeners.forEach(listener => listener());
+    expect(events('selection')).toEqual([
+      envelope({ type: 'event', name: 'selection', data: [{ shapeId: 's1', sub: { type: 'face', index: 4 }, instanceId: null }] }),
+    ]);
+    panel.setOpen(false);
+    expect(page.selectionListeners).toEqual([]);
+  });
+
+  it('tells what is under the pointer as hover, when it changes: the shape, and of what was hit its type and index only', async () => {
+    await fresh(['selection']);
+    const vertex = { type: 'vertex' as const, index: 3, position: { x: 1, y: 2, z: 3 }, alternates: [{ shapeId: 'other', index: 9 }] };
+    host.handleModelHover('s1', { type: 'face', index: 2 });
+    host.handleModelHover('s1', { type: 'face', index: 2 });
+    host.handleModelHover('s1', vertex);
+    host.handleModelHover(null, null);
+    host.handleModelHover(null, null);
+    expect(events('hover').map(event => event.data)).toEqual([
+      { shapeId: 's1', sub: { type: 'face', index: 2 } },
+      { shapeId: 's1', sub: { type: 'vertex', index: 3 } },
+      { shapeId: null, sub: null },
+    ]);
+  });
+});
+
+describe('FramedPanel: model.highlight, with selection', () => {
+  it('lights the entries, each made of the fields a highlight has, and an empty list clears them', async () => {
+    const { own, token } = await fresh(['selection']);
+    const entries = [
+      { shapeId: 's1', kind: 'face', index: 0 },
+      { shapeId: 's2', kind: 'edge', index: 12, instanceId: 'i7', color: '#e5484d', dim: true },
+      // A shape the scene does not have lights nothing, and is answered as any other.
+      { shapeId: 'no-such-shape', kind: 'face', index: 999999 },
+    ];
+    expect(responseTo(request(own, token, 'model.highlight', { entries }))).toEqual(envelope({ type: 'response', id: ids, ok: true, result: null }));
+    expect(page.draws).toEqual([entries]);
+    expect(responseTo(request(own, token, 'model.highlight', { entries: [] }))).toMatchObject({ ok: true });
+    expect(page.draws[1]).toEqual([]);
+  });
+
+  it('answers bad-params for a field a highlight does not have, and for any other shape, and lights nothing', async () => {
+    const { own, token } = await fresh(['selection']);
+    const good = { shapeId: 's1', kind: 'face', index: 0 };
+    const bad: unknown[] = [
+      undefined, [good], {}, { entries: good }, { entries: [good], more: 1 },
+      { entries: [{ ...good, opacity: 0.5 }] },
+      { entries: [{ ...good, object: {} }] },
+      { entries: [good, 'face'] },
+      { entries: [[good]] },
+      { entries: [{ kind: 'face', index: 0 }] },
+      { entries: [{ ...good, shapeId: '' }] },
+      { entries: [{ ...good, shapeId: 's'.repeat(129) }] },
+      { entries: [{ ...good, kind: 'vertex' }] },
+      { entries: [{ ...good, index: -1 }] },
+      { entries: [{ ...good, index: 1.5 }] },
+      { entries: [{ ...good, index: '0' }] },
+      { entries: [{ ...good, instanceId: 7 }] },
+      { entries: [{ ...good, color: 'red' }] },
+      { entries: [{ ...good, color: 'url(https://elsewhere)' }] },
+      { entries: [{ ...good, dim: 1 }] },
+      { entries: Array.from({ length: FRAME_MAX_HIGHLIGHTS + 1 }, () => good) },
+    ];
+    for (const [at, params] of bad.entries()) {
+      expect(responseTo(request(own, token, 'model.highlight', params)), `row ${at}`).toMatchObject({ ok: false, error: { code: 'bad-params' } });
+    }
+    expect(page.draws).toEqual([]);
+    expect(responseTo(request(own, token, 'model.highlight', { entries: Array.from({ length: FRAME_MAX_HIGHLIGHTS }, () => good) }))).toMatchObject({ ok: true });
+  });
+
+  it('what a frame lit goes out with the frame: the panel closed, and the document replaced with the panel still open', async () => {
+    const { own, token } = await fresh(['selection']);
+    request(own, token, 'model.highlight', { entries: [{ shapeId: 's1', kind: 'face', index: 0 }] });
+    panel.setOpen(false);
+    expect(page.draws.at(-1)).toEqual([]);
+    const again = open();
+    request(again, hello(again), 'model.highlight', { entries: [{ shapeId: 's1', kind: 'face', index: 0 }] });
+    forget();
+    say(again, envelope({ type: 'hello', api: 1 }));
+    expect(panel.isOpen).toBe(true);
+    expect(page.draws).toEqual([[]]);
+    // A frame that lit nothing clears nothing: another panel's light stays.
+    hidden(ref('left')) || ref<HTMLButtonElement>('left-reload').click();
+    hello(listen());
+    forget();
+    say(frame()!.contentWindow, envelope({ type: 'hello', api: 1 }));
+    expect(page.draws).toEqual([]);
+  });
+});
+
+describe('FramedPanel: a pick, with selection', () => {
+  it('model.pick arms a pick under the panel\'s name and answers its number; clicks come as pick, of what was hit the type and index only', async () => {
+    const { own, token } = await fresh(['selection']);
+    expect(responseTo(request(own, token, 'model.pick', { hint: '  Click\n a\tface \u0007 to lay flat ' })).result).toEqual({ pick: 1 });
+    expect(host.isPicking).toBe(true);
+    expect(pickHint()!.textContent).toBe('Sheets: Click a face to lay flat');
+    host.handleClick('s1', { type: 'face', index: 3 });
+    host.handleClick('s2', { type: 'vertex', index: 1, position: { x: 1, y: 2, z: 3 } });
+    host.handleClick(null, null);
+    expect(events('pick').map(event => event.data)).toEqual([
+      { pick: 1, shapeId: 's1', sub: { type: 'face', index: 3 } },
+      { pick: 1, shapeId: 's2', sub: { type: 'vertex', index: 1 } },
+      { pick: 1, shapeId: null, sub: null },
+    ]);
+    // The pick stays armed over a click.
+    expect(host.isPicking).toBe(true);
+  });
+
+  it('cuts the hint to its limit, and refuses one that is not a line of text', async () => {
+    const { own, token } = await fresh(['selection']);
+    request(own, token, 'model.pick', { hint: 'x'.repeat(FRAME_HINT_MAX_CHARS + 300) });
+    expect(pickHint()!.textContent).toBe(`Sheets: ${'x'.repeat(FRAME_HINT_MAX_CHARS)}`);
+    request(own, token, 'model.endPick', { pick: 1 });
+    forget();
+    for (const [at, params] of [undefined, {}, { hint: '' }, { hint: ' \n\t ' }, { hint: 7 }, { hint: ['Click'] }, { hint: 'Click', html: '<b>' }].entries()) {
+      expect(responseTo(request(own, token, 'model.pick', params)), `row ${at}`).toMatchObject({ ok: false, error: { code: 'bad-params' } });
+    }
+    expect(page.picksStarted).toBe(0);
+    expect(host.isPicking).toBe(false);
+  });
+
+  it('Esc ends the pick and the frame is told pick-cancelled; clicks after it are not the frame\'s', async () => {
+    const { own, token } = await fresh(['selection']);
+    request(own, token, 'model.pick', { hint: 'Click a face' });
+    escape();
+    expect(host.isPicking).toBe(false);
+    expect(events('pick-cancelled')).toEqual([envelope({ type: 'event', name: 'pick-cancelled', data: { pick: 1 } })]);
+    host.handleClick('s1', { type: 'face', index: 3 });
+    expect(events('pick')).toEqual([]);
+    // Ending a pick that ended already is answered, and does nothing.
+    expect(responseTo(request(own, token, 'model.endPick', { pick: 1 }))).toMatchObject({ ok: true });
+  });
+
+  it('model.endPick ends the frame\'s pick, and refuses a number the frame was never given', async () => {
+    const { own, token } = await fresh(['selection']);
+    request(own, token, 'model.pick', { hint: 'Click a face' });
+    for (const [at, params] of [undefined, {}, { pick: 2 }, { pick: 0 }, { pick: -1 }, { pick: '1' }, { pick: 1.5 }, { pick: 1, all: true }].entries()) {
+      expect(responseTo(request(own, token, 'model.endPick', params)), `row ${at}`).toMatchObject({ ok: false, error: { code: 'bad-params' } });
+    }
+    expect(host.isPicking).toBe(true);
+    expect(responseTo(request(own, token, 'model.endPick', { pick: 1 }))).toMatchObject({ ok: true, result: null });
+    expect(host.isPicking).toBe(false);
+    expect(pickHint()!.classList.contains('hidden')).toBe(true);
+    expect(events('pick-cancelled')).toEqual([]);
+    expect(responseTo(request(own, token, 'model.endPick', { pick: 1 }))).toMatchObject({ ok: true });
+    expect(page.picksEnded).toBe(1);
+  });
+
+  it('one pick a frame: a second model.pick ends the first, and the clicks are the second\'s', async () => {
+    const { own, token } = await fresh(['selection']);
+    request(own, token, 'model.pick', { hint: 'One' });
+    expect(responseTo(request(own, token, 'model.pick', { hint: 'Two' })).result).toEqual({ pick: 2 });
+    expect(page.picksEnded).toBe(1);
+    expect(pickHint()!.textContent).toBe('Sheets: Two');
+    host.handleClick('s1', { type: 'face', index: 3 });
+    expect(events('pick').map(event => event.data.pick)).toEqual([2]);
+    // Ending the first again leaves the second armed.
+    expect(responseTo(request(own, token, 'model.endPick', { pick: 1 }))).toMatchObject({ ok: true });
+    expect(host.isPicking).toBe(true);
+  });
+
+  it('the pick ends with the frame: the panel closed, the document replaced, the page reloaded after no hello', async () => {
+    const { own, token } = await fresh(['selection']);
+    request(own, token, 'model.pick', { hint: 'Click a face' });
+    panel.setOpen(false);
+    expect(host.isPicking).toBe(false);
+    expect(page.picksEnded).toBe(1);
+
+    const second = open();
+    request(second, hello(second), 'model.pick', { hint: 'Click a face' });
+    expect(host.isPicking).toBe(true);
+    say(second, envelope({ type: 'hello', api: 1 }));
+    expect(panel.isOpen).toBe(true);
+    expect(frame()).toBeNull();
+    expect(host.isPicking).toBe(false);
+    // What the dead frame's pick would have said goes nowhere.
+    host.handleClick('s1', { type: 'face', index: 3 });
+    escape();
+
+    ref<HTMLButtonElement>('left-reload').click();
+    const third = listen();
+    request(third, hello(third), 'model.pick', { hint: 'Click a face' });
+    expect(host.isPicking).toBe(true);
+    panel.dispose();
+    expect(host.isPicking).toBe(false);
+    expect(sent.filter(message => message.type === 'event')).toEqual([]);
+  });
+
+  it('another panel\'s pick takes the clicks: the frame is told pick-cancelled, and hears no more clicks', async () => {
+    const { own, token } = await fresh(['selection']);
+    let other: any;
+    host.register({ id: 'steps', title: 'Steps', slot: 'bottom' }, {
+      mount: (context) => {
+        other = context;
+        return {};
+      },
+    });
+    request(own, token, 'model.pick', { hint: 'Click a face' });
+    const theirs = vi.fn();
+    other.model.pick({ hint: 'Theirs', onPick: theirs });
+    expect(events('pick-cancelled').map(event => event.data)).toEqual([{ pick: 1 }]);
+    host.handleClick('s1', { type: 'face', index: 3 });
+    expect(theirs).toHaveBeenCalledTimes(1);
+    expect(events('pick')).toEqual([]);
+    // The frame ending its ended pick leaves the other panel's armed.
+    expect(responseTo(request(own, token, 'model.endPick', { pick: 1 }))).toMatchObject({ ok: true });
+    expect(host.isPicking).toBe(true);
+    panel.setOpen(false);
+    expect(host.isPicking).toBe(true);
+  });
+});
+
+describe('FramedPanel: the session values follow the file on screen', () => {
+  it('tells the frame session when a render brings another file\'s values, and nothing while the file stays', async () => {
+    const { own, token } = await fresh([]);
+    host.handleSceneRendered(RENDER);
+    request(own, token, 'session.set', { key: 'zoom', value: 2 });
+    host.handleSceneRendered(RENDER);
+    expect(events('session')).toEqual([]);
+    page.file = '/ws/other.fluid.js';
+    host.handleSceneRendered({ ...RENDER, filePath: page.file });
+    expect(events('session')).toEqual([envelope({ type: 'event', name: 'session', data: { sessionValues: {} } })]);
+    // What the frame sets now is the new file's, and it holds it already.
+    request(own, token, 'session.set', { key: 'zoom', value: 5 });
+    host.handleSceneRendered({ ...RENDER, filePath: page.file });
+    expect(events('session')).toHaveLength(1);
+    page.file = RENDER.filePath;
+    host.handleSceneRendered(RENDER);
+    expect(events('session').map(event => event.data)).toEqual([{ sessionValues: {} }, { sessionValues: { zoom: 2 } }]);
+    // A panel with no permission is told its own values, and nothing of the render.
+    expect(events('scene')).toEqual([]);
+    expect(JSON.stringify(sent)).not.toContain('SCENE-SECRET');
+  });
+});
+
 describe('FramedPanel: the page\'s errors', () => {
   it('shows what the frame reported as a badge in the title bar, as text, and starts clean on a new frame', () => {
     const own = open();
@@ -661,17 +1404,15 @@ describe('the frame bridge', () => {
       'selection.get': 'selection', 'selection.clear': 'selection', 'model.highlight': 'selection', 'model.pick': 'selection', 'model.endPick': 'selection',
     });
     expect(Object.fromEntries(Object.entries(FRAME_EVENTS).map(([name, gate]) => [name, gate.permission]))).toEqual({
-      show: null, layout: null, theme: null, command: null, state: null,
+      show: null, layout: null, theme: null, command: null, state: null, session: null,
       scene: 'scene:read', 'active-row': 'scene:read',
       selection: 'selection', hover: 'selection', pick: 'selection', 'pick-cancelled': 'selection',
     });
     // No prototype: a name like "constructor" finds no row.
     expect('constructor' in FRAME_METHODS).toBe(false);
     expect('toString' in FRAME_EVENTS).toBe(false);
-    // Every handler answers a row of the table.
-    for (const method of Object.keys(FramedPanel.HANDLERS)) {
-      expect(Object.hasOwn(FRAME_METHODS, method), method).toBe(true);
-    }
+    // Every handler answers a row of the table, and every row has its handler.
+    expect(Object.keys(FramedPanel.HANDLERS).sort()).toEqual(Object.keys(FRAME_METHODS).sort());
   });
 });
 

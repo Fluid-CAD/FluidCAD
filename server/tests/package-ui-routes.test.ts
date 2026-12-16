@@ -195,7 +195,8 @@ describe('GET /api/package-ui/@scope/name/<version>/<path>: a pinned package\'s 
     const page = await request(kit('sheets.html'));
     expect(page.status).toBe(200);
     expect(page.headers['content-type']).toBe('text/html; charset=utf-8');
-    expect(page.text).toBe(`<!doctype html><script>${HtmlDocuments.script('bridge.js')}</script>${PAGE.slice('<!doctype html>'.length)}`);
+    // The bridge, then the panel client, then the page as it was.
+    expect(page.text).toBe(`<!doctype html><script>${HtmlDocuments.script('bridge.js')}</script><script>${HtmlDocuments.script('panel-client.js')}</script>${PAGE.slice('<!doctype html>'.length)}`);
     expectIsolated(page, kitBase(), 'page');
     // No allow-same-origin: the page's origin is opaque.
     expect(page.headers['content-security-policy']).not.toContain('allow-same-origin');
@@ -480,7 +481,7 @@ describe('GET /api/package-ui/workspace/<path>: the open workspace\'s own packag
     await serve();
     const page = await request('/api/package-ui/workspace/teeth.html');
     expect(page.status).toBe(200);
-    expect(page.text.startsWith(`<!doctype html><script>${HtmlDocuments.script('bridge.js')}</script>`)).toBe(true);
+    expect(page.text.startsWith(`<!doctype html><script>${HtmlDocuments.script('bridge.js')}</script><script>${HtmlDocuments.script('panel-client.js')}</script>`)).toBe(true);
     expectIsolated(page, base(), 'page');
     expectNoCors(page, 'page');
     const script = await request('/api/package-ui/workspace/teeth.js');

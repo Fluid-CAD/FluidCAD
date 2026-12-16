@@ -1,6 +1,6 @@
 import type { FlatBendView, FlatPatternView } from '../../api';
 import { ScrollEdgeFade } from '../../ui/scroll-edge-fade';
-import { DrawingView } from '../../workspace/kit/drawing-view';
+import { DrawingView } from './drawing-view';
 import type { PanelSpec, PanelSurface } from '../../workspace/panel';
 import { FIT_PADDING, FLAT_COLORS, FlatSvg, type FlatRegion } from './flat-svg';
 

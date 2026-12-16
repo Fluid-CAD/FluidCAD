@@ -1,5 +1,5 @@
 import type { FlatBendView, FlatPatternView, FlatPoint } from '../../api';
-import { DrawingView, type DrawingBox, type DrawingPadding, type DrawingRegion } from '../../workspace/kit/drawing-view';
+import { DrawingView, type DrawingBox, type DrawingPadding, type DrawingRegion } from './drawing-view';
 
 /** A region of the flat the panes light up together: a wall or a bend, by its id. */
 export type FlatRegion = { kind: 'wall' | 'bend'; id: number };

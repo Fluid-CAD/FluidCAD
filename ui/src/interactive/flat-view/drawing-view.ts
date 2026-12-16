@@ -28,9 +28,10 @@ export type DrawingViewOptions = {
 
 /**
  * A flat drawing in an element, to look at: pan by dragging, zoom with the
- * wheel about the pointer, fit. It puts an `<svg>` in its host, which is to
- * be positioned and to clip what overflows, under whatever else the host
- * holds.
+ * wheel about the pointer, fit. The flat pane's drawing (`FlatViewPane`),
+ * with nothing of sheet metal in it: what it draws is the pane's. It puts an
+ * `<svg>` in its host, which is to be positioned and to clip what overflows,
+ * under whatever else the host holds.
  *
  * Two layers: the geometry (`[data-ref="geometry"]`), markup in the
  * drawing's unit, whose strokes are to carry

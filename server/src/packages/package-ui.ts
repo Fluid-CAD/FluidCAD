@@ -1,6 +1,8 @@
 import fs from 'fs';
 import path from 'path';
 import { HtmlDocuments } from '../html-view/html-document.ts';
+import { PanelKit } from '../html-view/panel-kit.ts';
+import { PackageContributions } from './package-contributions.ts';
 import { PackageLayout } from './package-manifest.ts';
 import { PackageName } from './package-name.ts';
 import { PanelCatalog, type PanelPages } from './panel-catalog.ts';
@@ -42,7 +44,10 @@ const DOCUMENT_TYPE = 'text/html; charset=utf-8';
  * - only the types a `ui/` folder may hold and a page may load;
  * - only a file whose real path, links resolved, is inside the package's
  *   real `ui/` folder, itself inside the package (for the workspace's own:
- *   inside the workspace), and that is within the size pack allows.
+ *   inside the workspace), and that is within the size pack allows;
+ * - but under `_fluidcad/`, a name that is FluidCAD's in every package,
+ *   only the panel kit's files (`PanelKit`), never the package's own: the
+ *   page of any package the rules above serve finds them beside its own.
  */
 export class PackageUi {
   /**
@@ -112,6 +117,9 @@ export class PackageUi {
       return { status: 404, code: 'unusable', error: pages.problem };
     }
     const packagePath = [PackageLayout.UI, ...segments].join('/');
+    if (PackageContributions.isReservedUiPath(packagePath)) {
+      return PackageUi.kit(segments, packagePath);
+    }
     const shipped = pages.files !== null
       ? pages.files.includes(packagePath)
       // What pack would ship of a workspace's `ui/`: no dot-entry, nothing under node_modules.
@@ -151,6 +159,25 @@ export class PackageUi {
       return { status: 413, code: 'too-large', error: PackageLayout.describeUiFileTooLarge(packagePath, stat.size) };
     }
     return { file: real, packagePath, type, document };
+  }
+
+  /**
+   * A file of the panel kit, which FluidCAD lends every package's page under
+   * `_fluidcad/`: the reserved name wins over anything the package holds by
+   * it. A name the kit does not have is not found, and so is the kit in a
+   * build that lacks it.
+   */
+  private static kit(segments: readonly string[], packagePath: string): PackageUiFile | PackageUiRefusal {
+    const name = segments.length === 2 && segments[0] === PanelKit.DIR ? segments[1] : null;
+    if (name === null || !PanelKit.FILES.includes(name)) {
+      return { status: 404, code: 'not-found', error: `FluidCAD lends a panel's page ${PanelKit.FILES.map((file) => `${PanelKit.DIR}/${file}`).join(', ')} and nothing else under ${PanelKit.DIR}/.` };
+    }
+    const file = PanelKit.file(name);
+    const type = HtmlDocuments.fileType(name);
+    if (file === null || type === null) {
+      return { status: 404, code: 'not-found', error: `This FluidCAD's build is missing ${PanelKit.DIR}/${name}.` };
+    }
+    return { file, packagePath, type, document: false };
   }
 
   /** A refusal for a path that is not one of plain segments, else null. */

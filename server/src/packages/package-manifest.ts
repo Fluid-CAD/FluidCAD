@@ -267,6 +267,9 @@ export type PackageContents = {
  * scripts are page code, not modules: nothing in the three folders may
  * import one (`outside-layout`), and they export nothing. A file of another
  * type is `ui-file`, and a file or the folder over its cap `ui-too-large`.
+ * Nothing directly in it may be named `_fluidcad`, in any case
+ * ({@link UI_RESERVED}): every page finds the files FluidCAD lends it
+ * there, so a package's own would never be served (`ui-file`).
  *
  * Node builtins and import-free siblings only (the type imports vanish at
  * compile time): `package-fields.ts`, which the plain-JS CLI imports
@@ -306,6 +309,8 @@ export class PackageLayout {
 
   /** The optional folder of panel pages and the files they load, never a module. */
   static readonly UI = PackageContributions.UI_FOLDER;
+  /** The name directly under `ui/` that is FluidCAD's (`PackageContributions.UI_RESERVED`): a package ships nothing by it. */
+  static readonly UI_RESERVED = PackageContributions.UI_RESERVED;
   /**
    * A file `ui/` may hold, by its extension: a page, and the types a page's
    * files are served as (`FILE_TYPES` in `html-view/html-document.ts`).
@@ -504,6 +509,28 @@ export class PackageLayout {
     const out: string[] = [];
     PackageLayout.walk(path.join(workspacePath, PackageLayout.UI), PackageLayout.UI, out);
     return out.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  }
+
+  /**
+   * The workspace path of what the workspace's `ui/` holds directly under
+   * {@link UI_RESERVED}, a file or a folder, in any case (`ui/_FluidCAD`);
+   * null when it holds nothing by that name, or there is no `ui/`.
+   */
+  static reservedUiEntry(workspacePath: string): string | null {
+    let names: string[];
+    try {
+      names = fs.readdirSync(path.join(workspacePath, PackageLayout.UI));
+    } catch {
+      return null;
+    }
+    const name = names.find((entry) => entry.toLowerCase() === PackageLayout.UI_RESERVED);
+    return name === undefined ? null : `${PackageLayout.UI}/${name}`;
+  }
+
+  /** The `ui-file` sentence for {@link UI_RESERVED}: the name is FluidCAD's. */
+  static describeUiReserved(packagePath: string): string {
+    return `${packagePath} can't ship: ${PackageLayout.UI}/${PackageLayout.UI_RESERVED} is FluidCAD's, where every panel's page ` +
+      `finds the files FluidCAD lends it (its stylesheet, ${PackageLayout.UI}/${PackageLayout.UI_RESERVED}/panel-kit.css). Rename it.`;
   }
 
   /** The `ui-file` sentence: a file in `ui/` of a type a page cannot load. */

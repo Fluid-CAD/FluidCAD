@@ -18,8 +18,13 @@ import type { SceneObjectRender, SubSelection } from '../types';
  * - `split`: beside the model, under it on a narrow window, a splitter between.
  * - `bottom`: a strip centred over the bottom of the scene, as wide as its
  *   content; it takes no room from the model.
+ * - `full`: in the model's place, filling the viewport. The scene is hidden
+ *   meanwhile, not taken down, so the model does not rebuild on the way
+ *   back. A document's tab opens and closes it (`PanelHost.openForDocument`:
+ *   an `.html` page), so it has no close button and nothing of it is
+ *   remembered. A panel open in `split` stays beside it.
  */
-export type PanelSlot = 'split' | 'bottom';
+export type PanelSlot = 'split' | 'bottom' | 'full';
 
 /** The kinds of scene a panel can apply to. */
 export type PanelSceneKind = 'part' | 'assembly';
@@ -79,7 +84,8 @@ export type PanelSpec = {
   splitterTitle?: string;
   /**
    * `bar` (the default): a title bar with the title, the panel's header, its
-   * buttons and a close button over the body. `none`: the body alone, for a
+   * buttons and a close button (none in the `full` slot, whose tab closes
+   * it) over the body. `none`: the body alone, for a
    * panel that draws all of itself and closes itself ({@link PanelContext.close});
    * it declares no {@link commands}.
    */
@@ -88,6 +94,7 @@ export type PanelSpec = {
    * Whether the host keeps the panel's memory per workspace: if it is open,
    * where the splitter sits, its {@link PanelContext.state}. Default true.
    * False: nothing outlives the page, and the panel opens only when asked.
+   * A panel of the `full` slot is never remembered: its tab opens it.
    */
   remember?: boolean;
 };
@@ -253,8 +260,9 @@ export interface PanelContext extends PanelSurface {
 }
 
 /**
- * What a panel opened for a document is shown with when the page gives
- * nothing else (`PanelHost.openForDocument`): the file whose tab is active.
+ * What a panel opened for a document's tab is shown with when the page
+ * gives nothing else (`PanelHost.openForDocument`): the file whose tab is
+ * active.
  */
 export type PanelDocumentArgs = { document: string };
 

@@ -881,12 +881,15 @@ export type UIEditorCapabilitiesMessage = {
 
 
 /**
- * A workspace file changed on disk outside the page. The in-page editor
- * reloads the file's model when it has no unsaved changes, and flags a
- * conflict when it does — without this, an agent writing through MCP or a
- * `git checkout` would be silently overwritten by the next save.
+ * A workspace file changed on disk. The in-page editor reloads the file's
+ * model when it has no unsaved changes, and flags a conflict when it does —
+ * without this, an agent writing through MCP or a `git checkout` would be
+ * silently overwritten by the next save.
  *
- * Never emitted for the page's own writes through `/api/files/write`.
+ * Emitted for every change the watcher sees, the page's own writes through
+ * `/api/files/write` included: the editor drops one no newer than what it
+ * last wrote (`mtimeMs`), and a page showing the file as an HTML view (an
+ * `.html` tab, a file an agent showed) loads it again.
  */
 export type UIFileEventMessage = {
   type: 'file-added' | 'file-changed' | 'file-removed';
@@ -901,9 +904,10 @@ export type UIFileEventMessage = {
 
 /**
  * An HTML view was shown, or replaced in place under its id
- * (`POST /api/html-view`, plan 2.9). The page lists it in its Page panel and,
- * with `reveal`, opens the panel on it — without taking the keyboard. A
- * replaced view the panel shows loads again. The document itself is at
+ * (`POST /api/html-view`, plan 2.9). The page lists an agent's view in its
+ * Page panel and, with `reveal`, opens the panel on it — without taking the
+ * keyboard. A replaced view a panel shows loads again. A file tab's view
+ * (`tab`) is that tab's page alone. The document itself is at
  * `/api/html-view/<id>/`, served isolated; nothing of it travels here.
  * UI-only — no editor host receives it.
  */
@@ -920,12 +924,15 @@ export type UIHtmlViewMessage = {
   path?: string;
   absPath?: string;
   updatedAt: number;
+  /** Shown for a page's `.html` file tab, not by an agent: no Page panel lists it. */
+  tab?: true;
 };
 
 /**
  * An HTML view is gone (`DELETE /api/html-view/:id`, or the oldest let go to
  * make room): the Page panel drops it, and shows another or closes when it
- * was the one on screen. UI-only.
+ * was the one on screen; a file tab whose view it was asks for its file
+ * again. UI-only.
  */
 export type UIHtmlViewClosedMessage = {
   type: 'html-view-closed';

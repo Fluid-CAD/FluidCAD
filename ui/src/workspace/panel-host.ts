@@ -95,23 +95,12 @@ type PanelCause = 'user' | 'scene' | 'document';
  */
 export type PanelDocumentKind = { readonly panel?: string };
 
-/** The document whose tab is active, and what the host did for it. */
+/** The document whose tab is active, holding its kind's panel open in the `full` slot. */
 type HeldDocument = {
   /** The file, as its tab names it. */
   path: string;
   /** Its kind's panel. */
   entry: HostedPanel;
-  /**
-   * The panel was closed when the file was entered, so the document is what
-   * holds it open: leaving closes it again, and while the file stays active
-   * a render that takes it away brings it back with a scene it applies to.
-   * Nothing of it is remembered in the workspace: the tab is what opens it.
-   */
-  owns: boolean;
-  /** The user closed the panel while the file stayed active: activating the file again does not reopen it. */
-  dismissed: boolean;
-  /** The panel the document's took the slot from, which leaving puts back. */
-  displaced: HostedPanel | null;
   /** What the panel was opened with. */
   args: unknown;
 };
@@ -144,6 +133,22 @@ const BOTTOM_SEAT = 'bottom-[calc(var(--fluidcad-scene-bottom,0px)+var(--fluidca
   + 'max-lg:bottom-[calc(var(--fluidcad-scene-bottom,0px)+var(--fluidcad-animation-bottom,68px))] '
   + 'left-[calc(50%+(var(--fluidcad-scene-left,0px)-var(--fluidcad-scene-right,0px))/2)] -translate-x-1/2 z-[115] '
   + 'w-max max-w-[calc(100%-var(--fluidcad-scene-left,0px)-var(--fluidcad-scene-right,0px)-1rem)]';
+/**
+ * The full slot's seat: the model's area, all in CSS so it follows the
+ * variables without a layout pass. Under the toolbars; from the left edge
+ * the docked panel column starts at (`--fluidcad-panel-left`: past the
+ * rail's gutter, the code column and the project Parameters column, so the
+ * code shows beside the page and a floating rail stays clickable); to the
+ * split panel and its splitter on the right, or above it stacked. Over every
+ * layer the scene's own overlays sit in (the History column, the view
+ * settings, the bottom slot: z 99 to 116), under the toolbars' menus and the
+ * dialogs. The readouts drawn higher than that over the scene step back while
+ * it is open (`[data-scene-overlay]`, styles.css).
+ */
+const FULL_SEAT = 'top-[var(--fluidcad-chrome-top,104px)] left-[var(--fluidcad-panel-left,0px)] '
+  + 'right-[var(--fluidcad-scene-right,0px)] bottom-[var(--fluidcad-scene-bottom,0px)] z-[119]';
+/** Set on the container, to the panel's id, while a panel holds the full slot: what styles.css hides the scene's readouts by. */
+const FULL_FLAG = 'panelFull';
 
 /**
  * The workspace's panels (`docs/workspace-panels-plan.md`, phase 1): each
@@ -161,6 +166,12 @@ const BOTTOM_SEAT = 'bottom-[calc(var(--fluidcad-scene-bottom,0px)+var(--fluidca
  * ({@link seatBottom}). It takes no room: the scene keeps its size and the
  * model is not framed again. A bottom panel is opened on something
  * ({@link PanelHandle.open}).
+ *
+ * The `full` slot puts one panel in the model's place, a document tab's
+ * content ({@link openForDocument}): the scene is hidden, not taken down,
+ * so the model does not rebuild when the panel goes, and nothing about it
+ * is laid out again or framed again either way. A panel open in the split
+ * slot stays beside it. Nothing of a full panel is remembered.
  *
  * One panel holds a slot at a time: opening another closes it. The slots
  * are independent of each other.
@@ -195,10 +206,10 @@ const BOTTOM_SEAT = 'bottom-[calc(var(--fluidcad-scene-bottom,0px)+var(--fluidca
  * With the page's commands ({@link PanelHostEnv.commands}) a panel's title
  * bar buttons are commands, offered while it is open and removed with it.
  *
- * A document's tab opens its kind's panel ({@link openForDocument}) and
- * leaving the tab closes it again ({@link leaveDocument}): the tab, not the
- * workspace's memory, holds such a panel open, and one the user closes
- * stays closed until the file is opened again.
+ * A document's tab shows its kind's panel in the full slot
+ * ({@link openForDocument}) and leaving the tab closes it again
+ * ({@link leaveDocument}): the tab, not the workspace's memory, holds such
+ * a panel open.
  */
 export class PanelHost {
   private readonly entries: HostedPanel[] = [];
@@ -232,6 +243,8 @@ export class PanelHost {
     env.container.appendChild(this.splitter);
     this.hint = document.createElement('div');
     this.hint.dataset.ref = 'panel-pick-hint';
+    // Over the scene, above a full panel's layer: it steps back while one is open.
+    this.hint.dataset.sceneOverlay = '';
     this.hint.className = 'absolute top-[calc(var(--fluidcad-chrome-top,104px)+12px)] z-[150] hidden -translate-x-1/2 '
       + 'panel-bg border border-primary/40 rounded-full px-4 py-1.5 text-xs text-base-content/85 shadow pointer-events-none';
     env.container.appendChild(this.hint);
@@ -246,10 +259,17 @@ export class PanelHost {
       throw new Error(`A panel "${spec.id}" is already registered.`);
     }
     const entry = new HostedPanel(this, this.env.container, spec, this.env.commands);
+    const root = entry.frame.root;
     if (spec.slot === 'bottom') {
-      PanelHost.seatBottom(entry.frame.root);
+      PanelHost.seatBottom(root);
+    } else if (spec.slot === 'full') {
+      root.classList.add(...FULL_SEAT.split(' '));
+      // Opaque, in the model's place: nothing under it reads through.
+      if (root.classList.contains('panel-bg')) {
+        root.classList.replace('panel-bg', 'bg-base-100');
+      }
     } else {
-      entry.frame.root.classList.add(SPLIT_SEAT);
+      root.classList.add(SPLIT_SEAT);
     }
     this.entries.push(entry);
     entry.instance = module.mount(entry.context());
@@ -328,7 +348,7 @@ export class PanelHost {
     }
     for (const entry of this.entries) {
       const applies = this.applies(entry);
-      const held = this.heldByDocument(entry);
+      const held = this.document?.entry === entry;
       if (entry.opened && !applies) {
         this.setOpen(entry, false, undefined, 'scene');
         // The scene took it away, not the user: it stays open in the
@@ -340,9 +360,7 @@ export class PanelHost {
       }
       entry.instance.onSceneRendered?.(render);
       const wanted = held || (entry.memory.open && entry.memoryKey !== null);
-      // A document's panel keeps its slot while its file is active: one
-      // remembered open waits until the file is left.
-      if (!entry.opened && applies && wanted && !this.slotHeldByDocument(entry)) {
+      if (!entry.opened && applies && wanted) {
         this.setOpen(entry, true, held ? this.document?.args : undefined, 'scene');
       }
       this.blockLauncher(entry);
@@ -351,102 +369,55 @@ export class PanelHost {
 
   /**
    * A document's tab became active (`kind`, the file's kind, names the panel
-   * it opens): the kind's panel opens, if it is one of the host's, with
-   * `args` (default {@link PanelDocumentArgs}), and the document entered
-   * before is left. Activated again while it stays active — its tab clicked
-   * again — the panel is told the new arguments; one the user closed in the
-   * meantime stays closed until the file is left and opened again.
+   * it shows): the kind's panel opens in the full slot, in the model's
+   * place, with `args` (default {@link PanelDocumentArgs}), and the document
+   * entered before is left. From one document of the kind to the next the
+   * panel stays open and is told the new file. Activated again while it
+   * stays active — its tab clicked again, its code shown — the panel is told
+   * only what is new, and opened again if it was closed meanwhile.
    *
-   * The document holds its panel only while its file is active: nothing of
-   * it is remembered in the workspace, a render that takes it away brings it
-   * back with a scene it applies to, and a panel remembered open in the same
-   * slot waits until the file is left. A panel that was open already is the
-   * user's, and stays open when the file is left; so is one the page opens
-   * again through its handle while the file is active (the user's Quick
-   * Find, an agent's page shown in it).
+   * The tab holds the panel open while its file is active: leaving closes
+   * it, nothing of it is remembered in the workspace, and a render that
+   * takes it away brings it back with a scene it applies to. Panels of the
+   * other slots are not a document's: the split slot's stays where it is.
    *
-   * Returns whether the kind's panel is one of the host's: when not (the
-   * Parameters column, which is the page's own), the page opens it.
+   * Returns whether the kind's panel is one of the host's, of the full slot:
+   * when not (the Parameters column, which is the page's own), the page
+   * opens it — and the document entered before is left all the same.
    */
   openForDocument(kind: PanelDocumentKind, absPath: string, args?: unknown): boolean {
-    const entry = kind.panel === undefined ? undefined : this.entries.find(candidate => candidate.spec.id === kind.panel);
+    const entry = kind.panel === undefined
+      ? undefined
+      : this.entries.find(candidate => candidate.spec.id === kind.panel && candidate.spec.slot === 'full');
     const held = this.document;
-    if (held && entry && held.entry === entry && held.path === absPath) {
-      // The same file again: told anything new, or opened again if a render
-      // took it away — never against the user's close.
-      if (!held.dismissed && (args !== undefined || !entry.opened)) {
-        if (args !== undefined) {
-          held.args = args;
-        }
-        this.open(entry, held.args, 'document');
-      }
+    if (!entry || (held && held.entry !== entry)) {
+      this.leaveDocument();
+    }
+    if (!entry) {
+      return false;
+    }
+    const same = held !== null && held.entry === entry && held.path === absPath ? held : null;
+    if (same && args === undefined && entry.opened) {
+      // Its tab clicked again, as it is: nothing new to tell.
       return true;
     }
-    // Another document: the last one's panel makes way, and the panel it
-    // took the slot from waits to see whether this one's takes it too.
-    const waiting = this.leave(false);
-    if (entry) {
-      const shown: PanelDocumentArgs = { document: absPath };
-      this.document = { path: absPath, entry, owns: !entry.opened, dismissed: false, displaced: null, args: args ?? shown };
-      this.open(entry, this.document.args, 'document');
-    }
-    if (waiting) {
-      const now = this.document;
-      if (now && now.owns && now.entry.opened && now.entry.spec.slot === waiting.spec.slot) {
-        now.displaced ??= waiting;
-      } else {
-        this.setOpen(waiting, true, undefined, 'document');
-      }
-    }
-    return entry !== undefined;
+    const shown: PanelDocumentArgs = { document: absPath };
+    this.document = { path: absPath, entry, args: args ?? same?.args ?? shown };
+    this.open(entry, this.document.args, 'document');
+    return true;
   }
 
   /**
    * The document's tab is no longer active (another tab is, or none): the
-   * panel it opened closes and the panel it took the slot from comes back.
-   * A panel the user closed or opened by hand meanwhile is left as it is.
+   * panel it opened closes, and the model is back in its place.
    */
   leaveDocument(): void {
-    this.leave(true);
-  }
-
-  /**
-   * Leave the document entered, if any. Returns the panel it took the slot
-   * from, when `restore` is false and that panel is to come back: the caller
-   * decides.
-   */
-  private leave(restore: boolean): HostedPanel | null {
     const held = this.document;
     if (!held) {
-      return null;
-    }
-    const owned = this.heldByDocument(held.entry);
-    if (owned && held.entry.opened) {
-      // Closed while still held, so the workspace's memory of it stays as it was.
-      this.setOpen(held.entry, false, undefined, 'document');
+      return;
     }
     this.document = null;
-    const displaced = held.displaced;
-    if (!owned || !displaced || !this.entries.includes(displaced) || displaced.opened) {
-      return null;
-    }
-    if (restore) {
-      this.setOpen(displaced, true, undefined, 'document');
-      return null;
-    }
-    return displaced;
-  }
-
-  /** Whether the active document holds the panel open: it opened it, and the user has not closed it since. */
-  private heldByDocument(entry: HostedPanel): boolean {
-    const held = this.document;
-    return held !== null && held.entry === entry && held.owns && !held.dismissed;
-  }
-
-  /** Whether another panel holds `entry`'s slot for the active document. */
-  private slotHeldByDocument(entry: HostedPanel): boolean {
-    const holder = this.document?.entry;
-    return holder !== undefined && holder !== entry && holder.opened && holder.spec.slot === entry.spec.slot && this.heldByDocument(holder);
+    this.setOpen(held.entry, false, undefined, 'document');
   }
 
   /**
@@ -528,22 +499,6 @@ export class PanelHost {
 
   /** @internal */
   open(entry: HostedPanel, args: unknown, cause: PanelCause = 'user'): void {
-    const held = this.document;
-    if (cause === 'user' && held?.entry === entry && this.heldByDocument(entry)) {
-      // Opened by the user, or by the page for the user (an agent's page
-      // shown in it), while a document's tab holds it: the panel is the
-      // user's now, and stays open — on what it shows — when the file is
-      // left. Remembered as if opened by hand: open, and the panel it took
-      // the slot from closed, not to come back.
-      held.owns = false;
-      if (held.displaced) {
-        this.remember(held.displaced, { open: false });
-        held.displaced = null;
-      }
-      if (entry.opened) {
-        this.remember(entry, { open: true });
-      }
-    }
     if (!entry.opened) {
       this.setOpen(entry, true, args, cause);
       return;
@@ -561,28 +516,20 @@ export class PanelHost {
     if (open && !this.applies(entry)) {
       return;
     }
-    const held = this.document;
-    if (!open && cause === 'user' && held?.entry === entry) {
-      // Closed by the user while its file is active: not reopened for it until the file is opened again.
-      held.dismissed = true;
-    }
     if (open) {
-      // One panel holds a slot: the one there leaves it — for the document,
-      // when it is the document's panel that takes it, to come back when the
-      // file is left.
-      const forDocument = this.heldByDocument(entry);
+      // One panel holds a slot: the one there leaves it.
       for (const other of this.entries) {
         if (other !== entry && other.opened && other.spec.slot === entry.spec.slot) {
-          if (forDocument && held) {
-            held.displaced ??= other;
-          }
-          this.setOpen(other, false, undefined, forDocument ? 'document' : cause);
+          this.setOpen(other, false, undefined, cause);
         }
       }
     }
     entry.opened = open;
     entry.launcher?.setActive(open);
     const split = entry.spec.slot === 'split';
+    if (entry.spec.slot === 'full') {
+      this.coverModel(entry, open);
+    }
     if (!open) {
       entry.instance.onHide?.();
       if (this.picking?.entry === entry) {
@@ -605,15 +552,38 @@ export class PanelHost {
       }
       entry.instance.onShow?.(args);
     }
-    // The bottom slot takes no room: the scene and the model stay as they are.
+    // The bottom and full slots take no room from the model: the scene keeps
+    // its size (hidden under a full panel), and the model its framing.
     if (split) {
       this.layout();
       this.refitModel();
     }
     // A document's tab opens and closes its panel, not the user: the
-    // workspace's memory of the panel, and of the one it made way for, stays.
-    if (cause !== 'document' && !this.heldByDocument(entry)) {
+    // workspace's memory of it stays as it was.
+    if (cause !== 'document' && this.document?.entry !== entry) {
       this.remember(entry, { open });
+    }
+  }
+
+  /**
+   * The model's area under a full panel, or back: the scene hidden but kept
+   * — its canvas, its camera, the model on it — so nothing rebuilds and
+   * nothing is framed again on the way back; the container marked with the
+   * panel's id, which hides the readouts drawn over the scene above the
+   * panel's layer (`[data-scene-overlay]`, styles.css). A pick of the model
+   * ends, told as Esc tells it: there is no model to click.
+   */
+  private coverModel(entry: HostedPanel, covered: boolean): void {
+    this.env.scene.style.visibility = covered ? 'hidden' : '';
+    if (covered) {
+      this.env.container.dataset[FULL_FLAG] = entry.spec.id;
+    } else {
+      delete this.env.container.dataset[FULL_FLAG];
+    }
+    if (covered && this.picking) {
+      const { request } = this.picking;
+      this.endPick();
+      request.onCancel?.();
     }
   }
 
@@ -624,10 +594,7 @@ export class PanelHost {
     }
     if (this.document?.entry === entry) {
       // The document's panel going away leaves the document.
-      this.leave(true);
-    }
-    if (this.document?.displaced === entry) {
-      this.document.displaced = null;
+      this.leaveDocument();
     }
     // Going away is not a close by hand: what is remembered stays as it was.
     entry.memoryKey = null;
@@ -876,8 +843,9 @@ export class PanelHost {
   // Memory
 
   private restore(entry: HostedPanel, workspace: string | null): void {
-    if (entry.spec.remember === false) {
-      // Nothing is kept: the panel has its defaults, and opens when asked.
+    if (entry.spec.remember === false || entry.spec.slot === 'full') {
+      // Nothing is kept: the panel has its defaults, and opens when asked —
+      // a full panel by its tab, never by the workspace.
       entry.instance.onStateRestored?.();
       return;
     }

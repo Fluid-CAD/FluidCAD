@@ -47,9 +47,9 @@ export type HtmlViewRouterDeps = {
  *
  * | Route | |
  * |---|---|
- * | `POST /api/html-view` | `{ html \| path, title?, id?, reveal? }` → `{ id, title, url, pages, replaced, version }` and the rest of the view as listed (`source`, `updatedAt`, a file view's `path` and `absPath`), and with `?await=1` also `{ loaded, errors }`: the errors thrown up to a short grace after the load; broadcasts `html-view` |
+ * | `POST /api/html-view` | `{ html \| path, title?, id?, reveal?, tab? }` → `{ id, title, url, pages, replaced, version }` and the rest of the view as listed (`source`, `updatedAt`, a file view's `path` and `absPath`, a tab's `tab`), and with `?await=1` also `{ loaded, errors }`: the errors thrown up to a short grace after the load; broadcasts `html-view`. `tab`: a page's `.html` file tab showing its file, one view per file, replaced in place |
  * | `GET /api/html-view` | the views, the newest first |
- * | `DELETE /api/html-view` | forget every view → `{ closed: [ids] }` |
+ * | `DELETE /api/html-view` | forget every view but the file tabs' → `{ closed: [ids] }` |
  * | `GET /api/html-view/:id/` | the document, the bridge first in it; a file view redirects to its file under `files/`, so the page's relative URLs land among its siblings |
  * | `GET /api/html-view/:id/files/*` | a file view's own folder: its document, and styles, scripts, pictures, fonts and data beside it |
  * | `DELETE /api/html-view/:id` | forget a view; broadcasts `html-view-closed` |
@@ -86,7 +86,7 @@ export function createHtmlViewRouter(deps: HtmlViewRouterDeps): Router {
       const title = request.title
         ?? (source.kind === 'inline' ? HtmlDocuments.titleOf(source.html) : HtmlViewRoutes.titleOfFile(source))
         ?? 'Page';
-      const { view, replaced, evicted } = views.show({ source, title, id: request.id });
+      const { view, replaced, evicted } = views.show({ source, title, id: request.id, tab: request.tab });
       for (const gone of evicted) {
         deps.broadcast({ type: 'html-view-closed', id: gone });
       }
@@ -118,7 +118,8 @@ export function createHtmlViewRouter(deps: HtmlViewRouterDeps): Router {
   });
 
   router.delete('/html-view', (_req, res) => {
-    const closed = views.clear();
+    // Every page an agent showed; a page's open `.html` tab keeps its own.
+    const closed = views.clear({ keepTabs: true });
     for (const id of closed) {
       deps.broadcast({ type: 'html-view-closed', id });
     }
@@ -211,15 +212,15 @@ export function createHtmlViewRouter(deps: HtmlViewRouterDeps): Router {
   return router;
 }
 
-/** What `POST /api/html-view` asks, checked. */
-type ShowRequest = { html?: string; path?: string; title?: string; id?: string; reveal: boolean };
+/** What `POST /api/html-view` asks, checked. `tab`: a page's `.html` file tab showing its file. */
+type ShowRequest = { html?: string; path?: string; title?: string; id?: string; reveal: boolean; tab: boolean };
 
 /** The checks and answers of the HTML view routes. */
 export class HtmlViewRoutes {
   /** The body of a show: exactly one of `html` and `path`, the rest optional and of their types. */
   static parseShow(body: unknown): ShowRequest {
     const record = body && typeof body === 'object' && !Array.isArray(body) ? body as Record<string, unknown> : {};
-    const { html, path: file, title, id, reveal } = record;
+    const { html, path: file, title, id, reveal, tab } = record;
     const hasHtml = html !== undefined && html !== null;
     const hasPath = file !== undefined && file !== null;
     if (hasHtml === hasPath) {
@@ -240,11 +241,18 @@ export class HtmlViewRoutes {
     if (reveal !== undefined && typeof reveal !== 'boolean') {
       throw new HtmlViewError(400, '"reveal" must be true or false.', 'bad-request');
     }
+    if (tab !== undefined && typeof tab !== 'boolean') {
+      throw new HtmlViewError(400, '"tab" must be true or false.', 'bad-request');
+    }
+    if (tab === true && !hasPath) {
+      throw new HtmlViewError(400, 'A tab\'s view is of a workspace file: give "path".', 'bad-request');
+    }
     return {
       ...(hasHtml ? { html: html as string } : { path: file as string }),
       ...(typeof title === 'string' && title.trim() !== '' ? { title } : {}),
       ...(typeof id === 'string' ? { id } : {}),
       reveal: reveal !== false,
+      tab: tab === true,
     };
   }
 

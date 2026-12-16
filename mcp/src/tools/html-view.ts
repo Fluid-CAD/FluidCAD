@@ -74,8 +74,9 @@ export const SHOW_HTML_DESCRIPTION = [
 
 /** `close_html`'s description. */
 export const CLOSE_HTML_DESCRIPTION = [
-  'Closes pages shown with show_html: the one `id` names, or, without `id`, every page the workspace\'s engine holds (other ' +
-    'agents\' too). The Page panel closes when no page is left. It writes no file.',
+  'Closes pages shown with show_html: the one `id` names, or, without `id`, every page shown with show_html that the ' +
+    'workspace\'s engine holds (other agents\' too; an .html file the user has open in a tab of its own stays). The Page panel ' +
+    'closes when no page is left. It writes no file.',
   'Call it when a page you showed is wrong or no longer true and the user should not read it, or when the user asks. It is no ' +
     'chore after showing one: the engine keeps at most 20 pages, the oldest going first, and forgets them when it restarts. To ' +
     'change a page, show it again under its `id` instead.',

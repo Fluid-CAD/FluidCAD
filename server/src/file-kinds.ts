@@ -8,8 +8,8 @@
  * Core registers its kinds here: parts and assemblies (models, which render
  * as the scene), `*.params.js` (a document, which opens the Parameters
  * column rather than rendering), `*.feature.js` (a module the toolbar's
- * Custom menu reads) and `.html` / `.htm` pages (a document, which opens the
- * Page panel on the file). A package's document kinds join later (WP 4.3).
+ * Custom menu reads) and `.html` / `.htm` pages (a document, whose tab shows
+ * the page in the model's place). A package's document kinds join later (WP 4.3).
  */
 
 /**
@@ -256,17 +256,18 @@ export class FileKinds {
     },
     {
       // A web page in the workspace: a report, a table, a chart written to a
-      // file. Opening it shows the page in the Page panel, served isolated
-      // through `/api/html-view` (workspace-panels-plan 2.9); its code only
-      // when asked for. About no model, so the scene stays as it is. No
-      // template: quick-open offers no "Create HTML page", and a name typed
-      // with `.html` starts blank.
+      // file. Its tab shows the page in the model's place (the page's
+      // `html-page` panel, in the full slot), served isolated through
+      // `/api/html-view` (workspace-panels-plan 2.9, 2.10); its code beside
+      // it when asked for. About no model, so the scene stays as it is,
+      // hidden under the page. No template: quick-open offers no "Create
+      // HTML page", and a name typed with `.html` starts blank.
       id: 'html',
       suffix: '.html',
       aliases: ['.htm'],
       role: 'document',
       title: 'HTML page',
-      panel: 'html-view',
+      panel: 'html-page',
       subject: 'none',
     },
   ];

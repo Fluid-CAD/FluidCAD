@@ -18,6 +18,9 @@ const BUTTON = 'btn btn-ghost btn-square btn-xs shrink-0 text-base-content/60 ho
  *
  * With `chrome: 'none'` the frame is the body alone, with no surface of its
  * own: the panel draws everything, its close button too.
+ *
+ * A panel of the `full` slot has no close button: it is a document tab's
+ * content, and the tab is what opens and closes it.
  */
 export class PanelFrame implements PanelSurface {
   readonly root: HTMLDivElement;
@@ -98,9 +101,11 @@ export class PanelFrame implements PanelSurface {
         this.commands.set(command.id, new FrameCommand(button, command.toggle === true));
       }
     }
-    const close = PanelFrame.button('close', spec.closeTitle ?? `Close ${spec.title}`, ICON_CLOSE);
-    close.addEventListener('click', () => onClose());
-    bar.appendChild(close);
+    if (spec.slot !== 'full') {
+      const close = PanelFrame.button('close', spec.closeTitle ?? `Close ${spec.title}`, ICON_CLOSE);
+      close.addEventListener('click', () => onClose());
+      bar.appendChild(close);
+    }
     host.appendChild(this.root);
   }
 

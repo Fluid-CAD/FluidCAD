@@ -21,6 +21,13 @@ export type HtmlView = {
    * not speak for the page now.
    */
   readonly version: number;
+  /**
+   * Shown for a workspace file's tab in a page (an `.html` file opened in
+   * the editor), not by an agent: one per file ({@link HtmlViews.tabViewOf}),
+   * not listed in the page's Page panel, and kept when every agent's page is
+   * closed.
+   */
+  readonly tab: boolean;
 };
 
 /** A view as `GET /api/html-view` lists it, and the `html-view` message carries it. */
@@ -33,6 +40,8 @@ export type HtmlViewListing = {
   absPath?: string;
   updatedAt: number;
   version: number;
+  /** A file tab's view ({@link HtmlView.tab}); absent for an agent's. */
+  tab?: true;
 };
 
 /** What a page said its frame did: it loaded, or a script error. */
@@ -87,12 +96,14 @@ export class HtmlViews {
 
   /**
    * Hold a view: a new one under a fresh id, or — `id` given and known —
-   * that view replaced in place, a new version. Answers the view and the
-   * ids of the views let go to make room.
+   * that view replaced in place, a new version. A file tab's view (`tab`)
+   * given no id replaces the tab view of the same file, so a file keeps one
+   * however often, and from however many pages, its tab is opened. Answers
+   * the view and the ids of the views let go to make room.
    *
    * @throws {HtmlViewError} 413 when inline HTML is over {@link MAX_HTML_BYTES}.
    */
-  show(input: { source: HtmlViewSource; title: string; id?: string; now?: number }): { view: HtmlView; replaced: boolean; evicted: string[] } {
+  show(input: { source: HtmlViewSource; title: string; id?: string; tab?: boolean; now?: number }): { view: HtmlView; replaced: boolean; evicted: string[] } {
     const { source } = input;
     if (source.kind === 'inline') {
       const size = Buffer.byteLength(source.html, 'utf8');
@@ -102,7 +113,10 @@ export class HtmlViews {
     }
     const now = input.now ?? Date.now();
     const title = HtmlViews.cleanTitle(input.title);
-    const previous = input.id !== undefined ? this.entries.get(input.id) : undefined;
+    const tab = input.tab === true;
+    const previous = input.id !== undefined
+      ? this.entries.get(input.id)
+      : tab && source.kind === 'file' ? this.tabEntryOf(source.absPath) : undefined;
     const id = previous ? previous.view.id : crypto.randomUUID();
     const view: HtmlView = {
       id,
@@ -111,6 +125,7 @@ export class HtmlViews {
       createdAt: previous?.view.createdAt ?? now,
       updatedAt: now,
       version: (previous?.view.version ?? 0) + 1,
+      tab,
     };
     if (previous) {
       this.drop(previous);
@@ -134,6 +149,11 @@ export class HtmlViews {
 
   get(id: string): HtmlView | null {
     return this.entries.get(id)?.view ?? null;
+  }
+
+  /** The file tab's view of the workspace file `absPath`, or null. */
+  tabViewOf(absPath: string): HtmlView | null {
+    return this.tabEntryOf(absPath)?.view ?? null;
   }
 
   /** Every view, the newest first. */
@@ -160,13 +180,17 @@ export class HtmlViews {
     return true;
   }
 
-  /** Forget every view; answers their ids. */
-  clear(): string[] {
-    const ids = [...this.entries.keys()];
-    for (const entry of [...this.entries.values()]) {
+  /**
+   * Forget every view, or with `keepTabs` every one but the file tabs'
+   * (closing every agent's page leaves the user's open `.html` tabs as they
+   * are); answers the ids forgotten.
+   */
+  clear(options: { keepTabs?: boolean } = {}): string[] {
+    const gone = [...this.entries.values()].filter(entry => !(options.keepTabs && entry.view.tab));
+    for (const entry of gone) {
       this.drop(entry);
     }
-    return ids;
+    return gone.map(entry => entry.view.id);
   }
 
   /**
@@ -254,6 +278,9 @@ export class HtmlViews {
       listing.path = view.source.relPath;
       listing.absPath = view.source.absPath;
     }
+    if (view.tab) {
+      listing.tab = true;
+    }
     return listing;
   }
 
@@ -261,6 +288,16 @@ export class HtmlViews {
   static cleanTitle(title: string): string {
     const text = String(title ?? '').replace(/\s+/g, ' ').trim().slice(0, HtmlViews.MAX_TITLE_CHARS);
     return text === '' ? 'Page' : text;
+  }
+
+  private tabEntryOf(absPath: string): Entry | undefined {
+    for (const entry of this.entries.values()) {
+      const { view } = entry;
+      if (view.tab && view.source.kind === 'file' && view.source.absPath === absPath) {
+        return entry;
+      }
+    }
+    return undefined;
   }
 
   private drop(entry: Entry): void {

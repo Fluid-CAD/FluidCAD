@@ -7,9 +7,10 @@ import { PanelFrame } from '../src/workspace/panel-frame';
 import { PanelHost, STACK_BELOW_PX, type PanelHostEnv } from '../src/workspace/panel-host';
 
 // The workspace's panel host (docs/workspace-panels-plan.md, phase 1, 2.1,
-// 2.3, the data queries of 3.2 and the outputs of 3.6), with panels that are nobody's in particular: a "Steps" list beside
-// any scene, a "Motion" panel for assemblies only, and a "Scrubber" strip in
-// the bottom slot. The flat pattern pane's own tests
+// 2.3, the data queries of 3.2, the outputs of 3.6 and the full slot of
+// 2.10), with panels that are nobody's in particular: a "Steps" list beside
+// any scene, a "Motion" panel for assemblies only, a "Scrubber" strip in
+// the bottom slot, and a "Report" in the model's place for a document's tab. The flat pattern pane's own tests
 // (flat-pattern-view.test.ts) cover the host under a real split panel: the
 // refit of the model, the side panel's cover and the stacked layout; the
 // animate bar's (animate-bar.test.ts) under a real bottom panel.
@@ -27,6 +28,9 @@ const STEPS: PanelSpec = {
 const MOTION: PanelSpec = { id: 'motion', title: 'Motion', slot: 'split', scenes: ['assembly'], split: { ratio: 0.7, stackedRatio: 0.6 } };
 
 const SCRUBBER: PanelSpec = { id: 'scrubber', title: 'Scrubber', slot: 'bottom', scenes: ['assembly'], chrome: 'none', remember: false };
+
+/** A panel of the full slot, as an `.html` file's page is. */
+const REPORT: PanelSpec = { id: 'report', title: 'Report', slot: 'full', commands: [{ id: 'reload', title: 'Load it again', icon: '<svg></svg>' }] };
 
 afterEach(() => {
   document.body.innerHTML = '';
@@ -69,6 +73,14 @@ describe('PanelFrame', () => {
     frame.command('add').setHidden(true);
     expect(add.classList.contains('hidden')).toBe(true);
     expect(() => frame.command('remove')).toThrow('Panel "steps" declares no command "remove".');
+  });
+
+  it('a panel of the full slot has its title bar and buttons but no close: its tab closes it', () => {
+    const onClose = vi.fn();
+    const frame = new PanelFrame(document.body, REPORT, onClose);
+    const buttons = [...frame.root.querySelectorAll<HTMLButtonElement>('[data-ref="panel-bar"] > button')];
+    expect(buttons.map(button => button.dataset.ref)).toEqual(['reload']);
+    expect(frame.root.querySelector('[data-ref="close"]')).toBeNull();
   });
 
   it('with no chrome the frame is the body alone: no title, no buttons, no close', () => {
@@ -866,200 +878,202 @@ describe('PanelHost', () => {
     expect(steps.context().isOpen).toBe(false);
   });
 
-  // Document kinds (WP 4.2): a fake kind whose files (`*.steps.json`) open
-  // the Steps panel, as a `*.params.js` file opens the Parameters column.
-  const STEPS_DOC = { id: 'steps', panel: 'steps' };
-  const NOTES: PanelSpec = { id: 'notes', title: 'Notes', slot: 'split' };
+  // The full slot (2.10): a panel in the model's place, a document tab's content.
+  it('the full slot takes the model\'s place: the scene hidden, not rebuilt nor framed again, and back as it was when the panel goes', async () => {
+    const { host, refitModel } = mountHost();
+    const report = recorder();
+    const panel = host.register(REPORT, report.module);
+    await settle();
+    const root = panel.surface.root;
+    // Seated by CSS on the model's area: from the docked column's left edge to the split panel, under the toolbars, opaque.
+    for (const name of [
+      'top-[var(--fluidcad-chrome-top,104px)]', 'left-[var(--fluidcad-panel-left,0px)]',
+      'right-[var(--fluidcad-scene-right,0px)]', 'bottom-[var(--fluidcad-scene-bottom,0px)]', 'z-[119]', 'bg-base-100',
+    ]) {
+      expect(root.classList).toContain(name);
+    }
+    expect(root.classList).not.toContain('panel-bg');
+    const canvas = document.createElement('canvas');
+    scene.appendChild(canvas);
+
+    expect(host.openForDocument({ panel: 'report' }, '/ws/r.html')).toBe(true);
+    expect(panel.isOpen).toBe(true);
+    expect(root.classList.contains('hidden')).toBe(false);
+    expect(host.openElement('full')).toBe(root);
+    // The scene hidden, still in the page; the viewer marked, which hides the readouts over it.
+    expect(scene.style.visibility).toBe('hidden');
+    expect(scene.isConnected).toBe(true);
+    expect(container.dataset.panelFull).toBe('report');
+    // Nothing laid out: no room taken, no splitter, no seating call.
+    expect(cssVar('--fluidcad-scene-right')).toBe('');
+    expect(cssVar('--fluidcad-scene-bottom')).toBe('');
+    expect(container.querySelector('[data-ref="panel-splitter"]')!.classList.contains('hidden')).toBe(true);
+    expect(report.calls.filter(call => call === 'beside' || call === 'stacked')).toEqual([]);
+
+    host.leaveDocument();
+    expect(panel.isOpen).toBe(false);
+    expect(root.classList.contains('hidden')).toBe(true);
+    expect(scene.style.visibility).toBe('');
+    expect(container.dataset.panelFull).toBeUndefined();
+    // The same canvas, never taken down, and the model not framed again either way.
+    expect([...scene.children]).toEqual([canvas]);
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    expect(refitModel).not.toHaveBeenCalled();
+    // Its tab opened it, not the user: nothing remembered.
+    expect(localStorage.getItem('fluidcad.panel:report:/ws')).toBeNull();
+  });
+
+  it('a split panel stays beside a full panel: the full slot takes only the model\'s place, and each comes and goes leaving the other be', async () => {
+    const { host } = mountHost();
+    const split = host.register(STEPS, recorder().module);
+    const panel = host.register(REPORT, recorder().module);
+    await settle();
+    split.setOpen(true);
+    const right = cssVar('--fluidcad-scene-right');
+    expect(right).not.toBe('');
+    host.openForDocument({ panel: 'report' }, '/ws/r.html');
+    expect(split.isOpen).toBe(true);
+    expect(panel.isOpen).toBe(true);
+    expect(host.openElement('split')).toBe(split.surface.root);
+    // The page's right edge reads the room the split panel takes.
+    expect(cssVar('--fluidcad-scene-right')).toBe(right);
+    split.setOpen(false);
+    expect(panel.isOpen).toBe(true);
+    expect(cssVar('--fluidcad-scene-right')).toBe('');
+    split.setOpen(true);
+    expect(panel.isOpen).toBe(true);
+    host.leaveDocument();
+    expect(split.isOpen).toBe(true);
+    expect(memoryOf('steps')!.open).toBe(true);
+  });
+
+  it('a pick of the model ends when a full panel covers it, told as Esc tells it, and its hint steps back with the scene', async () => {
+    const { host, onPickingChange } = mountHost();
+    const steps = recorder();
+    host.register(STEPS, steps.module).setOpen(true);
+    host.register(REPORT, recorder().module);
+    await settle();
+    const onCancel = vi.fn();
+    steps.context().model.pick({ hint: 'Pick a face', onPick: () => {}, onCancel });
+    const hint = container.querySelector<HTMLElement>('[data-ref="panel-pick-hint"]')!;
+    expect(hint.dataset.sceneOverlay).toBe('');
+    expect(host.isPicking).toBe(true);
+    host.openForDocument({ panel: 'report' }, '/ws/r.html');
+    expect(host.isPicking).toBe(false);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onPickingChange).toHaveBeenCalledTimes(2);
+    expect(hint.classList.contains('hidden')).toBe(true);
+  });
+
+  // Document kinds (WP 4.2): a fake kind whose files (`*.report.json`) show
+  // the Report panel in the model's place, as an `.html` file shows its page.
+  const REPORT_DOC = { id: 'report', panel: 'report' };
   const memoryOf = (id: string) => JSON.parse(localStorage.getItem(`fluidcad.panel:${id}:/ws`) ?? 'null') as { open: boolean } | null;
 
-  it('a document\'s tab opens its kind\'s panel on the file, remembering nothing, and leaving the tab closes it', async () => {
+  it('a document\'s tab opens its kind\'s full panel on the file and leaving the tab closes it; a kind whose panel is no full one of the host\'s is the page\'s', async () => {
     const { host } = mountHost();
-    const steps = recorder();
-    const panel = host.register(STEPS, steps.module);
-    await settle();
-    expect(host.openForDocument(STEPS_DOC, '/ws/a.steps.json')).toBe(true);
-    expect(panel.isOpen).toBe(true);
-    expect(steps.calls).toContain('show {"document":"/ws/a.steps.json"}');
-    // The tab holds it open, not the workspace.
-    expect(memoryOf('steps')).toBeNull();
-    host.handleSceneRendered();
-    expect(panel.isOpen).toBe(true);
-    host.leaveDocument();
-    expect(panel.isOpen).toBe(false);
-    expect(steps.calls.at(-1)).toBe('hide');
-    expect(memoryOf('steps')).toBeNull();
-    host.handleSceneRendered();
-    expect(panel.isOpen).toBe(false);
-    // A kind whose panel is not the host's (the Parameters column is the page's): the page opens it.
-    expect(host.openForDocument({ panel: 'parameters' }, '/ws/project.params.js')).toBe(false);
-    expect(host.openForDocument({}, '/ws/x.steps.json')).toBe(false);
-    expect(panel.isOpen).toBe(false);
-  });
-
-  it('a panel the user closed stays closed while its file stays active, and opens again when the file is opened again', async () => {
-    const { host } = mountHost();
-    const panel = host.register(STEPS, recorder().module);
-    await settle();
-    host.openForDocument(STEPS_DOC, '/ws/a.steps.json');
-    panel.surface.root.querySelector<HTMLButtonElement>('[data-ref="close"]')!.click();
-    expect(panel.isOpen).toBe(false);
-    // Its tab clicked again, a render: still closed.
-    host.openForDocument(STEPS_DOC, '/ws/a.steps.json');
-    host.handleSceneRendered();
-    expect(panel.isOpen).toBe(false);
-    // Another file of the kind is another document.
-    host.openForDocument(STEPS_DOC, '/ws/b.steps.json');
-    expect(panel.isOpen).toBe(true);
-    // The first file left and opened again.
-    host.leaveDocument();
-    host.openForDocument(STEPS_DOC, '/ws/a.steps.json');
-    expect(panel.isOpen).toBe(true);
-  });
-
-  it('the panel goes from file to file with what the page opens it on, and is told it again only when there is something new', async () => {
-    const { host } = mountHost();
-    const steps = recorder();
-    const panel = host.register(STEPS, steps.module);
-    await settle();
-    host.openForDocument(STEPS_DOC, '/ws/a.steps.json', { id: 'v1' });
-    host.openForDocument(STEPS_DOC, '/ws/b.steps.json', { id: 'v2' });
-    host.openForDocument(STEPS_DOC, '/ws/b.steps.json');
-    host.openForDocument(STEPS_DOC, '/ws/b.steps.json', { id: 'v3' });
-    expect(steps.calls.filter(call => /^(show|hide)/.test(call))).toEqual([
-      'show {"id":"v1"}', 'hide', 'show {"id":"v2"}', 'show {"id":"v3"}',
-    ]);
-    expect(panel.isOpen).toBe(true);
-  });
-
-  it('a document\'s panel takes the slot from the one there and gives it back when the file is left, and the workspace remembers that one open', async () => {
-    const { host } = mountHost();
+    const report = recorder();
+    const panel = host.register(REPORT, report.module);
     const steps = host.register(STEPS, recorder().module);
-    const notesCalls = recorder();
-    const notes = host.register(NOTES, notesCalls.module);
     await settle();
-    notes.setOpen(true);
-    expect(memoryOf('notes')!.open).toBe(true);
-    host.openForDocument(STEPS_DOC, '/ws/a.steps.json');
-    expect(steps.isOpen).toBe(true);
-    expect(notes.isOpen).toBe(false);
-    expect(memoryOf('notes')!.open).toBe(true);
-    // A render does not bring the remembered one back over the document's.
+    expect(host.openForDocument(REPORT_DOC, '/ws/a.report.json')).toBe(true);
+    expect(panel.isOpen).toBe(true);
+    expect(report.calls).toContain('show {"document":"/ws/a.report.json"}');
     host.handleSceneRendered();
-    expect(notes.isOpen).toBe(false);
-    // From one document to the next it stays out of the way.
-    const shown = notesCalls.calls.filter(call => call === 'show').length;
-    host.openForDocument(STEPS_DOC, '/ws/b.steps.json');
-    expect(notesCalls.calls.filter(call => call === 'show')).toHaveLength(shown);
+    expect(panel.isOpen).toBe(true);
     host.leaveDocument();
+    expect(panel.isOpen).toBe(false);
+    expect(report.calls.at(-1)).toBe('hide');
+    host.handleSceneRendered();
+    expect(panel.isOpen).toBe(false);
+    // The Parameters column is the page's own; a split panel is no document's.
+    expect(host.openForDocument({ panel: 'parameters' }, '/ws/project.params.js')).toBe(false);
+    expect(host.openForDocument({}, '/ws/x.report.json')).toBe(false);
+    expect(host.openForDocument({ panel: 'steps' }, '/ws/x.steps.json')).toBe(false);
     expect(steps.isOpen).toBe(false);
-    expect(notes.isOpen).toBe(true);
-    expect(memoryOf('steps')).toBeNull();
-    // A document of a kind with no panel of the host's gives it back at once.
-    host.openForDocument(STEPS_DOC, '/ws/a.steps.json');
+    // Entering one of those leaves the document before it all the same.
+    host.openForDocument(REPORT_DOC, '/ws/a.report.json');
     host.openForDocument({ panel: 'parameters' }, '/ws/project.params.js');
-    expect(steps.isOpen).toBe(false);
-    expect(notes.isOpen).toBe(true);
+    expect(panel.isOpen).toBe(false);
+    expect(scene.style.visibility).toBe('');
+    expect(memoryOf('report')).toBeNull();
+  });
+
+  it('the panel goes from file to file without closing, is told again only what is new, and its tab brings it back if it closed while the file stays active', async () => {
+    const { host } = mountHost();
+    const report = recorder();
+    const panel = host.register(REPORT, report.module);
+    await settle();
+    host.openForDocument(REPORT_DOC, '/ws/a.report.json');
+    host.openForDocument(REPORT_DOC, '/ws/b.report.json');
+    host.openForDocument(REPORT_DOC, '/ws/b.report.json');
+    host.openForDocument(REPORT_DOC, '/ws/b.report.json', { id: 'v3' });
+    expect(report.calls.filter(call => /^(show|hide)/.test(call))).toEqual([
+      'show {"document":"/ws/a.report.json"}', 'show {"document":"/ws/b.report.json"}', 'show {"id":"v3"}',
+    ]);
+    expect(scene.style.visibility).toBe('hidden');
+    // Closed by itself: the model is back, and its tab clicked again opens it on what it was told last.
+    report.context().close();
+    expect(panel.isOpen).toBe(false);
+    expect(scene.style.visibility).toBe('');
+    host.openForDocument(REPORT_DOC, '/ws/b.report.json');
+    expect(panel.isOpen).toBe(true);
+    expect(report.calls.at(-1)).toBe('show {"id":"v3"}');
+  });
+
+  it('one panel holds the full slot: a document of another kind takes it over, the model staying covered', async () => {
+    const { host } = mountHost();
+    const report = host.register(REPORT, recorder().module);
+    const sheet = host.register({ id: 'sheet', title: 'Sheet', slot: 'full' }, recorder().module);
+    await settle();
+    host.openForDocument(REPORT_DOC, '/ws/a.report.json');
+    host.openForDocument({ panel: 'sheet' }, '/ws/b.sheet.json');
+    expect(report.isOpen).toBe(false);
+    expect(sheet.isOpen).toBe(true);
+    expect(scene.style.visibility).toBe('hidden');
+    expect(container.dataset.panelFull).toBe('sheet');
+    host.leaveDocument();
+    expect(sheet.isOpen).toBe(false);
+    expect(scene.style.visibility).toBe('');
   });
 
   it('a render that takes the document\'s panel away brings it back while the file stays active, and not after', async () => {
     const { host } = mountHost();
     sceneKind = 'part';
-    const motion = host.register(MOTION, recorder().module);
+    const rig = host.register({ id: 'rig', title: 'Rig', slot: 'full', scenes: ['assembly'] }, recorder().module);
     await settle();
     // Not for this scene: it waits for one it applies to.
-    host.openForDocument({ panel: 'motion' }, '/ws/rig.motion.json');
-    expect(motion.isOpen).toBe(false);
+    expect(host.openForDocument({ panel: 'rig' }, '/ws/arm.rig.json')).toBe(true);
+    expect(rig.isOpen).toBe(false);
     sceneKind = 'assembly';
     host.handleSceneRendered();
-    expect(motion.isOpen).toBe(true);
+    expect(rig.isOpen).toBe(true);
     sceneKind = 'part';
     host.handleSceneRendered();
-    expect(motion.isOpen).toBe(false);
-    expect(memoryOf('motion')?.open ?? false).toBe(false);
+    expect(rig.isOpen).toBe(false);
+    expect(scene.style.visibility).toBe('');
     sceneKind = 'assembly';
     host.handleSceneRendered();
-    expect(motion.isOpen).toBe(true);
+    expect(rig.isOpen).toBe(true);
     host.leaveDocument();
-    expect(motion.isOpen).toBe(false);
+    expect(rig.isOpen).toBe(false);
     sceneKind = 'part';
     host.handleSceneRendered();
     sceneKind = 'assembly';
     host.handleSceneRendered();
-    expect(motion.isOpen).toBe(false);
+    expect(rig.isOpen).toBe(false);
+    expect(memoryOf('rig')).toBeNull();
   });
 
-  it('a panel open already is the user\'s: told of the document, and left open with it', async () => {
+  it('the document\'s panel going away leaves the document, and the model comes back', async () => {
     const { host } = mountHost();
-    const steps = recorder();
-    const panel = host.register(STEPS, steps.module);
+    const panel = host.register(REPORT, recorder().module);
     await settle();
-    panel.setOpen(true);
-    host.openForDocument(STEPS_DOC, '/ws/a.steps.json');
-    expect(steps.calls.at(-1)).toBe('show {"document":"/ws/a.steps.json"}');
+    host.openForDocument(REPORT_DOC, '/ws/a.report.json');
+    panel.dispose();
+    expect(scene.style.visibility).toBe('');
+    expect(container.dataset.panelFull).toBeUndefined();
     host.leaveDocument();
-    expect(panel.isOpen).toBe(true);
-    expect(memoryOf('steps')!.open).toBe(true);
-  });
-
-  it('another panel opened over the document\'s closes it for as long as the file stays active, and stays when the file is left', async () => {
-    const { host } = mountHost();
-    const steps = host.register(STEPS, recorder().module);
-    const notes = host.register(NOTES, recorder().module);
-    await settle();
-    host.openForDocument(STEPS_DOC, '/ws/a.steps.json');
-    notes.setOpen(true);
-    expect(steps.isOpen).toBe(false);
-    host.openForDocument(STEPS_DOC, '/ws/a.steps.json');
-    expect(steps.isOpen).toBe(false);
-    expect(notes.isOpen).toBe(true);
-    host.leaveDocument();
-    expect(notes.isOpen).toBe(true);
-    // Opened again by hand while its file is active, it is the user's too.
-    host.openForDocument(STEPS_DOC, '/ws/b.steps.json');
-    steps.setOpen(false);
-    steps.setOpen(true);
-    host.leaveDocument();
-    expect(steps.isOpen).toBe(true);
-  });
-
-  it('a panel the page opens again through its handle while a document holds it is the user\'s: told what it is opened on, kept open when the file is left, the slot not given back', async () => {
-    const { host } = mountHost();
-    const stepsCalls = recorder();
-    const steps = host.register(STEPS, stepsCalls.module);
-    const notes = host.register(NOTES, recorder().module);
-    await settle();
-    notes.setOpen(true);
-    host.openForDocument(STEPS_DOC, '/ws/a.steps.json');
-    expect(notes.isOpen).toBe(false);
-    expect(memoryOf('steps')).toBeNull();
-    // Quick Find, an agent's page: the page's handle, for the user.
-    steps.open({ id: 'agent' });
-    expect(stepsCalls.calls.at(-1)).toBe('show {"id":"agent"}');
-    // Remembered as if opened by hand: this one open, the one it took the slot from closed.
-    expect(memoryOf('steps')!.open).toBe(true);
-    expect(memoryOf('notes')!.open).toBe(false);
-    host.leaveDocument();
-    expect(steps.isOpen).toBe(true);
-    expect(notes.isOpen).toBe(false);
-    // The document's own opening is no such thing: the next file's panel is the file's again once closed by hand.
-    steps.setOpen(false);
-    host.openForDocument(STEPS_DOC, '/ws/b.steps.json', { id: 'b' });
-    host.openForDocument(STEPS_DOC, '/ws/b.steps.json', { id: 'b2' });
-    host.leaveDocument();
-    expect(steps.isOpen).toBe(false);
-  });
-
-  it('the document\'s panel going away leaves the document and gives the slot back', async () => {
-    const { host } = mountHost();
-    const steps = host.register(STEPS, recorder().module);
-    const notes = host.register(NOTES, recorder().module);
-    await settle();
-    notes.setOpen(true);
-    host.openForDocument(STEPS_DOC, '/ws/a.steps.json');
-    steps.dispose();
-    expect(notes.isOpen).toBe(true);
-    host.leaveDocument();
-    expect(notes.isOpen).toBe(true);
-    expect(host.openForDocument(STEPS_DOC, '/ws/a.steps.json')).toBe(false);
+    expect(host.openForDocument(REPORT_DOC, '/ws/a.report.json')).toBe(false);
   });
 });

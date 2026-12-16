@@ -54,14 +54,16 @@ export interface EditorSurfaceDeps {
   /** Report a refused edit to the user, through the UI's own toast. */
   onEditRefused?(message: string): void;
   /**
-   * A document was opened — a tab click, a quick-open pick — a file whose
-   * kind (`FileKinds`) is `document`, such as a `*.params.js` file. What it
-   * is for is its panel (`kind.panel`: the Parameters column for a params
-   * file), so that is what opening it shows; its code only on an explicit
-   * {@link EditorSurface.gotoSource}. Called again when the user activates
-   * the same tab again.
+   * A document's tab became active: a file whose kind (`FileKinds`) is
+   * `document`, such as a `*.params.js` or an `.html` file. What it is for
+   * is its panel (`kind.panel`: the Parameters column for a params file, the
+   * page in the model's place for an `.html` one), so that is what opening
+   * it shows; its code only on an explicit {@link EditorSurface.gotoSource}
+   * or the pane's toggle. Called on every activation, the same tab's again
+   * included, with how it came about ({@link DocumentActivation}): the page
+   * decides which panels open on a jump to the code or a restored session.
    */
-  onOpenDocument?(absPath: string, kind: FileKindInfo): void;
+  onOpenDocument?(absPath: string, kind: FileKindInfo, activation: DocumentActivation): void;
   /**
    * The document {@link onOpenDocument} opened is no longer the active tab:
    * another tab became active, or it was closed or renamed with none to
@@ -70,6 +72,15 @@ export interface EditorSurfaceDeps {
    */
   onLeaveDocument?(): void;
 }
+
+/**
+ * How a document's tab became active ({@link EditorSurfaceDeps.onOpenDocument}).
+ * `reveal` absent: the user opened it, by a tab click or a quick-open pick.
+ * True: a jump to its code ({@link EditorSurface.gotoSource}), the code pane
+ * opening with it. False: activated with the pane left as it is — the last
+ * session's tabs coming back, a closed tab's neighbour taking over.
+ */
+export type DocumentActivation = { reveal?: boolean };
 
 /** Fence languages {@link EditorSurface.colorize} knows, to the Monaco language that tokenizes them. */
 const COLORIZE_LANGUAGES: Record<string, string> = {
@@ -240,12 +251,13 @@ export class EditorSurface {
    * following the scene into a new file may pop it open (Invariant 7). A plain
    * source file is the exception: it has no scene, so its code is the only
    * thing opening it can mean, and the pane opens unless the caller says
-   * otherwise. A document (a params file) is not plain source: opening it
-   * opens its panel instead ({@link EditorSurfaceDeps.onOpenDocument}), and
-   * only an explicit reveal opens its code. A `reveal` given either way — a
-   * jump to its code, the last session's tabs coming back — opens no panel.
-   * Activating any other tab leaves the document. If the file has to be
-   * loaded into Monaco first, that happens while the pane is still hidden.
+   * otherwise. A document (a params file, an `.html` page) is not plain
+   * source: opening it opens its panel instead
+   * ({@link EditorSurfaceDeps.onOpenDocument}, told how it was activated:
+   * an `.html` page shows whatever the `reveal`, a params file's column
+   * only with none), and only an explicit reveal opens its code. Activating
+   * any other tab leaves the document. If the file has to be loaded into
+   * Monaco first, that happens while the pane is still hidden.
    */
   async activateTab(absPath: string, options: { reveal?: boolean } = {}): Promise<void> {
     const entry = this.models.get(absPath);
@@ -258,11 +270,9 @@ export class EditorSurface {
     if (options.reveal ?? (entry.kind !== 'model' && documentKind === null)) {
       this.pane.setOpen(true);
     }
-    if (documentKind && options.reveal === undefined) {
-      // Entering it leaves the last document, if another: the page is told once.
-      this.documentPath = absPath;
-      this.deps.onOpenDocument?.(absPath, documentKind);
-    } else if (this.documentPath !== null && this.documentPath !== absPath) {
+    if (documentKind) {
+      this.enterDocument(absPath, documentKind, options.reveal === undefined ? {} : { reveal: options.reveal });
+    } else if (this.documentPath !== null) {
       this.leaveDocument();
     }
     await this.showFile(absPath);
@@ -438,9 +448,14 @@ export class EditorSurface {
       this.activePath = next.absPath;
     }
     // The document opened under the old name is left: the panel it opened
-    // goes, and opening the file again under its new name brings it back.
+    // goes. Still the active tab, and still a document, it is entered again
+    // under its new name, so the tab keeps showing what it was for.
     if (this.documentPath === absPath) {
       this.leaveDocument();
+      const renamedKind = FileKinds.documentOf(next.absPath);
+      if (renamedKind && this.activePath === next.absPath) {
+        this.enterDocument(next.absPath, renamedKind, { reveal: false });
+      }
     }
     const wasCurrentModel = this.currentModelPath === absPath;
     if (wasCurrentModel) {
@@ -539,6 +554,12 @@ export class EditorSurface {
     this.deps.onEditRefused?.(
       `Renamed to ${newRelPath}, but some imports still point at ${oldRelPath}: ${reasons.join('; ')}.`,
     );
+  }
+
+  /** A document's tab is active: the page opens its panel. Entering it leaves the last document, if another: the page is told once. */
+  private enterDocument(absPath: string, kind: FileKindInfo, activation: DocumentActivation): void {
+    this.documentPath = absPath;
+    this.deps.onOpenDocument?.(absPath, kind, activation);
   }
 
   /** The document tab is no longer active: the page puts away what opening it opened. */

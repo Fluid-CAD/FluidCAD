@@ -98,7 +98,7 @@ describe('FileKinds', () => {
 
   it('an .html or .htm file is an HTML page: a document that opens the Page panel, about no model, listed as source and started blank', () => {
     const html = FileKinds.byId('html')!;
-    expect(html).toEqual({ id: 'html', suffix: '.html', aliases: ['.htm'], role: 'document', title: 'HTML page', panel: 'html-view', subject: 'none' });
+    expect(html).toEqual({ id: 'html', suffix: '.html', aliases: ['.htm'], role: 'document', title: 'HTML page', panel: 'html-page', subject: 'none' });
     expect(FileKinds.of('/ws/reports/sweep.html')).toBe(html);
     expect(FileKinds.of('C:\\proj\\old.htm')).toBe(html);
     // Matched by case, as every kind is, and by what the name ends in.
@@ -122,7 +122,7 @@ describe('FileKinds', () => {
     const info = FileKinds.info();
     expect(info.find(kind => kind.id === 'nest')).toEqual({ ...NEST, template: false });
     expect(info.find(kind => kind.id === 'html')).toEqual({
-      id: 'html', suffix: '.html', aliases: ['.htm'], role: 'document', title: 'HTML page', panel: 'html-view', subject: 'none', template: false,
+      id: 'html', suffix: '.html', aliases: ['.htm'], role: 'document', title: 'HTML page', panel: 'html-page', subject: 'none', template: false,
     });
     expect(info.find(kind => kind.id === 'params')).toEqual({
       id: 'params', suffix: '.params.js', role: 'document', title: 'Global params', panel: 'parameters', subject: 'none', template: true,
@@ -166,7 +166,7 @@ describe('GET /api/file-kinds', () => {
         { id: 'assembly', suffix: '.assembly.js', role: 'model', sceneKind: 'assembly', title: 'Assembly', template: true },
         { id: 'params', suffix: '.params.js', role: 'document', title: 'Global params', panel: 'parameters', subject: 'none', template: true },
         { id: 'feature', suffix: '.feature.js', role: 'module', title: 'Feature', template: true },
-        { id: 'html', suffix: '.html', aliases: ['.htm'], role: 'document', title: 'HTML page', panel: 'html-view', subject: 'none', template: false },
+        { id: 'html', suffix: '.html', aliases: ['.htm'], role: 'document', title: 'HTML page', panel: 'html-page', subject: 'none', template: false },
       ],
     });
   });

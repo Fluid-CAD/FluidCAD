@@ -118,6 +118,8 @@ export class ShapePropertiesModal {
     this.panel = document.createElement('div');
     this.panel.className = 'absolute bottom-[68px] right-6 w-[300px] bg-base-100/95 backdrop-blur-xl border border-base-content/10 rounded-lg p-4 z-[200] shadow-[0_4px_24px_rgba(0,0,0,0.5)] text-base-content text-[13px] hidden';
     this.panel.innerHTML = this.buildHTML();
+    // About the scene: hidden with it under a page in the model's place (styles.css).
+    this.panel.dataset.sceneOverlay = '';
     container.appendChild(this.panel);
 
     this.bindRefs();

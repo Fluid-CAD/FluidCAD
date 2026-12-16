@@ -406,6 +406,33 @@ describe('HTML view routes', () => {
       fs.rmSync(foreign, { recursive: true, force: true });
     });
 
+    it('a file tab\'s view is one per file, replaced in place however often it is shown, listed and announced as a tab\'s; an agent\'s view of the same file is its own', async () => {
+      writeFile('reports/sweep.html', '<title>Sweep</title><p>x</p>');
+      writeFile('reports/other.html', '<p>y</p>');
+      const first = await show({ path: 'reports/sweep.html', tab: true, reveal: false });
+      expect(first.status).toBe(200);
+      expect(first.body).toMatchObject({ title: 'Sweep', source: 'file', tab: true, version: 1, replaced: false });
+      expect(sent.at(-1)).toMatchObject({ type: 'html-view', id: first.body.id, tab: true, reveal: false });
+      // Shown again for its tab, by its relative or absolute path, with no id: the same view, a new version.
+      const again = await show({ path: path.join(workspace, 'reports/sweep.html'), tab: true, reveal: false });
+      expect(again.body).toMatchObject({ id: first.body.id, version: 2, replaced: true, tab: true });
+      expect(views.tabViewOf(path.join(workspace, 'reports/sweep.html'))?.id).toBe(first.body.id);
+      // Another file's tab is another view; an agent's show of the same file is an agent's view.
+      const other = await show({ path: 'reports/other.html', tab: true, reveal: false });
+      expect(other.body.id).not.toBe(first.body.id);
+      const agent = await show({ path: 'reports/sweep.html' });
+      expect(agent.body.id).not.toBe(first.body.id);
+      expect(agent.body.tab).toBeUndefined();
+      expect(sent.at(-1)).not.toHaveProperty('tab');
+      const listed = (await request('GET', '/api/html-view')).body as { id: string; tab?: boolean }[];
+      expect(listed.map(view => [view.id, view.tab ?? false])).toEqual([
+        [agent.body.id, false], [other.body.id, true], [first.body.id, true],
+      ]);
+      // A tab's view is a file's: no inline HTML, and the flag a boolean.
+      expect((await show({ html: '<p/>', tab: true })).status).toBe(400);
+      expect((await show({ path: 'reports/sweep.html', tab: 'yes' })).status).toBe(400);
+    });
+
     it('an inline view has no files', async () => {
       writeFile('style.css', 'body{}');
       const { body } = await show({ html: '<link rel="stylesheet" href="files/style.css">' });
@@ -433,6 +460,18 @@ describe('HTML view routes', () => {
       expect((await request('DELETE', '/api/html-view')).body).toEqual({ closed: [b, c] });
       expect(sent.slice(1)).toEqual([{ type: 'html-view-closed', id: b }, { type: 'html-view-closed', id: c }]);
       expect((await request('GET', '/api/html-view')).body).toEqual([]);
+    });
+
+    it('closing every view closes every page an agent showed and leaves the open .html tabs\' views', async () => {
+      writeFile('page.html', '<p>x</p>');
+      const tab = (await show({ path: 'page.html', tab: true, reveal: false })).body.id;
+      const agent = (await show({ html: '<p>a</p>' })).body.id;
+      sent = [];
+      expect((await request('DELETE', '/api/html-view')).body).toEqual({ closed: [agent] });
+      expect(sent).toEqual([{ type: 'html-view-closed', id: agent }]);
+      expect((await request('GET', '/api/html-view')).body.map((view: { id: string }) => view.id)).toEqual([tab]);
+      // One by its id goes like any other.
+      expect((await request('DELETE', `/api/html-view/${tab}`)).body).toEqual({ id: tab, closed: true });
     });
   });
 

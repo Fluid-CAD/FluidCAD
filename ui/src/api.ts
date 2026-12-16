@@ -12217,8 +12217,9 @@ export class HttpPublishClient implements PublishClient {
 }
 
 // ---------------------------------------------------------------------------
-// HTML views: the Page panel's pages, which the server holds and serves
-// isolated under `/api/html-view/<id>/` (docs/workspace-panels-plan.md, 2.9).
+// HTML views: the pages agents show in the Page panel and the pages of
+// `.html` files' tabs, which the server holds and serves isolated under
+// `/api/html-view/<id>/` (docs/workspace-panels-plan.md, 2.9).
 // ---------------------------------------------------------------------------
 
 /** The HTML views the server holds, the newest first (`GET /api/html-view`). Throws when it cannot be read. */
@@ -12232,11 +12233,12 @@ export async function listHtmlViews(): Promise<HtmlViewEntry[]> {
 }
 
 /**
- * Show a workspace `.html` / `.htm` file as a view (`POST /api/html-view`
- * with its path): the Page panel opening the file whose tab is active. The
- * server answers the view as it lists it. Throws, with the server's
- * sentence when it gave one, when the file cannot be shown (gone, too large,
- * outside the workspace).
+ * Show a workspace `.html` / `.htm` file as its tab's view (`POST
+ * /api/html-view` with its path and `tab`): the page of the file whose tab
+ * is active. The server keeps one such view per file, replaced in place,
+ * and answers it as it lists it. Throws, with the server's sentence when it
+ * gave one, when the file cannot be shown (gone, too large, outside the
+ * workspace).
  */
 export async function showHtmlFile(request: HtmlViewFileRequest): Promise<HtmlViewEntry> {
   const res = await fetch('api/html-view', {

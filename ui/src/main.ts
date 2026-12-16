@@ -72,7 +72,7 @@ import { ThickenFeatureService } from './interactive/create-feature/thicken-serv
 import { SheetMetalRulesService, SHEET_METAL_RULES_ROW } from './interactive/create-feature/sheet-metal-rules-service';
 import { SheetMetalToolLock } from './interactive/create-feature/sheet-metal-tool-lock';
 import { FLAT_PANEL } from './interactive/flat-view/flat-view-pane';
-import { HTML_PANEL, HtmlViewPanel } from './workspace/html-view-panel';
+import { HTML_PAGE_PANEL, HTML_PANEL, HtmlPagePanel, HtmlViewPanel } from './workspace/html-view-panel';
 import { FlatViewService } from './interactive/flat-view/flat-view-service';
 import { PanelHost } from './workspace/panel-host';
 import { commandRegistry } from './workspace/commands';
@@ -220,12 +220,14 @@ function startEditorSurface(): void {
       setTabs: (tabs, activePath, currentModelPath) => topBar.setTabs(tabs, activePath, currentModelPath),
       setWorkspaceName: (name) => topBar.setWorkspaceName(name),
       onEditRefused: (message) => showToast(message),
-      // A document's tab opens its kind's panel: one of the panel host's — an
-      // `.html` file's is the Page panel, which has the server show the file
-      // itself — or, a `*.params.js` file, the Parameters column, which is
-      // the page's own. The host is told either way, so it leaves the last document.
-      onOpenDocument: (absPath, kind) => {
-        if (!panelHost.openForDocument(kind, absPath) && kind.panel === 'parameters') {
+      // A document's tab opens its kind's panel: one of the panel host's, in
+      // the model's place — an `.html` file's page, shown however the tab was
+      // activated, its code beside it on a jump to it — or, a `*.params.js`
+      // file, the Parameters column, which is the page's own and opens only
+      // on a tab click or a quick-open pick. The host is told either way, so
+      // it leaves the last document.
+      onOpenDocument: (absPath, kind, activation) => {
+        if (!panelHost.openForDocument(kind, absPath) && kind.panel === 'parameters' && activation.reveal === undefined) {
           globalParamsPanel.showFile(absPath);
         }
       },
@@ -3247,17 +3249,16 @@ flatPanel.bindLauncher(
 // A flat pattern exported from anywhere lies on the face the pane shows it on:
 // read from the panel's session for the file on screen, open or not.
 exportDialog.setFlatFaces(() => FlatViewService.fixedFacesIn(flatPanel.session()));
-// The Page panel: an HTML document beside the model, shown by an agent or
-// from a workspace file through the server (/api/html-view), each in a
-// sandboxed frame of its own. No toolbar or rail button: a view shown with
-// `reveal` opens it, an `.html` file's tab opens it on that file, and Quick
-// Find's "Page" brings it back while the server holds a view. It shares the
-// split slot with the flat pane, one at a time.
+// The Page panel: an agent's HTML page beside the model, shown through the
+// server (/api/html-view) in a sandboxed frame of its own. Only an agent
+// opens it (MCP's show_html with `reveal`); no toolbar or rail button, and
+// Quick Find's "Page" brings it back while the server holds a page an agent
+// showed. It shares the split slot with the flat pane, one at a time.
 const htmlPanel = panelHost.register(HTML_PANEL, HtmlViewPanel.module({
   list: listHtmlViews,
   report: reportHtmlView,
-  showFile: showHtmlFile,
-  // "Open source": the file in the in-page editor, or in the host's.
+  // "Open source" of a file an agent showed: its tab with its code in the
+  // in-page editor (the page in the model's place), or the file in the host's.
   openSource: (absPath) => {
     if (editorSurfaceEnabled) {
       withEditorSurface((surface) => {
@@ -3269,6 +3270,15 @@ const htmlPanel = panelHost.register(HTML_PANEL, HtmlViewPanel.module({
   },
 }));
 HtmlViewPanel.registerQuickFind(commandRegistry, htmlPanel);
+// An `.html` / `.htm` file's tab: its page in the model's place (the full
+// slot), served the same way, while the tab is active. The `html` file kind
+// names it; the Code editor button shows the file's code beside it. It never
+// touches the Page panel, which stays beside it when an agent has it open.
+const htmlPagePanel = panelHost.register(HTML_PAGE_PANEL, HtmlPagePanel.module({
+  list: listHtmlViews,
+  report: reportHtmlView,
+  showFile: showHtmlFile,
+}));
 sceneRenderedListeners.add(() => panelHost.handleSceneRendered(lastPartRender
   ? { rows: lastPartRender.result, filePath: lastPartRender.absPath, complete: lastPartRender.complete, activeRow: activeTimelineRow() }
   : undefined));
@@ -4798,6 +4808,7 @@ function connectWebSocket() {
     engineSuspectBanner.hide();
     // The server's HTML views, which a restarted one no longer holds.
     void htmlPanel.instance.refresh();
+    void htmlPagePanel.instance.refresh();
   });
 
   ws.addEventListener('message', (event) => {
@@ -4927,14 +4938,17 @@ function connectWebSocket() {
       case 'file-removed':
         // An edit made outside the page: an agent through MCP, a git checkout.
         void editorSurface?.onFileEvent(msg);
-        // A file view on screen of that file loads again.
+        // A file's page on screen loads again, beside the model or in its tab.
         htmlPanel.instance.handleFileEvent(msg);
+        htmlPagePanel.instance.handleFileEvent(msg);
         break;
       case 'html-view':
       case 'html-view-closed':
         // A page shown beside the model, or gone: the Page panel lists it,
         // and opens on one shown with `reveal` without taking the keyboard.
+        // A file tab's own view, replaced or gone, is its page's business.
         HtmlViewPanel.receive(htmlPanel, msg);
+        HtmlPagePanel.receive(htmlPagePanel, msg);
         break;
       case 'global-params':
         // The params catalog changed — a value written from the column, a

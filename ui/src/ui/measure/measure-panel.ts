@@ -69,6 +69,8 @@ export class MeasurePanel {
     this.el.className =
       'absolute bottom-[calc(var(--fluidcad-scene-bottom,0px)+64px)] right-[calc(var(--fluidcad-scene-right,0px)+76px)] z-[150] w-[290px] panel-bg border border-base-content/10 rounded-lg p-3 ' +
       'shadow-[0_4px_24px_rgba(0,0,0,0.5)] text-xs text-base-content select-none max-h-[70vh] overflow-y-auto hidden';
+    // About the scene: hidden with it under a page in the model's place (styles.css).
+    this.el.dataset.sceneOverlay = '';
     container.appendChild(this.el);
   }
 

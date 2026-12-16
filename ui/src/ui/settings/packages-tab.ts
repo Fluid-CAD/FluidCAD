@@ -2,6 +2,7 @@ import type { HubStatus, InstalledPackage, PackagesOverview, PackageTarget } fro
 import { desktop } from '../../desktop';
 import { ICON_FOLDER, ICON_TRASH } from '../icons';
 import { HubIcons } from '../hub/hub-icons';
+import { PackagePanelLines } from '../packages/package-panel-lines';
 import { PackageText, type PackagesState } from '../packages/packages-state';
 import { packageSettings } from './package-settings';
 import {
@@ -52,7 +53,8 @@ const NOTE_BOX = 'border border-base-content/10 rounded-md px-3 py-2.5 text-xs l
  *   in a terminal (signing out, the Hub panel's account menu or
  *   `fluidcad logout`).
  * - **Installed in my library** lists each package with its version,
- *   contents and size, with Remove (behind a confirmation: projects that use
+ *   contents and size, the panels it adds with what their pages may do,
+ *   and Remove (behind a confirmation: projects that use
  *   it will ask for it again). Packages install only from the hub (HD31):
  *   "Find packages in the Hub panel" opens it.
  *
@@ -85,7 +87,7 @@ export class PackagesTab implements SettingsTab {
     this.ctx = ctx;
     const intro = document.createElement('p');
     intro.className = `${FIELD_HINT} mb-3 leading-snug`;
-    intro.textContent = 'Packages bring custom features and parts. A package installs once into your library and every '
+    intro.textContent = 'Packages bring custom features, parts and panels. A package installs once into your library and every '
       + 'project can use it; a project records only the version it uses.';
     root.appendChild(intro);
 
@@ -448,6 +450,11 @@ export class PackagesTab implements SettingsTab {
     meta.textContent = PackageText.installed(entry);
     meta.title = entry.directory;
     text.append(title, meta);
+    // Its panels, and what their pages may do: in every project, from the library.
+    const panels = PackagePanelLines.of(entry.manifest);
+    if (panels) {
+      text.appendChild(panels);
+    }
     row.appendChild(text);
 
     if (this.confirming === key) {

@@ -118,6 +118,13 @@ export type PackageManifest = {
   features: PackageManifestFeature[];
   parts: PackageManifestPart[];
   /**
+   * `PANEL_API_VERSION` of the packing engine, written only when the
+   * package has panels: an engine whose own is lower refuses the panels and
+   * loads the rest. A manifest with panels and no `panelApi` was packed
+   * before it was written, against version 1.
+   */
+  panelApi?: number;
+  /**
    * What the package's panels may ask of the host (`PackageContributions`);
    * absent when the package declares none. This key and the two below are
    * copied, checked, from the `package` block, and each is written only

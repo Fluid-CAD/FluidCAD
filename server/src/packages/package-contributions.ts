@@ -210,6 +210,86 @@ export class PackageContributions {
     return key.length > 0 && tokens.length > 0 && tokens.every((token) => PackageContributions.MODIFIERS.includes(token));
   }
 
+  /**
+   * What a package's panels may do with the permission `name`, in one
+   * sentence the user reads before trusting the package: the install
+   * dialog, the Packages lists, `fluidcad install` and the MCP tools all
+   * show these words. Each says what the panel's page may do, and no more:
+   * the package's own code (a feature, a part) runs in the engine whatever
+   * its panels may do. `panels` is how many the package has, for the
+   * subject's number. A name this FluidCAD does not know is said as such:
+   * it is not granted. The page (`PackageText` in
+   * `ui/src/ui/packages/packages-state.ts`) and the MCP server keep the
+   * same words; `server/tests/panel-api-version.test.ts` and the MCP's hub
+   * tests fail when they differ.
+   */
+  static permissionSentence(name: string, panels: number): string {
+    const subject = panels === 1 ? 'Its panel' : 'Its panels';
+    switch (name) {
+      case 'scene:read':
+        return `${subject} can read the model on screen: which file is open, the name and type of each feature, `
+          + 'and what FluidCAD and installed packages work out from it, such as flat patterns.';
+      case 'selection':
+        return `${subject} can see what you point at and select in the 3D view, clear the selection, `
+          + 'light up faces and edges there, and ask you to click on the model to pick something.';
+      default:
+        return `${subject} ${panels === 1 ? 'asks' : 'ask'} for ${JSON.stringify(name)}, which this FluidCAD does not know and will not grant.`;
+    }
+  }
+
+  /** What a package's panels may do when they ask for no permission, in the words of {@link permissionSentence}. */
+  static noPermissionSentence(panels: number): string {
+    return panels === 1
+      ? 'Its panel draws in its own frame and reads nothing of the model.'
+      : 'Its panels draw in their own frame and read nothing of the model.';
+  }
+
+  /**
+   * What an installed or inspected package's panels are and what they may
+   * do, as the user is told before trusting it; null for a package without
+   * panels. `lines` holds a {@link permissionSentence} for each permission
+   * this FluidCAD grants, in the order of {@link PERMISSIONS}, or the
+   * {@link noPermissionSentence} when there is none; then one for each name
+   * the manifest declares that this FluidCAD does not know.
+   */
+  static accessOf(manifest: unknown): { panels: { id: string; title: string }[]; lines: string[] } | null {
+    const panels = PackageContributions.read(manifest).panels.map((panel) => ({ id: panel.id, title: panel.title }));
+    if (panels.length === 0) {
+      return null;
+    }
+    const declared = PackageContributions.asRecord(manifest)?.permissions;
+    const names = Array.isArray(declared) ? declared.filter((name): name is string => typeof name === 'string') : [];
+    const granted = PackageContributions.PERMISSIONS.filter((name) => names.includes(name));
+    const unknown = [...new Set(names.filter((name) => !PackageContributions.isPermission(name)))];
+    const lines = granted.length > 0
+      ? granted.map((name) => PackageContributions.permissionSentence(name, panels.length))
+      : [PackageContributions.noPermissionSentence(panels.length)];
+    return { panels, lines: [...lines, ...unknown.map((name) => PackageContributions.permissionSentence(name, panels.length))] };
+  }
+
+  /**
+   * The panel API a manifest's panels were packed against when it is newer
+   * than `engineApi`, the reader's own `PANEL_API_VERSION`: those panels
+   * may call what this engine does not have, so they are refused, and the
+   * rest of the package loads. Null for a package without panels, and for
+   * one whose `panelApi` is absent (packed before it was written, against
+   * version 1), not above `engineApi`, or no whole number: an archive with
+   * such a value is refused at install (`PackageArchive`), so an installed
+   * manifest never holds one.
+   */
+  static newerPanelApi(manifest: unknown, engineApi: number): number | null {
+    const api = PackageContributions.asRecord(manifest)?.panelApi;
+    if (!Number.isSafeInteger(api) || (api as number) <= engineApi) {
+      return null;
+    }
+    return PackageContributions.read(manifest).panels.length > 0 ? api as number : null;
+  }
+
+  /** Whether `value` may be a manifest's `panelApi`: a whole number above zero. */
+  static isPanelApi(value: unknown): value is number {
+    return Number.isSafeInteger(value) && (value as number) > 0;
+  }
+
   /** Whether a set declares nothing. */
   static isEmpty(set: PackageContributionSet): boolean {
     return set.permissions.length === 0 && set.panels.length === 0 && set.commands.length === 0;

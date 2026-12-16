@@ -317,6 +317,29 @@ describe('FramedPanel: the handshake', () => {
     expect(init.token).toMatch(/^[0-9a-f-]{36}$/);
   });
 
+  it('answers a hello that says a newer panel API with init all the same, logged: a page and an engine of different builds', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const own = open();
+      say(own, envelope({ type: 'hello', api: FRAME_API_VERSION + 1 }));
+      expect(sent.map(message => [message.type, message.api])).toEqual([['init', FRAME_API_VERSION]]);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0][0])).toContain(`says panel API ${FRAME_API_VERSION + 1}, newer than this page's ${FRAME_API_VERSION}`);
+      // It works as any other: its requests are answered.
+      const id = request(own, sent[0].token, 'state.set', { key: 'fold', value: true });
+      expect(responseTo(id)).toMatchObject({ ok: true });
+
+      // The page's own version says nothing.
+      warn.mockClear();
+      panel.dispose();
+      await register();
+      hello(open());
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('hands the frame show arguments only as plain JSON', () => {
     const own = open({ run: () => 'not data' });
     hello(own);

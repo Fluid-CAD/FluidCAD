@@ -157,3 +157,114 @@ describe('PackageConsentDialog', () => {
     expect(h.client.discard).toHaveBeenLastCalledWith('token-3');
   });
 });
+
+// A package's panels (workspace-panels-plan WP 5.4): what each panel's page
+// may do, a sentence a permission, before the user trusts the package. The
+// lines speak of the panels only: the trust sentence about the package's
+// code stays as it was, and last.
+
+const SCENE_READ = 'Its panel can read the model on screen: which file is open, the name and type of each feature, '
+  + 'and what FluidCAD and installed packages work out from it, such as flat patterns.';
+const SELECTION = 'Its panel can see what you point at and select in the 3D view, clear the selection, '
+  + 'light up faces and edges there, and ask you to click on the model to pick something.';
+const TRUST = "A package's code runs in the FluidCAD engine with your permissions. Install only packages you trust.";
+
+/** An inspection of a package with `panels` that asks for `permissions`. */
+function withPanels(panels: unknown[], permissions?: unknown[], extra: Partial<ReturnType<typeof FakePackagesClient.inspection>> = {}) {
+  return FakePackagesClient.inspection({
+    manifest: FakePackagesClient.manifest({ panelApi: 1, panels, ...(permissions ? { permissions } : {}) }),
+    ...extra,
+  });
+}
+
+const SHEETS = { id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html', slot: 'split' };
+
+describe('PackageConsentDialog: a package\'s panels', () => {
+  it('lists the panels after the parts, with one line a permission saying what their pages may do', () => {
+    const h = mountDialog();
+    void h.dialog.open({ inspection: withPanels([SHEETS], ['selection', 'scene:read']), reinspect: reinspect(), projectOpen: true });
+    const sections = [...h.overlay.querySelectorAll<HTMLElement>('.uppercase')].map((el) => el.textContent);
+    expect(sections).toEqual(['Features (2)', 'Parts (1)', 'Panels (1)', 'Install into']);
+    expect([...h.ref('panels').querySelectorAll<HTMLElement>('[data-panel-id]')].map((row) => [row.dataset.panelId, row.textContent]))
+      .toEqual([['sheets', 'Cut sheets']]);
+    // In the order of the permissions table, whatever order the manifest wrote.
+    expect([...h.ref('permissions').children].map((line) => line.textContent)).toEqual([SCENE_READ, SELECTION]);
+    // After the parts, before the engine line.
+    expect(h.ref('parts').compareDocumentPosition(h.ref('panels')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(h.ref('permissions').compareDocumentPosition(h.ref('engine')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('keeps the trust sentence as it was, and last of the summary: after the panels\' lines and the warnings', () => {
+    const h = mountDialog();
+    const warnings = [{ code: 'panel-api', message: 'Its panels need a newer FluidCAD (panel API 2; this one has 1); the rest of the package works.' }];
+    void h.dialog.open({ inspection: withPanels([SHEETS], ['scene:read'], { warnings }), reinspect: reinspect(), projectOpen: true });
+    const trust = h.ref('trust');
+    expect(trust.textContent).toBe(TRUST);
+    const summary = [...h.ref('body').querySelectorAll<HTMLElement>('[data-ref]')].filter((el) => !el.closest('[data-ref="target"]') && el.dataset.ref !== 'target');
+    expect(summary.at(-1)).toBe(trust);
+    for (const before of [h.ref('permissions'), h.ref('panel-scope'), h.ref('warnings')]) {
+      expect(before.compareDocumentPosition(trust) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    expect(h.overlay.querySelector('[data-warning="panel-api"]')!.textContent!.trim()).toBe(warnings[0].message);
+    // Only the target choice comes after it.
+    expect(trust.nextElementSibling!.textContent).toBe('Install into');
+  });
+
+  it('says the panels read nothing of the model when they ask for nothing, in the plural for several, and names a permission it does not know', () => {
+    const h = mountDialog();
+    void h.dialog.open({ inspection: withPanels([SHEETS]), reinspect: reinspect(), projectOpen: true });
+    expect([...h.ref('permissions').children].map((line) => line.textContent))
+      .toEqual(['Its panel draws in its own frame and reads nothing of the model.']);
+
+    const other = { id: 'stock', title: 'Stock', entry: 'ui/stock.html', slot: 'split' };
+    void h.dialog.open({ inspection: withPanels([SHEETS, other], ['network']), reinspect: reinspect(), projectOpen: true });
+    expect(h.overlay.textContent).toContain('Panels (2)');
+    expect([...h.ref('permissions').children].map((line) => line.textContent)).toEqual([
+      'Its panels draw in their own frame and read nothing of the model.',
+      'Its panels ask for "network", which this FluidCAD does not know and will not grant.',
+    ]);
+  });
+
+  it('says where the panels can be opened, following the target: every project from the library', () => {
+    const h = mountDialog();
+    void h.dialog.open({ inspection: withPanels([SHEETS], ['scene:read']), reinspect: reinspect(), projectOpen: true });
+    expect(h.ref('panel-scope').textContent).toBe('Installed in your library, its panel can be opened in every project.');
+    const project = h.overlay.querySelector<HTMLInputElement>('input[value="project"]')!;
+    project.checked = true;
+    project.dispatchEvent(new Event('change'));
+    expect(h.ref('panel-scope').textContent).toBe('Installed in this project, its panel can be opened in this project.');
+    const library = h.overlay.querySelector<HTMLInputElement>('input[value="library"]')!;
+    library.checked = true;
+    library.dispatchEvent(new Event('change'));
+    expect(h.ref('panel-scope').textContent).toBe('Installed in your library, its panel can be opened in every project.');
+  });
+
+  it('shows a title with markup as text, and adds no section for a package without panels', () => {
+    const h = mountDialog();
+    const title = '<img src=x onerror="window.pwned=1"><b>Sheets</b>';
+    void h.dialog.open({ inspection: withPanels([{ ...SHEETS, title }], ['selection']), reinspect: reinspect(), projectOpen: true });
+    const row = h.ref('panels').querySelector<HTMLElement>('[data-panel-id="sheets"]')!;
+    expect(row.textContent).toBe(title);
+    expect(h.ref('panels').querySelector('img, b')).toBeNull();
+    expect((window as any).pwned).toBeUndefined();
+
+    void h.dialog.open({ inspection: FakePackagesClient.inspection(), reinspect: reinspect(), projectOpen: true });
+    for (const ref of ['panels', 'permissions', 'panel-scope']) {
+      expect(h.overlay.querySelector(`[data-ref="${ref}"]`), ref).toBeNull();
+    }
+    expect(h.overlay.textContent).not.toMatch(/Panels \(/);
+    expect(h.ref('trust').textContent).toBe(TRUST);
+  });
+
+  it('leaves out an entry that is no panel, and lists none for a manifest whose panels are no list', () => {
+    const h = mountDialog();
+    void h.dialog.open({ inspection: withPanels([null, 'sheets', { id: 'x' }, { title: 'No id' }, SHEETS, { ...SHEETS, title: 'Again' }]), reinspect: reinspect(), projectOpen: true });
+    expect([...h.ref('panels').querySelectorAll<HTMLElement>('[data-panel-id]')].map((row) => row.textContent)).toEqual(['Cut sheets']);
+    void h.dialog.open({
+      inspection: FakePackagesClient.inspection({ manifest: FakePackagesClient.manifest({ panels: 'sheets' as any, permissions: ['scene:read'] }) }),
+      reinspect: reinspect(),
+      projectOpen: true,
+    });
+    expect(h.overlay.querySelector('[data-ref="panels"]')).toBeNull();
+  });
+});

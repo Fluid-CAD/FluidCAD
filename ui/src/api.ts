@@ -11258,8 +11258,12 @@ export type CommandCatalogEntry = PanelCatalogSource & {
   run: { panel: string; args?: unknown } | { output: string; args?: unknown };
 };
 
-/** The panels and commands the workspace's packages add to the page. */
-export type PanelCatalog = { panels: PanelCatalogEntry[]; commands: CommandCatalogEntry[] };
+/**
+ * The panels and commands the workspace's packages add to the page, and the
+ * panel API the engine speaks (its `PANEL_API_VERSION`, kept equal to
+ * `FRAME_API_VERSION`; absent from an engine older than the number).
+ */
+export type PanelCatalog = { panels: PanelCatalogEntry[]; commands: CommandCatalogEntry[]; api?: number };
 
 /**
  * `GET /api/panels/catalog` — the panels and commands the project's
@@ -11271,7 +11275,7 @@ export async function fetchPanelCatalog(signal?: AbortSignal): Promise<PanelCata
   if (!data || !Array.isArray(data.panels) || !Array.isArray(data.commands)) {
     return null;
   }
-  return { panels: data.panels, commands: data.commands };
+  return { panels: data.panels, commands: data.commands, ...(typeof data.api === 'number' ? { api: data.api } : {}) };
 }
 
 /**
@@ -11420,11 +11424,27 @@ export type PackageManifest = {
   sdkVersion: number;
   features: PackageManifestFeature[];
   parts: PackageManifestPart[];
+  /**
+   * The panel API its panels were packed against, when it has panels; an
+   * engine whose own (`FRAME_API_VERSION`) is lower refuses the panels and
+   * loads the rest.
+   */
+  panelApi?: number;
+  /**
+   * What its panels' pages may ask of the app, by name, as the manifest
+   * declares them. Written by the package's author: the page reads only
+   * the names it knows (`PackageText.panelAccess`).
+   */
+  permissions?: unknown[];
+  /** The panels it adds, as the manifest declares them; read leniently, every title set as text (`PackageText.panelsOf`). */
+  panels?: unknown[];
+  /** The commands it adds, as the manifest declares them. */
+  commands?: unknown[];
   files: string[];
 };
 
 /** Something the consent dialog says before an install. */
-export type PackageWarning = { code: 'min-engine' | 'sdk-version' | string; message: string };
+export type PackageWarning = { code: 'min-engine' | 'sdk-version' | 'panel-api' | string; message: string };
 
 /**
  * A package archive the engine checked and extracted, waiting for its

@@ -422,7 +422,7 @@ export class FramedPanel implements PanelInstance {
       className: 'flex-1 w-full min-h-0 border-0 bg-base-100',
       handlers: {
         onError: message => this.errors.add(message),
-        onHello: () => this.greet(life),
+        onHello: api => this.greet(life, api),
         onRequest: request => this.answer(life, request),
       },
       onLeft: () => this.left(),
@@ -485,14 +485,24 @@ export class FramedPanel implements PanelInstance {
    * The frame's `hello`. The first is answered with `init`, under a new
    * token. A second is another document in the frame, which must not be
    * handed anything: the frame is taken down.
+   *
+   * A client that says a newer panel API than {@link FRAME_API_VERSION} is
+   * answered all the same, and logged: the client is the server's own, put
+   * in the page by the route, so only a page and an engine of different
+   * builds (a stale cache) can disagree, and the frame's own requests are
+   * still checked one by one.
    */
-  private greet(life: FrameLife): void {
+  private greet(life: FrameLife, api: number): void {
     if (life !== this.life) {
       return;
     }
     if (life.token !== null) {
       this.left();
       return;
+    }
+    if (api > FRAME_API_VERSION) {
+      console.warn(`FluidCAD: the panel ${this.panel.spec.id} says panel API ${api}, newer than this page's ${FRAME_API_VERSION}: `
+        + 'the page and the engine are of different builds; reloading the page may help.');
     }
     if (this.helloTimer !== null) {
       clearTimeout(this.helloTimer);

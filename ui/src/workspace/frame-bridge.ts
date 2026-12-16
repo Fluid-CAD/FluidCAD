@@ -87,7 +87,15 @@ export const FRAME_BRIDGE_VERSION = 1;
 /** An error's text is cut to this many characters. */
 export const FRAME_MESSAGE_MAX_CHARS = 1000;
 
-/** The version of what a panel's page may rely on: the methods, the events and what `init` carries. */
+/**
+ * The version of what a panel's page may rely on: the methods, the events
+ * and what `init` carries. The engine's `PANEL_API_VERSION`
+ * (`lib/sdk/version.ts`, which the page does not import) under the name
+ * the page knows it by: `fluidcad pack` writes that number into a
+ * package's manifest, and the engine refuses the panels of a package
+ * whose number is higher. `server/tests/panel-api-version.test.ts` fails
+ * when the two, or the frame's client's, differ.
+ */
 export const FRAME_API_VERSION = 1;
 /** A frame that has not said `hello` this long after it was built did not start. */
 export const FRAME_HELLO_TIMEOUT_MS = 5000;

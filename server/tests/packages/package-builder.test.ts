@@ -14,7 +14,7 @@ import { PackageName } from '../../src/packages/package-name.ts';
 import { PackageAuthoring } from '../../src/packages/package-authoring.ts';
 import { TreeHash } from '../../src/packages/tree-hash.ts';
 import { InProcessEngine } from '../../src/packages/in-process-engine.ts';
-import { SDK_SINCE } from '../../../lib/dist/sdk/version.js';
+import { PANEL_API_SINCE, PANEL_API_VERSION, SDK_SINCE } from '../../../lib/dist/sdk/version.js';
 import getSystemFonts from 'get-system-fonts';
 import * as fontkit from 'fontkit';
 
@@ -934,6 +934,65 @@ describe('ui/: pack ships a package\'s panels (workspace-panels-plan WP 5.1, che
     expect(error.message).toBe('fluidcad.json has a "package" whose panel "sheets" asks for a button in the side rail ("rail") without an "icon" to show there. Fix it, then try again.');
   });
 
+  it('writes the panel API it packs against (panelApi) for a package with panels only, before the keys it versions', async () => {
+    expect((await pack()).manifest).not.toHaveProperty('panelApi');
+    writePanel();
+    const { manifest } = await pack();
+    expect(manifest.panelApi).toBe(PANEL_API_VERSION);
+    expect(Object.keys(manifest).slice(-5)).toEqual(['panelApi', 'permissions', 'panels', 'commands', 'files']);
+
+    // Commands that open no panel version nothing of a frame.
+    writePanel((block) => {
+      delete block.panels;
+      delete block.permissions;
+      block.commands = [{ id: 'dxf', title: 'Export sheets', icon: 'ui/icons/nest.svg', run: { output: 'flat-pattern' } }];
+    });
+    const commandsOnly = (await pack()).manifest;
+    expect(commandsOnly.commands).toHaveLength(1);
+    expect(commandsOnly).not.toHaveProperty('panelApi');
+  });
+
+  it('refuses a package with panels a minEngine older than the first FluidCAD that shows panels (PANEL_API_SINCE), before evaluating anything', async () => {
+    const packOn = (fluidcadVersion: string, engine?: PackEngine) =>
+      quietly(() => packPackage({ workspacePath: ws, fluidcadVersion, ...(engine ? { engine } : {}) }));
+    writePanel((block) => {
+      block.minEngine = '0.1.0';
+    });
+    const scans = vi.fn();
+    const error = await packOn('9.0.0', { describeMissingEngine: () => null, scanFeaturesInFile: scans, scanPartsInFile: scans }).then(() => null, (err) => err);
+    expect(error).toBeInstanceOf(PackageBuildError);
+    expect(error.message).toBe(
+      `@acme/kit can't declare minEngine 0.1.0: its package block declares the panel 'sheets', and FluidCAD ${PANEL_API_SINCE} is the first ` +
+        `to show panels. Set "minEngine" in the package block to ${PANEL_API_SINCE} or later, then try again.`,
+    );
+    expect(scans).not.toHaveBeenCalled();
+
+    writePanel((block) => {
+      block.minEngine = PANEL_API_SINCE;
+    });
+    expect((await packOn('9.0.0')).manifest.minEngine).toBe(PANEL_API_SINCE);
+
+    // The same minEngine without panels is the package's own business.
+    const config = readConfig();
+    config.package = { name: config.package.name, version: config.package.version, minEngine: '0.1.0' };
+    write('fluidcad.json', JSON.stringify(config, null, 2) + '\n');
+    expect((await packOn('9.0.0')).manifest.minEngine).toBe('0.1.0');
+  });
+
+  it('takes the packing engine as the floor when it is older than PANEL_API_SINCE: the oldest known to show the panels', async () => {
+    writePanel((block) => {
+      block.minEngine = SDK_SINCE;
+    });
+    expect(await refusal()).toBe(
+      `@acme/kit can't declare minEngine ${SDK_SINCE}: its package block declares the panel 'sheets', and FluidCAD 0.0.46 is the first ` +
+        'to show panels. Set "minEngine" in the package block to 0.0.46 or later, then try again.',
+    );
+    writePanel((block) => {
+      block.minEngine = '0.0.46';
+    });
+    expect((await pack()).manifest.minEngine).toBe('0.0.46');
+  });
+
   it('writes each of the three keys only when it holds something', async () => {
     writePanel((block) => {
       delete block.permissions;
@@ -951,7 +1010,7 @@ describe('ui/: pack ships a package\'s panels (workspace-panels-plan WP 5.1, che
     // it again then, on a tree without that change's panels.
     const { files, manifest } = await pack();
     expect(TreeHash.ofFiles(files)).toBe('sha256-nsQVZq23vWtciwIq6rQpi8IZL4pUpPyHQMWY8XRh1gA=');
-    for (const key of ['permissions', 'panels', 'commands']) {
+    for (const key of ['panelApi', 'permissions', 'panels', 'commands']) {
       expect(manifest).not.toHaveProperty(key);
     }
     expect(PackageLayout.contentsOf(manifest).panels).toEqual([]);

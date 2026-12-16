@@ -142,6 +142,39 @@ describe('PackageArchive.inspect', () => {
     PackageArchive.discard(inspection.token);
   });
 
+  it('warns that a newer panel API keeps the panels off and the rest of the package works, refusing nothing (WP 5.4)', async () => {
+    const files = { ...ArchiveFixture.defaultFiles(), 'ui/sheets.html': '<!doctype html>\n' };
+    const panels = [{ id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html', slot: 'split' }];
+    const newer = await inspect({ files, manifest: { panelApi: 2, panels } });
+    expect(newer.warnings).toEqual([{
+      code: 'panel-api',
+      message: 'Its panels need a newer FluidCAD (panel API 2; this one has 1); the rest of the package works.',
+    }]);
+    // Installed as any other package: the panels alone stay off.
+    const installed = await PackageInstaller.install(newer.token, 'library', { project });
+    expect(installed.status).toBe('installed');
+
+    // Packed against this engine's version, or before panelApi was written: nothing to say.
+    for (const manifest of [{ panelApi: 1, panels }, { panels }]) {
+      const same = await inspect({ files, manifest: { ...manifest, version: '0.2.0' } });
+      expect(same.warnings).toEqual([]);
+      PackageArchive.discard(same.token);
+    }
+
+    // Beside a warning that keeps the whole package off, the rest is not said to work.
+    const both = await inspect({ files, manifest: { panelApi: 3, panels, version: '0.3.0', minEngine: '9.0.0' } });
+    expect(both.warnings.map((w) => w.code)).toEqual(['min-engine', 'panel-api']);
+    expect(both.warnings[1].message).toBe('Its panels need a newer FluidCAD (panel API 3; this one has 1).');
+    PackageArchive.discard(both.token);
+  });
+
+  it('refuses a panelApi that is no whole number above zero', async () => {
+    for (const panelApi of ['2', 0, 1.5]) {
+      const err = await expectRefusal(inspect({ manifest: { panelApi } }), PackageArchiveError, 'bad-manifest');
+      expect(err.message).toBe(`@acme/kit's panelApi ${JSON.stringify(panelApi)} is not a whole number above zero.`);
+    }
+  });
+
   it('refuses an archive of the old model packer', async () => {
     const zip = await ArchiveFixture.zip({ manifest: null, raw: { 'manifest.json': JSON.stringify({ schemaVersion: 3, entry: 'part.fluid.js' }), 'bundle.js': '' } });
     const err = await expectRefusal(PackageArchive.inspect(zip, { root: library, engineVersion: ENGINE }), PackageArchiveError, 'model-archive');

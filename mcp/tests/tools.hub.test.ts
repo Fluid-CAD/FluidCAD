@@ -6,6 +6,7 @@ import http from 'http';
 import { registryFilePath } from '../src/discovery.ts';
 import {
   PackageApi,
+  PanelAccess,
   getHubPackage,
   installPackage,
   listPackages,
@@ -13,6 +14,7 @@ import {
   searchHub,
 } from '../src/tools/hub.ts';
 import type { RegistryEntry } from '../src/types.ts';
+import { PackageContributions } from '../../server/src/packages/package-contributions.ts';
 
 /**
  * The hub and package tools (docs/agent-hub-plan.md) against a fake engine:
@@ -297,6 +299,36 @@ describe('PackageApi', () => {
     expect(PackageApi.of(KIT, { features: [{ id: 1 }, null], parts: 'x' })).toEqual({ import: null, features: [], parts: [] });
   });
 
+  it('lists the panels a package adds, the permissions they declare and what their pages may do, in the engine\'s words', () => {
+    const sheets = { id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html', slot: 'split' };
+    const api = PackageApi.of(KIT, { ...manifest(), panelApi: 1, permissions: ['selection', 'scene:read'], panels: [sheets] });
+    expect(api.panels).toEqual([{ id: 'sheets', title: 'Cut sheets' }]);
+    expect(api.permissions).toEqual(['selection', 'scene:read']);
+    expect(api.panelAccess).toEqual(PackageContributions.accessOf({ permissions: ['selection', 'scene:read'], panels: [sheets] })!.lines);
+    expect(api.panelAccess).toEqual([
+      'Its panel can read the model on screen: which file is open, the name and type of each feature, '
+        + 'and what FluidCAD and installed packages work out from it, such as flat patterns.',
+      'Its panel can see what you point at and select in the 3D view, clear the selection, '
+        + 'light up faces and edges there, and ask you to click on the model to pick something.',
+    ]);
+    // None asked for, and one this FluidCAD does not know.
+    const two = PackageApi.of(KIT, { panels: [sheets, { ...sheets, id: 'stock', title: 'Stock' }], permissions: ['files'] });
+    expect(two.panelAccess).toEqual([PackageContributions.noPermissionSentence(2), PackageContributions.permissionSentence('files', 2)]);
+    // A package without panels says nothing of them.
+    expect(PackageApi.of(KIT, manifest())).not.toHaveProperty('panels');
+    expect(PackageApi.of(KIT, { permissions: ['scene:read'], panels: [{ id: 'x' }] })).not.toHaveProperty('panelAccess');
+  });
+
+  it('keeps the engine\'s words for what a panel may do, for one panel and for several', () => {
+    expect([...PanelAccess.PERMISSIONS]).toEqual([...PackageContributions.PERMISSIONS]);
+    for (const panels of [1, 2]) {
+      for (const name of [...PackageContributions.PERMISSIONS, 'files']) {
+        expect(PanelAccess.sentence(name, panels)).toBe(PackageContributions.permissionSentence(name, panels));
+      }
+      expect(PanelAccess.none(panels)).toBe(PackageContributions.noPermissionSentence(panels));
+    }
+  });
+
   it('finds the doc pages and the README in a file list', () => {
     expect(PackageApi.docs(manifest().files)).toEqual(['docs/guide/holes.md', 'docs/standoff.md']);
     expect(PackageApi.readme(manifest().files)).toBe('README.md');
@@ -488,6 +520,24 @@ describe('install_package', () => {
     expect(result.data).not.toHaveProperty('directory');
     expect(result.data.features).toHaveLength(1);
     expect(result.data.parts).toHaveLength(4);
+    expect(result.data).not.toHaveProperty('panels');
+  });
+
+  it('says what an installed package\'s panels may do, with the engine\'s note of a newer panel API', async () => {
+    const note = 'Its panels need a newer FluidCAD (panel API 2; this one has 1); the rest of the package works.';
+    routes['POST /api/hub/install'] = {
+      json: {
+        name: KIT, version: '0.2.0', source: 'hub', status: 'installed', target: 'library', pin: null, upgradedFrom: null, notes: [note],
+        manifest: { ...manifest(), panelApi: 2, permissions: ['scene:read'], panels: [{ id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html', slot: 'split' }] },
+      },
+    };
+    const result = await installPackage({ name: KIT });
+    expect(result.ok && result.data).toMatchObject({
+      notes: [note],
+      panels: [{ id: 'sheets', title: 'Cut sheets' }],
+      permissions: ['scene:read'],
+      panelAccess: [PackageContributions.permissionSentence('scene:read', 1)],
+    });
   });
 
   it('passes version, target and upgrade on, and reports the version the project moved from', async () => {

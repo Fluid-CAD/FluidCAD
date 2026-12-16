@@ -140,6 +140,101 @@ describe('the project\'s Packages', () => {
   });
 });
 
+describe('the project\'s Packages: which packages add panels, and what each may do (WP 5.4, D21)', () => {
+  const SHEETS = { id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html', slot: 'split' };
+  const SCENE_READ = 'Its panel can read the model on screen: which file is open, the name and type of each feature, '
+    + 'and what FluidCAD and installed packages work out from it, such as flat patterns.';
+
+  /** `name@version` installed in `target`, adding `panels` that ask for `permissions`. */
+  function installed(name: string, version: string, panels: unknown[], permissions: string[] = [], target: 'library' | 'project' = 'library') {
+    return FakePackagesClient.installed(name, version, {
+      target,
+      manifest: FakePackagesClient.manifest({ name, version, panelApi: 1, panels, permissions }),
+    });
+  }
+
+  it('lists a pin\'s panels with what their pages may do, read from where it loads, in the library or the project\'s copy', async () => {
+    const h = await mount(FakePackagesClient.overview({
+      library: { path: '/lib', source: 'default', packages: [installed('@acme/nest', '0.3.0', [SHEETS], ['scene:read'])] },
+      project: { path: '/ws/packages', packages: [installed('@acme/kit', '0.1.0', [{ ...SHEETS, id: 'stock', title: 'Stock' }], [], 'project')] },
+      pins: [
+        { name: '@acme/nest', version: '0.3.0', integrity: 'sha256-a', availability: 'library', directory: '/lib/@acme/nest/0.3.0' },
+        { name: '@acme/kit', version: '0.1.0', integrity: 'sha256-b', availability: 'project', directory: '/ws/packages/@acme/kit/0.1.0' },
+        { name: '@beta/gears', version: '1.2.0', integrity: 'sha256-c', availability: 'missing', directory: null },
+      ],
+    }));
+    const nest = h.pin('@acme/nest');
+    expect(nest.querySelector('[data-ref="panels"]')!.textContent).toBe('Panel: Cut sheets');
+    expect([...nest.querySelector('[data-ref="permissions"]')!.children].map((line) => line.textContent)).toEqual([SCENE_READ]);
+    const kit = h.pin('@acme/kit');
+    expect(kit.querySelector('[data-ref="panels"]')!.textContent).toBe('Panel: Stock');
+    expect(kit.querySelector('[data-ref="permissions"]')!.textContent).toBe('Its panel draws in its own frame and reads nothing of the model.');
+    // Installed nowhere: nothing to read.
+    expect(h.pin('@beta/gears').querySelector('[data-ref="package-panels"]')).toBeNull();
+    // Every package that adds panels is pinned: no library list.
+    expect(h.overlay.querySelector<HTMLElement>('[data-ref="library-panels"]')!.classList.contains('hidden')).toBe(true);
+  });
+
+  it('lists the library\'s packages the project does not pin that add panels here too: the newest version of each, not the workspace\'s own', async () => {
+    const h = await mount(FakePackagesClient.overview({
+      library: {
+        path: '/lib',
+        source: 'default',
+        packages: [
+          installed('@acme/nest', '0.2.0', [SHEETS], ['selection']),
+          installed('@acme/nest', '0.10.0', [{ ...SHEETS, title: 'Cut sheets 2' }], ['scene:read']),
+          installed('@acme/pinned', '1.0.0', [SHEETS]),
+          installed('@acme/own', '1.0.0', [SHEETS]),
+          FakePackagesClient.installed('@acme/plain', '1.0.0'),
+        ],
+      },
+      pins: [{ name: '@acme/pinned', version: '1.0.0', integrity: 'sha256-a', availability: 'library', directory: '/lib/@acme/pinned/1.0.0' }],
+      package: { name: '@acme/own', version: '1.0.0' },
+    }));
+    const block = h.overlay.querySelector<HTMLElement>('[data-ref="library-panels"]')!;
+    expect(block.classList.contains('hidden')).toBe(false);
+    expect(block.textContent).toContain('Panels from your library');
+    expect(block.textContent).toContain("This project doesn't pin these packages; from your library, each adds its panels to every project.");
+    const rows = [...block.querySelectorAll<HTMLElement>('[data-library-package]')];
+    expect(rows.map((row) => row.dataset.libraryPackage)).toEqual(['@acme/nest']);
+    expect(rows[0].textContent).toContain('0.10.0');
+    expect(rows[0].querySelector('[data-ref="panels"]')!.textContent).toBe('Panel: Cut sheets 2');
+    expect(rows[0].querySelector('[data-ref="permissions"]')!.textContent).toBe(SCENE_READ);
+    // The pinned one is in its own row, with its panels.
+    expect(h.pin('@acme/pinned').querySelector('[data-ref="panels"]')!.textContent).toBe('Panel: Cut sheets');
+  });
+
+  it('shows a panel title with markup as text, in a pin\'s row and in the library\'s list', async () => {
+    const title = '<img src=x onerror="window.pwned=1">Sheets';
+    const h = await mount(FakePackagesClient.overview({
+      library: {
+        path: '/lib',
+        source: 'default',
+        packages: [installed('@acme/nest', '0.3.0', [{ ...SHEETS, title }]), installed('@acme/other', '1.0.0', [{ ...SHEETS, title }])],
+      },
+      pins: [{ name: '@acme/nest', version: '0.3.0', integrity: 'sha256-a', availability: 'library', directory: '/lib/@acme/nest/0.3.0' }],
+    }));
+    const lines = [
+      h.pin('@acme/nest').querySelector<HTMLElement>('[data-ref="panels"]')!,
+      h.overlay.querySelector<HTMLElement>('[data-library-package="@acme/other"] [data-ref="panels"]')!,
+    ];
+    for (const line of lines) {
+      expect(line.textContent).toBe(`Panel: ${title}`);
+      expect(line.querySelector('img')).toBeNull();
+    }
+    expect((window as any).pwned).toBeUndefined();
+  });
+
+  it('lists no library panels without an open project', async () => {
+    const h = await mount(FakePackagesClient.overview({
+      library: { path: '/lib', source: 'default', packages: [installed('@acme/nest', '0.3.0', [SHEETS])] },
+      project: null,
+      pins: null,
+    }));
+    expect(h.overlay.querySelector<HTMLElement>('[data-ref="library-panels"]')!.classList.contains('hidden')).toBe(true);
+  });
+});
+
 describe('the render\'s missing-package banner', () => {
   it('shows the engine\'s sentence, naming the command, and no button while no install handler is set (HD31, as main wires it)', () => {
     const banner = new ErrorBanner(document.body, () => {});

@@ -6,6 +6,8 @@ import path from 'path';
 import { createPanelCatalogRouter } from '../src/routes/panel-catalog.ts';
 import { PanelCatalog } from '../src/packages/panel-catalog.ts';
 import { PackageManifests } from '../src/packages/package-manifests.ts';
+import { PackageOffers } from '../src/packages/package-offers.ts';
+import { PANEL_API_VERSION } from '../../lib/dist/sdk/version.js';
 import { PackageProject } from './packages/package-project.ts';
 
 // The panel catalog (workspace-panels-plan WP 5.1): the panels and commands
@@ -241,19 +243,58 @@ describe('the panel catalog lists packages', () => {
   });
 });
 
+describe('the panel catalog and the panel API (WP 5.4)', () => {
+  it('gives the panels of a package packed against a newer panel API a problem, and nothing else of it', async () => {
+    const { dir } = await pinKit('0.1.0', (manifest) => {
+      manifest.panelApi = PANEL_API_VERSION + 1;
+    });
+    const { panels, commands } = PanelCatalog.of(project.root);
+    expect(panels.map((panel) => [panel.id, panel.problem])).toEqual([[
+      '@acme/kit:sheets',
+      `@acme/kit 0.1.0's panels need a newer FluidCAD (panel API ${PANEL_API_VERSION + 1}; this one has ${PANEL_API_VERSION}). Its features and parts still work.`,
+    ]]);
+    // The declaration is listed as it is, so the page lists the launcher refused.
+    expect(panels[0]).toMatchObject({ ...PANEL, id: '@acme/kit:sheets', permissions: PERMISSIONS });
+    // The commands carry no problem of their own: one that opens the panel is refused with its launcher on the page.
+    expect(commands.map((command) => [command.id, command.problem])).toEqual([['@acme/kit:nest', undefined], ['@acme/kit:dxf', undefined]]);
+    // The package itself is usable: its features are offered, its icons served.
+    expect(PackageOffers.of(project.root).map((offer) => [offer.name, offer.problem])).toEqual([['@acme/kit', undefined]]);
+    expect(PanelCatalog.asset(project.root, '@acme/kit:sheets', 'ui/icons/sheets.svg')).toEqual({ file: fs.realpathSync(path.join(dir, 'ui/icons/sheets.svg')) });
+  });
+
+  it('opens the panels of a package packed against this engine\'s panel API, or before panelApi was written', async () => {
+    await pinKit('0.1.0', (manifest) => {
+      manifest.panelApi = PANEL_API_VERSION;
+    });
+    expect(PanelCatalog.of(project.root).panels.map((panel) => panel.problem)).toEqual([undefined]);
+    await pinKit('0.2.0');
+    expect(PanelCatalog.of(project.root).panels.map((panel) => panel.problem)).toEqual([undefined]);
+  });
+
+  it('keeps the resolver\'s sentence over the panel API\'s when the package can\'t be used here at all', async () => {
+    const { integrity } = await pinKit('0.1.0', (manifest) => {
+      manifest.panelApi = PANEL_API_VERSION + 1;
+    });
+    project.config({ '@acme/kit': { version: '0.1.0', integrity: integrity.replace(/.=$/, (end) => (end === 'A=' ? 'B=' : 'A=')) } });
+    const [panel] = PanelCatalog.of(project.root).panels;
+    expect(panel.problem).toBeDefined();
+    expect(panel.problem).not.toMatch(/panel API/);
+  });
+});
+
 describe('GET /api/panels/catalog', () => {
-  it('answers the catalog', async () => {
+  it('answers the catalog, with the panel API this engine speaks', async () => {
     await pinKit();
     const base = await serve();
     const res = await fetch(`${base}/panels/catalog`);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual(JSON.parse(JSON.stringify(PanelCatalog.of(project.root))));
+    expect(await res.json()).toEqual({ api: PANEL_API_VERSION, ...JSON.parse(JSON.stringify(PanelCatalog.of(project.root))) });
   });
 
   it('answers an empty catalog for a project with no package', async () => {
     project.config(null);
     const base = await serve();
-    expect(await (await fetch(`${base}/panels/catalog`)).json()).toEqual({ panels: [], commands: [] });
+    expect(await (await fetch(`${base}/panels/catalog`)).json()).toEqual({ api: PANEL_API_VERSION, panels: [], commands: [] });
   });
 });
 

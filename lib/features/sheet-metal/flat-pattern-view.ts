@@ -14,10 +14,11 @@ import { Curves, DRAWING_TOLERANCE_MM } from "../../io/drawing/drawing.js";
 import type { Curve2D, Vec2 } from "../../io/drawing/drawing.js";
 import { FlatDrawing } from "../../io/flat-drawing.js";
 import type { Plane } from "../../math/plane.js";
+import { Point } from "../../math/point.js";
 import type { LengthUnit } from "../../units/units.js";
 import { withUnit } from "../../units/registry.js";
 import type { FlatFaceRef, FlatFaceRequest } from "./flat-face-request.js";
-import { FlatPatterns, type FlatScene, type PartFlat } from "./flat-pattern-service.js";
+import { FlatPatterns, type FlatPatternsOptions, type FlatScene, type PartFlat } from "./flat-pattern-service.js";
 
 /** A point of the flat, in the document's unit: x to the right, y up, the flat's lower-left corner at the origin. */
 export type FlatPoint = [number, number];
@@ -60,14 +61,41 @@ export type FlatBendView = {
   faces: number[];
 };
 
-/** One sheet metal part's flat pattern, as the flat pane draws it and `get_flat_pattern` reports it. */
+/** An instance of a part in an assembly, as a flat pattern lists it. */
+export type FlatInstanceView = { id: string; name: string };
+
+/**
+ * One sheet metal part's flat pattern, as the flat pane draws it and
+ * `get_flat_pattern` reports it. On an assembly, one part template's — a
+ * part as one `insert()` built it — in the part's own frame, with how many
+ * of it the assembly holds.
+ */
 export type FlatPatternView = {
   /** The folded solid's id in the scene: the shape the model's faces are indexed in. */
   shapeId: string;
   partName: string | null;
-  /** What the pane and the table call the part: its part's name, else the feature holding it ("Tab 1"). */
+  /**
+   * What the pane and the table call the part: its part's name, else the
+   * feature holding it ("Tab 1"). On an assembly, the part's name with the
+   * configuration it was inserted with (`tray (Long)`), and a number where
+   * two templates would share one (`tray 2`): no two parts share a label.
+   */
   label: string;
+  /** On an assembly: how many of the part it holds — its instances, those in nested assemblies and the replicas counted. Absent on a part. */
+  quantity?: number;
+  /** On an assembly: the configuration the part was inserted with; absent for the literals, and on a part. */
+  configuration?: string;
+  /** On an assembly: the part's instances, in insert order. Absent on a part. */
+  instances?: FlatInstanceView[];
+  /**
+   * Set for a plain slab — a flat plate no sheet metal tool built, which
+   * the request asked for with `slabs` — and for a body asked for as one
+   * that is not (`error.reason` is then `not-a-slab`). Absent on a sheet
+   * metal part.
+   */
+  slab?: true;
   unit: LengthUnit;
+  /** The sheet's thickness: the rules', or for a plain slab the distance found between its two sides. 0 for a body that is no slab. */
   thickness: number;
   fixed: {
     /** The wall that stays fixed; null for a sheet with no wall. */
@@ -112,10 +140,19 @@ const DECIMALS = 4;
  * came from, which is what lets either pane light up the other.
  */
 export class FlatPatternViews {
-  /** `fixed`: the faces a request puts on the bench, as {@link FlatPatterns.of} takes them. */
-  static of(scene: FlatScene, unit: LengthUnit, fixed: readonly FlatFaceRequest[] = []): FlatPatternView[] {
+  /** `fixed`: the faces a request puts on the bench, and `options`: whether it asks for the plain slabs too, as {@link FlatPatterns.of} takes them. */
+  static of(scene: FlatScene, unit: LengthUnit, fixed: readonly FlatFaceRequest[] = [], options: FlatPatternsOptions = {}): FlatPatternView[] {
     const labelOf = FlatPatterns.labelsOf(scene);
-    return withUnit(unit, () => FlatPatterns.of(scene, fixed).map(part => FlatPatternViews.ofPart(part, unit, labelOf)));
+    return withUnit(unit, () => FlatPatterns.of(scene, fixed, options).map(part => FlatPatternViews.ofPart(part, unit, labelOf)));
+  }
+
+  /**
+   * Whether a view is of a body asked for as a plain slab that is not one.
+   * It has no flat pattern to write and is no part to cut: a run that
+   * writes every part leaves it out, and says so.
+   */
+  static isNoSlab(view: FlatPatternView): boolean {
+    return view.error?.reason === 'not-a-slab';
   }
 
   /**
@@ -128,7 +165,7 @@ export class FlatPatternViews {
     if (part.fixed) {
       return part.fixed.wall;
     }
-    return part.explicit || part.model.walls.length === 0 ? null : 0;
+    return part.explicit || !part.model || part.model.walls.length === 0 ? null : 0;
   }
 
   static ofPart(part: PartFlat, unit: LengthUnit, labelOf: (obj: SceneObject) => string): FlatPatternView {
@@ -140,13 +177,17 @@ export class FlatPatternViews {
         shapeId: part.solid.id,
         partName: part.partName,
         label: part.label,
+        ...FlatPatternViews.insertedOf(part),
+        ...(part.slab ? { slab: true as const } : {}),
         unit,
-        thickness: model.thickness,
+        thickness: model ? model.thickness : 0,
         fixed: {
           wall: fixedWall,
-          label: fixedWall !== null
-            ? labelOf(model.walls[fixedWall].feature)
-            : model.walls.length === 0 && model.bends.length > 0 ? labelOf(model.bends[0].feature) : null,
+          label: !model
+            ? null
+            : fixedWall !== null
+              ? labelOf(model.walls[fixedWall].feature)
+              : model.walls.length === 0 && model.bends.length > 0 ? labelOf(model.bends[0].feature) : null,
           explicit: part.explicit,
           face: part.fixedRef,
         },
@@ -158,7 +199,7 @@ export class FlatPatternViews {
         walls: [],
         bends: [],
       };
-      if (!pattern) {
+      if (!pattern || !model) {
         const error = part.error!;
         view.error = {
           reason: error instanceof FlatPatternError ? error.reason : 'refused',
@@ -207,6 +248,30 @@ export class FlatPatternViews {
     } finally {
       faceIndex.delete();
     }
+  }
+
+  /**
+   * Where the flat lies from its part's own origin: the flat's lower-left
+   * corner — the origin of its drawing and of its DXF — measured from the
+   * part's origin (0, 0, 0) along the flat's x and y, the origin seen on
+   * the bench plane. Add it to a point of the drawing to measure that point
+   * from the part's origin instead. In `unit`, rounded as the views are.
+   */
+  static cornerFromOrigin(pattern: FlatPattern, unit: LengthUnit): FlatPoint {
+    return withUnit(unit, () => new FlatDrawer(pattern, unit).cornerFromOrigin());
+  }
+
+  /** What a view adds on an assembly: the quantity, the configuration and the instances; nothing on a part. */
+  private static insertedOf(part: PartFlat): Pick<FlatPatternView, 'quantity' | 'configuration' | 'instances'> {
+    const inserted = part.inserted;
+    if (!inserted) {
+      return {};
+    }
+    return {
+      quantity: inserted.instances.length,
+      ...(inserted.configuration !== null ? { configuration: inserted.configuration } : {}),
+      instances: inserted.instances.map(instance => ({ id: instance.instanceId, name: instance.name })),
+    };
   }
 
   /**
@@ -289,6 +354,12 @@ class FlatDrawer {
       const chains = DrawingCleanup.chain(this.curves(wire.getEdges()).map(curve => ({ layer: 'outer' as const, curve })), this.tolerance);
       return chains.map(chain => this.polyline(chain, true));
     });
+  }
+
+  /** The drawing's origin (the flat's lower-left corner) measured from the world's, along the view's axes. */
+  cornerFromOrigin(): FlatPoint {
+    const origin = this.plane.worldToLocal(new Point(0, 0, 0));
+    return [FlatDrawer.round(this.offset.x - origin.x), FlatDrawer.round(this.offset.y - origin.y)];
   }
 
   /** Each edge as an open polyline. */

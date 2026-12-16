@@ -29,7 +29,8 @@ export type CollectAssemblyResult =
  * frames stay at their statement poses — the solver moves instances, never
  * the frames they hang off. Part templates are collected once per `Part.id` via the same
  * scope-less read the features use (hard removals honoured, meta and guide
- * shapes excluded).
+ * shapes excluded), each with the material and the `property()` values its
+ * part states, for a writer that carries them on.
  */
 export function collectAssemblyExportTree(scene: AssemblyScene, options: CollectAssemblyOptions): CollectAssemblyResult {
   const instances = scene.getSerializedInstances();
@@ -71,7 +72,15 @@ export function collectAssemblyExportTree(scene: AssemblyScene, options: Collect
     const solids = part.getShapes(undefined, "solid")
       .filter((s): s is Solid => s.isSolid())
       .map(solid => ColoredBodies.fromHolder(part, solid));
-    parts.set(inst.partId, { partId: inst.partId, name: configuredName(inst.partName, inst.configuration), solids });
+    const material = part.getMaterial();
+    const properties = part.getPropertyValues();
+    parts.set(inst.partId, {
+      partId: inst.partId,
+      name: configuredName(inst.partName, inst.configuration),
+      solids,
+      ...(material !== null ? { material } : {}),
+      ...(Object.keys(properties).length > 0 ? { properties } : {}),
+    });
   }
 
   const world = scene.occurrenceWorldPoses();

@@ -202,7 +202,12 @@ function parseAssemblyPoses(assembly: unknown): AssemblyExportPose[] | undefined
  * folded part by its index, or `{ statement, wall, side }` as an answer
  * named it; left out, the part lies on its first wall. A face that is no
  * wall's, or that is on the part no more, is a 422 that says so: the
- * export never falls back to another face. `options.layers` changes the
+ * export never falls back to another face. `args.slabs: true` counts the
+ * plain slabs among the parts — flat plates of one thickness that no sheet
+ * metal tool built, as `GET /api/flat-pattern?slabs=true` lists them — and
+ * writes one as its outline and holes; a body that is no slab is then a
+ * 422 that says why when `args.part` names it, and is not one of the
+ * parts otherwise. `options.layers` changes the
  * layer table for this export only, over the project's saved table (its
  * older place, `flatExport.layers`, then `outputs.flat-pattern.layers`),
  * `options.bendLines` writes both bend lines or leaves both out over the
@@ -210,11 +215,28 @@ function parseAssemblyPoses(assembly: unknown): AssemblyExportPose[] | undefined
  * page. A part that cannot be unfolded is a 422 that says why. The file is
  * `<file>-flat.<fmt>`, or `<file>-<part>-flat.<fmt>` when the scene has
  * several parts; the part comes back in `X-FluidCAD-Flat-Part` (or as
- * `part` beside `savedTo`).
+ * `part` beside `savedTo`). On an assembly the parts are its part
+ * templates, each once in its own frame and named as `GET
+ * /api/flat-pattern` lists them (`tray`, `tray (Long)`): a file a part,
+ * whatever the assembly holds of it, with that count in `info.quantity`.
+ *
+ * `output: "flat-manifest"` with `json` writes the list that goes beside
+ * those files, `<file>-flat-manifest.json`: `{ unit, parts }`, each part
+ * with its label, the file the flat pattern export names for it (in the
+ * format `options.files` names, `dxf` by default), the quantity to cut
+ * (an assembly's instances of it; 1 on a part), its material and
+ * `property()` values, its thickness, the flat's size, and `origin`, the
+ * flat's lower-left corner measured from the part's own origin.
+ * `args.fixed` lays faces on the bench as `GET /api/flat-pattern` takes
+ * them. A model with a part that cannot be unfolded writes none (422).
+ * `args.slabs: true` lists the plain slabs too, and leaves the bodies that
+ * are no slab out, each named in `X-FluidCAD-Export-Warnings` with why.
+ * One request writes one file, so a set of flats and its manifest is a
+ * request each: the CLI's `--flat --manifest` sends them in turn.
  *
  * `flat: true` is the older spelling of that output:
- * `{ flat: true, format, part, fixed, layers, strokeWidth, margin, saveAsPath }`
- * is read as `{ output: "flat-pattern", format, args: { part, fixed },
+ * `{ flat: true, format, part, fixed, slabs, layers, strokeWidth, margin, saveAsPath }`
+ * is read as `{ output: "flat-pattern", format, args: { part, fixed, slabs },
  * options: { layers, strokeWidth, margin }, saveAsPath }`
  * (`OutputRequests.fromFlatBody`), checked in the words it always had, so
  * both spellings write the same file. An engine that predates outputs

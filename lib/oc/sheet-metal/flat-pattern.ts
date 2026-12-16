@@ -40,7 +40,9 @@ export type FlatPatternFailureReason =
   /** The face asked to stay fixed is not a wall's. */
   | 'fixed-not-wall'
   /** A bend's faces are no longer round. */
-  | 'not-developable';
+  | 'not-developable'
+  /** Asked for as a plain slab, the body is not one: not a flat plate of one thickness, cut square through. */
+  | 'not-a-slab';
 
 /** A part that cannot be unfolded, with the faces of the folded part the reason is about. */
 export class FlatPatternError extends BuildError {

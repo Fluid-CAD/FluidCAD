@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Command } from 'commander';
-import { DRAWING_PLANES, exportWarnings, flatOutPaths, parseDrawingOptions } from '../lib/export-drawing.js';
+import { DRAWING_PLANES, exportWarnings, flatManifestOutPath, flatOutPaths, manifestWithFiles, parseDrawingOptions } from '../lib/export-drawing.js';
 import { registerExportCommand } from '../commands/export.js';
 import { STANDARD_PLANES, standardPlaneView } from '../../lib/dist/math/plane.js';
 
@@ -183,6 +183,39 @@ describe('flatOutPaths', () => {
   });
 });
 
+describe('flatManifestOutPath and manifestWithFiles — --manifest', () => {
+  it('takes the server\'s name in the current directory, or with -o its path minus the extension then -manifest.json', () => {
+    expect(flatManifestOutPath('rig-flat-manifest.json', { outOption: undefined, extension: '.dxf', cwd: '/w' })).toBe('/w/rig-flat-manifest.json');
+    expect(flatManifestOutPath('rig-flat-manifest.json', { outOption: '/out/parts.dxf', extension: '.dxf' })).toBe('/out/parts-manifest.json');
+    expect(flatManifestOutPath('rig-flat-manifest.json', { outOption: '/out/parts', extension: '.svg' })).toBe('/out/parts-manifest.json');
+  });
+
+  it('names each part\'s file as written, from the manifest\'s directory, and keeps every other field', () => {
+    const text = `${JSON.stringify({
+      unit: 'mm',
+      parts: [
+        { part: 'tray', file: 'rig-tray-flat.dxf', quantity: 2, origin: [-1, 2] },
+        { part: 'plate', file: 'rig-plate-flat.dxf', quantity: 1, origin: [10, 5] },
+        { part: 'lid', file: 'rig-lid-flat.dxf', quantity: 1, origin: [0, 0] },
+      ],
+    }, null, 2)}\n`;
+    const written = [{ part: 'tray', path: '/out/parts-tray.dxf' }, { part: 'plate', path: '/out/cut/parts-plate.dxf' }];
+    const rewritten = manifestWithFiles(text, written, '/out/parts-manifest.json');
+    expect(rewritten.endsWith('}\n')).toBe(true);
+    expect(JSON.parse(rewritten)).toEqual({
+      unit: 'mm',
+      parts: [
+        { part: 'tray', file: 'parts-tray.dxf', quantity: 2, origin: [-1, 2] },
+        { part: 'plate', file: 'cut/parts-plate.dxf', quantity: 1, origin: [10, 5] },
+        { part: 'lid', file: 'rig-lid-flat.dxf', quantity: 1, origin: [0, 0] },
+      ],
+    });
+    // The server's names, written where they say: the text is as the server wrote it.
+    const same = [{ part: 'tray', path: '/w/rig-tray-flat.dxf' }, { part: 'plate', path: '/w/rig-plate-flat.dxf' }, { part: 'lid', path: '/w/rig-lid-flat.dxf' }];
+    expect(manifestWithFiles(text, same, '/w/rig-flat-manifest.json')).toBe(text);
+  });
+});
+
 describe('fluidcad export dxf / svg --flat — the commands', () => {
   function command(name: 'dxf' | 'svg'): Command {
     const program = new Command();
@@ -194,7 +227,7 @@ describe('fluidcad export dxf / svg --flat — the commands', () => {
   it('takes --flat, a repeatable --layer and --bend-lines, and says what they do in the help', () => {
     for (const name of ['dxf', 'svg'] as const) {
       const flags = command(name).options.map((o) => o.long);
-      expect(flags).toEqual(expect.arrayContaining(['--flat', '--layer', '--bend-lines']));
+      expect(flags).toEqual(expect.arrayContaining(['--flat', '--manifest', '--layer', '--bend-lines']));
       const layer = command(name).parseOptions(['--layer', 'outer=color:6', '--layer', 'inner=color:6']);
       expect(layer.unknown).toEqual([]);
       let help = '';
@@ -204,6 +237,7 @@ describe('fluidcad export dxf / svg --flat — the commands', () => {
       expect(help).toContain('Flat pattern (--flat)');
       expect(help).toContain(`<model>-<part>-flat.<ext>`);
       expect(help).toContain('--layer bend-up=color:5,linetype:dashed');
+      expect(help).toContain('<model>-flat-manifest.json');
     }
   });
 });

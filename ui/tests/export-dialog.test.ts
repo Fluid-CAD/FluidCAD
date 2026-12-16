@@ -1721,6 +1721,58 @@ describe('ExportDialog — outputs', () => {
     ]);
   });
 
+  it('on an assembly offers the flat pattern, a file a part with its quantity, and the manifest under JSON', async () => {
+    const both = { ...FLAT, scenes: ['part', 'assembly'] } as OutputSnapshot;
+    const manifest: OutputSnapshot = {
+      id: 'flat-manifest',
+      title: 'Flat pattern manifest',
+      formats: ['json'],
+      from: 'flat-patterns',
+      scenes: ['part', 'assembly'],
+      options: {
+        files: { type: 'radio', label: 'Flat pattern files', default: 'dxf', options: [{ value: 'dxf', label: 'DXF' }, { value: 'svg', label: 'SVG' }] } as never,
+      },
+    };
+    const parts = [
+      { ...flatPart('t', 'tray'), quantity: 2, instances: [{ id: 'inst-0', name: 'tray' }, { id: 'inst-1', name: 'spare' }] },
+      { ...flatPart('p', 'plate (Wide)'), quantity: 1, configuration: 'Wide', instances: [{ id: 'inst-2', name: 'plate' }] },
+    ];
+    const { dialog, q, pickFormat, tabs, tab, pills, form, posted } = mountOutputs([both, manifest], parts, {
+      instances: () => [{ instanceId: 'inst-a', name: 'Housing' }],
+      poseOf: (id) => POSES[id] ?? null,
+      fileBaseName: () => 'rig',
+    });
+    dialog.show({ kind: 'assembly' });
+    await settleFlat();
+    expect(pills()).toEqual(['STEP', 'STL', 'DXF', 'SVG', 'JSON', 'PNG']);
+    pickFormat('dxf');
+    expect(tabs()).toEqual(['Model view', 'Flat pattern']);
+    tab('Flat pattern').click();
+    const select = q<HTMLSelectElement>('flat-part');
+    expect([...select.options].map(option => option.textContent)).toEqual(['tray × 2', 'plate (Wide) × 1', 'All sheet metal parts (one file each)']);
+    q<HTMLButtonElement>('export-btn').click();
+    await vi.waitFor(() => expect(deliverFileMock).toHaveBeenCalledTimes(2));
+    expect(posted('dxf').map(body => body.args)).toEqual([{ part: 't' }, { part: 'p' }]);
+
+    deliverFileMock.mockClear();
+    dialog.show({ kind: 'assembly' });
+    await settleFlat();
+    pickFormat('json');
+    expect(form('flat-manifest').classList.contains('hidden')).toBe(false);
+    await clickExport(q);
+    expect(posted('json')).toEqual([{ output: 'flat-manifest', format: 'json' }]);
+
+    // On a part, the manifest lists the parts unfolded about the faces the flat pane set, as their files are.
+    const onFlange = { part: 't', face: 4 };
+    dialog.setFlatFaces(() => [onFlange]);
+    deliverFileMock.mockClear();
+    dialog.show(PART_TARGET);
+    await settleFlat();
+    pickFormat('json');
+    await clickExport(q);
+    expect(posted('json')[1]).toEqual({ output: 'flat-manifest', format: 'json', args: { fixed: [onFlange] } });
+  });
+
   it('offers no output to a host that cannot export one', async () => {
     const { dialog, q, pickFormat } = mount();
     dialog.show(PART_TARGET);

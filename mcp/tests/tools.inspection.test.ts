@@ -155,9 +155,12 @@ describe('resolveClient', () => {
 describe('inspection tools (unit)', () => {
   /** Whether the scene holds the tray alone: `face` then needs no `shapeId`. */
   let onePart = false;
+  /** The scene is an assembly: each part comes with its quantity, configuration and instances. */
+  let inserted = false;
 
   beforeEach(async () => {
     onePart = false;
+    inserted = false;
     fakePort = await startFakeServer({
       '/api/scene/summary': () => ({
         status: 200,
@@ -326,7 +329,9 @@ describe('inspection tools (unit)', () => {
           body: {
             parts: [
               {
-                shapeId: 'sh-2', partName: 'Tray', label: 'Tray', unit: 'mm', thickness: 2,
+                shapeId: 'sh-2', partName: 'Tray', label: 'Tray',
+                ...(inserted ? { quantity: 2, configuration: 'Long', instances: [{ id: 'inst-0', name: 'Tray' }, { id: 'asm-0/inst-1', name: 'spare' }] } : {}),
+                unit: 'mm', thickness: 2,
                 loops: [[[0, 0], [133.1106, 0]]], cuts: [],
                 walls: [{ id: 0, label: 'Tab 1', loops: [], faces: [1, 2] }, { id: 1, label: 'Flange 1', loops: [], faces: [3, 4] }],
                 ...tray,
@@ -337,6 +342,21 @@ describe('inspection tools (unit)', () => {
                 error: { reason: 'overlap', message: 'This part cannot be unfolded: the flat pattern overlaps itself.\nHint: Shorten one.', hint: 'Shorten one.', faces: [2, 18] },
                 size: null, area: null, loops: [], cuts: [], walls: [], bends: [],
               }]),
+              // Asked for with slabs: a plain plate, and a body that is none.
+              ...(new URL(req.url ?? '', 'http://x').searchParams.get('slabs') === 'true' ? [
+                {
+                  shapeId: 'sh-20', partName: 'Panel', label: 'Panel', slab: true, unit: 'mm', thickness: 3,
+                  fixed: { wall: 0, label: 'Extrude 1', explicit: false, face: null },
+                  error: null, size: { width: 105, height: 60 }, area: 5871.1947,
+                  loops: [[[0, 0], [105, 0]]], cuts: [], walls: [{ id: 0, label: 'Extrude 1', loops: [], faces: [0, 15] }], bends: [],
+                },
+                {
+                  shapeId: 'sh-21', partName: null, label: 'Extrude 4', slab: true, unit: 'mm', thickness: 0,
+                  fixed: { wall: null, label: null, explicit: false, face: null },
+                  error: { reason: 'not-a-slab', message: 'This body is not a flat sheet: it has a step or a pocket, so more than one thickness.', hint: 'Cut a pocket through the whole plate.', faces: [3] },
+                  size: null, area: null, loops: [], cuts: [], walls: [], bends: [],
+                },
+              ] : []),
             ],
           },
         };
@@ -370,6 +390,41 @@ describe('inspection tools (unit)', () => {
         },
       ],
     });
+  });
+
+  it('get_flat_pattern with slabs asks for the plain slabs too, and marks them; without it nothing of them is asked', async () => {
+    const result = await getFlatPattern({ slabs: true });
+    expect(lastRequest?.url).toBe('/api/flat-pattern?slabs=true');
+    expect(result.ok && result.data.parts.map((part) => [part.label, part.slab, part.error?.reason ?? null])).toEqual([
+      ['Tray', undefined, null], ['Tab 3', undefined, 'overlap'], ['Panel', true, null], ['Extrude 4', true, 'not-a-slab'],
+    ]);
+    expect(result.ok && result.data.parts[2]).toEqual({
+      shapeId: 'sh-20', label: 'Panel', slab: true, unit: 'mm', thickness: 3,
+      fixed: { wall: 'Extrude 1', explicit: false },
+      size: { width: 105, height: 60 }, area: 5871.1947,
+      walls: [{ label: 'Extrude 1', faces: [0, 15] }], bends: [], error: null,
+    });
+    // One slab by name, a face of it on the bench: both travel together.
+    const turned = await getFlatPattern({ slabs: true, shapeId: 'Panel', face: 15 });
+    expect(lastRequest?.url).toBe(`/api/flat-pattern?fixed=${encodeURIComponent(JSON.stringify([{ part: 'sh-20', face: 15 }]))}&slabs=true`);
+    expect(turned.ok && turned.data.parts.map((part) => part.label)).toEqual(['Panel']);
+    await getFlatPattern({ slabs: false });
+    expect(lastRequest?.url).toBe('/api/flat-pattern');
+    const refused = await getFlatPattern({ slabs: 'yes' as never });
+    expect(refused).toMatchObject({ ok: false, code: 'invalid-input' });
+  });
+
+  it('get_flat_pattern on an assembly keeps each part\'s quantity, configuration and instances, and a part\'s answer has none', async () => {
+    inserted = true;
+    const result = await getFlatPattern({ shapeId: 'Tray' });
+    expect(result.ok && result.data.parts[0]).toMatchObject({
+      shapeId: 'sh-2', label: 'Tray', quantity: 2, configuration: 'Long',
+      instances: [{ id: 'inst-0', name: 'Tray' }, { id: 'asm-0/inst-1', name: 'spare' }],
+      unit: 'mm', thickness: 2,
+    });
+    inserted = false;
+    const part = await getFlatPattern({ shapeId: 'Tray' });
+    expect(part.ok && Object.keys(part.data.parts[0])).toEqual(['shapeId', 'label', 'unit', 'thickness', 'fixed', 'size', 'area', 'walls', 'bends', 'error']);
   });
 
   it('get_flat_pattern keeps one part by shape id or part name, and names the parts when none matches', async () => {

@@ -30,11 +30,14 @@ import { BuildError } from "./common/build-error.js";
 import { FileExport } from "./io/file-export.js";
 import type { ExportOptions, ExportResult, FlatExportOptions } from "./io/file-export.js";
 import type { FlatFaceRequest } from "./features/sheet-metal/flat-face-request.js";
+import type { FlatPatternsOptions } from "./features/sheet-metal/flat-pattern-service.js";
 import type { FlatPatternView } from "./features/sheet-metal/flat-pattern-view.js";
 // Loading it registers the `flat-patterns` provider, so it is there before any query.
 import { flatPatternsProvider, FlatPatternsQuery } from "./features/sheet-metal/flat-patterns-provider.js";
 // Loading it registers the `flat-pattern` output, which writes from that provider.
 import { flatPatternOutput } from "./features/sheet-metal/flat-pattern-output.js";
+// Loading it registers the `flat-manifest` output, the JSON list beside the flat pattern files.
+import "./features/sheet-metal/flat-manifest-output.js";
 import { Providers } from "./sdk/provider-registry.js";
 import { SceneFacts } from "./rendering/scene-facts.js";
 import { Outputs, type OutputRequest } from "./sdk/output-registry.js";
@@ -659,15 +662,17 @@ class SceneManager {
    * that are not sheet metal are left out; one that cannot be unfolded
    * carries its error and the faces to show. `fixed` puts a face on the
    * bench for the parts it names (`FlatPatterns.of`); a picked face the
-   * scene cannot find throws a `FlatFaceRequestError`.
+   * scene cannot find throws a `FlatFaceRequestError`. `options.slabs`
+   * lists the plain slabs too — flat plates of one thickness that no sheet
+   * metal tool built — and every other solid with why it is no slab.
    *
    * It is the `flat-patterns` provider's answer (`query`), so it is kept
    * per scene and faces, and every surface that asks gets the same one
    * (the same value: do not change it).
    */
-  flatPatterns(scene: Scene, fixed: readonly FlatFaceRequest[] = []): FlatPatternView[] {
+  flatPatterns(scene: Scene, fixed: readonly FlatFaceRequest[] = [], options: FlatPatternsOptions = {}): FlatPatternView[] {
     try {
-      return this.query<FlatPatternView[]>(scene, flatPatternsProvider.id, { fixed });
+      return this.query<FlatPatternView[]>(scene, flatPatternsProvider.id, { fixed, ...(options.slabs === true ? { slabs: true } : {}) });
     } catch (error) {
       // The provider answers a face the scene cannot find as arguments it cannot use; here it is the request's error, as it always was.
       throw FlatPatternsQuery.requestErrorOf(error) ?? error;
@@ -749,6 +754,7 @@ class SceneManager {
       args: {
         ...(request.part !== undefined ? { part: request.part } : {}),
         ...(request.fixed !== undefined ? { fixed: request.fixed } : {}),
+        ...(request.slabs === true ? { slabs: true } : {}),
       },
       options: { ...(request.layers !== undefined ? { layers: request.layers } : {}), ...page },
     });
@@ -1070,10 +1076,11 @@ function withBoundary<T>(
  * solid's id, or its part's name; may be left out when the scene has one),
  * the face of it that lies on the bench (`fixed`: picked on the folded
  * part, or named as a flat pattern answered it; left out, the first wall's
- * default), and `baseName`, what the file is named after (the model's file
- * name).
+ * default), whether a plain slab — a flat plate no sheet metal tool built —
+ * counts as one (`slabs`), and `baseName`, what the file is named after
+ * (the model's file name).
  */
-export type FlatPatternExportRequest = FlatExportOptions & { part?: string; fixed?: FlatFaceRequest; baseName: string };
+export type FlatPatternExportRequest = FlatExportOptions & { part?: string; fixed?: FlatFaceRequest; slabs?: boolean; baseName: string };
 
 /** A flat pattern export written, or refused with why (a 400 for a request the scene cannot answer, a 422 for a part that cannot be unfolded). */
 export type FlatPatternExportOutcome =

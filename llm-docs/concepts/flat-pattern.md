@@ -120,7 +120,78 @@ are Down and the flat is mirrored.
   bend-up=color:5,linetype:dashed` and `--bend-lines off` as above. `--flat`
   is `--output flat-pattern`, and `--bend-lines off` is `--option
   bendLines=off`; `fluidcad export --list-outputs` prints the outputs. The
-  command line cannot choose the face.
+  command line cannot choose the face. `--manifest` (with `--flat`) also
+  writes `<model>-flat-manifest.json` (with `-o`: `<out>-manifest.json`),
+  each row's `file` the path the CLI wrote.
+
+## Assemblies
+
+On an assembly, `get_flat_pattern`, the `flat-patterns` provider and the
+`flat-pattern` output list each sheet metal part the assembly inserts once,
+in the part's own frame (not where it sits): its `label` is the part name,
+with the configuration it was inserted with (`tray (Long)`), numbered when
+two would share one (`tray 2`); `quantity` counts its instances (nested
+sub-assemblies and replicas counted), and `configuration` and `instances`
+(`{ id, name }`) are added. A part file's answer has none of the three.
+Parts that are not sheet metal are left out. The flat pane is for part
+files only; the Export dialog's whole assembly offers the flats.
+
+The output `flat-manifest` (format `json`, part or assembly) lists the flat
+files: `{ unit, parts: [{ part, file, quantity, instances?, configuration?,
+material, properties, thickness, size, origin }] }`. `file` is the name the
+flat pattern export gives the part (`options.files`: `dxf` default or
+`svg`); `material` is the part's material id or null; `properties` its
+`property()` values; `origin` `[x, y]` is the flat's lower-left corner
+measured from the part's own origin along the flat's axes (add it to a point
+of the file to get the part-frame point). `args.fixed` lays faces down as
+for `flat-pattern`.
+
+## Plain slabs: flat plates no sheet metal tool built
+
+A flat plate of one thickness that was modelled with ordinary features (an
+`extrude()` of its outline, an imported plate) is not a sheet metal part and
+is left out by default. Asking for **slabs** unfolds such plates too: a slab
+is a sheet with no bend, and its flat is its outline with its holes. This is
+the route for laser-cut or routed panels, e.g. an assembly of panels modelled
+as extrudes with finger joints.
+
+- `get_flat_pattern` with `slabs: true`; the provider with
+  `args: { slabs: true }`; `export` with `flat: true` or
+  `output: "flat-manifest"` and `args: { slabs: true }`; CLI
+  `fluidcad export dxf --flat --slabs` (also `svg`, `--manifest`, and
+  `fluidcad export json --output flat-manifest --slabs`); HTTP
+  `GET /api/flat-pattern?slabs=true`.
+- A slab comes back as a part with `slab: true`, the `thickness` found (the
+  distance between its two flat sides), one wall, no bends, `size`, `area`
+  and the loops of its outline and holes. Its label is its part's name, else
+  the feature that first made the body ("Extrude 1"). On an assembly it is
+  listed once per part with `quantity`, like a sheet metal part.
+- A body is a slab when it has two parallel flat sides and every other face
+  runs square between them (straight edges, notches, fingers, holes and
+  corners rounded in the plate's plane all qualify). The sides are the
+  largest flat faces of the body, and the body must not be thicker than
+  its sides are wide.
+- The flat is drawn as the plate is usually looked at: from above for a
+  plate lying in or tilted against XY, from the front (−Y) for one standing
+  in XZ, from the right (+X) for one in YZ. `face` turns it over as for a
+  sheet metal part.
+- With slabs asked for, **every other solid is listed too**, with
+  `slab: true` and an `error` of reason `not-a-slab` that says why, with the
+  faces in the way. Such a body is not a part to cut: the CLI leaves it out
+  with a note, the manifest leaves it out and names it in its warnings, and
+  the flat pattern export refuses it when `part` names it.
+
+| Body | `not-a-slab` message |
+|---|---|
+| A wedge, a drafted or chamfered plate | "a face is tilted against its largest flat face, as a taper, a draft or a chamfer is, so it has no single thickness" |
+| A stepped plate, a pocket not cut through | "it has a step or a pocket, so more than one thickness" |
+| A bent body (extruded L, a folded STEP import), a plate with a filleted edge | "it has rounded faces that do not run straight through it, as a bend or a rounded edge has". A bent part unfolds only when built with the sheet metal tools |
+| A rod, a bar on end, a standoff | "it is thicker between its two flat faces than those faces are wide, as a rod, a bar or a standoff is" (thickness² above the area of a side) |
+| A countersunk or domed plate | "it has curved faces that do not run straight through it, as a countersink or a domed face has" |
+
+A request without slabs is answered exactly as before: sheet metal parts
+only. The flat pane in the app shows sheet metal parts only. Unfolding a
+folded body that the sheet metal tools did not build is not supported.
 
 ## Several parts
 

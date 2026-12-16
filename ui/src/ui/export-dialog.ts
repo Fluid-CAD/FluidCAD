@@ -11,7 +11,7 @@ import type {
 } from '../api';
 import { ChoiceTabs } from '../interactive/create-feature/panel-controls';
 import { ExportOutputs, OutputForm, type OutputView, type OutputViewFactory, type OutputViewHost } from './export-outputs';
-import { FLAT_PATTERN_OUTPUT, FlatPatternExportView } from './flat-pattern-export-view';
+import { FLAT_MANIFEST_OUTPUT, FLAT_PATTERN_OUTPUT, FlatManifestExportView, FlatPatternExportView } from './flat-pattern-export-view';
 import type { UIConfigurations } from '../types';
 import type { SceneDocument } from '../units/scene-document';
 import { ConfigurationExport, type ConfigurationPick } from './export-configurations';
@@ -1423,3 +1423,4 @@ export class ExportDialog {
 // The flat pattern keeps the view it always had: the Part select, "All sheet
 // metal parts" and the layer table saved in the project.
 ExportDialog.registerOptionsView(FLAT_PATTERN_OUTPUT, FlatPatternExportView.create, FlatPatternExportView.LISTING);
+ExportDialog.registerOptionsView(FLAT_MANIFEST_OUTPUT, FlatManifestExportView.create);

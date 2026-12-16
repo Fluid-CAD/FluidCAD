@@ -2,6 +2,7 @@ import type { ColoredBody } from "../../common/colored-body.js";
 import type { Solid } from "../../common/solid.js";
 import type { LengthUnit } from "../../units/units.js";
 import type { Pose } from "../../math/pose.js";
+import type { ParamVal } from "../../param-registry.js";
 
 /**
  * A live instance pose handed in by a viewer — where its own solve has the
@@ -24,6 +25,10 @@ export type AssemblyExportPart = {
   name: string;
   /** The template's exportable solids, in the part's own frame, each with its resolved colours. */
   solids: ColoredBody<Solid>[];
+  /** The material id the part's `.material()` set; absent when it set none. */
+  material?: string;
+  /** The values the part published with `property()`, by name; absent when it published none. */
+  properties?: Record<string, ParamVal>;
 };
 
 /**

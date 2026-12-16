@@ -241,8 +241,8 @@ describe('export — another output', () => {
     expect(unknown.ok).toBe(false);
     if (unknown.ok) { return; }
     expect(unknown.code).toBe('invalid-input');
-    expect(unknown.message).toBe('No output "nest". The outputs are: flat-pattern. list_outputs lists them with their formats and options.');
-    expect(unknown.details).toEqual({ outputs: ['flat-pattern'] });
+    expect(unknown.message).toBe('No output "nest". The outputs are: flat-manifest, flat-pattern. list_outputs lists them with their formats and options.');
+    expect(unknown.details).toEqual({ outputs: ['flat-manifest', 'flat-pattern'] });
     await new Promise<void>((resolve) => httpServer!.close(() => resolve()));
     await serve(predatingHost());
     const older = await exportShapes({ pinnedWorkspace: pinned, format: 'json', output: 'nest' });

@@ -46,6 +46,17 @@ export type PanelCatalogList = { panels: PanelCatalogEntry[]; commands: CommandC
 /** Where a catalog asset is, or the answer that refuses it. */
 export type PanelAssetLookup = { file: string } | { status: number; error: string };
 
+/** A package of the catalog that declares a panel, as the route serving its pages reads it. */
+export type PanelPages = {
+  name: string;
+  /** The directory `ui/` sits in: the installed package, or the workspace. */
+  directory: string;
+  /** The package paths it ships, from its manifest; null for the workspace, which ships what `ui/` holds. */
+  files: readonly string[] | null;
+  /** Why the package can't be used here; its pages are then not served. */
+  problem?: string;
+};
+
 /** One package the catalog reads: its name, what it declares, and where its files are. */
 type Contributor = CatalogSource & {
   name: string;
@@ -136,6 +147,30 @@ export class PanelCatalog {
       return { status: 403, error: `'${packagePath}' leads outside ${contributor.name}'s ${PackageLayout.UI}/` };
     }
     return { file: realFile };
+  }
+
+  /**
+   * Where the pages of a package are, for the route that serves them
+   * (`PackageUi`): the package of the catalog that declares a panel, by its
+   * name and, for an installed one, its exact version; `version` null asks
+   * for the open workspace's own package. Null when the catalog lists no
+   * such package, so nothing of a package the page is not offered is served.
+   */
+  static pages(project: string | null, name: string | null, version: string | null, resolver?: PackageResolver): PanelPages | null {
+    const contributor = PanelCatalog.contributors(project, resolver).find((candidate) =>
+      candidate.contributions.panels.length > 0
+      && (version === null
+        ? candidate.package === null
+        : candidate.package !== null && candidate.name === name && candidate.package.version === version));
+    if (!contributor) {
+      return null;
+    }
+    return {
+      name: contributor.name,
+      directory: contributor.directory,
+      files: contributor.files,
+      ...(contributor.problem !== undefined ? { problem: contributor.problem } : {}),
+    };
   }
 
   /** The packages the catalog reads, in its order; the ones that declare nothing left out. */

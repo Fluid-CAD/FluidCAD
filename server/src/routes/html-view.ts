@@ -382,7 +382,12 @@ export class HtmlViewRoutes {
     return new HtmlViewError(404, 'No HTML view has this id: it was closed, let go for a newer one, or the engine restarted.', 'unknown-view');
   }
 
-  private static host(req: Request): string | null {
+  /**
+   * The request's Host when a policy's source expression can hold it (a name
+   * or an IPv4 address, and a port), else null: what a path-limited source is
+   * built on, here and for a package's pages (`routes/package-ui.ts`).
+   */
+  static host(req: Request): string | null {
     const host = req.headers.host;
     return typeof host === 'string' && /^[A-Za-z0-9.-]+(?::\d{1,5})?$/.test(host) ? host : null;
   }

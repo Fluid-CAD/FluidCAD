@@ -51,6 +51,7 @@ import { createPartCatalogRouter } from './routes/part-catalog.ts';
 import { createScratchBuildRouter } from './routes/scratch-build.ts';
 import { createFeatureCatalogRouter } from './routes/feature-catalog.ts';
 import { createPanelCatalogRouter } from './routes/panel-catalog.ts';
+import { createPackageUiRouter } from './routes/package-ui.ts';
 import { FeatureCatalog } from './feature-catalog/catalog.ts';
 import { createInstancePoseRouter } from './routes/instance-pose.ts';
 import { createSectionRouter } from './routes/section.ts';
@@ -454,6 +455,10 @@ app.use('/api', createHtmlViewRouter({
   broadcast: (msg) => broadcastToUI(msg),
   pages: () => [...core.uiClients].filter(client => client.ws.readyState === client.ws.OPEN).length,
 }));
+// The pages of package panels (docs/workspace-panels-plan.md, 2.11): a
+// package's ui/ folder, served isolated under /api/package-ui/ as an HTML
+// view is.
+app.use('/api', createPackageUiRouter(WORKSPACE_PATH));
 app.use('/api', MeshesRoute.router(core.meshes));
 app.use('/api', PackageEditGuard.errorHandler());
 

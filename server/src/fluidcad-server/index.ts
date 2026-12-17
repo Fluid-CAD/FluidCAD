@@ -14,16 +14,24 @@ export type { SerializedAssembly } from './assembly-types.ts';
 export type { ObjectBuildError, ObjectBuildWarning, PreviewRender, PreviewRendered, RenderOptions, SceneConfigurations, SceneConfigurationTable, SceneRenderedData, ScratchRender } from './render-types.ts';
 export {
   ModelBuildTimes,
+  ScratchBuildQueries,
   ScratchBuildRefusal,
   ScratchBuildReport,
   ScratchBuildStore,
+  type ScratchBuildAnswer,
+  type ScratchBuildBase,
   type ScratchBuildBounds,
+  type ScratchBuildConfigurations,
   type ScratchBuildCost,
+  type ScratchBuildExport,
   type ScratchBuildFacts,
   type ScratchBuildMeshes,
   type ScratchBuildOutcome,
+  type ScratchBuildParam,
+  type ScratchBuildQuery,
   type ScratchBuildRequest,
   type ScratchBuildReuse,
+  type ScratchBuildStoreName,
   type ScratchBuildValidation,
 } from './scratch-build.ts';
 export { RenderClock, type RenderPhase } from './render-clock.ts';

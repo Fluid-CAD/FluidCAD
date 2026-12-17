@@ -123,8 +123,8 @@ describe('PartPickerDialog: what it says', () => {
     expect(ref('hint').classList.contains('hidden')).toBe(false);
     expect(ref('hint').textContent!.replace(/\s+/g, ' ').trim()).toBe('Sheets: <b>The parts</b> to nest');
     expect(ref('hint').querySelector('b')).toBeNull();
-    expect(ref('grant').textContent).toBe('Sheets can then see what you choose, read its parameters, and build it with other values to read the results, '
-      + 'for as long as the panel stays open. Your files are not changed.');
+    expect(ref('grant').textContent).toBe('Sheets can then see what you choose, read its parameters, and build it with other values to read the results. '
+      + 'It keeps them until you remove them from its title bar. Your files are not changed.');
     expect(ref('grant').textContent).toBe(PartPickerDialog.grant('Sheets'));
     // The keyboard is the dialog's, so Esc reaches it from the panel's frame.
     expect(document.activeElement).toBe(ref('box'));

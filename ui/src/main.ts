@@ -246,8 +246,12 @@ function startEditorSurface(): void {
         return false;
       },
       onLeaveDocument: () => documentPanels.leave(),
-      // A model renamed from its tab keeps the panels open beside it.
-      onFileRenamed: (fromAbsPath, toAbsPath) => panelHost.handleFileRenamed(fromAbsPath, toAbsPath),
+      // A model renamed from its tab keeps the panels open beside it; a
+      // picked file or a panel's document renamed keeps the panels' picks.
+      onFileRenamed: (fromAbsPath, toAbsPath) => {
+        panelHost.handleFileRenamed(fromAbsPath, toAbsPath);
+        contributedPanels.picks.fileRenamed(fromAbsPath, toAbsPath);
+      },
       slot: leftSlot,
       occupant: editorOccupant,
       initialOpen: editorPaneOpenOnArrival || editorPreferences.open,
@@ -5098,12 +5102,15 @@ function connectWebSocket() {
         // A file's page on screen loads again, beside the model or in its tab.
         htmlPanel.instance.handleFileEvent(msg);
         htmlPagePanel.instance.handleFileEvent(msg);
-        // A model deleted takes the panels remembered open beside it; one
-        // back on disk this page's life (a checkout) gets them back.
+        // A model deleted takes the panels remembered open beside it, and a
+        // file deleted the panels' picks of it (and for it, a document's);
+        // one back on disk this page's life (a checkout) gets them back.
         if (msg.type === 'file-removed') {
           panelHost.handleFileRemoved(msg.absPath);
+          contributedPanels.picks.fileRemoved(msg.absPath);
         } else if (msg.type === 'file-added') {
           panelHost.handleFileAdded(msg.absPath);
+          contributedPanels.picks.fileAdded(msg.absPath);
         }
         break;
       case 'html-view':

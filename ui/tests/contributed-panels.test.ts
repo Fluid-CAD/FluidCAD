@@ -730,8 +730,43 @@ describe('a title bar button that opens the part picker (WP 5.10)', () => {
       ['parts-picked', { button: 'add', picked: [{ path: 'parts/bracket.part.js', exportName: 'bracket', kind: 'part', name: 'Bracket', quantity: 2 }] }],
     ]);
     expect(contributed.picks.list('@acme/nest:sheets', null)).toEqual([PICK]);
+    // Kept past the frame (WP 5.12).
     panel.setOpen(false);
-    expect(contributed.picks.list('@acme/nest:sheets', null)).toEqual([]);
+    expect(contributed.picks.list('@acme/nest:sheets', null)).toEqual([PICK]);
+  });
+
+  it('keeps the picks past the page, in its storage for the workspace: the page loaded again, the panel\'s new frame lists them (WP 5.12)', async () => {
+    await refresh();
+    let panel = panelOf()!;
+    panel.open();
+    let own = frame()!.contentWindow!;
+    let sent: any[] = [];
+    vi.spyOn(own, 'postMessage').mockImplementation(((data: unknown) => void sent.push(data)) as typeof own.postMessage);
+    const say = (data: object) => window.dispatchEvent(new MessageEvent('message', { data: { channel: 'fluidcad-frame', version: 1, ...data }, source: own }));
+    say({ type: 'hello', api: 1 });
+    let token = sent.find(message => message.type === 'init').token;
+    frame()!.focus();
+    say({ type: 'request', id: 1, token, method: 'parts.pick', params: { quantities: true } });
+    await settle();
+    expect(JSON.parse(localStorage.getItem('fluidcad.panel-picks:/ws')!)).toEqual({ version: 1, panels: [{ panel: '@acme/nest:sheets', document: null, picks: [PICK] }] });
+    // The page loaded again: a new host, a new store, the same storage.
+    shortcuts.destroy();
+    document.body.innerHTML = '';
+    build();
+    await refresh();
+    expect(contributed.picks.list('@acme/nest:sheets', null)).toEqual([PICK]);
+    panel = panelOf()!;
+    panel.open();
+    own = frame()!.contentWindow!;
+    sent = [];
+    vi.spyOn(own, 'postMessage').mockImplementation(((data: unknown) => void sent.push(data)) as typeof own.postMessage);
+    say({ type: 'hello', api: 1 });
+    token = sent.find(message => message.type === 'init').token;
+    say({ type: 'request', id: 2, token, method: 'parts.picked' });
+    expect(sent.find(message => message.type === 'response' && message.id === 2).result)
+      .toEqual({ picked: [{ path: 'parts/bracket.part.js', exportName: 'bracket', kind: 'part', name: 'Bracket', quantity: 2 }] });
+    // The title bar says so.
+    expect(panel.surface.root.querySelector('[data-ref="panel-picks-count"]')!.textContent).toBe('1');
   });
 
   it('lists a button\'s pick by its id, and no button without one', () => {

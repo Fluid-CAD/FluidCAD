@@ -62,6 +62,8 @@
  * parts.describe   { path, exportName } → { path, exportName, kind, name, package, unit,
  *                  parameters: [{ name, value, type, min?, max?, step?, options?, description?, group? }],
  *                  configurations: [{ name, values }], thumbnail }: of a pick the frame was told
+ * parts.picked     none → { picked: [{ path, exportName, kind, name, quantity? }] }: what the panel may use now
+ * parts.forget     { picks?: [{ path, exportName }] } → none: the panel no longer uses those (left out, any)
  * model.screenshot { width, height, view?, transparent?, fitToModel?, model? } → { png }: a picture of the model on screen,
  *                  or of a model the frame built
  * model.parameters { model? } | none → { file, kind, unit,
@@ -86,6 +88,7 @@
  * pick            { pick, shapeId, sub: { type, index } | null }
  * pick-cancelled  { pick }
  * parts-picked    { button, picked }: a title bar button declared with `pick` opened the picker, and the user chose these
+ * picks-changed   { picked }: what the panel may use changed, not by the frame's own doing; as `parts.picked` answers
  * model-built     { model, state, … }: how a model the frame asked for was built (see below)
  * model-changed   { model }: a file that model was built from changed on disk
  * ```
@@ -96,9 +99,26 @@
  * package's part), with `quantity` when the panel asked for counts; null
  * when they cancelled. It opens only while the panel's frame has the focus
  * (the user clicked into it), one picker at a time for the whole page. What
- * a frame was told it picked is its grant for its life: `parts.describe`
+ * a frame was told it picked is the panel's grant: `parts.describe`
  * answers it (`thumbnail` a `data:image/png;base64,` URL, or null) and
  * refuses anything else.
+ *
+ * The grant outlives the frame (WP 5.12): the host keeps it for the panel
+ * and the document the panel was opened on (none, for a panel no document
+ * opened), past the frame and the page, until the user removes it from the
+ * panel's title bar, where the host lists it, or the frame forgets it. A
+ * later frame of the same panel on the same document asks `parts.picked`
+ * for what it may use; another panel, or another document, holds none of
+ * it. A panel holds at most 256 picks for a document: a `parts.pick`
+ * answer that would pass that is refused (`busy`), nothing granted, and
+ * says to remove some first. `parts.forget` removes the picks named (a
+ * pick not held is passed over), or every one without `picks`.
+ * `picks-changed` tells the whole list when it changed by anything but the
+ * frame's own `parts.pick`, `parts-picked` or `parts.forget`: the user
+ * removed some in the title bar, a picked file was renamed (its pick is of
+ * the new path) or deleted (its pick is gone), the panel's document was
+ * renamed or deleted. A package's pick is kept as it was picked, that
+ * version; a build of it once that version is gone is refused.
  *
  * `model.screenshot` draws the model on screen as an agent's screenshot is
  * drawn (`take-screenshot`), off screen in a renderer of its own, and puts
@@ -304,10 +324,11 @@ export type FrameGate = { permission: PanelPermission | null; maxBytes?: number 
  * {@link FRAME_MAX_DOCUMENT_BYTES} long as JSON; the handler holds the text
  * itself to that.
  *
- * `parts.pick` and `parts.describe` need no permission either: as with a
- * browser's file dialog, the panel learns only what the user chose for it
- * in the picker, which opens only from a click in the panel's page or on
- * its title bar, and describes only that.
+ * `parts.pick`, `parts.describe`, `parts.picked` and `parts.forget` need no
+ * permission either: as with a browser's file dialog, the panel learns only
+ * what the user chose for it in the picker, which opens only from a click
+ * in the panel's page or on its title bar, describes and lists only that,
+ * and forgets only its own.
  *
  * `model.screenshot` and `model.parameters` need `scene:read`: a picture of
  * the model on screen and its parameters are what that permission's
@@ -336,6 +357,8 @@ export const FRAME_METHODS: Readonly<Record<string, FrameGate>> = Object.freeze(
   'document.write': { permission: null, maxBytes: 2 * FRAME_MAX_DOCUMENT_BYTES },
   'parts.pick': { permission: null },
   'parts.describe': { permission: null },
+  'parts.picked': { permission: null },
+  'parts.forget': { permission: null },
   'model.screenshot': { permission: 'scene:read' },
   'model.parameters': { permission: 'scene:read' },
   'model.build': { permission: null },
@@ -382,6 +405,8 @@ export const FRAME_EVENTS: Readonly<Record<string, FrameGate>> = Object.freeze(O
   pick: { permission: 'selection' },
   'pick-cancelled': { permission: 'selection' },
   'parts-picked': { permission: null },
+  // Told only the frame of the panel whose picks they are: its own grants.
+  'picks-changed': { permission: null },
   // Told only the frame that holds the model: its own outcome and its own files.
   'model-built': { permission: null },
   'model-changed': { permission: null },

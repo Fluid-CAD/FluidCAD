@@ -22,7 +22,8 @@ type OpenPick = {
  * The dialog names the panel that asks, shows the panel's line (its
  * `hint`) as the panel's words, and says what the panel can do with what is
  * chosen (D29): see it, read its parameters, and build it with other values
- * and read the results, while the panel is open. Choose answers the chosen
+ * and read the results, until the user removes it from the panel's title
+ * bar (D30, WP 5.12). Choose answers the chosen
  * exports, in the order chosen, each once, with how many times it was
  * chosen when the panel asked for counts; Cancel, Esc, the close button
  * and a click beside the dialog answer null.
@@ -164,10 +165,10 @@ export class PartPickerDialog {
     return `Choose ${what} for ${request.panel}`;
   }
 
-  /** What the panel can do with what the user chooses (D29), in one sentence. */
+  /** What the panel can do with what the user chooses (D29), and for how long (D30). */
   static grant(panel: string): string {
-    return `${panel} can then see what you choose, read its parameters, and build it with other values to read the results, `
-      + 'for as long as the panel stays open. Your files are not changed.';
+    return `${panel} can then see what you choose, read its parameters, and build it with other values to read the results. `
+      + 'It keeps them until you remove them from its title bar. Your files are not changed.';
   }
 
   /** A grid for one request: its kinds, whether several, whether counted. */

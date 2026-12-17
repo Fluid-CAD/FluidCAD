@@ -350,6 +350,16 @@ export class PanelHost {
     });
   }
 
+  /**
+   * The workspace's root, absolute, once the page knows it; null when it
+   * cannot: what the panels' memory is kept for. What else the page keeps
+   * per workspace for its panels (their picks, WP 5.12) is read for the
+   * same root.
+   */
+  get workspaceRoot(): Promise<string | null> {
+    return this.workspace;
+  }
+
   /** Add a panel: its frame is built and its code mounted, hidden until it is opened. */
   register<I extends PanelInstance>(spec: PanelSpec, module: PanelModule<I>): PanelHandle<I> {
     if (this.entries.some(entry => entry.spec.id === spec.id)) {

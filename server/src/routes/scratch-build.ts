@@ -37,10 +37,28 @@ export class ScratchBuildRequests {
     if (paramsError) {
       return { status: 400, error: paramsError };
     }
+    const resolved = ScratchBuildRequests.workspaceModel(file, workspacePath);
+    if ('status' in resolved) {
+      return resolved;
+    }
+    return {
+      file: resolved.absPath,
+      ...(source !== undefined ? { source: source as string } : {}),
+      ...(params !== undefined ? { params: params as Record<string, unknown> } : {}),
+      ...(reuse === true ? { reuse: true } : {}),
+    };
+  }
+
+  /**
+   * The model file `file` names inside the workspace, absolute, or the
+   * refusal with its HTTP status: 403 for a path outside the workspace (by
+   * dots, by an absolute path, through a symlink), 422 for a file that is
+   * no model. Containment goes through the symlinks; an absolute path
+   * keeps its own spelling, which is the one the file's session goes by.
+   */
+  static workspaceModel(file: string, workspacePath: string): { absPath: string } | { status: number; error: string } {
     let absPath: string;
     try {
-      // Containment through the symlinks; the build keeps an absolute
-      // path's own spelling, which is the one the file's session goes by.
       const resolved = resolveWorkspaceFile(workspacePath, file);
       absPath = path.isAbsolute(file) ? normalizePath(path.resolve(file)) : resolved.absPath;
     } catch (error) {
@@ -52,16 +70,11 @@ export class ScratchBuildRequests {
     if (detectKind(absPath) === null) {
       return { status: 422, error: `${file} is not a model: a scratch build takes a .fluid.js, .part.js or .assembly.js file.` };
     }
-    return {
-      file: absPath,
-      ...(source !== undefined ? { source: source as string } : {}),
-      ...(params !== undefined ? { params: params as Record<string, unknown> } : {}),
-      ...(reuse === true ? { reuse: true } : {}),
-    };
+    return { absPath };
   }
 
   /** What is wrong with `params`, or null: a record of parameter names to scalars or lists of them. */
-  private static paramsError(params: unknown): string | null {
+  static paramsError(params: unknown): string | null {
     if (params === undefined) {
       return null;
     }

@@ -47,8 +47,8 @@ export type ReopenTarget = {
 };
 
 export type ApplyDeps = {
-  /** Whatever has `workspacePath` open, if anything does. */
-  openProjectFor(workspacePath: string): ReopenTarget | null;
+  /** Whatever has `projectPath` open, if anything does. */
+  openProjectFor(projectPath: string): ReopenTarget | null;
 };
 
 export class EngineUpgrade {
@@ -69,11 +69,11 @@ export class EngineUpgrade {
    * project running its own `node_modules` install is never a candidate: its
    * lockfile decides, not the pin.
    */
-  static pendingFor(workspacePath: string): UpgradeCandidate | null {
-    if (EngineUpgrade.ownInstall(workspacePath)) {
+  static pendingFor(projectPath: string): UpgradeCandidate | null {
+    if (EngineUpgrade.ownInstall(projectPath)) {
       return null;
     }
-    const pin = readProjectPin(workspacePath).engine;
+    const pin = readProjectPin(projectPath).engine;
     const latest = EngineUpgrade.latestVersion();
     if (!pin || !latest || compareVersionsDescending(pin, latest) <= 0) {
       return null;
@@ -82,12 +82,12 @@ export class EngineUpgrade {
   }
 
   /** `pendingFor`, minus what the user asked not to be told about. */
-  static promptFor(workspacePath: string): UpgradeCandidate | null {
-    const candidate = EngineUpgrade.pendingFor(workspacePath);
+  static promptFor(projectPath: string): UpgradeCandidate | null {
+    const candidate = EngineUpgrade.pendingFor(projectPath);
     if (!candidate) {
       return null;
     }
-    const preference = upgradePromptPreference(workspacePath);
+    const preference = upgradePromptPreference(projectPath);
     if (preference.muted) {
       return null;
     }
@@ -104,7 +104,7 @@ export class EngineUpgrade {
    * pin only moves in `apply`, once the user has seen what they were shown.
    */
   static async preview(
-    workspacePath: string,
+    projectPath: string,
     version: string,
     onProgress: (message: string) => void,
   ): Promise<UpgradePreview> {
@@ -113,7 +113,7 @@ export class EngineUpgrade {
       if (incompatible) {
         return { error: incompatible };
       }
-      const current = EngineUpgrade.currentEngineFor(workspacePath);
+      const current = EngineUpgrade.currentEngineFor(projectPath);
       if (!current) {
         return { error: 'This project has no engine to compare against yet — open it once first.' };
       }
@@ -122,18 +122,18 @@ export class EngineUpgrade {
       }
 
       const target = await EngineUpgrade.ensureInstalled(version, onProgress);
-      const { models, skipped } = UpgradeDiffer.findModels(workspacePath);
+      const { models, skipped } = UpgradeDiffer.findModels(projectPath);
       if (models.length === 0) {
         return { error: 'This project has no part or assembly files to compare.' };
       }
 
       onProgress(`Building with the current engine ${current.version}…`);
-      const before = await UpgradeDiffer.snapshotWithEngine(current, workspacePath, models, onProgress);
+      const before = await UpgradeDiffer.snapshotWithEngine(current, projectPath, models, onProgress);
       onProgress(`Building with engine ${version}…`);
-      const after = await UpgradeDiffer.snapshotWithEngine(target, workspacePath, models, onProgress);
+      const after = await UpgradeDiffer.snapshotWithEngine(target, projectPath, models, onProgress);
 
       onProgress('');
-      return { diff: UpgradeDiffer.compare(workspacePath, before, after, skipped) };
+      return { diff: UpgradeDiffer.compare(projectPath, before, after, skipped) };
     } catch (err: any) {
       onProgress('');
       return { error: err?.message ?? String(err) };
@@ -147,17 +147,17 @@ export class EngineUpgrade {
    * unsaved buffers *before* the pin moves, so a Cancel leaves both the pin
    * and the running engine exactly as they were.
    */
-  static async apply(workspacePath: string, version: string, deps: ApplyDeps): Promise<{ ok: boolean; error?: string }> {
+  static async apply(projectPath: string, version: string, deps: ApplyDeps): Promise<{ ok: boolean; error?: string }> {
     try {
       const incompatible = describeEngineIncompatibility(version);
       if (incompatible) {
         return { ok: false, error: incompatible };
       }
-      const holder = deps.openProjectFor(workspacePath);
+      const holder = deps.openProjectFor(projectPath);
       if (holder && !(await holder.confirmTeardown())) {
         return { ok: false, error: 'The switch was cancelled. The project still runs its current engine.' };
       }
-      writeProjectPin(workspacePath, version);
+      writeProjectPin(projectPath, version);
       if (holder) {
         // The reopen keeps the engine past the next update (the desktop's `ProjectSession.afterLoad`).
         await holder.reopenProject();
@@ -172,8 +172,8 @@ export class EngineUpgrade {
     }
   }
 
-  private static ownInstall(workspacePath: string): string | null {
-    return isEngineManagedLink(workspacePath) ? null : projectInstalledEngine(workspacePath);
+  private static ownInstall(projectPath: string): string | null {
+    return isEngineManagedLink(projectPath) ? null : projectInstalledEngine(projectPath);
   }
 
   /** An installed engine as the resolver would hand it over, minus the pin bookkeeping. */
@@ -202,12 +202,12 @@ export class EngineUpgrade {
    * The engine a project currently runs on, without opening it: its own
    * install if it has one, otherwise its pin, otherwise the built-in.
    */
-  private static currentEngineFor(workspacePath: string): ResolvedEngine | null {
-    const own = EngineUpgrade.ownInstall(workspacePath);
+  private static currentEngineFor(projectPath: string): ResolvedEngine | null {
+    const own = EngineUpgrade.ownInstall(projectPath);
     if (own) {
-      return EngineUpgrade.asResolved(own, path.join(workspacePath, 'node_modules', 'fluidcad'), 'project');
+      return EngineUpgrade.asResolved(own, path.join(projectPath, 'node_modules', 'fluidcad'), 'project');
     }
-    const pin = readProjectPin(workspacePath).engine;
+    const pin = readProjectPin(projectPath).engine;
     const installed = pin ? findEngine(pin) : builtinEngine();
     if (!installed) {
       return null;

@@ -93,13 +93,13 @@ function canBind(port: number, host: string | undefined): Promise<boolean> {
 
 /**
  * Fork the engine and wait for it to come up. Resolves once `init-complete`
- * says the workspace loaded; rejects with the engine's own error message if it
+ * says the project loaded; rejects with the engine's own error message if it
  * didn't, which is how a lib-identity mismatch or a broken `init.js` reaches
  * the user as a sentence instead of a blank window.
  */
 export async function startEngine(
   engine: ResolvedEngine,
-  workspacePath: string,
+  projectPath: string,
   events: EngineEvents = {},
   options: { preferredPort?: number } = {},
 ): Promise<StartedEngine> {
@@ -125,7 +125,10 @@ export async function startEngine(
       ...env,
       ELECTRON_RUN_AS_NODE: '1',
       FLUIDCAD_SERVER_PORT: String(port),
-      FLUIDCAD_WORKSPACE_PATH: workspacePath,
+      FLUIDCAD_PROJECT_PATH: projectPath,
+      // The variable's name through 0.1.0: a project may pin an engine of
+      // that age, which reads only this one.
+      FLUIDCAD_WORKSPACE_PATH: projectPath,
     },
     // Load-bearing: without it the source locations the engine reports for
     // compile errors are off by the transform's line offset.

@@ -61,8 +61,8 @@ export function createApiRouter(deps: ApiDeps): Router {
     request.body && typeof request.body === 'object' ? request.body : {};
   /** A project's path from a call: absolute, and in the projects root when there is one. */
   const project = (value: unknown): string => {
-    const workspacePath = pathArgument(value, 'a project path');
-    return root ? root.confine(workspacePath) : workspacePath;
+    const projectPath = pathArgument(value, 'a project path');
+    return root ? root.confine(projectPath) : projectPath;
   };
   /** A folder the picker may look at: with a root, the root itself and nothing else. */
   const folder = (value: unknown): string => {
@@ -94,7 +94,7 @@ export function createApiRouter(deps: ApiDeps): Router {
   /** The page came back into view: retake the previews of the projects it has running. */
   router.post('/start/refresh-previews', route(async () => ({ captured: await sessions.capturePreviews() })));
 
-  // The tabs projects open in. `package` names a new package workspace to set up (with `create`).
+  // The tabs projects open in. `package` names a new package project to set up (with `create`).
   router.post(
     '/sessions',
     route((request) =>
@@ -107,8 +107,8 @@ export function createApiRouter(deps: ApiDeps): Router {
   router.get(
     '/sessions',
     route((request) => {
-      const workspacePath = project(request.query.path);
-      return sessions.view(workspacePath) ?? { phase: 'closed', project: { path: workspacePath, name: path.basename(workspacePath) } };
+      const projectPath = project(request.query.path);
+      return sessions.view(projectPath) ?? { phase: 'closed', project: { path: projectPath, name: path.basename(projectPath) } };
     }),
   );
   router.post('/sessions/retry', route((request) => sessions.retry(project(body(request).path))));

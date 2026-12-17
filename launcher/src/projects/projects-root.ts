@@ -10,7 +10,7 @@ import { holdsProject, isValidFolderName } from './scaffold.ts';
  * `<dir>/<name>`), and the launcher refuses every path that is not a project
  * in the folder. The refusal is the point when the start screen is reached
  * over a network: without it the page's calls list folders anywhere the
- * launcher's user can read, open any of them as a workspace, and set projects
+ * launcher's user can read, open any of them as a project, and set projects
  * up in any of them.
  *
  * A project is a *direct* subfolder of the root, so that what the start screen

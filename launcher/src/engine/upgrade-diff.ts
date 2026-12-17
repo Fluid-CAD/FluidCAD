@@ -41,7 +41,7 @@ export type EngineSnapshot = {
 };
 
 export type ModelDiff = {
-  /** Workspace-relative, for display. */
+  /** Project-relative, for display. */
   file: string;
   status: 'identical' | 'changed' | 'broken' | 'fixed';
   notes: string[];
@@ -57,21 +57,21 @@ export type UpgradeDiff = {
 };
 
 export class UpgradeDiffer {
-  /** Comparing every file in a large workspace would take minutes; say so instead. */
+  /** Comparing every file in a large project would take minutes; say so instead. */
   private static readonly MAX_MODELS = 12;
 
   /** Volumes differing by less than this are the same volume. */
   private static readonly VOLUME_EPSILON_RATIO = 1e-6;
 
-  /** Every model (part or assembly file) in the workspace, shallowest first, capped. */
-  static findModels(workspacePath: string): { models: string[]; skipped: string[] } {
+  /** Every model (part or assembly file) in the project, shallowest first, capped. */
+  static findModels(projectPath: string): { models: string[]; skipped: string[] } {
     const found: string[] = [];
     const queue: string[] = [''];
     while (queue.length > 0) {
       const relDir = queue.shift()!;
       let entries: fs.Dirent[];
       try {
-        entries = fs.readdirSync(path.join(workspacePath, relDir), { withFileTypes: true });
+        entries = fs.readdirSync(path.join(projectPath, relDir), { withFileTypes: true });
       } catch {
         continue;
       }
@@ -83,25 +83,25 @@ export class UpgradeDiffer {
         if (entry.isDirectory()) {
           queue.push(rel);
         } else if (entry.isFile() && isFluidScriptFile(entry.name)) {
-          found.push(path.join(workspacePath, rel));
+          found.push(path.join(projectPath, rel));
         }
       }
     }
     found.sort((a, b) => a.split(path.sep).length - b.split(path.sep).length || a.localeCompare(b));
     return {
       models: found.slice(0, UpgradeDiffer.MAX_MODELS),
-      skipped: found.slice(UpgradeDiffer.MAX_MODELS).map((file) => path.relative(workspacePath, file)),
+      skipped: found.slice(UpgradeDiffer.MAX_MODELS).map((file) => path.relative(projectPath, file)),
     };
   }
 
   /** Start one engine, render every model through it, stop it. */
   static async snapshotWithEngine(
     engine: ResolvedEngine,
-    workspacePath: string,
+    projectPath: string,
     models: string[],
     onProgress?: (message: string) => void,
   ): Promise<EngineSnapshot> {
-    const started = await startEngine(engine, workspacePath, {});
+    const started = await startEngine(engine, projectPath, {});
     try {
       const snapshots: ModelSnapshot[] = [];
       for (const model of models) {
@@ -115,7 +115,7 @@ export class UpgradeDiffer {
   }
 
   static compare(
-    workspacePath: string,
+    projectPath: string,
     before: EngineSnapshot,
     after: EngineSnapshot,
     skipped: string[] = [],
@@ -176,7 +176,7 @@ export class UpgradeDiffer {
         status = 'changed';
       }
 
-      models.push({ file: path.relative(workspacePath, beforeModel.file), status, notes });
+      models.push({ file: path.relative(projectPath, beforeModel.file), status, notes });
     }
 
     return {

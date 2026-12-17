@@ -1,12 +1,12 @@
 import fs from 'fs';
 import path from 'path';
 
-/** A package workspace's identity, as the start screen badges it. */
+/** A package project's identity, as the start screen badges it. */
 export type ProjectPackageIdentity = { name: string; version: string };
 
 /**
- * Whether a project is a package workspace: its `fluidcad.json` holds a
- * `package` block (research §1 — having the block is what makes a workspace
+ * Whether a project is a package project: its `fluidcad.json` holds a
+ * `package` block (research §1 — having the block is what makes a project
  * a package; there is no `type` key). Read for the start screen's "Package"
  * badge, and its name grammar is what a New Package request is checked
  * against before the engine's `init --package` is asked to scaffold it.
@@ -34,10 +34,10 @@ export class ProjectPackage {
     return ProjectPackage.NAME.test(name);
   }
 
-  static read(workspacePath: string): ProjectPackageIdentity | null {
+  static read(projectPath: string): ProjectPackageIdentity | null {
     let config: unknown;
     try {
-      config = JSON.parse(fs.readFileSync(path.join(workspacePath, ProjectPackage.CONFIG_FILENAME), 'utf8'));
+      config = JSON.parse(fs.readFileSync(path.join(projectPath, ProjectPackage.CONFIG_FILENAME), 'utf8'));
     } catch {
       return null;
     }

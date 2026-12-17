@@ -24,10 +24,10 @@ export class ProjectSession {
   private readonly upgradePrompt: UpgradePrompt;
 
   constructor(
-    readonly workspacePath: string,
+    readonly projectPath: string,
     readonly browserWindow: BrowserWindow,
   ) {
-    this.engine = new EngineSession(workspacePath, { onEngineExit: (code, signal) => this.onEngineExit(code, signal) });
+    this.engine = new EngineSession(projectPath, { onEngineExit: (code, signal) => this.onEngineExit(code, signal) });
     this.upgradePrompt = new UpgradePrompt(this);
   }
 

@@ -107,24 +107,24 @@ const startApi = {
   feed: (): Promise<unknown> => ipcRenderer.invoke('shell:start-feed'),
   dismissNotification: (id: string): Promise<void> => ipcRenderer.invoke('shell:start-dismiss-notification', id),
 
-  open: (workspacePath: string): Promise<void> => ipcRenderer.invoke('shell:start-open', workspacePath),
+  open: (projectPath: string): Promise<void> => ipcRenderer.invoke('shell:start-open', projectPath),
   openDialog: (): Promise<void> => ipcRenderer.invoke('shell:start-open-dialog'),
   /** The native New Project dialog; with `{ package }`, the New Package one, for the package of that name. */
   newProject: (options: { package?: string } = {}): Promise<void> => ipcRenderer.invoke('shell:start-new-project', options),
   /** Close an open project, from its card: its window goes back to the start screen, as File › Close Project does it. */
-  close: (workspacePath: string): Promise<void> => ipcRenderer.invoke('shell:start-close', workspacePath),
-  forget: (workspacePath: string): Promise<void> => ipcRenderer.invoke('shell:start-forget', workspacePath),
+  close: (projectPath: string): Promise<void> => ipcRenderer.invoke('shell:start-close', projectPath),
+  forget: (projectPath: string): Promise<void> => ipcRenderer.invoke('shell:start-forget', projectPath),
   /** Open an http(s) link in the user's browser. */
   openLink: (url: string): Promise<void> => ipcRenderer.invoke('shell:start-open-link', url),
 
   /** The "Change engine version…" dialog: what a project can move to. */
-  engineOptions: (workspacePath: string): Promise<unknown> => ipcRenderer.invoke('shell:start-engine-options', workspacePath),
+  engineOptions: (projectPath: string): Promise<unknown> => ipcRenderer.invoke('shell:start-engine-options', projectPath),
   /** Rebuild the project on both engines and report what moved. Commits nothing. */
-  previewUpgrade: (workspacePath: string, version: string): Promise<unknown> =>
-    ipcRenderer.invoke('shell:start-preview-upgrade', workspacePath, version),
+  previewUpgrade: (projectPath: string, version: string): Promise<unknown> =>
+    ipcRenderer.invoke('shell:start-preview-upgrade', projectPath, version),
   /** Move the pin; an open project is reopened on it in the window that has it. */
-  applyPin: (workspacePath: string, version: string): Promise<unknown> =>
-    ipcRenderer.invoke('shell:start-apply-pin', workspacePath, version),
+  applyPin: (projectPath: string, version: string): Promise<unknown> =>
+    ipcRenderer.invoke('shell:start-apply-pin', projectPath, version),
   onUpgradeProgress: (handler: (progress: unknown) => void): void => {
     ipcRenderer.on('shell:upgrade-progress', (_event, progress: unknown) => handler(progress));
   },

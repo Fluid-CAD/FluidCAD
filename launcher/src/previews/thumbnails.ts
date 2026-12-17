@@ -51,8 +51,8 @@ const SCREENSHOT_NO_PAGE = 503;
 /** What a preview's file is called: the SHA-1 of its project's path. Nothing else is ever served as one. */
 export const THUMBNAIL_FILE_NAME = /^[0-9a-f]{40}\.png$/;
 
-export function thumbnailFileFor(workspacePath: string): string {
-  const hash = crypto.createHash('sha1').update(path.resolve(workspacePath)).digest('hex');
+export function thumbnailFileFor(projectPath: string): string {
+  const hash = crypto.createHash('sha1').update(path.resolve(projectPath)).digest('hex');
   return path.join(thumbnailsDir(), `${hash}.png`);
 }
 
@@ -65,8 +65,8 @@ export type ThumbnailStamp = { fileName: string; mtimeMs: number };
  * on the desktop, `/thumbnails/…` from `npx fluidcad`) with the mtime in the
  * query, so a fresh capture is never served from the image cache.
  */
-export function thumbnailStamp(workspacePath: string): ThumbnailStamp | null {
-  const file = thumbnailFileFor(workspacePath);
+export function thumbnailStamp(projectPath: string): ThumbnailStamp | null {
+  const file = thumbnailFileFor(projectPath);
   try {
     return { fileName: path.basename(file), mtimeMs: fs.statSync(file).mtimeMs };
   } catch {
@@ -77,9 +77,9 @@ export function thumbnailStamp(workspacePath: string): ThumbnailStamp | null {
 /** Builds the URL a start page loads a preview from. */
 export type ThumbnailUrl = (stamp: ThumbnailStamp) => string;
 
-export function deleteThumbnail(workspacePath: string): void {
+export function deleteThumbnail(projectPath: string): void {
   try {
-    fs.rmSync(thumbnailFileFor(workspacePath), { force: true });
+    fs.rmSync(thumbnailFileFor(projectPath), { force: true });
   } catch {
     // A stale preview on disk is a few kilobytes, never a failure.
   }
@@ -87,10 +87,10 @@ export function deleteThumbnail(workspacePath: string): void {
 
 /**
  * Ask the engine behind `url` for a picture of its current scene's solids and
- * cache it for `workspacePath`. Resolves either way: a project whose engine is
+ * cache it for `projectPath`. Resolves either way: a project whose engine is
  * gone, or which has no solid rendered, keeps whatever preview it had.
  */
-export async function captureThumbnail(url: string, workspacePath: string): Promise<boolean> {
+export async function captureThumbnail(url: string, projectPath: string): Promise<boolean> {
   try {
     if (!(await hasRenderedSolid(url))) {
       return false;
@@ -117,25 +117,25 @@ export async function captureThumbnail(url: string, workspacePath: string): Prom
       return false;
     }
     if (!response.ok) {
-      console.warn(`[thumbnail] ${workspacePath}: ${response.status} ${await response.text()}`);
+      console.warn(`[thumbnail] ${projectPath}: ${response.status} ${await response.text()}`);
       return false;
     }
     const png = trimToModel(Buffer.from(await response.arrayBuffer()));
     if (!png) {
       return false;
     }
-    writeAtomically(thumbnailFileFor(workspacePath), png);
+    writeAtomically(thumbnailFileFor(projectPath), png);
     return true;
   } catch (err: any) {
     // Diagnosable from a terminal launch, like everything else in the launcher.
-    console.warn(`[thumbnail] ${workspacePath}: ${err?.message ?? String(err)}`);
+    console.warn(`[thumbnail] ${projectPath}: ${err?.message ?? String(err)}`);
     return false;
   }
 }
 
 /**
  * True when the engine has a scene with at least one solid in it. An empty
- * workspace, one whose tabs were all closed, or a file that is still only a
+ * project, one whose tabs were all closed, or a file that is still only a
  * sketch would otherwise overwrite a good preview with a blank one — the
  * capture draws solids alone.
  */

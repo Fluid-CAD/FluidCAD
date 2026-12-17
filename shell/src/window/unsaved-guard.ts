@@ -35,7 +35,7 @@ export type TeardownPrompt = {
   cancelId: number;
 };
 
-export type GuardContext = { workspacePath: string; action: TeardownAction };
+export type GuardContext = { projectPath: string; action: TeardownAction };
 
 const PROCEED_LABEL: Record<TeardownAction, string> = {
   'close-project': 'Close Project',
@@ -51,9 +51,9 @@ export const SAVE_POLL_MS = 250;
 /** At most this many file names in a prompt; the rest are counted. */
 const MAX_LISTED = 8;
 
-function fileList(files: DirtyFile[], workspacePath: string): string {
+function fileList(files: DirtyFile[], projectPath: string): string {
   const names = files.map((file) => {
-    const relative = path.relative(workspacePath, file.path);
+    const relative = path.relative(projectPath, file.path);
     return relative && !relative.startsWith('..') && !path.isAbsolute(relative) ? relative : file.path;
   });
   const shown = names.slice(0, MAX_LISTED).map((name) => `  ${name}`);
@@ -63,10 +63,10 @@ function fileList(files: DirtyFile[], workspacePath: string): string {
   return shown.join('\n');
 }
 
-function unsavedCount(files: DirtyFile[], workspacePath: string): string {
+function unsavedCount(files: DirtyFile[], projectPath: string): string {
   return files.length === 1
     ? `${path.basename(files[0].path)} has unsaved changes`
-    : `${files.length} files in ${path.basename(workspacePath)} have unsaved changes`;
+    : `${files.length} files in ${path.basename(projectPath)} have unsaved changes`;
 }
 
 /** What to ask before the teardown, or null when nothing can be lost. */
@@ -85,8 +85,8 @@ export function firstPrompt(probe: DirtyProbe, context: GuardContext): TeardownP
     return null;
   }
   return {
-    message: unsavedCount(probe.files, context.workspacePath),
-    detail: `${fileList(probe.files, context.workspacePath)}\n\nYour changes will be lost if you don't save them.`,
+    message: unsavedCount(probe.files, context.projectPath),
+    detail: `${fileList(probe.files, context.projectPath)}\n\nYour changes will be lost if you don't save them.`,
     buttons: ['Save All', "Don't Save", 'Cancel'],
     answers: ['save-all', 'discard', 'cancel'],
     defaultId: 0,
@@ -100,7 +100,7 @@ export function afterSavePrompt(probe: DirtyProbe, context: GuardContext): Teard
     return null;
   }
   const detail = probe.reachable
-    ? `${fileList(probe.files, context.workspacePath)}\n\nThese files still have changes that were not saved.`
+    ? `${fileList(probe.files, context.projectPath)}\n\nThese files still have changes that were not saved.`
     : 'The engine stopped answering while saving, so FluidCAD cannot tell whether every file was saved.';
   return {
     message: probe.reachable ? `${probe.files.length === 1 ? '1 file' : `${probe.files.length} files`} could not be saved` : 'Some files may not have been saved',

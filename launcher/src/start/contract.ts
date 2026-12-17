@@ -22,10 +22,12 @@ import type { EngineSource } from '../engine/resolver.ts';
 /**
  * 2: a `creating` step while a new project is scaffolded, and closing a
  * project from its card. 3: `projectsRoot` in the hello reply. 4: new package
- * workspaces — a package name on a create request and on the `creating`
+ * projects — a package name on a create request and on the `creating`
  * step, and the launcher's commands to the page (File › New Package…).
+ * 5: an engine upgrade's progress names its project `projectPath`, not
+ * `workspacePath`.
  */
-export const START_SCREEN_PROTOCOL = 4;
+export const START_SCREEN_PROTOCOL = 5;
 
 export type HelloReply = {
   ok: boolean;
@@ -39,7 +41,7 @@ export type HelloReply = {
 export type OpeningProject = { path: string; name: string };
 
 export type OpeningStatus =
-  /** `package` names the package workspace being set up; absent for a plain project. */
+  /** `package` names the package project being set up; absent for a plain project. */
   | { step: 'creating'; package?: string }
   | { step: 'resolving' }
   | { step: 'downloading'; version: string; receivedBytes: number; totalBytes: number | null }
@@ -63,7 +65,7 @@ export type StartProject = {
   lastOpenedAt: string;
   open: boolean;
   thumbnail: string | null;
-  /** A package workspace's identity (its `fluidcad.json` `package` block), for the card's "Package" badge. */
+  /** A package project's identity (its `fluidcad.json` `package` block), for the card's "Package" badge. */
   package?: { name: string; version: string } | null;
 };
 
@@ -74,7 +76,7 @@ export type EngineOptions = {
   choices: EngineChoice[];
 };
 
-export type UpgradeProgressMessage = { workspacePath: string; message: string };
+export type UpgradeProgressMessage = { projectPath: string; message: string };
 
 /** What an action that can be refused answers: moving a pin, closing a project. */
 export type ActionResult = { ok: boolean; error?: string };

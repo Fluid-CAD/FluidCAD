@@ -4,11 +4,13 @@ import { ToolIndex } from '../src/ui/quick-find/tool-index';
 import { CommandRegistry } from '../src/workspace/commands';
 import {
   FRAME_API_VERSION, FRAME_CHANNEL, FRAME_EVENTS, FRAME_HELLO_TIMEOUT_MS, FRAME_HINT_MAX_CHARS, FRAME_MAX_ARGS_BYTES,
-  FRAME_MAX_DOCUMENT_BYTES, FRAME_MAX_HIGHLIGHTS, FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_PENDING, FRAME_MAX_REQUESTS_PER_SECOND, FRAME_MAX_STATE_BYTES,
-  FRAME_METHODS, FrameBridge, FrameJson, PANEL_PERMISSIONS, type FrameTheme, type PanelPermission,
+  FRAME_MAX_DOCUMENT_BYTES, FRAME_MAX_HIGHLIGHTS, FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_OUT_BYTES, FRAME_MAX_PENDING, FRAME_MAX_REQUESTS_PER_SECOND,
+  FRAME_MAX_STATE_BYTES, FRAME_METHODS, FRAME_PICTURE_MAX_SIDE, FRAME_PICTURE_MIN_SIDE, FRAME_VIEW_NAMES, FrameBridge, FrameJson, PANEL_PERMISSIONS,
+  type FrameTheme, type PanelPermission,
 } from '../src/workspace/frame-bridge';
 import { FrameThemes } from '../src/workspace/frame-theme';
-import { FramedPanel } from '../src/workspace/framed-panel';
+import { FramedPanel, type FramedPanelParameters, type FramedPanelPicture } from '../src/workspace/framed-panel';
+import { NAMED_VIEW_DIRECTIONS } from '../src/screenshot-view';
 import type { PanelData, PanelHandle, PanelSceneKind, PanelSceneRender, PanelSpec } from '../src/workspace/panel';
 import { PanelHost } from '../src/workspace/panel-host';
 import { PanelPicks, type PartDescription, type PartPick, type PartPickRequest } from '../src/workspace/panel-picks';
@@ -60,6 +62,78 @@ const DESCRIPTION: PartDescription = {
   configurations: [{ name: 'Long', values: { Length: 80 } }],
   thumbnail: 'data:image/png;base64,iVBORw0KGgo=',
 };
+/** A picture as the page draws one. */
+const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==';
+/**
+ * The parameters of the model on screen as the page holds them: the page's
+ * own shapes, with what a frame must never be told (where each declaration
+ * was written, a global's expression, absolute paths).
+ */
+const PARAMETERS: FramedPanelParameters = {
+  file: '/ws/parts/bracket.fluid.js',
+  kind: 'part',
+  unit: 'mm',
+  params: [
+    {
+      label: 'Length', kind: 'part', body: 'Bracket', defaultValue: 50, currentValue: 80, controlType: 'slider', min: 10, max: 200, step: 5,
+      group: 'Size', description: 'Along the bend', configuredValue: 80,
+      sourceLocation: { filePath: '/ws/parts/NEVER-source.fluid.js', line: 4, column: 2 },
+      part: { filePath: '/ws/parts/NEVER-part.fluid.js', line: 2, column: 0 },
+    },
+    {
+      label: 'Finish', kind: 'part', body: 'Bracket', defaultValue: 'raw', currentValue: 'anodised', controlType: 'select',
+      options: [{ label: 'Raw', value: 'raw' }, { label: 'Anodised', value: 'anodised' }],
+    },
+    { label: 'Holes', kind: 'part', defaultValue: [1, 2], currentValue: [1, 2, 3], controlType: 'auto', multi: true },
+    // A project parameter the render carried: told under globals, never here.
+    { label: 'NEVER-global-row', kind: 'global', defaultValue: 1, currentValue: 1, controlType: 'number' },
+  ] as FramedPanelParameters['params'],
+  configurations: {
+    active: 'Long',
+    names: ['Short', 'Long'],
+    rows: { Short: { Length: 30 }, Long: { Length: 80, Finish: 'anodised' } },
+    tables: [{ body: 'Bracket', names: ['Short', 'Long'], rows: { Short: { Length: 30 }, Long: { Length: 80, Finish: 'anodised' } } }],
+    notice: 'NEVER-notice',
+  },
+  globals: {
+    projectUnit: 'mm',
+    files: [{
+      file: '/ws/project.params.js',
+      relPath: 'project.params.js',
+      problems: ['NEVER-problem'],
+      params: [
+        {
+          file: '/ws/project.params.js', relPath: 'project.params.js', name: 'wall', label: 'Wall', controlType: 'number', defaultValue: 2,
+          value: 2.5, derived: false, numeric: true, min: 1, line: 3, column: 0, problems: ['NEVER-problem'],
+        },
+        {
+          file: '/ws/project.params.js', relPath: 'project.params.js', name: 'gap', label: 'Gap', controlType: 'number', defaultValue: 5,
+          value: 5, derived: true, expression: 'NEVER-expression * 2', numeric: true, line: 4, column: 0,
+        },
+      ],
+    }],
+  },
+};
+/** {@link PARAMETERS} as a frame is told it. */
+const PARAMETERS_TOLD = {
+  file: 'parts/bracket.fluid.js',
+  kind: 'part',
+  unit: 'mm',
+  parameters: [
+    { name: 'Length', body: 'Bracket', value: 80, default: 50, type: 'slider', min: 10, max: 200, step: 5, description: 'Along the bend', group: 'Size' },
+    { name: 'Finish', body: 'Bracket', value: 'anodised', default: 'raw', type: 'select', options: [{ label: 'Raw', value: 'raw' }, { label: 'Anodised', value: 'anodised' }] },
+    { name: 'Holes', body: null, value: [1, 2, 3], default: [1, 2], type: 'auto', multi: true },
+  ],
+  configuration: 'Long',
+  configurations: [{ name: 'Short', values: { Length: 30 } }, { name: 'Long', values: { Length: 80, Finish: 'anodised' } }],
+  globals: {
+    unit: 'mm',
+    parameters: [
+      { file: 'project.params.js', name: 'Wall', identifier: 'wall', value: 2.5, type: 'number', derived: false, min: 1 },
+      { file: 'project.params.js', name: 'Gap', identifier: 'gap', value: 5, type: 'number', derived: true },
+    ],
+  },
+};
 const URL = 'api/package-ui/@acme/nest/0.3.0/sheets.html';
 const MEMORY_KEY = 'fluidcad.panel:@acme/nest:sheets:/ws';
 const DARK: FrameTheme = { name: 'fluidcad-dark', scheme: 'dark', vars: { '--color-base-100': '#1e1e1e' } };
@@ -103,10 +177,16 @@ let page: {
   /** The picks described, and what the page answers (a function is called with the pick). */
   describes: PartPick[];
   description: unknown;
+  /** The pictures of the model the page was asked to draw, and what it answers (a function is called with the request). */
+  pictures: FramedPanelPicture[];
+  png: unknown;
+  /** How often the page was asked for the model's parameters, and what it answers (a function is called). */
+  parameterReads: number;
+  parameters: unknown;
 };
 /** How often the page was asked for anything of the model a permission covers. */
 const modelTouches = () => page.queries.length + page.draws.length + page.selectionReads + page.selectionClears
-  + page.subscriptions + page.picksStarted + page.picksEnded;
+  + page.subscriptions + page.picksStarted + page.picksEnded + page.pictures.length + page.parameterReads;
 /** Forget the calls counted so far. */
 function forget(): void {
   page.queries = [];
@@ -122,6 +202,8 @@ function forget(): void {
   page.pickRequests = [];
   page.describes = [];
   page.pickerCancels = 0;
+  page.pictures = [];
+  page.parameterReads = 0;
 }
 const pickHint = () => document.querySelector<HTMLElement>('[data-ref="panel-pick-hint"]');
 
@@ -157,7 +239,7 @@ let picks: PanelPicks;
 async function register(
   permissions: readonly PanelPermission[] = [],
   spec: PanelSpec = SHEETS,
-  options: { documents?: boolean; parts?: boolean } = {},
+  options: { documents?: boolean; parts?: boolean; model?: boolean } = {},
 ): Promise<void> {
   panel = host.register(spec, FramedPanel.module({
     url: URL,
@@ -200,6 +282,18 @@ async function register(
     }),
     picks,
     pickButtons: { parts: PARTS_BUTTON },
+    ...(options.model === false ? {} : {
+      model: {
+        picture: async (request: FramedPanelPicture) => {
+          page.pictures.push(request);
+          return (typeof page.png === 'function' ? page.png(request) : page.png) as string;
+        },
+        parameters: async () => {
+          page.parameterReads += 1;
+          return (typeof page.parameters === 'function' ? page.parameters() : page.parameters) as FramedPanelParameters;
+        },
+      },
+    }),
     ...(options.documents === false ? {} : {
       documents: {
         read: async (absPath: string) => {
@@ -288,6 +382,7 @@ beforeEach(async () => {
     queries: [], outputs: [], draws: [], selectionReads: 0, selectionClears: 0, subscriptions: 0, picksStarted: 0, picksEnded: 0,
     documents: { [JOB]: '{"model":"../parts/bracket.fluid.js"}' }, documentReads: [], documentWrites: [],
     pickRequests: [], picker: null, picked: PICKED, holdPicker: false, pickerCancels: 0, describes: [], description: DESCRIPTION,
+    pictures: [], png: PNG, parameterReads: 0, parameters: PARAMETERS,
   };
   picks = new PanelPicks();
   host = new PanelHost({
@@ -895,6 +990,10 @@ async function fresh(grant: readonly PanelPermission[], onDocument = false): Pro
   page.facts = ['SCENE-SECRET-fact'];
   page.answer = { flats: ['SCENE-SECRET-answer'] };
   page.selected = [{ shapeId: 'SELECTION-SECRET-selected', sub: { type: 'face', index: 4 } }];
+  page.parameters = {
+    ...PARAMETERS,
+    params: [...PARAMETERS.params, { label: 'SCENE-SECRET-param', kind: 'part', defaultValue: 1, currentValue: 2, controlType: 'number' }],
+  };
   await register(grant);
   const own = onDocument ? openOnDocument() : open();
   const token = hello(own);
@@ -941,6 +1040,8 @@ const METHOD_CASES: Record<string, {
     },
     reached: () => page.describes.length === 1,
   },
+  'model.screenshot': { params: { width: 320, height: 200, view: 'iso-ftr' }, reached: () => page.pictures.length === 1 },
+  'model.parameters': { reached: () => page.parameterReads === 1 },
 };
 
 /** One case for every row of FRAME_EVENTS: what happens in the page that the event tells of. */
@@ -1969,6 +2070,206 @@ describe('FramedPanel: a title bar button that opens the part picker', () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// The model on screen: its pictures and its parameters (WP 5.11a)
+// ---------------------------------------------------------------------------
+
+describe('FramedPanel: model.screenshot, with scene:read', () => {
+  async function granted(options: { model?: boolean } = {}): Promise<{ own: Window; token: string }> {
+    panel.dispose();
+    await register(['scene:read'], SHEETS, options);
+    const own = open();
+    const token = hello(own);
+    forget();
+    return { own, token };
+  }
+
+  it('asks the page for the picture asked for, and answers it as { png }: the user\'s view when no view is named, nothing left out by default', async () => {
+    const { own, token } = await granted();
+    const one = request(own, token, 'model.screenshot', { width: 640, height: 480 });
+    const two = request(own, token, 'model.screenshot', { width: FRAME_PICTURE_MIN_SIDE, height: FRAME_PICTURE_MAX_SIDE, view: 'top', transparent: true, fitToModel: true });
+    const three = request(own, token, 'model.screenshot', { width: 100, height: 100, view: null, transparent: false });
+    await settle();
+    await settle();
+    expect(page.pictures).toEqual([
+      { width: 640, height: 480, view: null, transparent: false, fitToModel: false },
+      { width: FRAME_PICTURE_MIN_SIDE, height: FRAME_PICTURE_MAX_SIDE, view: 'top', transparent: true, fitToModel: true },
+      { width: 100, height: 100, view: null, transparent: false, fitToModel: false },
+    ]);
+    for (const id of [one, two, three]) {
+      expect(responseTo(id)).toEqual(envelope({ type: 'response', id, ok: true, result: { png: PNG } }));
+    }
+    // Every named view is taken.
+    for (const view of FRAME_VIEW_NAMES) {
+      request(own, token, 'model.screenshot', { width: 64, height: 64, view });
+    }
+    await settle();
+    await settle();
+    expect(page.pictures.slice(3).map(picture => picture.view)).toEqual([...FRAME_VIEW_NAMES]);
+  });
+
+  it('refuses sizes that are not whole pixels within the limits, a view it does not know, flags that are not true or false, and fields it does not read, asking the page nothing', async () => {
+    const { own, token } = await granted();
+    const sides = `model.screenshot: "width" and "height" are whole numbers of pixels, ${FRAME_PICTURE_MIN_SIDE} to ${FRAME_PICTURE_MAX_SIDE}.`;
+    const cases: [unknown, string][] = [
+      [undefined, 'An object was expected: "params", or an entry of a list in it.'],
+      [{}, sides],
+      [{ width: 100 }, sides],
+      [{ width: FRAME_PICTURE_MIN_SIDE - 1, height: 100 }, sides],
+      [{ width: 100, height: FRAME_PICTURE_MAX_SIDE + 1 }, sides],
+      [{ width: 100.5, height: 100 }, sides],
+      [{ width: '100', height: 100 }, sides],
+      [{ width: 100, height: -100 }, sides],
+      [{ width: 100, height: 100, view: 'iso' }, `model.screenshot: "view" is one of ${FRAME_VIEW_NAMES.join(', ')}; left out, the picture looks the way the user does.`],
+      [{ width: 100, height: 100, view: { kind: 'named', name: 'top' } }, `model.screenshot: "view" is one of ${FRAME_VIEW_NAMES.join(', ')}; left out, the picture looks the way the user does.`],
+      [{ width: 100, height: 100, transparent: 'yes' }, 'model.screenshot: "transparent" and "fitToModel" are true or false.'],
+      [{ width: 100, height: 100, fitToModel: 1 }, 'model.screenshot: "transparent" and "fitToModel" are true or false.'],
+      // A capture's other options are the agent's, not a panel's.
+      [{ width: 100, height: 100, highlight: [] }, 'A field this method does not read: "highlight".'],
+      [{ width: 100, height: 100, configuration: 'Long' }, 'A field this method does not read: "configuration".'],
+    ];
+    for (const [params, message] of cases) {
+      const id = request(own, token, 'model.screenshot', params);
+      expect(responseTo(id), JSON.stringify(params)).toEqual(envelope({ type: 'response', id, ok: false, error: { code: 'bad-params', message } }));
+    }
+    await settle();
+    expect(page.pictures).toEqual([]);
+  });
+
+  it('passes the page\'s refusal on, and refuses what is not a PNG or is too long to send', async () => {
+    const { own, token } = await granted();
+    page.png = () => {
+      throw new Error('No model is on screen.');
+    };
+    const refused = request(own, token, 'model.screenshot', { width: 100, height: 100 });
+    await settle();
+    expect(responseTo(refused)).toMatchObject({ ok: false, error: { code: 'failed', message: 'No model is on screen.' } });
+    page.png = 'data:image/jpeg;base64,AAAA';
+    const jpeg = request(own, token, 'model.screenshot', { width: 100, height: 100 });
+    await settle();
+    expect(responseTo(jpeg)).toMatchObject({ ok: false, error: { code: 'failed', message: 'model.screenshot: the picture could not be drawn.' } });
+    page.png = `data:image/png;base64,${'A'.repeat(FRAME_MAX_OUT_BYTES)}`;
+    const long = request(own, token, 'model.screenshot', { width: 100, height: 100 });
+    await settle();
+    expect(responseTo(long)).toMatchObject({
+      ok: false, error: { code: 'failed', message: `model.screenshot: the picture is longer than ${FRAME_MAX_OUT_BYTES} bytes; ask for a smaller one.` },
+    });
+  });
+
+  it('draws the pictures one after the other, and none the frame asked for once it is down', async () => {
+    const { own, token } = await granted();
+    const waiting: ((png: string) => void)[] = [];
+    page.png = () => new Promise<string>((resolve) => {
+      waiting.push(resolve);
+    });
+    const first = request(own, token, 'model.screenshot', { width: 100, height: 100 });
+    const second = request(own, token, 'model.screenshot', { width: 200, height: 200 });
+    await settle();
+    // The second waits for the first to be written out.
+    expect(page.pictures.map(picture => picture.width)).toEqual([100]);
+    waiting[0](PNG);
+    await settle();
+    await settle();
+    expect(responseTo(first)).toMatchObject({ ok: true, result: { png: PNG } });
+    expect(page.pictures.map(picture => picture.width)).toEqual([100, 200]);
+    waiting[1](PNG);
+    await settle();
+    expect(responseTo(second)).toMatchObject({ ok: true, result: { png: PNG } });
+    // Closed while one is drawn: the next one it asked for is never started.
+    request(own, token, 'model.screenshot', { width: 300, height: 300 });
+    request(own, token, 'model.screenshot', { width: 400, height: 400 });
+    await settle();
+    panel.setOpen(false);
+    waiting[2](PNG);
+    await settle();
+    await settle();
+    expect(page.pictures.map(picture => picture.width)).toEqual([100, 200, 300]);
+  });
+
+  it('is refused on a page that lends no way to draw the model', async () => {
+    const { own, token } = await granted({ model: false });
+    const id = request(own, token, 'model.screenshot', { width: 100, height: 100 });
+    await settle();
+    expect(responseTo(id)).toMatchObject({ ok: false, error: { code: 'failed', message: 'model.screenshot: this FluidCAD cannot take pictures of the model here.' } });
+  });
+});
+
+describe('FramedPanel: model.parameters, with scene:read', () => {
+  async function granted(options: { model?: boolean } = {}): Promise<{ own: Window; token: string }> {
+    panel.dispose();
+    await register(['scene:read'], SHEETS, options);
+    const own = open();
+    const token = hello(own);
+    forget();
+    return { own, token };
+  }
+
+  it('answers the parameters of the model on screen, made anew: values as the user sees them, the rows and the one showing, the project\'s parameters; no source, no absolute path', async () => {
+    const { own, token } = await granted();
+    const id = request(own, token, 'model.parameters');
+    await settle();
+    expect(page.parameterReads).toBe(1);
+    expect(responseTo(id)).toEqual(envelope({ type: 'response', id, ok: true, result: PARAMETERS_TOLD }));
+    const said = JSON.stringify(sent);
+    for (const never of ['NEVER', '/ws/', 'sourceLocation', 'configuredValue', 'expression', 'line', 'tables']) {
+      expect(said.includes(never), never).toBe(false);
+    }
+  });
+
+  it('takes no params, or an empty object; anything else is refused before the page is asked', async () => {
+    const { own, token } = await granted();
+    const none = request(own, token, 'model.parameters', null);
+    const empty = request(own, token, 'model.parameters', {});
+    await settle();
+    expect(responseTo(none)).toMatchObject({ ok: true });
+    expect(responseTo(empty)).toMatchObject({ ok: true });
+    expect(page.parameterReads).toBe(2);
+    for (const [params, message] of [
+      [{ model: 1 }, 'A field this method does not read: "model".'],
+      [7, 'An object was expected: "params", or an entry of a list in it.'],
+      [[], 'An object was expected: "params", or an entry of a list in it.'],
+    ] as const) {
+      const id = request(own, token, 'model.parameters', params);
+      await settle();
+      expect(responseTo(id)).toMatchObject({ ok: false, error: { code: 'bad-params', message } });
+    }
+    expect(page.parameterReads).toBe(2);
+  });
+
+  it('with no model on screen, no table and no project parameters listed: no file, no kind, Default, globals null', async () => {
+    const { own, token } = await granted();
+    page.parameters = { file: null, kind: null, unit: null, params: [], configurations: null, globals: null };
+    const id = request(own, token, 'model.parameters');
+    await settle();
+    expect(responseTo(id).result).toEqual({
+      file: null, kind: null, unit: null, parameters: [], configuration: 'Default', configurations: [], globals: null,
+    });
+    // A file outside the workspace is not named; a params file whose path climbs is left out.
+    page.parameters = {
+      ...PARAMETERS,
+      file: '/elsewhere/a.fluid.js',
+      globals: { projectUnit: 'cm', files: [{ ...PARAMETERS.globals!.files[0], relPath: '../outside.params.js' }] },
+    };
+    const outside = request(own, token, 'model.parameters');
+    await settle();
+    expect(responseTo(outside).result).toMatchObject({ file: null, globals: { unit: 'cm', parameters: [] } });
+  });
+
+  it('passes the page\'s refusal on, and is refused on a page that lends no model', async () => {
+    const { own, token } = await granted();
+    page.parameters = () => {
+      throw new Error('The engine is restarting.');
+    };
+    const refused = request(own, token, 'model.parameters');
+    await settle();
+    expect(responseTo(refused)).toMatchObject({ ok: false, error: { code: 'failed', message: 'The engine is restarting.' } });
+    const { own: again, token: next } = await granted({ model: false });
+    const id = request(again, next, 'model.parameters');
+    await settle();
+    expect(responseTo(id)).toMatchObject({ ok: false, error: { code: 'failed', message: 'model.parameters: this FluidCAD cannot read the model\'s parameters here.' } });
+  });
+});
+
 describe('PanelPicks: what the host holds of panels\' picks', () => {
   it('keeps picks by panel and by document, replaces one of the same file and export, and hands out copies', () => {
     const store = new PanelPicks();
@@ -2042,6 +2343,7 @@ describe('the frame bridge', () => {
       'selection.get': 'selection', 'selection.clear': 'selection', 'model.highlight': 'selection', 'model.pick': 'selection', 'model.endPick': 'selection',
       'document.read': null, 'document.write': null,
       'parts.pick': null, 'parts.describe': null,
+      'model.screenshot': 'scene:read', 'model.parameters': 'scene:read',
     });
     expect(Object.fromEntries(Object.entries(FRAME_EVENTS).map(([name, gate]) => [name, gate.permission]))).toEqual({
       show: null, layout: null, theme: null, command: null, state: null, session: null,
@@ -2054,6 +2356,10 @@ describe('the frame bridge', () => {
     expect('toString' in FRAME_EVENTS).toBe(false);
     // Every handler answers a row of the table, and every row has its handler.
     expect(Object.keys(FramedPanel.HANDLERS).sort()).toEqual(Object.keys(FRAME_METHODS).sort());
+  });
+
+  it('names the views a picture may be taken from as the agent\'s screenshot names them', () => {
+    expect([...FRAME_VIEW_NAMES].sort()).toEqual(Object.keys(NAMED_VIEW_DIRECTIONS).sort());
   });
 });
 

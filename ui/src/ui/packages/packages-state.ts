@@ -136,7 +136,7 @@ export class PackageText {
     switch (name) {
       case 'scene:read':
         return `${subject} can read the model on screen: which file is open, the name and type of each feature, `
-          + 'and what FluidCAD and installed packages work out from it, such as flat patterns.';
+          + 'its parameters, pictures of it, and what FluidCAD and installed packages work out from it, such as flat patterns.';
       case 'selection':
         return `${subject} can see what you point at and select in the 3D view, clear the selection, `
           + 'light up faces and edges there, and ask you to click on the model to pick something.';

@@ -164,7 +164,7 @@ describe('PackageConsentDialog', () => {
 // code stays as it was, and last.
 
 const SCENE_READ = 'Its panel can read the model on screen: which file is open, the name and type of each feature, '
-  + 'and what FluidCAD and installed packages work out from it, such as flat patterns.';
+  + 'its parameters, pictures of it, and what FluidCAD and installed packages work out from it, such as flat patterns.';
 const SELECTION = 'Its panel can see what you point at and select in the 3D view, clear the selection, '
   + 'light up faces and edges there, and ask you to click on the model to pick something.';
 const TRUST = "A package's code runs in the FluidCAD engine with your permissions. Install only packages you trust.";

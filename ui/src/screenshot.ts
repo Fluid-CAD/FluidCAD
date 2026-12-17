@@ -3,6 +3,8 @@ import {
   Box3,
   Color,
   Object3D,
+  OrthographicCamera,
+  Quaternion,
   SRGBColorSpace,
   Vector3,
   WebGLRenderer,
@@ -152,6 +154,27 @@ const DEFAULTS: ScreenshotOptions = {
   section: null,
 };
 
+/**
+ * A capture's PNG in the form a picture leaves the page in for a panel's
+ * frame (WP 5.11a): a `data:image/png;base64,` URL, a string the frame
+ * bridge carries as plain JSON and an `<img>` shows as it is.
+ */
+export class ScreenshotPng {
+  static readonly DATA_URL_PREFIX = 'data:image/png;base64,';
+  /** Bytes turned into characters at a time: few enough to pass as arguments, many enough to be quick. */
+  private static readonly CHUNK = 0x8000;
+
+  /** `png`, a PNG's bytes, as a data URL. */
+  static async dataUrlOf(png: Blob): Promise<string> {
+    const bytes = new Uint8Array(await png.arrayBuffer());
+    let binary = '';
+    for (let at = 0; at < bytes.length; at += ScreenshotPng.CHUNK) {
+      binary += String.fromCharCode(...bytes.subarray(at, at + ScreenshotPng.CHUNK));
+    }
+    return ScreenshotPng.DATA_URL_PREFIX + btoa(binary);
+  }
+}
+
 /** Render the current scene to a PNG blob with the given options. */
 export function captureScreenshot(sceneCtx: SceneContext, opts: Partial<ScreenshotOptions> = {}): Promise<Blob> {
   const options = { ...DEFAULTS, ...opts };
@@ -222,247 +245,239 @@ function renderToCanvas(sceneCtx: SceneContext, options: ScreenshotOptions): HTM
   // nothing for throws here, with nothing yet to undo.
   const shapeFraming = fitTo !== null && typeof fitTo === 'object' ? ScreenshotShapeFraming.measure(scene, fitTo) : null;
 
-  // --- Save state ---
-  // Solids-only goes first so the grid/axes toggles below still win over it,
-  // and its restore runs last so everything lands back where it started.
-  const restoreSolidsOnly = solidsOnly ? isolateBodies(scene) : null;
-  const restoreConstraintVisibility = withSketchConstraintVisibility(scene, {
-    dimensions: showDimensions,
-    positional: showPositional,
-  });
-  // Hide/focus before the highlight overlay is built: the overlay's own
-  // materials are never ghosted, and a highlight on a hidden shape simply
-  // has nothing to show.
-  const restoreVisibility = ScreenshotVisibility.apply(scene, hide, focus);
-  const overlay = ScreenshotHighlightOverlay.build(scene, highlight);
-  const fitBox = fitTo === 'highlight' ? ScreenshotFraming.highlightBox(overlay, annotations) : null;
+  // Every change made to the live scene for the shot registers its undo
+  // here as it is made, and the undos run last to first however the capture
+  // ends: one that fails half-way (a WebGL context the browser refuses, a
+  // hook that throws) still leaves the user's view as it found it.
+  const undo: (() => void)[] = [];
+  try {
+    // --- Save state, and apply the export settings ---
+    // Solids-only goes first so the grid/axes toggles below still win over it,
+    // and its restore runs last so everything lands back where it started.
+    if (solidsOnly) {
+      undo.push(isolateBodies(scene));
+    }
+    undo.push(withSketchConstraintVisibility(scene, {
+      dimensions: showDimensions,
+      positional: showPositional,
+    }));
+    // Hide/focus before the highlight overlay is built: the overlay's own
+    // materials are never ghosted, and a highlight on a hidden shape simply
+    // has nothing to show.
+    undo.push(ScreenshotVisibility.apply(scene, hide, focus));
+    const overlay = ScreenshotHighlightOverlay.build(scene, highlight);
+    undo.push(() => overlay.dispose());
+    const fitBox = fitTo === 'highlight' ? ScreenshotFraming.highlightBox(overlay, annotations) : null;
 
-  const gridObj = scene.getObjectByName('grid');
-  const defaultAxes = scene.getObjectByName('defaultAxesHelper');
-  const sketchAxes = scene.getObjectByName('sketchAxesHelper');
+    const gridObj = scene.getObjectByName('grid');
+    const defaultAxes = scene.getObjectByName('defaultAxesHelper');
+    const sketchAxes = scene.getObjectByName('sketchAxesHelper');
+    const savedGrid = gridObj?.visible;
+    const savedDefaultAxes = defaultAxes?.visible;
+    const savedSketchAxes = sketchAxes?.visible;
+    const savedBackground = scene.background;
+    undo.push(() => {
+      if (gridObj) { gridObj.visible = savedGrid!; }
+      if (defaultAxes) { defaultAxes.visible = savedDefaultAxes!; }
+      if (sketchAxes) { sketchAxes.visible = savedSketchAxes!; }
+      scene.background = savedBackground;
+    });
 
-  const savedGrid = gridObj?.visible;
-  const savedDefaultAxes = defaultAxes?.visible;
-  const savedSketchAxes = sketchAxes?.visible;
-  const savedBackground = scene.background;
+    // Where camera-controls is taking the user's eye and target (the end of
+    // a transition in flight): what a view relative to the user's camera
+    // starts from. Read only; the controls are never moved.
+    const savedCamPos = new Vector3();
+    const savedCamTarget = new Vector3();
+    cc.getPosition(savedCamPos);
+    cc.getTarget(savedCamTarget);
+    // The camera as the viewport left it this instant, its projection with
+    // it, put back exactly once the shot is taken.
+    const livePose = ScreenshotCameraPose.save(camera);
+    undo.push(() => livePose.restore());
 
-  const savedCamPos = new Vector3();
-  const savedCamTarget = new Vector3();
-  cc.getPosition(savedCamPos);
-  cc.getTarget(savedCamTarget);
-  const savedZoom = camera.zoom;
-  const savedUp = camera.up.clone();
+    if (!keepHelpers) {
+      if (gridObj) { gridObj.visible = showGrid; }
+      if (defaultAxes) { defaultAxes.visible = showAxes; }
+      if (sketchAxes) { sketchAxes.visible = showAxes; }
+    }
+    if (transparent) {
+      scene.background = null;
+    } else if (background) {
+      scene.background = new Color(background);
+    }
 
-  // --- Apply export settings ---
-  if (!keepHelpers) {
-    if (gridObj) { gridObj.visible = showGrid; }
-    if (defaultAxes) { defaultAxes.visible = showAxes; }
-    if (sketchAxes) { sketchAxes.visible = showAxes; }
-  }
-  if (transparent) {
-    scene.background = null;
-  } else if (background) {
-    scene.background = new Color(background);
-  }
-
-  // Adjust camera projection for export aspect ratio BEFORE applying a view,
-  // so view fitting computes zoom against the correct frustum dimensions.
-  const exportAspect = width / height;
-  const cam = camera as any;
-  let savedCameraState: any;
-  if (cam.isOrthographicCamera) {
-    savedCameraState = { left: cam.left, right: cam.right, top: cam.top, bottom: cam.bottom };
-    const currentHeight = cam.top - cam.bottom;
-    cam.left = -exportAspect * currentHeight / 2;
-    cam.right = exportAspect * currentHeight / 2;
-    cam.updateProjectionMatrix();
-  } else {
-    // near/far too: a shape-framed close-up widens the clip range for the shot.
-    savedCameraState = { aspect: cam.aspect, near: cam.near, far: cam.far };
-    cam.aspect = exportAspect;
-    cam.updateProjectionMatrix();
-  }
-
-  // --- Apply requested view (if any) ---
-  // Stateless: we mutate the camera directly and restore it below. The user's
-  // CameraControls are never moved, so the interactive view is preserved.
-  // The `section` view kind looks at the capture's section; resolved once for
-  // both framings (null without a section sends that kind to iso-ftr).
-  const resolvedSection = section ? SectionPlaneMath.resolve(section) : null;
-  if (shapeFraming) {
-    // Every view kind, `current` included: the view lends the direction and
-    // the tight fit places the camera on the shapes.
-    shapeFraming.pose(camera, view, { eye: savedCamPos, target: savedCamTarget }, { width, height }, resolvedSection);
-  } else if (view.kind !== 'current') {
-    const resolved = ScreenshotFraming.frameFor(sceneCtx, framePlanes, fitBox);
-    const target = resolveView(view, resolved.center, resolved.diameter, savedCamPos, savedCamTarget, resolvedSection);
-    if (target) {
-      orientCameraForView(camera, target.eye, target.target);
-
-      if (cam.isOrthographicCamera && resolved.diameter > 0) {
-        const frustumW = cam.right - cam.left;
-        const frustumH = cam.top - cam.bottom;
-        cam.zoom = Math.min(frustumW / resolved.diameter, frustumH / resolved.diameter);
-      } else if (cam.isPerspectiveCamera && resolved.diameter > 0) {
-        // Place the camera at a distance that frames the bounding sphere.
-        const halfFovV = (cam.fov * Math.PI) / 360;
-        const halfFovH = Math.atan(Math.tan(halfFovV) * cam.aspect);
-        const halfFov = Math.min(halfFovV, halfFovH);
-        const distance = (resolved.diameter / 2) / Math.sin(halfFov);
-        const dir = camera.position.clone().sub(target.target).normalize();
-        camera.position.copy(target.target).add(dir.multiplyScalar(distance));
-        camera.lookAt(target.target);
-      }
+    // Adjust camera projection for export aspect ratio BEFORE applying a view,
+    // so view fitting computes zoom against the correct frustum dimensions.
+    const exportAspect = width / height;
+    const cam = camera as any;
+    if (cam.isOrthographicCamera) {
+      const currentHeight = cam.top - cam.bottom;
+      cam.left = -exportAspect * currentHeight / 2;
+      cam.right = exportAspect * currentHeight / 2;
+      cam.updateProjectionMatrix();
+    } else {
+      // A shape-framed close-up widens the clip range for the shot too; the pose puts near and far back.
+      cam.aspect = exportAspect;
       cam.updateProjectionMatrix();
     }
-  } else if (autoCrop || fitToModel || fitBox) {
-    // Original behavior: keep the user's viewing direction, just refit — to
-    // the highlight when the capture asked for that, else to the model.
-    const frame = fitBox ? ScreenshotFraming.frameOf(fitBox, HIGHLIGHT_FIT_PADDING) : ScreenshotFraming.modelFrame(sceneCtx, framePlanes);
-    if (frame && frame.diameter > 0) {
-      const { center, diameter } = frame;
-      const dir = new Vector3();
-      camera.getWorldDirection(dir);
-      camera.position.copy(center).sub(dir.clone().multiplyScalar(1000));
-      camera.lookAt(center);
 
-      if (cam.isOrthographicCamera) {
-        const frustumW = cam.right - cam.left;
-        const frustumH = cam.top - cam.bottom;
-        cam.zoom = Math.min(frustumW / diameter, frustumH / diameter);
+    // --- Apply requested view (if any) ---
+    // Stateless: we mutate the camera directly and restore it below. The user's
+    // CameraControls are never moved, so the interactive view is preserved.
+    // The `section` view kind looks at the capture's section; resolved once for
+    // both framings (null without a section sends that kind to iso-ftr).
+    const resolvedSection = section ? SectionPlaneMath.resolve(section) : null;
+    if (shapeFraming) {
+      // Every view kind, `current` included: the view lends the direction and
+      // the tight fit places the camera on the shapes.
+      shapeFraming.pose(camera, view, { eye: savedCamPos, target: savedCamTarget }, { width, height }, resolvedSection);
+    } else if (view.kind !== 'current') {
+      const resolved = ScreenshotFraming.frameFor(sceneCtx, framePlanes, fitBox);
+      const target = resolveView(view, resolved.center, resolved.diameter, savedCamPos, savedCamTarget, resolvedSection);
+      if (target) {
+        orientCameraForView(camera, target.eye, target.target);
+
+        if (cam.isOrthographicCamera && resolved.diameter > 0) {
+          const frustumW = cam.right - cam.left;
+          const frustumH = cam.top - cam.bottom;
+          cam.zoom = Math.min(frustumW / resolved.diameter, frustumH / resolved.diameter);
+        } else if (cam.isPerspectiveCamera && resolved.diameter > 0) {
+          // Place the camera at a distance that frames the bounding sphere.
+          const halfFovV = (cam.fov * Math.PI) / 360;
+          const halfFovH = Math.atan(Math.tan(halfFovV) * cam.aspect);
+          const halfFov = Math.min(halfFovV, halfFovH);
+          const distance = (resolved.diameter / 2) / Math.sin(halfFov);
+          const dir = camera.position.clone().sub(target.target).normalize();
+          camera.position.copy(target.target).add(dir.multiplyScalar(distance));
+          camera.lookAt(target.target);
+        }
+        cam.updateProjectionMatrix();
       }
-      cam.updateProjectionMatrix();
+    } else if (autoCrop || fitToModel || fitBox) {
+      // Original behavior: keep the user's viewing direction, just refit — to
+      // the highlight when the capture asked for that, else to the model.
+      const frame = fitBox ? ScreenshotFraming.frameOf(fitBox, HIGHLIGHT_FIT_PADDING) : ScreenshotFraming.modelFrame(sceneCtx, framePlanes);
+      if (frame && frame.diameter > 0) {
+        const { center, diameter } = frame;
+        const dir = new Vector3();
+        camera.getWorldDirection(dir);
+        camera.position.copy(center).sub(dir.clone().multiplyScalar(1000));
+        camera.lookAt(center);
+
+        if (cam.isOrthographicCamera) {
+          const frustumW = cam.right - cam.left;
+          const frustumH = cam.top - cam.bottom;
+          cam.zoom = Math.min(frustumW / diameter, frustumH / diameter);
+        }
+        cam.updateProjectionMatrix();
+      }
     }
-  }
 
-  // --- Render to off-screen canvas ---
-  // The section goes on last, after every visibility change above, and is
-  // cleared right after the render: its caps are built from what is visible
-  // and its overlays hang off the model meshes (see SectionController).
-  const sectionController = section ? ScreenshotSection.apply(sceneCtx, section) : null;
-  const tmpRenderer = new WebGLRenderer({
-    antialias: true,
-    alpha: true,
-    preserveDrawingBuffer: true,
-    // The caps of a section are stencil-masked; three defaults the buffer off.
-    stencil: sectionController !== null,
-  });
-  // Material clipping only for the section: a capture taken in sketch mode
-  // keeps drawing the whole model, as it always has.
-  tmpRenderer.localClippingEnabled = sectionController !== null;
-  // Pixel ratio first: setSize multiplies the drawing buffer by it, so the
-  // buffer lands on width × height while getSize() — what the overlay
-  // layout sizes glyphs against — reports the CSS-pixel canvas.
-  const ratio = pixelRatio > 0 && Number.isFinite(pixelRatio) ? pixelRatio : 1;
-  tmpRenderer.setPixelRatio(ratio);
-  tmpRenderer.setSize(width / ratio, height / ratio, false);
-  tmpRenderer.toneMapping = ACESFilmicToneMapping;
-  tmpRenderer.outputColorSpace = SRGBColorSpace;
-
-  const dir = new Vector3();
-  camera.getWorldDirection(dir);
-  scene.traverse((obj) => {
-    if ((obj as any).isDirectionalLight) {
-      obj.position.copy(dir.clone().multiplyScalar(-10));
+    // --- Render to off-screen canvas ---
+    // The section goes on last, after every visibility change above, and is
+    // cleared right after the render: its caps are built from what is visible
+    // and its overlays hang off the model meshes (see SectionController).
+    const sectionController = section ? ScreenshotSection.apply(sceneCtx, section) : null;
+    if (sectionController) {
+      undo.push(() => sectionController.clear());
     }
-  });
+    const tmpRenderer = new WebGLRenderer({
+      antialias: true,
+      alpha: true,
+      preserveDrawingBuffer: true,
+      // The caps of a section are stencil-masked; three defaults the buffer off.
+      stencil: sectionController !== null,
+    });
+    // dispose() alone leaves the WebGL context alive until GC; a page that
+    // captures repeatedly (docs generation, an agent's MCP screenshots) then
+    // hits the browser's per-page context cap and loses the live viewport's.
+    undo.push(() => {
+      tmpRenderer.dispose();
+      tmpRenderer.forceContextLoss();
+    });
+    // Material clipping only for the section: a capture taken in sketch mode
+    // keeps drawing the whole model, as it always has.
+    tmpRenderer.localClippingEnabled = sectionController !== null;
+    // Pixel ratio first: setSize multiplies the drawing buffer by it, so the
+    // buffer lands on width × height while getSize() — what the overlay
+    // layout sizes glyphs against — reports the CSS-pixel canvas.
+    const ratio = pixelRatio > 0 && Number.isFinite(pixelRatio) ? pixelRatio : 1;
+    tmpRenderer.setPixelRatio(ratio);
+    tmpRenderer.setSize(width / ratio, height / ratio, false);
+    tmpRenderer.toneMapping = ACESFilmicToneMapping;
+    tmpRenderer.outputColorSpace = SRGBColorSpace;
 
-  // Screen-space layout passes (sketch annotation declutter, glyph sizing)
-  // size and place their sprites against a renderer + camera, and a freshly
-  // rebuilt glyph set is invisible until one has run. Lay out against the
-  // export renderer so annotations come out at their intended pixel size in
-  // the capture (scaled by pixelRatio) rather than at whatever the live
-  // viewport's zoom made them; the next live frame lays them out again for
-  // the screen.
-  runFrameHooks(tmpRenderer, camera);
-  // The live environment texture belongs to the viewport's GL context: an
-  // appearance part is shaded against one generated for this renderer, and
-  // the scene gets its own back before the viewport draws again.
-  const liveEnvironment = scene.environment;
-  const ownsEnvironment = sceneUsesEnvironment(scene);
-  if (ownsEnvironment) {
-    scene.environment = environmentFor(tmpRenderer);
-  }
-  // A curve's line tests its centerline against the faces' depth, drawn
-  // first in this renderer's own context when the capture has one.
-  const faceDepth = new FaceDepthPrepass();
-  faceDepth.render(tmpRenderer, scene, camera);
-  faceDepth.dispose();
-  if (ownsEnvironment) {
-    scene.environment = liveEnvironment;
-    disposeEnvironmentOf(tmpRenderer);
-  }
-  // Project while the camera is still posed for the capture; painted below.
-  const plannedAnnotations = ScreenshotAnnotationPlan.project(annotations, camera, width, height);
-  // Before the crop measures bounds, and before the overlays it clipped go.
-  sectionController?.clear();
+    // The light follows the shot's camera; the next live frame puts it back on the user's.
+    const dir = new Vector3();
+    camera.getWorldDirection(dir);
+    scene.traverse((obj) => {
+      if ((obj as any).isDirectionalLight) {
+        obj.position.copy(dir.clone().multiplyScalar(-10));
+      }
+    });
 
-  // --- Optional auto-crop ---
-  let exportCanvas: HTMLCanvasElement = tmpRenderer.domElement;
-  const cropOffset = { x: 0, y: 0 };
-
-  if (autoCrop) {
-    const cropRect = computeCropRect(sceneCtx, width, height, margin, framePlanes);
-    if (cropRect) {
-      cropOffset.x = cropRect.x;
-      cropOffset.y = cropRect.y;
-      const cropped = document.createElement('canvas');
-      cropped.width = cropRect.w;
-      cropped.height = cropRect.h;
-      const ctx2d = cropped.getContext('2d')!;
-      ctx2d.drawImage(tmpRenderer.domElement, cropRect.x, cropRect.y, cropRect.w, cropRect.h, 0, 0, cropRect.w, cropRect.h);
-      exportCanvas = cropped;
+    // Screen-space layout passes (sketch annotation declutter, glyph sizing)
+    // size and place their sprites against a renderer + camera, and a freshly
+    // rebuilt glyph set is invisible until one has run. Lay out against the
+    // export renderer so annotations come out at their intended pixel size in
+    // the capture (scaled by pixelRatio) rather than at whatever the live
+    // viewport's zoom made them; the next live frame lays them out again for
+    // the screen.
+    runFrameHooks(tmpRenderer, camera);
+    // The live environment texture belongs to the viewport's GL context: an
+    // appearance part is shaded against one generated for this renderer, and
+    // the scene gets its own back before the viewport draws again.
+    const liveEnvironment = scene.environment;
+    const ownsEnvironment = sceneUsesEnvironment(scene);
+    if (ownsEnvironment) {
+      scene.environment = environmentFor(tmpRenderer);
     }
+    // A curve's line tests its centerline against the faces' depth, drawn
+    // first in this renderer's own context when the capture has one.
+    const faceDepth = new FaceDepthPrepass();
+    try {
+      faceDepth.render(tmpRenderer, scene, camera);
+    } finally {
+      faceDepth.dispose();
+      if (ownsEnvironment) {
+        scene.environment = liveEnvironment;
+        disposeEnvironmentOf(tmpRenderer);
+      }
+    }
+    // Project while the camera is still posed for the capture; painted below.
+    const plannedAnnotations = ScreenshotAnnotationPlan.project(annotations, camera, width, height);
+    // Before the crop measures bounds, and before the overlays it clipped go.
+    sectionController?.clear();
+
+    // --- Optional auto-crop ---
+    let exportCanvas: HTMLCanvasElement = tmpRenderer.domElement;
+    const cropOffset = { x: 0, y: 0 };
+
+    if (autoCrop) {
+      const cropRect = computeCropRect(sceneCtx, width, height, margin, framePlanes);
+      if (cropRect) {
+        cropOffset.x = cropRect.x;
+        cropOffset.y = cropRect.y;
+        const cropped = document.createElement('canvas');
+        cropped.width = cropRect.w;
+        cropped.height = cropRect.h;
+        const ctx2d = cropped.getContext('2d')!;
+        ctx2d.drawImage(tmpRenderer.domElement, cropRect.x, cropRect.y, cropRect.w, cropRect.h, 0, 0, cropRect.w, cropRect.h);
+        exportCanvas = cropped;
+      }
+    }
+
+    // Detach exportCanvas before disposing the renderer, so callers can still
+    // read its pixels (drawImage is synchronous, so this is fine for the
+    // composite path too).
+    const finalCanvas = detachCanvas(exportCanvas, width, height);
+    ScreenshotPainter.paintAnnotations(finalCanvas, plannedAnnotations, ratio, cropOffset);
+    return finalCanvas;
+  } finally {
+    // --- Restore state ---
+    ScreenshotUndo.run(undo);
+    sceneCtx.requestRender();
   }
-
-  // Detach exportCanvas before disposing the renderer, so callers can still
-  // read its pixels (drawImage is synchronous, so this is fine for the
-  // composite path too).
-  const finalCanvas = detachCanvas(exportCanvas, width, height);
-  ScreenshotPainter.paintAnnotations(finalCanvas, plannedAnnotations, ratio, cropOffset);
-
-  // --- Restore state ---
-  if (gridObj) { gridObj.visible = savedGrid!; }
-  if (defaultAxes) { defaultAxes.visible = savedDefaultAxes!; }
-  if (sketchAxes) { sketchAxes.visible = savedSketchAxes!; }
-  scene.background = savedBackground;
-
-  if (cam.isOrthographicCamera) {
-    cam.left = savedCameraState.left;
-    cam.right = savedCameraState.right;
-    cam.top = savedCameraState.top;
-    cam.bottom = savedCameraState.bottom;
-  } else {
-    cam.aspect = savedCameraState.aspect;
-    cam.near = savedCameraState.near;
-    cam.far = savedCameraState.far;
-  }
-  camera.zoom = savedZoom;
-  camera.up.copy(savedUp);
-  camera.position.copy(savedCamPos);
-  camera.lookAt(savedCamTarget);
-  cam.updateProjectionMatrix();
-
-  // Resync camera-controls to the restored camera state
-  cc.setLookAt(
-    savedCamPos.x, savedCamPos.y, savedCamPos.z,
-    savedCamTarget.x, savedCamTarget.y, savedCamTarget.z,
-    false,
-  );
-
-  overlay.dispose();
-  restoreVisibility();
-  restoreConstraintVisibility();
-  restoreSolidsOnly?.();
-
-  // dispose() alone leaves the WebGL context alive until GC; a page that
-  // captures repeatedly (docs generation, an agent's MCP screenshots) then
-  // hits the browser's per-page context cap and loses the live viewport's.
-  tmpRenderer.dispose();
-  tmpRenderer.forceContextLoss();
-  sceneCtx.requestRender();
-
-  return finalCanvas;
 }
 
 /**
@@ -545,6 +560,77 @@ function detachCanvas(src: HTMLCanvasElement, w: number, h: number): HTMLCanvasE
   }
   ctx.drawImage(src, 0, 0);
   return out;
+}
+
+/**
+ * The live camera as the viewport left it, put back exactly once a capture
+ * has posed it for its shot: its position, its rotation, its up and its
+ * zoom, and its projection (the frustum of an orthographic camera; the
+ * aspect and the clip range of a perspective one), which a capture sets to
+ * the picture's proportions.
+ *
+ * Camera-controls is told nothing. The capture only read it, so its own
+ * state is still the user's, and a transition in flight (the fit after a
+ * render, the damping after an orbit) carries on from where it was. Setting
+ * the controls to their end values, as the capture once did, finished such
+ * a transition at once: the view jumped under the user. A picture a panel
+ * takes on every render would make that jump on every render.
+ *
+ * The camera's world matrix is brought up to date as well: the capture's
+ * render left the shot's in it, and anything that reads it before the next
+ * frame (a raycast under the pointer, `getWorldDirection`) would read the
+ * shot's direction instead of the user's.
+ */
+export class ScreenshotCameraPose {
+
+  private constructor(
+    private readonly camera: SceneContext['camera'],
+    private readonly position: Vector3,
+    private readonly quaternion: Quaternion,
+    private readonly up: Vector3,
+    private readonly zoom: number,
+    private readonly projection: Record<string, number>,
+  ) {}
+
+  static save(camera: SceneContext['camera']): ScreenshotCameraPose {
+    const projection = (camera as OrthographicCamera).isOrthographicCamera
+      ? ScreenshotCameraPose.fields(camera, ['left', 'right', 'top', 'bottom', 'near', 'far'])
+      : ScreenshotCameraPose.fields(camera, ['aspect', 'near', 'far']);
+    return new ScreenshotCameraPose(camera, camera.position.clone(), camera.quaternion.clone(), camera.up.clone(), camera.zoom, projection);
+  }
+
+  private static fields(camera: object, names: readonly string[]): Record<string, number> {
+    return Object.fromEntries(names.map(name => [name, (camera as Record<string, number>)[name]]));
+  }
+
+  restore(): void {
+    const camera = this.camera;
+    Object.assign(camera, this.projection);
+    camera.position.copy(this.position);
+    camera.quaternion.copy(this.quaternion);
+    camera.up.copy(this.up);
+    camera.zoom = this.zoom;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld(true);
+  }
+}
+
+/**
+ * The undos a capture registered as it changed the live scene, run last to
+ * first. Each runs whatever the one before it did: a step that throws is
+ * logged, and the rest still put the view back.
+ */
+class ScreenshotUndo {
+
+  static run(steps: (() => void)[]): void {
+    for (let at = steps.length - 1; at >= 0; at--) {
+      try {
+        steps[at]();
+      } catch (err) {
+        console.error('FluidCAD: a screenshot could not put the view back as it was.', err);
+      }
+    }
+  }
 }
 
 /**

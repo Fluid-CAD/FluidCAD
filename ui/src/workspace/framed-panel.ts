@@ -1,10 +1,11 @@
 import type { LiveHighlightEntry } from '../scene/live-highlight';
-import type { SceneObjectRender, SubSelection } from '../types';
+import type { GlobalParamsSnapshot, SceneObjectRender, SubSelection, UIConfigurations, UIParamDefinition } from '../types';
 import {
   FRAME_API_VERSION, FRAME_EVENTS, FRAME_HELLO_TIMEOUT_MS, FRAME_HINT_MAX_CHARS, FRAME_ID_MAX_CHARS, FRAME_KEY_MAX_CHARS,
   FRAME_MAX_ARGS_BYTES, FRAME_MAX_DOCUMENT_BYTES, FRAME_MAX_HIGHLIGHTS, FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_OUT_BYTES, FRAME_MAX_PENDING,
-  FRAME_MAX_REQUESTS_PER_SECOND, FRAME_MAX_STATE_BYTES, FRAME_MESSAGE_MAX_CHARS, FRAME_METHODS, FrameJson, PANEL_PERMISSIONS,
-  type FrameErrorCode, type FrameInit, type FrameRequest, type FrameScene, type FrameTheme, type PanelPermission,
+  FRAME_MAX_REQUESTS_PER_SECOND, FRAME_MAX_STATE_BYTES, FRAME_MESSAGE_MAX_CHARS, FRAME_METHODS, FRAME_PICTURE_MAX_SIDE, FRAME_PICTURE_MIN_SIDE,
+  FRAME_VIEW_NAMES, FrameJson, PANEL_PERMISSIONS,
+  type FrameErrorCode, type FrameInit, type FrameRequest, type FrameScene, type FrameTheme, type FrameViewName, type PanelPermission,
 } from './frame-bridge';
 import { FrameErrors } from './frame-errors';
 import { FrameThemes } from './frame-theme';
@@ -23,6 +24,53 @@ import { SandboxedFrame } from './sandboxed-frame';
 export type FramedPanelDocuments = {
   read(absPath: string): Promise<string>;
   write(absPath: string, text: string): Promise<void>;
+};
+
+/**
+ * A picture of the model on screen, as `model.screenshot` asked for it and
+ * the panel checked it: whole pixels within the bridge's limits, a named
+ * view or null for the user's own.
+ */
+export type FramedPanelPicture = {
+  width: number;
+  height: number;
+  view: FrameViewName | null;
+  transparent: boolean;
+  fitToModel: boolean;
+};
+
+/**
+ * The parameters of the model on screen as the page holds them, for
+ * `model.parameters`: what the last render told (the page's own shapes,
+ * absolute paths and all), which the panel makes anew, field by field,
+ * into what the frame is told.
+ */
+export type FramedPanelParameters = {
+  /** The model file on screen, absolute; null with none. */
+  file: string | null;
+  kind: PanelSceneKind | null;
+  /** The unit the model's lengths are in; null when not known. */
+  unit: string | null;
+  /** Its `param()`s, values as the user sees them. */
+  params: readonly UIParamDefinition[];
+  /** Its `configurations()` rows and the one showing; null when it has no table or no render told. */
+  configurations: UIConfigurations | null;
+  /** The project's parameters; null when the server could not list them. */
+  globals: GlobalParamsSnapshot | null;
+};
+
+/**
+ * What the page lends a framed panel of the model on screen (WP 5.11a).
+ * Each rejects with a sentence the frame is told.
+ */
+export type FramedPanelModel = {
+  /**
+   * A PNG of the model on screen as a `data:image/png;base64,` URL, drawn
+   * off screen as an agent's screenshot is, the user's camera and view left
+   * exactly as they were.
+   */
+  picture(request: FramedPanelPicture): Promise<string>;
+  parameters(): Promise<FramedPanelParameters>;
 };
 
 /** What a framed panel needs of the page. */
@@ -71,6 +119,11 @@ export type FramedPanelDeps = {
    * instead of being told as `command`.
    */
   pickButtons?: Readonly<Record<string, unknown>>;
+  /**
+   * Pictures and parameters of the model on screen (WP 5.11a); absent,
+   * `model.screenshot` and `model.parameters` are refused.
+   */
+  model?: FramedPanelModel;
 };
 
 /**
@@ -92,6 +145,18 @@ const HIGHLIGHT_FIELDS: readonly (keyof LiveHighlightEntry)[] = ['shapeId', 'kin
 
 /** A highlight's colour, as the viewport reads one: `#rgb` or `#rrggbb`. */
 const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+
+/** How a picture crosses the bridge: a PNG's bytes in base64, as a data URL (WP 5.11a; the off-screen pictures of WP 5.11b use the same). */
+const PNG_DATA_URL = 'data:image/png;base64,';
+
+/** What `{"png":""}` adds to a picture's URL as JSON. */
+const ANSWER_PNG_OVERHEAD = '{"png":""}'.length;
+
+/** The fields of `model.screenshot`. */
+const PICTURE_FIELDS = ['width', 'height', 'view', 'transparent', 'fitToModel'] as const;
+
+/** The configuration row a model shows when no row of its table is: its `param()` literals. */
+const DEFAULT_CONFIGURATION = 'Default';
 
 /** A request refused, with the code and the sentence its response carries. */
 class FrameRefusal extends Error {
@@ -184,6 +249,15 @@ type FrameLife = {
  * describe those picks (`parts.describe`) and nothing else, for the
  * frame's life; taking the frame down clears them and closes a picker it
  * opened.
+ *
+ * A panel with `scene:read` takes pictures of the model on screen
+ * (`model.screenshot`) and reads its parameters (`model.parameters`,
+ * WP 5.11a), through what the page lends ({@link FramedPanelModel}). A
+ * picture is drawn off screen and leaves the user's camera as it was; the
+ * pictures a panel asks for are drawn one after the other. Of the
+ * parameters, the frame is told each field made anew, the file on screen
+ * and the project's params files as paths from the workspace's root, never
+ * where a declaration sits in the source.
  */
 export class FramedPanel implements PanelInstance {
   /**
@@ -394,6 +468,54 @@ export class FramedPanel implements PanelInstance {
       }
       return { result: FramedPanel.descriptionOf(pick, description) };
     },
+    'model.screenshot': (panel, params, life) => {
+      const picture = FramedPanel.pictureOf(params);
+      const model = panel.deps.model;
+      if (!model) {
+        throw new FrameRefusal('failed', 'model.screenshot: this FluidCAD cannot take pictures of the model here.');
+      }
+      // One picture at a time for the panel, in the order asked: each is
+      // drawn and written out whole, its pixels let go, before the next is
+      // started, so a page that asks for many at once holds one at a time.
+      // One asked by a frame that is gone by its turn is not drawn.
+      const drawn = panel.drawing.then(() => {
+        if (life !== panel.life) {
+          throw new FrameRefusal('failed', 'model.screenshot: the panel closed before the picture was drawn.');
+        }
+        return model.picture(picture);
+      });
+      panel.drawing = drawn.catch(() => undefined);
+      return drawn.then(
+        (png) => {
+          if (typeof png !== 'string' || !png.startsWith(PNG_DATA_URL)) {
+            throw new FrameRefusal('failed', 'model.screenshot: the picture could not be drawn.');
+          }
+          // Base64 is one byte a character: the answer's length as JSON is the URL's and its few characters around it.
+          if (png.length + ANSWER_PNG_OVERHEAD > FRAME_MAX_OUT_BYTES) {
+            throw new FrameRefusal('failed', `model.screenshot: the picture is longer than ${FRAME_MAX_OUT_BYTES} bytes; ask for a smaller one.`);
+          }
+          return { result: { png } };
+        },
+        (err) => {
+          throw err instanceof FrameRefusal ? err : new FrameRefusal('failed', FramedPanel.reasonOf(err, 'model.screenshot: the picture could not be drawn.'));
+        },
+      );
+    },
+    'model.parameters': async (panel, params) => {
+      // No params; an empty object is none as well, so a later field (the model a panel built, WP 5.11b.4) can join it.
+      FramedPanel.record(params === null ? {} : params, []);
+      const model = panel.deps.model;
+      if (!model) {
+        throw new FrameRefusal('failed', 'model.parameters: this FluidCAD cannot read the model\'s parameters here.');
+      }
+      let source: FramedPanelParameters;
+      try {
+        source = await model.parameters();
+      } catch (err) {
+        throw new FrameRefusal('failed', FramedPanel.reasonOf(err, 'model.parameters: the parameters could not be read.'));
+      }
+      return { result: panel.parametersOf(source) };
+    },
   } satisfies Record<string, FrameHandler>);
 
   private readonly permissions: ReadonlySet<PanelPermission>;
@@ -418,6 +540,8 @@ export class FramedPanel implements PanelInstance {
   private scene: FrameScene | null = null;
   /** The document writes the frames asked for, one after the other. */
   private writing: Promise<unknown> = Promise.resolve();
+  /** The pictures of the model the frames asked for, one after the other. */
+  private drawing: Promise<unknown> = Promise.resolve();
 
   static module(deps: FramedPanelDeps): PanelModule<FramedPanel> {
     return { mount: context => new FramedPanel(context, deps) };
@@ -836,10 +960,164 @@ export class FramedPanel implements PanelInstance {
   /** A file's path from the workspace's root, as the page says it; null when the page gives none, or one that is not relative. */
   private pathOf(absPath: string): string | null {
     const path = this.deps.relativePath(absPath);
-    if (typeof path !== 'string' || path === '' || /^([/\\]|[A-Za-z]:)/.test(path) || path.split(/[/\\]/).includes('..')) {
+    return FramedPanel.isRelative(path) ? path : null;
+  }
+
+  /** A path a frame may be told: a string that is not empty, does not start at a root or a drive, and does not climb. */
+  private static isRelative(path: unknown): path is string {
+    return typeof path === 'string' && path !== '' && !/^([/\\]|[A-Za-z]:)/.test(path) && !path.split(/[/\\]/).includes('..');
+  }
+
+  /**
+   * What `model.parameters` answers: the page's parameters of the model on
+   * screen made anew, field by field. Of a `param()`, its label (`name`),
+   * the body that declares it, its value as the user sees it, its literal,
+   * and how it is edited; never where it was written. The file on screen and
+   * each params file as paths from the workspace's root.
+   */
+  private parametersOf(source: FramedPanelParameters): Record<string, unknown> {
+    const given = FramedPanel.isRecord(source) ? source : ({} as Partial<FramedPanelParameters>);
+    const configurations = FramedPanel.isRecord(given.configurations) ? given.configurations : null;
+    const rows = FramedPanel.isRecord(configurations?.rows) ? configurations.rows : {};
+    const names = Array.isArray(configurations?.names)
+      ? configurations.names.filter((name): name is string => typeof name === 'string' && Object.hasOwn(rows, name))
+      : [];
+    const parameters = (Array.isArray(given.params) ? given.params : [])
+      // A project parameter is the Parameters column's row, told under `globals`.
+      .filter(param => FramedPanel.isRecord(param) && typeof param.label === 'string' && param.kind !== 'global')
+      .map(param => ({
+        name: param.label,
+        body: FramedPanel.text(param.body),
+        value: FramedPanel.paramValueOf(param.currentValue),
+        default: FramedPanel.paramValueOf(param.defaultValue),
+        type: String(param.controlType),
+        ...FramedPanel.controlOf(param),
+      }));
+    return {
+      file: typeof given.file === 'string' ? this.pathOf(given.file) : null,
+      kind: given.kind === 'part' || given.kind === 'assembly' ? given.kind : null,
+      unit: FramedPanel.text(given.unit),
+      parameters,
+      configuration: typeof configurations?.active === 'string' ? configurations.active : DEFAULT_CONFIGURATION,
+      configurations: names.map(name => ({ name, values: FramedPanel.cellsOf(rows[name]) })),
+      globals: FramedPanel.globalsOf(given.globals),
+    };
+  }
+
+  /**
+   * The project's parameters as `model.parameters` tells them: each export
+   * of each params file, with its file from the workspace's root, its label
+   * (`name`), the identifier an expression types (`identifier`), its value,
+   * how it is edited, and whether it is an expression of others
+   * (`derived`, its value null when the server could not work it out);
+   * never its expression or where it sits. Null when the server listed
+   * none.
+   */
+  private static globalsOf(snapshot: GlobalParamsSnapshot | null | undefined): Record<string, unknown> | null {
+    if (!FramedPanel.isRecord(snapshot) || !Array.isArray(snapshot.files)) {
       return null;
     }
-    return path;
+    const parameters: Record<string, unknown>[] = [];
+    for (const file of snapshot.files) {
+      const path = FramedPanel.isRecord(file) ? file.relPath : null;
+      if (!FramedPanel.isRelative(path) || !Array.isArray(file.params)) {
+        continue;
+      }
+      for (const param of file.params) {
+        if (FramedPanel.isRecord(param) && typeof param.label === 'string' && typeof param.name === 'string') {
+          parameters.push({
+            file: path,
+            name: param.label,
+            identifier: param.name,
+            value: FramedPanel.paramValueOf(param.value),
+            type: String(param.controlType),
+            derived: param.derived === true,
+            ...FramedPanel.controlOf(param),
+          });
+        }
+      }
+    }
+    return { unit: FramedPanel.text(snapshot.projectUnit), parameters };
+  }
+
+  /** What says how a parameter is edited, the fields it has of them: its bounds and step, its choices, whether it takes several, its words and its group. */
+  private static controlOf(param: Partial<Record<'min' | 'max' | 'step' | 'options' | 'multi' | 'description' | 'group', unknown>>): Record<string, unknown> {
+    const made: Record<string, unknown> = {};
+    for (const key of ['min', 'max', 'step'] as const) {
+      if (typeof param[key] === 'number' && Number.isFinite(param[key])) {
+        made[key] = param[key];
+      }
+    }
+    if (Array.isArray(param.options)) {
+      made.options = param.options
+        .filter(option => FramedPanel.isRecord(option))
+        .map(option => ({ label: String(option.label), value: FramedPanel.paramValueOf(option.value) }));
+    }
+    if (typeof param.multi === 'boolean') {
+      made.multi = param.multi;
+    }
+    for (const key of ['description', 'group'] as const) {
+      if (typeof param[key] === 'string') {
+        made[key] = param[key];
+      }
+    }
+    return made;
+  }
+
+  /** A configuration row's cells, label to value, each made anew. */
+  private static cellsOf(row: unknown): Record<string, unknown> {
+    const cells: Record<string, unknown> = {};
+    if (FramedPanel.isRecord(row)) {
+      for (const [label, value] of Object.entries(row)) {
+        if (label !== '__proto__') {
+          cells[label] = FramedPanel.paramValueOf(value);
+        }
+      }
+    }
+    return cells;
+  }
+
+  /** A parameter's value as `param()` gives one: a string, a finite number, true or false, or a list of strings and numbers; anything else null. */
+  private static paramValueOf(value: unknown): string | number | boolean | (string | number)[] | null {
+    if (typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) {
+      return value;
+    }
+    if (Array.isArray(value)) {
+      return value.filter((item): item is string | number => typeof item === 'string' || (typeof item === 'number' && Number.isFinite(item)));
+    }
+    return null;
+  }
+
+  /**
+   * The params of `model.screenshot`, checked: `width` and `height` whole
+   * pixels within the bridge's limits, `view` one of its names (left out or
+   * null: the user's), `transparent` and `fitToModel` true or false (default
+   * false). Refused otherwise.
+   */
+  private static pictureOf(params: unknown): FramedPanelPicture {
+    const { width, height, view, transparent, fitToModel } = FramedPanel.record(params, PICTURE_FIELDS);
+    for (const side of [width, height]) {
+      if (!Number.isSafeInteger(side) || (side as number) < FRAME_PICTURE_MIN_SIDE || (side as number) > FRAME_PICTURE_MAX_SIDE) {
+        throw new FrameRefusal('bad-params',
+          `model.screenshot: "width" and "height" are whole numbers of pixels, ${FRAME_PICTURE_MIN_SIDE} to ${FRAME_PICTURE_MAX_SIDE}.`);
+      }
+    }
+    if (view !== undefined && view !== null && !(FRAME_VIEW_NAMES as readonly unknown[]).includes(view)) {
+      throw new FrameRefusal('bad-params',
+        `model.screenshot: "view" is one of ${FRAME_VIEW_NAMES.join(', ')}; left out, the picture looks the way the user does.`);
+    }
+    for (const flag of [transparent, fitToModel]) {
+      if (flag !== undefined && typeof flag !== 'boolean') {
+        throw new FrameRefusal('bad-params', 'model.screenshot: "transparent" and "fitToModel" are true or false.');
+      }
+    }
+    return {
+      width: width as number,
+      height: height as number,
+      view: typeof view === 'string' ? view as FrameViewName : null,
+      transparent: transparent === true,
+      fitToModel: fitToModel === true,
+    };
   }
 
   /** Whether the frame has the focus: it is the page's active element, as a click into it makes it. */
@@ -987,8 +1265,7 @@ export class FramedPanel implements PanelInstance {
    */
   private static pickOf(pick: PartPick): FramePick | null {
     const { path, exportName, kind, name, quantity } = pick ?? ({} as PartPick);
-    if (typeof path !== 'string' || path === '' || /^([/\\]|[A-Za-z]:)/.test(path) || path.split(/[/\\]/).includes('..')
-      || typeof exportName !== 'string' || exportName === '' || (kind !== 'part' && kind !== 'assembly')) {
+    if (!FramedPanel.isRelative(path) || typeof exportName !== 'string' || exportName === '' || (kind !== 'part' && kind !== 'assembly')) {
       return null;
     }
     const told: FramePick = { path, exportName, kind, name: typeof name === 'string' && name !== '' ? name : exportName };

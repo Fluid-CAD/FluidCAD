@@ -81,6 +81,8 @@ let quickFind: ReturnType<typeof vi.fn<() => void>>;
 let documents: { reads: string[]; writes: { absPath: string; text: string }[]; applied: number };
 /** What each opening of the page's part picker asked for; the user chooses {@link PICK}. */
 let partsAsked: PartPickRequest[];
+/** The pictures of the model on screen the panels asked the page for, and how often they read its parameters. */
+let model: { pictures: unknown[]; parameterReads: number };
 const PICK: PartPick = { absPath: '/ws/parts/bracket.part.js', path: 'parts/bracket.part.js', exportName: 'bracket', kind: 'part', name: 'Bracket', quantity: 2 };
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -154,6 +156,16 @@ function build(): void {
       },
       describe: async () => ({ unit: 'mm', parameters: [], configurations: [], thumbnail: null }),
     },
+    model: {
+      picture: async (request) => {
+        model.pictures.push(request);
+        return 'data:image/png;base64,iVBORw0KGgo=';
+      },
+      parameters: async () => {
+        model.parameterReads += 1;
+        return { file: '/ws/a.part.js', kind: 'part', unit: 'mm', params: [], configurations: null, globals: null };
+      },
+    },
     onApplied: () => {
       documents.applied += 1;
     },
@@ -175,6 +187,7 @@ beforeEach(() => {
   catalog = { panels: [sheetsPanel()], commands: [nestCommand()] };
   documents = { reads: [], writes: [], applied: 0 };
   partsAsked = [];
+  model = { pictures: [], parameterReads: 0 };
   build();
 });
 
@@ -652,6 +665,40 @@ describe('a package\'s panel a document opens (WP 4.3)', () => {
     host.leaveDocument();
     expect(panel.isOpen).toBe(false);
     expect(localStorage.getItem(MEMORY_KEY)).toBeNull();
+  });
+});
+
+describe('the model on screen, for a panel granted scene:read (WP 5.11a)', () => {
+  /** Open the panel, greet its frame, and ask for a picture and the parameters; answers what the frame was told. */
+  async function ask(): Promise<any[]> {
+    await refresh();
+    panelOf()!.open();
+    const own = frame()!.contentWindow!;
+    const sent: any[] = [];
+    vi.spyOn(own, 'postMessage').mockImplementation(((data: unknown) => void sent.push(data)) as typeof own.postMessage);
+    const say = (data: object) => window.dispatchEvent(new MessageEvent('message', { data: { channel: 'fluidcad-frame', version: 1, ...data }, source: own }));
+    say({ type: 'hello', api: 1 });
+    const token = sent.find(message => message.type === 'init').token;
+    say({ type: 'request', id: 1, token, method: 'model.screenshot', params: { width: 320, height: 200, view: 'top' } });
+    say({ type: 'request', id: 2, token, method: 'model.parameters' });
+    await settle();
+    await settle();
+    return sent.filter(message => message.type === 'response');
+  }
+
+  it('reaches the page\'s pictures and parameters through the panel', async () => {
+    const answers = await ask();
+    expect(model.pictures).toEqual([{ width: 320, height: 200, view: 'top', transparent: false, fitToModel: false }]);
+    expect(model.parameterReads).toBe(1);
+    expect(answers.find(answer => answer.id === 1)).toMatchObject({ ok: true, result: { png: 'data:image/png;base64,iVBORw0KGgo=' } });
+    expect(answers.find(answer => answer.id === 2)).toMatchObject({ ok: true, result: { file: 'a.part.js', kind: 'part', unit: 'mm' } });
+  });
+
+  it('is refused to a panel that did not declare scene:read, and the page is asked nothing', async () => {
+    catalog = { panels: [sheetsPanel({ permissions: ['selection'] })], commands: [] };
+    const answers = await ask();
+    expect(answers.map(answer => answer.error?.code)).toEqual(['denied', 'denied']);
+    expect(model).toEqual({ pictures: [], parameterReads: 0 });
   });
 });
 

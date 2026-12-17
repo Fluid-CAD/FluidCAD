@@ -2,7 +2,8 @@ import { FileKinds } from '../file-kinds.ts';
 
 /**
  * What a package's panels may ask of the host, beyond drawing in their own
- * frame: `scene:read` (be told of each render, and ask any provider) and
+ * frame: `scene:read` (be told of each render, ask any provider, take
+ * pictures of the model on screen and read its parameters) and
  * `selection` (see what the user selects in the 3D view, highlight there,
  * and take the viewport's clicks for a pick).
  */
@@ -322,7 +323,7 @@ export class PackageContributions {
     switch (name) {
       case 'scene:read':
         return `${subject} can read the model on screen: which file is open, the name and type of each feature, `
-          + 'and what FluidCAD and installed packages work out from it, such as flat patterns.';
+          + 'its parameters, pictures of it, and what FluidCAD and installed packages work out from it, such as flat patterns.';
       case 'selection':
         return `${subject} can see what you point at and select in the 3D view, clear the selection, `
           + 'light up faces and edges there, and ask you to click on the model to pick something.';

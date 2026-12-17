@@ -198,7 +198,7 @@ describe('Settings → Packages: the panels a library package adds (WP 5.4)', ()
     expect(nest.querySelector('[data-ref="panels"]')!.textContent).toBe('Panel: Cut sheets');
     expect([...nest.querySelector('[data-ref="permissions"]')!.children].map((line) => line.textContent)).toEqual([
       'Its panel can read the model on screen: which file is open, the name and type of each feature, '
-        + 'and what FluidCAD and installed packages work out from it, such as flat patterns.',
+        + 'its parameters, pictures of it, and what FluidCAD and installed packages work out from it, such as flat patterns.',
       'Its panel can see what you point at and select in the 3D view, clear the selection, '
         + 'light up faces and edges there, and ask you to click on the model to pick something.',
     ]);

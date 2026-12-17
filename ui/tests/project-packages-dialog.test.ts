@@ -143,7 +143,7 @@ describe('the project\'s Packages', () => {
 describe('the project\'s Packages: which packages add panels, and what each may do (WP 5.4, D21)', () => {
   const SHEETS = { id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html', slot: 'split' };
   const SCENE_READ = 'Its panel can read the model on screen: which file is open, the name and type of each feature, '
-    + 'and what FluidCAD and installed packages work out from it, such as flat patterns.';
+    + 'its parameters, pictures of it, and what FluidCAD and installed packages work out from it, such as flat patterns.';
 
   /** `name@version` installed in `target`, adding `panels` that ask for `permissions`. */
   function installed(name: string, version: string, panels: unknown[], permissions: string[] = [], target: 'library' | 'project' = 'library') {

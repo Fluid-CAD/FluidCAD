@@ -30,6 +30,8 @@ export type ContributedPanelsDeps = {
   documents?: FramedPanelDeps['documents'];
   /** The part picker and the descriptions of picks (WP 5.10); absent, a panel can ask for neither. */
   parts?: FramedPanelDeps['parts'];
+  /** Pictures and parameters of the model on screen (WP 5.11a), for the panels granted `scene:read`; absent, none can ask. */
+  model?: FramedPanelDeps['model'];
   /** The catalog was put on the page: a document's tab that waited for its panel finds it now. */
   onApplied?(): void;
 };
@@ -318,6 +320,7 @@ export class ContributedPanels {
         ...(this.deps.theme ? { theme: this.deps.theme } : {}),
         ...(this.deps.documents ? { documents: this.deps.documents } : {}),
         ...(this.deps.parts ? { parts: this.deps.parts } : {}),
+        ...(this.deps.model ? { model: this.deps.model } : {}),
         picks: this.picks,
         pickButtons: ContributedPanels.pickButtonsOf(entry),
       }));

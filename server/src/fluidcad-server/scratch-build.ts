@@ -555,6 +555,20 @@ export class ScratchBuildStore {
     return this.builds.find(build => build.meshes.id === id)?.answers ?? null;
   }
 
+  /**
+   * Every other file build `id` read beside its own (the modules it
+   * imported, the project's `fluidcad.json`, the assets the engine loaded),
+   * absolute, as its fingerprint lists them: empty for a build kept without
+   * one (its inputs could not be listed), null when it was never made or is
+   * no longer kept. What a page watches to know a held build may be out of
+   * date when a file it imports changes.
+   */
+  reads(id: string): string[] | null {
+    this.dropOld();
+    const build = this.builds.find(candidate => candidate.meshes.id === id);
+    return build ? [...(build.reuse?.fingerprint.files.keys() ?? [])] : null;
+  }
+
   /** The kept build made from the inputs `key` names, newest first, or null. The caller checks its fingerprint. */
   find(key: string): ScratchBuildReuse | null {
     this.dropOld();

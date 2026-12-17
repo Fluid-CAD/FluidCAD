@@ -306,8 +306,11 @@ export class ModelBuildQueue {
  * queries? }` → 200 with a `ModelBuildOutcome` (`model-build-answers.ts`):
  * `state` (`rendered` | `build-error` | `compile-error`) and, for a build
  * that ran, its `id`, kind, unit, facts, `complete`, row, rows, parameters,
- * unused parameters, exports, bounds, solid count, time and each failed
- * feature's row and message; for a compile error, its message only. Paths
+ * unused parameters, exports, bounds, solid count, time, each failed
+ * feature's row and message, and `reads`, the workspace files it read by
+ * their workspace-relative paths (for the page, to tell a build's holder
+ * when a file it imports changes; never a panel's to see); for a compile
+ * error, its message only. Paths
  * are named, never absolute, and no source text is sent (D33). A kept build
  * of the same inputs answers when it can (`reused: true`). The builds go
  * one at a time, each behind every render asked for before it starts
@@ -330,7 +333,7 @@ export class ModelBuildQueue {
  * answers it from the live scene.
  */
 export function createModelBuildsRouter(
-  fluidCadServer: Pick<FluidCadServer, 'scratchBuild' | 'engineTurns' | 'panelBuilds' | 'scratchAnswers' | 'describeMissingEngine'>,
+  fluidCadServer: Pick<FluidCadServer, 'scratchBuild' | 'engineTurns' | 'panelBuilds' | 'scratchAnswers' | 'scratchReads' | 'describeMissingEngine'>,
   workspacePath: string,
 ): Router {
   const router = Router();
@@ -366,7 +369,9 @@ export function createModelBuildsRouter(
         res.status(503).json({ error: fluidCadServer.describeMissingEngine() ?? 'Engine not initialized yet' });
         return;
       }
-      res.json(ModelBuildAnswers.outcome(outcome, workspacePath, request.exportName ?? null));
+      // What the build read is its kept fingerprint's: read now, while the build is surely kept (the newest always is).
+      const reads = outcome.state === 'compile-error' ? [] : fluidCadServer.scratchReads(outcome.id, 'panel') ?? [];
+      res.json(ModelBuildAnswers.outcome(outcome, workspacePath, request.exportName ?? null, reads));
     } catch (err) {
       if (gaveUp.signal.aborted) {
         return;

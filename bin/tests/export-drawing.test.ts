@@ -106,7 +106,7 @@ describe('fluidcad export dxf — the command', () => {
     const flags = dxfCommand().options.map((o) => o.long);
     expect(flags).toEqual(expect.arrayContaining([
       '--plane', '--hidden-lines', '--tangent-edges', '--shapes', '--list-shapes',
-      '--configuration', '--all-configurations', '--workspace', '--entry', '--out', '--port', '--timeout',
+      '--configuration', '--all-configurations', '--project', '--entry', '--out', '--port', '--timeout',
     ]));
     expect(flags).not.toContain('--resolution');
     expect(flags).not.toContain('--scale-to');
@@ -137,7 +137,7 @@ describe('fluidcad export svg — the command', () => {
     const flags = svgCommand().options.map((o) => o.long);
     expect(flags).toEqual(expect.arrayContaining([
       '--plane', '--hidden-lines', '--tangent-edges', '--stroke-width', '--margin', '--shapes', '--list-shapes',
-      '--configuration', '--all-configurations', '--workspace', '--entry', '--out', '--port', '--timeout',
+      '--configuration', '--all-configurations', '--project', '--entry', '--out', '--port', '--timeout',
     ]));
     expect(flags).not.toContain('--resolution');
     expect(flags).not.toContain('--scale-to');

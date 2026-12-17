@@ -22,7 +22,7 @@ export const FLAT_MANIFEST_OUTPUT = 'flat-manifest';
  * file, the output and its options. Any other flag of a format's command is
  * a view, a selection or a mesh setting, and is refused.
  */
-const OUTPUT_KEYS = ['workspace', 'entry', 'out', 'port', 'timeout', 'listOutputs', 'output', 'option', 'flat', 'layer', 'bendLines', 'manifest', 'slabs'];
+const OUTPUT_KEYS = ['project', 'workspace', 'entry', 'out', 'port', 'timeout', 'listOutputs', 'output', 'option', 'flat', 'layer', 'bendLines', 'manifest', 'slabs'];
 
 /** The outputs `--slabs` goes with: those written from the flat patterns, which take it as their `slabs` argument. */
 const SLAB_OUTPUTS = [FLAT_PATTERN_OUTPUT, FLAT_MANIFEST_OUTPUT];

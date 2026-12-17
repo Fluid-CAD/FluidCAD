@@ -1,6 +1,31 @@
-// Reading the numeric flags the commands share. Each reader returns undefined
-// for a flag that was not given and throws one line naming a value it cannot
-// use.
+import { Option } from 'commander';
+import { resolve } from 'path';
+
+// The project flag the commands share, and the numeric flags they read.
+
+/**
+ * `--project <path>`: the project a command works on. Its description says
+ * what it defaults to, which is the current directory for every command.
+ */
+export function projectOption(description = 'Project directory (defaults to cwd)') {
+  return new Option('--project <path>', description);
+}
+
+/**
+ * `-w, --workspace <path>`, the name `--project` had through 0.1.0. Scripts
+ * written against it keep working, but help no longer lists it.
+ */
+export function workspaceOption() {
+  return new Option('-w, --workspace <path>').hideHelp();
+}
+
+/** The project the flags name, absolute: `--project`, else the old `--workspace`, else the current directory. */
+export function projectDirectory(opts) {
+  return resolve(opts.project ?? opts.workspace ?? process.cwd());
+}
+
+// Reading the numeric flags: each reader returns undefined for a flag that
+// was not given and throws one line naming a value it cannot use.
 
 /** `--timeout <sec>` in milliseconds; 60 seconds when the flag is absent. */
 export function parseTimeout(value) {

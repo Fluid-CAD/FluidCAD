@@ -3,8 +3,8 @@ import { createServer } from 'net';
 import { readFileSync } from 'fs';
 import { basename, dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
-import { parseIntegerOption, parseTimeout } from './options.js';
-import { findEntry } from './workspace.js';
+import { parseIntegerOption, parseTimeout, projectDirectory } from './options.js';
+import { findEntry } from './project.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const SERVER_ENTRY = resolve(__dirname, '..', '..', 'server', 'dist', 'index.js');
@@ -12,9 +12,9 @@ const SERVER_ENTRY = resolve(__dirname, '..', '..', 'server', 'dist', 'index.js'
 /**
  * Talking to a FluidCAD server from a CLI command, in either of two modes:
  *
- *   attached  — a server is already up for the workspace (`fluidcad serve` or
+ *   attached  — a server is already up for the project (`fluidcad serve` or
  *               an editor extension started it). We find its port through
- *               `<workspace>/.fluidcad/instance.json` and POST to it; the
+ *               `<project>/.fluidcad/instance.json` and POST to it; the
  *               scene it is already serving is the one we act on.
  *   ephemeral — nothing is running. We fork the server on a free port, render
  *               the entry file, use it, and kill it again.
@@ -31,13 +31,13 @@ const LOG_TAIL_LINES = 15;
 // ─── Discovery ──────────────────────────────────────────────────────────
 
 /**
- * The live server for `workspacePath`, or null. A crashed server leaves its
+ * The live server for `projectPath`, or null. A crashed server leaves its
  * instance file behind, so the pid and the health endpoint both get a say.
  */
-export async function discoverInstance(workspacePath) {
+export async function discoverInstance(projectPath) {
   let entry;
   try {
-    entry = JSON.parse(readFileSync(join(workspacePath, '.fluidcad', 'instance.json'), 'utf8'));
+    entry = JSON.parse(readFileSync(join(projectPath, '.fluidcad', 'instance.json'), 'utf8'));
   } catch {
     return null;
   }
@@ -98,7 +98,7 @@ export function getFreePort() {
 
 /**
  * The first free port at or above `start` — what `serve` uses so a second
- * workspace doesn't die on the first one's 3100.
+ * project doesn't die on the first one's 3100.
  */
 export async function findFreePort(start, attempts = 100) {
   const last = Math.min(start + attempts - 1, 65535);
@@ -137,12 +137,12 @@ function isPortFree(port) {
  * null it renders nothing and resolves once the engine is up: for a request
  * that needs no model, such as the list of outputs.
  */
-export async function startEphemeralServer({ workspacePath, entry, port, deadlineAt }) {
+export async function startEphemeralServer({ projectPath, entry, port, deadlineAt }) {
   const child = fork(SERVER_ENTRY, [], {
     env: {
       ...process.env,
       FLUIDCAD_SERVER_PORT: String(port),
-      FLUIDCAD_WORKSPACE_PATH: workspacePath,
+      FLUIDCAD_PROJECT_PATH: projectPath,
     },
     // Load-bearing: without it the engine's sourceLocations shift by the SSR
     // transform's line offset, mis-targeting breakpoints and feature edits.
@@ -283,31 +283,31 @@ function formatCompileError(compileError) {
 // ─── Server resolution ──────────────────────────────────────────────────
 
 /**
- * Hand `run` a server to work on: the one already serving this workspace, or
+ * Hand `run` a server to work on: the one already serving this project, or
  * a fresh one that dies with the command. `opts` are the command's
- * `--workspace`, `--entry`, `--port` and `--timeout` flags as typed; the
+ * `--project`, `--entry`, `--port` and `--timeout` flags as typed; the
  * timeout and the port are read before anything is probed or started.
  * `task` words the messages: `{ verb: 'export', doing: 'exporting' }`.
  * `render: false` is for a request that needs no model (`fluidcad export
- * --list-outputs`): a fresh server then renders nothing, and the workspace
+ * --list-outputs`): a fresh server then renders nothing, and the project
  * needs no entry file.
  */
 export async function withServer(opts, task, run, { render = true } = {}) {
-  const workspace = resolve(opts.workspace ?? process.cwd());
+  const project = projectDirectory(opts);
   const timeoutMs = parseTimeout(opts.timeout);
   const explicitPort = parseIntegerOption(opts.port, '--port', { min: 1, max: 65535 });
 
-  const attachedPort = await resolveAttachedPort(workspace, explicitPort);
+  const attachedPort = await resolveAttachedPort(project, explicitPort);
   if (attachedPort !== null) {
-    const served = await attachedModel(attachedPort, workspace, opts.entry, task);
-    return run({ mode: 'attached', port: attachedPort, workspace, timeoutMs, file: served.file, modelName: served.modelName });
+    const served = await attachedModel(attachedPort, project, opts.entry, task);
+    return run({ mode: 'attached', port: attachedPort, project, timeoutMs, file: served.file, modelName: served.modelName });
   }
 
-  const entry = render ? findEntry(workspace, opts.entry) : null;
+  const entry = render ? findEntry(project, opts.entry) : null;
   const port = await getFreePort();
   process.stderr.write(entry ? `Starting FluidCAD and rendering ${basename(entry)}...\n` : 'Starting FluidCAD...\n');
   const server = await startEphemeralServer({
-    workspacePath: workspace,
+    projectPath: project,
     entry,
     port,
     deadlineAt: Date.now() + timeoutMs,
@@ -317,7 +317,7 @@ export async function withServer(opts, task, run, { render = true } = {}) {
     return await run({
       mode: 'ephemeral',
       port,
-      workspace,
+      project,
       timeoutMs,
       entry,
       file: entry,
@@ -328,7 +328,7 @@ export async function withServer(opts, task, run, { render = true } = {}) {
   }
 }
 
-async function resolveAttachedPort(workspace, explicitPort) {
+async function resolveAttachedPort(project, explicitPort) {
   if (explicitPort !== undefined) {
     if (!(await probeHealth(explicitPort))) {
       throw new Error(
@@ -338,7 +338,7 @@ async function resolveAttachedPort(workspace, explicitPort) {
     }
     return explicitPort;
   }
-  const instance = await discoverInstance(workspace);
+  const instance = await discoverInstance(project);
   return instance ? instance.port : null;
 }
 
@@ -346,12 +346,12 @@ async function resolveAttachedPort(workspace, explicitPort) {
  * The file the running server is serving and the output name derived from it
  * — that scene is what the command acts on, whether or not `--entry` agrees.
  */
-async function attachedModel(port, workspace, entryOption, task) {
+async function attachedModel(port, project, entryOption, task) {
   const summary = await getJson(port, '/api/scene/summary');
   const served = summary.ok && typeof summary.body?.file === 'string' ? summary.body.file : null;
 
   if (entryOption) {
-    const entry = findEntry(workspace, entryOption);
+    const entry = findEntry(project, entryOption);
     if (served && resolve(served) !== entry) {
       process.stderr.write(
         `Warning: a FluidCAD server is already running on port ${port} — ${task.doing} ${basename(served)}, ` +
@@ -364,13 +364,13 @@ async function attachedModel(port, workspace, entryOption, task) {
   if (served) {
     return { file: served, modelName: modelName(served) };
   }
-  const entry = tryFindEntry(workspace);
+  const entry = tryFindEntry(project);
   return { file: entry, modelName: entry ? modelName(entry) : 'model' };
 }
 
-function tryFindEntry(workspace) {
+function tryFindEntry(project) {
   try {
-    return findEntry(workspace);
+    return findEntry(project);
   } catch {
     // Zero or several candidates: the running server's scene is what counts,
     // and we only wanted a name for the model.

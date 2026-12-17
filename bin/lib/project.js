@@ -21,23 +21,23 @@ export function readPackageVersion() {
 }
 
 /** Resolve the entry script: the override if given, else the sole one. */
-export function findEntry(workspace, override) {
+export function findEntry(project, override) {
   if (override) {
-    const abs = resolve(workspace, override);
+    const abs = resolve(project, override);
     if (!existsSync(abs)) {
       throw new Error(`Entry file not found: ${abs}`);
     }
     return abs;
   }
-  const candidates = readdirSync(workspace)
+  const candidates = readdirSync(project)
     .filter((f) => SCRIPT_SUFFIXES.some((suffix) => f.endsWith(suffix)));
   if (candidates.length === 0) {
-    throw new Error('No .part.js, .assembly.js or .fluid.js files found in the workspace. Pass --entry to specify one.');
+    throw new Error('No .part.js, .assembly.js or .fluid.js files found in the project. Pass --entry to specify one.');
   }
   if (candidates.length > 1) {
     throw new Error(
       `Multiple model files found: ${candidates.join(', ')}. Pass --entry to choose one.`,
     );
   }
-  return resolve(workspace, candidates[0]);
+  return resolve(project, candidates[0]);
 }

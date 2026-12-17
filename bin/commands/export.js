@@ -31,7 +31,7 @@ import {
   outputsHelp,
   readOutputFlags,
 } from '../lib/export-outputs.js';
-import { parseIntegerOption, parseNumberOption } from '../lib/options.js';
+import { parseIntegerOption, parseNumberOption, projectOption, workspaceOption } from '../lib/options.js';
 import { getJson, postForBuffer, responseError, sleep, withServer } from '../lib/server-client.js';
 
 /**
@@ -166,7 +166,8 @@ export function registerExportCommand(program) {
 
 function withCommonOptions(command) {
   return command
-    .option('-w, --workspace <path>', 'workspace directory (defaults to cwd)')
+    .addOption(projectOption('project directory (defaults to cwd)'))
+    .addOption(workspaceOption())
     .option('-e, --entry <file>', 'entry model file: .part.js, .assembly.js or .fluid.js (auto-detected if only one exists)')
     .option('-o, --out <path>', 'output file (defaults to <entry>.<ext> in the current directory)')
     .option('-p, --port <port>', 'export from the running server on this port instead of discovering one')
@@ -181,7 +182,8 @@ function withCommonOptions(command) {
  */
 function withServerOptions(command) {
   return command
-    .option('-w, --workspace <path>', 'workspace directory (defaults to cwd)')
+    .addOption(projectOption('project directory (defaults to cwd)'))
+    .addOption(workspaceOption())
     .option('-e, --entry <file>', 'entry model file: .part.js, .assembly.js or .fluid.js (auto-detected if only one exists)')
     .option('-o, --out <path>', 'output file (defaults to the name the engine gives it, in the current directory)')
     .option('-p, --port <port>', 'export from the running server on this port instead of discovering one')
@@ -397,7 +399,7 @@ async function runShapeExport(format, opts, formatBody, nameSuffix = '') {
  * {@link exportEachFlatPattern}); any other output is one request, one
  * file. `--slabs` is the `slabs` argument of the flat pattern and of its
  * manifest: the plain flat plates are parts too. A server, or a
- * workspace's engine, that predates outputs writes the flat pattern
+ * project's engine, that predates outputs writes the flat pattern
  * alone: it gets the older body (`flat: true`), which writes the same
  * file, and has no manifest to write and no slab to unfold.
  */
@@ -536,7 +538,7 @@ async function runListOutputs(opts, format = null) {
       return;
     }
     if (listed.length === 0) {
-      console.log('The engine lists no outputs: the workspace\'s fluidcad predates them. --flat still writes the flat pattern.');
+      console.log('The engine lists no outputs: the project\'s fluidcad predates them. --flat still writes the flat pattern.');
       return;
     }
     console.log(formatOutputList(listed, format));

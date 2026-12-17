@@ -5,27 +5,28 @@ import { fileURLToPath } from 'url';
 import open from 'open';
 import { createFileWatcher, findFluidFiles, isFluidScriptFile } from '../watcher.js';
 import { findFreePort } from '../lib/server-client.js';
-import { readWorkspaceEditorState } from '../../server/dist/routes/workspace-state.js';
+import { readProjectEditorState } from '../../server/dist/routes/project-state.js';
+import { projectDirectory, projectOption, workspaceOption } from '../lib/options.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const serverEntry = resolve(__dirname, '..', '..', 'server', 'dist', 'index.js');
 
 /**
- * The model to render first. A workspace that has been opened before names it
+ * The model to render first. A project that has been opened before names it
  * — reopening should land on what the user was last looking at, not on
  * whatever sorts first — and a fresh one falls back to the first model
  * (part or assembly) at the top level. The page restores the rest of the tab
  * strip itself.
  */
-function pickOpeningFile(workspacePath) {
-  const { activeTab } = readWorkspaceEditorState(workspacePath);
+function pickOpeningFile(projectPath) {
+  const { activeTab } = readProjectEditorState(projectPath);
   if (activeTab) {
-    const absPath = isAbsolute(activeTab) ? activeTab : join(workspacePath, activeTab);
+    const absPath = isAbsolute(activeTab) ? activeTab : join(projectPath, activeTab);
     if (existsSync(absPath) && isFluidScriptFile(absPath)) {
       return absPath;
     }
   }
-  return findFluidFiles(workspacePath)[0] ?? null;
+  return findFluidFiles(projectPath)[0] ?? null;
 }
 
 /**
@@ -38,13 +39,13 @@ function pickOpeningFile(workspacePath) {
 const RESTART_EXIT_CODE = 75;
 
 async function runServe(opts) {
-  const workspacePath = resolve(opts.workspace);
+  const projectPath = projectDirectory(opts);
   const requestedPort = Number(opts.port);
   if (!Number.isInteger(requestedPort) || requestedPort < 1 || requestedPort > 65535) {
     throw new Error(`Invalid --port "${opts.port}".`);
   }
 
-  // Another workspace's server (or an editor extension) is often already on
+  // Another project's server (or an editor extension) is often already on
   // 3100; step aside instead of dying on EADDRINUSE.
   const freePort = await findFreePort(requestedPort);
   if (freePort !== requestedPort) {
@@ -61,7 +62,7 @@ async function runServe(opts) {
       env: {
         ...process.env,
         FLUIDCAD_SERVER_PORT: port,
-        FLUIDCAD_WORKSPACE_PATH: workspacePath,
+        FLUIDCAD_PROJECT_PATH: projectPath,
         FLUIDCAD_RESTART_EXIT_CODE: String(RESTART_EXIT_CODE),
       },
       // Load-bearing: without it the engine's sourceLocations shift by the SSR
@@ -87,9 +88,9 @@ async function runServe(opts) {
       if (msg.type === 'init-complete') {
         if (msg.success) {
           console.log('FluidCAD initialized successfully.');
-          watcher = createFileWatcher(workspacePath, child);
+          watcher = createFileWatcher(projectPath, child);
 
-          const opening = pickOpeningFile(workspacePath);
+          const opening = pickOpeningFile(projectPath);
           if (opening) {
             child.send({ type: 'process-file', filePath: opening });
           }
@@ -139,7 +140,8 @@ export function registerServeCommand(program) {
   program
     .command('serve')
     .description('Open FluidCAD in the browser: 3D viewport, code editor, and live rebuild')
-    .option('-w, --workspace <path>', 'workspace directory', process.cwd())
+    .addOption(projectOption('project directory (defaults to cwd)'))
+    .addOption(workspaceOption())
     .option('-p, --port <port>', 'server port (the first free port at or above it is used)', '3100')
     // The page is the whole product now — a viewport, a code editor and the
     // engine — so opening it is the point of the command rather than an extra.

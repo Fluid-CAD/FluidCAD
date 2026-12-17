@@ -940,6 +940,17 @@ export type TryBuildFacts = {
    * Absent from an engine that predates it.
    */
   geometry?: string;
+  /**
+   * What the engine adds for a panel's off-screen model
+   * (`docs/offscreen-models-plan.md`, WP 5.11b.1): the parameters the build
+   * ran with, its rows, the scene's facts and the exports it built.
+   * `try_build` leaves them out of what the model reads, which stays as it
+   * was. Absent from an engine that predates them.
+   */
+  params?: unknown[];
+  configurations?: unknown;
+  sceneFacts?: string[] | null;
+  exports?: unknown[];
   /** The answer is a build the engine kept of the same inputs (`reuse`): nothing was built for it. */
   reused?: true;
   instanceCount?: number;
@@ -1141,9 +1152,10 @@ export async function tryBuild(input: TryBuildInput): Promise<ToolResult<TryBuil
     text: candidate.data.text,
     ...(input.params !== undefined ? { params: input.params } : {}),
   });
-  if (built.ok && built.data.state !== 'compile-error' && built.data.geometry !== undefined) {
-    // A digest for a host comparing two builds: nothing the model can read.
-    const { geometry: _geometry, ...facts } = built.data;
+  if (built.ok && built.data.state !== 'compile-error') {
+    // A digest for a host comparing two builds, and what the engine tells a
+    // panel's off-screen model: nothing the model reads.
+    const { geometry: _geometry, params: _params, configurations: _configurations, sceneFacts: _sceneFacts, exports: _exports, ...facts } = built.data;
     return ok(facts);
   }
   return built;

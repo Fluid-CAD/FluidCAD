@@ -11,13 +11,24 @@ import type { PackageProblem } from '../ws-protocol.ts';
 import { PackageRoots, type PackageTarget } from './package-roots.ts';
 import { Semver } from './semver.ts';
 
-export type PackagePinErrorCode = 'not-a-project' | 'unreadable-config' | 'broken-dependencies' | 'version-change' | 'integrity-mismatch';
+/**
+ * Why a pin is refused. `document-suffix`: the package opens files of a
+ * suffix another package the project pins already opens
+ * (`ProjectPackages.checkDocuments`).
+ */
+export type PackagePinErrorCode =
+  | 'not-a-project' | 'unreadable-config' | 'broken-dependencies' | 'version-change' | 'integrity-mismatch' | 'document-suffix';
 
 /** A refusal to write a pin, worded for the user. */
 export class PackagePinError extends Error {
   constructor(readonly code: PackagePinErrorCode, message: string) {
     super(message);
     this.name = 'PackagePinError';
+  }
+
+  /** The pin stands against what the project already pins (a 409): another version, other contents, a suffix taken. */
+  get conflict(): boolean {
+    return this.code === 'version-change' || this.code === 'integrity-mismatch' || this.code === 'document-suffix';
   }
 }
 

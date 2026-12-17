@@ -18,6 +18,7 @@ BooleanOps.cutShapes(shape: Shape, tool: Shape): Shape            // a new shape
 ShapeOps.transform(shape: Shape, matrix: Matrix4): Shape          // a moved copy
 ShapeOps.transformTracking(shape: Shape, matrix: Matrix4, subShapes: T[]): { shape: Shape; images: (T | null)[] }
 ShapeOps.getBoundingBox(shape) / ShapeOps.getExactBoundingBox(shape): BoundingBox   // minX … maxZ
+ShapeOps.unionBoundingBoxes(boxes: BoundingBox[]): BoundingBox   // the box round several; getBoundingBox's is padded, getExactBoundingBox's is not
 ShapeFactory.fromShape(raw: TopoDS_Shape): Shape                  // a raw OpenCascade shape, wrapped by its type
 
 shape.getSubShapes('face'): Face[]      shape.getSubShapes('edge'): Edge[]

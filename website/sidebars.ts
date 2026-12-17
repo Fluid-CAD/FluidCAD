@@ -101,7 +101,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Custom Features',
       link: {type: 'doc', id: 'custom-features/index'},
-      items: ['custom-features/inputs', 'custom-features/geometry', 'custom-features/named-faces-and-edges', 'custom-features/generated-parts-and-assemblies'],
+      items: ['custom-features/inputs', 'custom-features/geometry', 'custom-features/named-faces-and-edges', 'custom-features/generated-parts-and-assemblies', 'custom-features/providers-and-outputs'],
     },
     'packages/index',
     'user-interface',

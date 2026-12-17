@@ -3,6 +3,7 @@ import { ICON_PUZZLE, ICON_REFRESH } from '../ui/icons';
 import type { CommandHandle, CommandRegistry } from './commands';
 import { PANEL_PERMISSIONS, type PanelPermission } from './frame-bridge';
 import { FramedPanel, type FramedPanelDeps } from './framed-panel';
+import { PanelPicks } from './panel-picks';
 import type { PanelCommandSpec, PanelHandle, PanelLauncher, PanelSceneKind, PanelSpec } from './panel';
 import { DEFAULT_SPLIT, type PanelHost } from './panel-host';
 import type { PackageToolbar } from './package-toolbar';
@@ -27,6 +28,8 @@ export type ContributedPanelsDeps = {
   theme?: FramedPanelDeps['theme'];
   /** How a panel a document's tab opened reads and writes that document; absent, it can't. */
   documents?: FramedPanelDeps['documents'];
+  /** The part picker and the descriptions of picks (WP 5.10); absent, a panel can ask for neither. */
+  parts?: FramedPanelDeps['parts'];
   /** The catalog was put on the page: a document's tab that waited for its panel finds it now. */
   onApplied?(): void;
 };
@@ -91,6 +94,13 @@ const RELOAD_BUTTON: PanelCommandSpec = {
  * its panel, launcher, commands, buttons and keys off the page.
  */
 export class ContributedPanels {
+  /**
+   * What the packages' panels were given by the part picker, by panel and
+   * document: the one store every framed panel keeps its frame's picks in
+   * (WP 5.10), where the off-screen build (WP 5.11b.4) finds a panel's
+   * grant and a later package keeps picks past the frame (WP 5.12).
+   */
+  readonly picks = new PanelPicks();
   private readonly panels = new Map<string, HeldPanel>();
   private readonly commandsHeld = new Map<string, HeldCommand>();
   /** Counts refreshes: only the last one asked for is put on the page. */
@@ -307,6 +317,9 @@ export class ContributedPanels {
         ...(entry.package === null ? { reload: RELOAD_BUTTON.id } : {}),
         ...(this.deps.theme ? { theme: this.deps.theme } : {}),
         ...(this.deps.documents ? { documents: this.deps.documents } : {}),
+        ...(this.deps.parts ? { parts: this.deps.parts } : {}),
+        picks: this.picks,
+        pickButtons: ContributedPanels.pickButtonsOf(entry),
       }));
     } catch (err) {
       // Never out of a refresh: the panel is listed, off, saying so.
@@ -406,6 +419,17 @@ export class ContributedPanels {
     } finally {
       this.syncing = false;
     }
+  }
+
+  /** The title bar buttons of a panel that open the part picker, by id, with the `pick` each declares. */
+  static pickButtonsOf(entry: PanelCatalogEntry): Record<string, unknown> {
+    const buttons: Record<string, unknown> = {};
+    for (const button of entry.commands ?? []) {
+      if (button.pick !== undefined && button.pick !== null) {
+        buttons[button.id] = button.pick;
+      }
+    }
+    return buttons;
   }
 
   /** An entry of the catalog with what every one has: a keyed id and a title. */

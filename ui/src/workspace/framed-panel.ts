@@ -11,6 +11,7 @@ import { FrameThemes } from './frame-theme';
 import type {
   PanelContext, PanelInstance, PanelLayout, PanelModule, PanelPickSession, PanelSceneKind, PanelSceneRender, PanelSelection,
 } from './panel';
+import { PICK_KINDS, PanelPicks, type PanelParts, type PartDescription, type PartPick, type PartPickSession, type PartsPickOptions } from './panel-picks';
 import { SandboxedFrame } from './sandboxed-frame';
 
 /**
@@ -50,6 +51,26 @@ export type FramedPanelDeps = {
   reload?: string;
   /** Reading and writing the panel's document; absent, `document.read` and `document.write` are refused. */
   documents?: FramedPanelDocuments;
+  /**
+   * The part picker and the descriptions of picks (WP 5.10); absent,
+   * `parts.pick` and `parts.describe` are refused and a title bar button
+   * that opens the picker does nothing.
+   */
+  parts?: PanelParts;
+  /**
+   * Where what the frame picked is kept, by panel and by document, out of
+   * the frame's reach; default a store of this panel's own. The page lends
+   * one store to all its framed panels so a later package can keep picks
+   * past the frame (D30) and build what a frame picked (WP 5.11b.4).
+   */
+  picks?: PanelPicks;
+  /**
+   * The title bar buttons that open the part picker, by id, with what each
+   * asks for: the manifest's `pick`, read leniently
+   * ({@link FramedPanel.buttonPickOf}). A press of one opens the picker
+   * instead of being told as `command`.
+   */
+  pickButtons?: Readonly<Record<string, unknown>>;
 };
 
 /**
@@ -78,6 +99,9 @@ class FrameRefusal extends Error {
     super(message);
   }
 }
+
+/** A pick as its frame is told it: where the file is, the export, what it is, its name, and how many when counted. */
+type FramePick = { path: string; exportName: string; kind: 'part' | 'assembly'; name: string; quantity?: number };
 
 /** One frame's life, from built to taken down. */
 type FrameLife = {
@@ -109,6 +133,8 @@ type FrameLife = {
   hover: string | null;
   /** Stops the selection being told to the frame; null when the panel may not see it. */
   stopSelection: (() => void) | null;
+  /** The part picker the frame opened, while it is on screen. */
+  picker: PartPickSession | null;
 };
 
 /**
@@ -147,6 +173,17 @@ type FrameLife = {
  * and another document, or none, gets a new frame. The frame is never told
  * the file's absolute path; what it is shown with says where the document
  * is in the workspace.
+ *
+ * The part picker (WP 5.10) is opened by the user's click: from the page,
+ * `parts.pick` is honoured only while the frame has the focus (the frame
+ * is the page's active element, which a click into it makes it); from the
+ * title bar, a button the manifest declares with `pick` opens it, and the
+ * frame is told `parts-picked`. One picker at a time for the whole page.
+ * What the frame was told it picked is its grant, kept by the host
+ * ({@link PanelPicks}, by panel and document), never by the frame: it may
+ * describe those picks (`parts.describe`) and nothing else, for the
+ * frame's life; taking the frame down clears them and closes a picker it
+ * opened.
  */
 export class FramedPanel implements PanelInstance {
   /**
@@ -315,10 +352,54 @@ export class FramedPanel implements PanelInstance {
         },
       );
     },
+    'parts.pick': (panel, params, life) => {
+      const options = FramedPanel.pickOptions(params);
+      const parts = panel.deps.parts;
+      if (!parts) {
+        throw new FrameRefusal('failed', 'parts.pick: this FluidCAD has no part picker here.');
+      }
+      // The user starts the picker: only while the frame has the focus a click into it gave it.
+      if (!panel.hasFocus(life)) {
+        throw new FrameRefusal('denied', 'parts.pick opens the picker only while the panel has the focus: call it from a click in the panel.');
+      }
+      if (life.picker !== null || parts.picking()) {
+        throw new FrameRefusal('busy', 'parts.pick: a part picker is open already.');
+      }
+      return panel.pickParts(life, options).then((picked) => {
+        // The keyboard back where the user clicked.
+        if (life === panel.life) {
+          life.frame.element.focus();
+        }
+        return { result: picked === null ? null : { picked } };
+      });
+    },
+    'parts.describe': async (panel, params, life) => {
+      const { path, exportName } = FramedPanel.record(params, ['path', 'exportName']);
+      if (typeof path !== 'string' || path === '' || typeof exportName !== 'string' || exportName === '') {
+        throw new FrameRefusal('bad-params', 'parts.describe: "path" and "exportName" are those of a pick, as parts.pick answered them.');
+      }
+      const pick = panel.picks.find(panel.panel.spec.id, life.document, path, exportName);
+      if (!pick) {
+        throw new FrameRefusal('denied', 'parts.describe: that part was not chosen for this panel in the part picker.');
+      }
+      const parts = panel.deps.parts;
+      if (!parts) {
+        throw new FrameRefusal('failed', 'parts.describe: this FluidCAD cannot describe parts here.');
+      }
+      let description: PartDescription;
+      try {
+        description = await parts.describe(pick);
+      } catch (err) {
+        throw new FrameRefusal('failed', FramedPanel.reasonOf(err, `FluidCAD could not describe ${pick.exportName}.`));
+      }
+      return { result: FramedPanel.descriptionOf(pick, description) };
+    },
   } satisfies Record<string, FrameHandler>);
 
   private readonly permissions: ReadonlySet<PanelPermission>;
   private readonly commandIds: ReadonlySet<string>;
+  /** What the frame was told it picked, by panel and document. */
+  private readonly picks: PanelPicks;
   private readonly themes: Pick<typeof FrameThemes, 'read' | 'observe'>;
   private readonly errors = new FrameErrors();
   private readonly stage: HTMLElement;
@@ -346,6 +427,7 @@ export class FramedPanel implements PanelInstance {
     this.permissions = new Set(deps.permissions.filter(permission => PANEL_PERMISSIONS.includes(permission)));
     this.commandIds = new Set((panel.spec.commands ?? []).map(command => command.id).filter(id => id !== deps.reload));
     this.themes = deps.theme ?? FrameThemes;
+    this.picks = deps.picks ?? new PanelPicks();
 
     panel.body.innerHTML = `
       <div data-ref="stage" class="relative flex-1 min-h-0 flex flex-col hidden"></div>
@@ -371,8 +453,11 @@ export class FramedPanel implements PanelInstance {
     ref<HTMLButtonElement>('stalled-reload').addEventListener('click', () => this.load());
 
     // A press of a declared button is the frame's to handle: it is told, and says how the button looks with command.set.
+    // A button that opens the part picker opens it, and the frame is told what was chosen.
+    const pickButtons = deps.pickButtons ?? {};
     for (const id of this.commandIds) {
-      panel.command(id).onRun(() => this.tell('command', { id }));
+      const pick = Object.hasOwn(pickButtons, id) ? FramedPanel.buttonPickOf(pickButtons[id]) : null;
+      panel.command(id).onRun(pick ? () => this.pickFromButton(id, pick) : () => this.tell('command', { id }));
     }
     const declared = new Set((panel.spec.commands ?? []).map(command => command.id));
     if (deps.reload !== undefined && declared.has(deps.reload)) {
@@ -483,6 +568,7 @@ export class FramedPanel implements PanelInstance {
     const life: FrameLife = {
       frame: null!, document: this.panel.document, token: null, pending: 0, windowStart: 0, windowCount: 0,
       queries: new AbortController(), pick: null, picks: 0, lit: false, sessionTold: '', hover: null, stopSelection: null,
+      picker: null,
     };
     life.frame = new SandboxedFrame(this.stage, {
       url: this.deps.url,
@@ -524,6 +610,11 @@ export class FramedPanel implements PanelInstance {
         life.lit = false;
         this.panel.model.highlight([]);
       }
+      // And what it picked: the picker it opened closes, its grants end.
+      const picker = life.picker;
+      life.picker = null;
+      picker?.cancel();
+      this.picks.clear(this.panel.spec.id, life.document);
     }
     this.stage.classList.add('hidden');
     // How the buttons looked was the page's doing (command.set): the next page starts with them as declared.
@@ -751,6 +842,70 @@ export class FramedPanel implements PanelInstance {
     return path;
   }
 
+  /** Whether the frame has the focus: it is the page's active element, as a click into it makes it. */
+  private hasFocus(life: FrameLife): boolean {
+    const element = life.frame.element;
+    return element.isConnected && element.ownerDocument.activeElement === element;
+  }
+
+  /**
+   * Open the part picker for the frame of `life`, under the panel's title.
+   * Answers what the frame is to be told it picked, null when the user
+   * cancelled or the frame is gone; what is answered is granted to the
+   * frame first.
+   */
+  private pickParts(life: FrameLife, options: PartsPickOptions): Promise<FramePick[] | null> {
+    const session = this.deps.parts!.pick({ ...options, panel: this.panel.spec.title });
+    life.picker = session;
+    return session.result.then(
+      picks => this.grant(life, session, picks),
+      () => this.grant(life, session, null),
+    );
+  }
+
+  /** The picker of `session` closed with `picks`: those a frame may be told, kept as its grant while the frame is the one on screen. */
+  private grant(life: FrameLife, session: PartPickSession, picks: readonly PartPick[] | null): FramePick[] | null {
+    if (life.picker === session) {
+      life.picker = null;
+    }
+    if (life !== this.life || !Array.isArray(picks)) {
+      return null;
+    }
+    const told: FramePick[] = [];
+    const kept: PartPick[] = [];
+    for (const pick of picks) {
+      const one = FramedPanel.pickOf(pick);
+      if (one) {
+        told.push(one);
+        kept.push(pick);
+      }
+    }
+    if (told.length === 0) {
+      return null;
+    }
+    this.picks.grant(this.panel.spec.id, life.document, kept);
+    return told;
+  }
+
+  /**
+   * A title bar button declared with `pick` was pressed: the picker opens
+   * for the frame on screen, and the frame is told what the user chose. A
+   * press before the frame's hello, with a picker up, or with no picker
+   * lent, does nothing; a cancel tells nothing.
+   */
+  private pickFromButton(button: string, options: PartsPickOptions): void {
+    const life = this.life;
+    const parts = this.deps.parts;
+    if (!life || life.token === null || !parts || life.picker !== null || parts.picking()) {
+      return;
+    }
+    void this.pickParts(life, options).then((picked) => {
+      if (picked !== null && life === this.life) {
+        this.tell('parts-picked', { button, picked });
+      }
+    });
+  }
+
   /**
    * The document a frame's `document.read` or `document.write` reaches: the
    * file whose tab opened the panel when the frame was built, while that
@@ -772,6 +927,116 @@ export class FramedPanel implements PanelInstance {
   private static reasonOf(err: unknown, fallback: string): string {
     const reason = err instanceof Error && err.message !== '' ? err.message : fallback;
     return reason.slice(0, FRAME_MESSAGE_MAX_CHARS);
+  }
+
+  /**
+   * The params of `parts.pick` as options: `kinds` a list of `part` and
+   * `assembly` (default both), `multiple` and `quantities` true or false
+   * (default false), `hint` a line of text, cut. No params is every
+   * default. Refused otherwise.
+   */
+  private static pickOptions(params: unknown): PartsPickOptions {
+    const { kinds, multiple, quantities, hint } = FramedPanel.record(params === null ? {} : params, ['kinds', 'multiple', 'quantities', 'hint']);
+    if (kinds !== undefined && (!Array.isArray(kinds) || kinds.length === 0 || !kinds.every(kind => kind === 'part' || kind === 'assembly'))) {
+      throw new FrameRefusal('bad-params', 'parts.pick: "kinds" is a list of "part" and "assembly", not empty.');
+    }
+    for (const flag of [multiple, quantities]) {
+      if (flag !== undefined && typeof flag !== 'boolean') {
+        throw new FrameRefusal('bad-params', 'parts.pick: "multiple" and "quantities" are true or false.');
+      }
+    }
+    if (hint !== undefined && typeof hint !== 'string') {
+      throw new FrameRefusal('bad-params', 'parts.pick: "hint" is the line the picker shows, a string.');
+    }
+    return {
+      kinds: kinds === undefined ? [...PICK_KINDS] : PICK_KINDS.filter(kind => (kinds as unknown[]).includes(kind)),
+      multiple: multiple === true,
+      quantities: quantities === true,
+      hint: FramedPanel.hintOf(hint),
+    };
+  }
+
+  /**
+   * A title bar button's `pick`, as the manifest declares it, read
+   * leniently: what it holds of `kinds` (both when nothing), `multiple`,
+   * `quantities` and `hint`; null for one that is not an object.
+   */
+  static buttonPickOf(raw: unknown): PartsPickOptions | null {
+    if (!FramedPanel.isRecord(raw)) {
+      return null;
+    }
+    const kinds = Array.isArray(raw.kinds) ? PICK_KINDS.filter(kind => (raw.kinds as unknown[]).includes(kind)) : [];
+    return {
+      kinds: kinds.length > 0 ? kinds : [...PICK_KINDS],
+      multiple: raw.multiple === true,
+      quantities: raw.quantities === true,
+      hint: FramedPanel.hintOf(raw.hint),
+    };
+  }
+
+  /** A picker's hint on one line, cut to its limit; null for none. */
+  private static hintOf(hint: unknown): string | null {
+    const text = typeof hint === 'string' ? FramedPanel.oneLine(hint).slice(0, FRAME_HINT_MAX_CHARS) : '';
+    return text === '' ? null : text;
+  }
+
+  /**
+   * A pick as its frame is told it, made anew of its fields: never its
+   * absolute path or its package. Null for one whose path is not relative,
+   * climbs, or is not a path at all.
+   */
+  private static pickOf(pick: PartPick): FramePick | null {
+    const { path, exportName, kind, name, quantity } = pick ?? ({} as PartPick);
+    if (typeof path !== 'string' || path === '' || /^([/\\]|[A-Za-z]:)/.test(path) || path.split(/[/\\]/).includes('..')
+      || typeof exportName !== 'string' || exportName === '' || (kind !== 'part' && kind !== 'assembly')) {
+      return null;
+    }
+    const told: FramePick = { path, exportName, kind, name: typeof name === 'string' && name !== '' ? name : exportName };
+    if (Number.isSafeInteger(quantity) && (quantity as number) > 0) {
+      told.quantity = quantity;
+    }
+    return told;
+  }
+
+  /** What `parts.describe` answers: the pick as its frame knows it, and the description, made anew field by field. */
+  private static descriptionOf(pick: PartPick, description: PartDescription): Record<string, unknown> {
+    const told = FramedPanel.pickOf(pick)!;
+    const text = (value: unknown) => (typeof value === 'string' ? value : null);
+    const number = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
+    const parameters = (Array.isArray(description?.parameters) ? description.parameters : []).map((parameter) => {
+      const made: Record<string, unknown> = { name: String(parameter.name), value: parameter.value ?? null, type: String(parameter.type) };
+      for (const key of ['min', 'max', 'step'] as const) {
+        if (number(parameter[key]) !== undefined) {
+          made[key] = parameter[key];
+        }
+      }
+      if (Array.isArray(parameter.options)) {
+        made.options = parameter.options.map(option => ({ label: String(option.label), value: option.value }));
+      }
+      if (typeof parameter.description === 'string') {
+        made.description = parameter.description;
+      }
+      if (typeof parameter.group === 'string') {
+        made.group = parameter.group;
+      }
+      return made;
+    });
+    const configurations = (Array.isArray(description?.configurations) ? description.configurations : []).map(row => ({
+      name: String(row.name),
+      values: FramedPanel.isRecord(row.values) ? { ...row.values } : {},
+    }));
+    const thumbnail = text(description?.thumbnail);
+    return {
+      path: told.path,
+      exportName: told.exportName,
+      kind: told.kind,
+      name: told.name,
+      package: pick.package ? { name: String(pick.package.name), version: String(pick.package.version) } : null,
+      unit: text(description?.unit),
+      parameters,
+      configurations,
+      thumbnail: thumbnail !== null && thumbnail.startsWith('data:image/png;base64,') ? thumbnail : null,
+    };
   }
 
   /** End the pick the frame holds, if it holds one. The frame is not told: it asked, or it is gone. */

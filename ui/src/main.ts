@@ -36,6 +36,7 @@ import { Navbar } from './ui/navbar';
 import { TOOLBAR_BTN_BASE, TOOLBAR_BTN_LABEL } from './ui/toolbar-styles';
 import { AssemblyToolbar } from './ui/assembly-toolbar';
 import { InsertPartDialog } from './ui/insert-part/insert-part-dialog';
+import { PartPickerDialog } from './ui/insert-part/part-picker-dialog';
 import { EditParamsDialog } from './ui/edit-params-dialog';
 import { HISTORY_SHORTCUTS, HistoryToolbar } from './ui/history-toolbar';
 import { ShortcutManager } from './ui/shortcut-manager';
@@ -3365,6 +3366,10 @@ const contributedPanels = new ContributedPanels(panelHost, commandRegistry, {
       await writeWorkspaceFile(absPath, text);
     },
   },
+  // A panel asks the user to choose parts and assemblies with the Insert
+  // dialog's grid (WP 5.10), from a click: it is told what was chosen, and
+  // may describe only that.
+  parts: new PartPickerDialog(container).panelParts(),
   onApplied: () => documentPanels.panelsChanged(),
 });
 void contributedPanels.refresh();

@@ -23,6 +23,7 @@ type Panel = {
   session: { get(key: string, fallback?: unknown): any; set(key: string, value: unknown): Promise<any> };
   command(id: string): { set(look: { pressed?: boolean; hidden?: boolean }): Promise<any> };
   document: { read(): Promise<{ text: string }>; write(text: string): Promise<any> };
+  parts: { pick(options?: unknown): Promise<any>; describe(part: unknown): Promise<any> };
   theme: any;
   layout: any;
 };
@@ -320,6 +321,57 @@ describe('panel-client.js', () => {
     tell(envelope({ type: 'response', id: two.id, ok: false, error: { code: 'failed', message: 'This panel was not opened on a document.' } }));
     await expect(read).resolves.toEqual({ text: '{}' });
     await expect(written).rejects.toMatchObject({ code: 'failed' });
+  });
+
+  it('opens the part picker with the options given, and waits for the user with no time limit', async () => {
+    const panel = page.fluidcad!.panel;
+    tell(init());
+    await settle();
+    vi.useFakeTimers();
+    const picked = panel.parts.pick({ kinds: ['part'], multiple: true, quantities: true, hint: 'Parts to nest' });
+    const none = panel.parts.pick();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(requests().map(({ method, params }) => ({ method, params }))).toEqual([
+      { method: 'parts.pick', params: { kinds: ['part'], multiple: true, quantities: true, hint: 'Parts to nest' } },
+      { method: 'parts.pick', params: {} },
+    ]);
+    // The user takes their time: a minute later the request still waits.
+    const outcome = picked.then(value => value, (error: any) => error.code);
+    await vi.advanceTimersByTimeAsync(60_000);
+    const [first, second] = requests();
+    tell(envelope({ type: 'response', id: first.id, ok: true, result: { picked: [{ path: 'parts/a.part.js', exportName: 'a', kind: 'part', name: 'A', quantity: 2 }] } }));
+    tell(envelope({ type: 'response', id: second.id, ok: true, result: null }));
+    await expect(outcome).resolves.toEqual({ picked: [{ path: 'parts/a.part.js', exportName: 'a', kind: 'part', name: 'A', quantity: 2 }] });
+    await expect(none).resolves.toBeNull();
+  });
+
+  it('refuses parts.pick made without user activation, sending nothing; a browser that cannot tell is left to the host', async () => {
+    const panel = page.fluidcad!.panel;
+    tell(init());
+    Object.defineProperty(page.navigator, 'userActivation', { value: { isActive: false }, configurable: true });
+    await expect(panel.parts.pick({})).rejects.toMatchObject({ code: 'denied', message: 'parts.pick opens the picker only from a click: call it in the click\'s handler.' });
+    await settle();
+    expect(requests()).toEqual([]);
+    Object.defineProperty(page.navigator, 'userActivation', { value: { isActive: true }, configurable: true });
+    void panel.parts.pick({}).catch(() => undefined);
+    await settle();
+    expect(requests().map(({ method }) => method)).toEqual(['parts.pick']);
+    delete (page.navigator as any).userActivation;
+  });
+
+  it('describes a part by the path and the export it was told, whatever else the object holds; hears parts-picked', async () => {
+    const panel = page.fluidcad!.panel;
+    tell(init());
+    void panel.parts.describe({ path: 'parts/a.part.js', exportName: 'a', kind: 'part', name: 'A', quantity: 2 });
+    await settle();
+    expect(requests().map(({ method, params }) => ({ method, params }))).toEqual([
+      { method: 'parts.describe', params: { path: 'parts/a.part.js', exportName: 'a' } },
+    ]);
+    const heard: any[] = [];
+    panel.on('parts-picked', data => heard.push(data));
+    const data = { button: 'add', picked: [{ path: 'parts/a.part.js', exportName: 'a', kind: 'part', name: 'A' }] };
+    tell(envelope({ type: 'event', name: 'parts-picked', data }));
+    expect(heard).toEqual([data]);
   });
 
   it('opened on its own, with no parent, posts nothing and refuses requests', async () => {

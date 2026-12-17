@@ -8,6 +8,19 @@ import { FileKinds } from '../file-kinds.ts';
  */
 export type PackagePermission = 'scene:read' | 'selection';
 
+/**
+ * What a title bar button that opens the part picker asks for (WP 5.10):
+ * what the picker lists (both kinds when left out), whether the user may
+ * choose several exports, whether each is chosen a number of times, and the
+ * line the picker shows under the panel's name.
+ */
+export type PackagePick = {
+  kinds?: ('part' | 'assembly')[];
+  multiple?: boolean;
+  quantities?: boolean;
+  hint?: string;
+};
+
 /** A button of a panel's title bar: the host draws it, and a press is sent to the panel's page. */
 export type PackagePanelCommand = {
   /** Plain, unique among the panel's buttons. */
@@ -23,6 +36,11 @@ export type PackagePanelCommand = {
   keywords?: string[];
   /** The keys that press it, as {@link PackageContributions.isShortcut} reads them. Declared only: the page binds it. */
   shortcut?: string;
+  /**
+   * The button opens the part picker: a press opens it, and the panel's
+   * page is told what the user chose (`parts-picked`) instead of the press.
+   */
+  pick?: PackagePick;
 };
 
 /** A panel a package declares: a page of its `ui/` folder the host seats in a slot. */
@@ -200,7 +218,13 @@ export class PackageContributions {
   /** Every key a panel's `split` may have. */
   static readonly SPLIT_KEYS: readonly string[] = ['ratio', 'stackedRatio'];
   /** Every key a panel's title bar button may have. */
-  static readonly BUTTON_KEYS: readonly string[] = ['id', 'title', 'label', 'icon', 'toggle', 'keywords', 'shortcut'];
+  static readonly BUTTON_KEYS: readonly string[] = ['id', 'title', 'label', 'icon', 'toggle', 'keywords', 'shortcut', 'pick'];
+  /** Every key a button's `pick` may have. */
+  static readonly PICK_KEYS: readonly string[] = ['kinds', 'multiple', 'quantities', 'hint'];
+  /** What a button's picker may list. */
+  static readonly PICK_KINDS: readonly ('part' | 'assembly')[] = ['part', 'assembly'];
+  /** The longest a picker's hint may be: the page cuts a longer one (`FRAME_HINT_MAX_CHARS`). */
+  static readonly PICK_HINT_LENGTH = 200;
   /** Every key a command may have. */
   static readonly COMMAND_KEYS: readonly string[] = ['id', 'title', 'tip', 'icon', 'keywords', 'context', 'run', 'shortcut', 'toolbar'];
   /** Every key a document may have. `workbench` is read only to be refused: no workbench exists yet. */
@@ -827,7 +851,72 @@ export class PackageContributions {
     } else if (record.shortcut !== undefined && !lenient) {
       return `${which} whose "shortcut" ${JSON.stringify(record.shortcut)} is not a shortcut (${PackageContributions.SHORTCUT_RULE})`;
     }
+    if (record.pick !== undefined) {
+      const pick = PackageContributions.pickOf(record.pick, lenient);
+      if (typeof pick === 'string') {
+        return `${which} whose "pick" ${pick}`;
+      }
+      if (pick !== null) {
+        button.pick = pick;
+      }
+    }
     return button;
+  }
+
+  /**
+   * A button's `pick`, as written; a problem clause (after `whose "pick"`)
+   * when it does not hold together. `lenient` keeps what it can read of a
+   * pick and cuts a long hint, and answers null for one that is not an
+   * object, so the button stays a plain one.
+   */
+  private static pickOf(raw: unknown, lenient: boolean): PackagePick | string | null {
+    const record = PackageContributions.asRecord(raw);
+    if (record === null) {
+      return lenient ? null : 'is not an object { kinds, multiple, quantities, hint }';
+    }
+    if (!lenient) {
+      const stray = PackageContributions.strayKey(record, PackageContributions.PICK_KEYS);
+      if (stray) {
+        return stray;
+      }
+    }
+    const pick: PackagePick = {};
+    const kindsRule = `is a list of: ${PackageContributions.PICK_KINDS.join(', ')}, not empty`;
+    if (record.kinds !== undefined) {
+      const kinds = Array.isArray(record.kinds)
+        ? PackageContributions.PICK_KINDS.filter((kind) => (record.kinds as unknown[]).includes(kind))
+        : [];
+      const whole = Array.isArray(record.kinds) && record.kinds.length > 0
+        && record.kinds.every((kind) => (PackageContributions.PICK_KINDS as readonly unknown[]).includes(kind));
+      if (!whole && !lenient) {
+        return `has "kinds" that ${kindsRule}`;
+      }
+      if (kinds.length > 0) {
+        pick.kinds = kinds;
+      }
+    }
+    for (const flag of ['multiple', 'quantities'] as const) {
+      if (record[flag] === undefined) {
+        continue;
+      }
+      if (typeof record[flag] === 'boolean') {
+        pick[flag] = record[flag] as boolean;
+      } else if (!lenient) {
+        return `has a "${flag}" that is not true or false`;
+      }
+    }
+    if (record.hint !== undefined) {
+      if (typeof record.hint !== 'string') {
+        if (!lenient) {
+          return 'has a "hint" that is not a string';
+        }
+      } else if (record.hint.length > PackageContributions.PICK_HINT_LENGTH && !lenient) {
+        return `has a "hint" of ${record.hint.length} characters; it can have at most ${PackageContributions.PICK_HINT_LENGTH}`;
+      } else {
+        pick.hint = record.hint.slice(0, PackageContributions.PICK_HINT_LENGTH);
+      }
+    }
+    return pick;
   }
 
   /**

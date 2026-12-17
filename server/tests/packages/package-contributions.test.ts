@@ -276,7 +276,7 @@ describe('PackageContributions.parse: the author\'s block', () => {
     expect(problem((b) => { b.panels[0].split.stacked = 0.4; }))
       .toBe('whose panel "sheets" has a "split" key "stacked" that is not read (the keys are ratio, stackedRatio)');
     expect(problem((b) => { b.panels[0].commands[0].tooltip = 'Fit'; }))
-      .toBe('whose panel "sheets" has a button "fit", which has a key "tooltip" that is not read (the keys are id, title, label, icon, toggle, keywords, shortcut)');
+      .toBe('whose panel "sheets" has a button "fit", which has a key "tooltip" that is not read (the keys are id, title, label, icon, toggle, keywords, shortcut, pick)');
     expect(problem((b) => { b.commands[0].panel = 'sheets'; }))
       .toBe('whose command "nest" has a key "panel" that is not read (the keys are id, title, tip, icon, keywords, context, run, shortcut, toolbar)');
   });
@@ -307,6 +307,50 @@ describe('PackageContributions.parse: the author\'s block', () => {
       .toBe(`whose command "nest" has a "shortcut" 7 that is not a shortcut (${SHORTCUT_RULE})`);
     expect(problem((b) => { b.panels[0].commands[0].shortcut = 'shift+'; }))
       .toBe(`whose panel "sheets" has a button "fit" whose "shortcut" "shift+" is not a shortcut (${SHORTCUT_RULE})`);
+  });
+});
+
+describe('PackageContributions: a title bar button that opens the part picker (WP 5.10)', () => {
+  it('reads a button\'s pick as written, and a button without one as before', () => {
+    const block = nest();
+    block.panels[0].commands.push({
+      id: 'add', title: 'Add parts to the job', icon: 'ui/icons/add.svg',
+      pick: { kinds: ['part'], multiple: true, quantities: true, hint: 'The parts to nest' },
+    });
+    block.panels[0].commands.push({ id: 'one', title: 'Choose one', icon: 'ui/icons/add.svg', pick: {} });
+    const parsed = PackageContributions.parse(block);
+    expect('contributions' in parsed && parsed.contributions.panels[0].commands).toEqual(block.panels[0].commands);
+    expect('contributions' in parsed && parsed.contributions.panels[0].commands?.[0]).not.toHaveProperty('pick');
+    expect(PackageContributions.read(block).panels[0].commands).toEqual(block.panels[0].commands);
+  });
+
+  it('refuses a pick that does not hold together, naming the button', () => {
+    const add = (pick: unknown) => (b: Record<string, any>) => {
+      b.panels[0].commands.push({ id: 'add', title: 'Add parts', icon: 'ui/icons/add.svg', pick });
+    };
+    const who = 'whose panel "sheets" has a button "add" whose "pick"';
+    expect(problem(add(true))).toBe(`${who} is not an object { kinds, multiple, quantities, hint }`);
+    expect(problem(add(['part']))).toBe(`${who} is not an object { kinds, multiple, quantities, hint }`);
+    expect(problem(add({ kinds: [] }))).toBe(`${who} has "kinds" that is a list of: part, assembly, not empty`);
+    expect(problem(add({ kinds: ['part', 'sketch'] }))).toBe(`${who} has "kinds" that is a list of: part, assembly, not empty`);
+    expect(problem(add({ kinds: 'part' }))).toBe(`${who} has "kinds" that is a list of: part, assembly, not empty`);
+    expect(problem(add({ multiple: 'yes' }))).toBe(`${who} has a "multiple" that is not true or false`);
+    expect(problem(add({ quantities: 1 }))).toBe(`${who} has a "quantities" that is not true or false`);
+    expect(problem(add({ hint: 7 }))).toBe(`${who} has a "hint" that is not a string`);
+    expect(problem(add({ hint: 'x'.repeat(201) }))).toBe(`${who} has a "hint" of 201 characters; it can have at most 200`);
+    expect(problem(add({ multiple: true, count: 3 })))
+      .toBe(`${who} has a key "count" that is not read (the keys are kinds, multiple, quantities, hint)`);
+  });
+
+  it('read keeps the button and what it can read of its pick: a pick that is no object leaves a plain button', () => {
+    const block = nest();
+    block.panels[0].commands.push(
+      { id: 'add', title: 'Add parts', icon: 'ui/icons/add.svg', pick: { kinds: ['sketch', 'assembly'], multiple: 'yes', quantities: true, hint: 'x'.repeat(250), later: 1 } },
+      { id: 'plain', title: 'Plain', icon: 'ui/icons/add.svg', pick: 'parts' },
+    );
+    const [, , add, plain] = PackageContributions.read(block).panels[0].commands!;
+    expect(add).toEqual({ id: 'add', title: 'Add parts', icon: 'ui/icons/add.svg', pick: { kinds: ['assembly'], quantities: true, hint: 'x'.repeat(200) } });
+    expect(plain).toEqual({ id: 'plain', title: 'Plain', icon: 'ui/icons/add.svg' });
   });
 });
 

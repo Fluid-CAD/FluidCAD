@@ -12,6 +12,8 @@
 //   panel.command(id).set({ pressed, hidden })
 //   panel.document.read()          a promise of { text }: the file whose tab opened the panel
 //   panel.document.write(text)     a promise; puts `text` in that file, as the editor saves it
+//   panel.parts.pick(options)      a promise of { picked: [{ path, exportName, kind, name, quantity? }] }, or null
+//   panel.parts.describe(part)     a promise of a picked part's parameters, configuration rows and picture
 //   panel.theme, panel.layout      as last told
 //
 // The methods and events, and the permission each needs, are listed in
@@ -26,6 +28,16 @@
 // document's tab opened (a file of a kind its package declares) is shown
 // { document, subject }, each a path from the workspace's root, and reads
 // and writes that one file with panel.document; any other panel is refused.
+//
+// Any panel may ask the user to choose parts and assemblies of the workspace:
+// panel.parts.pick({ kinds, multiple, quantities, hint }) opens the part
+// picker, from a click in the page only (the host refuses it unless the
+// panel's frame has the focus, and this client refuses a call made without
+// user activation), and resolves when the user closes it, with no time limit.
+// A title bar button the manifest declares with `pick` opens it too, and the
+// page hears 'parts-picked' with { button, picked }. What the page was told it
+// picked, it may describe with panel.parts.describe(part), for as long as the
+// frame lives; nothing else.
 //
 // What it says to the host, with postMessage:
 //
@@ -90,11 +102,12 @@
     }
     return entry;
   }
-  function send(method, params) {
+  // A request waits TIMEOUT_MS for its answer, unless `untimed`: one the user answers, as the part picker is.
+  function send(method, params, untimed) {
     return new Promise(function (resolve, reject) {
       var id = nextId;
       nextId += 1;
-      var timer = setTimeout(function () {
+      var timer = untimed ? null : setTimeout(function () {
         if (settle(id)) {
           reject(refusal('timeout', method + ' was not answered in ' + (TIMEOUT_MS / 1000) + ' seconds.'));
         }
@@ -108,7 +121,7 @@
       }
     });
   }
-  function request(method, params) {
+  function request(method, params, untimed) {
     if (!host) {
       return Promise.reject(refusal('failed', 'This page is not in a FluidCAD panel.'));
     }
@@ -116,8 +129,14 @@
       return Promise.reject(refusal('bad-params', 'A method is a string.'));
     }
     return ready.then(function () {
-      return send(method, params);
+      return send(method, params, untimed === true);
     });
+  }
+  // Whether the page is handling the user's click (or key) now. A browser without
+  // navigator.userActivation is taken at its word: the host's focus rule decides.
+  function activated() {
+    var activation = window.navigator && window.navigator.userActivation;
+    return !activation || activation.isActive === true;
   }
   function emit(name, data) {
     var list = own(listeners, name) ? listeners[name].slice() : [];
@@ -206,6 +225,18 @@
       },
       write: function (text) {
         return request('document.write', { text: text });
+      }
+    },
+    parts: {
+      pick: function (options) {
+        if (!activated()) {
+          return Promise.reject(refusal('denied', 'parts.pick opens the picker only from a click: call it in the click\'s handler.'));
+        }
+        return request('parts.pick', options === undefined || options === null ? {} : options, true);
+      },
+      describe: function (part) {
+        var given = record(part);
+        return request('parts.describe', { path: given.path, exportName: given.exportName });
       }
     },
     theme: null,

@@ -66,7 +66,7 @@ Pin,1,6.00,6.00,12.00
 | `id` | Required. The plain id, such as `parts`: letters, digits, `-` and `_`, starting with a letter (dots may join several such words). Installed, it is asked for as `@acme/parts-summary:parts`. |
 | `compute(context, args)` | Required. The answer: plain JSON, since it is sent as it is. `context.scene` is the rendered model, and `context.unit` the unit the answer's numbers are in. |
 | `args(raw)` | Reads the arguments a query sent (parsed JSON, or `undefined` for none) into the ones `compute` takes, and fills in defaults. Left out, `compute` takes them as they came. |
-| `fact(scene)` | Whether the model holds what the provider answers about. Asked after every render, whether anyone asks the provider or not, so it must only look: never compute the answer to find out. A package workspace can wait on it to open. |
+| `fact(scene)` | Whether the model holds what the provider answers about. Asked after every render, whether anyone asks the provider or not, so it must only look: never compute the answer to find out. A [workspace](/docs/custom-features/workspaces#workspaces) of the package can wait on it to open. |
 | `dispose(value)` | Frees what an answer holds of the kernel when its model is gone. An answer of plain data needs none. |
 
 - **An answer is kept.** FluidCAD computes it once per render, unit and arguments, and gives the same one until the model renders again.
@@ -80,6 +80,7 @@ Pin,1,6.00,6.00,12.00
 |---|---|
 | An agent, through the MCP server | The `query` tool: `{ "provider": "@acme/parts-summary:parts", "args": { "part": "Pin" } }`. |
 | The running server | `GET /api/query/@acme%2Fparts-summary%3Aparts?args={"part":"Pin"}`. `GET /api/query` lists the ids, and which package each belongs to. |
+| A [workspace](/docs/custom-features/workspaces)'s page | `workspace.request('data.query', { provider, args })`, with the `scene:read` permission. |
 | Node | `query(id, args)` on the server ([Node API](/docs/node-api#flat-patterns-and-outputs)). |
 
 The answer is about the model on screen. Each answer is `{ value }`, the provider's answer as `compute` returned it.

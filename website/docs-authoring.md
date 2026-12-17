@@ -44,7 +44,9 @@ website/docs/
                      parts and assemblies from the Custom dropdown)
   custom-features/   index (using and writing a *.feature.js feature), inputs, geometry,
                      named-faces-and-edges, generated-parts-and-assemblies (definePart,
-                     Generator + defineAssembly)
+                     Generator + defineAssembly), providers-and-outputs (defineProvider, defineOutput),
+                     workspaces (a package's own pane: the `workspaces` / `commands` / `documents` /
+                     `permissions` keys, the page in `ui/`, `window.fluidcad.workspace`)
   packages/          index (one page: installing, using and making packages)
   tutorials/         (unchanged)
   api/               (generated — never edit by hand; `npm run generate-api-docs`)

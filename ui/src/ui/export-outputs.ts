@@ -107,6 +107,10 @@ export class ExportOutputs {
  * Two options are not in the form: a layer table, left to the table the
  * project saved for the output, and the options named in `shared` — the
  * dialog's own fields stand for them (the SVG stroke width).
+ *
+ * A package's output says first what it is and which package registers it
+ * (`Nesting sheets, from @acme/nest`): its code is the package's, and the
+ * dialog may offer it alone under a format, with no choice row naming it.
  */
 export class OutputForm implements OutputView {
   readonly root: HTMLDivElement;
@@ -118,6 +122,13 @@ export class OutputForm implements OutputView {
     this.root.dataset.ref = 'output-form';
     this.root.dataset.output = output.id;
     this.root.className = 'hidden flex flex-col gap-3 text-xs';
+    if (output.package !== undefined) {
+      const source = document.createElement('div');
+      source.dataset.ref = 'output-source';
+      source.className = 'text-[11px] text-base-content/60';
+      source.textContent = `${output.title}, from ${output.package}`;
+      this.root.appendChild(source);
+    }
     for (const [name, option] of Object.entries(output.options)) {
       if (ExportOutputs.isLayerTable(option) || shared.includes(name)) {
         continue;

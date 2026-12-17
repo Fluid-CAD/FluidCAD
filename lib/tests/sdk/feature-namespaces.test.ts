@@ -59,6 +59,16 @@ describe("FeatureNamespaces", () => {
     FeatureNamespaces.use(null);
   });
 
+  it("tells the package whose module is evaluating now, for a provider or an output defined there", () => {
+    expect(FeatureNamespaces.current()).toBeNull();
+    const host = new FakeHost();
+    host.install();
+    expect(host.evaluate('@acme/nest', () => FeatureNamespaces.current())).toBe('@acme/nest');
+    expect(host.evaluate(null, () => FeatureNamespaces.current())).toBeNull();
+    FeatureNamespaces.use(() => { throw new Error('no context'); });
+    expect(FeatureNamespaces.current()).toBeNull();
+  });
+
   it("keys every feature by its plain id when no host source is installed", () => {
     const { standoff, Standoff, meta } = defineStandoff();
     expect(meta.id).toBe('acme.standoff');

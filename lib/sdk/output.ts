@@ -3,6 +3,8 @@ import type { LengthUnit } from "../units/units.js";
 import { FlatLayers } from "../io/drawing/flat-layers.js";
 import type { LayerRow, LayerTable } from "../io/drawing/flat-layers.js";
 import { FeatureCall } from "./call-shape.js";
+import { FeatureKey } from "./feature-key.js";
+import { FeatureNamespaces } from "./feature-namespaces.js";
 import type { ParamSpec, ParamSpecSnapshot } from "./meta.js";
 import { Provider } from "./provider.js";
 import { ValueSchema } from "./value-schema.js";
@@ -58,7 +60,11 @@ export type OutputOptionSpec = (ParamSpec | LayerTableOptionSpec) & { formats?: 
  * /api/export` with `output`).
  */
 export type OutputSpec<A, O> = {
-  /** The name a request asks by: `'flat-pattern'`; a package's is `'@acme/nest:sheets'`. */
+  /**
+   * The output's name: `'flat-pattern'`. An output defined in a package's
+   * module is asked by its key, the package's name and this id
+   * (`'@acme/nest:sheets'`), as its providers are ({@link Output.id}).
+   */
   id: string;
   /** What a dialog calls it: `'Flat pattern'`. */
   title: string;
@@ -112,6 +118,7 @@ export type OutputOptionSnapshot = (ParamSpecSnapshot & { formats?: string[] }) 
  * `export` tool its description.
  */
 export type OutputSnapshot = {
+  /** Its key for a package's (`@acme/nest:sheets`), its plain id for any other. */
   id: string;
   title: string;
   description?: string;
@@ -120,6 +127,11 @@ export type OutputSnapshot = {
   from: string;
   options: Record<string, OutputOptionSnapshot>;
   scenes: OutputScene[];
+  /**
+   * The public name of the package it comes from (`@acme/nest`), so a
+   * dialog can say where it comes from; absent for FluidCAD's own.
+   */
+  package?: string;
 };
 
 /**
@@ -158,6 +170,13 @@ export class UnknownOutputError extends Error {
 /**
  * A kind of file the engine writes from a rendered scene, made by
  * {@link defineOutput} and run through the registry (`Outputs`).
+ *
+ * It belongs to a package as a provider does (`Provider`): one defined
+ * while an installed package's module evaluates is keyed by the package
+ * (`@acme/nest:sheets`), and the host may register one of no package as
+ * the open workspace's own package's. It carries a registry-symbol brand,
+ * read by {@link is}, so an output made by one copy of the kernel is one to
+ * every other.
  */
 export class Output<A = unknown, O = Record<string, unknown>> {
 
@@ -172,6 +191,12 @@ export class Output<A = unknown, O = Record<string, unknown>> {
   /** A format's name: a file extension, in lower case. */
   private static readonly FORMAT = /^[a-z0-9][a-z0-9+-]*$/;
 
+  /** The brand every output carries, whichever copy of the kernel made it. */
+  private static readonly BRAND: unique symbol = Symbol.for('fluidcad.output') as never;
+
+  /** The package the output belongs to, or null (see {@link packageName}). */
+  private owner: string | null;
+
   private constructor(
     private readonly spec: Readonly<OutputSpec<A, O>>,
     /** The typed-in options, checked and resolved. */
@@ -180,7 +205,17 @@ export class Output<A = unknown, O = Record<string, unknown>> {
     private readonly tables: ReadonlyMap<string, LayerTableOptionSpec>,
     /** The formats each option applies to, for the options that apply to some only. */
     private readonly optionFormats: ReadonlyMap<string, readonly string[]>,
-  ) {}
+    owner: string | null,
+  ) {
+    this.owner = owner;
+    Object.defineProperty(this, Output.BRAND, { value: true });
+  }
+
+  /** Whether `value` is an output, made by this copy of the kernel or another. */
+  static is(value: unknown): value is Output<any, any> {
+    return value instanceof Output
+      || (typeof value === 'object' && value !== null && (value as Record<symbol, unknown>)[Output.BRAND] === true);
+  }
 
   /** Check `spec` and make its output. A spec that cannot work throws, naming the field. */
   static define<A, O>(spec: OutputSpec<A, O>): Output<A, O> {
@@ -206,7 +241,7 @@ export class Output<A = unknown, O = Record<string, unknown>> {
     if (!Array.isArray(spec.formats) || spec.formats.length === 0 || spec.formats.some(format => typeof format !== 'string' || !Output.FORMAT.test(format))) {
       throw new Error(`${where}: 'formats' must list the formats it writes by extension in lower case, such as ['dxf', 'svg']`);
     }
-    if (!(spec.from instanceof Provider)) {
+    if (!Provider.is(spec.from)) {
       throw new Error(`${where}: 'from' must be the provider it writes from, as defineProvider({ id, compute }) makes it`);
     }
     if (typeof spec.write !== 'function') {
@@ -222,7 +257,7 @@ export class Output<A = unknown, O = Record<string, unknown>> {
       throw new Error(`${where}: 'scenes' must list one or both of ${Output.SCENES.join(', ')}, or be left out for both`);
     }
     const { schema, tables, optionFormats } = Output.readOptions(where, spec.options, spec.formats);
-    return new Output(Object.freeze({ ...spec }), schema, tables, optionFormats);
+    return new Output(Object.freeze({ ...spec }), schema, tables, optionFormats, FeatureNamespaces.current());
   }
 
   /**
@@ -284,8 +319,34 @@ export class Output<A = unknown, O = Record<string, unknown>> {
     return Object.freeze({ ...value }) as LayerTableOptionSpec;
   }
 
+  /** The name a request asks by: the key of a package's output (`@acme/nest:sheets`), the plain id of any other. */
   get id(): string {
+    return this.owner === null ? this.spec.id : FeatureKey.of(this.owner, this.spec.id);
+  }
+
+  /** The id its source declares. */
+  get plainId(): string {
     return this.spec.id;
+  }
+
+  /** The public name of the package it belongs to, or null for FluidCAD's own and any other of no package. */
+  get packageName(): string | null {
+    return this.owner;
+  }
+
+  /**
+   * Make an output of no package `packageName`'s, as `Provider.claimFor`
+   * does a provider: what the registry does for an output the host
+   * registers as a package's (`Outputs.register(output, packageName)`).
+   */
+  claimFor(packageName: string): void {
+    if (this.owner === packageName) {
+      return;
+    }
+    if (this.owner !== null) {
+      throw new Error(`Output "${this.id}" belongs to ${this.owner}, not to ${packageName}.`);
+    }
+    this.owner = packageName;
   }
 
   get title(): string {
@@ -321,13 +382,14 @@ export class Output<A = unknown, O = Record<string, unknown>> {
       options[name] = only ? { ...listed, formats: [...only] } : listed;
     }
     return {
-      id: this.spec.id,
+      id: this.id,
       title: this.spec.title,
       ...(this.spec.description !== undefined ? { description: this.spec.description } : {}),
       formats: [...this.spec.formats],
       from: this.spec.from.id,
       options,
       scenes: [...this.scenes],
+      ...(this.owner !== null ? { package: this.owner } : {}),
     };
   }
 
@@ -366,7 +428,7 @@ export class Output<A = unknown, O = Record<string, unknown>> {
     if (raw === undefined || raw === null) {
       return {} as O;
     }
-    const id = this.spec.id;
+    const id = this.id;
     if (!FeatureCall.isPlainObject(raw)) {
       throw new OutputRefusal(`options must be an object of ${id}'s options by name.`);
     }
@@ -422,6 +484,9 @@ export class Output<A = unknown, O = Record<string, unknown>> {
  * });
  * Outputs.register(objectList);
  * ```
+ *
+ * A package exports its outputs from a module of its `providers/` folder,
+ * beside the providers they write from, and the engine registers them.
  */
 export function defineOutput<A, O>(spec: OutputSpec<A, O>): Output<A, O> {
   return Output.define(spec);

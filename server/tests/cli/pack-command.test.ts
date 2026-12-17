@@ -353,6 +353,28 @@ describe('fluidcad pack', () => {
     expect(JSON.parse(refused.stdout).code).toBe('ui-file');
   });
 
+  it('lists the providers and outputs of providers/ in the summary and in --json, by plain id', async () => {
+    write('providers/sheets.provider.js', [
+      "import { defineProvider, defineOutput } from 'fluidcad';",
+      "export const sheets = defineProvider({ id: 'sheets', compute: ({ scene }) => ({ objects: scene.getAllSceneObjects().length }), fact: (scene) => scene.getAllSceneObjects().length > 0 });",
+      "export const sheetsCsv = defineOutput({ id: 'sheets-csv', title: 'Sheet count', formats: ['csv'], from: sheets, write: (data, _o, _f, { baseName }) => ({ files: [{ fileName: baseName + '.csv', data: String(data.objects), mime: 'text/csv' }] }) });",
+      '',
+    ].join('\n'));
+
+    const run = cli(['pack']);
+
+    expect(run.stderr).toBe('');
+    expect(run.status).toBe(0);
+    expect(run.stdout.split('\n')).toContain('  providers/  1 provider, 1 output: sheets, sheets-csv');
+    const manifest = await manifestOf(path.join(workspace, 'acme-kit-0.1.0.fluidpkg'));
+    expect(manifest.files).toContain('providers/sheets.provider.js');
+    expect(manifest.providers).toEqual([{ id: 'sheets', exportName: 'sheets', module: 'providers/sheets.provider.js', fact: true }]);
+
+    const json = JSON.parse(cli(['pack', '--json', '-o', scratch]).stdout);
+    expect(json.contents.providers).toEqual([{ id: 'sheets', module: 'providers/sheets.provider.js', fact: true }]);
+    expect(json.contents.outputs).toEqual([{ id: 'sheets-csv', module: 'providers/sheets.provider.js', title: 'Sheet count', formats: ['csv'] }]);
+  });
+
   it('warns about a ui/ folder with no panel declared, and leaves it out', async () => {
     write('ui/sheets.html', '<!doctype html>\n');
     const run = cli(['pack']);

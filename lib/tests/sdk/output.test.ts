@@ -6,6 +6,7 @@
 // renders through the manager.
 
 import { describe, it, expect, afterEach, vi } from "vitest";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { setupOC, render } from "../setup.js";
 import { getSceneManager } from "../../scene-manager.js";
 import type { Scene } from "../../rendering/scene.js";
@@ -27,6 +28,7 @@ import { defineProvider, ProviderArgsError, type ProviderContext } from "../../s
 import { Providers } from "../../sdk/provider-registry.js";
 import { defineOutput, Output, OutputRefusal, UnknownOutputError, type OutputSpec } from "../../sdk/output.js";
 import { Outputs } from "../../sdk/output-registry.js";
+import { FeatureNamespaces } from "../../sdk/feature-namespaces.js";
 
 /** A rendered box, in a scene of its own. */
 function renderBox(depth: number): Scene {
@@ -289,6 +291,89 @@ describe("outputs", () => {
     expect(manager.runOutput(scene, 'test-manager', { format: 'dxf', baseName: 'box' })).toEqual({
       ok: false, status: 400, reason: 'Echo (test-manager) is written as JSON or TXT: format must be "json" or "txt".',
     });
+  });
+});
+
+describe("a package's outputs", () => {
+  setupOC();
+
+  const evaluating = new AsyncLocalStorage<string | null>();
+  /** Run `body` as the evaluation of a module `owner` owns, as the server's scene host tells it. */
+  function as<T>(owner: string | null, body: () => T): T {
+    FeatureNamespaces.use(() => evaluating.getStore() ?? null);
+    return evaluating.run(owner, body);
+  }
+
+  const unregisters: (() => void)[] = [];
+  afterEach(() => {
+    while (unregisters.length > 0) {
+      unregisters.pop()!();
+    }
+    FeatureNamespaces.use(null);
+    vi.restoreAllMocks();
+  });
+
+  it("is keyed by the package whose module is evaluating, lists its package, and writes from its provider's key", () => {
+    const { provider } = as("@acme/nest", () => counting("sheets"));
+    const { output } = as("@acme/nest", () => echo("sheets-json", provider));
+    expect(output.id).toBe("@acme/nest:sheets-json");
+    expect(output.plainId).toBe("sheets-json");
+    expect(output.packageName).toBe("@acme/nest");
+    unregisters.push(Providers.register(provider), Outputs.register(output));
+
+    const listed = Outputs.list().find(entry => entry.id === "@acme/nest:sheets-json");
+    expect(listed).toMatchObject({ id: "@acme/nest:sheets-json", from: "@acme/nest:sheets", package: "@acme/nest" });
+    expect(Outputs.list().find(entry => entry.id === "flat-pattern")).not.toHaveProperty("package");
+
+    const scene = renderBox(10);
+    expect(getSceneManager().runOutput(scene, "@acme/nest:sheets-json", { format: "json", baseName: "box" })).toMatchObject({ ok: true, files: [{ fileName: "box.json" }] });
+  });
+
+  it("keys one of no package by the package the host registers it as", () => {
+    const { provider } = counting("test-own-sheets");
+    const { output } = echo("test-own-json", provider);
+    unregisters.push(Providers.register(provider, "@acme/own"), Outputs.register(output, "@acme/own"));
+    expect(Outputs.get("@acme/own:test-own-json")).toBe(output);
+    expect(output.snapshot()).toMatchObject({ id: "@acme/own:test-own-json", from: "@acme/own:test-own-sheets", package: "@acme/own" });
+    const theirs = as("@acme/nest", () => echo("test-theirs", provider).output);
+    expect(() => Outputs.register(theirs, "@acme/own")).toThrow('Output "@acme/nest:test-theirs" belongs to @acme/nest, not to @acme/own.');
+  });
+
+  it("takes the first one's place when the same package defines it again; a plain id is still refused", () => {
+    const { provider } = as("@acme/nest", () => counting("sheets"));
+    unregisters.push(Providers.register(provider));
+    const first = as("@acme/nest", () => echo("sheets-json", provider).output);
+    const second = as("@acme/nest", () => echo("sheets-json", provider).output);
+    const unregisterFirst = Outputs.register(first);
+    unregisters.push(Outputs.register(second));
+    expect(Outputs.get("@acme/nest:sheets-json")).toBe(second);
+    unregisterFirst();
+    expect(Outputs.get("@acme/nest:sheets-json")).toBe(second);
+
+    const plain = counting("test-plain-out").provider;
+    unregisters.push(Outputs.register(echo("test-plain-out", plain).output));
+    expect(() => Outputs.register(echo("test-plain-out", plain).output)).toThrow('An output "test-plain-out" is registered already');
+  });
+
+  it("is one registry for every copy of the kernel, and takes a provider another copy made as its source", async () => {
+    // @ts-expect-error the query makes it another module to the module runner: a second copy, which TypeScript has no declarations for
+    const registryCopy = await import("../../sdk/output-registry.js?second-copy") as typeof import("../../sdk/output-registry.js");
+    // @ts-expect-error the query makes it another module to the module runner: a second copy, which TypeScript has no declarations for
+    const providerCopy = await import("../../sdk/provider.js?second-copy") as typeof import("../../sdk/provider.js");
+    // @ts-expect-error the query makes it another module to the module runner: a second copy, which TypeScript has no declarations for
+    const outputCopy = await import("../../sdk/output.js?second-copy") as typeof import("../../sdk/output.js");
+    const provider = as("@acme/nest", () => providerCopy.defineProvider({ id: "sheets", compute: () => ({ sheets: 2 }) }));
+    const output = as("@acme/nest", () => outputCopy.defineOutput({
+      id: "sheets-json", title: "Sheets", formats: ["json"], from: provider,
+      write: (data: unknown, _options: unknown, _format: string, { baseName }: { baseName: string }) => ({ files: [{ fileName: `${baseName}.json`, data: JSON.stringify(data), mime: "application/json" }] }),
+    }));
+    expect(Output.is(output)).toBe(true);
+    expect(output).not.toBeInstanceOf(Output);
+    unregisters.push(Providers.register(provider), registryCopy.Outputs.register(output));
+    expect(Outputs.get("@acme/nest:sheets-json")).toBe(output);
+    const scene = renderBox(10);
+    const written = getSceneManager().runOutput(scene, "@acme/nest:sheets-json", { format: "json", baseName: "box" });
+    expect(written).toMatchObject({ ok: true, files: [{ fileName: "box.json", data: '{"sheets":2}' }] });
   });
 });
 

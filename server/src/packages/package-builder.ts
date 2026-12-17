@@ -16,6 +16,7 @@ import { FluidCadServer } from '../fluidcad-server/index.ts';
 import { FeatureModules } from '../feature-catalog/walk.ts';
 import type { FeatureScanResult } from '../feature-catalog/scan.ts';
 import type { CatalogConfiguration, GeneratedEntryFields, PartScanResult } from '../part-catalog/scan.ts';
+import type { ProviderScanResult } from './provider-scan.ts';
 import { FeatureDocs, GeneratedSchemas, listFeatureAssets, type DocGap, type FeatureMetaSnapshot } from '../../../lib/dist/index.js';
 import { PANEL_API_SINCE, PANEL_API_VERSION, SDK_MINOR_SINCE, SDK_SINCE, SDK_VERSION } from '../../../lib/dist/sdk/version.js';
 import { GeneratedAssets } from '../part-catalog/generated.ts';
@@ -29,7 +30,9 @@ import {
   PackageLayout,
   type PackageManifest,
   type PackageManifestFeature,
+  type PackageManifestOutput,
   type PackageManifestPart,
+  type PackageManifestProvider,
 } from './package-manifest.ts';
 import { Semver } from './semver.ts';
 
@@ -47,6 +50,12 @@ export interface PackEngine {
   scanPartsInFile(filePath: string, projectUnit?: LengthUnit, options?: { renderGenerated?: boolean }): Promise<PartScanResult | null>;
   /** An editor buffer overlaying a file: the engine evaluates it instead of the disk, which is what ships. */
   getLiveBuffer?(filePath: string): string | null;
+  /**
+   * One provider module's providers and outputs (`providers/*.provider.js`),
+   * evaluated with nothing registered. Optional: a package without
+   * provider modules packs on an engine without it.
+   */
+  scanProvidersInFile?(filePath: string): Promise<ProviderScanResult | null>;
 }
 
 export type PackPackageInputs = {
@@ -96,9 +105,9 @@ export type PackWarning = {
  * What kind of refusal a {@link PackageBuildError} is. The layout's own
  * (HD20, and `docs/`'s, DOC6) have codes the hub shares; every other check
  * is `refused`.
- * - `no-exports`: nothing in `features/`, `parts/` or `assemblies/`;
- * - `wrong-folder`: a module whose suffix belongs in another of the three;
- * - `outside-layout`: a shipped module outside the three folders, or a script in `docs/`;
+ * - `no-exports`: nothing in `features/`, `parts/`, `assemblies/` or `providers/`;
+ * - `wrong-folder`: a module whose suffix belongs in another of the four folders;
+ * - `outside-layout`: a shipped module outside the four folders, or a script in `docs/`;
  * - `docs-file`: a file in `docs/` that is neither a markdown page nor an image;
  * - `docs-too-large`: a doc page, a doc image or the whole of `docs/` over its cap;
  * - `ui-file`: a file in `ui/` of a type a panel's page cannot load, or by the name that is FluidCAD's (`ui/_fluidcad`);
@@ -126,6 +135,12 @@ export class PackageBuildError extends Error {
  * the module read it as it evaluated.
  */
 type ReadAsset = { path: string; reader: string | null };
+
+/** What the provider modules offer, as the manifest lists it. */
+type ProviderExports = {
+  providers: PackageManifestProvider[];
+  outputs: PackageManifestOutput[];
+};
 
 /** What one evaluated export module offers, and the files its parts read as they built. */
 type ModuleExports = {
@@ -169,7 +184,7 @@ export async function packPackage(inputs: PackPackageInputs): Promise<PackPackag
  * 4. every exported part and assembly builds with its defaults, no object in error;
  * 5. the closure stays inside the workspace: no `node_modules`, `init.js`,
  *    blocked built-in or other package, nothing on a reserved root path,
- *    and nothing outside the three folders (`outside-layout`);
+ *    and nothing outside the four folders (`outside-layout`);
  * 6. every image a feature declares exists inside its module's directory;
  * 7. `docs/` holds only markdown pages and the images they show (a script
  *    is `outside-layout`, anything else `docs-file`), none of them leading
@@ -203,12 +218,18 @@ export async function packPackage(inputs: PackPackageInputs): Promise<PackPackag
  *    any case, a name that is FluidCAD's, and only the types a page loads
  *    (both `ui-file`), none leading outside the workspace, each file at
  *    most 4 MB and the folder at most 16 MB and 500 files
- *    (`ui-too-large`). No module of the three folders
+ *    (`ui-too-large`). No module of the four folders
  *    imports a file of `ui/` (check 5's `outside-layout`): engine code and
  *    page code do not import each other. A package with panels records the
  *    panel API it is packed against (`panelApi`), and its `minEngine` is no
  *    older than the first FluidCAD that reads panels (`PANEL_API_SINCE`), or
  *    than the packing engine when that one is older still.
+ * 11. every provider module (`providers/**\/*.provider.js`, which
+ *    `index.js` does not re-export) evaluates, exports a provider or an
+ *    output, and each id is plain and declared once; an output writes from
+ *    one of the package's own providers; and a panel's `when` that is no
+ *    core fact names one of its providers that tells a fact. The manifest
+ *    lists them (`providers`, `outputs`), plain ids, only when there is one.
  *
  * Nothing is refused for missing documentation (DOC4). Two things are
  * warned about instead ({@link PackWarning}), and the package still packs:
@@ -268,16 +289,22 @@ export class PackageBuilder {
     this.checkMinEngine();
     this.checkPanelMinEngine();
     const exports = this.exports();
-    const closure = await this.closure(exports);
+    const providerModules = PackageLayout.providersOf(this.workspace);
+    const closure = await this.closure([...exports, ...providerModules]);
     this.checkLiveBuffers(closure);
     const docs = this.docs();
     const ui = this.ui();
 
-    const evaluated = this.inputs.engine
-      ? await this.evaluate(this.inputs.engine, exports)
+    const evaluate = async (engine: PackEngine) => ({
+      modules: await this.evaluate(engine, exports),
+      provided: await this.evaluateProviders(engine, providerModules),
+    });
+    const { modules: evaluated, provided } = this.inputs.engine
+      ? await evaluate(this.inputs.engine)
       // Pack writes nothing to the workspace, not even the engine's courtesy link.
-      : await InProcessEngine.run(this.workspace, (engine) => this.evaluate(engine.server, exports), { linkEngine: false });
+      : await InProcessEngine.run(this.workspace, (engine) => evaluate(engine.server), { linkEngine: false });
     this.checkNames(evaluated);
+    this.checkWhen(provided);
 
     const features = evaluated.flatMap((m) => m.features);
     const parts = evaluated.flatMap((m) => m.parts);
@@ -287,7 +314,7 @@ export class PackageBuilder {
     const read = this.readAssets(evaluated);
     const extras = await this.extras();
     const shipped = [...new Set([...closure, ...assets, ...images, ...read, ...extras, ...docs, ...ui.files])].sort();
-    const result = await this.archive(shipped, features, parts);
+    const result = await this.archive(shipped, features, parts, provided);
     return { ...result, warnings: [...this.undocumented(evaluated), ...this.docLinks(result.files), ...ui.warnings] };
   }
 
@@ -335,14 +362,17 @@ export class PackageBuilder {
     );
   }
 
-  /** What the three folders export, refused when a module sits in the wrong one or none holds anything. */
+  /**
+   * What the three folders export, refused when a module sits in the wrong
+   * one of the four, or when neither they nor `providers/` hold anything.
+   */
   private exports(): string[] {
     const [misplaced] = PackageLayout.misplacedIn(this.workspace);
     if (misplaced) {
       throw new PackageBuildError(PackageLayout.describeMisplaced(misplaced), 'wrong-folder');
     }
     const exports = PackageLayout.exportsOf(this.workspace);
-    if (exports.length === 0) {
+    if (exports.length === 0 && PackageLayout.providersOf(this.workspace).length === 0) {
       throw new PackageBuildError(
         `${this.info.name} exports nothing: put its feature modules in features/, its parts in parts/ and ` +
           'its assemblies in assemblies/. A package exports what those folders hold.',
@@ -356,7 +386,7 @@ export class PackageBuilder {
   // Check 5: the closure
   // ---------------------------------------------------------------------------
 
-  /** The workspace-relative files the exports import, transitively, themselves included. */
+  /** The workspace-relative files the exports and the provider modules import, transitively, themselves included. */
   private async closure(exports: string[]): Promise<string[]> {
     let closure: ModuleClosure;
     try {
@@ -484,6 +514,78 @@ export class PackageBuilder {
       modules.push(entry);
     }
     return modules;
+  }
+
+  /**
+   * Evaluate every provider module (check 11): each must evaluate and
+   * export a provider or an output; ids are plain and declared once; an
+   * output writes from one of the package's own providers. Nothing is
+   * registered: the engine that loads the package registers them.
+   */
+  private async evaluateProviders(engine: PackEngine, modules: string[]): Promise<ProviderExports> {
+    const out: ProviderExports = { providers: [], outputs: [] };
+    if (modules.length === 0) {
+      return out;
+    }
+    if (typeof engine.scanProvidersInFile !== 'function') {
+      throw new PackageBuildError(`${modules[0]} is a provider module, and this engine cannot evaluate provider modules. Pack with a newer FluidCAD.`);
+    }
+    const providerAt = new Map<string, string>();
+    const outputAt = new Map<string, string>();
+    for (const rel of modules) {
+      const scan = await engine.scanProvidersInFile(normalizePath(join(this.workspace, rel)));
+      if (scan === null) {
+        throw new PackageBuildError(engine.describeMissingEngine() ?? 'The engine did not start.');
+      }
+      if (scan.error !== undefined) {
+        throw new PackageBuildError(`${rel} doesn't evaluate: ${scan.error}`);
+      }
+      if (scan.providers.length === 0 && scan.outputs.length === 0) {
+        throw new PackageBuildError(
+          `${rel} exports no provider or output: export each provider (defineProvider) and output (defineOutput) it defines by name.`,
+        );
+      }
+      for (const [noun, entries, at] of [['provider', scan.providers, providerAt], ['output', scan.outputs, outputAt]] as const) {
+        for (const entry of entries) {
+          if (!PackageContributions.isPlainId(entry.id)) {
+            throw new PackageBuildError(
+              `${rel}: the ${noun} '${entry.exportName}' has the id ${JSON.stringify(entry.id)}, which is not a plain id `
+                + '(dot-separated words of letters, digits, "-" and "_", each starting with a letter): the engine keys it by the package at load.',
+            );
+          }
+          const other = at.get(entry.id);
+          if (other !== undefined) {
+            throw new PackageBuildError(`${other} and ${rel} both declare the ${noun} id '${entry.id}': give each ${noun} its own id.`);
+          }
+          at.set(entry.id, rel);
+        }
+      }
+      out.providers.push(...scan.providers.map((p) => ({ id: p.id, exportName: p.exportName, module: rel, fact: p.fact })));
+      out.outputs.push(...scan.outputs.map((o) => ({ id: o.id, exportName: o.exportName, module: rel, title: o.title, formats: o.formats, from: o.from })));
+    }
+    for (const output of out.outputs) {
+      if (!providerAt.has(output.from)) {
+        throw new PackageBuildError(
+          `${output.module}: the output '${output.id}' writes from the provider '${output.from}', which no module of providers/ exports: `
+            + 'export that provider from one of them, as the engine registers only what they export.',
+        );
+      }
+    }
+    return out;
+  }
+
+  /** A panel's `when` that is no core fact names one of the package's providers that tells a fact (check 11). */
+  private checkWhen(provided: ProviderExports): void {
+    const facts = provided.providers.filter((p) => p.fact).map((p) => p.id);
+    for (const panel of this.contributions().panels) {
+      if (panel.when === undefined) {
+        continue;
+      }
+      const problem = PackageContributions.whenProblem(panel.when, facts);
+      if (problem !== null) {
+        throw new PackageBuildError(`fluidcad.json has a "package" whose panel "${panel.id}" ${problem}. Fix it, then try again.`, 'bad-config');
+      }
+    }
   }
 
   /** One part module's parts and assemblies, refused when any fails to build with its defaults. */
@@ -1041,6 +1143,7 @@ export class PackageBuilder {
     shipped: string[],
     features: PackageManifestFeature[],
     parts: PackageManifestPart[],
+    provided: ProviderExports = { providers: [], outputs: [] },
   ): Promise<Omit<PackPackageResult, 'warnings'>> {
     const files: Record<string, Buffer> = {};
     for (const rel of shipped) {
@@ -1048,7 +1151,7 @@ export class PackageBuilder {
     }
     files[PackageLayout.ENTRY] = Buffer.from(this.entrySource(features, parts));
     files[PackageLayout.CONFIG] = Buffer.from(this.reducedConfig());
-    const manifest = await this.manifest(files, features, parts);
+    const manifest = await this.manifest(files, features, parts, provided);
     files[PackageLayout.MANIFEST] = Buffer.from(JSON.stringify(manifest, null, 2) + '\n');
 
     // Folder entries are added here, dated like the files: JSZip's own
@@ -1107,6 +1210,7 @@ export class PackageBuilder {
     files: Record<string, Buffer>,
     features: PackageManifestFeature[],
     parts: PackageManifestPart[],
+    provided: ProviderExports,
   ): Promise<PackageManifest> {
     const info = this.info;
     const optional: Partial<PackageManifest> = {};
@@ -1131,6 +1235,8 @@ export class PackageBuilder {
       ...(panels.length > 0 ? { panels } : {}),
       ...(commands.length > 0 ? { commands } : {}),
       ...(documents.length > 0 ? { documents } : {}),
+      ...(provided.providers.length > 0 ? { providers: [...provided.providers].sort((a, b) => PackageBuilder.byModuleThenName(a, b)) } : {}),
+      ...(provided.outputs.length > 0 ? { outputs: [...provided.outputs].sort((a, b) => PackageBuilder.byModuleThenName(a, b)) } : {}),
     };
     return {
       manifestVersion: PackageLayout.MANIFEST_VERSION,

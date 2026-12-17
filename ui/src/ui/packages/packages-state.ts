@@ -173,6 +173,22 @@ export class PackageText {
   }
 
   /**
+   * What the user reads, before and after an install, of a package whose
+   * manifest lists a provider or an output: their code runs in the engine
+   * whenever a project is open, whether a model imports the package or not
+   * (workspace-panels WP 5.7a). Null for any other package. The engine
+   * keeps the same words for `fluidcad install` and the MCP tools
+   * (`PackageContributions.providerCodeSentence`), and
+   * `server/tests/panel-api-version.test.ts` fails when they differ.
+   */
+  static providerCode(manifest: Pick<PackageManifest, 'providers' | 'outputs'> | null): string | null {
+    const lists = (value: unknown) => Array.isArray(value) && value.length > 0;
+    return lists(manifest?.providers) || lists(manifest?.outputs)
+      ? 'Its code runs in FluidCAD whenever a project is open, to work out what its panels and exports show.'
+      : null;
+  }
+
+  /**
    * Why a package's panels stay off on this FluidCAD: they were packed
    * against a newer panel API than the page's. Null when they can open,
    * and for a package without panels. The rest of the package works.

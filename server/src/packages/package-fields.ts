@@ -247,7 +247,7 @@ export class PackageFields {
    */
   private static exportsProblem(workspacePath: string | undefined): string {
     const sentence =
-      `with an "exports" list, but a package exports its ${PackageLayout.describeFolders()} folders: remove "exports"`;
+      `with an "exports" list, but a package exports its ${PackageLayout.describeFolders(PackageLayout.EXPORT_FOLDERS)} folders: remove "exports"`;
     if (workspacePath === undefined) {
       return sentence;
     }

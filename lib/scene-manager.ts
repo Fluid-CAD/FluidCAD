@@ -707,6 +707,22 @@ class SceneManager {
     return Providers.list().map(provider => provider.id);
   }
 
+  /**
+   * The package each package's provider belongs to, by its key
+   * (`@acme/nest:sheets` → `@acme/nest`): what `GET /api/query` says beside
+   * the ids, so a caller can tell where a provider comes from. FluidCAD's
+   * own are not listed.
+   */
+  providerPackages(): Record<string, string> {
+    const out: Record<string, string> = {};
+    for (const provider of Providers.list()) {
+      if (provider.packageName !== null) {
+        out[provider.id] = provider.packageName;
+      }
+    }
+    return out;
+  }
+
   /** Every output a run may name, as plain data, by id: what `GET /api/outputs` lists. */
   outputs(): OutputSnapshot[] {
     return Outputs.list();

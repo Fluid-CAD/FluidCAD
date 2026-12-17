@@ -7,20 +7,33 @@ import { PackageText } from './packages-state';
  * they stay off when they need a newer FluidCAD, and what their pages may
  * do, a line each, in the install dialog's words (`PackageText`). A
  * package that came with a project was never shown the install dialog
- * here, so these lines are where its panels are told.
+ * here, so these lines are where its panels are told. A package with
+ * providers or outputs says, too, that its code runs whenever a project is
+ * open (`PackageText.providerCode`), with panels or without.
  *
  * Every title is the package author's, set as text.
  */
 export class PackagePanelLines {
-  /** The lines for `manifest`; null for a package without panels. */
+  /** The lines for `manifest`; null for a package without panels, providers or outputs. */
   static of(manifest: PackageManifest | null): HTMLDivElement | null {
     const panels = PackageText.panelsOf(manifest);
-    if (panels.length === 0) {
+    const providerCode = PackageText.providerCode(manifest);
+    if (panels.length === 0 && providerCode === null) {
       return null;
     }
     const wrap = document.createElement('div');
     wrap.dataset.ref = 'package-panels';
     wrap.className = 'flex flex-col gap-0.5 mt-0.5 min-w-0';
+    if (providerCode !== null) {
+      const line = document.createElement('div');
+      line.dataset.ref = 'provider-code';
+      line.className = 'text-[11px] leading-snug text-base-content/55';
+      line.textContent = providerCode;
+      wrap.appendChild(line);
+    }
+    if (panels.length === 0) {
+      return wrap;
+    }
 
     const titles = document.createElement('div');
     titles.dataset.ref = 'panels';

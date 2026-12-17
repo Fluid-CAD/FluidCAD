@@ -9276,6 +9276,8 @@ export type OutputSnapshot = {
   from: string;
   options: Record<string, OutputOption>;
   scenes: OutputScene[];
+  /** The package that registers it (`@acme/nest`); absent for FluidCAD's own. */
+  package?: string;
 };
 
 /**
@@ -11440,6 +11442,14 @@ export type PackageManifest = {
   panels?: unknown[];
   /** The commands it adds, as the manifest declares them. */
   commands?: unknown[];
+  /**
+   * The providers its `providers/` folder exports, as the manifest lists
+   * them: their code runs in FluidCAD whenever a project is open
+   * (`PackageText.providerCode`).
+   */
+  providers?: unknown[];
+  /** The outputs its `providers/` folder exports, as the manifest lists them. */
+  outputs?: unknown[];
   files: string[];
 };
 

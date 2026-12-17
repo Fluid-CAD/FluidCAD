@@ -36,7 +36,13 @@ export type PackagePanel = {
   slot: 'split' | 'full';
   /** The scenes it applies to; omitted, every scene. */
   scenes?: ('part' | 'assembly')[];
-  /** A fact the scene must hold for the panel to apply. */
+  /**
+   * A fact the scene must hold for the panel to apply: a core fact
+   * ({@link PackageContributions.CORE_FACTS}), or the plain id of one of
+   * the package's providers that tells a fact, which the catalog keys by the
+   * package ({@link PackageContributions.factOf}) as the engine keys the
+   * provider.
+   */
   when?: string;
   /** What the launcher says while {@link when} does not hold. */
   whenMissing?: string;
@@ -405,11 +411,69 @@ export class PackageContributions {
   }
 
   /**
+   * The fact a panel's `when` names, as the scene tells it: a core fact as
+   * it is, the plain id of one of the package's providers keyed by the
+   * package (`@acme/nest:sheets`, {@link keyOf}), as the engine keys the
+   * provider whose fact it is.
+   */
+  static factOf(packageName: string, when: string): string {
+    return PackageContributions.CORE_FACTS.includes(when) ? when : PackageContributions.keyOf(packageName, when);
+  }
+
+  /**
+   * Why a panel's `when` names no fact the scene can tell, as a clause
+   * after the panel (`has a "when" … that is …`); null when it does. A
+   * core fact always does. Otherwise it must be a plain id, and, when
+   * `facts` are known (pack, after evaluating the package's `providers/`),
+   * one of the package's providers that tell a fact.
+   */
+  static whenProblem(when: unknown, facts?: readonly string[]): string | null {
+    if (PackageContributions.CORE_FACTS.includes(when as string)) {
+      return null;
+    }
+    const core = `a fact FluidCAD tells (${PackageContributions.CORE_FACTS.join(', ')})`;
+    if (!PackageContributions.isPlainId(when)) {
+      return `has a "when" ${JSON.stringify(when)} that is neither ${core} nor the plain id of one of the package's providers`;
+    }
+    if (facts !== undefined && !facts.includes(when as string)) {
+      const told = facts.length > 0
+        ? `the providers in its providers/ folder that tell one are ${facts.join(', ')}`
+        : 'none of the providers in its providers/ folder tells one';
+      return `has a "when" ${JSON.stringify(when)} that is neither ${core} nor a fact one of its own providers tells: ${told}`;
+    }
+    return null;
+  }
+
+  /**
+   * The sentence the user reads, before and after an install, about a
+   * package that declares providers or outputs: their modules run in the
+   * engine whenever a project is open, whether a model imports the package
+   * or not. The page (`PackageText.providerCode`) and the MCP server keep
+   * the same words; `server/tests/panel-api-version.test.ts` and the MCP's
+   * hub tests fail when they differ.
+   */
+  static providerCodeSentence(): string {
+    return 'Its code runs in FluidCAD whenever a project is open, to work out what its panels and exports show.';
+  }
+
+  /** {@link providerCodeSentence} for a manifest that lists a provider or an output; null for any other. */
+  static providerCodeOf(manifest: unknown): string | null {
+    const record = PackageContributions.asRecord(manifest) ?? {};
+    const lists = (key: string): boolean => Array.isArray(record[key]) && (record[key] as unknown[]).length > 0;
+    return lists('providers') || lists('outputs') ? PackageContributions.providerCodeSentence() : null;
+  }
+
+  /**
    * The strict reading of a `package` block's contributions. The problem is
    * a clause the caller prefixes with its subject (`fluidcad.json has a
    * "package" whose panel "sheets" has no "entry"`).
+   *
+   * A panel's `when` is a core fact or a plain id. `facts`, when the caller
+   * knows them (pack, which evaluated the package's `providers/`), are the
+   * plain ids of the package's providers that tell a fact: a `when` that is
+   * no core fact must then be one of them.
    */
-  static parse(block: unknown): { contributions: PackageContributionSet } | { problem: string } {
+  static parse(block: unknown, options: { facts?: readonly string[] } = {}): { contributions: PackageContributionSet } | { problem: string } {
     const record = PackageContributions.asRecord(block);
     if (record === null) {
       return { problem: 'that is not an object { name, version, … }' };
@@ -431,7 +495,7 @@ export class PackageContributions {
         return { problem: 'whose "panels" is not a list' };
       }
       for (const raw of record.panels) {
-        const panel = PackageContributions.panelOf(raw, false);
+        const panel = PackageContributions.panelOf(raw, false, options.facts);
         if (typeof panel === 'string') {
           return { problem: panel };
         }
@@ -602,9 +666,10 @@ export class PackageContributions {
   /**
    * One panel as declared, `slot` filled in; a problem clause when it does
    * not hold together. `lenient` drops a button's malformed shortcut
-   * instead of refusing the panel for it.
+   * instead of refusing the panel for it. `facts`, when known, are the
+   * package's providers that tell a fact (see {@link parse}).
    */
-  private static panelOf(raw: unknown, lenient: boolean): PackagePanel | string {
+  private static panelOf(raw: unknown, lenient: boolean, facts?: readonly string[]): PackagePanel | string {
     const record = PackageContributions.asRecord(raw);
     if (record === null) {
       return 'with a panel that is not an object { id, title, entry, … }';
@@ -651,8 +716,9 @@ export class PackageContributions {
       panel.scenes = [...new Set(record.scenes)] as PackagePanel['scenes'];
     }
     if (record.when !== undefined) {
-      if (!PackageContributions.CORE_FACTS.includes(record.when as string)) {
-        return `${who} has a "when" ${JSON.stringify(record.when)} that is not a fact FluidCAD tells (${PackageContributions.CORE_FACTS.join(', ')})`;
+      const problem = PackageContributions.whenProblem(record.when, facts);
+      if (problem !== null) {
+        return `${who} ${problem}`;
       }
       panel.when = record.when as string;
     }

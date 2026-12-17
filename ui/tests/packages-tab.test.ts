@@ -217,6 +217,21 @@ describe('Settings → Packages: the panels a library package adds (WP 5.4)', ()
     expect(nest.querySelector('[data-ref="permissions"]')!.textContent).toBe('Its panels draw in their own frame and read nothing of the model.');
   });
 
+  it('says a package\'s code runs whenever a project is open when it has providers or outputs, with panels or without', async () => {
+    const PROVIDER_CODE = 'Its code runs in FluidCAD whenever a project is open, to work out what its panels and exports show.';
+    const providers = [{ id: 'sheets', exportName: 'sheets', module: 'providers/sheets.provider.js', fact: true }];
+    const outputsOnly = FakePackagesClient.installed('@acme/csv', '1.0.0', {
+      manifest: FakePackagesClient.manifest({ name: '@acme/csv', version: '1.0.0', outputs: [{ id: 'csv' }] }),
+    });
+    const row = await rowsOf(withPanels([SHEETS], { providers }), outputsOnly, FakePackagesClient.installed('@acme/kit', '0.1.0'));
+    expect(row('@acme/nest@0.3.0').querySelector('[data-ref="provider-code"]')!.textContent).toBe(PROVIDER_CODE);
+    expect(row('@acme/nest@0.3.0').querySelector('[data-ref="panels"]')!.textContent).toBe('Panel: Cut sheets');
+    const csv = row('@acme/csv@1.0.0');
+    expect(csv.querySelector('[data-ref="provider-code"]')!.textContent).toBe(PROVIDER_CODE);
+    expect(csv.querySelector('[data-ref="panels"]')).toBeNull();
+    expect(row('@acme/kit@0.1.0').querySelector('[data-ref="provider-code"]')).toBeNull();
+  });
+
   it('shows a panel title with markup as text', async () => {
     const title = '<img src=x onerror="window.pwned=1">Sheets';
     const row = await rowsOf(withPanels([{ ...SHEETS, title }]));

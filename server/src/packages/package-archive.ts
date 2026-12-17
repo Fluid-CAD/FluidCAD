@@ -307,7 +307,7 @@ export class PackageArchive {
         throw new PackageArchiveError('bad-manifest', `${raw.name}'s ${PackageLayout.MANIFEST} is malformed: ${problem}.`);
       }
     }
-    const contributed = PackageContributions.manifestProblem(raw, raw.files);
+    const contributed = PackageContributions.manifestProblem(raw, raw.files) ?? PackageLayout.providersProblem(raw, raw.files);
     if (contributed !== null) {
       throw new PackageArchiveError('bad-manifest', `${raw.name}'s ${PackageLayout.MANIFEST} is malformed: ${contributed}.`);
     }

@@ -45,6 +45,7 @@ import { HubReleases } from './hub/hub-releases.ts';
 import { PackageInstaller } from './packages/package-installer.ts';
 import { PackageEditGuard } from './packages/package-edit-guard.ts';
 import { PackageFileKinds } from './packages/package-file-kinds.ts';
+import { PackageProviders } from './packages/package-providers.ts';
 import { PackagePins } from './packages/package-pins.ts';
 import { PackageRoots } from './packages/package-roots.ts';
 import { createShareRouter } from './routes/share.ts';
@@ -67,7 +68,7 @@ import { createEngineTypesRouter } from './routes/engine-types.ts';
 import { createWorkspaceStateRouter, WorkspaceUiStateStore } from './routes/workspace-state.ts';
 import { createAgentRoutes } from './routes/agent.ts';
 import type { AgentRenderState } from './agent-host.ts';
-import { createUnitRouter } from './routes/unit.ts';
+import { broadcastProjectRecompute, createUnitRouter } from './routes/unit.ts';
 import { createGlobalParamsRouter, type GlobalParamsRouterDeps } from './routes/global-params.ts';
 import { GlobalParamCatalog } from './global-params/catalog.ts';
 import { createWorkspaceWatcher, type WorkspaceWatcher } from './files/workspace-watcher.ts';
@@ -384,7 +385,7 @@ app.use('/api', createFilesRouter({
 // reads the kinds: a pin another process wrote, or a package installed into
 // the library, is seen then.
 app.use('/api', createFileKindsRouter({
-  sync: () => syncPackageFileKinds(),
+  sync: () => projectPackagesChanged(),
   refused: () => PackageFileKinds.refused(),
 }));
 app.use('/api', createEngineTypesRouter(PACKAGE_VERSION));
@@ -406,8 +407,9 @@ app.use('/api', createPublishRouter({ workspacePath: WORKSPACE_PATH, engineVersi
 app.use('/api', createPackagesRouter({
   workspacePath: WORKSPACE_PATH,
   releases: new HubReleases({ engineVersion: PACKAGE_VERSION }),
-  // A package installed, copied or removed: the packages' kinds of document follow.
-  onChanged: () => syncPackageFileKinds(),
+  // A package installed, copied or removed: the packages' kinds of document,
+  // providers and outputs follow.
+  onChanged: () => projectPackagesChanged(),
 }));
 app.use('/api', createHubRouter({
   workspacePath: WORKSPACE_PATH,
@@ -425,7 +427,7 @@ app.use('/api', createHubRouter({
     const config = `${normalizePath(WORKSPACE_PATH)}/${PROJECT_CONFIG_FILENAME}`;
     featureCatalog.noteFileChange(config);
     fluidCadServer.refreshEditorTypes();
-    syncPackageFileKinds();
+    projectPackagesChanged();
     broadcastToUI({ type: 'features-changed', absPath: config });
   },
 }));
@@ -565,6 +567,47 @@ function syncPackageFileKinds(): void {
   } catch (err) {
     // Never out of a route or the watcher: the kinds stay as they were.
     console.warn('FluidCAD: the packages\' document kinds could not be brought up to date:', err);
+  }
+}
+
+/**
+ * The project's packages may have changed (its pins written, a package
+ * installed, copied or removed, the page about to read the kinds): their
+ * kinds of document follow at once, their providers and outputs as soon as
+ * the engine has evaluated them (`syncPackageProviders`).
+ */
+function projectPackagesChanged(): void {
+  syncPackageFileKinds();
+  void syncPackageProviders();
+}
+
+/**
+ * The project's packages' providers and outputs into the engine's
+ * registries (`PackageProviders`, workspace-panels WP 5.7a): after the
+ * engine starts, and wherever the packages, or the workspace's own
+ * provider modules, may have changed. When anything changed, the page
+ * reads the panel catalog again (a package whose module did not load has
+ * its panels closed) and the current model renders again, for the facts
+ * its scene tells (`SceneFacts`), which name the providers'. Never throws.
+ */
+async function syncPackageProviders(): Promise<void> {
+  let changed = false;
+  try {
+    changed = await PackageProviders.sync(WORKSPACE_PATH || null, fluidCadServer);
+  } catch (err) {
+    console.warn('FluidCAD: the packages\' providers could not be brought up to date:', err);
+  }
+  if (!changed || !WORKSPACE_PATH) {
+    return;
+  }
+  broadcastToUI({ type: 'features-changed', absPath: `${normalizePath(WORKSPACE_PATH)}/${PROJECT_CONFIG_FILENAME}` });
+  try {
+    const data = await fluidCadServer.recomputeCurrentFile();
+    if (data) {
+      broadcastProjectRecompute({ sendToExtension: sendToHost, broadcastToUI }, data);
+    }
+  } catch (err) {
+    console.warn('FluidCAD: the model could not render again after the packages\' providers changed:', err);
   }
 }
 // A params file edited on disk under a buffer the server still holds for it.
@@ -1097,16 +1140,22 @@ httpServer.listen(PORT, HOST, () => {
         // what was built with the old code rebuilds on the next render — the
         // re-render below — and the next ghost draws the new code.
         fluidCadServer.noteFileChange(event.absPath);
+        // One of the workspace's own provider modules (or a file one
+        // imports) changed: the engine loads them again.
+        if (PackageProviders.noteFileChange(event.absPath)) {
+          void syncPackageProviders();
+        }
         // A feature module (or a file one imports) changed: the toolbar's
         // catalog is stale. UI-only — editor hosts never see this message.
         if (featureCatalog.noteFileChange(event.absPath)) {
           broadcastToUI({ type: 'features-changed', absPath: event.absPath });
         }
         // The pins, or the workspace's own package block, may have changed:
-        // tsserver's package types and the packages' kinds of document follow.
+        // tsserver's package types, the packages' kinds of document and
+        // their providers and outputs follow.
         if (normalizePath(event.absPath) === `${normalizePath(WORKSPACE_PATH)}/${PROJECT_CONFIG_FILENAME}`) {
           fluidCadServer.refreshEditorTypes();
-          syncPackageFileKinds();
+          projectPackagesChanged();
         }
         // A params file saved from outside first replaces the buffer a column
         // edit left for it; the catalog and the render below read that buffer.
@@ -1169,6 +1218,9 @@ httpServer.listen(PORT, HOST, () => {
     if (missingEngine) {
       console.warn(`FluidCAD: ${missingEngine}`);
     }
+    // The packages' providers and outputs answer from the first render on.
+    return syncPackageProviders();
+  }).then(() => {
     sendToExtension({ type: 'init-complete', success: true });
     broadcastToUI({ type: 'init-complete', success: true });
   }).catch((err: any) => {

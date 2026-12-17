@@ -6,6 +6,7 @@
 // manager, so disposal is the engine's own, not a stand-in.
 
 import { describe, it, expect, afterEach, vi } from "vitest";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { setupOC, render } from "../setup.js";
 import { getSceneManager } from "../../scene-manager.js";
 import type { Scene } from "../../rendering/scene.js";
@@ -16,6 +17,24 @@ import {
   defineProvider, Provider, ProviderArgsError, UnknownProviderError, type ProviderContext, type ProviderSpec,
 } from "../../sdk/provider.js";
 import { Providers } from "../../sdk/provider-registry.js";
+import { FeatureNamespaces } from "../../sdk/feature-namespaces.js";
+
+/**
+ * The host's source, the way the server's scene host keeps one: the package
+ * whose module is evaluating, held in an async context around it.
+ */
+class Evaluating {
+  private static readonly owner = new AsyncLocalStorage<string | null>();
+
+  static install(): void {
+    FeatureNamespaces.use(() => Evaluating.owner.getStore() ?? null);
+  }
+
+  /** Run `body` as the evaluation of a module `owner` owns (null: a workspace module). */
+  static as<T>(owner: string | null, body: () => T): T {
+    return Evaluating.owner.run(owner, body);
+  }
+}
 
 /** A rendered box, in a scene of its own. */
 function renderBox(depth: number): Scene {
@@ -313,3 +332,117 @@ describe("providers", () => {
     expect(Providers.keyOf("mm", undefined)).not.toBe(Providers.keyOf("mm", null));
   });
 });
+
+describe("a package's providers", () => {
+  setupOC();
+
+  const unregisters: (() => void)[] = [];
+  function register<A, R>(provider: Provider<A, R>, packageName?: string): Provider<A, R> {
+    unregisters.push(Providers.register(provider, packageName));
+    return provider;
+  }
+
+  afterEach(() => {
+    while (unregisters.length > 0) {
+      unregisters.pop()!();
+    }
+    FeatureNamespaces.use(null);
+    vi.restoreAllMocks();
+  });
+
+  it("is keyed by the package whose module is evaluating where it is defined, its plain id kept", () => {
+    Evaluating.install();
+    const sheets = Evaluating.as("@acme/nest", () => counting("sheets").provider);
+    const mine = Evaluating.as(null, () => counting("test-mine").provider);
+    expect(sheets.id).toBe("@acme/nest:sheets");
+    expect(sheets.plainId).toBe("sheets");
+    expect(sheets.packageName).toBe("@acme/nest");
+    expect(mine.id).toBe("test-mine");
+    expect(mine.packageName).toBeNull();
+
+    register(sheets);
+    expect(Providers.get("@acme/nest:sheets")).toBe(sheets);
+    expect(Providers.get("sheets")).toBeNull();
+    expect(Providers.list().map(provider => provider.id)).toContain("@acme/nest:sheets");
+    const scene = renderBox(10);
+    expect(getSceneManager().query<Answer>(scene, "@acme/nest:sheets").objects).toBeGreaterThan(0);
+  });
+
+  it("keys one of no package by the package the host registers it as, and refuses one of another package", () => {
+    const own = counting("test-own").provider;
+    register(own, "@acme/own");
+    expect(own.id).toBe("@acme/own:test-own");
+    expect(Providers.get("@acme/own:test-own")).toBe(own);
+    expect(Providers.get("test-own")).toBeNull();
+
+    Evaluating.install();
+    const theirs = Evaluating.as("@acme/nest", () => counting("test-theirs").provider);
+    expect(() => Providers.register(theirs, "@acme/own")).toThrow('Provider "@acme/nest:test-theirs" belongs to @acme/nest, not to @acme/own.');
+    expect(Providers.get("@acme/own:test-theirs")).toBeNull();
+
+    const plain = register(counting("test-plain-first").provider);
+    expect(() => Providers.register(plain, "@acme/own")).toThrow(/registered under its plain id already/);
+    expect(plain.id).toBe("test-plain-first");
+  });
+
+  it("takes the first one's place when the same package defines it again; under a plain id it is still refused", () => {
+    Evaluating.install();
+    const first = Evaluating.as("@acme/nest", () => counting("sheets"));
+    const second = Evaluating.as("@acme/nest", () => counting("sheets"));
+    const unregisterFirst = Providers.register(first.provider);
+    unregisters.push(unregisterFirst);
+    const scene = renderBox(10);
+    const before = getSceneManager().query<Answer>(scene, "@acme/nest:sheets");
+
+    register(second.provider);
+    expect(Providers.get("@acme/nest:sheets")).toBe(second.provider);
+    const after = getSceneManager().query<Answer>(scene, "@acme/nest:sheets");
+    expect(after).not.toBe(before);
+    // The first's unregister does nothing once it was replaced.
+    unregisterFirst();
+    expect(Providers.get("@acme/nest:sheets")).toBe(second.provider);
+
+    // Answers given before the replacement are still disposed with their scene, each by its own provider.
+    getSceneManager().disposeScene(scene);
+    expect(first.disposed).toEqual([before]);
+    expect(second.disposed).toEqual([after]);
+
+    // Under a plain id, the first stays.
+    register(counting("test-plain").provider);
+    expect(() => Providers.register(counting("test-plain").provider)).toThrow(/"test-plain" is registered already/);
+  });
+
+  it("is one registry for every copy of the kernel: a package's provider registered through one copy is asked through another; one of no package stays the copy's", async () => {
+    // A second copy of the registry and of the provider class, as another
+    // copy of the kernel in the process has them (the tests' module runner
+    // gives the server code its own).
+    // @ts-expect-error the query makes it another module to the module runner: a second copy, which TypeScript has no declarations for
+    const copy = await import("../../sdk/provider-registry.js?second-copy") as typeof import("../../sdk/provider-registry.js");
+    // @ts-expect-error the query makes it another module to the module runner: a second copy, which TypeScript has no declarations for
+    const providerCopy = await import("../../sdk/provider.js?second-copy") as typeof import("../../sdk/provider.js");
+    expect(copy.Providers).not.toBe(Providers);
+    expect(providerCopy.Provider).not.toBe(Provider);
+
+    Evaluating.install();
+    const sheets = Evaluating.as("@acme/nest", () => providerCopy.defineProvider({ id: "sheets", compute: ({ scene }) => scene.getAllSceneObjects().length }));
+    expect(sheets).not.toBeInstanceOf(Provider);
+    expect(Provider.is(sheets)).toBe(true);
+    unregisters.push(copy.Providers.register(sheets));
+
+    expect(Providers.get("@acme/nest:sheets")).toBe(sheets);
+    const scene = renderBox(10);
+    expect(getSceneManager().query<number>(scene, "@acme/nest:sheets")).toBeGreaterThan(0);
+
+    const mine = counting("test-copy-own").provider;
+    unregisters.push(copy.Providers.register(mine));
+    expect(copy.Providers.get("test-copy-own")).toBe(mine);
+    expect(Providers.get("test-copy-own")).toBeNull();
+    // The engine's own flat-patterns is the copy's that registered it as its
+    // modules loaded: a second copy registering its own never meets it.
+    expect(Providers.get("flat-patterns")).not.toBeNull();
+    expect(copy.Providers.get("flat-patterns")).toBeNull();
+    expect(() => copy.Providers.register(providerCopy.defineProvider({ id: "flat-patterns", compute: () => [] }))).not.toThrow();
+    unregisters.push(() => { const own = copy.Providers.get("flat-patterns"); if (own) copy.Providers.register(own)(); });
+  });
+});
+

@@ -182,6 +182,25 @@ describe('PackageContributions.parse: the author\'s block', () => {
     expect(PackageContributions.parse(block)).not.toHaveProperty('problem');
   });
 
+  it('takes a when that names one of the package\'s providers by its plain id, and, given the facts they tell, only one of those', () => {
+    const block = nest();
+    block.panels[0].when = 'sheets-ready';
+    const parsed = PackageContributions.parse(block);
+    expect('contributions' in parsed && parsed.contributions.panels[0].when).toBe('sheets-ready');
+    expect(PackageContributions.parse(block, { facts: ['sheets-ready'] })).toHaveProperty('contributions');
+    expect(PackageContributions.parse(block, { facts: ['stock'] })).toEqual({
+      problem: 'whose panel "sheets" has a "when" "sheets-ready" that is neither a fact FluidCAD tells (sheetMetal, mates, sectionView) '
+        + 'nor a fact one of its own providers tells: the providers in its providers/ folder that tell one are stock',
+    });
+    expect(PackageContributions.whenProblem('sheets-ready', [])).toBe('has a "when" "sheets-ready" that is neither a fact FluidCAD tells '
+      + '(sheetMetal, mates, sectionView) nor a fact one of its own providers tells: none of the providers in its providers/ folder tells one');
+    // A core fact needs no provider.
+    expect(PackageContributions.whenProblem('sheetMetal', [])).toBeNull();
+    // The scene tells a provider's fact by its key: the catalog keys the plain id as the engine keys the provider.
+    expect(PackageContributions.factOf('@acme/nest', 'sheets-ready')).toBe('@acme/nest:sheets-ready');
+    expect(PackageContributions.factOf('@acme/nest', 'sheetMetal')).toBe('sheetMetal');
+  });
+
   it('refuses a slot other than split or full: the bottom slot is not offered to packages', () => {
     expect(problem((b) => { b.panels[0].slot = 'bottom'; }))
       .toBe('whose panel "sheets" has a "slot" "bottom" that is not one of: split, full');
@@ -192,9 +211,10 @@ describe('PackageContributions.parse: the author\'s block', () => {
       .toBe('whose panel "sheets" has "scenes" that is not a list of: part, assembly');
     expect(problem((b) => { b.panels[0].scenes = 'part'; }))
       .toBe('whose panel "sheets" has "scenes" that is not a list of: part, assembly');
-    // A provider's fact waits on the package that loads a package's providers.
-    expect(problem((b) => { b.panels[0].when = 'sheets'; }))
-      .toBe('whose panel "sheets" has a "when" "sheets" that is not a fact FluidCAD tells (sheetMetal, mates, sectionView)');
+    // A provider's fact is named by the plain id of one of the package's providers; a key is not.
+    expect(problem((b) => { b.panels[0].when = '@acme/nest:sheets'; }))
+      .toBe('whose panel "sheets" has a "when" "@acme/nest:sheets" that is neither a fact FluidCAD tells (sheetMetal, mates, sectionView) '
+        + 'nor the plain id of one of the package\'s providers');
     expect(problem((b) => { b.commands[0].context = 'sketch'; }))
       .toBe('whose command "nest" has a "context" "sketch" that is not one of: part, assembly');
   });
@@ -544,6 +564,16 @@ describe('PackageContributions.read: an installed manifest', () => {
     expect(PackageContributions.read({ panels: 'sheets', commands: {}, permissions: 'selection' })).toEqual(nothing);
   });
 
+  it('keeps a panel whose when names one of the package\'s providers, and drops one whose when is no plain id', () => {
+    const block = nest();
+    block.panels.push(
+      { id: 'plates', title: 'Plates', entry: 'ui/plates.html', when: 'plates' },
+      { id: 'stock', title: 'Stock', entry: 'ui/stock.html', when: '@acme/other:stock' },
+    );
+    const read = PackageContributions.read(block);
+    expect(read.panels.map((panel) => [panel.id, panel.when])).toEqual([['sheets', 'sheetMetal'], ['plates', 'plates']]);
+  });
+
   it('drops a malformed panel and keeps the rest', () => {
     const block = nest();
     block.panels.push({ id: 'plates', title: 'Plates', entry: '../plates.html' }, { id: 'stock', title: 'Stock', entry: 'ui/stock.html' });
@@ -715,6 +745,16 @@ describe('PackageContributions: what a package\'s panels may do, as the user is 
     ]);
     expect(PackageContributions.accessOf({ permissions: ['scene:read'], commands: [] })).toBeNull();
     expect(PackageContributions.accessOf(null)).toBeNull();
+  });
+
+  it('says a package\'s code runs whenever a project is open when its manifest lists a provider or an output, and nothing otherwise', () => {
+    const sentence = 'Its code runs in FluidCAD whenever a project is open, to work out what its panels and exports show.';
+    expect(PackageContributions.providerCodeSentence()).toBe(sentence);
+    expect(PackageContributions.providerCodeOf({ providers: [{ id: 'sheets' }] })).toBe(sentence);
+    expect(PackageContributions.providerCodeOf({ outputs: [{ id: 'sheets-csv' }] })).toBe(sentence);
+    expect(PackageContributions.providerCodeOf({ providers: [], outputs: [] })).toBeNull();
+    expect(PackageContributions.providerCodeOf(nest())).toBeNull();
+    expect(PackageContributions.providerCodeOf(null)).toBeNull();
   });
 
   it('tells a panel API newer than the engine\'s only for a package with panels, and only a whole number', () => {

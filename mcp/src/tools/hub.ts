@@ -189,6 +189,12 @@ export type PackageApiSummary = {
   permissions?: string[];
   /** What its panels' pages may do, a sentence each, in the words the app's install dialog shows the user; with `panels`. */
   panelAccess?: string[];
+  /**
+   * For a package whose manifest lists providers or outputs: that their
+   * code runs in FluidCAD whenever a project is open, in the words the
+   * app's install dialog shows the user ({@link PanelAccess.providerCode}).
+   */
+  engineCode?: string;
 };
 
 /**
@@ -223,6 +229,15 @@ export class PanelAccess {
       ? 'Its panel draws in its own frame and reads nothing of the model.'
       : 'Its panels draw in their own frame and read nothing of the model.';
   }
+
+  /**
+   * What the user is told of a package with providers or outputs: their
+   * code runs whenever a project is open, whether a model imports the
+   * package or not (`PackageContributions.providerCodeSentence`).
+   */
+  static providerCode(): string {
+    return 'Its code runs in FluidCAD whenever a project is open, to work out what its panels and exports show.';
+  }
 }
 
 /**
@@ -252,7 +267,15 @@ export class PackageApi {
       features,
       parts,
       ...PackageApi.panels(manifest),
+      ...PackageApi.engineCode(manifest),
     };
+  }
+
+  /** {@link PackageApiSummary.engineCode} for a manifest that lists a provider or an output; nothing for any other. */
+  static engineCode(manifest: unknown): Pick<PackageApiSummary, 'engineCode'> {
+    const source = (manifest && typeof manifest === 'object' ? manifest : {}) as { providers?: unknown; outputs?: unknown };
+    const lists = (value: unknown) => Array.isArray(value) && value.length > 0;
+    return lists(source.providers) || lists(source.outputs) ? { engineCode: PanelAccess.providerCode() } : {};
   }
 
   /**

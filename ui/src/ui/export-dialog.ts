@@ -785,7 +785,11 @@ export class ExportDialog {
   private renderKinds(drawing: boolean, offered: OfferedOutput[]): ChoiceTabs<string> {
     const choices = [
       ...(drawing ? [{ key: MODEL_VIEW, label: 'Model view', title: 'The solids seen on a plane, hidden lines removed' }] : []),
-      ...offered.map(({ listing }) => ({ key: listing.id, label: listing.title, title: listing.description ?? listing.title })),
+      ...offered.map(({ listing }) => ({
+        key: listing.id,
+        label: listing.title,
+        title: `${listing.description ?? listing.title}${listing.package !== undefined ? ` (from ${listing.package})` : ''}`,
+      })),
     ];
     let tabs = this.drawingKindTabs;
     const described = JSON.stringify(choices);

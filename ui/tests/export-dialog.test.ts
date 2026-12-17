@@ -1602,6 +1602,17 @@ describe('ExportDialog — outputs', () => {
     expect(exportShapes).not.toHaveBeenCalled();
   });
 
+  it('names the package an output comes from, on its tab and atop its form; FluidCAD\'s own names none', async () => {
+    const { dialog, pickFormat, tab, form } = mountOutputs([{ ...NEST, package: '@acme/nest' }, LAYOUT]);
+    dialog.show(PART_TARGET);
+    await settleFlat();
+    pickFormat('dxf');
+    expect(tab('Nested sheets').title).toBe('Every sheet metal part laid out on stock sheets (from @acme/nest)');
+    expect(form(NEST.id).querySelector('[data-ref="output-source"]')!.textContent).toBe('Nested sheets, from @acme/nest');
+    // Set as text: a package's title and name are its author's.
+    expect(form(NEST.id).querySelector('[data-ref="output-source"] *')).toBeNull();
+  });
+
   it('hides an option for a format it does not apply to, and gives an SVG the dialog\'s stroke width', async () => {
     const { dialog, q, pickFormat, tab, row, type, posted } = mountOutputs([NEST]);
     dialog.show(PART_TARGET);

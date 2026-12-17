@@ -303,6 +303,47 @@ describe('HtmlViewPanel', () => {
     expect(panel.instance.shownId).toBe('a1');
   });
 
+  // WP 5.9: the Page panel is a split panel like the others, belonging to the model it was opened beside.
+  it('belongs to the model it was opened beside: another model takes it, its page off screen; its model back brings the page back, quietly', () => {
+    const render = (filePath: string) => host.handleSceneRendered({ rows: [], filePath, complete: true });
+    const input = document.createElement('input');
+    document.body.appendChild(input);
+    render('/ws/a.part.js');
+    HtmlViewPanel.receive(panel, shown(view('a1', 1)));
+    expect(panel.isOpen).toBe(true);
+    render('/ws/b.part.js');
+    expect(panel.isOpen).toBe(false);
+    expect(frame()).toBeNull();
+    // A page shown meanwhile without reveal is listed, and opens nothing here.
+    HtmlViewPanel.receive(panel, shown(view('b2', 2), false));
+    expect(panel.isOpen).toBe(false);
+    input.focus();
+    render('/ws/a.part.js');
+    expect(panel.isOpen).toBe(true);
+    expect(panel.instance.shownId).toBe('a1');
+    frame()!.focus();
+    frame()!.dispatchEvent(new Event('load'));
+    expect(document.activeElement).toBe(input);
+    // Opened from Quick Find on B, on the page it showed last: back on B, that page again, quietly too.
+    render('/ws/b.part.js');
+    index.get('workspace:html-view')!.run();
+    expect(panel.instance.shownId).toBe('a1');
+    render('/ws/c.part.js');
+    input.focus();
+    render('/ws/b.part.js');
+    expect(panel.isOpen).toBe(true);
+    frame()!.focus();
+    frame()!.dispatchEvent(new Event('load'));
+    expect(document.activeElement).toBe(input);
+    // Its page closed while it was away: it comes back on the newest left.
+    render('/ws/c.part.js');
+    HtmlViewPanel.receive(panel, { type: 'html-view-closed', id: 'a1' });
+    render('/ws/a.part.js');
+    expect(panel.isOpen).toBe(true);
+    expect(panel.instance.shownId).toBe('b2');
+    expect(frame()!.getAttribute('src')).toBe('api/html-view/b2/');
+  });
+
   it('reads the server\'s views again on connect: a view the server lost closes the panel', async () => {
     served = [view('a1', 1)];
     await panel.instance.refresh();

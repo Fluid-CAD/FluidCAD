@@ -78,6 +78,14 @@ export interface EditorSurfaceDeps {
    * {@link onOpenDocument} says the last one is left.
    */
   onLeaveDocument?(): void;
+  /**
+   * A tab's file was renamed (`POST /api/files/rename`, which rewrote the
+   * files importing it): its absolute path before and after. Called once
+   * the server answered, before the scene is pointed at the new name. The
+   * server's watcher tells the same rename as the old file removed and a new
+   * one added, in either order against this call.
+   */
+  onFileRenamed?(fromAbsPath: string, toAbsPath: string): void;
 }
 
 /**
@@ -445,6 +453,8 @@ export class EditorSurface {
     if (!next) {
       return;
     }
+    // What the page keeps per file (the panels open beside a model) follows it.
+    this.deps.onFileRenamed?.(absPath, next.absPath);
 
     // Same slot, new key — and never the same file twice, should the watcher
     // have opened the new path in the meantime.

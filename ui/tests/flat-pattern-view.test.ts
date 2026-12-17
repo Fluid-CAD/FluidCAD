@@ -923,11 +923,15 @@ describe('FlatViewService', () => {
     expect(q('reset').classList.contains('hidden')).toBe(false);
     // Held in the panel's session for the file, where the page reads it: the L's face only.
     expect(FlatViewService.fixedFacesIn(panel.session())).toEqual([flangeFace()]);
-    // Another file on screen: nothing of this one is asked of it.
+    // Another file on screen: the pane belongs to the first (WP 5.9) and
+    // closes; opened there, nothing of the first file is asked of it.
     host.handleSceneRendered({ rows: [], filePath: '/ws/other.part.js', complete: true });
     await settle();
+    expect(panel.isOpen).toBe(false);
     expect(service.fixedFaces).toEqual([]);
     expect(FlatViewService.fixedFacesIn(panel.session())).toEqual([]);
+    panel.setOpen(true);
+    await settle();
     expect(requests().at(-1)).toEqual([]);
     expect(q('notice').classList.contains('hidden')).toBe(true);
   });
@@ -935,10 +939,14 @@ describe('FlatViewService', () => {
   it('a file keeps its face while another tab is on screen, and follows what was edited meanwhile', async () => {
     const { service, chip, requests, setOnFlange, host, panel } = await openOnL();
     await setOnFlange();
-    // The other tab: its own scene, no face of this file asked of it.
+    // The other tab: the pane belongs to the L's file, so it closes there;
+    // opened on it, its own scene, no face of this file asked of it.
     const mine = views;
     views = [lBracket({ shapeId: 'solid-x', partName: 'Other', label: 'Other' })];
     host.handleSceneRendered({ rows: [], filePath: '/ws/other.part.js', complete: true });
+    await settle();
+    expect(panel.isOpen).toBe(false);
+    panel.setOpen(true);
     await settle();
     expect(service.fixedFaces).toEqual([]);
     expect(chip()).toBe('Fixed: Tab 1 (default)');
@@ -946,22 +954,45 @@ describe('FlatViewService', () => {
     expect(FlatViewService.fixedFacesIn(panel.session(FILE))).toEqual([flangeFace(6)]);
     panel.setOpen(false);
     expect(FlatViewService.fixedFacesIn(panel.session(FILE))).toEqual([flangeFace(6)]);
-    panel.setOpen(true);
-    await settle();
-    // Back on the first tab, where two lines were added above the flange meanwhile.
+    // Back on the first tab, where two lines were added above the flange
+    // meanwhile: the pane is open there, and its face followed the edit.
     views = mine;
     flangeLine = 8;
     host.handleSceneRendered({ rows: lRows(2), filePath: FILE, complete: true });
     await settle();
+    expect(panel.isOpen).toBe(true);
     expect(service.fixedFaces).toEqual([flangeFace(8)]);
     expect(FlatViewService.fixedFacesIn(panel.session())).toEqual([flangeFace(8)]);
     expect(requests().at(-1)).toEqual([flangeFace(8)]);
     expect(chip()).toBe('Fixed: Flange 1');
-    // And the other tab again has none.
+    // And the other tab, where it was closed by hand, has none, and the pane stays closed there.
     views = [lBracket({ shapeId: 'solid-x', partName: 'Other', label: 'Other' })];
     host.handleSceneRendered({ rows: [], filePath: '/ws/other.part.js', complete: true });
     await settle();
+    expect(panel.isOpen).toBe(false);
     expect(service.fixedFaces).toEqual([]);
+  });
+
+  it('belongs to the file it was opened beside: another sheet metal model closes it, its cell unpressed, and its own model brings it back', async () => {
+    const { service, chip, setOnFlange, host, panel, cell } = await openOnL();
+    await setOnFlange();
+    const mine = views;
+    views = [lBracket({ shapeId: 'solid-x', partName: 'Other', label: 'Other' })];
+    host.handleSceneRendered({ rows: [], filePath: '/ws/other.part.js', complete: true });
+    await settle();
+    expect(panel.isOpen).toBe(false);
+    expect(service.pane.visible).toBe(false);
+    expect(cell.setActive).toHaveBeenLastCalledWith(false);
+    // Closed by the scene, not the user: the L's file still has it open, and its face.
+    expect(JSON.parse(localStorage.getItem('fluidcad.panel:flat-pattern:/ws')!)).toMatchObject({ files: ['l.part.js'] });
+    expect(FlatViewService.fixedFacesIn(panel.session(FILE))).toEqual([flangeFace(6)]);
+    views = mine;
+    host.handleSceneRendered({ rows: lRows(), filePath: FILE, complete: true });
+    await settle();
+    expect(panel.isOpen).toBe(true);
+    expect(cell.setActive).toHaveBeenLastCalledWith(true);
+    expect(service.pane.visible).toBe(true);
+    expect(chip()).toBe('Fixed: Flange 1');
   });
 
   it('nothing is kept past the page: the set face is in no storage', async () => {

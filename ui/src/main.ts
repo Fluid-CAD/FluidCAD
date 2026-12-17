@@ -244,6 +244,8 @@ function startEditorSurface(): void {
         return false;
       },
       onLeaveDocument: () => documentPanels.leave(),
+      // A model renamed from its tab keeps the panels open beside it.
+      onFileRenamed: (fromAbsPath, toAbsPath) => panelHost.handleFileRenamed(fromAbsPath, toAbsPath),
       slot: leftSlot,
       occupant: editorOccupant,
       initialOpen: editorPaneOpenOnArrival || editorPreferences.open,
@@ -3260,7 +3262,10 @@ let sceneFacts: readonly string[] | null = null;
 // buttons, seated, opened and remembered by the host (docs/workspace-panels-plan.md).
 // The buttons are the page's commands, in Quick Find while their panel is open.
 // A panel waits on a fact of the scene (the flat pane on `sheetMetal`), and its
-// launcher is off, saying why, while the scene does not hold it.
+// launcher is off, saying why, while the scene does not hold it. A split panel
+// belongs to the model file it was opened beside: it goes when another model is
+// on screen and comes back with its own (the files remembered from the
+// workspace's root, which `workspaceKey` gives).
 const panelHost = new PanelHost({
   container,
   scene: document.getElementById('fluidcad-scene') ?? container,
@@ -5045,6 +5050,13 @@ function connectWebSocket() {
         // A file's page on screen loads again, beside the model or in its tab.
         htmlPanel.instance.handleFileEvent(msg);
         htmlPagePanel.instance.handleFileEvent(msg);
+        // A model deleted takes the panels remembered open beside it; one
+        // back on disk this page's life (a checkout) gets them back.
+        if (msg.type === 'file-removed') {
+          panelHost.handleFileRemoved(msg.absPath);
+        } else if (msg.type === 'file-added') {
+          panelHost.handleFileAdded(msg.absPath);
+        }
         break;
       case 'html-view':
       case 'html-view-closed':

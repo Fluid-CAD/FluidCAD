@@ -40,7 +40,12 @@ export type PanelHostEnv = {
    * holds, whatever this says.
    */
   sceneFacts?: () => readonly string[] | null;
-  /** The workspace root the layouts are remembered for; null when unknown. */
+  /**
+   * The workspace's root, absolute: the layouts are remembered for it, and
+   * the model files a split panel is open on are remembered from it. Null
+   * when unknown: the layouts are then the "default" workspace's, and the
+   * files go by their whole paths.
+   */
   workspaceKey: () => Promise<string | null>;
   /** Told when a panel's pick of the model arms or ends, so other tools step aside. */
   onPickingChange?: () => void;
@@ -104,8 +109,21 @@ export type PanelToolbar = {
   cover(tools: HTMLElement | null): void;
 };
 
-/** What is remembered of a panel per workspace. */
-type PanelMemory = { open: boolean; ratio: number; stackedRatio: number; state: Record<string, unknown> };
+/**
+ * What is remembered of a panel per workspace, as it is stored.
+ *
+ * - `open`: a panel of the bottom slot is open in the workspace. A panel of
+ *   the split slot is open with no model to belong to yet (opened while no
+ *   model was on screen): it belongs to the next model it opens on. A memory
+ *   written before split panels belonged to their models (`open: true` and no
+ *   `files`) reads the same way, once.
+ * - `files`: the split slot only. The model files the panel is open on, from
+ *   the workspace's root ({@link PanelHost.fileKey}); on any other model it is
+ *   closed.
+ * - `ratio`, `stackedRatio`, `state`: where the splitter sits and the panel's
+ *   own state, the same on every model.
+ */
+type PanelMemory = { open: boolean; files: string[]; ratio: number; stackedRatio: number; state: Record<string, unknown> };
 
 /**
  * What a panel is opened or closed by, which decides what is remembered of it.
@@ -219,6 +237,25 @@ const FULL_FLAG = 'panelFull';
  * fact does not hold its launcher is off, saying why
  * ({@link PanelSpec.whenMissing}).
  *
+ * A panel of the split slot belongs to the model it was opened beside
+ * (WP 5.9): opened by any route — its launcher, a command, the page's code,
+ * an agent — it is open on the model file on screen, or, opened while none
+ * is, on the next one shown. Another model on screen, it closes, the scene's
+ * doing, not the user's; its model back, it opens again, shown what it was
+ * last shown with on that model. Open or closed is kept per model file;
+ * where the splitter sits and the panel's own state are the same on every
+ * model. One panel may be open on several models: it is one panel, shown
+ * each model's arguments, and its session turned to each model's values, as
+ * the models come and go. A file renamed keeps its panels
+ * ({@link handleFileRenamed}); a file deleted takes what was remembered of
+ * it ({@link handleFileRemoved}). A model's tab closed takes its panel off
+ * the screen with it, the model leaving it, and what is remembered stays, so
+ * the panel is back with the file. What the scene holds still decides on
+ * top of that: a panel open on a model whose render loses the fact it waits
+ * on closes, and comes back with it. A panel not remembered
+ * ({@link PanelSpec.remember} false, the Page panel) belongs to its models
+ * all the same, for the page's life.
+ *
  * A panel may take the viewport's clicks ({@link PanelContext.model}`.pick`):
  * the host shows the hint, ends the pick on Esc, and the page asks
  * {@link isPicking} before its own tools get a click. That one question in
@@ -243,7 +280,7 @@ const FULL_FLAG = 'panelFull';
  * the full slot for a document about no model, in the split slot beside
  * the model for one about a model. Leaving the tab closes it again
  * ({@link leaveDocument}): the tab, not the workspace's memory, holds such
- * a panel open.
+ * a panel open, and the models it is open on are left as they were.
  *
  * A panel may be registered at any time: one registered after a render is
  * told of that render at once, as the others were, and one left open in
@@ -255,6 +292,8 @@ export class PanelHost {
   private readonly splitter: HTMLDivElement;
   private readonly hint: HTMLDivElement;
   private readonly workspace: Promise<string | null>;
+  /** The workspace's root once {@link workspace} answers: what the model files are remembered from. Null until then, and when unknown. */
+  private root: string | null = null;
   private stacked = false;
   private dragging: { pointer: number; moved: boolean } | null = null;
   private refitFrame = 0;
@@ -292,6 +331,10 @@ export class PanelHost {
     this.bindSplitter();
     window.addEventListener('resize', () => this.layout());
     this.workspace = env.workspaceKey().catch(() => null);
+    // Before any panel's memory is read: the files in it are from the root.
+    void this.workspace.then((root) => {
+      this.root = root;
+    });
   }
 
   /** Add a panel: its frame is built and its code mounted, hidden until it is opened. */
@@ -387,41 +430,126 @@ export class PanelHost {
   }
 
   /**
-   * After every render: the sessions turn to the file on screen, a panel
-   * the scene is not for (its kind, or the fact the panel waits on) closes,
-   * every panel is told, one left open in this workspace opens with the
-   * first scene it applies to, and each launcher says whether the scene
-   * has what its panel waits on.
+   * After every render: a panel the scene is not for (its kind, the fact the
+   * panel waits on, or — a split panel — another model than the ones it is
+   * open on) closes, with the session still of the model it was shown on;
+   * the sessions turn to the file on screen; every panel is told; one that
+   * stays open on another model of its own is shown what it last had on
+   * that one; one open on this model, or left open in this workspace, opens
+   * with it; and each launcher says whether the scene has what its panel
+   * waits on.
+   *
+   * The scene takes panels away and brings them back, never the user: what
+   * is remembered of them does not change, except that a split panel open
+   * with no model to belong to now belongs to this one.
    */
   handleSceneRendered(render?: PanelSceneRender): void {
     this.rendered = { render };
+    let file = this.sceneFile;
     if (this.env.filePath) {
-      this.sceneFile = this.env.filePath();
+      file = this.env.filePath();
     } else if (render) {
-      this.sceneFile = render.filePath;
+      file = render.filePath;
     }
-    for (const entry of this.entries) {
-      const applies = this.applies(entry);
-      const held = this.document?.entry === entry;
-      const closedByHand = held && this.document?.closed === true;
-      if (entry.opened && !applies) {
+    const key = this.keyOf(file);
+    const moved = key !== this.sceneKey;
+    // What goes leaves first, while its session is still the file it was shown on.
+    for (const entry of [...this.entries]) {
+      if (entry.opened && !this.stays(entry, key, moved)) {
         this.setOpen(entry, false, undefined, 'scene');
-        // The scene took it away, not the user: it stays open in the
-        // workspace's memory and comes back with the first scene it applies
-        // to — a document's, while its file stays active.
-        if (!held) {
-          this.remember(entry, { open: true });
-        }
+      }
+    }
+    this.sceneFile = file;
+    // A split panel open on no model belongs to the first one shown with it.
+    const adopted = new Set<HostedPanel>();
+    for (const entry of [...this.entries]) {
+      if (key !== null && entry.opened && entry.spec.slot === 'split' && entry.memory.open && this.document?.entry !== entry) {
+        this.tie(entry, key);
+        adopted.add(entry);
+      }
+    }
+    for (const entry of [...this.entries]) {
+      if (!this.entries.includes(entry)) {
+        continue;
       }
       entry.instance.onSceneRendered?.(render);
-      // A document's panel comes back while its file stays active, unless the user closed it.
-      const wanted = held ? !closedByHand : entry.memory.open && entry.memoryKey !== null;
-      if (!entry.opened && applies && wanted) {
-        this.setOpen(entry, true, held ? this.document?.args : undefined, 'scene');
+      // Open on this model too: the same panel, shown what it last had on this one.
+      if (moved && key !== null && entry.opened && entry.spec.slot === 'split' && !adopted.has(entry) && this.document?.entry !== entry) {
+        this.open(entry, entry.argsOn(key), 'scene');
       }
+    }
+    this.openWanted();
+    for (const entry of this.entries) {
       this.blockLauncher(entry);
     }
     // What the panels wait on may hold now, or no more: the rail's buttons say so.
+    this.env.rail?.sync();
+  }
+
+  /**
+   * A model file was renamed or moved (the editor's rename, which rewrites
+   * the files that import it): the panels open on it are open on the new
+   * path, shown what they were shown there, and the scene, if it showed the
+   * file, shows it under the new name until the next render says so. One
+   * whose memory of the file a deletion took first (the watcher can tell the
+   * old name gone before the rename answers) gets it back.
+   */
+  handleFileRenamed(fromPath: string, toPath: string): void {
+    const from = this.keyOf(fromPath);
+    const to = this.keyOf(toPath);
+    if (from === null || to === null || from === to) {
+      return;
+    }
+    for (const entry of this.entries) {
+      if (entry.moveFile(from, to)) {
+        this.remember(entry, {});
+      }
+    }
+    if (this.sceneKey === from) {
+      this.sceneFile = toPath;
+    }
+    this.openWanted();
+    this.env.rail?.sync();
+  }
+
+  /**
+   * A file was deleted (the tab menu's Remove file, an agent, the disk): what
+   * the panels remember of it goes. A panel open beside it stays while the
+   * scene shows it; the page's life long the panels keep the file in mind,
+   * so a rename this deletion was the first half of, or the file back on
+   * disk (a checkout in mid-flight), gives it back ({@link handleFileRenamed},
+   * {@link handleFileAdded}).
+   */
+  handleFileRemoved(path: string): void {
+    const key = this.keyOf(path);
+    if (key === null) {
+      return;
+    }
+    for (const entry of this.entries) {
+      if (entry.dropFile(key)) {
+        this.remember(entry, {});
+      }
+    }
+  }
+
+  /**
+   * A file appeared on disk: a panel whose memory of it a deletion took
+   * this page's life (a checkout that removed and wrote it again) is open on
+   * it again, unless another split panel was opened on it meanwhile.
+   */
+  handleFileAdded(path: string): void {
+    const key = this.keyOf(path);
+    if (key === null) {
+      return;
+    }
+    for (const entry of this.entries) {
+      const taken = entry.spec.slot === 'split'
+        && this.entries.some(other => other !== entry && other.spec.slot === 'split' && other.memory.files.includes(key));
+      if (entry.undropFile(key, taken)) {
+        this.remember(entry, {});
+      }
+    }
+    this.openWanted();
     this.env.rail?.sync();
   }
 
@@ -480,8 +608,11 @@ export class PanelHost {
   /**
    * The document's tab is no longer active (another tab is, or none): the
    * panel it opened closes, and the model is back in its place. A split
-   * panel the user had open before the document took it stays open, about
-   * no document.
+   * panel the user had open on the model on screen before the document took
+   * it stays open, about no document, shown what it last had on that model;
+   * one open on another model only closes, and is back with that model. A
+   * split panel the document's took the place of comes back if it is open
+   * on the model on screen.
    */
   leaveDocument(): void {
     const held = this.document;
@@ -494,18 +625,14 @@ export class PanelHost {
       this.setOpen(entry, false, undefined, 'document');
       return;
     }
-    if (entry.opened && entry.memory.open && entry.memoryKey !== null) {
-      // Shown again with nothing: no document holds it now.
-      this.open(entry, undefined, 'document');
+    if (entry.opened && this.wanted(entry, this.sceneKey)) {
+      // Shown again with what it had on this model: no document holds it now.
+      this.open(entry, entry.argsOn(this.sceneKey), 'document');
       return;
     }
     this.setOpen(entry, false, undefined, 'document');
-    // The split panel the user had open before the document's took its place comes back.
-    const back = this.entries.find(other => other !== entry && other.spec.slot === 'split' && !other.opened
-      && other.memory.open && other.memoryKey !== null && this.applies(other));
-    if (back) {
-      this.setOpen(back, true, undefined, 'document');
-    }
+    // The split panel open on this model before the document's took its place comes back.
+    this.openWanted();
   }
 
   /**
@@ -619,6 +746,10 @@ export class PanelHost {
       return;
     }
     if (this.entries.includes(entry)) {
+      // What it is shown on the model on screen; a document's arguments are the document's.
+      if (this.document?.entry !== entry) {
+        entry.shown(this.sceneKey, args);
+      }
       entry.instance.onShow?.(args);
     }
   }
@@ -674,6 +805,9 @@ export class PanelHost {
         this.splitter.title = entry.spec.splitterTitle ?? `Drag to share the room between the model and ${entry.spec.title}`;
         this.splitter.classList.remove('hidden');
       }
+      if (held === null) {
+        entry.shown(this.sceneKey, args);
+      }
       entry.instance.onShow?.(args);
     }
     // The bottom and full slots take no room from the model: the scene keeps
@@ -682,14 +816,57 @@ export class PanelHost {
       this.layout();
       this.refitModel();
     }
-    // A document's tab opens and closes its panel, not the user: the
-    // workspace's memory of it stays as it was, while a document holds it
-    // too. Only a panel the user had open before, closed by hand while a
-    // document holds it, is remembered closed: the user closed it.
-    if (held === null ? cause !== 'document' : cause === 'user' && !open && entry.memory.open) {
+    this.rememberOpen(entry, open, held !== null, cause);
+    this.env.rail?.sync();
+  }
+
+  /**
+   * What is remembered of a panel opened or closed. The scene and a
+   * document's tab open and close panels, not the user: the workspace's
+   * memory stays as it was, while a document holds the panel too — except
+   * that a split panel opened by any route, a document's tab holding it
+   * aside, belongs to the model on screen, or, none on screen, to the next
+   * one (by the user's hand only).
+   *
+   * Closed by the user, a split panel no longer belongs to the model on
+   * screen, held by a document or not: the user closed it there. A panel of
+   * another slot is remembered open or closed in the workspace as the user
+   * left it; held by a document, only once the user closes one they had open
+   * before.
+   */
+  private rememberOpen(entry: HostedPanel, open: boolean, held: boolean, cause: PanelCause): void {
+    const key = this.sceneKey;
+    if (entry.spec.slot === 'split') {
+      if (open && !held) {
+        if (key !== null) {
+          this.tie(entry, key);
+        } else if (cause === 'user' && !entry.memory.open) {
+          this.remember(entry, { open: true });
+        }
+      } else if (!open && cause === 'user' && (entry.forget(key) || entry.memory.open)) {
+        this.remember(entry, { open: false });
+      }
+      return;
+    }
+    if (cause === 'user' && (!held || (!open && entry.memory.open))) {
       this.remember(entry, { open });
     }
-    this.env.rail?.sync();
+  }
+
+  /**
+   * `entry` belongs to the model `key`: open on it, and not waiting for a
+   * model any more. One model has one split panel: another open on it no
+   * longer is.
+   */
+  private tie(entry: HostedPanel, key: string): void {
+    for (const other of this.entries) {
+      if (other !== entry && other.spec.slot === entry.spec.slot && other.forget(key)) {
+        this.remember(other, {});
+      }
+    }
+    if (entry.tie(key)) {
+      this.remember(entry, {});
+    }
   }
 
   /**
@@ -806,10 +983,96 @@ export class PanelHost {
     if (!entry.memoryKey) {
       return;
     }
+    // The model files are a split panel's alone.
+    const { files, ...rest } = entry.memory;
+    const stored = entry.spec.slot === 'split' ? { ...rest, files } : rest;
     try {
-      globalThis.localStorage?.setItem(entry.memoryKey, JSON.stringify(entry.memory));
+      globalThis.localStorage?.setItem(entry.memoryKey, JSON.stringify(stored));
     } catch {
       // A browser that keeps nothing: the layout is not remembered.
+    }
+  }
+
+  /**
+   * A model file as the panels' memory names it: from the workspace's
+   * root, with forward slashes (`parts/bracket.part.js`); a file outside
+   * the root, or any while the root is not known, by its whole path, with
+   * forward slashes.
+   */
+  static fileKey(root: string | null, path: string): string {
+    const file = path.replace(/\\/g, '/');
+    const base = root?.replace(/\\/g, '/').replace(/\/+$/, '');
+    return base && file.startsWith(`${base}/`) ? file.slice(base.length + 1) : file;
+  }
+
+  /** {@link fileKey} of `path` in this workspace; null for no file. */
+  private keyOf(path: string | null | undefined): string | null {
+    return path ? PanelHost.fileKey(this.root, path) : null;
+  }
+
+  /** The model file on screen as the panels' memory names it; null while none is. */
+  private get sceneKey(): string | null {
+    return this.keyOf(this.sceneFile);
+  }
+
+  /**
+   * Whether a panel is to be open on the model `key` (null: none on screen)
+   * when it applies to the scene: a document's while its tab holds it and the
+   * user did not close it; a split panel's when it is open on that model, or
+   * open with no model to belong to yet; another slot's when it is left open
+   * in the workspace.
+   */
+  private wanted(entry: HostedPanel, key: string | null): boolean {
+    const held = this.document?.entry === entry ? this.document : null;
+    if (held) {
+      return !held.closed;
+    }
+    if (entry.spec.slot === 'split') {
+      return entry.memory.open || (key !== null && entry.memory.files.includes(key));
+    }
+    return entry.memory.open && entry.memoryKey !== null;
+  }
+
+  /**
+   * Whether an open panel stays open through a render of the model `key`:
+   * it applies to the scene, and — a split panel no document holds, when
+   * the render is of another model — it is open on that one too. The same
+   * model rendered again keeps what is open beside it.
+   */
+  private stays(entry: HostedPanel, key: string | null, moved: boolean): boolean {
+    if (!this.applies(entry)) {
+      return false;
+    }
+    if (!moved || entry.spec.slot !== 'split' || this.document?.entry === entry) {
+      return true;
+    }
+    return this.wanted(entry, key);
+  }
+
+  /**
+   * Open each panel the model on screen wants open and does not have open
+   * (the scene's doing): a document's first, which takes its slot; then each
+   * split panel open on this model; then one waiting for a model, or left
+   * open in the workspace — these only into a slot that is free. Each is
+   * shown what it last had on this model.
+   */
+  private openWanted(): void {
+    const key = this.sceneKey;
+    const rank = (entry: HostedPanel) => (this.document?.entry === entry ? 0
+      : key !== null && entry.spec.slot === 'split' && entry.memory.files.includes(key) ? 1 : 2);
+    const waiting = this.entries
+      .filter(entry => !entry.opened && this.wanted(entry, key) && this.applies(entry))
+      .sort((a, b) => rank(a) - rank(b));
+    for (const entry of waiting) {
+      // An opening before this one may have changed what this one wants.
+      if (entry.opened || !this.entries.includes(entry) || !this.wanted(entry, key)) {
+        continue;
+      }
+      const held = this.document?.entry === entry ? this.document : null;
+      if (!held && this.entries.some(other => other !== entry && other.opened && other.spec.slot === entry.spec.slot)) {
+        continue;
+      }
+      this.setOpen(entry, true, held ? held.args : entry.argsOn(key), 'scene');
     }
   }
 
@@ -997,7 +1260,18 @@ export class PanelHost {
   // -------------------------------------------------------------------------
   // Memory
 
+  /**
+   * Read what the workspace remembers of a panel, and open it if the model
+   * on screen wants it open. What the page did with the panel before the
+   * workspace was known is kept with it: the models it was opened on, and
+   * whether it waits for one. A memory written before split panels belonged
+   * to their models (`open: true`, no `files`) waits for a model: the panel
+   * belongs to the first it opens on.
+   */
   private restore(entry: HostedPanel, workspace: string | null): void {
+    this.root = workspace;
+    // What the page tied the panel to before the root was known, by whole paths, goes from the root now.
+    entry.memory = { ...entry.memory, files: [...new Set(entry.memory.files.map(file => PanelHost.fileKey(workspace, file)))] };
     if (entry.spec.remember === false || entry.spec.slot === 'full') {
       // Nothing is kept: the panel has its defaults, and opens when asked —
       // a full panel by its tab, never by the workspace.
@@ -1006,24 +1280,27 @@ export class PanelHost {
     }
     entry.memoryKey = `${MEMORY_PREFIX}${entry.spec.id}:${workspace ?? 'default'}`;
     const defaults = HostedPanel.defaults(entry.spec);
+    const before = entry.memory;
     try {
       const raw = globalThis.localStorage?.getItem(entry.memoryKey);
       if (raw) {
         const saved = JSON.parse(raw) as Partial<PanelMemory>;
+        const files = Array.isArray(saved.files)
+          ? saved.files.filter((file): file is string => typeof file === 'string' && file !== '')
+          : [];
         entry.memory = {
-          open: saved.open === true,
+          open: saved.open === true || before.open,
+          files: [...new Set([...files, ...before.files])],
           ratio: PanelHost.share(saved.ratio, defaults.ratio),
           stackedRatio: PanelHost.share(saved.stackedRatio, defaults.stackedRatio),
           state: saved.state && typeof saved.state === 'object' && !Array.isArray(saved.state) ? { ...saved.state } : {},
         };
       }
     } catch {
-      entry.memory = defaults;
+      entry.memory = { ...defaults, open: before.open, files: before.files };
     }
     entry.instance.onStateRestored?.();
-    if (entry.memory.open && !entry.opened) {
-      this.setOpen(entry, true);
-    }
+    this.openWanted();
   }
 
   private static share(value: unknown, fallback: number): number {
@@ -1044,6 +1321,16 @@ class HostedPanel implements PanelHandle {
   private commands: CommandHandle[] = [];
   /** Its session values by model file (`''` for none): memory only, for the page's life. */
   private readonly sessions = new Map<string, Map<string, unknown>>();
+  /**
+   * What it was last shown with on each model it is open on, by the model's
+   * {@link PanelHost.fileKey}: memory only, for the page's life. A model
+   * back on screen opens it with these; a page loaded again, with nothing.
+   */
+  private readonly argsByFile = new Map<string, unknown>();
+  /** What it was last shown with, whatever the model: what it carries to the model it comes to belong to. */
+  private lastArgs: unknown = undefined;
+  /** The models a deletion took from its memory this page's life: a rename or the file back on disk gives them back. */
+  private readonly dropped = new Set<string>();
   /** What the panel subscribed to on the page, dropped with it. */
   private readonly held = new Set<() => void>();
 
@@ -1102,6 +1389,8 @@ class HostedPanel implements PanelHandle {
     }
     this.held.clear();
     this.sessions.clear();
+    this.argsByFile.clear();
+    this.dropped.clear();
   }
 
   /** The panel's session values for one model file. */
@@ -1124,7 +1413,85 @@ class HostedPanel implements PanelHandle {
   }
 
   static defaults(spec: PanelSpec): PanelMemory {
-    return { open: false, ...(spec.split ?? DEFAULT_SPLIT), state: {} };
+    return { open: false, files: [], ...(spec.split ?? DEFAULT_SPLIT), state: {} };
+  }
+
+  /** It was shown `args` (on screen, or told them while there), on the model `key`, or on none. */
+  shown(key: string | null, args: unknown): void {
+    this.lastArgs = args;
+    if (key !== null) {
+      this.argsByFile.set(key, args);
+    }
+  }
+
+  /** What it was last shown with on the model `key`; on none, what it was last shown with. Nothing for a model it was never shown on this page. */
+  argsOn(key: string | null): unknown {
+    return key === null ? this.lastArgs : this.argsByFile.get(key);
+  }
+
+  /**
+   * It is open on the model `key`, and waits for a model no more; a panel
+   * that waited carries what it was last shown with to the model. Whether
+   * its memory changed.
+   */
+  tie(key: string): boolean {
+    if (!this.memory.open && this.memory.files.includes(key)) {
+      return false;
+    }
+    if (!this.argsByFile.has(key)) {
+      this.argsByFile.set(key, this.lastArgs);
+    }
+    const files = this.memory.files.includes(key) ? this.memory.files : [...this.memory.files, key];
+    this.memory = { ...this.memory, open: false, files };
+    return true;
+  }
+
+  /** It is closed on the model `key` (null: none). Whether its memory changed. */
+  forget(key: string | null): boolean {
+    if (key === null || !this.memory.files.includes(key)) {
+      return false;
+    }
+    this.argsByFile.delete(key);
+    this.memory = { ...this.memory, files: this.memory.files.filter(file => file !== key) };
+    return true;
+  }
+
+  /** The model `from` is at `to` now: open on it there, shown what it was shown. Whether its memory changed. */
+  moveFile(from: string, to: string): boolean {
+    const held = this.memory.files.includes(from);
+    if (!held && !this.dropped.delete(from)) {
+      return false;
+    }
+    if (this.argsByFile.has(from)) {
+      this.argsByFile.set(to, this.argsByFile.get(from));
+      this.argsByFile.delete(from);
+    }
+    const files = this.memory.files.filter(file => file !== from && file !== to);
+    this.memory = { ...this.memory, files: [...files, to] };
+    return true;
+  }
+
+  /** The model `key` was deleted: it is no longer remembered, and kept in mind for the page's life. Whether its memory changed. */
+  dropFile(key: string): boolean {
+    if (!this.memory.files.includes(key)) {
+      return false;
+    }
+    this.dropped.add(key);
+    this.memory = { ...this.memory, files: this.memory.files.filter(file => file !== key) };
+    return true;
+  }
+
+  /**
+   * The model `key` is back on disk: open on it again if a deletion took it
+   * this page's life, unless `taken` (another panel is open on it now).
+   * Whether its memory changed.
+   */
+  undropFile(key: string, taken: boolean): boolean {
+    if (!this.dropped.delete(key) || taken || this.memory.files.includes(key)) {
+      return false;
+    }
+    this.memory = { ...this.memory, files: [...this.memory.files, key] };
+    return true;
   }
 
   get surface(): PanelFrame {

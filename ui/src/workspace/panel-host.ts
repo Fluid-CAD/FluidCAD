@@ -4,9 +4,13 @@ import type { RailPanelButton } from '../ui/panel-rail';
 import type { CommandHandle, CommandRegistry, CommandSpec } from './commands';
 import { PanelFrame } from './panel-frame';
 import type {
-  PanelCommandSpec, PanelContext, PanelData, PanelHandle, PanelInstance, PanelLauncher, PanelModule, PanelOutputs, PanelPickRequest,
-  PanelDocumentArgs, PanelPickSession, PanelSceneKind, PanelSceneRender, PanelSelection, PanelSession, PanelSlot, PanelSpec,
+  PanelCommandSpec, PanelContext, PanelData, PanelHandle, PanelInstance, PanelLauncher, PanelModelRequest, PanelModels, PanelModule, PanelOutputs,
+  PanelPickRequest, PanelDocumentArgs, PanelPickSession, PanelSceneKind, PanelSceneRender, PanelSelection, PanelSession, PanelSlot,
+  PanelSpec,
 } from './panel';
+import type {
+  ModelBuild, ModelBuildOptions, ModelBuildParameters, ModelBuildRefused, ModelBuildRequest, ModelBuilds, ModelPictureOptions,
+} from './model-builds';
 import type { SceneObjectRender } from '../types';
 
 /**
@@ -77,6 +81,15 @@ export type PanelHostEnv = {
    * nothing rendered.
    */
   query?: PanelData['query'];
+  /**
+   * The page's off-screen model builds ({@link PanelContext.models}): one
+   * {@link ModelBuilds} for the page, shared by every panel, first-party
+   * and framed alike. The host names the model on screen for a panel that
+   * names none ({@link filePath}, built with `base: 'session'`), a named
+   * one is built with `base: 'literals'` (D28), and each panel's builds are
+   * released when it goes. Absent, every build is refused.
+   */
+  models?: Pick<ModelBuilds, 'build' | 'picture' | 'parameters' | 'query' | 'release'>;
   /**
    * How the panels open the page's Export dialog on one of the engine's
    * outputs ({@link PanelContext.outputs}). Absent, opening one does nothing.
@@ -732,6 +745,98 @@ export class PanelHost {
     return this.env.query<T>(id, args, signal);
   }
 
+  /**
+   * @internal A panel's off-screen build: the model it names, from its own
+   * values (`literals`), or the model on screen, from what is on screen
+   * (`session`), with the panel's values on top (D28). The build is the
+   * panel's: released with it. Refused at once, with no request, on a page
+   * that lends no builds, for a panel that is gone, and for the model on
+   * screen while none is.
+   */
+  buildModel(entry: HostedPanel, request: PanelModelRequest, options: ModelBuildOptions = {}): ModelBuild {
+    const models = this.env.models;
+    if (!models || !this.entries.includes(entry)) {
+      return PanelHost.refusedModel(request.model?.path ?? '', 'This page builds no models off screen.');
+    }
+    const onScreen = this.env.filePath ? this.env.filePath() : this.sceneFile;
+    if (!request.model && !onScreen) {
+      return PanelHost.refusedModel('', 'No model is on screen to build.');
+    }
+    const target: Pick<ModelBuildRequest, 'file' | 'exportName' | 'base'> = request.model
+      ? {
+        file: request.model.path,
+        ...(request.model.exportName !== undefined ? { exportName: request.model.exportName } : {}),
+        base: 'literals',
+      }
+      : { file: onScreen!, base: 'session' };
+    const build = models.build({
+      ...target,
+      ...(request.params !== undefined ? { params: request.params } : {}),
+      ...(request.configuration !== undefined ? { configuration: request.configuration } : {}),
+      ...(request.queries !== undefined ? { queries: request.queries } : {}),
+    }, options);
+    entry.models.set(build, entry.hold(() => models.release(build)));
+    return build;
+  }
+
+  /** @internal A panel lets one of its builds go; another panel's, or one already gone, is left alone. */
+  releaseModel(entry: HostedPanel, build: ModelBuild): void {
+    const release = entry.models.get(build);
+    if (release) {
+      entry.models.delete(build);
+      release();
+    }
+  }
+
+  /** @internal The picture of one of a panel's builds. */
+  async modelPicture(entry: HostedPanel, build: ModelBuild, options: ModelPictureOptions | undefined, signal: AbortSignal | undefined): Promise<string | null> {
+    return this.modelsOf(entry, build).picture(build, options, signal);
+  }
+
+  /** @internal The parameters of one of a panel's builds. */
+  async modelParameters(entry: HostedPanel, build: ModelBuild): Promise<ModelBuildParameters | null> {
+    return this.modelsOf(entry, build).parameters(build);
+  }
+
+  /** @internal A provider's answer about one of a panel's builds. */
+  async modelQuery<T>(entry: HostedPanel, build: ModelBuild, id: string, args: unknown, signal: AbortSignal | undefined): Promise<T | null> {
+    return this.modelsOf(entry, build).query<T>(build, id, args, signal);
+  }
+
+  /** The page's builds, for a build `entry` holds; throws for any other. */
+  private modelsOf(entry: HostedPanel, build: ModelBuild): NonNullable<PanelHostEnv['models']> {
+    const models = this.env.models;
+    if (!models || !entry.models.has(build)) {
+      throw new Error('This model build is not this panel\'s: it was released, or it was never built for it.');
+    }
+    return models;
+  }
+
+  /**
+   * The models of a panel context no page builds for (the read-only
+   * viewer's standalone animate bar): every build refused at once, every
+   * other call rejecting as for a build that is not the panel's.
+   */
+  static readonly NO_MODELS: PanelModels = {
+    build: request => PanelHost.refusedModel(request.model?.path ?? '', 'This page builds no models off screen.'),
+    picture: async () => {
+      throw new Error('This page builds no models off screen.');
+    },
+    parameters: async () => {
+      throw new Error('This page builds no models off screen.');
+    },
+    query: async () => {
+      throw new Error('This page builds no models off screen.');
+    },
+    release: () => {},
+  };
+
+  /** A build refused before any request: the handle a panel is answered with, already settled and released. */
+  private static refusedModel(file: string, message: string): ModelBuild {
+    const outcome: ModelBuildRefused = { state: 'refused', status: 0, message };
+    return { id: 0, request: { file }, outcome, built: Promise.resolve(outcome), released: true };
+  }
+
   /** @internal A panel's output, handed to the page's Export dialog as it was asked; nothing from a panel that is gone. */
   openOutput(entry: HostedPanel, id: string, args: Record<string, unknown> | undefined): void {
     if (this.entries.includes(entry)) {
@@ -1333,6 +1438,8 @@ class HostedPanel implements PanelHandle {
   private readonly dropped = new Set<string>();
   /** What the panel subscribed to on the page, dropped with it. */
   private readonly held = new Set<() => void>();
+  /** The models built off screen for it, each with what releases it ({@link PanelHost.buildModel}). */
+  readonly models = new Map<ModelBuild, () => void>();
 
   constructor(
     private readonly host: PanelHost,
@@ -1388,6 +1495,7 @@ class HostedPanel implements PanelHandle {
       unsubscribe();
     }
     this.held.clear();
+    this.models.clear();
     this.sessions.clear();
     this.argsByFile.clear();
     this.dropped.clear();
@@ -1561,7 +1669,16 @@ class HostedPanel implements PanelHandle {
         clear: () => host.clearSelection(),
       },
       data: {
-        query: <T>(id: string, args?: unknown, signal?: AbortSignal) => host.query<T>(id, args, signal),
+        query: <T>(id: string, args?: unknown, signal?: AbortSignal, options?: { model?: ModelBuild }) => (options?.model
+          ? host.modelQuery<T>(entry, options.model, id, args, signal)
+          : host.query<T>(id, args, signal)),
+      },
+      models: {
+        build: (request, options) => host.buildModel(entry, request, options),
+        picture: (model, options, signal) => host.modelPicture(entry, model, options, signal),
+        parameters: model => host.modelParameters(entry, model),
+        query: <T>(model: ModelBuild, id: string, args?: unknown, signal?: AbortSignal) => host.modelQuery<T>(entry, model, id, args, signal),
+        release: model => host.releaseModel(entry, model),
       },
       outputs: {
         open: (id, args) => host.openOutput(entry, id, args),

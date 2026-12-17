@@ -410,7 +410,7 @@ class HubRefusal {
       return { status, body: HubRefusal.body(err.message, err.code) };
     }
     if (err instanceof PackagePinError) {
-      const status = err.code === 'version-change' || err.code === 'integrity-mismatch' ? 409 : 400;
+      const status = err.conflict ? 409 : 400;
       return { status, body: HubRefusal.body(err.message, err.code) };
     }
     if (err instanceof HubConfigError) {

@@ -22,6 +22,7 @@ type Panel = {
   state: { get(key: string, fallback?: unknown): any; set(key: string, value: unknown): Promise<any> };
   session: { get(key: string, fallback?: unknown): any; set(key: string, value: unknown): Promise<any> };
   command(id: string): { set(look: { pressed?: boolean; hidden?: boolean }): Promise<any> };
+  document: { read(): Promise<{ text: string }>; write(text: string): Promise<any> };
   theme: any;
   layout: any;
 };
@@ -302,6 +303,23 @@ describe('panel-client.js', () => {
     ]);
     expect(panel.state.get('fold', null)).toBe(false);
     expect(panel.session.get('zoom', null)).toBe(3);
+  });
+
+  it('reads and writes the document whose tab opened the panel, naming no file', async () => {
+    const panel = page.fluidcad!.panel;
+    tell(init({ show: { args: { document: 'cuts/a.job.json', subject: 'parts/bracket.part.js' } } }));
+    const read = panel.document.read();
+    const written = panel.document.write('{"model":"parts/plate.part.js"}');
+    await settle();
+    expect(requests().map(({ method, params }) => ({ method, params }))).toEqual([
+      { method: 'document.read', params: undefined },
+      { method: 'document.write', params: { text: '{"model":"parts/plate.part.js"}' } },
+    ]);
+    const [one, two] = requests();
+    tell(envelope({ type: 'response', id: one.id, ok: true, result: { text: '{}' } }));
+    tell(envelope({ type: 'response', id: two.id, ok: false, error: { code: 'failed', message: 'This panel was not opened on a document.' } }));
+    await expect(read).resolves.toEqual({ text: '{}' });
+    await expect(written).rejects.toMatchObject({ code: 'failed' });
   });
 
   it('opened on its own, with no parent, posts nothing and refuses requests', async () => {

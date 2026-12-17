@@ -190,6 +190,54 @@ describe('POST /api/packages/install', () => {
   });
 });
 
+describe('a package that opens a suffix a pinned package opens (WP 4.3)', () => {
+  /** An archive of `name` whose split panel opens `.job.json` files. */
+  function job(name: string, version = '0.1.0') {
+    const files = { ...ArchiveFixture.defaultFiles(), 'ui/sheets.html': '<!doctype html>\n' };
+    return inspect({
+      name,
+      version,
+      files,
+      manifest: {
+        panels: [{ id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html', slot: 'split' }],
+        documents: [{ id: 'job', suffix: '.job.json', title: 'Nesting job', panel: 'sheets', subject: 'field' }],
+        panelApi: 1,
+      },
+    });
+  }
+
+  it('installs it into the library, refuses to pin it with a 409 naming both, leaves the project as it was, and tells what changed only on success', async () => {
+    let changes = 0;
+    const app = express();
+    app.use(express.json());
+    app.use('/api', createPackagesRouter({ workspacePath: project, onChanged: () => { changes += 1; } }));
+    const server = http.createServer(app);
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+
+    const kit = await job('@acme/kit');
+    expect((await postJson(`${base}/packages/install`, { token: kit.body.token, target: 'library', pin: true })).body.pin).toBe('pinned');
+    const nest = await job('@bea/nest');
+    const intoLibrary = await postJson(`${base}/packages/install`, { token: nest.body.token, target: 'library' });
+    expect(intoLibrary.status).toBe(200);
+    expect(changes).toBe(2);
+    const config = fs.readFileSync(path.join(project, 'fluidcad.json'), 'utf8');
+
+    const newer = await job('@bea/nest', '0.2.0');
+    const refused = await postJson(`${base}/packages/install`, { token: newer.body.token, target: 'library', pin: true });
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('document-suffix');
+    expect(refused.body.error).toContain('@bea/nest opens .job.json files (Nesting job), and @acme/kit, which this project uses, already opens them');
+    expect(fs.readFileSync(path.join(project, 'fluidcad.json'), 'utf8')).toBe(config);
+    expect(fs.existsSync(path.join(library, '@bea', 'nest', '0.2.0'))).toBe(false);
+    const copied = await postJson(`${base}/packages/copy`, { name: '@bea/nest', version: '0.1.0', to: 'project' });
+    expect(copied.status).toBe(200);
+    expect(readProjectConfig(project).dependencies).toEqual({ '@acme/kit': { version: '0.1.0', integrity: kit.body.integrity } });
+    expect(changes).toBe(3);
+  });
+});
+
 describe('GET, copy and DELETE', () => {
   it('lists both roots and the pins with where each is installed', async () => {
     const base = await serve(project);

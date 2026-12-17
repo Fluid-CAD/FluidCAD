@@ -76,6 +76,8 @@ let rail: PanelRail;
 let host: PanelHost;
 let contributed: ContributedPanels;
 let quickFind: ReturnType<typeof vi.fn<() => void>>;
+/** The documents the panels read and wrote through the page, and how often the catalog was put on the page. */
+let documents: { reads: string[]; writes: { absPath: string; text: string }[]; applied: number };
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 const MEMORY_KEY = 'fluidcad.panel:@acme/nest:sheets:/ws';
@@ -133,6 +135,16 @@ function build(): void {
     sceneFacts: () => page.facts,
     openOutput: (id, args) => void page.outputs.push({ id, args }),
     toolbar: new PackageToolbar(navbar, registry),
+    documents: {
+      read: async (absPath) => {
+        documents.reads.push(absPath);
+        return '{}';
+      },
+      write: async (absPath, text) => void documents.writes.push({ absPath, text }),
+    },
+    onApplied: () => {
+      documents.applied += 1;
+    },
   });
 }
 
@@ -149,6 +161,7 @@ beforeEach(() => {
   localStorage.clear();
   page = { kind: 'part', facts: ['sheetMetal'], outputs: [] };
   catalog = { panels: [sheetsPanel()], commands: [nestCommand()] };
+  documents = { reads: [], writes: [], applied: 0 };
   build();
 });
 
@@ -558,5 +571,46 @@ describe('the host', () => {
     page.open();
     expect(panelOf()!.isOpen).toBe(false);
     expect(railButton()!.getAttribute('aria-pressed')).toBe('false');
+  });
+});
+
+describe('a package\'s panel a document opens (WP 4.3)', () => {
+  const REPORT_PANEL = (): PanelCatalogEntry => ({
+    id: '@acme/nest:report', title: 'Cut report', entry: 'ui/report.html', slot: 'full', package: NEST, permissions: [],
+  });
+
+  it('a full panel, registered under its keyed id, is opened by its document\'s tab; a command that names it stays off', async () => {
+    catalog = {
+      panels: [sheetsPanel(), REPORT_PANEL()],
+      commands: [nestCommand({ id: '@acme/nest:report', title: 'Open the report', run: { panel: '@acme/nest:report' }, toolbar: undefined, shortcut: undefined })],
+    };
+    await refresh();
+    expect(documents.applied).toBe(1);
+    const report = contributed.panel('@acme/nest:report')!;
+    expect(registry.get('panel:@acme/nest:report')).toBeUndefined();
+    expect(registry.get('command:@acme/nest:report')!.blocked).toBe('Cut report opens with a document of its kind.');
+    const args = { document: 'cuts/a.report.js', subject: null };
+    expect(host.openForDocument({ panel: '@acme/nest:report', subject: 'none' }, '/ws/cuts/a.report.js', args)).toBe(true);
+    expect(report.isOpen).toBe(true);
+    expect(report.surface.root.querySelector('[data-ref="frame"]')!.getAttribute('src')).toBe('api/package-ui/@acme/nest/0.3.0/report.html');
+    host.leaveDocument();
+    expect(report.isOpen).toBe(false);
+  });
+
+  it('a split panel keeps its launcher, and its document\'s tab opens it beside the model on the document, which its frame reads through the page', async () => {
+    await refresh();
+    const panel = panelOf()!;
+    expect(host.openForDocument({ panel: '@acme/nest:sheets', subject: 'field' }, '/ws/cuts/a.job.json', { document: 'cuts/a.job.json', subject: 'a.part.js' })).toBe(false);
+    expect(panel.isOpen).toBe(true);
+    expect(launcher()!.pressed).toBe(true);
+    expect(panel.instance.frame).not.toBeNull();
+    // The launcher closes it while the document holds it, and opens it again on the document.
+    launcher()!.run();
+    expect(panel.isOpen).toBe(false);
+    launcher()!.run();
+    expect(panel.isOpen).toBe(true);
+    host.leaveDocument();
+    expect(panel.isOpen).toBe(false);
+    expect(localStorage.getItem(MEMORY_KEY)).toBeNull();
   });
 });

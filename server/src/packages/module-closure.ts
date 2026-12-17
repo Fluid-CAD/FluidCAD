@@ -142,6 +142,24 @@ export class ModuleClosure {
     return importers;
   }
 
+  /**
+   * The modules `rel` (a path {@link files} lists) imports itself, in the
+   * order its source names them, as workspace-relative paths, each once. An
+   * import left external (`fluidcad/*`, or one a plugin left out) is not
+   * listed.
+   */
+  importsOf(rel: string): string[] {
+    const input = Object.entries(this.metafile.inputs).find(([name]) => !this.isWrapper(name) && normalizePath(name) === rel);
+    const out: string[] = [];
+    for (const imported of input?.[1].imports ?? []) {
+      const path = normalizePath(imported.path);
+      if (!imported.external && !out.includes(path)) {
+        out.push(path);
+      }
+    }
+    return out;
+  }
+
   // The virtual wrapper lists itself under its sourcefile name.
   private isWrapper(input: string): boolean {
     return input === this.wrapperName || input === '<stdin>';

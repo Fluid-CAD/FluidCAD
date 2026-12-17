@@ -25,6 +25,12 @@ export type PackagesRouterOptions = {
    * is (the tests that never reach a hub).
    */
   releases?: HubReleases;
+  /**
+   * A package was installed, copied or removed, or a pin written: what the
+   * server derives from the installed packages follows (the packages'
+   * kinds of document).
+   */
+  onChanged?(): void;
 };
 
 /**
@@ -88,6 +94,7 @@ export function createPackagesRouter(options: PackagesRouterOptions): Router {
     }
     try {
       res.json(await ProjectPackages.installInspected({ token, target, project, replace: replace === true, pin: pin === true, upgrade: upgrade === true }));
+      options.onChanged?.();
     } catch (err) {
       PackageRefusal.send(res, err);
     }
@@ -222,6 +229,7 @@ export function createPackagesRouter(options: PackagesRouterOptions): Router {
     }
     try {
       res.json(await PackageInstaller.copy(name, version, to, project));
+      options.onChanged?.();
     } catch (err) {
       PackageRefusal.send(res, err);
     }
@@ -238,6 +246,7 @@ export function createPackagesRouter(options: PackagesRouterOptions): Router {
         LibraryMove.dismiss();
       }
       res.json(copied);
+      options.onChanged?.();
     } catch (err) {
       PackageRefusal.send(res, err);
     }
@@ -262,6 +271,7 @@ export function createPackagesRouter(options: PackagesRouterOptions): Router {
     }
     try {
       res.json(ProjectPackages.remove(name, version, target, project));
+      options.onChanged?.();
     } catch (err) {
       PackageRefusal.send(res, err);
     }
@@ -299,7 +309,7 @@ class PackageRefusal {
       return err.code === 'conflict' || err.code === 'not-a-package-folder' ? 409 : 400;
     }
     if (err instanceof PackagePinError) {
-      return err.code === 'version-change' || err.code === 'integrity-mismatch' ? 409 : 400;
+      return err.conflict ? 409 : 400;
     }
     return null;
   }

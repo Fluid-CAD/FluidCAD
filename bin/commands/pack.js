@@ -15,7 +15,7 @@ import { readPackageVersion } from '../lib/workspace.js';
  * Nothing in the workspace is written but the archive.
  *
  * `--json` prints one JSON object instead of the summary: the archive's
- * identity and path, its contents by folder, its doc pages and its panels
+ * identity and path, its contents by folder, its doc pages, its panels and its kinds of document
  * (`PackageLayout.contentsOf`, what the MCP `pack` tool returns as
  * `contents`), and the pack's `warnings`. A refusal prints
  * `{ "error", "code" }` and exits 1.
@@ -98,7 +98,7 @@ async function quietly(fn) {
   }
 }
 
-/** The summary, folder by folder: the feature ids, the parts and assemblies by export name, then the doc pages and the panels by id. */
+/** The summary, folder by folder: the feature ids, the parts and assemblies by export name, then the doc pages, the panels by id and the kinds of document by suffix. */
 function printSummary(manifest, contents, outPath, bytes) {
   console.log(`Packed ${manifest.name} ${manifest.version} → ${outPath}`);
   const rows = [
@@ -111,6 +111,9 @@ function printSummary(manifest, contents, outPath, bytes) {
   }
   if (contents.panels.length > 0) {
     rows.push(['ui/', count(contents.panels.length, 'panel'), contents.panels.map((panel) => panel.id)]);
+  }
+  if (contents.documents && contents.documents.length > 0) {
+    rows.push(['documents', count(contents.documents.length, 'kind'), contents.documents.map((document) => document.suffix)]);
   }
   for (const [folder, counted, names] of rows) {
     console.log(`  ${folder.padEnd(12)}${counted}${names.length ? `: ${names.join(', ')}` : ''}`);

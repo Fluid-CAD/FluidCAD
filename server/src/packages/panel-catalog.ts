@@ -6,6 +6,7 @@ import {
   PackageContributions,
   type PackageCommand,
   type PackageContributionSet,
+  type PackageDocument,
   type PackagePanel,
   type PackagePermission,
 } from './package-contributions.ts';
@@ -57,6 +58,23 @@ export type PanelPages = {
   /** The package paths it ships, from its manifest; null for the workspace, which ships what `ui/` holds. */
   files: readonly string[] | null;
   /** Why the package can't be used here; its pages are then not served. */
+  problem?: string;
+};
+
+/**
+ * A kind of document a package of the catalog declares, as the file kinds
+ * registry takes it (`PackageFileKinds`): the declaration, its package, and
+ * where the package's files are.
+ */
+export type CatalogDocument = {
+  /** The package's name, which keys the kind and the panel it opens. */
+  name: string;
+  /** As on every entry of the catalog: null for the open workspace's own package. */
+  package: PackageRef | null;
+  document: PackageDocument;
+  /** The directory `ui/` sits in: the installed package, or the workspace. */
+  directory: string;
+  /** Why the panel the document opens can't open here: the package's problem, or its panels'. */
   problem?: string;
 };
 
@@ -189,6 +207,36 @@ export class PanelCatalog {
       files: contributor.files,
       ...(contributor.problem !== undefined ? { problem: contributor.problem } : {}),
     };
+  }
+
+  /**
+   * The kinds of document the packages of the catalog declare: the pins'
+   * first, then the workspace's own, then the library's packages the
+   * project does not pin, each package's in its declaration order. The
+   * first to declare a suffix keeps it (`PackageFileKinds`), so a package
+   * that is only in the library never takes a suffix the project chose: one
+   * it pins, or one its own package declares.
+   */
+  static documents(project: string | null, resolver?: PackageResolver): CatalogDocument[] {
+    const rank = (contributor: Contributor): number => (contributor.package === null ? 1 : contributor.package.availability === 'library' ? 2 : 0);
+    const contributors = PanelCatalog.contributors(project, resolver);
+    const ordered = contributors.map((contributor, index) => ({ contributor, index }))
+      .sort((a, b) => rank(a.contributor) - rank(b.contributor) || a.index - b.index)
+      .map(({ contributor }) => contributor);
+    const out: CatalogDocument[] = [];
+    for (const contributor of ordered) {
+      const problem = contributor.problem ?? contributor.panelProblem;
+      for (const document of contributor.contributions.documents ?? []) {
+        out.push({
+          name: contributor.name,
+          package: contributor.package,
+          document,
+          directory: contributor.directory,
+          ...(problem !== undefined ? { problem } : {}),
+        });
+      }
+    }
+    return out;
   }
 
   /** Why a package's panels stay off on this engine, while the rest of it works. */

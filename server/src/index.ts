@@ -44,6 +44,7 @@ import { createHostActionsRouter } from './routes/host-actions.ts';
 import { HubReleases } from './hub/hub-releases.ts';
 import { PackageInstaller } from './packages/package-installer.ts';
 import { PackageEditGuard } from './packages/package-edit-guard.ts';
+import { PackageFileKinds } from './packages/package-file-kinds.ts';
 import { PackagePins } from './packages/package-pins.ts';
 import { PackageRoots } from './packages/package-roots.ts';
 import { createShareRouter } from './routes/share.ts';
@@ -376,9 +377,16 @@ app.use('/api', createFilesRouter({
   workspacePath: WORKSPACE_PATH,
   openFile: (absPath) => processFile(absPath),
   closeFile: (absPath) => closeFile(absPath),
+  currentFile: () => currentFile,
   onWrite: (absPath, content) => pageWrites.record(absPath, content),
 }));
-app.use('/api', createFileKindsRouter());
+// The packages' kinds of document are brought up to date before the page
+// reads the kinds: a pin another process wrote, or a package installed into
+// the library, is seen then.
+app.use('/api', createFileKindsRouter({
+  sync: () => syncPackageFileKinds(),
+  refused: () => PackageFileKinds.refused(),
+}));
 app.use('/api', createEngineTypesRouter(PACKAGE_VERSION));
 app.use('/api', createEngineRouter(engineHealth, {
   exit: (code) => {
@@ -395,7 +403,12 @@ app.use('/api', createUnitRouter({
 }));
 app.use('/api', createPackRouter(fluidCadServer, WORKSPACE_PATH, PACKAGE_VERSION));
 app.use('/api', createPublishRouter({ workspacePath: WORKSPACE_PATH, engineVersion: PACKAGE_VERSION, engine: fluidCadServer }));
-app.use('/api', createPackagesRouter({ workspacePath: WORKSPACE_PATH, releases: new HubReleases({ engineVersion: PACKAGE_VERSION }) }));
+app.use('/api', createPackagesRouter({
+  workspacePath: WORKSPACE_PATH,
+  releases: new HubReleases({ engineVersion: PACKAGE_VERSION }),
+  // A package installed, copied or removed: the packages' kinds of document follow.
+  onChanged: () => syncPackageFileKinds(),
+}));
 app.use('/api', createHubRouter({
   workspacePath: WORKSPACE_PATH,
   engineVersion: PACKAGE_VERSION,
@@ -412,6 +425,7 @@ app.use('/api', createHubRouter({
     const config = `${normalizePath(WORKSPACE_PATH)}/${PROJECT_CONFIG_FILENAME}`;
     featureCatalog.noteFileChange(config);
     fluidCadServer.refreshEditorTypes();
+    syncPackageFileKinds();
     broadcastToUI({ type: 'features-changed', absPath: config });
   },
 }));
@@ -539,6 +553,20 @@ const renderInputChanges = new RenderInputChanges({
  * (a PART the assembly's mate dialog just wrote a connector into).
  */
 const pageWrites = new PageWriteLedger();
+
+/**
+ * The project's packages' kinds of document into the file kinds registry
+ * (`PackageFileKinds`): at start, and wherever the pins or the installed
+ * packages may have changed while the server runs.
+ */
+function syncPackageFileKinds(): void {
+  try {
+    PackageFileKinds.sync(WORKSPACE_PATH || null);
+  } catch (err) {
+    // Never out of a route or the watcher: the kinds stay as they were.
+    console.warn('FluidCAD: the packages\' document kinds could not be brought up to date:', err);
+  }
+}
 // A params file edited on disk under a buffer the server still holds for it.
 const paramsDiskEdits = new ParamsDiskEdits({
   getBuffer: (absPath) => fluidCadServer.getLiveBuffer(absPath),
@@ -1017,6 +1045,9 @@ process.on('message', (msg: any) => {
 // Start
 // ---------------------------------------------------------------------------
 
+// The project's packages' kinds of document are file kinds before the first request.
+syncPackageFileKinds();
+
 httpServer.listen(PORT, HOST, () => {
   const url = `http://localhost:${PORT}`;
   // Name the engine that is actually running, not just the port. A project can
@@ -1071,9 +1102,11 @@ httpServer.listen(PORT, HOST, () => {
         if (featureCatalog.noteFileChange(event.absPath)) {
           broadcastToUI({ type: 'features-changed', absPath: event.absPath });
         }
-        // The pins may have changed: tsserver's package types follow.
+        // The pins, or the workspace's own package block, may have changed:
+        // tsserver's package types and the packages' kinds of document follow.
         if (normalizePath(event.absPath) === `${normalizePath(WORKSPACE_PATH)}/${PROJECT_CONFIG_FILENAME}`) {
           fluidCadServer.refreshEditorTypes();
+          syncPackageFileKinds();
         }
         // A params file saved from outside first replaces the buffer a column
         // edit left for it; the catalog and the render below read that buffer.

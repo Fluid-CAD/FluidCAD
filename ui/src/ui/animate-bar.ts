@@ -402,6 +402,7 @@ export class StandaloneAnimateBar {
       get isOpen() {
         return frame.visible;
       },
+      document: null,
       close: () => this.shut(),
       state: { get: <T>(_key: string, fallback: T): T => fallback, set: () => {} },
       session: { get: <T>(_key: string, fallback: T): T => fallback, set: () => {} },

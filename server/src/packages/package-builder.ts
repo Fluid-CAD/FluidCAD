@@ -196,8 +196,8 @@ export async function packPackage(inputs: PackPackageInputs): Promise<PackPackag
  *    package's `minEngine` is no older than the first FluidCAD that speaks
  *    the SDK revision that added them (`SDK_MINOR_SINCE`), or than the
  *    packing engine when that one, older still, evaluated them.
- * 10. every page and icon the block's panels and commands name
- *    (`PackageContributions`) is a file under `ui/` that stays inside it
+ * 10. every page, icon and template the block's panels, commands and
+ *    documents name (`PackageContributions`) is a file under `ui/` that stays inside it
  *    once links are resolved, none under `ui/_fluidcad/`; and `ui/`, which
  *    ships whole at its workspace paths, holds nothing named `_fluidcad` in
  *    any case, a name that is FluidCAD's, and only the types a page loads
@@ -821,7 +821,7 @@ export class PackageBuilder {
     );
   }
 
-  /** What the block declares for the page; nothing for a package without panels or commands. */
+  /** What the block declares for the page; nothing for a package without panels, commands or documents. */
   private contributions(): PackageContributionSet {
     return this.info.contributions ?? { permissions: [], panels: [], commands: [] };
   }
@@ -1124,12 +1124,13 @@ export class PackageBuilder {
     }
     // Each key only when it holds something: a package that declares none
     // packs to the bytes it always did. The panel API goes with the panels.
-    const { permissions, panels, commands } = this.contributions();
+    const { permissions, panels, commands, documents = [] } = this.contributions();
     const contributed: Partial<PackageManifest> = {
       ...(panels.length > 0 ? { panelApi: PANEL_API_VERSION } : {}),
       ...(permissions.length > 0 ? { permissions } : {}),
       ...(panels.length > 0 ? { panels } : {}),
       ...(commands.length > 0 ? { commands } : {}),
+      ...(documents.length > 0 ? { documents } : {}),
     };
     return {
       manifestVersion: PackageLayout.MANIFEST_VERSION,

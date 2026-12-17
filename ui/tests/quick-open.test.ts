@@ -114,6 +114,26 @@ describe('QuickOpen create rows', () => {
   });
 });
 
+describe('QuickOpen create rows for a package\'s kind (WP 4.3)', () => {
+  it('offers a pinned package\'s data document with a template, keyed by its package, named by its title', async () => {
+    FileKinds.use([
+      ...FileKinds.CORE,
+      { id: '@acme/nest:job', suffix: '.job.json', role: 'document', title: 'Nesting job', panel: '@acme/nest:sheets', subject: 'field', template: true },
+      { id: '@acme/nest:report', suffix: '.report.js', role: 'document', title: 'Cut report', panel: '@acme/nest:report', subject: 'none', template: false },
+    ]);
+    try {
+      const { rows, handlers, enter, type } = await openWith([], 'plate');
+      expect(rows.at(-1)).toBe('Create nesting job "plate"plate.job.json');
+      expect(rows.some((row) => row.includes('report'))).toBe(false);
+      type('plate.job.json');
+      enter();
+      expect(handlers.onCreate).toHaveBeenCalledWith('plate.job.json');
+    } finally {
+      FileKinds.reset();
+    }
+  });
+});
+
 describe('QuickOpen pointer highlight', () => {
   const files = [entry('desk-box.assembly.js'), entry('desk-box.part.js')];
 

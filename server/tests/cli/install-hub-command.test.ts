@@ -261,7 +261,7 @@ describe('fluidcad install <@scope/name> from the hub', () => {
       '✓ Installed @acme/kit@0.1.0 into your library · 1 feature, 1 panel\n' +
         '  Panel: Cut sheets\n' +
         '  Its panel can read the model on screen: which file is open, the name and type of each feature, '
-        + 'and what FluidCAD and installed packages work out from it, such as flat patterns.\n' +
+        + 'its parameters, pictures of it, and what FluidCAD and installed packages work out from it, such as flat patterns.\n' +
         '  Its panel can see what you point at and select in the 3D view, clear the selection, '
         + 'light up faces and edges there, and ask you to click on the model to pick something.\n',
     );

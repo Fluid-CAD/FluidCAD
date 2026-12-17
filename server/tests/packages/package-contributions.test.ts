@@ -758,7 +758,7 @@ describe('PackageContributions: what a package\'s panels may do, as the user is 
   it('words each permission as what the panel\'s page may do, for one panel and for several', () => {
     expect(PackageContributions.permissionSentence('scene:read', 1)).toBe(
       'Its panel can read the model on screen: which file is open, the name and type of each feature, '
-        + 'and what FluidCAD and installed packages work out from it, such as flat patterns.');
+        + 'its parameters, pictures of it, and what FluidCAD and installed packages work out from it, such as flat patterns.');
     expect(PackageContributions.permissionSentence('selection', 2)).toBe(
       'Its panels can see what you point at and select in the 3D view, clear the selection, '
         + 'light up faces and edges there, and ask you to click on the model to pick something.');

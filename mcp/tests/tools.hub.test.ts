@@ -307,7 +307,7 @@ describe('PackageApi', () => {
     expect(api.panelAccess).toEqual(PackageContributions.accessOf({ permissions: ['selection', 'scene:read'], panels: [sheets] })!.lines);
     expect(api.panelAccess).toEqual([
       'Its panel can read the model on screen: which file is open, the name and type of each feature, '
-        + 'and what FluidCAD and installed packages work out from it, such as flat patterns.',
+        + 'its parameters, pictures of it, and what FluidCAD and installed packages work out from it, such as flat patterns.',
       'Its panel can see what you point at and select in the 3D view, clear the selection, '
         + 'light up faces and edges there, and ask you to click on the model to pick something.',
     ]);

@@ -1,4 +1,4 @@
-import type { FileKindInfo } from './editor-api';
+import type { FileKindInfo, FileKindRefusal } from './editor-api';
 
 /**
  * The kinds of workspace file, as the server's registry lists them
@@ -9,9 +9,11 @@ import type { FileKindInfo } from './editor-api';
  *
  * Fetched once, with the file tree, as the editor loads
  * (`fetchFileKinds`, handed in by the editor so this table holds no route of
- * its own). Until the answer lands — and against a server that predates the
- * route — the core kinds ({@link CORE}, the server's own) stand in, so a
- * params file opens as one from the first moment.
+ * its own), and again ({@link reload}) when the project's packages change:
+ * a package's kinds of document come and go with it. Until the answer lands
+ * — and against a server that predates the route — the core kinds
+ * ({@link CORE}, the server's own) stand in, so a params file opens as one
+ * from the first moment.
  */
 export class FileKinds {
   /** The kinds the server registers itself, as it serves them; a test keeps the two the same. */
@@ -24,23 +26,34 @@ export class FileKinds {
   ];
 
   private static kinds: readonly FileKindInfo[] = FileKinds.CORE;
+  private static refusals: readonly FileKindRefusal[] = [];
   private static loading: Promise<void> | null = null;
+  /** Counts the asks: only the last one's answer is taken. */
+  private static asked = 0;
 
   /**
    * Ask the server for its kinds through `fetchKinds` (`GET
    * /api/file-kinds`); every later call shares the first. A failed or
    * malformed answer keeps what is known: the core kinds.
    */
-  static load(fetchKinds: () => Promise<{ kinds: unknown }>): Promise<void> {
-    FileKinds.loading ??= Promise.resolve()
-      .then(fetchKinds)
-      .then(({ kinds }) => {
-        if (Array.isArray(kinds) && kinds.every(FileKinds.isKind)) {
-          FileKinds.kinds = kinds;
-        }
-      })
-      .catch(() => undefined);
+  static load(fetchKinds: () => Promise<{ kinds: unknown; refused?: unknown }>): Promise<void> {
+    FileKinds.loading ??= FileKinds.ask(fetchKinds);
     return FileKinds.loading;
+  }
+
+  /**
+   * Ask the server again, after the project's packages changed (a pin, an
+   * install, a removal, the workspace's own package block): a package's
+   * kinds of document come and go with it. A tab already open is read
+   * against the new table the next time it is activated. A failed or
+   * malformed answer keeps what is known. Resolves to whether the table
+   * changed.
+   */
+  static async reload(fetchKinds: () => Promise<{ kinds: unknown; refused?: unknown }>): Promise<boolean> {
+    const before = JSON.stringify(FileKinds.kinds);
+    FileKinds.loading = FileKinds.ask(fetchKinds);
+    await FileKinds.loading;
+    return JSON.stringify(FileKinds.kinds) !== before;
   }
 
   /** Use these kinds, as if the server had answered them (tests). */
@@ -51,7 +64,28 @@ export class FileKinds {
   /** Back to the core kinds, the server not asked yet (tests). */
   static reset(): void {
     FileKinds.kinds = FileKinds.CORE;
+    FileKinds.refusals = [];
     FileKinds.loading = null;
+  }
+
+  /** The packages' kinds of document the server leaves unused, each with why, as it last answered. */
+  static refused(): readonly FileKindRefusal[] {
+    return FileKinds.refusals;
+  }
+
+  /** One ask of the server: its answer is taken when it is the last ask and holds together. */
+  private static ask(fetchKinds: () => Promise<{ kinds: unknown; refused?: unknown }>): Promise<void> {
+    const ticket = ++FileKinds.asked;
+    return Promise.resolve()
+      .then(fetchKinds)
+      .then(({ kinds, refused }) => {
+        if (ticket !== FileKinds.asked || !Array.isArray(kinds) || !kinds.every(FileKinds.isKind)) {
+          return;
+        }
+        FileKinds.kinds = kinds;
+        FileKinds.refusals = Array.isArray(refused) ? refused.filter(FileKinds.isRefusal) : [];
+      })
+      .catch(() => undefined);
   }
 
   /** Every kind, in the server's order. */
@@ -90,6 +124,13 @@ export class FileKinds {
     return FileKinds.kinds.filter(kind => kind.template);
   }
 
+  private static isRefusal(value: unknown): value is FileKindRefusal {
+    const refusal = value as Partial<FileKindRefusal> | null;
+    return typeof refusal === 'object' && refusal !== null
+      && typeof refusal.id === 'string' && typeof refusal.suffix === 'string' && typeof refusal.title === 'string'
+      && typeof refusal.package === 'string' && typeof refusal.reason === 'string';
+  }
+
   private static isKind(value: unknown): value is FileKindInfo {
     const kind = value as Partial<FileKindInfo> | null;
     return typeof kind === 'object' && kind !== null
@@ -100,4 +141,4 @@ export class FileKinds {
   }
 }
 
-export type { FileKindInfo };
+export type { FileKindInfo, FileKindRefusal };

@@ -55,6 +55,8 @@
  * model.highlight  { entries: [{ shapeId, kind, index, instanceId?, color?, dim? }] } → none
  * model.pick       { hint } → { pick: 3 }
  * model.endPick    { pick } → none
+ * document.read    none → { text }: the file whose tab opened the panel
+ * document.write   { text } → none: that file's whole text, as the editor saves it
  *
  * show            { args }
  * layout          { stacked }
@@ -124,6 +126,13 @@ export const FRAME_MAX_HIGHLIGHTS = 2000;
 export const FRAME_HINT_MAX_CHARS = 200;
 /** What the page says to a frame in one answer or one event may be this long as JSON, in bytes; a longer one is not sent. */
 export const FRAME_MAX_OUT_BYTES = 32 * 1024 * 1024;
+/**
+ * The longest text `document.write` puts in a document, in UTF-8 bytes: the
+ * most the editor's files route reads back (`MAX_READ_BYTES` in
+ * `server/src/routes/files.ts`), so the editor and the panel can always open
+ * what the panel wrote.
+ */
+export const FRAME_MAX_DOCUMENT_BYTES = 8 * 1024 * 1024;
 
 /** What a package's panel may be allowed, beyond drawing in its own frame (plan 2.11, "Permissions"). */
 export type PanelPermission = 'scene:read' | 'selection';
@@ -131,8 +140,12 @@ export type PanelPermission = 'scene:read' | 'selection';
 /** Every permission a panel can hold. */
 export const PANEL_PERMISSIONS: readonly PanelPermission[] = ['scene:read', 'selection'];
 
-/** A row of {@link FRAME_METHODS} or {@link FRAME_EVENTS}: the permission it needs, null for none. */
-export type FrameGate = { permission: PanelPermission | null };
+/**
+ * A row of {@link FRAME_METHODS} or {@link FRAME_EVENTS}: the permission it
+ * needs, null for none; and for a method whose `params` may be longer than
+ * {@link FRAME_MAX_MESSAGE_BYTES}, how long they may be as JSON.
+ */
+export type FrameGate = { permission: PanelPermission | null; maxBytes?: number };
 
 /**
  * Every method a frame's `request` may name, with the permission it needs.
@@ -140,6 +153,12 @@ export type FrameGate = { permission: PanelPermission | null };
  * `unknown-method`, and a row whose permission the panel was not granted is
  * answered `denied` (`FramedPanel`, the only reader). No prototype, so a
  * name like `constructor` finds nothing.
+ *
+ * `document.read` and `document.write` need no permission: they reach only
+ * the one file whose tab opened the panel, and are refused for a panel no
+ * document opened. A document's text, escapes counted, may be twice
+ * {@link FRAME_MAX_DOCUMENT_BYTES} long as JSON; the handler holds the text
+ * itself to that.
  */
 export const FRAME_METHODS: Readonly<Record<string, FrameGate>> = Object.freeze(Object.assign(Object.create(null) as Record<string, FrameGate>, {
   'panel.close': { permission: null },
@@ -153,6 +172,8 @@ export const FRAME_METHODS: Readonly<Record<string, FrameGate>> = Object.freeze(
   'model.highlight': { permission: 'selection' },
   'model.pick': { permission: 'selection' },
   'model.endPick': { permission: 'selection' },
+  'document.read': { permission: null },
+  'document.write': { permission: null, maxBytes: 2 * FRAME_MAX_DOCUMENT_BYTES },
 } satisfies Record<string, FrameGate>));
 
 /**

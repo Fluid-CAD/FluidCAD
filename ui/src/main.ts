@@ -28,7 +28,10 @@ import { PublishDialog } from './ui/publish/publish-dialog';
 import { PublishState } from './ui/publish/publish-state';
 import { PanelRail } from './ui/panel-rail';
 import { DEFAULT_PARAMS_FILE, GlobalParamsPanel } from './ui/global-params-panel';
-import { listWorkspaceFiles, rawWorkspaceFileUrl } from './editor/editor-api';
+import {
+  fetchFileKinds, listWorkspaceFiles, openDocumentFile, rawWorkspaceFileUrl, readWorkspaceFile, writeWorkspaceFile,
+} from './editor/editor-api';
+import { FileKinds } from './editor/file-kinds';
 import { Navbar } from './ui/navbar';
 import { TOOLBAR_BTN_BASE, TOOLBAR_BTN_LABEL } from './ui/toolbar-styles';
 import { AssemblyToolbar } from './ui/assembly-toolbar';
@@ -77,6 +80,7 @@ import { FlatViewService } from './interactive/flat-view/flat-view-service';
 import { PanelHost } from './workspace/panel-host';
 import { commandRegistry } from './workspace/commands';
 import { ContributedPanels } from './workspace/contributed-panels';
+import { DocumentPanels } from './workspace/document-panels';
 import { PackageToolbar } from './workspace/package-toolbar';
 import type { PanelHandle } from './workspace/panel';
 import { TabFeatureService, type TabPlace } from './interactive/create-feature/tab-service';
@@ -224,13 +228,14 @@ function startEditorSurface(): void {
       onEditRefused: (message) => showToast(message),
       // A document's tab opens its kind's panel: one of the panel host's, in
       // the model's place — an `.html` file's page, shown however the tab was
-      // activated, its code beside it on a jump to it — or, a `*.params.js`
-      // file, the Parameters column, which is the page's own and opens only
-      // on a tab click or a quick-open pick. The host is told either way, so
-      // it leaves the last document. The page in the model's place makes its
-      // tab the one the workspace shows.
+      // activated, its code beside it on a jump to it — or beside the model
+      // the document is about, which the server renders first (a package's
+      // document); or, a `*.params.js` file, the Parameters column, which is
+      // the page's own and opens only on a tab click or a quick-open pick.
+      // The host is told either way, so it leaves the last document. The
+      // page in the model's place makes its tab the one the workspace shows.
       onOpenDocument: (absPath, kind, activation) => {
-        if (panelHost.openForDocument(kind, absPath)) {
+        if (documentPanels.open(absPath, kind)) {
           return true;
         }
         if (kind.panel === 'parameters' && activation.reveal === undefined) {
@@ -238,7 +243,7 @@ function startEditorSurface(): void {
         }
         return false;
       },
-      onLeaveDocument: () => panelHost.leaveDocument(),
+      onLeaveDocument: () => documentPanels.leave(),
       slot: leftSlot,
       occupant: editorOccupant,
       initialOpen: editorPaneOpenOnArrival || editorPreferences.open,
@@ -253,6 +258,8 @@ function startEditorSurface(): void {
     if (editorSceneFile) {
       editorSurface.setSceneFile(editorSceneFile);
     }
+    // The kinds came with the editor: a package's kind of document left unused is said now.
+    tellRefusedFileKinds();
     editorSurface.onSocketOpen();
     const queued = pendingEditorActions.splice(0);
     for (const action of queued) {
@@ -1150,12 +1157,43 @@ function packagesChanged(options: { fromHubPanel?: boolean } = {}): void {
   void packagesState.refresh();
   void featureCatalog.refresh();
   void contributedPanels.refresh();
+  void reloadFileKinds();
   if (generatedMenu.isLoaded) {
     void generatedMenu.refresh();
   }
   recompute();
   if (!options.fromHubPanel && hubPanel.isOpen()) {
     hubPanel.packagesChanged();
+  }
+}
+/**
+ * The kinds of file again (`FileKinds.reload`), when the packages or the
+ * pins may have changed: a package's kinds of document come and go with
+ * it, without a reload of the page. A tab already open is read against the
+ * new table the next time it is activated. Nothing before the editor loads,
+ * which reads them then.
+ */
+async function reloadFileKinds(): Promise<void> {
+  if (!editorSurface) {
+    return;
+  }
+  await FileKinds.reload(fetchFileKinds);
+  tellRefusedFileKinds();
+}
+/** The refusals of a package's kind of document already said on this page. */
+const toldFileKindRefusals = new Set<string>();
+/**
+ * Say once a page each kind of document a package declares that the server
+ * leaves unused, with why: another package opens files of its suffix, or
+ * its package can't be used here. The sentence is the server's.
+ */
+function tellRefusedFileKinds(): void {
+  for (const refusal of FileKinds.refused()) {
+    const key = `${refusal.id}\n${refusal.reason}`;
+    if (!toldFileKindRefusals.has(key)) {
+      toldFileKindRefusals.add(key);
+      showToast(refusal.reason);
+    }
   }
 }
 /** Whether this page shows a project (pins, the project install target); assumed until the first overview says. */
@@ -3309,8 +3347,33 @@ const contributedPanels = new ContributedPanels(panelHost, commandRegistry, {
   sceneFacts: () => sceneFacts,
   openOutput: (id, args) => exportDialog.showOutput(sceneExportTarget(), id, args),
   toolbar: new PackageToolbar(navbar, commandRegistry),
+  // A panel a document's tab opened reads and writes that file through the
+  // routes the editor uses: the editor's buffer and the file watcher see a
+  // write. A buffer with unsaved changes is the user's: the panel's write
+  // waits for it to be saved or undone.
+  documents: {
+    read: async (absPath) => (await readWorkspaceFile(absPath)).content,
+    write: async (absPath, text) => {
+      if (editorSurface?.models.isDirty(absPath)) {
+        throw new Error('The document has changes in the code editor that are not saved: save or undo them, then try again.');
+      }
+      await writeWorkspaceFile(absPath, text);
+    },
+  },
+  onApplied: () => documentPanels.panelsChanged(),
 });
 void contributedPanels.refresh();
+// A document's tab and its panel: the server finds and renders the model a
+// package's document is about, and the panel opens on the document beside it.
+const documentPanels = new DocumentPanels({
+  host: panelHost,
+  relativePath: (absPath) => ContributedPanels.relativeTo(editorSurface?.models.workspacePath ?? knownWorkspaceRoot, absPath),
+  openSubject: async (absPath) => {
+    const opened = await openDocumentFile(absPath);
+    return { document: opened.path, subject: opened.subject?.path ?? null };
+  },
+  isFramed: (panelId) => contributedPanels.panel(panelId) !== null,
+});
 sceneRenderedListeners.add(() => panelHost.handleSceneRendered(lastPartRender
   ? { rows: lastPartRender.result, filePath: lastPartRender.absPath, complete: lastPartRender.complete, activeRow: activeTimelineRow() }
   : undefined));
@@ -4877,8 +4940,10 @@ function connectWebSocket() {
         // and the generated definitions a feature or a pin may change.
         void featureCatalog.refresh({ changed: true });
         void packagesState.refresh();
-        // The panels and commands the pins and the workspace's own package declare.
+        // The panels and commands the pins and the workspace's own package
+        // declare, and the kinds of document they add.
         void contributedPanels.refresh();
+        void reloadFileKinds();
         if (generatedMenu.isLoaded) {
           void generatedMenu.refresh();
         }
@@ -4973,6 +5038,10 @@ function connectWebSocket() {
       case 'file-removed':
         // An edit made outside the page: an agent through MCP, a git checkout.
         void editorSurface?.onFileEvent(msg);
+        // The active document may name another model now.
+        if (msg.type === 'file-changed') {
+          documentPanels.fileChanged(msg.absPath);
+        }
         // A file's page on screen loads again, beside the model or in its tab.
         htmlPanel.instance.handleFileEvent(msg);
         htmlPagePanel.instance.handleFileEvent(msg);

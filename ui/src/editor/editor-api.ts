@@ -109,9 +109,25 @@ export type FileKindInfo = {
   template: boolean;
 };
 
-/** The kinds of file the workspace knows by suffix. */
-export function fetchFileKinds(): Promise<{ kinds: FileKindInfo[] }> {
+/**
+ * A package's kind of document the server does not use, and why: another
+ * package opens its suffix, or its package can't be used here.
+ */
+export type FileKindRefusal = { id: string; suffix: string; title: string; package: string; reason: string };
+
+/** The kinds of file the workspace knows by suffix, and the packages' kinds it leaves unused. */
+export function fetchFileKinds(): Promise<{ kinds: FileKindInfo[]; refused?: FileKindRefusal[] }> {
   return request('api/file-kinds');
+}
+
+/**
+ * Where a document's tab opens it: the server finds the model the document
+ * is about, its subject (`DocumentSubjects`), and renders it as the scene
+ * unless it is on screen already. `subject` is null when there is none: the
+ * scene stays as it is.
+ */
+export function openDocumentFile(path: string): Promise<{ success: boolean; path: string; absPath: string; subject: { path: string; absPath: string } | null }> {
+  return post('api/files/open', { path });
 }
 
 export function readWorkspaceFile(path: string): Promise<FileContents> {

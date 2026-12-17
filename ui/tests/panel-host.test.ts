@@ -1151,6 +1151,178 @@ describe('PanelHost', () => {
     expect(memoryOf('rig')).toBeNull();
   });
 
+  // A document about a model (WP 4.3): its kind's panel opens beside the
+  // model, in the split slot, while its tab is active; the model stays.
+  const JOB_PANEL: PanelSpec = { id: 'sheets', title: 'Sheets', slot: 'split' };
+  const JOB_DOC = { id: 'job', panel: 'sheets', subject: 'field' as const };
+  const JOB_ARGS = { document: 'a.job.json', subject: 'bracket.part.js' };
+
+  /** What the panel was last shown with. */
+  const lastShow = (calls: string[]) => calls.filter(call => call.startsWith('show')).at(-1);
+
+  /** The split panel with a launcher, as a package's split panel has one. */
+  function sheetsWithLauncher(host: PanelHost) {
+    const sheets = recorder();
+    const panel = host.register(JOB_PANEL, sheets.module);
+    const launcher = { onClick: undefined as (() => void) | undefined, setActive: vi.fn() };
+    panel.bindLauncher(launcher);
+    return { sheets, panel, launcher };
+  }
+
+  it('a document about a model opens its kind\'s split panel beside the model on the file, and leaving its tab closes it', async () => {
+    const { host } = mountHost();
+    const { sheets, panel, launcher } = sheetsWithLauncher(host);
+    await settle();
+    // Beside the model, not in its place: the tab does not become the one the workspace shows.
+    expect(host.openForDocument(JOB_DOC, '/ws/a.job.json', JOB_ARGS)).toBe(false);
+    expect(panel.isOpen).toBe(true);
+    expect(sheets.calls).toContain(`show ${JSON.stringify(JOB_ARGS)}`);
+    expect(scene.style.visibility).toBe('');
+    expect(cssVar('--fluidcad-scene-right')).not.toBe('');
+    expect(host.openElement('split')).toBe(panel.surface.root);
+    expect(launcher.setActive).toHaveBeenLastCalledWith(true);
+    expect(sheets.context().document).toBe('/ws/a.job.json');
+    expect(host.documentPath).toBe('/ws/a.job.json');
+    host.handleSceneRendered();
+    expect(panel.isOpen).toBe(true);
+    host.leaveDocument();
+    expect(panel.isOpen).toBe(false);
+    expect(sheets.context().document).toBeNull();
+    expect(host.documentPath).toBeNull();
+    expect(cssVar('--fluidcad-scene-right')).toBe('');
+    host.handleSceneRendered();
+    expect(panel.isOpen).toBe(false);
+    // A kind about no model does not open a split panel.
+    expect(host.openForDocument({ panel: 'sheets', subject: 'none' }, '/ws/b.job.json')).toBe(false);
+    expect(panel.isOpen).toBe(false);
+  });
+
+  it('another document\'s tab closes the panel, or tells it the new file when its kind opens the same panel', async () => {
+    const { host } = mountHost();
+    const { sheets, panel } = sheetsWithLauncher(host);
+    const report = host.register(REPORT, recorder().module);
+    await settle();
+    host.openForDocument(JOB_DOC, '/ws/a.job.json', JOB_ARGS);
+    host.openForDocument(JOB_DOC, '/ws/b.job.json', { document: 'b.job.json', subject: null });
+    expect(panel.isOpen).toBe(true);
+    expect(sheets.calls.filter(call => /^(show|hide)/.test(call))).toEqual([
+      `show ${JSON.stringify(JOB_ARGS)}`, 'show {"document":"b.job.json","subject":null}',
+    ]);
+    expect(sheets.context().document).toBe('/ws/b.job.json');
+    // A page in the model's place: the split panel goes, the page comes.
+    expect(host.openForDocument({ panel: 'report' }, '/ws/r.html')).toBe(true);
+    expect(panel.isOpen).toBe(false);
+    expect(report.isOpen).toBe(true);
+    expect(sheets.context().document).toBeNull();
+  });
+
+  it('closed by hand, it stays closed while its file stays active, through renders, and its tab activated again opens it', async () => {
+    const { host } = mountHost();
+    const { sheets, panel } = sheetsWithLauncher(host);
+    await settle();
+    host.openForDocument(JOB_DOC, '/ws/a.job.json', JOB_ARGS);
+    panel.surface.root.querySelector<HTMLButtonElement>('[data-ref="close"]')!.click();
+    expect(panel.isOpen).toBe(false);
+    host.handleSceneRendered();
+    host.handleSceneRendered({ rows: [], filePath: '/ws/bracket.part.js', complete: true });
+    expect(panel.isOpen).toBe(false);
+    // The model it names changes meanwhile: it is told when it opens, not opened for it.
+    host.updateDocument('/ws/a.job.json', { document: 'a.job.json', subject: 'plate.part.js' });
+    expect(panel.isOpen).toBe(false);
+    host.openForDocument(JOB_DOC, '/ws/a.job.json');
+    expect(panel.isOpen).toBe(true);
+    expect(lastShow(sheets.calls)).toBe('show {"document":"a.job.json","subject":"plate.part.js"}');
+    // Nothing of it remembered: it was the document's.
+    expect(memoryOf('sheets')).toBeNull();
+  });
+
+  it('tells the open panel when the document names another model, and nothing when it names the same', async () => {
+    const { host } = mountHost();
+    const { sheets } = sheetsWithLauncher(host);
+    await settle();
+    host.openForDocument(JOB_DOC, '/ws/a.job.json', JOB_ARGS);
+    const shows = () => sheets.calls.filter(call => call.startsWith('show')).length;
+    host.updateDocument('/ws/a.job.json', JOB_ARGS);
+    host.updateDocument('/ws/other.job.json', { document: 'other.job.json', subject: null });
+    expect(shows()).toBe(1);
+    host.updateDocument('/ws/a.job.json', { document: 'a.job.json', subject: null });
+    expect(shows()).toBe(2);
+    // Activated again with what it was told last: nothing new.
+    host.openForDocument(JOB_DOC, '/ws/a.job.json', { document: 'a.job.json', subject: null });
+    expect(shows()).toBe(2);
+  });
+
+  it('remembers nothing of a document\'s panel: a page loaded again opens it closed', async () => {
+    const first = mountHost();
+    sheetsWithLauncher(first.host);
+    await settle();
+    first.host.openForDocument(JOB_DOC, '/ws/a.job.json', JOB_ARGS);
+    first.host.handleSceneRendered();
+    expect(localStorage.getItem('fluidcad.panel:sheets:/ws')).toBeNull();
+    mountPage();
+    const second = mountHost();
+    const { panel } = sheetsWithLauncher(second.host);
+    await settle();
+    second.host.handleSceneRendered();
+    expect(panel.isOpen).toBe(false);
+  });
+
+  it('the launcher and the document open one panel and do not fight over it', async () => {
+    const { host } = mountHost();
+    const { sheets, panel, launcher } = sheetsWithLauncher(host);
+    await settle();
+
+    // The document holds it: the launcher closes it, and opens it again on the document.
+    host.openForDocument(JOB_DOC, '/ws/a.job.json', JOB_ARGS);
+    launcher.onClick!();
+    expect(panel.isOpen).toBe(false);
+    expect(launcher.setActive).toHaveBeenLastCalledWith(false);
+    host.handleSceneRendered();
+    expect(panel.isOpen).toBe(false);
+    launcher.onClick!();
+    expect(panel.isOpen).toBe(true);
+    expect(lastShow(sheets.calls)).toBe(`show ${JSON.stringify(JOB_ARGS)}`);
+    expect(sheets.context().document).toBe('/ws/a.job.json');
+    host.leaveDocument();
+    expect(panel.isOpen).toBe(false);
+    expect(memoryOf('sheets')).toBeNull();
+
+    // The user had it open: the document takes it, and leaving gives it back, open on no document.
+    launcher.onClick!();
+    expect(memoryOf('sheets')!.open).toBe(true);
+    host.openForDocument(JOB_DOC, '/ws/a.job.json', JOB_ARGS);
+    expect(lastShow(sheets.calls)).toBe(`show ${JSON.stringify(JOB_ARGS)}`);
+    host.leaveDocument();
+    expect(panel.isOpen).toBe(true);
+    expect(lastShow(sheets.calls)).toBe('show');
+    expect(sheets.context().document).toBeNull();
+    expect(memoryOf('sheets')!.open).toBe(true);
+
+    // Closed by hand while the document held it: the user closed it, and it stays closed after.
+    host.openForDocument(JOB_DOC, '/ws/a.job.json', JOB_ARGS);
+    panel.surface.root.querySelector<HTMLButtonElement>('[data-ref="close"]')!.click();
+    host.leaveDocument();
+    expect(panel.isOpen).toBe(false);
+    expect(memoryOf('sheets')!.open).toBe(false);
+    host.handleSceneRendered();
+    expect(panel.isOpen).toBe(false);
+  });
+
+  it('a split panel the user had open comes back when the document\'s panel that took its place goes', async () => {
+    const { host } = mountHost();
+    const steps = host.register(STEPS, recorder().module);
+    const { panel } = sheetsWithLauncher(host);
+    await settle();
+    steps.setOpen(true);
+    host.openForDocument(JOB_DOC, '/ws/a.job.json', JOB_ARGS);
+    expect(steps.isOpen).toBe(false);
+    expect(panel.isOpen).toBe(true);
+    expect(memoryOf('steps')!.open).toBe(true);
+    host.leaveDocument();
+    expect(panel.isOpen).toBe(false);
+    expect(steps.isOpen).toBe(true);
+  });
+
   it('the document\'s panel going away leaves the document, and the model comes back', async () => {
     const { host } = mountHost();
     const panel = host.register(REPORT, recorder().module);

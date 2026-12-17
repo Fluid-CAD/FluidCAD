@@ -10,6 +10,8 @@
 //   panel.state.get(key, fallback) / panel.state.set(key, value)      kept per workspace
 //   panel.session.get(key, fallback) / panel.session.set(key, value)  kept per model file, in memory
 //   panel.command(id).set({ pressed, hidden })
+//   panel.document.read()          a promise of { text }: the file whose tab opened the panel
+//   panel.document.write(text)     a promise; puts `text` in that file, as the editor saves it
 //   panel.theme, panel.layout      as last told
 //
 // The methods and events, and the permission each needs, are listed in
@@ -20,7 +22,10 @@
 // 'model.highlight', 'model.pick' and 'model.endPick', and hears 'selection',
 // 'hover', 'pick' and 'pick-cancelled'. The session values are those of the
 // model file on screen: when another file comes on screen the host says
-// 'session', and panel.session reads that file's from then on.
+// 'session', and panel.session reads that file's from then on. A panel a
+// document's tab opened (a file of a kind its package declares) is shown
+// { document, subject }, each a path from the workspace's root, and reads
+// and writes that one file with panel.document; any other panel is refused.
 //
 // What it says to the host, with postMessage:
 //
@@ -194,6 +199,14 @@
           return request('command.set', params);
         }
       };
+    },
+    document: {
+      read: function () {
+        return request('document.read');
+      },
+      write: function (text) {
+        return request('document.write', { text: text });
+      }
     },
     theme: null,
     layout: { stacked: false }

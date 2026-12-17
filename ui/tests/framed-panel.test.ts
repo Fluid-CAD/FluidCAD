@@ -4,7 +4,7 @@ import { ToolIndex } from '../src/ui/quick-find/tool-index';
 import { CommandRegistry } from '../src/workspace/commands';
 import {
   FRAME_API_VERSION, FRAME_CHANNEL, FRAME_EVENTS, FRAME_HELLO_TIMEOUT_MS, FRAME_HINT_MAX_CHARS, FRAME_MAX_ARGS_BYTES,
-  FRAME_MAX_HIGHLIGHTS, FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_PENDING, FRAME_MAX_REQUESTS_PER_SECOND, FRAME_MAX_STATE_BYTES,
+  FRAME_MAX_DOCUMENT_BYTES, FRAME_MAX_HIGHLIGHTS, FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_PENDING, FRAME_MAX_REQUESTS_PER_SECOND, FRAME_MAX_STATE_BYTES,
   FRAME_METHODS, FrameBridge, FrameJson, PANEL_PERMISSIONS, type FrameTheme, type PanelPermission,
 } from '../src/workspace/frame-bridge';
 import { FrameThemes } from '../src/workspace/frame-theme';
@@ -66,6 +66,10 @@ let page: {
   subscriptions: number;
   picksStarted: number;
   picksEnded: number;
+  /** The text of every document, by its absolute path; the reads and writes of them, in order. */
+  documents: Record<string, string>;
+  documentReads: string[];
+  documentWrites: { absPath: string; text: string }[];
 };
 /** How often the page was asked for anything of the model a permission covers. */
 const modelTouches = () => page.queries.length + page.draws.length + page.selectionReads + page.selectionClears
@@ -80,6 +84,8 @@ function forget(): void {
   page.subscriptions = 0;
   page.picksStarted = 0;
   page.picksEnded = 0;
+  page.documentReads = [];
+  page.documentWrites = [];
 }
 const pickHint = () => document.querySelector<HTMLElement>('[data-ref="panel-pick-hint"]');
 
@@ -97,11 +103,39 @@ function say(source: Window | null, data: unknown): void {
   window.dispatchEvent(new MessageEvent('message', { data, source }));
 }
 
+/** The document a tab opens the panel on, in the tests that open it so. */
+const JOB = '/ws/cuts/plate.job.json';
+/** How a package's panel is shown a document (`DocumentShowArgs`): paths from the workspace's root. */
+const JOB_ARGS = { document: 'cuts/plate.job.json', subject: 'parts/bracket.fluid.js' };
+
+/** The panel opened by a document's tab, as the page opens it: beside the model, shown where the document is. */
+function openOnDocument(absPath = JOB, args: unknown = JOB_ARGS): Window {
+  host.openForDocument({ panel: panel.spec.id, subject: 'field' }, absPath, args);
+  return listen();
+}
+
 /** Register the panel with what it was granted. */
-async function register(permissions: readonly PanelPermission[] = [], spec: PanelSpec = SHEETS): Promise<void> {
+async function register(permissions: readonly PanelPermission[] = [], spec: PanelSpec = SHEETS, options: { documents?: boolean } = {}): Promise<void> {
   panel = host.register(spec, FramedPanel.module({
     url: URL,
     permissions,
+    ...(options.documents === false ? {} : {
+      documents: {
+        read: async (absPath: string) => {
+          page.documentReads.push(absPath);
+          const text = page.documents[absPath];
+          if (text === undefined) {
+            throw new Error('The file is not there.');
+          }
+          return text;
+        },
+        write: async (absPath: string, text: string) => {
+          await settle();
+          page.documentWrites.push({ absPath, text });
+          page.documents[absPath] = text;
+        },
+      },
+    }),
     relativePath: absPath => (absPath.startsWith('/ws/') ? absPath.slice('/ws/'.length) : null),
     sceneKind: () => page.kind,
     sceneFacts: () => page.facts,
@@ -171,6 +205,7 @@ beforeEach(async () => {
   page = {
     file: '/ws/parts/bracket.fluid.js', kind: 'part', facts: ['sheetMetal'], selected: [], selectionListeners: [], answer: null,
     queries: [], outputs: [], draws: [], selectionReads: 0, selectionClears: 0, subscriptions: 0, picksStarted: 0, picksEnded: 0,
+    documents: { [JOB]: '{"model":"../parts/bracket.fluid.js"}' }, documentReads: [], documentWrites: [],
   };
   host = new PanelHost({
     container,
@@ -766,15 +801,19 @@ const GRANTS: PanelPermission[][] = PANEL_PERMISSIONS.reduce<PanelPermission[][]
 const nameOf = (grant: readonly PanelPermission[]) => (grant.length > 0 ? grant.join(' + ') : 'no permission');
 const escape = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
 
-/** A panel granted `grant`, open on a scene whose every part is marked, its frame greeted; the calls counted from here. */
-async function fresh(grant: readonly PanelPermission[]): Promise<{ own: Window; token: string }> {
+/**
+ * A panel granted `grant`, open on a scene whose every part is marked, its
+ * frame greeted; the calls counted from here. Opened by a document's tab
+ * when `onDocument`, else by its launcher.
+ */
+async function fresh(grant: readonly PanelPermission[], onDocument = false): Promise<{ own: Window; token: string }> {
   panel.dispose();
   page.file = RENDER.filePath;
   page.facts = ['SCENE-SECRET-fact'];
   page.answer = { flats: ['SCENE-SECRET-answer'] };
   page.selected = [{ shapeId: 'SELECTION-SECRET-selected', sub: { type: 'face', index: 4 } }];
   await register(grant);
-  const own = open();
+  const own = onDocument ? openOnDocument() : open();
   const token = hello(own);
   forget();
   return { own, token };
@@ -782,12 +821,14 @@ async function fresh(grant: readonly PanelPermission[]): Promise<{ own: Window; 
 
 /**
  * One case for every row of FRAME_METHODS: params the method takes, what to
- * do first, and how the test knows the call reached the page.
+ * do first, how the test knows the call reached the page, and whether the
+ * panel is to be opened by a document's tab for it.
  */
 const METHOD_CASES: Record<string, {
   params?: unknown;
   before?(own: Window, token: string): void;
   reached(): boolean;
+  onDocument?: true;
 }> = {
   'panel.close': { reached: () => !panel.isOpen },
   'command.set': { params: { id: 'grid', pressed: true }, reached: () => ref('grid').getAttribute('aria-pressed') === 'true' },
@@ -804,6 +845,8 @@ const METHOD_CASES: Record<string, {
     before: (own, token) => void request(own, token, 'model.pick', { hint: 'Click a face' }),
     reached: () => page.picksEnded === 1 && !host.isPicking,
   },
+  'document.read': { onDocument: true, reached: () => page.documentReads.length === 1 },
+  'document.write': { onDocument: true, params: { text: '{}' }, reached: () => page.documentWrites.length === 1 },
 };
 
 /** One case for every row of FRAME_EVENTS: what happens in the page that the event tells of. */
@@ -850,9 +893,10 @@ describe('FramedPanel: the permission table', () => {
       it(`${method}, with ${nameOf(grant)}: ${allowed ? 'reaches the page' : 'is denied, and the page is asked nothing'}`, async () => {
         const row = METHOD_CASES[method];
         expect(row, `no case for the method "${method}"`).toBeDefined();
-        const { own, token } = await fresh(grant);
+        const { own, token } = await fresh(grant, row.onDocument === true);
         row.before?.(own, token);
         const id = request(own, token, method, row.params);
+        await settle();
         await settle();
         const response = responseTo(id);
         if (allowed) {
@@ -1385,6 +1429,133 @@ describe('FramedPanel: the page\'s errors', () => {
   });
 });
 
+describe('FramedPanel: the document whose tab opened the panel', () => {
+  it('shows the frame where the document and its model are, from the workspace\'s root, never the absolute path', async () => {
+    const own = openOnDocument();
+    hello(own);
+    expect(sent[0].show).toEqual({ args: JOB_ARGS });
+    expect(JSON.stringify(sent)).not.toContain('/ws/');
+  });
+
+  it('reads the document\'s text, and writes it whole, through the page', async () => {
+    const own = openOnDocument();
+    const token = hello(own);
+    const read = request(own, token, 'document.read');
+    await settle();
+    expect(responseTo(read)).toEqual(envelope({ type: 'response', id: read, ok: true, result: { text: '{"model":"../parts/bracket.fluid.js"}' } }));
+    expect(page.documentReads).toEqual([JOB]);
+    const write = request(own, token, 'document.write', { text: '{"model":"../parts/plate.fluid.js"}' });
+    await settle();
+    await settle();
+    expect(responseTo(write)).toMatchObject({ ok: true });
+    expect(page.documentWrites).toEqual([{ absPath: JOB, text: '{"model":"../parts/plate.fluid.js"}' }]);
+    // The answers carried no path.
+    expect(JSON.stringify(sent)).not.toContain('/ws/');
+  });
+
+  it('writes one at a time, in the order the frame asked', async () => {
+    const own = openOnDocument();
+    const token = hello(own);
+    const ids = ['1', '2', '3'].map(text => request(own, token, 'document.write', { text }));
+    for (let i = 0; i < 6; i += 1) {
+      await settle();
+    }
+    expect(page.documentWrites.map(write => write.text)).toEqual(['1', '2', '3']);
+    expect(ids.map(id => responseTo(id).ok)).toEqual([true, true, true]);
+  });
+
+  it('refuses both for a panel its launcher opened, naming no file', async () => {
+    const own = open();
+    const token = hello(own);
+    const read = request(own, token, 'document.read');
+    const write = request(own, token, 'document.write', { text: 'x' });
+    await settle();
+    expect(responseTo(read).error).toEqual({ code: 'failed', message: 'document.read: this panel was not opened on a document.' });
+    expect(responseTo(write).error).toEqual({ code: 'failed', message: 'document.write: this panel was not opened on a document.' });
+    expect(page.documentReads).toEqual([]);
+    expect(page.documentWrites).toEqual([]);
+  });
+
+  it('refuses both on a page that lends no way to reach the document', async () => {
+    panel.dispose();
+    await register([], SHEETS, { documents: false });
+    const own = openOnDocument();
+    const token = hello(own);
+    const read = request(own, token, 'document.read');
+    await settle();
+    expect(responseTo(read).error).toEqual({ code: 'failed', message: 'document.read: this panel was not opened on a document.' });
+  });
+
+  it('refuses params that are not the text, and a text over the cap; a text longer than a request\'s usual cap is taken', async () => {
+    const own = openOnDocument();
+    const token = hello(own);
+    const cases = [undefined, null, 'text', { text: 7 }, { text: 'x', more: 1 }];
+    const ids = cases.map(params => request(own, token, 'document.write', params));
+    const tooLong = request(own, token, 'document.write', { text: 'é'.repeat(FRAME_MAX_DOCUMENT_BYTES / 2 + 1) });
+    const readWithParams = request(own, token, 'document.read', { path: '/etc/passwd' });
+    const long = request(own, token, 'document.write', { text: 'x'.repeat(FRAME_MAX_MESSAGE_BYTES + 10) });
+    for (let i = 0; i < 4; i += 1) {
+      await settle();
+    }
+    for (const id of ids) {
+      expect(responseTo(id).error.code).toBe('bad-params');
+    }
+    expect(responseTo(tooLong).error).toEqual({ code: 'bad-params', message: `document.write: "text" is at most ${FRAME_MAX_DOCUMENT_BYTES} bytes as UTF-8.` });
+    expect(responseTo(readWithParams).error).toEqual({ code: 'bad-params', message: 'document.read takes no params.' });
+    expect(responseTo(long)).toMatchObject({ ok: true });
+    expect(page.documentWrites.map(write => write.text.length)).toEqual([FRAME_MAX_MESSAGE_BYTES + 10]);
+    expect(page.documentReads).toEqual([]);
+  });
+
+  it('tells the frame why the page could not read or write', async () => {
+    page.documents = {};
+    const own = openOnDocument();
+    const token = hello(own);
+    const read = request(own, token, 'document.read');
+    await settle();
+    expect(responseTo(read).error).toEqual({ code: 'failed', message: 'The file is not there.' });
+  });
+
+  it('builds another frame for another document, whose reads reach that one; the first frame reaches nothing any more', async () => {
+    const first = openOnDocument();
+    const firstToken = hello(first);
+    const firstFrame = frame();
+    page.documents['/ws/cuts/other.job.json'] = '{}';
+    const second = openOnDocument('/ws/cuts/other.job.json', { document: 'cuts/other.job.json', subject: null });
+    expect(frame()).not.toBe(firstFrame);
+    const secondToken = hello(second);
+    expect(sent[0].show).toEqual({ args: { document: 'cuts/other.job.json', subject: null } });
+    request(first, firstToken, 'document.read');
+    const read = request(second, secondToken, 'document.read');
+    await settle();
+    expect(responseTo(read)).toMatchObject({ ok: true, result: { text: '{}' } });
+    expect(page.documentReads).toEqual(['/ws/cuts/other.job.json']);
+  });
+
+  it('the same document shown again tells the frame up, and builds none', async () => {
+    const own = openOnDocument();
+    hello(own);
+    const built = frame();
+    host.openForDocument({ panel: panel.spec.id, subject: 'field' }, JOB, { ...JOB_ARGS, subject: null });
+    expect(frame()).toBe(built);
+    expect(events('show')).toEqual([envelope({ type: 'event', name: 'show', data: { args: { ...JOB_ARGS, subject: null } } })]);
+  });
+
+  it('writes asked for before the tab was left are made, to that document; one asked after is refused', async () => {
+    const own = openOnDocument();
+    const token = hello(own);
+    request(own, token, 'document.write', { text: 'first' });
+    request(own, token, 'document.write', { text: 'second' });
+    host.leaveDocument();
+    for (let i = 0; i < 6; i += 1) {
+      await settle();
+    }
+    expect(page.documentWrites).toEqual([{ absPath: JOB, text: 'first' }, { absPath: JOB, text: 'second' }]);
+    // The panel is closed and its frame gone: nothing it says is heard.
+    expect(frame()).toBeNull();
+  });
+});
+
 describe('the frame bridge', () => {
   it('reads hello and request, and still drops every other shape', () => {
     expect(FrameBridge.parse(envelope({ type: 'hello', api: 1 }))).toEqual({ type: 'hello', api: 1 });
@@ -1425,6 +1596,7 @@ describe('the frame bridge', () => {
       'panel.close': null, 'command.set': null, 'state.set': null, 'session.set': null, 'outputs.open': null,
       'data.query': 'scene:read',
       'selection.get': 'selection', 'selection.clear': 'selection', 'model.highlight': 'selection', 'model.pick': 'selection', 'model.endPick': 'selection',
+      'document.read': null, 'document.write': null,
     });
     expect(Object.fromEntries(Object.entries(FRAME_EVENTS).map(([name, gate]) => [name, gate.permission]))).toEqual({
       show: null, layout: null, theme: null, command: null, state: null, session: null,

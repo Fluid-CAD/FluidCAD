@@ -25,6 +25,10 @@ export type ContributedPanelsDeps = {
   toolbar?: PackageToolbar;
   /** Where a frame reads the app's theme; default the page's own. */
   theme?: FramedPanelDeps['theme'];
+  /** How a panel a document's tab opened reads and writes that document; absent, it can't. */
+  documents?: FramedPanelDeps['documents'];
+  /** The catalog was put on the page: a document's tab that waited for its panel finds it now. */
+  onApplied?(): void;
 };
 
 /** A panel of the catalog on the page: its launcher, and its panel unless the catalog refuses it. */
@@ -258,6 +262,7 @@ export class ContributedPanels {
       }
     }
     this.syncBlocks();
+    this.deps.onApplied?.();
   }
 
   private addPanel(entry: PanelCatalogEntry): HeldPanel {
@@ -270,7 +275,9 @@ export class ContributedPanels {
       setActive: active => launcher?.setPressed(active),
       setBlocked: reason => launcher?.setBlocked(reason),
     };
-    // A panel of the full slot is a document's: its tab opens it, not a launcher.
+    // A panel of the full slot is a document's: its tab opens it, not a
+    // launcher. A split panel may be a document's too, and keeps its
+    // launcher: the two open the same panel (`PanelHost.openForDocument`).
     if (entry.slot !== 'full') {
       const scenes = entry.scenes ?? [];
       launcher = this.commands.register({
@@ -299,6 +306,7 @@ export class ContributedPanels {
         sceneFacts: () => this.deps.sceneFacts(),
         ...(entry.package === null ? { reload: RELOAD_BUTTON.id } : {}),
         ...(this.deps.theme ? { theme: this.deps.theme } : {}),
+        ...(this.deps.documents ? { documents: this.deps.documents } : {}),
       }));
     } catch (err) {
       // Never out of a refresh: the panel is listed, off, saying so.

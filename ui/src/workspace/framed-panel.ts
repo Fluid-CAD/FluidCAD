@@ -2,7 +2,7 @@ import type { LiveHighlightEntry } from '../scene/live-highlight';
 import type { SceneObjectRender, SubSelection } from '../types';
 import {
   FRAME_API_VERSION, FRAME_EVENTS, FRAME_HELLO_TIMEOUT_MS, FRAME_HINT_MAX_CHARS, FRAME_ID_MAX_CHARS, FRAME_KEY_MAX_CHARS,
-  FRAME_MAX_ARGS_BYTES, FRAME_MAX_HIGHLIGHTS, FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_OUT_BYTES, FRAME_MAX_PENDING,
+  FRAME_MAX_ARGS_BYTES, FRAME_MAX_DOCUMENT_BYTES, FRAME_MAX_HIGHLIGHTS, FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_OUT_BYTES, FRAME_MAX_PENDING,
   FRAME_MAX_REQUESTS_PER_SECOND, FRAME_MAX_STATE_BYTES, FRAME_MESSAGE_MAX_CHARS, FRAME_METHODS, FrameJson, PANEL_PERMISSIONS,
   type FrameErrorCode, type FrameInit, type FrameRequest, type FrameScene, type FrameTheme, type PanelPermission,
 } from './frame-bridge';
@@ -12,6 +12,17 @@ import type {
   PanelContext, PanelInstance, PanelLayout, PanelModule, PanelPickSession, PanelSceneKind, PanelSceneRender, PanelSelection,
 } from './panel';
 import { SandboxedFrame } from './sandboxed-frame';
+
+/**
+ * How the page reads and writes the file whose tab opened a panel (its
+ * absolute path, never told to the frame): through the files routes the
+ * editor uses, so an open editor buffer and the file watcher see a write.
+ * Each rejects with a sentence the frame is told.
+ */
+export type FramedPanelDocuments = {
+  read(absPath: string): Promise<string>;
+  write(absPath: string, text: string): Promise<void>;
+};
 
 /** What a framed panel needs of the page. */
 export type FramedPanelDeps = {
@@ -37,6 +48,8 @@ export type FramedPanelDeps = {
    * press is never told to the frame, and `command.set` cannot change it.
    */
   reload?: string;
+  /** Reading and writing the panel's document; absent, `document.read` and `document.write` are refused. */
+  documents?: FramedPanelDocuments;
 };
 
 /**
@@ -69,6 +82,12 @@ class FrameRefusal extends Error {
 /** One frame's life, from built to taken down. */
 type FrameLife = {
   frame: SandboxedFrame;
+  /**
+   * The file whose tab held the panel open when the frame was built
+   * (`PanelContext.document`), the only one it may read and write; null for
+   * a frame opened on no document. Another document gets another frame.
+   */
+  document: string | null;
   /** What every request must echo; null until the frame said `hello`. */
   token: string | null;
   /** Requests being worked on. */
@@ -121,6 +140,13 @@ type FrameLife = {
  * The frame exists only while the panel is open: a closed panel runs none
  * of the package's code. What the page wants kept, it keeps through
  * `state.set` (per workspace) and `session.set` (per model file).
+ *
+ * A panel a document's tab opened reads and writes that one file
+ * (`document.read`, `document.write`), and no other: the frame is built for
+ * the document whose tab holds the panel ({@link PanelContext.document}),
+ * and another document, or none, gets a new frame. The frame is never told
+ * the file's absolute path; what it is shown with says where the document
+ * is in the workspace.
  */
 export class FramedPanel implements PanelInstance {
   /**
@@ -254,6 +280,41 @@ export class FramedPanel implements PanelInstance {
       }
       return {};
     },
+    'document.read': async (panel, params, life) => {
+      if (params !== null) {
+        throw new FrameRefusal('bad-params', 'document.read takes no params.');
+      }
+      const { file, documents } = panel.documentOf(life, 'document.read');
+      let text: string;
+      try {
+        text = await documents.read(file);
+      } catch (err) {
+        throw new FrameRefusal('failed', FramedPanel.reasonOf(err, 'The document could not be read.'));
+      }
+      return { result: { text } };
+    },
+    'document.write': (panel, params, life) => {
+      const { text } = FramedPanel.record(params, ['text']);
+      if (typeof text !== 'string') {
+        throw new FrameRefusal('bad-params', 'document.write: "text" is the document\'s whole text, a string.');
+      }
+      if (new TextEncoder().encode(text).length > FRAME_MAX_DOCUMENT_BYTES) {
+        throw new FrameRefusal('bad-params', `document.write: "text" is at most ${FRAME_MAX_DOCUMENT_BYTES} bytes as UTF-8.`);
+      }
+      const { file, documents } = panel.documentOf(life, 'document.write');
+      // One write at a time, in the order the frame asked: the last one asked
+      // is what the file holds. A write asked while the frame held the
+      // document is made even if the panel closes meanwhile: it is that
+      // document's, and what the user did in the panel is kept.
+      const written = panel.writing.then(() => documents.write(file, text));
+      panel.writing = written.catch(() => undefined);
+      return written.then(
+        () => ({}),
+        (err) => {
+          throw err instanceof FrameRefusal ? err : new FrameRefusal('failed', FramedPanel.reasonOf(err, 'The document could not be written.'));
+        },
+      );
+    },
   } satisfies Record<string, FrameHandler>);
 
   private readonly permissions: ReadonlySet<PanelPermission>;
@@ -274,6 +335,8 @@ export class FramedPanel implements PanelInstance {
   private stopTheme: (() => void) | null = null;
   /** The last render as a frame is told it, kept while the panel is closed so `init` carries it; null before the first, and always for a panel that may not read the scene. */
   private scene: FrameScene | null = null;
+  /** The document writes the frames asked for, one after the other. */
+  private writing: Promise<unknown> = Promise.resolve();
 
   static module(deps: FramedPanelDeps): PanelModule<FramedPanel> {
     return { mount: context => new FramedPanel(context, deps) };
@@ -322,10 +385,15 @@ export class FramedPanel implements PanelInstance {
     return this.life?.frame.element ?? null;
   }
 
-  /** Opened, or opened again: a frame that is up is told the new arguments; else one is built. */
+  /**
+   * Opened, or opened again: a frame that is up is told the new arguments;
+   * else one is built. A frame is built anew too when the panel is now held
+   * open by another document, or by none: a frame reads and writes only the
+   * document it was built for.
+   */
   onShow(args?: unknown): void {
     this.showArgs = FramedPanel.plain(args);
-    if (this.life) {
+    if (this.life && this.life.document === this.panel.document) {
       // Before its hello the frame is told nothing: its init carries these.
       this.tell('show', { args: this.showArgs });
       return;
@@ -413,7 +481,7 @@ export class FramedPanel implements PanelInstance {
     }
     this.stage.classList.remove('hidden');
     const life: FrameLife = {
-      frame: null!, token: null, pending: 0, windowStart: 0, windowCount: 0,
+      frame: null!, document: this.panel.document, token: null, pending: 0, windowStart: 0, windowCount: 0,
       queries: new AbortController(), pick: null, picks: 0, lit: false, sessionTold: '', hover: null, stopSelection: null,
     };
     life.frame = new SandboxedFrame(this.stage, {
@@ -566,9 +634,10 @@ export class FramedPanel implements PanelInstance {
       refuse('busy', `More than ${FRAME_MAX_PENDING} requests are waiting for an answer.`);
       return;
     }
-    const params = FrameJson.read(request.params, FRAME_MAX_MESSAGE_BYTES);
+    const maxBytes = FRAME_METHODS[method].maxBytes ?? FRAME_MAX_MESSAGE_BYTES;
+    const params = FrameJson.read(request.params, maxBytes);
     if (params === null) {
-      refuse('bad-params', `${method}: "params" must be plain JSON of at most ${FRAME_MAX_MESSAGE_BYTES} bytes.`);
+      refuse('bad-params', `${method}: "params" must be plain JSON of at most ${maxBytes} bytes.`);
       return;
     }
     if (!Object.hasOwn(FramedPanel.HANDLERS, method)) {
@@ -680,6 +749,29 @@ export class FramedPanel implements PanelInstance {
       return null;
     }
     return path;
+  }
+
+  /**
+   * The document a frame's `document.read` or `document.write` reaches: the
+   * file whose tab opened the panel when the frame was built, while that
+   * tab still holds it. Refused for a frame no document opened, and for a
+   * page that lends no way to reach one.
+   */
+  private documentOf(life: FrameLife, method: string): { file: string; documents: FramedPanelDocuments } {
+    const documents = this.deps.documents;
+    if (!documents || life.document === null) {
+      throw new FrameRefusal('failed', `${method}: this panel was not opened on a document.`);
+    }
+    if (life.document !== this.panel.document) {
+      throw new FrameRefusal('failed', `${method}: the document this panel was opened on is no longer open.`);
+    }
+    return { file: life.document, documents };
+  }
+
+  /** What went wrong, as a sentence for the frame: the error's own, else `fallback`. */
+  private static reasonOf(err: unknown, fallback: string): string {
+    const reason = err instanceof Error && err.message !== '' ? err.message : fallback;
+    return reason.slice(0, FRAME_MESSAGE_MAX_CHARS);
   }
 
   /** End the pick the frame holds, if it holds one. The frame is not told: it asked, or it is gone. */

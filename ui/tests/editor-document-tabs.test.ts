@@ -23,6 +23,8 @@ const fake = vi.hoisted(() => ({
   files: ['a.part.js', 'project.params.js', 'helper.js', 'b.steps.json', 'c.steps.json', 'reports/sweep.html', 'old.htm'],
   /** What the server answers `GET /api/file-kinds` with; null for a server without the route. */
   kinds: null as unknown[] | null,
+  /** The packages' kinds the server leaves unused, as it answers them. */
+  refused: [] as unknown[],
   /** Every request the page made: its URL and JSON body. */
   requests: [] as { url: string; body: any }[],
   /** The `+` picker's handlers, as the surface hands them over. */
@@ -39,10 +41,17 @@ function serve(url: string, init?: RequestInit): Promise<unknown> {
     Promise.resolve({ ok: status < 400, status, statusText: '', json: async () => json });
   switch (url) {
     case 'api/file-kinds':
-      return fake.kinds ? answer(200, { kinds: fake.kinds }) : answer(404, { error: 'Not found' });
+      return fake.kinds ? answer(200, { kinds: fake.kinds, ...(fake.refused.length > 0 ? { refused: fake.refused } : {}) }) : answer(404, { error: 'Not found' });
     case 'api/workspace/editor-state':
       return answer(200, body ?? fake.editorState);
     case 'api/files/open':
+      // A nesting job is about the part it names: the server renders it and names it.
+      if (body.path.endsWith('.job.json')) {
+        // Named as the editor's tab names it, absolute: answered from the workspace's root, as the server answers.
+        const rel = body.path.replace(/^\/ws\//, '');
+        return answer(200, { success: true, path: rel, absPath: `/ws/${rel}`, subject: { path: 'a.part.js', absPath: '/ws/a.part.js' } });
+      }
+      return answer(200, { success: true, absPath: `/ws/${body.path}` });
     case 'api/files/close':
       return answer(200, { success: true, absPath: `/ws/${body.path}` });
     case 'api/files/rename':
@@ -137,8 +146,9 @@ vi.mock('../src/editor/models', () => ({
   },
 }));
 
-import type { FileKindInfo } from '../src/editor/editor-api';
+import { fetchFileKinds, openDocumentFile, type FileKindInfo } from '../src/editor/editor-api';
 import { FileKinds } from '../src/editor/file-kinds';
+import { DocumentPanels } from '../src/workspace/document-panels';
 import { EditorSurface } from '../src/editor/index';
 import { ModelLanguage } from '../src/editor/model-language';
 import {
@@ -150,11 +160,17 @@ import { PanelHost } from '../src/workspace/panel-host';
 /** The fake kind: a steps file shows the Steps panel of the host, in the model's place. */
 const STEPS_KIND: FileKindInfo = { id: 'steps', suffix: '.steps.json', role: 'document', title: 'Steps', panel: 'steps', subject: 'none', template: false };
 const STEPS: PanelSpec = { id: 'steps', title: 'Steps', slot: 'full' };
+/** A package's kind, as the server lists it once the package is pinned: a nesting job, about the part it names, beside it. */
+const JOB_KIND: FileKindInfo = {
+  id: '@acme/nest:job', suffix: '.job.json', role: 'document', title: 'Nesting job', panel: '@acme/nest:sheets', subject: 'field', template: true,
+};
+const SHEETS: PanelSpec = { id: '@acme/nest:sheets', title: 'Sheets', slot: 'split' };
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 beforeEach(() => {
   fake.kinds = [...FileKinds.CORE, STEPS_KIND];
+  fake.refused = [];
   fake.requests = [];
   fake.editorState = { openTabs: [], activeTab: null };
   FileKinds.reset();
@@ -182,6 +198,19 @@ async function install() {
   });
   const shown: string[] = [];
   const steps = host.register(STEPS, { mount: () => ({ onShow: (args?: unknown) => shown.push(JSON.stringify(args)) }) });
+  // A package's split panel, as the contributed panels register it under its keyed id.
+  const sheetsShown: string[] = [];
+  const sheets = host.register(SHEETS, { mount: () => ({ onShow: (args?: unknown) => sheetsShown.push(JSON.stringify(args)) }) });
+  // As main.ts wires it: the server finds the model a package's document is about.
+  const documents = new DocumentPanels({
+    host,
+    relativePath: (absPath) => (absPath.startsWith('/ws/') ? absPath.slice('/ws/'.length) : null),
+    openSubject: async (absPath) => {
+      const opened = await openDocumentFile(absPath);
+      return { document: opened.path, subject: opened.subject?.path ?? null };
+    },
+    isFramed: (panelId) => panelId.includes(':'),
+  });
   let editor: EditorSurface | null = null;
   // The Page panel beside the model, which only an agent opens.
   const agentPage = host.register(HTML_PANEL, HtmlViewPanel.module({
@@ -221,7 +250,7 @@ async function install() {
     occupant: {} as never,
     // As main.ts wires them: the host's full panel whatever the activation, in the model's place; else the Parameters column on a click or a pick.
     onOpenDocument: (absPath, kind, activation) => {
-      if (host.openForDocument(kind, absPath)) {
+      if (documents.open(absPath, kind)) {
         return true;
       }
       if (kind.panel === 'parameters' && activation.reveal === undefined) {
@@ -229,14 +258,14 @@ async function install() {
       }
       return false;
     },
-    onLeaveDocument: () => host.leaveDocument(),
+    onLeaveDocument: () => documents.leave(),
   });
   editor = surface;
   await settle();
   const frameOf = (handle: typeof page | typeof agentPage) => handle.surface.root.querySelector('[data-ref="frame"]')?.getAttribute('src') ?? null;
   /** The file whose code the editor shows. */
   const codeShown = () => (surface.pane.getEditor() as unknown as { getModel(): { relPath: string } | null }).getModel()?.relPath ?? null;
-  return { surface, host, scene, steps, shown, showParams, page, pageAsked, agentPage, frameOf, codeShown, strip };
+  return { surface, host, scene, steps, shown, sheets, sheetsShown, showParams, page, pageAsked, agentPage, frameOf, codeShown, strip };
 }
 
 /** Pick a file in the `+` picker: what the picker hands the surface for the row Enter takes (quick-open.test.ts covers the rows). */
@@ -359,6 +388,46 @@ describe('EditorSurface document tabs', () => {
     // Renamed to no document at all: left.
     await surface.renameTab('/ws/d.steps.json', 'd.json');
     expect(steps.isOpen).toBe(false);
+  });
+
+  it('after a reload of the kinds, a tab of a package\'s new suffix opens its panel beside the model the server rendered for it', async () => {
+    const { surface, scene, sheets, sheetsShown, strip } = await install();
+    await surface.openFile('/ws/a.part.js');
+    surface.setSceneFile('/ws/a.part.js');
+    await surface.openFile('/ws/cuts/plate.job.json');
+    // Not a kind yet: its code.
+    expect(sheets.isOpen).toBe(false);
+    expect(surface.isOpen()).toBe(true);
+    expect(requested('api/files/open').map((request) => request.body.path)).toEqual(['a.part.js']);
+
+    // The package is pinned: the server lists its kind, and the page reads the kinds again.
+    fake.kinds = [...FileKinds.CORE, STEPS_KIND, JOB_KIND];
+    fake.refused = [{ id: '@bea/nest:job', suffix: '.job.json', title: 'Cutting job', package: '@bea/nest', reason: '@bea/nest\'s Cutting job files (.job.json) are not opened by its panel: @acme/nest opens .job.json files.' }];
+    expect(await FileKinds.reload(fetchFileKinds)).toBe(true);
+    expect(FileKinds.refused()).toEqual(fake.refused);
+    expect(await FileKinds.reload(fetchFileKinds)).toBe(false);
+
+    await surface.activateTab('/ws/a.part.js');
+    await surface.activateTab('/ws/cuts/plate.job.json');
+    await settle();
+    expect(requested('api/files/open').at(-1)!.body).toEqual({ path: '/ws/cuts/plate.job.json' });
+    expect(sheets.isOpen).toBe(true);
+    expect(sheetsShown).toEqual(['{"document":"cuts/plate.job.json","subject":"a.part.js"}']);
+    // Beside the model, which stays: the model keeps the underline.
+    expect(scene.style.visibility).toBe('');
+    expect(strip).toEqual({ active: '/ws/cuts/plate.job.json', shown: '/ws/a.part.js' });
+    await surface.activateTab('/ws/helper.js');
+    expect(sheets.isOpen).toBe(false);
+  });
+
+  it('a tab left before the server answered opens nothing', async () => {
+    fake.kinds = [...FileKinds.CORE, STEPS_KIND, JOB_KIND];
+    const { surface, sheets } = await install();
+    void surface.openFile('/ws/cuts/plate.job.json');
+    await surface.openFile('/ws/helper.js');
+    await settle();
+    await settle();
+    expect(sheets.isOpen).toBe(false);
   });
 
   it('a server without the route leaves the core kinds: params files are still documents', async () => {

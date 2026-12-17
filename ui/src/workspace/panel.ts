@@ -259,6 +259,12 @@ export type PanelLayout = {
 export interface PanelContext extends PanelSurface {
   readonly spec: PanelSpec;
   readonly isOpen: boolean;
+  /**
+   * The file whose tab holds the panel open, absolute
+   * (`PanelHost.openForDocument`); null while no document's tab holds it,
+   * whatever opened it.
+   */
+  readonly document: string | null;
   close(): void;
   /** Values remembered per workspace, as JSON: the panel's own toggles and folds. */
   readonly state: {

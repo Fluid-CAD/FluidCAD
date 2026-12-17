@@ -1,6 +1,7 @@
 import type { Scene } from "../rendering/scene.js";
 import { AssemblyScene } from "../rendering/assembly-scene.js";
 import type { LengthUnit } from "../units/units.js";
+import { FeatureKey } from "./feature-key.js";
 import { Output, OutputRefusal, UnknownOutputError } from "./output.js";
 import type { OutputFile, OutputScene, OutputSnapshot } from "./output.js";
 import { ProviderArgsError } from "./provider.js";
@@ -16,6 +17,9 @@ export type OutputRequest = { format: string; args?: unknown; options?: unknown;
 /** What a run wrote: the files, what to tell the user about them, and the facts that go back beside them. */
 export type OutputResult = { files: OutputFile[]; warnings: string[]; info: Record<string, unknown> };
 
+/** The registry's part every copy of the kernel shares: the packages' outputs, by key. */
+type SharedOutputs = { packages: Map<string, Output<any, any>> };
+
 /**
  * The outputs a request may name, and running them.
  *
@@ -23,39 +27,66 @@ export type OutputResult = { files: OutputFile[]; warnings: string[]; info: Reco
  * writes from, its arguments and options), asks the provider it writes
  * from (`Providers.query`, so an answer a panel already asked for is not
  * computed again), and hands that answer to the output's `write`.
+ *
+ * Kept as the providers are (`Providers`): a package's output, keyed by
+ * its package, on a registry symbol every copy of the kernel reads; one of
+ * no package (FluidCAD's own) by the copy that registers it. Another
+ * output under a taken key takes the first one's place when both belong
+ * to the same package; under a plain id, or a key another package holds,
+ * it is refused.
  */
 export class Outputs {
 
+  /** The outputs of no package this copy registered, by id. */
   private static readonly registered = new Map<string, Output<any, any>>();
 
+  /** Where {@link shared} keeps the packages' outputs: one slot for every copy. */
+  private static readonly SLOT: unique symbol = Symbol.for('fluidcad.outputs') as never;
+
   /**
-   * Make `output` listed and runnable by its id. Registering it again is
-   * harmless; another output under an id already taken is refused. Answers
-   * the unregister.
+   * Make `output` listed and runnable by its id. The same output again is
+   * harmless. Answers the unregister, which does nothing once another
+   * output took its place. `packageName` registers it as that package's,
+   * as `Providers.register` does a provider: one of no package is made the
+   * package's (`Output.claimFor`); one of another package is refused.
    */
-  static register(output: Output<any, any>): () => void {
-    if (!(output instanceof Output)) {
+  static register(output: Output<any, any>, packageName?: string): () => void {
+    if (!Output.is(output)) {
       throw new Error('Outputs.register(): the argument is an output, as defineOutput({ id, title, formats, from, write }) makes it');
     }
-    const taken = Outputs.registered.get(output.id);
-    if (taken && taken !== output) {
-      throw new Error(`An output "${output.id}" is registered already: each id names one output`);
+    if (packageName !== undefined && output.packageName === null && Outputs.registered.get(output.id) === output) {
+      throw new Error(`Output "${output.id}" is registered under its plain id already: it cannot become ${packageName}'s.`);
     }
-    Outputs.registered.set(output.id, output);
+    const owner = packageName ?? output.packageName;
+    const id = owner === null ? output.plainId : FeatureKey.of(owner, output.plainId);
+    const map = owner === null ? Outputs.registered : Outputs.shared().packages;
+    const taken = map.get(id);
+    if (taken && taken !== output && (owner === null || taken.packageName !== owner)) {
+      throw new Error(`An output "${id}" is registered already: each id names one output`);
+    }
+    if (packageName !== undefined) {
+      output.claimFor(packageName);
+    }
+    map.set(id, output);
     return () => {
-      if (Outputs.registered.get(output.id) === output) {
-        Outputs.registered.delete(output.id);
+      if (map.get(id) === output) {
+        map.delete(id);
       }
     };
   }
 
+  /** The output a request names: one of no package this copy registered, else a package's. */
   static get(id: string): Output<any, any> | null {
-    return Outputs.registered.get(id) ?? null;
+    return Outputs.registered.get(id) ?? Outputs.shared().packages.get(id) ?? null;
   }
 
-  /** Every registered output, by id. */
+  /** Every registered output, by id: this copy's own, and the packages'. */
   static all(): Output<any, any>[] {
-    return [...Outputs.registered.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const all = new Map(Outputs.shared().packages);
+    for (const [id, output] of Outputs.registered) {
+      all.set(id, output);
+    }
+    return [...all.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   }
 
   /** Every registered output as plain data, by id: what `GET /api/outputs` lists. */
@@ -138,6 +169,17 @@ export class Outputs {
       warnings: Array.isArray(warnings) ? warnings.filter((warning): warning is string => typeof warning === 'string' && warning !== '') : [],
       info: info !== null && typeof info === 'object' && !Array.isArray(info) ? { ...info as Record<string, unknown> } : {},
     };
+  }
+
+  /** The packages' outputs, on the slot every copy of the kernel reads. */
+  private static shared(): SharedOutputs {
+    const holder = globalThis as unknown as Record<symbol, SharedOutputs | undefined>;
+    let state = holder[Outputs.SLOT];
+    if (!state) {
+      state = { packages: new Map() };
+      holder[Outputs.SLOT] = state;
+    }
+    return state;
   }
 
   /** `DXF or SVG`. */

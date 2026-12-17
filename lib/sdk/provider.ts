@@ -1,5 +1,7 @@
 import type { Scene } from "../rendering/scene.js";
 import type { LengthUnit } from "../units/units.js";
+import { FeatureKey } from "./feature-key.js";
+import { FeatureNamespaces } from "./feature-namespaces.js";
 
 /** What a provider computes from: the rendered scene, and the unit the answer's numbers are in. */
 export type ProviderContext = { scene: Scene; unit: LengthUnit };
@@ -11,7 +13,12 @@ export type ProviderContext = { scene: Scene; unit: LengthUnit };
  * the answer is kept per scene and arguments until the scene is disposed.
  */
 export type ProviderSpec<A, R> = {
-  /** The name a query asks by: `'flat-patterns'`; a package's is `'@acme/nest:sheets'`. */
+  /**
+   * The provider's name: `'flat-patterns'`. A provider defined in a
+   * package's module is asked by its key, the package's name and this id
+   * (`'@acme/nest:sheets'`), as a package's feature is
+   * ({@link Provider.id}); its source declares the plain id.
+   */
   id: string;
   /**
    * Reads the arguments a query sent (parsed JSON, or undefined when it
@@ -65,13 +72,44 @@ export class UnknownProviderError extends Error {
  * A question the engine answers about a rendered scene, made by
  * {@link defineProvider} and asked through the registry (`Providers`),
  * which keeps its answers per scene.
+ *
+ * **Its package.** A provider defined while an installed package's module
+ * evaluates belongs to that package (`FeatureNamespaces.current`, the
+ * source the host installs for features), and its {@link id} is its key,
+ * `@acme/nest:sheets`, so two packages' `sheets` never collide; its
+ * {@link plainId} is what its source declares. A provider defined anywhere
+ * else (the engine's own, a workspace module, a test) is asked by its plain
+ * id, unless the host registers it as a package's: the open workspace's
+ * own package, whose modules no installed package owns
+ * (`Providers.register(provider, packageName)`).
+ *
+ * **One class for every copy of the kernel.** A process may hold more than
+ * one copy of the engine's modules (the tests' module runner gives the
+ * server code its own, beside the copy a model's modules load). A provider
+ * carries a registry-symbol brand, and {@link is} reads it, so a provider
+ * made by one copy is one to every other.
  */
 export class Provider<A = unknown, R = unknown> {
 
   /** What a spec may hold: anything else is a typo, refused where the module loads. */
   private static readonly FIELDS = ['id', 'args', 'compute', 'dispose', 'fact'];
 
-  private constructor(private readonly spec: Readonly<ProviderSpec<A, R>>) {}
+  /** The brand every provider carries, whichever copy of the kernel made it. */
+  private static readonly BRAND: unique symbol = Symbol.for('fluidcad.provider') as never;
+
+  /** The package the provider belongs to, or null (see {@link packageName}). */
+  private owner: string | null;
+
+  private constructor(private readonly spec: Readonly<ProviderSpec<A, R>>, owner: string | null) {
+    this.owner = owner;
+    Object.defineProperty(this, Provider.BRAND, { value: true });
+  }
+
+  /** Whether `value` is a provider, made by this copy of the kernel or another. */
+  static is(value: unknown): value is Provider<any, any> {
+    return value instanceof Provider
+      || (typeof value === 'object' && value !== null && (value as Record<symbol, unknown>)[Provider.BRAND] === true);
+  }
 
   /** Check `spec` and make its provider. A spec that cannot work throws, naming the field. */
   static define<A, R>(spec: ProviderSpec<A, R>): Provider<A, R> {
@@ -96,11 +134,43 @@ export class Provider<A = unknown, R = unknown> {
         throw new Error(`${where}: '${field}' must be a function, or left out`);
       }
     }
-    return new Provider(Object.freeze({ ...spec }));
+    return new Provider(Object.freeze({ ...spec }), FeatureNamespaces.current());
   }
 
+  /**
+   * The name a query asks by: the key of a package's provider
+   * (`@acme/nest:sheets`, `FeatureKey`), the plain id of any other.
+   */
   get id(): string {
+    return this.owner === null ? this.spec.id : FeatureKey.of(this.owner, this.spec.id);
+  }
+
+  /** The id its source declares: `sheets` for `@acme/nest:sheets`. */
+  get plainId(): string {
     return this.spec.id;
+  }
+
+  /** The public name of the package it belongs to (`@acme/nest`), or null for a provider of no package. */
+  get packageName(): string | null {
+    return this.owner;
+  }
+
+  /**
+   * Make a provider of no package `packageName`'s, so its {@link id}
+   * becomes its key: what the registry does for a provider the host
+   * registers as a package's (`Providers.register(provider, packageName)`).
+   * Claiming it again for the same package changes nothing; a provider of
+   * another package is refused. Not for a provider already registered under
+   * its plain id: the registry refuses that.
+   */
+  claimFor(packageName: string): void {
+    if (this.owner === packageName) {
+      return;
+    }
+    if (this.owner !== null) {
+      throw new Error(`Provider "${this.id}" belongs to ${this.owner}, not to ${packageName}.`);
+    }
+    this.owner = packageName;
   }
 
   /** The arguments `compute` takes for what a query sent: the spec's `args` reading, or `raw` as it is. */
@@ -139,6 +209,10 @@ export class Provider<A = unknown, R = unknown> {
  * });
  * Providers.register(objectCount);
  * ```
+ *
+ * A package does not register its providers: it exports them from a module
+ * of its `providers/` folder (`*.provider.js`), and the engine evaluates
+ * those modules and registers what they export, keyed by the package.
  */
 export function defineProvider<A, R>(spec: ProviderSpec<A, R>): Provider<A, R> {
   return Provider.define(spec);

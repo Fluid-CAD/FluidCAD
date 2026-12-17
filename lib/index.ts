@@ -271,6 +271,13 @@ export type { FlatFacePick, FlatFaceRef, FlatFaceRequest } from './features/shee
 export type { FlatPatternsOptions } from './features/sheet-metal/flat-pattern-service.js';
 export type { FlatPatternExportRequest, FlatPatternExportOutcome, OutputRunRequest, OutputRunOutcome } from './scene-manager.js';
 export type { OutputFile, OutputScene, OutputSnapshot, OutputOptionSnapshot, LayerTableOptionSnapshot } from './sdk/output.js';
+// A package's provider modules (`providers/*.provider.js`) define their
+// providers and outputs with these until the feature SDK exports them
+// (workspace-panels WP 5.7b): engine API, not yet documented.
+export { defineProvider, Provider, ProviderArgsError } from './sdk/provider.js';
+export type { ProviderSpec, ProviderContext } from './sdk/provider.js';
+export { defineOutput, Output, OutputRefusal } from './sdk/output.js';
+export type { OutputSpec, OutputContext, OutputWritten, OutputOptionSpec } from './sdk/output.js';
 export { STANDARD_PLANES, isStandardPlane, standardPlaneView } from './math/plane.js';
 export type { StandardPlane, StandardView } from './math/plane.js';
 export type {

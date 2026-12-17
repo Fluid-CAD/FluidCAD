@@ -1,7 +1,11 @@
 import type { Scene } from "../rendering/scene.js";
 import { SceneDisposal } from "../rendering/scene-disposal.js";
 import type { LengthUnit } from "../units/units.js";
+import { FeatureKey } from "./feature-key.js";
 import { Provider, UnknownProviderError } from "./provider.js";
+
+/** The registry's part every copy of the kernel shares: the packages' providers, by key. */
+type SharedProviders = { packages: Map<string, Provider<any, any>> };
 
 /**
  * The providers a query may name, and the answers they gave.
@@ -17,10 +21,33 @@ import { Provider, UnknownProviderError } from "./provider.js";
  * Answers are filed under the provider that gave them, not its id alone:
  * a provider registered again under the same id after the first is
  * unregistered computes its own, and each provider disposes its own.
+ *
+ * **Where the providers are kept.** A package's provider, keyed by its
+ * package (`@acme/nest:sheets`, `Provider.packageName`), is kept on a
+ * registry symbol, so every copy of the kernel in the process sees it: the
+ * server registers the packages' providers through its own import of the
+ * engine, and the scene manager that asks them may be another copy (the
+ * tests' module runner gives the server code a copy of its own). A
+ * provider of no package (the engine's own, which each copy registers as
+ * its modules load, or a test's) is kept by the copy that registers it, so
+ * two copies never meet over `flat-patterns`, and each answers its own
+ * scenes with its own code. The answers are each copy's: a scene is asked
+ * through the copy that rendered it.
+ *
+ * **Registering again.** The same provider again is harmless. Another
+ * provider under a taken key takes the first one's place when both belong
+ * to the same package (a package's module evaluated again, after an edit
+ * or for its next version): the first's answers stay with their scenes,
+ * filed under it. Under a plain id, or a key another package holds, it is
+ * refused.
  */
 export class Providers {
 
+  /** The providers of no package this copy registered, by id. */
   private static readonly registered = new Map<string, Provider<any, any>>();
+
+  /** Where {@link shared} keeps the packages' providers: one slot for every copy. */
+  private static readonly SLOT: unique symbol = Symbol.for('fluidcad.providers') as never;
 
   /** Per scene, per provider, the answers by {@link keyOf}. */
   private static readonly answers = new WeakMap<Scene, Map<Provider<any, any>, Map<string, unknown>>>();
@@ -29,33 +56,52 @@ export class Providers {
   private static readonly retired = new WeakSet<Scene>();
 
   /**
-   * Make `provider` queryable by its id. Registering it again is harmless;
-   * another provider under an id already taken is refused. Answers the
-   * unregister, which leaves the answers already given to their scenes.
+   * Make `provider` queryable by its id. Answers the unregister, which
+   * leaves the answers already given to their scenes, and does nothing
+   * once another provider took its place.
+   *
+   * `packageName` registers it as that package's: a provider of no package
+   * is made the package's first (`Provider.claimFor`), so it is asked by
+   * its key, as the host does for the providers of the open workspace's own
+   * package; one of another package is refused.
    */
-  static register(provider: Provider<any, any>): () => void {
-    if (!(provider instanceof Provider)) {
+  static register(provider: Provider<any, any>, packageName?: string): () => void {
+    if (!Provider.is(provider)) {
       throw new Error('Providers.register(): the argument is a provider, as defineProvider({ id, compute }) makes it');
     }
-    const taken = Providers.registered.get(provider.id);
-    if (taken && taken !== provider) {
-      throw new Error(`A provider "${provider.id}" is registered already: each id names one provider`);
+    if (packageName !== undefined && provider.packageName === null && Providers.registered.get(provider.id) === provider) {
+      throw new Error(`Provider "${provider.id}" is registered under its plain id already: it cannot become ${packageName}'s.`);
     }
-    Providers.registered.set(provider.id, provider);
+    const owner = packageName ?? provider.packageName;
+    const id = owner === null ? provider.plainId : FeatureKey.of(owner, provider.plainId);
+    const map = owner === null ? Providers.registered : Providers.shared().packages;
+    const taken = map.get(id);
+    if (taken && taken !== provider && (owner === null || taken.packageName !== owner)) {
+      throw new Error(`A provider "${id}" is registered already: each id names one provider`);
+    }
+    if (packageName !== undefined) {
+      provider.claimFor(packageName);
+    }
+    map.set(id, provider);
     return () => {
-      if (Providers.registered.get(provider.id) === provider) {
-        Providers.registered.delete(provider.id);
+      if (map.get(id) === provider) {
+        map.delete(id);
       }
     };
   }
 
+  /** The provider a query names: one of no package this copy registered, else a package's. */
   static get(id: string): Provider<any, any> | null {
-    return Providers.registered.get(id) ?? null;
+    return Providers.registered.get(id) ?? Providers.shared().packages.get(id) ?? null;
   }
 
-  /** Every registered provider, by id. */
+  /** Every registered provider, by id: this copy's own, and the packages'. */
   static list(): Provider<any, any>[] {
-    return [...Providers.registered.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const all = new Map(Providers.shared().packages);
+    for (const [id, provider] of Providers.registered) {
+      all.set(id, provider);
+    }
+    return [...all.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   }
 
   /**
@@ -151,6 +197,17 @@ export class Providers {
     });
     // No arguments at all is not JSON text, so it cannot meet a request that has some.
     return `${unit}\n${json ?? ''}`;
+  }
+
+  /** The packages' providers, on the slot every copy of the kernel reads. */
+  private static shared(): SharedProviders {
+    const holder = globalThis as unknown as Record<symbol, SharedProviders | undefined>;
+    let state = holder[Providers.SLOT];
+    if (!state) {
+      state = { packages: new Map() };
+      holder[Providers.SLOT] = state;
+    }
+    return state;
   }
 
   private static keep(scene: Scene, provider: Provider<any, any>, key: string, value: unknown): void {

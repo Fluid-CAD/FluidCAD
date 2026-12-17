@@ -39,6 +39,10 @@ type NamespaceState = {
  *
  * The state sits on a registry symbol, so a kernel copy other than the
  * server's own reads the same source and claims.
+ *
+ * Providers and outputs read the same source ({@link current}) where they
+ * are defined: a provider defined in a package's module is keyed by the
+ * package (`@acme/nest:sheets`) as its features are.
  */
 export class FeatureNamespaces {
   private static readonly SLOT: unique symbol = Symbol.for('fluidcad.feature-namespaces') as never;
@@ -69,6 +73,27 @@ export class FeatureNamespaces {
       owner = null;
     }
     state.claims.set(featureClass, typeof owner === 'string' && owner !== '' ? owner : null);
+  }
+
+  /**
+   * The public name of the installed package whose module is evaluating
+   * now, by asking the host's source; null for anything else (a workspace
+   * module, no module, or no source installed). What a provider or an
+   * output records where it is defined (`Provider.define`,
+   * `Output.define`), so the engine keys it by its package as it keys a
+   * feature class it claims.
+   */
+  static current(): string | null {
+    const source = FeatureNamespaces.state().source;
+    if (source === null) {
+      return null;
+    }
+    try {
+      const owner = source();
+      return typeof owner === 'string' && owner !== '' ? owner : null;
+    } catch {
+      return null;
+    }
   }
 
   /**

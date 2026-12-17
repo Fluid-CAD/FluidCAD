@@ -284,6 +284,23 @@ describe('fluidcad install <@scope/name> from the hub', () => {
     expect(again.stdout.split('\n').slice(1, 2)).toEqual(['  Panel: Cut sheets']);
   });
 
+  it('says a package with providers or outputs runs its code whenever a project is open, as the install dialog words it (WP 5.7a)', async () => {
+    const files = { ...ArchiveFixture.defaultFiles(), 'providers/sheets.provider.js': 'export {};\n' };
+    await hub.addArchive(Buffer.from(await ArchiveFixture.zip({
+      name: KIT, version: '0.1.0', files,
+      manifest: {
+        providers: [{ id: 'sheets', exportName: 'sheets', module: 'providers/sheets.provider.js', fact: true }],
+        outputs: [{ id: 'sheets-csv', exportName: 'sheetsCsv', module: 'providers/sheets.provider.js', title: 'Sheets', formats: ['csv'], from: 'sheets' }],
+      },
+    })), {});
+    const run = await cli(outside, ['install', `${KIT}@0.1.0`]);
+    expect(run.status).toBe(0);
+    expect(run.stdout).toBe(
+      '✓ Installed @acme/kit@0.1.0 into your library · 1 feature\n' +
+        '  Its code runs in FluidCAD whenever a project is open, to work out what its panels and exports show.\n',
+    );
+  });
+
   it('a removed exact version refuses with the reason', async () => {
     await publish(KIT, '0.2.0', { removed: { at: '2026-10-10T00:00:00.000Z', reason: 'malware' } });
     await publish(KIT, '0.3.0');

@@ -243,9 +243,20 @@ export class PackageConsentDialog {
       this.body.appendChild(warningList);
     }
 
+    // A package with providers or outputs runs code whenever a project is
+    // open, imported or not: said before the trust line, which it sharpens.
+    const providerCode = PackageText.providerCode(manifest);
+    if (providerCode !== null) {
+      const line = document.createElement('p');
+      line.dataset.ref = 'provider-code';
+      line.className = 'text-xs text-base-content/80 leading-snug mt-3';
+      line.textContent = providerCode;
+      this.body.appendChild(line);
+    }
+
     const trust = document.createElement('p');
     trust.dataset.ref = 'trust';
-    trust.className = 'text-xs text-base-content/80 leading-snug mt-3';
+    trust.className = `text-xs text-base-content/80 leading-snug ${providerCode !== null ? 'mt-1' : 'mt-3'}`;
     trust.textContent = "A package's code runs in the FluidCAD engine with your permissions. Install only packages you trust.";
     this.body.appendChild(trust);
 

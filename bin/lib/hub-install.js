@@ -158,9 +158,15 @@ export class HubInstallCli {
     }
   }
 
-  /** A package's lines (`InstallLine`), with its panels and what their pages may do when it has any. */
+  /**
+   * A package's lines (`InstallLine`), with its panels and what their pages
+   * may do when it has any, and that its code runs whenever a project is
+   * open when it has providers or outputs.
+   */
   print(head, manifest, pin, warnings) {
-    InstallLine.print(head, manifest, pin, warnings, manifest ? this.mods.PackageContributions.accessOf(manifest) : null);
+    const contributions = this.mods.PackageContributions;
+    InstallLine.print(head, manifest, pin, warnings, manifest ? contributions.accessOf(manifest) : null,
+      manifest ? contributions.providerCodeOf(manifest) : null);
   }
 
   /** Installs a verified inspection; one that doesn't install is dropped from the scratch. */

@@ -319,6 +319,15 @@ describe('PackageApi', () => {
     expect(PackageApi.of(KIT, { permissions: ['scene:read'], panels: [{ id: 'x' }] })).not.toHaveProperty('panelAccess');
   });
 
+  it('says a package with providers or outputs runs code whenever a project is open, in the engine\'s words', () => {
+    const api = PackageApi.of(KIT, { ...manifest(), providers: [{ id: 'sheets', exportName: 'sheets', module: 'providers/sheets.provider.js', fact: true }] });
+    expect(api.engineCode).toBe(PackageContributions.providerCodeSentence());
+    expect(PackageApi.of(KIT, { ...manifest(), outputs: [{ id: 'csv' }] }).engineCode).toBe(PackageContributions.providerCodeSentence());
+    expect(PanelAccess.providerCode()).toBe(PackageContributions.providerCodeSentence());
+    expect(PackageApi.of(KIT, manifest())).not.toHaveProperty('engineCode');
+    expect(PackageApi.of(KIT, { ...manifest(), providers: [] })).not.toHaveProperty('engineCode');
+  });
+
   it('keeps the engine\'s words for what a panel may do, for one panel and for several', () => {
     expect([...PanelAccess.PERMISSIONS]).toEqual([...PackageContributions.PERMISSIONS]);
     for (const panels of [1, 2]) {

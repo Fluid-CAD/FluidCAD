@@ -268,3 +268,33 @@ describe('PackageConsentDialog: a package\'s panels', () => {
     expect(h.overlay.querySelector('[data-ref="panels"]')).toBeNull();
   });
 });
+
+describe('PackageConsentDialog: a package with providers or outputs (WP 5.7a)', () => {
+  const PROVIDER_CODE = 'Its code runs in FluidCAD whenever a project is open, to work out what its panels and exports show.';
+
+  it('says its code runs whenever a project is open, just before the trust sentence, which stays as it was and last', () => {
+    const h = mountDialog();
+    const manifest = FakePackagesClient.manifest({ panelApi: 1, panels: [SHEETS], providers: [{ id: 'sheets' }], outputs: [{ id: 'sheets-csv' }] });
+    void h.dialog.open({ inspection: FakePackagesClient.inspection({ manifest }), reinspect: reinspect(), projectOpen: true });
+    const line = h.ref('provider-code');
+    expect(line.textContent).toBe(PROVIDER_CODE);
+    expect(line.nextElementSibling).toBe(h.ref('trust'));
+    expect(h.ref('trust').textContent).toBe(TRUST);
+  });
+
+  it('says it for a package with outputs and no panel, and nothing of the kind for one with neither', () => {
+    const h = mountDialog();
+    void h.dialog.open({
+      inspection: FakePackagesClient.inspection({ manifest: FakePackagesClient.manifest({ outputs: [{ id: 'csv' }] }) }),
+      reinspect: reinspect(),
+      projectOpen: true,
+    });
+    expect(h.ref('provider-code').textContent).toBe(PROVIDER_CODE);
+    expect(h.overlay.querySelector('[data-ref="panels"]')).toBeNull();
+
+    void h.dialog.open({ inspection: FakePackagesClient.inspection(), reinspect: reinspect(), projectOpen: true });
+    expect(h.overlay.querySelector('[data-ref="provider-code"]')).toBeNull();
+    expect(h.ref('trust').textContent).toBe(TRUST);
+  });
+});
+

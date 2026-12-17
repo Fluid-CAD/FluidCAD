@@ -54,11 +54,13 @@ export function exitOnRefusal(err, mods) {
  * (`✓ Installed @acme/kit@0.2.0 into your library · 5 features, 5 parts,
  * 1 assembly · pinned in fluidcad.json`); for a package with panels, their
  * titles and what their pages may do, a line each, in the words of the
- * app's install dialog (`access`: `PackageContributions.accessOf`); then a
- * short line per warning.
+ * app's install dialog (`access`: `PackageContributions.accessOf`); for a
+ * package with providers or outputs, that their code runs whenever a
+ * project is open (`providerCode`: `PackageContributions.providerCodeOf`);
+ * then a short line per warning.
  */
 export class InstallLine {
-  static print(head, manifest, pin, warnings = [], access = null) {
+  static print(head, manifest, pin, warnings = [], access = null, providerCode = null) {
     const panels = access ? count(access.panels.length, 'panel') : '';
     console.log(`✓ ${[head, [InstallLine.contents(manifest), panels].filter(Boolean).join(', '), InstallLine.pinned(pin)].filter(Boolean).join(' · ')}`);
     if (access) {
@@ -66,6 +68,9 @@ export class InstallLine {
       for (const line of access.lines) {
         console.log(`  ${line}`);
       }
+    }
+    if (providerCode) {
+      console.log(`  ${providerCode}`);
     }
     for (const warning of warnings) {
       console.log(`  ! ${warning}`);

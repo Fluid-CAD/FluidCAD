@@ -6,6 +6,7 @@ import { PackageContributions } from '../src/packages/package-contributions.ts';
 import { Semver } from '../src/packages/semver.ts';
 import { FRAME_API_VERSION, PANEL_PERMISSIONS } from '../../ui/src/workspace/frame-bridge.ts';
 import { PackageText } from '../../ui/src/ui/packages/packages-state.ts';
+import { PackageApi, PanelAccess } from '../../mcp/src/tools/hub.ts';
 
 // What the engine and the page each keep of a package's panels
 // (workspace-panels-plan WP 5.4): the panel API version, which the page does
@@ -52,6 +53,23 @@ describe('what a panel\'s page may do, in one set of words', () => {
     ];
     for (const manifest of manifests) {
       expect(PackageText.panelAccess(manifest)).toEqual(PackageContributions.accessOf(manifest)!.lines);
+    }
+  });
+});
+
+describe('what a package with providers or outputs runs, in one set of words', () => {
+  it('says the same sentence on the page, in the engine and in the MCP server, for a manifest that lists either', () => {
+    const sentence = PackageContributions.providerCodeSentence();
+    for (const manifest of [{ providers: [{ id: 'sheets' }] }, { outputs: [{ id: 'sheets-csv' }] }]) {
+      expect(PackageText.providerCode(manifest)).toBe(sentence);
+      expect(PackageContributions.providerCodeOf(manifest)).toBe(sentence);
+      expect(PackageApi.of('@acme/nest', manifest).engineCode).toBe(sentence);
+    }
+    expect(PanelAccess.providerCode()).toBe(sentence);
+    for (const manifest of [{ providers: [], outputs: [] }, { panels: [{ id: 'a', title: 'A' }] }, null]) {
+      expect(PackageText.providerCode(manifest as any)).toBeNull();
+      expect(PackageContributions.providerCodeOf(manifest)).toBeNull();
+      expect(PackageApi.of('@acme/nest', manifest)).not.toHaveProperty('engineCode');
     }
   });
 });

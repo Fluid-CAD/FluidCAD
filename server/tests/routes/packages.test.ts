@@ -27,10 +27,10 @@ let project: string;
 let library: string;
 let servers: http.Server[];
 
-async function serve(workspacePath: string): Promise<string> {
+async function serve(projectPath: string): Promise<string> {
   const app = express();
   app.use(express.json());
-  app.use('/api', createPackagesRouter({ workspacePath }));
+  app.use('/api', createPackagesRouter({ projectPath }));
   const server = http.createServer(app);
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
@@ -210,7 +210,7 @@ describe('a package that opens a suffix a pinned package opens (WP 4.3)', () => 
     let changes = 0;
     const app = express();
     app.use(express.json());
-    app.use('/api', createPackagesRouter({ workspacePath: project, onChanged: () => { changes += 1; } }));
+    app.use('/api', createPackagesRouter({ projectPath: project, onChanged: () => { changes += 1; } }));
     const server = http.createServer(app);
     servers.push(server);
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));

@@ -90,7 +90,7 @@ export async function handleCustomFeature(ctx: ApplyFeatureRequestContext, req: 
       return;
     }
     // The import the file writes: the package's bare name for a package's
-    // feature (K7), a relative path for a workspace module.
+    // feature (K7), a relative path for a project module.
     const importFrom = CustomFeatureRoute.importFrom(ctx, entry, filePath);
     if ('reason' in importFrom) {
       res.status(importFrom.status).json({ success: false, reason: importFrom.reason });
@@ -293,7 +293,7 @@ class CustomFeatureRoute {
     }
     const matching = entries.filter(entry => entry.id === id);
     if (matching.length === 0) {
-      return { status: 422, reason: `no feature '${id}' in this workspace — is its module still there?` };
+      return { status: 422, reason: `no feature '${id}' in this project — is its module still there?` };
     }
     const entry = matching[0];
     if (entry.error !== undefined || !entry.meta || !entry.exportName) {

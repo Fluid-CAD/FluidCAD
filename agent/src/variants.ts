@@ -77,7 +77,7 @@ export function readVariants(input: ProposeVariantsInput): { ok: true; variants:
   return { ok: true, variants };
 }
 
-/** A candidate a write would refuse, as the tool error naming its variant. `rel`: the file, workspace-relative. */
+/** A candidate a write would refuse, as the tool error naming its variant. `rel`: the file, project-relative. */
 export function candidateRefusal(label: string, rel: string, refusal: Extract<ToolResult<unknown>, { ok: false }>): CallToolResult {
   if (refusal.code === 'dirty-buffer') {
     // The write tools' own text offers `force`, which the agent may not pass.
@@ -156,7 +156,7 @@ export function readVariantsReply(tiles: VariantTile[], body: unknown): { ok: tr
   return { ok: false, error: 'Send `{ "pick": "<label>" }`, `{ "text": "…" }` or `{ "skip": true }`.' };
 }
 
-/** What the card becomes when it ends. `rel`: the file, workspace-relative. */
+/** What the card becomes when it ends. `rel`: the file, project-relative. */
 export function variantsPatch(outcome: VariantsOutcome, tiles: VariantTile[], rel: string): Partial<VariantsPart> {
   const variants = cancelUnbuilt(tiles);
   switch (outcome.kind) {

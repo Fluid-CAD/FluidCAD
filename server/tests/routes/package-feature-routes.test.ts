@@ -64,10 +64,10 @@ function faceAnswer(): any {
   };
 }
 
-/** The catalog over the temp project: no workspace module evaluates, so every entry comes from a package. */
+/** The catalog over the temp project: no project module evaluates, so every entry comes from a package. */
 function catalog(): FeatureCatalog {
   return new FeatureCatalog({
-    workspacePath: project.root,
+    projectPath: project.root,
     scan: async (absPath) => ({ file: absPath, features: [], error: `cannot load ${absPath}`, deps: [] }),
     builtIns: async () => ({}),
   });
@@ -210,29 +210,29 @@ describe('the feature catalog lists packages', () => {
     expect(await list()).toEqual([]);
   });
 
-  it('leaves out the package the workspace is itself, by its exact name: another publisher\'s …/kit is offered (HD30)', async () => {
+  it('leaves out the package the project is itself, by its exact name: another publisher\'s …/kit is offered (HD30)', async () => {
     const acme = await project.install('@acme/kit', '0.1.0');
     project.config(null, { package: { name: '@acme/kit', version: '0.3.0' } });
     expect(await list()).toEqual([]);
 
-    // Another publisher's package with the same part after the slash is not this workspace's own.
+    // Another publisher's package with the same part after the slash is not this project's own.
     fs.cpSync(acme.dir, project.packageDir('@bea-tools/kit', '0.1.0'), { recursive: true });
     expect((await list()).map(e => [e.id, e.error])).toEqual([['@bea-tools/kit:acme.standoff', undefined]]);
 
-    // Any other workspace is offered both, keyed apart.
+    // Any other project is offered both, keyed apart.
     project.config(null, { package: { name: '@acme/gears', version: '0.1.0' } });
     expect((await list()).map(e => [e.id, e.error])).toEqual([
       ['@acme/kit:acme.standoff', undefined], ['@bea-tools/kit:acme.standoff', undefined],
     ]);
   });
 
-  it('offers a library feature beside the workspace\'s own feature of the same plain id: their keys differ', async () => {
+  it('offers a library feature beside the project\'s own feature of the same plain id: their keys differ', async () => {
     await project.install('@acme/kit', '0.1.0');
     project.config(null);
     project.write('standoff.feature.js', '// scanned by the fake\n');
     const own = project.at('standoff.feature.js');
     const features = new FeatureCatalog({
-      workspacePath: project.root,
+      projectPath: project.root,
       scan: async (absPath) => ({ file: absPath, features: [{ exportName: 'standoff', meta: { id: 'acme.standoff', label: 'Mine' } as any }], deps: [] }),
       builtIns: async () => ({}),
     });

@@ -1,7 +1,7 @@
 // The timeline's "Remove" on a hole: the dry-run reports the connectors the
 // hole leaves without a reader, and the cascade deletes them with it through
 // the editor round trip. A connector an assembly mates on — read by name,
-// from another file of the workspace — is not one of them.
+// from another file of the project — is not one of them.
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import express from 'express';
@@ -15,7 +15,7 @@ import { FeatureEditDispatcher } from '../../src/edit-dispatch.ts';
 
 let server: http.Server;
 let baseUrl: string;
-let workspace: string;
+let project: string;
 let relayed: any[];
 /** The host's buffers, keyed by absolute path. */
 let buffers: Record<string, string>;
@@ -97,11 +97,11 @@ function lineOf(snippet: string): number {
 
 describe('POST /api/remove-feature — a hole\'s connectors', () => {
   beforeAll(async () => {
-    workspace = await mkdtemp(join(tmpdir(), 'fluidcad-remove-'));
-    await mkdir(join(workspace, 'parts'));
-    await writeFile(join(workspace, 'parts/plate.part.js'), '// stale on disk — the buffer wins\n');
-    await writeFile(join(workspace, 'frame.assembly.js'), FRAME);
-    plateFile = join(workspace, 'parts/plate.part.js');
+    project = await mkdtemp(join(tmpdir(), 'fluidcad-remove-'));
+    await mkdir(join(project, 'parts'));
+    await writeFile(join(project, 'parts/plate.part.js'), '// stale on disk — the buffer wins\n');
+    await writeFile(join(project, 'frame.assembly.js'), FRAME);
+    plateFile = join(project, 'parts/plate.part.js');
 
     const app = express();
     app.use(express.json());
@@ -110,7 +110,7 @@ describe('POST /api/remove-feature — a hole\'s connectors', () => {
       return true;
     };
     const dispatcher = new FeatureEditDispatcher(fakeServer as any, send, { ackTimeoutMs: 500 });
-    app.use('/api', createTimelineRouter(fakeServer as any, send, () => {}, { dispatcher, workspacePath: workspace }));
+    app.use('/api', createTimelineRouter(fakeServer as any, send, () => {}, { dispatcher, projectPath: project }));
     app.use('/api', createApplyFeatureRouter(fakeServer as any, send, { dispatcher }));
     server = http.createServer(app);
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
@@ -120,7 +120,7 @@ describe('POST /api/remove-feature — a hole\'s connectors', () => {
 
   afterAll(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    await rm(workspace, { recursive: true, force: true });
+    await rm(project, { recursive: true, force: true });
   });
 
   beforeEach(() => {
@@ -159,7 +159,7 @@ describe('POST /api/remove-feature — a hole\'s connectors', () => {
   });
 
   it('a host buffer of the assembly that no longer reads the connector frees it', async () => {
-    buffers[join(workspace, 'frame.assembly.js')] = FRAME.replace('base.connectors.seat', 'base.connectors.other');
+    buffers[join(project, 'frame.assembly.js')] = FRAME.replace('base.connectors.seat', 'base.connectors.other');
     const { body } = await post({ sourceLocation: { filePath: plateFile, line: lineOf('const drilled') }, dryRun: true });
     expect(body.connectors).toEqual([
       { name: 'seat', line: lineOf('const seat') },

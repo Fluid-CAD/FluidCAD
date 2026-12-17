@@ -37,7 +37,7 @@ export type ProviderScanResult = {
 /**
  * One provider module evaluated for the engine to register what it
  * exports: its providers and outputs as the objects its evaluation made, by
- * export name, or why it did not evaluate. `deps` are the workspace files
+ * export name, or why it did not evaluate. `deps` are the project files
  * it was built from (itself included), so an edit to one of them loads it
  * again; empty when it did not evaluate.
  */

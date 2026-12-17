@@ -55,7 +55,7 @@ class ScriptedModel {
   }
 }
 
-let workspace: string;
+let project: string;
 let server: http.Server;
 let base: string;
 let runtime: AgentRuntime;
@@ -98,11 +98,11 @@ async function start(options: { stepLimit?: number; fetch?: typeof fetch; realMo
   });
   runtime = new AgentRuntime(
     {
-      workspacePath: workspace,
+      projectPath: project,
       port,
       version: '0.0.0',
       startedAt: new Date(0).toISOString(),
-      currentFile: () => path.join(workspace, 'plate.part.js'),
+      currentFile: () => path.join(project, 'plate.part.js'),
       renderState: () => ({ state: 'rendered' }),
       unit: () => 'mm',
       loadPreferences,
@@ -113,8 +113,8 @@ async function start(options: { stepLimit?: number; fetch?: typeof fetch; realMo
 }
 
 beforeEach(async () => {
-  workspace = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-api-runtime-')));
-  credentials = new AgentCredentials(path.join(workspace, 'home', 'agent-credentials.json'));
+  project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-api-runtime-')));
+  credentials = new AgentCredentials(path.join(project, 'home', 'agent-credentials.json'));
   env = { ANTHROPIC_API_KEY: KEY };
   prefs = { agent: { defaultAgent: 'api', permissionMode: 'ask' } };
   await start();
@@ -124,7 +124,7 @@ afterEach(async () => {
   await runtime.shutdown();
   server.closeAllConnections();
   await new Promise<void>((resolve) => server.close(() => resolve()));
-  fs.rmSync(workspace, { recursive: true, force: true });
+  fs.rmSync(project, { recursive: true, force: true });
 });
 
 async function json(method: string, url: string, body?: unknown): Promise<{ status: number; body: any }> {
@@ -154,7 +154,7 @@ async function until<T>(get: () => Promise<T> | T, check: (v: T) => boolean, ms 
 const snapshot = async (id: string): Promise<SessionSnapshot> => (await json('GET', `${base}/sessions/${id}`)).body;
 const settled = (id: string) => until(() => snapshot(id), (s) => !['running', 'starting', 'awaiting-approval'].includes(s.status.state));
 const lastAssistant = (s: SessionSnapshot) => [...s.messages].reverse().find((m) => m.role === 'assistant')!;
-const historyOf = (id: string) => readHistory(path.join(workspace, '.fluidcad', 'agent', 'sessions', id, 'api-history.json'));
+const historyOf = (id: string) => readHistory(path.join(project, '.fluidcad', 'agent', 'sessions', id, 'api-history.json'));
 
 async function newSession(): Promise<string> {
   const created = await json('POST', `${base}/sessions`, { agent: 'api' });
@@ -201,7 +201,7 @@ describe('the API agent', () => {
     expect(first.tools).toHaveLength(53);
     expect(first.providerOptions.anthropic.cacheControl).toEqual({ type: 'ephemeral' });
     expect(first.temperature).toBeUndefined();
-    expect(JSON.stringify(first.prompt[1])).toContain('<workspace_state');
+    expect(JSON.stringify(first.prompt[1])).toContain('<project_state');
     expect(modelRequests[0]).toEqual({ provider: 'anthropic', model: 'claude-opus-5-5', images: true });
 
     // The history beside session.json: the user, then each step's messages.
@@ -294,7 +294,7 @@ describe('the API agent', () => {
   });
 
   it('settles a pending approval on cancel and closes its MCP session, so the call never runs', async () => {
-    const file = path.join(workspace, 'plate.part.js');
+    const file = path.join(project, 'plate.part.js');
     fs.writeFileSync(file, 'export const a = 1;\n');
     scripted.script.push([toolCall('c1', 'write_file', { path: file, content: 'export const a = 2;\n' }), finish('tool-calls')]);
     const id = await newSession();

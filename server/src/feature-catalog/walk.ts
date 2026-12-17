@@ -1,9 +1,9 @@
 import { join } from 'path';
 import { normalizePath } from '../normalize-path.ts';
-import { WorkspaceFiles } from '../files/workspace-files.ts';
+import { ProjectFiles } from '../files/project-files.ts';
 
 /**
- * The workspace's custom feature modules: `*.feature.js` files. The suffix
+ * The project's custom feature modules: `*.feature.js` files. The suffix
  * stays out of the kernel's script suffixes on purpose — a feature module's
  * own frames are skipped when a call records its source location, so the
  * feature is attributed to the model's call line.
@@ -16,17 +16,17 @@ export class FeatureModules {
   }
 
   /**
-   * Every feature module under `workspacePath`, absolute and sorted, found
+   * Every feature module under `projectPath`, absolute and sorted, found
    * by the part catalog's walker: gitignore honored, `node_modules` and dot
    * directories pruned.
    */
-  static async list(workspacePath: string): Promise<string[]> {
-    if (!workspacePath) {
+  static async list(projectPath: string): Promise<string[]> {
+    if (!projectPath) {
       return [];
     }
-    const relFiles = await WorkspaceFiles.collect(workspacePath);
+    const relFiles = await ProjectFiles.collect(projectPath);
     return relFiles
       .filter(rel => FeatureModules.isModule(rel))
-      .map(rel => normalizePath(join(workspacePath, rel)));
+      .map(rel => normalizePath(join(projectPath, rel)));
   }
 }

@@ -10,7 +10,7 @@ import { createPreferencesRouter } from '../../src/routes/preferences.ts';
 import { PackageArchive } from '../../src/packages/package-archive.ts';
 import { PackageRoots, type PackageTarget } from '../../src/packages/package-roots.ts';
 import { LibraryMove } from '../../src/packages/library-move.ts';
-import { listWorkspaceFiles } from '../../src/files/file-tree.ts';
+import { listProjectFiles } from '../../src/files/file-tree.ts';
 import { TreeHash } from '../../src/packages/tree-hash.ts';
 import { normalizePath } from '../../src/normalize-path.ts';
 
@@ -37,7 +37,7 @@ async function serve(): Promise<string> {
   const app = express();
   app.use(express.json());
   app.use('/api', createPreferencesRouter());
-  app.use('/api', createPackagesRouter({ workspacePath: project }));
+  app.use('/api', createPackagesRouter({ projectPath: project }));
   const server = http.createServer(app);
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
@@ -289,14 +289,14 @@ describe('the editor tree', () => {
     await install(base, {}, 'project');
     fs.mkdirSync(path.join(project, 'empty-folder'));
 
-    let tree = listWorkspaceFiles(project);
+    let tree = listProjectFiles(project);
     expect(tree.folders).toEqual(['empty-folder']);
     expect(tree.files.map((file) => file.path)).not.toContain('packages/@acme/kit/0.1.0/index.js');
 
     fs.mkdirSync(path.join(project, 'packages', 'models'), { recursive: true });
     fs.writeFileSync(path.join(project, 'packages', 'models', 'bracket.part.js'), '');
     fs.mkdirSync(path.join(project, 'packages', '@mine', 'drafts'), { recursive: true });
-    tree = listWorkspaceFiles(project);
+    tree = listProjectFiles(project);
     expect(tree.folders).toEqual(['empty-folder', 'packages', 'packages/@mine', 'packages/@mine/drafts', 'packages/models']);
   });
 });

@@ -18,7 +18,7 @@ export const PACKAGE_FIXTURES = path.resolve(__dirname, '../fixtures/packages');
  */
 export class PackageProject {
   readonly scratch: string;
-  /** The project (workspace) root. */
+  /** The project's root. */
   readonly root: string;
   /** The user library. */
   readonly library: string;

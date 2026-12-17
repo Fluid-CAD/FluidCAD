@@ -93,7 +93,7 @@ export function importRefusal(filePath: string): string | null {
 export function createSketchEditsRouter(
   fluidCadServer: FluidCadServer,
   sendToExtension: (msg: any) => void,
-  workspacePath: string,
+  projectPath: string,
   dispatcher?: FeatureEditDispatcher,
   globals?: GlobalParamCatalog,
 ): Router {
@@ -171,7 +171,7 @@ export function createSketchEditsRouter(
       sourceUnits?: { length: string[]; angle: string[] };
     } | undefined;
     try {
-      report = (await fluidCadServer.importFile(workspacePath, fileName, data)) as typeof report;
+      report = (await fluidCadServer.importFile(projectPath, fileName, data)) as typeof report;
     } catch (err: any) {
       res.status(500).json({ error: describeOcException(err) });
       return;

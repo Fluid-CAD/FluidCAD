@@ -55,7 +55,7 @@ export class PackageResolveError extends Error {
 }
 
 export type PackageResolverOptions = {
-  /** The project whose pins decide; the host sets it when it opens its workspace (see {@link PackageResolver.setProject}). */
+  /** The project whose pins decide; the host sets it when it opens its project (see {@link PackageResolver.setProject}). */
   project?: string | null;
   /** The running engine's version, compared with a package's `minEngine`. Defaults to this engine's own. */
   engineVersion?: string;
@@ -116,7 +116,7 @@ export class PackageResolver {
     this.sdkVersion = options.sdkVersion ?? SDK_VERSION;
   }
 
-  /** The project whose pins decide: the workspace the host opened. */
+  /** The project whose pins decide: the project the host opened. */
   setProject(project: string | null): void {
     this.project = project ? PackageResolver.canonicalDirectory(project) : null;
     this.refresh();

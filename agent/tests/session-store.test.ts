@@ -4,15 +4,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { SessionStore, type SessionRecord } from '../src/session-store.ts';
 
-let workspace: string;
+let project: string;
 
 beforeEach(() => {
-  workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-agent-store-'));
+  project = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-agent-store-'));
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
-  fs.rmSync(workspace, { recursive: true, force: true });
+  fs.rmSync(project, { recursive: true, force: true });
 });
 
 function record(id: string, title = 'A chat'): SessionRecord {
@@ -38,8 +38,8 @@ function record(id: string, title = 'A chat'): SessionRecord {
 
 describe('SessionStore', () => {
   it('stores sessions under .fluidcad/agent/sessions/<id>/ and reads them back', () => {
-    const store = SessionStore.forWorkspace(workspace);
-    expect(store.root).toBe(path.join(workspace, '.fluidcad', 'agent', 'sessions'));
+    const store = SessionStore.forProject(project);
+    expect(store.root).toBe(path.join(project, '.fluidcad', 'agent', 'sessions'));
     const id = '0c7e6c38-5d0b-4f4e-9f0a-2a7c8f6c1b11';
     store.write(record(id));
     expect(fs.existsSync(path.join(store.root, id, 'session.json'))).toBe(true);
@@ -55,7 +55,7 @@ describe('SessionStore', () => {
   });
 
   it('replaces session.json atomically and leaves no temp file behind', () => {
-    const store = SessionStore.forWorkspace(workspace);
+    const store = SessionStore.forProject(project);
     const id = 'a1b2c3';
     store.write(record(id, 'first'));
     const file = path.join(store.root, id, 'session.json');
@@ -76,7 +76,7 @@ describe('SessionStore', () => {
   });
 
   it('ignores unreadable or foreign files', () => {
-    const store = SessionStore.forWorkspace(workspace);
+    const store = SessionStore.forProject(project);
     fs.mkdirSync(path.join(store.root, 'broken'), { recursive: true });
     fs.writeFileSync(path.join(store.root, 'broken', 'session.json'), '{ not json');
     fs.mkdirSync(path.join(store.root, 'other'), { recursive: true });
@@ -87,7 +87,7 @@ describe('SessionStore', () => {
   });
 
   it('refuses ids and file names that could leave the session folder', () => {
-    const store = SessionStore.forWorkspace(workspace);
+    const store = SessionStore.forProject(project);
     expect(SessionStore.isSessionId('../x')).toBe(false);
     expect(SessionStore.isSessionId('a/b')).toBe(false);
     expect(() => store.sessionDir('..')).toThrow();

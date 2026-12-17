@@ -28,11 +28,11 @@ import { PackageProject } from './packages/package-project.ts';
 // package resolves through the pin its Apply will write, held in memory).
 // Latest wins; a render of the file's own code ends the preview; /end
 // renders the saved code; Apply after a full-detail preview is served
-// without evaluating anything. Over real workspaces made from the S4
-// fixture (fixtures/generated-workspace), with the editor faked: what it is
+// without evaluating anything. Over real projects made from the S4
+// fixture (fixtures/generated-project), with the editor faked: what it is
 // sent is recorded, and applied only where a test plays the editor.
 
-const FIXTURE = path.resolve(__dirname, 'fixtures/generated-workspace');
+const FIXTURE = path.resolve(__dirname, 'fixtures/generated-project');
 
 /** The model: one crate, its width a parameter of the assembly. */
 const SHOP = [
@@ -94,7 +94,7 @@ async function quietly<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 /**
- * A workspace, its engine and the preview wiring index.ts makes, the
+ * A project, its engine and the preview wiring index.ts makes, the
  * editor faked: the edits it is sent are recorded ({@link hostMessages}),
  * and land only through {@link applyHostEdit}. {@link liveRender} is
  * index.ts's `runLiveRender` reduced to what the preview depends on: a
@@ -134,7 +134,7 @@ class PreviewHarness {
     this.previews = new AssemblyPreviews({
       engine: server,
       edits: this.dispatcher,
-      workspacePath: root,
+      projectPath: root,
       broadcast: (msg) => this.record(msg),
       versions: { next: () => ++this.version, isLatest: (version) => version === this.version },
       renderSaved: async (file, code) => {
@@ -150,7 +150,7 @@ class PreviewHarness {
     const host = new LocalSceneHost();
     const server = new FluidCadServer(host);
     await quietly(() => server.init(root));
-    // The template cache is one per process: start every workspace without
+    // The template cache is one per process: start every project without
     // another test's builds in it.
     (server as any).sceneManager.clearGeneratedTemplates();
     const harness = new PreviewHarness(root, host, server);
@@ -252,7 +252,7 @@ function errorsOf(result: Row[]): string[] {
 }
 
 /** A copy of the S4 fixture with the shop model and the probe generator beside it. */
-function workspace(prefix: string): string {
+function scratchProject(prefix: string): string {
   const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), prefix));
   fs.cpSync(FIXTURE, root, { recursive: true });
   fs.writeFileSync(path.join(root, 'shop.assembly.js'), SHOP);
@@ -261,7 +261,7 @@ function workspace(prefix: string): string {
   return root.replace(/\\/g, '/');
 }
 
-describe('an assembly preview over a workspace', () => {
+describe('an assembly preview over a project', () => {
   let root: string;
   let harness: PreviewHarness;
   let crateFile: string;
@@ -274,7 +274,7 @@ describe('an assembly preview over a workspace', () => {
   });
 
   beforeEach(async () => {
-    root = workspace('fluidcad-assembly-preview-');
+    root = scratchProject('fluidcad-assembly-preview-');
     harness = await PreviewHarness.open(root);
     crateFile = harness.at('assemblies/crate.assembly.js');
     probeFile = harness.at('assemblies/probe.assembly.js');
@@ -441,7 +441,7 @@ describe('an assembly preview over a workspace', () => {
     expect(harness.broadcasts.at(-1)).toEqual({ type: 'assembly-preview-ended', token: 'dialog-2', reason: 'closed' });
   });
 
-  // The workspace's engine copy registers its param() calls in its own
+  // The project's engine copy registers its param() calls in its own
   // module instance under vitest (the existing route tests fake the host for
   // params), so what is checked here is that a preview never touches the
   // session's override and definition state — by identity.
@@ -654,7 +654,7 @@ describe('an assembly preview of a library package\'s definition', () => {
     const ws = path.join(scratch, 'ws');
     fs.cpSync(FIXTURE, ws, { recursive: true });
     engine = await quietly(() => InProcessEngine.boot(ws, { linkEngine: false }));
-    packed = await quietly(() => packPackage({ workspacePath: ws, fluidcadVersion: '0.0.48', engine: engine.server }));
+    packed = await quietly(() => packPackage({ projectPath: ws, fluidcadVersion: '0.0.48', engine: engine.server }));
   });
 
   afterAll(async () => {

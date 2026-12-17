@@ -26,10 +26,10 @@ import {
 } from '../src/project-config.ts';
 import { PackageName } from '../src/packages/package-name.ts';
 
-let workspace: string;
+let project: string;
 
 function write(name: string, contents: string): void {
-  fs.writeFileSync(path.join(workspace, name), contents);
+  fs.writeFileSync(path.join(project, name), contents);
 }
 
 function writeJson(name: string, value: unknown): void {
@@ -37,29 +37,29 @@ function writeJson(name: string, value: unknown): void {
 }
 
 beforeEach(() => {
-  workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-project-config-test-'));
+  project = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-project-config-test-'));
 });
 
 afterEach(() => {
-  fs.rmSync(workspace, { recursive: true, force: true });
+  fs.rmSync(project, { recursive: true, force: true });
 });
 
 describe('readProjectConfig', () => {
   it('reads the pin from fluidcad.json', () => {
     writeJson(PROJECT_CONFIG_FILENAME, { engine: '0.0.41' });
 
-    const config = readProjectConfig(workspace);
+    const config = readProjectConfig(project);
 
     expect(config.engine).toBe('0.0.41');
     expect(config.source).toBe('fluidcad.json');
-    expect(config.filePath).toBe(path.join(workspace, PROJECT_CONFIG_FILENAME));
+    expect(config.filePath).toBe(path.join(project, PROJECT_CONFIG_FILENAME));
     expect(config.error).toBeUndefined();
   });
 
   it('reads the pin from package.json when there is no fluidcad.json', () => {
     writeJson('package.json', { name: 'my-model', fluidcad: { engine: '0.0.38' } });
 
-    const config = readProjectConfig(workspace);
+    const config = readProjectConfig(project);
 
     expect(config.engine).toBe('0.0.38');
     expect(config.source).toBe('package.json');
@@ -69,7 +69,7 @@ describe('readProjectConfig', () => {
     writeJson(PROJECT_CONFIG_FILENAME, { engine: '0.0.41' });
     writeJson('package.json', { fluidcad: { engine: '0.0.38' } });
 
-    expect(readProjectConfig(workspace).engine).toBe('0.0.41');
+    expect(readProjectConfig(project).engine).toBe('0.0.41');
   });
 
   it('falls through to package.json when fluidcad.json carries no engine key', () => {
@@ -78,28 +78,28 @@ describe('readProjectConfig', () => {
     writeJson(PROJECT_CONFIG_FILENAME, { somethingElse: true });
     writeJson('package.json', { fluidcad: { engine: '0.0.38' } });
 
-    const config = readProjectConfig(workspace);
+    const config = readProjectConfig(project);
 
     expect(config.engine).toBe('0.0.38');
     expect(config.error).toBeUndefined();
   });
 
-  it('reads back empty for a workspace with no config at all', () => {
-    const config = readProjectConfig(workspace);
+  it('reads back empty for a project with no config at all', () => {
+    const config = readProjectConfig(project);
 
     expect(config).toEqual({
       engine: null, source: null, filePath: null, unit: null, materials: null, package: null, dependencies: null,
     });
   });
 
-  it('reads back empty for an empty workspace path', () => {
+  it('reads back empty for an empty project path', () => {
     expect(readProjectConfig('').engine).toBeNull();
   });
 
   it('reports unparseable fluidcad.json instead of throwing', () => {
     write(PROJECT_CONFIG_FILENAME, '{ "engine": ');
 
-    const config = readProjectConfig(workspace);
+    const config = readProjectConfig(project);
 
     expect(config.engine).toBeNull();
     expect(config.error).toContain('not valid JSON');
@@ -108,17 +108,17 @@ describe('readProjectConfig', () => {
   it('reports an engine that is not a version string', () => {
     writeJson(PROJECT_CONFIG_FILENAME, { engine: 41 });
 
-    const config = readProjectConfig(workspace);
+    const config = readProjectConfig(project);
 
     expect(config.engine).toBeNull();
     expect(config.error).toContain('not a version string');
   });
 
-  it('stays quiet about a workspace package.json it cannot parse', () => {
+  it('stays quiet about a project package.json it cannot parse', () => {
     // Not our file to complain about — npm will say so far more usefully.
     write('package.json', 'not json at all');
 
-    const config = readProjectConfig(workspace);
+    const config = readProjectConfig(project);
 
     expect(config.engine).toBeNull();
     expect(config.error).toBeUndefined();
@@ -127,13 +127,13 @@ describe('readProjectConfig', () => {
   it('ignores a non-object fluidcad field in package.json', () => {
     writeJson('package.json', { fluidcad: 'yes please' });
 
-    expect(readProjectConfig(workspace).engine).toBeNull();
+    expect(readProjectConfig(project).engine).toBeNull();
   });
 
   it('trims surrounding whitespace off the pin', () => {
     writeJson(PROJECT_CONFIG_FILENAME, { engine: '  0.0.41  ' });
 
-    expect(readProjectConfig(workspace).engine).toBe('0.0.41');
+    expect(readProjectConfig(project).engine).toBe('0.0.41');
   });
 });
 
@@ -141,7 +141,7 @@ describe('readProjectConfig — unit', () => {
   it('reads back null when the project sets no unit (an mm project)', () => {
     writeJson(PROJECT_CONFIG_FILENAME, { engine: '0.0.41' });
 
-    const config = readProjectConfig(workspace);
+    const config = readProjectConfig(project);
 
     expect(config.unit).toBeNull();
     expect(config.error).toBeUndefined();
@@ -150,7 +150,7 @@ describe('readProjectConfig — unit', () => {
   it('reads the unit from fluidcad.json alongside the pin', () => {
     writeJson(PROJECT_CONFIG_FILENAME, { engine: '0.0.41', unit: 'in' });
 
-    const config = readProjectConfig(workspace);
+    const config = readProjectConfig(project);
 
     expect(config.unit).toBe('in');
     expect(config.engine).toBe('0.0.41');
@@ -159,7 +159,7 @@ describe('readProjectConfig — unit', () => {
   it('reads a unit-only fluidcad.json without complaining about the pin', () => {
     writeJson(PROJECT_CONFIG_FILENAME, { unit: 'cm' });
 
-    const config = readProjectConfig(workspace);
+    const config = readProjectConfig(project);
 
     expect(config.unit).toBe('cm');
     expect(config.engine).toBeNull();
@@ -169,14 +169,14 @@ describe('readProjectConfig — unit', () => {
   it('canonicalises aliases and case', () => {
     writeJson(PROJECT_CONFIG_FILENAME, { unit: ' Inches ' });
 
-    expect(readProjectConfig(workspace).unit).toBe('in');
+    expect(readProjectConfig(project).unit).toBe('in');
   });
 
   it('falls back to package.json for the unit, key by key', () => {
     writeJson(PROJECT_CONFIG_FILENAME, { engine: '0.0.41' });
     writeJson('package.json', { fluidcad: { engine: '0.0.38', unit: 'ft' } });
 
-    const config = readProjectConfig(workspace);
+    const config = readProjectConfig(project);
 
     expect(config.engine).toBe('0.0.41');
     expect(config.unit).toBe('ft');
@@ -186,13 +186,13 @@ describe('readProjectConfig — unit', () => {
     writeJson(PROJECT_CONFIG_FILENAME, { unit: 'm' });
     writeJson('package.json', { fluidcad: { unit: 'ft' } });
 
-    expect(readProjectConfig(workspace).unit).toBe('m');
+    expect(readProjectConfig(project).unit).toBe('m');
   });
 
   it('reports an unknown unit and reads back null, keeping the pin', () => {
     writeJson(PROJECT_CONFIG_FILENAME, { engine: '0.0.41', unit: 'furlongs' });
 
-    const config = readProjectConfig(workspace);
+    const config = readProjectConfig(project);
 
     expect(config.unit).toBeNull();
     expect(config.engine).toBe('0.0.41');
@@ -204,7 +204,7 @@ describe('readProjectConfig — unit', () => {
   it('reports a unit that is not a string', () => {
     writeJson(PROJECT_CONFIG_FILENAME, { unit: 25.4 });
 
-    const config = readProjectConfig(workspace);
+    const config = readProjectConfig(project);
 
     expect(config.unit).toBeNull();
     expect(config.error).toContain('"unit"');
@@ -214,7 +214,7 @@ describe('readProjectConfig — unit', () => {
     writeJson(PROJECT_CONFIG_FILENAME, { unit: 'nope' });
     writeJson('package.json', { fluidcad: { unit: 'in' } });
 
-    const config = readProjectConfig(workspace);
+    const config = readProjectConfig(project);
 
     expect(config.unit).toBeNull();
     expect(config.error).toContain('"unit"');
@@ -242,30 +242,30 @@ describe('parseProjectUnit', () => {
 
 describe('writeProjectUnit', () => {
   it('creates fluidcad.json with just the unit', () => {
-    writeProjectUnit(workspace, 'in');
+    writeProjectUnit(project, 'in');
 
-    expect(readProjectConfig(workspace).unit).toBe('in');
-    expect(fs.readFileSync(path.join(workspace, PROJECT_CONFIG_FILENAME), 'utf8'))
+    expect(readProjectConfig(project).unit).toBe('in');
+    expect(fs.readFileSync(path.join(project, PROJECT_CONFIG_FILENAME), 'utf8'))
       .toBe('{\n  "unit": "in"\n}\n');
   });
 
   it('preserves the pin and other keys', () => {
     writeJson(PROJECT_CONFIG_FILENAME, { engine: '0.0.41', keepMe: true });
 
-    writeProjectUnit(workspace, 'cm');
+    writeProjectUnit(project, 'cm');
 
     const written = JSON.parse(
-      fs.readFileSync(path.join(workspace, PROJECT_CONFIG_FILENAME), 'utf8'),
+      fs.readFileSync(path.join(project, PROJECT_CONFIG_FILENAME), 'utf8'),
     );
     expect(written).toEqual({ engine: '0.0.41', keepMe: true, unit: 'cm' });
   });
 
   it('survives a later writeEnginePin', () => {
-    writeProjectUnit(workspace, 'ft');
+    writeProjectUnit(project, 'ft');
 
-    writeEnginePin(workspace, '0.0.42');
+    writeEnginePin(project, '0.0.42');
 
-    const config = readProjectConfig(workspace);
+    const config = readProjectConfig(project);
     expect(config.unit).toBe('ft');
     expect(config.engine).toBe('0.0.42');
   });
@@ -275,14 +275,14 @@ describe('describeProjectUnitProblem', () => {
   it('is silent for a good or absent unit', () => {
     writeJson(PROJECT_CONFIG_FILENAME, { unit: 'in' });
 
-    expect(describeProjectUnitProblem(readProjectConfig(workspace))).toBeNull();
+    expect(describeProjectUnitProblem(readProjectConfig(project))).toBeNull();
     expect(describeProjectUnitProblem(readProjectConfig(''))).toBeNull();
   });
 
   it('names the bad value and the fallback', () => {
     writeJson(PROJECT_CONFIG_FILENAME, { engine: '0.0.41', unit: 'yards' });
 
-    const config = readProjectConfig(workspace);
+    const config = readProjectConfig(project);
 
     expect(describeProjectUnitProblem(config)).toContain('yards');
     expect(describeProjectUnitProblem(config)).toContain('Using mm');
@@ -293,7 +293,7 @@ describe('describeProjectUnitProblem', () => {
   it('stays quiet about a parse error, which is the pin warning\'s job', () => {
     write(PROJECT_CONFIG_FILENAME, '{ nope');
 
-    const config = readProjectConfig(workspace);
+    const config = readProjectConfig(project);
 
     expect(describeProjectUnitProblem(config)).toBeNull();
     expect(describeEnginePinMismatch(config, '0.0.41')).toContain('Ignoring the engine pin');
@@ -302,20 +302,20 @@ describe('describeProjectUnitProblem', () => {
 
 describe('writeEnginePin', () => {
   it('creates fluidcad.json with the pin', () => {
-    writeEnginePin(workspace, '0.0.41');
+    writeEnginePin(project, '0.0.41');
 
-    expect(readProjectConfig(workspace).engine).toBe('0.0.41');
-    expect(fs.readFileSync(path.join(workspace, PROJECT_CONFIG_FILENAME), 'utf8'))
+    expect(readProjectConfig(project).engine).toBe('0.0.41');
+    expect(fs.readFileSync(path.join(project, PROJECT_CONFIG_FILENAME), 'utf8'))
       .toBe('{\n  "engine": "0.0.41"\n}\n');
   });
 
   it('preserves other keys when updating an existing pin', () => {
     writeJson(PROJECT_CONFIG_FILENAME, { engine: '0.0.38', keepMe: { nested: 1 } });
 
-    writeEnginePin(workspace, '0.0.41');
+    writeEnginePin(project, '0.0.41');
 
     const written = JSON.parse(
-      fs.readFileSync(path.join(workspace, PROJECT_CONFIG_FILENAME), 'utf8'),
+      fs.readFileSync(path.join(project, PROJECT_CONFIG_FILENAME), 'utf8'),
     );
     expect(written).toEqual({ engine: '0.0.41', keepMe: { nested: 1 } });
   });
@@ -323,19 +323,19 @@ describe('writeEnginePin', () => {
   it('does not rewrite package.json even when the pin came from there', () => {
     writeJson('package.json', { name: 'my-model', fluidcad: { engine: '0.0.38' } });
 
-    writeEnginePin(workspace, '0.0.41');
+    writeEnginePin(project, '0.0.41');
 
-    const pkg = JSON.parse(fs.readFileSync(path.join(workspace, 'package.json'), 'utf8'));
+    const pkg = JSON.parse(fs.readFileSync(path.join(project, 'package.json'), 'utf8'));
     expect(pkg.fluidcad.engine).toBe('0.0.38');
-    expect(readProjectConfig(workspace).source).toBe('fluidcad.json');
+    expect(readProjectConfig(project).source).toBe('fluidcad.json');
   });
 
   it('overwrites a fluidcad.json it cannot parse rather than failing', () => {
     write(PROJECT_CONFIG_FILENAME, '}}} garbage');
 
-    writeEnginePin(workspace, '0.0.41');
+    writeEnginePin(project, '0.0.41');
 
-    expect(readProjectConfig(workspace).engine).toBe('0.0.41');
+    expect(readProjectConfig(project).engine).toBe('0.0.41');
   });
 });
 
@@ -343,17 +343,17 @@ describe('describeEnginePinMismatch', () => {
   it('is silent when the pin matches the running engine', () => {
     writeJson(PROJECT_CONFIG_FILENAME, { engine: '0.0.41' });
 
-    expect(describeEnginePinMismatch(readProjectConfig(workspace), '0.0.41')).toBeNull();
+    expect(describeEnginePinMismatch(readProjectConfig(project), '0.0.41')).toBeNull();
   });
 
   it('is silent when there is no pin', () => {
-    expect(describeEnginePinMismatch(readProjectConfig(workspace), '0.0.41')).toBeNull();
+    expect(describeEnginePinMismatch(readProjectConfig(project), '0.0.41')).toBeNull();
   });
 
   it('names both versions and the source when they differ', () => {
     writeJson(PROJECT_CONFIG_FILENAME, { engine: '0.0.38' });
 
-    const warning = describeEnginePinMismatch(readProjectConfig(workspace), '0.0.41');
+    const warning = describeEnginePinMismatch(readProjectConfig(project), '0.0.41');
 
     expect(warning).toContain('0.0.38');
     expect(warning).toContain('0.0.41');
@@ -363,7 +363,7 @@ describe('describeEnginePinMismatch', () => {
   it('surfaces a malformed config as its own warning', () => {
     write(PROJECT_CONFIG_FILENAME, '{ nope');
 
-    const warning = describeEnginePinMismatch(readProjectConfig(workspace), '0.0.41');
+    const warning = describeEnginePinMismatch(readProjectConfig(project), '0.0.41');
 
     expect(warning).toContain('Ignoring the engine pin');
   });
@@ -379,7 +379,7 @@ describe('readProjectConfig — materials', () => {
       },
     });
 
-    const config = readProjectConfig(workspace);
+    const config = readProjectConfig(project);
 
     expect(config.error).toBeUndefined();
     expect(config.unit).toBe('mm');
@@ -391,13 +391,13 @@ describe('readProjectConfig — materials', () => {
 
   it('is null when the project declares none', () => {
     writeJson(PROJECT_CONFIG_FILENAME, { unit: 'in' });
-    expect(readProjectConfig(workspace).materials).toBeNull();
-    expect(readProjectConfig(workspace).error).toBeUndefined();
+    expect(readProjectConfig(project).materials).toBeNull();
+    expect(readProjectConfig(project).error).toBeUndefined();
   });
 
   it('falls back to package.json fluidcad.materials', () => {
     writeJson('package.json', { fluidcad: { materials: { pine: { name: 'Pine', density: 0.5 } } } });
-    expect(readProjectConfig(workspace).materials).toEqual({ pine: { name: 'Pine', density: 0.5 } });
+    expect(readProjectConfig(project).materials).toEqual({ pine: { name: 'Pine', density: 0.5 } });
   });
 
   it.each([
@@ -412,7 +412,7 @@ describe('readProjectConfig — materials', () => {
   ])('rejects %s, dropping the whole map and reporting it', (_label, json, fragment) => {
     writeJson(PROJECT_CONFIG_FILENAME, { engine: '0.0.41', unit: 'mm', ...json });
 
-    const config = readProjectConfig(workspace);
+    const config = readProjectConfig(project);
 
     expect(config.materials).toBeNull();
     expect(config.error).toContain('"materials"');
@@ -429,8 +429,8 @@ describe('readProjectConfig — materials', () => {
 
   it('writeProjectMaterials keeps every other key', () => {
     writeJson(PROJECT_CONFIG_FILENAME, { engine: '0.0.41', unit: 'in', modelId: 'm1' });
-    writeProjectMaterials(workspace, { pine: { name: 'Pine', density: 0.5 } });
-    const stored = JSON.parse(fs.readFileSync(path.join(workspace, PROJECT_CONFIG_FILENAME), 'utf8'));
+    writeProjectMaterials(project, { pine: { name: 'Pine', density: 0.5 } });
+    const stored = JSON.parse(fs.readFileSync(path.join(project, PROJECT_CONFIG_FILENAME), 'utf8'));
     expect(stored).toEqual({ engine: '0.0.41', unit: 'in', modelId: 'm1', materials: { pine: { name: 'Pine', density: 0.5 } } });
   });
 });
@@ -444,14 +444,14 @@ const GEARS: PackageInfo = {
 };
 
 function readStored(): Record<string, any> {
-  return JSON.parse(fs.readFileSync(path.join(workspace, PROJECT_CONFIG_FILENAME), 'utf8'));
+  return JSON.parse(fs.readFileSync(path.join(project, PROJECT_CONFIG_FILENAME), 'utf8'));
 }
 
 describe('readProjectConfig — package', () => {
   it('is null for a plain project', () => {
     writeJson(PROJECT_CONFIG_FILENAME, { engine: '0.0.46', unit: 'mm' });
 
-    const config = readProjectConfig(workspace);
+    const config = readProjectConfig(project);
 
     expect(config.package).toBeNull();
     expect(config.dependencies).toBeNull();
@@ -462,7 +462,7 @@ describe('readProjectConfig — package', () => {
   it('reads the required fields', () => {
     writeJson(PROJECT_CONFIG_FILENAME, { engine: '0.0.46', package: GEARS });
 
-    const config = readProjectConfig(workspace);
+    const config = readProjectConfig(project);
 
     expect(config.package).toEqual(GEARS);
     expect(config.error).toBeUndefined();
@@ -482,44 +482,44 @@ describe('readProjectConfig — package', () => {
     };
     writeJson(PROJECT_CONFIG_FILENAME, { package: full });
 
-    expect(readProjectConfig(workspace).package).toEqual(full);
+    expect(readProjectConfig(project).package).toEqual(full);
   });
 
   it('refuses an "exports" list: the folders decide what a package exports (HD20)', () => {
     writeJson(PROJECT_CONFIG_FILENAME, { package: { ...GEARS, exports: ['gear.feature.js'] } });
 
-    const config = readProjectConfig(workspace);
+    const config = readProjectConfig(project);
 
     expect(config.package).toBeNull();
     expect(config.problems?.package).toBe(
       'fluidcad.json has a "package" with an "exports" list, but a package exports its features/, parts/ and ' +
-        'assemblies/ folders: remove "exports" (this workspace has none of them yet: move the modules "exports" lists into them).',
+        'assemblies/ folders: remove "exports" (this project has none of them yet: move the modules "exports" lists into them).',
     );
-    expect(describeProjectPackageProblem(config)).toContain('Treating this workspace as a plain project');
+    expect(describeProjectPackageProblem(config)).toContain('Treating this project as a plain one, not a package.');
   });
 
-  it('names the layout folders the workspace has when it refuses "exports", an empty list included', () => {
-    fs.mkdirSync(path.join(workspace, 'features'));
-    fs.mkdirSync(path.join(workspace, 'assemblies'));
-    fs.writeFileSync(path.join(workspace, 'parts'), 'a file, not a folder');
+  it('names the layout folders the project has when it refuses "exports", an empty list included', () => {
+    fs.mkdirSync(path.join(project, 'features'));
+    fs.mkdirSync(path.join(project, 'assemblies'));
+    fs.writeFileSync(path.join(project, 'parts'), 'a file, not a folder');
     writeJson(PROJECT_CONFIG_FILENAME, { package: { ...GEARS, exports: [] } });
 
-    expect(readProjectConfig(workspace).problems?.package).toBe(
+    expect(readProjectConfig(project).problems?.package).toBe(
       'fluidcad.json has a "package" with an "exports" list, but a package exports its features/, parts/ and ' +
-        'assemblies/ folders: remove "exports" (this workspace has features/ and assemblies/).',
+        'assemblies/ folders: remove "exports" (this project has features/ and assemblies/).',
     );
   });
 
   it('drops keys it does not read from the parsed block', () => {
     writeJson(PROJECT_CONFIG_FILENAME, { package: { ...GEARS, futureField: { x: 1 } } });
 
-    expect(readProjectConfig(workspace).package).toEqual(GEARS);
+    expect(readProjectConfig(project).package).toEqual(GEARS);
   });
 
   it('never reads a package from package.json, whose name and version are npm\'s', () => {
     writeJson('package.json', { name: '@acme/gears', version: '1.0.0', fluidcad: { package: GEARS } });
 
-    expect(readProjectConfig(workspace).package).toBeNull();
+    expect(readProjectConfig(project).package).toBeNull();
   });
 
   it.each([
@@ -563,7 +563,7 @@ describe('readProjectConfig — package', () => {
       package: block,
     });
 
-    const config = readProjectConfig(workspace);
+    const config = readProjectConfig(project);
 
     expect(config.package).toBeNull();
     expect(config.error).toContain('"package"');
@@ -582,13 +582,13 @@ describe('readProjectConfig — package', () => {
     expect(describeProjectUnitProblem(config)).toBeNull();
     expect(describeProjectMaterialsProblem(config)).toBeNull();
     expect(describeProjectDependenciesProblem(config)).toBeNull();
-    expect(describeProjectPackageProblem(config)).toContain('Treating this workspace as a plain project');
+    expect(describeProjectPackageProblem(config)).toContain('Treating this project as a plain one, not a package.');
   });
 
   it('is not mistaken for a unit problem when a value the author typed spells "unit"', () => {
     writeJson(PROJECT_CONFIG_FILENAME, { unit: 'in', package: { ...GEARS, name: 'unit' } });
 
-    const config = readProjectConfig(workspace);
+    const config = readProjectConfig(project);
 
     expect(config.error).toContain('"unit"');
     expect(isProjectPackageError(config)).toBe(true);
@@ -603,7 +603,7 @@ describe('readProjectConfig — package', () => {
       dependencies: { '@acme/fasteners': { version: '2.0.1', integrity: INTEGRITY } },
     });
 
-    const config = readProjectConfig(workspace);
+    const config = readProjectConfig(project);
 
     expect(config.engine).toBeNull();
     expect(config.package).toEqual(GEARS);
@@ -615,7 +615,7 @@ describe('readProjectConfig — package', () => {
   it('reports a bad engine and a bad package side by side, each with its own warning', () => {
     writeJson(PROJECT_CONFIG_FILENAME, { engine: 46, package: { ...GEARS, version: '1' } });
 
-    const config = readProjectConfig(workspace);
+    const config = readProjectConfig(project);
 
     expect(describeEnginePinMismatch(config, '0.0.46')).toContain('"engine"');
     expect(describeEnginePinMismatch(config, '0.0.46')).not.toContain('"package"');
@@ -626,7 +626,7 @@ describe('readProjectConfig — package', () => {
   it('reads as unreadable, not as a bad package, when the file is not JSON', () => {
     write(PROJECT_CONFIG_FILENAME, '{ "package": ');
 
-    const config = readProjectConfig(workspace);
+    const config = readProjectConfig(project);
 
     expect(isProjectConfigUnreadable(config)).toBe(true);
     expect(isProjectPackageError(config)).toBe(false);
@@ -643,7 +643,7 @@ describe('readProjectConfig — dependencies', () => {
     };
     writeJson(PROJECT_CONFIG_FILENAME, { engine: '0.0.46', dependencies });
 
-    const config = readProjectConfig(workspace);
+    const config = readProjectConfig(project);
 
     expect(config.dependencies).toEqual(dependencies);
     expect(config.error).toBeUndefined();
@@ -652,7 +652,7 @@ describe('readProjectConfig — dependencies', () => {
   it('reads an empty map as no pins, without complaint', () => {
     writeJson(PROJECT_CONFIG_FILENAME, { dependencies: {} });
 
-    const config = readProjectConfig(workspace);
+    const config = readProjectConfig(project);
 
     expect(config.dependencies).toEqual({});
     expect(config.error).toBeUndefined();
@@ -663,7 +663,7 @@ describe('readProjectConfig — dependencies', () => {
       dependencies: { '@acme/fasteners': { version: '2.0.1', integrity: INTEGRITY, note: 'x' } },
     });
 
-    expect(readProjectConfig(workspace).dependencies).toEqual({
+    expect(readProjectConfig(project).dependencies).toEqual({
       '@acme/fasteners': { version: '2.0.1', integrity: INTEGRITY },
     });
   });
@@ -671,7 +671,7 @@ describe('readProjectConfig — dependencies', () => {
   it('never reads pins from package.json, whose dependencies are npm\'s', () => {
     writeJson('package.json', { dependencies: { '@acme/fasteners': '2.0.1' }, fluidcad: { engine: '0.0.46' } });
 
-    expect(readProjectConfig(workspace).dependencies).toBeNull();
+    expect(readProjectConfig(project).dependencies).toBeNull();
   });
 
   it.each([
@@ -692,7 +692,7 @@ describe('readProjectConfig — dependencies', () => {
       dependencies,
     });
 
-    const config = readProjectConfig(workspace);
+    const config = readProjectConfig(project);
 
     expect(config.dependencies).toBeNull();
     expect(config.error).toContain('"dependencies"');
@@ -719,7 +719,7 @@ describe('readProjectConfig — dependencies', () => {
       dependencies: { '@acme/fasteners': { version: 'latest', integrity: INTEGRITY } },
     });
 
-    const config = readProjectConfig(workspace);
+    const config = readProjectConfig(project);
 
     expect(config.engine).toBe('0.0.46');
     expect(describeProjectUnitProblem(config)).toContain('yards');
@@ -735,12 +735,12 @@ describe('readProjectConfig — dependencies', () => {
 
 describe('writePackageInfo', () => {
   it('creates fluidcad.json with just the block, in the canonical key order', () => {
-    writePackageInfo(workspace, { license: 'MIT', version: '0.1.0', name: '@acme/gears' });
+    writePackageInfo(project, { license: 'MIT', version: '0.1.0', name: '@acme/gears' });
 
-    expect(fs.readFileSync(path.join(workspace, PROJECT_CONFIG_FILENAME), 'utf8')).toBe(
+    expect(fs.readFileSync(path.join(project, PROJECT_CONFIG_FILENAME), 'utf8')).toBe(
       '{\n  "package": {\n    "name": "@acme/gears",\n    "version": "0.1.0",\n    "license": "MIT"\n  }\n}\n',
     );
-    expect(readProjectConfig(workspace).package).toEqual({
+    expect(readProjectConfig(project).package).toEqual({
       name: '@acme/gears', version: '0.1.0', license: 'MIT',
     });
   });
@@ -752,7 +752,7 @@ describe('writePackageInfo', () => {
       dependencies: { '@acme/fasteners': { version: '2.0.1', integrity: INTEGRITY } },
     });
 
-    writePackageInfo(workspace, GEARS);
+    writePackageInfo(project, GEARS);
 
     expect(readStored()).toEqual({
       engine: '0.0.46', unit: 'in', modelId: 'm1', name: 'Old publish name',
@@ -767,7 +767,7 @@ describe('writePackageInfo', () => {
       package: { ...GEARS, license: 'MIT', futureField: { x: 1 } },
     });
 
-    writePackageInfo(workspace, { ...GEARS, version: '1.3.0' });
+    writePackageInfo(project, { ...GEARS, version: '1.3.0' });
 
     expect(readStored().package).toEqual({ ...GEARS, version: '1.3.0', futureField: { x: 1 } });
   });
@@ -777,36 +777,36 @@ describe('writePackageInfo', () => {
       package: { ...GEARS, exports: ['gear.feature.js'], futureField: { x: 1 } },
     });
 
-    writePackageInfo(workspace, GEARS);
+    writePackageInfo(project, GEARS);
 
     expect(readStored().package).toEqual({ ...GEARS, futureField: { x: 1 } });
-    expect(readProjectConfig(workspace).package).toEqual(GEARS);
+    expect(readProjectConfig(project).package).toEqual(GEARS);
   });
 
   it('refuses to write an "exports" list', () => {
-    expect(() => writePackageInfo(workspace, { ...GEARS, exports: ['gear.feature.js'] } as PackageInfo))
+    expect(() => writePackageInfo(project, { ...GEARS, exports: ['gear.feature.js'] } as PackageInfo))
       .toThrow('Refusing to write a "package" with an "exports" list');
-    expect(fs.existsSync(path.join(workspace, PROJECT_CONFIG_FILENAME))).toBe(false);
+    expect(fs.existsSync(path.join(project, PROJECT_CONFIG_FILENAME))).toBe(false);
   });
 
   it('refuses a block that would read back invalid, leaving the file alone', () => {
     writeJson(PROJECT_CONFIG_FILENAME, { engine: '0.0.46', package: GEARS });
-    const before = fs.readFileSync(path.join(workspace, PROJECT_CONFIG_FILENAME), 'utf8');
+    const before = fs.readFileSync(path.join(project, PROJECT_CONFIG_FILENAME), 'utf8');
 
-    expect(() => writePackageInfo(workspace, { ...GEARS, version: '1.3' })).toThrow('"version" "1.3"');
-    expect(() => writePackageInfo(workspace, { ...GEARS, name: 'gears' })).toThrow('needs your hub handle as its scope');
-    expect(() => writePackageInfo(workspace, { ...GEARS, name: '@acme/3d-gears' })).toThrow('is not a package name');
+    expect(() => writePackageInfo(project, { ...GEARS, version: '1.3' })).toThrow('"version" "1.3"');
+    expect(() => writePackageInfo(project, { ...GEARS, name: 'gears' })).toThrow('needs your hub handle as its scope');
+    expect(() => writePackageInfo(project, { ...GEARS, name: '@acme/3d-gears' })).toThrow('is not a package name');
 
-    expect(fs.readFileSync(path.join(workspace, PROJECT_CONFIG_FILENAME), 'utf8')).toBe(before);
+    expect(fs.readFileSync(path.join(project, PROJECT_CONFIG_FILENAME), 'utf8')).toBe(before);
   });
 
   it('survives a later writeEnginePin and writeProjectUnit', () => {
-    writePackageInfo(workspace, GEARS);
+    writePackageInfo(project, GEARS);
 
-    writeEnginePin(workspace, '0.0.47');
-    writeProjectUnit(workspace, 'cm');
+    writeEnginePin(project, '0.0.47');
+    writeProjectUnit(project, 'cm');
 
-    const config = readProjectConfig(workspace);
+    const config = readProjectConfig(project);
     expect(config.package).toEqual(GEARS);
     expect(config.engine).toBe('0.0.47');
     expect(config.unit).toBe('cm');
@@ -817,7 +817,7 @@ describe('writeDependency / removeDependency', () => {
   it('creates the map with the first pin', () => {
     writeJson(PROJECT_CONFIG_FILENAME, { engine: '0.0.46' });
 
-    writeDependency(workspace, '@acme/fasteners', { version: '2.0.1', integrity: INTEGRITY });
+    writeDependency(project, '@acme/fasteners', { version: '2.0.1', integrity: INTEGRITY });
 
     expect(readStored()).toEqual({
       engine: '0.0.46',
@@ -828,38 +828,38 @@ describe('writeDependency / removeDependency', () => {
   it('adds pins sorted by name, replaces an existing pin, and keeps every other key', () => {
     writeJson(PROJECT_CONFIG_FILENAME, { engine: '0.0.46', unit: 'in', package: GEARS, keepMe: true });
 
-    writeDependency(workspace, '@zeta/clips', { version: '1.0.0', integrity: INTEGRITY });
-    writeDependency(workspace, '@acme/fasteners', { version: '2.0.1', integrity: INTEGRITY });
-    writeDependency(workspace, '@zeta/clips', { version: '1.1.0', integrity: OTHER_INTEGRITY });
+    writeDependency(project, '@zeta/clips', { version: '1.0.0', integrity: INTEGRITY });
+    writeDependency(project, '@acme/fasteners', { version: '2.0.1', integrity: INTEGRITY });
+    writeDependency(project, '@zeta/clips', { version: '1.1.0', integrity: OTHER_INTEGRITY });
 
     const stored = readStored();
     expect(Object.keys(stored.dependencies)).toEqual(['@acme/fasteners', '@zeta/clips']);
     expect(stored.dependencies['@zeta/clips']).toEqual({ version: '1.1.0', integrity: OTHER_INTEGRITY });
     expect(stored).toMatchObject({ engine: '0.0.46', unit: 'in', package: GEARS, keepMe: true });
-    expect(readProjectConfig(workspace).error).toBeUndefined();
+    expect(readProjectConfig(project).error).toBeUndefined();
   });
 
   it('writes only the version and the integrity', () => {
-    writeDependency(workspace, '@acme/fasteners', { version: '2.0.1', integrity: INTEGRITY, extra: 1 } as any);
+    writeDependency(project, '@acme/fasteners', { version: '2.0.1', integrity: INTEGRITY, extra: 1 } as any);
 
     expect(readStored().dependencies['@acme/fasteners']).toEqual({ version: '2.0.1', integrity: INTEGRITY });
   });
 
   it('refuses a pin that would read back invalid, leaving the file alone', () => {
     writeJson(PROJECT_CONFIG_FILENAME, { engine: '0.0.46' });
-    const before = fs.readFileSync(path.join(workspace, PROJECT_CONFIG_FILENAME), 'utf8');
+    const before = fs.readFileSync(path.join(project, PROJECT_CONFIG_FILENAME), 'utf8');
 
-    expect(() => writeDependency(workspace, 'fasteners', { version: '2.0.1', integrity: INTEGRITY })).toThrow('not a package name');
-    expect(() => writeDependency(workspace, '@acme/fasteners', { version: '^2.0.1', integrity: INTEGRITY })).toThrow('not an exact version');
-    expect(() => writeDependency(workspace, '@acme/fasteners', { version: '2.0.1', integrity: 'md5-x' })).toThrow('"integrity"');
+    expect(() => writeDependency(project, 'fasteners', { version: '2.0.1', integrity: INTEGRITY })).toThrow('not a package name');
+    expect(() => writeDependency(project, '@acme/fasteners', { version: '^2.0.1', integrity: INTEGRITY })).toThrow('not an exact version');
+    expect(() => writeDependency(project, '@acme/fasteners', { version: '2.0.1', integrity: 'md5-x' })).toThrow('"integrity"');
 
-    expect(fs.readFileSync(path.join(workspace, PROJECT_CONFIG_FILENAME), 'utf8')).toBe(before);
+    expect(fs.readFileSync(path.join(project, PROJECT_CONFIG_FILENAME), 'utf8')).toBe(before);
   });
 
   it('never deletes the other entries, even ones that do not read back', () => {
     writeJson(PROJECT_CONFIG_FILENAME, { dependencies: { '@acme/broken': '2.0.1' } });
 
-    writeDependency(workspace, '@acme/fasteners', { version: '2.0.1', integrity: INTEGRITY });
+    writeDependency(project, '@acme/fasteners', { version: '2.0.1', integrity: INTEGRITY });
 
     expect(readStored().dependencies).toEqual({
       '@acme/broken': '2.0.1',
@@ -876,7 +876,7 @@ describe('writeDependency / removeDependency', () => {
       },
     });
 
-    removeDependency(workspace, '@acme/fasteners');
+    removeDependency(project, '@acme/fasteners');
 
     expect(readStored()).toEqual({
       engine: '0.0.46',
@@ -890,18 +890,18 @@ describe('writeDependency / removeDependency', () => {
       dependencies: { '@acme/fasteners': { version: '2.0.1', integrity: INTEGRITY } },
     });
 
-    removeDependency(workspace, '@acme/fasteners');
+    removeDependency(project, '@acme/fasteners');
 
     expect(readStored()).toEqual({ engine: '0.0.46' });
-    expect(readProjectConfig(workspace).dependencies).toBeNull();
+    expect(readProjectConfig(project).dependencies).toBeNull();
   });
 
   it('leaves the file untouched for a name that is not pinned, and creates none', () => {
-    removeDependency(workspace, '@acme/fasteners');
-    expect(fs.existsSync(path.join(workspace, PROJECT_CONFIG_FILENAME))).toBe(false);
+    removeDependency(project, '@acme/fasteners');
+    expect(fs.existsSync(path.join(project, PROJECT_CONFIG_FILENAME))).toBe(false);
 
     write(PROJECT_CONFIG_FILENAME, '{"engine":"0.0.46"}');
-    removeDependency(workspace, '@acme/fasteners');
-    expect(fs.readFileSync(path.join(workspace, PROJECT_CONFIG_FILENAME), 'utf8')).toBe('{"engine":"0.0.46"}');
+    removeDependency(project, '@acme/fasteners');
+    expect(fs.readFileSync(path.join(project, PROJECT_CONFIG_FILENAME), 'utf8')).toBe('{"engine":"0.0.46"}');
   });
 });

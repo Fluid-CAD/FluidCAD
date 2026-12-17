@@ -214,7 +214,7 @@ export class EndInputs {
     }
     const named = resolved.synthesized;
     if (!named?.ok) {
-      synthesis.refuse(422, named && named.ok === false ? named.reason : 'the workspace kernel cannot name the picked vertex');
+      synthesis.refuse(422, named && named.ok === false ? named.reason : 'the project kernel cannot name the picked vertex');
       return null;
     }
     const remap = new Map<string, number>();

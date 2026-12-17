@@ -15,7 +15,7 @@
 import type { FluidCadClient } from '../client.ts';
 import type { ToolResult } from '../types.ts';
 import { err, ok } from '../types.ts';
-import { resolveClient, type WorkspaceArg } from './inspection.ts';
+import { resolveClient, type ProjectArg } from './inspection.ts';
 
 /** `@handle/name`, as the engine's `PackageName.PATTERN` has it. */
 const PACKAGE_NAME = /^@[a-z][a-z0-9]*(?:-[a-z0-9]+)*\/[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
@@ -104,8 +104,8 @@ class Engine {
   }
 }
 
-/** Run `fn` against the workspace's engine, closing the client after. */
-async function withEngine<T>(input: WorkspaceArg, fn: (client: FluidCadClient) => Promise<ToolResult<T>>): Promise<ToolResult<T>> {
+/** Run `fn` against the project's engine, closing the client after. */
+async function withEngine<T>(input: ProjectArg, fn: (client: FluidCadClient) => Promise<ToolResult<T>>): Promise<ToolResult<T>> {
   const resolved = resolveClient(input);
   if (resolved.ok === false) {
     return resolved as ToolResult<T>;
@@ -443,7 +443,7 @@ export class PackageApi {
 // search_hub
 // ---------------------------------------------------------------------------
 
-export type SearchHubInput = WorkspaceArg & {
+export type SearchHubInput = ProjectArg & {
   query?: string;
   contents?: string[];
   units?: string;
@@ -576,7 +576,7 @@ function clip(text: unknown, max: number): string | null {
 // get_hub_package
 // ---------------------------------------------------------------------------
 
-export type GetHubPackageInput = WorkspaceArg & { name: string; version?: string };
+export type GetHubPackageInput = ProjectArg & { name: string; version?: string };
 
 export type HubPackageVersionView = PackageApiSummary & {
   version: string;
@@ -706,7 +706,7 @@ async function versionView(client: FluidCadClient, name: string, version: any): 
 // install_package
 // ---------------------------------------------------------------------------
 
-export type InstallPackageInput = WorkspaceArg & {
+export type InstallPackageInput = ProjectArg & {
   name: string;
   version?: string;
   target?: 'library' | 'project';
@@ -782,7 +782,7 @@ export async function installPackage(input: InstallPackageInput): Promise<ToolRe
 // list_packages
 // ---------------------------------------------------------------------------
 
-export type ListPackagesInput = WorkspaceArg & { name?: string; version?: string };
+export type ListPackagesInput = ProjectArg & { name?: string; version?: string };
 
 export type PackageRow = {
   name: string;
@@ -944,7 +944,7 @@ function compareVersions(a: string, b: string): number {
 // read_package_file
 // ---------------------------------------------------------------------------
 
-export type ReadPackageFileInput = WorkspaceArg & {
+export type ReadPackageFileInput = ProjectArg & {
   name: string;
   path: string;
   version?: string;

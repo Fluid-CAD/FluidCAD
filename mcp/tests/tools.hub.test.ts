@@ -36,7 +36,7 @@ let requests: { method: string; url: string; body: string }[] = [];
 let routes: Record<string, Reply | ((url: URL, body: string) => Reply)> = {};
 
 function entry(): RegistryEntry {
-  return { workspacePath: '/tmp/ws-hub', port, pid: process.pid, version: '0.0.51', startedAt: '2026-11-18T12:00:00.000Z' };
+  return { projectPath: '/tmp/ws-hub', port, pid: process.pid, version: '0.0.51', startedAt: '2026-11-18T12:00:00.000Z' };
 }
 
 function startEngine(): Promise<number> {

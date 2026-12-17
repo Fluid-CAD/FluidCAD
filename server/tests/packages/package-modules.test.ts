@@ -9,11 +9,11 @@ import type { SceneRenderedData } from '../../src/fluidcad-server/render-types.t
 import { PackageProject } from './package-project.ts';
 
 // A model imports `@acme/kit` from an installed package directory outside
-// the workspace — the user library — and renders it with this repo's
+// the project — the user library — and renders it with this repo's
 // kernel, the way every editor host's engine does. The package loads inline
-// through Vite's module runner like a workspace file: one kernel, its engine
+// through Vite's module runner like a project file: one kernel, its engine
 // imports steered to the running engine, its files scanned for blocked
-// imports, and re-evaluated on every render. The workspace pins the
+// imports, and re-evaluated on every render. The project pins the
 // package (Stage P5), installed in a temp library.
 
 const FIXTURES = path.resolve(__dirname, '../fixtures');
@@ -34,7 +34,7 @@ function rectangle(x: number, y: number, w: number, h: number): string {
  * 12 tall on its top. The package's index re-exports its spacer too, whose
  * `part()` runs when the package module evaluates — but a part file shows
  * only the parts it declares itself, so the spacer stays unbuilt. `probe.js`,
- * a workspace module importing `fluidcad/sdk`, is imported after the package.
+ * a project module importing `fluidcad/sdk`, is imported after the package.
  */
 const MODEL = [
   `import { standoff } from '@acme/kit';`,
@@ -52,7 +52,7 @@ const MODEL = [
   ``,
 ].join('\n');
 
-/** The assembly: the workspace plate part, and the package's spacer inserted beside it. */
+/** The assembly: the project plate part, and the package's spacer inserted beside it. */
 const ASSEMBLY = [
   `import { insert } from 'fluidcad/core';`,
   `import { spacer } from '@acme/kit';`,
@@ -101,7 +101,7 @@ async function pinKit(edit?: (dir: string) => void): Promise<void> {
   project.config({ '@acme/kit': { version: '0.1.0', integrity } });
 }
 
-/** Pin the kit and boot a host over the workspace. */
+/** Pin the kit and boot a host over the project. */
 async function start(edit?: (dir: string) => void): Promise<void> {
   await pinKit(edit);
   host = new LocalSceneHost();
@@ -207,7 +207,7 @@ describe('a model importing an installed package', () => {
     const data = await server.processFile(at('model.assembly.js'));
     expect(errorsOf(data)).toEqual([]);
     // The spacer declares no unit(): its file's unit is the one the
-    // package root's fluidcad.json names, whatever the workspace runs in.
+    // package root's fluidcad.json names, whatever the project runs in.
     const spacerRows = rowsFrom(data, inKit('parts/spacer.part.js'));
     expect(spacerRows.length).toBeGreaterThan(0);
     expect(volumeOf(spacerRows)).toBeCloseTo(SPACER, 3);
@@ -223,7 +223,7 @@ describe('a model importing an installed package', () => {
     expect(definition).toBeDefined();
     expect(cylinder).toBeDefined();
     // Two lines below the part() call, as in the file. (Lines are the
-    // loaded module's, offset alike for workspace files; only the distance
+    // loaded module's, offset alike for project files; only the distance
     // is the file's own.)
     expect(cylinder!.sourceLocation!.line - definition!.sourceLocation!.line).toBe(2);
   });
@@ -255,7 +255,7 @@ describe('a model importing an installed package', () => {
     await start();
     // The model never names `fluidcad/sdk`: the package's standoff asks for
     // it first, from the library, where Node resolution finds no engine.
-    // probe.js asks for it next, from the workspace.
+    // probe.js asks for it next, from the project.
     const data = await render();
     expect(errorsOf(data)).toEqual([]);
     const pkg = await host!.loadModuleRaw(inKit('standoff.feature.js'));
@@ -263,11 +263,11 @@ describe('a model importing an installed package', () => {
     expect(pkg.Standoff.prototype).toBeInstanceOf(probe.Feature);
   });
 
-  it('loads the package in a workspace that has its own node_modules/fluidcad', async () => {
+  it('loads the package in a project that has its own node_modules/fluidcad', async () => {
     fs.mkdirSync(at('node_modules'), { recursive: true });
     fs.symlinkSync(ENGINE_PACKAGE_ROOT, at('node_modules/fluidcad'), 'junction');
     await start();
-    // The workspace's own install stands for its own imports…
+    // The project's own install stands for its own imports…
     expect(host!.steeredEngineEntry()).toBeNull();
     // …and the package's files, outside it, still reach the engine.
     const data = await render();
@@ -285,7 +285,7 @@ describe('a model importing an installed package', () => {
     await expect(quietly(() => render())).rejects.toThrow(/Module "fs" is not allowed in FluidCAD scripts/);
   });
 
-  it('refuses a package the workspace also has in node_modules, where Node would load it past the engine', async () => {
+  it('refuses a package the project also has in node_modules, where Node would load it past the engine', async () => {
     write(at('node_modules/@acme/kit/package.json'), JSON.stringify({ name: '@acme/kit', version: '0.1.0', type: 'module', main: 'index.js' }));
     write(at('node_modules/@acme/kit/index.js'), `export const standoff = () => {};\nexport const spacer = null;\n`);
     await start();
@@ -310,7 +310,7 @@ describe('a model importing an installed package', () => {
 
 /**
  * A part file with a part of its own: a riser it declares and exports (every
- * part is), beside the package's standoff — and the workspace plate part file imported
+ * part is), beside the package's standoff — and the project plate part file imported
  * for nothing but its definition.
  */
 const RISER_MODEL = [

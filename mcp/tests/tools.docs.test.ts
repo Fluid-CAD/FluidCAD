@@ -273,7 +273,7 @@ describe('doc tools (unit)', () => {
 });
 
 describe('doc tools (over MCP)', () => {
-  it('the MCP client sees the documentation tools alongside workspace + inspection tools', async () => {
+  it('the MCP client sees the documentation tools alongside project + inspection tools', async () => {
     const index = loadDocsIndex(REPO_DOCS);
     const server = buildServer({ docsIndex: index });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -287,7 +287,7 @@ describe('doc tools (over MCP)', () => {
         'get_api_signature',
         'get_type_definition',
         'list_docs',
-        'list_workspaces',
+        'list_projects',
         'read_doc',
         'search_docs',
       ]) {

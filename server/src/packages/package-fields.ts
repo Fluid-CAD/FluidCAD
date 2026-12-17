@@ -4,13 +4,13 @@ import { PackageName } from './package-name.ts';
 import { Semver } from './semver.ts';
 
 /**
- * The `package` block of a workspace's `fluidcad.json` (research §1, K3):
+ * The `package` block of a project's `fluidcad.json` (research §1, K3):
  *
  * ```json
  * { "package": { "name": "@acme/gears", "version": "1.2.0" } }
  * ```
  *
- * Having the block is what makes a workspace a package; there is no `type`
+ * Having the block is what makes a project a package; there is no `type`
  * key. `name` and `version` are required, the rest optional. The name is
  * the package's one name (HD30), `@<handle>/<name>` with the author's own
  * hub handle as its scope; a name without the scope is refused with a
@@ -101,10 +101,10 @@ export class PackageFields {
   }
 
   /**
-   * Validate a `package` block. `workspacePath`, when given, lets the
-   * `exports` refusal name the layout folders the workspace already has.
+   * Validate a `package` block. `projectPath`, when given, lets the
+   * `exports` refusal name the layout folders the project already has.
    */
-  static parseInfo(raw: unknown, workspacePath?: string): { info: PackageInfo } | { problem: string } {
+  static parseInfo(raw: unknown, projectPath?: string): { info: PackageInfo } | { problem: string } {
     const block = PackageFields.asRecord(raw);
     if (block === null) {
       return { problem: 'that is not an object { name, version, … }' };
@@ -130,7 +130,7 @@ export class PackageFields {
     }
 
     if (block.exports !== undefined) {
-      return { problem: PackageFields.exportsProblem(workspacePath) };
+      return { problem: PackageFields.exportsProblem(projectPath) };
     }
 
     const info: PackageInfo = { name: block.name, version: block.version };
@@ -242,20 +242,20 @@ export class PackageFields {
 
   /**
    * The refusal of a block that still lists `exports`: the folders decide
-   * what a package exports now. Names the folders the workspace has, so the
+   * what a package exports now. Names the folders the project has, so the
    * author knows whether the modules still need moving.
    */
-  private static exportsProblem(workspacePath: string | undefined): string {
+  private static exportsProblem(projectPath: string | undefined): string {
     const sentence =
       `with an "exports" list, but a package exports its ${PackageLayout.describeFolders(PackageLayout.EXPORT_FOLDERS)} folders: remove "exports"`;
-    if (workspacePath === undefined) {
+    if (projectPath === undefined) {
       return sentence;
     }
-    const folders = PackageLayout.foldersIn(workspacePath);
+    const folders = PackageLayout.foldersIn(projectPath);
     if (folders.length === 0) {
-      return `${sentence} (this workspace has none of them yet: move the modules "exports" lists into them)`;
+      return `${sentence} (this project has none of them yet: move the modules "exports" lists into them)`;
     }
-    return `${sentence} (this workspace has ${PackageLayout.describeFolders(folders)})`;
+    return `${sentence} (this project has ${PackageLayout.describeFolders(folders)})`;
   }
 
   private static asRecord(value: unknown): Record<string, unknown> | null {

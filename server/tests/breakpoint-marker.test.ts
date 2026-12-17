@@ -325,7 +325,7 @@ const BOLT_CIRCLE_META = {
 
 function boltCatalog(): FeatureCatalog {
   return new FeatureCatalog({
-    workspacePath: '/ws',
+    projectPath: '/ws',
     scan: async (absPath) => absPath === '/ws/bolt-circle.feature.js'
       ? { file: absPath, features: [{ exportName: 'boltCircle', meta: BOLT_CIRCLE_META }], deps: [] }
       : { file: absPath, features: [], error: `cannot load ${absPath}`, deps: [] },

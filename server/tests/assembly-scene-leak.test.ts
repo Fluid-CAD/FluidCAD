@@ -7,7 +7,7 @@ import type { SceneRenderedData } from '../src/fluidcad-server/render-types.ts';
 import { LocalSceneHost } from '../src/host/local-scene-host.ts';
 
 // The assembly scene leak (plans/assembly-scene-leak.md), over a real
-// workspace: every render of an assembly — the editor's live updates, the
+// project: every render of an assembly — the editor's live updates, the
 // generated-assembly preview's ticks (one render each), a forced recompute —
 // replaces the session's scene, and the server only drops the old one. The
 // engine's compare must have freed it: once the template cache lets go of
@@ -16,7 +16,7 @@ import { LocalSceneHost } from '../src/host/local-scene-host.ts';
 // rebuilds: a generated assembly (the S4 fixture's crate), a definePart
 // variant (its spur) and an ordinary part inserted twice.
 
-const FIXTURE = path.resolve(__dirname, 'fixtures/generated-workspace');
+const FIXTURE = path.resolve(__dirname, 'fixtures/generated-project');
 
 const POST = [
   `import { part, param, cylinder } from 'fluidcad/core';`,
@@ -55,7 +55,7 @@ function errorsOf(result: Row[]): string[] {
 /**
  * The shape wrappers a scene's objects reach, walked as the engine's
  * disposal pass walks them — duck-typed: the scene comes from the
- * workspace's engine, another module instance than this file's.
+ * project's engine, another module instance than this file's.
  */
 class SceneShapes {
   static of(scenes: any[]): Set<any> {
@@ -125,7 +125,7 @@ describe('assembly renders free the scene they replace', () => {
   let host: LocalSceneHost;
   let server: FluidCadServer;
   let file: string;
-  /** Every scene the engine started since the workspace opened. */
+  /** Every scene the engine started since the project opened. */
   let scenes: any[];
   let stopWatching: () => void;
 

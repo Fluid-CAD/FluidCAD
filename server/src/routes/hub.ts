@@ -17,7 +17,7 @@ import { HubTransport } from '../hub/hub-transport.ts';
 
 export type HubRouterOptions = {
   /** The open project; empty when the server runs without one (no project marks, no project target). */
-  workspacePath: string;
+  projectPath: string;
   /** This engine's FluidCAD version: what every search and download asks about. */
   engineVersion: string;
   /** This engine's `SDK_VERSION`; defaults to the lib's. */
@@ -107,7 +107,7 @@ export type HubRouterOptions = {
  */
 export function createHubRouter(options: HubRouterOptions): Router {
   const router = Router();
-  const project = options.workspacePath || null;
+  const project = options.projectPath || null;
   const bridge = new HubBridge({
     project,
     engineVersion: options.engineVersion,

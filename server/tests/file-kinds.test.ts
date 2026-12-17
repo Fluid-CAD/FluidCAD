@@ -304,7 +304,7 @@ describe('PackageFileKinds.sync: the kinds of document of the project\'s package
     expect(PackageFileKinds.refused()).toEqual([]);
   });
 
-  it('the workspace\'s own package keeps a suffix a package only in the library declares too, and a pin keeps it from the workspace\'s own', async () => {
+  it('the project\'s own package keeps a suffix a package only in the library declares too, and a pin keeps it from the project\'s own', async () => {
     project.write('fluidcad.json', JSON.stringify({
       unit: 'mm',
       package: {
@@ -321,7 +321,7 @@ describe('PackageFileKinds.sync: the kinds of document of the project\'s package
       reason: '@bea/nest\'s Nesting job files (.job.json) are not opened by its panel: @me/own opens .job.json files.',
     }]);
 
-    // A package the project pins comes before the workspace's own.
+    // A package the project pins comes before the project's own.
     const installed = await project.install('@acme/kit', '0.1.0', { target: 'project', edit: (dir) => addJob(dir) });
     const config = JSON.parse(fs.readFileSync(project.at('fluidcad.json'), 'utf8'));
     config.dependencies = { '@acme/kit': { version: '0.1.0', integrity: installed.integrity } };
@@ -332,7 +332,7 @@ describe('PackageFileKinds.sync: the kinds of document of the project\'s package
   });
 
   it('never takes FluidCAD\'s own suffix, and refuses a kind whose package can\'t be used here', async () => {
-    // A workspace's own block that takes a core suffix is refused whole, as fluidcad.json's problem.
+    // A project's own block that takes a core suffix is refused whole, as fluidcad.json's problem.
     project.write('fluidcad.json', JSON.stringify({
       unit: 'mm',
       package: {

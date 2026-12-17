@@ -56,13 +56,13 @@ async function publish(version: string, manifest: Record<string, unknown> = {}, 
   return hub.addArchive(await kitArchive(version, manifest, extra));
 }
 
-async function serve(options: { workspacePath?: string; hubUrl?: string } = {}): Promise<string> {
-  const workspacePath = options.workspacePath ?? project;
+async function serve(options: { projectPath?: string; hubUrl?: string } = {}): Promise<string> {
+  const projectPath = options.projectPath ?? project;
   const app = express();
   app.use(express.json());
-  app.use('/api', createPackagesRouter({ workspacePath }));
+  app.use('/api', createPackagesRouter({ projectPath }));
   app.use('/api', createHubRouter({
-    workspacePath,
+    projectPath,
     engineVersion: ENGINE,
     sdkVersion: 1,
     env: { FLUIDCAD_HUB_URL: options.hubUrl ?? hub.origin },
@@ -233,7 +233,7 @@ describe('POST /api/hub/install', () => {
 
   it('installs into the library and pins nothing without a project; a project target is refused', async () => {
     await publish('0.2.0');
-    const base = await serve({ workspacePath: '' });
+    const base = await serve({ projectPath: '' });
     const res = await install(base, { name: KIT });
     expect(res.body).toMatchObject({ source: 'hub', status: 'installed', target: 'library', pin: null });
     const again = await install(base, { name: KIT });

@@ -38,7 +38,7 @@ import { Semver } from './semver.ts';
 
 /**
  * The slice of an engine the packer evaluates a package's exports with.
- * `FluidCadServer` is one: the open workspace's running engine packs
+ * `FluidCadServer` is one: the open project's running engine packs
  * through it (`POST /api/pack`), and the CLI boots an
  * {@link InProcessEngine} for it.
  */
@@ -59,10 +59,10 @@ export interface PackEngine {
 }
 
 export type PackPackageInputs = {
-  workspacePath: string;
+  projectPath: string;
   /** The packing engine's version: the manifest's `engine`, and the last fallback for `minEngine`. */
   fluidcadVersion: string;
-  /** The engine to evaluate with. Omitted, one is booted in process over the workspace and closed after. */
+  /** The engine to evaluate with. Omitted, one is booted in process over the project and closed after. */
   engine?: PackEngine;
 };
 
@@ -114,7 +114,7 @@ export type PackWarning = {
  * - `ui-too-large`: a file in `ui/`, or the whole of it, over its cap.
  * Three more name what the author must do before packing again, for a page
  * that offers the step (the Publish dialog, ui-packages-plan N3/N4):
- * - `not-a-package`: the workspace has no `package` block;
+ * - `not-a-package`: the project has no `package` block;
  * - `bad-config`: `fluidcad.json` can't be read, or its block, pin, unit or materials are broken;
  * - `unsaved-changes`: a shipped file whose editor buffer differs from the disk (a running engine packs).
  */
@@ -151,8 +151,8 @@ type ModuleExports = {
 };
 
 /**
- * Pack the workspace's package (`fluidcad.json` `package`) into a
- * `.fluidpkg` (research §2). Never writes to the workspace: the caller
+ * Pack the project's package (`fluidcad.json` `package`) into a
+ * `.fluidpkg` (research §2). Never writes to the project: the caller
  * writes the archive where it wants.
  */
 export async function packPackage(inputs: PackPackageInputs): Promise<PackPackageResult> {
@@ -160,7 +160,7 @@ export async function packPackage(inputs: PackPackageInputs): Promise<PackPackag
 }
 
 /**
- * Builds a package archive from a package workspace (research §2). The
+ * Builds a package archive from a package project (research §2). The
  * exports are what the `features/`, `parts/` and `assemblies/` folders
  * hold ({@link PackageLayout.exportsOf}, HD20). The archive holds the
  * sources verbatim — the exports' closure, the images their features
@@ -170,7 +170,7 @@ export async function packPackage(inputs: PackPackageInputs): Promise<PackPackag
  * package that declares a panel, the whole `ui/` folder — plus
  * three generated files at its root: `index.js` (named re-exports), a
  * reduced `fluidcad.json` (`unit`, `materials`) and `manifest.json`. A
- * workspace without `docs/` packs exactly as it did before `docs/` shipped,
+ * project without `docs/` packs exactly as it did before `docs/` shipped,
  * one whose parts read no files exactly as it did before they shipped, and
  * one that declares no panel or command exactly as it did before `ui/` shipped.
  *
@@ -182,22 +182,22 @@ export async function packPackage(inputs: PackPackageInputs): Promise<PackPackag
  * 2. every export module evaluates in the engine;
  * 3. no name is exported twice, and no feature id is declared twice (ids are plain, keyed by the package at load);
  * 4. every exported part and assembly builds with its defaults, no object in error;
- * 5. the closure stays inside the workspace: no `node_modules`, `init.js`,
+ * 5. the closure stays inside the project: no `node_modules`, `init.js`,
  *    blocked built-in or other package, nothing on a reserved root path,
  *    and nothing outside the four folders (`outside-layout`);
  * 6. every image a feature declares exists inside its module's directory;
  * 7. `docs/` holds only markdown pages and the images they show (a script
  *    is `outside-layout`, anything else `docs-file`), none of them leading
- *    outside the workspace, a page at most 256 KB, an image at most 2 MB, and
+ *    outside the project, a page at most 256 KB, an image at most 2 MB, and
  *    the folder at most 4 MB and 200 files (`docs-too-large`);
  * 8. every file an exported part or assembly reads as it builds (check 4)
  *    that no import shows — a `load()`'s `imports/<name>.brep` and its
- *    `.colors.json` and `.import.json` sidecars, a `text()`'s workspace font
- *    file — lies inside the workspace: not in `node_modules`, not outside it
+ *    `.colors.json` and `.import.json` sidecars, a `text()`'s project font
+ *    file — lies inside the project: not in `node_modules`, not outside it
  *    through a link or a `..`, not in an installed package (its project copy
  *    under `packages/` included: those files ship with that package), and
  *    not on a reserved root path. Each ships at
- *    its workspace path, outside the three folders too (`imports/` sits at
+ *    its project path, outside the three folders too (`imports/` sits at
  *    the root), as the engine reads it there ({@link PackageLayout}'s
  *    assets). They are what the builds read, not a scan of the source or of
  *    `imports/`: an import no part loads stays home, and a sidecar the
@@ -205,18 +205,18 @@ export async function packPackage(inputs: PackPackageInputs): Promise<PackPackag
  *
  * 9. every generated definition (`definePart`, `defineAssembly`) builds
  *    with its defaults (check 4, its render asked for), each image its
- *    schema declares exists and stays inside the workspace — it may climb
+ *    schema declares exists and stays inside the project — it may climb
  *    out of its module's directory, never out of the package — and ships
- *    at its workspace path (the manifest entry lists them); and the
+ *    at its project path (the manifest entry lists them); and the
  *    package's `minEngine` is no older than the first FluidCAD that speaks
  *    the SDK revision that added them (`SDK_REVISION_SINCE[1]`), or than
  *    the packing engine when that one, older still, evaluated them.
  * 10. every page, icon and template the block's panels, commands and
  *    documents name (`PackageContributions`) is a file under `ui/` that stays inside it
  *    once links are resolved, none under `ui/_fluidcad/`; and `ui/`, which
- *    ships whole at its workspace paths, holds nothing named `_fluidcad` in
+ *    ships whole at its project paths, holds nothing named `_fluidcad` in
  *    any case, a name that is FluidCAD's, and only the types a page loads
- *    (both `ui-file`), none leading outside the workspace, each file at
+ *    (both `ui-file`), none leading outside the project, each file at
  *    most 4 MB and the folder at most 16 MB and 500 files
  *    (`ui-too-large`). No module of the four folders
  *    imports a file of `ui/` (check 5's `outside-layout`): engine code and
@@ -258,21 +258,21 @@ export class PackageBuilder {
   private static readonly PROVIDERS_REVISION = 2;
 
   private constructor(
-    private readonly workspace: string,
+    private readonly project: string,
     private readonly config: ProjectConfig,
     private readonly info: PackageInfo,
     private readonly inputs: PackPackageInputs,
   ) {}
 
   static async pack(inputs: PackPackageInputs): Promise<PackPackageResult> {
-    const workspace = PackageBuilder.canonical(inputs.workspacePath);
-    const config = readProjectConfig(workspace);
-    const builder = new PackageBuilder(workspace, config, PackageBuilder.packageOf(config), inputs);
+    const project = PackageBuilder.canonical(inputs.projectPath);
+    const config = readProjectConfig(project);
+    const builder = new PackageBuilder(project, config, PackageBuilder.packageOf(config), inputs);
     return builder.build();
   }
 
   /**
-   * The workspace's validated `package` block. Refuses a plain project, and
+   * The project's validated `package` block. Refuses a plain project, and
    * a `fluidcad.json` whose block, unit, materials or engine pin is broken:
    * the archive's unit and materials come from it, and a broken one would
    * ship as mm with no materials.
@@ -299,7 +299,7 @@ export class PackageBuilder {
     this.checkMinEngine();
     this.checkPanelMinEngine();
     const exports = this.exports();
-    const providerModules = PackageLayout.providersOf(this.workspace);
+    const providerModules = PackageLayout.providersOf(this.project);
     const closure = await this.closure([...exports, ...providerModules]);
     this.checkLiveBuffers(closure);
     const docs = this.docs();
@@ -311,8 +311,8 @@ export class PackageBuilder {
     });
     const { modules: evaluated, provided } = this.inputs.engine
       ? await evaluate(this.inputs.engine)
-      // Pack writes nothing to the workspace, not even the engine's courtesy link.
-      : await InProcessEngine.run(this.workspace, (engine) => evaluate(engine.server), { linkEngine: false });
+      // Pack writes nothing to the project, not even the engine's courtesy link.
+      : await InProcessEngine.run(this.project, (engine) => evaluate(engine.server), { linkEngine: false });
     this.checkNames(evaluated);
     this.checkWhen(provided);
     this.checkProviderMinEngine(provided);
@@ -335,7 +335,7 @@ export class PackageBuilder {
 
   /**
    * The lowest engine the package supports, and where that came from: the
-   * block's `minEngine`, else the workspace's engine pin, else the packing
+   * block's `minEngine`, else the project's engine pin, else the packing
    * engine.
    */
   private minEngine(): { version: string; from: 'block' | 'pin' | 'engine' } {
@@ -378,12 +378,12 @@ export class PackageBuilder {
    * one of the four, or when neither they nor `providers/` hold anything.
    */
   private exports(): string[] {
-    const [misplaced] = PackageLayout.misplacedIn(this.workspace);
+    const [misplaced] = PackageLayout.misplacedIn(this.project);
     if (misplaced) {
       throw new PackageBuildError(PackageLayout.describeMisplaced(misplaced), 'wrong-folder');
     }
-    const exports = PackageLayout.exportsOf(this.workspace);
-    if (exports.length === 0 && PackageLayout.providersOf(this.workspace).length === 0) {
+    const exports = PackageLayout.exportsOf(this.project);
+    if (exports.length === 0 && PackageLayout.providersOf(this.project).length === 0) {
       throw new PackageBuildError(
         `${this.info.name} exports nothing: put its feature modules in features/, its parts in parts/ and ` +
           'its assemblies in assemblies/. A package exports what those folders hold.',
@@ -397,11 +397,11 @@ export class PackageBuilder {
   // Check 5: the closure
   // ---------------------------------------------------------------------------
 
-  /** The workspace-relative files the exports and the provider modules import, transitively, themselves included. */
+  /** The project-relative files the exports and the provider modules import, transitively, themselves included. */
   private async closure(exports: string[]): Promise<string[]> {
     let closure: ModuleClosure;
     try {
-      closure = await ModuleClosure.of(this.workspace, {
+      closure = await ModuleClosure.of(this.project, {
         entries: exports.map((rel) => `./${rel}`),
         wrapperName: '__package_exports__.js',
         plugins: [EsbuildPlugins.refusePackageImports()],
@@ -412,8 +412,8 @@ export class PackageBuilder {
     for (const rel of closure.files) {
       const importer = closure.importersOf(rel)[0] ?? null;
       const by = importer ? `${importer} imports ${rel}` : `${rel}`;
-      if (ModuleClosure.isOutsideWorkspace(rel)) {
-        throw new PackageBuildError(`${by}, which lies outside the workspace: a package ships only its own files.`);
+      if (ModuleClosure.isOutsideProject(rel)) {
+        throw new PackageBuildError(`${by}, which lies outside the project: a package ships only its own files.`);
       }
       if (ModuleClosure.isInNodeModules(rel)) {
         throw new PackageBuildError(`${by}, an npm dependency: a package can't carry npm dependencies yet.`);
@@ -466,7 +466,7 @@ export class PackageBuilder {
       return;
     }
     for (const rel of closure) {
-      const abs = normalizePath(join(this.workspace, rel));
+      const abs = normalizePath(join(this.project, rel));
       const buffer = engine.getLiveBuffer(abs);
       if (buffer === null || buffer === undefined) {
         continue;
@@ -495,7 +495,7 @@ export class PackageBuilder {
     const unit = this.config.unit ?? 'mm';
     const modules: ModuleExports[] = [];
     for (const rel of exports) {
-      const abs = normalizePath(join(this.workspace, rel));
+      const abs = normalizePath(join(this.project, rel));
       const entry: ModuleExports = { module: rel, features: [], parts: [], assets: [] };
       if (!rel.endsWith('.assembly.js')) {
         const scan = await engine.scanFeaturesInFile(abs);
@@ -544,7 +544,7 @@ export class PackageBuilder {
     const providerAt = new Map<string, string>();
     const outputAt = new Map<string, string>();
     for (const rel of modules) {
-      const scan = await engine.scanProvidersInFile(normalizePath(join(this.workspace, rel)));
+      const scan = await engine.scanProvidersInFile(normalizePath(join(this.project, rel)));
       if (scan === null) {
         throw new PackageBuildError(engine.describeMissingEngine() ?? 'The engine did not start.');
       }
@@ -672,7 +672,7 @@ export class PackageBuilder {
   /**
    * A generated definition's manifest fields (its schema, and its image
    * modules package-relative; `images` is filled by check 9), or none for a
-   * `part()` / `assembly()` definition. A module beyond the workspace is
+   * `part()` / `assembly()` definition. A module beyond the project is
    * refused: the closure check keeps every import inside it, so only a
    * class the engine could not place gets here.
    */
@@ -686,7 +686,7 @@ export class PackageBuilder {
       }
       const inside = this.packagePath(module);
       if (inside === null) {
-        throw new PackageBuildError(`${rel}: '${exportName}' is declared in ${module}, which lies outside the workspace: a package ships only its own files.`);
+        throw new PackageBuildError(`${rel}: '${exportName}' is declared in ${module}, which lies outside the project: a package ships only its own files.`);
       }
       return inside;
     };
@@ -766,11 +766,11 @@ export class PackageBuilder {
   // Check 6: images
   // ---------------------------------------------------------------------------
 
-  /** Every image the features declare, workspace-relative; each must exist inside its module's directory. */
+  /** Every image the features declare, project-relative; each must exist inside its module's directory. */
   private assets(features: PackageManifestFeature[]): string[] {
     const out: string[] = [];
     for (const feature of features) {
-      const directory = dirname(join(this.workspace, feature.module));
+      const directory = dirname(join(this.project, feature.module));
       for (const asset of listFeatureAssets(feature.meta)) {
         const abs = resolve(directory, asset);
         const where = `${feature.module} declares the image ${asset} (feature '${feature.id}')`;
@@ -785,7 +785,7 @@ export class PackageBuilder {
         if (!realFile.startsWith(realDirectory + sep) || !statSync(realFile).isFile()) {
           throw new PackageBuildError(`${where}, which leads outside the module's directory.`);
         }
-        const rel = normalizePath(relative(this.workspace, abs));
+        const rel = normalizePath(relative(this.project, abs));
         this.checkNotReserved(rel, `${feature.module} declares it`);
         out.push(rel);
       }
@@ -842,9 +842,9 @@ export class PackageBuilder {
   }
 
   /**
-   * Every image the generated definitions' schemas declare, workspace-
+   * Every image the generated definitions' schemas declare, project-
    * relative, each recorded on its manifest entry (`images`). Each resolves
-   * against its module (`assetModules`) and must exist inside the workspace
+   * against its module (`assetModules`) and must exist inside the project
    * once links are resolved — it may climb out of its module's directory,
    * never out of the package ({@link GeneratedAssets.resolveIn}).
    */
@@ -863,13 +863,13 @@ export class PackageBuilder {
           if (module === null) {
             throw new PackageBuildError(`${where}, but the engine can't tell which module it is relative to.`);
           }
-          const found = GeneratedAssets.resolveIn(join(this.workspace, module), asset, this.workspace, part.schema.label);
+          const found = GeneratedAssets.resolveIn(join(this.project, module), asset, this.project, part.schema.label);
           if ('error' in found) {
             throw new PackageBuildError(found.status === 403
-              ? `${where}, which leads outside the workspace: a package ships only its own files.`
+              ? `${where}, which leads outside the project: a package ships only its own files.`
               : `${where}, which doesn't exist next to ${module}.`);
           }
-          const rel = normalizePath(relative(this.workspace, resolve(dirname(join(this.workspace, module)), asset)));
+          const rel = normalizePath(relative(this.project, resolve(dirname(join(this.project, module)), asset)));
           this.checkNotReserved(rel, `${part.module} declares it`);
           images.add(rel);
         }
@@ -880,26 +880,26 @@ export class PackageBuilder {
     return out;
   }
 
-  /** `abs` as a workspace path, read against the workspace as given or as the filesystem names it; null outside it. */
+  /** `abs` as a project path, read against the project as given or as the filesystem names it; null outside it. */
   private packagePath(abs: string): string | null {
     const named = normalizePath(abs);
-    for (const root of new Set([this.workspace, normalizePath(resolve(this.inputs.workspacePath))])) {
+    for (const root of new Set([this.project, normalizePath(resolve(this.inputs.projectPath))])) {
       const rel = normalizePath(relative(root, named));
-      if (!ModuleClosure.isOutsideWorkspace(rel) && !isAbsolute(rel)) {
+      if (!ModuleClosure.isOutsideProject(rel) && !isAbsolute(rel)) {
         return rel;
       }
     }
     try {
-      const rel = normalizePath(relative(this.workspace, realpathSync(named)));
-      return !ModuleClosure.isOutsideWorkspace(rel) && !isAbsolute(rel) ? rel : null;
+      const rel = normalizePath(relative(this.project, realpathSync(named)));
+      return !ModuleClosure.isOutsideProject(rel) && !isAbsolute(rel) ? rel : null;
     } catch {
       return null;
     }
   }
 
-  /** The README, LICENSE and CHANGELOG at the workspace root, when present. */
+  /** The README, LICENSE and CHANGELOG at the project root, when present. */
   private async extras(): Promise<string[]> {
-    const entries = await readdir(this.workspace, { withFileTypes: true });
+    const entries = await readdir(this.project, { withFileTypes: true });
     return entries
       .filter((e) => e.isFile() && PackageBuilder.EXTRAS.some((pattern) => pattern.test(e.name)))
       .map((e) => e.name);
@@ -909,14 +909,14 @@ export class PackageBuilder {
   // Check 7: docs/
   // ---------------------------------------------------------------------------
 
-  /** Every file under `docs/`, workspace-relative and sorted: pages and images only, each within its cap, and the folder within its own. */
+  /** Every file under `docs/`, project-relative and sorted: pages and images only, each within its cap, and the folder within its own. */
   private docs(): string[] {
-    const files = PackageLayout.docsIn(this.workspace);
-    let realWorkspace: string;
+    const files = PackageLayout.docsIn(this.project);
+    let realProject: string;
     try {
-      realWorkspace = realpathSync(this.workspace);
+      realProject = realpathSync(this.project);
     } catch {
-      realWorkspace = this.workspace;
+      realProject = this.project;
     }
     let bytes = 0;
     for (const rel of files) {
@@ -926,10 +926,10 @@ export class PackageBuilder {
       if (!PackageLayout.isDocPage(rel) && !PackageLayout.isDocImage(rel)) {
         throw new PackageBuildError(PackageLayout.describeDocsFile(rel), 'docs-file');
       }
-      // A linked page or image ships its target's bytes: it must be the workspace's own.
-      const real = realpathSync(join(this.workspace, rel));
-      if (!real.startsWith(realWorkspace + sep)) {
-        throw new PackageBuildError(`${rel} links to a file outside the workspace: a package ships only its own files.`);
+      // A linked page or image ships its target's bytes: it must be the project's own.
+      const real = realpathSync(join(this.project, rel));
+      if (!real.startsWith(realProject + sep)) {
+        throw new PackageBuildError(`${rel} links to a file outside the project: a package ships only its own files.`);
       }
       const size = statSync(real).size;
       const cap = PackageLayout.isDocPage(rel) ? PackageLayout.DOCS_PAGE_BYTES : PackageLayout.DOCS_IMAGE_BYTES;
@@ -978,7 +978,7 @@ export class PackageBuilder {
   }
 
   /**
-   * Every file under `ui/`, workspace-relative and sorted, for a package
+   * Every file under `ui/`, project-relative and sorted, for a package
    * whose panels or commands name a file there: the pages and icons they
    * name must exist inside `ui/`, and the folder must hold only what a page
    * loads, each file within its cap and the folder within its own. A
@@ -986,7 +986,7 @@ export class PackageBuilder {
    * when the folder holds something.
    */
   private ui(): { files: string[]; warnings: PackWarning[] } {
-    const files = PackageLayout.uiIn(this.workspace);
+    const files = PackageLayout.uiIn(this.project);
     const declared = PackageContributions.filesOf(this.contributions());
     if (declared.length === 0) {
       if (files.length === 0) {
@@ -1005,25 +1005,25 @@ export class PackageBuilder {
     }
 
     // Every page finds FluidCAD's own files under this name: a package's would never be served.
-    const reserved = PackageLayout.reservedUiEntry(this.workspace);
+    const reserved = PackageLayout.reservedUiEntry(this.project);
     if (reserved !== null) {
       throw new PackageBuildError(PackageLayout.describeUiReserved(reserved), 'ui-file');
     }
 
-    let realWorkspace: string;
+    let realProject: string;
     try {
-      realWorkspace = realpathSync(this.workspace);
+      realProject = realpathSync(this.project);
     } catch {
-      realWorkspace = this.workspace;
+      realProject = this.project;
     }
-    const realUi = join(realWorkspace, PackageLayout.UI);
+    const realUi = join(realProject, PackageLayout.UI);
     for (const file of declared) {
       const where = `The ${file.owner} names the ${file.role} ${file.path}`;
       let real: string;
       try {
-        real = realpathSync(join(this.workspace, file.path));
+        real = realpathSync(join(this.project, file.path));
       } catch {
-        throw new PackageBuildError(`${where}, which doesn't exist in the workspace.`);
+        throw new PackageBuildError(`${where}, which doesn't exist in the project.`);
       }
       if (!real.startsWith(realUi + sep)) {
         throw new PackageBuildError(`${where}, which leads outside ${PackageLayout.UI}/: a panel's files live in ${PackageLayout.UI}/.`);
@@ -1038,10 +1038,10 @@ export class PackageBuilder {
       if (!PackageLayout.isUiFile(rel)) {
         throw new PackageBuildError(PackageLayout.describeUiFile(rel), 'ui-file');
       }
-      // A linked file ships its target's bytes: it must be the workspace's own.
-      const real = realpathSync(join(this.workspace, rel));
-      if (!real.startsWith(realWorkspace + sep)) {
-        throw new PackageBuildError(`${rel} links to a file outside the workspace: a package ships only its own files.`);
+      // A linked file ships its target's bytes: it must be the project's own.
+      const real = realpathSync(join(this.project, rel));
+      if (!real.startsWith(realProject + sep)) {
+        throw new PackageBuildError(`${rel} links to a file outside the project: a package ships only its own files.`);
       }
       const size = statSync(real).size;
       if (size > PackageLayout.UI_FILE_BYTES) {
@@ -1072,8 +1072,8 @@ export class PackageBuilder {
 
   /**
    * Every file the exported parts and assemblies read as they built that
-   * no import shows, workspace-relative ({@link RenderAssets.locate}): one
-   * that does not exist is skipped, one beyond the workspace, in
+   * no import shows, project-relative ({@link RenderAssets.locate}): one
+   * that does not exist is skipped, one beyond the project, in
    * `node_modules` or owned by an installed package (a project copy under
    * `packages/` included) refused, naming the module and the part that read
    * it.
@@ -1082,7 +1082,7 @@ export class PackageBuilder {
     const out = new Set<string>();
     for (const module of modules) {
       for (const asset of module.assets) {
-        const location = RenderAssets.locate(asset.path, this.workspace);
+        const location = RenderAssets.locate(asset.path, this.project);
         const reader = asset.reader === null ? module.module : `${module.module}: '${asset.reader}'`;
         switch (location.kind) {
           case 'missing':
@@ -1097,9 +1097,9 @@ export class PackageBuilder {
           case 'node-modules':
             throw new PackageBuildError(
               `${reader} reads ${location.path}, which lies in node_modules: a package ships only its own files. ` +
-                'Copy it into the workspace and read the copy.',
+                'Copy it into the project and read the copy.',
             );
-          case 'workspace':
+          case 'project':
             this.checkNotReserved(location.path, `${reader} reads it`);
             out.add(location.path);
             break;
@@ -1110,20 +1110,20 @@ export class PackageBuilder {
   }
 
   /**
-   * A file read from beyond the workspace, for a sentence: by its workspace
-   * path when the engine read it under the workspace (a link leads out),
-   * else by its absolute path. The engine's root may be the workspace as
+   * A file read from beyond the project, for a sentence: by its project
+   * path when the engine read it under the project (a link leads out),
+   * else by its absolute path. The engine's root may be the project as
    * given or as the filesystem names it; either counts.
    */
   private describeOutside(assetAbs: string): string {
     const named = normalizePath(assetAbs);
-    for (const root of new Set([this.workspace, normalizePath(resolve(this.inputs.workspacePath))])) {
+    for (const root of new Set([this.project, normalizePath(resolve(this.inputs.projectPath))])) {
       const rel = normalizePath(relative(root, named));
-      if (!ModuleClosure.isOutsideWorkspace(rel) && !isAbsolute(rel)) {
-        return `${rel}, which links to a file outside the workspace`;
+      if (!ModuleClosure.isOutsideProject(rel) && !isAbsolute(rel)) {
+        return `${rel}, which links to a file outside the project`;
       }
     }
-    return `${named}, which lies outside the workspace`;
+    return `${named}, which lies outside the project`;
   }
 
   // ---------------------------------------------------------------------------
@@ -1196,7 +1196,7 @@ export class PackageBuilder {
   ): Promise<Omit<PackPackageResult, 'warnings'>> {
     const files: Record<string, Buffer> = {};
     for (const rel of shipped) {
-      files[rel] = await readFile(join(this.workspace, rel));
+      files[rel] = await readFile(join(this.project, rel));
     }
     files[PackageLayout.ENTRY] = Buffer.from(this.entrySource(features, parts));
     files[PackageLayout.CONFIG] = Buffer.from(this.reducedConfig());
@@ -1326,12 +1326,12 @@ export class PackageBuilder {
       : (a.module < b.module ? -1 : 1);
   }
 
-  /** The workspace as the filesystem names it, so esbuild's realpath'd inputs stay relative to it. */
-  private static canonical(workspacePath: string): string {
+  /** The project as the filesystem names it, so esbuild's realpath'd inputs stay relative to it. */
+  private static canonical(projectPath: string): string {
     try {
-      return normalizePath(realpathSync(workspacePath));
+      return normalizePath(realpathSync(projectPath));
     } catch {
-      return normalizePath(workspacePath);
+      return normalizePath(projectPath);
     }
   }
 }

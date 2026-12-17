@@ -25,7 +25,7 @@ afterEach(async () => {
 });
 
 const deps: AgentHostDeps = {
-  workspacePath: '/w',
+  projectPath: '/w',
   port: 1,
   version: '0.0.0',
   startedAt: new Date(0).toISOString(),
@@ -44,7 +44,7 @@ function writeStubEntry(): string {
     `import express from ${JSON.stringify(expressUrl)};
 export function createAgentRouter(deps) {
   const router = express.Router();
-  router.get('/agents', (req, res) => res.json({ agents: [], workspace: deps.workspacePath }));
+  router.get('/agents', (req, res) => res.json({ agents: [], project: deps.projectPath }));
   return router;
 }
 `,
@@ -67,7 +67,7 @@ describe('api/agent routes', () => {
     const base = await start(writeStubEntry());
     const res = await fetch(`${base}/agent/agents`);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ agents: [], workspace: '/w' });
+    expect(await res.json()).toEqual({ agents: [], project: '/w' });
   });
 
   it('answers 404 when the engine has no agent runtime', async () => {

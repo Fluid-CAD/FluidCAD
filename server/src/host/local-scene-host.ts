@@ -10,7 +10,7 @@ import { isAssemblyDefinition, isPartDefinition } from './scene-host.ts';
 import { BlockedImports } from './blocked-imports.ts';
 import {
   ENGINE_PACKAGE_ROOT,
-  NO_WORKSPACE_REASON,
+  NO_PROJECT_REASON,
   ensureEngineLink,
   LINK_NOT_WANTED_REASON,
   probeEngineLink,
@@ -29,7 +29,7 @@ export class LocalSceneHost implements SceneHost {
    * Every engine specifier, by exact name. Vite caches "is this external?"
    * per specifier string, not per importer: a subpath a package file asks for
    * first, from a directory where Node finds no `fluidcad`, would be cached
-   * as "not external", and a workspace import of it would then be compiled
+   * as "not external", and a project import of it would then be compiled
    * inline — a second kernel (research M2). An id listed by its exact name
    * skips that resolution altogether. `fluidcad` itself also covers the
    * subpaths outside this list through the package-name rule.
@@ -48,7 +48,7 @@ export class LocalSceneHost implements SceneHost {
   private runner!: ModuleRunner;
   private rootPath: string = '';
   /**
-   * The workspace root through its symlinks: a workspace opened by a linked
+   * The project root through its symlinks: a project opened by a linked
    * directory (macOS's `/var` among them) has its modules named by real
    * path in Vite's graph. Equal to `rootPath` when nothing on the way is a
    * link.
@@ -58,8 +58,8 @@ export class LocalSceneHost implements SceneHost {
   /** What the loads in progress read in place of the buffers and the pins (`setRenderOverlay`); null almost always. */
   private overlay: RenderOverlay | null = null;
   private engineImports: EngineImportResolver | null = null;
-  /** True when this engine answers the workspace's own `import 'fluidcad'` too, not only its packages'. */
-  private engineAnswersWorkspace = false;
+  /** True when this engine answers the project's own `import 'fluidcad'` too, not only its packages'. */
+  private engineAnswersProject = false;
   /** The editor-types refusals already warned about, so a render loop doesn't repeat them. */
   private readonly warnedEditorTypes = new Set<string>();
   /**
@@ -70,12 +70,12 @@ export class LocalSceneHost implements SceneHost {
   private readonly packageTransforms: PackageModuleTransforms;
 
   /**
-   * `packages` answers `import … from '@scope/name'` through the workspace's
-   * pins (it learns the workspace in {@link init}). `linkEngine: false`
-   * leaves the workspace's `node_modules` alone:
+   * `packages` answers `import … from '@scope/name'` through the project's
+   * pins (it learns the project in {@link init}). `linkEngine: false`
+   * leaves the project's `node_modules` alone:
    * no courtesy link is planted (see {@link init}) and no editor-types shim
    * is kept ({@link refreshEditorTypes}), for a one-shot host that must not
-   * write to the workspace.
+   * write to the project.
    */
   constructor(
     readonly packages: PackageResolver = new PackageResolver(),
@@ -92,26 +92,26 @@ export class LocalSceneHost implements SceneHost {
     this.realRootPath = LocalSceneHost.realPathOf(this.rootPath);
     this.packages.setProject(rootPath);
     const that = this;
-    // A workspace with no engine install of its own gets a marked
+    // A project with no engine install of its own gets a marked
     // `node_modules/fluidcad` link to this server's copy, for the tools that
     // read the filesystem — see `engine-resolution.ts`. A no-op for every
-    // workspace that has one. Loading the model does not depend on it: the
+    // project that has one. Loading the model does not depend on it: the
     // resolver installed below answers the import whether or not the link
     // could be made.
     const link = this.options.linkEngine === false ? probeEngineLink(this.rootPath) : ensureEngineLink(this.rootPath);
-    if (link.state === 'skipped' && link.reason !== NO_WORKSPACE_REASON && link.reason !== LINK_NOT_WANTED_REASON) {
+    if (link.state === 'skipped' && link.reason !== NO_PROJECT_REASON && link.reason !== LINK_NOT_WANTED_REASON) {
       console.warn(
-        `FluidCAD: could not link the engine into this workspace (${link.reason}). ` +
+        `FluidCAD: could not link the engine into this project (${link.reason}). ` +
           'Models still load through the running engine.',
       );
     }
-    // The engine answers `fluidcad` for the workspace when it has no usable
+    // The engine answers `fluidcad` for the project when it has no usable
     // install of its own, and always for files outside it — a package's
     // files sit in the user library, where a `node_modules` walk finds
     // nothing, or an unrelated copy further up (research M3). Steering those
-    // to this engine changes nothing for a workspace whose own install
+    // to this engine changes nothing for a project whose own install
     // stands: `lib-identity` has proven that install is this very engine.
-    this.engineAnswersWorkspace = runtimeUsesThisEngine(link);
+    this.engineAnswersProject = runtimeUsesThisEngine(link);
     this.refreshEditorTypes();
     this.engineImports = new EngineImportResolver(ENGINE_PACKAGE_ROOT);
     this.server = await createServer({
@@ -120,7 +120,7 @@ export class LocalSceneHost implements SceneHost {
         // Module ids keep the path a script was loaded by instead of its
         // real path. Source locations are those ids, and the routes compare
         // them with the file the render was asked for (`getCurrentFileName`)
-        // and the editors hold — a workspace reached through a symlink
+        // and the editors hold — a project reached through a symlink
         // (macOS's /var and /tmp, a linked projects folder) would otherwise
         // name every feature by a path no client knows.
         preserveSymlinks: true
@@ -151,7 +151,7 @@ export class LocalSceneHost implements SceneHost {
         {
           // Before Vite's own resolver, which would look for the name in a
           // `node_modules` folder (research M1). A package loads inline
-          // through the module runner, like a workspace file, so its own
+          // through the module runner, like a project file, so its own
           // engine imports reach the steering below.
           name: 'fluidcad-packages',
           enforce: 'pre',
@@ -176,7 +176,7 @@ export class LocalSceneHost implements SceneHost {
             }
           },
           transform(code, id) {
-            // Package files are scanned like the workspace's own (research M5).
+            // Package files are scanned like the project's own (research M5).
             if (that.isOwnModule(id)) {
               const blocked = BlockedImports.firstIn(code);
               if (blocked) {
@@ -221,16 +221,16 @@ export class LocalSceneHost implements SceneHost {
   }
 
   steeredEngineEntry(): string | null {
-    return this.engineAnswersWorkspace ? this.engineImports?.resolveFile('fluidcad') ?? null : null;
+    return this.engineAnswersProject ? this.engineImports?.resolveFile('fluidcad') ?? null : null;
   }
 
   /**
    * Whether this engine, not Vite's `node_modules` walk, answers an engine
-   * import from `importer`: every importer when the workspace has no install
-   * of its own, else the importers outside the workspace and in packages.
+   * import from `importer`: every importer when the project has no install
+   * of its own, else the importers outside the project and in packages.
    */
   private engineAnswersFor(importer: string | undefined): boolean {
-    if (this.engineAnswersWorkspace) {
+    if (this.engineAnswersProject) {
       return true;
     }
     if (!importer) {
@@ -240,7 +240,7 @@ export class LocalSceneHost implements SceneHost {
     if (this.packages.rootOf(file) !== null) {
       return true;
     }
-    return this.rootPath !== '' && isAbsolute(file) && !this.inWorkspace(file);
+    return this.rootPath !== '' && isAbsolute(file) && !this.inProject(file);
   }
 
   /**
@@ -264,7 +264,7 @@ export class LocalSceneHost implements SceneHost {
   }
 
   /**
-   * A module this host evaluates as the model's own code: a workspace file
+   * A module this host evaluates as the model's own code: a project file
    * outside `node_modules`, a live editor buffer, or a file of an installed
    * package. These are scanned for blocked imports and evaluated again on
    * every render; an installed package's file keeps its transform while it
@@ -274,20 +274,20 @@ export class LocalSceneHost implements SceneHost {
     if (id.startsWith('virtual:live-render')) {
       return true;
     }
-    if (this.inWorkspace(id) && !id.includes('/node_modules/')) {
+    if (this.inProject(id) && !id.includes('/node_modules/')) {
       return true;
     }
     return this.packages.rootOf(id) !== null;
   }
 
   /**
-   * Whether `file` lies under the workspace root: by the spelling the host
+   * Whether `file` lies under the project root: by the spelling the host
    * was handed, by the root's real path, or by the file's own real path — a
-   * script loaded by another spelling of the workspace folder (through a
-   * symlink, or by its real path when the workspace was opened through one)
-   * is still the workspace's, and must not slip past the blocked-import scan.
+   * script loaded by another spelling of the project folder (through a
+   * symlink, or by its real path when the project was opened through one)
+   * is still the project's, and must not slip past the blocked-import scan.
    */
-  private inWorkspace(file: string): boolean {
+  private inProject(file: string): boolean {
     const plain = file.split('?')[0];
     if (LocalSceneHost.under(plain, this.rootPath) || LocalSceneHost.under(plain, this.realRootPath)) {
       return true;
@@ -395,15 +395,15 @@ export class LocalSceneHost implements SceneHost {
     while (queue.length > 0) {
       const mod = queue.pop()!;
       // A virtual entry's id carries the overlay prefix — strip it so the
-      // entry resolves to its real workspace path and its imports are walked.
+      // entry resolves to its real project path and its imports are walked.
       const file = (mod.file ?? mod.id ?? '').replace('virtual:live-render:', '');
       if (!file || seen.has(file)) {
         continue;
       }
-      // Only workspace files gate the cache — node_modules churn is invisible
+      // Only project files gate the cache — node_modules churn is invisible
       // to mtime checks anyway (Vite externalizes fluidcad) and never holds
       // user parts.
-      if (!this.inWorkspace(file) || file.includes('/node_modules/')) {
+      if (!this.inProject(file) || file.includes('/node_modules/')) {
         continue;
       }
       seen.add(file);
@@ -435,7 +435,7 @@ export class LocalSceneHost implements SceneHost {
         continue;
       }
       seen.add(file);
-      if (!this.inWorkspace(file) || file.includes('/node_modules/')) {
+      if (!this.inProject(file) || file.includes('/node_modules/')) {
         continue;
       }
       importers.add(file);
@@ -486,7 +486,7 @@ export class LocalSceneHost implements SceneHost {
   }
 
   /**
-   * Bring the workspace's editor-types shims (`node_modules/@types/…`, for
+   * Bring the project's editor-types shims (`node_modules/@types/…`, for
    * tsserver) in line with its pins: at start, on every render — the pins
    * are re-read then anyway, and a package another process installed,
    * copied or removed shows up there — and when `fluidcad.json` changes.
@@ -520,7 +520,7 @@ export class LocalSceneHost implements SceneHost {
    * the next load reads the project's pins again.
    *
    * Two halves:
-   * - Vite's transform is dropped for every workspace module and live
+   * - Vite's transform is dropped for every project module and live
    *   buffer, and for every installed package's module but those
    *   {@link PackageModuleTransforms} keeps: a file read from disk whose
    *   package tree and own file are what it was transformed from. Packages

@@ -6,7 +6,7 @@ import { FluidCadServer } from '../src/fluidcad-server/index.ts';
 import { LocalSceneHost } from '../src/host/local-scene-host.ts';
 import type { SceneRenderedData } from '../src/fluidcad-server/render-types.ts';
 
-// A workspace opened through a symlinked directory (`~/cad` → a volume, or
+// A project opened through a symlinked directory (`~/cad` → a volume, or
 // a linked parent): the host is handed the link's spelling of the entry,
 // while Vite names the modules it loads by their real path. The part file's
 // own leftover part() definitions must build either way, and an imported
@@ -61,11 +61,11 @@ function volumeOf(data: SceneRenderedData | null): number {
     .reduce((sum, shape) => sum + (server.getShapeProperties(shape.shapeId)?.volumeMm3 ?? 0), 0);
 }
 
-/** Boot a server over `workspace`. */
-async function open(workspace: string): Promise<void> {
+/** Boot a server over `project`. */
+async function open(project: string): Promise<void> {
   host = new LocalSceneHost();
   server = new FluidCadServer(host);
-  await server.init(workspace);
+  await server.init(project);
 }
 
 beforeEach(() => {
@@ -86,7 +86,7 @@ afterEach(async () => {
   fs.rmSync(scratch, { recursive: true, force: true });
 });
 
-describe('a part file in a workspace opened through a symlink', () => {
+describe('a part file in a project opened through a symlink', () => {
   it('builds its own part, not the imported one, rendered from disk by the link path', async () => {
     await open(link);
     const data = await server.processFile(path.join(link, 'model.part.js'));
@@ -103,7 +103,7 @@ describe('a part file in a workspace opened through a symlink', () => {
     expect(volumeOf(data)).toBeCloseTo(BLOCK, 3);
   });
 
-  it('builds its own part when a linked workspace renders the file by its real path', async () => {
+  it('builds its own part when a linked project renders the file by its real path', async () => {
     await open(link);
     const data = await server.processFile(path.join(real, 'model.part.js'));
     expect(errorsOf(data)).toEqual([]);
@@ -111,7 +111,7 @@ describe('a part file in a workspace opened through a symlink', () => {
     expect(volumeOf(data)).toBeCloseTo(BLOCK, 3);
   });
 
-  it('builds its own part when a workspace opened by its real path renders the file by the link path', async () => {
+  it('builds its own part when a project opened by its real path renders the file by the link path', async () => {
     await open(real);
     const data = await server.processFile(path.join(link, 'model.part.js'));
     expect(errorsOf(data)).toEqual([]);
@@ -127,7 +127,7 @@ describe('a part file in a workspace opened through a symlink', () => {
     expect(volumeOf(second)).toBeCloseTo(BLOCK, 3);
   });
 
-  it('refuses a workspace module that imports a blocked Node module', async () => {
+  it('refuses a project module that imports a blocked Node module', async () => {
     fs.writeFileSync(path.join(real, 'sizes.js'), `import { readFileSync } from 'fs';\nexport const SIZE = readFileSync.length;\n`);
     await open(link);
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});

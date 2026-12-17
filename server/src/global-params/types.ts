@@ -14,7 +14,7 @@ export type GlobalParamValue = string | number | boolean | (string | number)[];
 export type GlobalParam = {
   /** Absolute, normalized (`normalizePath`). */
   file: string;
-  /** Workspace-relative, forward slashes — what an import names. */
+  /** Project-relative, forward slashes — what an import names. */
   relPath: string;
   /** The exported identifier — the token an expression reads and an import binds. */
   name: string;

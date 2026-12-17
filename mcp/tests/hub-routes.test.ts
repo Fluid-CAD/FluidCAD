@@ -37,7 +37,7 @@ let saved: Record<string, string | undefined>;
 let tmp: string;
 let project: string;
 let engine: http.Server;
-let pinnedWorkspace: RegistryEntry;
+let pinnedProject: RegistryEntry;
 
 async function publish(version: string): Promise<void> {
   const files = {
@@ -102,9 +102,9 @@ beforeEach(async () => {
 
   const app = express();
   app.use(express.json());
-  app.use('/api', createPackagesRouter({ workspacePath: project }));
+  app.use('/api', createPackagesRouter({ projectPath: project }));
   app.use('/api', createHubRouter({
-    workspacePath: project,
+    projectPath: project,
     engineVersion: ENGINE,
     sdkVersion: 1,
     env: { FLUIDCAD_HUB_URL: hub.origin },
@@ -112,8 +112,8 @@ beforeEach(async () => {
   }));
   engine = http.createServer(app);
   await new Promise<void>((resolve) => engine.listen(0, '127.0.0.1', () => resolve()));
-  pinnedWorkspace = {
-    workspacePath: project,
+  pinnedProject = {
+    projectPath: project,
     port: (engine.address() as net.AddressInfo).port,
     pid: process.pid,
     version: ENGINE,
@@ -142,14 +142,14 @@ describe('the hub tools against the real engine routes', () => {
     await publish('0.2.0');
     hub.searchAnswer = SearchFixture.answer([SearchFixture.row({ origin: hub.origin, version: '0.2.0' })]);
 
-    const found = await searchHub({ pinnedWorkspace, query: 'standoff' });
+    const found = await searchHub({ pinnedProject, query: 'standoff' });
     expect(found.ok).toBe(true);
     if (!found.ok) { return; }
     expect(hub.searchQueries()[0].get('q')).toBe('standoff');
     expect(hub.searchQueries()[0].get('limit')).toBe('10');
     expect(found.data.results[0]).toMatchObject({ name: KIT, version: '0.2.0', publisher: 'acme', installed: [], pinned: null });
 
-    const described = await getHubPackage({ pinnedWorkspace, name: KIT });
+    const described = await getHubPackage({ pinnedProject, name: KIT });
     expect(described.ok).toBe(true);
     if (!described.ok) { return; }
     expect(described.data).toMatchObject({ name: KIT, latestVersion: '0.2.0', installVersion: '0.2.0', installed: [] });
@@ -171,10 +171,10 @@ describe('the hub tools against the real engine routes', () => {
     }]);
 
     // Before the install, the doc page comes from the hub.
-    const remote = await readPackageFile({ pinnedWorkspace, name: KIT, path: 'docs/standoff.md' });
+    const remote = await readPackageFile({ pinnedProject, name: KIT, path: 'docs/standoff.md' });
     expect(remote.ok && remote.data).toMatchObject({ version: '0.2.0', source: 'hub', content: PAGE });
 
-    const installed = await installPackage({ pinnedWorkspace, name: KIT });
+    const installed = await installPackage({ pinnedProject, name: KIT });
     expect(installed.ok).toBe(true);
     if (!installed.ok) { return; }
     expect(installed.data).toMatchObject({
@@ -192,25 +192,25 @@ describe('the hub tools against the real engine routes', () => {
     expect(installed.data.features[0].usage).toBe('standoff(face, { height })');
     expect(readProjectConfig(project).dependencies?.[KIT]?.version).toBe('0.2.0');
 
-    const again = await installPackage({ pinnedWorkspace, name: KIT });
+    const again = await installPackage({ pinnedProject, name: KIT });
     expect(again.ok && again.data).toMatchObject({ source: 'installed', status: 'unchanged', pin: 'unchanged' });
     expect(hub.downloadsOf(KIT, '0.2.0')).toHaveLength(1);
 
-    const other = await installPackage({ pinnedWorkspace, name: KIT, version: '0.1.0' });
+    const other = await installPackage({ pinnedProject, name: KIT, version: '0.1.0' });
     expect(other).toMatchObject({ ok: false, code: 'install-refused', details: { statusCode: 409, code: 'version-change' } });
-    expect(await installPackage({ pinnedWorkspace, name: 'kit' })).toMatchObject({ ok: false, code: 'install-refused', details: { code: 'no-publisher' } });
-    expect(await installPackage({ pinnedWorkspace, name: '@acme/nothing' })).toMatchObject({ ok: false, code: 'not-found' });
+    expect(await installPackage({ pinnedProject, name: 'kit' })).toMatchObject({ ok: false, code: 'install-refused', details: { code: 'no-publisher' } });
+    expect(await installPackage({ pinnedProject, name: '@acme/nothing' })).toMatchObject({ ok: false, code: 'not-found' });
 
     // From here on the hub is gone: what is installed still answers.
     await hub.stop();
     try {
-      const listed = await listPackages({ pinnedWorkspace });
+      const listed = await listPackages({ pinnedProject });
       expect(listed.ok && listed.data).toMatchObject({
         uses: [{ name: KIT, version: '0.2.0', installedIn: 'library' }],
         projectCopies: [],
         library: [{ name: KIT, version: '0.2.0', features: 1, parts: 0 }],
       });
-      const detail = await listPackages({ pinnedWorkspace, name: KIT });
+      const detail = await listPackages({ pinnedProject, name: KIT });
       expect(detail.ok && detail.data).toMatchObject({
         name: KIT,
         version: '0.2.0',
@@ -220,13 +220,13 @@ describe('the hub tools against the real engine routes', () => {
         docs: ['docs/standoff.md'],
         readme: 'README.md',
       });
-      const local = await readPackageFile({ pinnedWorkspace, name: KIT, path: 'docs/standoff.md' });
+      const local = await readPackageFile({ pinnedProject, name: KIT, path: 'docs/standoff.md' });
       expect(local.ok && local.data).toMatchObject({ version: '0.2.0', source: 'installed', content: PAGE });
-      expect(await readPackageFile({ pinnedWorkspace, name: KIT, path: 'docs/nothing.md' })).toMatchObject({ ok: false, code: 'not-found' });
+      expect(await readPackageFile({ pinnedProject, name: KIT, path: 'docs/nothing.md' })).toMatchObject({ ok: false, code: 'not-found' });
 
-      expect(await searchHub({ pinnedWorkspace })).toMatchObject({ ok: false, code: 'hub-unreachable' });
-      expect(await getHubPackage({ pinnedWorkspace, name: KIT })).toMatchObject({ ok: false, code: 'hub-unreachable' });
-      expect(await installPackage({ pinnedWorkspace, name: '@acme/other' })).toMatchObject({ ok: false, code: 'hub-unreachable' });
+      expect(await searchHub({ pinnedProject })).toMatchObject({ ok: false, code: 'hub-unreachable' });
+      expect(await getHubPackage({ pinnedProject, name: KIT })).toMatchObject({ ok: false, code: 'hub-unreachable' });
+      expect(await installPackage({ pinnedProject, name: '@acme/other' })).toMatchObject({ ok: false, code: 'hub-unreachable' });
     } finally {
       hub = await FakeHub.start();
     }

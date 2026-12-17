@@ -4,7 +4,7 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "description": "MCP server for FluidCAD — lets LLM agents drive a running FluidCAD workspace.",
+  "description": "MCP server for FluidCAD — lets LLM agents drive a running FluidCAD project.",
   "main": "./dist/server.js",
   "exports": {
     ".": "./dist/server.js"

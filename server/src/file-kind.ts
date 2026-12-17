@@ -30,7 +30,7 @@ export const PARAMS_FILE_SUFFIX = FileKinds.PARAMS_SUFFIX;
 
 /**
  * A `*.params.js` file: a module of exported `param()` declarations every
- * model in the workspace may import. It is not a model — `detectKind` stays
+ * model in the project may import. It is not a model — `detectKind` stays
  * null for it, it is never rendered as the scene — so a path is one or the
  * other, never both.
  */

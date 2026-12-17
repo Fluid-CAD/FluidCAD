@@ -11,7 +11,7 @@ import { GeneratedCatalog, type ScannedGeneratedFields } from './generated.ts';
 /**
  * One parameter of a scanned definition — `ParamDefinition` minus
  * `sourceLocation` (irrelevant to the Insert dialog, and it would leak
- * workspace paths into a payload the UI never needs them in). `currentValue`
+ * project paths into a payload the UI never needs them in). `currentValue`
  * equals the declared default at scan time — the value the dialog form
  * prefills and diffs against.
  */
@@ -140,12 +140,12 @@ export type PartScanResult = {
    * should present these quietly.
    */
   errors: { exportName: string | null; message: string }[];
-  /** Workspace files whose mtimes gate a cached result (self included). */
+  /** Project files whose mtimes gate a cached result (self included). */
   deps: string[];
   /**
    * The files the module read as it evaluated and its top-level scene built
    * that no import shows — a `load()`'s imported `.brep` and its sidecars, a
-   * `text()`'s workspace font — as the engine recorded them
+   * `text()`'s project font — as the engine recorded them
    * (`getRenderInputs`: absolute, listed whether or not they exist). Each
    * export's own build lists its reads under its `assets`: the engine starts
    * the record afresh with every scan scene. Empty on an engine that
@@ -156,9 +156,9 @@ export type PartScanResult = {
 };
 
 /**
- * The slice of the workspace engine's SceneManager the scanner drives. Kept
+ * The slice of the project engine's SceneManager the scanner drives. Kept
  * structural (like the server's own SceneManager type) because the manager
- * comes from the workspace's fluidcad install. The assembly members are
+ * comes from the project's fluidcad install. The assembly members are
  * optional: an engine predating assemblies can still scan part files.
  */
 export type ScanSceneManager = {
@@ -187,7 +187,7 @@ export type ScanSceneManager = {
  * duck-types each export: a Part value is recorded directly; a function
  * export is called with zero args in a scene of its own and its return value
  * checked. Duck-typing (`getType() === 'part'`) rather than `instanceof`
- * because the Part class comes from the workspace's fluidcad install, not
+ * because the Part class comes from the project's fluidcad install, not
  * this server's copy.
  *
  * Deliberately evaluates under a PART scene: `insert()` hard-throws outside
@@ -545,7 +545,7 @@ const DEFAULT_EXPORT_MESSAGE =
 
 /**
  * A scan scene's unit, or null on an engine whose scenes have no `unit`
- * accessor (the workspace's fluidcad install predates units).
+ * accessor (the project's fluidcad install predates units).
  */
 function sceneUnitOf(scene: unknown): LengthUnit | null {
   const unit = (scene as { unit?: unknown } | null | undefined)?.unit;
@@ -647,7 +647,7 @@ function recordPart(
  */
 function collectedParams(_builtPart: any, registry: { getDefinitions(): any[] }): CatalogParamDef[] {
   // A project parameter the part imports from a `*.params.js` file registers
-  // as `kind: 'global'` — the workspace's, never this definition's interface.
+  // as `kind: 'global'` — the project's, never this definition's interface.
   return catalogParams(registry.getDefinitions().filter(def => def.kind !== 'global'));
 }
 

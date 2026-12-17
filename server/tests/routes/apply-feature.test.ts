@@ -6770,7 +6770,7 @@ describe('apply-feature route validation', () => {
       });
 
       it('re-attaches the toggles over a kernel that ignores them', async () => {
-        // A workspace kernel predating the option returns a spec without it;
+        // A project kernel predating the option returns a spec without it;
         // the route still writes the form the dialog asked for.
         currentSynthesis = OFFSET_SYNTHESIS;
         const { status } = await post({

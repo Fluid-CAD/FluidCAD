@@ -34,12 +34,20 @@ export type RollbackMessage = {
   index: number;
 };
 
+/**
+ * Import a STEP file into the project's `imports/`. An editor host of 0.1.0
+ * or earlier names the project `workspacePath`, which the server still reads.
+ */
 export type ImportFileMessage = {
   type: 'import-file';
-  workspacePath: string;
   fileName: string;
   data: string; // base64
-};
+} & ({ projectPath: string } | { /** @deprecated The name of `projectPath` through 0.1.0. */ workspacePath: string });
+
+/** The project an `import-file` message names, under either name. */
+export function importFileProject(msg: ImportFileMessage): string {
+  return 'projectPath' in msg ? msg.projectPath : msg.workspacePath;
+}
 
 export type HighlightShapeMessage = {
   type: 'highlight-shape';
@@ -881,7 +889,7 @@ export type UIEditorCapabilitiesMessage = {
 
 
 /**
- * A workspace file changed on disk. The in-page editor reloads the file's
+ * A project file changed on disk. The in-page editor reloads the file's
  * model when it has no unsaved changes, and flags a conflict when it does —
  * without this, an agent writing through MCP or a `git checkout` would be
  * silently overwritten by the next save.
@@ -893,7 +901,7 @@ export type UIEditorCapabilitiesMessage = {
  */
 export type UIFileEventMessage = {
   type: 'file-added' | 'file-changed' | 'file-removed';
-  /** Workspace-relative, forward slashes. */
+  /** Project-relative, forward slashes. */
   path: string;
   absPath: string;
   kind: 'model' | 'source' | 'other';
@@ -918,9 +926,9 @@ export type UIHtmlViewMessage = {
   reveal: boolean;
   /** Counts the shows of this id; the page's reports name it. */
   version: number;
-  /** `file`: a workspace file, whose `file-changed` reloads it. */
+  /** `file`: a project file, whose `file-changed` reloads it. */
   source: 'inline' | 'file';
-  /** A file view's file: workspace-relative, and absolute. */
+  /** A file view's file: project-relative, and absolute. */
   path?: string;
   absPath?: string;
   updatedAt: number;
@@ -941,7 +949,7 @@ export type UIHtmlViewClosedMessage = {
 
 
 /**
- * The workspace's custom features may have changed: a `*.feature.js` module,
+ * The project's custom features may have changed: a `*.feature.js` module,
  * or a file one imports, was added, edited or removed on disk. The page
  * refetches `/api/features/catalog`. UI-only — no editor host receives it.
  */

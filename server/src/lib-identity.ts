@@ -6,8 +6,8 @@ import { createRequire } from 'module';
  * Guards the "one lib copy per process" invariant.
  *
  * The server imports the kernel by relative path (`../../lib/dist/index.js`),
- * while the workspace's `init.js` imports it as the bare specifier `fluidcad`,
- * resolved from the workspace. When those two land on different installs, the
+ * while the project's `init.js` imports it as the bare specifier `fluidcad`,
+ * resolved from the project. When those two land on different installs, the
  * process ends up with two copies of the library — and the param registry
  * (`lib/param-registry.ts`) and `BreakpointHit` (`lib/common/breakpoint-hit.ts`)
  * are module-scoped singletons, not globals. Two registries means parameter
@@ -24,8 +24,8 @@ import { createRequire } from 'module';
 export type LibIdentityMismatch = {
   /** Package root of the library the server itself imports. */
   serverRoot: string;
-  /** Package root of the library the workspace's `init.js` imports. */
-  workspaceRoot: string;
+  /** Package root of the library the project's `init.js` imports. */
+  projectRoot: string;
   message: string;
 };
 
@@ -53,25 +53,25 @@ function packageRootOf(entry: string): string | null {
 }
 
 /**
- * Compare the library the workspace resolves against the one this server
+ * Compare the library the project resolves against the one this server
  * imports.
  *
  * Returns null when the two agree, or when the comparison can't be made — a
- * workspace with no `fluidcad` in its own `node_modules` resolves the bare
+ * project with no `fluidcad` in its own `node_modules` resolves the bare
  * specifier through the same lookup the server would, so there is no second
  * copy to find and nothing to warn about.
  *
  * `steeredEntry` is the file the host itself hands to that import when it
  * answers it in place of a `node_modules` walk (`SceneHost.steeredEngineEntry`).
- * Then *that* is what the workspace imports, whatever sits on disk — a
+ * Then *that* is what the project imports, whatever sits on disk — a
  * different copy in an ancestor directory is never consulted — so it is what
  * gets compared.
  */
 export function findLibIdentityMismatch(
-  workspacePath: string,
+  projectPath: string,
   steeredEntry: string | null = null,
 ): LibIdentityMismatch | null {
-  if (!workspacePath) {
+  if (!projectPath) {
     return null;
   }
 
@@ -82,25 +82,25 @@ export function findLibIdentityMismatch(
     return null;
   }
 
-  let workspaceEntry: string | null = null;
+  let projectEntry: string | null = null;
   if (steeredEntry) {
-    workspaceEntry = realpathOrNull(steeredEntry);
+    projectEntry = realpathOrNull(steeredEntry);
   } else {
     try {
-      // Resolve as `init.js` itself would: from the workspace root, walking up.
-      const requireFromWorkspace = createRequire(path.join(workspacePath, 'init.js'));
-      workspaceEntry = realpathOrNull(requireFromWorkspace.resolve('fluidcad'));
+      // Resolve as `init.js` itself would: from the project root, walking up.
+      const requireFromProject = createRequire(path.join(projectPath, 'init.js'));
+      projectEntry = realpathOrNull(requireFromProject.resolve('fluidcad'));
     } catch {
       return null; // Nothing installed to resolve — see the doc comment above.
     }
   }
-  if (!workspaceEntry || workspaceEntry === serverLib) {
+  if (!projectEntry || projectEntry === serverLib) {
     return null;
   }
 
   const serverRoot = packageRootOf(serverLib);
-  const workspaceRoot = packageRootOf(workspaceEntry);
-  if (!serverRoot || !workspaceRoot) {
+  const projectRoot = packageRootOf(projectEntry);
+  if (!serverRoot || !projectRoot) {
     return null;
   }
 
@@ -108,20 +108,20 @@ export function findLibIdentityMismatch(
   // package can share the name, and resolving that is not a second copy of the
   // library. Only a root that actually carries `lib/dist/index.js` counts, and
   // it has to be a *different* one.
-  const workspaceLib = realpathOrNull(path.join(workspaceRoot, 'lib', 'dist', 'index.js'));
-  if (!workspaceLib || workspaceLib === serverLib) {
+  const projectLib = realpathOrNull(path.join(projectRoot, 'lib', 'dist', 'index.js'));
+  if (!projectLib || projectLib === serverLib) {
     return null;
   }
 
   return {
     serverRoot,
-    workspaceRoot,
+    projectRoot,
     message:
       'Two different copies of the fluidcad library are loaded in this process.\n' +
       `  the running server uses: ${serverRoot}\n` +
-      `  this workspace imports:  ${workspaceRoot}\n` +
+      `  this project imports:  ${projectRoot}\n` +
       'Parameter overrides and breakpoints cannot work across two copies. ' +
-      "Start the server from the workspace's own install " +
+      "Start the server from the project's own install " +
       '(`npx --no-install fluidcad serve`, or the editor extension), ' +
       'or remove the duplicate install so both resolve to one root.',
   };

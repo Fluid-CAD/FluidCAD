@@ -8,8 +8,8 @@ import path from 'path';
  * disk mid-write leaves the original untouched and, at worst, a stray temp
  * file next to it; it never leaves a truncated source file.
  *
- * The temp file is a dotfile so the workspace watchers see an `other`-kind
- * blip at most, and it carries the pid so two servers on one workspace can't
+ * The temp file is a dotfile so the project watchers see an `other`-kind
+ * blip at most, and it carries the pid so two servers on one project can't
  * collide.
  */
 export function writeFileAtomically(absPath: string, content: string): void {

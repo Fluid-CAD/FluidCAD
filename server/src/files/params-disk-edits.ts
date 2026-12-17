@@ -1,5 +1,5 @@
 import { isParamsFile } from '../file-kind.ts';
-import type { WorkspaceFileEventType } from './workspace-watcher.ts';
+import type { ProjectFileEventType } from './project-watcher.ts';
 
 /**
  * Keeps a `*.params.js` file's live buffer from masking the file once it is
@@ -33,10 +33,10 @@ export class ParamsDiskEdits {
   }) {}
 
   /**
-   * A workspace file was added, changed or removed on disk. Resolves whether
+   * A project file was added, changed or removed on disk. Resolves whether
    * its text was adopted over a buffer that no longer matched it.
    */
-  async note(type: WorkspaceFileEventType, absPath: string): Promise<boolean> {
+  async note(type: ProjectFileEventType, absPath: string): Promise<boolean> {
     if (type === 'file-removed' || !isParamsFile(absPath)) {
       return false;
     }

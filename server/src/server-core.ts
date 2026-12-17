@@ -134,7 +134,7 @@ export function createServerCore(httpServer: import('http').Server, options: Ser
   /**
    * A render was announced (`processing-file`) and has not landed yet. A page
    * that connects in that window is told so it can show its spinner; one that
-   * connects to a workspace with nothing rendering — an empty folder — is
+   * connects to a project with nothing rendering — an empty folder — is
    * not, and lands on an empty scene instead of waiting for a model that will
    * never come.
    */

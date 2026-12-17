@@ -140,11 +140,11 @@ describe.runIf(posix)('AgentRuntime runs Claude Code without an inherited ANTHRO
   it('leaves the key out of the run', async () => {
     const log = path.join(tmp, 'runtime.log');
     const dir = fakeOnPath('rt', [`FAKE_CLAUDE_LOG=${log}`]);
-    const workspace = path.join(tmp, 'ws');
-    fs.mkdirSync(workspace, { recursive: true });
+    const project = path.join(tmp, 'ws');
+    fs.mkdirSync(project, { recursive: true });
     const prefs = { agent: { defaultAgent: null, permissionMode: 'ask' } };
     runtime = new AgentRuntime(
-      { workspacePath: workspace, port: 1, version: '0.0.0', startedAt: '', loadPreferences: async () => prefs } as any,
+      { projectPath: project, port: 1, version: '0.0.0', startedAt: '', loadPreferences: async () => prefs } as any,
       { backends: { claude: backend() }, env: envWith([dir], { ANTHROPIC_API_KEY: 'sk-test' }) },
     );
     const install = (await runtime.agents(false)).find((i) => i.kind === 'claude')!;
@@ -271,7 +271,7 @@ describe.runIf(posix)('ClaudeRun against a fake CLI', () => {
   it('runs turns on one process and closes cleanly', async () => {
     const { run, events, ended } = await open();
     expect(run.ref).toMatch(/^[0-9a-f-]{36}$/);
-    run.send({ text: 'hello\n\n<workspace_state render="none" unit="mm"/>' });
+    run.send({ text: 'hello\n\n<project_state render="none" unit="mm"/>' });
     await until(() => events.some((e) => e.type === 'turn-end'));
     run.send({ text: 'again' });
     await until(() => events.filter((e) => e.type === 'turn-end').length === 2);

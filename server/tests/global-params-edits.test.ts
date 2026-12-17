@@ -143,7 +143,7 @@ async function actAsEditor(
 
 describe('global parameter declaration edits', () => {
   beforeAll(async () => {
-    // One workspace for the run: the routers take its path once, at
+    // One project for the run: the routers take its path once, at
     // construction; each test rewrites its files.
     ws = realpathSync(mkdtempSync(join(tmpdir(), 'fluidcad-globals-edits-')));
     project = normalizePath(join(ws, 'project.params.js'));
@@ -160,7 +160,7 @@ describe('global parameter declaration edits', () => {
     const deps: GlobalParamsRouterDeps = {
       get catalog() { return catalog; },
       dispatcher,
-      get workspacePath() { return ws; },
+      get projectPath() { return ws; },
       hasEditorHost: () => hasHost,
       readFile: async (absPath) => fakeServer.getLiveBuffer(absPath) ?? readFileSync(absPath, 'utf8'),
       writeFile: async (absPath, code) => {
@@ -201,7 +201,7 @@ describe('global parameter declaration edits', () => {
     writeFileSync(tolerances, TOLERANCES);
     buffers = {};
     catalog = new GlobalParamCatalog({
-      workspacePath: ws,
+      projectPath: ws,
       readBuffer: (p) => fakeServer.getLiveBuffer(p),
       projectUnit: () => 'mm',
     });
@@ -299,7 +299,7 @@ describe('global parameter declaration edits', () => {
       expect(renders).toHaveLength(0);
     });
 
-    it('refuses a file that is not a params file, one outside the workspace, and a mixed scope', async () => {
+    it('refuses a file that is not a params file, one outside the project, and a mixed scope', async () => {
       const param = { label: 'Thickness', defaultValue: 1, type: 'number' };
       expect((await post('/params/add', { file: 'bracket.part.js', param })).status).toBe(422);
       expect((await post('/params/add', { file: '/elsewhere/other.params.js', param })).status).toBe(403);
@@ -505,7 +505,7 @@ describe('global parameter declaration edits', () => {
       });
     });
 
-    it('resolves a workspace-relative params file', async () => {
+    it('resolves a project-relative params file', async () => {
       const { status, body } = await get(`/params/usage?label=Width&filePath=project.params.js`);
       expect(status).toBe(200);
       expect(body.usages).toEqual([

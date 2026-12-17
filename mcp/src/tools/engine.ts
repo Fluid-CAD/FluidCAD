@@ -1,12 +1,12 @@
 // Engine-control tools — wrappers around existing FluidCAD REST routes that
 // let the agent recompute, rollback, set breakpoints, and import/export
-// geometry. All workspace resolution and HTTP-error mapping is shared with
+// geometry. All project resolution and HTTP-error mapping is shared with
 // the inspection tools.
 
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { resolveClient, type WorkspaceArg } from './inspection.ts';
+import { resolveClient, type ProjectArg } from './inspection.ts';
 import { FluidCadClient, HttpError } from '../client.ts';
 import { err, ok, type ToolResult } from '../types.ts';
 import type { ObjectBuildError, RenderChanges } from './source.ts';
@@ -28,7 +28,7 @@ type RenderReport = {
 };
 
 async function callWithClient<T>(
-  input: WorkspaceArg,
+  input: ProjectArg,
   fn: (client: FluidCadClient) => Promise<T>,
 ): Promise<ToolResult<T>> {
   const resolved = resolveClient(input);
@@ -55,7 +55,7 @@ async function callWithClient<T>(
 // recompute
 // ---------------------------------------------------------------------------
 
-export type RecomputeInput = WorkspaceArg & {
+export type RecomputeInput = ProjectArg & {
   /** Ask for `changes` (default true); false skips the summary on a huge model. */
   includeChanges?: boolean;
   /**
@@ -94,7 +94,7 @@ export type ConfigurationsSummary = {
   modified: boolean;
 };
 
-export type SelectConfigurationInput = WorkspaceArg & { name: string };
+export type SelectConfigurationInput = ProjectArg & { name: string };
 export type SelectConfigurationOutput = { success: boolean; configurations?: ConfigurationsSummary };
 
 /**
@@ -147,7 +147,7 @@ export async function selectConfiguration(
 // rollback_to
 // ---------------------------------------------------------------------------
 
-export type RollbackToInput = WorkspaceArg & { index: number };
+export type RollbackToInput = ProjectArg & { index: number };
 export type RollbackToOutput = { success: boolean } & RenderReport;
 
 export async function rollbackTo(input: RollbackToInput): Promise<ToolResult<RollbackToOutput>> {
@@ -164,7 +164,7 @@ export async function rollbackTo(input: RollbackToInput): Promise<ToolResult<Rol
 // add_breakpoint
 // ---------------------------------------------------------------------------
 
-export type AddBreakpointInput = WorkspaceArg & { file: string; line: number };
+export type AddBreakpointInput = ProjectArg & { file: string; line: number };
 export type AddBreakpointOutput = { success: boolean };
 
 export async function addBreakpoint(
@@ -186,7 +186,7 @@ export async function addBreakpoint(
 // clear_breakpoints
 // ---------------------------------------------------------------------------
 
-export type ClearBreakpointsInput = WorkspaceArg;
+export type ClearBreakpointsInput = ProjectArg;
 export type ClearBreakpointsOutput = { success: boolean };
 
 export async function clearBreakpoints(
@@ -201,7 +201,7 @@ export async function clearBreakpoints(
 // import_step
 // ---------------------------------------------------------------------------
 
-export type ImportStepInput = WorkspaceArg & { path: string };
+export type ImportStepInput = ProjectArg & { path: string };
 export type ImportStepOutput = {
   success: boolean;
   fileName: string;
@@ -260,7 +260,7 @@ const DRAWING_FORMATS: readonly ExportFormat[] = ['dxf', 'svg'];
 /** The response header a drawing's warnings travel in: a URI-encoded JSON array of strings. */
 const EXPORT_WARNINGS_HEADER = 'x-fluidcad-export-warnings';
 
-export type ExportInput = WorkspaceArg & {
+export type ExportInput = ProjectArg & {
   /** One of the four model formats, or with `output` one of the formats the output writes. */
   format: ExportFormat | (string & {});
   /** Solids to export. Exactly one of `shapeIds` / `assembly`. */
@@ -376,7 +376,7 @@ export type ExportOutput = ExportSavedOutput | ExportBase64Output | ExportTextOu
 // pack
 // ---------------------------------------------------------------------------
 
-export type PackInput = WorkspaceArg & {
+export type PackInput = ProjectArg & {
   saveAsPath?: string;
 };
 
@@ -394,7 +394,7 @@ export type PackOutput =
   | ({ mimeType: string; base64: string; bytes: number } & PackIdentity);
 
 /**
- * Pack the workspace's package (`POST /api/pack` in its JSON form, the
+ * Pack the project's package (`POST /api/pack` in its JSON form, the
  * same packer as `fluidcad pack`). A refusal — not a package, a failed pack
  * check — comes back as `pack-refused` with the packer's sentence, and its
  * `code` (`wrong-folder`, `outside-layout`, `no-exports`, `docs-file`,
@@ -631,7 +631,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
  * flat pattern's fields are checked here as they always were.
  *
  * The engine's list of outputs (`GET /api/outputs`) is read first. A server
- * that predates outputs, or one whose workspace's engine lists none, writes
+ * that predates outputs, or one whose project's engine lists none, writes
  * the flat pattern alone: it gets the older body (`flat: true`), which
  * writes the same file. Another output is refused there, and an id the
  * engine does not list is refused with the ids it does.
@@ -653,7 +653,7 @@ async function exportOutput(input: ExportInput): Promise<ToolResult<ExportOutput
       return older.ok === false ? older as ToolResult<ExportOutput> : postExport(input, older.data);
     }
     return listed === null
-      ? err('not-found', 'This workspace\'s FluidCAD server predates outputs: it writes the flat pattern alone (`flat: true`).')
+      ? err('not-found', 'This project\'s FluidCAD server predates outputs: it writes the flat pattern alone (`flat: true`).')
       : err(
         'invalid-input',
         listed.length > 0
@@ -788,7 +788,7 @@ function olderFlatBody(request: OutputExportBody): ToolResult<Record<string, unk
     ...Object.keys(options).filter((name) => !OLDER_FLAT_OPTIONS.includes(name)).map((name) => `options.${name}`),
   ];
   if (extra.length > 0) {
-    return err('invalid-input', `This workspace's FluidCAD server predates outputs, and its flat pattern has no ${extra.join(', ')}: it takes part, fixed, layers, bendLines, strokeWidth and margin.`);
+    return err('invalid-input', `This project's FluidCAD server predates outputs, and its flat pattern has no ${extra.join(', ')}: it takes part, fixed, layers, bendLines, strokeWidth and margin.`);
   }
   if (options.bendLines !== undefined && typeof options.bendLines !== 'boolean') {
     return err('invalid-input', '`options.bendLines` must be true or false.');
@@ -814,7 +814,7 @@ function olderFlatBody(request: OutputExportBody): ToolResult<Record<string, unk
   });
 }
 
-export type ListOutputsInput = WorkspaceArg;
+export type ListOutputsInput = ProjectArg;
 
 /**
  * The engine's outputs, as `GET /api/outputs` lists them: plain data, each
@@ -836,8 +836,8 @@ export async function listOutputs(input: ListOutputsInput): Promise<ToolResult<L
     return ok({
       outputs: [],
       note: outputs === null
-        ? 'This workspace\'s FluidCAD server predates outputs: export with `flat: true` still writes the flat pattern.'
-        : 'This workspace\'s FluidCAD engine predates outputs: export with `flat: true` still writes the flat pattern.',
+        ? 'This project\'s FluidCAD server predates outputs: export with `flat: true` still writes the flat pattern.'
+        : 'This project\'s FluidCAD engine predates outputs: export with `flat: true` still writes the flat pattern.',
     });
   }
   return ok({ outputs });

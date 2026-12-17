@@ -1,11 +1,11 @@
 import fs from 'fs';
 import path from 'path';
 import { Router, type Response } from 'express';
-import { listWorkspaceFiles, classifyFile } from '../files/file-tree.ts';
+import { listProjectFiles, classifyFile } from '../files/file-tree.ts';
 import { isDocumentFile, newFileContent } from '../file-kind.ts';
 import { FileKinds } from '../file-kinds.ts';
 import { DocumentSubjects } from '../files/document-subjects.ts';
-import { resolveWorkspaceFile, WorkspacePathError, type WorkspaceFile } from '../files/workspace-paths.ts';
+import { resolveProjectFile, ProjectPathError, type ProjectFile } from '../files/project-paths.ts';
 import { applyImportUpdates, planImportUpdates } from '../files/import-rewriter.ts';
 import { PackageRoots } from '../packages/package-roots.ts';
 
@@ -14,12 +14,12 @@ import { PackageRoots } from '../packages/package-roots.ts';
  * host holding the buffers, so the server owns the disk — the same way it
  * already owns the engine and the source transforms.
  *
- * Every route resolves its path through {@link resolveWorkspaceFile}, which
- * refuses anything outside `WORKSPACE_PATH`.
+ * Every route resolves its path through {@link resolveProjectFile}, which
+ * refuses anything outside `PROJECT_PATH`.
  */
 
 export interface FilesRouterDeps {
-  workspacePath: string;
+  projectPath: string;
   /**
    * Render `absPath` as the current model — the HTTP equivalent of the IPC
    * `process-file` message a host would send.
@@ -88,7 +88,7 @@ function uniqueSibling(absPath: string): string {
   }
 }
 
-function fileInfo(file: WorkspaceFile, stat: fs.Stats) {
+function fileInfo(file: ProjectFile, stat: fs.Stats) {
   return {
     path: file.relPath,
     absPath: file.absPath,
@@ -98,7 +98,7 @@ function fileInfo(file: WorkspaceFile, stat: fs.Stats) {
   };
 }
 
-/** `buffers` as sent by the page: a plain map of workspace-relative path → text, anything else ignored. */
+/** `buffers` as sent by the page: a plain map of project-relative path → text, anything else ignored. */
 function readBuffers(raw: unknown): Record<string, string> {
   const out: Record<string, string> = {};
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
@@ -122,18 +122,18 @@ function isSameFile(a: string, b: string): boolean {
   }
 }
 
-/** A document's subject (`relPath`) as the routes name a workspace file; null when it is none. */
-function subjectFile(workspacePath: string, relPath: string): WorkspaceFile | null {
+/** A document's subject (`relPath`) as the routes name a project file; null when it is none. */
+function subjectFile(projectPath: string, relPath: string): ProjectFile | null {
   try {
-    return resolveWorkspaceFile(workspacePath, relPath);
+    return resolveProjectFile(projectPath, relPath);
   } catch {
     return null;
   }
 }
 
-/** Answers a thrown `WorkspacePathError` with 403 and anything else with 500. */
+/** Answers a thrown `ProjectPathError` with 403 and anything else with 500. */
 function respondToError(res: Response, err: unknown): void {
-  if (err instanceof WorkspacePathError) {
+  if (err instanceof ProjectPathError) {
     res.status(403).json({ error: err.message });
     return;
   }
@@ -141,31 +141,31 @@ function respondToError(res: Response, err: unknown): void {
 }
 
 /**
- * {@link resolveWorkspaceFile} for a route that writes, renames or deletes:
+ * {@link resolveProjectFile} for a route that writes, renames or deletes:
  * a project copy of an installed package (`packages/@scope/name/<version>/`)
- * and the installer's scratch are inside the workspace but never the
+ * and the installer's scratch are inside the project but never the
  * page's to change — installed packages are immutable (K8).
  */
-function resolveWritableFile(workspacePath: string, requested: unknown): WorkspaceFile {
-  const file = resolveWorkspaceFile(workspacePath, requested);
-  const owner = PackageRoots.owner(file.absPath, workspacePath);
+function resolveWritableFile(projectPath: string, requested: unknown): ProjectFile {
+  const file = resolveProjectFile(projectPath, requested);
+  const owner = PackageRoots.owner(file.absPath, projectPath);
   if (owner) {
-    throw new WorkspacePathError(PackageRoots.readOnlySentence(owner, file.absPath));
+    throw new ProjectPathError(PackageRoots.readOnlySentence(owner, file.absPath));
   }
-  if (PackageRoots.isManaged(file.absPath, workspacePath)) {
-    throw new WorkspacePathError(`${file.relPath} is the package installer's scratch, which only the installer changes.`);
+  if (PackageRoots.isManaged(file.absPath, projectPath)) {
+    throw new ProjectPathError(`${file.relPath} is the package installer's scratch, which only the installer changes.`);
   }
   return file;
 }
 
 export function createFilesRouter(deps: FilesRouterDeps): Router {
   const router = Router();
-  const { workspacePath } = deps;
+  const { projectPath } = deps;
 
   router.get('/files/tree', (_req, res) => {
     try {
-      const { files, folders, truncated } = listWorkspaceFiles(workspacePath);
-      res.json({ workspacePath, files, folders, truncated });
+      const { files, folders, truncated } = listProjectFiles(projectPath);
+      res.json({ projectPath, files, folders, truncated });
     } catch (err) {
       respondToError(res, err);
     }
@@ -173,7 +173,7 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
 
   router.get('/files/read', (req, res) => {
     try {
-      const file = resolveWorkspaceFile(workspacePath, req.query.path);
+      const file = resolveProjectFile(projectPath, req.query.path);
       const stat = fs.statSync(file.absPath);
       if (!stat.isFile()) {
         res.status(400).json({ error: `Not a file: ${file.relPath}` });
@@ -200,7 +200,7 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
       return;
     }
     try {
-      const file = resolveWritableFile(workspacePath, req.body?.path);
+      const file = resolveWritableFile(projectPath, req.body?.path);
       fs.mkdirSync(path.dirname(file.absPath), { recursive: true });
       fs.writeFileSync(file.absPath, content, 'utf8');
       deps.onWrite?.(file.absPath, content);
@@ -211,9 +211,9 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
   });
 
   router.post('/files/open', async (req, res) => {
-    let file: WorkspaceFile;
+    let file: ProjectFile;
     try {
-      file = resolveWorkspaceFile(workspacePath, req.body?.path);
+      file = resolveProjectFile(projectPath, req.body?.path);
       if (!fs.existsSync(file.absPath)) {
         res.status(404).json({ error: 'File not found.' });
         return;
@@ -227,9 +227,9 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
     // scene stays as it is. The answer names the subject, so the page tells
     // the document's panel; the render reports over the socket as any other.
     if (isDocumentFile(file.absPath)) {
-      const found = await DocumentSubjects.of(workspacePath, file.absPath, FileKinds.of(file.absPath)?.subject);
+      const found = await DocumentSubjects.of(projectPath, file.absPath, FileKinds.of(file.absPath)?.subject);
       let subject: { path: string; absPath: string } | null = null;
-      const target = found === null ? null : subjectFile(workspacePath, found);
+      const target = found === null ? null : subjectFile(projectPath, found);
       if (target !== null) {
         subject = { path: target.relPath, absPath: target.absPath };
         if (deps.currentFile?.() !== target.absPath) {
@@ -248,9 +248,9 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
   });
 
   router.post('/files/close', (req, res) => {
-    let file: WorkspaceFile;
+    let file: ProjectFile;
     try {
-      file = resolveWorkspaceFile(workspacePath, req.body?.path);
+      file = resolveProjectFile(projectPath, req.body?.path);
     } catch (err) {
       respondToError(res, err);
       return;
@@ -272,7 +272,7 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
       return;
     }
     try {
-      const file = resolveWritableFile(workspacePath, req.body?.path);
+      const file = resolveWritableFile(projectPath, req.body?.path);
       if (fs.existsSync(file.absPath)) {
         res.status(409).json({ error: `${file.relPath} already exists.` });
         return;
@@ -297,7 +297,7 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
    */
   router.post('/files/mkdir', (req, res) => {
     try {
-      const folder = resolveWritableFile(workspacePath, req.body?.path);
+      const folder = resolveWritableFile(projectPath, req.body?.path);
       if (fs.existsSync(folder.absPath) && !fs.statSync(folder.absPath).isDirectory()) {
         res.status(409).json({ error: `${folder.relPath} already exists and is not a folder.` });
         return;
@@ -310,10 +310,10 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
   });
 
   /**
-   * Rename (or move) a file. With `updateImports`, every workspace file that
+   * Rename (or move) a file. With `updateImports`, every project file that
    * imports it is re-pointed at the new name and, if it changed folders, its
    * own relative imports are re-based — see `files/import-rewriter.ts`.
-   * `buffers` carries the caller's unsaved texts by workspace-relative path:
+   * `buffers` carries the caller's unsaved texts by project-relative path:
    * those are rewritten from the buffer and handed back in `imports.updated`
    * with `mtimeMs: null` instead of being written over on disk.
    *
@@ -328,11 +328,11 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
   router.post('/files/rename', async (req, res) => {
     const updateImports = req.body?.updateImports === true;
     const buffers = readBuffers(req.body?.buffers);
-    let from: WorkspaceFile;
-    let to: WorkspaceFile;
+    let from: ProjectFile;
+    let to: ProjectFile;
     try {
-      from = resolveWritableFile(workspacePath, req.body?.path);
-      to = resolveWritableFile(workspacePath, req.body?.newPath);
+      from = resolveWritableFile(projectPath, req.body?.path);
+      to = resolveWritableFile(projectPath, req.body?.newPath);
     } catch (err) {
       respondToError(res, err);
       return;
@@ -366,7 +366,7 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
 
       const plan = updateImports
         ? await planImportUpdates({
-            workspacePath,
+            projectPath,
             oldAbsPath: from.absPath,
             oldRelPath: from.relPath,
             newAbsPath: to.absPath,
@@ -409,7 +409,7 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
       return;
     }
     try {
-      const requested = resolveWorkspaceFile(workspacePath, req.body?.path);
+      const requested = resolveProjectFile(projectPath, req.body?.path);
       const bytes = Buffer.from(data, 'base64');
       if (bytes.length === 0) {
         res.status(400).json({ error: 'Invalid request body: data is not base64.' });
@@ -420,7 +420,7 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
         return;
       }
       const absPath = ifExists === 'unique' ? uniqueSibling(requested.absPath) : requested.absPath;
-      const file = resolveWorkspaceFile(workspacePath, absPath);
+      const file = resolveProjectFile(projectPath, absPath);
       fs.mkdirSync(path.dirname(file.absPath), { recursive: true });
       fs.writeFileSync(file.absPath, bytes);
       res.json({ path: file.relPath, absPath: file.absPath, size: bytes.length });
@@ -429,11 +429,11 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
     }
   });
 
-  // The bytes of a workspace file, labelled by extension — how the page
+  // The bytes of a project file, labelled by extension — how the page
   // loads a sketch's reference picture. Confined like every file route.
   router.get('/files/raw', (req, res) => {
     try {
-      const file = resolveWorkspaceFile(workspacePath, req.query.path);
+      const file = resolveProjectFile(projectPath, req.query.path);
       const stat = fs.statSync(file.absPath);
       if (!stat.isFile()) {
         res.status(400).json({ error: `Not a file: ${file.relPath}` });
@@ -459,7 +459,7 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
 
   router.post('/files/delete', (req, res) => {
     try {
-      const file = resolveWritableFile(workspacePath, req.body?.path);
+      const file = resolveWritableFile(projectPath, req.body?.path);
       const stat = fs.statSync(file.absPath);
       if (!stat.isFile()) {
         res.status(400).json({ error: `Not a file: ${file.relPath}` });

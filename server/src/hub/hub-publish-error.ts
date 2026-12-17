@@ -55,7 +55,7 @@ export class HubPublishMessages {
   /** The hint for a package block whose `license` the hub doesn't offer (H12): the hub's sentence lists its licenses. */
   static readonly LICENSE_HINT = 'Set "license" in the package block of fluidcad.json to one of them, or leave it out to use the license chosen on the hub; then publish again.';
   /** The hint for an archive whose name isn't the upload URL's (`scope-mismatch`, `name-mismatch`): hand-made uploads only. */
-  static readonly NAME_HINT = 'Publish from the package\'s workspace with `fluidcad publish`: it uploads the archive under the "name" in its fluidcad.json, which must start with your handle.';
+  static readonly NAME_HINT = 'Publish from the package\'s project with `fluidcad publish`: it uploads the archive under the "name" in its fluidcad.json, which must start with your handle.';
 
   private static readonly HINTS: Record<string, string> = {
     'open-version-exists': HubPublishMessages.STATUS_HINT,

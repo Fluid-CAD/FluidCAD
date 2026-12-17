@@ -10,7 +10,7 @@ import { createScratchBuildRouter } from '../../src/routes/scratch-build.ts';
 
 let server: http.Server;
 let baseUrl: string;
-let workspace: string;
+let project: string;
 let outside: string;
 let engine: FluidCadServer;
 let requests: ScratchBuildRequest[];
@@ -51,16 +51,16 @@ async function meshes(id: string): Promise<{ status: number; body: any }> {
 
 /**
  * The engine is stubbed at `scratchBuild`: the route's body validation,
- * workspace confinement and status mapping are under test, not the build
+ * project confinement and status mapping are under test, not the build
  * (tests/scratch-build.test.ts covers that).
  */
 describe('the scratch build routes', () => {
   beforeAll(async () => {
-    workspace = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-scratch-route-'))).replace(/\\/g, '/');
+    project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-scratch-route-'))).replace(/\\/g, '/');
     outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-scratch-outside-'))).replace(/\\/g, '/');
-    fs.writeFileSync(path.join(workspace, 'block.part.js'), '// a model\n');
-    fs.writeFileSync(path.join(outside, 'secret.part.js'), '// not this workspace\'s\n');
-    fs.symlinkSync(path.join(outside, 'secret.part.js'), path.join(workspace, 'linked.part.js'));
+    fs.writeFileSync(path.join(project, 'block.part.js'), '// a model\n');
+    fs.writeFileSync(path.join(outside, 'secret.part.js'), '// not this project\'s\n');
+    fs.symlinkSync(path.join(outside, 'secret.part.js'), path.join(project, 'linked.part.js'));
 
     engine = new FluidCadServer();
     engine.scratchBuild = async (request) => {
@@ -70,7 +70,7 @@ describe('the scratch build routes', () => {
     const app = express();
     // The limit index.ts mounts the API with: a long candidate reaches the route.
     app.use(express.json({ limit: '50mb' }));
-    app.use('/api', createScratchBuildRouter(engine, workspace));
+    app.use('/api', createScratchBuildRouter(engine, project));
     server = http.createServer(app);
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
     const address = server.address();
@@ -79,7 +79,7 @@ describe('the scratch build routes', () => {
 
   afterAll(async () => {
     await new Promise<void>(resolve => server.close(() => resolve()));
-    fs.rmSync(workspace, { recursive: true, force: true });
+    fs.rmSync(project, { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
   });
 
@@ -88,8 +88,8 @@ describe('the scratch build routes', () => {
     answer = request => RENDERED(request.file);
   });
 
-  it('builds a workspace model and answers the outcome, by absolute or workspace-relative path', async () => {
-    const file = `${workspace}/block.part.js`;
+  it('builds a project model and answers the outcome, by absolute or project-relative path', async () => {
+    const file = `${project}/block.part.js`;
     const absolute = await post({ file, source: 'candidate', params: { Height: 10, Sizes: [1, 'M3'], On: true } });
     expect(absolute.status).toBe(200);
     expect(absolute.body).toMatchObject({ state: 'rendered', file, volume: 1000 });
@@ -100,10 +100,10 @@ describe('the scratch build routes', () => {
     expect(requests[1]).toEqual({ file });
   });
 
-  it('takes a file that does not exist yet when it lies in the workspace', async () => {
+  it('takes a file that does not exist yet when it lies in the project', async () => {
     const { status } = await post({ file: 'parts/new.fluid.js', source: 'candidate' });
     expect(status).toBe(200);
-    expect(requests[0].file).toBe(`${workspace}/parts/new.fluid.js`);
+    expect(requests[0].file).toBe(`${project}/parts/new.fluid.js`);
   });
 
   it('answers a candidate that fails as a 200 with its state', async () => {
@@ -135,8 +135,8 @@ describe('the scratch build routes', () => {
     expect(requests).toEqual([]);
   });
 
-  it('refuses a file outside the workspace, by path, by dots and through a link', async () => {
-    for (const file of [`${outside}/secret.part.js`, '../escape.part.js', `${workspace}/../x.part.js`, 'linked.part.js', '/etc/passwd']) {
+  it('refuses a file outside the project, by path, by dots and through a link', async () => {
+    for (const file of [`${outside}/secret.part.js`, '../escape.part.js', `${project}/../x.part.js`, 'linked.part.js', '/etc/passwd']) {
       const { status } = await post({ file, source: 'candidate' });
       expect(status, file).toBe(403);
     }
@@ -169,9 +169,9 @@ describe('the scratch build routes', () => {
 
   it('passes `reuse` on, and refuses one that is no boolean', async () => {
     expect((await post({ file: 'block.part.js', source: 'candidate', reuse: true })).status).toBe(200);
-    expect(requests[0]).toEqual({ file: `${workspace}/block.part.js`, source: 'candidate', reuse: true });
+    expect(requests[0]).toEqual({ file: `${project}/block.part.js`, source: 'candidate', reuse: true });
     expect((await post({ file: 'block.part.js', reuse: false })).status).toBe(200);
-    expect(requests[1]).toEqual({ file: `${workspace}/block.part.js` });
+    expect(requests[1]).toEqual({ file: `${project}/block.part.js` });
     expect((await post({ file: 'block.part.js', reuse: 'yes' })).status).toBe(400);
     expect(requests).toHaveLength(2);
   });
@@ -187,7 +187,7 @@ describe('the scratch build routes', () => {
       return { reusable: null, lastBuildMs: 840 };
     };
     expect(await cost({ file: 'block.part.js', source: 'candidate' })).toEqual({ status: 200, body: { reusable: null, lastBuildMs: 840 } });
-    expect(asked).toEqual([{ file: `${workspace}/block.part.js`, source: 'candidate' }]);
+    expect(asked).toEqual([{ file: `${project}/block.part.js`, source: 'candidate' }]);
     expect((await cost({ file: `${outside}/secret.part.js` })).status).toBe(403);
     expect((await cost({ file: 'notes.txt' })).status).toBe(422);
     expect((await cost({})).status).toBe(400);
@@ -205,7 +205,7 @@ describe('the scratch build routes', () => {
 
   it('serves a build\'s meshes by id while the store keeps them, and 404 otherwise', async () => {
     const id = ScratchBuildStore.newId();
-    const stored = { id, file: `${workspace}/block.part.js`, sceneKind: 'part' as const, unit: 'mm' as const, objects: [{ id: 'row', sceneShapes: [] }] };
+    const stored = { id, file: `${project}/block.part.js`, sceneKind: 'part' as const, unit: 'mm' as const, objects: [{ id: 'row', sceneShapes: [] }] };
     engine.scratchBuilds.put(stored);
 
     const found = await meshes(id);

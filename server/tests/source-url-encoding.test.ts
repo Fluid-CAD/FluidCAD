@@ -7,7 +7,7 @@ import { LocalSceneHost } from '../src/host/local-scene-host.ts';
 import { extractSourceLocation } from '../../lib/index.js';
 
 /**
- * V8 drops a `//# sourceURL=` whose value holds whitespace, so a workspace
+ * V8 drops a `//# sourceURL=` whose value holds whitespace, so a project
  * under a directory with a space in its name evaluated every script as
  * `<anonymous>`: no feature got a source location and the UI could map
  * nothing back to code.
@@ -23,12 +23,12 @@ describe('encodeSourceUrl', () => {
   });
 });
 
-describe('a workspace whose path holds a space', () => {
+describe('a project whose path holds a space', () => {
   it('still names the script in its stack frames', async () => {
     const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-spaced-'));
-    const workspace = path.join(parent, 'My Projects');
-    fs.mkdirSync(workspace);
-    const script = path.join(workspace, 'box.part.js');
+    const project = path.join(parent, 'My Projects');
+    fs.mkdirSync(project);
+    const script = path.join(project, 'box.part.js');
     fs.writeFileSync(
       script,
       "export const where = () => new Error().stack;\n",
@@ -36,7 +36,7 @@ describe('a workspace whose path holds a space', () => {
 
     const host = new LocalSceneHost();
     try {
-      await host.init(workspace);
+      await host.init(project);
       const mod = await host.loadModuleRaw(script);
       expect(extractSourceLocation(mod.where())?.filePath).toBe(script.replace(/\\/g, '/'));
     } finally {

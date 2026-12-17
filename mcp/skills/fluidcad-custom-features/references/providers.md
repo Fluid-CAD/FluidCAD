@@ -36,7 +36,7 @@ export const partsTable = defineOutput({
 });
 ```
 
-The repository's tested example is `server/tests/fixtures/parts-summary-workspace/providers/parts-summary.provider.js`; the website's Providers and Outputs page shows it whole.
+The repository's tested example is `server/tests/fixtures/parts-summary-project/providers/parts-summary.provider.js`; the website's Providers and Outputs page shows it whole.
 
 ## What a provider can read
 
@@ -55,7 +55,7 @@ What it can't, and what to tell the user instead of working around it:
 
 ## Checks
 
-The package workspace loads its own `providers/` folder and loads it again when a file in it changes, so work there with a test model at the root, outside the folders:
+The package project loads its own `providers/` folder and loads it again when a file in it changes, so work there with a test model at the root, outside the folders:
 
 1. `write_file` the module and the test model; `render.state` of the model is `rendered`.
 2. `query` `{ provider: "@<scope>/<name>:<id>" }`: the answer, by hand against `measure` or the model's dimensions. Then each argument, and a wrong one: the refusal is your sentence.

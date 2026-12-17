@@ -13,9 +13,9 @@ import { ProjectPackages } from '../../src/packages/project-packages.ts';
 import { TreeHash } from '../../src/packages/tree-hash.ts';
 import { FeatureModules } from '../../src/feature-catalog/walk.ts';
 import { listCandidateFiles } from '../../src/part-catalog/walk.ts';
-import { WorkspaceFiles } from '../../src/files/workspace-files.ts';
-import { listWorkspaceFiles } from '../../src/files/file-tree.ts';
-import { createWorkspaceIgnore } from '../../src/files/workspace-ignore.ts';
+import { ProjectFiles } from '../../src/files/project-files.ts';
+import { listProjectFiles } from '../../src/files/file-tree.ts';
+import { createProjectIgnore } from '../../src/files/project-ignore.ts';
 import { normalizePath } from '../../src/normalize-path.ts';
 import { readProjectConfig } from '../../src/project-config.ts';
 
@@ -497,16 +497,16 @@ describe('the walks prune installed copies by marker, not by folder name', () =>
   it('the editor tree and its ignore list hide the copy and keep the rest of packages/', async () => {
     await withProjectCopyAndOwnFolder();
 
-    const listed = listWorkspaceFiles(project).files.map((f) => f.path);
+    const listed = listProjectFiles(project).files.map((f) => f.path);
     expect(listed).toContain('packages/models/bracket.part.js');
     expect(listed.filter((p) => p.startsWith('packages/@acme'))).toEqual([]);
-    const ignore = createWorkspaceIgnore(project);
+    const ignore = createProjectIgnore(project);
     expect(ignore.isIgnored('packages/@acme/kit/0.1.0', true)).toBe(true);
     expect(ignore.isIgnored('packages/@acme/kit/0.1.0/parts/spacer.part.js', false)).toBe(true);
     expect(ignore.isIgnored('packages/models/bracket.part.js', false)).toBe(false);
   });
 
-  it('a fork copied to vendor/, manifest.json included, is ordinary editable workspace code', async () => {
+  it('a fork copied to vendor/, manifest.json included, is ordinary editable project code', async () => {
     const installed = await install({}, 'project');
     const fork = path.join(project, 'vendor', 'gears');
     fs.cpSync(installed.directory, fork, { recursive: true });
@@ -514,12 +514,12 @@ describe('the walks prune installed copies by marker, not by folder name', () =>
       fs.chmodSync(path.join(fork, file), 0o644);
     }
 
-    expect(await WorkspaceFiles.collect(project)).toEqual(expect.arrayContaining([
+    expect(await ProjectFiles.collect(project)).toEqual(expect.arrayContaining([
       'vendor/gears/index.js', 'vendor/gears/manifest.json', 'vendor/gears/standoff.feature.js',
     ]));
     expect((await FeatureModules.list(project)).map((abs) => path.posix.relative(project, abs))).toEqual(['vendor/gears/standoff.feature.js']);
-    expect(listWorkspaceFiles(project).files.map((f) => f.path)).toContain('vendor/gears/standoff.feature.js');
-    expect(createWorkspaceIgnore(project).isIgnored('vendor/gears/standoff.feature.js', false)).toBe(false);
+    expect(listProjectFiles(project).files.map((f) => f.path)).toContain('vendor/gears/standoff.feature.js');
+    expect(createProjectIgnore(project).isIgnored('vendor/gears/standoff.feature.js', false)).toBe(false);
     expect(PackageRoots.containing(path.join(fork, 'standoff.feature.js'), project)).toBeNull();
   });
 });

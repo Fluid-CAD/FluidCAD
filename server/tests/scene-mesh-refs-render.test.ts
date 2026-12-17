@@ -19,7 +19,7 @@ import { MeshesRoute } from '../src/routes/meshes.ts';
 // the scene equals the whole one an older page gets, and the fallback
 // answers the same payloads.
 
-const FIXTURE = path.resolve(__dirname, 'fixtures/generated-workspace');
+const FIXTURE = path.resolve(__dirname, 'fixtures/generated-project');
 
 const shop = (height: number) => [
   `import { assembly, insert } from 'fluidcad/core';`,

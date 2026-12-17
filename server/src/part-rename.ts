@@ -2,7 +2,7 @@
 // its timeline row rewrites the name `part('…', …)` takes and renames the
 // `const` the part is bound to after it — `fixedLeaf` — along with every
 // read of that const and the name it is exported by. This is the declaring
-// file's share; it also says how the rest of the workspace reads the
+// file's share; it also says how the rest of the project reads the
 // binding, so `DeclarationRefactor` can follow the rename through the files
 // that import the part.
 

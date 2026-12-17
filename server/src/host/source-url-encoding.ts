@@ -17,7 +17,7 @@ export function encodeSourceUrl(url: string): string {
  *
  * Vite ends each module it hands the runner with `//# sourceURL=<module id>`,
  * written verbatim, and V8 discards a magic comment whose value contains a
- * space. A workspace under a directory like `My Projects` then evaluates
+ * space. A project under a directory like `My Projects` then evaluates
  * every script as `<anonymous>`: its inline source map never attaches, its
  * stack frames name no file, and no feature gets a source location — the
  * model renders but nothing in the UI can map a shape back to its code.

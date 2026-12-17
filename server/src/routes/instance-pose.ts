@@ -40,13 +40,13 @@ function isNewVariables(v: unknown): v is { name: string; initializer: string }[
 export function createInstancePoseRouter(
   fluidCadServer: FluidCadServer,
   dispatcher: FeatureEditDispatcher,
-  workspacePath = '',
+  projectPath = '',
 ): Router {
   const router = Router();
   // A rename reaches every file that reads the instance, not just the one
-  // on screen: the refactor finds them across the workspace and sends their
+  // on screen: the refactor finds them across the project and sends their
   // edits ahead of the declaring file's.
-  const refactor = new DeclarationRefactor(fluidCadServer, workspacePath, dispatcher);
+  const refactor = new DeclarationRefactor(fluidCadServer, projectPath, dispatcher);
 
   router.post('/instance-pose', async (req, res) => {
     const { filePath, sourceLine, position, rotateXYZ, translateExprs, rotateExprs, newVariables } = req.body ?? {};

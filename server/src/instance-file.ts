@@ -1,8 +1,11 @@
-// Per-workspace instance discovery file at <workspace>/.fluidcad/instance.json.
+// Per-project instance discovery file at <project>/.fluidcad/instance.json.
 //
 // Written when the HTTP server is listening, deleted on graceful shutdown. A
-// standalone MCP process reads this file to learn the workspace's random port
-// without scanning. The on-disk format is intentionally small and stable.
+// standalone MCP process reads this file to learn the project's random port
+// without scanning. The on-disk format is intentionally small and stable:
+// through 0.1.0 it named the project `workspacePath`, and readers of that age
+// (an MCP server, an editor extension) require it, so the file holds the
+// project under both names and is read under either.
 
 import fs from 'fs';
 import path from 'path';
@@ -18,8 +21,8 @@ export type InstanceFile = {
   port: number;
   /** PID of the server process — used by MCP for liveness probes. */
   pid: number;
-  /** Absolute path to the workspace this instance serves. */
-  workspacePath: string;
+  /** Absolute path to the project this instance serves. */
+  projectPath: string;
   /** FluidCAD package version. */
   version: string;
   /** ISO 8601 timestamp captured when the server began listening. */
@@ -32,12 +35,12 @@ export type InstanceFile = {
   unit?: LengthUnit | null;
 };
 
-function instanceDir(workspacePath: string): string {
-  return path.join(workspacePath, INSTANCE_DIR_NAME);
+function instanceDir(projectPath: string): string {
+  return path.join(projectPath, INSTANCE_DIR_NAME);
 }
 
-export function instanceFilePath(workspacePath: string): string {
-  return path.join(instanceDir(workspacePath), INSTANCE_FILE_NAME);
+export function instanceFilePath(projectPath: string): string {
+  return path.join(instanceDir(projectPath), INSTANCE_FILE_NAME);
 }
 
 /**
@@ -45,13 +48,13 @@ export function instanceFilePath(workspacePath: string): string {
  * `renameSync` so a concurrent reader never observes a half-written file.
  */
 export function writeInstanceFile(entry: InstanceFile): void {
-  const dir = instanceDir(entry.workspacePath);
+  const dir = instanceDir(entry.projectPath);
   fs.mkdirSync(dir, { recursive: true });
 
   const destination = path.join(dir, INSTANCE_FILE_NAME);
   const tmp = path.join(dir, `${INSTANCE_FILE_NAME}.${entry.pid}.tmp`);
 
-  const payload = JSON.stringify(entry, null, 2) + '\n';
+  const payload = JSON.stringify({ ...entry, workspacePath: entry.projectPath }, null, 2) + '\n';
   fs.writeFileSync(tmp, payload, { encoding: 'utf8', mode: 0o644 });
   fs.renameSync(tmp, destination);
 }
@@ -61,12 +64,12 @@ export function writeInstanceFile(entry: InstanceFile): void {
  * handlers, where we cannot afford to interrupt shutdown over an I/O error.
  *
  * `expectedPid` guards against deleting another process's file on race —
- * e.g., a second window started for the same workspace after a crash.
+ * e.g., a second window started for the same project after a crash.
  */
-export function deleteInstanceFile(workspacePath: string, expectedPid: number): void {
-  const file = instanceFilePath(workspacePath);
+export function deleteInstanceFile(projectPath: string, expectedPid: number): void {
+  const file = instanceFilePath(projectPath);
   try {
-    const existing = readInstanceFile(workspacePath);
+    const existing = readInstanceFile(projectPath);
     if (existing && existing.pid !== expectedPid) {
       return;
     }
@@ -76,30 +79,31 @@ export function deleteInstanceFile(workspacePath: string, expectedPid: number): 
   }
 }
 
-export function readInstanceFile(workspacePath: string): InstanceFile | null {
+export function readInstanceFile(projectPath: string): InstanceFile | null {
   try {
-    const raw = fs.readFileSync(instanceFilePath(workspacePath), 'utf8');
-    const parsed = JSON.parse(raw);
-    if (!isInstanceFile(parsed)) {
-      return null;
-    }
-    return parsed;
+    const raw = fs.readFileSync(instanceFilePath(projectPath), 'utf8');
+    return parseInstanceFile(JSON.parse(raw));
   } catch {
     return null;
   }
 }
 
-function isInstanceFile(value: unknown): value is InstanceFile {
+/** The file's entry, its project read from `projectPath`, else from the `workspacePath` a server of 0.1.0 or earlier writes alone. */
+function parseInstanceFile(value: unknown): InstanceFile | null {
   if (typeof value !== 'object' || value === null) {
-    return false;
+    return null;
   }
-  const v = value as Record<string, unknown>;
-  return (
-    v.schemaVersion === 1 &&
-    typeof v.port === 'number' &&
-    typeof v.pid === 'number' &&
-    typeof v.workspacePath === 'string' &&
-    typeof v.version === 'string' &&
-    typeof v.startedAt === 'string'
-  );
+  const { workspacePath, ...v } = value as Record<string, unknown>;
+  const projectPath = typeof v.projectPath === 'string' ? v.projectPath : workspacePath;
+  if (
+    v.schemaVersion !== 1 ||
+    typeof v.port !== 'number' ||
+    typeof v.pid !== 'number' ||
+    typeof projectPath !== 'string' ||
+    typeof v.version !== 'string' ||
+    typeof v.startedAt !== 'string'
+  ) {
+    return null;
+  }
+  return { ...v, projectPath } as InstanceFile;
 }

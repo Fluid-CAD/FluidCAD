@@ -51,7 +51,7 @@ describe('server core connect replay', () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 
-  it('an initialized workspace with nothing to open replays init-complete and no render', async () => {
+  it('an initialized project with nothing to open replays init-complete and no render', async () => {
     core.broadcastToUI({ type: 'init-complete', success: true });
     const received = await connect();
     expect(received.map((m) => m.type)).toEqual(['init-complete']);

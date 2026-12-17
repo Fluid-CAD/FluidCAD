@@ -1,11 +1,11 @@
-// The model files of the workspace as the editor holds them — what a
+// The model files of the project as the editor holds them — what a
 // cross-file analysis reads when it has to know who else names something a
 // file declares (a renamed param's readers, the assemblies mating on a part's
 // connector).
 
 import { readFile } from 'fs/promises';
 import { join } from 'path';
-import { WorkspaceFiles } from './files/workspace-files.ts';
+import { ProjectFiles } from './files/project-files.ts';
 import { isScriptPath } from './file-unit.ts';
 import { normalizePath } from './normalize-path.ts';
 
@@ -16,10 +16,10 @@ export type ScriptServer = {
   getLiveBuffer?(filePath: string): string | null;
 };
 
-export class WorkspaceScripts {
+export class ProjectScripts {
   constructor(
     private readonly server: ScriptServer,
-    private readonly workspacePath: string,
+    private readonly projectPath: string,
   ) {}
 
   /**
@@ -44,8 +44,8 @@ export class WorkspaceScripts {
   }
 
   /**
-   * Every readable workspace script other than `filePath`, with its text.
-   * Empty when the server runs without a workspace. `accept` widens (or
+   * Every readable project script other than `filePath`, with its text.
+   * Empty when the server runs without a project. `accept` widens (or
    * narrows) which files count — the model scripts by default; a
    * declaration in a `*.params.js` file is read by other params files too.
    */
@@ -53,13 +53,13 @@ export class WorkspaceScripts {
     filePath: string,
     accept: (relPath: string) => boolean = isScriptPath,
   ): Promise<{ filePath: string; code: string }[]> {
-    if (this.workspacePath === '') {
+    if (this.projectPath === '') {
       return [];
     }
     const except = normalizePath(filePath);
     const out: { filePath: string; code: string }[] = [];
-    for (const rel of await WorkspaceFiles.collect(this.workspacePath)) {
-      const other = normalizePath(join(this.workspacePath, rel));
+    for (const rel of await ProjectFiles.collect(this.projectPath)) {
+      const other = normalizePath(join(this.projectPath, rel));
       if (!accept(rel) || other === except) {
         continue;
       }

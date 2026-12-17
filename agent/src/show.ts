@@ -26,14 +26,14 @@ export type ReadShow = { ok: true; card: Omit<ShowPart, 'type' | 'id'> } | { ok:
  */
 export async function readShow(
   input: ShowUserInput,
-  deps: { pinnedWorkspace: RegistryEntry; file: string | null; relative(absPath: string): string },
+  deps: { pinnedProject: RegistryEntry; file: string | null; relative(absPath: string): string },
 ): Promise<ReadShow> {
   if (!deps.file) {
     return { ok: false, error: NO_MODEL_TO_SHOW_MESSAGE };
   }
   // Labels and the note are the model's words: one line each, shown as text.
   const items = input.items.map((item) => ({ ...item, label: oneLine(item.label) }));
-  const resolved = await resolveShowItems({ items }, { pinnedWorkspace: deps.pinnedWorkspace });
+  const resolved = await resolveShowItems({ items }, { pinnedProject: deps.pinnedProject });
   if (resolved.ok === false) {
     return { ok: false, error: resolved.error };
   }

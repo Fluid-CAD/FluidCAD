@@ -14,9 +14,9 @@ import configurations from '../../lib/dist/core/configurations.js';
 
 // A scratch build (`FluidCadServer.scratchBuild`): a candidate version of a
 // model file built in a throwaway scene and reported — never written, never
-// the session's scene. Over a real workspace and engine: the facts are the
+// the session's scene. Over a real project and engine: the facts are the
 // kernel's, and everything live is compared before and after. The engine a
-// workspace loads there is Node's own copy of the library while this file's
+// project loads there is Node's own copy of the library while this file's
 // imports are the test runner's, so what goes through the param registry
 // (overrides, configurations, per-build params) is tested further down
 // against a host that evaluates with the runner's copy.
@@ -68,7 +68,7 @@ async function quietly<T>(fn: () => Promise<T>): Promise<T> {
 
 type Built = Exclude<ScratchBuildOutcome, { state: 'compile-error' }>;
 
-describe('a scratch build over a workspace', () => {
+describe('a scratch build over a project', () => {
   let root: string;
   let file: string;
   let host: LocalSceneHost;

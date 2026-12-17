@@ -18,7 +18,7 @@ import type { HubReleases } from '../hub/hub-releases.ts';
 
 export type PackagesRouterOptions = {
   /** The open project; empty when the server runs without one (no project target, no pins). */
-  workspacePath: string;
+  projectPath: string;
   /**
    * The hub's releases of the pinned packages (hub-plan H10, feeding P10),
    * counted in `GET /api/packages`' `updates`; without it only the library
@@ -62,7 +62,7 @@ export type PackagesRouterOptions = {
  * - `GET /api/packages/file/@scope/name/<version>/<path…>`: a text file of
  *   an installed package (the project copy first, then the library), for an
  *   agent reading its docs, README or sources through the MCP tool
- *   `read_package_file`: the library lies outside the workspace its file
+ *   `read_package_file`: the library lies outside the project its file
  *   tools read. Answers `{ name, version, path, target, content }`. Only a
  *   file the package's manifest lists (or `manifest.json`), of at most
  *   {@link MAX_PACKAGE_FILE_BYTES}, that is text: 404 `not-installed` or
@@ -80,7 +80,7 @@ export const MAX_PACKAGE_FILE_BYTES = 512 * 1024;
 
 export function createPackagesRouter(options: PackagesRouterOptions): Router {
   const router = Router();
-  const project = options.workspacePath || null;
+  const project = options.projectPath || null;
 
   router.post('/packages/install', async (req, res) => {
     const { token, target, replace, pin, upgrade } = req.body ?? {};

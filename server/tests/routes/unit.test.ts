@@ -13,7 +13,7 @@ import { readProjectConfig } from '../../src/project-config.ts';
 
 let server: http.Server;
 let baseUrl: string;
-let workspace: string;
+let project: string;
 let relayed: any[];
 let broadcast: any[];
 let recomputes: boolean[];
@@ -31,11 +31,11 @@ async function post(route: string, body: unknown): Promise<{ status: number; bod
 
 describe('unit routes', () => {
   beforeAll(async () => {
-    workspace = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-unit-')));
+    project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-unit-')));
     const app = express();
     app.use(express.json());
     app.use('/api', createUnitRouter({
-      workspacePath: workspace,
+      projectPath: project,
       fluidCadServer: {
         recomputeCurrentFile: async (force?: boolean) => {
           recomputes.push(force === true);
@@ -53,7 +53,7 @@ describe('unit routes', () => {
 
   afterAll(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    fs.rmSync(workspace, { recursive: true, force: true });
+    fs.rmSync(project, { recursive: true, force: true });
   });
 
   beforeEach(() => {
@@ -61,7 +61,7 @@ describe('unit routes', () => {
     broadcast = [];
     recomputes = [];
     sceneData = null;
-    fs.rmSync(path.join(workspace, 'fluidcad.json'), { force: true });
+    fs.rmSync(path.join(project, 'fluidcad.json'), { force: true });
   });
 
   describe('POST /code/set-unit', () => {
@@ -124,7 +124,7 @@ describe('unit routes', () => {
 
   describe('POST /project/unit', () => {
     it('writes fluidcad.json, keeps other keys, and recomputes the current file', async () => {
-      fs.writeFileSync(path.join(workspace, 'fluidcad.json'), JSON.stringify({ engine: '0.0.1', unit: 'mm' }));
+      fs.writeFileSync(path.join(project, 'fluidcad.json'), JSON.stringify({ engine: '0.0.1', unit: 'mm' }));
       sceneData = {
         absPath: '/ws/robot.assembly.js', sceneKind: 'assembly', unit: 'in', declaredUnit: null, projectUnit: 'in',
         result: [], rollbackStop: -1, breakpointHit: false, objectErrors: [], assembly: { instances: [], mates: [] },
@@ -132,7 +132,7 @@ describe('unit routes', () => {
       const { status, body } = await post('/project/unit', { unit: 'in' });
       expect(status).toBe(200);
       expect(body).toMatchObject({ success: true, unit: 'in', recomputed: true });
-      expect(readProjectConfig(workspace)).toMatchObject({ engine: '0.0.1', unit: 'in' });
+      expect(readProjectConfig(project)).toMatchObject({ engine: '0.0.1', unit: 'in' });
       expect(recomputes).toEqual([true]);
       expect(relayed.map((m) => m.type)).toEqual(['scene-rendered']);
       // Both fan-outs carry the unit trio the chip's menu is built from.
@@ -145,14 +145,14 @@ describe('unit routes', () => {
       const { status, body } = await post('/project/unit', { unit: 'ft' });
       expect(status).toBe(200);
       expect(body).toMatchObject({ success: true, unit: 'ft', recomputed: false });
-      expect(readProjectConfig(workspace).unit).toBe('ft');
+      expect(readProjectConfig(project).unit).toBe('ft');
       expect(broadcast).toEqual([]);
     });
 
     it('refuses an unknown unit without writing', async () => {
       const { status } = await post('/project/unit', { unit: 'cubit' });
       expect(status).toBe(422);
-      expect(fs.existsSync(path.join(workspace, 'fluidcad.json'))).toBe(false);
+      expect(fs.existsSync(path.join(project, 'fluidcad.json'))).toBe(false);
     });
   });
 });

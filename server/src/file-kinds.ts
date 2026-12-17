@@ -1,5 +1,5 @@
 /**
- * The kinds of workspace file FluidCAD knows by their suffix
+ * The kinds of project file FluidCAD knows by their suffix
  * (`docs/workspace-panels-plan.md` 2.5): one table that the file tree, the
  * new-file templates, the render route, the lints and the page's editor read
  * (the page through `GET /api/file-kinds`), instead of each keeping its own
@@ -13,7 +13,7 @@
  */
 
 /**
- * What a file of the kind is to the workspace.
+ * What a file of the kind is to the project.
  * - `model`: rendered as the scene when its tab is active.
  * - `document`: not a model; opening it opens its panel (or workbench).
  * - `module`: source other files import, with a meaning of its own to FluidCAD.
@@ -255,7 +255,7 @@ export class FileKinds {
       template: (filePath) => FileTemplates.feature(filePath),
     },
     {
-      // A web page in the workspace: a report, a table, a chart written to a
+      // A web page in the project: a report, a table, a chart written to a
       // file. Its tab shows the page in the model's place (the page's
       // `html-page` panel, in the full slot), served isolated through
       // `/api/html-view` (workspace-panels-plan 2.9, 2.10); its code beside

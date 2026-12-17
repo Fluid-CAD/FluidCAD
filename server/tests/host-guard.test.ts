@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createHostGuard, createHostGuardVerifyClient, isLoopbackHostHeader, isOpaqueOrigin, isForeignOrigin } from '../src/host-guard.ts';
 
-describe('host guard — the workspace server answers only to localhost', () => {
+describe('host guard — the project server answers only to localhost', () => {
   it('accepts every loopback spelling, with or without a port', () => {
     for (const host of ['localhost', 'localhost:3100', 'LOCALHOST:3100', '127.0.0.1', '127.0.0.1:3457', '127.1.2.3', '[::1]', '[::1]:3100', 'app.localhost:3100']) {
       expect(isLoopbackHostHeader(host), host).toBe(true);

@@ -115,7 +115,7 @@ describe('isPackageRoot: location plus marker', () => {
     write(path.join(project, 'packages/@acme/kit/manifest.json'), '{}');
     write(path.join(project, 'packages/models/0.1.0/manifest.json'), '{}');
     write(path.join(project, 'packages/@acme/kit/latest/manifest.json'), '{}');
-    // A fork copied into the workspace keeps its manifest.json and is still ordinary code.
+    // A fork copied into the project keeps its manifest.json and is still ordinary code.
     write(path.join(project, 'vendor/@acme/kit/0.1.0/manifest.json'), '{}');
 
     expect(PackageRoots.isPackageRoot(path.join(project, 'packages/@acme/draft/0.1.0'), project)).toBe(false);
@@ -128,8 +128,8 @@ describe('isPackageRoot: location plus marker', () => {
     expect(PackageRoots.isPackageRoot(path.join(project, 'packages/@acme/kit/0.1.0'), null)).toBe(false);
   });
 
-  it('never takes the open workspace root for a package root', () => {
-    // A workspace that itself sits where a package would.
+  it('never takes the open project root for a package root', () => {
+    // A project that itself sits where a package would.
     const nested = path.posix.join(library, '@acme', 'kit', '0.1.0');
     write(path.join(nested, 'manifest.json'), '{}');
 

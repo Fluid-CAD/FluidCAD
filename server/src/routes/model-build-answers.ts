@@ -20,8 +20,8 @@ import type { LengthUnit } from '../project-config.ts';
  * outcome of section 3.1 of `docs/offscreen-models-plan.md`, and what the
  * page needs beside it to draw the build and tell its parameters — its id,
  * its parameters and rows, its exports — and to know when it may be out of
- * date: the workspace files it read. Nothing in it is a path outside the
- * workspace's names ({@link ModelBuildPaths}), a source location, or source
+ * date: the project files it read. Nothing in it is a path outside the
+ * project's names ({@link ModelBuildPaths}), a source location, or source
  * text.
  */
 export type ModelBuiltOutcome = {
@@ -60,11 +60,11 @@ export type ModelBuiltOutcome = {
   /** Each feature that failed to build: its row's name and the message, at most {@link ModelBuildAnswers.MAX_ERRORS}, each message cut. */
   errors: { row: string; message: string }[];
   /**
-   * The workspace files the build read, its own among them, by their
-   * workspace-relative paths, sorted, at most {@link ModelBuildAnswers.MAX_READS}:
+   * The project files the build read, its own among them, by their
+   * project-relative paths, sorted, at most {@link ModelBuildAnswers.MAX_READS}:
    * the modules it imported, the project's `fluidcad.json`, the assets the
-   * engine loaded ({@link ModelBuildPaths.workspaceName}). A file outside
-   * the workspace, or an installed package's anywhere, is not listed. For
+   * engine loaded ({@link ModelBuildPaths.nameInProject}). A file outside
+   * the project, or an installed package's anywhere, is not listed. For
    * the page alone, which tells a build's holder when one of them changes
    * on disk: it is no field of section 3.1, and is never told a panel's
    * page.
@@ -94,25 +94,25 @@ export type ModelBuildRefusalBody = { error: string; configurations?: string[]; 
 
 /**
  * The names an off-screen build's answer gives files by, in place of
- * absolute paths (`docs/offscreen-models-plan.md`, D33): a workspace file
- * by its workspace-relative path, an installed package's file as
+ * absolute paths (`docs/offscreen-models-plan.md`, D33): a project file
+ * by its project-relative path, an installed package's file as
  * `@scope/name@version/<path in the package>`. The page never needs more,
- * and a panel must never see where the workspace or the library lives.
+ * and a panel must never see where the project or the library lives.
  */
 export class ModelBuildPaths {
 
   /**
    * The name of `absPath` (see the class comment). A file neither in the
-   * workspace nor in an installed package — none reaches a build — is named
+   * project nor in an installed package — none reaches a build — is named
    * by its base name.
    */
-  static nameOf(absPath: string, workspacePath: string): string {
+  static nameOf(absPath: string, projectPath: string): string {
     const file = normalizePath(path.resolve(absPath));
-    const owner = workspacePath ? PackageRoots.owner(file, workspacePath) : null;
+    const owner = projectPath ? PackageRoots.owner(file, projectPath) : null;
     if (owner && file.startsWith(`${owner.directory}/`)) {
       return `${owner.name}@${owner.version}/${file.slice(owner.directory.length + 1)}`;
     }
-    for (const root of ModelBuildPaths.spellings(workspacePath)) {
+    for (const root of ModelBuildPaths.spellings(projectPath)) {
       if (file.startsWith(`${root}/`)) {
         return file.slice(root.length + 1);
       }
@@ -121,20 +121,20 @@ export class ModelBuildPaths {
   }
 
   /**
-   * `absPath` from the workspace's root, with forward slashes, when it is a
-   * file of the workspace's own (by the root as given or with its links
-   * resolved); null for any other: outside the workspace, under a
+   * `absPath` from the project's root, with forward slashes, when it is a
+   * file of the project's own (by the root as given or with its links
+   * resolved); null for any other: outside the project, under a
    * `node_modules`, or what the package installer owns (`PackageRoots.isManaged`:
    * an installed package's files, the project's copy of the packages in
-   * `<workspace>/packages` included, and the installer's scratch), which
+   * `<project>/packages` included, and the installer's scratch), which
    * the file watcher never reports either.
    */
-  static workspaceName(absPath: string, workspacePath: string): string | null {
+  static nameInProject(absPath: string, projectPath: string): string | null {
     const file = normalizePath(path.resolve(absPath));
-    if (!workspacePath || file.includes('/node_modules/') || PackageRoots.isManaged(file, workspacePath)) {
+    if (!projectPath || file.includes('/node_modules/') || PackageRoots.isManaged(file, projectPath)) {
       return null;
     }
-    for (const root of ModelBuildPaths.spellings(workspacePath)) {
+    for (const root of ModelBuildPaths.spellings(projectPath)) {
       if (file.startsWith(`${root}/`)) {
         return file.slice(root.length + 1);
       }
@@ -146,22 +146,22 @@ export class ModelBuildPaths {
    * `text` with every absolute path it holds named instead: the engine's
    * `virtual:live-render:` ids and the `file://` URLs a module's errors
    * carry are taken off, an installed package's directory becomes
-   * `@scope/name@version/`, the workspace's becomes nothing (its files
+   * `@scope/name@version/`, the project's becomes nothing (its files
    * relative), and any other path under the home directory starts with
    * `~/`.
    */
-  static relativize(text: string, workspacePath: string): string {
+  static relativize(text: string, projectPath: string): string {
     let named = text
       // A module's URL as Node spells it for a virtual id: whatever leads up to the id goes.
       .replace(/(?:file:\/\/)?[^\s'"`()]*virtual:live-render:/g, '')
       .replace(/file:\/\/(?=\/)/g, '');
-    for (const { root } of workspacePath ? PackageRoots.rootsFor(workspacePath) : []) {
+    for (const { root } of projectPath ? PackageRoots.rootsFor(projectPath) : []) {
       for (const spelling of ModelBuildPaths.spellings(root)) {
         const pattern = new RegExp(`${ModelBuildPaths.escape(spelling)}/(@[^/\\s]+/[^/\\s]+)/([^/\\s]+)(?=/|\\s|$)`, 'g');
         named = named.replace(pattern, (_whole, name: string, version: string) => `${name}@${version}`);
       }
     }
-    for (const spelling of ModelBuildPaths.spellings(workspacePath)) {
+    for (const spelling of ModelBuildPaths.spellings(projectPath)) {
       named = named.replace(new RegExp(`${ModelBuildPaths.escape(spelling)}(/|(?=[\\s'"\`:)]|$))`, 'g'), (_whole, slash: string) => (slash === '/' ? '' : '.'));
     }
     const home = normalizePath(os.homedir()).replace(/\/+$/, '');
@@ -224,15 +224,15 @@ export class ModelBuildAnswers {
    * every other file the build read, absolute (`FluidCadServer.scratchReads`),
    * which with the build's own file becomes its {@link ModelBuiltOutcome.reads}.
    */
-  static outcome(outcome: ScratchBuildOutcome, workspacePath: string, exportName: string | null = null, reads: readonly string[] = []): ModelBuildOutcome {
-    const file = ModelBuildPaths.nameOf(outcome.file, workspacePath);
+  static outcome(outcome: ScratchBuildOutcome, projectPath: string, exportName: string | null = null, reads: readonly string[] = []): ModelBuildOutcome {
+    const file = ModelBuildPaths.nameOf(outcome.file, projectPath);
     if (outcome.state === 'compile-error') {
       return {
         state: 'compile-error',
         file,
         exportName,
         durationMs: outcome.durationMs,
-        message: ModelBuildAnswers.message(outcome.compileError.message, workspacePath),
+        message: ModelBuildAnswers.message(outcome.compileError.message, projectPath),
       };
     }
     const failed = outcome.state === 'build-error' ? outcome.objectErrors : [];
@@ -257,17 +257,17 @@ export class ModelBuildAnswers {
       ...(outcome.reused ? { reused: true as const } : {}),
       errors: failed.slice(0, ModelBuildAnswers.MAX_ERRORS).map(error => ({
         row: ModelBuildAnswers.cut(error.name || error.uniqueKind || 'Feature'),
-        message: ModelBuildAnswers.message(error.message, workspacePath),
+        message: ModelBuildAnswers.message(error.message, projectPath),
       })),
-      reads: ModelBuildAnswers.reads([outcome.file, ...reads], workspacePath),
+      reads: ModelBuildAnswers.reads([outcome.file, ...reads], projectPath),
     };
   }
 
-  /** `files` as a build's `reads`: the workspace's own, by their workspace-relative paths, once each, sorted, at most {@link MAX_READS}. */
-  static reads(files: readonly string[], workspacePath: string): string[] {
+  /** `files` as a build's `reads`: the project's own, by their project-relative paths, once each, sorted, at most {@link MAX_READS}. */
+  static reads(files: readonly string[], projectPath: string): string[] {
     const names = new Set<string>();
     for (const file of files) {
-      const name = typeof file === 'string' ? ModelBuildPaths.workspaceName(file, workspacePath) : null;
+      const name = typeof file === 'string' ? ModelBuildPaths.nameInProject(file, projectPath) : null;
       if (name !== null) {
         names.add(name);
       }
@@ -276,17 +276,17 @@ export class ModelBuildAnswers {
   }
 
   /** The body of a refused build: its message, and the rows or exports it lists. */
-  static refusal(refusal: ScratchBuildRefusal, workspacePath: string): ModelBuildRefusalBody {
+  static refusal(refusal: ScratchBuildRefusal, projectPath: string): ModelBuildRefusalBody {
     return {
-      error: ModelBuildAnswers.message(refusal.message, workspacePath),
+      error: ModelBuildAnswers.message(refusal.message, projectPath),
       ...(refusal.details.configurations ? { configurations: refusal.details.configurations } : {}),
       ...(refusal.details.exports ? { exports: refusal.details.exports } : {}),
     };
   }
 
   /** A build's kept answers as the route serves them: each failed query's message named and cut, values as the provider gave them. */
-  static answers(answers: ScratchBuildAnswer[], workspacePath: string): ScratchBuildAnswer[] {
-    return answers.map(answer => ('error' in answer ? { ...answer, error: ModelBuildAnswers.message(answer.error, workspacePath) } : answer));
+  static answers(answers: ScratchBuildAnswer[], projectPath: string): ScratchBuildAnswer[] {
+    return answers.map(answer => ('error' in answer ? { ...answer, error: ModelBuildAnswers.message(answer.error, projectPath) } : answer));
   }
 
   /**
@@ -295,14 +295,14 @@ export class ModelBuildAnswers {
    * ({@link ModelBuildPaths.relativize}), runs of blank lines closed up,
    * cut to {@link MAX_MESSAGE} characters.
    */
-  static message(text: string, workspacePath: string): string {
+  static message(text: string, projectPath: string): string {
     const lines = String(text ?? '').split('\n');
     const kept = lines
       .filter((line, index) => !ModelBuildAnswers.FRAME_LINE.test(line)
         && !ModelBuildAnswers.CARET_LINE.test(line)
         && !ModelBuildAnswers.CARET_LINE.test(lines[index + 1] ?? ''))
       .join('\n');
-    const named = ModelBuildPaths.relativize(kept, workspacePath).replace(/\n{3,}/g, '\n\n').trim();
+    const named = ModelBuildPaths.relativize(kept, projectPath).replace(/\n{3,}/g, '\n\n').trim();
     return ModelBuildAnswers.cut(named.length > 0 ? named : 'The build failed.');
   }
 

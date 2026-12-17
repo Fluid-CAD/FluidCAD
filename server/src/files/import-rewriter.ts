@@ -2,14 +2,14 @@ import fs from 'fs';
 import path from 'path';
 import { getJavaScriptParser, spliceCode, walkTree, type TSNode } from '../code-editor/index.ts';
 import { normalizePath } from '../normalize-path.ts';
-import { listWorkspaceFiles } from './file-tree.ts';
+import { listProjectFiles } from './file-tree.ts';
 import { relativeSpecifierFromDir } from './relative-specifier.ts';
 import { writeFileAtomically } from './atomic-write.ts';
 
 /**
  * Keeping imports pointed at a file that was just renamed.
  *
- * Workspace files reach each other only through relative module specifiers
+ * Project files reach each other only through relative module specifiers
  * (`import { bracket } from './bracket.part.js'`), so a rename is a matter of
  * finding every specifier that resolves to the old path and re-aiming it at
  * the new one — and, when the file moved folders, re-basing the moved file's
@@ -27,7 +27,7 @@ import { writeFileAtomically } from './atomic-write.ts';
  * importers are left pointing at the old name.
  */
 
-/** Vite resolves `./helpers` to `helpers.js`; nothing else gets left off in a workspace. */
+/** Vite resolves `./helpers` to `helpers.js`; nothing else gets left off in a project. */
 const OMITTABLE_SUFFIXES: readonly string[] = ['', '.js'];
 
 /** What the JavaScript grammar can parse. `.json` is listed as `source` too, but has no imports. */
@@ -71,7 +71,7 @@ export function collectModuleSpecifiers(root: TSNode): SpecifierRef[] {
       continue;
     }
     // `text` includes the quotes. An escape sequence inside would need
-    // decoding to compare and re-encoding to write; no workspace path needs
+    // decoding to compare and re-encoding to write; no project path needs
     // one, so such a literal is left alone rather than guessed at.
     const raw = source.text.slice(1, -1);
     if (raw.includes('\\')) {
@@ -169,7 +169,7 @@ export async function rewriteModuleSpecifiers(req: RewriteRequest): Promise<Rewr
 }
 
 export type ImportUpdate = {
-  /** Workspace-relative, forward slashes — the file's path *after* the rename. */
+  /** Project-relative, forward slashes — the file's path *after* the rename. */
   path: string;
   absPath: string;
   content: string;
@@ -194,7 +194,7 @@ type PlannedFile = {
 export type ImportUpdatePlan = {
   files: PlannedFile[];
   skipped: ImportSkip[];
-  /** The workspace walk hit its cap: an importer past it would not have been seen. */
+  /** The project walk hit its cap: an importer past it would not have been seen. */
   truncated: boolean;
 };
 
@@ -205,13 +205,13 @@ export type ImportUpdateResult = {
 };
 
 export type PlanOptions = {
-  workspacePath: string;
+  projectPath: string;
   oldAbsPath: string;
   oldRelPath: string;
   newAbsPath: string;
   newRelPath: string;
   /**
-   * Unsaved editor buffers, by workspace-relative path. A file listed here is
+   * Unsaved editor buffers, by project-relative path. A file listed here is
    * rewritten from this text instead of the disk, and the result is returned
    * rather than written: the unsaved work stays unsaved, and only the editor
    * that owns it decides when it lands.
@@ -220,11 +220,11 @@ export type PlanOptions = {
 };
 
 /**
- * Work out every rewrite the rename calls for, from the workspace as it is
+ * Work out every rewrite the rename calls for, from the project as it is
  * *before* the rename. Reads and parses; writes nothing.
  */
 export async function planImportUpdates(options: PlanOptions): Promise<ImportUpdatePlan> {
-  const { files: entries, truncated } = listWorkspaceFiles(options.workspacePath);
+  const { files: entries, truncated } = listProjectFiles(options.projectPath);
   const newDir = path.dirname(options.newAbsPath);
   const files: PlannedFile[] = [];
   const skipped: ImportSkip[] = [];

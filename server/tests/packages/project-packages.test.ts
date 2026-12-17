@@ -12,7 +12,7 @@ import { ArchiveFixture } from './archive-fixture.ts';
 import { LibrarySeed } from './library-seed.ts';
 import { PackageProject } from './package-project.ts';
 
-// The overview's identity (ui-packages-plan N1): whether the open workspace
+// The overview's identity (ui-packages-plan N1): whether the open project
 // is itself a package, from its `fluidcad.json`. The page's Publish button
 // reads it (U6), and a block that is there but broken still counts (U7).
 // FLUIDCAD_PACKAGES points at a temp library so nothing reads the user's.
@@ -40,8 +40,8 @@ afterEach(() => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
-describe('ProjectPackages.overview: the workspace as a package', () => {
-  it('carries the block of a package workspace as its identity, with no problem', () => {
+describe('ProjectPackages.overview: the project as a package', () => {
+  it('carries the block of a package project as its identity, with no problem', () => {
     PackageScaffold.write(project, { name: '@acme/kit', unit: null, engineVersion: '0.0.47' });
 
     const overview = ProjectPackages.overview(project);

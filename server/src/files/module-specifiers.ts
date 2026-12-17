@@ -7,10 +7,10 @@ import { PackageResolveError, PackageResolver, type ResolvedPackage } from '../p
 import { PackageRoots, type PackageLocation } from '../packages/package-roots.ts';
 import { relativeSpecifier } from './relative-specifier.ts';
 
-/** What an import specifier names from a file: the engine's core, a workspace module, or a module of a pinned package. */
+/** What an import specifier names from a file: the engine's core, a project module, or a module of a pinned package. */
 export type ModuleTarget =
   | { kind: 'built-in' }
-  | { kind: 'workspace'; path: string }
+  | { kind: 'project'; path: string }
   | {
     kind: 'package';
     /** The declaring module the imported name comes from, or the package's entry when no name was asked. */
@@ -26,7 +26,7 @@ export type ModuleTarget =
  * part insert), and the readers ask it which module an import they found
  * names (the feature catalog's callees, a declaration's importers):
  *
- * - a workspace module is reached by a relative path (`./standoff.feature.js`);
+ * - a project module is reached by a relative path (`./standoff.feature.js`);
  * - a module of an installed package is reached by the package's bare name
  *   (`@acme/gears`), and only when the package's entry exports the name —
  *   a package's helpers are its own (K2);
@@ -38,7 +38,7 @@ export type ModuleTarget =
  * than the pinned one, since the bare name would load the pinned one. A
  * name the project doesn't pin yet is written bare all the same; the code
  * writer pins it first (`PackageAdoption`). Without a project
- * ({@link LOCAL}) there are no packages, only workspace modules and the core.
+ * ({@link LOCAL}) there are no packages, only relative modules and the core.
  *
  * Pins are read once per instance: make one per catalog listing or code
  * write, so a pin written a moment ago is seen.
@@ -47,7 +47,7 @@ export class ModuleSpecifiers {
   /** The module the engine's own builders are imported from. */
   static readonly CORE = 'fluidcad/core';
 
-  /** No project: workspace modules and the core only. */
+  /** No project: relative modules and the core only. */
   static readonly LOCAL = new ModuleSpecifiers(null);
 
   private resolver: PackageResolver | null = null;
@@ -137,7 +137,7 @@ export class ModuleSpecifiers {
   }
 
   /**
-   * The module `specifier` names from `fromFile`: the core, a workspace path
+   * The module `specifier` names from `fromFile`: the core, a project path
    * (resolved as written), or — for a bare name the project pins and can
    * load — the module of that package `importedName` comes from (its
    * entry, when no name is asked). Null for anything else: an npm import, a
@@ -149,7 +149,7 @@ export class ModuleSpecifiers {
       return { kind: 'built-in' };
     }
     if (ModuleSpecifiers.isRelative(specifier)) {
-      return { kind: 'workspace', path: ModuleSpecifiers.resolveRelative(fromFile, specifier) };
+      return { kind: 'project', path: ModuleSpecifiers.resolveRelative(fromFile, specifier) };
     }
     if (this.project === null) {
       return null;
@@ -197,7 +197,7 @@ export class ModuleSpecifiers {
       || (inside !== null && [...found.manifest.features, ...found.manifest.parts].some((entry) => entry.module === inside));
   }
 
-  /** Suffixes a workspace import may leave off. */
+  /** Suffixes a project import may leave off. */
   private static readonly OMITTABLE_SUFFIXES: readonly string[] = ['', '.js'];
 
   /** The installed package `module` lies in, for this project; none without a project. */

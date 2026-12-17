@@ -49,7 +49,7 @@ beforeEach(() => {
   ws = realpathSync(mkdtempSync(join(tmpdir(), 'fluidcad-global-imports-')));
   write('project.params.js', PROJECT);
   write('shared/tolerances.params.js', TOLERANCES);
-  catalog = new GlobalParamCatalog({ workspacePath: ws, projectUnit: () => 'mm' });
+  catalog = new GlobalParamCatalog({ projectPath: ws, projectUnit: () => 'mm' });
 });
 
 afterEach(() => {

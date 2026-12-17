@@ -115,7 +115,7 @@ let entries: FeatureCatalogEntry[];
 
 function callees(): FeatureCatalog {
   return new FeatureCatalog({
-    workspacePath: '/ws',
+    projectPath: '/ws',
     scan: async (absPath) => MODULES[absPath]
       ? { file: absPath, features: MODULES[absPath], deps: [] }
       : { file: absPath, features: [], error: `cannot load ${absPath}`, deps: [] },
@@ -350,7 +350,7 @@ describe('creating a custom feature', () => {
   it('refuses what the feature does not declare or allow', async () => {
     const base = await serve();
     const cases: [unknown, number, string][] = [
-      [standoffBody({}, { id: 'acme.missing' }), 422, `no feature 'acme.missing' in this workspace`],
+      [standoffBody({}, { id: 'acme.missing' }), 422, `no feature 'acme.missing' in this project`],
       [standoffBody({}, { values: { height: -1 } }), 422, 'Height must be at least 0'],
       [standoffBody({}, { values: { height: 'x;y' } }), 422, 'Height must be a number or an expression'],
       [standoffBody({}, { values: { depth: 3 } }), 422, `'depth' is not one of Standoff's values`],

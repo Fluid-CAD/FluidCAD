@@ -5,16 +5,16 @@ import { getJavaScriptParser, type TSNode } from '../code-editor/index.ts';
 
 /** What a module's source says about raw OpenCascade. */
 export type RawOcctScan = {
-  /** The module, or a workspace module it imports at any depth, reaches raw OpenCascade. */
+  /** The module, or a project module it imports at any depth, reaches raw OpenCascade. */
   usesOcct: boolean;
-  /** Every workspace file read on the way (the module first): a change to any of them may change the answer. */
+  /** Every project file read on the way (the module first): a change to any of them may change the answer. */
   files: string[];
 };
 
 /**
  * Whether a feature module uses raw OpenCascade: it imports
  * `fluidcad/sdk/occt` (a static import, a re-export, a dynamic `import()`)
- * or opens a scope with `this.occ(…)` — itself, or in a workspace module it
+ * or opens a scope with `this.occ(…)` — itself, or in a project module it
  * imports, followed through relative specifiers at any depth.
  *
  * Read from the source alone, never evaluated, so the answer exists for a
@@ -30,15 +30,15 @@ export class RawOcctUse {
   private static readonly CANDIDATE_SUFFIXES = ['', '.js', '.mjs', '/index.js'];
 
   /**
-   * Scan `modulePath` and the workspace modules it imports. `read` returns a
+   * Scan `modulePath` and the project modules it imports. `read` returns a
    * file's source, or null for one that doesn't exist.
    */
   static async scan(
     modulePath: string,
-    workspacePath: string,
+    projectPath: string,
     read: (absPath: string) => Promise<string | null> = RawOcctUse.readSource,
   ): Promise<RawOcctScan> {
-    const root = normalizePath(workspacePath);
+    const root = normalizePath(projectPath);
     const parser = await getJavaScriptParser();
     const sources = new Map<string, Promise<string | null>>();
     const readOnce = (absPath: string) => {
@@ -140,7 +140,7 @@ export class RawOcctUse {
     return node.text.slice(1, -1);
   }
 
-  /** The workspace file a relative specifier names from `file`, extension left off or not; null outside the workspace. */
+  /** The project file a relative specifier names from `file`, extension left off or not; null outside the project. */
   private static async resolveRelative(
     file: string,
     specifier: string,

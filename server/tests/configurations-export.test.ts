@@ -677,7 +677,7 @@ describe('package manifest configurations', () => {
     writeFileSync(join(ws, 'model.fluid.js'), SOURCE);
     const withTable = await packModel({
       entryPath: file,
-      workspacePath: ws,
+      projectPath: ws,
       fluidcadVersion: '0.0.0',
       configuration: 'Wide',
       configurations: { names: ['Compact', 'Wide'], rows: { Compact: { width: 500 }, Wide: { width: 1200 } } },
@@ -685,7 +685,7 @@ describe('package manifest configurations', () => {
     expect(withTable.manifest.configuration).toBe('Wide');
     expect(withTable.manifest.configurations).toEqual({ names: ['Compact', 'Wide'], rows: { Compact: { width: 500 }, Wide: { width: 1200 } } });
 
-    const without = await packModel({ entryPath: file, workspacePath: ws, fluidcadVersion: '0.0.0', configurations: { names: [], rows: {} } });
+    const without = await packModel({ entryPath: file, projectPath: ws, fluidcadVersion: '0.0.0', configurations: { names: [], rows: {} } });
     expect(without.manifest).not.toHaveProperty('configuration');
     expect(without.manifest).not.toHaveProperty('configurations');
   });

@@ -12,7 +12,7 @@ import { PackageProject } from './packages/package-project.ts';
 
 // The panel catalog (workspace-panels-plan WP 5.1): the panels and commands
 // the project's packages declare, read from installed manifests and from
-// the workspace's own `package` block, never by running package code. It
+// the project's own `package` block, never by running package code. It
 // lists what the feature catalog offers features from: the packages the
 // project pins, then the library's newest version of each it does not pin.
 // The packages are the `@acme/kit` fixtures with a panel written into
@@ -192,7 +192,7 @@ describe('the panel catalog lists packages', () => {
     expect(PanelCatalog.of(project.root)).toEqual({ panels: [], commands: [] });
   });
 
-  it('lists the workspace\'s own package from its fluidcad.json, with no package, and not an installed copy of it', async () => {
+  it('lists the project\'s own package from its fluidcad.json, with no package, and not an installed copy of it', async () => {
     await project.install('@acme/kit', '0.1.0', { edit: (dir) => addPanel(dir) });
     project.config(null, {
       package: {
@@ -209,7 +209,7 @@ describe('the panel catalog lists packages', () => {
     });
   });
 
-  it('lists the workspace\'s own package beside the packages it pins and the library\'s', async () => {
+  it('lists the project\'s own package beside the packages it pins and the library\'s', async () => {
     const acme = await project.install('@acme/kit', '0.1.0', { edit: (dir) => addPanel(dir) });
     project.config({ '@acme/kit': { version: '0.1.0', integrity: acme.integrity } }, {
       package: { name: '@acme/gears', version: '0.1.0', panels: [{ id: 'teeth', title: 'Teeth', entry: 'ui/teeth.html' }] },
@@ -219,7 +219,7 @@ describe('the panel catalog lists packages', () => {
     ]);
   });
 
-  it('lists nothing of a workspace whose package block is broken, of a package that declares nothing, or without a project', async () => {
+  it('lists nothing of a project whose package block is broken, of a package that declares nothing, or without a project', async () => {
     const { integrity } = await project.install('@acme/kit', '0.1.0');
     project.config({ '@acme/kit': { version: '0.1.0', integrity } }, {
       package: { name: '@acme/gears', version: '0.1.0', panels: [{ id: 'teeth', title: 'Teeth' }] },
@@ -313,7 +313,7 @@ describe('GET /api/panels/asset', () => {
     expect((await asset(base, '@acme/kit:sheets', 'ui/icons/spare.png')).headers.get('content-type')).toBe('image/png');
   });
 
-  it('serves a library package\'s icon, and the workspace\'s own from its ui/ folder', async () => {
+  it('serves a library package\'s icon, and the project\'s own from its ui/ folder', async () => {
     await project.install('@acme/kit', '0.1.0', { edit: (dir) => addPanel(dir) });
     project.config(null, {
       package: { name: '@acme/gears', version: '0.1.0', panels: [{ id: 'teeth', title: 'Teeth', entry: 'ui/teeth.html', icon: 'ui/teeth.svg' }] },

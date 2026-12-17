@@ -22,7 +22,7 @@ import type { RegistryEntry } from '../src/types.ts';
 type PageScript = { loadAfterMs: number; errorsBefore?: string[]; errorsAfter?: { afterMs: number; message: string }[] } | null;
 
 let httpServer: http.Server;
-let workspace: string;
+let project: string;
 let views: HtmlViews;
 let pinned: RegistryEntry;
 let sent: (UIHtmlViewMessage | UIHtmlViewClosedMessage)[];
@@ -59,7 +59,7 @@ async function connectClient(server: ReturnType<typeof buildServer>): Promise<Cl
 
 /** Call a tool on a server pinned to the engine: the payload, and whether it is an error. */
 async function call(name: string, args: Record<string, unknown>): Promise<{ isError: boolean; payload: any }> {
-  const server = buildServer({ pinnedWorkspace: pinned });
+  const server = buildServer({ pinnedProject: pinned });
   const client = await connectClient(server);
   try {
     const result = await client.callTool({ name, arguments: args });
@@ -71,7 +71,7 @@ async function call(name: string, args: Record<string, unknown>): Promise<{ isEr
 }
 
 beforeAll(async () => {
-  workspace = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-mcp-html-view-')));
+  project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-mcp-html-view-')));
   views = new HtmlViews();
   const app = express();
   app.use((req, _res, next) => {
@@ -80,7 +80,7 @@ beforeAll(async () => {
   });
   app.use(express.json({ limit: '50mb' }));
   app.use('/api', createHtmlViewRouter({
-    workspacePath: workspace,
+    projectPath: project,
     views,
     broadcast: (msg) => {
       sent.push(msg);
@@ -94,12 +94,12 @@ beforeAll(async () => {
   httpServer = http.createServer(app);
   await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', () => resolve()));
   const port = (httpServer.address() as { port: number }).port;
-  pinned = { workspacePath: workspace, port, pid: process.pid, version: '0.0.46', startedAt: 'x' };
+  pinned = { projectPath: project, port, pid: process.pid, version: '0.0.46', startedAt: 'x' };
 });
 
 afterAll(async () => {
   await new Promise<void>((resolve) => httpServer.close(() => resolve()));
-  fs.rmSync(workspace, { recursive: true, force: true });
+  fs.rmSync(project, { recursive: true, force: true });
 });
 
 beforeEach(() => {
@@ -113,16 +113,16 @@ beforeEach(() => {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 describe('the html view tools', () => {
-  it('are offered by every host, the standalone server too, as session edits with the workspace argument', async () => {
+  it('are offered by every host, the standalone server too, as session edits with the project argument', async () => {
     const server = buildServer();
     const client = await connectClient(server);
     try {
       const { tools } = await client.listTools();
       const show = tools.find((t) => t.name === 'show_html')!;
       const close = tools.find((t) => t.name === 'close_html')!;
-      expect(Object.keys(show.inputSchema.properties ?? {}).sort()).toEqual(['html', 'id', 'path', 'title', 'workspace']);
+      expect(Object.keys(show.inputSchema.properties ?? {}).sort()).toEqual(['html', 'id', 'path', 'project', 'title']);
       expect(show.inputSchema.required ?? []).toEqual([]);
-      expect(Object.keys(close.inputSchema.properties ?? {}).sort()).toEqual(['id', 'workspace']);
+      expect(Object.keys(close.inputSchema.properties ?? {}).sort()).toEqual(['id', 'project']);
       for (const tool of [show, close]) {
         expect(tool.annotations, tool.name).toEqual({ readOnlyHint: false, destructiveHint: false });
         expect(TOOL_CLASSES[tool.name], tool.name).toBe('edit-session');
@@ -153,7 +153,7 @@ describe('the html view tools', () => {
     expect(SHOW_HTML_DESCRIPTION).toContain('the page cannot answer you');
     // The answer.
     expect(SHOW_HTML_DESCRIPTION).toContain('`{ id, title, shown, errors }`');
-    expect(SHOW_HTML_DESCRIPTION).toContain('no FluidCAD window is open on this workspace');
+    expect(SHOW_HTML_DESCRIPTION).toContain('no FluidCAD window is open on this project');
     expect(SHOW_HTML_DESCRIPTION).toContain('You cannot see the page');
   });
 
@@ -244,16 +244,16 @@ describe('the html view tools', () => {
       expect(views.size).toBe(2);
     });
 
-    it('shows a workspace file by path, and passes the engine\'s refusals on in its words', async () => {
-      fs.mkdirSync(path.join(workspace, 'reports'), { recursive: true });
-      fs.writeFileSync(path.join(workspace, 'reports', 'bom.html'), '<!doctype html><title>BOM</title><p>parts</p>');
-      fs.writeFileSync(path.join(workspace, 'notes.txt'), 'x');
-      const shown = await call('show_html', { path: path.join(workspace, 'reports', 'bom.html') });
+    it('shows a project file by path, and passes the engine\'s refusals on in its words', async () => {
+      fs.mkdirSync(path.join(project, 'reports'), { recursive: true });
+      fs.writeFileSync(path.join(project, 'reports', 'bom.html'), '<!doctype html><title>BOM</title><p>parts</p>');
+      fs.writeFileSync(path.join(project, 'notes.txt'), 'x');
+      const shown = await call('show_html', { path: path.join(project, 'reports', 'bom.html') });
       expect(shown.payload).toEqual({ id: expect.stringMatching(UUID), title: 'BOM', shown: true, errors: [] });
       expect((await call('show_html', { path: 'reports/bom.html' })).payload.title).toBe('BOM');
 
       const outside = await call('show_html', { path: path.join(os.tmpdir(), 'elsewhere.html') });
-      expect(outside).toMatchObject({ isError: true, payload: { code: 'invalid-input', details: { statusCode: 403, code: 'outside-workspace' } } });
+      expect(outside).toMatchObject({ isError: true, payload: { code: 'invalid-input', details: { statusCode: 403, code: 'outside-project' } } });
       const text = await call('show_html', { path: 'notes.txt' });
       expect(text).toMatchObject({ isError: true, payload: { code: 'invalid-input', message: 'notes.txt is not an .html or .htm file.' } });
       const missing = await call('show_html', { path: 'missing.html' });

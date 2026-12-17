@@ -1,11 +1,11 @@
-// Inspection tools — read-only views of a running FluidCAD workspace.
+// Inspection tools — read-only views of a running FluidCAD project.
 //
 // Each tool maps to a single HTTP call against the FluidCAD server. The
-// workspace resolution rule is consistent across all of them: an explicit
-// `workspace` wins; with one running instance the singleton is used; with
+// project resolution rule is consistent across all of them: an explicit
+// `project` wins; with one running instance the singleton is used; with
 // multiple, the agent must disambiguate.
 
-import { findByWorkspace, listLiveInstances } from '../discovery.ts';
+import { findByProject, listLiveInstances } from '../discovery.ts';
 import { FluidCadClient, HttpError } from '../client.ts';
 import { err, ok, type ToolResult } from '../types.ts';
 import type { RegistryEntry } from '../types.ts';
@@ -13,13 +13,13 @@ import { MeasureImage, type MeasureImageInput } from './measure-image.ts';
 import { ScreenshotRequest, type ImageBlock } from './screenshot-request.ts';
 import { ScreenshotViews } from './screenshot-views.ts';
 
-export type WorkspaceArg = {
-  workspace?: string;
+export type ProjectArg = {
+  project?: string;
   /**
-   * The engine a pinned server serves (`BuildServerOptions.pinnedWorkspace`).
-   * Wins over `workspace`, and the registry is never read.
+   * The engine a pinned server serves (`BuildServerOptions.pinnedProject`).
+   * Wins over `project`, and the registry is never read.
    */
-  pinnedWorkspace?: RegistryEntry;
+  pinnedProject?: RegistryEntry;
 };
 
 export type ResolvedClient = {
@@ -28,22 +28,22 @@ export type ResolvedClient = {
 };
 
 /**
- * Resolve a workspace argument to a `FluidCadClient`. Returns an error
+ * Resolve a project argument to a `FluidCadClient`. Returns an error
  * variant when the argument is ambiguous or cannot be matched. Callers own
  * `client.close()` (typically inside a finally).
  */
 export function resolveClient(
-  input: WorkspaceArg,
+  input: ProjectArg,
 ): ToolResult<ResolvedClient> {
-  if (input?.pinnedWorkspace) {
-    return ok({ client: new FluidCadClient(input.pinnedWorkspace), entry: input.pinnedWorkspace });
+  if (input?.pinnedProject) {
+    return ok({ client: new FluidCadClient(input.pinnedProject), entry: input.pinnedProject });
   }
-  if (input?.workspace) {
-    const entry = findByWorkspace(input.workspace);
+  if (input?.project) {
+    const entry = findByProject(input.project);
     if (!entry) {
       return err(
-        'workspace-not-found',
-        `No running FluidCAD workspace at "${input.workspace}". Call list_workspaces to see what's available.`,
+        'project-not-found',
+        `No running FluidCAD project at "${input.project}". Call list_projects to see what's available.`,
       );
     }
     return ok({ client: new FluidCadClient(entry), entry });
@@ -51,20 +51,20 @@ export function resolveClient(
 
   const instances = listLiveInstances();
   if (instances.length === 0) {
-    return err('no-server', 'No running FluidCAD workspaces. Start one with `fluidcad serve`.');
+    return err('no-server', 'No running FluidCAD projects. Start one with `fluidcad serve`.');
   }
   if (instances.length > 1) {
     return err(
-      'no-workspace',
-      `Multiple FluidCAD workspaces are running (${instances.length}). Pass \`workspace\` to disambiguate.`,
-      { workspaces: instances.map((e) => e.workspacePath) },
+      'no-project',
+      `Multiple FluidCAD projects are running (${instances.length}). Pass \`project\` to disambiguate.`,
+      { projects: instances.map((e) => e.projectPath) },
     );
   }
   return ok({ client: new FluidCadClient(instances[0]), entry: instances[0] });
 }
 
 async function callWithClient<T>(
-  input: WorkspaceArg,
+  input: ProjectArg,
   fn: (client: FluidCadClient) => Promise<T>,
 ): Promise<ToolResult<T>> {
   const resolved = resolveClient(input);
@@ -91,7 +91,7 @@ async function callWithClient<T>(
 // Tools
 // ---------------------------------------------------------------------------
 
-export type GetSceneSummaryInput = WorkspaceArg;
+export type GetSceneSummaryInput = ProjectArg;
 export async function getSceneSummary(input: GetSceneSummaryInput) {
   return callWithClient(input, (client) => client.getJson<unknown>('/api/scene/summary'));
 }
@@ -109,7 +109,7 @@ export async function getSceneSummary(input: GetSceneSummaryInput) {
  * that no sheet metal tool built — each marked `slab`, and every other
  * solid with why it is no slab as its error.
  */
-export type GetFlatPatternInput = WorkspaceArg & { shapeId?: string; face?: number; slabs?: boolean };
+export type GetFlatPatternInput = ProjectArg & { shapeId?: string; face?: number; slabs?: boolean };
 export async function getFlatPattern(input: GetFlatPatternInput) {
   if (input?.shapeId !== undefined && (typeof input.shapeId !== 'string' || input.shapeId.trim() === '')) {
     return err('invalid-input', '`shapeId` must be a sheet metal part\'s shape id or part name when provided.');
@@ -251,7 +251,7 @@ class FlatPatternSummary {
  * `not-found` with the ids there are in `details.providers`; no rendered
  * scene, or an engine that predates providers, is `not-found` alone.
  */
-export type QueryProviderInput = WorkspaceArg & { provider: string; args?: Record<string, unknown> };
+export type QueryProviderInput = ProjectArg & { provider: string; args?: Record<string, unknown> };
 export async function queryProvider(input: QueryProviderInput) {
   if (typeof input?.provider !== 'string' || input.provider.trim() === '') {
     return err('invalid-input', '`provider` must be a provider\'s id, such as "flat-patterns".');
@@ -284,18 +284,18 @@ export async function queryProvider(input: QueryProviderInput) {
   return err('http-error', `HTTP ${status}: ${text.slice(0, 200)}`, { statusCode: status });
 }
 
-export type ListShapesInput = WorkspaceArg;
+export type ListShapesInput = ProjectArg;
 export async function listShapes(input: ListShapesInput) {
   return callWithClient(input, (client) => client.getJson<unknown>('/api/scene/shapes'));
 }
 
-export type GetCompileErrorInput = WorkspaceArg;
+export type GetCompileErrorInput = ProjectArg;
 export async function getCompileError(input: GetCompileErrorInput) {
   return callWithClient(input, (client) => client.getJson<unknown>('/api/scene/compile-error'));
 }
 
 /** The project parameters of every `*.params.js` file — the catalog's snapshot, no model needed. */
-export type ListGlobalParamsInput = WorkspaceArg;
+export type ListGlobalParamsInput = ProjectArg;
 export async function listGlobalParams(input: ListGlobalParamsInput) {
   return callWithClient(input, (client) => client.getJson<unknown>('/api/global-params'));
 }
@@ -305,7 +305,7 @@ export async function listGlobalParams(input: ListGlobalParamsInput) {
  * project's `fluidcad.json` map and the user's own list from Settings →
  * Materials (`source: 'global'`, not in the project yet). No model needed.
  */
-export type ListMaterialsInput = WorkspaceArg;
+export type ListMaterialsInput = ProjectArg;
 export async function listMaterials(input: ListMaterialsInput) {
   return callWithClient(input, async (client) => ({ materials: await client.getJson<unknown>('/api/materials') }));
 }
@@ -315,7 +315,7 @@ export async function listMaterials(input: ListMaterialsInput) {
  * its final solids, with `material` / `massG` when its `.material(id)`
  * resolves and `warning` when it does not).
  */
-export type GetShapePropertiesInput = WorkspaceArg & { shapeId?: string; partId?: string };
+export type GetShapePropertiesInput = ProjectArg & { shapeId?: string; partId?: string };
 export async function getShapeProperties(input: GetShapePropertiesInput) {
   const shapeId = typeof input?.shapeId === 'string' && input.shapeId !== '' ? input.shapeId : null;
   const partId = typeof input?.partId === 'string' && input.partId !== '' ? input.partId : null;
@@ -335,7 +335,7 @@ export async function getShapeProperties(input: GetShapePropertiesInput) {
   );
 }
 
-export type GetFacePropertiesInput = WorkspaceArg & {
+export type GetFacePropertiesInput = ProjectArg & {
   shapeId: string;
   faceIndex: number;
 };
@@ -358,7 +358,7 @@ export async function getFaceProperties(input: GetFacePropertiesInput) {
   );
 }
 
-export type GetEdgePropertiesInput = WorkspaceArg & {
+export type GetEdgePropertiesInput = ProjectArg & {
   shapeId: string;
   edgeIndex: number;
 };
@@ -381,7 +381,7 @@ export async function getEdgeProperties(input: GetEdgePropertiesInput) {
   );
 }
 
-export type HitTestInput = WorkspaceArg & {
+export type HitTestInput = ProjectArg & {
   shapeId: string;
   rayOrigin: [number, number, number];
   rayDir: [number, number, number];
@@ -452,7 +452,7 @@ export class SelectionInputs {
 /** A face/edge ref the way `measure` and `hit_test` address entities. */
 export type SelectionPickInput = { shapeId: string; kind: 'face' | 'edge' | 'vertex'; index: number };
 
-export type ResolveSelectionInput = WorkspaceArg & {
+export type ResolveSelectionInput = ProjectArg & {
   expression?: string;
   picks?: SelectionPickInput[];
   scope?: SelectionScopeInput;
@@ -516,7 +516,7 @@ export async function resolveSelection(input: ResolveSelectionInput) {
   return callWithClient(input, (client) => client.postJson<unknown>('/api/resolve-selection', body));
 }
 
-export type ValidateInput = WorkspaceArg & { shapeIds?: string[]; instanceId?: string };
+export type ValidateInput = ProjectArg & { shapeIds?: string[]; instanceId?: string };
 
 /**
  * Input checks for `validate`: the server validates again, but a malformed
@@ -560,7 +560,7 @@ export type InterferencePoseInput = {
   position: { x: number; y: number; z: number };
   quaternion: { x: number; y: number; z: number; w: number };
 };
-export type InterfereInput = WorkspaceArg & {
+export type InterfereInput = ProjectArg & {
   instanceIds?: string[];
   shapeIds?: string[];
   tolerance?: number;
@@ -678,7 +678,7 @@ export class MeasureEntityInputs {
   }
 }
 
-export type MeasureInput = WorkspaceArg & { entities: MeasureEntityInput[]; image?: MeasureImageInput };
+export type MeasureInput = ProjectArg & { entities: MeasureEntityInput[]; image?: MeasureImageInput };
 
 /**
  * Measure, and — when `image` is given — also capture the measured entities

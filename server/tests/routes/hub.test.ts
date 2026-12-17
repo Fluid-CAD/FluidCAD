@@ -63,13 +63,13 @@ async function publish(version: string, row: Parameters<FakeHub['addArchive']>[1
   return hub.addArchive(await kitArchive(version, manifest), row);
 }
 
-async function serve(options: { workspacePath?: string; env?: Record<string, string>; hubUrl?: string } = {}): Promise<string> {
-  const workspacePath = options.workspacePath ?? project;
+async function serve(options: { projectPath?: string; env?: Record<string, string>; hubUrl?: string } = {}): Promise<string> {
+  const projectPath = options.projectPath ?? project;
   const app = express();
   app.use(express.json());
-  app.use('/api', createPackagesRouter({ workspacePath }));
+  app.use('/api', createPackagesRouter({ projectPath }));
   app.use('/api', createHubRouter({
-    workspacePath,
+    projectPath,
     engineVersion: ENGINE,
     sdkVersion: 1,
     env: { FLUIDCAD_HUB_URL: options.hubUrl ?? hub.origin, ...options.env },
@@ -272,7 +272,7 @@ describe('GET /api/hub/search', () => {
     expect((await call(`${inProject}/hub/search`)).body.results[0].local).toEqual({ installed: ['0.1.0', '0.1.5'], pinned: null, updateAvailable: null });
 
     hub.searchAnswer = SearchFixture.answer([SearchFixture.row({ origin: hub.origin, version: '0.3.0' })]);
-    const outside = await serve({ workspacePath: '' });
+    const outside = await serve({ projectPath: '' });
     expect((await call(`${outside}/hub/search`)).body.results[0].local).toEqual({ installed: ['0.1.0', '0.1.5'], pinned: null, updateAvailable: '0.3.0' });
   });
 
@@ -596,7 +596,7 @@ describe('POST /api/hub/inspect → POST /api/packages/install', () => {
     const missing = await postJson(`${base}/hub/inspect`, { name: '@acme/nothing', version: '1.0.0' });
     expect(missing.status).toBe(404);
     expect(missing.body.code).toBe('not-found');
-    const noProject = await serve({ workspacePath: '' });
+    const noProject = await serve({ projectPath: '' });
     const target = await postJson(`${noProject}/hub/inspect`, { name: KIT, version: '0.2.0', target: 'project' });
     expect(target.status).toBe(400);
     expect(target.body.code).toBe('no-project');

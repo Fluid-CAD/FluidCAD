@@ -14,12 +14,12 @@ import { createFilesRouter } from '../../src/routes/files.ts';
 // that model unless it is on screen already, and a document about nothing
 // leaves the scene as it is.
 
-let workspace: string;
+let project: string;
 let outside: string;
 const unregister: Array<() => void> = [];
 
 function write(rel: string, content: string): string {
-  const abs = path.join(workspace, rel);
+  const abs = path.join(project, rel);
   fs.mkdirSync(path.dirname(abs), { recursive: true });
   fs.writeFileSync(abs, content);
   return abs;
@@ -41,9 +41,9 @@ afterAll(() => {
 
 beforeEach(() => {
   const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-document-subjects-')));
-  workspace = path.join(scratch, 'ws');
+  project = path.join(scratch, 'ws');
   outside = path.join(scratch, 'elsewhere');
-  fs.mkdirSync(workspace);
+  fs.mkdirSync(project);
   fs.mkdirSync(outside);
   write('parts/bracket.part.js', "import { extrude } from 'fluidcad/core';\nexport const bracket = 1;\n");
   write('robot.assembly.js', '// an assembly\n');
@@ -51,18 +51,18 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  fs.rmSync(path.dirname(workspace), { recursive: true, force: true });
+  fs.rmSync(path.dirname(project), { recursive: true, force: true });
 });
 
 describe('DocumentSubjects.of', () => {
   it('a data document\'s subject is its "model", from the document\'s own folder', async () => {
     const job = write('cuts/plate.job.json', JSON.stringify({ model: '../parts/bracket.part.js', sheets: [] }));
-    expect(await DocumentSubjects.of(workspace, job, 'field')).toBe('parts/bracket.part.js');
+    expect(await DocumentSubjects.of(project, job, 'field')).toBe('parts/bracket.part.js');
     const flat = write('plate.job.json', JSON.stringify({ model: 'robot.assembly.js' }));
-    expect(await DocumentSubjects.of(workspace, flat, 'field')).toBe('robot.assembly.js');
+    expect(await DocumentSubjects.of(project, flat, 'field')).toBe('robot.assembly.js');
   });
 
-  it('a data document names no subject with no model, another kind of file, one that is not there, one outside the workspace, or JSON it can\'t read', async () => {
+  it('a data document names no subject with no model, another kind of file, one that is not there, one outside the project, or JSON it can\'t read', async () => {
     const cases: unknown[] = [
       {},
       { model: '' },
@@ -71,23 +71,23 @@ describe('DocumentSubjects.of', () => {
       { model: 'parts/missing.part.js' },
       { model: '../elsewhere/far.part.js' },
       { model: '/etc/passwd.part.js' },
-      { model: path.join(workspace, 'parts/bracket.part.js') },
+      { model: path.join(project, 'parts/bracket.part.js') },
       ['parts/bracket.part.js'],
     ];
     fs.writeFileSync(path.join(outside, 'far.part.js'), '// far\n');
     for (const content of cases) {
       const job = write('plate.job.json', JSON.stringify(content));
-      expect(await DocumentSubjects.of(workspace, job, 'field'), JSON.stringify(content)).toBeNull();
+      expect(await DocumentSubjects.of(project, job, 'field'), JSON.stringify(content)).toBeNull();
     }
     const broken = write('plate.job.json', '{ "model": ');
-    expect(await DocumentSubjects.of(workspace, broken, 'field')).toBeNull();
+    expect(await DocumentSubjects.of(project, broken, 'field')).toBeNull();
   });
 
-  it('a link inside the workspace that leads out of it is no subject', async () => {
+  it('a link inside the project that leads out of it is no subject', async () => {
     fs.writeFileSync(path.join(outside, 'far.part.js'), '// far\n');
-    fs.symlinkSync(path.join(outside, 'far.part.js'), path.join(workspace, 'linked.part.js'));
+    fs.symlinkSync(path.join(outside, 'far.part.js'), path.join(project, 'linked.part.js'));
     const job = write('plate.job.json', JSON.stringify({ model: 'linked.part.js' }));
-    expect(await DocumentSubjects.of(workspace, job, 'field')).toBeNull();
+    expect(await DocumentSubjects.of(project, job, 'field')).toBeNull();
   });
 
   it('a code document\'s subject is the first model it imports, resolved as the render would, its other imports skipped', async () => {
@@ -100,23 +100,23 @@ describe('DocumentSubjects.of', () => {
       'export default mill(bracket, width, gone);',
       '',
     ].join('\n'));
-    expect(await DocumentSubjects.of(workspace, doc, 'import')).toBe('parts/bracket.part.js');
+    expect(await DocumentSubjects.of(project, doc, 'import')).toBe('parts/bracket.part.js');
   });
 
   it('a code document that imports no model, or does not parse, has no subject', async () => {
     const none = write('plate.path.js', "import { width } from './helpers/sizes.js';\nexport default width;\n");
-    expect(await DocumentSubjects.of(workspace, none, 'import')).toBeNull();
+    expect(await DocumentSubjects.of(project, none, 'import')).toBeNull();
     const broken = write('plate.path.js', "import { bracket } from './parts/bracket.part.js'\nexport default (;\n");
-    expect(await DocumentSubjects.of(workspace, broken, 'import')).toBeNull();
+    expect(await DocumentSubjects.of(project, broken, 'import')).toBeNull();
   });
 
-  it('a document about nothing, or one outside the workspace, has no subject', async () => {
+  it('a document about nothing, or one outside the project, has no subject', async () => {
     const notes = write('plate.notes.json', JSON.stringify({ model: 'parts/bracket.part.js' }));
-    expect(await DocumentSubjects.of(workspace, notes, 'none')).toBeNull();
-    expect(await DocumentSubjects.of(workspace, notes, undefined)).toBeNull();
+    expect(await DocumentSubjects.of(project, notes, 'none')).toBeNull();
+    expect(await DocumentSubjects.of(project, notes, undefined)).toBeNull();
     const far = path.join(outside, 'far.job.json');
     fs.writeFileSync(far, JSON.stringify({ model: '../ws/parts/bracket.part.js' }));
-    expect(await DocumentSubjects.of(workspace, far, 'field')).toBeNull();
+    expect(await DocumentSubjects.of(project, far, 'field')).toBeNull();
   });
 });
 
@@ -132,8 +132,8 @@ describe('POST /api/files/open for a document', () => {
     const app = express();
     app.use(express.json());
     app.use('/api', createFilesRouter({
-      get workspacePath() {
-        return workspace;
+      get projectPath() {
+        return project;
       },
       openFile: async (absPath) => {
         opened.push(absPath);
@@ -163,11 +163,11 @@ describe('POST /api/files/open for a document', () => {
     write('cuts/plate.job.json', JSON.stringify({ model: '../parts/bracket.part.js' }));
     const { status, body } = await open('cuts/plate.job.json');
     expect(status).toBe(200);
-    const bracket = path.join(workspace, 'parts/bracket.part.js').replace(/\\/g, '/');
+    const bracket = path.join(project, 'parts/bracket.part.js').replace(/\\/g, '/');
     expect(body).toEqual({
       success: true,
       path: 'cuts/plate.job.json',
-      absPath: path.join(workspace, 'cuts/plate.job.json').replace(/\\/g, '/'),
+      absPath: path.join(project, 'cuts/plate.job.json').replace(/\\/g, '/'),
       subject: { path: 'parts/bracket.part.js', absPath: bracket },
     });
     await new Promise((resolve) => setTimeout(resolve, 10));
@@ -192,7 +192,7 @@ describe('POST /api/files/open for a document', () => {
 
   it('a model opens as before', async () => {
     const { body } = await open('robot.assembly.js');
-    expect(body).toEqual({ success: true, path: 'robot.assembly.js', absPath: path.join(workspace, 'robot.assembly.js').replace(/\\/g, '/') });
+    expect(body).toEqual({ success: true, path: 'robot.assembly.js', absPath: path.join(project, 'robot.assembly.js').replace(/\\/g, '/') });
     expect(opened).toHaveLength(1);
   });
 });

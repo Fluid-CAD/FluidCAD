@@ -32,7 +32,7 @@ import type { LiveRenderOptions, RenderOutcome } from './render.ts';
 export type GlobalParamsRouterDeps = {
   catalog: GlobalParamCatalog;
   dispatcher: FeatureEditDispatcher;
-  workspacePath: string;
+  projectPath: string;
   /** Whether an editor host announced itself — the edit is dispatched to it; otherwise the route writes the disk. */
   hasEditorHost: () => boolean;
   /** A file's current text as the server sees it: the live buffer, else the disk. Null when unreadable. */
@@ -67,13 +67,13 @@ export function createGlobalParamsRouter(deps: GlobalParamsRouterDeps): Router {
       return;
     }
     const absPath = normalizePath(file);
-    const workspace = normalizePath(deps.workspacePath);
+    const project = normalizePath(deps.projectPath);
     if (!isParamsFile(absPath)) {
       res.status(422).json({ success: false, reason: `${absPath} is not a *.params.js file` });
       return;
     }
-    if (workspace && absPath !== workspace && !absPath.startsWith(workspace.endsWith('/') ? workspace : `${workspace}/`)) {
-      res.status(403).json({ success: false, reason: 'the file is outside the workspace' });
+    if (project && absPath !== project && !absPath.startsWith(project.endsWith('/') ? project : `${project}/`)) {
+      res.status(403).json({ success: false, reason: 'the file is outside the project' });
       return;
     }
 
@@ -81,7 +81,7 @@ export function createGlobalParamsRouter(deps: GlobalParamsRouterDeps): Router {
     try {
       const listed = await deps.catalog.fileOf(absPath);
       if (!listed) {
-        res.status(404).json({ success: false, reason: `${absPath} is not a params file of this workspace` });
+        res.status(404).json({ success: false, reason: `${absPath} is not a params file of this project` });
         return;
       }
       row = listed.params.find((p) => p.label === label) ?? null;
@@ -183,19 +183,19 @@ export class GlobalParamEdits {
 
   /**
    * The params file a request names — absolute, or relative to the
-   * workspace root — normalized; or the status and reason to refuse it.
+   * project root — normalized; or the status and reason to refuse it.
    */
   resolveFile(file: unknown): { absPath: string } | { status: number; reason: string } {
     if (typeof file !== 'string' || file.trim() === '') {
       return { status: 400, reason: '`file` must name a *.params.js file' };
     }
-    const workspace = normalizePath(this.deps.workspacePath);
-    const absPath = normalizePath(isAbsolute(file) || workspace === '' ? file : join(workspace, file));
+    const project = normalizePath(this.deps.projectPath);
+    const absPath = normalizePath(isAbsolute(file) || project === '' ? file : join(project, file));
     if (!isParamsFile(absPath)) {
       return { status: 422, reason: `${absPath} is not a *.params.js file` };
     }
-    if (workspace && absPath !== workspace && !absPath.startsWith(workspace.endsWith('/') ? workspace : `${workspace}/`)) {
-      return { status: 403, reason: 'the file is outside the workspace' };
+    if (project && absPath !== project && !absPath.startsWith(project.endsWith('/') ? project : `${project}/`)) {
+      return { status: 403, reason: 'the file is outside the project' };
     }
     return { absPath };
   }

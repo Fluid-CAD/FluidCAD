@@ -18,12 +18,12 @@ import { FakeHub, type FakeHubVersion } from '../fixtures/fake-hub.ts';
  * FakeHub and a fake pack: every route, the JSON-body guard on the POSTs,
  * the session followed as the page follows it, the refusal shape the hub
  * routes answer (signed out → 401 `signed-out`), the bump route and its
- * refusals. The workspace is a copy of fixtures/package-workspace
+ * refusals. The project is a copy of fixtures/package-project
  * (`@acme/kit` 0.1.0), fresh for each test; the home (credentials, the
  * pack's scratch) is a temp directory.
  */
 
-const FIXTURE = path.resolve(import.meta.dirname, '../fixtures/package-workspace');
+const FIXTURE = path.resolve(import.meta.dirname, '../fixtures/package-project');
 const NAME = '@acme/kit';
 const ENGINE = '0.0.46';
 const ENV_KEYS = ['FLUIDCAD_HOME', 'FLUIDCAD_PACKAGES', 'FLUIDCAD_HUB_TOKEN'] as const;
@@ -31,7 +31,7 @@ const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
 let hub: FakeHub;
 let scratch: string;
-let workspace: string;
+let project: string;
 let home: string;
 let packed: PackPackageResult;
 let packCalls: number;
@@ -39,11 +39,11 @@ let saved: Record<string, string | undefined>;
 let servers: http.Server[];
 let sessions: PublishSession[];
 
-async function serve(options: { workspacePath?: string; hubUrl?: string; confirmTimeoutMs?: number } = {}): Promise<string> {
+async function serve(options: { projectPath?: string; hubUrl?: string; confirmTimeoutMs?: number } = {}): Promise<string> {
   const app = express();
   app.use(express.json());
   app.use('/api', createPublishRouter({
-    workspacePath: options.workspacePath ?? workspace,
+    projectPath: options.projectPath ?? project,
     engineVersion: ENGINE,
     env: { FLUIDCAD_HUB_URL: options.hubUrl ?? hub.origin },
     transport: new HubTransport({ version: ENGINE, client: 'app', retryDelayMs: 1 }),
@@ -98,15 +98,15 @@ function hold(versions: FakeHubVersion[]): void {
   hub.packages.set(NAME, { status: 'active', versions });
 }
 
-function writeConfig(edit: (config: Record<string, any>) => void, dir: string = workspace): void {
+function writeConfig(edit: (config: Record<string, any>) => void, dir: string = project): void {
   const file = path.join(dir, 'fluidcad.json');
   const config = JSON.parse(fs.readFileSync(file, 'utf8'));
   edit(config);
   fs.writeFileSync(file, JSON.stringify(config, null, 2));
 }
 
-/** A workspace beside the package: a plain project, or one with the block `edit` leaves. */
-function otherWorkspace(name: string, config: Record<string, unknown>): string {
+/** A project beside the package: a plain project, or one with the block `edit` leaves. */
+function otherProject(name: string, config: Record<string, unknown>): string {
   const dir = path.join(scratch, name);
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
@@ -126,9 +126,9 @@ async function closedPort(): Promise<string> {
 beforeAll(async () => {
   hub = await FakeHub.start();
   scratch = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'fluidcad-publish-routes-'));
-  workspace = path.join(scratch, 'kit');
-  fs.cpSync(FIXTURE, workspace, { recursive: true });
-  packed = await packPackage({ workspacePath: workspace, fluidcadVersion: ENGINE });
+  project = path.join(scratch, 'kit');
+  fs.cpSync(FIXTURE, project, { recursive: true });
+  packed = await packPackage({ projectPath: project, fluidcadVersion: ENGINE });
 }, 120_000);
 
 afterAll(async () => {
@@ -141,8 +141,8 @@ beforeEach(() => {
   packCalls = 0;
   servers = [];
   sessions = [];
-  fs.rmSync(workspace, { recursive: true, force: true });
-  fs.cpSync(FIXTURE, workspace, { recursive: true });
+  fs.rmSync(project, { recursive: true, force: true });
+  fs.cpSync(FIXTURE, project, { recursive: true });
   saved = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
   home = fs.mkdtempSync(path.join(scratch, 'home-'));
   process.env.FLUIDCAD_HOME = home;
@@ -185,7 +185,7 @@ describe('GET /api/publish/package', () => {
     expect(broken.body.package).toBeNull();
     expect(broken.body.problem).toMatch(/^fluidcad\.json has a "package" whose "name" "kit" needs your hub handle/);
 
-    const plain = await call(`${await serve({ workspacePath: otherWorkspace('plain', { engine: ENGINE }) })}/publish/package`);
+    const plain = await call(`${await serve({ projectPath: otherProject('plain', { engine: ENGINE }) })}/publish/package`);
     expect(plain.body).toEqual({ package: null, problem: null });
   });
 });
@@ -220,10 +220,10 @@ describe('GET /api/publish/status', () => {
     expect((await call(`${api}/publish/status`)).status).toBe(200);
   });
 
-  it('answers 400 not-a-package outside a package workspace, and bad-config for a broken block', async () => {
-    const plain = await call(`${await serve({ workspacePath: otherWorkspace('plain-status', { engine: ENGINE }) })}/publish/status`);
+  it('answers 400 not-a-package outside a package project, and bad-config for a broken block', async () => {
+    const plain = await call(`${await serve({ projectPath: otherProject('plain-status', { engine: ENGINE }) })}/publish/status`);
     expect(plain.status).toBe(400);
-    expect(plain.body).toEqual({ error: "This workspace isn't a package — run `fluidcad package init` first.", code: 'not-a-package' });
+    expect(plain.body).toEqual({ error: "This project isn't a package — run `fluidcad package init` first.", code: 'not-a-package' });
 
     writeConfig((config) => {
       delete config.package.version;
@@ -341,7 +341,7 @@ describe('POST /api/publish, GET /api/publish, POST /api/publish/confirm, DELETE
     const signedOut = await post(`${api}/publish`);
     expect(signedOut.body.publish).toMatchObject({ status: 'failed', error: { code: 'signed-out', details: { reason: 'no-credentials' } } });
 
-    const notPackage = await post(`${await serve({ workspacePath: otherWorkspace('plain-publish', { engine: ENGINE }) })}/publish`);
+    const notPackage = await post(`${await serve({ projectPath: otherProject('plain-publish', { engine: ENGINE }) })}/publish`);
     expect(notPackage.body.publish).toMatchObject({ status: 'failed', error: { code: 'not-a-package' } });
   });
 
@@ -375,7 +375,7 @@ describe('POST /api/publish/withdraw', () => {
     const signedOut = await post(`${await serve()}/publish/withdraw`);
     expect(signedOut.status).toBe(401);
     expect(signedOut.body).toMatchObject({ code: 'signed-out' });
-    const plain = await post(`${await serve({ workspacePath: otherWorkspace('plain-withdraw', { engine: ENGINE }) })}/publish/withdraw`);
+    const plain = await post(`${await serve({ projectPath: otherProject('plain-withdraw', { engine: ENGINE }) })}/publish/withdraw`);
     expect(plain.status).toBe(400);
     expect(plain.body.code).toBe('not-a-package');
   });
@@ -386,12 +386,12 @@ describe('POST /api/publish/version', () => {
     const api = await serve();
     const patch = await post(`${api}/publish/version`, { spec: 'patch' });
     expect(patch.status).toBe(200);
-    expect(patch.body).toEqual({ name: NAME, from: '0.1.0', to: '0.1.1', configPath: path.join(workspace, 'fluidcad.json') });
+    expect(patch.body).toEqual({ name: NAME, from: '0.1.0', to: '0.1.1', configPath: path.join(project, 'fluidcad.json') });
     expect((await call(`${api}/publish/package`)).body.package).toEqual({ name: NAME, version: '0.1.1' });
 
     const exact = await post(`${api}/publish/version`, { spec: ' 2.0.0 ' });
     expect(exact.body).toMatchObject({ from: '0.1.1', to: '2.0.0' });
-    const config = JSON.parse(fs.readFileSync(path.join(workspace, 'fluidcad.json'), 'utf8'));
+    const config = JSON.parse(fs.readFileSync(path.join(project, 'fluidcad.json'), 'utf8'));
     expect(config.package).toMatchObject({ name: NAME, version: '2.0.0', license: 'MIT' });
   });
 
@@ -412,8 +412,8 @@ describe('POST /api/publish/version', () => {
     expect(same.status).toBe(400);
     expect(same.body).toEqual({ error: `${NAME} is already at 0.1.0.`, code: 'refused' });
 
-    const plain = await post(`${await serve({ workspacePath: otherWorkspace('plain-version', { engine: ENGINE }) })}/publish/version`, { spec: 'patch' });
+    const plain = await post(`${await serve({ projectPath: otherProject('plain-version', { engine: ENGINE }) })}/publish/version`, { spec: 'patch' });
     expect(plain.status).toBe(400);
-    expect(plain.body).toEqual({ error: "This workspace isn't a package — run `fluidcad package init` first.", code: 'refused' });
+    expect(plain.body).toEqual({ error: "This project isn't a package — run `fluidcad package init` first.", code: 'refused' });
   });
 });

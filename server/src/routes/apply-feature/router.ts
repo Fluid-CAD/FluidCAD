@@ -20,7 +20,7 @@ export type ApplyFeatureRouterOptions = EditDispatcherOptions & {
    * builds its own from the remaining options (tests, standalone use).
    */
   dispatcher?: FeatureEditDispatcher;
-  /** The workspace's feature catalog: what a custom feature dialog's create or edit names by id. */
+  /** The project's feature catalog: what a custom feature dialog's create or edit names by id. */
   catalog?: FeatureCatalogReader;
   /** The global-parameters catalog; absent, no params-file import is ever written. */
   globals?: GlobalParamCatalog;
@@ -35,7 +35,7 @@ export function createApplyFeatureRouter(
   const dispatcher = options.dispatcher
     ?? new FeatureEditDispatcher(fluidCadServer, sendToExtension, options);
 
-  // The workspace's custom features: their calls bind, repeat and move
+  // The project's custom features: their calls bind, repeat and move
   // like the built-ins' in every synthesis probe and transform here.
   const callees = options.callees ?? FeatureCallees.BUILT_IN_SOURCE;
   const synthesisOptionsForFile = makeSynthesisOptionsForFile(fluidCadServer, callees);

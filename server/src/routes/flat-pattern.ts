@@ -14,8 +14,8 @@ import { FLAT_PATTERN_OUTPUT, ProjectLayers } from './output-exports.ts';
  * are used). Read where the export reads it (`ProjectLayers`):
  * `flatExport.layers`, with `outputs.flat-pattern.layers` laid over it.
  */
-export function projectFlatLayers(workspacePath: string): { layers: FlatLayerOverrides; problem: string | null } {
-  const saved = ProjectLayers.of(workspacePath, FLAT_PATTERN_OUTPUT, 'layers', FlatLayers.TABLE);
+export function projectFlatLayers(projectPath: string): { layers: FlatLayerOverrides; problem: string | null } {
+  const saved = ProjectLayers.of(projectPath, FLAT_PATTERN_OUTPUT, 'layers', FlatLayers.TABLE);
   return { layers: saved.layers as FlatLayerOverrides, problem: saved.problems.length > 0 ? saved.problems.join(' ') : null };
 }
 
@@ -104,7 +104,7 @@ export function slabsOf(raw: unknown): { slabs: boolean } | { error: string } {
  *   project's `fluidcad.json`, beside the unit; `{ layers: null }` goes back
  *   to the defaults. A table that cannot be used is a 400 that says why.
  */
-export function createFlatPatternRouter(fluidCadServer: Pick<FluidCadServer, 'getFlatPatterns'>, workspacePath: string): Router {
+export function createFlatPatternRouter(fluidCadServer: Pick<FluidCadServer, 'getFlatPatterns'>, projectPath: string): Router {
   const router = Router();
 
   router.get('/flat-pattern', (req, res) => {
@@ -136,7 +136,7 @@ export function createFlatPatternRouter(fluidCadServer: Pick<FluidCadServer, 'ge
   });
 
   router.get('/project/flat-export', (_req, res) => {
-    const { layers, problem } = projectFlatLayers(workspacePath);
+    const { layers, problem } = projectFlatLayers(projectPath);
     res.json({
       layers: FlatLayers.resolve(layers),
       overrides: layers,
@@ -155,15 +155,15 @@ export function createFlatPatternRouter(fluidCadServer: Pick<FluidCadServer, 'ge
         return;
       }
     }
-    if (!workspacePath) {
-      res.status(409).json({ error: 'No workspace is open — there is no fluidcad.json to write.' });
+    if (!projectPath) {
+      res.status(409).json({ error: 'No project is open — there is no fluidcad.json to write.' });
       return;
     }
     try {
       // Only what differs from the defaults is saved, so a table reset cell by cell leaves nothing behind.
       const changes = layers === null ? null : changedCells(layers as FlatLayerOverrides);
-      const configPath = writeFlatExportLayers(workspacePath, changes && Object.keys(changes).length > 0 ? changes : null);
-      const saved = projectFlatLayers(workspacePath).layers;
+      const configPath = writeFlatExportLayers(projectPath, changes && Object.keys(changes).length > 0 ? changes : null);
+      const saved = projectFlatLayers(projectPath).layers;
       res.json({ layers: FlatLayers.resolve(saved), overrides: saved, configPath });
     } catch (err: any) {
       res.status(500).json({ error: err?.message || String(err) });

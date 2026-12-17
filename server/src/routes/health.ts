@@ -1,15 +1,19 @@
 import { Router } from 'express';
 import type { LengthUnit } from '../project-config.ts';
 
+/**
+ * What `GET /api/health` reports. A host mounting the router (`fluidcad/server/api`)
+ * names the project `projectPath`; one written against 0.1.0 or earlier names
+ * it `workspacePath`, which still works.
+ */
 export type HealthInfo = {
   version: string;
-  workspacePath: string;
   startedAt: string;
   /**
    * The engine version this project pins (`fluidcad.json`), or null when it
    * pins none. `version` is what's actually running; the two disagreeing is
    * the signal that geometry may have moved under the project. Optional
-   * because hub mode serves a packed bundle, which has no workspace to pin.
+   * because hub mode serves a packed bundle, which has no project to pin.
    */
   enginePin?: string | null;
   /**
@@ -23,16 +27,19 @@ export type HealthInfo = {
    * it wins over `unit`.
    */
   readUnit?: () => LengthUnit | null;
-};
+} & ({ projectPath: string } | { /** @deprecated The name of `projectPath` through 0.1.0. */ workspacePath: string });
 
 export function createHealthRouter(info: HealthInfo): Router {
   const router = Router();
 
+  const projectPath = 'projectPath' in info ? info.projectPath : info.workspacePath;
   router.get('/health', (_req, res) => {
     res.json({
       ok: true,
       version: info.version,
-      workspacePath: info.workspacePath,
+      projectPath,
+      // The field's name through 0.1.0, for a client of that age.
+      workspacePath: projectPath,
       startedAt: info.startedAt,
       enginePin: info.enginePin ?? null,
       unit: (info.readUnit ? info.readUnit() : info.unit) ?? null,

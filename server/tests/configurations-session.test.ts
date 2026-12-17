@@ -13,7 +13,7 @@ import { normalizePath } from '../src/normalize-path.ts';
 // The active configuration is session state beside the param overrides
 // (docs/assembly-configurations-plan.md §3.3): installed on the registry
 // before every render, reported on the payload, remembered per file in the
-// workspace's editor state, and falling back to Default when the file no
+// project's editor state, and falling back to Default when the file no
 // longer declares the row.
 
 /**
@@ -71,7 +71,7 @@ let file: string;
 let host: FakeHost;
 let server: FluidCadServer;
 
-/** A server over a workspace on disk (no engine: `init` records the missing init.js and the fake manager stands in). */
+/** A server over a project on disk (no engine: `init` records the missing init.js and the fake manager stands in). */
 async function makeServer(): Promise<FluidCadServer> {
   const s = new FluidCadServer(host);
   await s.init(ws);
@@ -204,7 +204,7 @@ describe('active configuration per session', () => {
       configurations: { 'model.fluid.js': 'Wide' },
     });
 
-    // A new server over the same workspace renders what was left.
+    // A new server over the same project renders what was left.
     const reopened = await makeServer();
     const data = await reopened.updateLiveCode(file, SOURCE);
     expect(data?.configurations).toMatchObject({ active: 'Wide' });

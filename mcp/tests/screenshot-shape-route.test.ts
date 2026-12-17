@@ -85,7 +85,7 @@ async function startEngine(fileName: string, scene: unknown): Promise<void> {
   fs.mkdirSync(path.dirname(registryFilePath()), { recursive: true });
   fs.writeFileSync(registryFilePath(), JSON.stringify({
     schemaVersion: 1,
-    instances: [{ workspacePath: '/tmp/ws-shape-route', port, pid: process.pid, version: '0.0.46', startedAt: 'x' }],
+    instances: [{ projectPath: '/tmp/ws-shape-route', port, pid: process.pid, version: '0.0.46', startedAt: 'x' }],
   }));
 }
 

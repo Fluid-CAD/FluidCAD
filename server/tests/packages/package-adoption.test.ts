@@ -83,7 +83,7 @@ describe('a library package used in a project', () => {
     project.config(null);
     await server.init(project.root);
     const catalog = new FeatureCatalog({
-      workspacePath: project.root,
+      projectPath: project.root,
       scan: (absPath) => server.scanFeaturesInFile(absPath),
       hasLiveBuffer: (absPath) => server.hasLiveBuffer(absPath),
     });

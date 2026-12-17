@@ -6,11 +6,11 @@ import type { DevEnvironment } from 'vite';
 import type { FetchResult } from 'vite/module-runner';
 
 /**
- * Answers a workspace's `import … from 'fluidcad'` with this engine's files.
+ * Answers a project's `import … from 'fluidcad'` with this engine's files.
  *
  * Vite externalizes `fluidcad`, so the module runner asks the dev
  * environment's `fetchModule` for it and Vite answers with a `node_modules`
- * walk up from the importer. A workspace with no install has nothing to walk
+ * walk up from the importer. A project with no install has nothing to walk
  * up to, and the link `engine-resolution.ts` plants for that case needs a
  * writable project on a filesystem that holds links — which exFAT, SMB shares
  * and read-only folders are not (issue #66: EPERM, then "Cannot find module").
@@ -61,7 +61,7 @@ export class EngineImportResolver {
   /**
    * Route the environment's engine fetches through this resolver. Vite marks
    * `fetchModule` internal, but it is the one seam every runner request
-   * crosses; the linkless-workspace test loads a model through a real host so
+   * crosses; the linkless-project test loads a model through a real host so
    * a Vite upgrade that moves the seam fails there, not in a user's project.
    *
    * `steers` picks the importers this resolver answers for; the others go to

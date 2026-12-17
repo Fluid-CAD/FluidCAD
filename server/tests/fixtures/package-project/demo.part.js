@@ -1,4 +1,4 @@
-// A test model the package workspace renders its features in. It sits
+// A test model the package project renders its features in. It sits
 // outside features/, parts/ and assemblies/, so it is not an export and
 // never ships.
 

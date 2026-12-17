@@ -98,19 +98,19 @@ describe('a drawing export of every solid', () => {
 describe('a shapes export of a scene holding a surface', () => {
   setupOC();
 
-  let workspace: string;
+  let project: string;
 
   beforeAll(() => {
-    workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-surface-export-'));
+    project = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-surface-export-'));
     setAssetProvider((rel) => {
-      const file = path.join(workspace, rel);
+      const file = path.join(project, rel);
       return fs.existsSync(file) ? fs.readFileSync(file) : null;
     });
   });
 
   afterAll(() => {
     setAssetProvider(null);
-    fs.rmSync(workspace, { recursive: true, force: true });
+    fs.rmSync(project, { recursive: true, force: true });
   });
 
   it('imports a surface-only file, takes the surface into "all", and writes it to STEP beside the solid', () => {
@@ -119,7 +119,7 @@ describe('a shapes export of a scene holding a surface', () => {
     hull.dispose();
 
     const manager = getSceneManager();
-    const report = manager.importFile(workspace, 'hull.step', new TextEncoder().encode(step));
+    const report = manager.importFile(project, 'hull.step', new TextEncoder().encode(step));
     expect(report.solidCount).toBe(0);
     expect(report.contents).toEqual({ solids: 0, surfaces: 1, curves: 0 });
 
@@ -137,7 +137,7 @@ describe('a shapes export of a scene holding a surface', () => {
 
     const written = manager.exportShapes(scene, shapeIds, { format: 'step' });
     expect(written.warnings).toBeUndefined();
-    const back = FileImport.importFile(workspace, 'back.step', new TextEncoder().encode(written.data as string));
+    const back = FileImport.importFile(project, 'back.step', new TextEncoder().encode(written.data as string));
     expect(back.contents).toEqual({ solids: 1, surfaces: 1, curves: 0 });
 
     // The mesh takes the solid and names the surface it left out.

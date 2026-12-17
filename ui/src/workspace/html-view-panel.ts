@@ -91,6 +91,11 @@ const RELOAD_COMMAND = { id: 'reload', title: 'Load the page again', label: 'Rel
  * brings it back while the server holds a page an agent showed. Its title
  * bar holds a select of those pages when there is more than one, a quiet
  * error badge, Reload, and — for a file an agent showed — Open source.
+ *
+ * Like every split panel it belongs to the model it was opened beside
+ * (WP 5.9): another model on screen, it goes, its page off screen running
+ * nothing; its model back, it comes back on the page it was opened on. Not
+ * remembered, it belongs to its models for the page's life only.
  */
 export const HTML_PANEL: PanelSpec = {
   id: 'html-view',
@@ -479,10 +484,21 @@ export class HtmlViewPanel extends HtmlViewBase {
     }
   }
 
+  /**
+   * Opened on a view (`id`), or on the one it showed last, else the newest.
+   * Like every split panel it belongs to the models it was opened beside
+   * (WP 5.9), and is opened again with what it was opened with when its
+   * model is back: a view gone meanwhile gives way to the one it showed
+   * last, else the newest. Shown again on the view it showed last (its
+   * model back, Quick Find's "Page"), the page loads quietly: the panel
+   * coming back is not the user turning to it.
+   */
   onShow(args?: unknown): void {
     const open = (args ?? {}) as HtmlViewOpenArgs;
-    const id = open.id ?? this.current?.id ?? this.views[0]?.id;
-    const view = id !== undefined ? this.viewOf(id) : null;
+    const view = (open.id !== undefined ? this.viewOf(open.id) : null)
+      ?? (this.current ? this.viewOf(this.current.id) : null)
+      ?? this.views[0]
+      ?? null;
     if (!view) {
       this.current = null;
       this.clear();
@@ -493,8 +509,9 @@ export class HtmlViewPanel extends HtmlViewBase {
     if (this.frame && this.current?.id === view.id && this.frameVersion === view.version) {
       return;
     }
+    const again = this.current?.id === view.id;
     this.current = view;
-    this.load(open.quiet === true);
+    this.load(open.quiet === true || again);
   }
 
   protected listed(): readonly HtmlViewEntry[] {

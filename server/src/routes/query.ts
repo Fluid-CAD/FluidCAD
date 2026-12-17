@@ -37,8 +37,11 @@ export class QueryRequests {
  * Named questions about the current scene, which the engine's providers
  * answer (`SceneManager.query`): the one path every surface asks them by.
  *
- * - `GET /api/query` — `{ providers }`: the ids a query may name, sorted;
- *   empty without an engine, and for one that predates providers.
+ * - `GET /api/query` — `{ providers, packages }`: the ids a query may
+ *   name, sorted; empty without an engine, and for one that predates
+ *   providers. `packages` names the package each package's provider comes
+ *   from, by its key (`{ "@acme/nest:sheets": "@acme/nest" }`); FluidCAD's
+ *   own are not in it.
  * - `GET /api/query/:id?args=<URL-encoded JSON>` — `{ value }`: what
  *   provider `id` answers about the current scene for `args` (left out:
  *   none), plain JSON. The engine keeps each answer per scene and
@@ -51,12 +54,12 @@ export class QueryRequests {
  *   - 404 `{ error }`: nothing is rendered, or the engine predates providers.
  *   - 500 `{ error }`: the provider failed.
  */
-export function createQueryRouter(fluidCadServer: Pick<FluidCadServer, 'query' | 'listProviders'>): Router {
+export function createQueryRouter(fluidCadServer: Pick<FluidCadServer, 'query' | 'listProviders'> & Partial<Pick<FluidCadServer, 'listProviderPackages'>>): Router {
   const router = Router();
 
   router.get('/query', (_req, res) => {
     try {
-      res.json({ providers: fluidCadServer.listProviders() });
+      res.json({ providers: fluidCadServer.listProviders(), packages: fluidCadServer.listProviderPackages?.() ?? {} });
     } catch (err: any) {
       res.status(500).json({ error: err?.message || String(err) });
     }

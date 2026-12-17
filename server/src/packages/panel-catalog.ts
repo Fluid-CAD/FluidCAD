@@ -12,6 +12,7 @@ import {
 } from './package-contributions.ts';
 import { PackageLayout } from './package-manifest.ts';
 import { PackageOffers, type PackageRef } from './package-offers.ts';
+import { PackageProviders } from './package-providers.ts';
 import { PackageResolver } from './resolver.ts';
 
 /** What every entry of the catalog says of where it comes from. */
@@ -84,9 +85,10 @@ type Contributor = CatalogSource & {
   contributions: PackageContributionSet;
   /**
    * Why its panels, and they alone, can't open here: they were packed
-   * against a newer panel API than this engine's. Its commands, its icons
-   * and the rest of the package are untouched; a command that opens one of
-   * these panels is refused on the page with the panel's launcher.
+   * against a newer panel API than this engine's, or one of its provider
+   * modules did not load (`PackageProviders.problemOf`). Its commands, its
+   * icons and the rest of the package are untouched; a command that opens
+   * one of these panels is refused on the page with the panel's launcher.
    */
   panelProblem?: string;
   /** The directory `ui/` sits in: the installed package, or the workspace. */
@@ -115,7 +117,14 @@ type Contributor = CatalogSource & {
  * A package packed against a newer panel API than this engine's
  * (`PANEL_API_VERSION`) has its panels listed with a `problem` saying so,
  * and nothing else of it changes: its features and parts do not depend on
- * its panels.
+ * its panels. So does a package one of whose provider modules did not load
+ * in the engine (`PackageProviders`): its panels would ask what it could
+ * not tell.
+ *
+ * A panel's `when` that is no core fact names one of the package's own
+ * providers by its plain id; it is keyed by the package here
+ * (`PackageContributions.factOf`), as the engine keys the provider, which
+ * tells the fact by its key.
  */
 export class PanelCatalog {
   /** The catalog of `project`: the pins (by name), the library's packages (by name), then the workspace's own; empty without a project. */
@@ -133,7 +142,8 @@ export class PanelCatalog {
         ? { ...source, problem: contributor.panelProblem }
         : source;
       for (const panel of contributor.contributions.panels) {
-        panels.push({ ...panel, id: key(panel.id), ...panelSource });
+        const when = panel.when !== undefined ? { when: PackageContributions.factOf(contributor.name, panel.when) } : {};
+        panels.push({ ...panel, id: key(panel.id), ...when, ...panelSource });
       }
       for (const command of contributor.contributions.commands) {
         const run = 'panel' in command.run ? { ...command.run, panel: key(command.run.panel) } : command.run;
@@ -259,6 +269,9 @@ export class PanelCatalog {
         continue;
       }
       const panelApi = PackageContributions.newerPanelApi(offer.manifest, PANEL_API_VERSION);
+      const panelProblem = panelApi !== null
+        ? PanelCatalog.newerPanelApiSentence(offer.name, offer.version, panelApi)
+        : PackageProviders.problemOf(offer.name, offer.version);
       out.push({
         name: offer.name,
         package: { name: offer.name, version: offer.version, availability: offer.availability },
@@ -267,10 +280,11 @@ export class PanelCatalog {
         directory: offer.directory,
         files: Array.isArray(offer.manifest.files) ? offer.manifest.files : [],
         ...(offer.problem !== undefined ? { problem: offer.problem } : {}),
-        ...(panelApi !== null ? { panelProblem: PanelCatalog.newerPanelApiSentence(offer.name, offer.version, panelApi) } : {}),
+        ...(panelProblem !== null ? { panelProblem } : {}),
       });
     }
     if (own?.contributions) {
+      const panelProblem = PackageProviders.problemOf(own.name, null);
       out.push({
         name: own.name,
         package: null,
@@ -278,6 +292,7 @@ export class PanelCatalog {
         permissions: own.contributions.permissions,
         directory: project,
         files: null,
+        ...(panelProblem !== null ? { panelProblem } : {}),
       });
     }
     return out.filter((contributor) => contributor.contributions.panels.length > 0 || contributor.contributions.commands.length > 0);

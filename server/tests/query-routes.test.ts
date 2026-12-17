@@ -175,7 +175,7 @@ describe('GET /api/query', () => {
     expect(old.listProviders()).toEqual([]);
     expect(new FluidCadServer(new FakeHost()).listProviders()).toEqual([]);
     const base = await serve(old);
-    expect(await get(`${base}/query`)).toEqual({ status: 200, body: { providers: [] } });
+    expect(await get(`${base}/query`)).toEqual({ status: 200, body: { providers: [], packages: {} } });
   });
 });
 

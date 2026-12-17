@@ -48,15 +48,44 @@ export const SDK_SINCE = '0.0.45';
  *   `this.setFrames()`, `feature.frame(name)`), and generated assemblies
  *   (`Generator`, `defineAssembly`: a sub-assembly made by code, inserted
  *   with its values by id).
+ * - 2: providers and outputs (`defineProvider`, `defineOutput`,
+ *   `ProviderArgsError`, `OutputRefusal` and their types): named questions
+ *   the engine answers about a rendered scene, and the files it writes from
+ *   their answers, which a package exports from the modules of its
+ *   `providers/` folder and the engine loads whenever a project that can
+ *   use the package is open.
  */
-export const SDK_MINOR = 1;
+export const SDK_MINOR = 2;
 
 /**
  * The first FluidCAD version whose engine speaks {@link SDK_MINOR}: the
  * lowest `minEngine` a package using what that revision added may declare.
- * Set it to the new engine's version whenever `SDK_MINOR` is bumped.
+ * Set it to the new engine's version whenever `SDK_MINOR` is bumped, and
+ * give the revision its line in {@link SDK_REVISION_SINCE}.
+ *
+ * For SDK minor 2 it is 0.2.0. Package providers came after the 0.1.0
+ * release, and the next release is 0.2.0, the first to load them: the
+ * version is set ahead of that release, as {@link PANEL_API_SINCE} is.
  */
-export const SDK_MINOR_SINCE = '0.0.49';
+export const SDK_MINOR_SINCE = '0.2.0';
+
+/**
+ * The first FluidCAD version of each minor revision of SDK
+ * {@link SDK_VERSION}, by revision: the lowest `minEngine` a package that
+ * uses what that revision added may declare. `fluidcad pack` tells which
+ * revision a package's code needs from what it exports (a generated
+ * definition, `definePart` or `defineAssembly`, needs 1; a provider or an
+ * output needs 2) and refuses a `minEngine` below that revision's line.
+ *
+ * Add the new revision's line whenever {@link SDK_MINOR} is bumped. A line
+ * already here never changes: a package that uses only what an older
+ * revision added is never asked for a newer engine than that revision's.
+ */
+export const SDK_REVISION_SINCE: Readonly<Record<number, string>> = Object.freeze({
+  0: SDK_SINCE,
+  1: '0.0.49',
+  2: SDK_MINOR_SINCE,
+});
 
 /**
  * The version of what a package's panel may rely on: the frame protocol a

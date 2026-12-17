@@ -36,7 +36,7 @@ const MODEL = [
 
 /** One provider that tells a fact, one output writing from it: what the package's `providers/` folder holds. */
 const PROVIDER_MODULE = [
-  `import { defineProvider, defineOutput } from 'fluidcad';`,
+  `import { defineProvider, defineOutput } from 'fluidcad/sdk';`,
   ``,
   `export const sheets = defineProvider({`,
   `  id: 'sheets',`,
@@ -212,7 +212,7 @@ describe('a package\'s providers and outputs, loaded for a project that does not
   });
 
   it('keeps a module that throws from failing a render: it registers nothing, is logged with its package and file, and closes the package\'s panels', async () => {
-    installInLibrary('1.0.0', `import { defineProvider } from 'fluidcad';\nthrow new Error('no sheets today');\n`);
+    installInLibrary('1.0.0', `import { defineProvider } from 'fluidcad/sdk';\nthrow new Error('no sheets today');\n`);
     await start();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     expect(await sync()).toBe(true);

@@ -18,7 +18,7 @@ import type { FeatureScanResult } from '../feature-catalog/scan.ts';
 import type { CatalogConfiguration, GeneratedEntryFields, PartScanResult } from '../part-catalog/scan.ts';
 import type { ProviderScanResult } from './provider-scan.ts';
 import { FeatureDocs, GeneratedSchemas, listFeatureAssets, type DocGap, type FeatureMetaSnapshot } from '../../../lib/dist/index.js';
-import { PANEL_API_SINCE, PANEL_API_VERSION, SDK_MINOR_SINCE, SDK_SINCE, SDK_VERSION } from '../../../lib/dist/sdk/version.js';
+import { PANEL_API_SINCE, PANEL_API_VERSION, SDK_REVISION_SINCE, SDK_SINCE, SDK_VERSION } from '../../../lib/dist/sdk/version.js';
 import { GeneratedAssets } from '../part-catalog/generated.ts';
 import { DocLinks } from './doc-links.ts';
 import { EsbuildPlugins } from './esbuild-plugins.ts';
@@ -209,8 +209,8 @@ export async function packPackage(inputs: PackPackageInputs): Promise<PackPackag
  *    out of its module's directory, never out of the package — and ships
  *    at its workspace path (the manifest entry lists them); and the
  *    package's `minEngine` is no older than the first FluidCAD that speaks
- *    the SDK revision that added them (`SDK_MINOR_SINCE`), or than the
- *    packing engine when that one, older still, evaluated them.
+ *    the SDK revision that added them (`SDK_REVISION_SINCE[1]`), or than
+ *    the packing engine when that one, older still, evaluated them.
  * 10. every page, icon and template the block's panels, commands and
  *    documents name (`PackageContributions`) is a file under `ui/` that stays inside it
  *    once links are resolved, none under `ui/_fluidcad/`; and `ui/`, which
@@ -228,8 +228,12 @@ export async function packPackage(inputs: PackPackageInputs): Promise<PackPackag
  *    `index.js` does not re-export) evaluates, exports a provider or an
  *    output, and each id is plain and declared once; an output writes from
  *    one of the package's own providers; and a panel's `when` that is no
- *    core fact names one of its providers that tells a fact. The manifest
- *    lists them (`providers`, `outputs`), plain ids, only when there is one.
+ *    core fact names one of its providers that tells a fact; and the
+ *    package's `minEngine` is no older than the first FluidCAD that speaks
+ *    the SDK revision that added providers (`SDK_REVISION_SINCE[2]`,
+ *    `SDK_MINOR_SINCE`), or than the packing engine when that one is older
+ *    still. The manifest lists them (`providers`, `outputs`), plain ids,
+ *    only when there is one.
  *
  * Nothing is refused for missing documentation (DOC4). Two things are
  * warned about instead ({@link PackWarning}), and the package still packs:
@@ -246,6 +250,12 @@ export class PackageBuilder {
    * tree packs to the same bytes and the same tree hash.
    */
   private static readonly ENTRY_DATE = new Date('1980-01-01T00:00:00.000Z');
+
+  /** The minor revision of the SDK that added generated definitions (`definePart`, `defineAssembly`): their floor is its line in `SDK_REVISION_SINCE`. */
+  private static readonly GENERATED_REVISION = 1;
+
+  /** The minor revision of the SDK that added providers and outputs (`defineProvider`, `defineOutput`). */
+  private static readonly PROVIDERS_REVISION = 2;
 
   private constructor(
     private readonly workspace: string,
@@ -305,6 +315,7 @@ export class PackageBuilder {
       : await InProcessEngine.run(this.workspace, (engine) => evaluate(engine.server), { linkEngine: false });
     this.checkNames(evaluated);
     this.checkWhen(provided);
+    this.checkProviderMinEngine(provided);
 
     const features = evaluated.flatMap((m) => m.features);
     const parts = evaluated.flatMap((m) => m.parts);
@@ -588,6 +599,32 @@ export class PackageBuilder {
     }
   }
 
+  /**
+   * A package with providers runs on no engine older than the SDK revision
+   * that added them (`SDK_REVISION_SINCE[2]`, `SDK_MINOR_SINCE`) — or, when
+   * the packing engine is older still (a pre-release build), than that
+   * engine (check 11). An older engine refuses such a package as a whole by
+   * its `minEngine`, rather than loading its features and parts and leaving
+   * its providers, its outputs and the panels that wait on them out without
+   * a word, so the package's `minEngine` alone says which FluidCAD it needs.
+   * The refusal names the first provider the manifest lists.
+   */
+  private checkProviderMinEngine(provided: ProviderExports): void {
+    const [provider] = provided.providers;
+    if (!provider) {
+      return;
+    }
+    const floor = this.floorOf(SDK_REVISION_SINCE[PackageBuilder.PROVIDERS_REVISION]);
+    const version = this.declaredBelow(floor);
+    if (version === null) {
+      return;
+    }
+    throw new PackageBuildError(
+      `${this.info.name} can't declare minEngine ${version}: ${provider.module} exports '${provider.exportName}', a provider ` +
+        `(defineProvider), which FluidCAD ${floor} is the first to load. Set "minEngine" in the package block to ${floor} or later, then try again.`,
+    );
+  }
+
   /** One part module's parts and assemblies, refused when any fails to build with its defaults. */
   private partsOf(rel: string, scan: PartScanResult, featureNames: Set<string>): PackageManifestPart[] {
     for (const error of scan.errors) {
@@ -762,23 +799,19 @@ export class PackageBuilder {
 
   /**
    * A package of generated definitions runs on no engine older than the
-   * SDK revision that added them (`SDK_MINOR_SINCE`) — or, when the packing
-   * engine is older still yet evaluated them (a pre-release build), than
-   * that engine: the oldest one known to run them. A `minEngine` below that
-   * floor is refused before anything ships.
+   * SDK revision that added them (`SDK_REVISION_SINCE[1]`) — or, when the
+   * packing engine is older still yet evaluated them (a pre-release build),
+   * than that engine: the oldest one known to run them. A `minEngine` below
+   * that floor is refused before anything ships.
    */
   private checkGeneratedMinEngine(parts: PackageManifestPart[]): void {
     const generated = parts.find((part) => part.definitionKind === 'generated');
     if (!generated) {
       return;
     }
-    const since = Semver.parse(SDK_MINOR_SINCE);
-    const packing = Semver.parse(this.inputs.fluidcadVersion);
-    const floor = since && packing && Semver.compare(packing, since) < 0 ? this.inputs.fluidcadVersion : SDK_MINOR_SINCE;
-    const { version } = this.minEngine();
-    const declared = Semver.parse(version);
-    const least = Semver.parse(floor);
-    if (!declared || !least || Semver.compare(declared, least) >= 0) {
+    const floor = this.floorOf(SDK_REVISION_SINCE[PackageBuilder.GENERATED_REVISION]);
+    const version = this.declaredBelow(floor);
+    if (version === null) {
       return;
     }
     throw new PackageBuildError(
@@ -786,6 +819,26 @@ export class PackageBuilder {
         `${generated.kind} (${generated.kind === 'part' ? 'definePart' : 'defineAssembly'}), which FluidCAD ${floor} is the first to run. ` +
         `Set "minEngine" in the package block to ${floor} or later, then try again.`,
     );
+  }
+
+  /**
+   * The engine floor of something a package uses that FluidCAD `since` first
+   * shipped: `since` itself, or the packing engine when that one is older
+   * still (a pre-release build that evaluated it is the oldest engine known
+   * to run it).
+   */
+  private floorOf(since: string): string {
+    const first = Semver.parse(since);
+    const packing = Semver.parse(this.inputs.fluidcadVersion);
+    return first && packing && Semver.compare(packing, first) < 0 ? this.inputs.fluidcadVersion : since;
+  }
+
+  /** The package's `minEngine` when it is older than `floor`, else null (an unreadable version is no refusal of this check). */
+  private declaredBelow(floor: string): string | null {
+    const { version } = this.minEngine();
+    const declared = Semver.parse(version);
+    const least = Semver.parse(floor);
+    return declared && least && Semver.compare(declared, least) < 0 ? version : null;
   }
 
   /**
@@ -908,13 +961,9 @@ export class PackageBuilder {
     if (!panel) {
       return;
     }
-    const since = Semver.parse(PANEL_API_SINCE);
-    const packing = Semver.parse(this.inputs.fluidcadVersion);
-    const floor = since && packing && Semver.compare(packing, since) < 0 ? this.inputs.fluidcadVersion : PANEL_API_SINCE;
-    const { version } = this.minEngine();
-    const declared = Semver.parse(version);
-    const least = Semver.parse(floor);
-    if (!declared || !least || Semver.compare(declared, least) >= 0) {
+    const floor = this.floorOf(PANEL_API_SINCE);
+    const version = this.declaredBelow(floor);
+    if (version === null) {
       return;
     }
     throw new PackageBuildError(

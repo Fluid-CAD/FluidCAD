@@ -2,7 +2,9 @@ import fs from 'fs';
 import path from 'path';
 import { Router, type Response } from 'express';
 import { listWorkspaceFiles, classifyFile } from '../files/file-tree.ts';
-import { newFileContent } from '../file-kind.ts';
+import { isDocumentFile, newFileContent } from '../file-kind.ts';
+import { FileKinds } from '../file-kinds.ts';
+import { DocumentSubjects } from '../files/document-subjects.ts';
 import { resolveWorkspaceFile, WorkspacePathError, type WorkspaceFile } from '../files/workspace-paths.ts';
 import { applyImportUpdates, planImportUpdates } from '../files/import-rewriter.ts';
 import { PackageRoots } from '../packages/package-roots.ts';
@@ -29,6 +31,11 @@ export interface FilesRouterDeps {
    * the page's to close.
    */
   closeFile?(absPath: string): void;
+  /**
+   * The model on screen now, absolute; null when none. A document's subject
+   * that is already on screen is not rendered again.
+   */
+  currentFile?(): string | null;
   /**
    * The page just put `content` on disk at `absPath` (write or create). The
    * server keeps a short ledger of these so the `fluidcad serve` disk
@@ -112,6 +119,15 @@ function isSameFile(a: string, b: string): boolean {
     return sa.dev === sb.dev && sa.ino === sb.ino && sa.ino !== 0;
   } catch {
     return false;
+  }
+}
+
+/** A document's subject (`relPath`) as the routes name a workspace file; null when it is none. */
+function subjectFile(workspacePath: string, relPath: string): WorkspaceFile | null {
+  try {
+    return resolveWorkspaceFile(workspacePath, relPath);
+  } catch {
+    return null;
   }
 }
 
@@ -204,6 +220,25 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
       }
     } catch (err) {
       respondToError(res, err);
+      return;
+    }
+    // A document is never the scene: the model it is about is
+    // (`DocumentSubjects`), unless that is on screen already. Without one the
+    // scene stays as it is. The answer names the subject, so the page tells
+    // the document's panel; the render reports over the socket as any other.
+    if (isDocumentFile(file.absPath)) {
+      const found = await DocumentSubjects.of(workspacePath, file.absPath, FileKinds.of(file.absPath)?.subject);
+      let subject: { path: string; absPath: string } | null = null;
+      const target = found === null ? null : subjectFile(workspacePath, found);
+      if (target !== null) {
+        subject = { path: target.relPath, absPath: target.absPath };
+        if (deps.currentFile?.() !== target.absPath) {
+          Promise.resolve(deps.openFile(target.absPath)).catch((err) => {
+            console.warn(`FluidCAD: could not render ${target.relPath}:`, err);
+          });
+        }
+      }
+      res.json({ success: true, path: file.relPath, absPath: file.absPath, subject });
       return;
     }
     // The render itself reports through the WS scene-rendered / compile-error
